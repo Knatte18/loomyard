@@ -46,17 +46,17 @@ type RouteFacts struct {
 	// FarmAsked says the call's host is farm, so the run waits for a peer whatever the finishes.
 	// A release gate run is the exception while every live peer lacks only the release of this machine's own lym.
 	FarmAsked bool
-	// FarmFirst says the call's host is farm-first, so the run waits for a peer within FarmFirstWait.
+	// FarmFirst says the run is placed farm-first, so it waits for a peer within FarmFirstWait.
 	FarmFirst bool
 	// ReleaseGate says the call is the release gate a deploy runs before it signs the release of this machine's lym.
 	ReleaseGate bool
-	// Waited is how long the run has already waited for a peer.
+	// Waited is the wait for peers already counted against the run's bound.
 	Waited time.Duration
 	// Peers are the hub's live peers in the order of their names.
 	Peers []PeerStanding
 }
 
-// FarmFirstWait bounds a farm-first run's whole wait for peers while this machine is a candidate.
+// FarmFirstWait bounds the wait for peers counted against a farm-first run while this machine is a candidate.
 // It spans a listener's drain and restart with its farm's redial, and a farm's update to a deployed build.
 // Past it the run runs here.
 const FarmFirstWait = 2 * time.Minute
@@ -103,7 +103,8 @@ type RouteDecision struct {
 // A run with no local candidate and no peer to weigh waits while a peer is expected to connect.
 // It also waits while a peer's refusal is not past its grace,
 // so a short stop of serving holds runs and fails none.
-// A farm-first run with this machine as a candidate waits the same way until it has waited FarmFirstWait.
+// A farm-first run with this machine as a candidate waits the same way.
+// It does so until the waits counted against its bound reach FarmFirstWait.
 // Any other run with this machine as a candidate waits for no peer.
 // With no peer to wait for, a run with this machine as a candidate runs here, and one with none fails.
 func DecideRoute(facts RouteFacts) RouteDecision {

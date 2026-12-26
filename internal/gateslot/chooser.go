@@ -155,7 +155,7 @@ type ChoiceRecord struct {
 	Machine string `json:"machine"`
 	// Pinned says the caller pinned the run to a machine, so the finishes did not decide.
 	Pinned bool `json:"pinned,omitempty"`
-	// FarmFirst says the run's host is farm-first and the farm had free slots for it, so the finishes did not decide.
+	// FarmFirst says the run was placed farm-first and the farm had free slots for it, so the finishes did not decide.
 	FarmFirst bool `json:"farm_first,omitempty"`
 	// The expected finishes, run times and waits, in seconds from the weighing.
 	LocalFinishSec float64 `json:"local_finish_seconds"`

@@ -145,6 +145,7 @@ func upkeepOnFarm(request testRequest) bool {
 // The run halts, with the way forward, once no peer is left.
 // A farm-first run whose farm attempt ran nothing is placed once more while its peer is expected to take runs again.
 // So through a listener's restart it waits for that peer.
+// A finalize run that prefers the farm also goes to the next connected peer first, and here once none is left.
 func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlots) {
 	local := gateslot.MachineLocal.String()
 	if bar, printed := farmBar(e.cfg, run, e); bar != "" {
@@ -155,11 +156,11 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 		return runEnd{}, false, nil
 	}
 	wait := slotWait{start: e.slotNow()}
-	// The run's waits for peers add up here over every placement, so the farm-first bound covers them all.
-	var spent time.Duration
+	// The waits that count against the run's bound add up here over every placement, so the farm-first bound covers them all.
+	spent := e.peerWait()
 	failed, handedOver := map[string]string{}, map[string]bool{}
 	for {
-		placed := e.placeTier(run, failed, &spent)
+		placed := e.placeTier(run, failed, spent)
 		record := gateslot.PlacementRecord{Machine: local, Cause: placed.cause, Choice: placed.choice}
 		switch {
 		case placed.code != 0:
@@ -206,7 +207,8 @@ func (e *execution) placeRun(run tierRun) (end runEnd, done bool, held *heldSlot
 // Its farm attempt on peer, begun at granted, ran nothing, for cause.
 // The first time peer is expected to take runs again, it stays a candidate and is added to handedOver.
 // So does a peer back on a connection made since granted.
-// Otherwise a run with no local candidate adds it to failed, and a run with one is placed on no peer again.
+// Otherwise a run with no local candidate or of a finalize call that prefers the farm adds it to failed.
+// Any other run is then placed on no peer again.
 func (e *execution) handOver(run tierRun, peer, cause string, granted time.Time, failed map[string]string, handedOver map[string]bool) bool {
 	next := "it tries the next connected peer"
 	farm := farmNamed(e.peerFarms(), peer)
@@ -216,7 +218,7 @@ func (e *execution) handOver(run tierRun, peer, cause string, granted time.Time,
 	case !handedOver[peer] && (pendingFarm(farm) || farm.err == nil && farm.view.since.After(granted)):
 		handedOver[peer] = true
 		next = "it goes to another connected peer, or waits for that peer to take runs again"
-	case !e.noLocalCandidate():
+	case !e.noLocalCandidate() && !e.finalizePrefersFarm():
 		return false
 	default:
 		failed[peer] = cause
@@ -251,7 +253,7 @@ func (e *execution) notePlacement(run tierRun, placement gateslot.PlacementRecor
 // All but the --host count only on a call with no --host in the hub's own worktree with the farm on.
 // Such a call prints why a tier run stays on this machine, since its caller expects the farm.
 func (e *execution) asksForFarm() bool {
-	return e.request.host == beamsetting.GateHostFarm || e.placeOn == beamsetting.GateHostFarm || e.finalizeOnFarm()
+	return e.request.host == beamsetting.GateHostFarm || e.placeOn == beamsetting.GateHostFarm || e.finalizePrefersFarm()
 }
 
 // gateHostKeyName returns the full name of beam.gate_host.
@@ -320,13 +322,16 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
 // For a row this machine keeps off the rerun goes to a connected peer instead, placed as the first attempt was.
 // So does the rerun of a call pinned to the farm, unless skipped tests are its only cause.
-// after is that earlier attempt's rerun, nil for a first attempt; the rerun's own end stands, whatever it was.
+// So does that of a finalize call that prefers the farm, and it runs here once no peer takes it.
+// after is that earlier attempt's rerun, nil for a first attempt; the rerun's own end stands.
+// The exception is a farm fault in such a finalize call's rerun, after which the run goes here.
+// So does a passing rerun of it with skipped tests that cannot be selected.
 // A Go toolchain crash in a rerun that repeats one on another machine is a failure of the code.
 // A passing one in which tests skipped for a program or host capability the farm lacks stands for its other tests.
 // The tests this farm is expected to skip run on this machine beside the attempt, from when the worktree has been sent.
 // That run ends with an attempt that does not pass, and a skipped test it missed runs once the lease is released.
 // When the tier's counter kind cannot select them, the whole tier is rerun on this machine.
-// A rerun on a peer fails instead of passing with such skips, since no run on this machine follows it.
+// A rerun on a peer of a run that never moves to this machine fails instead of passing with such skips.
 // On an upkeep call with no --host such a pass stands with its skips named.
 // A test that skipped for a program the farm run had on PATH, as its result names its toolchains, fails the pass instead.
 // The budget re-run of an attempt whose verdict stands runs on the farm under the same lease, as a follow-up run,
@@ -386,16 +391,21 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	}
 	cause, signal, pressured := farmRerunCause(result, skipsStand || movable)
 	if after != nil {
-		// The one rerun is this attempt, so what it ends in stands.
 		markRerun(&result, after.line, after.signal, after.pressured)
 		if after.toolchainCrash && result.record.ToolchainCrash && after.machine != machine {
 			judgeRepeatedCrash(&result, e.request.stderr, run, after.machine, machine)
 		}
-		if result.noVerdict != "" || e.ctx.Err() != nil {
+		switch {
+		case e.ctx.Err() == nil && !e.noLocalCandidate() && faultedOnFarm(result):
+			cause += fmt.Sprintf(" in its rerun too, after a wait of %s for a peer", e.peerWait().Round(time.Second))
+		case result.noVerdict != "" || e.ctx.Err() != nil:
 			release()
 			return after.carryFarmSkips(e.report(run, result, wait))
+		case cause != "" && result.record.ExitCode == 0 && !e.noLocalCandidate():
+			// The cause of a passing rerun is skips that no narrowed run can select, so the whole run goes here.
+		default:
+			cause = ""
 		}
-		cause = ""
 	}
 	if cause == "" {
 		result = e.failOnSkips(run, result, after != nil && !skipsStand && !movable)
@@ -427,20 +437,25 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	beside.stop()
 	// A pinned call keeps off this machine for a farm that failed the run, not for a test the farm cannot run.
 	failedRun, _, _ := farmRerunCause(result, true)
-	if len(e.keptOff) > 0 || e.farmPinned() && failedRun != "" {
-		return e.rerunOnPeer(run, farmRerun{
-			line: fmt.Sprintf("gate test: %s %s; running it once more on a connected peer, and on the farm machine %s again only when no other is up",
-				runLabel(run), cause, machine),
-			signal: signal, pressured: pressured, farmSkipped: len(result.farmSkips),
-			machine: machine, toolchainCrash: result.record.ToolchainCrash,
-		})
+	skips := result.farmSkips
+	if after != nil && len(after.farmSkips) > len(skips) {
+		skips = after.farmSkips
+	}
+	rerun := farmRerun{
+		signal: signal, pressured: pressured, farmSkips: skips, machine: machine, toolchainCrash: result.record.ToolchainCrash,
+	}
+	if len(e.keptOff) > 0 || failedRun != "" && (e.farmPinned() || e.finalizePrefersFarm() && after == nil) {
+		rerun.line = fmt.Sprintf("gate test: %s %s; running it once more on a connected peer, and on the farm machine %s again only when no other is up",
+			runLabel(run), cause, machine)
+		return e.rerunOnPeer(run, wait, rerun)
 	}
 	// The farm attempt's record above keeps the farm; the rerun takes local slots, so its record says this machine.
 	e.notePlacement(run, gateslot.PlacementRecord{Machine: gateslot.MachineLocal.String(), Cause: cause, Choice: e.placement.Choice, ThrottledUntil: e.placement.ThrottledUntil})
-	return e.rerunAfterFarm(run, wait, fmt.Sprintf("gate test: %s %s; running it once more on this machine", runLabel(run), cause), signal, pressured, result.farmSkips)
+	rerun.line = fmt.Sprintf("gate test: %s %s; running it once more on this machine", runLabel(run), cause)
+	return e.rerunAfterFarm(run, wait, rerun, nil)
 }
 
-// farmRerun is the one rerun a farm attempt that ended without a standing result gets on a connected peer.
+// farmRerun is the rerun of a farm attempt that ended without a standing result, on a connected peer or on this machine.
 type farmRerun struct {
 	// line announces the rerun and opens its log.
 	line string
@@ -448,8 +463,8 @@ type farmRerun struct {
 	signal string
 	// pressured says the attempt it repeats was a slice-pressure stop.
 	pressured bool
-	// farmSkipped counts the tests the attempt it repeats skipped for what the farm lacks.
-	farmSkipped int
+	// farmSkips are the tests the attempt it repeats skipped for what the farm lacks.
+	farmSkips []toolSkip
 	// machine is the farm machine of the attempt it repeats.
 	machine string
 	// toolchainCrash says a Go toolchain program crashed in that attempt.
@@ -460,30 +475,40 @@ type farmRerun struct {
 // Those tests ran on no machine.
 // It returns end as it is for a nil r, and when end counts at least as many skips itself.
 func (r *farmRerun) carryFarmSkips(end runEnd) runEnd {
-	if r != nil && r.farmSkipped > end.farmSkips.skipped {
-		end.farmSkips = unrunFarmSkips(r.farmSkipped)
+	if r != nil && len(r.farmSkips) > end.farmSkips.skipped {
+		end.farmSkips = unrunFarmSkips(len(r.farmSkips))
 	}
 	return end
 }
 
-// rerunOnPeer runs run once more on a connected peer, as the one rerun of a farm attempt with no standing result.
+// rerunOnPeer runs run once more on a connected peer, as the rerun of a farm attempt with no standing result.
 // It serves a run that never takes local slots in place of a farm attempt.
+// It also serves a run of a finalize call that prefers the farm.
 // The peer is placed as for a first attempt, bar that the machine of the attempt it repeats comes last.
-// A rerun that ran nothing on a peer goes to another, and a run that no peer can take halts with the way forward.
-func (e *execution) rerunOnPeer(run tierRun, rerun farmRerun) runEnd {
+// A rerun that ran nothing on a peer goes to another.
+// A run that no peer can take is rerun here when this machine is a candidate, and otherwise halts with the way forward.
+func (e *execution) rerunOnPeer(run tierRun, wait slotWait, rerun farmRerun) runEnd {
 	e.faultedMachine = rerun.machine
 	defer func() { e.faultedMachine = "" }()
 	failed, handedOver := map[string]string{}, map[string]bool{}
-	var spent time.Duration
+	spent := e.peerWait()
 	printLine(e.request.stderr, rerun.line)
 	for {
-		placed := e.placeTier(run, failed, &spent)
+		placing := slotWait{start: e.slotNow()}
+		placed := e.placeTier(run, failed, spent)
+		if placed.farm == nil && placed.code == 0 && !e.noLocalCandidate() {
+			var held *heldSlots
+			if placed.local != nil {
+				held = &heldSlots{lease: placed.local, wait: slotWait{start: placing.start, held: e.slotNow()}}
+			}
+			return e.rerunHere(run, wait, rerun, placed.cause, placed.choice, held)
+		}
 		if placed.farm == nil && placed.code == 0 {
 			placed = placement{farmFault: true, code: output.Err(e.out, fmt.Sprintf("gate test: %s's rerun got no peer: %s; way forward: re-run the same command",
 				runLabel(run), placed.cause))}
 		}
 		if placed.farm == nil {
-			return runEnd{code: placed.code, halt: true, farmFault: placed.farmFault, farmSkips: unrunFarmSkips(rerun.farmSkipped)}
+			return runEnd{code: placed.code, halt: true, farmFault: placed.farmFault, farmSkips: unrunFarmSkips(len(rerun.farmSkips))}
 		}
 		e.notePlacement(run, gateslot.PlacementRecord{Machine: gateslot.MachineFarm.String(), Cause: rerun.line, Choice: placed.choice})
 		throttle := e.farmThrottle(placed.farmPeer)
@@ -492,14 +517,17 @@ func (e *execution) rerunOnPeer(run tierRun, rerun farmRerun) runEnd {
 		if end.fallback == "" {
 			return end
 		}
+		if end.localOnly && e.ctx.Err() == nil && !e.noLocalCandidate() {
+			return e.rerunHere(run, wait, rerun, end.fallback, placed.choice, nil)
+		}
 		if end.localOnly || e.ctx.Err() != nil || !e.handOver(run, placed.farmPeer, end.fallback, granted, failed, handedOver) {
 			return runEnd{code: output.Err(e.out, fmt.Sprintf("gate test: %s's rerun on the peer %s ran nothing: %s; way forward: re-run the same command",
-				runLabel(run), placed.farmPeer, end.fallback)), halt: true, farmFault: e.ctx.Err() == nil, farmSkips: unrunFarmSkips(rerun.farmSkipped)}
+				runLabel(run), placed.farmPeer, end.fallback)), halt: true, farmFault: e.ctx.Err() == nil, farmSkips: unrunFarmSkips(len(rerun.farmSkips))}
 		}
 	}
 }
 
-// markRerun marks result, a rerun's result, as the tier's one rerun after an attempt with no standing result.
+// markRerun marks result, a rerun's result, as a rerun of the tier after an attempt with no standing result.
 // line opens the result's log, and signal is the crash signal of that attempt.
 // pressured says that attempt was a slice-pressure stop.
 func markRerun(result *tierResult, line, signal string, pressured bool) {
@@ -642,26 +670,27 @@ func farmPrograms(cfg gateslot.Config, extras []farmwire.Toolchain) []string {
 	return programs
 }
 
-// rerunAfterFarm runs run once on local slots of its own, as the tier's one rerun after a farm attempt.
+// rerunAfterFarm runs run once on local slots, as the rerun of a farm attempt.
+// The slots are those of held, or its own when held is nil.
 // A run that opts into the hub's build first runs the call's build in those slots, unless the call already ran it.
-// line announces the rerun and opens its log.
-// signal is the crash signal of the farm attempt, and is empty when that attempt did not crash.
-// pressured says the farm attempt was a slice-pressure stop.
-// farmSkips are the tests the farm attempt skipped for what the farm lacks, which the rerun runs here.
-func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, line, signal string, pressured bool, farmSkips []toolSkip) runEnd {
-	rerunWait := slotWait{start: e.slotNow()}
-	lease, code := acquireSlot(e.ctx, e.out, e.pool, e.location, e.request, tierName(run.number), run.tier.Slots, e.priority)
-	if lease == nil {
-		return runEnd{code: code, halt: true, farmSkips: unrunFarmSkips(len(farmSkips))}
+// The tests the farm attempt skipped for what the farm lacks run here with the rest.
+func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, rerun farmRerun, held *heldSlots) runEnd {
+	if held == nil {
+		rerunWait := slotWait{start: e.slotNow()}
+		lease, code := acquireSlot(e.ctx, e.out, e.pool, e.location, e.request, tierName(run.number), run.tier.Slots, e.priority)
+		if lease == nil {
+			return runEnd{code: code, halt: true, farmSkips: unrunFarmSkips(len(rerun.farmSkips))}
+		}
+		rerunWait.held = e.slotNow()
+		held = &heldSlots{lease: lease, wait: rerunWait}
 	}
-	defer releaseSlot(lease, e.request.root)
-	rerunWait.held = e.slotNow()
+	defer releaseSlot(held.lease, e.request.root)
 
-	printLine(e.request.stderr, line)
+	printLine(e.request.stderr, rerun.line)
 	if e.request.phase != nil {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
-	env := lease.InheritEnv(e.env)
+	env := held.lease.InheritEnv(e.env)
 	if buildsFirst(run) && !e.buildDone {
 		if result, ok := e.runBuild(run, env); !ok {
 			if result.buildFailed {
@@ -669,19 +698,19 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, line, signal stri
 			}
 			// A build that failed or was refused ran no test.
 			end := e.report(run, result, wait)
-			end.farmSkips = unrunFarmSkips(len(farmSkips))
+			end.farmSkips = unrunFarmSkips(len(rerun.farmSkips))
 			return end
 		}
 	}
 	// The listing is taken with the slots held, so files local work wrote during the farm attempt are not the rerun's.
 	before, listed, warning := e.untrackedFiles(run)
 	retried := withUncheckedWarning(e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), warning)
-	retried.rerunWait = rerunWait
-	retried.farmSkips, retried.farmSkipsRanHere = farmSkips, true
-	markRerun(&retried, line, signal, pressured)
+	retried.rerunWait = held.wait
+	retried.farmSkips, retried.farmSkipsRanHere = rerun.farmSkips, true
+	markRerun(&retried, rerun.line, rerun.signal, rerun.pressured)
 	end := e.report(run, e.checkBudget(run, retried, e.rerunInSlots(env)), wait)
 	if retried.refusal != "" {
-		end.farmSkips = unrunFarmSkips(len(farmSkips))
+		end.farmSkips = unrunFarmSkips(len(rerun.farmSkips))
 	}
 	return end
 }

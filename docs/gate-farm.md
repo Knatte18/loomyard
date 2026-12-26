@@ -657,8 +657,7 @@ A server that took a release itself still falls back to its own previous `lym` w
 
 A peer whose `lym` is another build than the sender's takes none of its runs until a release has made the two alike.
 The sender's gate runs then go to another peer or stay on its own machine, and `lym gate status` names both builds.
-The runs of a `--gate finalize` call stay there only under `beam.gate_host: local`, see What a run sends.
-Under `beam.gate_host: farm` such runs fail, bar while a deploy carries the sender's own `lym` to the peers.
+Under `beam.gate_host: farm` they fail when no peer takes them, bar while a deploy carries the sender's own `lym` to the peers.
 
 The release gate runs before the deploy installs anything, so the peers take its runs as any other call's.
 Where the installed `lym` has no signed release, or none was installed, every live peer may lack only that release.
@@ -666,13 +665,16 @@ The release gate then runs on the sender's machine,
 since its pass lets the deploy sign a release, which the listeners the deploy restarts carry to the peers.
 With no `lym` installed, the deploy runs the release gate under `--host local`, whatever the peers can take.
 
-Every other call waits for a release
-while a peer lacks only it and a production deploy installs and signs on the sender's machine,
+Every other call that waits on peers alone waits for a release:
+one placed by `--host farm` or `beam.gate_host: farm`, or of a language row this machine keeps off.
+It waits while a peer lacks only it and a production deploy installs and signs on the sender's machine,
 up to `farmcore.ReleaseWait` from when the peer's cause was set.
 Past that bound the deploy counts as stuck, and the call fails naming it.
 With no deploy installing and signing, the lack is waited out no longer than any other cause.
 A call with no local candidate, bar the release gate, then waits out the peer's update to the signed release,
 up to `farmcore.ReleaseWait` from the update's start.
+A farm-first run that may run on the sender's machine waits at most two minutes for the release and then runs there;
+a `--gate finalize` call under `auto` or `farm-first` waits that long once, over all its runs.
 
 On a farm-user machine the peer service installs a release for the operator's own `lym`
 and then shares it with the farm user's server.
@@ -793,7 +795,7 @@ and then turn the farm on with the desktop shortcut `Farm on-off`.
 A sleeping Windows host also suspends the VM, so the farm is unreachable until it wakes.
 A farm machine that is shut down when not in use needs no other handling:
 gate runs stay on the hub's machine until it answers again,
-bar those a `--gate finalize` call holds back, see What a run sends.
+bar those placed by `--host farm` or `beam.gate_host: farm`, which fail.
 
 ## What a run sends
 
@@ -812,8 +814,7 @@ before the lease is released.
 A re-run the farm cannot start, such as one a draining listener refuses,
 gives the lease up and runs on this machine in slots of its own.
 So does one that ends with no verdict on the farm.
-A call placed by `--host farm` or `beam.gate_host: farm`, a `--gate finalize` call that never falls back to this machine
-and a language row this machine keeps off never run the re-run here, so their farm time is unconfirmed.
+A call placed by `--host farm` or `beam.gate_host: farm` and a language row this machine keeps off never run the re-run here, so their farm time is unconfirmed.
 When it cannot run on this machine either, the farm time is unconfirmed:
 the package gets a notice naming both causes instead of a budget finding,
 and the run's pass is not carried to a later call.
@@ -961,9 +962,7 @@ then restore again.
 A .NET project with neither a lock file nor a successful restore result as new as its project file
 is first restored in the worktree, which also fetches a package the hub's folder lacks.
 When that restore fails, some calls are refused with the restore's errors:
-a call whose host is `farm`,
-a `--gate finalize` call that never falls back to the hub's machine,
-and a run of a language this machine is kept off.
+a call whose host is `farm` and a run of a language this machine is kept off.
 Any other call runs on the hub's machine and prints them.
 The same calls are refused when a lock or assets file of the worktree cannot be read.
 A restore that writes its result outside the project's own `obj` directory,
@@ -1008,27 +1007,36 @@ so a language `gate.farm.toolchains` names counts only when the farm listener co
 on the hub's machine.
 A call's own `--host` replaces that placement.
 
-A `--gate finalize` call with no `--host` never falls back to the hub's machine unless `beam.gate_host` is `local`.
-It places its tier runs as `beam.gate_host: farm` does.
-A farm attempt of it that ran nothing, or that the farm failed, goes to another peer,
-and the call fails with none left.
+A `--gate finalize` call with no `--host` prefers the farm under `beam.gate_host: auto` as under `farm-first`,
+and a farm that is gone never stops it.
+It waits at most two minutes in all, over every tier run, for a peer expected back,
+and then runs on the hub's machine.
+A farm attempt of it that ran nothing, or that the farm failed, goes to a connected peer within that bound,
+or else to the hub's machine.
+A rerun that the farm fails too goes to the hub's machine.
+One line of the output says that the farm is gone or takes no run, how long the call waited,
+and that the run goes to the hub's machine.
+
+A call placed by `--host farm` or `beam.gate_host: farm` waits on peers alone and fails when none can take a run.
 A run a bar keeps on the hub's machine still runs there, on a hub with the farm off or no peer too.
 So does a run that cannot be sent to any farm,
 except a .NET run whose restore failed, and a run that meets an unreadable .NET lock or assets file or Go `go.sum`.
 So do the skipped tests of a passing farm run and the tests the farm is expected to skip.
-A call placed by `--host farm` or `beam.gate_host: farm` keeps off the hub's machine the same way.
-Its rerun of a failed farm attempt goes to another peer than the one that failed it while one is up.
+The rerun of a failed farm attempt of a call placed by `--host farm` or `beam.gate_host: farm`,
+or of a finalize call that prefers the farm, goes to another peer than the one that failed it while one is up.
 A run whose lease a draining listener withdrew waits for the new listener, or goes to another peer.
 A peer that refuses runs, as after a build mismatch, is passed over, and the call's output names the peer and the cause.
 A refusal names the step no peer could take, such as `guard tier0` or `vet tier0`.
 
 A crash of a Go toolchain program on a farm machine, such as a compiler panic, judges no code.
 The run is repeated before any fixer runs, and the output names the machine and its toolchain.
-The repeat goes to another host, or to the same farm machine when the call keeps off the hub's machine and no other peer is up.
-A crash repeated on that same machine is a farm fault.
+The repeat goes to another host, or to the same farm machine when no other peer is up
+and the call keeps off the hub's machine or is a `--gate finalize` call that prefers the farm.
+A crash repeated on that same machine is a farm fault, after which such a finalize call runs on the hub's machine.
 A crash that a second farm machine repeats counts as a failed run.
 
-A run the farm gave no verdict, in its attempt and its one rerun, is a farm fault and no test failure.
+A run the farm gave no verdict, in its attempt and its one rerun, is a farm fault and no test failure,
+unless the call then runs it on the hub's machine.
 So is a run that no peer could take.
 A run of a tier with `results: junit` is the exception when its command failed on the farm
 and sent back no whole JUnit XML file: it counts as a failed run, as on the hub's machine.

@@ -522,6 +522,8 @@ type execution struct {
 	// faultedMachine is the farm machine that gave the attempt a rerun repeats no standing result, empty outside a rerun.
 	// It takes that rerun only while no other peer can.
 	faultedMachine string
+	// waitedForPeers is how long the runs of a finalize call that prefers the farm have waited for peers in all.
+	waitedForPeers time.Duration
 	// passedOver holds the refusing peers the call has named as passed over, each with the cause it named.
 	passedOver map[string]string
 	// startListener starts the hub's farm listener again once a drain has ended; nil means the default start.

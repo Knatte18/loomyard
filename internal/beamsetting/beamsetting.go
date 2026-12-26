@@ -121,7 +121,7 @@ func TriageCadenceValues() []string {
 }
 
 // The values of beam.gate_host.
-// A finalize gate call with no --host waits for a peer under every value but local, as under farm.
+// A finalize gate call with no --host places its tier runs as under farm-first when the value is auto.
 const (
 	// GateHostAuto sends a tier run to the machine expected to finish it first: this machine or a connected farm.
 	GateHostAuto = "auto"

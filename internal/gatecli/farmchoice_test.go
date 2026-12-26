@@ -375,6 +375,17 @@ func leasesThatRunNothing(gate string, keptOff ...string) placementArrange {
 	}
 }
 
+// finalizeWithItsWaitSpent arranges a finalize run whose farm is expected back.
+// The call's earlier runs waited for peers as long as the call may.
+func finalizeWithItsWaitSpent(_ *testing.T, e *execution, _ *[2]atomic.Int32) {
+	e.cfg.Farm, e.paired = gateslot.FarmConfig{Enabled: true}, true
+	e.request.gate = gateslot.FinalizeGateKey
+	e.waitedForPeers = 2 * time.Minute
+	e.farmLeaser = scriptedLeaser{farm: func() (farmView, error) {
+		return farmView{}, fmt.Errorf("the connection to the farm on septim was lost: %w", errFarmExpected)
+	}}
+}
+
 // throttleDuringAWait arranges a farm wait during which a throttle is set.
 // It sets the state directory through the environment.
 func throttleDuringAWait(t *testing.T, e *execution, requests *[2]atomic.Int32) {
@@ -574,8 +585,16 @@ func TestPlacement(t *testing.T) {
 			arrange:  leasesThatRunNothing("", "go"),
 			wantHalt: true, wantRequests: [2]int32{1, 1},
 			wantOut: []string{"the peer septim", "the peer osl46", "`lym peer keep-off --remove go`"}},
-		{name: "AnAutoPlacedFinalizeRunWhoseLeaseRanNothingIsPlacedOnTheNextPeerAndNeverHere", call: callPlaceRun, tier: 1,
+		{name: "AnAutoPlacedFinalizeRunWhoseLeaseRanNothingIsPlacedOnTheNextPeerAndThenHere", call: callPlaceRun, tier: 1,
 			arrange: leasesThatRunNothing(gateslot.FinalizeGateKey), placeOn: beamsetting.GateHostAuto,
+			wantRequests: [2]int32{1, 1}, wantCause: "after a wait of 0s for a peer: the peer septim",
+			wantLine: "tier1 runs on this machine, not the farm: the farm is gone"},
+		{name: "AFinalizeRunRunsHereOnceTheCallsEarlierRunsSpentTheWait", call: callPlaceRun, tier: 1,
+			arrange: finalizeWithItsWaitSpent, placeOn: beamsetting.GateHostAuto,
+			wantCause: "after a wait of 2m0s for a peer: the connection to the farm on septim was lost",
+			wantLine:  "tier1 runs on this machine, not the farm: the farm is gone"},
+		{name: "AFinalizeRunUnderAFarmHostWhoseLeaseRanNothingNeverRunsHere", call: callPlaceRun, tier: 1,
+			arrange: leasesThatRunNothing(gateslot.FinalizeGateKey), placeOn: beamsetting.GateHostFarm,
 			wantHalt: true, wantRequests: [2]int32{1, 1},
 			wantOut: []string{"the peer septim", "the peer osl46", "wait until `lym gate status` shows"}},
 		{name: "ARunPinnedToTheFarmWhoseLeaseRanNothingIsPlacedOnTheNextPeerAndNeverHere", call: callPlaceRun, tier: 1,
@@ -737,7 +756,7 @@ func TestPlacement(t *testing.T) {
 				}
 			case callPlaced:
 				choice := &gateslot.ChoiceRecord{Machine: tt.picked, FarmHost: "septim"}
-				got = e.placed(machineGrant{local: &gateslot.Lease{}}, peerFarm{}, choice, tt.farmUp)
+				got = e.placed(machineGrant{local: &gateslot.Lease{}}, peerFarm{}, choice, tt.farmUp, 0)
 				if got.local == nil || got.cause != tt.wantCause || got.choice != choice {
 					t.Errorf("placed() = %+v; want the local lease, cause %q and the weighing kept", got, tt.wantCause)
 				}

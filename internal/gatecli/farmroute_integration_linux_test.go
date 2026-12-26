@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -160,6 +161,10 @@ type fallbackCase struct {
 	noFarm bool
 	// keptOff keeps the run's row off this machine, so a rerun after a farm attempt goes to the farm again.
 	keptOff bool
+	// finalize makes the call a finalize call placed by auto, so a rerun after a farm attempt goes to the farm first.
+	finalize bool
+	// farmLost says the scripted farm is gone once its first run has ended.
+	farmLost bool
 	// piece returns the shell piece the tier's command runs, on this machine and on a live farm; nil runs `true`.
 	piece func(t *testing.T, rig *farmRig) string
 	// farm, when set, scripts the farm's runs, so the case runs with no farm started.
@@ -421,6 +426,20 @@ func fallbackCases() []fallbackCase {
 			wantFarmSkips: farmSkipTally{skipped: 1, unrun: 1},
 		},
 		{
+			name: "a finalize run the farm gives no verdict, in its rerun there too, runs here", finalize: true,
+			farm:     &endedLease{result: farmwire.RunResult{Refusal: "the farm's store is gone"}},
+			wantLine: "had no verdict on the farm in its rerun too, after a wait of 0s for a peer; running it once more on this machine", wantLocal: 1,
+			wantRecords:    []string{gateslot.OutcomeNoVerdict, gateslot.OutcomeNoVerdict, "passed"},
+			wantPlacements: []wantPlacement{farmed, {"farm", "running it once more on a connected peer"}, {"local", "in its rerun too"}},
+		},
+		{
+			name: "a finalize run whose farm is lost during its run runs here", finalize: true, farmLost: true,
+			farm:     &endedLease{result: farmwire.RunResult{Refusal: "the farm's store is gone"}},
+			wantLine: "is rerun on this machine, not the farm: the farm is gone or takes no run, after a wait of 0s for a peer", wantLocal: 1,
+			wantRecords:    []string{gateslot.OutcomeNoVerdict, "passed"},
+			wantPlacements: []wantPlacement{farmed, {"local", "the farm is gone or takes no run"}},
+		},
+		{
 			name: "a kept-off row whose rerun on the farm still skips a test it cannot select fails", keptOff: true,
 			farm: skipsUVOnTheFarm, wantPlacements: []wantPlacement{farmed, {"farm", "running it once more on a connected peer"}},
 			wantLine: "those tests did not run, so it fails", wantRecords: []string{"passed", "failed"}, wantToolSkipped: true,
@@ -510,6 +529,9 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if tt.farm != nil {
 		farm = scriptedLeaser{
 			farm: func() (farmView, error) {
+				if tt.farmLost && leaser.ran {
+					return farmView{}, errors.New("no farm is connected to the farm listener")
+				}
 				return farmView{machine: r.machine, queue: farmwire.QueueReport{Slots: 2}}, nil
 			},
 			request: func() (farmLease, error) { return scriptedLease{*tt.farm, r.machine}, nil },
@@ -603,6 +625,12 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 	if tt.keptOff {
 		exe.keptOff = []string{"go"}
 		farmAttempts = 2
+	}
+	if tt.finalize {
+		exe.request.gate, exe.placeOn = gateslot.FinalizeGateKey, beamsetting.GateHostAuto
+		if !tt.farmLost {
+			farmAttempts = 2
+		}
 	}
 	if tt.overBudget {
 		exe.budget = newBudgetPolicy(gateslot.Config{PackageBudgetSec: 1}, exe.request)

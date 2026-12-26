@@ -88,11 +88,12 @@
 // A language this machine is kept off weighs only its peers.
 // An upkeep call with no `--host` places its runs as `farm` does, whatever `beam.gate_host` says.
 // An upkeep tier run still runs here while no farm is up.
-// A finalize call with no `--host` never falls back to this machine while `beam.gate_host` is not local;
-// it places its tier runs as `farm` does.
-// When `--host` or `beam.gate_host` chose `farm`, for a finalize call placed as `farm`
-// and for a language this machine is kept off,
-// a farm attempt that ran nothing, gave no verdict or failed on the farm moves to another connected peer.
+// A `farm-first` run waits at most `farmcore.FarmFirstWait` for a peer expected back, and then runs here.
+// The line saying so names how long it waited and why no peer took it.
+// A finalize call with no `--host` places its runs as `farm-first` does under `auto` too.
+// Its runs share the one bound, so the whole call waits no longer for peers.
+// A farm attempt that ran nothing, gave no verdict or failed on the farm moves to another connected peer in three cases:
+// `--host` or `beam.gate_host` chose `farm`, the call is such a finalize call, or this machine is kept off the language.
 // A release gate call runs here when every live peer lacks only a release of the installed `lym`,
 // so the deploy can install and sign a newer one.
 // Another call that waits on peers alone waits for that release
@@ -120,6 +121,9 @@
 // is rerun once on local slots.
 // A call that never falls back here reruns it on a connected peer instead.
 // That is the machine that failed it only while no other peer is up.
+// So does a finalize call that `auto` or `farm-first` placed.
+// It reruns the run here when no peer takes it.
+// It reruns it once more here when that rerun is a farm fault, or passes with skipped tests that cannot be selected.
 // A rerun that ran nothing on one peer goes to the next.
 // A rerun with no farm verdict is a farm fault, except when its command failed on its own on the farm
 // and sent back no whole results file.

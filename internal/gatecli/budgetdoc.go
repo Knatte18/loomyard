@@ -18,8 +18,8 @@
 // The re-run keeps the run's args, filter and skips, and has its own tier timeout.
 // A farm run's budget re-run runs on the farm, or on this machine's own slots when the farm cannot run it.
 // When the farm cannot run it and the call never moves its runs to this machine, the farm time is unconfirmed.
-// Such a call is one placed with `--host farm` or `beam.gate_host: farm`,
-// a `finalize` call that never falls back to this machine, or one whose language row is kept off this machine.
+// A call placed with `--host farm` or `beam.gate_host: farm` is such a call.
+// So is one whose language row is kept off this machine.
 // When the re-run cannot run on this machine either,
 // the farm time is unconfirmed, with a notice naming both causes and no finding.
 // A re-run whose build fails still fails the run, with the build's exit code.

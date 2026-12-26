@@ -289,8 +289,9 @@ On a hub with a farm, choose `beam.gate_host` by the size of the solution:
   and is refused when its packages cannot be restored on the caller's machine.
 
 Set it from the prime worktree, such as `lym config beam --set gate_host=farm`.
-Under `auto` the Finalize gate also waits for the farm and never weighs the caller's machine,
-so it fails when no farm can take it; `local` keeps it on the caller's machine.
+Under `auto` the Finalize gate prefers a farm with a free slot.
+It waits up to two minutes in all for one expected back, and then runs on the caller's machine;
+`local` keeps it there from the start.
 The runs named above that stay on the caller's machine under `farm` stay there under every value.
 
 ## A timing tier
