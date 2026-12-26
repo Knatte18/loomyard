@@ -348,6 +348,8 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 // A call on `default` records nothing, since a usage record on `default` reads as none.
 // Otherwise the payload's usage windows merge into the number's machine-wide usage record.
 // That holds whichever hub the session runs in, or none, and the record's blocked-until time is kept.
+// At an unchanged reset time they raise a window's figure and never lower it.
+// A session with no answer since the usage endpoint's last reading of the account changes no window.
 // A call naming its launch then stamps the launch in the session ledger.
 // The entry holds the launch's account, hub, kind, model and last activity.
 // It also samples the account's windows and active launches when the payload holds a reading.
@@ -394,8 +396,9 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 	if err != nil {
 		return "", err
 	}
+	transcript := statusLineTranscript(call.Input)
 	if read {
-		if err := writeUsage(dir, call.Account, record); err != nil {
+		if err := writeSessionUsage(dir, call.Account, record, transcript); err != nil {
 			return "", fmt.Errorf("claudeengine: record the usage of account %s: %w", call.Account, err)
 		}
 	}
@@ -403,7 +406,7 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 	if call.Launch != "" {
 		entry := ledgerEntry{
 			Account: call.Account, Hub: call.Hub, Kind: call.Kind, Model: call.Model,
-			LastActivity: launchActivity(call.Activity, statusLineTranscript(call.Input)),
+			LastActivity: launchActivity(call.Activity, transcript),
 		}
 		if err := recordLaunch(dir, call.Launch, entry, read, now); err != nil {
 			return "", fmt.Errorf("claudeengine: record launch %s of account %s in the session ledger: %w", call.Launch, call.Account, err)

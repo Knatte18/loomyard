@@ -37,6 +37,12 @@ func TestMergeUsage(t *testing.T) {
 			record(map[string]usageWindow{"five_hour": {UsedPercentage: 40, ResetsAt: 100, ReadAt: 20}}),
 			record(map[string]usageWindow{"five_hour": {UsedPercentage: 60, ResetsAt: 100, ReadAt: 20}}),
 		},
+		{
+			"AnEndpointReadingReplacesTheSameResetWithALowerPercentage",
+			usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: 26, ResetsAt: 900, ReadAt: 15}}, EndpointReadAt: 10},
+			usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: 5, ResetsAt: 900, ReadAt: 20}}, EndpointReadAt: 20},
+			usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: 5, ResetsAt: 900, ReadAt: 20}}, EndpointReadAt: 20},
+		},
 		{"AnEarlierResetIsDropped", record(map[string]usageWindow{"five_hour": window(10, 200)}), record(map[string]usageWindow{"five_hour": window(90, 100)}), record(map[string]usageWindow{"five_hour": window(10, 200)})},
 		{
 			"AWindowOnlyOneSideHoldsIsKeptWhileItsResetIsAhead",

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,6 +99,65 @@ func forkActivity(transcriptPath string, now time.Time) time.Time {
 			newest = reading
 		}
 	}
+	return newest
+}
+
+// answeredSince reports whether the model answered the session of the transcript at transcriptPath after since.
+// An answer to one of the session's subagents counts.
+// A transcript that is not there or does not read holds no answer, and neither does an empty path.
+func answeredSince(transcriptPath string, since time.Time) bool {
+	if transcriptPath == "" {
+		return false
+	}
+	paths := []string{transcriptPath}
+	subagents := filepath.Join(strings.TrimSuffix(transcriptPath, ".jsonl"), subagentsDirName)
+	if entries, err := os.ReadDir(subagents); err == nil {
+		for _, entry := range entries {
+			if entry.Type().IsRegular() && filepath.Ext(entry.Name()) == ".jsonl" {
+				paths = append(paths, filepath.Join(subagents, entry.Name()))
+			}
+		}
+	}
+	return slices.ContainsFunc(paths, func(path string) bool {
+		return modTime(path).After(since) && newestAnswerAt(path).After(since)
+	})
+}
+
+// newestAnswerAt returns the time of the model's newest answer in the transcript at path, the zero time when it has none.
+// An assistant entry that used no input tokens is no answer:
+// Claude Code writes such an entry itself, for example for an API error.
+func newestAnswerAt(path string) time.Time {
+	f, err := os.Open(path)
+	if err != nil {
+		return time.Time{}
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return time.Time{}
+	}
+	var newest time.Time
+	readBackward(f, info.Size(), initialReadChunk, func(data []byte) bool {
+		for end := len(data); end > 0; {
+			start := bytes.LastIndexByte(data[:end], '\n') + 1
+			line := bytes.TrimSpace(data[start:end])
+			end = start - 1
+			var record claudeRecord
+			if len(line) == 0 || json.Unmarshal(line, &record) != nil ||
+				record.Type != "assistant" || record.Message == nil || record.Message.Usage == nil {
+				continue
+			}
+			usage := record.Message.Usage
+			if usage.Input+usage.CacheCreation+usage.CacheRead == 0 {
+				continue
+			}
+			if at, err := time.Parse(time.RFC3339, record.Timestamp); err == nil {
+				newest = at
+				return true
+			}
+		}
+		return false
+	})
 	return newest
 }
 

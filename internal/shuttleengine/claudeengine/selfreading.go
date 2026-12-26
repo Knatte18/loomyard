@@ -1,5 +1,5 @@
 // selfreading.go takes an account's usage reading itself, from Claude's usage endpoint with the account's own login.
-// Otherwise only a running session's status line reads an account, so one whose sessions all ended keeps an old reading.
+// The endpoint gives the account's true figure, where a session's status line repeats the figure of its last answer.
 // The endpoint and the credentials file are Claude Code internals.
 
 package claudeengine
@@ -26,8 +26,8 @@ const (
 	claudeUsageEndpoint = "https://api.anthropic.com/api/oauth/usage"
 	// usageEndpointBeta is the beta flag the endpoint requires of a request that carries an OAuth access token.
 	usageEndpointBeta = "oauth-2025-04-20"
-	// selfReadingAge is the age past which an account's reading is stale for a judgment.
-	// A running session's status line reads its account more often than that, so an account with one never reaches it.
+	// selfReadingAge is the age at which the last try of an account's own reading is stale for a judgment.
+	// It is also the least time between two requests for one account.
 	selfReadingAge = 10 * time.Minute
 	// selfReadingTimeout bounds one request to the endpoint.
 	selfReadingTimeout = 5 * time.Second
@@ -42,8 +42,8 @@ const (
 var errNoAccessToken = errors.New("the account's login holds no OAuth access token lym can read")
 
 // refreshStaleReadings takes a usage reading itself for each of accounts whose stored reading is stale.
-// A reading is stale when no window of the account's machine-wide record was read within the staleness age,
-// and no hub of the machine tried a reading of its own within that span either.
+// A reading is stale when no hub of the machine tried one of its own within the staleness age.
+// A status line's reading does not count.
 // It returns when all its requests have ended.
 // An account whose login holds no usable access token is skipped.
 // No failure is returned, and an account that gets no new reading keeps its stored record.
@@ -62,7 +62,7 @@ func (c *Claude) refreshStaleReadings(accounts []numberedAccount) {
 
 // refreshStaleReading takes account's reading itself when its record in the machine-wide directory dir is stale.
 // It records the try in that record, so no other hub sends the same request while the try is recent.
-// A record a status line or another hub refreshed in the meantime is left alone.
+// A record in which another hub recorded a try in the meantime is left alone.
 func (c *Claude) refreshStaleReading(dir string, account numberedAccount) {
 	path := usageFilePath(dir, account.id())
 	now := c.now()
@@ -108,19 +108,9 @@ func (c *Claude) refreshStaleReading(dir string, account numberedAccount) {
 }
 
 // readingStale reports whether the record's reading is stale at now:
-// none of its windows was read within the staleness age,
-// and no reading of its own was tried within it.
+// no reading of its own was tried within the staleness age.
 func (r usageRecord) readingStale(now time.Time) bool {
-	cutoff := now.Add(-selfReadingAge).Unix()
-	if r.SelfReadAt > cutoff {
-		return false
-	}
-	for _, window := range r.Windows {
-		if window.ReadAt > cutoff {
-			return false
-		}
-	}
-	return true
+	return r.SelfReadAt <= now.Add(-selfReadingAge).Unix()
 }
 
 // accountAccessToken returns the OAuth access token account's login holds on the platform goos names, at now.
@@ -207,6 +197,7 @@ func requestUsageEndpoint(url, token string) ([]byte, error) {
 }
 
 // parseUsageAnswer reads the usage windows of the usage endpoint's answer, each stamped as read at now.
+// The record it returns is marked as the endpoint's reading at now.
 // It takes `five_hour` and `seven_day`, each with its `utilization`, a percentage, and its `resets_at`, an RFC 3339 time.
 // A window's reset is rounded to the nearest second.
 // It drops a window the answer holds as null, as it holds one not yet started, and one that lacks either value.
@@ -225,7 +216,7 @@ func parseUsageAnswer(answer []byte, now time.Time) (usageRecord, error) {
 	if err := json.Unmarshal(answer, &payload); err != nil {
 		return usageRecord{}, fmt.Errorf("decode the usage endpoint's answer: %w", err)
 	}
-	record := usageRecord{Windows: map[string]usageWindow{}}
+	record := usageRecord{Windows: map[string]usageWindow{}, EndpointReadAt: now.Unix()}
 	for window, reading := range map[string]*answerWindow{fiveHourWindow: payload.FiveHour, sevenDayWindow: payload.SevenDay} {
 		if reading == nil || reading.Utilization == nil || reading.ResetsAt == nil {
 			continue

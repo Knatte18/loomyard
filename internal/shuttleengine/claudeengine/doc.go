@@ -51,8 +51,14 @@
 // The retired keys `claude.registered_accounts`, `claude.accounts` and `claude.account_pins` read as absent,
 // and a launch or an account verb migrates a machine file that holds the retired list into the registry.
 //
-// Usage readings come from Claude's account usage endpoint, a Claude Code internal,
-// with the token in the credentials file of the account's config directory, so a darwin keychain login gives none.
+// Usage readings come from the sessions' status lines and from Claude's account usage endpoint, a Claude Code internal.
+// The endpoint's figure is the account's true one:
+// at an unchanged reset time it replaces the stored figure, lower or higher, since usage can be reset early.
+// A status line repeats the figure of its session's last answer, so it only raises the stored figure.
+// It does so only when that session had an answer since the endpoint's last reading.
+// A judgment of the accounts asks the endpoint at most once per account in ten minutes, also while sessions run.
+// The request takes the token in the credentials file of the account's config directory,
+// so a darwin keychain login gives no endpoint reading.
 // Never renew a token past its expiry there: that would rotate the login under the sessions that hold it.
 //
 // # Launch environment

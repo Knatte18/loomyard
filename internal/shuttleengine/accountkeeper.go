@@ -67,6 +67,7 @@ type AccountKeeper interface {
 	// It covers every account registered on this machine, and names which of them the hub's letters map to.
 	ShowAccounts() (string, error)
 	// RecordStatusLine records, machine-wide, the usage that a status line call's payload reports for the account it names.
+	// A reading older than the engine's own reading of the account is left out.
 	// A call naming its launch also stamps the launch in the machine's session ledger and samples the account's use.
 	// It returns one short line for the status line to show.
 	RecordStatusLine(call StatusLineCall) (string, error)
@@ -227,7 +228,7 @@ type LaunchWait struct {
 	Since time.Time
 }
 
-// AccountUsage is one account, the usage its sessions last reported and the forecast of each window.
+// AccountUsage is one account, its latest stored usage and the forecast of each window.
 type AccountUsage struct {
 	// Name is the account's display name: its hub letters and its number.
 	Name string

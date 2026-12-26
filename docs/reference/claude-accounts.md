@@ -459,9 +459,13 @@ so a beam never launches its first orch on an account that refuses it.
 - A launch's status line also caches its line under `claude-accounts`.
   For half a minute after each recorded call it prints that line without running lym,
   so it records a reading at most about every half minute, and its refresh each minute still samples the account.
-- When an account's reading is stale, with none of its windows read in the last ten minutes,
-  lym takes the reading itself from Claude's account usage endpoint
-  as it weighs the account for an admission, a pick or the account views.
+- When lym weighs an account for an admission, a pick or the account views,
+  and has not tried a reading of its own in the last ten minutes,
+  it takes one from Claude's account usage endpoint, also while sessions run on the account.
+  That reading replaces the stored one at an unchanged reset time, lower or higher,
+  so an early reset of the account's usage shows at the next such reading.
+  Between two of them a status line raises the stored figure and never lowers it,
+  and a session with no answer since the last one, such as an idle session, does not change it.
   The request carries the access token in the account's `.credentials.json`.
   The usage reader renews no token, so it skips one near its expiry,
   and a darwin login, held in the keychain, gives none.

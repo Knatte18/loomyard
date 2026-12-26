@@ -38,7 +38,7 @@ func TestParseUsageAnswer_RecordedAnswers(t *testing.T) {
 	}{
 		{"five-hour-not-started.json", usageRecord{Windows: map[string]usageWindow{
 			sevenDayWindow: {UsedPercentage: 72, ResetsAt: liveSevenDayReset, ReadAt: readAt},
-		}}},
+		}, EndpointReadAt: readAt}},
 	}
 	recorded, err := filepath.Glob(filepath.Join(usageAnswersDir, "*.json"))
 	if err != nil {
@@ -123,15 +123,17 @@ func TestClaude_SelfTakenReading(t *testing.T) {
 	triedEarlier.SelfReadAt = now.Add(-5 * time.Minute).Unix()
 	triedNow := stale
 	triedNow.SelfReadAt = now.Unix()
-	fresh := usageRecord{Windows: map[string]usageWindow{fiveHourWindow: fiveHour(98, time.Minute)}}
+	// 2026-12-09T13:00:00Z, the live answer's seven-day reset of 12:59:59.747 rounded to the second.
+	sevenDay := func(percentage float64, readAgo time.Duration) usageWindow {
+		return usageWindow{UsedPercentage: percentage, ResetsAt: 1796821200, ReadAt: now.Add(-readAgo).Unix()}
+	}
+	statusLineRead := usageRecord{Windows: map[string]usageWindow{fiveHourWindow: fiveHour(98, time.Minute), sevenDayWindow: sevenDay(90, time.Minute)}}
 	// The live answer holds five_hour as null, so the stored five-hour window stays as it is.
-	taken := usageRecord{
-		Windows: map[string]usageWindow{
-			fiveHourWindow: fiveHour(98, time.Hour),
-			// 2026-12-09T13:00:00Z, the live answer's seven-day reset of 12:59:59.747 rounded to the second.
-			sevenDayWindow: {UsedPercentage: 72, ResetsAt: 1796821200, ReadAt: now.Unix()},
-		},
-		SelfReadAt: now.Unix(),
+	taken := func(fiveHourReadAgo time.Duration) usageRecord {
+		return usageRecord{
+			Windows:    map[string]usageWindow{fiveHourWindow: fiveHour(98, fiveHourReadAgo), sevenDayWindow: sevenDay(72, 0)},
+			SelfReadAt: now.Unix(), EndpointReadAt: now.Unix(),
+		}
 	}
 	reserve := func(engine *Claude) error {
 		_, err := engine.ReserveAccount("build", "opus")
@@ -153,9 +155,12 @@ func TestClaude_SelfTakenReading(t *testing.T) {
 		want         usageRecord
 		wantRequests int
 	}{
-		{name: "AReservationTakesAStaleReadingAfresh", stored: stale, tokenExpiresIn: time.Hour, judge: reserve, want: taken, wantRequests: 1},
-		{name: "AnAdmissionTakesAStaleReadingAfresh", stored: stale, tokenExpiresIn: time.Hour, judge: admit, want: taken, wantRequests: 1},
-		{name: "AFreshReadingSendsNoRequest", stored: fresh, tokenExpiresIn: time.Hour, judge: reserve, want: fresh},
+		{name: "AReservationTakesAStaleReadingAfresh", stored: stale, tokenExpiresIn: time.Hour, judge: reserve, want: taken(time.Hour), wantRequests: 1},
+		{name: "AnAdmissionTakesAStaleReadingAfresh", stored: stale, tokenExpiresIn: time.Hour, judge: admit, want: taken(time.Hour), wantRequests: 1},
+		{
+			name:   "AReadingAStatusLineJustRefreshedIsStillTakenAndFallsToTheEndpointsFigure",
+			stored: statusLineRead, tokenExpiresIn: time.Hour, judge: reserve, want: taken(time.Minute), wantRequests: 1,
+		},
 		{name: "AReadingTriedWithinTheSpanSendsNoRequest", stored: triedEarlier, tokenExpiresIn: time.Hour, judge: reserve, want: triedEarlier},
 		{name: "ATokenAboutToExpireSendsNoRequestAndMarksNoTry", stored: stale, tokenExpiresIn: 30 * time.Second, judge: reserve, want: stale},
 		{name: "ALoginWithNoTokenSendsNoRequestAndMarksNoTry", stored: stale, judge: reserve, want: stale},

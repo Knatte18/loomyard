@@ -296,9 +296,11 @@ func statuslineCmd() *cobra.Command {
 		},
 		Long: `statusline reads Claude Code's status line payload on standard input and records the
 usage windows it reports for a registered account number in this machine's usage
-record, from a worktree of any hub or from outside every hub. With --launch it also
-stamps the launch in the machine's session ledger with its account, hub, kind, model
-and last activity, and samples the account's windows and the launches active on it.
+record, from a worktree of any hub or from outside every hub. A session with no answer
+since the account's last reading from the usage endpoint records no window. With
+--launch it also stamps the launch in the machine's session ledger with its account,
+hub, kind, model and last activity, and samples the account's windows and the launches
+active on it.
 The last activity is the --activity stamp's modification time, or without one the
 newest write of the session's transcripts. With --launch it then caches the line it
 prints for a span shorter than the status line's refresh interval, and the status

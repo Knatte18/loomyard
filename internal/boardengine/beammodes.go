@@ -107,7 +107,7 @@ type AccountLogin struct {
 	EndsAt time.Time
 }
 
-// HubAccount is one account, the usage its sessions last reported and the forecast of each window.
+// HubAccount is one account, its latest stored usage and the forecast of each window.
 type HubAccount struct {
 	// BlockedUntil is when a usage limit's block of the account ends, the zero time while none blocks it.
 	BlockedUntil time.Time

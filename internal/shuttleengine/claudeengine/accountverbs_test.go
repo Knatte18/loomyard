@@ -50,6 +50,13 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 	stored := func(percentage float64, resetsIn time.Duration) usageWindow {
 		return usageWindow{UsedPercentage: percentage, ResetsAt: now.Add(resetsIn).Unix(), ReadAt: now.Unix()}
 	}
+	// endpointFigure is the window the usage endpoint gave five minutes before now.
+	endpointReadAt := now.Add(-5 * time.Minute).Unix()
+	endpointFigure := map[string]usageWindow{"seven_day": {UsedPercentage: 5, ResetsAt: now.Add(72 * time.Hour).Unix(), ReadAt: endpointReadAt}}
+	entryLine := func(ago time.Duration, inputTokens int) string {
+		return fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"usage":{"input_tokens":%d}}}`+"\n",
+			now.Add(-ago).UTC().Format(time.RFC3339), inputTokens)
+	}
 	tests := []struct {
 		name string
 		// machine is the hub's machine file of claude.yaml.
@@ -62,7 +69,12 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 		input      string
 		// blocked seeds the account's record with a block until an hour after now.
 		blocked bool
-		wantErr bool
+		// answeredAgo, when set, seeds the account's record with endpointFigure and gives the session a transcript.
+		// The transcript's last answer is that long before now, with an API error's entry after it.
+		answeredAgo time.Duration
+		// subagentAnsweredAgo, when set, gives that session a subagent whose last answer is that long before now.
+		subagentAnsweredAgo time.Duration
+		wantErr             bool
 		// wantWindows is the stored record's windows;
 		// nil means no record is written.
 		wantWindows map[string]usageWindow
@@ -112,6 +124,21 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 			input:       limits(`"five_hour":` + window(40, 2*time.Hour)),
 			wantWindows: map[string]usageWindow{"five_hour": stored(40, 2*time.Hour)}, wantLine: "Account A [1]: [5h: 40%]",
 		},
+		{
+			name: "ASessionWithNoAnswerSinceTheEndpointReadingLeavesItsLowerFigure", registered: registeredOneTwo, account: "1", answeredAgo: time.Hour,
+			input: limits(`"seven_day":` + window(26, 72*time.Hour)), wantWindows: endpointFigure, wantLine: "Account A [1]: [7d: 26%]",
+		},
+		{
+			name: "AnAnswerSinceTheEndpointReadingRaisesTheFigure", registered: registeredOneTwo, account: "1", answeredAgo: time.Minute,
+			input:       limits(`"seven_day":` + window(6, 72*time.Hour)),
+			wantWindows: map[string]usageWindow{"seven_day": stored(6, 72*time.Hour)}, wantLine: "Account A [1]: [7d: 6%]",
+		},
+		{
+			name: "ASubagentsAnswerSinceTheEndpointReadingRaisesTheFigure", registered: registeredOneTwo, account: "1",
+			answeredAgo: time.Hour, subagentAnsweredAgo: time.Minute,
+			input:       limits(`"seven_day":` + window(6, 72*time.Hour)),
+			wantWindows: map[string]usageWindow{"seven_day": stored(6, 72*time.Hour)}, wantLine: "Account A [1]: [7d: 6%]",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,7 +156,18 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 				}
 			}
 
-			line, err := engine.RecordStatusLine(shuttleengine.StatusLineCall{Account: tt.account, Input: []byte(tt.input)})
+			input := tt.input
+			if tt.answeredAgo != 0 {
+				seedUsage(t, engine, map[string]usageRecord{tt.account: {Windows: endpointFigure, EndpointReadAt: endpointReadAt}})
+				session := filepath.Join(t.TempDir(), "session")
+				writeClaudeLayer(t, session+".jsonl", entryLine(tt.answeredAgo, 100)+entryLine(30*time.Second, 0))
+				if tt.subagentAnsweredAgo != 0 {
+					writeClaudeLayer(t, filepath.Join(session, subagentsDirName, "agent-fork.jsonl"), entryLine(tt.subagentAnsweredAgo, 100))
+				}
+				input = strings.Replace(input, "{", fmt.Sprintf(`{"transcript_path":%q,`, session+".jsonl"), 1)
+			}
+
+			line, err := engine.RecordStatusLine(shuttleengine.StatusLineCall{Account: tt.account, Input: []byte(input)})
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("RecordStatusLine(%q) error = %v; want error %v", tt.account, err, tt.wantErr)
 			}

@@ -44,6 +44,9 @@ type usageRecord struct {
 	// SelfReadAt is the Unix time in seconds at which a hub last tried its own reading from the usage endpoint.
 	// It is 0 for never.
 	SelfReadAt int64 `json:"self_read_at,omitempty"`
+	// EndpointReadAt is the Unix time in seconds of the last reading the usage endpoint gave, 0 for none.
+	// A record that is itself a reading holds it only when the endpoint gave that reading.
+	EndpointReadAt int64 `json:"endpoint_read_at,omitempty"`
 }
 
 // accountFilePath returns the path of the account file in dir.
@@ -108,20 +111,26 @@ func updateAccountFile(dir string, mutate func(accountFile) (accountFile, error)
 }
 
 // mergeUsage merges the reading read into the stored record and returns the result.
-// Per window a later reset replaces the stored window, the same reset replaces it only with a higher percentage,
-// and an earlier reset is dropped.
+// Per window a later reset replaces the stored window, and an earlier reset is dropped.
+// At the same reset a reading from the usage endpoint replaces the stored window, lower or higher.
+// The provider can reset an account's usage early and leave the window's reset time as it was.
+// Any other reading replaces it at the same reset only with a higher percentage.
+// Such a reading can be old, since a session goes on reporting the figure of its last answer.
 // A same-reset reading that does not replace the stored window still moves its ReadAt to the later of the two.
 // A window only the reading holds is kept.
 // A window only stored holds is kept only while its reset lies after the reading's latest ReadAt:
 // a reading taken after that reset that lacks the window shows the account's plan no longer has it,
 // or that its next window has not started, and either way the stored figure no longer counts.
+// The result's EndpointReadAt is the later of the two.
 // Every other field of stored, its BlockedUntil among them, is always kept.
 func mergeUsage(stored, read usageRecord) usageRecord {
+	fromEndpoint := read.EndpointReadAt != 0
 	var readAt int64
 	for _, window := range read.Windows {
 		readAt = max(readAt, window.ReadAt)
 	}
 	merged := stored
+	merged.EndpointReadAt = max(stored.EndpointReadAt, read.EndpointReadAt)
 	merged.Windows = make(map[string]usageWindow, len(stored.Windows)+len(read.Windows))
 	for name, window := range stored.Windows {
 		if _, reread := read.Windows[name]; reread || window.ResetsAt > readAt {
@@ -133,7 +142,7 @@ func mergeUsage(stored, read usageRecord) usageRecord {
 		switch {
 		case !ok, window.ResetsAt > held.ResetsAt:
 			merged.Windows[name] = window
-		case window.ResetsAt == held.ResetsAt && window.UsedPercentage > held.UsedPercentage:
+		case window.ResetsAt == held.ResetsAt && (fromEndpoint || window.UsedPercentage > held.UsedPercentage):
 			merged.Windows[name] = window
 		case window.ResetsAt == held.ResetsAt && window.ReadAt > held.ReadAt:
 			held.ReadAt = window.ReadAt
@@ -146,6 +155,19 @@ func mergeUsage(stored, read usageRecord) usageRecord {
 // writeUsage merges the reading read into the usage record that dir holds for the account id names, under its lock.
 func writeUsage(dir, id string, read usageRecord) error {
 	return updateCacheRecord(usageFilePath(dir, id), func(stored usageRecord) (usageRecord, error) {
+		return mergeUsage(stored, read), nil
+	})
+}
+
+// writeSessionUsage merges read into the usage record that dir holds for the account id names, under its lock.
+// read is what a session's status line reported.
+// transcript is the path of the session's transcript, empty when it is not known.
+// A session with no known answer since the record's last usage endpoint reading leaves the record as it is.
+func writeSessionUsage(dir, id string, read usageRecord, transcript string) error {
+	return updateCacheRecord(usageFilePath(dir, id), func(stored usageRecord) (usageRecord, error) {
+		if stored.EndpointReadAt != 0 && !answeredSince(transcript, time.Unix(stored.EndpointReadAt, 0)) {
+			return stored, nil
+		}
 		return mergeUsage(stored, read), nil
 	})
 }
