@@ -4,9 +4,14 @@
 date: 2026-12-26
 commit: 3410eeaf0
 by: energy-analyzer-study, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  ideas 1, 2 and 3 are taken over (`swappable-params-lens-ca1502`).
+  Idea 1: the C# `numerics` lens asks for neighbouring parameters a caller could swap.
+  The skill lines of ideas 1 and 2 went to the scribe repository by mail.
+  Idea 3 is documentation: `docs/dotnet-hub.md` says how a repository's owner turns CA1502 on.
+  Ideas 4, 5 and 6 are turned down for now:
+  the figures do not justify the length check, and nobody needs the ranking or the duplicate search yet.
 ```
 
 Six ideas are worth taking over, and the first two are only lines in a skill or a lens.

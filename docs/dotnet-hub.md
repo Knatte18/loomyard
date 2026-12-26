@@ -196,6 +196,57 @@ Each run loads and restores the project, and the build adds to that,
 so time both on a large solution before you turn the key on.
 The worktree's files change on this machine, so the build runs here even when the tiers run on the farm.
 
+## A complexity limit in the build
+
+.NET ships a limit on a method's cyclomatic complexity, the rule
+[CA1502](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1502).
+It is off by default, and an `AnalysisMode` of `All` does not turn it on either.
+Turning it on is the choice of each repository's owner, and it takes three edits in the repository.
+
+Set the severity in `.editorconfig`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.CA1502.severity = error
+```
+
+Set the threshold in a `CodeMetricsConfig.txt` beside the `Directory.Build.props` the projects already use,
+beside each one when different projects use different ones,
+or at the repository's root when they use none:
+
+```text
+CA1502: 40
+```
+
+Hand that file to the analyzers in the `Directory.Build.props` beside it, creating one when there is none:
+
+```xml
+<ItemGroup>
+  <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt" />
+</ItemGroup>
+```
+
+MSBuild imports only the nearest `Directory.Build.props` above a project,
+so a project with a nearer one does not read the root's file unless that one imports it.
+
+- **Severity:** with `error` a violation fails `gate.build`, so a run fixes it like any other build error.
+  With `warning` the build and the gate pass and no agent is asked to act on it,
+  unless the repository treats warnings as errors.
+- **Older targets:** code analysis is on by default only for projects that target .NET 5 or later.
+  Others need `<EnableNETAnalyzers>true</EnableNETAnalyzers>`.
+- **First threshold:** take the highest value already in the repository, and lower it later.
+  To find it, first turn the analyzers on for older targets,
+  then set the severity to `warning` and a low threshold such as `CA1502: 10`,
+  and run the `gate.build` command once with `--no-incremental` added;
+  add `-p:TreatWarningsAsErrors=false` when the repository treats warnings as errors.
+  Read the highest complexity the CA1502 warnings name, then set that value and severity `error`.
+  When no warning comes, any threshold from 10 up passes.
+  The rule checks all the code, not only what a branch changed,
+  so a lower threshold fails every run on code it never touched.
+  A method breaks the rule when its complexity is greater than the threshold,
+  so the highest value is the lowest threshold the build passes with.
+  Without a threshold of your own the limit is 25.
+
 ## Gate keys
 
 The recommended keys for a .NET hub keep the whole solution to the landing gates:
@@ -222,6 +273,25 @@ and over a fix or a moved parent that changed inert files alone.
 It runs whole again after a fix or a moved parent changed any other file.
 When the hub sets `gate.inert_paths` and every file the branch changed matches them, the Finalize gate runs no tier,
 except a tier with `carry: false`, which runs whole unless the repository holds no code yet.
+
+## Where the gates run
+
+On a hub with a farm, choose `beam.gate_host` by the size of the solution:
+
+- **`auto`, the default, for a small solution**, whose tier takes seconds on the caller's own machine.
+  Each run then goes where it is expected to finish first.
+  In [a trial on a small solution](research/csharp-farm-trial.md)
+  a tier that took 2 s on the caller's machine took 14 to 41 s on the farm, after a wait for a slot of up to 218 s.
+- **`farm` for a large one**, whose runs would load the caller's machine for long.
+  A tier the farm does not take still runs on the caller's machine; `## Tiers` above names two such cases.
+  So does every run while no linked peer runs tiers for the caller's machine.
+  Any other run fails when no farm can take it,
+  and is refused when its packages cannot be restored on the caller's machine.
+
+Set it from the prime worktree, such as `lym config beam --set gate_host=farm`.
+Under `auto` the Finalize gate also waits for the farm and never weighs the caller's machine,
+so it fails when no farm can take it; `local` keeps it on the caller's machine.
+The runs named above that stay on the caller's machine under `farm` stay there under every value.
 
 ## A timing tier
 

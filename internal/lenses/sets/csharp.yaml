@@ -42,9 +42,13 @@ lenses:
     Focus on numerical stability and units: floating-point values compared with
     ==, overflow and silent loss of precision in casts and arithmetic, units
     mixed or converted inconsistently, and physical values accepted outside
-    their possible range. Defer to the repository's own rules on guards and
-    exception handling: where they forbid guards, ask for none. Report anything
-    else you notice too — emphasis, never exclusion.
+    their possible range. Look also for neighbouring parameters of the same
+    primitive type that a caller could swap, such as two double values of
+    different meaning or unit, where the swap compiles and gives a plausible
+    wrong number. Use judgement: a harmless pair such as (int x, int y) is no
+    finding. Defer to the repository's own rules on guards and exception
+    handling: where they forbid guards, ask for none. Report anything else you
+    notice too — emphasis, never exclusion.
 
 fans:
   review-code:
