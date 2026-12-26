@@ -636,6 +636,8 @@ and leaves the rest of the report as it was.
   Outcome: merge danger and the tautological-test finding (`6d3a916f4`) and the red-first bug gate (`d35c62607`) were built; the four "Adapt" candidates are still open.
 - [harness-gap-survey](harness-gap-survey.md) — what OpenHands, Aider, Codex cloud, Claude Code's multi-agent features and Vibe Kanban offer that lym lacks in ten areas, the gaps worth closing ranked with a size in code, those not worth it, and Rust as the first language to add.
   Outcome: open; a Rust row that runs on this machine landed (`lang-rust-row`), and gap 5 was acted on by `lym machine setup`, which reports what a machine lacks and installs it after the operator's yes at a terminal; Rust plans now cite code by glyph through quarry v0.8.0's rust alphabet, and a Rust `--card` scope follows them, narrowed to the crates a change reaches; the other ranked gaps and the Rust farm are still open.
+- [cherny-workflow-study](cherny-workflow-study.md) — how Claude Code's creator Boris Cherny works with it today, set against lym's code: five habits worth taking over with gain, cost and place, what lym does already, and what was turned down.
+  Outcome: open; nothing has yet acted on the study.
 - [energy-analyzer-study](energy-analyzer-study.md) — what lym and scribe could take from energy-state-analyzer, a code quality tool for coding agents: six ideas ranked with gain, cost and place, its use in C# runs, and what was turned down.
   Outcome: open; nothing has yet acted on the study.
 
