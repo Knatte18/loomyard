@@ -30,7 +30,7 @@
 //   - A board-tidy report has its removal list read from the report's `## Removals` section.
 //     A listed note is removed with `lym board remove`, its why naming the commit,
 //     only where the tidy-remove-note row gives the module the step at the note's own reading,
-//     and only while it is an unparked note and no Sketch,
+//     and only while it is an unparked note, no Sketch and no dossier,
 //     with no outsider text and no recurrence, and with the revised time the agent read.
 //     The orch is then mailed the report with each note removed and each note skipped with why.
 //     A line handed again before its mail went out is mailed with the removals and skips already made.

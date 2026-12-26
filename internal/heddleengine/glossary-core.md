@@ -18,6 +18,7 @@ Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repo
 - **card**: one unit of a plan. Never for an entry.
 - **decision record**: what a run's change must do, from Discussion or the entry. Never: log, logg.
 - **Sketch**: a decision record kept on the board as a note, for an entry discussed before it runs.
+- **dossier**: the report of a finished `groundwork` run, kept on the board as a note for the operator to judge. Never: Sketch.
 - **change description**: the title and body a run lands under. Never: summary, log.
 - **landing**: the merge of a run's task branch into its parent branch. Never: deploy, release.
 - **peer**: a machine linked with this one after both were opted in, which exchanges gate tier runs with it as their roles allow. Never: node, cluster member, mesh member.

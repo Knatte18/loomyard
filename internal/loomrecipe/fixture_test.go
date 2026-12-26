@@ -705,6 +705,7 @@ var wantDarnProducerTable = []wantProducerRow{
 	{loomshed.NameCodeBurlerFix, "BurlerFix", burlerFixType},
 	{loomshed.NameDriftRecheck, "DriftVerify", driftVerifyType},
 	{loomshed.NameDescribe, "Describe", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
+	{loomshed.NameDossierFile, "DossierFile", reflect.TypeOf(loomshed.NewDossierFile("", loomshed.DossierFileDeps{}))},
 	{loomshed.NamePRReview, "PRReview", reflect.TypeOf(&landingshed.PRReview{})},
 	{loomshed.NameFinalize, "Finalize", reflect.TypeOf(&landingshed.Finalize{})},
 }

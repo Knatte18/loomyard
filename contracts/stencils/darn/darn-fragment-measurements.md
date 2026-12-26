@@ -27,7 +27,7 @@
    run none of them, do not stop, make what the record asks without them,
    and name the ruling in the change description's design decisions.
    With no such entry or ruling, run none of them and stop.
-   Write the change description, your one output file, as a stop report in the final-summary spec's form,
+   Write the change description as a stop report in the final-summary spec's form,
    naming the measurements the entry asks for and their scope, never as gate or tier calls,
    and as the way forward `lym loom decision add` with an entry naming the calls it allows and their limits,
    then `lym loom resume`, after which the resumed writer runs them under that entry;

@@ -1,6 +1,7 @@
 // landnotice.go implements the landing notice for a run seen ahead of its Land row that lands or ends without landing:
 // one line to the nearest live orch, or for a landing line under the batched report a batched event in its place.
-// It goes when beam.land_notice read on for the run, and whatever that reads for a landed motif run or an empty landing.
+// It goes when beam.land_notice read on for the run.
+// It goes whatever that reads for a landed motif run, a run that ended as a dossier and an empty landing.
 
 package dobbyengine
 
@@ -29,7 +30,7 @@ type LandNoticeState struct {
 	// Line is the notice decided and not yet posted, posted again at each tick until a post succeeds.
 	Line string `json:"line,omitempty"`
 	// Class is the event class of the decided line, landing or hand-back.
-	// It is hand-back for a run that ended without landing, a landed motif run's Sketch line and an empty landing's line.
+	// It is hand-back for a run that ended without landing, a Sketch line, a dossier line and an empty landing's line.
 	// A memory an older binary wrote holds none: its line wakes the orch and its event records no class.
 	Class string `json:"class,omitempty"`
 	// ClearOwed is set only by a state record an older binary wrote, once it had posted the run's line.
@@ -116,6 +117,7 @@ func (d *daemon) unreadLandNoticeRuns(runs []RunView) map[string]bool {
 // rememberRuns refreshes memory from the runs listed this tick.
 // A run is remembered with the beam.land_notice reading in requests, when it has one.
 // A remembered motif run that landed owes the Sketch line, whatever its reading.
+// A remembered run that left its entry a dossier owes the dossier line, whatever its reading.
 // A remembered run whose landing changed nothing on its parent branch owes its landing line, whatever its reading.
 // That line is a hand-back.
 // Any other remembered run past its Land row that was read at least once gets its notice decided:
@@ -148,6 +150,9 @@ func rememberRuns(memory map[string]LandNoticeState, runs []RunView, requests ma
 		case run.Motif && run.Landed:
 			// A hand-back always wakes the orch, which has the Sketch to follow up.
 			note.Line, note.Class = sketchNoticeLine(run), hubevents.ClassHandBack
+		case run.Dossier && run.Landed:
+			// A hand-back always wakes the orch, since a dossier waits for the operator's judgement.
+			note.Line, note.Class = dossierNoticeLine(run), hubevents.ClassHandBack
 		case run.Landed && run.EmptyLanding:
 			// None of the run's work reached its parent, so the orch must look at what the run left.
 			note.Line, note.Class = landNoticeLine(run), hubevents.ClassHandBack
@@ -248,6 +253,12 @@ func landNoticeLine(run RunView) string {
 // It says the run's entry is now a Sketch, which runs only once it is promoted, so the orch follows it up.
 func sketchNoticeLine(run RunView) string {
 	return fmt.Sprintf("%s %s: the motif run landed and left its entry a Sketch, which runs only once promoted; lym board get %s shows it", runNoticePrefix, run.Slug, run.Slug)
+}
+
+// dossierNoticeLine returns the line the notice of a run that left its entry a dossier posts.
+// It says the operator judges the dossier, and names the verb that shows it.
+func dossierNoticeLine(run RunView) string {
+	return fmt.Sprintf("%s %s: the run ended and left its entry a dossier, which the operator judges; lym board get %s shows it", runNoticePrefix, run.Slug, run.Slug)
 }
 
 // landNoticeOutcome names how a run past its Land row ended.

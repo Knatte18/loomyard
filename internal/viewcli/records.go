@@ -45,7 +45,7 @@ func recordsOf(prime *lymcwd.Location) func(slug string) ([]hubview.RunRecord, e
 }
 
 // readRecords reads the tracked records of the run of slug from its task worktree, in the order the view lists them:
-// the decision record, the plan, the review findings, the friction notes and the change description.
+// the decision record, the plan, the review findings, the friction notes, the change description and the dossier.
 // A record a row of the run's recipe writes and that is not written yet is listed with that row and no path.
 func readRecords(prime *lymcwd.Location, slug string) ([]hubview.RunRecord, error) {
 	pair := pairOf(prime, slug)
@@ -83,6 +83,7 @@ func readRecords(prime *lymcwd.Location, slug string) ([]hubview.RunRecord, erro
 	records = append(records, markdownFiles(groupFriction, lymDir, loomengine.LoomFrictionDir(pair), "")...)
 	single(hubview.RunRecord{Group: groupDescription, Label: "summary", Row: writer(loomshed.NameDescribe)},
 		summaryparser.Path(loomengine.LandingDir(pair)))
+	single(hubview.RunRecord{Group: groupDescription, Label: "dossier"}, loomengine.DossierPath(pair))
 	return records, nil
 }
 

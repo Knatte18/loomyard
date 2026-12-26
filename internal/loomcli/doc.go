@@ -43,6 +43,8 @@
 // At the implementer row the status also shows the implementer:`running · Weave · Weaver`.
 // A finished run writes nothing when its recipe has a Finalize row, whose landing marked the entry done;
 // it writes nothing with a RaddleFile row, whose filing ended the entry or turned it into its project.
+// A darn run with `darn.dossier` on has made its entry a dossier in its Dossier-File row,
+// and no status transition after that writes on the entry.
 // A finished motif run makes its entry a Sketch, a note of the built-in type `sketch`, with its record stored.
 // The board can refuse that as an invalid write.
 // In that case the run warns, leaves the entry draft and mails its parent the refusal.

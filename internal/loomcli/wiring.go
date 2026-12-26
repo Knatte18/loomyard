@@ -897,6 +897,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// every closure reads the board, the status or the setting on a call, never at wire time.
 		RaddleWrite: raddleWriteEnv(location, loomCfg, weaverGeom.StencilsDir, weaverGeom.SpecsDir, registry, seedSlug(location.WorktreeName), settingLookup),
 		RaddleFile:  raddleFileDeps(location, seedSlug(location.WorktreeName)),
+		// DossierFile is filled for every recipe: it opens the board and the fabric on a call, never at wire time.
+		DossierFile: dossierFileDeps(location, seedSlug(location.WorktreeName)),
 		// DescriptionPath is the path of the change description.
 		DescriptionPath:  summaryparser.Path(loomengine.LandingDir(location)),
 		DescriptionTerms: func() ([]*regexp.Regexp, error) { return landingCfg.ForbiddenTerms(), nil },
@@ -1194,19 +1196,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		startRunPusher(location, shedrun.ResolveRunID(location, c.runID), start)
 	}
 	return nil
-}
-
-// startRunPusher starts the pusher of the worktree at location for the run slug through start.
-// A failed start logs one warning per episode and never fails the caller.
-// The prime's target names no slug, whatever slug is passed.
-func startRunPusher(location *lymcwd.Location, slug string, start func(runpusher.Target) (bool, error)) {
-	runpusher.RestartPusher(func() (bool, error) {
-		target, err := runpusher.TargetOf(location, slug)
-		if err != nil {
-			return false, err
-		}
-		return start(target)
-	}, location.WorktreePath())
 }
 
 // planReviewSegment is the name of the recipe segment whose rows read the arras.plan perch keys.

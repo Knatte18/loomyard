@@ -13,9 +13,14 @@
 - `feature`: a `motif` task only when it is new design whose scope needs real planning,
   or whose design needs a Discussion with the operator; otherwise a `darn` task.
   Making a task of a `feature` note is the `feature-note` row's, which `lym beam autonomy` prints.
-- `research`: a `darn` task with profile `research`, or profile `driver` for a trial against a real hub.
+- `research`: a `darn` task with profile `research` or `groundwork`, which [Profiles](#profiles) tells apart,
+  or profile `driver` for a trial against a real hub.
 - `sketch`: only its raddle task, made by promoting the Sketch with `lym board promote`,
   which splits the Sketch's decision record into tasks or a project.
+- `dossier`: never a task itself. It is the report of a finished `groundwork` run, and the operator judges it.
+  On a yes, make a new task or project whose body holds the dossier's conclusion and names the dossier's slug,
+  never the whole report, and keep the dossier until that work is done.
+  On a no, delete the dossier.
 - `user`: never a task.
 - Any other type the hub adds: a `darn` task, unless the type's description, which `lym board labels` prints, says otherwise.
 
@@ -47,6 +52,10 @@ A part that looks large raises the task's profile and stays in it.
 - `lean`: an `arras` task whose plan is plain, such as mechanical steps in known patterns, with a lighter plan review.
 - `docs`: documentation that writes no report.
 - `research`: a study, bench, spike or measurement, or the analysis of a driver's report, whose writer commits a report.
+  Its report keeps its value after the decision it serves.
+- `groundwork`: a study of whether something can and should be built, whose report answers that and no more.
+  It lands no code, and its entry becomes a dossier that holds the report.
+  When in doubt between the two, take `research`.
 - `driver`: work that runs things against a real hub, such as trials, walks and test drives,
   whose writer commits its own report of what it ran and recorded.
 

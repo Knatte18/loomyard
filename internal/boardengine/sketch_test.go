@@ -1,5 +1,5 @@
-// sketch_test.go pins the Sketch end of a Discussion-only run.
-// It covers MakeSketch's one write on a run-held task and the entries it leaves alone.
+// sketch_test.go pins the runs that end as a note: the Sketch of a Discussion-only run and the dossier of a study.
+// It covers the one write of MakeSketch and MakeDossier on a run-held task and the entries each leaves alone.
 // It also covers the migration of a task an older binary left discussed.
 
 package boardengine_test
@@ -81,6 +81,32 @@ func TestMakeSketch(t *testing.T) {
 		if got.Project != "grouping" || got.Brief != "short" || got.Body != "The body." || !slices.Equal(got.Issues, []int{3}) {
 			t.Errorf("entry project, brief, body, issues = %q, %q, %q, %v; want grouping, short, The body., [3]", got.Project, got.Brief, got.Body, got.Issues)
 		}
+
+		const report = "# Report\n\nIt can be built.\n"
+		mustUpsertEntry(t, b, map[string]any{"slug": "study", "title": "Study", "kind": "task", "labels": []string{"bug", "board"}, "recipe": "darn", "profile": "groundwork",
+			"depends_on": []string{"base"}, "brief": "short", "body": "The question."})
+		// The run's later rows still set their status, and a re-run of the filing row writes the same report.
+		for range 2 {
+			if err := b.SetRunStatus("study", boardengine.RunStatus("running", "Dossier-File")); err != nil {
+				t.Fatalf("SetRunStatus() error = %v; want nil", err)
+			}
+			if err := b.MakeDossier("study", report); err != nil {
+				t.Fatalf("MakeDossier() error = %v; want nil", err)
+			}
+		}
+		if err := b.SetRunStatus("study", boardengine.RunStatus("running", "Finalize")); err != nil {
+			t.Fatalf("SetRunStatus() error = %v; want nil", err)
+		}
+		dossier := mustGetEntry(t, b, "study")
+		if dossier.Kind != boardengine.KindNote || !slices.Equal(dossier.Labels, []string{boardengine.DossierType, "board"}) || dossier.Handle != "D1" {
+			t.Errorf("dossier kind, labels, handle = %q, %v, %q; want note, [dossier board], D1", dossier.Kind, dossier.Labels, dossier.Handle)
+		}
+		if dossier.Status != nil || dossier.Recipe != "" || dossier.Profile != "" || len(dossier.DependsOn) != 0 {
+			t.Errorf("dossier status, recipe, profile, depends_on = %v, %q, %q, %v; want none of them", dossier.Status, dossier.Recipe, dossier.Profile, dossier.DependsOn)
+		}
+		if dossier.Title != "Study" || dossier.Brief != "short" || dossier.Body != report {
+			t.Errorf("dossier title, brief, body = %q, %q, %q; want Study, short, %q", dossier.Title, dossier.Brief, dossier.Body, report)
+		}
 	})
 
 	t.Run("AbsentAndDoneEntriesStay", func(t *testing.T) {
@@ -95,6 +121,11 @@ func TestMakeSketch(t *testing.T) {
 		for _, slug := range []string{"absent", "landed", "sketched"} {
 			if err := b.MakeSketch(slug); err != nil {
 				t.Errorf("MakeSketch(%q) error = %v; want nil", slug, err)
+			}
+		}
+		for _, slug := range []string{"absent", "landed"} {
+			if err := b.MakeDossier(slug, "report"); !errors.Is(err, boardengine.ErrDossierRefused) {
+				t.Errorf("MakeDossier(%q) error = %v; want ErrDossierRefused", slug, err)
 			}
 		}
 		if got := mustGetEntry(t, b, "sketched"); !slices.Equal(got.Labels, []string{boardengine.SketchType}) || got.Kind != boardengine.KindNote {
@@ -128,18 +159,27 @@ func TestRunLock_SketchExemptionIsTheWholeNetChange(t *testing.T) {
 	t.Parallel()
 
 	running := boardengine.RunStatus("running", "Discussion-Review")
-	vocab := boardengine.Vocabulary{Types: []string{boardengine.SketchType, "bug"}}
+	vocab := boardengine.Vocabulary{Types: []string{boardengine.SketchType, boardengine.DossierType, "bug"}}
 	before := boardengine.Task{Slug: "held", Title: "Held", Body: "Body", Kind: boardengine.KindTask, Labels: []string{"bug", "board"}, Recipe: "motif", Status: &running}
 	sketch := func(edit func(*boardengine.Task)) boardengine.Task {
 		now := boardengine.Task{Slug: "held", Title: "Held", Body: "Body", Kind: boardengine.KindNote, Labels: []string{boardengine.SketchType, "board"}}
 		edit(&now)
 		return now
 	}
+	dossier := func(edit func(*boardengine.Task)) boardengine.Task {
+		return sketch(func(task *boardengine.Task) {
+			task.Labels, task.Body = []string{boardengine.DossierType, "board"}, "Report"
+			edit(task)
+		})
+	}
 	tests := []struct {
 		name    string
 		after   boardengine.Task
 		wantErr bool
 	}{
+		{"DossierWithItsReportAsTheBodyPasses", dossier(func(*boardengine.Task) {}), false},
+		{"DossierWithATitleChangeIsRefused", dossier(func(task *boardengine.Task) { task.Title = "Renamed" }), true},
+		{"DossierThatKeepsItsRunStatusIsRefused", dossier(func(task *boardengine.Task) { task.Status = &running }), true},
 		{"PlainSketchPasses", sketch(func(*boardengine.Task) {}), false},
 		{"SketchWithATitleChangeIsRefused", sketch(func(task *boardengine.Task) { task.Title = "Renamed" }), true},
 		{"SketchWithABodyChangeIsRefused", sketch(func(task *boardengine.Task) { task.Body = "Rewritten" }), true},

@@ -80,6 +80,9 @@ var InterruptPolicies = map[string]string{
 	// Every step of Raddle-File is idempotent, so a re-invocation finishes whatever a crash left.
 	NameRaddleFile: shedverbs.InterruptPolicyReinvoke,
 
+	// A re-invoked Dossier-File files the same report, which writes nothing once the entry holds it.
+	NameDossierFile: shedverbs.InterruptPolicyReinvoke,
+
 	// Each pawl row spawns no agent and is idempotent, so re-invoking an interrupted one repeats nothing.
 	pawlengine.NameBeamUp:    shedverbs.InterruptPolicyReinvoke,
 	pawlengine.NameBeamAwait: shedverbs.InterruptPolicyReinvoke,

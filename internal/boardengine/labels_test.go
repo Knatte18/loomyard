@@ -12,7 +12,7 @@ import (
 
 func TestValidateLabels(t *testing.T) {
 	tiergate.Require(t, 0)
-	vocab := Vocabulary{Types: []string{"bug", "enhancement", SketchType}, Labels: []string{"undecided", "area"}}
+	vocab := Vocabulary{Types: []string{"bug", "enhancement", SketchType, DossierType}, Labels: []string{"undecided", "area"}}
 
 	tests := []struct {
 		name string
@@ -43,6 +43,18 @@ func TestValidateLabels(t *testing.T) {
 			name:    "sketch label on a project",
 			task:    Task{Slug: "p", Kind: KindProject, Labels: []string{SketchType}},
 			wantErr: []string{`"p"`, "lym board upsert"},
+		},
+		{
+			name:    "dossier label on a task promoted from a dossier",
+			task:    Task{Slug: "t", Kind: KindTask, Recipe: "darn", Labels: []string{DossierType}},
+			prior:   &Task{Slug: "t", Kind: KindNote, Labels: []string{DossierType}},
+			wantErr: []string{`"t"`, "file a task or a project of its own"},
+		},
+		{
+			name:    "dossier promoted with its dossier label swapped for another type",
+			task:    Task{Slug: "t", Kind: KindTask, Recipe: "darn", Labels: []string{"bug"}},
+			prior:   &Task{Slug: "t", Kind: KindNote, Labels: []string{DossierType}},
+			wantErr: []string{`"t"`, "file a task or a project of its own"},
 		},
 		{
 			name:  "legacy darn task keeps taking writes that leave its label, kind and recipe alone",

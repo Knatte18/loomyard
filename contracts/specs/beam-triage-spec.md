@@ -13,7 +13,7 @@ Never take a note the line does not list.
 ## Reading the notes
 
 - Read each listed note with `lym board get <slug>` first.
-- Leave out a note that is no longer a note, carries `outsider_text`, is parked, is a Sketch,
+- Leave out a note that is no longer a note, carries `outsider_text`, is parked, is a Sketch or a dossier,
   holds a reason in `triage_skip`, or is titled `Decision for <slug>:`.
 - A note whose `depends_on` names an open note stays a note, in no group: its task would wait on work no run does.
   A note whose `depends_on` names only other open entries, such as an open task, joins a group like any other,

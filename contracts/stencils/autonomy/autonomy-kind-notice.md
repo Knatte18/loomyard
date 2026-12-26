@@ -9,6 +9,8 @@ A motif run's landing line says its entry is now a Sketch, which runs only once 
 Follow it up yourself: promote it with `lym board promote '{"slug":"<slug>"}'`, with no `depends_on`.
 Its raddle run only splits the record into tasks and reads the board as it stands, so it waits on nothing;
 the parts it files carry the waits.
+A line that says a run left its entry a dossier names a report the operator judges:
+give them its conclusion in your next report, and neither promote nor remove it without their word.
 A `[dobby action]` line about a draft names an action that waits for nothing but its release.
 The `release-draft` row of the table `lym beam autonomy` prints says who releases it.
 Where that row gives you the release, release it with the line's command once nothing in its entry holds it back.

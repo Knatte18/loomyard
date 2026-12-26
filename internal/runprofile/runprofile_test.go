@@ -71,8 +71,8 @@ func TestLoad(t *testing.T) {
 		wantRefusal  []string
 	}{
 		{
-			name:         "no file reads the template's ladder, docs, research, driver and defaults",
-			wantNames:    []string{"docs", "driver", "light", "research", "solid", "speed", "wide"},
+			name:         "no file reads the template's ladder, docs, research, groundwork, driver and defaults",
+			wantNames:    []string{"docs", "driver", "groundwork", "light", "research", "solid", "speed", "wide"},
 			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "arras": "solid", "darn": "light", "raddle": "light"},
 		},
 		{
@@ -256,10 +256,12 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 	tests := []struct {
 		profile string
 		darn    map[string]any
+		rounds  int
 	}{
-		{runprofile.DocsProfile, map[string]any{"writer": "sonnet[medium]"}},
-		{runprofile.ResearchProfile, map[string]any{"writer": "opus[medium]", "report_dir": "docs/research"}},
-		{runprofile.DriverProfile, map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"}},
+		{runprofile.DocsProfile, map[string]any{"writer": "sonnet[medium]"}, 1},
+		{runprofile.ResearchProfile, map[string]any{"writer": "opus[medium]", "report_dir": "docs/research"}, 1},
+		{runprofile.GroundworkProfile, map[string]any{"writer": "opus[medium]", "dossier": true}, 0},
+		{runprofile.DriverProfile, map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {
@@ -272,7 +274,7 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 			want := map[string]any{
 				"darn":  tt.darn,
 				"drift": map[string]any{"scope": "off"},
-				"loom":  map[string]any{"code": map[string]any{"max_bounces": 1, "hard_max_bounces": 2, "reviewer_fan": "", "reviewer_model": "opus[medium]"}},
+				"loom":  map[string]any{"code": map[string]any{"max_bounces": tt.rounds, "hard_max_bounces": tt.rounds + 1, "reviewer_fan": "", "reviewer_model": "opus[medium]"}},
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Settings(%s, darn) = %v; want %v", tt.profile, got, want)

@@ -78,6 +78,8 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		{"darn-fragment-make-change-gated", DarnFragmentMakeChangeGated, nil},
 		{"darn-fragment-measurements", DarnFragmentMeasurements, nil},
 		{"darn-fragment-docs-and-commits", DarnFragmentDocsAndCommits, nil},
+		{"darn-fragment-dossier", DarnFragmentDossier, []string{"dossier_path"}},
+		{"darn-fragment-study", DarnFragmentStudy, nil},
 		{"twill-judge-critical", TwillJudgeCritical, []string{"disposition_place", "dispute_evidence", "governing_input"}},
 		{"twill-judge-plain", TwillJudgePlain, []string{"disposition_place", "rejection_rule"}},
 		{"twill-writer-fork", TwillWriterFork, []string{"disposition_place", "explore_step", "format_step", "input_record", "last_file", "reviewed_files", "self_check_command", "self_check_step"}},

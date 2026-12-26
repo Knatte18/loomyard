@@ -20,7 +20,7 @@
 // A break outside the listed trees reaches the parent unless the trees' tests or the guard-marked scans exercise it.
 //
 // DarnTable composes the darn writer session as a one-seat seat table from a DarnInputs, the Config and a model registry.
-// The session is non-interactive and carries the change description as its one output file.
+// The session is non-interactive and carries the change description as its output file.
 // The warning comes `darn.writer_timeout_notice_min` minutes before `darn.writer_timeout_min` runs out.
 // The session is then told to hand its work over, and the run's parent gets one notice.
 // A pause or machine sleep that moves the deadline out by more than the lead has both warnings given again.
@@ -31,7 +31,9 @@
 // Where that passes the board's slug length, the task's slug is cut short,
 // and a hash of the full task slug goes before `-decisions`.
 // The note names the report and its findings that ask for a decision, and waits on the task until it lands.
-// With the key set, the writer also runs each trial program as the task's body says: by whom and from where.
+// With `darn.dossier` on, the writer commits nothing and writes its report as a second output file.
+// The run's board entry takes that report as its body, and `darn.report_dir` is not used.
+// With either key set, the writer runs each trial program as the task's body says: by whom and from where.
 // The body lifts only the standing rules it names.
 //
 // The package is told every path it reads and imports no resolver.

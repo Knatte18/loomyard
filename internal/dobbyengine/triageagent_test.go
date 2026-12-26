@@ -452,6 +452,8 @@ func TestTriageAgent(t *testing.T) {
 		feature.Slug, feature.Handle, feature.Labels = "feature-note", "R-feature", []string{"feature", "board"}
 		research := uncovered
 		research.Slug, research.Handle, research.Labels = "research-note", "R-research", []string{"research", "board"}
+		dossier := uncovered
+		dossier.Slug, dossier.Handle, dossier.Dossier = "dossier-note", "D-dossier", true
 		young := immediateNote("young")
 		young.Triage.Cadence = beamsetting.TriageCadenceBatch
 		// Past beam.triage_wait_h, and still within the beam.triage_batch_min it may wait for its run.
@@ -459,7 +461,7 @@ func TestTriageAgent(t *testing.T) {
 		waiting.Triage.Cadence, waiting.Triage.BatchMin = beamsetting.TriageCadenceBatch, 72*60
 		waiting.Created = triageMinute(0).Add(-25 * time.Hour)
 		waiting.FiledByRun, waiting.FilerInFlight = true, true
-		h.notes = []NoteView{uncovered, decision, parked, feature, research, young, waiting}
+		h.notes = []NoteView{uncovered, decision, parked, feature, research, dossier, young, waiting}
 
 		triageTick(h, triageMinute(1))
 
@@ -467,7 +469,7 @@ func TestTriageAgent(t *testing.T) {
 		if record, _ := standingRecord(t, h); len(f.payloads) != 1 || !f.payloads[0].Sweep || !slices.Equal(f.payloads[0].Notes, wantNotes) ||
 			len(h.posts) != 0 || !record.Sweep {
 			t.Fatalf("start payloads %+v, posts %+v; want one sweep start over %+v alone, a sweep record and no post: "+
-				"the decision, parked, feature, research, young covered and run-waiting notes stay out", f.payloads, h.posts, wantNotes)
+				"the decision, parked, feature, research, dossier, young covered and run-waiting notes stay out", f.payloads, h.posts, wantNotes)
 		}
 
 		writeTriageReport(h, "verdict: settled\nwhy: docs alone\nnotes:\n  docs-note: skipped\n")

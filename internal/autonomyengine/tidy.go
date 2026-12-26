@@ -162,7 +162,7 @@ func (m *Module) tidyTaken(path string) (tidyMemory, error) {
 
 // removeDone removes the note listed names, once the re-check reads it as the agent did, and returns why it skipped it.
 // The note must be open with a reading in readings, at which the tidy-remove-note row gives the module the removal.
-// As it reads now, it must be a note and no Sketch, and stand unparked.
+// As it reads now, it must be a note, no Sketch and no dossier, and stand unparked.
 // It must carry no outsider text and no recurrence, and hold the revised time the agent read.
 // The removal's why names the landed commit.
 // A refusal of the note's read or removal is a skip with the refusal.
@@ -182,7 +182,7 @@ func (m *Module) removeDone(ctx context.Context, listed removal, readings map[st
 	if err := m.deps.Verb(ctx, &got, "board", "get", listed.Slug); err != nil {
 		return "", fmt.Errorf("read the note %s again: %w", listed.Slug, err)
 	}
-	if why := skipReason(got.OK, got.Error, got.Task, listed, m.deps.IsSketch); why != "" {
+	if why := m.skipReason(got.OK, got.Error, got.Task, listed); why != "" {
 		return why, nil
 	}
 	payload, err := json.Marshal(map[string]string{
@@ -209,14 +209,16 @@ func (m *Module) removeDone(ctx context.Context, listed removal, readings map[st
 
 // skipReason returns why the re-check keeps the entry a get printed, empty when the note may go.
 // ok and refusal are the get's outcome, and entry what it printed, nil for no entry.
-func skipReason(ok bool, refusal string, entry *boardEntry, listed removal, isSketch func(kind string, labels []string) bool) string {
+func (m *Module) skipReason(ok bool, refusal string, entry *boardEntry, listed removal) string {
 	switch {
 	case !ok:
 		return "it does not read: " + refusal
 	case entry == nil:
 		return "it is no longer on the board"
-	case isSketch(entry.Kind, entry.Labels):
+	case m.deps.IsSketch(entry.Kind, entry.Labels):
 		return "it is a Sketch"
+	case m.deps.IsDossier(entry.Kind, entry.Labels):
+		return "it is a dossier"
 	case entry.Kind != kindNote:
 		return "it is no note"
 	case entry.Parked != "":

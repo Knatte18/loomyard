@@ -65,6 +65,10 @@ const DocsProfile = "docs"
 // Its writer commits the study's report under the research directory.
 const ResearchProfile = "research"
 
+// GroundworkProfile names the template's darn-only profile for a study of whether something can and should be built.
+// Its run lands no code, and its report becomes the body of the task's board entry.
+const GroundworkProfile = "groundwork"
+
 // DriverProfile names the template's darn-only profile for trials, walks and test drives against a real hub.
 // Its Sonnet writer commits a report of what it ran and recorded under the research directory.
 const DriverProfile = "driver"

@@ -189,7 +189,7 @@ Only these reach you:
   a refused start, a pass that keeps failing, landings into a beam, the board tidy's report path,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
   Put the report's removals and scope changes to the operator.
-  Follow up a motif run's Sketch line and an empty landing's line under After landing.
+  Follow up a Sketch line, a dossier line and an empty landing's line under After landing.
 - A line from the same senders opening `[dobby chase]`: a stall you left unsettled.
 - A line from the same senders opening `[dobby nudge]`: a run left its row after dobby's nudge of the agent holding it.
   It asks for nothing.
@@ -293,7 +293,7 @@ Anything else the operator asks to be sent to Slack goes to `<shortname>:SLACK` 
 
 A task run lands with no action from you.
 A successful landing reaches you only as the landing notice, sent when the task's `beam.land_notice` reads on,
-and as a motif run's Sketch line or an empty landing's line, sent whatever it reads.
+and as a Sketch line, a dossier line or an empty landing's line, sent whatever it reads.
 The landing notice wakes you at once;
 it waits for the `[dobby report]` only while your own worktree's `beam.orch_wake_batched` lists `landing`.
 When the operator says "when X lands, do Y",
@@ -306,6 +306,9 @@ A records-stop line comes besides when the prime's records side did not pull.
   Promote it to its raddle run yourself with `lym board promote` and no `depends_on`:
   a raddle task waits on nothing, and the parts its run files carry the waits.
   Leave it a Sketch only when its record says what it waits for.
+- A dossier line says a study's report is now its entry's body, and the operator judges it, at every autonomy level.
+  Read it with the command the line names, and give the operator its conclusion and largest risks in your pane.
+  Carry out their yes or no as `lym board entry-types` says for a `dossier`, and change nothing before it.
 - An empty landing's line says none of the run's work reached its parent branch
   and names where the run's records hold its change description.
   Read that description through the command the line names, and file what it reports, such as a study's findings, on the board.

@@ -1203,6 +1203,18 @@ func sketchPair(t *testing.T, result map[string]any) [2]string {
 	return pairs[0]
 }
 
+// dossierPair returns the last but one type label the labels verb printed.
+// It fails t unless that label is the built-in dossier type with a description.
+func dossierPair(t *testing.T, result map[string]any) [2]string {
+	t.Helper()
+	pairs := labelPairs(t, result, "types")
+	at := len(pairs) - 2
+	if at < 0 || pairs[at][0] != "dossier" || pairs[at][1] == "" {
+		t.Fatalf("types = %v; want the described dossier type label last but one", pairs)
+	}
+	return pairs[at]
+}
+
 // userPair returns the last type label the labels verb printed.
 // It fails t unless that label is the built-in user type with a description, which follows a board's listed types.
 func userPair(t *testing.T, result map[string]any) [2]string {
@@ -1215,14 +1227,14 @@ func userPair(t *testing.T, result map[string]any) [2]string {
 }
 
 // stepLabelsMapShapedPrintsFileOrderWithDescriptions pins that labels prints map-shaped types and labels
-// in file order with their descriptions, the listed types between the built-in sketch and user types.
+// in file order with their descriptions, the listed types between the built-in sketch and dossier types.
 func stepLabelsMapShapedPrintsFileOrderWithDescriptions(t *testing.T, f *cliFixture) {
 	cwd := f.cwd
 	content := "readme: Home.md\ndesign_prefix: proposal-\ntypes:\n  enhancement: A new capability\n  bug: Something broken\nlabels:\n  quarry: The code index\n  board: The task board\n"
 	seedHubBoardConfig(t, filepath.Dir(cwd), content)
 
 	result := runJSON(t, 0, "labels")
-	wantTypes := [][2]string{sketchPair(t, result), {"enhancement", "A new capability"}, {"bug", "Something broken"}, userPair(t, result)}
+	wantTypes := [][2]string{sketchPair(t, result), {"enhancement", "A new capability"}, {"bug", "Something broken"}, dossierPair(t, result), userPair(t, result)}
 	wantLabels := [][2]string{{"quarry", "The code index"}, {"board", "The task board"}}
 	if got := labelPairs(t, result, "types"); !slices.Equal(got, wantTypes) {
 		t.Fatalf("types = %v, want %v", got, wantTypes)
@@ -1233,14 +1245,14 @@ func stepLabelsMapShapedPrintsFileOrderWithDescriptions(t *testing.T, f *cliFixt
 }
 
 // stepLabelsListShapedPrintsNamesWithEmptyDescriptions pins that labels prints list-shaped types and labels
-// with empty descriptions, the listed types between the built-in sketch and user types.
+// with empty descriptions, the listed types between the built-in sketch and dossier types.
 func stepLabelsListShapedPrintsNamesWithEmptyDescriptions(t *testing.T, f *cliFixture) {
 	cwd := f.cwd
 	content := "readme: Home.md\ndesign_prefix: proposal-\ntypes: [bug, enhancement]\nlabels: [quarry]\n"
 	seedHubBoardConfig(t, filepath.Dir(cwd), content)
 
 	result := runJSON(t, 0, "labels")
-	wantTypes := [][2]string{sketchPair(t, result), {"bug", ""}, {"enhancement", ""}, userPair(t, result)}
+	wantTypes := [][2]string{sketchPair(t, result), {"bug", ""}, {"enhancement", ""}, dossierPair(t, result), userPair(t, result)}
 	wantLabels := [][2]string{{"quarry", ""}}
 	if got := labelPairs(t, result, "types"); !slices.Equal(got, wantTypes) {
 		t.Fatalf("types = %v, want %v", got, wantTypes)
@@ -1266,7 +1278,7 @@ func stepProfiles(t *testing.T, f *cliFixture) {
 			t.Errorf("profile %q has no settings; got %v", name, profile)
 		}
 	}
-	if want := []string{"docs", "driver", "light", "research", "solid", "speed", "wide"}; !slices.Equal(names, want) {
+	if want := []string{"docs", "driver", "groundwork", "light", "research", "solid", "speed", "wide"}; !slices.Equal(names, want) {
 		t.Errorf("profile names = %v, want %v", names, want)
 	}
 	if want := map[string]any{"tapestry": "solid", "motif": "solid", "arras": "solid", "darn": "light", "raddle": "light"}; !reflect.DeepEqual(result["defaults"], want) {
@@ -1311,7 +1323,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		{name: "a non-object value", payload: `{"slug":"bad","run_settings":3}`, wantErr: []string{"run_settings"}},
 		{name: "an unknown module", payload: `{"slug":"bad","run_settings":{"bogus":{"x":1}}}`, wantErr: []string{"bogus"}},
 		{name: "a profile that is not a string", payload: `{"slug":"bad","profile":3}`, wantErr: []string{"profile must be a string"}},
-		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, driver, light, research, solid, speed, wide", "lym config profiles --set heavy="}},
+		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, driver, groundwork, light, research, solid, speed, wide", "lym config profiles --set heavy="}},
 	}
 	for _, tt := range refusals {
 		t.Run("refuses "+tt.name, func(t *testing.T) {
@@ -1337,7 +1349,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		t.Run(tt.name+" refuses an unknown profile", func(t *testing.T) {
 			result := runJSON(t, 1, tt.verb, tt.payload)
 			message, _ := result["error"].(string)
-			for _, want := range []string{`"heavy"`, "known: docs, driver, light, research, solid, speed, wide"} {
+			for _, want := range []string{`"heavy"`, "known: docs, driver, groundwork, light, research, solid, speed, wide"} {
 				if !strings.Contains(message, want) {
 					t.Errorf("error %q lacks %q", message, want)
 				}

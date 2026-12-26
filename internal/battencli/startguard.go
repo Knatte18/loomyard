@@ -62,8 +62,9 @@ type startGuard struct {
 	// any other error is a failed probe, and nil means an entry of another recipe.
 	// A nil Raddle checks nothing.
 	Raddle func() error
-	// StoredRecord judges the start of an entry whose recipe builds only from a stored decision record.
-	// It returns a startRefusal when the entry holds none;
+	// StoredRecord judges the start of a dossier, which never runs.
+	// It also judges the start of an entry whose recipe builds only from a stored decision record.
+	// It returns a startRefusal for a dossier and for an entry of such a recipe that holds no record;
 	// any other error is a failed probe, and nil means an entry that holds one or whose recipe writes its own.
 	// A nil StoredRecord checks nothing.
 	StoredRecord func() error
@@ -237,7 +238,7 @@ func entryRecordStored(boardDir string, entry boardengine.Task) (bool, error) {
 }
 
 // readStoredRecordStartRefusal reads the slug's board entry and judges its start.
-// Only an entry whose recipe builds solely from a stored decision record is refused.
+// Only a dossier, and an entry whose recipe builds solely from a stored decision record, are refused.
 // An absent entry passes.
 // An entry whose recipe no task worktree runs passes too, and is refused later, when its child is seeded.
 func readStoredRecordStartRefusal(location *lymcwd.Location, slug string) error {
@@ -251,6 +252,9 @@ func readStoredRecordStartRefusal(location *lymcwd.Location, slug string) error 
 		return nil
 	}
 	entry := tasks[index]
+	if boardengine.IsDossier(entry.Kind, entry.Labels) {
+		return startRefusal{fmt.Sprintf("%s is a dossier, which never runs; way forward: file a task or a project of its own with `lym board upsert`, whose body holds the dossier's conclusion and names the dossier", slug)}
+	}
 	board, err := boardengine.OpenHub(location.HubPath)
 	if err != nil {
 		return err
@@ -327,6 +331,7 @@ func raddleStartRefusal(entry boardengine.Task, recordStored bool, store boarden
 // It also refuses when the entry's slug collides with the raddle store.
 // A run or step with no status file also checks recipes that build only from a stored decision record.
 // It refuses an entry of such a recipe that holds none, naming the re-run as tapestry.
+// It refuses a dossier too, which never runs.
 // A run or step with no status file refuses on a leftover task worktree, records worktree or local records branch.
 // found and status describe the run's status file.
 // taskWorktreePresent reports whether the task worktree is there, which only a status at Worktree-Create reads.

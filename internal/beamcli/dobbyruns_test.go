@@ -66,13 +66,13 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 	writeTextFile(t, finalizedChild, `{"state":"paused","current_producer":"Finalize","history":[{"producer":"Finalize","outcome":"done","output":"","at":"2026-10-31T10:00:00Z"}]}`)
 
 	// "ahead", "unreadable", "cancelling" and "paused" stay open on the board.
-	// "landed" is done,
+	// "landed" is done, "unreadable" is a dossier,
 	// and the others are gone from it.
 	// "ahead" carries a plan-ahead mark and has no dependency.
 	board := `{"version":1,"entries":[` +
 		`{"id":1,"slug":"ahead","title":"Ahead","kind":"task","labels":["bug"],"ahead_of":["z"]},` +
 		`{"id":2,"slug":"landed","title":"Landed","kind":"task","labels":["bug"],"status":"done"},` +
-		`{"id":3,"slug":"unreadable","title":"Unreadable","kind":"task","labels":["bug"]},` +
+		`{"id":3,"slug":"unreadable","title":"Unreadable","kind":"note","labels":["dossier"]},` +
 		`{"id":4,"slug":"cancelling","title":"Cancelling","kind":"task","labels":["bug"]},` +
 		`{"id":5,"slug":"paused","title":"Paused","kind":"task","labels":["bug"]}]}`
 	writeTextFile(t, filepath.Join(h.BoardDir(), "board.json"), board)
@@ -113,7 +113,7 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 			emptyLanding            bool
 			entryEnded, pairPresent bool
 			cancelMarker            bool
-			motif                   bool
+			motif, dossier          bool
 			aheadMarked, depPending bool
 		}
 		type judged struct {
@@ -138,13 +138,13 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 			"cancelling": {pairPresent: true, cancelMarker: true},
 			"landed":     {pastLand: true, landed: true, commit: "abc123", emptyLanding: true, entryEnded: true, motif: true},
 			"unlanded":   {pastLand: true, entryEnded: true, pairPresent: true},
-			"unreadable": {pastLand: true, landed: true},
+			"unreadable": {pastLand: true, landed: true, dossier: true},
 			"pairless":   {pastLand: true, entryEnded: true},
 		}
 		gotLandings := map[string]landing{}
 		for slug := range wantLandings {
 			view := bySlug[slug]
-			gotLandings[slug] = landing{view.PastLand, view.Landed, view.LandingCommit, view.EmptyLanding, view.EntryEnded, view.PairPresent, view.CancelMarker, view.Motif, view.AheadMarked, view.DependencyPending}
+			gotLandings[slug] = landing{view.PastLand, view.Landed, view.LandingCommit, view.EmptyLanding, view.EntryEnded, view.PairPresent, view.CancelMarker, view.Motif, view.Dossier, view.AheadMarked, view.DependencyPending}
 		}
 		if !reflect.DeepEqual(gotLandings, wantLandings) {
 			t.Errorf("DobbyRuns() land readings = %+v; want %+v", gotLandings, wantLandings)

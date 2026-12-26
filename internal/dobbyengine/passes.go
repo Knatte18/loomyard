@@ -142,6 +142,8 @@ type RunView struct {
 	ChangeDescription string
 	// Motif reports whether the run's child ran the motif recipe, whose landing leaves its entry a Sketch.
 	Motif bool
+	// Dossier reports whether the run's board entry is a dossier, the note a study run leaves in place of a landing.
+	Dossier bool
 	// ReachedParent reports whether the run's work already reached its parent branch.
 	// Then only its Land and Worktree-Teardown rows are left.
 	// It is read for a paused run only.

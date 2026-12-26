@@ -140,6 +140,7 @@
 // Each entry but an action carries labels, validated against the types and labels maps in board.yaml.
 // A note carries exactly one type label, and a task carries one or more.
 // The sketch type label (SketchType) is built in, since lym itself writes it.
+// So is the dossier type label (DossierType).
 // So is the user type label (UserType), handle letter U, of an operator step: one step only the operator can take.
 // An operator step never runs and stays a note, so a write that makes it a task or a project is refused.
 // Unlike a dependency on any other note, one on an operator step is met once it is closed done.
@@ -361,7 +362,7 @@
 // ClaimRunStart is how a start takes its entry: it leaves a draft task alone, so a draft set before the claim stands.
 // The discussed flag is no scope either, and only StoreDecisionRecord writes it.
 // The plan-ahead mark, ahead_of, is no scope, as run_settings and profile are not.
-// MakeSketch's change, ending a Discussion-only run, passes.
+// MakeSketch's change, ending a Discussion-only run, passes, and so does MakeDossier's, which replaces the body too.
 // Prune passes, since a held entry's dependency on a done entry that the same write removes is not a change.
 // The refusal of a scope change is a *RunLockedError that matches ErrRunLocked through errors.Is.
 // An abandoned run is ended with `lym batten cancel <slug>` from the prime.
@@ -622,6 +623,18 @@
 // The sketch label is refused on a task whose recipe is not `raddle`, or on a project.
 // That refusal applies only to a write that adds the label, makes the entry a task or project, or changes its recipe.
 // The Bolt replayer never runs the promotion rule.
+//
+// # Dossier
+//
+// An entry whose run studied whether something can and should be built ends as a dossier.
+// A dossier is a note of the built-in type `dossier`, handle letter D, whose body is the study's whole report.
+// Board.MakeDossier makes an entry a dossier in one write, dropping its run and recipe fields.
+// It refuses an absent or done entry, so its caller never takes a report for stored that is not.
+// A dossier never runs and takes no run status, and a write that makes it a task or a project is refused.
+// The work it leads to is an entry of its own, whose body holds the conclusion and names the dossier.
+// The dossier stays on the board until that work is done, and one answered with a no is removed.
+// An entry that depends on a dossier waits until the dossier is off the board.
+// Closing it done ends the wait only once a prune removes the entry.
 //
 // # Raddle store
 //

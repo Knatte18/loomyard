@@ -31,6 +31,7 @@ func newSpecInputs(t *testing.T) DarnInputs {
 		WorktreeRoot:    t.TempDir(),
 		Slug:            "fix-the-thing",
 		DescriptionPath: filepath.Join(t.TempDir(), "description.md"),
+		DossierPath:     dossierPath,
 
 		DecisionRecordPath: filepath.Join(t.TempDir(), "decision-record.md"),
 		StopMarkerPath:     filepath.Join(t.TempDir(), "stop-marker"),
@@ -108,6 +109,12 @@ const (
 	step4Marker = "## Step 4"
 )
 
+// The file a dossier run's report goes to, and a line of the study rules that both report passages carry.
+const (
+	dossierPath = "/pair/_lym/landing/dossier.md"
+	studyRule   = "The task's body says who runs each trial program it asks for"
+)
+
 // Two task slugs at the board's slug length that differ only past the cut for the follow-up note's slug.
 // That cut ends in a hyphen.
 // The note slug of the first follows them.
@@ -127,7 +134,9 @@ func TestDarnSpec(t *testing.T) {
 		configure func(in *DarnInputs)
 		// reportDir is the Config's darn.report_dir for the row;
 		// empty asks for no report file.
-		reportDir    string
+		reportDir string
+		// dossier is the Config's darn.dossier for the row.
+		dossier      bool
 		parentName   string
 		wantInPrompt func(in DarnInputs) []string
 		// wantAfterStep4 lists values the prompt must carry after the Step 4 heading.
@@ -143,7 +152,7 @@ func TestDarnSpec(t *testing.T) {
 			wantInPrompt: func(in DarnInputs) []string {
 				return []string{"fix-the-thing", in.DescriptionPath, filepath.ToSlash(in.SpecsDir), in.DecisionRecordPath, in.StopMarkerPath, in.ConditionStopMarkerPath, `model: "haiku"`, ungatedTestStep, ungatedSubagentGate, measureNoSubagent, measureNoParentWayForward}
 			},
-			wantNotInPrompt: []string{gatedNoGateStep, reportPath, measureCall, sealedExpectationHeading, bugEntryHeading},
+			wantNotInPrompt: []string{gatedNoGateStep, reportPath, dossierPath, studyRule, measureCall, sealedExpectationHeading, bugEntryHeading},
 			wantNone:        1,
 			wantNoParent:    true,
 		},
@@ -164,9 +173,20 @@ func TestDarnSpec(t *testing.T) {
 			configure:      func(in *DarnInputs) {},
 			reportDir:      reportDir,
 			wantInPrompt:   func(in DarnInputs) []string { return nil },
-			wantAfterStep4: []string{reportPath, reportIndex, "`fix-the-thing-decisions`"},
+			wantAfterStep4: []string{reportPath, reportIndex, "`fix-the-thing-decisions`", studyRule},
 			wantNone:       1,
 			wantNoParent:   true,
+		},
+		{
+			name:            "a dossier run has the writer write its report to the dossier's file, whatever the report directory",
+			configure:       func(in *DarnInputs) {},
+			reportDir:       reportDir,
+			dossier:         true,
+			wantInPrompt:    func(in DarnInputs) []string { return nil },
+			wantAfterStep4:  []string{dossierPath, studyRule},
+			wantNotInPrompt: []string{reportPath, "`fix-the-thing-decisions`"},
+			wantNone:        1,
+			wantNoParent:    true,
 		},
 		{
 			name:           "a slug at the board's limit has its follow-up note slug cut to fit and hashed, with no doubled hyphen",
@@ -249,7 +269,7 @@ func TestDarnSpec(t *testing.T) {
 			tt.configure(&in)
 			reg := newTestRegistry(t)
 			cfg := cfg
-			cfg.ReportDir = tt.reportDir
+			cfg.ReportDir, cfg.Dossier = tt.reportDir, tt.dossier
 			table, err := DarnTable(in, cfg, reg)
 			if err != nil {
 				t.Fatalf("DarnTable() = _, %v; want nil error", err)
@@ -276,8 +296,12 @@ func TestDarnSpec(t *testing.T) {
 			if len(lead.Requires) != 0 {
 				t.Errorf("lead Requires = %v; want none, a lone seat declares nothing", lead.Requires)
 			}
-			if want := []string{in.DescriptionPath}; !slices.Equal(lead.Outputs, want) {
-				t.Errorf("lead outputs = %v; want the description alone %v", lead.Outputs, want)
+			wantOutputs := []string{in.DescriptionPath}
+			if tt.dossier {
+				wantOutputs = append(wantOutputs, dossierPath)
+			}
+			if !slices.Equal(lead.Outputs, wantOutputs) {
+				t.Errorf("lead outputs = %v; want %v", lead.Outputs, wantOutputs)
 			}
 			if lead.ConfigRole != agentconfig.RoleDarn {
 				t.Errorf("lead config role = %q; want %q", lead.ConfigRole, agentconfig.RoleDarn)

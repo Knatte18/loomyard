@@ -446,6 +446,16 @@ func raddleFileDeps(dir string) loomshed.RaddleFileDeps {
 	}
 }
 
+// dossierFileDeps returns the Dossier-File row's deps.
+// The report's path is absolute under dir, and every seam is a no-op or an empty answer.
+func dossierFileDeps(dir string) loomshed.DossierFileDeps {
+	return loomshed.DossierFileDeps{
+		ReportPath:   filepath.Join(dir, "dossier.md"),
+		ChangedPaths: func() ([]string, error) { return nil, nil },
+		MakeDossier:  func(string) error { return nil },
+	}
+}
+
 // FullEnv returns a `shedrecipe.Env` with every path field an absolute path under one `t.TempDir()`.
 // Every seam any registered engine requires is filled.
 // A seam added to the registry's requirements must be filled here, and the nil-seam check fails on any left empty.
@@ -709,6 +719,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		},
 		RaddleWrite: raddleWriteEnv(dir),
 		RaddleFile:  raddleFileDeps(dir),
+		DossierFile: dossierFileDeps(dir),
 		Harden:      hardenCampaign(dir),
 
 		Drift:     driftDeps(mustMkdir(t, filepath.Join(dir, "drift"))),

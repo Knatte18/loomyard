@@ -4,6 +4,7 @@
 package battencli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -790,7 +791,9 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 		// recordFile writes the slug's decision record file into the board directory.
 		recordFile  bool
 		wantRefusal bool
-		wantErr     bool
+		// wantText is the refusal's text when it is not the missing stored record's.
+		wantText string
+		wantErr  bool
 	}{
 		{name: "AArrasEntryWithNoStoredRecordIsRefused", board: entryOf(slug, shedrun.RecipeArras, false), wantRefusal: true},
 		{name: "AFlaggedArrasEntryWithNoRecordFileIsRefused", board: entryOf(slug, shedrun.RecipeArras, true), wantRefusal: true},
@@ -801,6 +804,13 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 		{name: "ASlugTheBoardLacksPasses", board: entryOf("other-slug", shedrun.RecipeArras, false)},
 		{name: "ARecipeNoTaskWorktreeRunsIsLeftToTheChildSeed", board: entryOf(slug, "no-such-recipe", false)},
 		{name: "ABoardThatDoesNotReadIsAnError", board: "{not json", rawBoard: true, wantErr: true},
+		{
+			name:        "ADossierIsRefused",
+			board:       fmt.Sprintf(`{"id":0,"slug":%q,"title":"J","kind":"note","labels":["dossier"]}`, slug),
+			wantRefusal: true,
+			wantText: "some-slug is a dossier, which never runs; way forward: file a task or a project of its own with `lym board upsert`, " +
+				"whose body holds the dossier's conclusion and names the dossier",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -823,8 +833,9 @@ func TestReadStoredRecordStartRefusal(t *testing.T) {
 			var refused startRefusal
 			switch {
 			case tt.wantRefusal:
-				if !errors.As(err, &refused) || err.Error() != refusal {
-					t.Errorf("readStoredRecordStartRefusal() = %v; want the start refusal %q", err, refusal)
+				want := cmp.Or(tt.wantText, refusal)
+				if !errors.As(err, &refused) || err.Error() != want {
+					t.Errorf("readStoredRecordStartRefusal() = %v; want the start refusal %q", err, want)
 				}
 			case tt.wantErr:
 				if err == nil || errors.As(err, &refused) {

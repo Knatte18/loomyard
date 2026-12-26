@@ -91,6 +91,18 @@ var DarnFragmentDocsAndCommits []byte
 //go:embed darn/darn-fragment-report.md
 var DarnFragmentReport []byte
 
+// DarnFragmentDossier is the darn writer prompt's passage that has the writer write the report its board entry ends as.
+// It is rendered only for a run whose darn.yaml turns the dossier on.
+//
+//go:embed darn/darn-fragment-dossier.md
+var DarnFragmentDossier []byte
+
+// DarnFragmentStudy is the darn writer prompt's passage on how to run a study.
+// It is rendered only for a run that writes a report, after the passage that says where the report goes.
+//
+//go:embed darn/darn-fragment-study.md
+var DarnFragmentStudy []byte
+
 // DarnFragmentSealedExpectation is the darn writer prompt's passage on the sealed drift expectation.
 // It is rendered only for a run that sealed one before the writer starts.
 //
@@ -1256,6 +1268,8 @@ var entries = []registryEntry{
 	{"darn-fragment-measurements", &DarnFragmentMeasurements},
 	{"darn-fragment-docs-and-commits", &DarnFragmentDocsAndCommits},
 	{"darn-fragment-report", &DarnFragmentReport},
+	{"darn-fragment-dossier", &DarnFragmentDossier},
+	{"darn-fragment-study", &DarnFragmentStudy},
 	{"darn-fragment-sealed-expectation", &DarnFragmentSealedExpectation},
 	{"darn-fragment-bug-entry", &DarnFragmentBugEntry},
 	{"operatoragent-template-start", &OperatoragentTemplateStart},

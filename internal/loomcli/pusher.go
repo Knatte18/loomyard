@@ -143,6 +143,19 @@ When it leaves a push unpushed it prints why, and logs it.`,
 	return cmd
 }
 
+// startRunPusher starts the pusher of the worktree at location for the run slug through start.
+// A failed start logs one warning per episode and never fails the caller.
+// The prime's target names no slug, whatever slug is passed.
+func startRunPusher(location *lymcwd.Location, slug string, start func(runpusher.Target) (bool, error)) {
+	runpusher.RestartPusher(func() (bool, error) {
+		target, err := runpusher.TargetOf(location, slug)
+		if err != nil {
+			return false, err
+		}
+		return start(target)
+	}, location.WorktreePath())
+}
+
 // exemptPusherFromPauseGate lets a pusher of kind pass the pause gate when it may, and returns the restore.
 // A hibernate's pause of the hub holds no such pusher either.
 func exemptPusherFromPauseGate(kind runpusher.TargetKind) (restore func()) {

@@ -214,6 +214,7 @@ func checkRunDrafts(loaded, after []Task, runUnfinished func(slug string) bool) 
 // A held entry whose net change turns it into a Sketch, as the vocabulary's type labels judge it, passes.
 // It passes only when its status is cleared and it makes no other scope change.
 // That change ends its Discussion-only run; a title, body or other scope change alongside it is refused.
+// A net change that turns a held entry into a dossier passes on the same terms, with its body free to change.
 // A beam project whose run holds nothing is refused only when it is absent from after.
 // It is refused with a BeamRunLockedError also when its project, kind, recipe or beam differs.
 // Its body change is refused with a ProjectRecordLockedError once ProjectRecordHeld accepts it;
@@ -239,7 +240,7 @@ func checkRunLocks(loaded, after []Task, vocab Vocabulary, correctsBody bool, ow
 		}
 		now, kept := afterBySlug[before.Slug]
 		if RunHolds(before) {
-			if kept && endsAsSketch(before, now, vocab, removedDone) {
+			if kept && (endsAsSketch(before, now, vocab, removedDone) || endsAsDossier(before, now, vocab, removedDone)) {
 				continue
 			}
 			if !kept || scopeChanged(before, now, removedDone) {

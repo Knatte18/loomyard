@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -75,10 +76,16 @@ func TestDarnPerch_SharesLoomsPerchBarTheAnswerKey(t *testing.T) {
 
 func TestNewDarn_Routing(t *testing.T) {
 	tiergate.Require(t, 0)
-	build := func(t *testing.T, reviewBudget int) map[string]shedengine.ProducerDef {
+	build := func(t *testing.T, reviewBudget int, dossier bool) map[string]shedengine.ProducerDef {
 		t.Helper()
 		env, paths := testEnv(t)
 		setCodeBudget(&env, reviewBudget)
+		env.Setting = func(module, key string) (any, error) {
+			if module == "darn" && key == "dossier" {
+				return dossier, nil
+			}
+			return envkit.TemplateSetting(module, key)
+		}
 		shed, err := New(shedrun.RecipeDarn, env, paths)
 		if err != nil {
 			t.Fatalf("New() error = %v; want nil", err)
@@ -91,7 +98,7 @@ func TestNewDarn_Routing(t *testing.T) {
 	}
 
 	t.Run("Drift-Baseline follows Preflight and Drift-Await follows it, Drift-Expect follows Drift-Await, Darn-Write follows Drift-Expect, Drift-Verify and the perch follow Darn-Write, and Finalize declares no reroute", func(t *testing.T) {
-		rows := build(t, 4)
+		rows := build(t, 4, false)
 		if preflight := rows[loomshed.NamePreflight]; preflight.OnDone != loomshed.NameRecordWrite {
 			t.Errorf("Preflight OnDone = %q; want %q", preflight.OnDone, loomshed.NameRecordWrite)
 		}
@@ -122,8 +129,22 @@ func TestNewDarn_Routing(t *testing.T) {
 			t.Errorf("Drift-Recheck OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", recheck.OnDone, recheck.OnStuck, recheck.Segment, loomshed.NameDescribe)
 		}
 		describe := rows[loomshed.NameDescribe]
-		if describe.OnDone != loomshed.NamePRReview || describe.OnStuck != "" {
-			t.Errorf("Describe OnDone/OnStuck = %q/%q; want %q/empty", describe.OnDone, describe.OnStuck, loomshed.NamePRReview)
+		if describe.OnDone != loomshed.NameDossierFile || describe.OnStuck != "" {
+			t.Errorf("Describe OnDone/OnStuck = %q/%q; want %q/empty", describe.OnDone, describe.OnStuck, loomshed.NameDossierFile)
+		}
+		if dossier := rows[loomshed.NameDossierFile]; dossier.OnDone != loomshed.NamePRReview || dossier.OnStuck != "" || dossier.Segment != "" {
+			t.Errorf("Dossier-File OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", dossier.OnDone, dossier.OnStuck, dossier.Segment, loomshed.NamePRReview)
+		}
+		for _, dossier := range []bool{false, true} {
+			gated := build(t, 4, dossier)
+			for name, want := range map[string]bool{loomshed.NameDossierFile: dossier, loomshed.NamePRReview: !dossier, loomshed.NameFinalize: !dossier} {
+				if gated[name].EntryGate == nil {
+					t.Fatalf("%s EntryGate = nil; want a gate on darn.dossier", name)
+				}
+				if holds, _, err := gated[name].EntryGate(); err != nil || holds != want {
+					t.Errorf("%s EntryGate() with darn.dossier %v = %v, %v; want %v, nil", name, dossier, holds, err, want)
+				}
+			}
 		}
 		if describe.EntryGate == nil {
 			t.Fatal("Describe EntryGate = nil; want a gate on the Code-Review budget")
@@ -131,8 +152,8 @@ func TestNewDarn_Routing(t *testing.T) {
 		if holds, _, err := describe.EntryGate(); err != nil || !holds {
 			t.Errorf("Describe EntryGate() with a review budget of 4 = %v, %v; want true, nil", holds, err)
 		}
-		if prReview := rows[loomshed.NamePRReview]; prReview.OnDone != loomshed.NameFinalize || prReview.OnStuck != "" || prReview.Segment != "" || prReview.EntryGate != nil {
-			t.Errorf("PR-Review OnDone/OnStuck/Segment/EntryGate set = %q/%q/%q/%v; want %q/empty/empty/false", prReview.OnDone, prReview.OnStuck, prReview.Segment, prReview.EntryGate != nil, loomshed.NameFinalize)
+		if prReview := rows[loomshed.NamePRReview]; prReview.OnDone != loomshed.NameFinalize || prReview.OnStuck != "" || prReview.Segment != "" {
+			t.Errorf("PR-Review OnDone/OnStuck/Segment = %q/%q/%q; want %q/empty/empty", prReview.OnDone, prReview.OnStuck, prReview.Segment, loomshed.NameFinalize)
 		}
 		if finalize := rows[loomshed.NameFinalize]; finalize.OnReroute != "" || finalize.OnDone != "" || finalize.OnStuck != "" {
 			t.Errorf("Finalize OnDone/OnStuck/OnReroute = %q/%q/%q; want all empty, so its Done ends the run", finalize.OnDone, finalize.OnStuck, finalize.OnReroute)
@@ -146,7 +167,7 @@ func TestNewDarn_Routing(t *testing.T) {
 	})
 
 	t.Run("on_done from Record-Write walks Drift-Baseline, Drift-Await, Drift-Expect and Darn-Write, the route a goto back to Record-Write takes", func(t *testing.T) {
-		rows := build(t, 4)
+		rows := build(t, 4, false)
 		row := loomshed.NameRecordWrite
 		for _, want := range []string{loomshed.NameDriftBaseline, loomshed.NameDriftAwait, loomshed.NameDriftExpect, loomshed.NameDarnWrite} {
 			row = rows[row].OnDone
@@ -165,7 +186,7 @@ func TestNewDarn_Routing(t *testing.T) {
 	})
 
 	t.Run("a review budget of 0 keeps every edge and gates Describe off", func(t *testing.T) {
-		rows := build(t, 0)
+		rows := build(t, 0, false)
 		if got := rows[loomshed.NameDriftVerify].OnDone; got != loomshed.NameCodeBouncer {
 			t.Errorf("Drift-Verify OnDone = %q; want %q", got, loomshed.NameCodeBouncer)
 		}

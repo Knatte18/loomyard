@@ -17,14 +17,6 @@ const UserType = "user"
 // userTypeDescription is the description of the built-in user type label.
 const userTypeDescription = "a step only the operator can take, such as joining a machine as a peer or running a trial by hand; closing it done ends every wait on it"
 
-// withUserType returns types with the built-in user type label appended, unless types already has that label.
-func withUserType(types []Label) []Label {
-	if slices.ContainsFunc(types, func(l Label) bool { return l.Name == UserType }) {
-		return types
-	}
-	return append(slices.Clone(types), Label{Name: UserType, Description: userTypeDescription})
-}
-
 // isUserStep reports whether entry is an operator step: a note carrying the user type label.
 func isUserStep(entry Task) bool {
 	return entry.Kind == KindNote && slices.Contains(entry.Labels, UserType)

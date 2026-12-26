@@ -260,7 +260,9 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		wrongType.Labels = []string{"docs"}
 		cadenceOff := bugNoteAt("cadence-off", "B4", filed)
 		cadenceOff.Triage.Cadence = beamsetting.TriageCadenceOff
-		h.notes = []NoteView{immediate(bugNoteAt("mine", "B1", filed)), elsewhere, wrongType, cadenceOff}
+		dossier := immediate(bugNoteAt("dossier", "D5", filed))
+		dossier.Dossier = true
+		h.notes = []NoteView{immediate(bugNoteAt("mine", "B1", filed)), elsewhere, wrongType, cadenceOff, dossier}
 
 		h.tick(minute(1), false)
 
@@ -268,7 +270,7 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		if len(lines) != 1 || !lists(lines[0], "mine") || lines[0].level != AutonomyOn {
 			t.Fatalf("triage lines = %+v; want one listing mine, stamped on", lines)
 		}
-		for _, slug := range []string{"elsewhere", "wrong-type", "cadence-off"} {
+		for _, slug := range []string{"elsewhere", "wrong-type", "cadence-off", "dossier"} {
 			if lists(lines[0], slug) {
 				t.Errorf("triage line %q lists %s; want it left out", lines[0].line, slug)
 			}

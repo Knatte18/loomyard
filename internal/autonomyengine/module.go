@@ -34,6 +34,8 @@ type Deps struct {
 	Verb func(ctx context.Context, envelope any, args ...string) error
 	// IsSketch reports whether an entry of kind carrying labels is a Sketch, as the board reads it.
 	IsSketch func(kind string, labels []string) bool
+	// IsDossier reports whether an entry of kind carrying labels is a dossier, as the board reads it.
+	IsDossier func(kind string, labels []string) bool
 	// StencilsDir is the directory the module reads its stencils from.
 	StencilsDir string
 	// Paths holds the module's files.

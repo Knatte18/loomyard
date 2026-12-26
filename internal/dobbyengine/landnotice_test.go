@@ -1,5 +1,5 @@
 // landnotice_test.go pins the landing notice's text, its posts until one succeeds, memory upkeep and which runs get it
-// under each reading of beam.land_notice: also a landed motif run and an empty landing, whose lines go whatever it reads,
+// under each reading of beam.land_notice, also a landed motif run, a dossier and an empty landing, which always tell,
 // and a member landing under a recorded pull request, whose line carries no follow-up.
 
 package dobbyengine
@@ -56,6 +56,8 @@ func TestLandNotices(t *testing.T) {
 	landedMotif := RunView{Slug: "task", State: runStateDone, Producer: "Worktree-Teardown", PastLand: true, Landed: true, Motif: true}
 	unlandedMotif := RunView{Slug: "task", State: runStateDone, Producer: "Worktree-Teardown", PastLand: true, Motif: true}
 	const sketchLine = "[dobby notice] task: the motif run landed and left its entry a Sketch, which runs only once promoted; lym board get task shows it"
+	landedDossier := RunView{Slug: "task", State: runStateDone, Producer: "Worktree-Teardown", PastLand: true, Landed: true, Dossier: true}
+	const dossierLine = "[dobby notice] task: the run ended and left its entry a dossier, which the operator judges; lym board get task shows it"
 
 	tests := []struct {
 		name string
@@ -109,6 +111,7 @@ func TestLandNotices(t *testing.T) {
 		{name: "ALandedMotifRunNeverReadAheadOfLandTellsOfItsSketch", failLookupThroughTick: 3, ticks: [][]RunView{{runningMotif}, {landedMotif}}, want: []string{sketchLine}},
 		{name: "AMotifRunEndingWithoutLandingFollowsTheSetting", ticks: [][]RunView{{runningMotif}, {unlandedMotif}}},
 		{name: "AMotifRunFirstSeenPastLandSendsNothing", ticks: [][]RunView{{landedMotif}, {landedMotif}}},
+		{name: "ARunThatEndedAsADossierTellsOfItWithTheNoticeOff", ticks: [][]RunView{{running}, {landedDossier}, {landedDossier}}, want: []string{dossierLine}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

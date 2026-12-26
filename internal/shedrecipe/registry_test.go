@@ -98,6 +98,7 @@ func TestNames(t *testing.T) {
 			"DependencyAwait",
 			"Describe",
 			"DiscussionWrite",
+			"DossierFile",
 			"DriftAwait",
 			"DriftBaseline",
 			"DriftExpect",

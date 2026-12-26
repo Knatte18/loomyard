@@ -32,7 +32,7 @@ These tasks landed since the last tidy:
    Draft a body in `.scratch/` first, and amend from the draft.
    List a note whose whole work a landed task's commit already did in the report's removal list, and remove it no further:
    whether it goes is decided after your turn.
-   List only an entry of kind `note`: never a task, a project, a Sketch, a parked entry or one carrying `outsider_text`.
+   List only an entry of kind `note`: never a task, a project, a Sketch, a dossier, a parked entry or one carrying `outsider_text`.
    Never list a recurring note, one carrying `recur`, either: no landing finishes its work, since it files a task each period.
    A note whose work is only partly done is not listed; the report names it apart.
 {{.upkeep}}

@@ -177,8 +177,8 @@ const (
 const otherNotesHeading = "Other"
 
 // leadingNoteTypes are the type labels whose sections lead the other note sections, in this order:
-// operator steps and Sketches wait on the operator, and research follows them.
-var leadingNoteTypes = []string{UserType, SketchType, LabelResearch}
+// operator steps, Sketches and dossiers wait on the operator, and research follows them.
+var leadingNoteTypes = []string{UserType, SketchType, DossierType, LabelResearch}
 
 // typeHeadings gives the section heading of each note type label that does not follow the default.
 // The default is the label capitalised with an s appended.

@@ -188,6 +188,12 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("RaddleFile.Commit", func(e *Env) { e.RaddleFile.Commit = nil }),
 			keyFailure("gates"),
 		}},
+		"DossierFile": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
+			envFailure("DossierFile.ReportPath", func(e *Env) { e.DossierFile.ReportPath = "dossier.md" }),
+			envFailure("DossierFile.ChangedPaths", func(e *Env) { e.DossierFile.ChangedPaths = nil }),
+			envFailure("DossierFile.MakeDossier", func(e *Env) { e.DossierFile.MakeDossier = nil }),
+			keyFailure("gates"),
+		}},
 		"Finalize": {env: withLanding, cfg: emptyConfig},
 		"Implementer": {env: newTestEnv, cfg: emptyConfig, failures: zeroFailures(
 			"ConfigDirs.Anchor", "WeaverRun", "WeaverDeps.Runner", "WeaverDeps.Fixer",

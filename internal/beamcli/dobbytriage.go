@@ -129,6 +129,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			Touches:      slices.Clone(task.Touches),
 			ModuleWaits:  moduleWaits,
 			Sketch:       boardengine.IsSketch(task.Kind, task.Labels),
+			Dossier:      boardengine.IsDossier(task.Kind, task.Labels),
 			OutsiderText: task.OutsiderText,
 			Parked:       parkedBy != "",
 			Level:        level,

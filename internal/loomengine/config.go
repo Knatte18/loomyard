@@ -92,6 +92,17 @@ func LandingDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), LandingDirRel())
 }
 
+// dossierFileName is the file name of a study's report within the landing directory.
+// loomengine is the only package that declares it.
+const dossierFileName = "dossier.md"
+
+// DossierPath returns the path of the report that becomes the body of the dossier the run at l ends as.
+// The report sits beside the landing change description.
+// It is AnchorPath-anchored.
+func DossierPath(l *lymcwd.Location) string {
+	return filepath.Join(LandingDir(l), dossierFileName)
+}
+
 // describeReviewDirName is the directory, inside the never-tracked landing directory, the Describe reviewer writes in.
 const describeReviewDirName = "describe-review"
 

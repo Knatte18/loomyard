@@ -68,8 +68,10 @@ type NoteView struct {
 	// BundledFixesReading is the autonomy reading of the project bundled fixes go to, nil when the board names none.
 	// A task bundled from the note may move there.
 	BundledFixesReading *stopclass.Reading
-	// Sketch reports whether the note is a Sketch, and OutsiderText whether it holds text an outsider wrote.
-	Sketch       bool
+	// Sketch reports whether the note is a Sketch, and Dossier whether it is a dossier.
+	Sketch  bool
+	Dossier bool
+	// OutsiderText reports whether the note holds text an outsider wrote.
 	OutsiderText bool
 	// Parked reports whether the note stands under a park, its own or its project's.
 	Parked bool
@@ -109,7 +111,7 @@ func (note NoteView) moduleTakes() bool {
 }
 
 // covered reports whether the triage covers note.
-// Its chain must read, it must be no Sketch, hold no outsider's text and stand under no park.
+// Its chain must read, it must be no Sketch or dossier, hold no outsider's text and stand under no park.
 // It must hold a type label its triage_types names, and its cadence must not be off.
 // These rules change where the settlement table's note-to-task row gives the autonomy module the note.
 // A note with a TriageSkip is not covered.
@@ -117,7 +119,7 @@ func (note NoteView) moduleTakes() bool {
 // Nor is a note titled `Decision for <slug>:`.
 // The type labels that cover it are its triage_types together with bug and enhancement.
 func (note NoteView) covered() bool {
-	if note.ChainUnread || note.Sketch || note.OutsiderText || note.Parked || note.Triage.Cadence == beamsetting.TriageCadenceOff {
+	if note.ChainUnread || note.Sketch || note.Dossier || note.OutsiderText || note.Parked || note.Triage.Cadence == beamsetting.TriageCadenceOff {
 		return false
 	}
 	types := note.Triage.Types
@@ -406,7 +408,7 @@ func (d *daemon) sweepTakes(note NoteView) bool {
 
 // sweepCandidates returns the notes of notes a sweep line takes at now, each one takes answers true for.
 // A note an earlier sweep line listed, in sweptAt, is not taken until wait has passed since.
-// A note is taken only when its chain read and it is no Sketch.
+// A note is taken only when its chain read and it is no Sketch or dossier.
 // It must hold no outsider's text and stand under no park.
 // It must also carry no triage_skip, be no feature note the operator keeps and be no note titled `Decision for <slug>:`.
 // A research note the orch promotes itself is not taken.
@@ -417,7 +419,7 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 	for _, note := range notes {
 		swept, listed := sweptAt[note.Slug]
 		switch {
-		case note.ChainUnread, note.Sketch, note.OutsiderText, note.Parked, note.TriageSkip != "", note.operatorKeepsFeature(),
+		case note.ChainUnread, note.Sketch, note.Dossier, note.OutsiderText, note.Parked, note.TriageSkip != "", note.operatorKeepsFeature(),
 			note.orchPromotesResearch(), strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note):
 			continue
 		case note.waitsForItsFiler(now), note.covered() && now.Sub(note.Created) < wait:

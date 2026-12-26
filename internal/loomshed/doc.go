@@ -104,6 +104,11 @@
 // A Done session is then guarded by DarnDeps.CheckRecord, and findings halt the run Stuck with no re-prompt.
 // Every restore keeps each `Added after Discussion` entry the record held.
 //
+// The Dossier-File row's producer (NewDossierFile) ends a darn run whose writer wrote a report and no code.
+// It makes the run's board entry a dossier whose body is the report, with no agent.
+// A missing or blank report, a task branch that changes any path, and a board refusal each halt the run Stuck.
+// The report's file stays committed with the run's records, so no halt loses it.
+//
 // The Sampler-Session row's producer (NewSamplerSession) keeps one interactive agent session in the run's worktree.
 // It waits, with no timeout, for the done flag `lym loom sampler-done` writes into the sampler record.
 // Judging a flag stops the session, then reads the code checkout:

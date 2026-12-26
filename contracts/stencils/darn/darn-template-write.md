@@ -19,7 +19,8 @@
      make_change holds Step 4's list: `darnengine.DarnTable` fills it with darn-fragment-make-change,
      or with darn-fragment-make-change-gated when a cold fixer clears the row's verify gate,
      followed by darn-fragment-measurements and darn-fragment-docs-and-commits.
-     report_directive holds darn-fragment-report, led by a blank line, when darn.report_dir is set.
+     report_directive holds darn-fragment-dossier when darn.dossier is on, and otherwise darn-fragment-report when darn.report_dir is set.
+     Either is led by a blank line and followed by darn-fragment-study.
      It shares make_change's line, so an empty value leaves the prompt's bytes unchanged. -->
 
 # Darn — make the change a board entry asks for, in one session
@@ -65,11 +66,11 @@ Check whether landed work, another board entry or another run overtook or contra
     That verb appends an `Added after Discussion` entry to the record and types a line into your pane naming it.
     On any message from your parent, re-read the record, and follow the entry you find over the board entry's body.
   - With no parent, while the scope is open, a `Decision for {{.slug}}:` note never settles the stop: an outdated entry with no `Added after Discussion` entry answering it stops you again, whatever note answers it.
-    Write the change description, your one output file, as a stop report in the final-summary spec's form, naming the outdated entry, what overtook or contradicts it, and as the way forward `lym loom decision add` and then `lym loom resume`,
+    Write the change description as a stop report in the final-summary spec's form, naming the outdated entry, what overtook or contradicts it, and as the way forward `lym loom decision add` and then `lym loom resume`,
     or, on a task a Code-Review round has run on, a ruling recorded with `lym loom decision rule` saying the scope is closed, and then `lym loom resume`.
     Then create the stop marker, an empty file, at `{{.stop_marker_path}}`, and end your turn with no commit.
 - When the task's body names a stop condition and you find it holds, you stop.
-  Write the change description, your one output file, as the stop report with the content the body asks for, in the final-summary spec's form.
+  Write the change description as the stop report with the content the body asks for, in the final-summary spec's form.
   Then create the stop marker, an empty file, at `{{.stop_marker_path}}`, and the condition stop marker, an empty file, at `{{.condition_stop_marker_path}}`, and end your turn with no commit.
   Stop this way only on a condition the body's own text names, never on one you infer.
 

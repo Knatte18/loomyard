@@ -546,7 +546,7 @@ func (b *Board) writePushed(ctx context.Context, message, what string, mutate fu
 }
 
 // SetRunStatus sets status on the entry slug under the write lock.
-// It writes nothing when the entry is absent, done, or already carries status.
+// It writes nothing when the entry is absent, done, a dossier, or already carries status.
 // It makes no event in the hub's event record.
 func (b *Board) SetRunStatus(slug, status string) error {
 	return b.writeRunStatus(slug, status, func(Task) bool { return true })
@@ -566,13 +566,13 @@ func (b *Board) ClaimRunStart(slug, status string) (claimed bool, err error) {
 }
 
 // writeRunStatus sets status on the entry slug under the write lock when admits accepts the entry as it stands there.
-// It writes nothing when the entry is absent, done, or already carries status, and it makes no event.
+// It writes nothing when the entry is absent, done, a dossier, or already carries status, and it makes no event.
 func (b *Board) writeRunStatus(slug, status string, admits func(task Task) bool) error {
 	silent := *b
 	silent.noEvent, silent.ownStatusWrite = true, true
 	_, _, err := silent.boardCriticalSection(func(store *Store) (any, error) {
 		task, found := store.GetTask(slug)
-		if !found || isDone(task) || (task.Status != nil && *task.Status == status) || !admits(task) {
+		if !found || isDone(task) || IsDossier(task.Kind, task.Labels) || (task.Status != nil && *task.Status == status) || !admits(task) {
 			return noWrite{}, nil
 		}
 		return nil, store.SetStatus(slug, &status)

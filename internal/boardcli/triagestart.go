@@ -84,7 +84,7 @@ Fields:
   "level" string — the line's autonomy level, ` + string(stopclass.LevelOff) + ` or ` + string(stopclass.LevelOn) + `; defaults to the worktree's own (optional)
 
 It reads each note again and leaves out one whose note-to-task row, at the note's own level and cell overrides,
-gives the autonomy module no step, one under another beam or no longer an open note, a Sketch, a parked note,
+gives the autonomy module no step, one under another beam or no longer an open note, a Sketch, a dossier, a parked note,
 a note with outsider text or a triage_skip, a feature note the operator keeps and a note titled "Decision for <slug>:".
 It names the notes it left out under "left_out" and starts the agent over the others.
 The prompt opens the release write where the release-draft row gives the orch the release at every note's level.

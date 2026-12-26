@@ -359,6 +359,8 @@ type Env struct {
 	RaddleWrite RaddleWriteEnv
 	// RaddleFile is a whole-struct passthrough to loomshed.NewRaddleFile, read by the RaddleFile entry only.
 	RaddleFile loomshed.RaddleFileDeps
+	// DossierFile is a whole-struct passthrough to loomshed.NewDossierFile, read by the DossierFile entry only.
+	DossierFile loomshed.DossierFileDeps
 	// PlanIndex is the code index the "plan" gate resolves plan refs against,
 	// and the loom "discussion" gate resolves the symbols a decision record cites.
 	// It arrives as an interface so this package, and the recipe packages built on it, link no tree-sitter grammar.

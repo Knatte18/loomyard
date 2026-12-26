@@ -1,5 +1,5 @@
 // spec.go implements DarnTable, the darn writer's seat-table builder, and DarnInputs, the told values it is built from.
-// The writer is one non-interactive lead seat, producing the change description as its one output file.
+// The writer is one non-interactive lead seat, producing the change description and, for a dossier run, the report.
 // DarnTable is a pure builder: it stats nothing it was not told to read, and spawns nothing.
 
 package darnengine
@@ -41,8 +41,14 @@ const (
 	docsAndCommitsStencil  = "darn-fragment-docs-and-commits"
 )
 
-// reportStencil is the passage that has the writer commit the task's report under the configured directory.
-const reportStencil = "darn-fragment-report"
+// reportStencil and dossierStencil are the passages that say where the writer's report goes:
+// committed under the configured directory, or written to the file the run's board entry takes as its body.
+// studyStencil follows either and holds the rules on how to run the study.
+const (
+	reportStencil  = "darn-fragment-report"
+	dossierStencil = "darn-fragment-dossier"
+	studyStencil   = "darn-fragment-study"
+)
 
 // sealedExpectationStencil and bugEntryStencil are the passages the writer's prompt carries only where they apply:
 // the rules on a sealed drift expectation, and the red-first rules of an entry labelled bug.
@@ -91,6 +97,8 @@ type DarnInputs struct {
 	Slug string
 	// DescriptionPath is the absolute path the writer writes the change description to.
 	DescriptionPath string
+	// DossierPath is the absolute path the writer writes its report to when Config.Dossier is on.
+	DossierPath string
 	// DecisionRecordPath is the absolute path of the decision record the writer reads as its scope.
 	DecisionRecordPath string
 	// StopMarkerPath is the absolute path the writer creates a marker at when it stops instead of making the change.
@@ -124,8 +132,10 @@ type DarnInputs struct {
 }
 
 // DarnTable builds the seatengine.Table of one darn writer spawn: one lead that writes the change description.
-// The lead is non-interactive, carries the change description as its one output file,
+// The lead is non-interactive, carries the change description as its output file,
 // and its model is cfg.Writer, resolved against reg.
+// With cfg.Dossier on, in.DossierPath is a second output file,
+// and a passage after Step 4 has the writer write its report there.
 // The table runs for cfg.WriterTimeoutMin minutes.
 // The writer and the run's parent are warned cfg.WriterTimeoutNoticeMin minutes before that runs out.
 // The parent's notice names darn.writer_timeout_min.
@@ -137,7 +147,7 @@ type DarnInputs struct {
 // With in.GateFixed, the writer and its subagents act only on what the verify gate's fixer leaves.
 // Otherwise the prompt's Step 4 has the writer run the gate after each commit, and its subagents run none.
 // Either way the writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
-// With cfg.ReportDir set, a passage after Step 4 has the writer commit the task's report under that directory.
+// With it off and cfg.ReportDir set, that passage has the writer commit the report under that directory instead.
 // When the directory's index defines a report preamble, the report opens with it, with an open status.
 // A friction directive that fails to render is logged and left empty, because the note is optional bookkeeping.
 func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
@@ -151,6 +161,11 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		{"StopMarkerPath", in.StopMarkerPath},
 		{"ConditionStopMarkerPath", in.ConditionStopMarkerPath},
 		{"SubagentModel", in.SubagentModel},
+	}
+	outputs := []string{in.DescriptionPath}
+	if cfg.Dossier {
+		required = append(required, struct{ field, value string }{"DossierPath", in.DossierPath})
+		outputs = append(outputs, in.DossierPath)
 	}
 	for _, r := range required {
 		if r.value == "" {
@@ -181,7 +196,7 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: Step 4 list: %w", err)
 	}
-	reportDirective, err := reportPassage(in.StencilsDir, engine, cfg.ReportDir, in.Slug)
+	reportDirective, err := reportPassage(in, engine, cfg)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: report passage: %w", err)
 	}
@@ -221,7 +236,7 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		Seats: []seatengine.Seat{{
 			Stencil:     darnStencilName,
 			ModelChoice: shuttleengine.NewModelChoice(resolved),
-			Outputs:     []string{in.DescriptionPath},
+			Outputs:     outputs,
 			ConfigRole:  agentconfig.RoleDarn,
 			Skills:      in.LanguageSkills,
 		}},
@@ -253,29 +268,43 @@ func makeChangeList(stencilsDir, engine string, gateFixed bool, subagentModel, m
 	return strings.TrimSpace(string(filled)), nil
 }
 
-// reportPassage returns the passage that has the writer commit the task's report under reportDir, worded for engine.
-// The passage leads with a blank line, so it follows the Step 4 list on that list's line,
-// and it names `<reportDir>/<slug>.md` as the report's path when the task names none.
-// When `<reportDir>/README.md` defines a report preamble, it has the report open with it, with an open status.
-// It names the slug of a research task's follow-up note,
+// reportPassage returns the passage that says where the writer's report goes and how to run the study, worded for engine.
+// The passage leads with a blank line, so it follows the Step 4 list on that list's line.
+// With cfg.Dossier on, the report goes to in.DossierPath.
+// Otherwise it is committed under cfg.ReportDir, at `<report dir>/<slug>.md` when the task names no path.
+// When `<report dir>/README.md` defines a report preamble, a committed report opens with it, with an open status.
+// A committed report's passage names the slug of a research task's follow-up note,
 // which stays within the maximum slug length whatever the task slug's length.
-// An empty reportDir returns "".
-func reportPassage(stencilsDir, engine, reportDir, slug string) (string, error) {
-	if reportDir == "" {
+// It returns "" when cfg asks for no report.
+func reportPassage(in DarnInputs, engine string, cfg Config) (string, error) {
+	var name string
+	var values map[string]string
+	switch {
+	case cfg.Dossier:
+		name = dossierStencil
+		values = map[string]string{"dossier_path": in.DossierPath}
+	case cfg.ReportDir != "":
+		name = reportStencil
+		values = map[string]string{
+			"report_dir":    cfg.ReportDir,
+			"report_path":   path.Join(cfg.ReportDir, in.Slug+".md"),
+			"report_index":  path.Join(cfg.ReportDir, reportIndexName),
+			"followup_slug": followupNoteSlug(in.Slug),
+		}
+	default:
 		return "", nil
 	}
-	content, err := stencilstore.ReadForEngine(stencilsDir, engine, reportStencil)
-	if err != nil {
-		return "", err
+	var parts []string
+	for _, part := range []string{name, studyStencil} {
+		content, err := stencilstore.ReadForEngine(in.StencilsDir, engine, part)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, strings.TrimSpace(stencil.StripLeadingComment(string(content))))
 	}
-	filled, err := stencil.Fill(content, map[string]string{
-		"report_dir":    reportDir,
-		"report_path":   path.Join(reportDir, slug+".md"),
-		"report_index":  path.Join(reportDir, reportIndexName),
-		"followup_slug": followupNoteSlug(slug),
-	})
+	filled, err := stencil.Fill([]byte(strings.Join(parts, "\n\n")), values)
 	if err != nil {
-		return "", fmt.Errorf("fill stencil %s: %w", reportStencil, err)
+		return "", fmt.Errorf("fill stencils %s and %s: %w", name, studyStencil, err)
 	}
 	return "\n\n" + strings.TrimSpace(string(filled)), nil
 }

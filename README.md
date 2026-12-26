@@ -119,7 +119,7 @@ for the beam's own landing and for the tasks started after that.
 | Recipe | For |
 |---|---|
 | `tapestry` | A task big enough to need a discussion and a plan. |
-| `darn` | A change one writer can make, test and commit; it replaces discussion, plan and implementation with one writer. |
+| `darn` | A change one writer can make, test and commit; it replaces discussion, plan and implementation with one writer. With the profile `groundwork` it studies whether something can and should be built instead: it lands no code, and its report becomes the entry, a **dossier**. |
 | `arras` | A task whose decision record is already approved: the steps of `tapestry` after the discussion. |
 | `motif` | Settling a design in a decision record, with no code. The entry is then a **Sketch**. |
 | `raddle` | Splitting a Sketch into tasks, which are released to run. The run's parent approves the proposed split, unless `loom.raddle.auto_approve` is on. |

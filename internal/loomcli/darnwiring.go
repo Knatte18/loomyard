@@ -239,6 +239,33 @@ func darnDeps(l *lymcwd.Location, runID, recipe string) loomshed.DarnDeps {
 	}
 }
 
+// dossierFileDeps returns the Dossier-File row's deps for the run slug at l.
+// Every closure reads or writes on demand and opens nothing at build time.
+func dossierFileDeps(l *lymcwd.Location, slug string) loomshed.DossierFileDeps {
+	mergeBase := taskMergeBase(l)
+	return loomshed.DossierFileDeps{
+		ReportPath: loomengine.DossierPath(l),
+		ChangedPaths: func() ([]string, error) {
+			base, err := mergeBase()
+			if err != nil {
+				return nil, err
+			}
+			handle, err := fabricengine.Open(l)
+			if err != nil {
+				return nil, err
+			}
+			return handle.ChangedPathsBothSides(base, "HEAD")
+		},
+		MakeDossier: func(report string) error {
+			board, err := openHubBoard(l)
+			if err != nil {
+				return err
+			}
+			return board.MakeDossier(slug, report)
+		},
+	}
+}
+
 // wireTreeScope fills the verify Env fields that a recipe whose verify_source is tree_scope reads.
 // Those are in addition to the fields filled for every recipe.
 // It loads the hub-wide darn.yaml strictly.
@@ -317,6 +344,7 @@ func (c *loomCLI) treeScopeSettings(location *lymcwd.Location) (int, loomshed.Ve
 // subagentModel is loom.subagent_model: the model the writer's prompt names for the subagents it hands work to.
 // pairSlug is the worktree's pair slug, empty on the prime.
 // When it is set, a verify gate whose fixer setting holds a model-spec has the writer's prompt drop its gate runs.
+// A run that ends as a dossier has no red-first check, since it lands no fix.
 func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, frictionDir, subagentModel, pairSlug string, registry modelspec.Registry) error {
 	dirs := fabricengine.ConfigDirs(location)
 	cfg, err := darnengine.LoadConfig(dirs, "darn")
@@ -329,6 +357,9 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 	}
 
 	c.env.Darn = darnDeps(location, c.runID, c.recipe)
+	if cfg.Dossier {
+		c.env.EntryLabels = func() ([]string, error) { return nil, nil }
+	}
 	darnTable := func(told loomshed.DarnTold) (seatengine.Table, error) {
 		gateFixed, err := writerFixerOn(c.recipe, darnWriteEngine, darnGateEntry, c.env.Setting, pairSlug)
 		if err != nil {
@@ -364,6 +395,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 			FrictionDir:        frictionDir,
 			Slug:               seedSlug(location.WorktreeName),
 			DescriptionPath:    summaryparser.Path(loomengine.LandingDir(location)),
+			DossierPath:        loomengine.DossierPath(location),
 			DecisionRecordPath: loomengine.DiscussionDecisionRecord(location),
 			StopMarkerPath:     shedrun.StopMarker(location, c.runID),
 			PriorWork:          told.PriorWork,
@@ -372,7 +404,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 			GateFixed:          gateFixed,
 			MeasureCall:        measureCall,
 			ExpectationSealed:  sealed,
-			BugEntry:           slices.Contains(labels, gateslot.BugLabel),
+			BugEntry:           !cfg.Dossier && slices.Contains(labels, gateslot.BugLabel),
 
 			ConditionStopMarkerPath: shedrun.ConditionStopMarker(location, c.runID),
 		}, cfg, registry)

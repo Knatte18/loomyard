@@ -30,6 +30,9 @@
 // `docs` is a darn-only profile for documentation changes and config value edits that write no report.
 // `research` is a darn-only profile for studies, benches and spikes:
 // an Opus writer commits the study's report under `docs/research`.
+// `groundwork` is a darn-only profile for a study of whether something can and should be built.
+// It is `research` with the report made the body of the task's board entry, a dossier, instead of a committed file.
+// Its run lands no code, so its Code-Review perch is off.
 // `driver` is a darn-only profile for work that runs things: trials, walks and test drives against a real hub.
 // It is `research` with a Sonnet writer, which commits its own report of what it ran and recorded under `docs/research`.
 // Any analysis of that report afterwards is a task of its own on `research`.

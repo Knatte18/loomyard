@@ -164,6 +164,7 @@ func TestModule_CarriesTheBoardPathWithAutoOn(t *testing.T) {
 		`{"id":4,"slug":"parked-note","title":"Parked","kind":"note","labels":["bug"],"depends_on":[],"revised":"`+agentRead+`","parked":"later"}`,
 		`{"id":5,"slug":"edited","title":"Edited","kind":"note","labels":["bug"],"depends_on":[],"revised":"2026-12-10T09:30:00Z"}`,
 		`{"id":6,"slug":"kept-by-cell","title":"Kept","kind":"note","labels":["bug"],"depends_on":[],"revised":"`+agentRead+`"}`,
+		`{"id":7,"slug":"studied","title":"Studied","kind":"note","labels":["dossier"],"depends_on":[],"revised":"`+agentRead+`"}`,
 	)
 	config := boardengine.Config{
 		Path: boardDir, Readme: "Home.md", DesignPrefix: "proposal-", SkipGit: true, StrandName: moduleSender,
@@ -198,6 +199,7 @@ func TestModule_CarriesTheBoardPathWithAutoOn(t *testing.T) {
 		Level:       func() stopclass.Reading { return stopclass.Reading{Level: worktreeLevel, Read: true} },
 		Verb:        verbs.run,
 		IsSketch:    boardengine.IsSketch,
+		IsDossier:   boardengine.IsDossier,
 		StencilsDir: stencilsDir,
 		Paths:       autonomyengine.PathsAt(filepath.Join(root, "worktree")),
 	})
@@ -321,19 +323,20 @@ func TestModule_CarriesTheBoardPathWithAutoOn(t *testing.T) {
 		"- `parked-note` revised `" + agentRead + "` commit `abc123`\n" +
 		"- `edited` revised `" + agentRead + "` commit `abc123`\n" +
 		"- `kept-by-cell` revised `" + agentRead + "` commit `abc123`\n" +
+		"- `studied` revised `" + agentRead + "` commit `abc123`\n" +
 		"\n## Filed\n\n- none\n"
 	if err := os.WriteFile(report, []byte(body), 0o644); err != nil {
 		t.Fatalf("os.WriteFile(%s) = %v; want nil", report, err)
 	}
 	readings := map[string]stopclass.Reading{
-		"done-note": autoOn, "sketchy": autoOn, "parked-note": autoOn, "edited": autoOn,
+		"done-note": autoOn, "sketchy": autoOn, "parked-note": autoOn, "edited": autoOn, "studied": autoOn,
 		"kept-by-cell": operatorCell(stopclass.ActionTidyRemoveNote),
 	}
 	tidyLine := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: "board tidy after 3 landings: report " + report, ReportPath: report, NoteReadings: readings}
 	hand(tidyLine, autonomyengine.Outcome{Kind: autonomyengine.OutcomeMailed})
 	// The same report handed again, as after a failed write of the dobby's state, is answered mailed with no second mail.
 	hand(tidyLine, autonomyengine.Outcome{Kind: autonomyengine.OutcomeMailed})
-	for slug, wantKept := range map[string]bool{"done-note": false, "sketchy": true, "parked-note": true, "edited": true, "kept-by-cell": true} {
+	for slug, wantKept := range map[string]bool{"done-note": false, "sketchy": true, "parked-note": true, "edited": true, "kept-by-cell": true, "studied": true} {
 		if _, kept, err := board.GetTask(slug); err != nil || kept != wantKept {
 			t.Errorf("GetTask(%s) = kept %t, %v; want kept %t", slug, kept, err, wantKept)
 		}
@@ -361,7 +364,7 @@ func TestModule_CarriesTheBoardPathWithAutoOn(t *testing.T) {
 		{orchStrand, "kind: tidy; verdict: orch", "the module removed: `done-note` (commit abc123); it skipped: " +
 			"`edited` (it was revised after the board-tidy agent read it), " +
 			"`kept-by-cell` (the tidy-remove-note row gives the autonomy module no removal at its level), " +
-			"`parked-note` (it is parked), `sketchy` (it is a Sketch)"},
+			"`parked-note` (it is parked), `sketchy` (it is a Sketch), `studied` (it is a dossier)"},
 	}
 	if len(mailed) != len(wantMails) {
 		t.Fatalf("the module mailed %d lines: %v; want %d", len(mailed), mailed, len(wantMails))

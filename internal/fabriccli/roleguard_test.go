@@ -1,6 +1,6 @@
 // roleguard_test.go pins the fabric command tree's sandboxed-role guard: which subcommands a task-session role may run,
 // which strand names the guard lets through, which directories a task role may run a mutating verb in,
-// and which bench pairs a research or driver run's darn writer may add, remove and push.
+// and which bench pairs a research, groundwork or driver run's darn writer may add, remove and push.
 
 package fabriccli_test
 
@@ -425,10 +425,11 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		}
 	})
 
-	t.Run("a research or driver run's darn writer adds and removes only its own bench pairs, from its task worktree", func(t *testing.T) {
+	t.Run("a research, groundwork or driver run's darn writer adds and removes only its own bench pairs, from its task worktree", func(t *testing.T) {
 		const writer = "ly:slug:darn"
 		research := benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.ResearchProfile)
 		driver := benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.DriverProfile)
+		groundwork := benchTaskWorktree(t, shedrun.RecipeDarn, runprofile.GroundworkProfile)
 		if err := os.MkdirAll(research+weftname.Suffix, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -462,6 +463,7 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		}{
 			{"AddFromTaskWorktree", writer, research, []string{"add", "slug-b1"}, false},
 			{"AddFromDriverRun", writer, driver, []string{"add", "slug-b1"}, false},
+			{"AddFromGroundworkRun", writer, groundwork, []string{"add", "slug-b1"}, false},
 			{"RemoveFromTaskWorktree", writer, research, []string{"remove", "slug-b2"}, false},
 			{"AddFromRecordsSibling", writer, research + weftname.Suffix, []string{"add", "slug-b1"}, false},
 			{"NumberedWriter", "ly:slug:darn-2", research, []string{"add", "slug-b1"}, false},

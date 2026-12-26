@@ -54,6 +54,7 @@ func dobbyAutonomyModule(prime, worktree *lymcwd.Location, geom dobbyengine.Geom
 			return runLymVerbAs(ctx, worktree, strand, envelope, args...)
 		},
 		IsSketch:    boardengine.IsSketch,
+		IsDossier:   boardengine.IsDossier,
 		StencilsDir: fabriclayout.StencilsDir(prime.HubPath),
 		Paths:       autonomyengine.PathsAt(worktree.AnchorPath()),
 		Record: func(draft hubevents.Draft) {

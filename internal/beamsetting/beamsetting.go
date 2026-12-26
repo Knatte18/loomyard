@@ -17,7 +17,7 @@ const (
 	// PullRequestKey decides whether a task's landing goes through a GitHub pull request.
 	PullRequestKey = "pull_request"
 	// LandNoticeKey decides whether dobby posts a line to the orch once a task's run lands or ends without landing.
-	// A landed motif run's line goes whatever it reads, and so does the line of a landing that changed nothing.
+	// The lines of a landed motif run, of a run that ended as a dossier and of an empty landing go whatever it reads.
 	LandNoticeKey = "land_notice"
 	// AutonomyKey decides which steps about a task's work lym and the orch take without the operator.
 	AutonomyKey = "autonomy"

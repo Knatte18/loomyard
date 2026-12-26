@@ -55,6 +55,9 @@ type Config struct {
 	// ReportDir is the worktree-relative directory the writer commits the task's report under;
 	// empty asks for no report file.
 	ReportDir string `yaml:"report_dir"`
+	// Dossier has the run end as a dossier: the writer's report becomes the body of its board entry, and no code lands.
+	// ReportDir is not used while it is on.
+	Dossier bool `yaml:"dossier"`
 	// TreeScope maps each worktree-relative tree path, without a trailing slash, to its test target at a tree-scoped site.
 	// An empty target means the tree has no tests of its own.
 	// Tree scope is on exactly when it holds a tree.
@@ -82,6 +85,7 @@ func ConfigSpec() configengine.Spec {
 		"verify_budget_min":         configengine.CategoryNone,
 		"gate_fixer":                configengine.CategoryNone,
 		"report_dir":                configengine.CategoryNone,
+		"dossier":                   configengine.CategoryNone,
 		"tree_scope":                configengine.CategoryGuard,
 	}
 	retired := map[string]configengine.Category{

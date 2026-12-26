@@ -626,7 +626,7 @@ User-facing modules each get one `lym <module>` namespace:
   For a command after every landing, use `landing.deploy` instead; an action runs a script at one chosen moment.
   The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer;
   the entries of one layer can run in parallel.
-  It then renders one section per note type label, Operator steps and then Sketches first,
+  It then renders one section per note type label, Operator steps, Sketches and then Dossiers first,
   and leaves out every section with no entry.
   No done entry stands in the README or a project's file; `lym board list`, `get` and `find` still show it until a prune.
   Each section is one numbered table that links each slug to its design doc.
@@ -734,9 +734,10 @@ User-facing modules each get one `lym <module>` namespace:
   Seed-Child writes the profile's block for the task's recipe under the task's `run_settings`.
   A task naming no profile takes its recipe's default profile,
   or `light` when its Discussion was approved and `light` holds a block for the recipe.
-  The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus three darn-only ones:
+  The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus four darn-only ones:
   `docs` for documentation changes,
   `research` for studies, whose writer commits a report under `docs/research`,
+  `groundwork` for a study of whether something can and should be built, whose report becomes its board entry, a dossier,
   and `driver` for trials, walks and test drives against a real hub,
   whose Sonnet writer commits a report of what it ran and recorded there.
   No starting profile or default covers `pawl`, a beam's run.
@@ -1885,7 +1886,7 @@ User-facing modules each get one `lym <module>` namespace:
   `Drift-Expect` seals the changes the task is expected to make.
   One gated `Darn-Write` writer reads the record as its scope, edits, tests and commits;
   its `drift` gate entry checks the code's changes against that expectation.
-  For an entry labelled `bug`, its `red-first` gate entry runs `lym gate red-first`
+  For an entry labelled `bug`, unless the run ends as a dossier, its `red-first` gate entry runs `lym gate red-first`
   and holds the handoff until a test the diff adds or changes fails on the merge base,
   unless the parent or the run relay's answerer recorded an added decision titled `No test seam`,
   or the parent one titled `No bug fixed` for a change that only adds tests pinning existing behaviour;
@@ -2226,7 +2227,10 @@ User-facing modules each get one `lym <module>` namespace:
   `Weave → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`.
   `Code-Review` is the Code-Perch of `Code-Bouncer`, `Code-Burler-Review` and `Code-Burler-Fix`.
   A darn run's tail is:
-  `Darn-Write → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`.
+  `Darn-Write → Drift-Verify → Code-Review → Drift-Recheck → Describe → Dossier-File → PR-Review → Finalize`.
+  `Dossier-File` runs only with `darn.dossier` on, and `PR-Review` and `Finalize` only with it off.
+  It makes the writer's report `_lym/landing/dossier.md` the body of the run's board entry, which becomes a dossier.
+  It halts Stuck when the report is missing or blank, or when the task branch changes a path.
   `Drift-Recheck` runs the `DriftVerify` engine again on code committed after `Drift-Verify`'s last check,
   and its Stuck goes through the stop chain to the parent, with no route back to `Drift-Verify`.
   It rules on each loosened check as `Drift-Verify` does, and an uncaused one makes it Stuck the same way.
@@ -2353,6 +2357,8 @@ User-facing modules each get one `lym <module>` namespace:
   A run with no `Finalize` row ends by closing its entry.
   A motif run makes the entry a Sketch, a note of the built-in type `sketch` that never runs and waits for triage.
   A raddle run ends the entry done in its own Raddle-File, never as a Sketch.
+  A darn run with `darn.dossier` on makes the entry a dossier in its Dossier-File:
+  a note of the built-in type `dossier`, which never runs and waits for the operator's judgement.
   `Finalize` runs the plan's verify command after a parent merge-in that changed the task tree.
   A failure halts Stuck, with the command's output in the loom verify-output log.
   A pending-verify marker keeps the gate armed across a resume until a verify passes.
@@ -2752,7 +2758,7 @@ User-facing modules each get one `lym <module>` namespace:
   A done child's driver is waited for, up to `driver_exit_grace_s`, before teardown.
   `Land` runs between `Run-Shed` and `Worktree-Teardown`, once the child run is done, under a hub-level land lock.
   A child that landed no code only has the done entries pruned off the board, with no pull, deploy or notice.
-  Such a child is one whose status history holds no finished `Finalize`, such as a motif run.
+  Such a child is one whose status history holds no finished `Finalize`, such as a motif run or a run that ended as a dossier.
   Otherwise `Land` pulls the prime when the child's parent branch is the prime's branch.
   It waits up to 10 min for the prime's tracked files to be clean.
   Before a deploy it asks the prime's landing pusher to push at once,
@@ -2987,7 +2993,7 @@ and with auto off one proposal, bar the notes that stay notes.
 The hand-backs, chases, run notices, landing notices and lym settles a dobby sends its orch each carry an event class:
 `hand-back`, `chase`, `run-notice`, `landing` or `lym-settle`.
 A hand-back and a chase always wake the orch.
-The line of a run that ended without landing, a motif run's Sketch line
+The line of a run that ended without landing, a motif run's Sketch line, the line of a run that ended as a dossier
 and the line of a landing that changed no file of its parent branch are hand-backs.
 The gate-hold notice is a run notice that always wakes the orch.
 At every level, the worktree-wide `beam.orch_wake_batched` of the run's parent worktree lists the batchable classes,
@@ -3044,7 +3050,7 @@ their new and due marks and the line's level;
 on `operator` it mails the orch the line with the instruction to put its notes to the operator.
 The verb reads each note again and leaves out, naming it, one the agent may not take:
 a note whose `note-to-task` row at its own level and cell overrides gives the module no step,
-one under another beam, a Sketch, a parked note, one with `outsider_text` or a `triage_skip`,
+one under another beam, a Sketch, a dossier, a parked note, one with `outsider_text` or a `triage_skip`,
 a `feature` note the operator keeps and a note titled `Decision for <slug>:`.
 It refuses a run agent's session, any machine but the worktree's owner machine,
 and a worktree whose own level gives the module no `note-to-task` step.
@@ -3071,7 +3077,7 @@ and releases it, bar a `feature` task.
 While the module runs and no triage agent is in flight, the dobby also hands it
 a sweep line over the notes triage did not take,
 which starts one: a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
-A sweep line skips a Sketch, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
+A sweep line skips a Sketch, a dossier, a note carrying `outsider_text`, a parked note, a note whose `triage_skip` holds a reason,
 a `feature` note the `feature-note` row keeps for the operator,
 a `research` note the `research-note` row gives the orch, and a note titled `Decision for <slug>:`.
 It also skips a note that waits for the agent that filed it, one triage does not cover included.
@@ -3188,7 +3194,7 @@ with the note's `revised` time as it read it and the commit.
 With auto on the dobby hands the module the report, and the module reads each listed note again with `lym board get`.
 It removes one with `lym board remove`, its why naming the commit,
 only where the `tidy-remove-note` row at the note's own level gives it the removal,
-and only while the note is no Sketch, unparked, with no `outsider_text`,
+and only while the note is no Sketch and no dossier, unparked, with no `outsider_text`,
 no `recur` and the `revised` time the agent read.
 The agent's reading alone stands behind the commit, and the board's history is the way back from a wrong removal.
 The module keeps each removal and skip in its cache as it goes,

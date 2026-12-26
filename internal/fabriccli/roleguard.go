@@ -166,10 +166,10 @@ func isOwnPairPath(dir string, name agentname.Name) bool {
 
 // benchPairProfiles are the run profiles whose darn writer makes its own bench pairs.
 // Such a writer's work runs things on a real hub.
-var benchPairProfiles = []string{runprofile.ResearchProfile, runprofile.DriverProfile}
+var benchPairProfiles = []string{runprofile.ResearchProfile, runprofile.GroundworkProfile, runprofile.DriverProfile}
 
 // benchPairAdmitted reports whether the run of the task worktree at task may touch the bench pair benchSlug.
-// It may when the run's identity record there names the darn recipe and the research or driver profile,
+// It may when the run's identity record there names the darn recipe and the research, groundwork or driver profile,
 // and no batten run directory on the prime names benchSlug, which would make the pair another run's.
 // A slug that only a board entry names is not caught.
 // A non-nil error says why an otherwise admitted run is barred from the pair, or which read failed.
@@ -229,7 +229,7 @@ func isBenchPairPath(dir string, name agentname.Name) bool {
 
 // injectedPathsAreOwn reports whether the strand may push every non-empty path a detached push of cmd names.
 // It may push its own worktree, that worktree's records sibling and a path under its own worktree's sandbox root.
-// A darn writer on a research or driver run may also push a bench pair of its task or that pair's records sibling.
+// A darn writer on a research, groundwork or driver run may also push its task's bench pairs and their records siblings.
 // A relative path is read against the directory the invocation acts in.
 func injectedPathsAreOwn(cmd *cobra.Command, name agentname.Name, paths ...string) bool {
 	cwd, err := lymcwd.CwdFrom(cmd.Context())
@@ -342,8 +342,8 @@ func readerVerb(cmd *cobra.Command) bool {
 // a path flag on any other subcommand is refused.
 // The hidden teardown child of a removal passes.
 // A merge task's writer and a sampler session pass on the merge verbs.
-// A darn writer on a research or driver run passes on adding and removing its own bench pairs from its task worktree.
-// It also passes on a push of such a pair.
+// A darn writer on a research, groundwork or driver run passes on adding and removing its own bench pairs.
+// It does so from its task worktree, and it also passes on a push of such a pair.
 // Without a path flag, any verb passes when the directory it acts in lies under
 // the sandbox root of the role's own worktree.
 // The guard stops a mistaken call.

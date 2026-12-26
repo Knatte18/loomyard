@@ -25,9 +25,18 @@ const (
 	LabelResearch = "research"
 )
 
-// Returns nil for an entry whose labels are configured, each listed once, and meet the type rules below.
+// withBuiltInType returns types with builtIn appended, unless types already has a label of that name.
+func withBuiltInType(types []Label, builtIn Label) []Label {
+	if slices.ContainsFunc(types, func(l Label) bool { return l.Name == builtIn.Name }) {
+		return types
+	}
+	return append(slices.Clone(types), builtIn)
+}
+
+// validateLabels returns nil for an entry whose labels are configured, each listed once, and meet the type rules below.
 // A note carries exactly one type label, and a task or a project carries at least one.
-// The user type label is allowed only on a note.
+// The user and dossier type labels are allowed only on a note.
+// A write that turns a dossier into a task or a project is refused, whatever labels it gives the entry.
 // A project may not carry the sketch type label, and a task may carry it only with recipe raddle.
 // It does not change the order of the labels.
 // prior is the entry the board held under the same slug, or nil for a new entry.
@@ -62,6 +71,9 @@ func validateLabels(t Task, prior *Task, v Vocabulary) error {
 		return fmt.Errorf("project %q must carry a type label of %s in board.yaml: add one to its labels", t.Slug, typesName())
 	}
 	if err := checkUserLabel(t); err != nil {
+		return err
+	}
+	if err := checkDossierLabel(t, prior); err != nil {
 		return err
 	}
 	return checkSketchLabel(t, prior)

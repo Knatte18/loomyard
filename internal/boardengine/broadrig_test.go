@@ -48,9 +48,9 @@ func newProjectBoard(t *testing.T, configure func(cfg *boardengine.Config)) *boa
 	return boardengine.New(cfg)
 }
 
-// withSketchVocabulary puts the sketch type first in cfg's types and makes board the only plain label.
+// withSketchVocabulary puts the sketch and dossier types first in cfg's types and makes board the only plain label.
 func withSketchVocabulary(cfg *boardengine.Config) {
-	cfg.Types = append([]boardengine.Label{{Name: boardengine.SketchType}}, testTypes...)
+	cfg.Types = append([]boardengine.Label{{Name: boardengine.SketchType}, {Name: boardengine.DossierType}}, testTypes...)
 	cfg.Labels = []boardengine.Label{{Name: "board"}}
 }
 

@@ -152,7 +152,7 @@
 // It runs every verb in a hub under its own worktree's sandbox root, `.lym/harden-sandbox` at the worktree's anchor.
 // The guard judges the directory the verb acts in: the cwd or a clone's `--into` destination.
 //
-// A darn writer on a run with the research or driver profile adds and removes its own bench pairs on the real hub.
+// A darn writer on a run with the research, groundwork or driver profile makes its own bench pairs on the real hub.
 // A bench pair's slug is the task's slug, `-b` and a positive number.
 // The writer runs `add` and `remove` from its task worktree or its records sibling,
 // and an `add` takes neither `--parent` nor `--adopt-local`, so the pair forks from the task branch.

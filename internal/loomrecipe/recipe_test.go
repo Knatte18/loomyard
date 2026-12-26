@@ -98,10 +98,10 @@ func TestNew_ConstructionFailureNamesOffendingRow(t *testing.T) {
 func TestRecipeEngines_ReportsExactlyLoomsOwnEngineSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	// The literal lists the engines a loom row can reach from other recipes:
-	// the darn recipe's record row and writer, the sampler recipe's session row, and the pawl recipe's rows;
+	// the darn recipe's record row, writer and dossier row, the sampler recipe's session row, and the pawl recipe's rows;
 	// the raddle recipe's writer and file follow, and the hardener recipe's fix row.
 	// The motif recipe's rows are all tapestry's.
-	want := []string{"DarnWrite", "RecordWrite", "SamplerSession", "BeamUp", "BeamAwait", "BeamDown", "RaddleWrite", "RaddleFile", "HardenFix"}
+	want := []string{"DarnWrite", "RecordWrite", "DossierFile", "SamplerSession", "BeamUp", "BeamAwait", "BeamDown", "RaddleWrite", "RaddleFile", "HardenFix"}
 	seen := map[string]bool{}
 	for _, engine := range want {
 		seen[engine] = true
@@ -195,7 +195,7 @@ func TestRecipeVariants(t *testing.T) {
 				loomshed.NamePreflight, loomshed.NameRecordWrite,
 				loomshed.NameDriftBaseline, loomshed.NameDriftAwait, loomshed.NameDriftExpect,
 				loomshed.NameDarnWrite, loomshed.NameDriftVerify, loomshed.NameCodeBouncer, loomshed.NameDriftRecheck,
-				loomshed.NameDescribe, loomshed.NamePRReview, loomshed.NameFinalize,
+				loomshed.NameDescribe, loomshed.NameDossierFile, loomshed.NamePRReview, loomshed.NameFinalize,
 			),
 			onStuck:    codePerch,
 			engineRows: map[string]string{"SamplerSession": ""},
@@ -828,7 +828,7 @@ func TestEntryNumbers(t *testing.T) {
 			"Discussion-Write": 1, "Discussion-Bouncer": 2, "Discussion-Burler-Review": 2, "Discussion-Burler-Fix": 2,
 		}},
 		{"batten", shedrun.RecipeBatten, map[string]int{"Run-Shed": 6, "Close-Window": 7, "Land": 8}},
-		{"darn", shedrun.RecipeDarn, map[string]int{"Record-Write": 2, "Drift-Baseline": 3, "Drift-Await": 4, "Drift-Expect": 5, "Darn-Write": 6, "Drift-Verify": 7, "Code-Bouncer": 8, "Code-Burler-Review": 8, "Code-Burler-Fix": 8, "Drift-Recheck": 9, "Describe": 10, "PR-Review": 11, "Finalize": 12}},
+		{"darn", shedrun.RecipeDarn, map[string]int{"Record-Write": 2, "Drift-Baseline": 3, "Drift-Await": 4, "Drift-Expect": 5, "Darn-Write": 6, "Drift-Verify": 7, "Code-Bouncer": 8, "Code-Burler-Review": 8, "Code-Burler-Fix": 8, "Drift-Recheck": 9, "Describe": 10, "Dossier-File": 11, "PR-Review": 12, "Finalize": 13}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := numbersOf(t, tt.recipe)

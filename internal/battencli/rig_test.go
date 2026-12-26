@@ -398,6 +398,8 @@ var intentionallyNil = map[string]string{
 	"RaddleFile.Notify":                   "raddle-only seam, batten runs no raddle row",
 	"RaddleFile.EndEntry":                 "raddle-only seam, batten runs no raddle row",
 	"RaddleFile.Commit":                   "raddle-only seam, batten runs no raddle row",
+	"DossierFile.ChangedPaths":            "darn-only seam, batten runs no DossierFile row",
+	"DossierFile.MakeDossier":             "darn-only seam, batten runs no DossierFile row",
 	"Drift.Config":                        "loom- and darn-only seam, batten has no Drift row",
 	"Drift.Status":                        "loom- and darn-only seam, batten has no Drift row",
 	"Drift.Head":                          "loom- and darn-only seam, batten has no Drift row",

@@ -27,7 +27,7 @@ func pickListCommands(config *boardengine.Config, profiles func() (runprofile.Pr
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Print the type labels and the other labels configured in board.yaml, each list in file order
 with its descriptions. An empty list prints as []. Takes no payload.
-Every board also has the types user, for a step only the operator can take, and sketch, which only lym writes.
+Every board also has the types user, for a step only the operator can take, and sketch and dossier, which only lym writes.
 Add a label with "lym config board --set labels.<name>=<description>", or edit both maps with "lym config board".
 
 Output:
@@ -51,7 +51,7 @@ Example:
 		Long: `Print every run profile in the hub's profiles.yaml, in name order, with its settings:
 one block per recipe, each module name to config keys, the shape of a task's run_settings. An empty list prints as [].
 Seed-Child writes only the task recipe's block; defaults maps a recipe to the profile its task takes naming none, a discussed task taking light instead.
-docs, research and driver are darn-only; "lym board entry-types" says when to choose each profile.
+docs, research, groundwork and driver are darn-only; "lym board entry-types" says when to choose each profile.
 Takes no payload. Edit the profiles with "lym config profiles".
 
 Output:

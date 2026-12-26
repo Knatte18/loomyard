@@ -48,8 +48,8 @@ func TestLoadConfig_ScalarKeysAndTemplateDefaults(t *testing.T) {
 			if !reflect.DeepEqual(cfg.IntakeTrustedLogins, []string{"work-login"}) {
 				t.Errorf("IntakeTrustedLogins = %v; want [work-login]", cfg.IntakeTrustedLogins)
 			}
-			if got := cfg.Outputs().Types; !reflect.DeepEqual(got, []string{boardengine.SketchType, "bug", "enhancement", "feature", "research", boardengine.UserType}) {
-				t.Errorf("type names = %v; want [sketch bug enhancement feature research user]", got)
+			if got := cfg.Outputs().Types; !reflect.DeepEqual(got, []string{boardengine.SketchType, "bug", "enhancement", "feature", "research", boardengine.DossierType, boardengine.UserType}) {
+				t.Errorf("type names = %v; want [sketch bug enhancement feature research dossier user]", got)
 			}
 			for _, l := range cfg.Types {
 				if l.Description == "" {
@@ -193,7 +193,7 @@ labels:
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	wantTypes := []boardengine.Label{sketchLabel(t, cfg.Types), {Name: "idea", Description: "A thing to try"}, {Name: "bug", Description: "Broken"}, userLabel(t, cfg.Types)}
+	wantTypes := []boardengine.Label{sketchLabel(t, cfg.Types), {Name: "idea", Description: "A thing to try"}, {Name: "bug", Description: "Broken"}, dossierLabel(t, cfg.Types), userLabel(t, cfg.Types)}
 	if !reflect.DeepEqual(cfg.Types, wantTypes) {
 		t.Errorf("Types = %v; want %v", cfg.Types, wantTypes)
 	}
@@ -215,7 +215,7 @@ labels: [urgent, later]
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	wantTypes := []boardengine.Label{sketchLabel(t, cfg.Types), {Name: "bug"}, {Name: "idea"}, userLabel(t, cfg.Types)}
+	wantTypes := []boardengine.Label{sketchLabel(t, cfg.Types), {Name: "bug"}, {Name: "idea"}, dossierLabel(t, cfg.Types), userLabel(t, cfg.Types)}
 	if !reflect.DeepEqual(cfg.Types, wantTypes) {
 		t.Errorf("Types = %v; want %v", cfg.Types, wantTypes)
 	}
@@ -239,6 +239,7 @@ func TestLoadConfig_LabelsRefused(t *testing.T) {
 		{"a type on the action letter", "types:\n  audit: x\n", `"audit"`},
 		{"a type not beginning with a letter", "types:\n  '1st': x\n", `"1st"`},
 		{"a type on the sketch letter", "types:\n  spike: x\n", `"spike"`},
+		{"a type on the dossier letter", "types:\n  design: x\n", `"dossier"`},
 		{"a type on the operator step letter", "types:\n  urgent: x\n", `"user"`},
 	}
 	for _, tt := range tests {
@@ -285,6 +286,16 @@ func sketchLabel(t *testing.T, types []boardengine.Label) boardengine.Label {
 	return types[0]
 }
 
+// dossierLabel returns the last but one of types, the built-in dossier type label with its description.
+func dossierLabel(t *testing.T, types []boardengine.Label) boardengine.Label {
+	t.Helper()
+	at := len(types) - 2
+	if at < 0 || types[at].Name != boardengine.DossierType || types[at].Description == "" {
+		t.Fatalf("Types = %v; want the described dossier type label last but one", types)
+	}
+	return types[at]
+}
+
 // userLabel returns the last of types, the built-in user type label with its description.
 func userLabel(t *testing.T, types []boardengine.Label) boardengine.Label {
 	t.Helper()
@@ -301,7 +312,7 @@ func TestLoadConfig_SketchListedInBoardYAML(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadConfig() error = %v; want nil", err)
 	}
-	want := []boardengine.Label{{Name: "bug", Description: "Broken"}, {Name: boardengine.SketchType, Description: "Approved, awaiting triage"}, userLabel(t, cfg.Types)}
+	want := []boardengine.Label{{Name: "bug", Description: "Broken"}, {Name: boardengine.SketchType, Description: "Approved, awaiting triage"}, dossierLabel(t, cfg.Types), userLabel(t, cfg.Types)}
 	if !reflect.DeepEqual(cfg.Types, want) {
 		t.Errorf("Types = %v; want %v", cfg.Types, want)
 	}

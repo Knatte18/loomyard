@@ -498,9 +498,9 @@
 //   - A run seen past its Land row that dobby remembered ahead of it with `beam.land_notice` on owes one line
 //     through Deps.Notice to the nearest live orch.
 //     A run whose `beam.land_notice` read off owes none.
-//   - A remembered motif run that landed owes one line saying its entry is now a Sketch,
-//     whatever `beam.land_notice` reads, since a Sketch runs only once it is promoted;
-//     its line replaces the landed line.
+//   - A remembered motif run that landed owes one line saying its entry is now a Sketch, which runs only once promoted,
+//     and a remembered run that left its entry a dossier owes one saying so, since the operator judges it.
+//     Either line goes whatever `beam.land_notice` reads, and replaces the landed line.
 //   - A remembered run whose landing changed no code path on its parent branch owes its landing line
 //     whatever `beam.land_notice` reads, since none of its work landed.
 //     The line names the run's committed change description in the run's records and the verb that restores it.
@@ -508,7 +508,7 @@
 //   - An owed line stays in the state record and is posted every tick until a post succeeds.
 //   - A landing line whose delivery reads batched is recorded as a batched landing event and not posted.
 //     Its memory is dropped only once that append succeeded; a failed one posts the line at once.
-//     A Sketch line, the line of an empty landing and the line of a run that ended without landing are hand-backs,
+//     A Sketch or dossier line, the line of an empty landing and the line of a run that ended without landing are hand-backs,
 //     so each always goes at once.
 //   - A run first seen past its Land row gets no line, and a done board entry owes none by itself.
 //
@@ -528,7 +528,7 @@
 //
 //   - The hand-backs, chases, run notices, landing notices and lym settles the dobby sends the orch carry an event class.
 //     A halt it reads is a hand-back, a `[dobby chase]` line a chase, and a run notice a run-notice.
-//     The line of a run that landed is a landing, bar a motif run's Sketch line and the line of an empty landing;
+//     The line of a run that landed is a landing, bar a Sketch line, a dossier line and the line of an empty landing;
 //     those lines and the line of a run that ended without landing are hand-backs.
 //     A stop lym or one of its cold agents settled alone is a lym-settle, which its own site records.
 //   - A hand-back, a chase and the gate-hold notice always wake the orch.
@@ -868,7 +868,7 @@
 //     Triage.Level the dobby's own `beam.autonomy`,
 //     and Triage.Post sends a line to the dobby's own worktree's orch alone.
 //     A post fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
-//   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch,
+//   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch or dossier,
 //     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names
 //     and whose `beam.triage_cadence` is not `off`.
 //     Where the settlement table's note-to-task row, under the note's cell overrides, gives the autonomy module the note,
@@ -957,7 +957,7 @@
 //   - After the triage step, while the autonomy module runs and no triage record stands, the dobby hands it a sweep line,
 //     over the notes triage did not take that the note-to-task row gives the module, at the first level that holds any.
 //     Such a note is one triage does not cover, or a covered note still a note past `beam.triage_wait_h`.
-//   - A sweep line skips a note whose chain did not read, a Sketch, a note marked `outsider_text` and a parked note.
+//   - A sweep line skips a note whose chain did not read, a Sketch, a dossier, a parked note and an `outsider_text` one.
 //     It skips a note that waits for the agent that filed it, one triage does not cover included.
 //     It also skips a note whose `triage_skip` holds a reason, a feature note the feature-note row keeps for the operator,
 //     a research note the research-note row gives the orch,

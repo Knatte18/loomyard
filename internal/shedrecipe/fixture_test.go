@@ -377,8 +377,13 @@ func newTestEnv(t *testing.T) Env {
 		},
 		RaddleWrite: validRaddleWriteEnv(dir),
 		RaddleFile:  validRaddleFileDeps(dir),
-		Slug:        "test-slug",
-		ScratchDir:  mustMkdir("scratch"),
+		DossierFile: loomshed.DossierFileDeps{
+			ReportPath:   filepath.Join(dir, "dossier.md"),
+			ChangedPaths: func() ([]string, error) { return nil, nil },
+			MakeDossier:  func(string) error { return nil },
+		},
+		Slug:       "test-slug",
+		ScratchDir: mustMkdir("scratch"),
 
 		ReviewCirclingCheckpoint: 3,
 

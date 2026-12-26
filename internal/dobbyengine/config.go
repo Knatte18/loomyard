@@ -31,7 +31,7 @@ const (
 	// PullRequestKey decides whether a task's landing goes through a GitHub pull request.
 	PullRequestKey = beamsetting.PullRequestKey
 	// LandNoticeKey decides whether dobby posts a line to the orch once a task's run lands or ends without landing.
-	// A landed motif run's line goes whatever it reads, and so does the line of a landing that changed nothing.
+	// The lines of a landed motif run, of a run that ended as a dossier and of an empty landing go whatever it reads.
 	LandNoticeKey = beamsetting.LandNoticeKey
 	// AutonomyKey decides which steps lym and the orch take about a task's work without the operator.
 	AutonomyKey = beamsetting.AutonomyKey

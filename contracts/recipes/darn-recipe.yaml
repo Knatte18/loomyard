@@ -4,7 +4,8 @@
 # one gated writer reads the board entry, edits, tests and commits, Drift-Verify
 # checks the writer's code against the sealed expectation and has a judge rule on each expected change, the Code-Review perch reviews the committed diff,
 # Drift-Recheck checks again the code the perch's fixes committed,
-# Describe rewrites the change description from the final diff, then PR-Review and Finalize land it.
+# Describe rewrites the change description from the final diff, then PR-Review and Finalize land it,
+# or, for a run that studied something and changed no code, Dossier-File puts its report on the board.
 # The Drift rows carry entry_gate: drift.enabled, so a hub that leaves regression off records
 # each of them Skipped and spawns or runs nothing for them. It is
 # embedded into the binary by the sibling recipes.go rather than read from disk. The row names below are the
@@ -27,8 +28,10 @@
 # halts the run with the fix route and the parent's amendment in its reason.
 # No compare sees a Finalize merge and its fixer.
 # PR-Review carries no on_stuck because its Stuck halts the run, and no on_reroute, since its session fixes findings in place.
-# PR-Review carries no entry_gate either: whether it opens a pull request follows beam.pull_request,
+# PR-Review's entry_gate is darn.dossier alone: whether it opens a pull request follows beam.pull_request,
 # GitHub's rules for the parent branch and the origin, which the row reads in its own call.
+# Dossier-File runs only with darn.dossier on, and PR-Review and Finalize only with it off:
+# such a run makes its board entry a dossier holding the writer's report and lands nothing.
 #
 # Code-Bouncer, Code-Burler-Review and Code-Burler-Fix are the Code-Review perch, the same perch
 # loom's recipe runs, with the same row names, segment, run_subdir, role_prefix, rubric and
@@ -139,6 +142,7 @@ producers:
         # and so does a bug the parent recorded, with lym loom decision add, under a title opening
         # "No test seam", and an entry that fixes no bug, such as one that only adds tests pinning
         # existing behaviour, recorded the same way under a title opening "No bug fixed".
+        # A run that ends as a dossier, with darn.dossier on, passes it at once, since it lands no fix.
         # The check judges the tests by the red-first kind of the hub's language row, and a hub whose
         # row names the kind none passes it, since the check cannot judge the tests there.
         # A diff from the merge base that changes only prose, every path a .md file, passes with no record.
@@ -305,7 +309,7 @@ producers:
   - name: Describe
     engine: Describe
     entry_gate: budget.Code-Review
-    on_done: PR-Review
+    on_done: Dossier-File
     config:
       # The clean gate goes first, so a session that changed a file of the worktree undoes the change
       # before its session ends: Finalize refuses an uncommitted path, and no later row may commit or drop it.
@@ -315,10 +319,19 @@ producers:
         - name: description
           attempts: 3
 
+  # Dossier-File is a Go row for a run whose writer wrote a report and no code: it makes the run's board
+  # entry a dossier whose body is that report, with no agent. It carries no on_stuck: its Stuck halts the
+  # run, with the way forward in its reason, and the report stays committed in the run's records.
+  - name: Dossier-File
+    engine: DossierFile
+    entry_gate: darn.dossier
+    on_done: PR-Review
+
   # PR-Review lands the task through a GitHub pull request when the pull-request resolver says so.
-  # It carries no entry_gate and no on_stuck, because its Stuck halts the run.
+  # It carries no on_stuck, because its Stuck halts the run.
   - name: PR-Review
     engine: PRReview
+    entry_gate: darn.dossier != true
     on_done: Finalize
 
   # Finalize merges the parent into the task branch with no parent lock held.
@@ -332,6 +345,7 @@ producers:
   # reroutes, and a conflict or a large merge lands through the gate.
   - name: Finalize
     engine: Finalize
+    entry_gate: darn.dossier != true
     # Finalize is the recipe's sole terminal.
     # on_done is explicitly empty: the empty value is load-bearing and is what ends the whole run
     # quietly, per shedengine.ProducerDef.OnDone's own field doc.

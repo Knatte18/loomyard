@@ -83,9 +83,9 @@ func checkRecurChanges(strandName string, loaded, after []Task) error {
 	return nil
 }
 
-// checkRecur returns nil for a task with no recur, and for a note that is not a Sketch,
-// names a known period in recur, and leaves its slug room within the slug length limit
-// for the slug of a task it files.
+// checkRecur returns nil for a task with no recur, and for a note whose recur names a known period.
+// Such a note is neither a Sketch nor a dossier,
+// and its slug leaves room within the slug length limit for the slug of a task it files.
 func checkRecur(t Task) error {
 	if t.Recur == "" {
 		return nil
@@ -101,6 +101,10 @@ func checkRecur(t Task) error {
 	if IsSketch(t.Kind, t.Labels) {
 		return fmt.Errorf("note %q is a Sketch and has recur %q, and only a raddle run's entry is a Sketch made a task; way forward: replace its %s label with another type label, or set \"recur\": \"\" to clear it",
 			t.Slug, t.Recur, SketchType)
+	}
+	if IsDossier(t.Kind, t.Labels) {
+		return fmt.Errorf("note %q is a dossier and has recur %q, and a dossier is never made a task; way forward: set \"recur\": \"\" to clear it",
+			t.Slug, t.Recur)
 	}
 	if limit := MaxSlugLength - recurSuffixLength; len(t.Slug) > limit {
 		return fmt.Errorf("note %q recurs, and its slug leaves no room for the period a task it files appends: a recurring note's slug holds at most %d characters; way forward: rename it with `lym board rename`",

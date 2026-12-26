@@ -402,6 +402,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		if onBoard {
 			view.DependencyPending = len(dependencies.Pending(entry)) > 0
 			view.AheadMarked = len(entry.AheadOf) > 0
+			view.Dossier = boardengine.IsDossier(entry.Kind, entry.Labels)
 		}
 		reachedParent := false
 		view.PairKept, view.KeptSince = reading.PairKept, keptSince(reading, records.Batten)

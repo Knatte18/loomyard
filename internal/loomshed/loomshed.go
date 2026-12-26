@@ -56,6 +56,9 @@ const (
 	// NameRaddleFile is the raddle recipe's Go row that files the approved proposal on the board.
 	NameRaddleFile = "Raddle-File"
 
+	// NameDossierFile is the darn recipe's Go row that makes the run's entry a dossier holding the writer's report.
+	NameDossierFile = "Dossier-File"
+
 	NameDriftBaseline = "Drift-Baseline"
 	NameDriftAwait    = "Drift-Await"
 	NameDriftExpect   = "Drift-Expect"

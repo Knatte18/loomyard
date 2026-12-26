@@ -53,6 +53,7 @@ var registry = map[string]Constructor{
 	"DriftVerify":         driftVerifyEntry,
 	engineRaddleWrite:     raddleWriteEntry,
 	"RaddleFile":          raddleFileEntry,
+	"DossierFile":         dossierFileEntry,
 }
 
 // Engine names of the registry.

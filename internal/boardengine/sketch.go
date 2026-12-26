@@ -41,7 +41,13 @@ func IsSketch(kind string, labels []string) bool {
 // It clears the status, ahead_of, depends_on, isolated, recipe, profile and run settings.
 // Every other field, the discussed flag and the account included, stays.
 func sketchOf(t Task, vocab Vocabulary) Task {
-	labels := []string{SketchType}
+	return runEndNoteOf(t, vocab, SketchType)
+}
+
+// runEndNoteOf returns t made the note its ended run leaves, with its run fields cleared.
+// Its labels are typeLabel followed by t's labels that vocab does not report as type labels.
+func runEndNoteOf(t Task, vocab Vocabulary, typeLabel string) Task {
+	labels := []string{typeLabel}
 	for _, label := range t.Labels {
 		if !vocab.IsType(label) {
 			labels = append(labels, label)
