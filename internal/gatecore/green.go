@@ -84,15 +84,15 @@ type InertCarryFacts struct {
 	HoldsTargets bool
 	// InTierModule is set when the invocation's module is one the tier covers.
 	InTierModule bool
-	// RanAllTargets is set when the invocation runs exactly the targets a whole run of the tier makes in that module.
+	// RanAllTargets is set when the run's invocations in that module together run exactly a whole run's targets there.
 	RanAllTargets bool
 }
 
-// CarriesOverInert reports whether the whole invocation of a tier's own run may stand on an ancestor's whole entry.
+// CarriesOverInert reports whether an invocation of a tier's own run may stand on an ancestor's whole entry.
 // The caller then still has to find that ancestor and check that its diff to the working tree is inert.
-// Only a whole invocation qualifies: not the guard or vet step, not a run with args, not a partial invocation.
+// The guard or vet step, a run with args and a partial invocation never qualify.
 // A hub with no inert paths carries nothing this way.
-// A command that takes targets qualifies only when it runs a whole run's targets in a module the tier covers.
+// A command that takes targets qualifies only when the run makes a whole run's targets in a module the tier covers.
 func CarriesOverInert(facts InertCarryFacts) bool {
 	if !facts.InertConfigured || facts.HasArgs || facts.GuardStep || facts.VetStep || facts.Partial {
 		return false
@@ -153,7 +153,7 @@ type EntryFacts struct {
 	HoldsTargets bool
 	// CarriedPackages is how many packages of the invocation's module the record already held green.
 	CarriedPackages int
-	// RanAllTargets is set when the invocation ran exactly the targets a whole run of the tier makes in its module.
+	// RanAllTargets is set when the run's invocations in the module together ran exactly a whole run's targets there.
 	RanAllTargets bool
 	// InTierModule is set when the invocation's module is one the tier covers.
 	InTierModule bool
@@ -171,8 +171,8 @@ type PassEntry struct {
 
 // EntryForPass returns the entry the pass of one invocation writes.
 // A partial invocation is never recorded, so a filtered pass never stands in for a whole run.
-// An invocation is whole in two cases.
-// Its tier's command takes no targets, or it ran every target of a whole run in a module the tier covers.
+// The entry is whole in two cases.
+// The tier's command takes no targets, or the run made every target of a whole run in a module the tier covers.
 // Under a scoper that is not Go's, any other pass is not recorded.
 func EntryForPass(facts EntryFacts) PassEntry {
 	switch {

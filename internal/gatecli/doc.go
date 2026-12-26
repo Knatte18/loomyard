@@ -271,6 +271,9 @@
 // A narrowed share runs each selected test project once in the tier's `dir`.
 // The project path is `{targets}` and its class terms render into `{filter}`.
 // Explicit targets run once each too, since `dotnet test` takes one project, and the tier reports them as one run.
+// So do the words of `all_targets` in a whole run.
+// A value that holds an option goes into one invocation, since an option belongs to the target beside it.
+// An option starts with `-`, or is a slash switch such as `/p:Name=value`.
 // A derivation that falls back gives its tiers a whole share and prints the reason.
 // A `--card` call starts from the cards' seeds for the hub's language row.
 // A plan that seeds nothing there, such as a Go plan, runs whole and prints that reason.
@@ -562,8 +565,9 @@
 // and a line after its summary line names the first such test and the way to run it.
 // Nor is a pass whose package budget re-run neither machine could run, so a later call measures the package again.
 // A whole run makes `all_targets` in the tier's own module and `./...` in a nested one.
-// An invocation writes a whole entry when its carried part and passed remainder cover all of those in its module.
-// Else it writes the packages it ran.
+// A pass writes a module's whole entry when its invocations there together ran all of those.
+// It also writes one when an invocation's carried part and passed remainder cover them.
+// Else, under the `go` scoper, an invocation writes the packages it ran.
 // A diff base needs a whole entry at one commit for the tier's module and for every nested one.
 // Each write keeps the current tree's entries and each fingerprint's 20 newest whole-green commits;
 // only a whole entry with empty args outlives its tree and can serve as a base.

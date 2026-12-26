@@ -465,11 +465,25 @@ func TestPlanTierRuns(t *testing.T) {
 			},
 			request:    testRequest{tiers: []int{0, 1}},
 			scope:      scope{form: scopeComputed, tiers: map[int]tierScope{0: {noTests: true}, 1: {noTests: true}}},
-			want:       []string{"tier0 computed none buildonly", "tier1 computed dir=sub ./... ./x/..."},
+			want:       []string{"tier0 computed none buildonly", "tier1 computed dir=sub ./... | dir=sub ./x/..."},
 			wantStderr: "gate test: the scope selected no test class, so tier1 runs whole",
 		},
 		{
-			name: "a no-test-class share gives a shared_build tier a build-only run and a shared_build carry: false tier its whole invocation",
+			name: "a whole run under the dotnet scoper keeps all_targets that hold an option in one invocation",
+			mutate: func(cfg *gateslot.Config) {
+				dotnet(cfg)
+				t1 := cfg.Tiers["tier1"]
+				t1.AllTargets = "All.sln -c Release"
+				cfg.Tiers["tier1"] = t1
+				t0 := cfg.Tiers["tier0"]
+				t0.AllTargets = "All.sln /p:RunSlowTests=true"
+				cfg.Tiers["tier0"] = t0
+			},
+			request: testRequest{tiers: []int{0, 1}},
+			want:    []string{"tier0 all dir=. All.sln /p:RunSlowTests=true", "tier1 all dir=sub All.sln -c Release"},
+		},
+		{
+			name: "a no-test-class share gives a shared_build tier a build-only run and a shared_build carry: false tier its whole run, one invocation per target",
 			mutate: func(cfg *gateslot.Config) {
 				dotnet(cfg)
 				for _, key := range []string{"tier0", "tier1"} {
@@ -483,7 +497,7 @@ func TestPlanTierRuns(t *testing.T) {
 			},
 			request: testRequest{tiers: []int{0, 1}},
 			scope:   scope{form: scopeComputed, tiers: map[int]tierScope{0: {noTests: true}, 1: {noTests: true}}},
-			want:    []string{"tier0 computed none buildonly", "tier1 computed dir=sub ./... ./x/..."},
+			want:    []string{"tier0 computed none buildonly", "tier1 computed dir=sub ./... | dir=sub ./x/..."},
 		},
 		{
 			name:    "a marked scope's listed tier runs no command under --no-carry",

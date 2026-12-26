@@ -6,6 +6,7 @@ package gatecli
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -29,6 +30,11 @@ const (
 // roleClause closes every refusal that sends the caller to `lym config gate`: the steps need the prime,
 // so any other session reports and the orch takes them.
 const roleClause = gateslot.RoleClause
+
+// optionWord matches a command-line word that is an option: one that starts with `-`,
+// or a slash switch such as `/nologo` or `/p:Name=value`.
+// An absolute path of more than one segment does not match.
+var optionWord = regexp.MustCompile(`^(-|/[A-Za-z]+(:|$))`)
 
 // invocation is one run of a tier's command: the directory it runs in and the words its {targets} takes.
 type invocation struct {
@@ -353,6 +359,7 @@ func watchSkipArgs(names []string) []string {
 // Without -C, a target that lies in a module nested in the tier's module runs in that module's directory,
 // and the tier's own invocation is left out when no target is left for it.
 // A whole scope runs the tier's all_targets, split at spaces, in the tier's dir.
+// They run in one invocation each under the same scope kinds, unless one of them is an option.
 // It then runs `./...` in the directory of each nested module.
 // A narrower scope runs the tier once per module in that module's directory, and the empty scope makes none.
 // A dotnet share's module is a selected project, whose invocation carries its class filter terms and is partial.
@@ -365,7 +372,17 @@ func watchSkipArgs(names []string) []string {
 // A marked scope makes none, whatever the tier's settings, since only its guard step runs tests.
 // Neither does a scope with noCode set, bar one of explicit targets.
 func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testRequest, sc scope) (invocations []invocation, ignoresTargets bool) {
-	runsWhole := []invocation{{dir: tier.Dir, targets: strings.Fields(tier.AllTargets)}}
+	oneTargetEach := scopeKindOf(cfg).oneTargetPerInvocation && gateslot.HoldsTargets(tier.Command)
+	allTargets := strings.Fields(tier.AllTargets)
+	runsWhole := []invocation{{dir: tier.Dir, targets: allTargets}}
+	// An option belongs to the target beside it, so a value that holds one cannot be split.
+	// One word or none stays in the one invocation, so a blank value still runs the command.
+	if oneTargetEach && len(allTargets) > 1 && !slices.ContainsFunc(allTargets, optionWord.MatchString) {
+		runsWhole = nil
+		for targets := range slices.Chunk(allTargets, 1) {
+			runsWhole = append(runsWhole, invocation{dir: tier.Dir, targets: targets})
+		}
+	}
 	if gateslot.HoldsTargets(tier.Command) {
 		for _, dir := range sc.nested[tier.Dir] {
 			runsWhole = append(runsWhole, invocation{dir: dir, targets: []string{nestedAllTargets}})
@@ -384,7 +401,7 @@ func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testReque
 			own, modules = splitNestedTargets(request.root, tier.Dir, sc.nested[tier.Dir], request.targets)
 		}
 		perInvocation := max(len(own), 1)
-		if scopeKindOf(cfg).oneTargetPerInvocation && gateslot.HoldsTargets(tier.Command) {
+		if oneTargetEach {
 			perInvocation = 1
 		}
 		for targets := range slices.Chunk(own, perInvocation) {

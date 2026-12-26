@@ -18,7 +18,8 @@ It then selects each test class whose file is in the closure.
 A tier whose command holds `{targets}` then runs once per selected test project.
 The project is `{targets}` and the selected classes are `{filter}`.
 A call that names several test projects also runs the tier once per project, and reports them as one run.
-Either way the run stops at the first project that fails, so the projects after it stay unrun until that project passes and the call is run again.
+So does a whole run of a tier whose `all_targets` names several.
+In each case the run stops at the first project that fails, so the projects after it stay unrun until that project passes and the call is run again.
 A change the derivation cannot reason about runs whole, naming the reason on stderr:
 
 - a changed file that is neither inert nor a `.cs` file, such as a `.csproj` or `global.json`
@@ -49,7 +50,13 @@ tiers:
     timeout_min: 30
 ```
 
-`{targets}` renders the selected test project, or the tier's `all_targets` for a whole run.
+`{targets}` renders the selected test project, or for a whole run each word of the tier's `all_targets` in turn,
+since `dotnet test` takes one project or solution file.
+Put options in the `command`, never in `all_targets`:
+a value holding a word that starts with `-`, or a slash switch such as `/p:Name=value`,
+goes into one command, which fails when it names several projects.
+A run over several projects stays on the calling machine, and so does any run of a tier with `results: trx`.
+For a whole run that may go to the farm, name one solution file and leave `results` out.
 `{filter}` renders as `--filter <expression>`, quoted for the platform shell.
 Under a narrowed scope the expression is the tier's `filter` ANDed with the selected classes,
 and for a whole run it is the tier's `filter` alone, so `{filter}` renders empty for a tier with none.

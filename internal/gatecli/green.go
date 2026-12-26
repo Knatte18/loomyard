@@ -419,6 +419,26 @@ func (g *greenRun) allTargetsOf(tier gateslot.Tier, key string) ([]string, bool)
 	return nil, false
 }
 
+// ranAllTargets reports whether invocations, taken together, run exactly a whole run's targets in the module of key.
+// It is false for a module tier does not cover, and when an invocation there is partial.
+func (g *greenRun) ranAllTargets(tier gateslot.Tier, invocations []invocation, key string) bool {
+	allTargets, covered := g.allTargetsOf(tier, key)
+	if !covered {
+		return false
+	}
+	var ran []string
+	for _, inv := range invocations {
+		if moduleKey(g.root, inv.dir) != key {
+			continue
+		}
+		if inv.partial {
+			return false
+		}
+		ran = append(ran, inv.targets...)
+	}
+	return slices.Equal(ran, allTargets)
+}
+
 // wholeBase returns the newest whole entry of tier's own module that a computed scope may diff from.
 // Its commit is an ancestor of HEAD.
 // The commit also holds a whole entry for every nested module tier covers.
@@ -553,7 +573,7 @@ type inertCarry struct {
 }
 
 // subtract returns what run has left to do once what the record holds green for the current tree is taken out.
-// A whole entry drops its module's invocation.
+// A whole entry drops every invocation of its module, and reusedFrom names its runs once.
 // A call of Finalize's gate key counts only the entries a run on the current tree passed.
 // Under the go scoper, a package entry drops the packages it names from the invocation's targets.
 // The whole invocation stays when its remaining targets exceed the command budget in bytes,
@@ -570,16 +590,22 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 	}
 	fingerprint := g.fingerprint(run.tier)
 	hasTargets := gateslot.HoldsTargets(run.tier.Command)
+	carriedWhole := map[string]bool{}
 	for _, inv := range run.invocations {
 		key := moduleKey(g.root, inv.dir)
+		if carriedWhole[key] {
+			continue
+		}
 		whole, parts := g.record.covered(fingerprint, g.tree, key, run.greenArgs(), run.held, g.exactTreeOnly)
 		if whole != nil {
+			carriedWhole[key] = true
 			plan.reusedFrom = append(plan.reusedFrom, whole.reusedRuns()...)
 			continue
 		}
 		packages := packagesOf(parts)
 		if len(packages) == 0 {
 			if base, found := g.carriesOverInert(ctx, run, inv, key, fingerprint); found {
+				carriedWhole[key] = true
 				plan.inertCarried = append(plan.inertCarried, inertCarry{key: key, runs: base.Runs})
 				plan.reusedFrom = append(plan.reusedFrom, base.reusedRuns()...)
 				continue
@@ -614,23 +640,24 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 	return plan
 }
 
-// carriesOverInert returns the ancestor's entry that carries the whole invocation inv of run over an inert-only diff.
+// carriesOverInert returns the ancestor's entry that carries the invocation inv of run over an inert-only diff.
 // The boolean reports whether there is one.
+// An entry that carries inv carries every invocation of run in inv's module.
 // The record must hold a whole entry under the same fingerprint, empty args and module key from an ancestor.
 // That ancestor's diff to the working tree must be inert.
-// Only a whole invocation of a tier's own run qualifies:
+// Only a tier's own run qualifies whose invocations in the module together run every target of a whole run there:
 // not the guard or vet step, not a run with args, not a partial invocation.
 // A hub with no gate.inert_paths carries nothing this way.
 // A call of Finalize's gate key never takes an entry a carry wrote.
 // It takes only an ancestor's entry that a run passed on the ancestor's tree.
 // So the gate that lands a change stands on a run whose tree differs from its own by inert files alone.
 func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) (greenEntry, bool) {
-	allTargets, covered := g.allTargetsOf(run.tier, key)
+	_, covered := g.allTargetsOf(run.tier, key)
 	if !gatecore.CarriesOverInert(gatecore.InertCarryFacts{
 		InertConfigured: len(g.cfg.InertPaths) > 0, HasArgs: len(run.greenArgs()) > 0,
 		GuardStep: run.guardStep, VetStep: run.vetStep, Partial: inv.partial,
 		HoldsTargets: gateslot.HoldsTargets(run.tier.Command), InTierModule: covered,
-		RanAllTargets: covered && slices.Equal(inv.targets, allTargets),
+		RanAllTargets: g.ranAllTargets(run.tier, run.invocations, key),
 	}) {
 		return greenEntry{}, false
 	}
@@ -699,8 +726,8 @@ func (g *greenRun) stillOnTree() bool {
 // Each entry goes to the worktree's record and, for a call in a hub, to the hub's record.
 // Each entry names the pass's log path, log, which is "" for a pass that wrote none.
 // The carried packages that plan names count toward a whole entry, which then also names the runs that passed them.
-// An invocation is recorded whole when it ran every target a whole run of its tier makes in its module.
-// It is also recorded whole when the packages it ran and the carried ones cover those targets.
+// A module is recorded whole when the invocations in it together ran every target a whole run of the tier makes there.
+// It is also recorded whole when the packages an invocation ran and the carried ones cover those targets.
 // Otherwise, under the go scoper, it records the packages it ran.
 // A partial invocation, one narrowed to a selected project and its classes, is never recorded.
 // A filtered pass therefore never stands in for a whole run.
@@ -715,10 +742,10 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 	for _, inv := range ran {
 		key := moduleKey(g.root, inv.dir)
 		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: key, Args: run.greenArgs(), Held: run.held, Runs: []string{log}, RanOnTree: true}
-		allTargets, covered := g.allTargetsOf(run.tier, key)
+		_, covered := g.allTargetsOf(run.tier, key)
 		pass := gatecore.EntryForPass(gatecore.EntryFacts{
 			NoCarry: run.tier.NoCarry, Partial: inv.partial, GuardStep: run.guardStep, HoldsTargets: gateslot.HoldsTargets(run.tier.Command),
-			CarriedPackages: len(plan.carried[key]), RanAllTargets: covered && slices.Equal(inv.targets, allTargets),
+			CarriedPackages: len(plan.carried[key]), RanAllTargets: g.ranAllTargets(run.tier, ran, key),
 			InTierModule: covered, ScoperGo: g.scoperGo,
 		})
 		switch pass.Kind {

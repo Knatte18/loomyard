@@ -69,27 +69,38 @@ func TestGreenRunRecordPass(t *testing.T) {
 		}
 	})
 
+	noTargets := []invocation{{dir: "."}}
+	twoProjects := gateslot.Tier{Command: "dotnet test {targets} {args}", Dir: ".", AllTargets: "A.csproj B.csproj", Counter: "vstest", TimeoutMin: 1, Parallel: 1, Slots: 1}
 	tests := []struct {
-		name        string
-		noCarry     bool
+		name string
+		tier gateslot.Tier
+		ran  []invocation
+		// wantEntries counts the entries each record holds, all of them whole.
 		wantEntries int
 	}{
-		{name: "a pass on the tree the call started on is recorded in the worktree and hub records", wantEntries: 1},
-		{name: "a carry: false tier's pass is not recorded", noCarry: true, wantEntries: 0},
+		{name: "a pass on the tree the call started on is recorded in the worktree and hub records", tier: greenTier(false), ran: noTargets, wantEntries: 1},
+		{name: "a carry: false tier's pass is not recorded", tier: greenTier(true), ran: noTargets, wantEntries: 0},
+		{name: "invocations that together ran every project of a whole run are recorded as one whole pass", tier: twoProjects,
+			ran: []invocation{{dir: ".", targets: []string{"A.csproj"}}, {dir: ".", targets: []string{"B.csproj"}}}, wantEntries: 1},
+		{name: "a pass of one project of two is not recorded", tier: twoProjects,
+			ran: []invocation{{dir: ".", targets: []string{"A.csproj"}}}, wantEntries: 0},
+		{name: "a pass of every project with one narrowed to some classes is not recorded", tier: twoProjects,
+			ran: []invocation{{dir: ".", targets: []string{"A.csproj"}}, {dir: ".", targets: []string{"B.csproj"}, partial: true}}, wantEntries: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			green := &greenRun{path: filepath.Join(t.TempDir(), greenFileName), hubPath: filepath.Join(t.TempDir(), hubGreenFileName), root: root, tree: tree, commit: commit}
 
-			run := tierRun{number: 1, tier: greenTier(tt.noCarry)}
-			green.recordPass(context.Background(), run, []invocation{{dir: "."}}, greenPlan{}, nil, "", time.Now())
+			run := tierRun{number: 1, tier: tt.tier}
+			green.recordPass(context.Background(), run, tt.ran, greenPlan{}, nil, "", time.Now())
 
-			if got := len(readGreen(green.path).Entries); got != tt.wantEntries {
-				t.Errorf("green record entries after recordPass = %d; want %d", got, tt.wantEntries)
+			notWhole := func(entry greenEntry) bool { return !entry.Whole }
+			if got := readGreen(green.path).Entries; len(got) != tt.wantEntries || slices.ContainsFunc(got, notWhole) {
+				t.Errorf("green record entries after recordPass = %+v; want %d whole", got, tt.wantEntries)
 			}
-			if got := len(readGreen(green.hubPath).Entries); got != tt.wantEntries {
-				t.Errorf("hub green record entries after recordPass = %d; want %d", got, tt.wantEntries)
+			if got := readGreen(green.hubPath).Entries; len(got) != tt.wantEntries || slices.ContainsFunc(got, notWhole) {
+				t.Errorf("hub green record entries after recordPass = %+v; want %d whole", got, tt.wantEntries)
 			}
 		})
 	}
@@ -101,9 +112,12 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 
 	tier := gateslot.Tier{Command: "go test {args}", Dir: ".", Counter: "go-json", TimeoutMin: 1, Parallel: 1, Slots: 1}
 	cfg := gateslot.Config{InertPaths: []string{"*.md"}}
-	fingerprint := tierFingerprint(tier, gateslot.BuildStep{}, cfg.InertPaths)
+	noTargets := []invocation{{dir: "."}}
+	twoProjects := gateslot.Tier{Command: "dotnet test {targets} {args}", Dir: ".", AllTargets: "A.csproj B.csproj", Counter: "vstest", TimeoutMin: 1, Parallel: 1, Slots: 1}
 	tests := []struct {
-		name string
+		name        string
+		tier        gateslot.Tier
+		invocations []invocation
 		// Set when the call uses the finalize gate key.
 		exactTreeOnly bool
 		// ranOnAncestor marks the ancestor's entry as passed by a run on its tree.
@@ -115,10 +129,13 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 		changed     string
 		wantCarried bool
 	}{
-		{name: "Finalize_CarriesAPassThatRanOnTheAncestorOverAnInertFile", exactTreeOnly: true, ranOnAncestor: true, changed: "notes.md", wantCarried: true},
-		{name: "Finalize_RunsOverAnEntryACarryWrote", exactTreeOnly: true, changed: "notes.md"},
-		{name: "OtherKey_CarriesAnEntryACarryWrote", changed: "notes.md", wantCarried: true},
-		{name: "Finalize_RunsOverASourceFile", exactTreeOnly: true, ranOnAncestor: true, changed: "main.go"},
+		{name: "Finalize_CarriesAPassThatRanOnTheAncestorOverAnInertFile", tier: tier, invocations: noTargets, exactTreeOnly: true, ranOnAncestor: true, changed: "notes.md", wantCarried: true},
+		{name: "Finalize_RunsOverAnEntryACarryWrote", tier: tier, invocations: noTargets, exactTreeOnly: true, changed: "notes.md"},
+		{name: "OtherKey_CarriesAnEntryACarryWrote", tier: tier, invocations: noTargets, changed: "notes.md", wantCarried: true},
+		{name: "Finalize_CarriesEveryInvocationOfAWholeRunOverTwoProjects", tier: twoProjects,
+			invocations:   []invocation{{dir: ".", targets: []string{"A.csproj"}}, {dir: ".", targets: []string{"B.csproj"}}},
+			exactTreeOnly: true, ranOnAncestor: true, changed: "notes.md", wantCarried: true},
+		{name: "Finalize_RunsOverASourceFile", tier: tier, invocations: noTargets, exactTreeOnly: true, ranOnAncestor: true, changed: "main.go"},
 	}
 	root := t.TempDir()
 	gitkit.Git(t, root, "init", "-q")
@@ -139,12 +156,15 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 				}
 				committed = tt.changed
 			}
-			entry := greenEntry{Fingerprint: fingerprint, Tree: ancestorTree, Commit: ancestor, ModuleDir: ".", Whole: true, Runs: []string{"ancestor.log"}, RanOnTree: tt.ranOnAncestor}
+			entry := greenEntry{Fingerprint: tierFingerprint(tt.tier, gateslot.BuildStep{}, cfg.InertPaths), Tree: ancestorTree, Commit: ancestor, ModuleDir: ".", Whole: true, Runs: []string{"ancestor.log"}, RanOnTree: tt.ranOnAncestor}
 			green := &greenRun{root: root, tree: tree, commit: commit, record: greenRecord{Entries: []greenEntry{entry}}, cfg: cfg, exactTreeOnly: tt.exactTreeOnly}
 
-			plan := green.subtract(context.Background(), tierRun{number: 1, tier: tier, invocations: []invocation{{dir: "."}}}, nil)
+			plan := green.subtract(context.Background(), tierRun{number: 1, tier: tt.tier, invocations: tt.invocations}, nil)
 			if carried := len(plan.invocations) == 0; carried != tt.wantCarried {
 				t.Errorf("subtract() carried the tier = %t; want %t (plan %+v)", carried, tt.wantCarried, plan)
+			}
+			if tt.wantCarried && !slices.Equal(plan.reusedFrom, []string{"ancestor.log"}) {
+				t.Errorf("subtract() reused from %q; want the ancestor's run named once", plan.reusedFrom)
 			}
 		})
 	}

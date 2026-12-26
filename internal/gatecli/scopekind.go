@@ -44,7 +44,7 @@ type scopeKind struct {
 	// That narrowing then keeps its tiers whole.
 	wholeAcrossProjects bool
 	// oneTargetPerInvocation means the language's test command takes one target,
-	// so each explicit target of a call gets an invocation of its own.
+	// so each explicit target of a call, and each target of a whole run, gets an invocation of its own.
 	oneTargetPerInvocation bool
 	// guardsWayForwardSetsScoper means a refusal of --guards names setting the scoper to go as a way forward.
 	// It is set for a kind that derives no targets of its own.
