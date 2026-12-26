@@ -1265,10 +1265,7 @@ func allOutputFilesExist(files []string) bool {
 // The stop removed the strand, so its going is the stop, not reed's bookkeeping.
 // The run is recorded as stopped.
 //
-// A startup gate is dismissed at most once per dismissal gap on the run's clock,
-// so a capture taken before the provider redraws after a dismissal never sends a second key into the next gate.
-// Any play that sent at least one input starts the gap, whether it failed partway or not.
-// An empty sequence, or a first input that failed, does not start it.
+// A startup gate gets at most one step of its dismissal per call, read from that call's own capture.
 // The startup deadline and the tick cap still end a gate that never clears.
 //
 // A session gone behind a live pane, during startup or after it,
@@ -1374,23 +1371,7 @@ func (run *Run) checkLivenessTick(started *bool, startupDeadline time.Time, even
 		run.startupSetupShown = true
 		return run.classifyDeadlineExpiry(OutcomeDied), nil
 	case StartupTrustPrompt:
-		now := run.clock.Now()
-		if run.dismissed && now.Sub(run.dismissedAt) < dismissalGap(run.runner.cfg) {
-			logger.Debug("shuttle: startup gate dismissal held for the dismissal gap", "strandGUID", run.state.StrandGUID)
-			break
-		}
-		inputs := run.engine.TrustDismissSequence(capture)
-		sent, err := playInputsSent(run.runner.reed, run.state.StrandGUID, inputs)
-		if sent > 0 {
-			run.dismissed, run.dismissedAt = true, now
-		}
-		if err != nil {
-			run.failures.Fail("startup dismiss", "shuttle: dismiss trust prompt (non-fatal)", "strandGUID", run.state.StrandGUID, "error", err)
-		} else if len(inputs) > 0 {
-			run.failures.Recover("startup dismiss", "shuttle: trust prompt dismissal sends again", "strandGUID", run.state.StrandGUID)
-			// Logged at Info, not Debug: a dismissal is a lifecycle event, not a routine polling probe.
-			logger.Info("shuttle: dismissed startup gate", "strandGUID", run.state.StrandGUID, "inputs", len(inputs))
-		}
+		run.dismissStartupGate(capture)
 	}
 	// A pending pane and an uncleared trust prompt share the one deadline of the whole startup window.
 	return run.classifyStartupWindow(startupDeadline), nil

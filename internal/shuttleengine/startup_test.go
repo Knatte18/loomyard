@@ -2509,6 +2509,7 @@ func TestStart_PromptSendWaitsOutAPauseLongerThanTheRunTimeout(t *testing.T) {
 
 // TestRunner_AcceptStartupGate covers the seam that accepts a provider's startup gate on a live strand:
 // a gate capture plays the engine's accept sequence with that same capture.
+// A sequence that only moves the caret is played and reported as not accepted.
 // A ready, pending or unlocatable-gate capture sends nothing.
 // A strand with no run record is accepted through its live provider's engine.
 // A damaged run record, a dead strand and a failing capture each return an error with nothing sent.
@@ -2520,6 +2521,8 @@ func TestRunner_AcceptStartupGate(t *testing.T) {
 		name          string
 		startup       StartupState
 		undismissable bool
+		// moves makes the engine answer the gate with a caret move alone.
+		moves bool
 		// recordless leaves the strand with no run record and names a second engine as its provider.
 		recordless bool
 		damaged    bool
@@ -2529,6 +2532,7 @@ func TestRunner_AcceptStartupGate(t *testing.T) {
 		wantErr    bool
 	}{
 		{name: "a trust gate is accepted", startup: StartupTrustPrompt, wantSent: true},
+		{name: "a gate whose caret is off the accepting option gets the move and is not accepted", startup: StartupTrustPrompt, moves: true},
 		{name: "a ready pane sends nothing", startup: StartupReady},
 		{name: "a pending pane sends nothing", startup: StartupPending},
 		{name: "a gate with no locatable accepting option sends nothing", startup: StartupTrustPrompt, undismissable: true},
@@ -2546,6 +2550,9 @@ func TestRunner_AcceptStartupGate(t *testing.T) {
 			var engine Engine = first
 			if tt.undismissable {
 				first.TrustDismissInputs = []PaneInput{}
+			}
+			if tt.moves {
+				first.TrustDismissInputs = []PaneInput{{Key: "Down"}}
 			}
 			handler := first
 			opts := []fixtureOpt{withStrand("strand-1")}
@@ -2572,6 +2579,10 @@ func TestRunner_AcceptStartupGate(t *testing.T) {
 			var wantCaptures []string
 			if tt.wantSent {
 				wantKeys = append(wantKeys, struct{ GUID, Key string }{"strand-1", "Enter"})
+				wantCaptures = []string{gateCapture}
+			}
+			if tt.moves {
+				wantKeys = append(wantKeys, struct{ GUID, Key string }{"strand-1", "Down"})
 				wantCaptures = []string{gateCapture}
 			}
 			if !reflect.DeepEqual(reed.SendKeyCalls, wantKeys) {

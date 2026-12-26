@@ -268,21 +268,15 @@ func TestTrustDismissSequence(t *testing.T) {
 		{
 			// A bare Enter here confirms "No, exit" and claude quits.
 			// An agent spawned in a not-yet-trusted directory therefore dies at startup.
-			name:    "real gate with the caret on the refusing option moves down first",
+			name:    "real gate with the caret on the refusing option only moves down",
 			capture: realTrustGateCapture,
-			want: []shuttleengine.PaneInput{
-				{Key: "Down", SettleMS: gateSelectSettleMS},
-				{Key: "Enter"},
-			},
+			want:    []shuttleengine.PaneInput{{Key: "Down"}},
 		},
 		{
 			// The same mechanism dismisses the second gate.
 			name:    "bypass-permissions gate walks the caret onto Yes, I accept",
 			capture: realBypassGateCapture,
-			want: []shuttleengine.PaneInput{
-				{Key: "Down", SettleMS: gateSelectSettleMS},
-				{Key: "Enter"},
-			},
+			want:    []shuttleengine.PaneInput{{Key: "Down"}},
 		},
 		{
 			name:    "caret already on the accepting option confirms without moving",
@@ -292,20 +286,14 @@ func TestTrustDismissSequence(t *testing.T) {
 		{
 			name:    "accepting option above the caret moves up",
 			capture: "   Yes, I trust this folder\n ❯ No, exit",
-			want: []shuttleengine.PaneInput{
-				{Key: "Up", SettleMS: gateSelectSettleMS},
-				{Key: "Enter"},
-			},
+			want:    []shuttleengine.PaneInput{{Key: "Up"}},
 		},
 		{
 			// Scrollback carrying an older gate must not decide the answer:
 			// only the gate drawn at the bottom of the pane is on screen.
 			name:    "only the last caret and last accepting option count",
 			capture: "   Yes, I trust this folder\n ❯ No, exit\n" + realTrustGateCapture,
-			want: []shuttleengine.PaneInput{
-				{Key: "Down", SettleMS: gateSelectSettleMS},
-				{Key: "Enter"},
-			},
+			want:    []shuttleengine.PaneInput{{Key: "Down"}},
 		},
 		{
 			// TestStartup_Classification treats the older "Yes, proceed" trust-gate wording as a recognized gate.
@@ -313,10 +301,7 @@ func TestTrustDismissSequence(t *testing.T) {
 			// A gate it cannot act on presses nothing and dies at the startup deadline.
 			name:    "older Yes, proceed trust-gate wording is dismissable",
 			capture: "Do you trust the files in this folder?\n ❯ 2. No, exit\n   1. Yes, proceed\n Enter to confirm · Esc to cancel",
-			want: []shuttleengine.PaneInput{
-				{Key: "Down", SettleMS: gateSelectSettleMS},
-				{Key: "Enter"},
-			},
+			want:    []shuttleengine.PaneInput{{Key: "Down"}},
 		},
 		{
 			name:    "no accepting option in the capture presses nothing at all",
