@@ -4,11 +4,9 @@
 date: 2026-11-08
 commit: 3fc62e723
 by: unknown
-status: open
+status: acted-on
 outcome: >-
-  open; the darn writer still defaults to `opus[medium]`,
-  still takes back what the gate fixer cannot clear,
-  and keeps the 5-minute prompt cache through that wait.
+  Opus stays the writer for code, and the `docs` and `driver` profiles write on Sonnet.
 ```
 
 `docs/research/loom/darn-cost-2026-11-08/report.md` found the darn writer and its lookup subagents are 58% of a darn.

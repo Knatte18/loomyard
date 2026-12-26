@@ -4,10 +4,10 @@
 date: 2026-11-22
 commit: 4ff6aae9c
 by: unknown
-status: open
+status: declined
 outcome: >-
-  open; the proposed cuts to the assistant wait and its strand teardown have not been made;
-  the mutation survivor note later went away with the coverage maps (`077e1f48a`).
+  declined; the assistant reviewer whose wait it measures is off.
+  Its three changes come first if that reviewer is ever turned on.
 ```
 
 A measurement report: it records one analysis on 2026-11-22 and is not kept current.

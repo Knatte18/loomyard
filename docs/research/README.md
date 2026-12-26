@@ -91,7 +91,7 @@ and leaves the rest of the report as it was.
 - [burler-fork-review-audit-2026-10-16](burler/burler-fork-review-audit-2026-10-16/report.md) — a reviewer master that forks its review, fixes, and reviews its own fix.
   Outcome: stage 0, a fixer that checks its own fix with forks, was built (`005be19f8`) and extended to the later review segments (`4bf8eb40b`); the reviewer master that fixes, stages 1-4, was not built.
 - [code-review-cost-per-input.md](code-review-cost-per-input.md) — what the Code-Burler-Review row's extra minutes went to between two sets of darn runs, mostly the wait for the assistant reviewer, with candidate cuts.
-  Outcome: open; the proposed cuts to the assistant wait and its strand teardown have not been made; the mutation survivor note later went away with the coverage maps (`077e1f48a`).
+  Outcome: declined; the assistant reviewer whose wait it measures is off, and its three changes come first if that reviewer is ever turned on.
 - [concrete-review-findings-2026-11-03](burler/concrete-review-findings-2026-11-03/report.md) — whether Plan and Discussion reviewers already write concrete findings.
   Outcome: declined; no stricter rule was added to the review stencils and the review bench was not run, since the findings already named their place and change (`524d7a931`).
 - [edit-loop-notice-fires-on-fixers](edit-loop-notice-fires-on-fixers.md) — why every edit-loop notice came from a fix session that went on: the red-check's restoring edits, each counted as a return to earlier content.
@@ -197,7 +197,7 @@ and leaves the rest of the report as it was.
 - [codex-review-bench-2026-10-25](codex/review/codex-review-bench-2026-10-25/report.md) — Codex as a Burler reviewer against Claude reviews.
   Outcome: Codex got a non-gating assistant seat beside the Claude reviewer, replacing none (`935fb407d`); the config template runs no assistant by default.
 - [claude-review-gaps-2026-10-27](codex/review/claude-review-gaps-2026-10-27/report.md) — what the Claude lens fan misses that Codex Astra finds.
-  Outcome: open; the six proposed texts are not in the lenses or Burler stencils, and a Codex run of proposals 1, 2 and 4 showed no gain. A card-against-card check later entered Plan-Review (`1ae03e17f`, `review-fix-claims-checked`).
+  Outcome: the check of each card against every other entered Plan-Review (`1ae03e17f`, `review-fix-claims-checked`); a Codex run of proposals 1, 2 and 4 showed no measurable gain, and the last two texts are declined.
 - [codex-code-review-bench-2026-10-28](codex/review/codex-code-review-bench-2026-10-28/report.md) — the Astra forked fan as Code reviewer on two darn diffs.
   Outcome: Codex did not replace the Claude fan; its missed decision-record findings led to a yardstick line (`770d13362`), which ships in the non-gating Codex assistant's reading directions (`935fb407d`).
 - [codex-review-yardstick-2026-10-28](codex/review/codex-review-yardstick-2026-10-28/report.md) — Codex code review with the decision record as yardstick.
@@ -205,14 +205,14 @@ and leaves the rest of the report as it was.
 - [assist-fan-trial-2026-11-06](codex/review/assist-fan-trial-2026-11-06/report.md) — the first real run of Astra with the Code-Review lens fan as an assistant reviewer.
   Outcome: the first real fanned seat ran no lenses over a prompt conflict, since fixed (`77e7a9c75`); the Codex block still says `wait`, and docs still route every plan conflict to the plan fixer, as this trial found.
 - [assist-verdict-2026-11-18](codex/review/assist-verdict-2026-11-18/report.md) — what Codex as the assistant Code-Review reviewer added and missed over the rounds of landed darn runs, with a verdict proposal.
-  Outcome: open; no verdict on the proposal is recorded, and Codex stays an optional non-gating assistant that the config template leaves off.
+  Outcome: declined; the extra Codex reviewer stays off, since Codex is disabled.
 
 ### darn-writer — the darn writer on Codex
 
 - [codex-darn-writer-replay-neve-2026-11-15](codex/darn-writer/codex-darn-writer-replay-neve-2026-11-15/report.md) — Codex `astra[high]` doing the darn writer's work on a landed task, from a hand-built prompt.
   Outcome: superseded; the operator ruled the run did not count, as its session lacked Claude's starting point; Codex launches gained it (`f8cc499cb`, `40c66912c`), and the bench was rerun through the real producer (`96b20f1c8`).
 - [codex-darn-writer-bench-neve-2026-11-17](codex/darn-writer/codex-darn-writer-bench-neve-2026-11-17/report.md) — the same darn writer replay with `astra[high]` through the real `Darn-Write` producer.
-  Outcome: open; no level-2 verdict is recorded, and `codexengine` still has no pricer.
+  Outcome: declined; Codex is not approved as a darn writer, since one small task is too little to judge by; the question lies with `codex-engine-parity`.
 
 ## creel — mail between sessions
 
@@ -258,7 +258,7 @@ and leaves the rest of the report as it was.
 ## engines — candidate agent engines
 
 - [gemini-antigravity-engine-study-2026-11-17.md](engines/gemini-antigravity-engine-study-2026-11-17.md) — the work to support Gemini CLI or Antigravity CLI as a third agent engine, measured against Codex.
-  Outcome: open; no Google engine has been built, and no hands-on Antigravity CLI spike has run.
+  Outcome: declined; neither Gemini CLI nor Antigravity fits being driven by lym on a consumer plan.
 
 ## gate — where gate runs execute
 
@@ -349,7 +349,7 @@ and leaves the rest of the report as it was.
 - [writer-cost-remeasure-2026-11-08](loom/writer-cost-remeasure-2026-11-08/report.md) — writer lookups and Plan phase cost, re-measured on the tapestry runs after the Discussion lookup change.
   Outcome: a tapestry-sized note is now proposed as a Motif first (`c8e43ac48`); forking the lenses earlier, excerpts in place of whole-file reads and per-part Plan review are still open.
 - [darn-writer-anatomy-2026-11-08](loom/darn-writer-anatomy-2026-11-08/report.md) — the darn writer's cost by token kind and activity, gate-wait cache rewrites, and what a writer that leaves gate failures to a fixer would save.
-  Outcome: open; the darn writer still defaults to `opus[medium]`, still takes back what the gate fixer cannot clear, and keeps the 5-minute prompt cache through that wait.
+  Outcome: Opus stays the writer for code, and the `docs` and `driver` profiles write on Sonnet.
 - [darn-cost-2026-11-08](loom/darn-cost-2026-11-08/report.md) — what a darn costs by phase, and a darn family against tapestry runs.
   Outcome: raddle was changed to run more darn parts at once (`15bdd976f`) and later to file fewer, larger parts (`8c2df4358`, `raddle-and-lens-cost`); the darn writer still defaults to Opus.
 - [advisor-model-trial-2026-11-11](loom/advisor-model-trial-2026-11-11/report.md) — tuning a darn writer prompt for an Opus advisor; stopped before any rerun, with the advisor's settings key and what blocks a per-run advisor.
@@ -472,7 +472,7 @@ and leaves the rest of the report as it was.
 ## quarry — code search
 
 - [tsa-quarry-2026-10-24](quarry/tsa-quarry-2026-10-24/report.md) — ideas from tree-sitter-analyzer for quarry.
-  Outcome: open; the `quarry enclose` verb, the symbol delta in review prompts, the caller query for the plan writer and the doc-reference scan have not been built.
+  Outcome: declined; the plan check already finds missed callers, and a monthly job reads the docs against changed code; the exception is the list of changed symbols in review prompts, which `changed-symbols-review-check` first tests against past reviews.
 
 ## raddle — splitting a Sketch into tasks
 
@@ -690,7 +690,7 @@ and leaves the rest of the report as it was.
 - [role-tool-schemas-2026-11-07](tokens/role-tool-schemas-2026-11-07/report.md) — each tool's schema tokens in a role's and the orch's first request, the tools each role called, and `--disallowedTools` against `permissions.deny`.
   Outcome: every hub worktree now denies the tools lym never uses (`72390eb38`); per-role tool drops were not adopted, since every agent keeps the same tool set (`e25dcf344`).
 - [usage-outside-runs-2026-11-18](tokens/usage-outside-runs-2026-11-18/report.md) — weekly Claude usage W45 to W47 of every session tokencount does not count, by kind and model, beside the run spend.
-  Outcome: open; the listed `tokencount` changes have not been made, such as counting orch sessions from any worktree, other prime agents, and motif and raddle runs.
+  Outcome: declined; `tools/tokencount` stays as it is, to be run from the prime, and a separate study is made when the whole spend matters.
 - [spend-2026-12-02](tokens/spend-2026-12-02/report.md) — one week of Claude spend on every hub, by hub, row, role, model, effort and cache, the ten dearest sessions, fixed overhead, and the five largest savings.
   Outcome: open; nothing has yet acted on the study.
 - [setup-context-2026-12-09](tokens/setup-context-2026-12-09/report.md) — each run role's setup context by source, what the role uses of each source, and the cuts ranked by tokens saved per run.

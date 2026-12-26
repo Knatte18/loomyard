@@ -4,10 +4,11 @@
 date: 2026-10-24
 commit: 7883f181e
 by: unknown
-status: open
+status: declined
 outcome: >-
-  open; the `quarry enclose` verb, the symbol delta in review prompts,
-  the caller query for the plan writer and the doc-reference scan have not been built.
+  declined; the plan check already finds missed callers, and a monthly job reads the docs against changed code.
+  The exception is the list of changed symbols in review prompts,
+  which `changed-symbols-review-check` first tests against past reviews.
 ```
 
 A research report of ideas: inspiration, nothing here is a commitment to build.

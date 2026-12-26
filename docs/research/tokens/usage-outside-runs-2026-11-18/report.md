@@ -4,10 +4,10 @@
 date: 2026-11-18
 commit: 122a41f1a
 by: unknown
-status: open
+status: declined
 outcome: >-
-  open; the listed `tokencount` changes have not been made,
-  such as counting orch sessions from any worktree, other prime agents, and motif and raddle runs.
+  declined; `tools/tokencount` stays as it is.
+  Run it from the prime, and make a separate study when the whole spend matters.
 ```
 
 Every Claude Code session on this machine from 2026-11-03 to 2026-11-18 about 14:00 local, read from `~/.claude/projects` and priced as `tools/tokencount` prices.

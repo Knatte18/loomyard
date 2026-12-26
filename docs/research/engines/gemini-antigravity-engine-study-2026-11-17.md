@@ -4,9 +4,9 @@
 date: 2026-11-17
 commit: 8492b54a3
 by: unknown
-status: open
+status: declined
 outcome: >-
-  open; no Google engine has been built, and no hands-on Antigravity CLI spike has run.
+  declined; neither Gemini CLI nor Antigravity fits being driven by lym on a consumer plan.
 ```
 
 Desk study, 2026-11-17.

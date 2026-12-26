@@ -4,9 +4,10 @@
 date: 2026-11-17
 commit: 055ef994e
 by: unknown
-status: open
+status: declined
 outcome: >-
-  open; no level-2 verdict is recorded, and `codexengine` still has no pricer.
+  declined; Codex is not approved as a darn writer, since one small task is too little to judge by.
+  The question lies with `codex-engine-parity`.
 ```
 
 Bench of 2026-11-17, level 2 of `codex-support-levels` (R2): the darn writer's work only, one Codex session, nothing landed or pushed.
