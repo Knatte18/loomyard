@@ -749,10 +749,14 @@ func TestBridgeSend(t *testing.T) {
 		eventually(t, "the woken round to run", func() bool { return rounds.Load() == 2 })
 	})
 
-	t.Run("RelaySettlesAcceptedMessagesBeforeAnyTakeAndPostsTheRest", func(t *testing.T) {
+	t.Run("RelaySettlesAcceptedMessagesBeforeAnyTakeAndPostsTheRestButWhatItsPeerLinkCarries", func(t *testing.T) {
 		t.Parallel()
 		r := newRelayRun(t)
 		approvePeer(t, r.geom, r.harness.clock.Now())
+		meeting := peerservice.Meeting{Machine: "kiel", PublicKey: "kiel-key", Met: r.clock.Now(), Linked: true, Mail: true}
+		if err := peerservice.RecordMeeting(r.peerDirs, meeting); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.MkdirAll(r.geom.Dir, 0o700); err != nil {
 			t.Fatalf("MkdirAll = %v", err)
 		}
@@ -761,7 +765,8 @@ func TestBridgeSend(t *testing.T) {
 		}
 		accepted := creelengine.MachineOutbound{ID: 9, From: primeOrch, To: peerOrch, ReceivingMachine: "osl", Body: "old", Posted: r.harness.clock.Now()}
 		fresh := creelengine.MachineOutbound{ID: 10, From: primeOrch, To: peerOrch, ReceivingMachine: "osl", Body: "new", Posted: r.harness.clock.Now()}
-		r.mailbox.setPending(accepted, fresh)
+		carried := creelengine.MachineOutbound{ID: 8, From: primeOrch, To: "kiel::ly:orch", ReceivingMachine: "kiel", Body: "linked", Posted: r.clock.Now()}
+		r.mailbox.setPending(carried, accepted, fresh)
 		r.start()
 		eventually(t, "the relay to post the fresh message", func() bool { return len(r.slack.logged("PostTimestamped")) == 1 })
 		eventually(t, "both messages to be settled", func() bool { return len(r.mailbox.machineLog("SettleDelivered")) == 2 })
@@ -771,6 +776,9 @@ func TestBridgeSend(t *testing.T) {
 		}
 		if posts := r.slack.logged("PostTimestamped"); posts[0].Arg != envelopeText(10, "new") {
 			t.Errorf("post = %q; want the fresh message", posts[0].Arg)
+		}
+		if reports := r.mailbox.machineLog("Report"); len(reports) != 0 {
+			t.Errorf("reports = %+v; want the message the peer link carries left alone", reports)
 		}
 	})
 }

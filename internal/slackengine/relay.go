@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 // wakeFloor is the shortest time between the starts of two wakes of the wake loop.
@@ -49,6 +50,8 @@ type RelayDeps struct {
 	Hub Hub
 	// LiveHubs lists the machine's live hubs.
 	LiveHubs LiveHubs
+	// PeerDirs returns the directories of this machine's peer link.
+	PeerDirs func() (peerengine.Dirs, error)
 	// Clock is the relay's source of time.
 	Clock Clock
 	// Watch opens a file watch on dir for the entries called names, or for every entry when names is empty.
@@ -237,7 +240,7 @@ func RunRelay(ctx context.Context, geom Geometry, deps RelayDeps) error {
 		stampLastHealthy()
 		wake.askOutboundWake(readCtx)
 	}
-	sender := newBridgeSender(geom, deps.Mailbox, deps.Slack, deps.Clock, keeper)
+	sender := newBridgeSender(geom, deps.Mailbox, deps.Slack, deps.Clock, keeper, deps.PeerDirs)
 	if err := sender.settleAccepted(); err != nil {
 		log.fail("bridge-settle", err)
 	} else {

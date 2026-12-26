@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -395,6 +396,7 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 			OpenKnockOffs: func() ([]slackengine.OpenKnockOff, error) { return openKnockOffs(prime) },
 		},
 		LiveHubs:       liveHubGeometries,
+		PeerDirs:       netstate.PeerDirs,
 		Clock:          slackengine.SystemClock{},
 		PID:            os.Getpid,
 		ReexecLockWait: relayReexecLockWait,

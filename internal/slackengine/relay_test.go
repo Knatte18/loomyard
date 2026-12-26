@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/peerengine"
 )
 
 const (
@@ -118,8 +119,10 @@ type relayRun struct {
 	// bridgeClock holds the waits of the bridge poll, which only a row that drives the poll advances.
 	bridgeClock *manualClock
 	// dialer is the relay's Socket Mode dial; with no scripted step a dial blocks until the relay ends.
-	dialer       *fakeDialer
-	deps         slackengine.RelayDeps
+	dialer *fakeDialer
+	deps   slackengine.RelayDeps
+	// peerDirs is where the relay reads the peer link, which holds no meeting until a row records one.
+	peerDirs     peerengine.Dirs
 	registered   atomic.Int32
 	binaryChecks atomic.Int32
 	beamReads    atomic.Int32
@@ -128,6 +131,8 @@ type relayRun struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	err    error
+	// returnedByItself is true when the latest run had returned before the test ended it.
+	returnedByItself bool
 }
 
 // newRelayRun returns a relay whose outbound read answers at once with no mail, as a read that timed out does.
@@ -136,7 +141,9 @@ func newRelayRun(t *testing.T) *relayRun {
 	t.Helper()
 	h := newHarness(t)
 	h.hub.set(func(hub *fakeHub) { hub.beams = []string{"payments"} })
-	r := &relayRun{harness: h, clock: newManualClock(), bridgeClock: newManualClock(), dialer: &fakeDialer{}}
+	r := &relayRun{
+		harness: h, clock: newManualClock(), bridgeClock: newManualClock(), dialer: &fakeDialer{}, peerDirs: peerengine.UserDirs(t.TempDir()),
+	}
 	hub := h.hub.hub()
 	r.deps = slackengine.RelayDeps{
 		Mailbox: h.mailbox,
@@ -153,14 +160,51 @@ func newRelayRun(t *testing.T) *relayRun {
 			MachineNames: hub.MachineNames,
 		},
 		LiveHubs:      func() ([]slackengine.Geometry, error) { return []slackengine.Geometry{h.geom}, nil },
+		PeerDirs:      func() (peerengine.Dirs, error) { return r.peerDirs, nil },
 		Clock:         bridgePollClock{main: r.clock, bridge: r.bridgeClock},
 		PID:           func() int { return fakePID },
 		CheckBinary:   func(func(), func(error)) { r.binaryChecks.Add(1) },
 		ReapInherited: func() error { return nil },
 		Register:      func() error { r.registered.Add(1); return nil },
 	}
-	t.Cleanup(r.end)
+	t.Cleanup(func() {
+		r.end()
+		if t.Failed() {
+			r.logRun()
+		}
+	})
 	return r
+}
+
+// hasReturned reports whether the latest run has returned.
+func (r *relayRun) hasReturned() bool {
+	r.mu.Lock()
+	done := r.done
+	r.mu.Unlock()
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
+}
+
+// logRun logs the relay log and, for the latest run, what it returned and whether it did so by itself.
+// When that run has not returned, it logs that instead.
+func (r *relayRun) logRun() {
+	r.t.Helper()
+	content, err := os.ReadFile(r.geom.LogPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		r.t.Logf("read the relay log = %v", err)
+	}
+	outcome := "no result, since the latest run, if any, has not returned"
+	if r.hasReturned() {
+		r.mu.Lock()
+		byItself := r.returnedByItself
+		r.mu.Unlock()
+		outcome = fmt.Sprintf("RunRelay returned by itself: %v, with: %v", byItself, r.result())
+	}
+	r.t.Logf("%s; the relay log:\n%s", outcome, content)
 }
 
 // setPID makes the relay of each later start report pid as its process id.
@@ -172,7 +216,7 @@ func (r *relayRun) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	r.mu.Lock()
-	r.cancel, r.done, r.err = cancel, done, nil
+	r.cancel, r.done, r.err, r.returnedByItself = cancel, done, nil, false
 	r.mu.Unlock()
 	go func() {
 		defer close(done)
@@ -187,9 +231,17 @@ func (r *relayRun) start() {
 func (r *relayRun) end() {
 	r.mu.Lock()
 	cancel, done := r.cancel, r.done
+	r.cancel = nil
 	r.mu.Unlock()
 	if cancel == nil {
 		return
+	}
+	select {
+	case <-done:
+		r.mu.Lock()
+		r.returnedByItself = true
+		r.mu.Unlock()
+	default:
 	}
 	cancel()
 	select {

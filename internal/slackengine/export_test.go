@@ -50,11 +50,11 @@ func (out *outbound) Read(ctx context.Context) (time.Duration, error) { return o
 type BridgeSender = bridgeSender
 
 // NewBridgeSender builds a bridge sender over the seams.
-// Until a peer link is set, it reads an empty one, never the user's own.
+// Until a peer link is set, it reads an empty one.
 func NewBridgeSender(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, keeper *ChannelKeeper) *BridgeSender {
-	sender := newBridgeSender(geom, mailbox, slack, clock, keeper)
-	sender.SetPeerDirs(peerengine.UserDirs(filepath.Join(filepath.Dir(geom.BridgePostsPath), "empty-peer-link")))
-	return sender
+	return newBridgeSender(geom, mailbox, slack, clock, keeper, func() (peerengine.Dirs, error) {
+		return peerengine.UserDirs(filepath.Join(filepath.Dir(geom.BridgePostsPath), "empty-peer-link")), nil
+	})
 }
 
 // SetPeerDirs makes the sender read the peer link at dirs.

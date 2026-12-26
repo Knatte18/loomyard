@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
 )
@@ -55,10 +54,12 @@ type bridgeSender struct {
 	held map[string]bool
 }
 
-// newBridgeSender returns a sender of machine mail for the current user's peer link.
-func newBridgeSender(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, keeper *channelKeeper) *bridgeSender {
+// newBridgeSender returns a sender of machine mail that reads the peer link at the directories peerDirs returns.
+func newBridgeSender(
+	geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, keeper *channelKeeper, peerDirs func() (peerengine.Dirs, error),
+) *bridgeSender {
 	return &bridgeSender{
-		geom: geom, mailbox: mailbox, slack: slack, clock: clock, keeper: keeper, peerDirs: netstate.PeerDirs, held: map[string]bool{},
+		geom: geom, mailbox: mailbox, slack: slack, clock: clock, keeper: keeper, peerDirs: peerDirs, held: map[string]bool{},
 	}
 }
 
