@@ -171,8 +171,6 @@ type answererEntry struct {
 	HandOn string `json:"hand_on,omitempty"`
 	// Recorded reports that the answerer's decision is recorded, so a retried settle only answers the asker.
 	Recorded bool `json:"recorded,omitempty"`
-	// Held is the newest held-turn notice of the asker batched while the answerer works, nil while none is.
-	Held *batchedNotice `json:"held,omitempty"`
 }
 
 // answererVerdict is what an answerer writes to its verdict file.
@@ -461,7 +459,7 @@ func (m *Relay) answererDeadline(entry answererEntry, now time.Time) time.Time {
 // The reply opens with the instruction naming the answer as the answerer's reading of the run's records.
 // Under it comes the answer, quoted as data.
 // A refused reply hands the question on to the orch with the answer, since a refusal repeats on every retry.
-// A relayed answer starts the asker's wait and drops the held-turn notice batched while the answerer worked.
+// A relayed answer starts the asker's wait.
 func (m *Relay) relayAnswer(ctx context.Context, now time.Time, entry answererEntry, answer string) error {
 	instruction, err := stencilstore.Read(m.deps.StencilsDir, answererReplyStencilName)
 	if err != nil {
@@ -492,8 +490,6 @@ func (m *Relay) startHandOn(ctx context.Context, entry answererEntry, reason str
 
 // handOnQuestion sends entry's question to the orch with its hand-on reason.
 // The entry is removed with the forward, so the question goes out once.
-// A held-turn notice of the asker batched while the answerer worked goes to the orch first, as a run post.
-// A retried hand-on does not mail a notice again once it is mailed.
 func (m *Relay) handOnQuestion(ctx context.Context, entry answererEntry) error {
 	orch := entry.Orch
 	if orch == "" {
@@ -502,15 +498,6 @@ func (m *Relay) handOnQuestion(ctx context.Context, entry answererEntry) error {
 			return fmt.Errorf("hand question #%d on: %w", entry.OriginalID, dobbyengine.ErrNoOrchStrand)
 		}
 		orch = strand
-	}
-	if entry.Held != nil {
-		if err := m.mailBatched(ctx, entry.Run, *entry.Held); err != nil {
-			return err
-		}
-		entry.Held = nil
-		if err := m.putAnswerer(entry); err != nil {
-			return err
-		}
 	}
 	item := Item{
 		Kind:      KindQuestion,

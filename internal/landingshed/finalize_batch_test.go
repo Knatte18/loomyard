@@ -199,6 +199,9 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 		wantHalt   HaltKind
 		wantWaits  []time.Duration
 		wantHeld   bool
+		// wokeReads is how many reads, from the first on, find that the machine woke recently.
+		wokeReads   int
+		wantNotices int
 	}{
 		{
 			// The chain's gate and its rerun fail, the probe passes,
@@ -222,14 +225,28 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 		},
 		{
 			// A gate the farm refused blames no run: the same chain is gated again under the mark until a call judges code.
-			name:       "ChainIsGatedAgainUntilACallJudgesCode",
-			results:    []verifytree.Result{failing, failing, failing, failing, failing, crashed},
-			logs:       []string{refused, refused, refused, refused, refused, ""},
-			wantCalls:  []string{whole, whole, whole, whole, whole, whole},
-			wantMarked: []bool{false, true, true, true, true, true},
+			// The outage outlasts the grace after a wake, so its one notice goes out late.
+			name:        "ChainIsGatedAgainUntilACallJudgesCode",
+			results:     []verifytree.Result{failing, failing, failing, failing, failing, crashed},
+			logs:        []string{refused, refused, refused, refused, refused, ""},
+			wantCalls:   []string{whole, whole, whole, whole, whole, whole},
+			wantMarked:  []bool{false, true, true, true, true, true},
+			wantHalt:    HaltRunnerCrash,
+			wantWaits:   []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute, 15 * time.Minute},
+			wantHeld:    true,
+			wokeReads:   2,
+			wantNotices: 1,
+		},
+		{
+			name:       "OutageThatEndsWithinTheGraceAfterAWakeSendsNoNotice",
+			results:    []verifytree.Result{failing, failing, crashed},
+			logs:       []string{refused, refused, ""},
+			wantCalls:  []string{whole, whole, whole},
+			wantMarked: []bool{false, true, true},
 			wantHalt:   HaltRunnerCrash,
-			wantWaits:  []time.Duration{2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 15 * time.Minute, 15 * time.Minute},
+			wantWaits:  []time.Duration{2 * time.Minute, 4 * time.Minute},
 			wantHeld:   true,
+			wokeReads:  2,
 		},
 		{
 			name:       "PrefixRunsTheWholeGateWhenTheProbeFailsOnAnotherTest",
@@ -253,7 +270,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			var calls []string
 			var marked []bool
 			var waits []time.Duration
-			notices := 0
+			notices, wakeReads := 0, 0
 			// Each verify rewrites a tracked file, as a package restore does with its lock file.
 			rewritten := false
 			verify := func(_ context.Context, _ verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
@@ -285,6 +302,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					ParentBranch: "main",
 					Queue:        queue,
 					Notify:       func(string) error { notices++; return nil },
+					WokeRecently: func() bool { wakeReads++; return wakeReads <= tt.wokeReads },
 					Gather: GatherDeps{Sleep: func(_ context.Context, wait time.Duration) error {
 						waits = append(waits, wait)
 						return nil
@@ -320,8 +338,8 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			if !slices.Equal(waits, tt.wantWaits) {
 				t.Errorf("leadBatch() waited %v; want %v", waits, tt.wantWaits)
 			}
-			if want := min(len(tt.wantWaits), 1); notices != want {
-				t.Errorf("leadBatch() sent %d notices; want %d", notices, want)
+			if notices != tt.wantNotices {
+				t.Errorf("leadBatch() sent %d notices; want %d", notices, tt.wantNotices)
 			}
 			for _, slug := range []string{"me", "other"} {
 				entry, _, err := queue.Read(slug)

@@ -93,10 +93,7 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const (
-		questionPrefix = "[relay] question p: "
-		runPostPrefix  = "[relay] run-post p: "
-	)
+	const questionPrefix = "[relay] question p: "
 	w := newRelayWorld(t, stopclass.LevelOff)
 	shuttle := &shuttleFake{}
 	w.withAnswerer(shuttle)
@@ -149,7 +146,7 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 
 	// An escalate hands the question on to the orch, its reason quoted under the question.
 	// A reason given as a list reads as one reason, its items joined.
-	// The held-turn notice batched while the answerer worked goes to the orch with it.
+	// It is the orch's only mail: the held-turn notice batched while the answerer worked says nothing more.
 	w.post("which schema?", true)
 	w.tick(module)
 	w.postHeldNotice("waiting for the schema")
@@ -160,8 +157,8 @@ func TestRelay_AnswersAQuestionAtEveryLevel(t *testing.T) {
 	writeVerdict(t, shuttle, "verdict: escalate\nreason:\n  - the record leaves the schema open\n  - the plan: names none\n")
 	w.tick(module)
 	handedOn := w.readAll(orchStrand)
-	if held := forwardFileOf(t, lineOpening(t, handedOn, runPostPrefix), runPostPrefix); !strings.Contains(held, "waiting for the schema") {
-		t.Errorf("the handed-on held-turn notice's forward lacks the agent's last message:\n%s", held)
+	if len(handedOn) != 1 {
+		t.Errorf("the orch holds %+v once the question was handed on; want the question alone", handedOn)
 	}
 	escalated := forwardFileOf(t, lineOpening(t, handedOn, questionPrefix), questionPrefix)
 	if header, _, _ := strings.Cut(escalated, "\n"); header != "kind: question; verdict: orch" {

@@ -26,6 +26,8 @@ const PushIntervalKey = "push_interval_s"
 const PushCeilingKey = "push_ceiling_s"
 
 // PushNoticeAfterKey is fabric.yaml's key holding the minutes a push stays owed before a notice reports it.
+// A wake of the machine starts the time again, unless a refused push stands or twice that time has passed awake.
+// A notice of a landing gate that judged no code waits as long after a wake.
 const PushNoticeAfterKey = "push_notice_after_min"
 
 // PushMaxAgeKey is fabric.yaml's key holding the minutes owed work waits for a milestone before it is pushed anyway.
@@ -81,6 +83,8 @@ type PushTiming struct {
 	// It is also the longest a driven run waits before it re-steps a network failure.
 	Ceiling time.Duration
 	// NoticeAfter is how long a push stays owed before a notice reports it.
+	// A wake of the machine starts the time again, unless a refused push stands or twice that time has passed awake.
+	// A notice of a landing gate that judged no code waits as long after a wake.
 	NoticeAfter time.Duration
 	// MaxAge is how long owed work waits for a milestone of its hub before it is pushed anyway.
 	MaxAge time.Duration

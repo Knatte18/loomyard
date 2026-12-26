@@ -3173,10 +3173,9 @@ for an hour after the answer, each held-turn notice of the agent goes to the bat
 A notice past the hour goes to the orch, ends the wait and drops the one batched.
 A post or question of the agent's own ends the wait;
 a wait that outlasts the hour sends the orch the newest notice it batched.
-While an answerer works on a run agent's question, each held-turn notice of the agent is batched the same way,
-the newest one kept.
-It goes to the orch, ahead of the question, only when the answerer hands the question on.
-A relayed answer drops it, as does an answerer ended with no hand-on or a post or question of the agent's own.
+While an answerer works on a run agent's question,
+or the question is still being handed on, each held-turn notice of the agent goes to the batched report too.
+It never goes to the orch, also when the answerer hands the question on, since the question tells what the agent waits for.
 
 Each dobby also builds the autonomy module (`internal/autonomyengine`), which runs only while its worktree reads `on`,
 read at each call.

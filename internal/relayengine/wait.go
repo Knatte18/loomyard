@@ -1,5 +1,6 @@
 // wait.go holds the relay's batching of the held-turn notices of a run agent that waits on purpose.
-// Such an agent has a question an answerer works on, or its last question was answered and it has posted nothing since.
+// Such an agent has a question an answerer works on or hands on,
+// or its last question was answered and it has posted nothing since.
 
 package relayengine
 
@@ -61,36 +62,25 @@ func (m *Relay) startWait(asker, run string, now time.Time) {
 	}
 }
 
-// endWait drops the wait of sender, if it has one, and every held-turn notice of sender the relay batched.
+// endWait drops the wait of sender, if it has one, with the held-turn notice batched during it.
 // It is for a sender whose newer mail carries its state, so a batched notice is not mailed.
 func (m *Relay) endWait(sender string) error {
 	record, err := m.readRecord()
 	if err != nil {
 		return err
 	}
-	_, waiting := record.Waits[sender]
-	batchedOnAnswerer := slices.ContainsFunc(slices.Collect(maps.Values(record.Answerers)), func(entry answererEntry) bool {
-		return entry.Asker == sender && entry.Held != nil
-	})
-	if !waiting && !batchedOnAnswerer {
+	if _, waiting := record.Waits[sender]; !waiting {
 		return nil
 	}
-	return m.updateRecord(func(record *relayRecord) {
-		delete(record.Waits, sender)
-		for id, entry := range record.Answerers {
-			if entry.Asker == sender {
-				entry.Held = nil
-				record.Answerers[id] = entry
-			}
-		}
-	})
+	return m.updateRecord(func(record *relayRecord) { delete(record.Waits, sender) })
 }
 
 // batchHeldNotice batches the run post item, which names orch as its fallback, in place of mailing it,
 // when item is a held-turn notice of an agent that waits on purpose, and reports whether it did.
-// The notice is batched on the answerer working on the agent's question, where one is.
-// Otherwise it is batched on the agent's wait, where that began less than the held-wait bound before now.
-// A held-turn notice it does not batch supersedes every notice of the agent batched before, which it drops.
+// While an answerer works on the agent's question,
+// or the question is still being handed on, the notice is never mailed, since the question tells what it waits for.
+// Otherwise it is kept on the agent's wait, where that began less than the held-wait bound before now.
+// A held-turn notice it does not batch supersedes the one kept on the agent's wait, which it drops.
 // Only a notice a program signed counts, since a run agent's own post ends its wait.
 // The batch is recorded as a hub event delivered to the batched report.
 func (m *Relay) batchHeldNotice(item Item, orch string, now time.Time) (bool, error) {
@@ -105,40 +95,32 @@ func (m *Relay) batchHeldNotice(item Item, orch string, now time.Time) (bool, er
 	if err != nil {
 		return false, err
 	}
-	questionID, answering := answeredQuestionOf(record, agent)
+	recordBatched := func(why string) {
+		m.recordDelivered(item.Slug, fmt.Sprintf("batched the held-turn notice #%d of %s", item.ID, agent), why, hubevents.DeliveryBatched)
+	}
+	if questionID, answering := answeredQuestionOf(record, agent); answering {
+		recordBatched(fmt.Sprintf("its question #%d is with an answerer or on its way to the orch", questionID))
+		return true, nil
+	}
 	wait, waiting := record.Waits[agent]
-	if !answering && !(waiting && now.Sub(wait.AnsweredAt) < heldWaitBound) {
+	if !waiting || now.Sub(wait.AnsweredAt) >= heldWaitBound {
 		// This newer notice is left to go out as mail, so an older one must not follow it.
 		return false, m.endWait(agent)
 	}
-	notice := &batchedNotice{ID: item.ID, Sender: item.Sender, Line: item.Line, Topic: item.Tags.Topic, Orch: orch}
-	why := fmt.Sprintf("its last question was answered at %s and it has posted nothing since", wait.AnsweredAt.UTC().Format(time.RFC3339))
-	err = m.updateRecord(func(record *relayRecord) {
-		if answering {
-			entry := record.Answerers[questionID]
-			entry.Held = notice
-			record.Answerers[questionID] = entry
-			return
-		}
-		wait.Held = notice
-		record.Waits[agent] = wait
-	})
-	if err != nil {
+	wait.Held = &batchedNotice{ID: item.ID, Sender: item.Sender, Line: item.Line, Topic: item.Tags.Topic, Orch: orch}
+	if err := m.updateRecord(func(record *relayRecord) { record.Waits[agent] = wait }); err != nil {
 		return false, err
 	}
-	if answering {
-		why = fmt.Sprintf("an answerer works on its question #%d", questionID)
-	}
-	m.recordDelivered(item.Slug, fmt.Sprintf("batched the held-turn notice #%d of %s", item.ID, agent), why, hubevents.DeliveryBatched)
+	recordBatched(fmt.Sprintf("its last question was answered at %s and it has posted nothing since", wait.AnsweredAt.UTC().Format(time.RFC3339)))
 	return true, nil
 }
 
-// answeredQuestionOf returns the id of agent's question that an answerer of record works on.
-// It reports whether an answerer works on one.
-// A question whose hand-on to the orch has begun has no answerer working on it.
+// answeredQuestionOf returns the id of agent's question that record holds an answerer entry for.
+// It reports whether there is one.
+// A question still being handed on counts too.
 func answeredQuestionOf(record relayRecord, agent string) (int64, bool) {
 	for _, id := range slices.Sorted(maps.Keys(record.Answerers)) {
-		if entry := record.Answerers[id]; entry.Asker == agent && entry.HandOn == "" {
+		if record.Answerers[id].Asker == agent {
 			return id, true
 		}
 	}

@@ -89,6 +89,7 @@ var nilLegal = map[string]bool{
 	"Landing.ApplyLocalPattern":       true,
 	"Landing.ConfigChanges":           true,
 	"Landing.Notify":                  true,
+	"Landing.WokeRecently":            true,
 	"Landing.Reconcile":               true,
 	"Landing.RemoveFollowUp":          true,
 	"Landing.ParentHoldsTaskWork":     true,

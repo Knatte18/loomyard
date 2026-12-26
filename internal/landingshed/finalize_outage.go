@@ -25,12 +25,13 @@ const (
 // It returns the call's result and the reason the gate failed, empty for a pass.
 // It returns how the landing ends too, nil when it goes on.
 // A call that failed with no failed run blames no run.
-// The run then keeps the parent lock and its place in the landing queue, and the orchestrator is told once.
+// The run then keeps the parent lock and its place in the landing queue.
+// The orchestrator is told once, after the first pause that ends with no recent wake of the machine.
 // Each later call is marked in the queue as the gate of the runs watch names, and watched for a run that joins them.
 // A nil watch marks and watches none.
 // A joining run that stops a call ends the calls with a nil ending.
 func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate func() (verifytree.Result, string, *ending)) *ending {
-	told := false
+	placed, told := false, false
 	for pause := outagePauseBase; ; pause = min(2*pause, outagePauseCeiling) {
 		result, reason, end := gate()
 		if end != nil || fz.join.joined || reason == "" || !failedWithNoFailingRun(result) {
@@ -38,10 +39,9 @@ func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate fu
 		}
 		logger.Warn("landingshed: the landing gate failed with no failed run, so the run keeps the parent lock and gates again",
 			"producer", finalizeName, "branch", fz.deps.ParentBranch, "pause", pause, "log", result.Log)
-		if !told {
+		if !placed {
 			fz.holdPlace()
-			fz.tellOutage(result)
-			told = true
+			placed = true
 		}
 		if end := fz.pauseBeforeGate(ctx, pause); end != nil {
 			return end
@@ -49,6 +49,11 @@ func (fz *Finalize) gateUntilJudged(ctx context.Context, watch []string, gate fu
 		// Hours can pass in an outage, and another run may hold the lock by now if something released it.
 		if end := fz.recheckLock(ctx); end != nil {
 			return end
+		}
+		// A sleep that broke the gate call is on record only a while after the wake, so it is read after the pause.
+		if !told && (fz.deps.WokeRecently == nil || !fz.deps.WokeRecently()) {
+			fz.tellOutage(result)
+			told = true
 		}
 		fz.join.watch = watch
 	}

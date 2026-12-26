@@ -34,7 +34,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/modelspec"
-	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -303,12 +302,8 @@ func landingDeps(
 		ConfigChanges: func() (fabriclayout.ConfigChanges, error) {
 			return fabricengine.ReadConfigChanges(l, taskBranch, parentBranch, perWorktreeConfigRels())
 		},
-		// Notify posts one orch notice as creel mail for the nearest live orch up the pair's beam chain, resolved at call time.
-		// A destination with no orch strand recorded is not an error: the notice is logged instead.
-		Notify: func(line string) error {
-			_, err := orchcli.NotifyParent(l, loomProgram, line)
-			return err
-		},
+		Notify:               orchNotice(l),
+		WokeRecently:         wokeRecently(l),
 		VerifyCommand:        verify.command,
 		BaseCommand:          verify.baseCommand,
 		GateTiers:            verify.gateTiers,

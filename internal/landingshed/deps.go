@@ -356,12 +356,17 @@ type Deps struct {
 
 	// Notify queues one single-line notice for the hub's orchestrator.
 	// It runs at Done, when the config changes or the local PATTERN write produced a line.
-	// It runs too when a gate under the parent lock first fails with no failed run and is about to run again.
+	// It runs too, once, when a gate under the parent lock failed with no failed run and is about to run again.
 	// A failure is only logged, since no landing depends on the notice.
 	// landingshed names no orchestrator path, so the delivery wiring lives in the closure.
 	//
 	// Nil means "no one to notify".
 	Notify func(line string) error
+	// WokeRecently reports whether the machine woke from a sleep so recently that its network may still be coming back.
+	// While it does, no notice of a gate that failed with no failed run goes out.
+	//
+	// Nil means "it did not".
+	WokeRecently func() bool
 
 	// GateKey is the key of the hub's gate.yaml the row runs after a merge-in:
 	// `finalize` for Finalize.

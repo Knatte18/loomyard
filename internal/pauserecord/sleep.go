@@ -3,7 +3,10 @@
 
 package pauserecord
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // SleepTolerance is how far the wall clock may run ahead of the awake clock between two readings before the excess counts as a sleep.
 // A shorter lag is clock drift or a scheduling delay and still counts as idle time.
@@ -59,6 +62,13 @@ func AwakeSince(at, now time.Time, excluded ...[]Interval) time.Duration {
 		return 0
 	}
 	return awake
+}
+
+// WokeWithin reports whether a sleep of sleeps ended at or before now and less than grace before it.
+func WokeWithin(grace time.Duration, now time.Time, sleeps []Interval) bool {
+	return slices.ContainsFunc(sleeps, func(sleep Interval) bool {
+		return !sleep.End.After(now) && now.Sub(sleep.End) < grace
+	})
 }
 
 // MonotonicAwake returns a function that reports Go's monotonic clock elapsed since this call.

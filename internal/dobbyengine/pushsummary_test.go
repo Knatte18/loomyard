@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -46,14 +47,23 @@ func TestPushSummary(t *testing.T) {
 	})
 
 	// The run is one the dobby lists nowhere else, as a beam member's is.
-	t.Run("AWaitingRunAloneIsSummarised", func(t *testing.T) {
+	t.Run("AWaitingRunAloneIsSummarisedAWholeThresholdAfterAWake", func(t *testing.T) {
 		t.Parallel()
 		h := newSummaryHarness(t)
 		h.waits = []RunView{{Slug: "member", WaitProducer: "Finalize", WaitSince: h.start}}
 
-		h.tickAt(0, 0)
-		h.tickAt(10, 1)
-		h.wantNotice(0, "member at Finalize for 10m")
+		h.tickAt(8, 0)
+		err := UpdateState(h.d.geom.StatePath, func(s *State) error {
+			s.Sleeps = []pauserecord.Interval{{Start: h.start.Add(8 * time.Minute), End: h.start.Add(60 * time.Minute)}}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("UpdateState() = %v; want nil", err)
+		}
+		h.tickAt(60, 0)
+		h.tickAt(69, 0)
+		h.tickAt(70, 1)
+		h.wantNotice(0, "member at Finalize for 70m")
 	})
 
 	t.Run("ACatchUpWaitingOnOriginIsSummarisedPastTheThreshold", func(t *testing.T) {
@@ -183,6 +193,14 @@ func TestPushSummary(t *testing.T) {
 		h := newSummaryHarness(t)
 		h.write(pushledger.LandingKey, pushledger.Entry{FirstOwed: h.start}, true)
 		h.refused[pushledger.LandingKey] = "run `git push` in /hub/prime"
+		// A refused push waits for no wake, so this recent one holds nothing back.
+		err := UpdateState(h.d.geom.StatePath, func(s *State) error {
+			s.Sleeps = []pauserecord.Interval{{Start: h.start.Add(time.Minute), End: h.start.Add(5 * time.Minute)}}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("UpdateState() = %v; want nil", err)
+		}
 
 		h.tickAt(10, 1)
 		h.wantNotice(0, "the prime's code branch, owed since 2026-11-01 12:00 UTC (10m), refused (way forward: run `git push` in /hub/prime)")

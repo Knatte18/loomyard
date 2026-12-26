@@ -278,7 +278,7 @@ func (m *Relay) handleReply(ctx context.Context, now time.Time, reply creelengin
 // takenOver marks a message read from the old module's mailbox, whose question the relay answers under that name.
 // A question goes to an answerer instead, unless none starts.
 // A post or question ends its sender's wait.
-// A held-turn notice of an agent within its wait, or whose question an answerer works on, is batched instead.
+// A held-turn notice of an agent within its wait, or whose question an answerer works on or hands on, is batched instead.
 // It records the message in the relay record's sent list once it went out or was batched.
 // A failure of that record after the message went out returns an error that marks the message as sent.
 func (m *Relay) forwardPost(ctx context.Context, now time.Time, message creelengine.Message, takenOver bool) error {

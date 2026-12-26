@@ -256,7 +256,6 @@
 //   - A passing reading whose parent another machine owns asks for no landing.
 //     It posts one notice naming the owner and `lym adopt <subject>`, and the episode stays open,
 //     so the landing is asked once a reading passes with no owner, as after that adopt.
-//   - The step lands nothing by itself.
 //   - While Deps.BeamReady reads true, the start step starts no task of the worktree,
 //     and each open member of the beam gets one notice naming `lym batten cancel <member> --remove`.
 //     A nil BeamReady holds nothing.
@@ -814,7 +813,8 @@
 //     and the catch-up of its own and of every live beam dobby while it waits on origin.
 //     Only an anchor change stops the read.
 //   - The owed period starts at the earliest thing owed and lasts while anything is.
-//     Once it has lasted PushSummaryDeps.Threshold, one notice lists each owed branch with the time it became owed,
+//     A wake restarts the threshold so pushers catch up, unless a push is refused or two thresholds were spent awake.
+//     Once the period has lasted PushSummaryDeps.Threshold, one notice lists each owed branch with the time it became owed,
 //     its minutes and why its pusher does not push it: a refused one with its way forward,
 //     a gone worktree, the reason the push ledger records, the last failure of a push or its pusher or no attempt yet,
 //     the board's naming the board sync as its way forward.

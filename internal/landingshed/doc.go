@@ -92,7 +92,8 @@
 // A gate under the lock that judged no code, such as on a farm that takes no run of the hub,
 // keeps the lock and gates the same tree again until a call judges code.
 // It runs no fixer and spends no attempt, and no run lands ahead of the holder.
-// The orchestrator gets one notice when the outage begins, since nothing halts.
+// The orchestrator gets one notice after the first pause of the outage, since nothing halts.
+// After a wake of the machine that notice waits out a grace, since the farm may only be reconnecting.
 // A record of the lock that no longer names the run after such a wait halts the row.
 // A run whose process ended frees the lock, so the runs behind it can then land first.
 //

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 )
 
@@ -32,6 +33,7 @@ type PushSummaryDeps struct {
 	// A nil BeamCatchUpWaits lists none.
 	BeamCatchUpWaits func() (map[string]CatchUpWait, error)
 	// Threshold reads how long something stays owed before the summary reports it.
+	// A wake of the machine starts that time again, unless a refused push stands or twice that time has passed awake.
 	Threshold func() (time.Duration, error)
 	// BoardSync is the step that pushes the board, shown as the way forward of the board's line while no pusher has tried it.
 	// An empty BoardSync names no step there.
@@ -39,6 +41,8 @@ type PushSummaryDeps struct {
 }
 
 // pushSummary posts one summary once a push or a network wait has stayed owed for the threshold.
+// The threshold starts again when the machine wakes from a sleep, unless a refused push stands.
+// Sleeps hold the summary back only while the period has lasted less than two thresholds of awake time.
 // A catch-up waiting on origin, the dobby's own or a beam dobby's, counts as a network wait.
 // It posts one all-clear once nothing is owed after such a summary.
 // A failed read or post is logged once per episode and tried again on the next tick.
@@ -81,18 +85,20 @@ func (d *daemon) summarisePushes(ctx context.Context, now time.Time) error {
 	}
 	var owed, held []string
 	everyOwedRetried := true
+	refusedStands := false
 	for _, key := range slices.Sorted(maps.Keys(entries)) {
 		entry := entries[key]
 		switch {
 		case entry.Owed():
 			first := entry.OwedSince()
 			earliest(first)
-			line, retried, err := d.owedLine(key, entry, first, now)
+			line, retried, refused, err := d.owedLine(key, entry, first, now)
 			if err != nil {
 				return err
 			}
 			owed = append(owed, line)
 			everyOwedRetried = everyOwedRetried && retried
+			refusedStands = refusedStands || refused
 		case entry.HeldRecords != "" || len(entry.Dropped) > 0 || len(entry.HandOvers) > 0:
 			held = append(held, targetName(key, entry))
 		}
@@ -149,7 +155,9 @@ func (d *daemon) summarisePushes(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	if now.Sub(period.Since) < threshold {
+	wakeHolds := !refusedStands && pauserecord.WokeWithin(threshold, now, record.Sleeps) &&
+		pauserecord.AwakeSince(period.Since, now, record.Sleeps) < 2*threshold
+	if now.Sub(period.Since) < threshold || wakeHolds {
 		return nil
 	}
 	var parts []string
@@ -189,37 +197,38 @@ const owedSinceLayout = "2006-01-02 15:04 MST"
 // Failing those, it is the last failure of a push or of its pusher, or that no pusher tried it yet.
 // The board's no-pusher line names the board sync as its way forward when the seams carry one.
 // retried reports whether its pusher retries it by itself, which is so only when it is none of these but a failure.
-func (d *daemon) owedLine(key pushledger.Key, entry pushledger.Entry, first, now time.Time) (line string, retried bool, err error) {
+// refused reports whether the line names a refused push.
+func (d *daemon) owedLine(key pushledger.Key, entry pushledger.Entry, first, now time.Time) (line string, retried, refused bool, err error) {
 	line = fmt.Sprintf("%s, owed since %s (%dm)", targetName(key, entry), first.In(now.Location()).Format(owedSinceLayout), minutesSince(first, now))
 	if len(entry.Landings) > 0 && entry.Worktree != "" {
 		_, err := os.Stat(entry.Worktree)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			return line + ", its worktree " + entry.Worktree + " is gone", false, nil
+			return line + ", its worktree " + entry.Worktree + " is gone", false, false, nil
 		case err != nil:
-			return "", false, err
+			return "", false, false, err
 		}
 	}
 	if d.deps.PushSummary.Refused != nil {
-		wayForward, refused, err := d.deps.PushSummary.Refused(key, entry)
+		wayForward, stands, err := d.deps.PushSummary.Refused(key, entry)
 		if err != nil {
-			return "", false, err
+			return "", false, false, err
 		}
-		if refused {
-			return line + ", refused (way forward: " + wayForward + ")", false, nil
+		if stands {
+			return line + ", refused (way forward: " + wayForward + ")", false, true, nil
 		}
 	}
 	switch {
 	case entry.Declined != "":
-		return line + ", not pushed: " + entry.Declined, false, nil
+		return line + ", not pushed: " + entry.Declined, false, false, nil
 	case entry.LastFailure != "":
-		return line + ", retried after its last failure: " + entry.LastFailure, true, nil
+		return line + ", retried after its last failure: " + entry.LastFailure, true, false, nil
 	case entry.LastAttempt.IsZero() && key == pushledger.BoardKey && d.deps.PushSummary.BoardSync != "":
-		return line + ", no pusher has tried it yet (way forward: " + d.deps.PushSummary.BoardSync + ")", false, nil
+		return line + ", no pusher has tried it yet (way forward: " + d.deps.PushSummary.BoardSync + ")", false, false, nil
 	case entry.LastAttempt.IsZero():
-		return line + ", no pusher has tried it yet", false, nil
+		return line + ", no pusher has tried it yet", false, false, nil
 	default:
-		return line, true, nil
+		return line, true, false, nil
 	}
 }
 

@@ -374,12 +374,12 @@ func pusherDeps(prime *lymcwd.Location, t runpusher.Target, check prePushCheck, 
 func pushTimingOf(l *lymcwd.Location) fabricengine.PushTiming {
 	config, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(l))
 	if err != nil {
-		logger.Warn("loom pusher: fabric config not loaded, pushing on the default timing", "worktree", l.WorktreePath(), "error", err)
+		logger.Warn("loomcli: the fabric config is not loaded, so its push timing counts as unset", "worktree", l.WorktreePath(), "error", err)
 		return fabricengine.PushTiming{}
 	}
 	timing, warnings := config.PushTiming()
 	for _, warning := range warnings {
-		logger.Warn("loom pusher: " + warning)
+		logger.Warn("loomcli: " + warning)
 	}
 	return timing
 }

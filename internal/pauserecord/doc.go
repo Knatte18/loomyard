@@ -24,6 +24,7 @@
 //
 // SleepWatch detects machine sleep, and AwakeSince measures time net of sleeps and pauses,
 // so an idle clock can measure awake, unpaused time.
+// WokeWithin tells whether a sleep ended within a grace, so a notice can wait for the network to come back.
 //
 // WaitUncovered waits until no live entry covers a slug; it has no deadline of its own.
 // A caller whose run holds a parent lock is exempt from slug entries, so only a hub entry holds it.

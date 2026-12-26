@@ -73,15 +73,14 @@
 // While it lasts, a held-turn notice of that agent, a run post a program signed, is batched in place of mailing it.
 // The batch is a hub event for the batched report.
 // A held-turn notice mailed instead, past the hour, ends the wait and drops the notice batched.
-// A post or question of the agent's own ends the wait and drops every notice of the agent batched.
+// A post or question of the agent's own ends the wait and drops the notice batched.
 // A wait that lasts an hour after the answer ends on the next tick, and its newest batched notice goes to the orch.
 // The relay does not read the answer's words.
 // An answer followed by silence counts as a wait, and the bound catches a stall.
 //
-// While an answerer works on a run agent's question, a held-turn notice of that agent is batched the same way.
-// The answerer's entry in the relay record keeps the newest one.
-// It goes to the orch, ahead of the question, only when the answerer hands the question on.
-// An answer relayed to the agent drops it, as does an answerer ended with no hand-on.
+// While an answerer works on a run agent's question,
+// or the question is still being handed on, a held-turn notice of that agent goes to the batched report too.
+// It never goes to the orch, also when the question does: the question tells what the agent waits for.
 //
 // A run post, question or run notice of a halt stamped `settle: operator` holds its run for the operator.
 // The relay posts nothing to Slack for it.

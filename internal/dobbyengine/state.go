@@ -27,7 +27,7 @@ type State struct {
 	// The kernel journal of that cgroup tells whether the OOM killer ended that dobby.
 	// It is empty when that dobby moved into no scope of its own and read none.
 	Cgroup string `json:"cgroup,omitempty"`
-	// Sleeps are the sleep intervals dobby saw, for the idle clocks of the runs it drives.
+	// Sleeps are the sleep intervals dobby saw, those that ended within the retention.
 	Sleeps []pauserecord.Interval `json:"sleeps,omitempty"`
 	// Runs is the per-run record, keyed by slug.
 	Runs map[string]RunState `json:"runs,omitempty"`
