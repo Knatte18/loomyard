@@ -19,7 +19,7 @@ func TestRegistry_NamesAndDefaults(t *testing.T) {
 
 	// The exact order is pinned because `lym stencil list` prints the specs in it,
 	// and each name sets the spec's deployed family directory.
-	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-run-calls-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec", "board-entry-types-spec", "board-policy-notes-spec", "board-policy-tasks-spec", "board-policy-benches-spec", "board-policy-operator-word-spec", "board-policy-session-spec", "board-intake-spec", "beam-triage-spec", "gate-timed-host-spec", "rewrite-coordinator-spec"}
+	want := []string{"loom-plan-spec", "loom-plan-checks-spec", "loom-plan-csharp-spec", "loom-parts-spec", "loom-final-summary-spec", "loom-run-calls-spec", "loom-discussion-spec", "landing-fixer-report-spec", "landing-fix-review-spec", "twill-lens-report-spec", "raddle-proposal-spec", "board-entry-types-spec", "board-policy-notes-spec", "board-policy-tasks-spec", "board-policy-benches-spec", "board-policy-operator-word-spec", "board-policy-goal-spec", "board-policy-session-spec", "board-intake-spec", "beam-triage-spec", "gate-timed-host-spec", "rewrite-coordinator-spec"}
 	got := reg.Names()
 	if len(got) != len(want) {
 		t.Fatalf("Registry().Names() = %v; want %v", got, want)
@@ -68,6 +68,7 @@ func TestRegistry_RelPathPlacesBothUnderLoomFamily(t *testing.T) {
 		{"board-policy-tasks-spec", "board/board-policy-tasks-spec.md"},
 		{"board-policy-benches-spec", "board/board-policy-benches-spec.md"},
 		{"board-policy-operator-word-spec", "board/board-policy-operator-word-spec.md"},
+		{"board-policy-goal-spec", "board/board-policy-goal-spec.md"},
 		{"board-policy-session-spec", "board/board-policy-session-spec.md"},
 		{"board-intake-spec", "board/board-intake-spec.md"},
 		{"beam-triage-spec", "beam/beam-triage-spec.md"},

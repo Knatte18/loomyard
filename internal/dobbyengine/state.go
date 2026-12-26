@@ -85,6 +85,8 @@ type State struct {
 	TimingMedians *TimingMediansState `json:"timing_medians,omitempty"`
 	// DryLanes holds the fast-lane projects whose dry notice went out in their current dry episode.
 	DryLanes []string `json:"dry_lanes,omitempty"`
+	// BudgetTold is who was told of each project whose budget has reached a limit, keyed by the project's slug.
+	BudgetTold map[string]BudgetTold `json:"budget_told,omitempty"`
 	// Triage is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.
 	Triage TriageState `json:"triage,omitzero"`
 	// TriageAgent is a triage agent an older build kept here, nil when none is.

@@ -642,6 +642,34 @@ func stepProjectRelease(t *testing.T, f *cliFixture) {
 	}
 }
 
+// stepProjectGoal pins that a goal is approved, read back with its accepted should, and withdrawn through the verbs.
+func stepProjectGoal(t *testing.T, f *cliFixture) {
+	mustUpsert(t, `{"slug":"game","title":"Game","kind":"project","labels":["bug"],"budget":{"hours":24,"runs":30,"evaluations":5},`+
+		`"body":"## Goal\n\nWin.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n- S1 should\n  - do: play\n  - see: a score\n"}`)
+	if got := runJSON(t, 0, "goal", "game"); got["approved"] != nil {
+		t.Errorf("goal before the approval: approved = %v; want null", got["approved"])
+	}
+
+	runJSON(t, 0, "approve-goal", "game")
+	runJSON(t, 0, "accept-check", `{"slug":"game","check":"S1","reason":"close","agreed_by":"judge"}`)
+	got := runJSON(t, 0, "goal", "game")
+	accepted, _ := got["accepted"].([]any)
+	if checks, _ := got["checks"].([]any); got["approved"] == nil || len(checks) != 2 || len(accepted) != 1 {
+		t.Errorf("goal after the approval = %v; want it approved, with two checks and one accepted", got)
+	}
+
+	mustUpsertBatch(t, `{"slug":"wish","title":"Wish","labels":["bug"],"project":"game"}`, `{"slug":"loose","title":"Loose","labels":["bug"]}`)
+	if got := runJSON(t, 0, "goal", "wish"); got["project"] != "game" {
+		t.Errorf("goal of the note wish: project = %v; want game", got["project"])
+	}
+	runJSON(t, 1, "goal", "loose")
+
+	runJSON(t, 0, "approve-goal", "game", "--withdraw")
+	if got := runJSON(t, 0, "goal", "game"); got["approved"] != nil {
+		t.Errorf("goal after the withdrawal: approved = %v; want null", got["approved"])
+	}
+}
+
 // stepProjects pins the project kind on a seeded hub:
 // list and get carry parent_beam.
 // It is root under a grouping project, and it names the beam once the project is hand-marked a beam.

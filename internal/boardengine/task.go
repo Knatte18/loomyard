@@ -97,6 +97,21 @@ type Task struct {
 	// Lane names the lane a project's tasks start in, LaneFast or empty for the plain release queue;
 	// only a project carries it.
 	Lane string `json:"lane,omitempty"`
+	// Budget is the limits a project's goal is worked under, nil for none; only a project carries it.
+	// Once the goal is approved, only the operator changes it.
+	Budget *GoalBudget `json:"budget,omitempty"`
+	// GoalApproved is when the operator approved the goal the project's body states, in whole UTC seconds.
+	// It is zero, stored as no key, while no approval stands.
+	// Only ApproveGoal and WithdrawGoal write it, and a payload naming it is refused as an unknown field.
+	GoalApproved time.Time `json:"goal_approved,omitzero"`
+	// GoalRuns are the starts of runs counted since the approval, oldest first.
+	// Only ClaimRunStart adds to it, and a payload naming it is refused as an unknown field.
+	GoalRuns []GoalRun `json:"goal_runs,omitempty"`
+	// GoalAccepted are the shoulds of the goal accepted as good enough, in the order they were accepted.
+	// Only AcceptCheck adds to it, and a payload naming it is refused as an unknown field.
+	GoalAccepted []AcceptedCheck `json:"goal_accepted,omitempty"`
+	// Evaluation marks a task whose run evaluates the approved goal of its project; only a task carries it.
+	Evaluation bool `json:"evaluation,omitempty"`
 	// Front marks a task lym filed ahead of its worktree's other starts; only FileFrontTask sets it.
 	Front bool `json:"front,omitempty"`
 	// OnLand is the key of the action that runs when the front task lands; empty for any other entry.
@@ -440,6 +455,7 @@ func CheckAccount(value string) error {
 // The review fields fit the entry and name a review a run could make.
 // An action names a script and carries none of the fields that belong to the other kinds.
 // Only an action names a script or holds landings.
+// Only a project carries a budget and the facts of an approved goal, and only a task is an evaluation.
 func normalizeTask(t *Task) error {
 	clearEndedRunFacts(t)
 	if t.Kind != KindTask && t.Kind != KindNote && t.Kind != KindProject && t.Kind != KindAction {
@@ -493,6 +509,9 @@ func normalizeTask(t *Task) error {
 		}
 	}
 	if err := checkReviewFields(*t); err != nil {
+		return err
+	}
+	if err := normalizeGoalFields(t); err != nil {
 		return err
 	}
 	if t.Kind == KindProject {

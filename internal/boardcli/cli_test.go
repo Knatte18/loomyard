@@ -142,6 +142,7 @@ func TestCLI(t *testing.T) {
 		{"Projects", stepProjects},
 		{"ProjectMembers", stepProjectMembers},
 		{"ProjectRelease", stepProjectRelease},
+		{"ProjectGoal", stepProjectGoal},
 	}
 	for _, step := range steps {
 		if !t.Run(step.name, func(t *testing.T) {

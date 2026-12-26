@@ -815,6 +815,8 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 // A dependency no longer on the board was pruned as done.
 // A dependency on another hub's entry is pending until the board's record of those entries holds it done.
 // A released task with a dependency pending also carries whether it may start ahead of them.
+// A released task carries the limits reached by a budget that holds its start.
+// A project carries those of its own budget, a done one only while that budget holds a released task.
 // A project in a lane carries its lane and the beam whose dobby starts its member tasks.
 // The views come in the board's release-queue order, the order tasks start in:
 // the released tasks first, oldest release first, then every other entry.
@@ -833,12 +835,15 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	}
 	dependencies := boardengine.DependenciesAt(boardDir, tasks)
 	parks := boardengine.NewParks(tasks)
+	goals, now := boardengine.NewGoals(tasks), time.Now()
 	rootDriven := boardengine.RootDrivenBeams(tasks)
 	ahead := &planAheadReader{prime: prime, tasks: tasks, entryOf: make(map[string]boardengine.Task, len(tasks))}
 	for _, task := range tasks {
 		ahead.entryOf[task.Slug] = task
 	}
 	views := make([]dobbyengine.TaskView, 0, len(tasks))
+	// holding maps each project whose budget holds a released task to the limits it has reached.
+	holding := map[string][]boardengine.ReachedLimit{}
 	for _, task := range boardengine.QueueOrder(tasks) {
 		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Review: task.OriginBranch != "", Project: task.Project}
 		view.BoardParent = boardengine.DrivingBeam(tasks, task.Slug)
@@ -847,6 +852,9 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 		}
 		if task.Kind == boardengine.KindProject && task.Lane != "" {
 			view.Lane, view.LaneBeam = task.Lane, laneBeam(tasks, task)
+		}
+		if task.GoalStands() {
+			view.BudgetReached, view.GoalBeam = boardengine.ReachedLimits(task, now), laneBeam(tasks, task)
 		}
 		view.PendingDependencies = dependencies.Pending(task)
 		released := task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status)
@@ -857,6 +865,10 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 			}
 			view.Parent, view.OwnedElsewhere = parent, ownedElsewhere
 			view.Parked, _ = parks.Of(task.Slug)
+			if refusal := goals.StartRefusal(task, now); refusal != nil {
+				view.BudgetReached = refusal.Reached
+				holding[refusal.Project] = refusal.Reached
+			}
 			if hold, held := owners.HoldOf(task.Slug); held {
 				view.HeldBy = hold.Machine
 			}
@@ -892,6 +904,12 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 		sum := sha256.Sum256(encoded)
 		view.Fingerprint = hex.EncodeToString(sum[:8])
 		views = append(views, view)
+	}
+	// A done project's goal stands no longer, so its budget is carried only now that the tasks it holds are known.
+	for i := range views {
+		if reached, held := holding[views[i].Slug]; held {
+			views[i].BudgetReached, views[i].GoalBeam = reached, laneBeam(tasks, ahead.entryOf[views[i].Slug])
+		}
 	}
 	for slug := range unreadablePlanAhead.Ticks() {
 		if _, onBoard := ahead.entryOf[slug]; !onBoard {

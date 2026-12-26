@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,6 +143,15 @@ func withBeamColor(color string) func(*Task) {
 	return func(task *Task) { task.BeamColor = color }
 }
 
+// withGoalRuns gives the entry one counted start of each slug, all at one time.
+func withGoalRuns(slugs ...string) func(*Task) {
+	return func(task *Task) {
+		for _, slug := range slugs {
+			task.GoalRuns = append(task.GoalRuns, GoalRun{Slug: slug, At: time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)})
+		}
+	}
+}
+
 // withParked gives the entry reason as the reason it is parked.
 func withParked(reason string) func(*Task) {
 	return func(task *Task) { task.Parked = reason }
@@ -160,6 +170,24 @@ func withAheadOf(slugs ...string) func(*Task) {
 // withReleased gives the entry released as its release stamp.
 func withReleased(released time.Time) func(*Task) {
 	return func(task *Task) { task.Released = released }
+}
+
+// replayGoal is a project body that states a goal with a must and a should.
+const replayGoal = "## Goal\n\nWin.\n\n## Checks\n\n" +
+	"- M1 must\n  - run: make check\n  - expect: exit code 0\n" +
+	"- S1 should\n  - run: make bench\n  - expect: 60 frames\n"
+
+// withGoal gives the entry body as its body and a budget for its goal.
+func withGoal(body string) func(*Task) {
+	return func(task *Task) { task.Body, task.Budget = body, &GoalBudget{Hours: 10, Runs: 2, Evaluations: 1} }
+}
+
+// asApproved marks the goal of the entry approved.
+func asApproved(task *Task) { task.GoalApproved = time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC) }
+
+// withAcceptedShould gives the entry an accepted S1.
+func withAcceptedShould(task *Task) {
+	task.GoalAccepted = []AcceptedCheck{{Check: "S1", Reason: "close", AgreedBy: "judge", At: time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)}}
 }
 
 // boardJSON encodes tasks as a board.json, numbering the entries by position.
@@ -304,7 +332,62 @@ func TestFabricReplay(t *testing.T) {
 	oneEntry := []Task{replayEntry("a")}
 	beamEntry := []Task{replayEntry("a", asProject, asBeam)}
 	legacyPullRequest := []Task{replayEntry("a", withUnknownKey("pull_request", `"merge"`))}
+	looserGoal := strings.Replace(replayGoal, "60 frames", "30 frames", 1)
+	unapproved := []Task{replayEntry("a", asProject, withGoal(replayGoal))}
+	approved := []Task{replayEntry("a", asProject, withGoal(replayGoal), asApproved)}
 	rows := []replayRow{
+		{
+			name:        "AnApprovalReplayedOntoAChangedCheckIsRefused",
+			base:        unapproved,
+			origin:      []Task{replayEntry("a", asProject, withGoal(looserGoal))},
+			parent:      unapproved,
+			commit:      approved,
+			wantEmpty:   true,
+			wantRefused: map[string]string{"a": "its approval was given over"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if !got["a"].GoalApproved.IsZero() {
+					t.Errorf("goal_approved = %v; want none", got["a"].GoalApproved)
+				}
+			},
+		},
+		{
+			name:        "ABodyChangeReplayedOntoAnApprovalItsParentDidNotHoldIsRefused",
+			base:        unapproved,
+			origin:      approved,
+			parent:      unapproved,
+			commit:      []Task{replayEntry("a", asProject, withGoal(looserGoal))},
+			wantEmpty:   true,
+			wantRefused: map[string]string{"a": "its approval was given over"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if got["a"].Body != replayGoal {
+					t.Errorf("body = %q; want origin's approved one", got["a"].Body)
+				}
+			},
+		},
+		{
+			name:   "AnAcceptanceReplayedOntoAChangedCheckIsDropped",
+			base:   approved,
+			origin: []Task{replayEntry("a", asProject, withGoal(looserGoal), asApproved)},
+			parent: approved,
+			commit: []Task{replayEntry("a", asProject, withGoal(replayGoal), asApproved, withAcceptedShould)},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if len(got["a"].GoalAccepted) != 0 {
+					t.Errorf("goal_accepted = %+v; want none", got["a"].GoalAccepted)
+				}
+			},
+		},
+		{
+			name:   "AnAcceptanceOriginMadeStaysUnderAnUnrelatedChange",
+			base:   approved,
+			origin: []Task{replayEntry("a", asProject, withGoal(looserGoal), asApproved, withAcceptedShould)},
+			parent: approved,
+			commit: []Task{replayEntry("a", asProject, withGoal(replayGoal), asApproved, withTitle("A2"))},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if len(got["a"].GoalAccepted) != 1 || got["a"].Title != "A2" {
+					t.Errorf("goal_accepted, title = %+v, %q; want S1 kept beside A2", got["a"].GoalAccepted, got["a"].Title)
+				}
+			},
+		},
 		{
 			name:        "ACommitThatSetsOnlyAnAccountLandsOnAMovedOrigin",
 			base:        []Task{replayEntry("a", withTitle("A"))},
@@ -864,6 +947,23 @@ func TestFabricReplay(t *testing.T) {
 			check: func(t *testing.T, _ string, got map[string]Task) {
 				if got["a"].BeamColor != "#7d2d6b" {
 					t.Errorf("beam_color = %q; want the commit's #7d2d6b", got["a"].BeamColor)
+				}
+			},
+		},
+		{
+			name:        "RunStartsTwoMachinesCountedAreAllKept",
+			base:        []Task{replayEntry("a", asProject, withGoalRuns("first"))},
+			origin:      []Task{replayEntry("a", asProject, withGoalRuns("first", "theirs"))},
+			parent:      []Task{replayEntry("a", asProject, withGoalRuns("first"))},
+			commit:      []Task{replayEntry("a", asProject, withGoalRuns("first", "ours"))},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				var slugs []string
+				for _, run := range got["a"].GoalRuns {
+					slugs = append(slugs, run.Slug)
+				}
+				if want := []string{"first", "ours", "theirs"}; !slices.Equal(slugs, want) {
+					t.Errorf("goal_runs = %v; want %v", slugs, want)
 				}
 			},
 		},

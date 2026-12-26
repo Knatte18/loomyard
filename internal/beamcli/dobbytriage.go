@@ -77,6 +77,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 	parks := boardengine.NewParks(tasks)
 	inFlight := filingRunsInFlight(prime, tasks, isDriverRun, reads)
 	bundledReading := bundledFixesReading(prime, tasks, bundledFixes, reads)
+	goals := boardengine.NewGoals(tasks)
 	waitsOn := boardengine.NewDependencies(tasks).WaitEdges()
 	expectedPaths := expectedPathsReader(prime)
 	var notes []dobbyengine.NoteView
@@ -132,6 +133,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			Dossier:      boardengine.IsDossier(task.Kind, task.Labels),
 			OutsiderText: task.OutsiderText,
 			Parked:       parkedBy != "",
+			GoalApproved: goals.Approved(task.Slug),
 			Level:        level,
 			Cells:        cells,
 			Triage:       triage,

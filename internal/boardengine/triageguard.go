@@ -114,6 +114,7 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 		removedSlugs = append(removedSlugs, task.Slug)
 	}
 
+	goals := NewGoals(loaded)
 	for _, task := range after {
 		prior, existed := before[task.Slug]
 		if existed && len(changedFields(prior, task)) == 0 && prior.OutsiderText == task.OutsiderText {
@@ -126,7 +127,7 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 			return b.triageOutsideRefusal(record, task.Slug)
 		}
 		if existed && prior.Kind == KindTask && task.Kind == KindTask {
-			if err := b.judgeTriageRelease(record, prior, task); err != nil {
+			if err := b.judgeTriageRelease(record, prior, task, goals.Approved(task.Slug)); err != nil {
 				return err
 			}
 			continue
@@ -231,8 +232,9 @@ func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, remo
 
 // judgeTriageRelease refuses a change to prior, a task of the listing, unless it is the release write the record opens.
 // That write changes only a draft task's depends_on, its touches and its status, the status from draft to released.
-// It never releases a task labelled feature, whose release stays the operator's.
-func (b *Board) judgeTriageRelease(record TriageRecord, prior, task Task) error {
+// It releases a task labelled feature only when goalApproved, which reports that the task stands under an approved goal:
+// any other such release stays the operator's.
+func (b *Board) judgeTriageRelease(record TriageRecord, prior, task Task, goalApproved bool) error {
 	if !record.Releases {
 		return fmt.Errorf("the triage strand %s cannot change the task %q, since the tasks of its line stay drafts; "+
 			"way forward: leave the task as it stands, for the orch to set its depends_on and release it", b.strandName, task.Slug)
@@ -251,8 +253,8 @@ func (b *Board) judgeTriageRelease(record TriageRecord, prior, task Task) error 
 					"way forward: release a draft task with a null status, and leave any other status as it stands",
 					b.strandName, task.Slug, statusText(prior.Status), statusText(task.Status))
 			}
-			if slices.Contains(task.Labels, LabelFeature) {
-				return fmt.Errorf("the triage strand %s cannot release %q, which carries the %s label, since the operator releases such a task; "+
+			if slices.Contains(task.Labels, LabelFeature) && !goalApproved {
+				return fmt.Errorf("the triage strand %s cannot release %q, which carries the %s label and stands under no approved goal, since the operator releases such a task; "+
 					"way forward: leave it a draft", b.strandName, task.Slug, LabelFeature)
 			}
 		default:

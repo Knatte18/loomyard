@@ -149,6 +149,8 @@ type actionRow struct {
 	// moduleItem marks a row whose item the autonomy module carries at on.
 	// Its off cell takes no orch override: the module runs only at on, so no one would hand the orch the item there.
 	moduleItem bool
+	// goalOpens has the orch take the action, at each level, for an entry of a project whose goal is approved.
+	goalOpens bool
 }
 
 // actionOrder lists the actions in the order of the table's rows.
@@ -190,8 +192,9 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionFeatureNote: {
-		text:  "make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature`",
-		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
+		text: "make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature`; " +
+			"for an entry `lym board goal` shows under an approved goal, both cells read `orch`",
+		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true, goalOpens: true,
 		enforcedBy: enforcedByBoardTasks,
 	},
 	ActionResearchNote: {
@@ -322,7 +325,8 @@ func (r actionRow) shipped(level Level) Verdict {
 
 // Decide answers the verdict of action's row for the reading.
 // A level that did not read gives the row's off cell, whatever overrides the reading holds.
-// At a level that read, a cell closed to overrides gives the shipped cell.
+// At a level that read, a row an approved goal opens gives the orch for an entry under one.
+// A cell closed to overrides gives the shipped cell.
 // Any other cell gives the narrowest verdict an override may give it while the reading holds an unread place,
 // and otherwise the override's verdict when the reading holds one for the cell and the cell allows it.
 // In every other case, a disallowed override included, it gives the shipped cell.
@@ -333,6 +337,9 @@ func Decide(action Action, reading Reading) Verdict {
 	}
 	if !reading.Read {
 		return row.atOff
+	}
+	if row.goalOpens && reading.GoalApproved {
+		return VerdictOrch
 	}
 	shipped := row.shipped(reading.Level)
 	cell := Cell{Action: action, Level: reading.Level}

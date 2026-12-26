@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -57,6 +58,9 @@ type startGuard struct {
 	// boardengine.StatusDraft, and "" for any other entry.
 	// A nil Unreleased reads every entry as released.
 	Unreleased func() (string, error)
+	// Budget reads the refusal of a start past a budget of an approved goal above the slug, nil when none holds it.
+	// A nil Budget reads every entry as held by no budget.
+	Budget func() (*boardengine.BudgetReachedError, error)
 	// Raddle judges the start of a raddle entry.
 	// It returns a startRefusal when the entry cannot start;
 	// any other error is a failed probe, and nil means an entry of another recipe.
@@ -144,6 +148,17 @@ func hubStartGuard(location *lymcwd.Location, slug string) startGuard {
 				}
 			}
 			return "", nil
+		},
+		Budget: func() (*boardengine.BudgetReachedError, error) {
+			tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(location.HubPath))
+			if err != nil {
+				return nil, err
+			}
+			index := slices.IndexFunc(tasks, func(task boardengine.Task) bool { return task.Slug == slug })
+			if index < 0 {
+				return nil, nil
+			}
+			return boardengine.NewGoals(tasks).StartRefusal(tasks[index], time.Now()), nil
 		},
 		PairParts: func() (fabriclayout.PairParts, error) {
 			cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(location))
@@ -327,6 +342,7 @@ func raddleStartRefusal(entry boardengine.Task, recordStored bool, store boarden
 // The refusal names that status and the release that makes it startable.
 // A beam project skips that check.
 // A beam's cancel leaves its entry draft, and `lym beam create` starts its run again from there.
+// A run or step with no status file refuses a task whose approved goal has reached a limit of its budget.
 // A run or step with no status file of a raddle entry refuses when the entry holds no stored record.
 // It also refuses when the entry's slug collides with the raddle store.
 // A run or step with no status file also checks recipes that build only from a stored decision record.
@@ -385,6 +401,16 @@ func (g startGuard) refuse(slug, verb string, status shedengine.Status, found, t
 		}
 		if unreleased != "" {
 			return fmt.Errorf("%s is a %s task, which no run starts; way forward: run `%s` to release it, then `lym batten %s %s`", slug, unreleased, releaseCommandText(slug), verb, slug)
+		}
+	}
+
+	if !found && g.Budget != nil {
+		refusal, err := g.Budget()
+		if err != nil {
+			return probeRefusal("the budget of the project's goal", slug, rerun, err)
+		}
+		if refusal != nil {
+			return refusal
 		}
 	}
 

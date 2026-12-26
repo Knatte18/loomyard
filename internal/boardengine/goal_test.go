@@ -1,0 +1,328 @@
+// goal_test.go covers a project's goal: the form its body states it in, who may change it once it is approved,
+// and the starts counted on its budget.
+
+package boardengine_test
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// goalBody is a project's body with a must that is a command and a should that is a step in the program.
+const goalBody = `# Game
+
+## Goal
+
+Finish the first level.
+
+## Checks
+
+- M1 must
+  - run: ` + "`go test ./game/...`" + `
+  - expect: exit code 0
+- S1 should
+  - do: start the game and walk
+    to the exit
+  - see: the level-complete screen
+
+## Notes
+
+Free text.
+`
+
+func TestParseGoal(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want boardengine.Goal
+		// refusal is a text the refusal holds, empty when the body parses.
+		refusal string
+	}{
+		{name: "AGoalWithBothFormsOfCheck", body: goalBody, want: boardengine.Goal{
+			Text: "Finish the first level.",
+			Checks: []boardengine.Check{
+				{ID: "M1", Must: true, Run: "`go test ./game/...`", Expect: "exit code 0"},
+				{ID: "S1", Do: "start the game and walk to the exit", See: "the level-complete screen"},
+			},
+		}},
+		{name: "AFencedCommentIsNoHeading", body: "## Goal\n\n```sh\n# build it\n```\n\nIt stays offline.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n",
+			want: boardengine.Goal{
+				Text:   "```sh\n# build it\n```\n\nIt stays offline.",
+				Checks: []boardengine.Check{{ID: "M1", Must: true, Run: "make", Expect: "exit code 0"}},
+			}},
+		{name: "NoChecksHeading", body: "## Goal\n\nWin.\n", refusal: "## Checks"},
+		{name: "NoMust", body: strings.Replace(goalBody, "M1 must", "M1 should", 1), refusal: "is a must"},
+		{name: "TwoChecksWithOneID", body: strings.Replace(goalBody, "S1 should", "M1 should", 1), refusal: "id M1"},
+		{name: "ACommandWithNoExpectedResult", body: strings.Replace(goalBody, "  - expect: exit code 0\n", "", 1), refusal: "check M1"},
+		{name: "ACheckWithAnUnknownStrength", body: strings.Replace(goalBody, "S1 should", "S1 could", 1), refusal: "S1 could"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := boardengine.ParseGoal(tt.body)
+			if tt.refusal != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.refusal) {
+					t.Errorf("ParseGoal() error = %v; want one naming %q", err, tt.refusal)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ParseGoal() = %+v, %v; want %+v", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// newGoalBoard returns a board written by strandName, with its clock at 2026-10-01T08:00:00Z.
+// The project game holds goalBody and a budget of 10 hours, 2 runs and 1 evaluation.
+// It is approved at approvedAt, "" for never, and its check S1 is accepted while it is approved.
+// The project levels lies under game, and holds the released task deep.
+// The released tasks one, two and judge, an evaluation, and the front task fix belong to game.
+// The released task loose belongs to no project.
+// The project empty holds the same goal, budget and approval as game, and no member.
+func newGoalBoard(t *testing.T, strandName, approvedAt string) *boardengine.Board {
+	t.Helper()
+	var boardPath string
+	b := newProjectBoard(t, func(cfg *boardengine.Config) {
+		boardPath = cfg.Path
+		cfg.StrandName = strandName
+	})
+	body, err := json.Marshal(goalBody)
+	if err != nil {
+		t.Fatalf("marshal the body: %v", err)
+	}
+	approval := ""
+	if approvedAt != "" {
+		approval = `,"goal_approved":"` + approvedAt + `","goal_accepted":[{"check":"S1","reason":"close","agreed_by":"judge","at":"` + approvedAt + `"}]`
+	}
+	seedBoardJSON(t, boardPath,
+		`{"id":0,"slug":"game","title":"Game","kind":"project","labels":["bug"],"body":`+string(body)+
+			`,"budget":{"hours":10,"runs":2,"evaluations":1}`+approval+`}`,
+		`{"id":1,"slug":"levels","title":"Levels","kind":"project","labels":["bug"],"project":"game"}`,
+		`{"id":2,"slug":"deep","title":"Deep","kind":"task","labels":["bug"],"project":"levels"}`,
+		`{"id":3,"slug":"one","title":"One","kind":"task","labels":["bug"],"project":"game"}`,
+		`{"id":4,"slug":"two","title":"Two","kind":"task","labels":["bug"],"project":"game"}`,
+		`{"id":5,"slug":"judge","title":"Judge","kind":"task","labels":["bug"],"project":"game","evaluation":true}`,
+		`{"id":6,"slug":"fix","title":"Fix","kind":"task","labels":["bug"],"project":"game","front":true,"on_land":"rebase"}`,
+		`{"id":7,"slug":"loose","title":"Loose","kind":"task","labels":["bug"]}`,
+		`{"id":8,"slug":"empty","title":"Empty","kind":"project","labels":["bug"],"body":`+string(body)+
+			`,"budget":{"hours":10,"runs":2,"evaluations":1}`+approval+`}`,
+	)
+	return b
+}
+
+func TestGoalGuards(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const (
+		orch     = "ly:orch"
+		runAgent = "ly:other:darn"
+		earlier  = "2026-10-01T06:00:00Z"
+	)
+	upsert := func(fields map[string]any) func(b *boardengine.Board) error {
+		return func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(fields)
+			return err
+		}
+	}
+	approve := func(b *boardengine.Board) error {
+		_, _, err := b.ApproveGoal("game")
+		return err
+	}
+	accept := func(check, agreedBy string) func(b *boardengine.Board) error {
+		return func(b *boardengine.Board) error {
+			_, _, err := b.AcceptCheck("game", check, "57 of 60 frames", agreedBy)
+			return err
+		}
+	}
+	newLimit := map[string]any{"slug": "game", "budget": map[string]any{"hours": 20, "runs": 2, "evaluations": 1}}
+	looserCheck := strings.Replace(goalBody, "the level-complete screen", "any screen", 1)
+
+	tests := []struct {
+		name       string
+		strandName string
+		approvedAt string
+		act        func(b *boardengine.Board) error
+		// refusal lists the texts the refusal holds, nil when the write passes.
+		refusal []string
+		// wantApproved is the approval game holds after a write that passes, "" for none.
+		wantApproved string
+		// wantAccepted are the checks accepted after a write that passes.
+		wantAccepted []string
+	}{
+		{name: "TheOperatorApproves", act: approve, wantApproved: "2026-10-01T08:00:00Z"},
+		{name: "TheOrchApproves", strandName: orch, act: approve, refusal: []string{orch, "ask the operator", "lym board approve-goal"}},
+		{name: "ApprovalOfAProjectWithNoGoal", refusal: []string{"## Goal"},
+			act: func(b *boardengine.Board) error { _, _, err := b.ApproveGoal("levels"); return err }},
+		{name: "ApprovalWithNoBudget", refusal: []string{"budget"},
+			act: func(b *boardengine.Board) error {
+				return errors.Join(upsert(map[string]any{"slug": "game", "budget": nil})(b), approve(b))
+			}},
+		{name: "TheOrchWithdraws", strandName: orch, approvedAt: earlier, refusal: []string{orch},
+			act: func(b *boardengine.Board) error { _, _, err := b.WithdrawGoal("game"); return err }},
+		{name: "TheOrchWritesAGoalBeforeTheApproval", strandName: orch, act: upsert(map[string]any{"slug": "game", "body": looserCheck})},
+		{name: "TheOrchChangesACheck", strandName: orch, approvedAt: earlier,
+			act: upsert(map[string]any{"slug": "game", "body": looserCheck}), refusal: []string{orch, `"game"`, "ask the operator"}},
+		{name: "TheOrchRaisesALimit", strandName: orch, approvedAt: earlier, act: upsert(newLimit), refusal: []string{orch, "budget"}},
+		{name: "TheOrchRemovesTheProject", strandName: orch, approvedAt: earlier, refusal: []string{orch, "ask the operator"},
+			act: func(b *boardengine.Board) error { return b.RemoveTask("empty") }},
+		{name: "TheOrchEditsTheRestOfTheBody", strandName: orch, approvedAt: earlier, wantApproved: earlier, wantAccepted: []string{"S1"},
+			act: upsert(map[string]any{"slug": "game", "body": strings.Replace(goalBody, "Free text.", "More text.", 1)})},
+		{name: "APayloadNamesTheApproval", strandName: orch, refusal: []string{"goal_approved"},
+			act: upsert(map[string]any{"slug": "game", "goal_approved": earlier})},
+		{name: "TheOperatorRaisesALimit", approvedAt: earlier, act: upsert(newLimit), wantApproved: earlier, wantAccepted: []string{"S1"}},
+		{name: "TheOperatorChangesAnAcceptedCheck", approvedAt: earlier, wantApproved: earlier,
+			act: upsert(map[string]any{"slug": "game", "body": looserCheck})},
+		{name: "TheOperatorTakesTheGoalOut", approvedAt: earlier, act: upsert(map[string]any{"slug": "game", "body": "none"}), refusal: []string{"## Goal"}},
+		{name: "TheOrchAcceptsAShouldAnAgentAgreedOn", strandName: orch, approvedAt: earlier, wantApproved: earlier, wantAccepted: []string{"S1"},
+			act: accept("S1", "level-judge")},
+		{name: "TheOrchAcceptsAMust", strandName: orch, approvedAt: earlier, act: accept("M1", "level-judge"), refusal: []string{"M1", "must"}},
+		{name: "TheOrchAgreesWithItself", strandName: orch, approvedAt: earlier, act: accept("S1", orch), refusal: []string{"independent"}},
+		{name: "ARunAgentAcceptsAShould", strandName: runAgent, approvedAt: earlier, act: accept("S1", "level-judge"), refusal: []string{runAgent}},
+		{name: "AShouldOfAGoalNotApproved", strandName: orch, act: accept("S1", "level-judge"), refusal: []string{"no approved goal"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := newGoalBoard(t, tt.strandName, tt.approvedAt)
+
+			err := tt.act(b)
+
+			if tt.refusal != nil {
+				if err == nil {
+					t.Fatal("write passed; want it refused")
+				}
+				for _, want := range tt.refusal {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("refusal %q lacks %q", err, want)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("write refused: %v", err)
+			}
+			game, _, err := b.GetTask("game")
+			if err != nil {
+				t.Fatalf("GetTask(game) error = %v; want nil", err)
+			}
+			approved := ""
+			if !game.GoalApproved.IsZero() {
+				approved = game.GoalApproved.Format(time.RFC3339)
+			}
+			var accepted []string
+			for _, check := range game.GoalAccepted {
+				accepted = append(accepted, check.Check)
+			}
+			if approved != tt.wantApproved || !slices.Equal(accepted, tt.wantAccepted) {
+				t.Errorf("approved %q, accepted %v; want %q, %v", approved, accepted, tt.wantApproved, tt.wantAccepted)
+			}
+		})
+	}
+}
+
+func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const starting = "starting · Worktree-Create"
+	// approveLevels gives the project under game an approved goal of its own, with room for more runs than game.
+	approveLevels := func(b *boardengine.Board) error {
+		_, upsertErr := b.UpsertTask(map[string]any{"slug": "levels", "body": goalBody, "budget": map[string]any{"hours": 10, "runs": 5, "evaluations": 1}})
+		_, _, approveErr := b.ApproveGoal("levels")
+		return errors.Join(upsertErr, approveErr)
+	}
+	finishGame := func(b *boardengine.Board) error {
+		_, err := b.UpsertTask(map[string]any{"slug": "game", "status": boardengine.StatusDone})
+		return err
+	}
+	tests := []struct {
+		name       string
+		approvedAt string
+		// arrange changes the board before the claims, nil for no change.
+		arrange func(b *boardengine.Board) error
+		claims  []string
+		// wantRefused names the claim the budget refuses, "" for none, and wantReached the limits it names.
+		wantRefused, wantReached string
+		wantUse                  boardengine.GoalUse
+	}{
+		{name: "RunsUpToTheLimitAndNoFurther", approvedAt: "2026-10-01T06:00:00Z", claims: []string{"one", "deep", "two"},
+			wantRefused: "two", wantReached: "runs 2 of 2", wantUse: boardengine.GoalUse{Hours: 2, Runs: 2}},
+		{name: "AnEvaluationIsARunToo", approvedAt: "2026-10-01T06:00:00Z", claims: []string{"judge", "one"},
+			wantRefused: "one", wantReached: "evaluations 1 of 1", wantUse: boardengine.GoalUse{Hours: 2, Runs: 1, Evaluations: 1}},
+		{name: "HoursPastTheLimit", approvedAt: "2026-09-30T22:00:00Z", claims: []string{"fix", "loose", "one"},
+			wantRefused: "one", wantReached: "hours 10 of 10", wantUse: boardengine.GoalUse{Hours: 10}},
+		{name: "ARunStartedAlreadyCountsOnce", approvedAt: "2026-10-01T06:00:00Z", claims: []string{"one", "one"},
+			wantUse: boardengine.GoalUse{Hours: 2, Runs: 1}},
+		{name: "AGoalNotApprovedCountsNothing", claims: []string{"one", "two", "deep", "judge"}},
+		{name: "ADoneProjectStillHoldsItsTasks", approvedAt: "2026-09-30T22:00:00Z", arrange: finishGame, claims: []string{"one"},
+			wantRefused: "one", wantReached: "hours 10 of 10", wantUse: boardengine.GoalUse{Hours: 10}},
+		{name: "AnOuterBudgetHoldsATaskUnderANestedGoal", approvedAt: "2026-10-01T06:00:00Z", arrange: approveLevels,
+			claims: []string{"one", "two", "deep"}, wantRefused: "deep", wantReached: "runs 2 of 2", wantUse: boardengine.GoalUse{Hours: 2, Runs: 2}},
+		{name: "AStartUnderANestedGoalCountsOnTheOuterBudget", approvedAt: "2026-10-01T06:00:00Z", arrange: approveLevels,
+			claims: []string{"deep", "one", "two"}, wantRefused: "two", wantReached: "runs 2 of 2", wantUse: boardengine.GoalUse{Hours: 2, Runs: 2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := newGoalBoard(t, "", tt.approvedAt)
+			if tt.arrange != nil {
+				if err := tt.arrange(b); err != nil {
+					t.Fatalf("arrange the board: %v", err)
+				}
+			}
+			for i, slug := range tt.claims {
+				status := starting
+				if i > 0 && tt.claims[i-1] == slug {
+					status = "running · Weave"
+				}
+				claimed, err := b.ClaimRunStart(slug, status)
+				var reached *boardengine.BudgetReachedError
+				switch {
+				case slug == tt.wantRefused:
+					if claimed || !errors.As(err, &reached) || reached.Project != "game" || boardengine.ReachedText(reached.Reached) != tt.wantReached {
+						t.Errorf("ClaimRunStart(%s) = %v, %v; want the budget of game refusing it at %s", slug, claimed, err, tt.wantReached)
+					}
+					if task, _, _ := b.GetTask(slug); task.Status != nil {
+						t.Errorf("status of %s = %q; want none", slug, *task.Status)
+					}
+				case err != nil || !claimed:
+					t.Errorf("ClaimRunStart(%s) = %v, %v; want it claimed", slug, claimed, err)
+				}
+			}
+			tasks, err := b.ListTasksFull()
+			if err != nil {
+				t.Fatalf("ListTasksFull() error = %v; want nil", err)
+			}
+			goals := boardengine.NewGoals(tasks)
+			for _, task := range tasks {
+				refusal := goals.StartRefusal(task, time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC))
+				if boardengine.IsRunStatus(task.Status) && refusal != nil {
+					t.Errorf("StartRefusal(%s), whose run has started = %v; want nil", task.Slug, refusal)
+				}
+			}
+			game, _, err := b.GetTask("game")
+			if err != nil {
+				t.Fatalf("GetTask(game) error = %v; want nil", err)
+			}
+			if tt.approvedAt == "" {
+				if len(game.GoalRuns) != 0 {
+					t.Errorf("goal_runs = %+v; want none", game.GoalRuns)
+				}
+				return
+			}
+			if got := boardengine.GoalUseAt(game, time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)); got != tt.wantUse {
+				t.Errorf("GoalUseAt() = %+v; want %+v", got, tt.wantUse)
+			}
+		})
+	}
+}

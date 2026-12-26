@@ -97,6 +97,11 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 		`{"id":3,"slug":"beam-dep","title":"B","kind":"project","labels":["bug"],"beam":true,"status":"running · Beam-Await"}`,
 		`{"id":4,"slug":"beam-member","title":"M","kind":"task","labels":["bug"],"project":"beam-dep","status":"done"}`,
 		`{"id":5,"slug":"landed","title":"L","kind":"task","labels":["bug"],"status":"done"}`,
+		`{"id":6,"slug":"goal","title":"G","kind":"project","labels":["bug"],"project":"beam-dep","budget":{"hours":1000000,"runs":1,"evaluations":1},"goal_approved":"2026-10-01T08:00:00Z","goal_runs":[{"slug":"landed","at":"2026-10-01T09:00:00Z"}]}`,
+		`{"id":7,"slug":"spent","title":"S","kind":"task","labels":["bug"],"project":"goal"}`,
+		`{"id":8,"slug":"spent-front","title":"F","kind":"task","labels":["bug"],"project":"goal","front":true,"on_land":"rebase"}`,
+		`{"id":9,"slug":"closed","title":"C","kind":"project","labels":["bug"],"status":"done","budget":{"hours":1000000,"runs":1,"evaluations":1},"goal_approved":"2026-10-01T08:00:00Z","goal_runs":[{"slug":"landed","at":"2026-10-01T09:00:00Z"}]}`,
+		`{"id":10,"slug":"left","title":"T","kind":"task","labels":["bug"],"project":"closed"}`,
 	}, ",")
 	holds := `[{"kind":"adopt","machine":"oslo","at":"2026-11-17T09:00:00Z","subjects":[]}]`
 	content := `{"version":1,"holds":` + holds + `,"entries":[` + entries + `]}`
@@ -106,6 +111,7 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	prime := &lymcwd.Location{WorktreeName: "main"}
 	parents := NewDobbyParents(prime)
 	parents.known["released"] = "beam-a"
+	parents.known["spent"], parents.known["spent-front"], parents.known["left"] = "beam-dep", "beam-dep", "beam-dep"
 
 	views, err := DobbyTasks(prime, boardDir, parents)
 	if err != nil {
@@ -127,6 +133,16 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	}
 	if released.HeldBy != "oslo" || bySlug["open-dep"].HeldBy != "" {
 		t.Errorf("DobbyTasks() HeldBy = %q, %q; want the hold's machine for the released task and none for the draft", released.HeldBy, bySlug["open-dep"].HeldBy)
+	}
+	reached := []boardengine.ReachedLimit{{Name: "runs", Used: 1, Limit: 1}}
+	if goal := bySlug["goal"]; !slices.Equal(goal.BudgetReached, reached) || goal.GoalBeam != "beam-dep" {
+		t.Errorf("DobbyTasks() goal BudgetReached, GoalBeam = %v, %q; want %v, %q", goal.BudgetReached, goal.GoalBeam, reached, "beam-dep")
+	}
+	if spent, front := bySlug["spent"], bySlug["spent-front"]; !slices.Equal(spent.BudgetReached, reached) || front.BudgetReached != nil {
+		t.Errorf("DobbyTasks() BudgetReached of a task and a front task = %v, %v; want %v and none", spent.BudgetReached, front.BudgetReached, reached)
+	}
+	if closed := bySlug["closed"]; !slices.Equal(closed.BudgetReached, reached) {
+		t.Errorf("DobbyTasks() BudgetReached of a done project that holds a task = %v; want %v", closed.BudgetReached, reached)
 	}
 	if draft := bySlug["open-dep"]; draft.Parent != "" {
 		t.Errorf("DobbyTasks() draft Parent = %q; want none read for a task with a status", draft.Parent)

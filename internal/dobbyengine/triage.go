@@ -75,6 +75,8 @@ type NoteView struct {
 	OutsiderText bool
 	// Parked reports whether the note stands under a park, its own or its project's.
 	Parked bool
+	// GoalApproved reports whether the note stands in a project whose goal the operator has approved.
+	GoalApproved bool
 	// Level is the beam.autonomy the note's board chain resolves to.
 	Level AutonomyLevel
 	// Cells are the beam.autonomy_cells overrides the note's board chain resolves to.
@@ -118,6 +120,7 @@ func (note NoteView) moduleTakes() bool {
 // Nor is a feature note the operator keeps, or a research note the orch promotes itself.
 // Nor is a note titled `Decision for <slug>:`.
 // The type labels that cover it are its triage_types together with bug and enhancement.
+// Under an approved goal they include feature too.
 func (note NoteView) covered() bool {
 	if note.ChainUnread || note.Sketch || note.Dossier || note.OutsiderText || note.Parked || note.Triage.Cadence == beamsetting.TriageCadenceOff {
 		return false
@@ -129,16 +132,20 @@ func (note NoteView) covered() bool {
 			return false
 		}
 		types = append(slices.Clone(types), boardengine.LabelBug, boardengine.LabelEnhancement)
+		if note.GoalApproved {
+			types = append(types, boardengine.LabelFeature)
+		}
 	}
 	return slices.ContainsFunc(note.Labels, func(label string) bool { return slices.Contains(types, label) })
 }
 
 // operatorKeepsFeature reports whether the operator keeps note, a feature note, out of lym's triage.
-// It does when the settlement table's feature-note row reads operator at the note's level.
-// A feature needs design and the operator's input.
+// It does when the settlement table's feature-note row reads operator for the note at its level.
+// A feature needs design and the operator's input, which an approved goal has given.
 func (note NoteView) operatorKeepsFeature() bool {
 	return slices.Contains(note.Labels, boardengine.LabelFeature) &&
-		stopclass.Decide(stopclass.ActionFeatureNote, stopclass.Reading{Level: note.Level, Read: true}) == stopclass.VerdictOperator
+		stopclass.Decide(stopclass.ActionFeatureNote,
+			stopclass.Reading{Level: note.Level, Read: true, GoalApproved: note.GoalApproved}) == stopclass.VerdictOperator
 }
 
 // orchPromotesResearch reports whether the orch promotes note, a research note, to a task itself.

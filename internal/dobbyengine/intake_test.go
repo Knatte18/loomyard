@@ -587,6 +587,8 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		enhancement.Labels = []string{"enhancement"}
 		feature := immediate(bugNoteAt("feature-note", "B3", filed))
 		feature.Labels = []string{"feature"}
+		goalFeature := feature
+		goalFeature.Slug, goalFeature.Handle, goalFeature.GoalApproved = "wanted-note", "B8", true
 		orchStudy := immediate(bugNoteAt("orch-study", "B4", filed))
 		orchStudy.Labels = []string{"research"}
 		orchStudy.Triage.Types = []string{"research"}
@@ -599,14 +601,14 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		decision.Title = "Decision for x: keep it narrow"
 		titled := immediate(bugNoteAt("titled-note", "B7", filed))
 		titled.Title = "Fix for x: keep it narrow"
-		h.notes = []NoteView{skipped, enhancement, feature, orchStudy, operatorStudy, decision, titled}
+		h.notes = []NoteView{skipped, enhancement, feature, goalFeature, orchStudy, operatorStudy, decision, titled}
 
 		h.tick(minute(1), false)
 
 		lines := h.postsWith(triageLinePrefix)
 		if len(lines) != 1 || lists(lines[0], "skipped") || !lists(lines[0], "enhancement-note") || lists(lines[0], "feature-note") ||
-			lists(lines[0], "orch-study") || !lists(lines[0], "operator-study") || lists(lines[0], "decision-note") || !lists(lines[0], "titled-note") {
-			t.Errorf("triage lines = %+v; want one listing enhancement-note, operator-study and titled-note, "+
+			!lists(lines[0], "wanted-note") || lists(lines[0], "orch-study") || !lists(lines[0], "operator-study") || lists(lines[0], "decision-note") || !lists(lines[0], "titled-note") {
+			t.Errorf("triage lines = %+v; want one listing enhancement-note, wanted-note, operator-study and titled-note, "+
 				"and none of skipped, feature-note, orch-study and decision-note", lines)
 		}
 	})

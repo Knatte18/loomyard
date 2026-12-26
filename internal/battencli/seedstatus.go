@@ -4,10 +4,12 @@
 package battencli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -80,13 +82,17 @@ func (c *battenCLI) seedAbsentStatus(cur shedengine.Status, found bool) (shedeng
 }
 
 // claimFreshStart writes the starting run status on the run's board entry.
-// It returns a preDriveRefusal, with the entry unchanged, when the entry is a draft task.
+// It returns a preDriveRefusal, with the entry unchanged, when the entry is a draft task or a reached budget holds it.
 // A receiver with no claim seam claims nothing.
 func (c *battenCLI) claimFreshStart() error {
 	if c.owner.ClaimStart == nil {
 		return nil
 	}
 	claimed, err := c.owner.ClaimStart(c.slug, worktreeCreateClaim())
+	var reached *boardengine.BudgetReachedError
+	if errors.As(err, &reached) {
+		return preDriveRefusal{fmt.Errorf("battencli: %w", err)}
+	}
 	if err != nil {
 		return fmt.Errorf("battencli: claim the board entry of %q for its start: %w; way forward: fix the cause it names, then run \"lym batten run %s\" again", c.slug, err, c.slug)
 	}

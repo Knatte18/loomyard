@@ -84,6 +84,9 @@ type Reading struct {
 	// Unread holds the places that did not read.
 	// While it is not empty, an overridable cell answers the narrowest verdict it allows.
 	Unread []UnreadPlace
+	// GoalApproved reports whether the entry asked about stands in a project whose goal the operator has approved.
+	// That approval is the operator's yes on a row the table opens for it.
+	GoalApproved bool
 }
 
 // ResolvedCell is one cell of the action rows as a reading resolves it, for display.

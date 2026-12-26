@@ -114,6 +114,9 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		`{"id":16,"slug":"novel","title":"Novel","kind":"task","labels":["feature"],"depends_on":[],"status":"draft"}`,
 		// standing is taken over as already offered, so it is never offered again.
 		`{"id":17,"slug":"standing","title":"Standing","kind":"task","labels":["bug"],"depends_on":[],"status":"draft"}`,
+		// The approved goal of game is the operator's yes for its draft feature, so game is offered with it.
+		`{"id":18,"slug":"game","title":"Game","kind":"project","labels":["feature"],"depends_on":[],"budget":{"hours":9,"runs":9,"evaluations":9},"goal_approved":"2026-12-06T09:00:00Z"}`,
+		`{"id":19,"slug":"wish","title":"Wish","kind":"task","labels":["feature"],"depends_on":[],"status":"draft","project":"game"}`,
 	)
 	storeDir := boardengine.RaddleStoreDir(boardDir, "sketch")
 	if err := os.MkdirAll(storeDir, 0o755); err != nil {
@@ -282,7 +285,7 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		offers = append(offers, offeredIn(string(raw)))
 	}
 	// keen has stood a window by gone's due tick, so it goes out then, alone.
-	want := [][]string{{"draft", "blocked", "lone"}, {"draft", "proj", "slow"}, {"early", "late"}, {"calm"}, {"keen"}}
+	want := [][]string{{"draft", "blocked", "lone", "game"}, {"draft", "proj", "slow"}, {"early", "late"}, {"calm"}, {"keen"}}
 	if !slices.EqualFunc(offers, want, slices.Equal) {
 		t.Fatalf("draft offers to the orch name %v; want %v", offers, want)
 	}

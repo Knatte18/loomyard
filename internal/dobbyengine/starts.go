@@ -72,6 +72,12 @@ type TaskView struct {
 	// LaneBeam is the slug of the beam whose dobby starts a project entry's member tasks, empty for the prime;
 	// read for a project entry in a lane.
 	LaneBeam string
+	// BudgetReached is the limits the budget of an approved goal has reached, none when nothing is held back.
+	// For a released task it is a budget above the task that holds its start, and for a project its own.
+	BudgetReached []boardengine.ReachedLimit
+	// GoalBeam is the slug of the beam whose dobby starts a project entry's member tasks, empty for the prime;
+	// read for a project whose goal is approved.
+	GoalBeam string
 	// Fingerprint changes whenever the entry does.
 	Fingerprint string
 }
@@ -96,9 +102,11 @@ func released(task TaskView, here string) bool {
 
 // heldByEntry reports whether a released task is held.
 // A task is held while its pending dependencies hold it, another machine owns it, or a refusal awaits its slug's starts.
-// A pause entry covering the hub or the slug holds it too, and so do an adopt hold on any machine and a park.
+// A pause entry covering the hub or the slug holds it too.
+// So do an adopt hold on any machine, a park and a reached budget.
 func heldByEntry(task TaskView, covered bool) bool {
-	return dependenciesHold(task) || task.OwnedElsewhere || task.StartRefusal != "" || task.HeldBy != "" || task.Parked != "" || covered
+	return dependenciesHold(task) || task.OwnedElsewhere || task.StartRefusal != "" || task.HeldBy != "" || task.Parked != "" ||
+		len(task.BudgetReached) > 0 || covered
 }
 
 // dependenciesHold reports whether task's pending dependencies hold its start:
@@ -127,6 +135,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // The ready review tasks go ahead of both, and runs in flight that fill beam.max_runs or beam.hub_max_runs hold none.
 // A review takes no slot, so its start leaves the count as it was.
 // After the starts it posts the notice of each fast-lane project that runs dry.
+// Before them it tells the orch and the operator of each reached budget, also while beam.max_runs is 0.
 // Starting runs the task's first pass, a full pass that claims it.
 // A slug with a pass in flight is never started twice.
 // The count covers the runs listed for this tick, halted and done ones included.
@@ -170,12 +179,13 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("load beam.yaml: %w", err)
 	}
-	if cfg.MaxRuns == 0 {
-		return d.clearEveryAccountWait()
-	}
 	tasks, err := d.deps.Tasks()
 	if err != nil {
 		return fmt.Errorf("read the board: %w", err)
+	}
+	d.tellReachedBudgets(ctx, now, tasks)
+	if cfg.MaxRuns == 0 {
+		return d.clearEveryAccountWait()
 	}
 	if d.holdReadyBeam(ctx, tasks) {
 		return d.clearEveryAccountWait()
@@ -737,6 +747,8 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 // it owes that catch-up, which retries on its own delay and lets the task start once it succeeds.
 // Nor is a pass whose catch-up's board push a held lock deferred, unless the entry's previous exit was the same:
 // the dobby syncs the board and starts the task again on its next tick.
+// Nor is a pass whose task the board reads as held by a reached budget once it exits:
+// its start record is cleared with no notice, since the budget is told on its own.
 // Any other exit that left no status file is a refused start.
 func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.Time) {
 	claimed, err := d.deps.StatusExists(slug)
@@ -779,6 +791,10 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 		if err := d.updateStart(slug, func(s *StartState) { *s = StartState{} }); err != nil {
 			logger.Warn("dobbyengine: the start record could not be cleared", "slug", slug, "error", err)
 		}
+	case d.budgetReached(slug):
+		if err := d.updateStart(slug, func(s *StartState) { *s = StartState{} }); err != nil {
+			logger.Warn("dobbyengine: the start record could not be cleared", "slug", slug, "error", err)
+		}
 	default:
 		text := exit.Error
 		if text == "" {
@@ -786,6 +802,17 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 		}
 		d.refusedStart(slug, f.fingerprint, text, now)
 	}
+}
+
+// budgetReached reports whether the board reads a reached budget on the entry slug.
+// A board that does not read reports false.
+func (d *daemon) budgetReached(slug string) bool {
+	tasks, err := d.deps.Tasks()
+	if err != nil {
+		logger.Warn("dobbyengine: the board is unreadable, so the pass's exit is read as a refused start", "slug", slug, "error", err)
+		return false
+	}
+	return slices.ContainsFunc(tasks, func(task TaskView) bool { return task.Slug == slug && len(task.BudgetReached) > 0 })
 }
 
 // originStop is a first pass that an unreachable origin stopped:

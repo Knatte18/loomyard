@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 )
 
@@ -79,6 +80,8 @@ type WaitingTask struct {
 	Paused bool `json:"paused,omitempty"`
 	// HeldBy is the machine of the adopt hold that holds the task, empty when none does.
 	HeldBy string `json:"held_by,omitempty"`
+	// BudgetReached names the limits reached by a budget that holds the task's start, empty when none does.
+	BudgetReached string `json:"budget_reached,omitempty"`
 	// StartRefusal is the refusal every start of the slug gets, such as one for a finished run record of the same slug;
 	// while it stands, no pass is spawned.
 	StartRefusal string `json:"start_refusal,omitempty"`
@@ -105,7 +108,7 @@ type WaitingTask struct {
 
 // Ready reports whether nothing holds the task back, so the dobby starts it on its next tick.
 func (w WaitingTask) Ready() bool {
-	return (len(w.Dependencies) == 0 || w.PlanAhead) && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtPlanAheadMax && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold && w.AccountWait == nil
+	return (len(w.Dependencies) == 0 || w.PlanAhead) && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.BudgetReached == "" && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtPlanAheadMax && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold && w.AccountWait == nil
 }
 
 // Where a View's runs were listed.
@@ -208,7 +211,7 @@ func BuildView(in ViewInput) View {
 			continue
 		}
 		covered := in.Covers(task.Slug)
-		waiting := WaitingTask{Slug: task.Slug, Dependencies: task.PendingDependencies, PlanAhead: task.PlanAhead, OwnedElsewhere: task.OwnedElsewhere, Paused: covered, HeldBy: task.HeldBy, StartRefusal: task.StartRefusal, ReadyHold: in.Record.ReadyHold != nil}
+		waiting := WaitingTask{Slug: task.Slug, Dependencies: task.PendingDependencies, PlanAhead: task.PlanAhead, OwnedElsewhere: task.OwnedElsewhere, Paused: covered, HeldBy: task.HeldBy, BudgetReached: boardengine.ReachedText(task.BudgetReached), StartRefusal: task.StartRefusal, ReadyHold: in.Record.ReadyHold != nil}
 		if frontOpen && task.Slug != front.Slug {
 			waiting.FrontFirst = front.Slug
 		}

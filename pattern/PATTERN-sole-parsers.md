@@ -22,6 +22,7 @@ A consumer of a format reads only the model its sole parser returns.
 - The plan-ahead record and the Ahead-Check verdict file: `internal/loomshed`.
 - The triage agent's record, `beam/triage.json`: `internal/triageagent`, through `ReadRecord`;
   the board reads it only through `BoardListing`.
+- The goal and the checks a project's body states: `internal/boardengine`, through `ParseGoal`.
 - The pairing a farm connection opens with: `lymnet/farmwire`, through `DecodePairing`.
 - The farm listener's state record: `lymnet/farmlisten`, through `ReadState`.
 - A farm wheel root's held marker: `lymnet/farmserve`, through `heldWheelsItem`,

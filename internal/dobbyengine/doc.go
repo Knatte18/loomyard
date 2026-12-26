@@ -105,7 +105,7 @@
 //   - A task waits on the board as `draft` until released, and dobby starts it from an empty status.
 //     A task starts only when its dependencies are done or it starts ahead of them, its parent is this dobby's worktree,
 //     no other machine owns it, no refusal awaits every start of its slug, no pause covers the hub or the slug,
-//     and no park holds it: neither its own nor that of a project it belongs to.
+//     and neither a park, its own or a project's, nor a reached budget of an approved goal above it holds it.
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
 //   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
 //     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.
@@ -873,9 +873,9 @@
 //     and whose `beam.triage_cadence` is not `off`.
 //     Where the settlement table's note-to-task row, under the note's cell overrides, gives the autonomy module the note,
 //     these rules change.
-//     The type labels also include bug and enhancement.
+//     The type labels also include bug and enhancement, and feature under an approved goal.
 //     A note whose `triage_skip` holds a reason is not covered,
-//     nor is a feature note while the feature-note row answers operator at the note's level,
+//     nor is a feature note while the feature-note row answers operator for it, as it does under no approved goal,
 //     nor a research note while the research-note row, under the note's cell overrides, answers orch,
 //     nor a note titled `Decision for <slug>:`.
 //   - State.Triage keeps the seen and held sets, the first triage's stamp, and every tick's start, end, level,
@@ -941,7 +941,7 @@
 //     That line and a hand-on go to the autonomy module while it runs, and to the orch through Triage.Post while it does not.
 //   - Where the release-draft row gives the release for the listing, as a line to the orch would ask it,
 //     the prompt opens the release write and words each note's waits, and the triage record opens that write to the board.
-//     The agent then sets each task's depends_on and releases it, bar a feature task.
+//     The agent then sets each task's depends_on and releases it, bar a feature task under no approved goal.
 //     Its settle names the tasks the board reads as released and asks the orch nothing;
 //     a hand-on asks the orch to release the agent's tasks still drafts.
 //   - An escalate, a report that does not read and the deadline owe the orch the line, which the triage record keeps.

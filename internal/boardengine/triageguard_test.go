@@ -51,12 +51,18 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 		note("note-dependent", map[string]any{"depends_on": []string{"unlisted"}}),
 		{"slug": "made", "title": "Made", "kind": "task", "labels": []string{"bug"}},
 		{"slug": "made-feature", "title": "Made feature", "kind": "task", "labels": []string{"feature"}},
+		{"slug": "wanted", "title": "Wanted", "kind": "project", "labels": []string{"bug"}, "body": goalBody,
+			"budget": map[string]any{"hours": 1, "runs": 1, "evaluations": 1}},
+		{"slug": "wanted-feature", "title": "Wanted feature", "kind": "task", "labels": []string{"feature"}, "project": "wanted"},
 		{"slug": "proj-task", "title": "Proj task", "kind": "task", "labels": []string{"bug"}, "project": "proj"},
 		{"slug": "proj", "order": []string{"folded"}},
 	} {
 		if _, err := seeder.UpsertTask(seed); err != nil {
 			t.Fatalf("seed %v: %v", seed["slug"], err)
 		}
+	}
+	if _, _, err := seeder.ApproveGoal("wanted"); err != nil {
+		t.Fatalf("approve the goal of wanted: %v", err)
 	}
 
 	config.StrandName = triageStrand
@@ -75,7 +81,7 @@ func TestTriageStrandGuard(t *testing.T) {
 
 	listed := &boardengine.TriageRecord{Strand: triageStrand,
 		Listing: []string{"plain", "kept", "urgent", "folded", "member", "outsider", "parked-note", "skipped", "dependent", "note-dependent",
-			"made", "made-feature", "vanished", "doc-note"}}
+			"made", "made-feature", "wanted-feature", "vanished", "doc-note"}}
 	releasing := &boardengine.TriageRecord{Strand: triageStrand, Listing: listed.Listing, Releases: true}
 	darn := func(slug string, extra map[string]any) map[string]any {
 		fields := map[string]any{"slug": slug, "kind": "task", "recipe": "darn", "profile": "light"}
@@ -176,6 +182,13 @@ func TestTriageStrandGuard(t *testing.T) {
 			want: func(t *testing.T, entries map[string]boardengine.Task) {
 				if task := entries["made"]; task.Status != nil || !slices.Equal(task.DependsOn, []string{"waiting"}) {
 					t.Errorf("made = status %v, depends_on %v; want released and waiting on [waiting]", task.Status, task.DependsOn)
+				}
+			}},
+		{name: "ReleaseOfAFeatureTaskUnderAnApprovedGoal", record: releasing,
+			act: func(b *boardengine.Board) error { return b.SetStatus("wanted-feature", nil) },
+			want: func(t *testing.T, entries map[string]boardengine.Task) {
+				if task := entries["wanted-feature"]; task.Status != nil {
+					t.Errorf("wanted-feature status = %q; want it released", *task.Status)
 				}
 			}},
 

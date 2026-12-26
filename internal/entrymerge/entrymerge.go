@@ -18,10 +18,12 @@ const (
 // Name is its JSON name.
 // Get is a canonical getter that reads nil and empty alike.
 // Set copies the field from another record into dst.
+// Join, nil for most fields, folds the field of another record into the one dst holds, so neither value is lost.
 type Field[T any] struct {
 	Name string
 	Get  func(T) any
 	Set  func(dst *T, src T)
+	Join func(dst *T, src T)
 }
 
 // Table is the key and the merged fields of a record type.
@@ -58,6 +60,7 @@ func (t Table[T]) Changed(before, commit T) []Field[T] {
 // A changed field that origin already holds at the commit's value is skipped.
 // A changed field whose origin value is neither the merge base's nor before's is reported lost.
 // It keeps origin's value; the finding carries the commit's value as Local.
+// A field with a Join is joined there instead, and named in applied.
 // Every other changed field is set from the commit and named in applied.
 func (t Table[T]) Change(base, before, origin, commit T) (merged T, applied []string, lost []Finding) {
 	merged = origin
@@ -67,6 +70,11 @@ func (t Table[T]) Change(base, before, origin, commit T) (merged T, applied []st
 			continue
 		}
 		if !reflect.DeepEqual(current, field.Get(base)) && !reflect.DeepEqual(current, field.Get(before)) {
+			if field.Join != nil {
+				field.Join(&merged, commit)
+				applied = append(applied, field.Name)
+				continue
+			}
 			lost = append(lost, Finding{Entry: t.Key(commit), Field: field.Name, Reason: reasonChangedToo, Local: Render(local)})
 			continue
 		}

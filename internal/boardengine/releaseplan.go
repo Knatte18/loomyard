@@ -47,6 +47,7 @@ type ReleasePlan struct {
 // level gives the autonomy reading of an entry's slug.
 // A task qualifies when the reading of its slug gives the orch a draft release.
 // A draft task labelled feature also needs the feature-note row to give the orch that release.
+// The row does so for a task under an approved goal.
 // A draft task under a park, or one the raddle store lists as filed, is not offered.
 // A raddle filing releases its own tasks, and the board releases one it holds draft under a park once that park lifts.
 func PlanReleases(board *Board, config Config, beam string, level func(slug string) stopclass.Reading) (ReleasePlan, error) {
@@ -66,8 +67,10 @@ func PlanReleases(board *Board, config Config, beam string, level func(slug stri
 	for _, task := range tasks {
 		bySlug[task.Slug] = task
 	}
+	goals := NewGoals(tasks)
 	offered := func(slug string) bool {
 		reading := level(slug)
+		reading.GoalApproved = goals.Approved(slug)
 		entry := bySlug[slug]
 		// A project's label names no release of its own: its draft feature members hold it.
 		if entry.Kind == KindTask && slices.Contains(entry.Labels, LabelFeature) &&

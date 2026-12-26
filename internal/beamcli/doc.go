@@ -28,7 +28,7 @@
 // Each open note falls to the dobby of one self-driven beam.
 // A covered note is one whose type label `beam.triage_types` names and whose `beam.triage_cadence` is not `off`.
 // With auto on, a bug or enhancement note is covered whatever the key names,
-// and a feature note is not covered while the feature-note row keeps it for the operator.
+// and a feature note is covered under an approved goal and not covered while the feature-note row reads operator for it.
 // Nor is a research note the research-note row gives the orch.
 // A note with a `triage_skip` reason is not covered.
 // A recurring note, one carrying `recur`, is not listed.
@@ -203,7 +203,8 @@
 // Its token cell is unknown, since no transcripts are read.
 // Each released task the dobby has not started shows what it waits on.
 // That can be its open dependencies, unless it may start ahead of them.
-// It can also be another machine's ownership, a pause, a start batten refuses, or a refused start and its retry.
+// It can also be another machine's ownership, a pause or a reached budget of an approved goal above it.
+// A start batten refuses, or a refused start and its retry, shows too.
 // It may also wait on `beam.max_runs`, or on runs ahead of their dependencies at that cap or `beam.hub_max_runs`.
 // A ready task shows its last refused start when one is recorded.
 // A task starting ahead of its dependencies shows them on its ready line.

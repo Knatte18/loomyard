@@ -75,7 +75,8 @@ The triage agent takes a line in place of the orch,
 where the settlement table's `note-to-task` row gives the autonomy module the step.
 Its prompt lists its notes and the board writes open to it, and the board refuses any other write.
 
-- No `feature` note reaches its listing, and bug and enhancement notes are covered whatever `beam.triage_types` names.
+- A `feature` note reaches its listing only under an approved goal,
+  and bug and enhancement notes are covered whatever `beam.triage_types` names.
 - It makes each task in one create write: `lym board upsert` of a lone note,
   or `lym board merge` whose upsert makes the kept note the task.
   Before that write it reads the kept entry for `outsider_text`, and leaves the group a note when the entry carries it.

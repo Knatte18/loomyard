@@ -33,6 +33,12 @@
 // `lym review` files a task with them.
 // `list` carries `recur` and `script`, and `--text` shows them.
 //
+// `upsert` takes `budget` on a project, the limits its goal is worked under, and `evaluation` on a task.
+// `goal` prints the goal and checks a project's body states, what is used of the budget and what is accepted.
+// `approve-goal` records the operator's approval, and with `--withdraw` takes it back; it refuses every lym session.
+// Once the goal is approved, only the operator changes it, its checks or its budget.
+// `accept-check` records a should accepted as good enough, from the operator or an orch strand alone.
+//
 // A payload's `run_settings` is checked before the store is written.
 // `profile` names a run profile in the hub's `profiles.yaml`, and `""` clears it.
 // `account` is `auto` or a hub letter, stored as text, and `""` clears it.

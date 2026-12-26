@@ -18,7 +18,7 @@ import (
 var eventUnstampedKeys = []string{"created", "revised", actionRunKey, actionMachineKey, actionSettledKey}
 
 // eventValuedKeys are the entry keys an event names with their values before and after, not by name alone.
-var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project", scriptKey, operatorReleaseKey, actionCommitKey, actionFailureKey}
+var eventValuedKeys = []string{"handle", "kind", "status", "recipe", "profile", "project", scriptKey, operatorReleaseKey, actionCommitKey, actionFailureKey, budgetKey, goalApprovedKey}
 
 // The wording of a board write's event text: what separates its parts,
 // and the words of the parts naming a rename and an entry a merge folded into another.

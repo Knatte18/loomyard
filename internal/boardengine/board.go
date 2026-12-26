@@ -70,6 +70,9 @@ type Board struct {
 	// actionRunWrite marks the writes lym makes for the run of an action's script.
 	// The rules on who writes an action, on its status and on its release judge the writes of others.
 	actionRunWrite bool
+	// goalWrite marks the writes that set a project's goal facts: its approval, its counted starts, its accepted checks.
+	// Every other write leaves those facts as they stood.
+	goalWrite bool
 	// ownStatusWrite marks the status writes lym makes itself, such as the draft that ends a cancelled run.
 	// The refusal of a draft on an entry that has a run judges the writes of others.
 	ownStatusWrite bool
@@ -161,6 +164,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It records what that hub's board holds of each new wait it passes.
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
 // It refuses the release of an arras task with no stored decision record.
+// It keeps the facts of each project's goal, and refuses every session but the operator's a change to an approved goal.
 // It judges what the write does to the actions, and stamps the operator's release on them.
 // From any such session it also refuses making a note recur, reopening a done recurring note and changing what one files.
 // It refuses an intake strand's net change its listing does not allow.
@@ -266,6 +270,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if !b.actionRunWrite {
 		stampReleases(loaded, store.tasks, now)
 	}
+	if !b.goalWrite {
+		keepGoalFacts(loaded, store.tasks)
+	}
 	stampDates(loaded, store.tasks, now, promotedSlug)
 	stampFiledBy(b.strandName, b.hubShortname, loaded, store.tasks)
 	assignHandles(store.tasks, store.vocab)
@@ -334,6 +341,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	if err := checkParkChanges(b.strandName, loaded, store.Tasks()); err != nil {
+		return nil, "", err
+	}
+	if err := checkGoalChanges(b.strandName, loaded, store.Tasks()); err != nil {
 		return nil, "", err
 	}
 	if err := checkRecurChanges(b.strandName, loaded, store.Tasks()); err != nil {
@@ -549,31 +559,40 @@ func (b *Board) writePushed(ctx context.Context, message, what string, mutate fu
 // It writes nothing when the entry is absent, done, a dossier, or already carries status.
 // It makes no event in the hub's event record.
 func (b *Board) SetRunStatus(slug, status string) error {
-	return b.writeRunStatus(slug, status, func(Task) bool { return true })
+	return b.writeRunStatus(slug, status, func(*Store, Task) (bool, error) { return true, nil })
 }
 
 // ClaimRunStart sets the run status of a run about to start on the entry slug, as SetRunStatus does.
 // A draft task is left as it is, and claimed is then false.
 // The entry is judged and written under one hold of the write lock,
 // so a draft set before the claim stands and one set after it meets a run status.
+// A task's start is counted as one on each project above it whose goal is approved, done or not.
+// It is left as it is, with a *BudgetReachedError, once one of those budgets has reached a limit.
 func (b *Board) ClaimRunStart(slug, status string) (claimed bool, err error) {
+	counting := *b
+	counting.goalWrite = true
 	claimed = true
-	err = b.writeRunStatus(slug, status, func(task Task) bool {
-		claimed = !isDraftTask(task)
-		return claimed
+	err = counting.writeRunStatus(slug, status, func(store *Store, task Task) (bool, error) {
+		if claimed = !isDraftTask(task); !claimed {
+			return false, nil
+		}
+		return true, store.countGoalRun(task, b.now())
 	})
 	return claimed && err == nil, err
 }
 
 // writeRunStatus sets status on the entry slug under the write lock when admits accepts the entry as it stands there.
 // It writes nothing when the entry is absent, done, a dossier, or already carries status, and it makes no event.
-func (b *Board) writeRunStatus(slug, status string, admits func(task Task) bool) error {
+func (b *Board) writeRunStatus(slug, status string, admits func(store *Store, task Task) (bool, error)) error {
 	silent := *b
 	silent.noEvent, silent.ownStatusWrite = true, true
 	_, _, err := silent.boardCriticalSection(func(store *Store) (any, error) {
 		task, found := store.GetTask(slug)
-		if !found || isDone(task) || IsDossier(task.Kind, task.Labels) || (task.Status != nil && *task.Status == status) || !admits(task) {
+		if !found || isDone(task) || IsDossier(task.Kind, task.Labels) || (task.Status != nil && *task.Status == status) {
 			return noWrite{}, nil
+		}
+		if admitted, err := admits(store, task); err != nil || !admitted {
+			return noWrite{}, err
 		}
 		return nil, store.SetStatus(slug, &status)
 	}, nil)

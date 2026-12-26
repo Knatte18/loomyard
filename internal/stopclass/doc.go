@@ -29,6 +29,8 @@
 // operator or orch on an operator or orch cell, and operator alone on a module cell,
 // so an override never gives the autonomy module a step.
 // The rows that name the level, end a review, make a feature task or vet an issue take none.
+// An approved goal opens the feature-note row, and no other, to the orch at each level:
+// the approval is the operator's yes for each entry of that goal's project.
 // While a place that may hold overrides did not read, an overridable cell answers the narrowest verdict it allows,
 // so an override that did not read is never lost.
 // A disallowed override leaves the shipped cell.

@@ -21,5 +21,6 @@ Print it with its command before you take the step, and follow it:
   and `lym board entry-types` for its recipe, its profile and the tasks it waits on over shared paths.
 - Filing a bench, spike, trial or measurement: `lym board policy benches`.
 - Acting on the operator's word, or writing down a decision made in chat: `lym board policy operator-word`.
+- Writing or working under a project's goal, its checks or its budget: `lym board policy goal`.
 - Taking in the hub repository's issues: `lym board intake rules`.
 - Serving a session the prime's `board` status-bar button opened: `lym board policy session`.

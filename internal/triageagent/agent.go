@@ -56,7 +56,8 @@ var writes = []string{
 
 // ReleaseWrite is how the prompt words the release write, open where the agent releases the tasks it makes.
 const ReleaseWrite = "A release write releases a task you made, once it is made, " +
-	"unless it carries the `feature` label or its body records an operator hold. " +
+	"unless it carries the `feature` label and stands under no approved goal, or its body records an operator hold. " +
+	"`lym board goal <slug>` of the task prints the approved goal it stands under, and is an error when there is none. " +
 	"First set the task's `depends_on` with `lym board set-deps '{\"slug\":\"<slug>\",\"depends_on\":[...],\"why\":\"<why>\"}'`: " +
 	"every entry its notes' `depends_on` name and every wait its notes' items above name, " +
 	"less a task it bundles itself and a wait on the task made from a note that became no task, " +

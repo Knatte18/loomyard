@@ -679,6 +679,11 @@ User-facing modules each get one `lym <module>` namespace:
   `lym board entry-types` prints the rule set for what each entry type becomes, with which recipe and profile,
   and for when one task waits on another over the paths both change.
   The board refuses a `bug` or `enhancement` task on recipe `motif` with no `motif_reason`.
+  A project may state a goal with checks in its body and carry a `budget` of hours, runs and evaluations,
+  in the form `lym board policy goal` prints; `lym board goal <slug>` shows them with what is used.
+  The operator approves the goal with `lym board approve-goal`, and from then on alone changes the goal, its checks or the budget.
+  The board counts each run started under an approved goal, and refuses a start once a limit is reached.
+  `lym board accept-check` records a should accepted as good enough, with the independent agent that agreed.
   Agents use the board through the `ly:board` skill.
   A session keeping it for the operator follows the `board-policy` skill:
   every role that works on the board's entries, the orch among them,
@@ -1316,8 +1321,9 @@ User-facing modules each get one `lym <module>` namespace:
   or share a module label with it where either has none,
   and the task made from each older note of the line that overlaps it the same way.
   Otherwise each task stays a draft and reaches the orch as the autonomy module's draft offer.
-  With auto on the triage also covers enhancement notes, and leaves out a note whose `triage_skip` holds a reason,
-  a `feature` note, which the `feature-note` row keeps for the operator, and a note titled `Decision for <slug>:`.
+  With auto on the triage also covers enhancement notes and the `feature` notes under an approved goal,
+  and leaves out a note whose `triage_skip` holds a reason,
+  a `feature` note while the `feature-note` row keeps it for the operator, and a note titled `Decision for <slug>:`.
   While the autonomy module runs, the line goes to it in place of the orch, as the Autonomy section says.
   A line never walks up to an ancestor orch:
   it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
@@ -1346,6 +1352,9 @@ User-facing modules each get one `lym <module>` namespace:
   A fast-lane project left with no released task that can start, even while a run of it goes,
   gets one dry notice to the orch, naming the member runs going and the released tasks waiting with what they wait on,
   and the orch proposes its next task to the operator.
+  Once the budget of an approved goal reaches a limit, the dobby starts no further task of that project;
+  its runs in flight go on and land, and a front task still starts.
+  The orch gets one notice naming the limit, and the operator a user note, which lym closes once the limit is raised.
   A front task's `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`,
   from a closed action table and on the subject's owner machine only.
   See the `internal/beamcli` package documentation.
@@ -2978,7 +2987,8 @@ in the prime's dobby, which alone runs the intake.
 No quiet period counts a waiting note, and `beam.triage_batch_min` still bounds its wait.
 Once its filer ends, the filer's notes go to triage together on one line at once, whatever the quiet period.
 
-With auto on, triage also covers bug and enhancement notes, whatever `beam.triage_types` holds.
+With auto on, triage also covers bug and enhancement notes, whatever `beam.triage_types` holds,
+and the `feature` notes of a project whose goal the operator has approved.
 It leaves out a note whose `triage_skip` holds a reason,
 a `feature` note while the table's `feature-note` row reads `operator`,
 and a `research` note while the `research-note` row gives the orch its promotion.
@@ -3077,7 +3087,7 @@ A note that waits on an open task is grouped like any other, and its task carrie
 a note that waits on an open note stays out of every group.
 Where the `release-draft` row gives the release for the line's notes, a release write opens too:
 the agent sets each task's `depends_on`, the waits its notes name and the chains a write's notice asks for,
-and releases it, bar a `feature` task.
+and releases it, bar a `feature` task under no approved goal.
 While the module runs and no triage agent is in flight, the dobby also hands it
 a sweep line over the notes triage did not take,
 which starts one: a note triage does not cover, and a covered note still a note past `beam.triage_wait_h`.
@@ -3252,7 +3262,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `note-to-task` | carry a triage line's notes to tasks: start the triage agent, which bundles them into darn or motif tasks and skips notes with a reason, and mail the orch what it hands on, with the instruction that gives the orch that step; the orch bundles, promotes or skips a note this row covers only on such a mail; a `feature` note is the `feature-note` row's | operator | module | code |
 | `release-draft` | release a draft task the autonomy module offers or a triage line asks to release, when its body records no operator hold and it carries no `feature` label, or a draft action whose script does not leave the release to the operator; a triage agent that takes the line releases the tasks it makes itself | operator | orch, reports | text: contracts/specs/board-policy-operator-word-spec.md |
 | `queue-move` | move a task in the start queue | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |
-| `feature-note` | make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature` | operator | operator | text: contracts/specs/board-policy-tasks-spec.md |
+| `feature-note` | make a task of a `feature` note, by triage or by hand, or release a draft task labelled `feature`; for an entry `lym board goal` shows under an approved goal, both cells read `orch` | operator | operator | text: contracts/specs/board-policy-tasks-spec.md |
 | `research-note` | promote a `research` note whose `depends_on` names no open entry to a task, and release that task | operator | orch, reports | text: contracts/specs/board-policy-tasks-spec.md |
 | `note-remove-merge` | remove a note or an action, or merge notes into one entry | operator | orch, reports | text: contracts/specs/board-policy-operator-word-spec.md |
 | `tidy-remove-note` | remove a note the board-tidy agent reports as done by a landed task's commit, with a why naming the commit | operator | module | code |

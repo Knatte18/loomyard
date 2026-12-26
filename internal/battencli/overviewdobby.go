@@ -170,6 +170,9 @@ func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, n
 	if task.Paused {
 		reasons = append(reasons, "a pause")
 	}
+	if task.BudgetReached != "" {
+		reasons = append(reasons, "a reached budget: "+task.BudgetReached)
+	}
 	if task.StartRefusal != "" {
 		reasons = append(reasons, "a start batten refuses: "+firstLine(task.StartRefusal))
 	}

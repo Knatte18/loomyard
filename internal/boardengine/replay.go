@@ -6,11 +6,8 @@ package boardengine
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -20,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/entrymerge"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -213,6 +209,13 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: ReviewPullRequestKey, Get: func(t Task) any { return t.ReviewPullRequest }, Set: func(dst *Task, src Task) { dst.ReviewPullRequest = src.ReviewPullRequest }},
 		{Name: "ahead_of", Get: func(t Task) any { return orEmpty(t.AheadOf) }, Set: func(dst *Task, src Task) { dst.AheadOf = slices.Clone(src.AheadOf) }},
 		{Name: "beam", Get: func(t Task) any { return t.Beam }, Set: func(dst *Task, src Task) { dst.Beam = src.Beam }},
+		{Name: budgetKey, Get: func(t Task) any { return t.Budget }, Set: func(dst *Task, src Task) { dst.Budget = cloneBudget(src.Budget) }},
+		{Name: goalApprovedKey, Get: func(t Task) any { return t.GoalApproved }, Set: func(dst *Task, src Task) { dst.GoalApproved = src.GoalApproved }},
+		// Two machines may each count a start, and a start left out would let the project pass its budget.
+		{Name: goalRunsKey, Get: func(t Task) any { return orEmpty(t.GoalRuns) }, Set: func(dst *Task, src Task) { dst.GoalRuns = slices.Clone(src.GoalRuns) },
+			Join: func(dst *Task, src Task) { dst.GoalRuns = joinGoalRuns(dst.GoalRuns, src.GoalRuns) }},
+		{Name: goalAcceptedKey, Get: func(t Task) any { return orEmpty(t.GoalAccepted) }, Set: func(dst *Task, src Task) { dst.GoalAccepted = slices.Clone(src.GoalAccepted) }},
+		{Name: evaluationKey, Get: func(t Task) any { return t.Evaluation }, Set: func(dst *Task, src Task) { dst.Evaluation = src.Evaluation }},
 		{Name: "front", Get: func(t Task) any { return t.Front }, Set: func(dst *Task, src Task) { dst.Front = src.Front }},
 		{Name: onLandKey, Get: func(t Task) any { return t.OnLand }, Set: func(dst *Task, src Task) { dst.OnLand = src.OnLand }},
 		{Name: "discussed", Get: func(t Task) any { return t.Discussed }, Set: func(dst *Task, src Task) { dst.Discussed = src.Discussed }},
@@ -860,7 +863,16 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 	if dep, refused := r.refusedDependency(incoming); refused {
 		return label, fmt.Errorf("names %q in depends_on or holds, whose own change was refused", dep)
 	}
+	incoming.GoalAccepted = dropStaleAcceptances(incoming.GoalAccepted, incoming.Body, func(accepted AcceptedCheck) string {
+		if slices.Contains(origin.GoalAccepted, accepted) {
+			return origin.Body
+		}
+		return commit.Body
+	})
 	if err := normalizeTask(&incoming); err != nil {
+		return label, err
+	}
+	if err := checkReplayedApproval(before, origin, commit, incoming); err != nil {
 		return label, err
 	}
 	if err := r.store.validateWrite(r.store.tasks, incoming); err != nil {
@@ -937,52 +949,4 @@ func dropReferences(tasks []Task, slugs []string) {
 		tasks[i].AheadOf = slices.DeleteFunc(tasks[i].AheadOf, removed)
 		tasks[i].Order = slices.DeleteFunc(tasks[i].Order, removed)
 	}
-}
-
-// applyDesignFile writes the commit's side of one design file, decision record or raddle store file into boardDir.
-// It writes when origin's file still matches the merge base or the commit's parent, and it reports whether it wrote.
-// label names the kind of file: "design file", "decision record" or "raddle store file".
-// A design file or decision record must be a plain file name, and a store file a path directly in a store directory.
-// A path of any other shape is refused.
-// A file origin changed too stays as origin holds it and is reported lost.
-func (r *replayRun) applyDesignFile(boardDir, label string, file fabriclayout.ReplayFile) (bool, error) {
-	_, inStore := raddleStorePath(file.Path)
-	if file.Path == "" || (!inStore && file.Path != filepath.Base(file.Path)) {
-		r.refuse(file.Path, label, fmt.Errorf("%s name %q is not a plain file name", label, file.Path))
-		return false, nil
-	}
-	path := filepath.Join(boardDir, file.Path)
-	current, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		current, err = nil, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("read %s: %w", label, err)
-	}
-	if sameFile(current, file.After) {
-		return false, nil
-	}
-	if !sameFile(current, file.Base) && !sameFile(current, file.Before) {
-		r.lost(file.Path, label, "origin changed the file too", "")
-		return false, nil
-	}
-	if file.After == nil {
-		if err := os.Remove(path); err != nil {
-			return false, fmt.Errorf("remove %s: %w", label, err)
-		}
-		if inStore {
-			// The directory's removal fails while it still holds a file, and that file stays.
-			_ = os.Remove(filepath.Dir(path))
-		}
-		return true, nil
-	}
-	if err := fsx.AtomicWrite(boardDir, file.Path, string(file.After)); err != nil {
-		return false, fmt.Errorf("write %s: %w", label, err)
-	}
-	return true, nil
-}
-
-// sameFile reports whether two file contents are equal, an absent file (nil) differing from an empty one.
-func sameFile(a, b []byte) bool {
-	return (a == nil) == (b == nil) && bytes.Equal(a, b)
 }

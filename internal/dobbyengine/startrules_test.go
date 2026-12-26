@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -38,6 +39,9 @@ func TestStartRules(t *testing.T) {
 			{"AStartRefusalDoesNotStart", func(task *TaskView) { task.StartRefusal = "already completed" }, false, false},
 			{"AnAdoptHoldDoesNotStart", func(task *TaskView) { task.HeldBy = "oslo" }, false, false},
 			{"AParkDoesNotStart", func(task *TaskView) { task.Parked = "waits for a kernel" }, false, false},
+			{"AReachedBudgetDoesNotStart", func(task *TaskView) {
+				task.BudgetReached = []boardengine.ReachedLimit{{Name: "runs", Used: 3, Limit: 3}}
+			}, false, false},
 			{"AnotherBeamsTaskDoesNotStart", func(task *TaskView) { task.Parent = "other-beam" }, false, false},
 			{"AProjectDoesNotStart", func(task *TaskView) { task.Kind = "project" }, false, false},
 		}

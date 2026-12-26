@@ -60,6 +60,8 @@ func TestStartGuard_Refuse(t *testing.T) {
 		// unreleased is the board status of a task no run starts; it is empty for a released entry.
 		unreleased    string
 		unreleasedErr error
+		// budget is what the Budget seam reads: the refusal of a start past a goal's budget.
+		budget *boardengine.BudgetReachedError
 		// raddle is the Raddle seam; nil leaves it unset.
 		raddle func() error
 		// storedRecord is the StoredRecord seam; nil leaves it unset.
@@ -184,6 +186,19 @@ func TestStartGuard_Refuse(t *testing.T) {
 			verbs:         []string{"run", "step"},
 			unreleasedErr: errors.New("board unreadable"),
 			wantErrors:    []string{"the board entry's status", "board unreadable", `run "lym batten {verb} some-slug" again`},
+		},
+		{
+			name:       "AReachedBudgetRefusesAFreshStartNamingTheLimit",
+			verbs:      []string{"run", "step"},
+			budget:     &boardengine.BudgetReachedError{Slug: "some-slug", Project: "game", Reached: []boardengine.ReachedLimit{{Name: "runs", Used: 3, Limit: 3}}},
+			wantErrors: []string{"some-slug", `"game"`, "runs 3 of 3", "way forward"},
+		},
+		{
+			name:     "AReachedBudgetLetsAStartedRunGoOn",
+			verbs:    []string{"run", "step"},
+			budget:   &boardengine.BudgetReachedError{Slug: "some-slug", Project: "game", Reached: []boardengine.ReachedLimit{{Name: "runs", Used: 3, Limit: 3}}},
+			found:    true,
+			producer: battenrecipe.NameRunShed,
 		},
 		{
 			name:       "LeftRecordsWorktreeRefusesAStart",
@@ -429,6 +444,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 						Project:      func() (bool, bool, error) { return tt.project, tt.beam, tt.projectErr },
 						PairMark:     func() (bool, bool, error) { return tt.marked, !tt.unreadable, nil },
 						Unreleased:   func() (string, error) { return tt.unreleased, tt.unreleasedErr },
+						Budget:       func() (*boardengine.BudgetReachedError, error) { return tt.budget, nil },
 						Raddle:       tt.raddle,
 						StoredRecord: tt.storedRecord,
 					}

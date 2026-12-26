@@ -165,6 +165,13 @@ func TestDecide_ActionRows(t *testing.T) {
 				if got := stopclass.Decide(tt.action, stopclass.Reading{Level: level, Read: true}); got != shipped {
 					t.Errorf("Decide(%s, %s read) = %s; want %s", tt.action, level, got, shipped)
 				}
+				approved := shipped
+				if tt.action == stopclass.ActionFeatureNote {
+					approved = orch
+				}
+				if got := stopclass.Decide(tt.action, stopclass.Reading{Level: level, Read: true, GoalApproved: true}); got != approved {
+					t.Errorf("Decide(%s, %s read under an approved goal) = %s; want %s", tt.action, level, got, approved)
+				}
 				for _, overridden := range []stopclass.Verdict{operator, orch, lym} {
 					want := shipped
 					if slices.Contains(allowed, overridden) {

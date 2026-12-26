@@ -409,6 +409,32 @@
 // Arras runs only after a motif run has discussed the work and stored its record, and the refusal names that run.
 // For a bug or enhancement task with no motif reason, it names the darn recipe first and the motif run with a reason.
 //
+// # Goal and budget
+//
+// A project's body may state a goal under `## Goal` and its checks under `## Checks`, which ParseGoal alone reads.
+// The `budget` field holds the limits it is worked under: hours since the approval, runs started and evaluations.
+// ApproveGoal records the operator's approval as `goal_approved`, and WithdrawGoal takes it back.
+// Both take only a board with no strand name, the operator's.
+// While `goal_approved` is set, the write critical section guards the goal, the checks and the budget:
+// it refuses every other session a change to them, and the removal of a project that is not done.
+// The rest of the body takes any edit.
+// The operator's own change keeps the approval.
+// AcceptCheck records in `goal_accepted` a should that is good enough, with its reason and the agent that agreed.
+// A check the operator then changes or removes is accepted no longer.
+//
+// Goals answers which approved goal an entry stands under:
+// that of the nearest project above it that has one and is not done.
+// A budget covers more: every project above a task with an approved goal, done or not, holds and counts its starts.
+// ClaimRunStart adds each start to the `goal_runs` of every such project.
+// The start is marked when the task carries `evaluation`, and an evaluation counts as a run too.
+// It judges each of those budgets under the same hold of the write lock,
+// so no number of starts at once passes a limit, and refuses a start past one with a *BudgetReachedError.
+// A front task is neither counted nor refused, since a running task may need it to land.
+// The replay joins the `goal_runs` two machines wrote.
+// It refuses a change that would leave an approval over a goal or a budget other than those it was given over.
+// It drops an acceptance whose check reads differently from the one it was made against.
+// A write that names none of these facts leaves them as they stood, a merge included.
+//
 // # Park
 //
 // The parked field holds the operator's reason for parking an entry of any kind; empty means none.
@@ -559,7 +585,7 @@
 // A skip write sets triage_skip on a note of the listing that carries none, and changes nothing else.
 // A release write is open while the record's Releases is set.
 // It changes only the depends_on and touches of a draft task of the listing and that task's release from draft.
-// A task labelled feature is never released.
+// A task labelled feature is released only under a project's approved goal.
 // Every other change is refused naming its way forward.
 // So is every write once the record no longer names the strand or marks it ended.
 // A listed note the board no longer holds as a note is refused with the way forward to report it gone.

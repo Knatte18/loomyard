@@ -507,7 +507,7 @@ Examples:
 		}
 		return listedAccountCells(location, listed)
 	}
-	cmd.AddCommand(storeVerbs(board, checks, recordsBranchLive, accountCells)...)
+	cmd.AddCommand(append(storeVerbs(board, checks, recordsBranchLive, accountCells), goalCommands(board)...)...)
 	cmd.AddCommand(pickListCommands(&config, profiles, func() *lymcwd.Location { return location })...)
 	cmd.AddCommand(
 		promoteCmd,
@@ -618,21 +618,19 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, holds?, origin_branch?, review_pull_request?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, holds?, origin_branch?, review_pull_request?, budget?, evaluation?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Create or update the task its slug names.
-A "notice" names siblings to chain or to give touches; a "warning" lists operator or orch steps.
+		Long: `A "notice" names siblings to chain or to give touches; a "warning" lists operator or orch steps.
 
 Required field:
   "slug"       string — unique task identifier
 
 Optional fields:
-  "title", "brief", "body" string — title, one-line summary, markdown body
+  "title", "brief", "body", "status" string — title, one-line summary, markdown body, status
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
   "touches"    array  — paths the change touches; [] clears
   "isolated"   bool   — no dependencies by design
-  "status"     string — its status
   "kind"      string — "task", "note", "project" or "action", default "note"
   "labels"     array  — replaces the list; a task needs a type label, a note exactly one
   "recipe"    string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
@@ -650,6 +648,7 @@ Optional fields:
   "parked", "triage_skip", "motif_reason" string — each its reason; "" clears
   "recur"      string — a note's "daily", "weekly" or "monthly"; "" clears
   "script", "holds" — an action's script, slugs it holds back
+  "budget", "evaluation" — lym board policy goal
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),

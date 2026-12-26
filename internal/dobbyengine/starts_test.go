@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -1203,6 +1204,78 @@ func TestStartReady_DryFastLane(t *testing.T) {
 	h.tick(true)
 	if !slices.Equal(h.fake.notices, []string{want, want, wantRunning}) {
 		t.Errorf("notices with a task running and the other waiting on it = %q; want a third %q", h.fake.notices, wantRunning)
+	}
+}
+
+func TestStartReady_ReachedBudget(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	runs := boardengine.ReachedLimit{Name: "runs", Used: 3, Limit: 3}
+	board := func(reached ...boardengine.ReachedLimit) []TaskView {
+		goal := TaskView{Slug: "game", Kind: "project", BudgetReached: reached, Fingerprint: "game-v1"}
+		// The budget of elsewhere is told by the dobby of the beam that starts its tasks.
+		elsewhere := goal
+		elsewhere.Slug, elsewhere.GoalBeam, elsewhere.BudgetReached = "elsewhere", "beam", []boardengine.ReachedLimit{runs}
+		member := memberTask("level", "game")
+		member.BudgetReached = reached
+		return []TaskView{goal, elsewhere, member}
+	}
+	h := newPassHarness(t)
+	var filed, closed []string
+	var fileErr error
+	h.d.deps.WaitReminders.FileNote = func(_ context.Context, note UserNote) error {
+		if fileErr == nil {
+			filed = append(filed, note.Title)
+		}
+		return fileErr
+	}
+	h.d.deps.WaitReminders.CloseNote = func(_ context.Context, slug string) error {
+		closed = append(closed, slug)
+		return nil
+	}
+
+	// The orch is told once though the operator's note fails at first, and max runs 0 silences neither.
+	fileErr = errors.New("the board is locked")
+	h.fake.maxRuns = 0
+	h.fake.tasks = board(runs)
+	h.tick(true)
+	fileErr = nil
+	h.tick(true)
+	h.tick(true)
+	if len(h.fake.notices) != 1 || !strings.Contains(h.fake.notices[0], "project game has reached its limit: runs 3 of 3") {
+		t.Errorf("notices at the runs limit = %q; want one naming game and runs 3 of 3", h.fake.notices)
+	}
+	if want := []string{"Budget reached for game: runs 3"}; !slices.Equal(filed, want) || len(closed) != 0 {
+		t.Errorf("user notes filed %q, closed %q; want %q and none closed", filed, closed, want)
+	}
+
+	// The used hours grow by themselves, so only a further limit is news.
+	h.fake.maxRuns = 3
+	h.fake.tasks = board(boardengine.ReachedLimit{Name: "hours", Used: 24, Limit: 24}, runs)
+	h.tick(true)
+	h.fake.tasks = board(boardengine.ReachedLimit{Name: "hours", Used: 25, Limit: 24}, runs)
+	h.tick(true)
+	if len(h.fake.notices) != 2 || len(filed) != 2 || len(closed) != 1 || len(h.fake.spawned) != 0 {
+		t.Errorf("at a second limit: %d notices, %d notes filed, %d closed, %d starts; want 2, 2, 1, 0",
+			len(h.fake.notices), len(filed), len(closed), len(h.fake.spawned))
+	}
+
+	h.fake.tasks = board()
+	h.tick(true)
+	if len(closed) != 2 || len(h.fake.spawned) != 1 || h.fake.spawned[0].slug != "level" {
+		t.Errorf("once the limits are raised: %d notes closed, starts %+v; want 2 closed and level started", len(closed), h.fake.spawned)
+	}
+
+	// A start the last run of another task left no room for is no refused start.
+	late := newPassHarness(t)
+	late.fake.hold = true
+	late.fake.tasks = []TaskView{readyTask("a")}
+	late.tick(true)
+	late.fake.tasks[0].BudgetReached = []boardengine.ReachedLimit{runs}
+	late.fake.open["a"] <- PassExit{Code: 1, Error: "the budget is reached"}
+	late.tick(true)
+	if start, found := late.stateRecord().Starts["a"]; found || len(late.fake.notices) != 0 {
+		t.Errorf("after a pass the budget refused: start record %+v, notices %q; want neither", start, late.fake.notices)
 	}
 }
 
