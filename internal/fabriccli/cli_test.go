@@ -319,6 +319,8 @@ func TestCommand_CloneFlow(t *testing.T) {
 		gitkit.MustRun(t, boardDir, "git", "rm", baseRel)
 		gitkit.MustRun(t, boardDir, "git", "commit", "-m", "test fixture: drop the profiles template base")
 		gitkit.MustRun(t, boardDir, "git", "push", "origin", "HEAD")
+		// The join needs the anchor marker on origin, which only the prime's records branch carries.
+		gitkit.MustRun(t, weftname.SiblingPath(hubPath, "clonecli-warp"), "git", "push", "origin", "HEAD")
 		buildinfo.Channel = buildinfo.ChannelDev
 
 		code, output = runFabric(t, callerCwd, "clone", "--into", t.TempDir(), "--subpath", "backend", weftBare, warpBare)
