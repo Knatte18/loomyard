@@ -1,5 +1,5 @@
 // finalize_queue_bisect_test.go holds the phase of the queued-Finalize flow that drives a failed batch gate.
-// Its phase lands the runs before the one a bisection blames and sends a culprit leader to its fixer.
+// Its steps land the runs before the one a bisection blames and stop a culprit leader before its fixer.
 // How a gate result routes the batch and each bisection step are pinned at tier0 in internal/landingshed.
 
 package loomcli
@@ -31,7 +31,6 @@ func (q *queueHub) failingGate(leader string) (gate, record, marks string) {
 }
 
 // aFailedBatchBisects covers which run a failed batch gate blames and what then lands, over real git.
-// The culprit leader's fixer step runs on a fake of the seat engine, which PATTERN-test-stand-ins does not admit.
 // Its steps run one after another, and the first removes the entries earlier phases left.
 func (q *queueHub) aFailedBatchBisects(t *testing.T) {
 	q.phase(t, "ABatchWhoseThirdRunFailsLandsTheFirstTwo", func(q *queueHub) {
@@ -74,8 +73,8 @@ func (q *queueHub) aFailedBatchBisects(t *testing.T) {
 		}
 	})
 
-	// A leader whose own work fails lands nothing and goes to its fixer over the chain's base merged in.
-	q.phase(t, "ACulpritLeaderLandsNothingAndGoesToItsFixer", func(q *queueHub) {
+	// A leader whose own work fails lands nothing and stops with the chain's base merged in.
+	q.phase(t, "ACulpritLeaderLandsNothingAndStopsOverTheChainBase", func(q *queueHub) {
 		t := q.t
 		q.clearQueue()
 		q.join("waiting", true)
@@ -83,25 +82,21 @@ func (q *queueHub) aFailedBatchBisects(t *testing.T) {
 		deps := q.leader("culprit", 5, gate)
 		// The sync brings the leader a parent commit it has not merged, which is the chain's base.
 		beforeSync(&deps, q.pushUpstream("upstream.txt", "upstream\n"))
-		var atFixer []string
-		var base string
-		seats := &spentFixerSeats{onRun: func() {
-			atFixer = recordedLines(t, record)
-			base = q.primeHead()
-		}}
-		deps.FixerSeats = seats
 
 		q.requireLandingStop(deps)
 
+		lines := recordedLines(t, record)
+		if len(lines) != 2 || detachedRuns(lines) != 2 {
+			t.Fatalf("gate runs = %q; want the whole chain and its first commit alone", lines)
+		}
+		first, _, _ := strings.Cut(lines[1], " ")
+		base := q.primeHead()
 		if q.parentHolds("fail.txt") || q.parentHolds("culprit.txt") || q.parentHolds("waiting.txt") {
 			t.Errorf("parent holds fail = %v, culprit = %v, waiting = %v; want nothing of the batch landed",
 				q.parentHolds("fail.txt"), q.parentHolds("culprit.txt"), q.parentHolds("waiting.txt"))
 		}
 		q.requireOutcome("culprit", landingqueue.OutcomeFailed)
 		q.requireOutcome("waiting", "")
-		if seats.runs == 0 || len(atFixer) == 0 || detachedRuns(atFixer) != len(atFixer) {
-			t.Fatalf("fixer runs = %d, gate runs before its first turn = %q; want the fixer reached after batch runs alone", seats.runs, atFixer)
-		}
 		merge, found, err := landingshed.ReadMergeRecord(deps.MergeRecordPath)
 		if err != nil || !found || merge.MergedTip != base || merge.MergeCommit != q.taskHead("culprit") {
 			t.Errorf("merge record = %+v, %v, %v; want the chain base %s merged", merge, found, err, base)
@@ -111,7 +106,6 @@ func (q *queueHub) aFailedBatchBisects(t *testing.T) {
 			t.Fatalf("ReadLandingFailure() = %v, %v; want a record", found, err)
 		}
 		log, err := os.ReadFile(failure.LogPath)
-		first, _, _ := strings.Cut(atFixer[len(atFixer)-1], " ")
 		if err != nil || !strings.Contains(string(log), first) {
 			t.Errorf("failure log %s = %q, %v; want the run over the first chain commit %s", failure.LogPath, log, err, first)
 		}

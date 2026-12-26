@@ -31,10 +31,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/pushledger"
-	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/prkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
@@ -148,19 +146,17 @@ func (q *queueHub) clearQueue() {
 	}
 }
 
-// deps returns the production landing deps of the run slug with gate as its gate command and idle session seams.
+// deps returns the production landing deps of the run slug with gate as its gate command and an idle conflict session.
+// Its config allows no fixer turn, so a run whose gate fails ends in the landing stop.
 // Its delays in waiting for the parent lock are short.
 func (q *queueHub) deps(slug string, squash bool, gate string) landingshed.Deps {
 	q.t.Helper()
 	_, deps := q.finalize(slug, squash)
 	deps.StencilsDir = q.stencils
-	deps.Config.Fixer = "claude:test-model"
-	deps.Config.FixerTimeoutMin = 1
-	deps.Config.FinalizeFixAttempts = 1
+	deps.Config.FinalizeFixAttempts = 0
 	deps.VerifyCommand = func(string) (string, error) { return gate, nil }
 	deps.TraceFailure = nil
 	deps.Shuttle = &shedfake.MergeShuttle{}
-	deps.FixerSeats = &spentFixerSeats{}
 	deps.Lock.Sleep = shortLockPoll
 	return deps
 }
@@ -372,21 +368,6 @@ func lockHeldBy(t *testing.T, deps landingshed.Deps, branch, slug string) bool {
 		t.Fatalf("read the parent lock: %v", err)
 	}
 	return found && record.Owner.Slug == slug
-}
-
-// spentFixerSeats is a fixer seat runner that answers each turn as spent: it leaves no report and ends done.
-type spentFixerSeats struct {
-	runs  int
-	onRun func()
-}
-
-// Run answers the turn as spent, after counting it in runs and calling a non-nil onRun.
-func (s *spentFixerSeats) Run(seatengine.Table) (seatengine.Result, error) {
-	s.runs++
-	if s.onRun != nil {
-		s.onRun()
-	}
-	return seatengine.Result{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}, nil
 }
 
 // setPullRequestMode sets beam.pull_request of the run slug in its worktree's config layer.
