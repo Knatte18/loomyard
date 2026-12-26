@@ -1,0 +1,111 @@
+# Threat model
+
+What lym defends against, what it does not, and which risks are accepted.
+The rules themselves stand in the places this page links to.
+
+lym runs as one user on machines that user owns, and everything running as that user counts as inside.
+Its agents are trusted to mean well and expected to make mistakes.
+
+## What lym defends against
+
+**Mistakes by its own agents**
+
+- A shell command that would do harm, or go around a lym verb, is refused with a way forward: `internal/shellguard`.
+- A code push that would publish a file with a secret's name is refused: `internal/secretpath`, `internal/fabricengine/secretfiles.go`.
+- A program named in a worktree's tracked config does not start:
+  lym refuses such keys there (`ValidateWorktree` in `internal/configengine`)
+  and overrides most of git's own (Repository config in `internal/gitexec/doc.go`, with its bounds).
+- Every agent session is refused a `--set` or `--unset` of `board.intake_trusted_logins`
+  and any write of the `action` module.
+  A task session is also refused every other hub-wide config write, bar those to a sandbox hub other than of `creel`,
+  while the hub's orch may make them from the prime worktree: Guards in `internal/configcli/doc.go`.
+
+**Text from strangers**
+
+- An issue that an account the hub does not trust wrote or commented on stays off the board until the operator has vetted it:
+  `internal/hubissues`, `internal/intakeagent`.
+- Mail from another hub or machine carries authority only when it comes from an orch the operator trusts,
+  and is otherwise marked as data: [PATTERN-agent-addressing](../pattern/PATTERN-agent-addressing.md).
+- In Slack, only the operator's own messages reach an orch as the operator's words: `internal/slackengine`.
+- A web page of another site cannot act through the hub view: [Trust boundary](hub-view.md#trust-boundary).
+
+**Machines that are not approved peers**
+
+- Only the operator opts a machine in, and every connection proves its key: [PATTERN-peer-join](../pattern/PATTERN-peer-join.md).
+- A peer's test run is confined on the machine that runs it: [PATTERN-gate-farm](../pattern/PATTERN-gate-farm.md).
+- Another machine's lym installs only as a signed, newer release: [PATTERN-lym-release](../pattern/PATTERN-lym-release.md).
+
+## What it does not defend against
+
+- **An agent that works against the user.**
+  Since the tent around sessions was removed (`60beb0e38`), an agent and whatever it builds or runs has the user's own rights:
+  files, logins and network.
+  The shell guards read the text of a command and are guardrails, not a barrier (`internal/shellguard/doc.go`).
+  The checks that ask which session is calling stop a mistake, not a determined agent.
+- **Another process of the same user**, for the same reason.
+- **A dependency that turns hostile.**
+- **A compromised provider.**
+
+## Accepted risks
+
+- **Agents and what they build run with the user's own rights, for now.**
+  Source: the board project `goal-driven-projects`, in the design the operator decided on 2026-12-25 and 2026-12-26.
+  It expects a separate confinement tool, tenter, to come in later.
+
+## Open risks
+
+Nobody has recorded that the operator accepts these.
+Several follow from the accepted risk above, which does not name them.
+
+- **Unmarked text.**
+  Only issues taken in and mail are sorted by who wrote them.
+  Web pages, dependencies and command output reach an agent with no mark,
+  and the pull request review session may act on any comment (`contracts/stencils/landing/landing-template-pr-review.md`).
+- **Edits after vetting.**
+  A vetted issue is bound to its number of comments, so an edit of its text after the vetting goes unseen (`16a933a1f`).
+- **Secrets by name only.**
+  The secret check reads file names, never content.
+  A secret in a file of any other name is pushed, a run's records included, and a records repository may be public.
+  A raw `git push` passes no secret check at all,
+  and two sessions are exempt from the guard that refuses it:
+  the orch's, and that of a `lym shuttle run` that an orch or the operator starts
+  ([PATTERN-fabric-boundary](../pattern/PATTERN-fabric-boundary.md)).
+- **Landing with no human reader.**
+  With `beam.pull_request` set to `off`, no person reads a change before it reaches the main branch:
+  agents' reviews and the tests decide.
+  Only a change to a file that an editor or direnv runs on its own halts until the operator approves it
+  (`internal/landingshed/doc.go`).
+  Where `landing.deploy` installs lym, a landed change also becomes the next lym.
+- **Credentials an agent can read.**
+  The GitHub and Slack tokens and the release key lie unencrypted in the user's files (`internal/githubclient/doc.go`).
+  Whoever holds the release key can sign a lym that linked machines install.
+- **Acting as the operator.**
+  A process of the user can use the hub view's token ([Trust boundary](hub-view.md#trust-boundary)),
+  or claim to be one of lym's programs in creel, mail from another machine included.
+  Off Linux, creel takes a sender's identity from the environment alone (Sender identity in `internal/creelengine/doc.go`).
+- **Script in a dev-mode hub view.**
+  A script an agent writes into the view's directory can read every panel and carry it off
+  ([Dev mode](hub-view.md#dev-mode)).
+- **The orch's config writes.**
+  The hub's orch can widen which hubs are trusted and change the commands lym runs,
+  such as with `creel.trusted_hubs`, `landing.deploy` and the gate's commands.
+- **Action scripts.**
+  A script runs with the operator's rights and passes as the operator.
+  Unless it sets `operator_release`, an orch can release it even when agents change the code it calls (`62668cacc`).
+- **Peers behind a Windows port proxy.**
+  In WSL without its own Tailscale, lym cannot tell who connects.
+  An unknown caller gets no link, but learns what the greeting holds and can leave key files without limit
+  ([The WSL bound](../pattern/PATTERN-peer-join.md#the-wsl-bound)).
+- **The word of a relay.**
+  Two machines linked through a relay trust it for who the other one is
+  ([Linking through a relay](../pattern/PATTERN-peer-join.md#linking-through-a-relay)).
+- **Readable files on an own-user farm.**
+  A peer's run can read files outside the user's home that every user may read,
+  and the mode confines the runs, not the server (Own-user mode in `lymnet/farmserve/doc.go`).
+- **A hostile dependency.**
+  On the user's own machine a build or test runs it with the user's rights.
+- **Trusted providers.**
+  GitHub, Slack, Tailscale and the model's provider are trusted.
+- **Announcements on a local network.**
+  They show that a machine runs lym, and a forged one can hide a machine from a join by name
+  ([Finding machines on the local network](gate-farm.md#finding-machines-on-the-local-network)).

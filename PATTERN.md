@@ -5,7 +5,7 @@
 - `PATTERN-code-conventions` — Writing code: `doc.go` documents only its own package; a name or path that can go stale is one named constant; no hard-coded language, engine or code branch. — [background](pattern/PATTERN-code-conventions.md)
 - `PATTERN-language-table` — Choosing behaviour by a hub's language: only `langtable`'s rows; code only behind a declared kind, one registry per concern covering every kind. (test) — [background](pattern/PATTERN-language-table.md)
 - `PATTERN-file-length` — Production Go file under `internal/`, `cmd/` or `lymnet/`: at most 1000 lines; a file the ratchet lists may only shrink. (test) — [background](pattern/PATTERN-file-length.md)
-- `PATTERN-network-module` — Network or farm code: in `lymnet`, importing no lym package, network layer never farm layer; lym reaches it only via its API and its interfaces. (test) — [background](pattern/PATTERN-network-module.md)
+- `PATTERN-network-module` — Network or farm code: in `lymnet`, importing no lym package, network layer never farm layer; lym reaches it only via its API and its interfaces; what it defends against: [threat model](docs/security.md). (test) — [background](pattern/PATTERN-network-module.md)
 
 ## Docs
 
