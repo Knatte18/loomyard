@@ -97,7 +97,7 @@ and leaves the rest of the report as it was.
 - [edit-loop-notice-fires-on-fixers](edit-loop-notice-fires-on-fixers.md) — why every edit-loop notice came from a fix session that went on: the red-check's restoring edits, each counted as a return to earlier content.
   Outcome: open; nothing has yet acted on the study.
 - [fixers-on-sonnet-2026-11-03](burler/fixers-on-sonnet-2026-11-03/report.md) — Plan and Discussion fixers on Sonnet against Opus.
-  Outcome: open; the recommended `sonnet[medium]` Plan-Review fixer has not been made the template default, which still resolves to `opus[medium]`; the Discussion fixer stays on Opus, as recommended.
+  Outcome: the hub's `arras.yaml` sets the Plan-Review fixer to `sonnet[medium]` (Bolt commit `0f8402f045d`), while the shipped template still resolves to `opus[medium]`; the Discussion fixer stays on Opus, as recommended.
 - [hardener-works-study.md](hardener-works-study.md) — whether the hardener's two fabric campaigns found and fixed real faults, kept focus and converged, and what they cost.
   Outcome: hardener rounds now raise what they drive and converge on one rule (`248543129`), and the six faults read in code were fixed (`7cb004818`, `hardener-study-faults`); the opus-against-`sonnet[high]` round comparison is open.
 - [review-setup-audit-2026-10-28](burler/review-setup-audit-2026-10-28/report.md) — what each part of the review setup is worth, read from landed loom runs.
@@ -554,7 +554,7 @@ and leaves the rest of the report as it was.
 - [fabricengine-per-test-times-2026-11-07.md](speed/fabricengine-per-test-times-2026-11-07.md) — the time of every `internal/fabricengine` test run one by one on a quiet machine, and what the slowest fifteen spend it on.
   Outcome: declined; nothing proposed to build; later changes ran several of its slowest tests in parallel (`bf05b2efc`, `d05198211`) and replaced the narrow tests with broad flow tests (`42172d7c2`, `fabric-tests-flows`).
 - [test-targets-bench-2026-11-07.md](speed/test-targets-bench-2026-11-07.md) — a whole tier 1 pass and an `internal/fabricengine` pass after the hub's tier commands began using `{test_targets}`.
-  Outcome: open; the unnarrowed pass that would confirm by count that no tier 1 test is lost has not been run, and the unmet 48 s expectation was not re-measured.
+  Outcome: declined; nothing proposed to build, and the 48 s expectation lost its subject once `internal/fabricengine`'s narrow tests were replaced with broad flow tests (`42172d7c2`, `fabric-tests-flows`); the count of an unnarrowed pass was never taken.
 - [fabric-test-cuts-remeasure-2026-11-08.md](speed/fabric-test-cuts-remeasure-2026-11-08.md) — the `internal/fabricengine` tier 1 time with and without the two test cuts of 2026-11-08.
   Outcome: declined; nothing to act on; the measured cuts stayed, and later changes cut and reshaped the package's tests further (`836cd4121`, `fabric-rules-into-core`; `42172d7c2`, `fabric-tests-flows`).
 - [fabric-test-redundancy-2026-11-08](speed/fabric-test-redundancy-2026-11-08/report.md) — which `internal/fabricengine` tier 1 tests cover no block that other tests do not, and which could drop or fold.

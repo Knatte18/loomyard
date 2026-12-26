@@ -4,10 +4,12 @@
 date: 2026-11-07
 commit: 202f18ec6
 by: unknown
-status: open
+status: declined
 outcome: >-
-  open; the unnarrowed pass that would confirm by count that no tier 1 test is lost has not been run,
-  and the unmet 48 s expectation was not re-measured.
+  declined; nothing proposed to build, and the 48 s expectation lost its subject:
+  `internal/fabricengine`, which set the pass's wall, had its narrow tests replaced with broad flow tests
+  (`42172d7c2`, `fabric-tests-flows`) and ran 19 s of tier 1 on 2026-12-06 against 43.9 s here.
+  The count of an unnarrowed pass was never taken; the static check here, which found no test lost, stands.
 ```
 
 One whole tier 1 pass and one `internal/fabricengine` pass after the hub's tier commands began running `go test` over `{test_targets}`,

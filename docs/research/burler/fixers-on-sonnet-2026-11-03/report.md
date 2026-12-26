@@ -4,10 +4,10 @@
 date: 2026-11-03
 commit: 5762ac04c
 by: unknown
-status: open
+status: acted-on
 outcome: >-
-  open; the recommended `sonnet[medium]` Plan-Review fixer has not been made the template default,
-  which still resolves to `opus[medium]`;
+  the hub's `arras.yaml` sets the Plan-Review fixer, now `arras.plan.fixer_model`, to `sonnet[medium]`
+  (Bolt commit `0f8402f045d`), while the shipped template still resolves to `opus[medium]`;
   the Discussion fixer stays on Opus, as recommended.
 ```
 
