@@ -97,12 +97,11 @@ Scope card needs --card <id> per card, all runs every tier whole bar --diff, --t
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
---tier N or tierN names a tier and may repeat; default tier0 without --upto or --gate.
---upto N adds every declared tier from 0 through N, bar a manual one, which --tier alone runs.
 Each tier takes the gate slots it asks for, bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
 Without --wait, an agent strand's call runs in a detached runner it starts or joins and answers done false with exit 75 once its keep-warm cap passes:
 run the same command again in a turn that does nothing else; it then prints the result.
 After an edit a running run is joined, its result for the earlier tree, unless --restart; an ended one starts over.
+A red --gate card call of an agent may run a cold fixer, which commits on your branch as "fix: <summary>" before the call answers.
 The exit code is the first failing run's own, or 0.
 Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <rev>, or the diff from the parent merge base.
 Arguments after "--" fill each tier's {args}.
@@ -142,7 +141,7 @@ Examples:
 	testCmd.Flags().StringVarP(&dir, "dir", "C", "", "directory the tiers run in, with explicit targets only; defaults to each tier's own dir, where a target path that names nothing is read from the worktree root")
 	testCmd.Flags().StringVar(&tags, "tags", "", "refused: name the tier that compiles the tags with --tier")
 	testCmd.Flags().StringVar(&gate, "gate", "", "key of "+keyName(gatesKey)+" whose tiers and scope the call runs; goes with none of --tier, --upto, --all and --base")
-	testCmd.Flags().Var(&tierFlagValue{numbers: &tiers}, "tier", "tier to run, by number or name, such as 3 or tier3; repeatable, default 0")
+	testCmd.Flags().Var(&tierFlagValue{numbers: &tiers}, "tier", "tier to run, by number or name, such as 3 or tier3; repeatable, default 0 without --upto or --gate")
 	testCmd.Flags().IntVar(&upto, "upto", 0, "run every declared tier numbered 0 through N but the manual ones")
 	testCmd.Flags().StringArrayVar(&cards, "card", nil, "plan card id whose packages, and the packages that depend on them, are the scope; under --gate card every tier runs the cards' packages alone, and the guard step only the guard tests of the tiers the key lists or they cover; under --gate batch a tier above tier0 that does not cover tier0 runs the cards' packages alone; repeatable")
 	testCmd.Flags().BoolVar(&mainPackages, gateslot.MainPackagesFlag, false, "with --card under the go scoper, add every package main of tier0's module to the scope")

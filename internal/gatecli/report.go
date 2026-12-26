@@ -47,6 +47,10 @@ A row holds the tier runs, carried and partly carried tiers, slot wait, wall tim
 Runs with no verdict, cancelled calls and build steps count apart from those totals.
 calls gives each gate call's test counts, oldest first.
 tier_runs gives each tier run's host, start, wall_seconds and cpu_seconds, and in skipped_rerun_start when the tests the farm skips started on this machine.
+A farm run's row adds transfer_seconds, the time spent sending the worktree and packages, and sent_dependencies, the packages sent because the farm lacked them.
+A recorded farm attempt with no verdict that sent something has a row marked no_verdict.
+A run recorded after its call was cancelled has no row.
+transfer_seconds leaves out the send of a budget re-run.
 cpu_seconds sums the record's package_costs, so it leaves out builds, vet and packages that print no cost line.
 slowest_tests gives per tier the slowest top-level tests of the newest whole-tree run that measured each package, one of scope all that reuses no earlier pass.
 droppable_exemptions lists each gate.package_budget_exempt package that a whole-tree finalize call measured within gate.package_budget_sec.
@@ -228,7 +232,7 @@ func recordLabel(record gateslot.RunRecord) string {
 // runReport prints to out an ok envelope holding one row per slug, gate key and host of records, sorted in that order,
 // and returns the exit code.
 // caller is this machine's name, the host of a record that names none.
-// A run that ended with no verdict counts in the row's no_verdict_runs alone.
+// Of a row's totals, a run that ended with no verdict counts in no_verdict_runs alone.
 // One in which a Go toolchain program crashed also counts in toolchain_crashes.
 // A non-empty slug keeps that slug's records only, and a record started before since is dropped when since is set.
 // A row carries the tier runs, the carried tiers and the partly carried tiers.
@@ -244,6 +248,8 @@ func recordLabel(record gateslot.RunRecord) string {
 // A rerun that counts so replaces its first attempt in the call, while the row counts both.
 // A call also counts apart the tests and test binaries of its local runs of the tests a farm run skipped.
 // tier_runs lists, in record order, the figures of each run a row counts among its tier runs or partly carried tiers.
+// It also lists each recorded farm attempt with no verdict that sent something, marked no_verdict.
+// A run recorded after its call was cancelled is not listed, and transfer_seconds leaves out the send of a budget re-run.
 // slowest_tests lists per tier the slowest tests of the newest whole-tree run of each package, up to a fixed cap.
 // A whole-tree run is one of scope form all that is no guard step and reuses no earlier pass.
 // droppable_exemptions lists each package whose exemption a kept record noticed can go.
@@ -292,6 +298,11 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 			group.noVerdictRuns++
 			if record.ToolchainCrash {
 				group.toolchainCrashes++
+			}
+			if record.TransferSec > 0 || len(record.SentDependencies) > 0 {
+				figures := tierRunFiguresOf(record, label, host)
+				figures.NoVerdict = true
+				tierRuns = append(tierRuns, figures)
 			}
 			continue
 		}
@@ -417,20 +428,26 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 
 // tierRunFigures is one row of a report's tier_runs: the figures of one tier run.
 type tierRunFigures struct {
-	Slug          string  `json:"slug"`
-	GateKey       string  `json:"gate_key"`
-	CallID        string  `json:"call_id,omitempty"`
-	Tier          int     `json:"tier"`
-	ScopeForm     string  `json:"scope_form"`
-	GuardStep     bool    `json:"guard_step,omitempty"`
-	PartlyCarried bool    `json:"partly_carried,omitempty"`
-	Host          string  `json:"host"`
-	Start         string  `json:"start"`
-	WallSeconds   float64 `json:"wall_seconds"`
+	Slug          string `json:"slug"`
+	GateKey       string `json:"gate_key"`
+	CallID        string `json:"call_id,omitempty"`
+	Tier          int    `json:"tier"`
+	ScopeForm     string `json:"scope_form"`
+	GuardStep     bool   `json:"guard_step,omitempty"`
+	PartlyCarried bool   `json:"partly_carried,omitempty"`
+	// NoVerdict is set for a run that judged no code.
+	NoVerdict   bool    `json:"no_verdict,omitempty"`
+	Host        string  `json:"host"`
+	Start       string  `json:"start"`
+	WallSeconds float64 `json:"wall_seconds"`
 	// CPUSeconds sums the user and system time of the package costs the record holds; it is nil when it holds none.
 	CPUSeconds *float64 `json:"cpu_seconds,omitempty"`
 	// SkippedRerunStart is when the first local run of the tests a farm skips started; it is empty for a run with none.
 	SkippedRerunStart string `json:"skipped_rerun_start,omitempty"`
+	// TransferSeconds is how long a farm run spent sending the worktree and the dependencies the farm lacked.
+	TransferSeconds float64 `json:"transfer_seconds,omitempty"`
+	// SentDependencies names each dependency a farm run sent, as `<name>@<version>`.
+	SentDependencies []string `json:"sent_dependencies,omitempty"`
 }
 
 // tierRunFiguresOf returns the figures of the tier run of record, which groups under label and ran on host.
@@ -439,6 +456,7 @@ func tierRunFiguresOf(record gateslot.RunRecord, label, host string) tierRunFigu
 		Slug: record.Slug, GateKey: label, CallID: record.CallID, Tier: record.Tier, ScopeForm: record.ScopeForm,
 		GuardStep: record.GuardStep, PartlyCarried: len(record.ReusedFrom) > 0, Host: host,
 		Start: record.Start.Format(time.RFC3339), WallSeconds: record.WallSec,
+		TransferSeconds: record.TransferSec, SentDependencies: record.SentDependencies,
 	}
 	if len(record.PackageCosts) > 0 {
 		var cpu float64

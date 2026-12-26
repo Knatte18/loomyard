@@ -457,6 +457,15 @@ func TestToolchainCrash(t *testing.T) {
 			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte("panic: runtime error: index out of range [5] with length 3\n\n" +
 				"goroutine 1 [running]:\ncmd/compile/internal/noder.LoadPackage(...)\n")},
 			"panic: "},
+		{"a vet tool's fault in go/types is a toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte("# example.com/m/a\nfatal error: fault\n" +
+				"[signal SIGSEGV: segmentation violation code=0x80 addr=0x0 pc=0x5d1c2a]\n\ngoroutine 1 [running]:\n" +
+				"go/types.(*PkgName).Pkg(...)\ncmd/vendor/golang.org/x/tools/go/analysis/unitchecker.run(...)\n")},
+			"fatal error: fault"},
+		{"a test binary's fault in go/types under its own analysis module is no toolchain crash",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte("fatal error: fault\n" +
+				"[signal SIGSEGV: segmentation violation code=0x80 addr=0x0 pc=0x5d1c2a]\n\ngoroutine 1 [running]:\n" +
+				"go/types.(*PkgName).Pkg(...)\ngolang.org/x/tools/go/analysis/unitchecker.run(...)\nFAIL\texample.com/m/a\t0.01s\n")}, ""},
 		{"a test binary's own fault is no toolchain crash",
 			tierResult{record: gateslot.RunRecord{ExitCode: 1}, log: []byte(testBinaryFault)}, ""},
 		{"a compile error that names a toolchain frame but no fault is no toolchain crash",

@@ -78,9 +78,10 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 2,
 			Placement: &gateslot.PlacementRecord{Machine: "local", Choice: &gateslot.ChoiceRecord{Machine: "local"}}},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 3, Host: "septim",
+			TransferSec: 1.5, SentDependencies: []string{"example.com/x@v1.0.0", "example.com/y@v2.0.0"},
 			Placement:    &gateslot.PlacementRecord{Machine: "farm", Choice: &gateslot.ChoiceRecord{Machine: "farm", FarmFirst: true}},
 			SlowestTests: []gateslot.PackageTests{{Package: "m/d", Tests: []gateslot.TestTime{{Test: "TestD", Seconds: 4}}}}},
-		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 9, Host: "septim", Outcome: gateslot.OutcomeNoVerdict,
+		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 9, Host: "septim", Outcome: gateslot.OutcomeNoVerdict, TransferSec: 2.5,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 1, ElapsedSeconds: 1}}, CallID: "c5", Discovered: 4, Passed: 4},
 		{Slug: "s4", GateKey: "card", TierList: []int{0}, ScopeForm: "all", Start: at, WallSec: 4, Host: "septim", ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict, ToolchainCrash: true},
 		// A tier's rerun replaces its first attempt in the call,
@@ -189,7 +190,8 @@ func TestGateReport(t *testing.T) {
 		Latest   *latest                  `json:"latest"`
 	}
 	// Each run a row's tier runs or partly carried tiers count gives its own figures, in record order;
-	// a carried tier, a build, an abandoned run and a run with no verdict give none.
+	// a carried tier, a build and an abandoned run give none,
+	// and a run with no verdict gives one, marked no_verdict, only when it sent something.
 	// cpu_seconds sums the user and system time of the record's package costs,
 	// and a record with none has none.
 	// skipped_rerun_start is when the run's local run of the tests a farm skips started.
@@ -201,11 +203,14 @@ func TestGateReport(t *testing.T) {
 		ScopeForm         string   `json:"scope_form"`
 		GuardStep         bool     `json:"guard_step"`
 		PartlyCarried     bool     `json:"partly_carried"`
+		NoVerdict         bool     `json:"no_verdict"`
 		Host              string   `json:"host"`
 		Start             string   `json:"start"`
 		WallSeconds       float64  `json:"wall_seconds"`
 		CPUSeconds        *float64 `json:"cpu_seconds"`
 		SkippedRerunStart string   `json:"skipped_rerun_start"`
+		TransferSeconds   float64  `json:"transfer_seconds"`
+		SentDependencies  []string `json:"sent_dependencies"`
 	}
 	const atText, atNewerText = "2026-10-20T12:00:00Z", "2026-10-20T12:00:02Z"
 	fixRun := tierRunRow{Slug: "s1", GateKey: "code-burler-fix", CallID: "c1", ScopeForm: "computed", Host: "neve", Start: atNewerText, WallSeconds: 10}
@@ -214,7 +219,9 @@ func TestGateReport(t *testing.T) {
 	newerFinalizeRun := tierRunRow{Slug: "s2", GateKey: "finalize", CallID: "c4", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 5, CPUSeconds: ptr(2)}
 	olderFinalizeRun := tierRunRow{Slug: "s2", GateKey: "finalize", CallID: "c0", ScopeForm: "all", Host: "neve", Start: "2026-10-17T12:00:00Z", WallSeconds: 7, CPUSeconds: ptr(6)}
 	localCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "neve", Start: atText, WallSeconds: 2}
-	farmCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "septim", Start: atText, WallSeconds: 3}
+	farmCardRun := tierRunRow{Slug: "s4", GateKey: "card", ScopeForm: "all", Host: "septim", Start: atText, WallSeconds: 3,
+		TransferSeconds: 1.5, SentDependencies: []string{"example.com/x@v1.0.0", "example.com/y@v2.0.0"}}
+	unjudgedCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c5", ScopeForm: "all", NoVerdict: true, Host: "septim", Start: atText, WallSeconds: 9, TransferSeconds: 2.5}
 	crashedCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: "2026-10-20T11:59:00Z"}
 	rerunCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "all", Host: "neve", Start: atText, SkippedRerunStart: atNewerText}
 	guardCardRun := tierRunRow{Slug: "s4", GateKey: "card", CallID: "c6", Tier: 1, ScopeForm: "guard", GuardStep: true, Host: "neve", Start: atText}
@@ -254,14 +261,14 @@ func TestGateReport(t *testing.T) {
 		{"every group in slug, key then host order, and every call by start then id", "", time.Time{},
 			[]row{keyed, unkeyed, finalize, build, local, farm}, []call{olderFinalize, rerunCard, fix, newerFinalize}, []droppable{newestA, onlyB},
 			[]costRow{costsA, costsB, raisedZ},
-			[]tierRunRow{fixRun, fixRest, unkeyedRun, newerFinalizeRun, olderFinalizeRun, localCardRun, farmCardRun, crashedCardRun, rerunCardRun, guardCardRun},
+			[]tierRunRow{fixRun, fixRest, unkeyedRun, newerFinalizeRun, olderFinalizeRun, localCardRun, farmCardRun, unjudgedCardRun, crashedCardRun, rerunCardRun, guardCardRun},
 			[]slowRow{slowD, slowA1, slowB, slowA2, slowE}},
 		{"a slug keeps only that slug's groups and calls", "s2", time.Time{}, []row{finalize}, []call{olderFinalize, newerFinalize}, []droppable{newestA, onlyB},
 			[]costRow{costsA, costsB, raisedZ}, []tierRunRow{newerFinalizeRun, olderFinalizeRun}, []slowRow{slowA1, slowB, slowA2}},
 		{"a since drops a record started before it", "", at.Add(-24 * time.Hour),
 			[]row{keyed, unkeyed, {Slug: "s2", GateKey: "finalize", Host: "neve", TierRuns: 1, WaitSeconds: 1, WallSeconds: 5}, build, local, farm},
 			[]call{rerunCard, fix, newerFinalize}, []droppable{newestA}, []costRow{costsA, raisedZ},
-			[]tierRunRow{fixRun, fixRest, unkeyedRun, newerFinalizeRun, localCardRun, farmCardRun, crashedCardRun, rerunCardRun, guardCardRun},
+			[]tierRunRow{fixRun, fixRest, unkeyedRun, newerFinalizeRun, localCardRun, farmCardRun, unjudgedCardRun, crashedCardRun, rerunCardRun, guardCardRun},
 			[]slowRow{slowD, slowA1, slowA2, slowE}},
 	}
 	for _, tt := range tests {

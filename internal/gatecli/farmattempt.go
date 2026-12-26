@@ -838,14 +838,19 @@ var goFaultMarkers = []string{
 // An internal compiler error that names no panic is the compiler's own refusal of the code.
 var compilerPanic = regexp.MustCompile(`internal compiler error: [^\n]*\bpanic\b`)
 
-// toolchainFrames are fragments of the stack frames of the Go compiler, linker and assembler.
+// toolchainFrames are fragments of the stack frames of the Go compiler, linker, assembler and vet tool.
 // Their packages are internal to the Go distribution, so no frame of the code under test holds one.
-var toolchainFrames = []string{"cmd/compile/internal/", "cmd/link/internal/", "cmd/asm/internal/", "cmd/internal/obj"}
+// The vet tool's is the distribution's vendored copy of the analysis packages:
+// code under test may import `go/types` and the analysis module itself, whose frames lack the `cmd/vendor/` prefix.
+var toolchainFrames = []string{
+	"cmd/compile/internal/", "cmd/link/internal/", "cmd/asm/internal/", "cmd/internal/obj",
+	"cmd/vendor/golang.org/x/tools/go/analysis/",
+}
 
 // toolchainCrash returns the fault marker of a run that failed because a Go toolchain program crashed.
 // Such a run failed without timing out and failed no test,
 // and its log holds a panic the compiler reports of itself,
-// or a Go runtime fault or panic line whose own trace holds a stack frame of the compiler, linker or assembler.
+// or a Go runtime fault or panic line whose own trace holds a stack frame of the compiler, linker, assembler or vet tool.
 // Such a crash on one machine says nothing of the code under test.
 // It returns "" for any other result, a test binary's own fault included.
 func toolchainCrash(result tierResult) string {

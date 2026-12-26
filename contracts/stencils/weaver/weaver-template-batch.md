@@ -107,6 +107,14 @@ For each card above, in the order listed, under the rules for every card below:
 {{template "loom-fragment-worktree-root"}}
 Follow the gate rule in {{template "engine-standing-instructions"}} for every gate call.
 You never run a Bash call in the background.
+
+A card's gate or the batch gate that fails may hand its failures to a cold fixer, a separate agent, and then answers with the result of a second run.
+The fixer commits on your branch before the call answers, with the subject `fix: <summary>` and never a card's subject;
+a commit that only formats the files it changed may follow.
+The output then ends with a section `## Cold fixer reply`, which the gate writes, and names every file the fixer changed.
+Keep those commits.
+A fix in a file your uncommitted card work already touched stays uncommitted: read it and commit it with the card.
+
 The hub's tiers and gate lists follow:
 
 {{.gate_tiers}}

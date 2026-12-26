@@ -105,7 +105,7 @@ type RunRecord struct {
 	// FarmCPUs are the CPUs the farm named for a farm attempt, by which its CPU time is judged.
 	// It is absent from any other record and from one of a farm that names none.
 	FarmCPUs farmwire.CPUs `json:"farm_cpus,omitzero"`
-	// TransferSec is the seconds a farm attempt spent sending the tree.
+	// TransferSec is the seconds a farm attempt spent sending the tree and the dependencies the farm's cache lacked.
 	TransferSec float64 `json:"transfer_seconds,omitempty"`
 	// SentDependencies lists, as `<name>@<version>`, the dependencies a farm attempt sent since the farm's cache lacked them.
 	SentDependencies []string `json:"sent_dependencies,omitempty"`

@@ -1034,7 +1034,7 @@ A run whose lease a draining listener withdrew waits for the new listener, or go
 A peer that refuses runs, as after a build mismatch, is passed over, and the call's output names the peer and the cause.
 A refusal names the step no peer could take, such as `guard tier0` or `vet tier0`.
 
-A crash of a Go toolchain program on a farm machine, such as a compiler panic, judges no code.
+A crash of a Go toolchain program on a farm machine, such as a compiler panic or a fault of `go vet`, judges no code.
 The run is repeated before any fixer runs, and the output names the machine and its toolchain.
 The repeat goes to another host, or to the same farm machine when no other peer is up
 and the call keeps off the hub's machine or is a `--gate finalize` call that prefers the farm.

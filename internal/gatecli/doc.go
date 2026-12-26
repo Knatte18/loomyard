@@ -30,8 +30,8 @@
 //
 // `--tier` names a tier and may repeat; the default is tier0 when neither `--tier` nor `--upto` is given.
 // A tier another listed tier covers is dropped and named as covered on stderr.
-// `--upto N` adds every declared tier numbered 0 through N, skipping a tier marked `manual` unless `--tier` names it.
-// A manual tier runs only when `--tier` names it, so a tier that spends tokens never starts from a range.
+// `--upto N` adds every declared tier numbered 0 through N, skipping a tier marked `manual` unless `--tier` names it,
+// so a tier that spends tokens never starts from a range.
 // `--tags` is refused, naming `--tier`; a tier's own command sets its build tags.
 // The words after `--` fill each tier's `{args}`.
 //
@@ -838,6 +838,7 @@
 // A line below it names every file the fixer changed, committed or not, as the worktree shows them and not the reply.
 // `fixer-start.json` holds the worktree's content from before the fixer, which that line compares with.
 // The fixer commits its edits outside the caller's uncommitted card work, so the card's commit holds only the card.
+// Such a commit's subject is `fix: <summary>`, which the verb's help states.
 // An edit it left uncommitted there, a path dirty after it that the red run's tree had clean, fails the call:
 // a line names the paths and the way forward, and the exit is the re-run's or 1 when the re-run passed.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
@@ -863,8 +864,8 @@
 // `fixer_findings` lists the undecodable fixer records files and the fixer directories of no run row.
 // A row holds the tier runs, the carried tiers, the partly carried tiers, the summed wall time and slot wait,
 // and the launch time with its share.
-// A record with no verdict counts only in `no_verdict_runs`,
-// so a farm attempt that judged no code adds nothing to a host's figures.
+// Of a row's totals, a record with no verdict counts only in `no_verdict_runs`,
+// so a farm attempt that judged no code adds nothing to a host's totals.
 // One in which a Go toolchain program crashed counts in `toolchain_crashes` too, so repeated faults of one machine show.
 // A tier is partly carried when its record names earlier passes and it ran the rest.
 // Such a tier counts in `partly_carried` and not among the tier runs.
@@ -879,10 +880,16 @@
 // Its test counts include those tests.
 // `droppable_exemptions` lists each package whose exemption a kept record noticed can go, with its newest such time.
 // `tier_runs` lists, in record order, each run a row counts in `tier_runs` or `partly_carried`.
+// It also lists each recorded farm attempt with no verdict that sent something, marked `no_verdict`.
+// An attempt that falls back to this machine leaves no record, so what it sent is not listed.
+// A run recorded after its call was cancelled is not listed.
 // Each row gives the run's tier, scope form, host, start and wall seconds, so one tier's time reads per host.
 // Its `cpu_seconds` sums the CPU time of the record's `package_costs`;
 // it leaves out builds, `go vet` and packages that print no cost line, and a record with no package cost has none.
 // Its `skipped_rerun_start` is when the first local run of the tests the farm skips started, absent without one.
+// A farm run's `transfer_seconds` is how long sending the worktree and the dependencies the farm lacked took,
+// and its `sent_dependencies` names those dependencies as `<name>@<version>`, absent when it sent none.
+// `transfer_seconds` leaves out the send of a budget re-run.
 // `slowest_tests` lists per tier the slowest top-level tests of the newest whole-tree run that measured each package.
 // Each test names that run's host and start.
 // A whole-tree run is a record of scope form `all` that is no guard step and reuses no earlier pass.
