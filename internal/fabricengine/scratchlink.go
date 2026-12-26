@@ -59,9 +59,9 @@ func scratchLinkPath(l *lymcwd.Location, slug string) string {
 	return filepath.Join(WorktreePath(l, slug), l.AnchorRel, scratchDirName)
 }
 
-// ScratchLinkPath returns the `.scratch` link at the anchor of the worktree at l, under which agents keep scratch files.
-func ScratchLinkPath(l *lymcwd.Location) string {
-	return filepath.Join(l.AnchorPath(), scratchDirName)
+// ScratchLinkPath returns the `.scratch` link at anchorPath, a worktree's anchor, under which agents keep scratch files.
+func ScratchLinkPath(anchorPath string) string {
+	return filepath.Join(anchorPath, scratchDirName)
 }
 
 // scratchLinkTarget returns the path in slug's weft worktree that the scratch link points at.

@@ -235,7 +235,7 @@ func darnDeps(l *lymcwd.Location, runID, recipe string) loomshed.DarnDeps {
 			}
 			return handle.CommitLog(base, "HEAD")
 		},
-		ScratchDir:  fabricengine.ScratchLinkPath(l),
+		ScratchDir:  fabricengine.ScratchLinkPath(l.AnchorPath()),
 		CheckRecord: discussionRecordCheck(l, recipe),
 	}
 }

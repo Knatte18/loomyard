@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/preflight"
@@ -20,7 +21,7 @@ import (
 
 // Command returns the cobra command tree for the quarry module.
 func Command() *cobra.Command {
-	var root string
+	var root, scratchLink string
 
 	cmd := &cobra.Command{
 		Use:   lymrelease.ProbeGroup,
@@ -66,17 +67,21 @@ Examples:
 			}
 
 			// loc is nil in standalone mode, so it is read only on the hub branch.
+			anchor := cwd
 			if mode == preflight.ModeHub {
 				root = loc.WorktreePath()
+				anchor = loc.AnchorPath()
 			} else {
 				root = cwd
 			}
+			scratchLink = fabricengine.ScratchLinkPath(anchor)
 			return nil
 		},
 	}
 
 	rootFn := func() string { return root }
+	scratchLinkFn := func() string { return scratchLink }
 
-	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn), newMoveCmd(rootFn), newProbeCmd())
+	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn), newMoveCmd(rootFn, scratchLinkFn), newProbeCmd())
 	return cmd
 }

@@ -309,7 +309,9 @@ func TestCommand_Move_RewritesFiles(t *testing.T) {
 		// link, when set, is a symbolic link made in the fixture and the file beside it that it names.
 		link [2]string
 		// hard makes link a hard link to the named file instead.
-		hard      bool
+		hard bool
+		// scratch makes .scratch a link to a directory outside the fixture.
+		scratch   bool
 		args      []string
 		wantFiles map[string]string
 		wantExit  int
@@ -352,6 +354,15 @@ func TestCommand_Move_RewritesFiles(t *testing.T) {
 			args:      []string{"move", "sub/a.go:3-4", "../escape.go"},
 			wantFiles: map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
 			wantExit:  1,
+		},
+		{
+			name:    "SpanToNewFileUnderScratchLink",
+			scratch: true,
+			args:    []string{"move", "sub/a.go:3-4", ".scratch/dropped.go"},
+			wantFiles: map[string]string{
+				"sub/a.go":            "package sub\n\nfunc Bar() {}\n",
+				".scratch/dropped.go": "// Foo does.\nfunc Foo() {}\n",
+			},
 		},
 		{
 			name: "SpanToLinkOfItsOwnFile",
@@ -446,6 +457,11 @@ func TestCommand_Move_RewritesFiles(t *testing.T) {
 				source = twoFuncs
 			}
 			root := writeFixtureRepo(t, map[string]string{"sub/a.go": source, "sub/c.go": oneFunc})
+			if tt.scratch {
+				if err := os.Symlink(t.TempDir(), filepath.Join(root, ".scratch")); err != nil {
+					t.Fatalf("linking .scratch failed: %v", err)
+				}
+			}
 			if tt.link[0] != "" {
 				link := filepath.Join(root, tt.link[0])
 				var err error

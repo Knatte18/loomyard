@@ -1826,6 +1826,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym quarry move` moves a declaration, named by glyph,
   or a `path:start-end` line span to another file or within one, byte for byte,
   so an agent whose shell edits are refused never retypes a block to move it.
+  The destination may lie under the worktree's `.scratch` link, which takes a block out of the code.
   `delta` and `name` are absent:
   both are pipeline-internal,
   and `name` in an agent's hands is a glyph-spelling machine, the one thing the copied-verbatim rule exists to prevent.
