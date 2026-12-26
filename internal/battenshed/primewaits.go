@@ -19,7 +19,7 @@ const (
 	lockPollBase = time.Second
 	// lockPollCeiling is the longest pause between two attempts on a contended lock.
 	lockPollCeiling = 30 * time.Second
-	// primePollInterval is the pause between two reads of the prime's uncommitted paths, or of whether origin holds its tip.
+	// primePollInterval is the pause between two polls of a wait on the prime's state or on origin holding its tip.
 	primePollInterval = 5 * time.Second
 )
 
@@ -137,7 +137,7 @@ func (w PrimeWaits) TipLanded(ctx context.Context, branch string) (reason string
 			deadline = w.Now().Add(PrimeWaitBound)
 			logger.Info("battenshed: origin lacks the landed tip, so the step asked for its push and waits for it", "producer", w.Name, "slug", w.Slug, "parent", branch)
 		} else if !w.Now().Before(deadline) {
-			return fmt.Sprintf("origin's %s still lacks the landed tip after %s; way forward: from the prime, run `lym loom pusher --worktree . --landing --push-now` and mend what keeps the push from landing, then %s",
+			return fmt.Sprintf("origin's %s still lacks the landed tip after %s; way forward: from the prime, run `lym loom pusher --worktree . --landing --push-now` and mend what keeps the push from landing; that command pushes only recorded landings, so push or reconcile in the prime by hand a commit on its branch that no landing made, then %s",
 				branch, PrimeWaitBound, w.Retry), false, nil
 		}
 		if reason, paused, err := w.pause(ctx, "origin to hold the landed tip", primePollInterval); reason != "" || err != nil {

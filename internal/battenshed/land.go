@@ -6,6 +6,7 @@ package battenshed
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -59,6 +60,7 @@ type LandDeps struct {
 	// Pull pulls the prime; a refusal, a diverged prime included, is an error carrying the reason.
 	// A nil error with a non-empty recordsStop means only the records side did not pull; the landing goes on and names it.
 	// An error carrying a transient class ends the row as that error rather than as Stuck.
+	// An error wrapping ErrPrimeMerging is waited out, and the pull is run again.
 	Pull func(ctx context.Context) (recordsStop string, err error)
 	// Landing reads the hub-wide landing config; it is read on every Call.
 	Landing func() (LandingSettings, error)
@@ -260,9 +262,12 @@ func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 		if reason != "" {
 			return p.stop(ctx, "prime check failed: "+reason)
 		}
-		reason, recordsStop, err = p.pull(ctx)
+		reason, recordsStop, paused, err = p.pull(ctx)
 		if err != nil {
 			return "", shedengine.OutputPointer{}, err
+		}
+		if paused {
+			return p.pause(ctx, reason)
 		}
 		if reason != "" {
 			return p.stop(ctx, reason)
@@ -288,31 +293,45 @@ func (p *landProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 }
 
 // pull pulls the prime under the prime lock.
-// A non-empty reason is the Stuck reason of a failed lock or pull.
+// A merge standing in the prime is waited out with the lock free, for at most PrimeWaitBound.
+// A non-empty reason is the Stuck reason of a failed lock, pull or wait;
+// paused tells a pause honoured in the wait from the failures.
 // A non-empty recordsStop is the records side's stop message from a pull that otherwise succeeded.
 // A non-nil err is the cancelled-during-run diagnosis, or a pull error carrying a transient class.
-func (p *landProducer) pull(ctx context.Context) (reason, recordsStop string, err error) {
-	release, lockReason, err := acquirePrimeLock(ctx, p.name, p.slug, p.primeLock)
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", "", err
+func (p *landProducer) pull(ctx context.Context) (reason, recordsStop string, paused bool, err error) {
+	var deadline time.Time
+	for {
+		release, lockReason, err := acquirePrimeLock(ctx, p.name, p.slug, p.primeLock)
+		if err != nil {
+			if ctx.Err() != nil {
+				return "", "", false, err
+			}
+			return "prime lock failed: " + err.Error(), "", false, nil
 		}
-		return "prime lock failed: " + err.Error(), "", nil
+		if release == nil {
+			return lockReason, "", false, nil
+		}
+		recordsStop, pullErr := p.deps.Pull(ctx)
+		if rerr := release(); rerr != nil {
+			logger.Warn("battenshed: release prime lock failed", "producer", p.name, "slug", p.slug, "path", p.primeLock.Path, "error", rerr)
+		}
+		switch {
+		case shedengine.TransientOf(pullErr) != "":
+			return "", "", false, fmt.Errorf("battenshed: %s: pull failed: %w", p.name, pullErr)
+		case pullErr == nil:
+			return "", recordsStop, false, nil
+		case !errors.Is(pullErr, ErrPrimeMerging):
+			return "pull failed: " + pullErr.Error(), "", false, nil
+		case deadline.IsZero():
+			deadline = p.deps.Now().Add(PrimeWaitBound)
+		case !p.deps.Now().Before(deadline):
+			return fmt.Sprintf("pull failed: %s; the merge still stands after %s; way forward: settle it in the prime, then %s",
+				pullErr.Error(), PrimeWaitBound, p.waits().Retry), "", false, nil
+		}
+		if reason, paused, err := p.waits().pause(ctx, "the prime's merge", primePollInterval); reason != "" || err != nil {
+			return reason, "", paused, err
+		}
 	}
-	if release == nil {
-		return lockReason, "", nil
-	}
-	recordsStop, pullErr := p.deps.Pull(ctx)
-	if rerr := release(); rerr != nil {
-		logger.Warn("battenshed: release prime lock failed", "producer", p.name, "slug", p.slug, "path", p.primeLock.Path, "error", rerr)
-	}
-	if shedengine.TransientOf(pullErr) != "" {
-		return "", "", fmt.Errorf("battenshed: %s: pull failed: %w", p.name, pullErr)
-	}
-	if pullErr != nil {
-		return "pull failed: " + pullErr.Error(), "", nil
-	}
-	return "", recordsStop, nil
 }
 
 // deploy runs the deploy command outside the prime lock.

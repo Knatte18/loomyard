@@ -21,7 +21,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/pushledger"
 )
 
 // PartialPullError reports a Fabric.Pull call whose warp-side work did not complete.
@@ -177,7 +176,7 @@ func (f *Fabric) recordWarpAdvance(rec *Mutations, before string) {
 // A warp-side failure reports the accumulated result rather than unwinding the weft pull.
 // Its error is joined with a weft stop when both happened.
 // A local commit is unpushed only when no value of the remote-tracking ref's reflog reaches it.
-// A prime branch ahead of origin only by landings whose push is still owed reads as level.
+// A code branch that holds all of origin's and commits of its own reads as level, unless origin rewound it.
 // A warp fetch that cannot reach origin returns an error that gitexec.IsTransportFailure reports.
 // Its remote calls, and a replay, go through the pause gate opts.Context carries, else the process's.
 // The end of that gate's context ends a wait there.
@@ -341,13 +340,9 @@ func (s *pullRead) reader() *snapshotReader {
 		s.readWarpFetch(reader)
 		return nil
 	})
-	reader.field(fabriccore.FieldWarpOwed, func(*fabriccore.Snapshot) error {
-		s.facts.OwedRead = true
-		location, err := s.f.hubLocation()
-		if err == nil {
-			s.facts.Owed, err = primeAheadByOwedTips(reader, location)
-		}
-		s.facts.OwedErr = err
+	reader.field(fabriccore.FieldWarpAhead, func(*fabriccore.Snapshot) error {
+		s.facts.WarpAheadRead = true
+		s.facts.WarpAheadErr = s.readWarpAhead(reader)
 		return nil
 	})
 	reader.field(fabriccore.FieldWarpDirty, func(*fabriccore.Snapshot) error {
@@ -523,19 +518,47 @@ func (s *pullRead) warpUpstreamSHA(reader *snapshotReader) (string, error) {
 	return sha, nil
 }
 
-// readWarpRewrite reads the earlier values of warp's tracking ref, whether origin rewound the branch
-// and the commits it dropped.
-// The warp HEAD and upstream commits must already be read.
-func (s *pullRead) readWarpRewrite(reader *snapshotReader) error {
+// readWarpAhead reads the earlier values of warp's tracking ref, and then its upstream and HEAD commits again.
+// It also reads whether that HEAD holds that upstream commit.
+func (s *pullRead) readWarpAhead(reader *snapshotReader) error {
 	warp := reader.repo(s.f.warpPath)
 	trackingRef, err := warp.HeadUpstreamRef()
 	if err != nil {
 		return err
 	}
+	if err := s.readTrackingValues(reader, trackingRef); err != nil {
+		return err
+	}
+	// A commit made and pushed since the fetch is in the upstream just read, so the head is read after it.
+	if s.facts.WarpHead, err = warp.CurrentSHA(); err != nil {
+		return err
+	}
+	s.facts.WarpAhead, err = warp.IsAncestor(s.facts.WarpUpstream, s.facts.WarpHead)
+	return err
+}
+
+// readTrackingValues reads the earlier values of warp's tracking ref and then its upstream commit again.
+// Both are read under the remote-refs lock, so no push moves the ref between them.
+func (s *pullRead) readTrackingValues(reader *snapshotReader, trackingRef string) (err error) {
+	release, err := reader.repo(s.f.warpPath).HoldRemoteRefs()
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+
 	if s.earlier, err = trackingReflog(s.f.code, s.f.warpPath, trackingRef); err != nil {
 		return err
 	}
-	kind, dropped, err := classifyRewrite(warp, s.facts.WarpHead, s.facts.WarpUpstream, s.earlier)
+	// Another process may have pushed the branch after the fetch.
+	// An upstream older than the reflog's newest value would make that push read as a rewind by origin.
+	s.facts.WarpUpstream, err = s.warpUpstreamSHA(reader)
+	return err
+}
+
+// readWarpRewrite reads whether origin rewound the branch and the commits it dropped.
+// The warp HEAD and upstream commits and the earlier values of the tracking ref must already be read.
+func (s *pullRead) readWarpRewrite(reader *snapshotReader) error {
+	kind, dropped, err := classifyRewrite(reader.repo(s.f.warpPath), s.facts.WarpHead, s.facts.WarpUpstream, s.earlier)
 	if err != nil {
 		return err
 	}
@@ -817,29 +840,4 @@ func (f *Fabric) withTransportCause(reader *snapshotReader, fetchErr error) erro
 		return errors.Join(fetchErr, probeErr)
 	}
 	return fetchErr
-}
-
-// primeAheadByOwedTips reports whether l is the hub's prime and its code branch is ahead only by owed tips.
-// That means every commit the branch holds past the tracking ref is a landed tip whose push is still owed.
-// A branch with no such commit, or a diverged one, reports false.
-// A pull that moves nothing would leave out origin's commits.
-func primeAheadByOwedTips(reader *snapshotReader, l *lymcwd.Location) (bool, error) {
-	tips, err := pushledger.OwedTips(l.HubPath, pushledger.LandingKey)
-	if err != nil || len(tips) == 0 {
-		return false, err
-	}
-	counts, err := reader.repo(l.WorktreePath()).AheadBehind("HEAD", "@{u}")
-	var gitErr *gitexec.GitError
-	if errors.As(err, &gitErr) {
-		return false, nil
-	}
-	if err != nil || counts.Ahead == 0 || counts.Behind > 0 {
-		return false, err
-	}
-	// Asking for the prime runs git in the anchored directory, which a branch that is only behind may not hold yet.
-	prime, err := IsPrimeWorktree(l)
-	if err != nil || !prime {
-		return false, err
-	}
-	return aheadByOnly(reader, l, tips)
 }

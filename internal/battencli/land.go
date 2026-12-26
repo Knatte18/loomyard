@@ -73,7 +73,14 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 		},
 		PrimeBranch: func() (string, error) { return PrimeBranch(location) },
 		PrimeDirty:  func() ([]string, error) { return PrimeDirty(location) },
-		Pull:        func(context.Context) (string, error) { return PullPrime(network(), location, slug) },
+		Pull: func(context.Context) (string, error) {
+			recordsStop, err := PullPrime(network(), location, slug)
+			var merging *fabricengine.ErrMergeInProgress
+			if errors.As(err, &merging) {
+				err = fmt.Errorf("%w: %w", battenshed.ErrPrimeMerging, err)
+			}
+			return recordsStop, err
+		},
 		Landing: func() (battenshed.LandingSettings, error) {
 			cfg, err := landingshed.LoadConfig(fabricengine.ConfigDirs(location), "landing")
 			if err != nil {

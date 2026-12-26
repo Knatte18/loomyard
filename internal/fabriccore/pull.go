@@ -28,8 +28,9 @@ const (
 	FieldWeftEnded Field = "weft_ended"
 	// FieldWarpFetch is the code fetch, and then the code branch's upstream and head.
 	FieldWarpFetch Field = "warp_fetch"
-	// FieldWarpOwed is whether the code branch is ahead only by landings whose push is owed.
-	FieldWarpOwed Field = "warp_owed"
+	// FieldWarpAhead is the earlier values of the tracking ref, and then the upstream and the head read again.
+	// It also holds whether the code head holds that upstream.
+	FieldWarpAhead Field = "warp_ahead"
 	// FieldWarpDirty is whether the code worktree holds uncommitted tracked changes.
 	FieldWarpDirty Field = "warp_dirty"
 	// FieldWarpFastForward is whether the code head is an ancestor of its upstream.
@@ -121,9 +122,10 @@ type PullFacts struct {
 	WarpUpstream string
 	WarpHead     string
 
-	OwedRead bool
-	Owed     bool
-	OwedErr  error
+	WarpAheadRead bool
+	// WarpAhead reports that the code head holds every commit of its upstream.
+	WarpAhead    bool
+	WarpAheadErr error
 
 	WarpDirtyRead bool
 	WarpDirty     bool
@@ -331,9 +333,13 @@ func pullCodeNext(snapshot Snapshot) Answer {
 		return askPull(PhaseOrigin, FieldWarpFetch)
 	case facts.FetchErr != nil || facts.ResolveErr != nil || facts.WarpHead == facts.WarpUpstream:
 		return Answer{}
-	case !facts.OwedRead:
-		return askPull(PhasePreLock, FieldWarpOwed)
-	case facts.OwedErr != nil || facts.Owed:
+	case !facts.WarpAheadRead:
+		return askPull(PhasePreLock, FieldWarpAhead)
+	case facts.WarpAheadErr != nil:
+		return Answer{}
+	case facts.WarpAhead && !facts.RewriteRead:
+		return askPull(PhasePreLock, FieldWarpRewrite)
+	case facts.WarpAhead && !facts.Rewound:
 		return Answer{}
 	case !facts.WarpDirtyRead:
 		return askPull(PhasePreLock, FieldWarpDirty)
@@ -475,7 +481,7 @@ func pullCodeVerdict(snapshot Snapshot, outcome *PullOutcome) {
 	outcome.WarpFetched = facts.FetchErr == nil
 	failed("fetch", facts.FetchErr)
 	failed("resolve", facts.ResolveErr)
-	failed("classify", facts.OwedErr)
+	failed("classify", facts.WarpAheadErr)
 	failed("dirty-check", facts.WarpDirtyErr)
 	failed("classify", facts.FastForwardErr)
 	failed("reflog", facts.RewriteErr)

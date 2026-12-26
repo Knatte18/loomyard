@@ -4,40 +4,41 @@ package battencli
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
+func TestLandDeps_PullOfAPrimeHoldingALanding(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// unrecordedBelow commits one unrecorded commit below the landing tip.
-		unrecordedBelow bool
-		// landed pushes the tip and drops its ledger entry.
+		// landed pushes the tip.
 		landed bool
 		// originMoved puts a second clone's commit on origin, so the prime is diverged.
 		originMoved bool
 		unreachable bool
+		// merging leaves a merge record standing in the prime, as another run's landing does during its merge.
+		merging bool
 		// wantRefusal is a part of the refusal the pull answers with; empty with no wantClass means it passes.
 		wantRefusal string
 		wantClass   shedengine.TransientClass
 	}{
-		{name: "OwedTipReadsLevel"},
+		{name: "UnpushedTipReadsLevel"},
 		{name: "LandedTipPulls", landed: true},
-		{name: "OriginMovedPastAnOwedTipIsDiverged", originMoved: true, wantRefusal: "remote diverged and local"},
-		{name: "UnrecordedCommitBelowIsAnAheadBranch", unrecordedBelow: true, wantRefusal: "has unpushed commits; aborting, no changes"},
-		{name: "UnreachableWithThePushOwed", unreachable: true, wantClass: shedengine.TransientGitTransport},
+		{name: "OriginMovedPastAnUnpushedTipIsDiverged", originMoved: true, wantRefusal: "remote diverged and local"},
+		{name: "UnreachableWithTheTipUnpushed", unreachable: true, wantClass: shedengine.TransientGitTransport},
 		{name: "UnreachableAfterItLanded", landed: true, unreachable: true, wantClass: shedengine.TransientGitTransport},
+		{name: "MergeStandingInThePrime", merging: true, wantRefusal: "a merge is in progress"},
 	}
 	h := copyRegistered(t, &bareHub)
 	prime := h.PrimeWorktree()
@@ -52,26 +53,12 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 				gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+branch, base)
 				gitkit.Git(t, prime, "update-ref", "refs/remotes/origin/"+branch, base)
 				gitkit.Git(t, prime, "reset", "-q", "--hard", base)
-				drop := func(pushledger.Entry, bool) (pushledger.Entry, bool, error) { return pushledger.Entry{}, false, nil }
-				if err := pushledger.Update(h.Location.HubPath, pushledger.LandingKey, drop); err != nil {
-					t.Errorf("clear the landing entry = %v; want nil", err)
-				}
 			})
-			if tt.unrecordedBelow {
-				gitkit.CommitFile(t, prime, "below.txt", "below\n", "unrecorded commit")
-			}
 			// Each row's tip is its own commit.
 			// The pull's rebase would drop a tip an earlier row had pushed, since the tracking ref's reflog still holds it.
 			tip := gitkit.CommitFile(t, prime, "landed.txt", tt.name+"\n", "landing")
 			if tt.landed {
 				gitkit.Git(t, prime, "push")
-			} else {
-				err := pushledger.Update(h.Location.HubPath, pushledger.LandingKey, func(pushledger.Entry, bool) (pushledger.Entry, bool, error) {
-					return pushledger.Entry{Landings: []pushledger.Landing{{Run: "a-run", Tip: tip, ParentBranch: "main", At: time.Unix(1, 0)}}}, true, nil
-				})
-				if err != nil {
-					t.Fatalf("pushledger.Update() = %v; want nil", err)
-				}
 			}
 			if tt.originMoved {
 				clone := filepath.Join(t.TempDir(), "clone")
@@ -86,7 +73,23 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 				gitkit.Git(t, prime, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 			}
 
+			if tt.merging {
+				record := gitkit.Git(t, h.PrimeRecords(), "rev-parse", "--path-format=absolute", "--git-path", "fabric-merge.json")
+				if err := os.WriteFile(record, []byte(`{"verb":"merge-in","source":"other"}`), 0o644); err != nil {
+					t.Fatalf("write the merge record: %v", err)
+				}
+				t.Cleanup(func() {
+					if err := os.Remove(record); err != nil {
+						t.Errorf("remove the merge record: %v", err)
+					}
+				})
+			}
+
 			_, err := landDeps(h.Location, "a-run", nil, context.Background).Pull(context.Background())
+
+			if got := errors.Is(err, battenshed.ErrPrimeMerging); got != tt.merging {
+				t.Errorf("errors.Is(Pull() error %v, ErrPrimeMerging) = %v; want %v", err, got, tt.merging)
+			}
 
 			switch {
 			case tt.wantRefusal != "":

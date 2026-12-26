@@ -762,6 +762,8 @@ User-facing modules each get one `lym <module>` namespace:
   `status` shows the uncommitted changes of both sides (`Fabric.Status`);
   `diff` reports the side-labelled changes since a given code SHA (`Fabric.Diff`).
   `pull` fast-forwards the records first, then fetches and inspects the code.
+  A code branch that is only ahead of origin, as during another run's landing, is left as it is,
+  unless origin rewound it.
   When the code remote was rebased or force-pushed, it re-anchors the records' correspondence to it where that is safe.
   `remove` also deletes the pair's local task branch once both worktrees are gone.
   It deletes the branch only when its work is pushed or landed on the recorded parent;
@@ -2761,6 +2763,7 @@ User-facing modules each get one `lym <module>` namespace:
   Such a child is one whose status history holds no finished `Finalize`, such as a motif run or a run that ended as a dossier.
   Otherwise `Land` pulls the prime when the child's parent branch is the prime's branch.
   It waits up to 10 min for the prime's tracked files to be clean.
+  A merge standing in the prime, as during another run's landing, is waited for up to 10 min before the pull halts `Land`.
   Before a deploy it asks the prime's landing pusher to push at once,
   and waits up to 10 min for origin's parent branch to hold the landed tip.
   A tip still missing then halts `Land`.

@@ -808,11 +808,14 @@ type landFixture struct {
 	dirty              [][]string
 	dirtyErr           error
 	pullErr            error
-	recordsStop        string
-	landing            LandingSettings
-	landingErr         error
-	deployResult       DeployResult
-	deployErr          error
+	// pullErrs answers the pulls in order when set, in place of pullErr.
+	pullErrs     []error
+	pulls        int
+	recordsStop  string
+	landing      LandingSettings
+	landingErr   error
+	deployResult DeployResult
+	deployErr    error
 	// deployResults answers the deploys in order when set, in place of deployResult.
 	deployResults []DeployResult
 	// onOrigin answers the reads of whether origin holds the landed tip, in order; empty reads held.
@@ -882,6 +885,10 @@ func (f *landFixture) deps() LandDeps {
 		Pull: func(context.Context) (string, error) {
 			f.calls = append(f.calls, "pull")
 			f.pulledWithoutPrime = f.pulledWithoutPrime || !f.primeHeld
+			f.pulls++
+			if len(f.pullErrs) > 0 {
+				return f.recordsStop, f.pullErrs[min(f.pulls, len(f.pullErrs))-1]
+			}
 			return f.recordsStop, f.pullErr
 		},
 		Landing: func() (LandingSettings, error) { return f.landing, f.landingErr },

@@ -224,14 +224,7 @@ func landingRunsDone(reader *snapshotReader, hubPath string, slugs []string) (ma
 // Only first-parent commits count.
 // A level branch reads true, and a branch with no tracking ref false.
 func AheadByOnly(l *lymcwd.Location, tips []string) (bool, error) {
-	return aheadByOnly(newSnapshotReader(l.HubPath, nil), l, tips)
-}
-
-// aheadByOnly reports whether the branch at l is ahead of its tracking ref by commits among tips alone.
-// Only first-parent commits count.
-// A level branch reads true, and a branch with no tracking ref false.
-func aheadByOnly(reader *snapshotReader, l *lymcwd.Location, tips []string) (bool, error) {
-	repo := reader.repo(l.WorktreePath())
+	repo := newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath())
 	branch, err := repo.CurrentBranch()
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: read the branch of %s: %w", l.WorktreePath(), err)

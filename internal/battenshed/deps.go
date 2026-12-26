@@ -72,6 +72,10 @@ var ErrChildParked = errors.New("battenshed: the task worktree's run is parked u
 // ErrChildRunBusy is the sentinel a refusal of the child's run wraps when it was refused because the child's run lock is held.
 var ErrChildRunBusy = errors.New("battenshed: the child's run lock is held")
 
+// ErrPrimeMerging is the sentinel a pull closure wraps when a merge stands in the prime.
+// The pull is then run again, since a merge another run is making ends by itself.
+var ErrPrimeMerging = errors.New("battenshed: a merge stands in the prime")
+
 // PrimeLock names a hub-scoped advisory lock by its absolute path.
 // It carries the injected acquire closure that holds the lock.
 // Hold it while mutating the hub's worktree registry, so that concurrent mutations never race.

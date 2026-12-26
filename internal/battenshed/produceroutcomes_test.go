@@ -263,7 +263,7 @@ func TestLand_Outcomes(t *testing.T) {
 	)
 	full := []string{"dirty", "pull", "deploy", "prune"}
 	noDeploy := []string{"dirty", "pull", "prune"}
-	// pushWait is the sleeps of a push wait that runs to its bound, and of a dirty-prime wait, which polls as often.
+	// pushWait is the sleeps of a push wait that runs to its bound, and of every other prime wait, which polls as often.
 	pushWait := slices.Repeat([]time.Duration{5 * time.Second}, 120)
 	seconds := func(n ...int) []time.Duration {
 		var d []time.Duration
@@ -345,6 +345,12 @@ func TestLand_Outcomes(t *testing.T) {
 			wantCalls: slices.Repeat([]string{"dirty"}, 121), wantSlept: pushWait},
 		{name: "a pause ends the dirty-prime wait", configure: func(f *landFixture) { f.dirty, f.pauseAfterSleeps = [][]string{{"a.go"}}, 1 },
 			wantStuck: true, wantReason: []string{"waiting for a clean prime", pauseWay}, wantCalls: []string{"dirty", "dirty"}, wantSlept: seconds(5)},
+
+		{name: "a merge in the prime that ends within the bound", configure: func(f *landFixture) { f.pullErrs = []error{ErrPrimeMerging, ErrPrimeMerging, nil} },
+			wantCalls: []string{"dirty", "pull", "pull", "pull", "deploy", "prune"}, wantSlept: seconds(5, 5)},
+		{name: "a merge standing in the prime past the bound", configure: func(f *landFixture) { f.pullErr = ErrPrimeMerging },
+			wantStuck: true, wantReason: []string{`the merge still stands after 10m0s; way forward: settle it in the prime, then run "lym batten run myslug" from the prime`},
+			wantCalls: append([]string{"dirty"}, slices.Repeat([]string{"pull"}, 121)...), wantSlept: pushWait},
 
 		{name: "a tip off origin is pushed and waited for", configure: func(f *landFixture) { f.onOrigin = []bool{false, false, true} },
 			wantCalls: []string{"dirty", "pull", "push", "deploy", "prune"}, wantSlept: seconds(5, 5)},

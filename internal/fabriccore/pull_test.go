@@ -69,8 +69,9 @@ func TestPullFlow(t *testing.T) {
 	// The records side is done once a weft without an upstream goes on to warp.
 	level := steps(opened, func(f *fabriccore.PullFacts) { f.UpstreamRead = true })
 	warp := steps(level, func(f *fabriccore.PullFacts) { f.WarpFetchRead, f.WarpHead, f.WarpUpstream = true, "head", "up" })
-	notOwed := steps(warp, func(f *fabriccore.PullFacts) { f.OwedRead = true })
-	clean := steps(notOwed, func(f *fabriccore.PullFacts) { f.WarpDirtyRead = true })
+	notAhead := steps(warp, func(f *fabriccore.PullFacts) { f.WarpAheadRead = true })
+	ahead := steps(warp, func(f *fabriccore.PullFacts) { f.WarpAheadRead, f.WarpAhead = true, true })
+	clean := steps(notAhead, func(f *fabriccore.PullFacts) { f.WarpDirtyRead = true })
 	forward := steps(clean, func(f *fabriccore.PullFacts) { f.FastForwardRead, f.FastForward = true, true })
 	rewritten := steps(clean, func(f *fabriccore.PullFacts) { f.FastForwardRead = true })
 	judged := steps(rewritten, func(f *fabriccore.PullFacts) { f.RewriteRead = true })
@@ -145,12 +146,14 @@ func TestPullFlow(t *testing.T) {
 		}},
 		{"ReplayFailure", at(ended, replayStopped(fabriccore.OutcomeFailed)...), done, fabriccore.PullOutcome{WeftErr: failure}},
 
-		{"OwedLandingsKeepTheHead", at(steps(warp, func(f *fabriccore.PullFacts) { f.OwedRead, f.Owed = true, true })), done, fetchedWarp(fabriccore.PullOutcome{})},
-		{"OwedReadFailure", at(steps(warp, func(f *fabriccore.PullFacts) { f.OwedRead, f.OwedErr = true, failure })), done, stage("classify")},
-		{"DirtyIsReadBeforeAnyReset", at(notOwed), ask(fabriccore.FieldWarpDirty), goesOn},
-		{"DirtyWarp", at(steps(notOwed, func(f *fabriccore.PullFacts) { f.WarpDirtyRead, f.WarpDirty = true, true })), done,
+		{"AheadAsksWhetherOriginRewound", at(ahead), ask(fabriccore.FieldWarpRewrite), goesOn},
+		{"AheadOfOriginKeepsTheHead", at(steps(ahead, func(f *fabriccore.PullFacts) { f.RewriteRead = true })), done, fetchedWarp(fabriccore.PullOutcome{})},
+		{"AheadOfARewoundOriginReadsOn", at(steps(ahead, func(f *fabriccore.PullFacts) { f.RewriteRead, f.Rewound = true, true })), ask(fabriccore.FieldWarpDirty), goesOn},
+		{"AheadReadFailure", at(steps(warp, func(f *fabriccore.PullFacts) { f.WarpAheadRead, f.WarpAheadErr = true, failure })), done, stage("classify")},
+		{"DirtyIsReadBeforeAnyReset", at(notAhead), ask(fabriccore.FieldWarpDirty), goesOn},
+		{"DirtyWarp", at(steps(notAhead, func(f *fabriccore.PullFacts) { f.WarpDirtyRead, f.WarpDirty = true, true })), done,
 			fetchedWarp(fabriccore.PullOutcome{WarpRefused: fabriccore.PullRefusalDirty})},
-		{"DirtyReadFailure", at(steps(notOwed, func(f *fabriccore.PullFacts) { f.WarpDirtyRead, f.WarpDirtyErr = true, failure })), done, stage("dirty-check")},
+		{"DirtyReadFailure", at(steps(notAhead, func(f *fabriccore.PullFacts) { f.WarpDirtyRead, f.WarpDirtyErr = true, failure })), done, stage("dirty-check")},
 		{"FastForwardResets", at(forward), actions(resetAction), goesOn},
 		{"FastForwarded", at(forward, resetDone), done, fetchedWarp(fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{WarpAdvanced: true, NewWarpHEAD: "up"}})},
 		{"ResetFailure", at(forward, failedWith(resetAction)), done, stage("reset")},

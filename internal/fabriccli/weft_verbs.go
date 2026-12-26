@@ -342,8 +342,10 @@ blocks the move, still lets warp run, and the pull then fails naming the weft
 branch, the paths and the way forward, with the warp result kept. Warp is then
 fetched and inspected against its upstream tracking ref:
 
-  - A clean fast-forward (local warp HEAD is still an ancestor of the fetched
-    upstream tip) simply advances warp — no reconcile needed.
+  - A clean fast-forward (local warp HEAD is an ancestor of the fetched
+    upstream tip) advances warp.
+  - A warp that is only ahead of its upstream is left as it is, unless origin
+    rewound the branch.
   - A detected warp history rewrite (rebase or force-push upstream, so local
     warp HEAD is no longer an ancestor of the fetched tip) is auto-reconciled
     when it is safe: weft's correspondence is re-anchored to the nearest
@@ -352,11 +354,11 @@ fetched and inspected against its upstream tracking ref:
     re-anchor baseline (anchor_warp_sha, anchor_weft_sha) and the new anchor
     commit (reanchor_weft_sha).
   - Three cases abort loudly and make no change to warp: local warp already
-    carries a commit no push of this machine reached AND the remote diverged
-    (the double-conflict case pull refuses to resolve unattended), the warp
-    rewrite is so thorough that no recorded correspondence survives (no safe
-    baseline to re-anchor against), or origin rewound a task branch past
-    commits this checkout holds (the refusal names the two ways to settle it).
+    carries a commit no push of this machine reached AND the remote diverged,
+    the warp rewrite is so thorough that no recorded correspondence survives
+    (no safe baseline to re-anchor against), or origin rewound a task branch
+    past commits this checkout holds (the refusal names the two ways to settle
+    it).
   - A warp worktree with uncommitted tracked changes is refused before warp
     is moved at all — commit or stash, then re-run. Advancing warp goes
     through a hard reset that would silently discard those changes.
