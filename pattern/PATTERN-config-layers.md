@@ -156,7 +156,6 @@ a value the hub chose keeps its meaning or is flagged.
 
 Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile
 and the walk carries to the board's `run_settings`.
-The walk's renames of old values run with no marker, as `internal/hubreconcile`'s package doc describes.
 A name that comes back with another meaning needs a mark that tells its old uses from its new ones,
 as the current `beam.autonomy` level `off` does for `beam.autonomy_cells` entries.
 
