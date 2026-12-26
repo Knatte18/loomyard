@@ -49,6 +49,7 @@ func TryAcquireWriteLock(lockPath string) (*FileLock, bool, error) {
 // AcquireWriteLockWithin acquires an exclusive lock, waiting at most wait for it.
 // It reports (lock, true, nil) on success.
 // It reports (nil, false, nil) when the lock is still held once wait runs out, and that is not an error.
+// A free lock is acquired however short wait is.
 func AcquireWriteLockWithin(lockPath string, wait time.Duration) (*FileLock, bool, error) {
 	if err := refuseTrackedTree(lockPath); err != nil {
 		return nil, false, err

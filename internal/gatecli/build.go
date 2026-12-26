@@ -119,7 +119,11 @@ func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (bui
 	timeout := time.Duration(step.TimeoutMin) * e.request.timeoutUnit
 	started := time.Now()
 
-	buildCtx, cancel := withTimeoutMin(e.ctx, timeout, elapsedSinceNow(), time.After)
+	elapsed, after := elapsedSinceNow(), time.After
+	if e.buildClock != nil {
+		elapsed, after = e.buildClock()
+	}
+	buildCtx, cancel := withTimeoutMin(e.ctx, timeout, elapsed, after)
 	defer cancel()
 
 	var logBuffer bytes.Buffer

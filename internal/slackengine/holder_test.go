@@ -34,18 +34,19 @@ type hintWriter struct {
 }
 
 // write writes name as a hint into the hub's inbox, or returns the error set for that hub.
-// When the hub is blocked, write returns only after the block is released.
+// When the hub is blocked, write returns only after the block is released, with its hint in the inbox before that.
 func (w *hintWriter) write(geom slackengine.Geometry, name string) error {
 	w.mu.Lock()
 	failure, block, blockedHub := w.failures[geom.HubPath], w.block, w.blockedHub
 	w.mu.Unlock()
-	if block != nil && geom.HubPath == blockedHub {
-		<-block
-	}
 	if failure != nil {
 		return failure
 	}
-	return slackengine.WriteHint(geom, name)
+	err := slackengine.WriteHint(geom, name)
+	if block != nil && geom.HubPath == blockedHub {
+		<-block
+	}
+	return err
 }
 
 // failFor makes the writes into the hub's inbox fail with err.
@@ -59,7 +60,7 @@ func (w *hintWriter) failFor(geom slackengine.Geometry, err error) {
 	w.failures[geom.HubPath] = err
 }
 
-// blockFor makes the writes into the hub's inbox wait until the returned release runs.
+// blockFor makes the writes into the hub's inbox return only once the returned release runs.
 // The release also runs when the test ends.
 func (w *hintWriter) blockFor(t *testing.T, geom slackengine.Geometry) (release func()) {
 	t.Helper()
@@ -339,12 +340,15 @@ func TestSocketHolder(t *testing.T) {
 		t.Parallel()
 		r := newHolderRig(t)
 		writer := &hintWriter{}
+		// The first resync write is still under way when the event below owes the next one.
+		release := writer.blockFor(t, r.b)
 		dialer, socket := &fakeDialer{}, newFakeSocket(t)
 		dialer.hand(socket)
 		r.start(r.holder(r.a, dialer, writer))
-		r.awaitResyncHints()
+		// Cleanups run last first, and the holder cannot stop while a write is blocked.
+		t.Cleanup(release)
+		awaitHint(t, r.b, slackengine.ResyncHint)
 
-		release := writer.blockFor(t, r.b)
 		socket.send(eventsEnvelope("e1", "CB", "10.1"))
 		r.clock.awaitWait(t, envelopeLimit)
 		r.clock.Advance(envelopeLimit)

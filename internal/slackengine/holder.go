@@ -522,8 +522,9 @@ func (h *socketHolder) upkeep(resyncAll bool) {
 	h.payOwed()
 }
 
-// payOwed writes a resync hint into the inbox of each hub owed one, and stops owing a hub once its write stands.
-// A hub whose write fails stays owed for a later run.
+// payOwed writes a resync hint into the inbox of each hub owed one.
+// A hub whose write fails is owed again for a later run.
+// A debt made while a hub's hint is being written stands for a later run too.
 func (h *socketHolder) payOwed() {
 	h.mu.Lock()
 	targets := make([]Geometry, 0, len(h.owed))
@@ -535,14 +536,19 @@ func (h *socketHolder) payOwed() {
 		if h.ctx.Err() != nil {
 			return
 		}
-		if err := h.write(geom, resyncHint); err != nil {
-			h.hintFailed(geom, err)
-			continue
-		}
-		h.endNotice(hintNoticeKey(geom))
+		// The hub's relay may consume the hint before the write returns,
+		// so a debt made from here on is not paid by this write.
 		h.mu.Lock()
 		delete(h.owed, geom.HubPath)
 		h.mu.Unlock()
+		if err := h.write(geom, resyncHint); err != nil {
+			h.hintFailed(geom, err)
+			h.mu.Lock()
+			h.owed[geom.HubPath] = geom
+			h.mu.Unlock()
+			continue
+		}
+		h.endNotice(hintNoticeKey(geom))
 	}
 }
 

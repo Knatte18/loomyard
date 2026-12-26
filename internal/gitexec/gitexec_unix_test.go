@@ -387,10 +387,11 @@ func TestRun_RemoteBounds(t *testing.T) {
 		// An always-ready check fires at once if armed, which the row's assertions would catch.
 		_ = gitexec.SetStallCheckForTest(t, func(int, string) bool { return true })
 		// The deadline ends the attempt once the ext script has counted its run.
+		// The shell creates the count file before it writes the count, so the file alone does not show that.
 		unarmedCount := filepath.Join(scriptDir, "unarmed.count")
 		armed := gitexec.SetDeadlineForTest(t, func() bool {
-			_, err := os.Stat(unarmedCount)
-			return err == nil
+			counted, err := os.ReadFile(unarmedCount)
+			return err == nil && strings.Contains(string(counted), "run\n")
 		})
 
 		runs, recorded, err := remoteAttempts(t, "unarmed", "")

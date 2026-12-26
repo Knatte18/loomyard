@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -642,19 +643,13 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 	}
 
+	callStart := time.Now()
 	end := exe.runGreenAware(run)
+	callWall := time.Since(callStart).Seconds()
 
 	if !tt.noFarm {
 		if waitHost != r.machine {
 			t.Errorf("wait record host = %q; want %s", waitHost, r.machine)
-		}
-		want := farmwire.LeaseRequest{Slots: slots, Priority: 2, Worktree: r.prime, Tier: "tier6", Language: farmwire.LanguageGo}
-		// The second request expects the second the first attempt's record says it ran.
-		if tt.keptOff {
-			want.ExpectedSeconds = 1
-		}
-		if !reflect.DeepEqual(leaser.requested, want) {
-			t.Errorf("lease request = %+v; want %+v", leaser.requested, want)
 		}
 	}
 	if !strings.Contains(stderr.String(), tt.wantLine) {
@@ -704,6 +699,20 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		t.Fatalf("ReadRunRecords() = %+v, %v; want %d records after %d earlier ones, stderr %s", records, err, len(tt.wantRecords), earlier, stderr.String())
 	}
 	records = records[earlier:]
+	if !tt.noFarm {
+		want := farmwire.LeaseRequest{Slots: slots, Priority: 2, Worktree: r.prime, Tier: "tier6", Language: farmwire.LanguageGo}
+		// The second request expects the time the first attempt's record says it ran, in whole seconds rounded up.
+		// The attempt runs in real time, so a loaded machine can take it past one second.
+		if tt.keptOff {
+			if wall := records[0].WallSec; wall <= 0 || wall > callWall {
+				t.Errorf("first attempt's wall time = %v s; want it above 0 and within the call's %v s", wall, callWall)
+			}
+			want.ExpectedSeconds = int(math.Ceil(records[0].WallSec))
+		}
+		if !reflect.DeepEqual(leaser.requested, want) {
+			t.Errorf("lease request = %+v; want %+v", leaser.requested, want)
+		}
+	}
 	last := records[len(records)-1]
 	if got := (tierCounts{last.Discovered, last.Passed, last.Failed, last.Skipped}); tt.wantCounts != (tierCounts{}) && got != tt.wantCounts {
 		t.Errorf("last record's counts = %+v; want %+v", got, tt.wantCounts)

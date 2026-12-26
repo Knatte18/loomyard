@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -28,6 +29,14 @@ func TestSnapshotProcesses_NamesAChildWorkingInTheDirectoryAndLeavesOutThisBinar
 		_ = child.Process.Kill()
 		_ = child.Wait()
 	})
+	// Start returns while the kernel still sets up the new program, whose command line reads empty until then.
+	argv := []string{"sleep", "60"}
+	if !pollkit.Until(10*time.Second, time.Millisecond, func() bool {
+		got, ok := ProcArgv(child.Process.Pid)
+		return ok && slices.Equal(got, argv)
+	}) {
+		t.Fatalf("the child %d never showed the command line %q", child.Process.Pid, argv)
+	}
 	at := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 
 	got := snapshotProcesses(dir, at)
@@ -38,7 +47,7 @@ func TestSnapshotProcesses_NamesAChildWorkingInTheDirectoryAndLeavesOutThisBinar
 	if !got.ownInDir {
 		t.Errorf("snapshotProcesses(%q) ownInDir = false; want true for a child of this binary working there", dir)
 	}
-	want := []string{fmt.Sprintf("pid %d %q", child.Process.Pid, []string{"sleep", "60"})}
+	want := []string{fmt.Sprintf("pid %d %q", child.Process.Pid, argv)}
 	if !slices.Equal(got.inDir, want) {
 		t.Errorf("snapshotProcesses(%q) inDir = %q; want %q", dir, got.inDir, want)
 	}

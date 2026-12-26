@@ -133,12 +133,17 @@ func TryAcquireWrite(lockPath string) (*Lock, bool, error) {
 // AcquireWriteWithin acquires an exclusive lock on the file at lockPath, waiting at most wait for it.
 // It reports (lock, true, nil) on success.
 // It reports (nil, false, nil) when the lock is still held once wait runs out, and that is not an error.
+// A free lock is acquired however short wait is.
 func AcquireWriteWithin(lockPath string, wait time.Duration) (*Lock, bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
-	defer cancel()
-
 	fl := flock.New(lockPath)
-	_, err := fl.TryLockContext(ctx, boundedWaitRetryDelay)
+	// TryLockContext makes no attempt under a context that has already ended.
+	// On a busy machine a short wait can run out before the first attempt.
+	locked, err := fl.TryLock()
+	if err == nil && !locked {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		_, err = fl.TryLockContext(ctx, boundedWaitRetryDelay)
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, false, nil
 	}

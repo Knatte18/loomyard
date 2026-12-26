@@ -47,7 +47,7 @@ func ensureWeftLockDirAt(weft *gitrepo.Repo, weftPath string) (string, error) {
 // HoldRecordsWriteLock takes the combined records write lock of the records worktree at recordsWorktreePath exclusively.
 // Holding it keeps a records commit from running.
 // It waits at most wait; when that runs out, it returns a nil release and held false.
-// A wait of zero reports held false without trying.
+// A zero wait makes one try.
 func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (release func() error, held bool, err error) {
 	lockDir, err := ensureWeftLockDirAt(newSnapshotReader("", nil).repo(recordsWorktreePath), recordsWorktreePath)
 	if err != nil {

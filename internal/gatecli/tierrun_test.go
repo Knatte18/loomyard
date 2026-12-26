@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -249,6 +250,30 @@ func TestWithTimeoutMin(t *testing.T) {
 	}
 }
 
+// clockOnceCounted returns a build clock that stands still until the file runs holds a counted run.
+// Each wait on it then passes at once.
+func clockOnceCounted(runs string) func() (func() time.Duration, func(time.Duration) <-chan time.Time) {
+	counted := func() bool {
+		content, err := os.ReadFile(runs)
+		return err == nil && strings.Contains(string(content), "run\n")
+	}
+	return func() (func() time.Duration, func(time.Duration) <-chan time.Time) {
+		var passed atomic.Int64
+		elapsed := func() time.Duration { return time.Duration(passed.Load()) }
+		after := func(wait time.Duration) <-chan time.Time {
+			fired := make(chan time.Time, 1)
+			go func() {
+				if pollkit.Until(time.Minute, time.Millisecond, counted) {
+					passed.Add(int64(wait))
+					fired <- time.Time{}
+				}
+			}()
+			return fired
+		}
+		return elapsed, after
+	}
+}
+
 func TestRunBuild(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -256,9 +281,8 @@ func TestRunBuild(t *testing.T) {
 		t.Skip("the build command is a POSIX shell command")
 	}
 
-	// A row that must time out takes a unit it outlives at once;
-	// every other row takes one no loaded machine reaches.
-	const timeoutUnit, unit = 200 * time.Millisecond, time.Minute
+	// No loaded machine reaches this unit, and the row that must time out takes a clock of its own.
+	const unit = time.Minute
 	const countRun = "echo run >> runs; "
 	abort := 128 + int(syscall.SIGABRT)
 	crashAnnounced := fmt.Sprintf("gate test: the build before tier0 crashed (exit %d, SIGABRT), which judges no code; running it once more in 0s", abort)
@@ -286,10 +310,6 @@ func TestRunBuild(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			unit := unit
-			if tt.wantTimedOut {
-				unit = timeoutUnit
-			}
 			dir := t.TempDir()
 			var stderr bytes.Buffer
 			e := &execution{
@@ -298,6 +318,9 @@ func TestRunBuild(t *testing.T) {
 				request:   testRequest{root: dir, stderr: &stderr, timeoutUnit: unit, pipeWaitDelay: defaultPipeWaitDelay},
 				cfg:       gateslot.Config{Build: gateslot.BuildStep{Command: tt.command, Dir: dir, TimeoutMin: 1}},
 				runLogDir: t.TempDir(),
+			}
+			if tt.wantTimedOut {
+				e.buildClock = clockOnceCounted(filepath.Join(dir, "runs"))
 			}
 
 			result, ok := e.runBuild(tierRun{number: 0}, []string{"PATH=" + os.Getenv("PATH")})

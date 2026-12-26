@@ -562,6 +562,10 @@ type execution struct {
 	slotClock func() time.Time
 	// choiceClock reads the moment a weighing of the two machines counts the expected waits from; nil reads time.Now.
 	choiceClock func() time.Time
+	// buildClock starts the clock that one run of the build is timed out by.
+	// elapsed reads the time passed since the start, and after waits as time.After does.
+	// Nil starts the monotonic clock.
+	buildClock func() (elapsed func() time.Duration, after func(time.Duration) <-chan time.Time)
 	// executor runs each attempt of a tier run inside its slots; nil runs it locally.
 	executor executor
 	// farmLeaser asks for farm slots; nil asks the hub's farm listener.

@@ -49,12 +49,17 @@ func TryAcquire(path string) (*Lock, bool, error) {
 
 // AcquireWithin takes the exclusive lock on the file at path, waiting at most wait for it.
 // It reports false with a nil lock and no error when the lock is still held once wait has passed.
+// A free lock is taken however short wait is.
 func AcquireWithin(path string, wait time.Duration) (*Lock, bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
-	defer cancel()
-
 	fl := flock.New(path)
-	_, err := fl.TryLockContext(ctx, retryDelay)
+	// TryLockContext makes no attempt under a context that has already ended.
+	// On a busy machine a short wait can run out before the first attempt.
+	locked, err := fl.TryLock()
+	if err == nil && !locked {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		_, err = fl.TryLockContext(ctx, retryDelay)
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, false, nil
 	}

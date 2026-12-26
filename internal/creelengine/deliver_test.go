@@ -1221,6 +1221,12 @@ func TestScheduler_Injects(t *testing.T) {
 			holdAfterAReminderProbeReadTheDraft(t, e)
 			e.tickPastTheStallFreshness(t)
 			before := len(e.probeWaits(0))
+			// InjectWait wakes the worker before it returns, and the probe's own reading reaches the waiter too.
+			// The pane read therefore waits until the test has looked for a seeded note.
+			looked := make(chan struct{})
+			release := sync.OnceFunc(func() { close(looked) })
+			t.Cleanup(release)
+			e.del.SetIdleHook(func(string) { <-looked })
 			_, waiter, err := e.store.InjectWait(program(batten), alpha, "/clear", 0, false)
 			if err != nil {
 				t.Fatalf("InjectWait: %v", err)
@@ -1230,6 +1236,7 @@ func TestScheduler_Injects(t *testing.T) {
 				t.Fatalf("seeded with %+v; want no note for a stall no probe read within 16 s", note)
 			default:
 			}
+			release()
 			e.probeWaits(before + 1)
 			// told drains what the last probe told the waiter:
 			// nothing for an empty want, else exactly that stall as it began at the probe.

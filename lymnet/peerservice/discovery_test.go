@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	mathrand "math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
@@ -79,15 +80,36 @@ func machineUnder(t *testing.T, base, name string) peerengine.Dirs {
 	return dirs
 }
 
-// freePort returns a TCP port no one listens on.
+// portsHandedOut holds each port freePort has tried in this process.
+var portsHandedOut sync.Map
+
+// freePort returns a TCP port that no one listens on at the loopback addresses the machines of these tests take.
+// No other call in this process returns the same port, so parallel tests never reach each other's machines.
 func freePort(t *testing.T) int {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	// Linux by default gives a dialling socket a port above this range,
+	// so no connection takes the port before its machine binds it.
+	const first, count = 20000, 10000
+	for range count {
+		port := first + mathrand.IntN(count)
+		if _, tried := portsHandedOut.LoadOrStore(port, true); !tried && listensOnEveryMachine(port) {
+			return port
+		}
 	}
-	defer listener.Close()
-	return listener.Addr().(*net.TCPAddr).Port
+	t.Fatalf("no free port from %d to %d", first, first+count-1)
+	return 0
+}
+
+// listensOnEveryMachine reports whether port can be listened on at the loopback address of every machine of these tests.
+func listensOnEveryMachine(port int) bool {
+	for _, host := range []string{"127.0.0.2", "127.0.0.3", "127.0.0.4"} {
+		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			return false
+		}
+		defer listener.Close()
+	}
+	return true
 }
 
 // node returns an online node of user with the given tags and addresses.

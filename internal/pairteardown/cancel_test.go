@@ -101,7 +101,7 @@ func TestHoldRecordsWriteLocks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// A wait of zero reports busy before its first try, so the wait is a few milliseconds.
+	// Every lock this test finds held stays held, so a longer wait would only delay the answer.
 	const contendedWait = 20 * time.Millisecond
 	prime := locationkit.Location(t.TempDir(), "prime", ".")
 	primeRecords, pairRecords := fabricengine.RecordsWorktree(prime), fabricengine.RecordsWorktreePath(prime, "slug")

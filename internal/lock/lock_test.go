@@ -223,6 +223,7 @@ func TestAcquireWriteLockWithin(t *testing.T) {
 		wantNotePrefix string
 	}{
 		{name: "free lock is acquired within the wait", wait: time.Minute, wantLocked: true},
+		{name: "free lock is acquired when the wait has already run out", wait: 0, wantLocked: true},
 		{name: "held lock expires without an error and names its holder", held: true, wait: 50 * time.Millisecond, wantLocked: false, wantNotePrefix: thisProcessNote},
 		{name: "lock released during the wait is acquired", held: true, releaseAfter: 20 * time.Millisecond, wait: 2 * time.Second, wantLocked: true},
 		{name: "a lock only a shared holder holds names no holder, once an exclusive holder released it", sharedHolder: true, wait: 50 * time.Millisecond, wantLocked: false, wantNotePrefix: "no holder is recorded"},

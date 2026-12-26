@@ -61,6 +61,12 @@ func TestLocksExcludeEachOther(t *testing.T) {
 	release(t, within)
 	requireExclusive(true)
 
+	spent, taken, err := filelock.AcquireWithin(path, 0)
+	if err != nil || !taken {
+		t.Fatalf("AcquireWithin of a free lock with no wait left = %v, %v; want true, nil", taken, err)
+	}
+	release(t, spent)
+
 	var shared []*filelock.Lock
 	for range 2 {
 		lock, err := filelock.AcquireShared(path)
