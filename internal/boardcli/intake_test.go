@@ -13,17 +13,22 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-github/v75/github"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubissues"
+	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/issuerec"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -55,6 +60,10 @@ type fakeIssue struct {
 	threadAuthors []string
 	// failThread makes the comments endpoint answer with a server error.
 	failThread bool
+	// edited serves the recorded edits of an edited issue in place of those of an unedited one.
+	edited bool
+	// editsMissing answers the read of the issue's edits with the recorded answer for an issue that does not exist.
+	editsMissing bool
 }
 
 // fakeInbox is a fake GitHub hub repository that records every mutation it receives.
@@ -123,6 +132,24 @@ func (f *fakeInbox) issueJSON(issue fakeIssue) map[string]any {
 func (f *fakeInbox) handle(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/user" {
 		_ = json.NewEncoder(w).Encode(map[string]string{"login": fakeLogin})
+		return
+	}
+	if r.URL.Path == "/graphql" {
+		var body struct {
+			Variables struct {
+				Number int `json:"number"`
+			} `json:"variables"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		recording := issuerec.Unedited
+		issue, _ := f.find(body.Variables.Number)
+		switch {
+		case issue.editsMissing:
+			recording = issuerec.Missing
+		case issue.edited:
+			recording = issuerec.Edited
+		}
+		_, _ = w.Write(recording)
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, fakeIssuesPath)
@@ -291,8 +318,45 @@ func closeRun(payload string) intakeRun {
 // Use it only where no agent is started.
 func startRun(t *testing.T, leave intakeLeaveOut) intakeRun {
 	places := intakeGeometry{prime: &lymcwd.Location{HubPath: t.TempDir()}}
-	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, _ intakeCaller) int {
+	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
+		places := places
+		places.waitingPath = caller.waitingPath
 		return intakeStart(out, b, repo, places, leave)
+	}
+}
+
+// inTurn returns the run of first and then last, which gives the output and the exit code.
+func inTurn(first, last intakeRun) intakeRun {
+	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
+		first(&bytes.Buffer{}, b, repo, caller)
+		return last(out, b, repo, caller)
+	}
+}
+
+// asSession returns the run of run for a caller whose agent name is name.
+func asSession(name string, run intakeRun) intakeRun {
+	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
+		caller.strandName = name
+		return run(out, b, repo, caller)
+	}
+}
+
+// rereadSincePattern matches the reread_since value a refusal prints.
+var rereadSincePattern = regexp.MustCompile(`"reread_since":"([^"]+)"`)
+
+// importRereading returns the run that imports payload, a JSON object, twice.
+// The second import also carries the reread_since value that the first one's refusal printed.
+func importRereading(t *testing.T, payload string) intakeRun {
+	return func(out *bytes.Buffer, b *boardengine.Board, repo *hubissues.Repo, caller intakeCaller) int {
+		var refusal bytes.Buffer
+		intakeImport(&refusal, b, repo, payload, caller)
+		message, _ := decodeEnvelope(t, &refusal)["error"].(string)
+		printed := rereadSincePattern.FindStringSubmatch(message)
+		if printed == nil {
+			t.Errorf("error = %q, want it to print a reread_since value", message)
+			return 1
+		}
+		return intakeImport(out, b, repo, strings.TrimSuffix(payload, "}")+`,"reread_since":"`+printed[1]+`"}`, caller)
 	}
 }
 
@@ -329,7 +393,9 @@ type intakeRow struct {
 	// nil runs it for the operator.
 	listing          []int
 	unwritableRecord bool
-	run              intakeRun
+	// namedAt, when set, is when each of issues was named as waiting for vetting.
+	namedAt time.Time
+	run     intakeRun
 
 	wantCode int
 	// wantNumbers, when set, holds the issue numbers printed,
@@ -392,6 +458,23 @@ func TestIntakeFlow(t *testing.T) {
 	outsider := []fakeIssue{{number: 19, state: "open", labels: []string{"bug"}, thread: []string{"Mine too."}, threadAuthors: []string{"stranger"}}}
 	outsiderAddedTo := []fakeIssue{{number: 19, state: "open", labels: []string{"bug"},
 		thread: []string{"Mine too.", "Added later."}, threadAuthors: []string{"stranger", "stranger"}}}
+	outsiderEdited := []fakeIssue{{number: 19, state: "open", labels: []string{"bug"}, author: "stranger", edited: true}}
+	vettedPayload := `{"issue":19,"slug":"theirs","vetted_comments":0}`
+	importEdited := importRun(vettedPayload)
+	editsUnread := []fakeIssue{{number: 19, state: "open", labels: []string{"bug"}, author: "stranger", editsMissing: true}}
+	// The recorded issue got its title before this time, and its text and a comment were edited after it.
+	betweenTheEdits := time.Date(2019, 11, 22, 19, 1, 0, 0, time.UTC)
+	editedImported := func(name string, namedAt time.Time, run intakeRun) intakeRow {
+		return intakeRow{name: name, issues: outsiderEdited, namedAt: namedAt, run: run,
+			want:          `{"ok":true,"slug":"theirs","issue":19,"labels":["bug"],"dropped":[]}`,
+			wantMutations: "[19: Imported into the board as `theirs`. 19: completed]", wantWritten: true}
+	}
+	editedRefused := func(name string, namedAt time.Time, run intakeRun, wantErr ...string) intakeRow {
+		return intakeRow{name: name, issues: outsiderEdited, namedAt: namedAt, run: run,
+			wantCode: 1, want: `{"ok":false}`, wantErr: append(wantErr, "the issue's own text (2019-11-22T19:02:00Z)", "issuecomment-557635957", "way forward: the operator reads")}
+	}
+	keptNaming := editedRefused("ALaterNamingDoesNotMoveTheReading", betweenTheEdits, inTurn(startRun(t, intakeLeaveOut{}), importEdited))
+	keptNaming.notPrinted = []string{"the title"}
 	var flood []fakeIssue
 	for number := 1; number <= 21; number++ {
 		flood = append(flood, fakeIssue{number: number, state: "open", author: "stranger", thread: []string{"Me too."}})
@@ -508,6 +591,21 @@ func TestIntakeFlow(t *testing.T) {
 					t.Errorf("entry = %+v; want an unmarked note holding both comments", entry)
 				}
 			}},
+		editedRefused("EditOfAnIssueNeverNamedRefused", time.Time{}, importEdited, "the title (2019-11-22T19:00:00Z)"),
+		keptNaming,
+		editedImported("EditBeforeTheNamingImports", time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), importEdited),
+		editedImported("EditReadAgainAfterTheRefusalImports", betweenTheEdits, inTurn(importEdited, importEdited)),
+		editedRefused("AgentRepeatOfARefusedImportStaysRefused", betweenTheEdits,
+			asSession("ly:orch", inTurn(importEdited, importEdited)), `"reread_since"`),
+		editedImported("AgentImportAfterANewReadingImports", betweenTheEdits, asSession("ly:orch", importRereading(t, vettedPayload))),
+		editedRefused("ANamingAfterARefusalDoesNotCountAsAReading", time.Time{},
+			asSession("ly:orch", inTurn(inTurn(importEdited, startRun(t, intakeLeaveOut{})), importEdited)), "the title"),
+		editedRefused("ATimedStartDoesNotNameAnIssueNamedBefore", time.Time{},
+			inTurn(startRun(t, intakeLeaveOut{NamedWaiting: []int{19}}), importEdited), "the title (2019-11-22T19:00:00Z)"),
+		{name: "VettedImportWhoseEditsAreNotReadWritesNothing", issues: editsUnread, run: importEdited,
+			wantCode: 1, want: `{"ok":false}`, wantErr: []string{"were not read"}},
+		editedImported("StartNamesTheIssue", time.Time{}, inTurn(startRun(t, intakeLeaveOut{}), importEdited)),
+		editedImported("UnvettedImportNamesTheIssue", time.Time{}, inTurn(importRun(`{"issue":19,"slug":"theirs"}`), importEdited)),
 		{name: "StartLeavesOutATrustedIssueAndSkipsARecordedOne",
 			issues: []fakeIssue{outsider[0], {number: 20, state: "open"}},
 			seed:   []map[string]any{{"slug": "theirs", "labels": []string{"bug"}, "issues": []int{19}}},
@@ -569,6 +667,7 @@ func TestIntakeFlow(t *testing.T) {
 			var path string
 			if row.listing == nil {
 				b, path = newIntakeBoard(t)
+				caller.waitingPath = filepath.Join(t.TempDir(), "intake-waiting.json")
 			} else {
 				var beamDir string
 				caller, beamDir = newIntakeStrand(t, row.listing...)
@@ -580,6 +679,13 @@ func TestIntakeFlow(t *testing.T) {
 			for _, entry := range row.seed {
 				if _, err := b.UpsertTask(entry); err != nil {
 					t.Fatalf("seed: %v", err)
+				}
+			}
+			if !row.namedAt.IsZero() {
+				for _, issue := range row.issues {
+					if err := intakeagent.NameWaiting(caller.waitingPath, []int{issue.number}, row.namedAt); err != nil {
+						t.Fatalf("name issue #%d as waiting: %v", issue.number, err)
+					}
 				}
 			}
 			if row.corruptBoard {

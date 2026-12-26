@@ -6,6 +6,7 @@ package boardcli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -25,7 +26,7 @@ import (
 // intakeImportPayload is the payload of `intake import`.
 var intakeImportPayload = payloadKeys{
 	required:  []string{"issue"},
-	optional:  []string{"title", "brief", "labels", "vetted_comments"},
+	optional:  []string{"title", "brief", "labels", "vetted_comments", "reread_since"},
 	exclusive: [][]string{{"slug", "into"}},
 }
 
@@ -57,7 +58,7 @@ start starts the intake agent, which triages every open issue in its own window.
 		if err != nil {
 			return intakeCaller{}, err
 		}
-		strand.recordPath = places.recordPath
+		strand.recordPath, strand.waitingPath = places.recordPath, places.waitingPath
 		return strand, nil
 	}
 
@@ -99,7 +100,7 @@ Examples:
 	listCmd.Flags().BoolVar(&listFull, "full", false, "print body, labels, url, the comments and created_at too")
 
 	importCmd := &cobra.Command{
-		Use:         "import {issue, slug|into, title?, brief?, labels?, vetted_comments?}",
+		Use:         "import {issue, slug|into, title?, brief?, labels?, vetted_comments?, reread_since?}",
 		Short:       "import a hub repository issue as a note or fold it into an entry, then close it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Record an open issue of the hub's repository on the board, then comment on it and close it as completed.
@@ -111,7 +112,8 @@ Fields:
   "brief"  string  — note brief (with slug only)
   "labels" array   — note labels replacing the carried-over ones (with slug only)
   "into"   string  — fold the issue into this existing entry instead
-  "vetted_comments" integer — comments the operator vetted, 0 for none
+  "vetted_comments" integer — number of comments the operator read, 0 for none
+  "reread_since"    string  — the time a refusal for an edit printed
 
 A new note carries the issue's configured labels and needs exactly one type label. A fold appends the
 issue to the entry's body and issues list. Either way the issue's comments, oldest first and without
@@ -119,11 +121,11 @@ lym's own import pointers, are carried in the body. An issue an entry already re
 recording entries and touches nothing on GitHub. A success prints slug, issue, labels and dropped.
 The board is written before GitHub; when the comment or close then fails,
 the error carries the printout and the "close" payload to run.
-An issue whose body is blank adds "empty_body": true, and one that names files under ` + lymdirs.DotLymDirName + `/ adds
-"local_paths"; the entry body carries an import note for each.
 An issue or comment by an account neither the hub's own nor in ` + boardKeyName(boardengine.IntakeTrustedLoginsKey) + ` is refused until the
-operator vets it: then "vetted_comments", the number of comments the operator read, imports it. Only the operator,
-or an orch on their word, passes it. Another number of comments on the issue refuses the import.
+operator vets it: then "vetted_comments" imports it. Only the operator, or an orch on their word, passes it.
+Another number of comments, or an edit since the issue was named as waiting, refuses it.
+After a refusal for an edit, an agent's session passes "reread_since", and only once the operator has read
+the issue again.
 From the intake agent's strand only an issue of the strand's listing is imported, into a note.
 
 Examples:
@@ -142,6 +144,11 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
+			places, err := geometry()
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			session.waitingPath = places.waitingPath
 			return intakeImport(out, board(), repo, args[0], session)
 		}),
 	}
@@ -362,7 +369,11 @@ func strandListing(repo *hubissues.Repo, caller intakeCaller, recorded map[int][
 		return nil, nil, err
 	}
 	reads, waiting, verdicts := splitStrandListing(open, record.Listed, recorded, record.Untrusted())
-	if err := caller.recordVerdicts(verdicts); err != nil {
+	var readAt time.Time
+	if len(open) > 0 {
+		readAt = open[0].ReadAt
+	}
+	if err := caller.recordVerdicts(verdicts, readAt); err != nil {
 		return nil, nil, err
 	}
 	return reads, waiting, nil
@@ -496,6 +507,9 @@ func closeRefusal(number int, issue hubissues.Issue) string {
 // An issue an entry already records is only answered with the recording entries, and GitHub is left untouched.
 // For an issue an outsider wrote to, the payload must carry the number of comments the operator vetted.
 // A number the payload carries must be the issue's number of comments as freshly read.
+// No text of a vetted issue may have been edited since the operator can have read it.
+// After an import refused for an edit, the operator's own import counts edits from that refusal,
+// and another session's does so only when its payload's reread_since gives the refusal's time.
 // For an intake strand the issue must be in its listing,
 // and its trust verdict is written into the intake record before the board is written.
 func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
@@ -508,9 +522,10 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 		return outputError(out, err.Error())
 	}
 	req := boardengine.ImportRequest{}
+	var rereadSince, latestEdit time.Time
 	for key, target := range map[string]any{
 		"slug": &req.Slug, "title": &req.Title, "brief": &req.Brief, "labels": &req.Labels, "into": &req.Into,
-		"vetted_comments": &req.VettedComments,
+		"vetted_comments": &req.VettedComments, "reread_since": &rereadSince,
 	} {
 		if err := decodeIntakeField(fields, key, target); err != nil {
 			return outputError(out, err.Error())
@@ -526,15 +541,24 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 	if err != nil {
 		return outputError(out, fmt.Sprintf("issue #%d was not read, so nothing is written: %v; way forward: retry the import", number, err))
 	}
-	if caller.isIntakeStrand() {
-		if err := caller.recordVerdicts(map[int]bool{number: read.Untrusted}); err != nil {
-			return outputError(out, err.Error())
-		}
+	switch {
+	case caller.isIntakeStrand():
+		err = caller.recordVerdicts(map[int]bool{number: read.Untrusted}, read.ReadAt)
+	case read.Untrusted && req.VettedComments == nil:
+		err = nameWaiting(caller.waitingPath, []int{number}, read.ReadAt)
+	case read.Untrusted && !read.Issue.PullRequest:
+		req.EditedSinceReading, latestEdit, err = editsSinceReading(repo, caller, number, rereadSince)
+	}
+	if err != nil {
+		return outputError(out, err.Error())
 	}
 	req.Issue = inboxIssue(read.Issue, read.Comments)
 	req.Untrusted = read.Untrusted
 
 	result, err := b.ImportIssue(req)
+	if errors.Is(err, boardengine.ErrVettingOutdated) && len(req.EditedSinceReading) > 0 {
+		err = recordEditRefusal(err, caller, number, read.ReadAt, latestEdit)
+	}
 	if err != nil {
 		return outputError(out, err.Error())
 	}
@@ -567,6 +591,52 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 		return output.ErrFields(out, err.Error(), short)
 	}
 	return output.Ok(out, short)
+}
+
+// editsSinceReading names each text of issue number of repo edited since the operator can have read it, with its time.
+// It also returns the time of the latest of those edits.
+// The caller's waiting record tells since when that is, and with no time there every edit is named.
+// The time of a refusal counts instead for the operator, and for a session whose rereadSince equals it.
+func editsSinceReading(repo *hubissues.Repo, caller intakeCaller, number int, rereadSince time.Time) (named []string, latest time.Time, err error) {
+	since, refusedAt, err := intakeagent.ReadingTimes(caller.waitingPath, number)
+	if err != nil {
+		return nil, latest, fmt.Errorf("the record of the issues waiting for vetting at %s does not read, so nothing is written: %v; way forward: %s",
+			caller.waitingPath, err, waitingRecordWayForward(caller.waitingPath, err))
+	}
+	if !refusedAt.IsZero() && (caller.strandName == "" || rereadSince.Equal(refusedAt)) {
+		since = refusedAt
+	}
+	edits, err := repo.IssueEdits(number)
+	if err != nil {
+		return nil, latest, fmt.Errorf("the edits of issue #%d were not read, so nothing is written: %v; way forward: retry the import", number, err)
+	}
+	for _, edit := range edits {
+		// GitHub's times are whole seconds, so an edit in the second of the naming may have come after it.
+		if edit.At.Before(since) {
+			continue
+		}
+		named = append(named, fmt.Sprintf("%s (%s)", edit.Text, edit.At.UTC().Format(time.RFC3339)))
+		if edit.At.After(latest) {
+			latest = edit.At
+		}
+	}
+	return named, latest, nil
+}
+
+// recordEditRefusal records that caller's import of issue number was refused for an edit.
+// The issue was read at readAt, and its latest edit was made at latestEdit.
+// It returns refusal, with the value an agent's session passes after a new reading, or with why nothing was recorded.
+func recordEditRefusal(refusal error, caller intakeCaller, number int, readAt, latestEdit time.Time) error {
+	standing, err := intakeagent.RecordRefusal(caller.waitingPath, number, readAt, latestEdit)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w; this refusal was not recorded at %s, so the next import is refused for the same edits: %v; way forward: %s",
+			refusal, caller.waitingPath, err, waitingRecordWayForward(caller.waitingPath, err))
+	case caller.strandName != "":
+		return fmt.Errorf("%w; from an agent's session that import also carries \"reread_since\":%q, "+
+			"and only once the operator has read the issue again after being told of this refusal", refusal, standing.UTC().Format(time.RFC3339Nano))
+	}
+	return refusal
 }
 
 // intakeClose comments on the open issue of repo named by payload with the reason and closes it.
@@ -622,7 +692,7 @@ func issueToClose(repo *hubissues.Repo, number int, caller intakeCaller) (hubiss
 	if err != nil {
 		return hubissues.Issue{}, err
 	}
-	if err := caller.recordVerdicts(map[int]bool{number: read.Untrusted}); err != nil {
+	if err := caller.recordVerdicts(map[int]bool{number: read.Untrusted}, read.ReadAt); err != nil {
 		return hubissues.Issue{}, err
 	}
 	if read.Untrusted {

@@ -8,6 +8,8 @@
 // The verdict always comes from the read that fetched the text.
 // A read of all open issues fetches no comments of an issue an untrusted account opened,
 // since that issue reads untrusted whatever they say.
+// Such a read is dated by GitHub's clock.
+// IssueEdits tells when the title, the body and each comment of an issue were last edited, by the same clock.
 //
 // The package never files an issue.
 package hubissues

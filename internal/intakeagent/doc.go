@@ -1,4 +1,4 @@
-// Package intakeagent starts the intake agent and keeps its record.
+// Package intakeagent starts the intake agent and keeps its record and that of the issues waiting for vetting.
 // The agent is one cold session in its own window that takes the hub repository's open issues onto the board.
 //
 // Start launches the agent in the role `intake`, with its own stencil, one report file,
@@ -16,7 +16,15 @@
 // It bounds the strand's board writes and keeps an issue that waits for vetting out of them.
 // Every read the strand makes writes its verdicts into it through RecordVerdicts before the strand sees any issue text.
 //
-// The caller tells every path, the record's and the report directory's, and builds the Shuttle the agent runs through.
+// The waiting record outlives the agent.
+// It holds, for each issue that waits for vetting, the earliest time a reading by the operator counts from,
+// and the time an import of it was refused for an edit.
+// NameWaiting sets the first when the issue is first named as waiting.
+// RecordRefusal sets the second, and ReadingTimes reads both.
+// A text edited since a reading's time may differ from the one the operator read.
+// The record is a cache: with none, no time is known, and any edit counts as later than the reading.
+//
+// The caller tells every path, the records' and the report directory's, and builds the Shuttle the agent runs through.
 // IsStrand reports whether a session is the intake agent's,
 // and BoardListing gives a reader of the record's listing that bounds the strand's board writes.
 //

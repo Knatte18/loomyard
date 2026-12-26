@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -67,6 +68,10 @@ type IssueRead struct {
 	// Untrusted reports whether the issue or a comment has an author that is neither the token's own login nor a trusted one.
 	// An author GitHub does not name is never trusted.
 	Untrusted bool
+	// ReadAt is when GitHub answered with the issue, by its own clock and in whole seconds.
+	// A change of the issue's text the read misses is no earlier.
+	// It is zero when the answer carries no date.
+	ReadAt time.Time
 }
 
 // Open returns the Repo of the GitHub repository remoteURL names, reached through an authenticated client.
@@ -98,17 +103,26 @@ func (r *Repo) FullName() string {
 // ListOpenIssues returns every open issue of the repository.
 // Pull requests are excluded, although GitHub's issue list includes them.
 func (r *Repo) ListOpenIssues() ([]Issue, error) {
+	issues, _, err := r.listOpenIssues()
+	return issues, err
+}
+
+// listOpenIssues returns every open issue of the repository, pull requests excluded.
+// readAt is when GitHub answered with the first page of them.
+func (r *Repo) listOpenIssues() (issues []Issue, readAt time.Time, err error) {
 	opts := &github.IssueListByRepoOptions{
 		State:       "open",
 		ListOptions: github.ListOptions{PerPage: listPageSize},
 	}
-	var issues []Issue
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), r.perRequest)
 		page, resp, err := r.client.Issues.ListByRepo(ctx, r.owner, r.name, opts)
 		cancel()
 		if err != nil {
-			return nil, r.classifyCallError("list issues", "github issue list failed", err)
+			return nil, time.Time{}, r.classifyCallError("list issues", "github issue list failed", err)
+		}
+		if opts.ListOptions.Page == 0 {
+			readAt = answeredAt(resp)
 		}
 		for _, raw := range page {
 			if raw.IsPullRequest() {
@@ -117,7 +131,7 @@ func (r *Repo) ListOpenIssues() ([]Issue, error) {
 			issues = append(issues, toIssue(raw))
 		}
 		if resp.NextPage == 0 {
-			return issues, nil
+			return issues, readAt, nil
 		}
 		opts.ListOptions.Page = resp.NextPage
 	}
@@ -125,14 +139,29 @@ func (r *Repo) ListOpenIssues() ([]Issue, error) {
 
 // GetIssue returns one issue or pull request of the repository, open or closed.
 func (r *Repo) GetIssue(number int) (Issue, error) {
+	issue, _, err := r.getIssue(number)
+	return issue, err
+}
+
+// getIssue returns one issue or pull request of the repository, open or closed, and when GitHub answered with it.
+func (r *Repo) getIssue(number int) (Issue, time.Time, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.perRequest)
 	defer cancel()
 
-	raw, _, err := r.client.Issues.Get(ctx, r.owner, r.name, number)
+	raw, resp, err := r.client.Issues.Get(ctx, r.owner, r.name, number)
 	if err != nil {
-		return Issue{}, r.classifyCallError("get issue", "github issue get failed", err)
+		return Issue{}, time.Time{}, r.classifyCallError("get issue", "github issue get failed", err)
 	}
-	return toIssue(raw), nil
+	return toIssue(raw), answeredAt(resp), nil
+}
+
+// answeredAt returns the time GitHub dated resp with, or the zero time when resp carries no readable date.
+func answeredAt(resp *github.Response) time.Time {
+	at, err := http.ParseTime(resp.Header.Get("Date"))
+	if err != nil {
+		return time.Time{}
+	}
+	return at
 }
 
 // ListIssueComments returns every comment on the issue numbered number, oldest first.
@@ -180,7 +209,7 @@ func (r *Repo) ReadIssue(number int) (IssueRead, error) {
 	if err != nil {
 		return IssueRead{}, err
 	}
-	issue, err := r.GetIssue(number)
+	issue, readAt, err := r.getIssue(number)
 	if err != nil {
 		return IssueRead{}, err
 	}
@@ -188,7 +217,7 @@ func (r *Repo) ReadIssue(number int) (IssueRead, error) {
 	if err != nil {
 		return IssueRead{}, err
 	}
-	return IssueRead{Issue: issue, Comments: comments, Untrusted: r.untrusted(login, issue, comments)}, nil
+	return IssueRead{Issue: issue, Comments: comments, Untrusted: r.untrusted(login, issue, comments), ReadAt: readAt}, nil
 }
 
 // ReadOpenIssues reads every open issue with its comments fresh, pull requests excluded.
@@ -200,7 +229,7 @@ func (r *Repo) ReadOpenIssues() ([]IssueRead, error) {
 	if err != nil {
 		return nil, err
 	}
-	issues, err := r.ListOpenIssues()
+	issues, readAt, err := r.listOpenIssues()
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +241,7 @@ func (r *Repo) ReadOpenIssues() ([]IssueRead, error) {
 				return nil, fmt.Errorf("issue #%d: %w", issue.Number, err)
 			}
 		}
-		reads = append(reads, IssueRead{Issue: issue, Comments: comments, Untrusted: r.untrusted(login, issue, comments)})
+		reads = append(reads, IssueRead{Issue: issue, Comments: comments, Untrusted: r.untrusted(login, issue, comments), ReadAt: readAt})
 	}
 	return reads, nil
 }

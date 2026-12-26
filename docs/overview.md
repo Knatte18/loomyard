@@ -326,8 +326,8 @@ github.com/Knatte18/loomyard/
 ├── internal/hubboard/            a hub's board config: the `board` module's config with the layout and foreign-hub seams set, shared by the board and view CLIs
 ├── internal/boardengine/         the board domain kernel
 ├── internal/hubevents/           the hub's event record in Bolt: one JSON line per event, appended under the board's write lock and committed alone with digest.md, the rendered last day of important events, pruned by age, replayed by line id, and read by span; it owns the importance mark, and the web log beside the record, one line per web search or page fetch an agent asked for
-├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes, with each issue's trust verdict from its authors
-├── internal/intakeagent/         the intake agent, which takes the hub repository's open issues onto the board in its own window, and its record of the strand and the issues it works
+├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes, with each issue's trust verdict from its authors and when each of its texts was last edited
+├── internal/intakeagent/         the intake agent, which takes the hub repository's open issues onto the board in its own window, its record of the strand and the issues it works, and the record of the issues waiting for vetting
 ├── internal/triageagent/         the triage agent, which bundles a triage line's notes into tasks in its own window, its start, and the triage record its dobby concludes it from
 ├── internal/pullrequest/         the run's pull-request record and its GitHub calls, for PR-Review, Finalize and pair teardown
 ├── internal/reviewcli/           the review CLI command (`lym review <branch|pull request number>`, which files and releases a review task)
@@ -555,6 +555,9 @@ User-facing modules each get one `lym <module>` namespace:
   Once the operator has vetted it, the operator or the orch imports it as an ordinary note,
   with `"vetted_comments"` set to the number of comments the operator read.
   The import is refused when the issue now holds another number, so a comment added after the vetting is read first.
+  It is refused too when a text of the issue was edited since the issue was first named as waiting,
+  After such a refusal the operator's own import counts edits from it,
+  and an agent's does so only when it passes the refusal's time as `"reread_since"`.
   While the prime's `beam.autonomy` is on, the prime's dobby lists the open issues every `beam.intake_interval_min`
   and starts the agent when one was written wholly by trusted accounts; at every level it concludes the agent.
   A listing with more untrusted open issues than one intake takes, those already named included, is a flood:
@@ -3514,6 +3517,7 @@ Seeded files carry production's hash stamp.
 through `reedengine.NewOver`.
 `internal/testkit/ghrec` replays recorded GitHub answers below `pullrequest.Client`,
 through the go-github client its replay hands `pullrequest.NewWithClient`.
+`internal/testkit/issuerec` holds recorded GitHub answers to the read of an issue's edits.
 `internal/testkit/kdekit` answers `kwinplace`'s placement checks from a recorded KDE Plasma session.
 `internal/testkit/promptrec` holds recorded Claude Code transcript entries that tell where a prompt came from.
 `internal/testkit/ptykit` opens a pseudo-terminal, on Linux only, for a test whose subject must see a terminal.

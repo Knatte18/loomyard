@@ -341,7 +341,9 @@
 // Only the operator's or an orch's session may pass ImportRequest.VettedComments, and the import is then an ordinary one.
 // It is the number of comments the operator read, and an issue that now holds another number is refused,
 // so a comment added after the vetting never reaches the board unread.
-// An edit of the issue's body or of an existing comment goes unseen.
+// The caller names in ImportRequest.EditedSinceReading each text changed since the operator can have read it,
+// and any such text refuses the import too.
+// Both refusals wrap ErrVettingOutdated.
 // ImportResult reports an issue with a blank body and an issue naming paths under a worktree's `.lym` directory,
 // so the caller can flag them.
 //

@@ -26,13 +26,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // intakeGeometry is where the intake agent's files lie, in the prime's `.lym/beam/` directory.
 type intakeGeometry struct {
 	prime      *lymcwd.Location
 	recordPath string
-	reportDir  string
+	// waitingPath is the path of the record of the issues waiting for vetting.
+	waitingPath string
+	reportDir   string
 }
 
 // resolveIntakeGeometry returns where the intake agent's files lie under the prime of location's hub.
@@ -46,9 +49,10 @@ func resolveIntakeGeometry(location *lymcwd.Location) (intakeGeometry, error) {
 		return intakeGeometry{}, err
 	}
 	return intakeGeometry{
-		prime:      prime,
-		recordPath: recordPath,
-		reportDir:  hubgeom.IntakeReportDir(prime),
+		prime:       prime,
+		recordPath:  recordPath,
+		waitingPath: hubgeom.IntakeWaitingPath(prime),
+		reportDir:   hubgeom.IntakeReportDir(prime),
 	}, nil
 }
 
@@ -58,6 +62,8 @@ type intakeCaller struct {
 	strandName string
 	// recordPath is the intake record's path, set for an intake strand alone.
 	recordPath string
+	// waitingPath is the waiting record's path, set for an intake strand and for an import.
+	waitingPath string
 }
 
 // isIntakeStrand reports whether the caller is a session of the intake agent's role.
@@ -100,8 +106,9 @@ func (c intakeCaller) checkListed(number int) error {
 	return nil
 }
 
-// recordVerdicts writes one read's trust verdicts into the intake record.
-func (c intakeCaller) recordVerdicts(verdicts map[int]bool) error {
+// recordVerdicts writes the trust verdicts of one read, made at readAt, into the intake record.
+// It records each untrusted issue as named waiting then.
+func (c intakeCaller) recordVerdicts(verdicts map[int]bool, readAt time.Time) error {
 	err := intakeagent.RecordVerdicts(c.recordPath, c.strandName, verdicts)
 	switch {
 	case errors.Is(err, intakeagent.ErrNotNamed):
@@ -110,7 +117,34 @@ func (c intakeCaller) recordVerdicts(verdicts map[int]bool) error {
 		return fmt.Errorf("the read's trust verdicts were not written into the intake record, so no issue text is shown or written: %v; "+
 			"way forward: retry", err)
 	}
+	var untrusted []int
+	for number, isUntrusted := range verdicts {
+		if isUntrusted {
+			untrusted = append(untrusted, number)
+		}
+	}
+	return nameWaiting(c.waitingPath, untrusted, readAt)
+}
+
+// nameWaiting records in the waiting record at path that the issues numbered numbers wait for vetting as read at readAt.
+func nameWaiting(path string, numbers []int, readAt time.Time) error {
+	if len(numbers) == 0 {
+		return nil
+	}
+	if err := intakeagent.NameWaiting(path, numbers, readAt); err != nil {
+		return fmt.Errorf("the issues waiting for vetting were not recorded at %s, so a later edit of them could not be told: %v; way forward: %s",
+			path, err, waitingRecordWayForward(path, err))
+	}
 	return nil
+}
+
+// waitingRecordWayForward returns the step that clears err, a failure to read or write the waiting record at path.
+func waitingRecordWayForward(path string, err error) string {
+	if errors.Is(err, state.ErrDecode) {
+		return fmt.Sprintf("delete %s and retry, then have the operator read each waiting issue again, "+
+			"since no reading from before that retry counts", path)
+	}
+	return "retry"
 }
 
 // intakeStartPayload is the optional payload of `intake start`.
@@ -158,6 +192,8 @@ func readIntakeLeaveOut(args []string) (intakeLeaveOut, error) {
 // With more untrusted open issues than the flood threshold it starts no agent, trusted issues included.
 // Left-out issues count toward that threshold.
 // In a flood it prints the first untrusted issues and a summary of all of them.
+// It records as named waiting every untrusted open issue that leave.NamedWaiting does not hold.
+// Left-out issues are among them.
 // It never runs while another machine owns the prime, or while the intake record names a live strand.
 func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, places intakeGeometry, leave intakeLeaveOut) int {
 	if err := refuseOffPrimeOwner(places.prime); err != nil {
@@ -172,7 +208,8 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		return outputError(out, err.Error())
 	}
 	var issues []intakeagent.ListedIssue
-	var untrustedOpen []int
+	var untrustedOpen, newlyNamed []int
+	var readAt time.Time
 	trusted, waiting, leftOut := []int{}, []int{}, []leftOutIssue{}
 	for _, read := range reads {
 		number := read.Issue.Number
@@ -181,6 +218,10 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		}
 		if read.Untrusted {
 			untrustedOpen = append(untrustedOpen, number)
+			readAt = read.ReadAt
+			if !slices.Contains(leave.NamedWaiting, number) {
+				newlyNamed = append(newlyNamed, number)
+			}
 		}
 		if slices.Contains(leave.LeaveOut, number) || (read.Untrusted && slices.Contains(leave.NamedWaiting, number)) {
 			leftOut = append(leftOut, leftOutIssue{Number: number, Untrusted: read.Untrusted})
@@ -192,6 +233,9 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 		} else {
 			trusted = append(trusted, number)
 		}
+	}
+	if err := nameWaiting(places.waitingPath, newlyNamed, readAt); err != nil {
+		return outputError(out, err.Error())
 	}
 	if len(untrustedOpen) > intakeagent.FloodThreshold {
 		return output.Ok(out, map[string]any{

@@ -60,7 +60,7 @@ func newIntakeStrand(t *testing.T, issues ...int) (intakeCaller, string) {
 	if err != nil {
 		t.Fatalf("start the intake record: %v", err)
 	}
-	return intakeCaller{strandName: record.AgentName, recordPath: recordPath}, beamDir
+	return intakeCaller{strandName: record.AgentName, recordPath: recordPath, waitingPath: filepath.Join(beamDir, "intake-waiting.json")}, beamDir
 }
 
 // newStrandBoard returns a Board that writes as the intake strand of caller, judged against its record,

@@ -74,11 +74,18 @@
 //
 // Only the intake verbs need the hub's GitHub repository; every other verb works offline.
 // `intake import` prints the slug of the entry it wrote, which for a fold is the entry folded into.
+// It adds `empty_body` for an issue whose body is blank, and `local_paths` for one that names files under `.lym/`;
+// the entry's body carries an import note for each.
 // An outsider is any account other than the hub's token account and the logins `board.intake_trusted_logins` lists.
 // An outsider's issue waits until the payload's `vetted_comments` gives the number of comments the operator read.
 // Only the operator or an orch's session gives it.
 // A comment added after the vetting needs vetting again.
-// Edits to an issue body or to an existing comment are not seen.
+// So does an edit of the title, the body or a comment since the operator can have read them.
+// That time is when the issue was first named as waiting.
+// After an import refused for an edit, the operator's own import counts from that refusal,
+// and an agent session's does so only when its payload's `reread_since` gives the refusal's time.
+// An edit made after the naming but before the reading is refused too.
+// The times are GitHub's and lie in the prime, and with no time recorded every edit is refused.
 //
 // `intake start` starts the intake agent over every open issue that no entry records.
 // It never starts while another machine owns the prime, or while an intake strand is live.

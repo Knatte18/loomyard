@@ -159,6 +159,12 @@ func IntakeReportDir(prime *lymcwd.Location) string {
 	return filepath.Join(DobbyBeamDir(prime), lymdirs.IntakeReportDirName)
 }
 
+// IntakeWaitingPath returns the path of the record of the issues waiting for the operator's vetting.
+// It lies in the `.lym/beam/` directory of prime.
+func IntakeWaitingPath(prime *lymcwd.Location) string {
+	return filepath.Join(DobbyBeamDir(prime), lymdirs.IntakeWaitingName)
+}
+
 // PawlPaths returns the pawl paths of the beam whose pair is at beam.
 // They are the land request, dobby-stop, await, hand-off and drain markers.
 // They all lie directly in the `.lym/beam/` directory of the beam worktree, at its own anchor.

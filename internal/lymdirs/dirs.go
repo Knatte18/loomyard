@@ -203,6 +203,10 @@ const ReportMarkName = "report-mark.json"
 // It names the agent's strand and the issues it works, and stands only while the agent does.
 const IntakeRecordName = "intake.json"
 
+// IntakeWaitingName is the record of the issues waiting for vetting, in the prime's `.lym/beam/` directory.
+// It is a never-tracked cache, and a machine without it takes every edit of such an issue as unread.
+const IntakeWaitingName = "intake-waiting.json"
+
 // TriageRecordName is the triage agent's record in the `.lym/beam/` directory of the worktree whose dobby starts it.
 // It names the agent's strand and the notes it works, and stands only while the agent does.
 const TriageRecordName = "triage.json"

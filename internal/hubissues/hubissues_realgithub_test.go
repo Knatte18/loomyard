@@ -1,4 +1,5 @@
 // hubissues_realgithub_test.go reads pull requests of a public repository on real GitHub through Repo's issue calls.
+// It also reads the edits of one issue of the public repository cli/cli and compares them with the recording.
 // A change in how GitHub answers those reads fails it.
 // It needs the network.
 // A GitHub token in GH_TOKEN or GITHUB_TOKEN is used when set.
@@ -146,6 +147,18 @@ func TestRepo_ReadsRealGitHub(t *testing.T) {
 		}
 		if !slices.Equal(readNumbers, openNumbers) {
 			t.Errorf("ReadOpenIssues() issues = %v; want the listing's, %v", readNumbers, openNumbers)
+		}
+		if read.ReadAt.IsZero() {
+			t.Errorf("ReadIssue(%d).ReadAt is zero; want the date of GitHub's answer", realClosedPull)
+		}
+
+		edited, err := hubissues.Open("https://github.com/cli/cli.git")
+		if err != nil {
+			t.Fatalf("Open(cli/cli) error = %v", err)
+		}
+		edits, err := edited.IssueEdits(68)
+		if err != nil || !reflect.DeepEqual(edits, recordedEdits) {
+			t.Errorf("IssueEdits(68) of cli/cli = %+v, %v; want what the recording reads as, %+v", edits, err, recordedEdits)
 		}
 	})
 }

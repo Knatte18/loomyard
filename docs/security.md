@@ -22,8 +22,9 @@ Its agents are trusted to mean well and expected to make mistakes.
 
 **Text from strangers**
 
-- An issue that an account the hub does not trust wrote or commented on stays off the board until the operator has vetted it:
-  `internal/hubissues`, `internal/intakeagent`.
+- An issue that an account the hub does not trust wrote or commented on stays off the board until the operator has vetted it,
+  and a comment added or a text edited after the operator's reading needs a new vetting:
+  `internal/hubissues`, `internal/intakeagent`, `internal/boardcli/doc.go`.
 - A comment on a run's pull request reaches the review session sorted by its author:
   one by an account the hub does not trust comes as data, with the author named (`internal/loomcli/prcomments.go`),
   and a raw `gh` read of comments is refused there (`internal/shellguard/publish.go`).
@@ -111,7 +112,15 @@ of the risk from a Windows port proxy, the refused part is the key files without
   A comment is trusted by the account that posted it,
   so nothing in code tells a stranger's words quoted there from that account's own.
 - **Edits after vetting.**
-  A vetted issue is bound to its number of comments, so an edit of its text after the vetting goes unseen (`16a933a1f`).
+  An edit is judged against the time lym first named the issue as waiting.
+  After a refusal for an edit, the operator's own import, and an agent's that passes `reread_since`,
+  are judged against that refusal's time instead.
+  An operator who read the issue before the time judged against has not seen an edit made in between,
+  and it passes as vetted.
+  So does an edit when an orch passes `reread_since` with no new reading by the operator,
+  or when the operator runs an import at a terminal, with no new reading, after an agent's was refused for it.
+  A comment deleted and replaced by a new one keeps the number of comments,
+  and is seen only when GitHub's timeline of the issue lists the deletion.
 - **Secrets by name only.**
   The secret check reads file names, never content.
   A secret in a file of any other name is pushed, a run's records included, and a records repository may be public.

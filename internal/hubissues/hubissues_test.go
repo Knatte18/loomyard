@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/testkit/issuerec"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -392,6 +393,50 @@ func TestCommentAndClose_FailedCloseNamesPostedComment(t *testing.T) {
 	}
 }
 
+// recordedEdits is what the issue behind the recording of an edited issue reads as.
+var recordedEdits = []hubissues.Edit{
+	{Text: "the title", At: time.Date(2019, 11, 22, 19, 0, 0, 0, time.UTC)},
+	{Text: "the issue's own text", At: time.Date(2019, 11, 22, 19, 2, 0, 0, time.UTC)},
+	{Text: "the comment https://github.com/cli/cli/issues/68#issuecomment-557635957", At: time.Date(2019, 12, 3, 20, 57, 49, 0, time.UTC)},
+}
+
+func TestIssueEdits_NamesEachEditedTextWithItsTime(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name      string
+		recording []byte
+		want      []hubissues.Edit
+	}{
+		{"Edited", issuerec.Edited, recordedEdits},
+		{"Unedited", issuerec.Unedited, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			log := &captureLog{}
+			server := newIssueServer(t, http.StatusOK, string(tt.recording), log)
+
+			got, err := newRepo(t, server).IssueEdits(5)
+			if err != nil {
+				t.Fatalf("IssueEdits(5) error = %v; want nil", err)
+			}
+
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("IssueEdits(5) = %+v; want %+v", got, tt.want)
+			}
+			captured := log.all()
+			if len(captured) != 1 || captured[0].path != "/graphql" {
+				t.Fatalf("requests = %+v; want one to /graphql", captured)
+			}
+			wantVariables := map[string]any{"owner": repoOwner, "name": repoName, "number": 5.0, "after": nil}
+			if variables := captured[0].body["variables"]; !reflect.DeepEqual(variables, wantVariables) {
+				t.Errorf("variables = %v; want %v", variables, wantVariables)
+			}
+		})
+	}
+}
+
 // failingTransport fails every request with err, standing in for a transport that resolves no token.
 type failingTransport struct{ err error }
 
@@ -409,8 +454,9 @@ func TestCalls_TokenNotResolvable(t *testing.T) {
 	_, commentsErr := repo.ListIssueComments(1)
 	closeErr := repo.CommentAndClose(1, "c", true)
 	_, readErr := repo.ReadIssue(1)
+	_, editsErr := repo.IssueEdits(1)
 
-	for name, err := range map[string]error{"ListOpenIssues": listErr, "GetIssue": getErr, "ListIssueComments": commentsErr, "CommentAndClose": closeErr, "ReadIssue": readErr} {
+	for name, err := range map[string]error{"IssueEdits": editsErr, "ListOpenIssues": listErr, "GetIssue": getErr, "ListIssueComments": commentsErr, "CommentAndClose": closeErr, "ReadIssue": readErr} {
 		if !errors.Is(err, githubclient.ErrTokenUnresolvable) || !strings.Contains(err.Error(), "github token not resolvable") {
 			t.Errorf("%s() error = %v; want the token-not-resolvable error", name, err)
 		}

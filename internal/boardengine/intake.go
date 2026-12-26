@@ -4,6 +4,7 @@
 package boardengine
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -53,7 +54,13 @@ type ImportRequest struct {
 	// Only the operator's or an orch's session may set it.
 	// A count other than Issue's own refuses the import, since the operator then read another thread than the one written.
 	VettedComments *int
+	// EditedSinceReading names each text of Issue changed at a time the operator may already have read it.
+	// Any refuses an import with VettedComments, since the operator may have read another text than the one written.
+	EditedSinceReading []string
 }
+
+// ErrVettingOutdated is wrapped by the refusal of an import whose issue changed since the operator read it.
+var ErrVettingOutdated = errors.New("the vetting is outdated")
 
 // ImportResult reports what an import did.
 type ImportResult struct {
@@ -134,20 +141,35 @@ func (b *Board) ImportIssue(req ImportRequest) (ImportResult, error) {
 func WaitsForVetting(number int) error {
 	return fmt.Errorf("issue #%d holds text from an account that is neither the hub's own GitHub account nor one %s lists, "+
 		"so it stays open and off the board until the operator vets it; "+
-		"way forward: leave it open and report it `waiting`, and once the operator has vetted it, "+
+		"way forward: leave it open and report it `waiting`; a reading from before it was first named as waiting does not count, "+
+		"so the operator reads the issue as it now stands, and once the operator has vetted it, "+
 		"the operator or an orch runs `lym board intake import` with \"vetted_comments\" set to the number of comments the operator read", number, intakeTrustedLoginsName())
 }
 
-// vettingOutdated returns the error refusing an import of issue, whose comment count has changed since the operator vetted it.
-func vettingOutdated(issue InboxIssue, vetted int) error {
-	change, reread := "some were deleted since the vetting", "the issue again"
-	if added := issue.CommentCount - vetted; added > 0 {
-		change, reread = fmt.Sprintf("at least the newest %d came after the vetting", added), "the new comments"
+// vettingChanges describes how issue differs from what the operator vetted, or returns nil when the vetting holds.
+// vetted is the number of comments the operator read, and edited names the texts changed since.
+func vettingChanges(issue InboxIssue, vetted int, edited []string) []string {
+	var changes []string
+	if issue.CommentCount != vetted {
+		change := "some were deleted since the vetting"
+		if added := issue.CommentCount - vetted; added > 0 {
+			change = fmt.Sprintf("at least the newest %d came after the vetting", added)
+		}
+		changes = append(changes, fmt.Sprintf("it holds %d comments and the operator vetted it with %d, so %s", issue.CommentCount, vetted, change))
 	}
-	return fmt.Errorf("issue #%d holds %d comments and the operator vetted it with %d, so %s and nothing is written; "+
-		"way forward: the operator reads %s, and once the operator has vetted the issue as it now stands, "+
+	if len(edited) > 0 {
+		changes = append(changes, "changed since the operator can have read it: "+strings.Join(edited, ", "))
+	}
+	return changes
+}
+
+// vettingOutdated returns the error refusing an import of issue number.
+// changes says how the issue differs from what the operator vetted.
+func vettingOutdated(number int, changes []string) error {
+	return fmt.Errorf("%w for issue #%d, and nothing is written: %s; "+
+		"way forward: the operator reads the issue again, and once the operator has vetted it as it now stands, "+
 		"the operator or an orch runs the import again with \"vetted_comments\" set to the number of comments the operator then read",
-		issue.Number, issue.CommentCount, vetted, change, reread)
+		ErrVettingOutdated, number, strings.Join(changes, "; "))
 }
 
 // importIssue applies req to the store and returns the import's result.
@@ -165,8 +187,10 @@ func (s *Store) importIssue(req ImportRequest) (ImportResult, error) {
 	if req.Untrusted && req.VettedComments == nil {
 		return ImportResult{}, WaitsForVetting(issue.Number)
 	}
-	if req.VettedComments != nil && *req.VettedComments != issue.CommentCount {
-		return ImportResult{}, vettingOutdated(issue, *req.VettedComments)
+	if req.VettedComments != nil {
+		if changes := vettingChanges(issue, *req.VettedComments, req.EditedSinceReading); len(changes) > 0 {
+			return ImportResult{}, vettingOutdated(issue.Number, changes)
+		}
 	}
 
 	var res ImportResult

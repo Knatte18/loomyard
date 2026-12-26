@@ -19,7 +19,8 @@
 
 ## For the orch
 
-- Tell the operator the number of each issue that waits for the vetting, and that it waits.
+- Tell the operator the number of each issue that waits for the vetting, that it waits,
+  and that a reading from before you told them does not count.
   When a report gives a count with the first numbers, tell the operator the count and the numbers it names,
   and that the rest stand open on GitHub among the issues an account the hub does not trust wrote to.
 - Ask the operator to give, with the vetting, the number of comments the issue held when they read it.
@@ -29,8 +30,12 @@
   import it with `lym board intake import '{"issue":<n>,"slug":"<slug>","vetted_comments":<comments>}'`,
   its `labels` naming one type label when the issue carries none.
   It is then an ordinary note, which triage covers.
-- A refusal saying the issue now holds another number of comments goes to the operator, who reads the issue again:
-  import it again only with the number the operator then gives.
+- A refusal saying the vetting is outdated goes to the operator with the changes it names, and the operator reads the issue again:
+  import it again only once the operator has done so, with the number the operator then gives.
+  A refusal for an edit prints a `reread_since` value, and the same import stays refused without it.
+  Add it to the payload only once the operator has read the issue again after you told them of that refusal:
+  passed on your own, it lets unread text through as vetted.
+  An edit from between the first naming of the issue and the reading is refused too, since lym cannot tell it from a later one.
 - When the operator says the account is their own, its login belongs in `board.intake_trusted_logins`,
   and intake then takes its issues with no vetting.
   A run's PR-Review session then also acts on that login's pull request comments.
