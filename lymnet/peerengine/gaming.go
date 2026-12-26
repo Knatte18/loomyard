@@ -23,6 +23,9 @@ const (
 	programSuffix = ".exe"
 )
 
+// OnlineCPUsFile is the file in which Linux lists the CPUs it runs on, as in `0-31`.
+const OnlineCPUsFile = "/sys/devices/system/cpu/online"
+
 // drivePathPattern matches a full Windows path on a drive, with no backslash at its end.
 var drivePathPattern = regexp.MustCompile(`^[A-Za-z]:(\\[^\\]+)*$`)
 
@@ -75,7 +78,7 @@ func SetGaming(dirs Dirs, change GamingChange, farmUser bool) (Record, PolicyWri
 		}
 		if change.CPUs != nil {
 			text := strings.TrimSpace(*change.CPUs)
-			if _, err := parseCPUs(text); err != nil {
+			if _, err := ParseCPUs(text); err != nil {
 				return err
 			}
 			record.Gaming.CPUs = text
@@ -116,7 +119,7 @@ func ReportGaming(dirs Dirs, program string, now time.Time, farmUser bool) (Gami
 	if len(watch.Programs) == 0 {
 		return watch, nil
 	}
-	cpus, err := parseCPUs(settings.CPUs)
+	cpus, err := ParseCPUs(settings.CPUs)
 	if err != nil {
 		return GamingWatch{}, err
 	}
@@ -154,9 +157,9 @@ func gamingPrograms(entries []string) ([]string, error) {
 	return programs, nil
 }
 
-// parseCPUs returns the CPU numbers text names, sorted and each once; an empty text names none.
+// ParseCPUs returns the CPU numbers text names, sorted and each once; an empty text names none.
 // Text is a comma-separated list of numbers and ranges, as in `0-7,16`.
-func parseCPUs(text string) ([]int, error) {
+func ParseCPUs(text string) ([]int, error) {
 	if text == "" {
 		return nil, nil
 	}
@@ -169,7 +172,7 @@ func parseCPUs(text string) ([]int, error) {
 		from, fromErr := strconv.Atoi(first)
 		to, toErr := strconv.Atoi(last)
 		if fromErr != nil || toErr != nil || from < 0 || from > to || to > highestCPU {
-			return nil, fmt.Errorf("%q names no CPUs; way forward: list numbers and ranges of Windows' CPUs, counted from 0, as in 0-7,16", text)
+			return nil, fmt.Errorf("%q names no CPUs; way forward: list numbers and ranges of CPUs, counted from 0, as in 0-7,16", text)
 		}
 		for cpu := from; cpu <= to; cpu++ {
 			cpus = append(cpus, cpu)

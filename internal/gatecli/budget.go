@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testcost"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // packageTime is one Go test package's measured time in a tier run.
@@ -93,6 +94,9 @@ func (p budgetPolicy) overBudget(times map[string]packageTime) []string {
 type measurement struct {
 	times map[string]packageTime
 	host  string
+	// farm is set for a run on a farm, and farmCPUs are the CPUs that farm named for it.
+	farm     bool
+	farmCPUs farmwire.CPUs
 	// void says why the run judged no package's time, such as a kill; empty when it judged them.
 	void string
 	// farmUnconfirmed is set on a void re-run of a farm run that neither the farm nor this machine could run.
@@ -374,7 +378,9 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 			result.prebuiltLost = again.prebuiltLost
 		}
 	}
-	measured := measurement{times: again.packageTimes, host: e.hostOf(again.record)}
+	measured := measurement{
+		times: again.packageTimes, host: e.hostOf(again.record), farm: again.record.Host != "", farmCPUs: again.record.FarmCPUs,
+	}
 	if again.record.Host == "" {
 		measured.hostBusy = max(busyBefore, e.hostBusyShare())
 	}

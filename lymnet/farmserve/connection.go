@@ -582,6 +582,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 // is released and answered with the refusal.
 // A grant comes with a new run directory, the dependencies of the request that the peer's cache of its language lacks,
 // and the trees the farm holds for the hub.
+// It also names the CPUs the farm's runs may use now.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.served.opts.Machine
 	if answer.Granted {
@@ -611,6 +612,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		} else {
 			answer.Trees = c.served.trees.joinLease()
+			answer.CPUs = c.served.opts.CPUs()
 		}
 		dir = created
 	}
@@ -684,6 +686,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		stores:       run.dir.peer.stores,
 		freeMB:       c.served.sched.freeMB,
 		after:        c.served.opts.After,
+		cpus:         c.served.opts.CPUs,
 		trees:        c.served.trees,
 		builds:       c.served.builds,
 		release:      func(emptied bool) { c.endRun(runID, run, emptied) },

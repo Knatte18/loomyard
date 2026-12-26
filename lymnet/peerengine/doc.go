@@ -130,6 +130,9 @@
 // It announces the SSH port on the local network for as long too.
 // As long as the window is open it also keeps gaming mode, through the farm mode GamingMode:
 // it looks for the listed programs every few seconds, and sets the preferred CPUs on the process that runs WSL.
+// It then holds the farm user's processes to as many CPUs in Linux, which cannot see that preference.
+// Setting that hold, and lifting it, is the one step the host runs as root in the distribution on its own.
+// It also lifts it when it first reads gaming mode's settings, since an earlier run may have left one.
 // Turning it off shuts WSL down.
 // For a farm it also creates the farm user and its directories, and installs no package.
 // Where the operator set no memory for WSL, it raises that to the Windows host's memory less a reserve for Windows.

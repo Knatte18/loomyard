@@ -134,7 +134,7 @@ type FarmConfig struct {
 	// The farm gets this machine's toolchain of each, and a run gets the dependencies the worktree names in each.
 	Toolchains []string `yaml:"toolchains"`
 	// TierParallel holds each farm's parallel for each tier it names: farm machine name to tier name to count.
-	// A tier with no entry for the farm a run goes to runs there with that farm machine's thread count.
+	// A tier with no entry for the farm a run goes to runs there with the number of CPUs that farm names with the lease.
 	TierParallel map[string]map[string]int `yaml:"tier_parallel"`
 }
 

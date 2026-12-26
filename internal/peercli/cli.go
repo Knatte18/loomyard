@@ -314,7 +314,7 @@ running. Each flag sets one value and leaves the others. --program names a
 program by its file name, or a folder for every program under it; the flags of
 one call replace the list, and --program "" empties it, which turns gaming mode
 off. --cpus are the CPUs, as Windows numbers them, the farm prefers while a listed program
-runs, and "" means every CPU. --slots is the most run slots it offers meanwhile,
+runs, and "" means every CPU. Linux is held to as many. --slots is the most run slots it offers meanwhile,
 and 0 changes nothing. Runs that hold a slot finish.
 A --cpus list naming a CPU the machine lacks is not applied, and the farm's
 script writes the cause to %ProgramData%\lymfarm\farm.log on Windows.

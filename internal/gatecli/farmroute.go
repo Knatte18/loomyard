@@ -311,6 +311,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // runFarm runs run on the farm under lease, which it releases, and returns how the run ended.
 // wait is when the wait for the lease started.
 // machine names the farm machine, and threads is its thread count, 0 when unknown.
+// The CPUs the lease names stand in place of threads.
 // throttled says the farm machine was throttled as the lease was granted.
 // The farm runs the tier with the farm's parallel, or the throttle's, and a rerun here with this machine's.
 // A runEnd with fallback set says nothing ran, and the lease is already released.
@@ -335,6 +336,7 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // A row this machine keeps off and a call pinned to the farm have no such re-run.
 // Their budget is left unconfirmed instead.
 func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int, throttled bool, after *farmRerun) runEnd {
+	threads = farmThreads(lease.Answer(), threads)
 	beside := e.besideFarm(run, lease.Answer().Machine)
 	// The lease's release is deferred after this, so it never waits for the local run's end.
 	defer beside.stop()

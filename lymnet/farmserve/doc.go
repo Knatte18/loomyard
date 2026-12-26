@@ -325,6 +325,10 @@
 // A grant names the dependencies of the request that the dependency cache of each one's language lacks:
 // the request's language, or the language a dependency names of its own.
 // It also names the trees the hub's tree store holds whole, the newest of them first.
+// It also names how many CPUs the server's processes may use then, and how many the machine runs on.
+// The server's runs share its cgroup, so a limit set on that holds them alike.
+// A limit that the Windows host of a WSL distribution sets shows in neither count.
+// So the grant also says whether the farm runs in such a distribution.
 // A Go module needed whole is lacking without its go.mod or its zip in the module cache's download directory;
 // any other is lacking without its go.mod.
 // A NuGet package lacks its `.nupkg.metadata` file in the global packages folder.
@@ -468,10 +472,12 @@
 // Such a file is one cgo generates or an object of the Go build cache.
 // The entries that lead to the damaged object are then dropped, or every entry when the message does not name the object,
 // so the next run builds it anew.
+// A result names the CPUs the run had, read before and after it, the fewer of the two.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
 // A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.
 // That ends every process in the namespace, whatever group or environment it has.
+// A runner is overdue once it has outlived its commands' timeout, twice the request's grace and a time to start in.
 // The run directory is emptied only once the runner has ended and its namespace is empty.
 // The lease then keeps its slots and directory, and a further run request of it runs there as a follow-up run.
 // The caller's cancel of the lease, or the end of its connection, removes the directory and releases the slots.

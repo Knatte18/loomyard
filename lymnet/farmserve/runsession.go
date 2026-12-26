@@ -31,6 +31,10 @@ const RunnerMode = "run"
 // CommandsMode is the farm mode word that starts the process that runs a run's commands.
 const CommandsMode = "commands"
 
+// runnerStartAllowance is how long a runner may take to start and ready its run directory before its commands start.
+// The commands' timeout counts from their own start, so a runner slow to start still gives its result.
+const runnerStartAllowance = 30 * time.Second
+
 // junitFileName is the name of a run's JUnit results file in the run's temporary directory.
 const junitFileName = "junit.xml"
 
@@ -155,6 +159,8 @@ type runSession struct {
 	freeMB func() (int64, error)
 	// after waits as time.After does between two readings of the free space.
 	after func(time.Duration) <-chan time.Time
+	// cpus reads which CPUs the run may use now.
+	cpus func() farmwire.CPUs
 	// overdueAfter waits for the runner to be overdue; nil means time.After.
 	overdueAfter func(time.Duration) <-chan time.Time
 	// unpack writes the stream of a whole tree into dir; nil means the tar unpack.
@@ -357,6 +363,8 @@ func (s *runSession) layOutFromStore(request farmwire.RunRequest, tree io.Reader
 
 // runCommands runs request in a runner and returns the runner's result, with every process of the run ended.
 // What the run left or found damaged in its peer's caches is dropped, and the result names the damaged file it found.
+// The result also names the CPUs the run had: of those read before and after it, the reading with the fewest allowed.
+// A reading that failed never stands in for one that did not.
 // It reports false when ctx ended or the runner gave no result.
 func (s *runSession) runCommands(ctx context.Context, request farmwire.RunRequest) (farmwire.RunResult, bool) {
 	resultReader, resultWriter, err := os.Pipe()
@@ -366,7 +374,7 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	}
 	defer resultReader.Close()
 
-	started := time.Now()
+	started, cpus := time.Now(), s.cpus()
 	watcher := newCacheFaultWatcher(s.output, cacheMenders())
 	cmd, stdin, err := s.startRunner(request, watcher, resultWriter)
 	resultWriter.Close()
@@ -397,14 +405,18 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	go func() { lowSpace <- watchFreeSpace(stopSampling, s.freeMB, s.after) }()
 
 	grace := time.Duration(request.GraceSeconds) * time.Second
-	waitErr := s.awaitRunner(ctx, cmd, exited, time.Duration(request.TimeoutSeconds)*time.Second+2*grace)
+	allowance := runnerStartAllowance + time.Duration(request.TimeoutSeconds)*time.Second + 2*grace
+	waitErr := s.awaitRunner(ctx, cmd, exited, allowance)
 	data := <-encoded
 	close(stopSampling)
 	low := <-lowSpace
+	if ended := s.cpus(); ended.Allowed > 0 && (cpus.Allowed == 0 || ended.Allowed < cpus.Allowed) {
+		cpus = ended
+	}
 
 	var result farmwire.RunResult
 	resultErr := json.Unmarshal(data, &result)
-	result.LowFreeSpace = low
+	result.LowFreeSpace, result.CPUs = low, cpus
 	// A run cut off from its caller or its result leaves its peer's caches as damaged as any other.
 	result.CacheFault = s.mendCaches(result, watcher, started)
 	if ctx.Err() != nil {

@@ -39,7 +39,8 @@ It does so on an `auto` call as on a `farm` one.
 ### A WSL farm
 
 In a WSL distribution the farm server runs as the unprivileged farm user `lymfarm`,
-and nothing of the farm runs as root after the setup.
+and nothing of the farm runs as root after the setup,
+but for the one command that holds the farm user to fewer CPUs, see Gaming mode on a WSL farm below.
 Root there can mount any Windows drive and so reaches the Windows host's files.
 The operator runs two root steps on the farm machine:
 the Windows script `lym-farm-setup.cmd`, from Windows,
@@ -128,7 +129,8 @@ While the farm is off, the shortcut turns it on:
 - for as long as that window is open it also announces the farm on the local network and listens there for WSL,
   see Finding machines on the local network below.
 
-It runs nothing inside the distribution as root.
+It runs nothing inside the distribution as root, except that it sets the CPUs of the farm user's processes so:
+for gaming mode, and to give them all back when the window's script first reads gaming mode's settings.
 Its own window closes once every step succeeded, and otherwise stays and shows the failed step.
 When the SSH port could not be set, the farm window does not open: mend the cause shown and double-click the shortcut again.
 When the discovery port could not be set, as while `tailscale` is not connected, the farm window opens all the same,
@@ -169,7 +171,16 @@ The farm window names the program that has gaming mode on.
 When the script stops without a word, the farm's slots come back after three minutes.
 
 The CPUs are a preference on the Windows process `vmmemWSL`, so they hold for every WSL distribution of the machine.
-Another tool with a CPU rule on `vmmemWSL`, such as Process Lasso, overrides them.
+Linux does not see that preference and still counts every CPU,
+so the script also holds the farm user's processes to as many CPUs in Linux:
+it sets `AllowedCPUs` of that user's systemd slice, as root, until the distribution stops,
+and lifts it when gaming mode ends.
+A script that starts also lifts a hold that a stopped one left,
+and so replaces an `AllowedCPUs` limit set on that slice by hand.
+Without that hold, tests spread over more CPUs than the farm gets and cost several times the CPU seconds.
+When setting it fails, the script writes the cause to `farm.log` and tries again each minute.
+Another tool with a CPU rule on `vmmemWSL`, such as Process Lasso, overrides the preference,
+and nothing in Linux follows such a rule.
 
 ### The farm machine's peer service keeps the server
 
@@ -1111,10 +1122,11 @@ and the farm takes the hub's runs again once a signed release has reached it.
 ## Parallel settings on the farm
 
 A tier run on the farm is sized by the farm machine, not by the caller's tier settings.
-The farm names its hardware thread count when it connects,
+The farm names how many CPUs its runs may use with each lease,
+fewer than the machine has while gaming mode holds it to some of them,
 and a run on it renders the tier's `{parallel}` with that count.
 It also replaces a `GOMAXPROCS` the tier's env sets with that count;
-a tier that sets none keeps Go's default, the farm's thread count.
+a tier that sets none keeps Go's default on the farm.
 
 `gate.farm.tier_parallel` sets another count for a tier on one farm, under the farm machine's name,
 and it takes a machine override.

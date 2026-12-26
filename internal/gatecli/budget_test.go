@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // budgetTestEvent renders one test-level `go test -json` event line of test in pkg, without its newline.
@@ -118,7 +119,24 @@ func TestBudgetJudgment(t *testing.T) {
 		commit string
 		// later is how long after the other seeds the measurement landed; every seed is measured at the same time.
 		later time.Duration
+		// cpus are the CPUs a farm named for the measuring run.
+		cpus farmwire.CPUs
 	}
+	// Septim is a farm of 32 CPUs, in WSL or on Linux alone, and in the last case held to half of them.
+	inWSL, native, held := farmwire.CPUs{Allowed: 32, Online: 32, InWSL: true}, farmwire.CPUs{Allowed: 32, Online: 32},
+		farmwire.CPUs{Allowed: 16, Online: 32, InWSL: true}
+	// septimA is package a's baseline on septim, measured with cpus.
+	septimA := func(cpus farmwire.CPUs) []costSeed {
+		return []costSeed{{host: "septim", pkg: pkgA, gitCalls: 30, cpu: 6, cpus: cpus}}
+	}
+	// rerunOnSeptim returns a re-run on septim with cpus whose output is lines.
+	rerunOnSeptim := func(cpus farmwire.CPUs, lines []string) func(*testing.T) (tierResult, string) {
+		return func(t *testing.T) (tierResult, string) {
+			return tierResult{record: gateslot.RunRecord{Host: "septim", FarmCPUs: cpus}, packageTimes: measuredTimes(t, lines...)}, ""
+		}
+	}
+	// septimCPU is the rise of package a's CPU time on septim to 20 seconds.
+	septimCPU := gateslot.CostRise{Measure: "CPU seconds", Baseline: 6, Measured: 20, Allowed: 10}
 	seedsA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4}, {host: "septim", pkg: pkgA, gitCalls: 30, cpu: 6}}
 	// climbedA is package a's baseline set at one landing on neve.
 	// A later landing there cost more, and a still later one ran on septim.
@@ -152,6 +170,8 @@ func TestBudgetJudgment(t *testing.T) {
 		wantLost bool
 		// firstHost is the machine the tier run ran on, empty for this machine.
 		firstHost string
+		// firstCPUs are the CPUs the farm firstHost named for the tier run.
+		firstCPUs farmwire.CPUs
 		// seeds are the measurements the cost baseline record holds before the run.
 		seeds []costSeed
 		// toolSkips are the tier run's skips for a missing program.
@@ -426,6 +446,52 @@ func TestBudgetJudgment(t *testing.T) {
 			wantUnconfirmed: true,
 		},
 		{
+			name:  "a CPU rise alone on a WSL farm, whose Windows host may hold it unseen, passes with a notice and no re-run",
+			first: costed(pkgA, 30, 20), firstHost: "septim", firstCPUs: inWSL, seeds: septimA(inWSL),
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 20)}},
+			wantCostNotices:  []gateslot.CostOverrun{{Package: pkgA, Host: "septim", Rises: []gateslot.CostRise{septimCPU}}},
+		},
+		{
+			name:  "a CPU rise alone against a baseline that names no CPUs passes with a notice",
+			first: costed(pkgA, 30, 20), firstHost: "septim", firstCPUs: native, seeds: septimA(farmwire.CPUs{}),
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 20)}},
+			wantCostNotices:  []gateslot.CostOverrun{{Package: pkgA, Host: "septim", Rises: []gateslot.CostRise{septimCPU}}},
+		},
+		{
+			name:  "a CPU rise beside a rise of the git calls fails on a WSL farm",
+			first: costed(pkgA, 40, 20), firstHost: "septim", firstCPUs: inWSL, seeds: septimA(inWSL),
+			rerun: rerunOnSeptim(inWSL, costed(pkgA, 40, 20)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 20)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "septim", Repeated: true, Rises: []gateslot.CostRise{
+				{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}, septimCPU,
+			}}},
+			wantExit: 1, wantBudgetOnly: true,
+		},
+		{
+			name:  "a CPU rise on a WSL farm passes with a notice once the re-run clears the git calls beside it",
+			first: costed(pkgA, 40, 20), firstHost: "septim", firstCPUs: inWSL, seeds: septimA(inWSL),
+			rerun: rerunOnSeptim(inWSL, costed(pkgA, 30, 20)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 20)}},
+			wantCostNotices:  []gateslot.CostOverrun{{Package: pkgA, Host: "septim", Rises: []gateslot.CostRise{septimCPU}}},
+		},
+		{
+			name:  "a CPU rise alone fails on a farm that had the CPUs of its baseline and sees every limit",
+			first: costed(pkgA, 30, 20), firstHost: "septim", firstCPUs: native, seeds: septimA(native),
+			rerun: rerunOnSeptim(native, costed(pkgA, 30, 20)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 20)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "septim", Repeated: true, Rises: []gateslot.CostRise{septimCPU}}},
+			wantExit:         1, wantBudgetOnly: true,
+		},
+		{
+			name:  "a finalize run on a farm held to fewer CPUs has no CPU time judged and lowers the counts alone",
+			gate:  gateslot.FinalizeGateKey,
+			first: costed(pkgA, 20, 20), firstHost: "septim", firstCPUs: held, seeds: septimA(inWSL),
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 20)}},
+			wantBaselineA: &gateslot.TierBaseline{
+				Counts: testcost.Counts{Processes: 40, GitCalls: 20}, CPUSeconds: map[string]float64{"septim": 6}, CPUCounts: map[string]int{"septim": 32},
+			},
+		},
+		{
 			name: "a finalize run with a test skipped for a missing program moves no baseline of its package",
 			gate: gateslot.FinalizeGateKey, first: costed(pkgA, 20, 3), seeds: seedsA, toolSkips: []toolSkip{{pkg: pkgA, test: "TestGit"}},
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
@@ -449,7 +515,7 @@ func TestBudgetJudgment(t *testing.T) {
 			for _, seed := range tt.seeds {
 				path := gateslot.BaselinesPath(gateDir)
 				costs := map[string]testcost.Cost{seed.pkg: costOf(seed.gitCalls, seed.cpu)}
-				if err := gateslot.KeepMeasurement(path, "seed", []gateslot.Measurement{{Tier: seed.tier, Host: seed.host, Costs: costs}}, now); err != nil {
+				if err := gateslot.KeepMeasurement(path, "seed", []gateslot.Measurement{{Tier: seed.tier, Host: seed.host, CPUs: seed.cpus, Costs: costs}}, now); err != nil {
 					t.Fatal(err)
 				}
 				if err := gateslot.SettleMeasurement(path, "seed", seed.commit, nil, now.Add(seed.later)); err != nil {
@@ -475,7 +541,10 @@ func TestBudgetJudgment(t *testing.T) {
 				return tt.rerun(t)
 			}
 
-			first := tierResult{record: gateslot.RunRecord{ExitCode: tt.firstExit, Host: tt.firstHost}, packageTimes: measuredTimes(t, tt.first...), toolSkips: tt.toolSkips}
+			first := tierResult{
+				record:       gateslot.RunRecord{ExitCode: tt.firstExit, Host: tt.firstHost, FarmCPUs: tt.firstCPUs},
+				packageTimes: measuredTimes(t, tt.first...), toolSkips: tt.toolSkips,
+			}
 			got := e.checkBudget(run, first, rerunner)
 			// What the passing call keeps becomes the baseline once its work lands.
 			e.keepMeasurements(got.record.ExitCode)

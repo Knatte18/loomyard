@@ -191,8 +191,9 @@ func TestDecodePairing(t *testing.T) {
 				"run_id", "slots", "priority", "expected_seconds", "worktree", "tier", "language", "dependencies", "peer,omitempty",
 			}},
 			{farmwire.LeaseAnswer{}, []string{
-				"run_id", "granted", "slots", "machine", "tree", "refusal", "missing_dependencies", "trees",
+				"run_id", "granted", "slots", "machine", "tree", "refusal", "missing_dependencies", "trees", "cpus,omitzero",
 			}},
+			{farmwire.CPUs{}, []string{"allowed", "online", "in_wsl,omitempty"}},
 			{farmwire.TierCommand{}, []string{"line", "dir", "env,omitempty"}},
 			{farmwire.RunRequest{}, []string{
 				"tier", "commands", "env", "busy_quit_seconds", "memory_quit_bytes", "sample_period_ns", "watching",
@@ -206,7 +207,7 @@ func TestDecodePairing(t *testing.T) {
 				"started", "exit_code", "guard_kills", "process_cap", "memory_cap", "timed_out", "stray_files",
 				"low_free_space", "cache_fault,omitempty", "refusal", "unpack_seconds", "prebuild_seconds", "command_seconds", "build_reused,omitempty",
 				"crash_reports,omitempty", "extra_toolchains,omitempty", "written,omitempty", "written_unnamed,omitempty",
-				"written_uncarried,omitempty", "written_unknown,omitempty",
+				"written_uncarried,omitempty", "written_unknown,omitempty", "cpus,omitzero",
 			}},
 			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
 			{farmwire.QueueReport{}, []string{

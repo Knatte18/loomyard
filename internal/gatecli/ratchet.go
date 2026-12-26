@@ -16,11 +16,55 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/testcost"
+	"github.com/Knatte18/lymnet/farmwire"
 )
+
+// costHost is the machine a run measured its costs on.
+type costHost struct {
+	name string
+	// farm is set for a farm, and cpus are the CPUs it named for the run.
+	farm bool
+	cpus farmwire.CPUs
+}
+
+// cpuBasis says what a CPU time measured on a machine can be judged on.
+type cpuBasis int
+
+const (
+	// cpuUnjudged is a CPU time with no baseline to compare with.
+	cpuUnjudged cpuBasis = iota
+	// cpuBesideCount is one whose rise counts only beside a count's.
+	// The machine may have had another number of CPUs than at its baseline.
+	cpuBesideCount
+	// cpuAlone is one judged against its baseline by itself.
+	cpuAlone
+)
+
+// cpuBasis returns what a CPU time measured on h can be judged on against baseline.
+func (h costHost) cpuBasis(baseline gateslot.TierBaseline) cpuBasis {
+	if _, found := baseline.CPUSeconds[h.name]; !found || h.cpus.Held() {
+		return cpuUnjudged
+	}
+	if !h.farm {
+		return cpuAlone
+	}
+	before, now := baseline.CPUCounts[h.name], h.cpus.Allowed
+	switch {
+	case before == 0 || now == 0:
+		return cpuBesideCount
+	case before != now:
+		return cpuUnjudged
+	case h.cpus.InWSL:
+		return cpuBesideCount
+	}
+	return cpuAlone
+}
 
 // costCount is one count of a package's cost that the ratchet judges.
 type costCount struct {
 	name string
+	// timed says the count grows with the time the tests take, so a machine short of CPUs raises it as it does CPU time.
+	timed bool
 	// floor returns the least rise over base that counts, whatever the margin allows,
 	// so a count's noise never fails a call.
 	floor func(base float64) float64
@@ -43,8 +87,15 @@ var costCounts = []costCount{
 		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.GitCalls }},
 	{name: "tmux servers", floor: fixedFloor(1), of: func(c testcost.Counts) float64 { return float64(c.TmuxServers) },
 		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.TmuxServers }},
-	{name: "sleep seconds", floor: gateslot.SleepSlack, of: func(c testcost.Counts) float64 { return c.SleepSeconds },
+	{name: "sleep seconds", timed: true, floor: gateslot.SleepSlack, of: func(c testcost.Counts) float64 { return c.SleepSeconds },
 		source: func(s gateslot.CountsSource) *gateslot.FigureSource { return s.SleepSeconds }},
+}
+
+// countRose reports whether rises hold one of a count that does not grow with the time the tests take.
+func countRose(rises []gateslot.CostRise) bool {
+	return slices.ContainsFunc(rises, func(rise gateslot.CostRise) bool {
+		return slices.ContainsFunc(costCounts, func(count costCount) bool { return !count.timed && count.name == rise.Measure })
+	})
 }
 
 // ratchetPolicy is a call's cost ratchet.
@@ -119,9 +170,9 @@ func (p ratchetPolicy) baselineOf(baselines gateslot.PackageBaselines, pkg strin
 // A count is past its baseline when it exceeds the baseline by more than both the margin's share and its floor.
 // The CPU time is judged only against the baseline of the same host, and only while cpuFactor is set;
 // it is past it when it exceeds the baseline times the factor plus a fixed slack of CPU seconds.
-// The list comes sorted by package.
-func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, host string, times map[string]packageTime) []gateslot.CostOverrun {
-	var overruns []gateslot.CostOverrun
+// Where it counts only beside a count's rise and no count rose, it is no overrun and is returned in lone instead.
+// Both lists come sorted by package.
+func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, host costHost, times map[string]packageTime) (overruns, lone []gateslot.CostOverrun) {
 	for _, pkg := range slices.Sorted(maps.Keys(times)) {
 		measured := times[pkg]
 		if !measured.measured || measured.failed || !measured.costed {
@@ -138,23 +189,30 @@ func (p ratchetPolicy) overruns(baselines gateslot.PackageBaselines, tier int, h
 				rises = append(rises, gateslot.CostRise{Measure: count.name, Baseline: base, Measured: got, Allowed: allowed})
 			}
 		}
-		if base, found := baseline.CPUSeconds[host]; found && p.cpuFactor > 0 {
-			got := measured.cost.CPUSeconds()
+		if basis := host.cpuBasis(baseline); basis != cpuUnjudged && p.cpuFactor > 0 {
+			base, got := baseline.CPUSeconds[host.name], measured.cost.CPUSeconds()
 			if allowed := base*p.cpuFactor + gateslot.CPUSlackSeconds; got > allowed {
-				rises = append(rises, gateslot.CostRise{Measure: gateslot.CPUMeasure, Baseline: base, Measured: got, Allowed: allowed})
+				rise := gateslot.CostRise{Measure: gateslot.CPUMeasure, Baseline: base, Measured: got, Allowed: allowed}
+				if basis == cpuAlone || countRose(rises) {
+					rises = append(rises, rise)
+				} else {
+					lone = append(lone, gateslot.CostOverrun{Package: pkg, Host: host.name, Rises: []gateslot.CostRise{rise}})
+				}
 			}
 		}
 		if len(rises) > 0 {
-			overruns = append(overruns, gateslot.CostOverrun{Package: pkg, Host: host, Rises: rises})
+			overruns = append(overruns, gateslot.CostOverrun{Package: pkg, Host: host.name, Rises: rises})
 		}
 	}
-	return overruns
+	return overruns, lone
 }
 
 // costJudgment is what the ratchet read of one tier run before any re-run of it.
 type costJudgment struct {
-	host     string
+	host     costHost
 	overruns []gateslot.CostOverrun
+	// loneCPU are the CPU rises beside no count's rise, on a farm that cannot tell whether it had its baseline's CPUs.
+	loneCPU []gateslot.CostOverrun
 	// touched holds the packages of overruns that the change under test touches.
 	touched map[string]bool
 }
@@ -165,41 +223,43 @@ func (e *execution) judgeCosts(run tierRun, result tierResult) costJudgment {
 	if !e.ratchet.on || run.guardStep {
 		return costJudgment{}
 	}
-	judged := costJudgment{host: e.hostOf(result.record)}
-	judged.overruns = e.ratchet.overruns(e.costBaselines(), run.number, judged.host, result.packageTimes)
+	judged := costJudgment{host: costHost{name: e.hostOf(result.record), farm: result.record.Host != "", cpus: result.record.FarmCPUs}}
+	judged.overruns, judged.loneCPU = e.ratchet.overruns(e.costBaselines(), run.number, judged.host, result.packageTimes)
 	judged.touched = e.touchedPackages(run, overrunPackages(judged.overruns))
 	return judged
 }
 
-// confirmed returns overrun cut to the measures that are past their allowance in rerun too.
+// confirmed returns overrun, measured on host, cut to the measures that are past their allowance in rerun too.
 // Each keeps the lower of the two measured values.
 // A re-run that judged no cost of the package leaves overrun as it is.
-// A re-run on another machine leaves the CPU time standing unless that machine holds a CPU baseline of the package.
+// A re-run whose machine cannot judge the CPU time, such as one with no CPU baseline of the package, leaves it standing.
 // A CPU time compares only against the baseline of its own machine.
 // A CPU time past its allowance in a re-run on the same machine is unconfirmed on a loaded machine.
 // The machine is loaded when other work kept at least half its CPU time busy around the re-run.
 // Such a CPU time is cut from overrun and returned apart as loaded.
+// One that counts on host only beside a count's rise is returned apart as lone once no such rise is left.
 // The returned overrun is marked repeated when the re-run measured each of its rises again.
-func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *measurement) (gateslot.CostOverrun, []gateslot.CostRise) {
+func (e *execution) confirmed(run tierRun, host costHost, overrun gateslot.CostOverrun, rerun *measurement) (finding gateslot.CostOverrun, loaded, lone []gateslot.CostRise) {
 	if rerun == nil || rerun.void != "" {
-		return overrun, nil
+		return overrun, nil, nil
 	}
 	again := rerun.times[overrun.Package]
 	if !again.measured || again.failed || !again.costed {
-		return overrun, nil
+		return overrun, nil, nil
 	}
 	one := map[string]packageTime{overrun.Package: again}
-	second := e.ratchet.overruns(e.costBaselines(), run.number, rerun.host, one)
+	rerunHost := costHost{name: rerun.host, farm: rerun.farm, cpus: rerun.farmCPUs}
+	second, secondLone := e.ratchet.overruns(e.costBaselines(), run.number, rerunHost, one)
 	var secondRises []gateslot.CostRise
 	if len(second) > 0 {
 		secondRises = second[0].Rises
 	}
 	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, run.number)
-	_, onRerunHost := baseline.CPUSeconds[rerun.host]
-	var rises, loaded []gateslot.CostRise
+	cpuStands := rerunHost.cpuBasis(baseline) == cpuUnjudged || len(secondLone) > 0
+	var rises []gateslot.CostRise
 	repeated := true
 	for _, rise := range overrun.Rises {
-		if rise.Measure == gateslot.CPUMeasure && rerun.host != overrun.Host && !onRerunHost {
+		if rise.Measure == gateslot.CPUMeasure && cpuStands {
 			rises = append(rises, rise)
 			repeated = false
 			continue
@@ -215,9 +275,21 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 		}
 		rises = append(rises, rise)
 	}
+	if host.cpuBasis(baseline) == cpuBesideCount && !countRose(rises) {
+		isCPU := func(rise gateslot.CostRise) bool { return rise.Measure == gateslot.CPUMeasure }
+		if at := slices.IndexFunc(rises, isCPU); at >= 0 {
+			lone = append(lone, rises[at])
+			rises = slices.Delete(rises, at, at+1)
+			// Only the CPU rise can have gone unmeasured, so every rise left was measured again.
+			repeated = true
+		}
+		// A loaded rise is a CPU rise, which is lone here too.
+		lone = append(lone, loaded...)
+		loaded = nil
+	}
 	overrun.Rises = rises
 	overrun.Repeated = repeated
-	return overrun, loaded
+	return overrun, loaded, lone
 }
 
 // checkCosts returns result with each costed package's cost recorded in its record,
@@ -229,6 +301,8 @@ func (e *execution) confirmed(run tierRun, overrun gateslot.CostOverrun, rerun *
 // and it fails the run as a budget-only failure when nothing else failed it.
 // An untouched one past its baseline passes with a notice line on stderr.
 // So does a CPU time that rerun repeats on a loaded host, which the record keeps apart as unconfirmed.
+// One that counts only beside a count's rise, with no such rise left, is instead noticed as lone and not kept.
+// So does a CPU rise beside no count's on a farm that may have had other CPUs than its baseline's.
 // A finalize call's run that then passes adds its packages' costs to the call's measurements.
 func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgment, rerun *measurement) tierResult {
 	if !e.ratchet.on || run.guardStep {
@@ -247,15 +321,24 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 		result.record.PackageCosts = append(result.record.PackageCosts, gateslot.PackageCost{Package: pkg, Cost: costs[pkg]})
 	}
 	label := runLabel(run)
+	notice := func(overrun gateslot.CostOverrun, line string) {
+		result.record.CostNotices = append(result.record.CostNotices, overrun)
+		result.log = append(result.log, line+"\n"...)
+		printLine(e.request.stderr, line)
+	}
+	for _, overrun := range judged.loneCPU {
+		notice(overrun, loneCPUNoticeLine(label, overrun))
+	}
 	for _, overrun := range judged.overruns {
 		if !judged.touched[overrun.Package] {
-			result.record.CostNotices = append(result.record.CostNotices, overrun)
-			line := costNoticeLine(label, overrun)
-			result.log = append(result.log, line+"\n"...)
-			printLine(e.request.stderr, line)
+			notice(overrun, costNoticeLine(label, overrun))
 			continue
 		}
-		finding, loaded := e.confirmed(run, overrun, rerun)
+		finding, loaded, lone := e.confirmed(run, judged.host, overrun, rerun)
+		if len(lone) > 0 {
+			alone := gateslot.CostOverrun{Package: overrun.Package, Host: overrun.Host, Rises: lone}
+			notice(alone, loneCPUNoticeLine(label, alone))
+		}
 		if len(loaded) > 0 {
 			unconfirmed := gateslot.CostOverrun{Package: overrun.Package, Host: overrun.Host, Rises: loaded}
 			result.record.CostUnconfirmed = append(result.record.CostUnconfirmed, unconfirmed)
@@ -265,7 +348,7 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 			result.log = append(result.log, line+"\n"...)
 			printLine(e.request.stderr, line)
 		}
-		if cleared := risesWithout(overrun.Rises, finding.Rises, loaded); len(cleared) > 0 {
+		if cleared := risesWithout(overrun.Rises, finding.Rises, loaded, lone); len(cleared) > 0 {
 			line := fmt.Sprintf("gate test: budget notice: %s %s rose past its cost baseline on %s: %s; its re-run came in within it, so it passes",
 				label, overrun.Package, overrun.Host, gateslot.RisesText(cleared))
 			result.log = append(result.log, line+"\n"...)
@@ -281,6 +364,7 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 		result.log = append(result.log, line+"\n"...)
 		result.causes = append(result.causes, line)
 	}
+	slices.SortStableFunc(result.record.CostNotices, func(a, b gateslot.CostOverrun) int { return strings.Compare(a.Package, b.Package) })
 	if len(result.record.CostFindings) > 0 && result.record.ExitCode == 0 {
 		result.record.ExitCode, result.record.Outcome = 1, "failed"
 		result.budgetOnly = true
@@ -295,7 +379,7 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 // Only a run of the whole package counts, since a partial one costs less than the package does.
 // So a package with a skip for what the host lacks is left out.
 // A run that skipped watched tests beside the held ones adds nothing.
-func (e *execution) addMeasurement(run tierRun, result tierResult, host string, costs map[string]testcost.Cost) {
+func (e *execution) addMeasurement(run tierRun, result tierResult, host costHost, costs map[string]testcost.Cost) {
 	if len(run.skip) > len(run.held) {
 		return
 	}
@@ -304,7 +388,7 @@ func (e *execution) addMeasurement(run tierRun, result tierResult, host string, 
 		delete(whole, skip.pkg)
 	}
 	if len(whole) > 0 {
-		e.measured = append(e.measured, gateslot.Measurement{Tier: run.number, Host: host, Costs: whole})
+		e.measured = append(e.measured, gateslot.Measurement{Tier: run.number, Host: host.name, CPUs: host.cpus, Costs: whole})
 	}
 }
 
@@ -450,6 +534,14 @@ func overrunPackages(overruns []gateslot.CostOverrun) []string {
 		packages[i] = overrun.Package
 	}
 	return packages
+}
+
+// loneCPUNoticeLine renders the stderr line of overrun, a CPU rise beside no count's on a farm.
+// That farm cannot tell whether it had the CPUs of the baseline.
+func loneCPUNoticeLine(run string, overrun gateslot.CostOverrun) string {
+	return fmt.Sprintf("gate test: budget notice: %s %s rose past its cost baseline on %s: %s; "+
+		"no count of processes, git calls or tmux servers rose with it, and that farm cannot tell whether it had the CPUs it had at the baseline, so it passes",
+		run, overrun.Package, overrun.Host, gateslot.RisesText(overrun.Rises))
 }
 
 // costNoticeLine renders the stderr line of overrun, a package past its cost baseline that the change does not touch.

@@ -67,6 +67,8 @@ type Options struct {
 	Machine string
 	// Threads is the machine's hardware thread count, for sizing the parallelism of a caller's runs.
 	Threads int
+	// CPUs reads which CPUs the server's runs may use now; nil reads none, so each lease and result names none.
+	CPUs func() farmwire.CPUs
 	// RunnerBinary is the farm server binary whose runner mode runs each run.
 	RunnerBinary string
 	// StandIns selects the mode tests run the server in.
@@ -130,6 +132,9 @@ type Options struct {
 	Ready func()
 }
 
+// noCPUs returns the zero CPUs, by which a farm says nothing of its CPUs.
+func noCPUs() farmwire.CPUs { return farmwire.CPUs{} }
+
 // BuildID returns the identity of the farm server binary at path: its SHA-256 in hex.
 func BuildID(path string) (string, error) {
 	return lymrelease.FileSHA256(path)
@@ -164,6 +169,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.CPUs == nil {
+		opts.CPUs = noCPUs
 	}
 	if opts.HandshakeVersion == 0 {
 		opts.HandshakeVersion = farmwire.HandshakeVersion

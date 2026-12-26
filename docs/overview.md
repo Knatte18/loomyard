@@ -1667,7 +1667,8 @@ User-facing modules each get one `lym <module>` namespace:
   The two machines' peer services carry every farm connection, over the tailnet, over SSH or through a relay,
   and the listener opens no TCP port.
   A tier run on the farm takes the tier's `gate.farm.tier_parallel.<farm machine>` count,
-  or else the farm machine's thread count, as its parallel and as the `GOMAXPROCS` its env sets.
+  or else the number of CPUs the farm's runs may use as the lease is granted,
+  as its parallel and as the `GOMAXPROCS` its env sets.
   The farm's server offers one pool of run slots its machine keeps, shared by every sender,
   read again at every lease and resized live.
   `lym gate farm throttle on [--for <duration>] [<farm-machine>]` holds a farm machine, named by its machine name,

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 const (
@@ -101,6 +102,9 @@ type RunRecord struct {
 	GuardStep bool   `json:"guard_step"`
 	// Host is the machine name the tier ran on, empty for a record that names none.
 	Host string `json:"host,omitempty"`
+	// FarmCPUs are the CPUs the farm named for a farm attempt, by which its CPU time is judged.
+	// It is absent from any other record and from one of a farm that names none.
+	FarmCPUs farmwire.CPUs `json:"farm_cpus,omitzero"`
 	// TransferSec is the seconds a farm attempt spent sending the tree.
 	TransferSec float64 `json:"transfer_seconds,omitempty"`
 	// SentDependencies lists, as `<name>@<version>`, the dependencies a farm attempt sent since the farm's cache lacked them.
@@ -182,7 +186,9 @@ type RunRecord struct {
 	CostFindings []CostOverrun `json:"cost_findings,omitempty"`
 	// TestCountFindings lists the packages the run fails for holding more tests than at the merge base, sorted by package.
 	TestCountFindings []TestCountRise `json:"test_count_findings,omitempty"`
-	// CostNotices lists the packages past their cost baseline that the change under test does not touch, sorted by package.
+	// CostNotices lists the rises past a cost baseline that the run reports without failing on them, sorted by package.
+	// They are those of packages the change under test does not touch.
+	// Beside them stand the CPU rises with no count's rise on a farm that cannot tell whether it had its baseline's CPUs.
 	CostNotices []CostOverrun `json:"cost_notices,omitempty"`
 	// CostUnconfirmed lists, sorted by package, the CPU rises of touched packages that the re-run repeated on a loaded host.
 	// Each passes unconfirmed, as a time over its budget does on such a host.

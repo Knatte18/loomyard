@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testcost"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // baselineFileName is the cost baseline record's file name in the hub's gate directory.
@@ -51,6 +52,9 @@ type TierBaseline struct {
 	Counts testcost.Counts `json:"counts"`
 	// CPUSeconds maps a machine name to the least CPU time a measured run on that machine took.
 	CPUSeconds map[string]float64 `json:"cpu_seconds,omitempty"`
+	// CPUCounts maps a machine name to how many CPUs it had when its CPU time was measured.
+	// A machine that named none, as the gate's own does, has no entry.
+	CPUCounts map[string]int `json:"cpu_counts,omitempty"`
 	// Updated is when a measurement last set or lowered the baseline.
 	Updated time.Time `json:"updated"`
 	// RaisedBy is the stated rise the baseline was set under, nil for one no rise set.
@@ -66,7 +70,7 @@ type TierBaseline struct {
 	// CPUSource maps a machine name to the measurement that last set or lowered its CPU time.
 	CPUSource map[string]FigureSource `json:"cpu_source,omitempty"`
 	// Landed maps a machine name to the newest landing's measurement of the package there.
-	// It holds one that lowered no figure too.
+	// It holds one that lowered no figure too, and none of a farm held to fewer CPUs than it has.
 	Landed map[string]LandedCost `json:"landed,omitempty"`
 }
 
@@ -126,8 +130,10 @@ type BaselineRaise struct {
 
 // Measurement is what one passing tier run measured per package on one machine.
 type Measurement struct {
-	Tier  int                      `json:"tier"`
-	Host  string                   `json:"host"`
+	Tier int    `json:"tier"`
+	Host string `json:"host"`
+	// CPUs are the CPUs a farm named for the run; the zero CPUs is a run on the gate's own machine or a farm that names none.
+	CPUs  farmwire.CPUs            `json:"cpus,omitzero"`
 	Costs map[string]testcost.Cost `json:"costs"`
 }
 
@@ -202,6 +208,8 @@ func KeepMeasurement(path, slug string, measured []Measurement, now time.Time) e
 // A package with no baseline in a tier takes the measured cost as its baseline there.
 // One with a baseline keeps the lower of the two values of each count and the lower CPU time on the host,
 // so a baseline follows its package down and never rises by itself.
+// A measurement on a farm held to fewer CPUs than it has sets and lowers counts alone, since it costs more CPU time.
+// A CPU time measured with another number of CPUs than the baseline's replaces it, higher or lower.
 // A lowered judged count or CPU time names commit as what lowered it.
 // A figure set where there was none names no such commit, since it replaced no costlier one and may follow a rise.
 // Every figure set or lowered names its measurement as its source.
@@ -278,28 +286,11 @@ func foldPackage(b *PackageBaselines, pkg string, pending PendingMeasurement, sl
 			every := CountsSource{Processes: &source, GitCalls: &source, TmuxServers: &source, SleepSeconds: &source}
 			current = TierBaseline{Counts: cost.Counts, RaisedBy: ended, CountsSource: every}
 		}
-		if current.Landed == nil {
-			current.Landed = map[string]LandedCost{}
-		}
-		whole := cost
-		whole.Counts = judgedCounts(cost.Counts)
-		current.Landed[measurement.Host] = LandedCost{FigureSource: source, LandedAt: now, Cost: whole}
-		if held, ok := current.CPUSeconds[measurement.Host]; !ok || cost.CPUSeconds() < held {
-			if current.CPUSeconds == nil {
-				current.CPUSeconds = map[string]float64{}
-			}
-			current.CPUSeconds[measurement.Host] = cost.CPUSeconds()
-			if current.CPUSource == nil {
-				current.CPUSource = map[string]FigureSource{}
-			}
-			current.CPUSource[measurement.Host] = source
-			delete(current.CPULoweredBy, measurement.Host)
-			if ok && commit != "" {
-				if current.CPULoweredBy == nil {
-					current.CPULoweredBy = map[string]string{}
-				}
-				current.CPULoweredBy[measurement.Host] = commit
-			}
+		if !measurement.CPUs.Held() {
+			whole := cost
+			whole.Counts = judgedCounts(cost.Counts)
+			current.Landed = withEntry(current.Landed, measurement.Host, LandedCost{FigureSource: source, LandedAt: now, Cost: whole})
+			current.foldCPU(cost.CPUSeconds(), measurement.CPUs.Allowed, source)
 		}
 		current.Updated = now
 		if entry.Tiers == nil {
@@ -311,6 +302,39 @@ func foldPackage(b *PackageBaselines, pkg string, pending PendingMeasurement, sl
 		b.Packages = map[string]PackageBaseline{}
 	}
 	b.Packages[pkg] = entry
+}
+
+// foldCPU folds seconds, the CPU time source measured on its machine with count CPUs, into b's CPU time there.
+// A count of 0 is unknown.
+// b takes seconds when it has no CPU time there, a higher one, or one measured with another known count.
+// A CPU time it keeps also keeps its own count, or none.
+func (b *TierBaseline) foldCPU(seconds float64, count int, source FigureSource) {
+	host := source.Host
+	least, found := b.CPUSeconds[host]
+	counted := b.CPUCounts[host]
+	recounted := count > 0 && counted > 0 && count != counted
+	lowered := found && !recounted && seconds < least
+	if !found || recounted || lowered {
+		b.CPUSeconds = withEntry(b.CPUSeconds, host, seconds)
+		b.CPUSource = withEntry(b.CPUSource, host, source)
+		delete(b.CPULoweredBy, host)
+		if lowered && source.Commit != "" {
+			b.CPULoweredBy = withEntry(b.CPULoweredBy, host, source.Commit)
+		}
+		delete(b.CPUCounts, host)
+		if count > 0 {
+			b.CPUCounts = withEntry(b.CPUCounts, host, count)
+		}
+	}
+}
+
+// withEntry returns entries with value at host; a nil entries gives a new map.
+func withEntry[V any](entries map[string]V, host string, value V) map[string]V {
+	if entries == nil {
+		entries = map[string]V{}
+	}
+	entries[host] = value
+	return entries
 }
 
 // dropStalePending drops b's pending measurements older than BaselineRaiseHold.

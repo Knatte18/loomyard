@@ -209,6 +209,9 @@ func runAttemptRows(t *testing.T, rig *farmRig) {
 				if record.Outcome != "passed" || record.ExitCode != 0 || record.Discovered != 3 || record.Passed != 2 || record.Skipped != 1 {
 					t.Errorf("record = %+v; want a pass of 3 tests, 2 passed and 1 skipped, as the recording counts locally", record)
 				}
+				if cpus := record.FarmCPUs; cpus.Allowed < 1 || cpus.Online < cpus.Allowed {
+					t.Errorf("FarmCPUs = %+v; want the CPUs the farm's server read, at most those online", cpus)
+				}
 			},
 		},
 		{

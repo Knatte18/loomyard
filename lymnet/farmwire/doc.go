@@ -93,7 +93,7 @@
 // The run's output carries what the farm could read of them.
 // The messages travel as JSON,
 // and a listener's unix socket wraps them in a SocketMessage.
-// A change to their shape bumps ProtocolVersion.
+// A change to their shape bumps ProtocolVersion, except a field an end may leave out or drop unread.
 //
 // # Provisioning
 //
@@ -101,6 +101,9 @@
 // It still names its Go versions alone too, a field of the frozen Hello.
 // It names the OS packages it has of those its caller asked for before, its language's own included.
 // It also names the machine's hardware thread count, by which the caller sizes the parallelism of a run's commands.
+// A farm may be held to fewer CPUs while a connection stands, so each LeaseAnswer names the CPUs its runs may use.
+// The caller takes that number ahead of the Hello's.
+// Each RunResult names the fewer of the CPUs the farm read before and after its run.
 // After the Hello the caller sends a Provision naming its toolchain and the packages its runs need.
 // When the Hello lacks that toolchain, the caller's distribution of it follows.
 // It travels as a tar stream of FrameToolchainData frames.

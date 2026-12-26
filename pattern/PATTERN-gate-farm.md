@@ -36,6 +36,9 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
   the namespace tests hold both.
 - Root steps lie only in the Windows script and the peer setup script that the farm machine's `lym` writes:
   whatever needs root is a step of one of them, and the operator runs it; held by review alone.
+  The one exception is a root command of the host script the Windows script leaves,
+  which sets the CPUs of the farm user's slice.
+  `TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot` in `lymnet/peerengine` refuses any other there.
 - On a Windows host the operator alone starts the farm:
   nothing the Windows script leaves there starts WSL or the farm at a logon, a start of Windows or on a timer.
   A farm gets no scheduled task, and another machine's feed task acts only on a running distribution.

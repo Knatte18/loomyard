@@ -525,6 +525,7 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		RAMRoot:          netdirs.FarmRAMRootDir,
 		RAMRootSize:      fmt.Sprintf("%dm", peerengine.FarmRAMRootLeastMB),
 		Threads:          runtime.NumCPU(),
+		CPUs:             currentCPUs,
 		Steps:            DefaultMountSteps(),
 		Probes:           probes,
 		AheadOfUnit:      *aheadOfUnit,

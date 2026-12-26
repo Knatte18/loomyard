@@ -146,7 +146,8 @@
 // So one farm never takes another farm's counts.
 // A layer's entry for a farm replaces that farm's whole tier mapping from the layer below,
 // so a machine file sets every tier count it wants for that farm.
-// It is empty in the template, and a tier with no entry for its farm runs there with the farm machine's thread count.
+// It is empty in the template.
+// A tier with no entry for its farm runs there with the number of CPUs the farm names with the lease.
 // `gate.farm.slots` is retired: a farm's pool is set on its own machine, and every peer's runs share it.
 // The spec's move table drops the key from the hub, worktree and local files on every reconcile.
 // No reconcile touches a machine file, so one that still holds it loads.
@@ -252,6 +253,9 @@
 // KeepMeasurement keeps what a task's passing gate measured, which changes no baseline.
 // SettleMeasurement folds it in once the task's work has landed.
 // A baseline so follows its package down and never rises by itself.
+// `cpu_counts` names how many CPUs a farm had when its CPU time was measured.
+// A farm held to fewer CPUs than it has gives its counts alone, since its runs cost more CPU time than they need.
+// A CPU time of a farm that has another number of CPUs than before replaces the baseline's.
 // Counts the fold lowers name the landing commit in `counts_lowered_by`,
 // and each CPU time it lowers names it per machine in `cpu_lowered_by`,
 // so a branch that lacks that landing, and may still run the tests it replaced, can be told.

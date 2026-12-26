@@ -44,6 +44,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 	return leasedSession{
 		runSession: &runSession{
 			dir: dir, launch: launch{binary: runner, standIns: true}, output: io.Discard, freeMB: plentiful, after: atOnce,
+			cpus:    noCPUs,
 			release: func(bool) { sched.release("hub", 1) },
 		},
 		sched: sched,
@@ -360,12 +361,29 @@ func TestRunSession(t *testing.T) {
 	t.Run("TheRunnersTimeoutIsInItsResult", func(t *testing.T) {
 		t.Parallel()
 		session := newLeasedSession(t, bin)
-		session.overdueAfter = func(time.Duration) <-chan time.Time { return nil }
+		var allowance time.Duration
+		session.overdueAfter = func(allowed time.Duration) <-chan time.Time {
+			allowance = allowed
+			return nil
+		}
+		// The farm is held to half its CPUs while the run is under way.
+		readings := []farmwire.CPUs{{Allowed: 32, Online: 32}, {Allowed: 16, Online: 32}}
+		session.cpus = func() farmwire.CPUs {
+			read := readings[0]
+			readings = readings[1:]
+			return read
+		}
 
-		got := session.runWithin(t, context.Background(), sessionDeadline, session.requestOf("sleep 600"), tarOf(t))
+		request := session.requestOf("sleep 600")
+		got := session.runWithin(t, context.Background(), sessionDeadline, request, tarOf(t))
 
-		if !got.ok || !got.result.TimedOut {
-			t.Errorf("run = %+v; want a result with the timeout flag", got)
+		if !got.ok || !got.result.TimedOut || got.result.CPUs.Allowed != 16 || !got.result.CPUs.Held() {
+			t.Errorf("run = %+v; want a result with the timeout flag and the 16 CPUs of 32 the run was left with", got)
+		}
+		// The commands' timeout counts from their start, which a farm with few CPUs reaches seconds after the runner's.
+		commands := time.Duration(request.TimeoutSeconds+2*request.GraceSeconds) * time.Second
+		if start := allowance - commands; start < 10*time.Second {
+			t.Errorf("the runner has %s to start its commands before it is overdue; want at least 10s", start)
 		}
 		session.checkCleanedUp(t)
 	})
@@ -393,6 +411,8 @@ func TestRunSession(t *testing.T) {
 			t.Parallel()
 			pidFile := filepath.Join(t.TempDir(), "pids")
 			session := newLeasedSession(t, scriptRunner(t, tt.script(pidFile)))
+			// A script runner readies nothing, so the time a runner gets to start is left out of the wait.
+			session.overdueAfter = func(allowed time.Duration) <-chan time.Time { return time.After(allowed - runnerStartAllowance) }
 
 			got := session.runWithin(t, context.Background(), sessionDeadline, session.requestOf("true"), tarOf(t))
 

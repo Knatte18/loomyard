@@ -84,13 +84,19 @@
 // The CPU time is judged only against the baseline of the machine the run ran on.
 // It is past it when it exceeds the baseline times `gate.package_cpu_factor` plus a second.
 // That second is slack for the noise of CPU time sampled on a shared host.
+// Tests held to fewer CPUs than their kernel counts cost far more CPU time, so a farm's CPUs decide how it is judged.
+// A run on a farm held to fewer CPUs, or with another number of them than its baseline's, has no CPU time judged.
+// A farm cannot tell when it or its baseline names no CPUs.
+// Nor can one in WSL, whose Windows host may hold it unseen.
+// There a CPU rise counts only beside a rise of the processes, git calls or tmux servers.
+// Alone it passes with a notice line, and asks for no re-run.
 // A package with no baseline, or one a stated rise keeps open, is judged by its time budget alone.
 // A touched package past its baseline runs once more, with the touched set the time budget reads.
 // That run also holds the packages over their time budget.
 // It is a cost finding for the measures past their allowance in its run.
 // A measure the re-run could measure again stays only when it is past its allowance there too.
-// A re-run on another machine leaves the CPU time standing when that machine holds no CPU baseline of the package;
-// when it holds one, the re-run is judged against it.
+// A re-run that cannot judge the CPU time leaves it standing, as one on a machine with no CPU baseline of the package.
+// On another machine that holds one, the re-run is judged against it.
 // A CPU time still past its allowance in a re-run on the same machine is unconfirmed, as a time over budget is.
 // That holds when other work kept half that machine's CPU time busy around the re-run.
 // It passes with a notice line, and the run's pass is not carried.
@@ -110,6 +116,7 @@
 // A passing `finalize` call keeps what its runs measured as its task's pending measurement;
 // the task's landing folds it into the baselines, so a baseline follows its package down.
 // Only a run of a whole package is kept.
+// A run on a farm held to fewer CPUs than it has sets no CPU baseline.
 // A package with a test skipped for what the host lacks is left out.
 // A package whose tests always skip so on a host gets no baseline from it,
 // and a raise of it drops a baseline that no landing on that host sets again.

@@ -394,12 +394,17 @@ func wholeSeconds(d time.Duration) int {
 // goMaxProcsEnv is the variable that bounds how many threads a Go program runs Go code on at once.
 const goMaxProcsEnv = "GOMAXPROCS"
 
+// farmThreads returns how many CPUs a run under the lease of answer may use, or else threads, the farm's thread count.
+func farmThreads(answer farmwire.LeaseAnswer, threads int) int {
+	return cmp.Or(answer.CPUs.Allowed, threads)
+}
+
 // farmTierRun returns run with the tier settings a farm runs it under, so the farm's size, not this machine's, bounds it.
 // machine names the farm machine the run goes to, and threads is that machine's thread count.
 // The farm's count is the fixed throttle count while throttled says the farm machine is throttled.
 // Otherwise it is the tier's entry for machine in farm, or else threads.
 // The count becomes the tier's parallel, which its {parallel} renders.
-// It also replaces a GOMAXPROCS the tier's env sets; a tier that sets none keeps Go's default, the farm's thread count.
+// It also replaces a GOMAXPROCS the tier's env sets; a tier that sets none keeps Go's default on the farm.
 // A run with neither count keeps this machine's settings; run itself is left unchanged.
 func farmTierRun(run tierRun, farm gateslot.FarmConfig, machine string, threads int, throttled bool) tierRun {
 	count, named := farm.TierParallel[machine][tierName(run.number)]
@@ -763,7 +768,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if finished {
 		copyBackWritten(&farm, request.stderr, request.root, tierName(run.number), answer.Machine, written, result)
 	}
-	farm.record.Host = answer.Machine
+	farm.record.Host, farm.record.FarmCPUs = answer.Machine, result.CPUs
 	farm.record.TransferSec = transfer.Seconds()
 	farm.farmExtraToolchains = result.ExtraToolchains
 	if dependenciesSent {

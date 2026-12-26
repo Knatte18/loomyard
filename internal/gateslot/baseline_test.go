@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testcost"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 func TestPackageBaselines(t *testing.T) {
@@ -33,6 +34,11 @@ func TestPackageBaselines(t *testing.T) {
 		b.RaisedBy = &gateslot.BaselineRaise{Slug: slug, Reason: "a new broad test", At: raisedAt}
 		return b
 	}
+	// onSeptim returns b with septim's CPU time as measured with count CPUs.
+	onSeptim := func(count int, b gateslot.TierBaseline) gateslot.TierBaseline {
+		b.CPUCounts = map[string]int{"septim": count}
+		return b
+	}
 	path := gateslot.BaselinesPath(t.TempDir())
 	lapsed := at.Add(10*time.Hour + gateslot.BaselineRaiseHold)
 
@@ -46,7 +52,9 @@ func TestPackageBaselines(t *testing.T) {
 		host   string
 		slug   string
 		cost   testcost.Cost
-		now    time.Time
+		// cpus are the CPUs the farm host named for the measuring run.
+		cpus farmwire.CPUs
+		now  time.Time
 		// want is pkg's baseline in tier 1 after the step, and wantFound whether it has one.
 		want      gateslot.TierBaseline
 		wantFound bool
@@ -94,6 +102,31 @@ func TestPackageBaselines(t *testing.T) {
 			cost: cost(72, 72, 16), now: lapsed,
 			want: baseline(72, 72, map[string]float64{"neve": 16}, lapsed), wantFound: true,
 		},
+		{
+			name: "a farm held to fewer CPUs lowers a count and sets no CPU time", keep: true, settle: true, host: "septim", slug: "s9",
+			cost: cost(70, 72, 40), cpus: farmwire.CPUs{Allowed: 16, Online: 32}, now: lapsed,
+			want: baseline(70, 72, map[string]float64{"neve": 16}, lapsed), wantFound: true,
+		},
+		{
+			name: "the farm with every CPU sets its CPU time and their number", keep: true, settle: true, host: "septim", slug: "s9",
+			cost: cost(70, 72, 9), cpus: farmwire.CPUs{Allowed: 32, Online: 32}, now: lapsed,
+			want: onSeptim(32, baseline(70, 72, map[string]float64{"neve": 16, "septim": 9}, lapsed)), wantFound: true,
+		},
+		{
+			name: "the farm with fewer CPUs for good sets its CPU time afresh", keep: true, settle: true, host: "septim", slug: "s9",
+			cost: cost(70, 72, 12), cpus: farmwire.CPUs{Allowed: 24, Online: 24}, now: lapsed,
+			want: onSeptim(24, baseline(70, 72, map[string]float64{"neve": 16, "septim": 12}, lapsed)), wantFound: true,
+		},
+		{
+			name: "a lower CPU time of unknown CPUs keeps no number of them", keep: true, settle: true, host: "septim", slug: "s9",
+			cost: cost(70, 72, 10), now: lapsed,
+			want: baseline(70, 72, map[string]float64{"neve": 16, "septim": 10}, lapsed), wantFound: true,
+		},
+		{
+			name: "a costlier measurement gives a kept CPU time no number of CPUs", keep: true, settle: true, host: "septim", slug: "s9",
+			cost: cost(70, 72, 20), cpus: farmwire.CPUs{Allowed: 24, Online: 24}, now: lapsed,
+			want: baseline(70, 72, map[string]float64{"neve": 16, "septim": 10}, lapsed), wantFound: true,
+		},
 	}
 	for _, step := range steps {
 		if step.raise {
@@ -102,7 +135,7 @@ func TestPackageBaselines(t *testing.T) {
 			}
 		}
 		if step.keep {
-			measured := []gateslot.Measurement{{Tier: 1, Host: step.host, Costs: map[string]testcost.Cost{pkg: step.cost}}}
+			measured := []gateslot.Measurement{{Tier: 1, Host: step.host, CPUs: step.cpus, Costs: map[string]testcost.Cost{pkg: step.cost}}}
 			if err := gateslot.KeepMeasurement(path, step.slug, measured, step.now); err != nil {
 				t.Fatalf("%s: KeepMeasurement() = %v; want nil", step.name, err)
 			}

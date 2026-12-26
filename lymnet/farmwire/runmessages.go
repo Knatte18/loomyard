@@ -107,7 +107,22 @@ type LeaseAnswer struct {
 	// Trees are the trees the farm's store of the caller's hub holds whole, newest first.
 	// A run sends a pack of the objects of its base tree that these trees do not reach.
 	Trees []string `json:"trees"`
+	// CPUs are the CPUs the farm's runs may use as the lease is granted, by which the caller sizes a run's parallelism.
+	CPUs CPUs `json:"cpus,omitzero"`
 }
+
+// CPUs says how many of a farm machine's CPUs its runs may use.
+// The zero CPUs says nothing, as a farm that names none does.
+type CPUs struct {
+	// Allowed is how many CPUs the runs' processes may use, and Online how many the machine's kernel runs on.
+	Allowed int `json:"allowed"`
+	Online  int `json:"online"`
+	// InWSL says the machine is a WSL distribution, whose Windows host may hold it to fewer CPUs unseen by its kernel.
+	InWSL bool `json:"in_wsl,omitempty"`
+}
+
+// Held reports whether the machine's kernel holds the farm's runs to fewer CPUs than it runs on.
+func (c CPUs) Held() bool { return c.Allowed < c.Online }
 
 // TierCommand is one rendered shell command of a run.
 type TierCommand struct {
@@ -267,6 +282,9 @@ type RunResult struct {
 	WrittenUncarried int `json:"written_uncarried,omitempty"`
 	// WrittenUnknown reports that the tree's files could not be listed, so what the commands wrote there is not known.
 	WrittenUnknown bool `json:"written_unknown,omitempty"`
+	// CPUs are the fewest CPUs the farm read the run to have.
+	// The caller judges the run's CPU time by them.
+	CPUs CPUs `json:"cpus,omitzero"`
 }
 
 // QueueHolder is one run that holds or waits for slots on the farm.

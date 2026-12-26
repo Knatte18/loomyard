@@ -127,6 +127,7 @@ func decodeHostScript(t *testing.T, windows string) (script, install string) {
 
 // checkHostStartsNoWSLUnasked fails the test when what the Windows script leaves on the host can start WSL unasked.
 // It also fails when the script keeps a task of an earlier setup, or a wsl.exe call runs as another user than operator.
+// The one call allowed as root sets which CPUs the farm user's processes run on.
 func checkHostStartsNoWSLUnasked(t *testing.T, windows, script, install, distro, operator string) {
 	t.Helper()
 	for _, trigger := range []string{"-AtLogOn", "-AtStartup"} {
@@ -144,8 +145,9 @@ func checkHostStartsNoWSLUnasked(t *testing.T, windows, script, install, distro,
 	if want := "if(-not (Test-Running)){return}\r\n$packet=wsl.exe"; !strings.Contains(script, want) {
 		t.Errorf("the host script lacks %q, which keeps an announcement from starting a stopped distribution", want)
 	}
+	holdsCPUs := " -d " + distro + " -u root -e sh -c ('systemctl set-property --runtime user-$(id -u lymfarm).slice AllowedCPUs='+$allowed)\r\n"
 	for _, call := range strings.Split(script, "wsl.exe")[1:] {
-		if !strings.HasPrefix(call, " -d "+distro+" -u "+operator+" ") &&
+		if !strings.HasPrefix(call, " -d "+distro+" -u "+operator+" ") && !strings.HasPrefix(call, holdsCPUs) &&
 			!strings.HasPrefix(call, " --list --running --quiet") && !strings.HasPrefix(call, " --shutdown") {
 			t.Errorf("a wsl.exe call of the host script continues %q; want it to run as the operator's user %s", call[:min(len(call), 40)], operator)
 		}
@@ -380,6 +382,9 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			// A report of gaming mode never starts a stopped distribution.
 			"if(-not (Test-Running)){return}\r\n$gaming.settings=Send-Playing $gaming.program",
 			`--exec '/opt/operator''s/lym' farm gaming (`,
+			// Gaming mode holds Linux to as many CPUs as Windows, gives them back, and starts no stopped distribution for it.
+			"if(-not (Test-Running)){return}\r\n$allowed=if($count){'0-'+($count-1)}else{'$(cat /sys/devices/system/cpu/online)'}\r\nwsl.exe ",
+			"{Update-LinuxCpus $minutely}", "if($gaming.linux){Invoke-Logged 'Give Linux every CPU back' {Set-LinuxCpus 0}}",
 			// The port the host points at WSL is the one it lets WSL announce.
 			`--exec '/opt/operator''s/lym' farm local-network 2222 $heard`, "{Update-LocalNetwork}",
 			"'/c title lym farm - keep open & wsl.exe -d " + distro + " -u " + operator + ` -e sh "` + dirs.FarmWindowScriptPath() + `"'`,
@@ -439,9 +444,9 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		if want := "farm local-network 0 $heard"; !strings.Contains(script, want) || !strings.Contains(script, "try{Update-LocalNetwork}") {
 			t.Errorf("the host script of no farm = %q; want it to listen for WSL and point no SSH port, by %q", script, want)
 		}
-		for _, unwanted := range []string{"useradd", ".wslconfig", "powercfg", "listenport=2222", "farm window"} {
+		for _, unwanted := range []string{"useradd", ".wslconfig", "powercfg", "listenport=2222", "farm window", "AllowedCPUs"} {
 			if strings.Contains(windows+script+install, unwanted) {
-				t.Errorf("the script of no farm holds %q; want no farm user, memory, SSH port or window step", unwanted)
+				t.Errorf("the script of no farm holds %q; want no farm user, memory, SSH port, window or CPU step", unwanted)
 			}
 		}
 		wantLast := `wsl.exe -d ` + distro + ` -u ` + operator + ` -e "` + lym + `" peer start & pause`

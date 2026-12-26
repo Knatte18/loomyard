@@ -192,8 +192,13 @@ function Stop-Feeder{Get-CimInstance Win32_Process -Filter "Name='powershell.exe
 // With no CPUs set it touches no preference, unless it set one itself.
 // While the settings name CPUs, its first call clears a preference that an earlier run of the feed may have left.
 // The C# class sets the default CPU sets of a process, which no PowerShell command does.
+// Update-LinuxCpus has the farm user's processes keep to as many CPUs in Linux as the preference names on Windows.
+// Linux would otherwise spread them over every CPU it counts, and each would wait for its turn on the few.
+// It tries a hold that failed again at the next minute.
+// Its first call with settings clears a hold that an earlier run of the feed may have left, whatever they name.
+// Set-LinuxCpus sets that hold as root until the distribution stops, and a count of 0 gives every CPU back.
 const farmGamingFunctions = `$faults=@{}
-$gaming=@{open=$true;settings=$null;program='';told=$null;held=$null}
+$gaming=@{open=$true;settings=$null;program='';told=$null;held=$null;linux=$null;tried=$null}
 $cpuPreference=@'
 using System;
 using System.Collections.Generic;
@@ -255,12 +260,25 @@ $wanted=$cpus -join ','
 if($wanted -ne $gaming.held -and ($gaming.settings.cpus.Count -or $gaming.held)){
 Set-Preference $cpus
 $gaming.held=$wanted}}
+function Set-LinuxCpus($count){
+if(-not (Test-Running)){return}
+$allowed=if($count){'0-'+($count-1)}else{'$(cat {onlinecpus})'}
+wsl.exe -d {distro} -u root -e sh -c ('systemctl set-property --runtime user-$(id -u {farmuser}).slice AllowedCPUs='+$allowed)
+if($LASTEXITCODE -ne 0){throw ('setting the CPUs of the farm user in WSL failed with exit code '+$LASTEXITCODE)}}
+function Update-LinuxCpus($minutely){
+if(-not $gaming.settings){return}
+$wanted=[string]$gaming.held
+if($wanted -eq $gaming.linux -or ($wanted -eq $gaming.tried -and -not $minutely)){return}
+$gaming.tried=$wanted
+$count=@($wanted -split ','|?{$_}).Count
+Set-LinuxCpus $count
+$gaming.linux=$wanted}
 `
 
 // farmFeedMode does the work of the feed mode while the farm window is open.
 // It looks at the running programs only while gaming mode lists any.
 // It logs a step's failure once until that step fails in another way.
-// It clears a CPU preference it set when it ends, since another window may still hold WSL up.
+// It clears a CPU preference and a hold in Linux it set when it ends, since another window may still hold WSL up.
 const farmFeedMode = `if($Mode -eq 'feed'){
 $due=[DateTime]::UtcNow
 while($true){
@@ -273,8 +291,10 @@ Invoke-Logged 'Feed the running farm' {try{Send-Status}finally{Update-DiscoveryP
 Invoke-Logged 'Stand in for WSL on the local network' {Update-LocalNetwork}}
 Invoke-Logged 'Tell WSL of gaming mode' {Update-Playing $minutely}
 Invoke-Logged 'Set the CPUs the farm prefers' {Update-Preference}
+Invoke-Logged 'Hold Linux to as many CPUs' {Update-LinuxCpus $minutely}
 Start-Sleep $(if($gaming.settings -and $gaming.settings.programs.Count){{poll}}else{60})}
 if($gaming.held){Invoke-Logged 'Give the farm every CPU back' {Set-Preference @()}}
+if($gaming.linux){Invoke-Logged 'Give Linux every CPU back' {Set-LinuxCpus 0}}
 exit 0}
 `
 
@@ -376,6 +396,7 @@ func renderHostScript(dirs Dirs, steps RootSteps) hostScript {
 		"{lym}", quoted(dirs.Lym), "{mode}", TailnetFeedMode,
 		"{lanmode}", LocalNetworkMode, "{lansshport}", sshPort, "{lanrule}", localNetworkRule,
 		"{langroup}", netdirs.PeerLocalGroup, "{lanport}", strconv.Itoa(netdirs.PeerLocalPort),
+		"{farmuser}", netdirs.FarmUserName, "{onlinecpus}", OnlineCPUsFile,
 		"{gamingmode}", GamingMode, "{poll}", strconv.Itoa(gamingPollSeconds), "{windowscript}", quoted(dirs.FarmWindowScriptPath()),
 		"{window}", farmWindowTitle, "{rule}", sshRulePrefix, "{log}", HostScriptLog, "{seconds}", strconv.Itoa(addressWaitSeconds),
 		"{hostdir}", hostScriptDir, "{scriptfile}", file, "{shortcut}", FarmShortcutName, "{feedtask}", TailnetFeedTask,

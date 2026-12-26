@@ -72,6 +72,7 @@
 // A language this machine cannot read or send goes without, with a warning.
 // While the farm machine is throttled, the tier runs with the throttle's parallel.
 // Otherwise it runs with its `gate.farm.tier_parallel` entry for the farm machine, or else the farm's own thread count.
+// That count is the CPUs the farm's runs may use as the lease is granted.
 // The farm run gets the environment the call builds for its tier.
 //
 // `--host` or the hub's `beam.gate_host` setting chooses the placement: `auto`, `local`, `farm` or `farm-first`.
