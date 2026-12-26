@@ -1548,6 +1548,7 @@ User-facing modules each get one `lym <module>` namespace:
   followed by the shortname when another live hub has the same name.
   The verb also keeps one launcher per Claude account the machine-wide registry holds,
   adding a missing one and removing an unregistered one.
+  A dev build leaves every launcher as it stands.
   `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs,
   one line per item with the hubs that need it and its fix,
   shows the commands that install what has a route,

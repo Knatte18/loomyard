@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -436,15 +437,18 @@ func TestStart_StartsOnlyWhatThisMachineOwns(t *testing.T) {
 	}
 }
 
+// The dev build row stamps the process-global build channel, so neither the test nor that row runs in parallel.
+// The other rows wait until the test function has returned.
 func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Parallel()
 
 	ownedPrime := hubFixture{shortname: "ly", primeOwner: startHere}
 	tests := []struct {
-		name     string
-		hubs     []hubFixture
-		mutate   func(d *deps)
+		name   string
+		hubs   []hubFixture
+		mutate func(d *deps)
+		// devBuild stamps the dev channel and takes the machine's real desktop lookup.
+		devBuild bool
 		wantCode int
 		check    func(t *testing.T, result startResult, calls *startCalls)
 	}{
@@ -485,6 +489,19 @@ func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 			},
 		},
 		{
+			name:     "ADevBuildSaysItLeavesTheLaunchersAndTheHubStarts",
+			hubs:     []hubFixture{ownedPrime},
+			devBuild: true,
+			check: func(t *testing.T, result startResult, calls *startCalls) {
+				if got := outcomes(worktreesOf(result, "ly")); !maps.Equal(got, map[string]string{"prime": startStarted}) {
+					t.Errorf("outcomes = %v; want the prime started", got)
+				}
+				if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "a dev build leaves the desktop launchers") || result.Hubs[0].Launcher != "" {
+					t.Errorf("warnings %q, launcher %q; want one warning naming the dev build and no launcher action", result.Warnings, result.Hubs[0].Launcher)
+				}
+			},
+		},
+		{
 			name:     "AHubWhoseChildFailsDoesNotStopTheNextHub",
 			hubs:     []hubFixture{{shortname: "ly", primeOwner: startHere, startErr: errors.New("origin is unreachable")}, {shortname: "mx", primeOwner: startHere}},
 			wantCode: 1,
@@ -500,10 +517,18 @@ func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+			if !tt.devBuild {
+				t.Parallel()
+			}
 			d, calls, _ := newStartDeps(t, t.TempDir(), tt.hubs...)
 			if tt.mutate != nil {
 				tt.mutate(&d)
+			}
+			if tt.devBuild {
+				channel := buildinfo.Channel
+				t.Cleanup(func() { buildinfo.Channel = channel })
+				buildinfo.Channel = buildinfo.ChannelDev
+				d.desktop = desktoplauncher.Locate
 			}
 
 			code, result, _ := runStartVerb(t, d)

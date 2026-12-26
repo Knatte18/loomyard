@@ -24,6 +24,7 @@
 // `lym claude account register <n>` and `unregister <n>` change the machine-wide registry.
 // Each adds or removes the account's desktop launcher.
 // A launcher that does not write or go is a warning in the envelope, and the registry change stands.
+// So it is under a dev build, which leaves every launcher as it stands.
 //
 // `lym claude login [<account>]` and `lym claude run [<account>] [-- <args>]` start Claude on one account.
 // The account is a letter or a number.

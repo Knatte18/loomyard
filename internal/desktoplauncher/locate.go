@@ -10,10 +10,16 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 )
 
 // ErrNoDesktop reports that this machine has no desktop directory to hold launchers.
 var ErrNoDesktop = errors.New("desktoplauncher: no desktop directory on this machine")
+
+// ErrDevBuild reports that the running binary is a dev build, which changes no launcher.
+var ErrDevBuild = errors.New("desktoplauncher: a dev build leaves the desktop launchers as they stand; " +
+	"way forward: run lym machine start with the installed lym to bring them up to date")
 
 const (
 	// desktopEnv names the desktop directory on every platform when it is set.
@@ -41,8 +47,13 @@ type probe struct {
 	windowsDir func() (string, error)
 }
 
-// Locate returns this machine's desktop, or an error wrapping ErrNoDesktop that names why there is none.
+// Locate returns the desktop whose launchers this binary keeps.
+// A dev build keeps none and gets ErrDevBuild.
+// A machine with no desktop gets an error wrapping ErrNoDesktop that names why there is none.
 func Locate() (Desktop, error) {
+	if buildinfo.IsDev() {
+		return Desktop{}, ErrDevBuild
+	}
 	return locate(probe{
 		goos:       runtime.GOOS,
 		getenv:     os.Getenv,

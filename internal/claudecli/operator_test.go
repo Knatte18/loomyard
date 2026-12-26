@@ -1,5 +1,5 @@
 // operator_test.go covers the machine-wide verbs an operator runs outside a hub:
-// account register, login and run, over a fake claude executable.
+// account register and unregister, login and run, over a fake claude executable.
 
 package claudecli
 
@@ -8,19 +8,22 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/testkit/ptykit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // On Linux the last step logs in on a terminal under the readable summary.
 // There claude must see a terminal on both ends.
-// The test changes the home directory, the state directory, the PATH and the working directory.
+// The test changes the home, state, desktop and working directories, the PATH and the stamped build channel.
 // These are process-global state, so neither it nor its steps run in parallel.
 func TestOperatorVerbs_RegisterLoginAndRunOnAnAccount(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -30,6 +33,7 @@ func TestOperatorVerbs_RegisterLoginAndRunOnAnAccount(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_DESKTOP_DIR", t.TempDir())
 	t.Chdir(t.TempDir())
 
 	fakeDir := t.TempDir()
@@ -102,6 +106,28 @@ func TestOperatorVerbs_RegisterLoginAndRunOnAnAccount(t *testing.T) {
 	if code != 0 || !registered.Ok || registered.Register.Account != 3 || registered.Register.Launcher != "" || len(registered.Warnings) != 1 {
 		t.Errorf("account register 3 = exit %d, %q; want ok on account 3 with no launcher and one warning", code, raw)
 	}
+
+	// Under a dev build both verbs change the registry alone, and say that the launcher stays.
+	desktop, err := desktoplauncher.Locate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := desktop.AddAccount("/opt/installed/lym", 3); err != nil {
+		t.Fatal(err)
+	}
+	channel := buildinfo.Channel
+	t.Cleanup(func() { buildinfo.Channel = channel })
+	buildinfo.Channel = buildinfo.ChannelDev
+	for _, verb := range []string{"unregister", "register"} {
+		code, raw := execute("account", verb, "3")
+		if code != 0 || !strings.Contains(raw, "a dev build leaves the desktop launchers") {
+			t.Errorf("account %s 3 under a dev build = exit %d, %q; want ok with a warning naming the dev build", verb, code, raw)
+		}
+		if got, err := desktop.AccountNumbers(); err != nil || !slices.Equal(got, []int{3}) {
+			t.Errorf("account launchers after %s 3 under a dev build = %v, %v; want [3]", verb, got, err)
+		}
+	}
+	buildinfo.Channel = channel
 
 	if code, raw := execute("login", "3"); code != 0 || raw != "" {
 		t.Errorf("login 3 = exit %d, %q; want exit 0 and no output, since an account with no login starts", code, raw)

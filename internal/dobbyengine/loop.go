@@ -370,7 +370,7 @@ func ReadsAsReexec(statePath string, pid int, startTicks string) (bool, error) {
 // While an adopt in flight on this machine covers a beam another machine owns, the dobby stays up and schedules nothing.
 // Otherwise it hands such a beam over, and returns nil, logging why, once the hand-over's archive succeeds.
 // A start that does not read as a re-exec owes every run a full pass; a re-exec owes none.
-// Every start, a re-exec's included, adds the hub's desktop launcher when this machine owns the beam.
+// Every start but a dev build's, a re-exec's included, adds the hub's desktop launcher when this machine owns the beam.
 // A tick that fails is logged once per episode and the loop goes on; a cancelled context ends it after the tick in flight.
 // Every way the dobby ends leaves a line in the log,
 // and an error after a re-exec posts a notice.

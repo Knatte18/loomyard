@@ -6,11 +6,13 @@ package dobbyengine
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -66,15 +68,34 @@ func launcherStands(t *testing.T, desktop desktoplauncher.Desktop, shortname str
 	return slices.Contains(shortnames, shortname)
 }
 
+// hubLauncherTexts returns the text of each hub launcher and the all-hubs one on desktop, by path.
+func hubLauncherTexts(t *testing.T, desktop desktoplauncher.Desktop) map[string]string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(desktop.Dir, "lym-hub*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := map[string]string{}
+	for _, path := range paths {
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts[path] = string(text)
+	}
+	return texts
+}
+
+// The dev build row stamps the process-global build channel, so neither the test nor that row runs in parallel.
+// The other rows wait until the test function has returned.
 func TestRun_StartAddsTheDesktopLauncherOfAWorktreeOwnedHere(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Parallel()
 	here, err := machinename.ReadIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Every row's board has this machine own something the catch-up keeps the launcher for,
+	// The board of each row but the dev build's has this machine own something the catch-up keeps the launcher for,
 	// so the launcher stands afterwards only when the start added it.
 	tests := []struct {
 		name      string
@@ -85,17 +106,39 @@ func TestRun_StartAddsTheDesktopLauncherOfAWorktreeOwnedHere(t *testing.T) {
 		// boardPrimeOwner and boardBeamOwner are the owners the hub's board records.
 		boardPrimeOwner string
 		boardBeamOwner  string
-		want            bool
+		// devBeside is another live hub whose launcher stands beside this hub's, both written by an installed lym;
+		// setting it makes the dobby a dev build, which must leave every launcher as it is.
+		devBeside string
+		want      bool
 	}{
 		{name: "OwnedHere", shortname: "start-owned-here", owner: here.Name, boardPrimeOwner: here.Name, want: true},
 		{name: "OwnedElsewhere", shortname: "start-owned-elsewhere", owner: "far-away", elsewhere: true, boardPrimeOwner: here.Name},
 		{name: "NoRecordedOwner", shortname: "start-no-owner", boardPrimeOwner: here.Name},
 		{name: "BeamOwnedHereUnderAPrimeOwnedElsewhere", shortname: "start-beam-here", owner: here.Name, boardPrimeOwner: "far-away", boardBeamOwner: here.Name, want: true},
+		// The start would rewrite both launchers, and its catch-up would then remove this hub's.
+		{name: "DevBuildBesideAnotherHub", shortname: "start-dev-build", owner: here.Name, boardPrimeOwner: "far-away", devBeside: "start-dev-beside", want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+			if tt.devBeside == "" {
+				t.Parallel()
+			}
 			desktop := testDesktop(t, tt.shortname)
+			hubs := hubsOf(tt.shortname)
+			var installed map[string]string
+			if tt.devBeside != "" {
+				testDesktop(t, tt.devBeside)
+				hubs = append(hubs, hubsOf(tt.devBeside)...)
+				for _, hub := range hubs {
+					if err := desktop.Add("/opt/installed/lym", hub.Shortname, hubs); err != nil {
+						t.Fatal(err)
+					}
+				}
+				installed = hubLauncherTexts(t, desktop)
+				channel := buildinfo.Channel
+				t.Cleanup(func() { buildinfo.Channel = channel })
+				buildinfo.Channel = buildinfo.ChannelDev
+			}
 			h := newLoopHarness(t, 1)
 			h.geom.LymExecutable = "/opt/lym"
 			h.deps.Owner = func() (string, bool, error) { return tt.owner, tt.elsewhere, nil }
@@ -103,7 +146,7 @@ func TestRun_StartAddsTheDesktopLauncherOfAWorktreeOwnedHere(t *testing.T) {
 			h.deps.CatchUp.Launcher = Launcher{
 				BoardDir:  writeOwnersBoard(t, tt.boardPrimeOwner, tt.boardBeamOwner),
 				Shortname: tt.shortname,
-				Hubs:      func() ([]desktoplauncher.Hub, error) { return hubsOf(tt.shortname), nil },
+				Hubs:      func() ([]desktoplauncher.Hub, error) { return hubs, nil },
 			}
 
 			if err := h.run(t); err != nil {
@@ -112,6 +155,11 @@ func TestRun_StartAddsTheDesktopLauncherOfAWorktreeOwnedHere(t *testing.T) {
 
 			if got := launcherStands(t, desktop, tt.shortname); got != tt.want {
 				t.Errorf("launcher of %s stands after the start and its catch-up = %v; want %v", tt.shortname, got, tt.want)
+			}
+			if tt.devBeside != "" {
+				if got := hubLauncherTexts(t, desktop); !maps.Equal(got, installed) {
+					t.Errorf("launchers after a dev build's start = %q; want them as they stood, %q", got, installed)
+				}
 			}
 		})
 	}

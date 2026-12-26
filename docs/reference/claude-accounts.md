@@ -67,6 +67,7 @@ for every hub on the machine.
   A registry that holds no number stays empty.
 - `lym machine start` keeps one launcher per registered account:
   it adds a missing one and removes one whose number is gone.
+- A dev build of lym leaves every launcher as it stands, and each of these verbs then says so in a warning.
 
 The registry is never committed, and no other machine reads it.
 

@@ -56,7 +56,8 @@ file cannot be linked, so register refuses while that directory lacks
 settings.json or CLAUDE.md and ~/.claude holds it; copy the file into
 ~/.claude-account<n> by hand, then run register again. It refuses a
 number whose directory resolves to ~/.claude or is no directory. A launcher that
-does not write is a warning.
+does not write is a warning. A dev build registers the account and leaves the
+launchers as they stand, with a warning.
 
 Example:
   lym claude account register 3`,
@@ -85,6 +86,7 @@ func accountUnregisterCmd() *cobra.Command {
 		Long: `unregister removes account n from this machine's account registry and removes its
 desktop launcher. It leaves ~/.claude-account<n> and its login as they are, so
 registering n again needs no new login. A launcher that does not go is a warning.
+A dev build leaves the launcher standing, with a warning.
 
 Example:
   lym claude account unregister 3`,
@@ -139,7 +141,7 @@ func addAccountLauncher(number int) launcherOutcome {
 func removeAccountLauncher(number int) launcherOutcome {
 	desktop, err := desktoplauncher.Locate()
 	if err != nil {
-		return launcherOutcome{warning: fmt.Sprintf("no desktop launcher is kept: %v", err)}
+		return launcherOutcome{warning: fmt.Sprintf("no desktop launcher is removed: %v", err)}
 	}
 	if err := desktop.RemoveAccount(number); err != nil {
 		return launcherOutcome{warning: fmt.Sprintf("the desktop launcher was not removed: %v", err)}

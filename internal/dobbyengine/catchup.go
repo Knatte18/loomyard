@@ -36,6 +36,7 @@ type CatchUpDeps struct {
 	ApplyPauseIntents func(slugs []string) error
 	// Launcher names the hub's desktop launcher, which the catch-up removes once this machine owns nothing in the hub.
 	// Its zero value keeps no launcher.
+	// A dev build removes none.
 	Launcher Launcher
 	// NoticeDetachOnce calls post for a detached run unless a notice of this detach already went out.
 	// It records a notice that post reports posted.
@@ -78,6 +79,7 @@ type CatchUpReport struct {
 // One run off its branch never fails the catch-up for the others.
 // Last, it removes the hub's desktop launcher when the pulled board reads that this machine owns nothing in the hub;
 // a launcher it could not remove is logged and fails nothing.
+// A dev build removes no launcher.
 // An unreachable origin at the Bolt pull or a fetch, and a registration refusal, return before any run is acted on.
 // A failed push or hand-over is joined into the returned error and the other runs go on,
 // so the caller keeps the catch-up owed.

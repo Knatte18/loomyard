@@ -87,7 +87,7 @@ type deps struct {
 	// handPlacement hands an opened window of the worktree of the hub at hubPath to the placement child.
 	// armed names the script loaded before the window's launch, "" for none.
 	handPlacement func(lymPath, hubPath, worktree, title string, pid int, prime bool, armed string) error
-	// desktop returns this machine's desktop for the launchers, or why it has none.
+	// desktop returns the desktop whose launchers the verb keeps, or why it keeps none.
 	desktop func() (desktoplauncher.Desktop, error)
 	// accountNumbers returns the Claude account numbers registered on this machine, in ascending order.
 	accountNumbers func() ([]int, error)
@@ -244,8 +244,8 @@ hub's launcher is written while this machine owns anything in the hub and remove
 once it owns nothing there, a launcher whose hub the machine record no longer
 lists as live is removed, and the all-hubs launcher goes with the last hub's.
 It keeps one launcher per registered Claude account, which runs lym claude login
-<n>: a missing one is added and one whose number is no longer registered is
-removed.
+<n>: a missing one is added and one no longer registered is removed. A dev build
+changes no launcher and warns of it.
 
 On a machine that lym peer join opted in it starts the peer service too, and
 while the join serves under this user and runs tier runs for a peer that has a

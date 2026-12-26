@@ -14,6 +14,10 @@
 // A desktop directory that does not exist, or a platform with no launcher form, is ErrNoDesktop:
 // a machine with no desktop gets no launcher.
 //
+// A dev build writes, rewrites and removes no launcher: Locate gives it ErrDevBuild in place of a desktop.
+// A launcher is the whole machine's, so it keeps naming the installed lym while a dev build runs one hub.
+// Get the Desktop from Locate, since its methods do not ask which build runs.
+//
 // A hub's launcher is titled `lym: <full name>`, and the all-hubs launcher `lym: start every hub`.
 // When two live hubs share a full name, each one's name is `<full name> (<shortname>)`.
 // A `.desktop` launcher shows its title, the `Name=` key, and its file is `lym-hub-<shortname>.desktop`.

@@ -93,7 +93,7 @@ type startHub struct {
 	Line string `json:"line,omitempty"`
 	// Workspace is the hub's VS Code workspace file the verb opened, empty when it opened none.
 	Workspace string `json:"workspace,omitempty"`
-	// Launcher is launcherAdded or launcherRemoved, empty when the machine keeps no launcher or its write failed.
+	// Launcher is launcherAdded or launcherRemoved, empty when the verb changes no launcher or its write failed.
 	Launcher string `json:"launcher,omitempty"`
 	// Warnings are the hub's steps that failed without failing the verb.
 	Warnings []string `json:"warnings,omitempty"`
@@ -155,7 +155,7 @@ type startSession struct {
 	// openTerminal opens a terminal window attached to a worktree's reed session; nil when no launcher resolves.
 	// It calls arm before the launch of a window to be placed, to plan its desktop.
 	openTerminal func(dir, title, lymPath string, arm func() string) (kwinplace.OpenedWindow, error)
-	// desktop holds the launchers; nil when this machine has none.
+	// desktop holds the launchers; nil when the verb changes none.
 	desktop *desktoplauncher.Desktop
 	// hubs are the live hubs of this machine as their launchers name them; nil when desktop is.
 	hubs []desktoplauncher.Hub
@@ -203,7 +203,7 @@ func runStart(out io.Writer, d deps, shortname string) int {
 		session.openTerminal = open
 	}
 	if desktop, err := d.desktop(); err != nil {
-		result.Warnings = append(result.Warnings, fmt.Sprintf("no desktop launcher is kept: %v", err))
+		result.Warnings = append(result.Warnings, fmt.Sprintf("no desktop launcher is added or removed: %v", err))
 	} else {
 		session.desktop = &desktop
 		for _, entry := range live {
@@ -409,7 +409,7 @@ func (s startSession) openWindows(hub *startHub, prime *lymcwd.Location) {
 
 // keepLauncher adds the hub's desktop launcher while this machine owns anything in the hub.
 // It removes the launcher once this machine owns nothing there.
-// A machine with no desktop keeps none, and a launcher that does not write is a warning.
+// A session with no desktop changes none, and a launcher that does not write is a warning.
 func (s startSession) keepLauncher(hub *startHub, owners boardengine.Owners, here machinename.Identity) {
 	if s.desktop == nil {
 		return

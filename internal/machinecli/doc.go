@@ -53,6 +53,7 @@
 // It keeps one `lym-account-<n>` launcher per Claude account the machine-wide registry holds.
 // A missing launcher is added, and one whose number the registry lacks is removed.
 // The account launchers never depend on which hubs the machine owns.
+// A dev build adds, rewrites and removes no launcher, and a warning in the result says so.
 // A pull that fails, a window, a workspace or a launcher that does not open or write is a warning.
 // A hub that does not read and a worktree that does not start make the verb exit non-zero, and the other hubs go on.
 // The verb writes no tracked record.

@@ -979,7 +979,7 @@
 //   - A halt is recorded once: RunState.HaltEvent keeps its key, so a restart writes nothing; What carries the settle stamp.
 //   - The package records no event for the config rewrites of its carries and renames.
 //
-// The desktop launcher:
+// The desktop launcher, which a dev build never adds, retitles or removes:
 //
 //   - Each start of the dobby adds the hub's desktop launcher when Deps.Owner reads the worktree owned by this machine.
 //   - That start also gives the standing launchers of the machine's other live hubs their current titles.

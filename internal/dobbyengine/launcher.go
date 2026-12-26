@@ -41,7 +41,7 @@ func OwnsAnything(owners boardengine.Owners, here machinename.Identity) bool {
 // addLauncher adds the hub's desktop launcher, running the dobby's lym binary.
 // It adds one only when this dobby's worktree reads owned by this machine.
 // A Launcher with no shortname adds none.
-// A machine with no desktop adds none; any other failure is logged at Warn, and the dobby goes on.
+// A dev build and a machine with no desktop add none; any other failure is logged at Warn, and the dobby goes on.
 func (d *daemon) addLauncher() {
 	shortname := d.deps.CatchUp.Launcher.Shortname
 	if shortname == "" || d.deps.Owner == nil {
@@ -76,7 +76,7 @@ func (d *daemon) addLauncher() {
 
 // removeLauncherIfOwnsNothing removes the launcher of the hub launcher names once this machine owns nothing there.
 // Ownership is as the hub's local board records it.
-// A Launcher with no shortname and a machine with no desktop remove nothing; a failure is logged at Warn.
+// A Launcher with no shortname, a dev build and a machine with no desktop remove nothing; a failure is logged at Warn.
 func removeLauncherIfOwnsNothing(launcher Launcher) {
 	if launcher.Shortname == "" {
 		return
@@ -103,11 +103,11 @@ func removeLauncherIfOwnsNothing(launcher Launcher) {
 	}
 }
 
-// locateDesktop returns this machine's desktop, and false when it has none.
+// locateDesktop returns the desktop whose launchers this binary keeps, and false when it keeps none.
 func locateDesktop() (desktoplauncher.Desktop, bool) {
 	desktop, err := desktoplauncher.Locate()
 	if err != nil {
-		logger.Debug("dobbyengine: no desktop on this machine, so no desktop launcher is kept", "cause", err)
+		logger.Debug("dobbyengine: no desktop launcher is added or removed", "cause", err)
 		return desktoplauncher.Desktop{}, false
 	}
 	return desktop, true
