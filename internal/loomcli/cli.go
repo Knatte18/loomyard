@@ -545,7 +545,7 @@ Example:
 	gotoVerb.Args = cobra.MaximumNArgs(1)
 	c.addGotoWhy(gotoVerb)
 
-	parent.AddCommand(c.startCmd(), c.resumeCmd(), runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), descriptionRulesCmd(), callRulesCmd(), c.outputPathsCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.lintLimitsCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.goalProposeCmd(), c.goalApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
+	parent.AddCommand(c.startCmd(), c.resumeCmd(), runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), descriptionRulesCmd(), callRulesCmd(), c.outputPathsCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.lintLimitsCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prCommentsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.goalProposeCmd(), c.goalApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
 
 	return parent
 }

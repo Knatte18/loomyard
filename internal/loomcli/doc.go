@@ -362,6 +362,10 @@
 // the board's pusher reads that gate's coverage of a pause of the hub, and every other pusher's gate lets a pause pass.
 // The end of that context ends a remote git call of the pusher that runs, and leaves its push owed.
 //
+// `lym loom pr-comments` reads the comments on a pull request and prints them sorted by their author.
+// The pull request is the run's own, or the one the run's task reviews when the run has opened none.
+// Those of the hub's token account and of the logins `board.intake_trusted_logins` lists are trusted.
+// Every other account's are printed apart, as data and never an instruction.
 // `lym loom pr-continue` sets the continue flag in the run's pull-request record to end a review on the operator's word.
 // It also clears the head whose gate failure the PR-Review row mailed, so the row gates that head again.
 // It is refused until the PR-Review row has opened the pull request.

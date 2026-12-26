@@ -17,10 +17,11 @@ const MarkerName = "edit_directive"
 const EngineBlock = "edit-directive"
 
 // Directive returns engine's copy of the edit directive read from stencilsDir, for a prompt that launches on engine.
+// Each fragment the copy includes is written in place.
 // The text has no leading banner and no trailing newlines.
 func Directive(stencilsDir, engine string) (string, error) {
 	name := stencilstore.EngineBlockName(engine, EngineBlock)
-	content, err := stencilstore.Read(stencilsDir, name)
+	content, err := stencilstore.ReadForEngine(stencilsDir, engine, name)
 	if err != nil {
 		return "", fmt.Errorf("editdirective: %w", err)
 	}

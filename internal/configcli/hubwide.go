@@ -197,8 +197,9 @@ func refuseTaskStrandCellWrite(dirs configDirs, module string) error {
 
 // refuseAgentTrustedLoginsWrite refuses a write of board.intake_trusted_logins, or an entry under it,
 // from an agent session.
-// The list says whose GitHub issues reach the board with no vetting by the operator,
-// so every agent is refused, the hub's orch and a run that may write the hub as a sandbox included.
+// The list says whose GitHub issues reach the board with no vetting by the operator.
+// It also says whose pull request comments a run's review session acts on.
+// Every agent is thus refused, the hub's orch and a run that may write the hub as a sandbox included.
 // The refusal guards a mistaken write, not a determined agent: it reads the marks the environment holds.
 func refuseAgentTrustedLoginsWrite(module string, keys []string) error {
 	if module != boardengine.ConfigSpec().Name || !slices.ContainsFunc(keys, func(key string) bool {
@@ -210,7 +211,7 @@ func refuseAgentTrustedLoginsWrite(module string, keys []string) error {
 	if strandName == "" {
 		return nil
 	}
-	return fmt.Errorf("a write of %s is refused from the agent session %s, since the list says whose GitHub issues reach the board with no vetting by the operator; "+
+	return fmt.Errorf("a write of %s is refused from the agent session %s, since the list says whose GitHub issues reach the board with no vetting by the operator and whose pull request comments a run's PR-Review session acts on; "+
 		"way forward: the operator runs the write from the hub's prime worktree, in a shell outside any lym session",
 		configengine.KeyName(module, boardengine.IntakeTrustedLoginsKey), strandName)
 }

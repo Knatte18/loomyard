@@ -77,6 +77,7 @@ each verb refuses every other lym agent session.
 
 - Under `beam.pull_request: review` PR-Review waits for that ending with one interactive session in the task's window,
   which never approves, merges or pushes.
+  It acts only on comments of the operator and of accounts the hub trusts, which `lym loom pr-comments` sorts from the rest.
   `trail` merges the pull request at once with no review.
 - A merge on GitHub of a beam's recorded pull request into its parent branch, with every beam commit,
   is that word for the whole landing:

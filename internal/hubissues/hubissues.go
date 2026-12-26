@@ -224,13 +224,9 @@ func (r *Repo) untrusted(login string, issue Issue, comments []IssueComment) boo
 }
 
 // trusts reports whether author is login, the token's own, or a trusted login.
-// A trusted login matches in any letter case, as GitHub reads logins.
-// An author GitHub does not name is never trusted, even by a blank trusted login.
+// An author GitHub does not name is never trusted.
 func (r *Repo) trusts(login, author string) bool {
-	if author == "" {
-		return false
-	}
-	return author == login || slices.ContainsFunc(r.trustedLogins, func(trusted string) bool { return strings.EqualFold(trusted, author) })
+	return githubclient.TrustsAuthor(author, login, r.trustedLogins)
 }
 
 // CommentAndClose posts comment on the issue, then closes it.

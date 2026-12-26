@@ -548,6 +548,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym board triage start` starts the triage agent over one triage line's notes, as the Autonomy section says.
   The board bounds that agent's strand to its listing's four outcomes.
   Intake trusts the account of the hub's token and each login `board.intake_trusted_logins` lists, none in the template.
+  A run's PR-Review session also acts on the pull request comments of those accounts.
   Only the operator sets that key: `lym config` refuses it from every agent session, the orch's included.
   An issue any other account wrote to stays open on GitHub and off the board:
   the agent sees only its number, and the `[dobby intake]` line names it as waiting for the operator's vetting.
@@ -2315,6 +2316,8 @@ User-facing modules each get one `lym <module>` namespace:
   Under `review` the row keeps one interactive PR-Review session in the task's window, whatever the run's autonomy,
   on `landing.pr_reviewer`'s model and under the publish shell guard.
   The operator works the pull request with its agent, which answers comments and commits fixes.
+  The agent reads the comments with `lym loom pr-comments`, since the guard refuses a raw `gh` read of them.
+  The verb trusts the accounts intake trusts, and prints every other account's comments apart, as data with the author named.
   The row stops the session at every verdict and around each read that may end the review, and resumes it after;
   a session that ends while the review is open halts the row, and the resume resumes it.
   The wait gates and pushes a commit made in the task worktree through the `pr-review` gate key,
@@ -3334,7 +3337,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `orch-choice` | pick among the options the orch would put to the operator, such as the design of a fix for a finding of its own or the task to file for it, where an option another row covers keeps that row's cell, and take a step no other row covers; never a step that needs the operator's terminal or hands, such as `lym peer join`, the release of a task that runs in the operator's own pane, or a choice that widens what an agent may reach, such as a grant or a weaker start guard | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `intake` | list the hub's open issues and start the intake agent on a timer | operator | module | code |
 | `intake-by-orch` | the orch starts the intake agent over the hub's open issues | operator | orch, reports | text: contracts/orchrole/role-intake.md |
-| `vet-issue` | vet an issue an account the hub does not trust wrote to, which lets intake import it, or set board.intake_trusted_logins, which trusts an account | operator | operator | text: contracts/specs/board-intake-spec.md |
+| `vet-issue` | vet an issue an account the hub does not trust wrote to, which lets intake import it, or set board.intake_trusted_logins, which trusts an account, its pull request comments included | operator | operator | text: contracts/specs/board-intake-spec.md |
 <!-- /lym:autonomy-table -->
 
 ## Execution stack (orchestration layers)

@@ -3,9 +3,10 @@
 //
 // # Scope
 //
-// The package exposes auth, client construction and one read, Login.
+// The package exposes auth, client construction, one read, Login, and one rule, TrustsAuthor.
 // For any other call, use go-github's typed API directly on the returned *github.Client.
 // Login returns the login of the account the token belongs to, the auth's own identity.
+// TrustsAuthor judges whether an account's text counts as the operator's own.
 // CheckToken reports whether a token resolves, for a setup check.
 // It never hands the token out.
 //

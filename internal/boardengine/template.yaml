@@ -2,7 +2,7 @@ readme: ${env:LYM_README:-README.md}   # readme page file name; relative to boar
 design_prefix: ${env:LYM_DESIGN_PREFIX:-design-}   # prefix for design-doc files
 default_recipe: darn   # recipe a task with no recipe field runs
 bundled_fixes_project: ""   # slug of the project bundled fixes go to, whose draft tasks are released one by one; "" names none
-intake_trusted_logins: []   # further GitHub logins intake trusts as the operator's own, beside the account of the hub's token; an issue only trusted accounts wrote to needs no vetting; only the operator sets it, from a shell outside any lym session
+intake_trusted_logins: []   # further GitHub logins the hub trusts as the operator's own, beside the account of the hub's token; an issue only trusted accounts wrote to needs no vetting, and a run's PR-Review session acts on their pull request comments; only the operator sets it, from a shell outside any lym session
 types:   # type labels with their descriptions: a note carries exactly one, a task one or more
   bug: Something is broken or behaves wrongly
   enhancement: Something the tool already does gets cheaper, clearer or sturdier, with no new capability

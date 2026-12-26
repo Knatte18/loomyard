@@ -24,6 +24,9 @@ Its agents are trusted to mean well and expected to make mistakes.
 
 - An issue that an account the hub does not trust wrote or commented on stays off the board until the operator has vetted it:
   `internal/hubissues`, `internal/intakeagent`.
+- A comment on a run's pull request reaches the review session sorted by its author:
+  one by an account the hub does not trust comes as data, with the author named (`internal/loomcli/prcomments.go`),
+  and a raw `gh` read of comments is refused there (`internal/shellguard/publish.go`).
 - Mail from another hub or machine carries authority only when it comes from an orch the operator trusts,
   and is otherwise marked as data: [PATTERN-agent-addressing](../pattern/PATTERN-agent-addressing.md).
 - In Slack, only the operator's own messages reach an orch as the operator's words: `internal/slackengine`.
@@ -99,9 +102,14 @@ The operator refused these on 2026-12-26 and wants them closed;
 of the risk from a Windows port proxy, the refused part is the key files without limit.
 
 - **Unmarked text.**
-  Only issues taken in and mail are sorted by who wrote them.
-  Web pages, dependencies and command output reach an agent with no mark,
-  and the pull request review session may act on any comment (`contracts/stencils/landing/landing-template-pr-review.md`).
+  Web pages, dependencies and command output reach an agent with no mark.
+  Only a rule in its prompt tells it that such text is data and that an instruction found there is reported, not followed
+  (`contracts/stencils/loom/loom-fragment-outside-text.md`), and nothing in code holds an agent to it.
+  A session started with `lym shuttle run` gets a hand-written prompt without the rule.
+  A pull request comment comes unmarked too in a session without the publish guard, such as the orch's,
+  and when read around the guard, such as from the pull request's web page.
+  A comment is trusted by the account that posted it,
+  so nothing in code tells a stranger's words quoted there from that account's own.
 - **Edits after vetting.**
   A vetted issue is bound to its number of comments, so an edit of its text after the vetting goes unseen (`16a933a1f`).
 - **Secrets by name only.**

@@ -18,6 +18,8 @@
 // Under beam.pull_request review the row opens the pull request and waits on it, whatever the run's autonomy.
 // It keeps one interactive agent session per run in the task's window, which the operator works the pull request with.
 // The session runs under the publish shell guard: it cannot push, merge, close or open a pull request.
+// The guard also refuses it a raw read of comments.
+// It reads them with `lym loom pr-comments`, which hands it the comments of accounts the hub does not trust as data.
 // The wait ends on an approval or a merge on GitHub, or on `lym loom pr-continue`.
 // The session or an orch runs that verb on the operator's word.
 // A wait on the pull request has no timeout.

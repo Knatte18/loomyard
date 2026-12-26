@@ -99,7 +99,8 @@ const (
 	KeyMaxRuns SettingKey = "max-runs"
 	// KeyGateHost is the key for where a task's gate tier runs go.
 	KeyGateHost SettingKey = "gate-host"
-	// KeyIntakeTrustedLogins is the key that lists the further accounts intake trusts as the operator's own.
+	// KeyIntakeTrustedLogins is the key that lists the further accounts trusted as the operator's own.
+	// The list holds for issues taken in and for comments on a run's pull request.
 	KeyIntakeTrustedLogins SettingKey = "intake-trusted-logins"
 	// KeyActionScripts is the key that names the scripts an action may run.
 	KeyActionScripts SettingKey = "action-scripts"
@@ -307,7 +308,7 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByRoleIntake,
 	},
 	ActionVetIssue: {
-		text:  "vet an issue an account the hub does not trust wrote to, which lets intake import it, or set %s, which trusts an account",
+		text:  "vet an issue an account the hub does not trust wrote to, which lets intake import it, or set %s, which trusts an account, its pull request comments included",
 		keys:  []SettingKey{KeyIntakeTrustedLogins},
 		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByBoardIntake,

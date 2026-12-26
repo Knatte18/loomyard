@@ -327,6 +327,7 @@ type denyInputs struct {
 // The zero value is a run whose spec sets none of them.
 type guardSwitches struct {
 	// denyPublish adds the deny of gh calls beyond reads, comments, and title and body edits.
+	// It also denies a gh read of comments, reviews, a timeline or events.
 	denyPublish bool
 	// readOnly adds the shell guard rows that refuse every lym verb but the reads, every git write and a shell write.
 	readOnly bool

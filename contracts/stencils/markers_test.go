@@ -52,6 +52,7 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		{"loom-fragment-test-economy", LoomFragmentTestEconomy, nil},
 		{"loom-fragment-run-limits", LoomFragmentRunLimits, nil},
 		{"loom-fragment-external-tools", LoomFragmentExternalTools, nil},
+		{"loom-fragment-outside-text", LoomFragmentOutsideText, nil},
 		{"loom-fragment-worktree-root", LoomFragmentWorktreeRoot, []string{"worktree_root"}},
 		{"loom-fragment-card-claims", LoomFragmentCardClaims, nil},
 		{"loom-fragment-rename-mechanic", LoomFragmentRenameMechanic, nil},

@@ -36,8 +36,9 @@
 // A print, a worktree write and a local write never consult that guard.
 // It stops a mistaken write, not a determined agent.
 //
-// `board.intake_trusted_logins` says whose GitHub issues reach the board with no vetting,
-// so only the operator's own shell writes it with `--set` or `--unset`.
+// `board.intake_trusted_logins` says whose GitHub issues reach the board with no vetting.
+// It also says whose pull request comments a run's PR-Review session acts on.
+// So only the operator's own shell writes it with `--set` or `--unset`.
 // An editor save of it is unguarded, since it needs a terminal a run's agents do not hold.
 //
 // The `action` module names the commands lym runs for an action on the board,

@@ -89,6 +89,8 @@
 // SwitchDenyPublish, which the publish row hangs on, is turned on only by a launch spec.
 // Only the session that sets it cannot run a gh call outside what the row's table lets through:
 // reads, comments, and title and body edits.
+// It also refuses a gh read of comments, reviews, a timeline or events, whose authors gh leaves unsorted.
+// The way forward is lym loom pr-comments, which sorts them by whether the hub trusts the author.
 // A new gh subcommand is refused until listed.
 // SwitchDenyPush, which the push row hangs on, is on for every run whose launch spec does not set `AllowPush`.
 // The row refuses git push whatever the destination, since a raw push passes no check for secret files.

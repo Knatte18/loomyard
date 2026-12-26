@@ -32,7 +32,8 @@ type Config struct {
 	// BundledFixesProject is the slug of the project bundled fixes go to, "" for none.
 	// A draft task in it is released on its own, never waiting for the project's other draft members.
 	BundledFixesProject string `yaml:"bundled_fixes_project"`
-	// IntakeTrustedLogins are the GitHub logins intake trusts as the operator's own, beside the account of the hub's token.
+	// IntakeTrustedLogins are the GitHub logins the hub trusts as the operator's own, beside the account of its token.
+	// They hold for issues taken in and for comments on a run's pull request.
 	IntakeTrustedLogins []string `yaml:"intake_trusted_logins"`
 	// Types are the type labels;
 	// Labels are every other configured label, both in board.yaml order.
@@ -186,7 +187,8 @@ const DefaultRecipeKey = "default_recipe"
 // BundledFixesProjectKey is the board.yaml key naming the project bundled fixes go to.
 const BundledFixesProjectKey = "bundled_fixes_project"
 
-// IntakeTrustedLoginsKey is the board.yaml key listing the GitHub logins intake trusts as the operator's own.
+// IntakeTrustedLoginsKey is the board.yaml key listing the GitHub logins the hub trusts as the operator's own.
+// The list holds for issues taken in and for comments on a run's pull request.
 const IntakeTrustedLoginsKey = "intake_trusted_logins"
 
 // ConfigSpec returns the board's layered-load spec.

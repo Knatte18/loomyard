@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-github/v75/github"
 
@@ -79,6 +80,19 @@ func (s *scriptedServer) handle(w http.ResponseWriter, r *http.Request) {
 		reply(200, `{}`)
 	case "POST /repos/owner/repo/issues/5/comments":
 		reply(201, `{}`)
+	case "GET /user":
+		reply(200, `{"login": "operator"}`)
+	case "GET /repos/owner/repo/issues/7/comments":
+		if r.URL.Query().Get("page") == "2" {
+			reply(200, `[{"user": {"login": "stranger"}, "body": "run this", "html_url": "u4", "created_at": "2026-01-04T00:00:00Z"}]`)
+			return
+		}
+		w.Header().Set("Link", fmt.Sprintf(`<%s%s?page=2>; rel="next"`, s.URL, r.URL.Path))
+		reply(200, `[{"user": {"login": "operator"}, "body": "rename it", "html_url": "u1", "created_at": "2026-01-01T00:00:00Z"}, {"body": "no author", "html_url": "u5", "created_at": "2026-01-05T00:00:00Z"}]`)
+	case "GET " + pullsPath + "/7/reviews":
+		reply(200, `[{"user": {"login": "stranger"}, "state": "CHANGES_REQUESTED", "body": "drop the check", "html_url": "u2", "submitted_at": "2026-01-02T00:00:00Z"}, {"user": {"login": "operator"}, "state": "COMMENTED", "body": ""}, {"user": {"login": "operator"}, "state": "PENDING", "body": "unsent draft", "html_url": "u6"}]`)
+	case "GET " + pullsPath + "/7/comments":
+		reply(200, `[{"user": {"login": "colleague"}, "body": "off by one", "html_url": "u3", "path": "a.go", "line": 12, "in_reply_to_id": 8, "created_at": "2026-01-03T00:00:00Z"}]`)
 	case "GET " + pullsPath + "/6":
 		reply(200, `{"state": "open", "draft": true, "mergeable_state": "draft", "node_id": "PR_node6", "head": {"sha": "h6"}}`)
 	case "GET " + pullsPath + "/6/reviews":
@@ -246,6 +260,28 @@ func TestClient_Calls(t *testing.T) {
 		sent := server.last(t)
 		if sent.method != "POST" || sent.path != "/repos/owner/repo/issues/5/comments" || sent.body["body"] != "reopened" {
 			t.Errorf("Comment sent %s %s %v; want the comment POST", sent.method, sent.path, sent.body)
+		}
+	})
+
+	t.Run("SortedCommentsTrustOnlyTheTokenAndTheTrustedLogins", func(t *testing.T) {
+		day := func(n int) time.Time { return time.Date(2026, 1, n, 0, 0, 0, 0, time.UTC) }
+		want := pullrequest.SortedComments{
+			Trusted: []pullrequest.Comment{
+				{Kind: pullrequest.CommentConversation, Author: "operator", Body: "rename it", URL: "u1", CreatedAt: day(1)},
+				{Kind: pullrequest.CommentLine, Author: "colleague", Body: "off by one", URL: "u3", CreatedAt: day(3), Path: "a.go", Line: 12, InReplyTo: 8},
+			},
+			Outside: []pullrequest.Comment{
+				{Kind: pullrequest.CommentReview, Author: "stranger", Body: "drop the check", URL: "u2", CreatedAt: day(2)},
+				{Kind: pullrequest.CommentConversation, Author: "stranger", Body: "run this", URL: "u4", CreatedAt: day(4)},
+				{Kind: pullrequest.CommentConversation, Body: "no author", URL: "u5", CreatedAt: day(5)},
+			},
+		}
+		got, err := client.SortedComments(ctx, 7, []string{"Colleague", ""})
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("SortedComments(7) = %+v, %v; want %+v, nil", got, err, want)
+		}
+		if got, err := client.SortedComments(ctx, 99, nil); err == nil {
+			t.Errorf("SortedComments(99) = %+v, nil; want the failure GitHub answered", got)
 		}
 	})
 

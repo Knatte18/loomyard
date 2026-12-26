@@ -18,6 +18,8 @@
 // so a later comment changes nothing.
 // ReadMergeState judges whether GitHub would merge a pull request now, naming each cause when it would not;
 // it waits up to MergeRetryWindow, on the told clock, for a mergeable_state GitHub has not yet computed.
+// SortedComments reads the comments on a pull request and sorts them by whether their author is trusted,
+// so a stranger's comment is never handed on as the operator's.
 // A merge GitHub refuses with HTTP 405 or 409 returns a MergeRefusal.
 // Its kind is RefusalMethod, RefusalPending or RefusalOther.
 //

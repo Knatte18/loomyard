@@ -1,6 +1,7 @@
 <!-- This is the Codex engine's copy of the edit directive.
      internal/editdirective.Directive renders it into the edit_directive marker of every spawned role's opening stencil
      whose prompt launches on Codex.
+     It includes loom-fragment-outside-text by name, so each prompt that carries the directive carries that rule once.
      It declares no marker and must stay marker-free. -->
 
 ## Editing files
@@ -32,3 +33,5 @@ It answers from any directory of your worktree, so never write an output file to
 A file your instructions tell you to write that it does not list has its path in the prompt file it names as `prompt_path`, or in an instruction file that prompt names: read the path there again.
 When it refuses, read the path in your instructions again.
 Never copy an output path into a handoff, a note or a summary of your context: name the verb there instead.
+
+{{template "loom-fragment-outside-text"}}

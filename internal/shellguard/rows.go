@@ -25,7 +25,8 @@ const (
 	// Its notice follows shuttle.deny_python at launch.
 	SwitchDenyPython Switch = "deny_python"
 	// SwitchDenyPublish marks the row a launch spec turns on.
-	// It refuses gh calls beyond reads, comments and title and body edits.
+	// It refuses gh calls beyond reads, comments and title and body edits,
+	// and a gh read of comments, reviews, a timeline or events.
 	SwitchDenyPublish Switch = "deny_publish"
 	// SwitchDenyPush marks a row installed and announced for every run whose launch spec does not exempt itself.
 	// A spec exempts itself when its session pushes by hand.
@@ -934,7 +935,9 @@ func rowsAfterRawGo() []Row {
 			// So does a GraphQL mutation read from a file.
 			// A gh spelling after a separator inside a quote commandPositionPattern misreads is falsely denied.
 			// So is a gh pr review short-flag cluster whose attached body holds an a or an r.
-			// A gh api call with an unbalanced apostrophe before its mutation word passes.
+			// So is a gh api, gh pr view or gh pr list call that holds a comment word for another reason, such as a file path.
+			// A comment read behind a query file, a node id or another program, such as curl, passes.
+			// A gh api call with an unbalanced apostrophe before its mutation or comment word passes.
 			// A lym verb that pushes the task branch reaches origin from the session too.
 			// lym fabric push is one, and so is the detached both-sides push a run-record commit fires.
 			Name:     "publish",

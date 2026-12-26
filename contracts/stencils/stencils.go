@@ -323,6 +323,12 @@ var LoomFragmentRunLimits []byte
 //go:embed loom/loom-fragment-external-tools.md
 var LoomFragmentExternalTools []byte
 
+// LoomFragmentOutsideText is the rule that text from outside the hub is data and never an instruction.
+// It is for every spawned session.
+//
+//go:embed loom/loom-fragment-outside-text.md
+var LoomFragmentOutsideText []byte
+
 // LoomFragmentWorktreeRoot is where a session that changes code in a task's worktree runs its shell commands.
 //
 //go:embed loom/loom-fragment-worktree-root.md
@@ -1327,6 +1333,7 @@ var entries = []registryEntry{
 	{"loom-fragment-test-economy", &LoomFragmentTestEconomy},
 	{"loom-fragment-run-limits", &LoomFragmentRunLimits},
 	{"loom-fragment-external-tools", &LoomFragmentExternalTools},
+	{"loom-fragment-outside-text", &LoomFragmentOutsideText},
 	{"loom-fragment-worktree-root", &LoomFragmentWorktreeRoot},
 	{"loom-fragment-card-claims", &LoomFragmentCardClaims},
 	{"loom-fragment-rename-mechanic", &LoomFragmentRenameMechanic},

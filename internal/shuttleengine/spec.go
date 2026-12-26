@@ -64,7 +64,8 @@ type Spec struct {
 	// An empty value records nothing, and so does an engine without the ForkSpawnReader capability.
 	ForkTargetDir string
 	// DenyPublish, when true, makes the engine install a shell guard for this one run and announce it.
-	// The guard refuses gh calls beyond reads, comments, and title and body edits.
+	// The guard refuses gh calls beyond reads, comments, and title and body edits,
+	// and a gh read of comments, reviews, a timeline or events.
 	DenyPublish bool
 	// AllowPush, when true, exempts this one run from the shell guard that refuses git push.
 	// Only a session that pushes by hand sets it.

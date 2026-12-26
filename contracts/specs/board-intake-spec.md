@@ -33,6 +33,7 @@
   import it again only with the number the operator then gives.
 - When the operator says the account is their own, its login belongs in `board.intake_trusted_logins`,
   and intake then takes its issues with no vetting.
+  A run's PR-Review session then also acts on that login's pull request comments.
   Setting that key is the `vet-issue` row's step, and `lym config` refuses it from a lym session.
   Give the operator the command to run in the hub's prime worktree, from a shell outside any lym session:
   `lym config board --set 'intake_trusted_logins=[<login>]'`, with every login already listed kept in the list.

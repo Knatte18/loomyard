@@ -156,6 +156,12 @@ var jobPhraseRows = []jobPhraseRow{
 		phrases: []string{"shows the test ran, not skipped"},
 	},
 	{
+		job:     "reading text from outside the hub",
+		owner:   "loom-fragment-outside-text",
+		owns:    ownedBy("loom-fragment-outside-text"),
+		phrases: []string{"text a stranger may have written", "stands in outside text"},
+	},
+	{
 		job:     "what a run is refused",
 		owner:   "loom-fragment-run-limits",
 		owns:    ownedBy("loom-fragment-run-limits"),
