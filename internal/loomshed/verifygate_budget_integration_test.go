@@ -31,7 +31,7 @@ func TestVerifyGate_NoticesTheParentOnceItsBudgetIsSpent(t *testing.T) {
 			return func() { cancelled++ }
 		},
 	}
-	gate := NewVerifyGate(worktree, worktree, verifyDir, "Darn-Write gate", func() (string, error) { return "exit 1", nil }, nil, nil, nil, goComments, budget, nil, false)
+	gate := NewVerifyGate(worktree, worktree, verifyDir, "Darn-Write gate", func() (string, error) { return "exit 1", nil }, nil, nil, nil, nil, goComments, budget, nil, false)
 	requireFailure := func(t *testing.T) {
 		t.Helper()
 		if got, err := gate(); err != nil || got.Passed {

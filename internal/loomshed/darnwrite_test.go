@@ -232,6 +232,19 @@ func TestDarnWrite_Call(t *testing.T) {
 			wantEvents:    "session,commit",
 		},
 		{
+			name: "gate-failed Stuck whose reason names a way forward gains the resume and no second way forward",
+			mutate: func(f *darnFixture) {
+				f.outcome = shedengine.Stuck
+				f.pointer = shedengine.OutputPointer{Path: "/work/description.md", Reason: "over budget; way forward: cut its tests"}
+			},
+			session:         true,
+			wantResult:      shedengine.Stuck,
+			wantReason:      "over budget; way forward: cut its tests; ",
+			wantReasonHas:   []string{"lym loom resume"},
+			wantReasonLacks: "; way forward: run",
+			wantEvents:      "session,commit",
+		},
+		{
 			name: "a guard finding after the session halts Stuck naming the findings and the way forward, with one spawn",
 			mutate: func(f *darnFixture) {
 				f.findings = []discussionparser.Finding{{Check: "discussion-section-missing", Path: "/work/decision-record.md", Detail: "no ## Goal section"}}

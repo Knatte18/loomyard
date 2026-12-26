@@ -23,12 +23,16 @@ const gateFindingsReasonLimit = 400
 
 // gateFailedReason returns the one-line Stuck reason for a gate that did not pass.
 // A terminal entry's own explanation (GateOutcome.Reason) replaces the generic text and writes no file.
+// An explanation that quotes a log is cut to what it says ahead of the quote and the log's path.
 // A run that ended with re-prompts left says why, so a gate that failed its first check never reads as a spent budget.
 // With a non-empty findingsPath it keeps gate.Findings there, overwriting an earlier file, and names that file.
 // The file outlives a later call whose gate passed, so a halt's reason never names a removed file;
 // a failed write is logged and the reason carries the findings text, cut to one line, in place of the path.
 // With an empty findingsPath the reason names gate.FindingsPath.
 func gateFailedReason(gate *shuttleengine.GateOutcome, findingsPath string) string {
+	if strings.Contains(gate.Reason, fullLogLead) {
+		return terminalGateStop(gate.Reason)
+	}
 	if gate.Reason != "" {
 		return gate.Reason
 	}

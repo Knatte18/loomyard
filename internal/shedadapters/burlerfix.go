@@ -593,12 +593,15 @@ func (p *BurlerFixProducer) fixerReportPasses(round int) bool {
 	return burlerengine.CheckFixerReport(report, findings, p.opts.DecisionsRouted) == nil
 }
 
+// fullLogLead opens the line of a gate's findings that names the log the text after it quotes.
+const fullLogLead = "\n\nFull log: "
+
 // terminalGateStop returns, on one line, what a terminal gate's reason says ahead of its `Full log:` line.
 // The result closes with that log's path.
 // Every paragraph ahead of the line is kept: the stop and its way forward may follow a note on what the gate did first.
 // The text after the line quotes the log and is left out.
 func terminalGateStop(reason string) string {
-	lead, rest, hasLog := strings.Cut(reason, "\n\nFull log: ")
+	lead, rest, hasLog := strings.Cut(reason, fullLogLead)
 	stop := strings.TrimSuffix(strings.Join(strings.Fields(lead), " "), ".")
 	if !hasLog {
 		return stop

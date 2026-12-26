@@ -3,13 +3,16 @@
 package loomshed
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // noTestSeamRecord is a decision record whose added entry records the bug as having no test seam.
@@ -89,6 +92,12 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 				{name: "arrival", checkLog: gateslot.RunnerCrashLine("tier1 (exit 134, SIGABRT)"), exitCode: "5", wantTerminal: true, wantRuns: 1},
 			},
 		},
+		{
+			name: "a check the farm gives no verdict runs again and fails terminally once the farm wait is spent",
+			steps: []redFirstStep{
+				{name: "arrival", checkLog: gateslot.FarmFaultLine("tier1 (not run)"), exitCode: "1", wantTerminal: true, wantFindings: "tier1 (not run)", wantRuns: 2},
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,7 +118,8 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 			writeTestFile(t, checkLogPath, "")
 			command := "cat " + filepath.ToSlash(checkLogPath) + "; exit $(cat " + filepath.ToSlash(exitCodePath) + ")"
 			bugLabels := func() ([]string, error) { return []string{"area", gateslot.BugLabel}, nil }
-			gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", command, bugLabels, recordPath, mergeBase, nil)
+			farmWait := &verifytree.FarmWait{Limit: time.Minute, Sleep: func(context.Context, time.Duration) error { return nil }}
+			gate := NewRedFirstGate(worktree, verifyDir, "Darn-Write red-first gate", command, bugLabels, recordPath, mergeBase, nil, farmWait)
 
 			for _, step := range tt.steps {
 				if step.exitCode != "" {

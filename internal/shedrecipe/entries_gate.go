@@ -187,6 +187,7 @@ func planContextOf(env Env) loomshed.PlanContext {
 // and a non-nil env.Setting.
 // It reads its cap from the arras.parts.max setting.
 // The "verify" gate is told env.VerifyHold, which holds its verify under a pause, and env.VerifyBudget.
+// It waits out a farm that gives no verdict, within the limit of a built farm wait.
 func resolvePlainGateClosure(entry, row, gateKey string, index int, name string, env Env) (shuttleengine.Gate, error) {
 	switch name {
 	case "clean":
@@ -303,7 +304,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		}
 		mergeParent := parentMergeOf(env.Landing, row, landingshed.MergeParentIntoWork)
 		// true: the changed tests a verify call leaves unrun are recorded, for the description.
-		return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.CommentLintExtensions, env.VerifyBudget, mergeParent, true), nil
+		return loomshed.NewVerifyGate(env.WorktreeRoot, env.AnchorPath, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, verifytree.NewFarmWait(), env.CommentLintExtensions, env.VerifyBudget, mergeParent, true), nil
 	case gateDrift:
 		d := env.Drift
 		err := requireDriftSeams(entry, driftSeams{
@@ -363,5 +364,5 @@ func resolveRedFirstGate(entry, row, gateKey string, env Env) (loomshed.RedFirst
 	if err := requireSeam(entry, "RedFirstCommand", env.RedFirstCommand); err != nil {
 		return loomshed.RedFirstGate{}, err
 	}
-	return loomshed.NewRedFirstGate(env.WorktreeRoot, env.VerifyDir, row+" red-first gate", env.RedFirstCommand(gateKey), env.EntryLabels, env.DecisionRecordPath, env.VerifyMergeBase, env.VerifyHold), nil
+	return loomshed.NewRedFirstGate(env.WorktreeRoot, env.VerifyDir, row+" red-first gate", env.RedFirstCommand(gateKey), env.EntryLabels, env.DecisionRecordPath, env.VerifyMergeBase, env.VerifyHold, verifytree.NewFarmWait()), nil
 }

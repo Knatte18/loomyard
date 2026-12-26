@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -37,6 +38,8 @@ type RedFirstGate struct {
 // command is the site's own `lym gate red-first --gate <key>` call.
 // siteLabel names the call site in the running marker, and the closures' shared count of their calls is the attempt.
 // hold is the told pause hold of the worktree's scope; nil holds nothing.
+// farmWait is the told wait for a farm that gives the check no verdict; nil waits for none.
+// Each closure reports the time it waited so, whatever its answer.
 //
 // A run that passes or is skipped passes the gate, and a run on a dirty tree fails with the dirty paths.
 // A failed run whose tests are green on the merge base fails with the way forward of a green test.
@@ -51,7 +54,7 @@ type RedFirstGate struct {
 // and on that same tree it runs no command again.
 // Any other failed run, a timeout or an unjudged run included, judged none of the diff's tests and fails terminally:
 // no change to the code mends it, and resuming the run runs the check again.
-func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels func() ([]string, error), recordPath string, mergeBase func() (string, error), hold *verifytree.PauseHold) RedFirstGate {
+func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels func() ([]string, error), recordPath string, mergeBase func() (string, error), hold *verifytree.PauseHold, farmWait *verifytree.FarmWait) RedFirstGate {
 	g := &redFirstGate{
 		paths:        verifytree.NewPaths(worktreeRoot, verifyDir),
 		worktreeRoot: worktreeRoot,
@@ -61,8 +64,19 @@ func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels 
 		recordPath:   recordPath,
 		mergeBase:    mergeBase,
 		hold:         hold,
+		farmWait:     farmWait,
 	}
-	return RedFirstGate{Gate: g.arrival, Final: g.final}
+	return RedFirstGate{Gate: g.reportingWait(g.arrival), Final: g.reportingWait(g.final)}
+}
+
+// reportingWait returns closure with the time its call waited for the farm set on its result.
+func (g *redFirstGate) reportingWait(closure shuttleengine.Gate) shuttleengine.Gate {
+	return func() (shuttleengine.GateResult, error) {
+		g.waited = 0
+		result, err := closure()
+		result.Waited = g.waited
+		return result, err
+	}
 }
 
 // redFirstGate is the state a red-first entry's closures share.
@@ -75,6 +89,9 @@ type redFirstGate struct {
 	recordPath   string
 	mergeBase    func() (string, error)
 	hold         *verifytree.PauseHold
+	farmWait     *verifytree.FarmWait
+	// waited is the time the current call has waited for the farm.
+	waited time.Duration
 	// attempt counts the closures' calls.
 	attempt int
 	// heldTree is the HEAD tree a held refusal judged, empty while the gate holds nothing.
@@ -227,8 +244,9 @@ func (g *redFirstGate) exempt() (bool, error) {
 // The gate result is set for a run that passed, was skipped, found the tree dirty or could not judge the tests,
 // and nil for a run that failed.
 func (g *redFirstGate) verify() (verifytree.Result, redFirstRunVerdict, *shuttleengine.GateResult, error) {
-	site := verifytree.Site{Label: g.siteLabel, Attempt: g.attempt, BaseCommand: g.command, Hold: g.hold}
+	site := verifytree.Site{Label: g.siteLabel, Attempt: g.attempt, BaseCommand: g.command, Hold: g.hold, FarmWait: g.farmWait}
 	res, err := verifytree.Verify(context.Background(), g.paths, site, g.command)
+	g.waited += res.FarmWaited
 	if err != nil {
 		return verifytree.Result{}, 0, nil, fmt.Errorf("loomshed: red-first gate: %w", err)
 	}

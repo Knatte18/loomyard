@@ -73,6 +73,12 @@ func TestGateFailedReason_NamesAttemptsAndFindingsPath(t *testing.T) {
 			wantReason: "verify is red",
 		},
 		{
+			name: "terminal outcome that quotes a log keeps what it says ahead of the quote and names the log",
+			gate: &shuttleengine.GateOutcome{Reason: "Over budget: pkg; way forward: cut its tests.\n\n" +
+				"Full log: /v/verify-1.log\n\nLog tail:\n\nbudget findings: pkg; way forward: act on it\n"},
+			wantReason: "Over budget: pkg; way forward: cut its tests; full log: /v/verify-1.log",
+		},
+		{
 			name: "a path under a regular file carries the findings text instead",
 			gate: &shuttleengine.GateOutcome{Attempts: 1, Findings: "line one\n\n  line two " + long},
 			path: func(dir string) string { return filepath.Join(dir, "blocker", "row.md") },

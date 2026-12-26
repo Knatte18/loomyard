@@ -95,11 +95,12 @@ func TestGateTerminal_NonTerminalFailureBelowBudgetStillReprompts(t *testing.T) 
 	tiergate.Require(t, 0)
 	var calls int
 	gate := scriptedPending(&calls,
-		GateResult{Passed: false, Findings: "fix it"},
+		GateResult{Passed: false, Findings: "fix it", Waited: 2 * time.Hour},
 		GateResult{Passed: true},
 	)
 	f := newPendingFixture(t, GateSpec{{Name: "parent-review", Gate: gate, Attempts: 3, MayHold: true}}, nil, appendArrival("STOP:turn2"))
 	f.reed.CaptureQueue = repromptCaptureSequence(gateFindingsPath(f), 1)
+	wantDeadline := f.run.deadline.Add(2 * time.Hour)
 
 	result, err := f.run.Wait()
 	if err != nil {
@@ -110,6 +111,9 @@ func TestGateTerminal_NonTerminalFailureBelowBudgetStillReprompts(t *testing.T) 
 	}
 	if result.Gate.Attempts != 1 || result.Gate.Reason != "" {
 		t.Errorf("Gate = %+v, want 1 attempt and no Reason", result.Gate)
+	}
+	if !f.run.deadline.Equal(wantDeadline) {
+		t.Errorf("run deadline = %v, want %v, moved by the two hours the gate waited", f.run.deadline, wantDeadline)
 	}
 	wantStates(t, result.Gate, GateEntryPassed)
 }

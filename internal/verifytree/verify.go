@@ -67,6 +67,8 @@ type Site struct {
 	BaseCommand string
 	// Hold is the site's pause hold; nil runs Verify with no hold.
 	Hold *PauseHold
+	// FarmWait is the site's wait for a farm that gives no verdict; nil returns the first such result.
+	FarmWait *FarmWait
 }
 
 // Pass is one recorded pass of a command.
@@ -121,6 +123,8 @@ type Result struct {
 	// It means the farm's own state kept a run and its rerun from a verdict, or no farm took the run,
 	// and no failed run judged the code.
 	FarmFault bool
+	// FarmWaited is how long the call paused for the farm before this result, whatever its status.
+	FarmWaited time.Duration
 	// BudgetFindings names, joined by ", ", the test packages over budget that the failed command's log finds.
 	// Those are over their time budget, cost baseline or test count.
 	// It is empty when the log holds no budget line.
@@ -155,6 +159,8 @@ func (r Result) UnjudgedStop() string {
 		return "gate call ran no test, as its gate config did not load"
 	case r.PrebuiltLost:
 		return "run lost its prebuilt lym binary, which vanished while its tests used it"
+	case r.FarmFault && r.FarmWaited > 0:
+		return fmt.Sprintf("run got no verdict from the farm, for the farm's own state, and none came in the %s the gate waited and ran again", r.FarmWaited)
 	case r.FarmFault:
 		return "run got no verdict from the farm, for the farm's own state"
 	}
@@ -454,7 +460,13 @@ func parsePorcelainZ(out string) []string {
 // and it stops a running command at the pause's grace end.
 // After the resume, the dirty and already-verified checks apply anew.
 // No return then leaves the marker behind, the dirty and skipped returns included.
-func Verify(ctx context.Context, p Paths, site Site, command string) (Result, error) {
+//
+// With a site.FarmWait, a FarmFault result is not returned until the wait's limit is spent.
+// The command runs again after each pause, from the dirty check on.
+// Any other result returns at once.
+func Verify(ctx context.Context, p Paths, site Site, command string) (verified Result, err error) {
+	outage := farmOutage{wait: site.FarmWait}
+	defer func() { verified.FarmWaited = outage.waited }()
 	if site.Hold != nil {
 		if err := os.MkdirAll(filepath.Dir(p.Marker), 0o755); err != nil {
 			return Result{}, fmt.Errorf("verifytree: create verify directory: %w", err)
@@ -494,7 +506,17 @@ func Verify(ctx context.Context, p Paths, site Site, command string) (Result, er
 
 		result, stopped, err := runAndRecord(ctx, p, site, command, tree, commit)
 		if !stopped {
-			return result, err
+			if err != nil || !result.FarmFault {
+				return result, err
+			}
+			pause := outage.nextPause()
+			if pause <= 0 {
+				return result, nil
+			}
+			if err := outage.hold(ctx, p, site, command, result.Log, pause); err != nil {
+				return Result{}, err
+			}
+			continue
 		}
 		logger.Info("verifytree: pause stopped the verify command at its grace end; it reruns after the resume", "command", command, "log", result.Log)
 		if _, err := waitOutPause(ctx, p, site, command); err != nil {

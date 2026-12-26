@@ -87,7 +87,7 @@ func (f roundGateFixture) commitFiles(t *testing.T, files map[string]string) str
 // runGate runs the round form of the gate once, told the fixture's command and the given merge base reader, which may be nil.
 func (f roundGateFixture) runGate(t *testing.T, mergeBase func() (string, error)) (passed bool, findings string) {
 	t.Helper()
-	got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Code-Burler-Fix gate", func() (string, error) { return f.command, nil }, mergeBase, nil, nil, goComments, VerifyBudget{}, nil, false)()
+	got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Code-Burler-Fix gate", func() (string, error) { return f.command, nil }, mergeBase, nil, nil, nil, goComments, VerifyBudget{}, nil, false)()
 	if err != nil {
 		t.Fatalf("gate() error = %v; want nil", err)
 	}
@@ -96,7 +96,7 @@ func (f roundGateFixture) runGate(t *testing.T, mergeBase func() (string, error)
 
 // diffGate runs the darn form of the gate once, told the given command source, merge base reader and tree scope reader.
 func (f roundGateFixture) diffGate(command, mergeBase func() (string, error), treeScope func() (string, bool, error)) (shuttleengine.GateResult, error) {
-	return NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", command, mergeBase, treeScope, nil, goComments, VerifyBudget{}, nil, false)()
+	return NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", command, mergeBase, treeScope, nil, nil, goComments, VerifyBudget{}, nil, false)()
 }
 
 // The steps run in order against the commits the steps before left, and the last one dirties the worktree.
@@ -115,7 +115,7 @@ func TestVerifyGate_Flow(t *testing.T) {
 	}
 	runGate := func(t *testing.T) (passed bool, findings string) {
 		t.Helper()
-		got, err := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler gate", func() (string, error) { return told, nil }, nil, nil, nil, goComments, VerifyBudget{}, nil, true)()
+		got, err := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler gate", func() (string, error) { return told, nil }, nil, nil, nil, nil, goComments, VerifyBudget{}, nil, true)()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
 		}
@@ -164,7 +164,7 @@ func TestVerifyGate_Flow(t *testing.T) {
 		}
 		roundGateFixture{worktree: worktree}.commitFiles(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.21\n"})
 		ran := `printf -- '--- PASS: TestLate (0.00s)\nok  \texample.com/m/a\t0.01s\n--- PASS: TestLater (0.00s)\nok  \texample.com/m/other/a\t0.01s\n'`
-		guards := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler guards gate", func() (string, error) { return ran, nil }, nil, nil, nil, goComments, VerifyBudget{}, nil, false)
+		guards := NewVerifyGate(worktree, worktree, verifyDir, "Code-Burler guards gate", func() (string, error) { return ran, nil }, nil, nil, nil, nil, goComments, VerifyBudget{}, nil, false)
 		if got, err := guards(); err != nil || !got.Passed {
 			t.Fatalf("guards gate() = %+v, %v; want a pass", got, err)
 		}
@@ -363,7 +363,7 @@ func TestVerifyGate_Flow(t *testing.T) {
 			{"TreeScopeError", toldCommand, baseOf(firstPass.Commit), func() (string, bool, error) { return "", false, errors.New("tree scope unreadable") }, "tree scope unreadable"},
 		}
 		for _, tt := range tests {
-			got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", tt.command, tt.mergeBase, tt.treeScope, nil, goComments, VerifyBudget{}, nil, false)()
+			got, err := NewVerifyGate(f.worktree, f.worktree, f.verifyDir, "Darn-Write gate", tt.command, tt.mergeBase, tt.treeScope, nil, nil, goComments, VerifyBudget{}, nil, false)()
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("%s: gate() error = %v; want it to contain %q", tt.name, err, tt.want)
 			}

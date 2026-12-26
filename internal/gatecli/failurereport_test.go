@@ -137,6 +137,17 @@ func TestRenderFailureReport(t *testing.T) {
 			},
 		},
 		{
+			name: "a budget finding longer than the line cap is listed whole",
+			runs: []failedRun{
+				{label: "tier1", outcome: "exit 1", log: "/logs/tier1.log", causes: []string{"gate test: budget finding: tier1 example.com/m/p rose: " + strings.Repeat("git calls 40, ", 30) + "end"}},
+			},
+			want: []string{
+				failureReportHeader,
+				"tier1 (exit 1), log /logs/tier1.log:",
+				"  gate test: budget finding: tier1 example.com/m/p rose: " + strings.Repeat("git calls 40, ", 30) + "end",
+			},
+		},
+		{
 			name: "a run with no failure read lists its unparsed lines, or says its log holds the cause, and a lint step names its way forward",
 			runs: []failedRun{
 				{label: "vet tier1", outcome: "exit 1", log: "/logs/vet.log", unparsed: []string{"# example.com/m/p", "p.go:3:2: unreachable code"}},

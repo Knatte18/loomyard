@@ -47,7 +47,7 @@ type Config struct {
 	// VerifyAttempts caps the re-prompts of a verify gate, the writer's or a Code-Review fix round's, before the run halts.
 	VerifyAttempts int `yaml:"verify_attempts"`
 	// VerifyBudgetMin is how many minutes a verify gate may run from its first check before the run's parent gets a notice.
-	// 0 turns the notice off.
+	// The pauses for the farm are not counted, and 0 turns the notice off.
 	VerifyBudgetMin int `yaml:"verify_budget_min"`
 	// GateFixer is the model-spec of the cold fixer of Darn-Write's verify gate;
 	// empty turns the fixer off.

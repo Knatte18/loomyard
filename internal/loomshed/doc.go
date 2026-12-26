@@ -65,6 +65,8 @@
 // Finalize's whole run catches it for every diff touching production code.
 // In the darn form a failed run naming failed tests alone keeps them, and the next arrival runs them alone first.
 // A told VerifyBudget notices the run's parent once the gate has run past its limit, and stops nothing.
+// The pauses for the farm are not counted against that limit.
+// Told a farm wait, the verify and red-first gates run a command the farm gave no verdict again, until the wait is spent.
 // Told a parent merge, a budget-only result behind its cost baselines merges the parent once and arrives again.
 // Bound: a restarted driver starts the kept tests and the budget's clock afresh.
 //
@@ -97,6 +99,7 @@
 // A condition stop marker beside it marks a stop on a condition the task body names;
 // the stop report's own way forward then stands instead.
 // A gate-failed Stuck keeps its record and gains the resume way forward.
+// It gains only the resume step when the gate's reason already names a way forward.
 // Prior work told to a spawn is the latest recorded outcome, the branch's commits beyond base and the scratch entries.
 // A spawn interrupted before it recorded an outcome is still named by those commits.
 // Scratch entries with no commit and no outcome are listed with no claim of who wrote them.

@@ -36,6 +36,11 @@
 // The stopped run is neither a pass nor a failure and reruns after the resume.
 // The hold reads an unreadable record as uncovered, so a corrupt file never stops a verify.
 //
+// A site may tell Verify a FarmWait, built by NewFarmWait; a nil wait returns the first FarmFault result.
+// Told one, Verify pauses after such a result and runs the command again, until a run judges the code.
+// Once the pauses have used up the wait's limit it returns the last result.
+// Result.FarmWaited says how long the pauses took.
+//
 // DirtyPaths is the dirty check every caller shares.
 // UncommittedFindings is the one finding a producing session gets when its turn ends with dirty paths.
 //

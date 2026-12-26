@@ -14,8 +14,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
-// darnResumeWayForward is appended to the Reason of a Darn-Write session whose gate failed.
-const darnResumeWayForward = "way forward: run \"lym loom resume\" in the task worktree, which re-spawns Darn-Write with a fresh verify budget"
+const (
+	// wayForwardLead opens the way forward of a halt reason.
+	wayForwardLead = "way forward: "
+	// darnResumeStep is the command that spawns the writer again after its gate failed.
+	darnResumeStep = "run \"lym loom resume\" in the task worktree, which re-spawns Darn-Write with a fresh verify budget"
+	// darnResumeWayForward ends the Reason of a Darn-Write session whose gate failed and named no way forward.
+	darnResumeWayForward = wayForwardLead + darnResumeStep
+	// darnResumeAfter ends the Reason of a Darn-Write session whose gate named a way forward of its own.
+	darnResumeAfter = "to resume the run after that, " + darnResumeStep
+)
 
 // darnRecordGotoWayForward is the way forward of a Darn-Write call that finds the decision record or the support log missing.
 // The goto keeps every entry the record holds.
@@ -134,6 +142,7 @@ func NewDarnWrite(name string, session func(DarnTold) shedengine.ShedProducer, d
 // The commit runs on every non-empty output pointer, a gate-failed Stuck included,
 // so a halted run leaves the work committed.
 // A gate-failed Stuck keeps its pointer and gains the resume way forward.
+// When its reason already names a way forward, it gains the resume step alone, so the reason holds one way forward.
 // A stop marker the session wrote halts the run Stuck, Done or gate-failed alike.
 // The reason is the session's output, since the writer stopped instead of making the change.
 // When the condition stop marker is present beside it, the writer stopped on a condition the task body names.
@@ -206,7 +215,11 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 	}
 
 	if outcome == shedengine.Stuck {
-		pointer.Reason = strings.Join(nonEmpty(pointer.Reason, darnResumeWayForward), "; ")
+		resume := darnResumeWayForward
+		if strings.Contains(pointer.Reason, wayForwardLead) {
+			resume = darnResumeAfter
+		}
+		pointer.Reason = strings.Join(nonEmpty(pointer.Reason, resume), "; ")
 		return outcome, pointer, nil
 	}
 

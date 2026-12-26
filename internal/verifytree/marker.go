@@ -17,7 +17,7 @@ import (
 // It is a variable so tests can replace it without starting real processes.
 var isAlive = proc.IsAlive
 
-// The three states of a Marker.
+// The states of a Marker.
 const (
 	// MarkerStateWaiting means the run waits for a gate slot and has not started its command.
 	MarkerStateWaiting = "waiting"
@@ -25,10 +25,12 @@ const (
 	MarkerStateRunning = "running"
 	// MarkerStatePaused means a pause holds the run: its command is not running and starts again after the resume.
 	MarkerStatePaused = "paused"
+	// MarkerStateFarm means the farm gave the command no verdict: it is not running and starts again after a pause.
+	MarkerStateFarm = "farm"
 )
 
 // Marker is the running marker: which site is verifying which command, since when, and the pid that holds it.
-// State says whether the run waits for a gate slot, runs its command, or is held by a pause.
+// State says whether the run waits for a gate slot, runs its command, is held by a pause or waits for the farm.
 // WaitStarted is when a wait or hold began; it is zero for an unslotted run that never waited.
 type Marker struct {
 	Site        string    `yaml:"site"`

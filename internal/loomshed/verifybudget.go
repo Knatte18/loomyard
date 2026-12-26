@@ -3,6 +3,7 @@
 package loomshed
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -22,7 +23,8 @@ const verifyNoticeBytes = 1000
 // VerifyBudget is how long a verify gate may run before the run's parent hears of it.
 // Its zero value is off.
 type VerifyBudget struct {
-	// Limit is the wall-clock time from the gate's first arrival after which the notice goes out;
+	// Limit is the wall-clock time from the gate's first arrival after which the notice goes out.
+	// The pauses for the farm are not counted.
 	// 0 turns the budget off.
 	Limit time.Duration
 	// Notify sends one line to the run's parent;
@@ -96,6 +98,36 @@ func (c *budgetClock) arm() (disarm func()) {
 	}
 	timer := time.AfterFunc(left, c.noticeIfSpent)
 	return func() { timer.Stop() }
+}
+
+// armOutsideFarmPauses arms the clock like arm, and leaves the pauses of farmWait out of the budget.
+// Tell the verify the returned wait in place of farmWait, and call disarm once it returns, both on one goroutine.
+// A nil farmWait is returned as nil.
+func (c *budgetClock) armOutsideFarmPauses(farmWait *verifytree.FarmWait) (wait *verifytree.FarmWait, disarm func()) {
+	armed := c.arm()
+	disarm = func() { armed() }
+	if farmWait == nil {
+		return nil, disarm
+	}
+	unbudgeted := *farmWait
+	unbudgeted.Sleep = func(ctx context.Context, d time.Duration) error {
+		armed()
+		err := farmWait.Sleep(ctx, d)
+		c.leaveOut(d)
+		armed = c.arm()
+		return err
+	}
+	return &unbudgeted, disarm
+}
+
+// leaveOut takes d out of the time counted against the budget.
+func (c *budgetClock) leaveOut(d time.Duration) {
+	if !c.on() {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.start = c.start.Add(d)
 }
 
 // failed keeps res, the failed verify run of attempt, among the failures the notice names.

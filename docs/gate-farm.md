@@ -1052,6 +1052,10 @@ No fixer runs for such a call.
 A landing gate under the parent lock keeps the lock and runs again by itself,
 after a wait that grows to fifteen minutes, and the orch gets one notice of it.
 A gate after a landing fixer's turn halts as `no-failing-run`, and `lym loom resume` runs the gate again.
+The verify gate of a loom row, and the red-first gate of a darn writer, also run again by themselves,
+after pauses that grow to fifteen minutes and take none of the writer's time.
+Once the pauses of one check add up to four hours, the row halts, and `lym loom resume` runs the gate again.
+Each later check of the row counts its own four hours.
 For any other call, the way forward is to wait until `lym gate status` shows that the farm takes runs,
 then to run the same command again.
 

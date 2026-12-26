@@ -206,7 +206,7 @@ func writeVerifyMarker(t *testing.T, pid int, attempt int) string {
 	return path
 }
 
-// writeHeldVerifyMarker writes a marker held by pid in state, waiting or paused, and returns its path.
+// writeHeldVerifyMarker writes a marker held by pid in state, any but running, and returns its path.
 // Its start and wait start are fixed at 2026-10-03T09:15:00Z.
 func writeHeldVerifyMarker(t *testing.T, pid int, state string) string {
 	t.Helper()
@@ -246,6 +246,11 @@ func TestVerifyWaiting(t *testing.T) {
 			name:   "paused marker names the hold, its site and the elapsed time",
 			marker: func(t *testing.T) string { return writeHeldVerifyMarker(t, os.Getpid(), "paused") },
 			want:   "Code-Burler-Fix: verify held by a pause 6m (Publish)",
+		},
+		{
+			name:   "farm marker names the farm, its site and the elapsed time",
+			marker: func(t *testing.T) string { return writeHeldVerifyMarker(t, os.Getpid(), "farm") },
+			want:   "Code-Burler-Fix: verify waiting for the farm 6m (Publish)",
 		},
 		{
 			name:   "live marker ahead of the next step",

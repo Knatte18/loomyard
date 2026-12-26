@@ -47,6 +47,9 @@ type GateResult struct {
 	// Otherwise it is as any failing result:
 	// the findings are written, the entry's failure counts and the writer is re-prompted.
 	WriterOnly bool
+	// Waited is how long the closure waited for something the writer has no part in, whatever its answer.
+	// The run deadline is moved by it, so the wait takes none of the writer's time.
+	Waited time.Duration
 }
 
 // RepromptRecorder records that a failing result's re-prompt reached the writer.

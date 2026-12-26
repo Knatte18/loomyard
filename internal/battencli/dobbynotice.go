@@ -265,7 +265,7 @@ func DeclaredWait(prime *lymcwd.Location, slug, row string) (bool, error) {
 }
 
 // VerifyRunning reads the verify the task worktree of slug runs, from its verify marker, and whether its command runs.
-// A marker that waits for a gate slot or is held by a pause reads as none running.
+// A marker that waits for a gate slot or for the farm, or is held by a pause, reads as none running.
 // So do a marker whose process is gone, no marker and an absent task worktree.
 func VerifyRunning(prime *lymcwd.Location, slug string) (dobbyengine.VerifyReading, bool, error) {
 	taskLocation, _, found, err := stopLocation(prime, slug, false)

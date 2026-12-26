@@ -58,6 +58,7 @@
 // It counts no time a skill-load turn is held on an API error and no time the run waits out a usage limit.
 // Nor does it count the time its session waits on a gate call of its own.
 // Runner.SetGateWaits tells a Runner how to read those gate waits; a runner never told reads none.
+// Nor does it count the time a gate closure reports it waited, on GateResult.Waited.
 // A timed-out run keeps its strand, since its agent may still be live.
 //
 // # Notices

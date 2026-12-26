@@ -261,7 +261,9 @@ func (w *rowWrap) guarded(gate, inner shuttleengine.Gate) shuttleengine.Gate {
 				logger.Warn("gatefixer: the guard pass's fixer could not be started; the entry's pass stands", "entry", w.entry, "error", spawnErr)
 				return result, nil
 			}
+			waited := result.Waited
 			result, err = w.waitThenRun(store, rec, inner, true, true)
+			result.Waited += waited
 		}
 		return result, err
 	}
@@ -269,6 +271,7 @@ func (w *rowWrap) guarded(gate, inner shuttleengine.Gate) shuttleengine.Gate {
 
 // spawnAndJudgeAgain writes failed's findings as the report of the fixer numbered n;
 // it spawns that fixer and returns inner's verdict once the fixer has ended.
+// The verdict's Waited counts failed's too.
 func (w *rowWrap) spawnAndJudgeAgain(store rowStore, n int, inner shuttleengine.Gate, failed shuttleengine.GateResult) (shuttleengine.GateResult, error) {
 	rec, spawnErr, err := w.spawnFixer(store, n, failed.Findings)
 	if err != nil {
@@ -278,7 +281,9 @@ func (w *rowWrap) spawnAndJudgeAgain(store rowStore, n int, inner shuttleengine.
 		failed.Findings += fmt.Sprintf("\n\nThe cold fixer could not be started (%v); no fixer ran.", spawnErr)
 		return failed, nil
 	}
-	return w.waitThenRun(store, rec, inner, true, true)
+	result, err := w.waitThenRun(store, rec, inner, true, true)
+	result.Waited += failed.Waited
+	return result, err
 }
 
 // spawnFixer writes report as the report of the fixer numbered n and spawns that fixer.

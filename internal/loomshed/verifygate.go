@@ -10,6 +10,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Knatte18/loomyard/internal/commentlint"
@@ -51,7 +52,8 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A non-nil hold holds the verify under a pause covering the worktree, and nil holds nothing.
 // commentExtensions answers the extensions of the source files the comment lint reads, and is read at each lint.
 // Nil, or an empty answer, lints no comments.
-// budget is the told time budget, counted from the gate's first arrival; a zero Limit or a nil Notify turns it off.
+// budget is the told time budget, counted from the gate's first arrival with the pauses for the farm left out;
+// a zero Limit or a nil Notify turns it off.
 // Once it is spent, Notify gets one line naming the attempt and the failed runs so far, and the attempts go on.
 // The line goes out at an arrival or while a verify command runs, never after the gate stopped running.
 // With recordsUnrun set, an arrival whose command passes records in verifyDir the changed tests the command left unrun,
@@ -86,6 +88,9 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A passed or skipped command passes the arrival.
 // `StatusFailed` fails with the exit code, the log path and the log's tail.
 // After a CPU watchdog quit, the findings add the window and the `gate.busy_quit_sec` way forward.
+// farmWait is the told wait for a farm that gives the command no verdict, and nil waits for none.
+// The run of failed tests alone never waits, since the full command follows it.
+// Every arrival reports the time it waited so, whatever its verdict.
 // An unjudged failure, one where no test judged the code, fails terminally and names the runs at fault.
 // No change the writer makes mends it, so no fixer gets it.
 // A failed command also fails terminally when its only failures are test packages over budget:
@@ -102,8 +107,10 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A notebook finding fails with each notebook and the strip command over the merge base.
 // Comment lint findings also name the `lym loom lint-comments --base` call that checks a fix from the lint's own base.
-func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, commentExtensions func() ([]string, error), budget VerifyBudget, mergeParent verifytree.ParentMerge, recordsUnrun bool) shuttleengine.Gate {
+func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, command, mergeBase func() (string, error), treeScope func() (string, bool, error), hold *verifytree.PauseHold, farmWait *verifytree.FarmWait, commentExtensions func() ([]string, error), budget VerifyBudget, mergeParent verifytree.ParentMerge, recordsUnrun bool) shuttleengine.Gate {
 	attempt := 0
+	// waited is the time the current arrival has waited for the farm.
+	var waited time.Duration
 	darnForm := treeScope != nil
 	paths := verifytree.NewPaths(worktreeRoot, verifyDir)
 	clock := &budgetClock{budget: budget, site: siteLabel}
@@ -219,9 +226,11 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 				return result, nil
 			}
 		}
-		disarm := clock.arm()
+		var disarm func()
+		site.FarmWait, disarm = clock.armOutsideFarmPauses(farmWait)
 		res, err := verifytree.Verify(context.Background(), paths, site, runCommand)
 		disarm()
+		waited += res.FarmWaited
 		if err != nil {
 			return shuttleengine.GateResult{}, fmt.Errorf("loomshed: verify gate: %w", err)
 		}
@@ -266,7 +275,12 @@ func NewVerifyGate(worktreeRoot, anchorPath, verifyDir, siteLabel string, comman
 			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: res.Unjudged() || res.BudgetOnly()}, nil
 		}
 	}
-	return func() (shuttleengine.GateResult, error) { return arrive(true) }
+	return func() (shuttleengine.GateResult, error) {
+		waited = 0
+		result, err := arrive(true)
+		result.Waited = waited
+		return result, err
+	}
 }
 
 // runFailedTestsAlone runs failed alone.

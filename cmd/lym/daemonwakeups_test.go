@@ -54,6 +54,7 @@ var unboundedWaitFiles = []string{
 	"internal/shuttleengine/loadturn.go",
 	"internal/shuttleengine/accountroom.go",
 	"internal/verifytree/verify.go",
+	"internal/verifytree/farmwait.go",
 	"internal/runpusher/run.go",
 	"internal/hostwait/hostwait.go",
 	"internal/shedverbs/status.go",

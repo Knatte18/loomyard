@@ -566,12 +566,12 @@ func readStopReport(taskLocation *lymcwd.Location) (path string, at time.Time, f
 
 // readAgentActivity reads the running agent runs of the task worktree, runs whose waiting process is gone included.
 // waitLive reports whether a Go-side wait is live.
-// A running verify, a parent lock wait, or a child at a row of loomshed.OperatorWaitRows is such a wait.
-// A live gate runner or a fixer process of the pair younger than its timeout counts as well.
-// A shuttle wait that is not a held turn end counts too.
+// A running verify or one that waits for a gate slot or for the farm, a parent lock wait,
+// or a child at a row of loomshed.OperatorWaitRows is such a wait.
+// A live gate runner, a fixer of the pair within its timeout and a shuttle wait that is not a held turn end count too.
 // A held run is idle at its turn end, so it does not suppress the quiet notice, nor does a verify held by a pause.
 // A lock wait record whose writer is dead is ignored.
-// workLive reports whether a live wait is work of the run itself: the running verify, the gate runner or a fixer.
+// workLive reports whether a live wait is the run's own work: a verify no pause holds, the gate runner or a fixer.
 func readAgentActivity(taskLocation *lymcwd.Location) (runs []dobbyengine.AgentRun, waitLive, workLive bool, err error) {
 	anchor := taskLocation.AnchorPath()
 	cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "shuttle")

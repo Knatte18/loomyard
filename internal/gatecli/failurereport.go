@@ -324,6 +324,7 @@ func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, i
 // A failure names its package and test, its test alone when it has no package, or its package alone outside any test.
 // A Go file path that opens a failure's line is made relative to the worktree root where its directory can be told.
 // A run lists its cause lines, such as a timeout.
+// A long line is cut, but never a budget finding's, whose figures a halt reason quotes.
 // With no failure read, a run lists the output lines kept outside any test.
 // A silent run that read no test lists its log's error lines instead.
 // With no such lines and no cause, it says that its log holds the cause.
@@ -352,7 +353,10 @@ func renderFailureReport(runs []failedRun, touched []string) []string {
 		block := blocks[i]
 		kept := min(len(block), budget)
 		for _, line := range block[:kept] {
-			lines = append(lines, capLine(line))
+			if !gateslot.IsBudgetFindingLine(line) {
+				line = capLine(line)
+			}
+			lines = append(lines, line)
 		}
 		budget -= kept
 		if kept < len(block) {

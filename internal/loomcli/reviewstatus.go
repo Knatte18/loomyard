@@ -120,6 +120,7 @@ func gateWaiting(waitDir string, holders func() ([]gateslot.Holder, error), now 
 // When holders names any, a `; holders: <worktree> <site>, ...` clause is added to the detail.
 // The holders clause is also dropped when holders fails.
 // A verify held by a pause reads as `<producer>: verify held by a pause <elapsed> (<site>)`.
+// One the farm gave no verdict reads as `<producer>: verify waiting for the farm <elapsed> (<site>)` until it runs again.
 // Elapsed counts from the run's start while it runs, and from the wait's or hold's start otherwise.
 // The note names the run's current producer.
 // A marker whose pid is dead reads as absent, so a crashed verify never sticks in the status line.
@@ -135,6 +136,11 @@ func verifyWaiting(markerPath string, holders func() ([]gateslot.Holder, error),
 		if m.State == verifytree.MarkerStatePaused {
 			return timedNote(func(shown string) string {
 				return fmt.Sprintf("%s: verify held by a pause %s (%s)", st.CurrentProducer, shown, m.Site)
+			}, now().Sub(m.WaitStarted)), nil
+		}
+		if m.State == verifytree.MarkerStateFarm {
+			return timedNote(func(shown string) string {
+				return fmt.Sprintf("%s: verify waiting for the farm %s (%s)", st.CurrentProducer, shown, m.Site)
 			}, now().Sub(m.WaitStarted)), nil
 		}
 		if m.State == verifytree.MarkerStateWaiting {

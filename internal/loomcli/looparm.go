@@ -223,7 +223,8 @@ func pairShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error)
 // A running run whose waiting process is gone is not live here.
 // A MultiLLM row's chair and each of its advisors count.
 // The following read as activity now:
-// a running verify; a live parent lock wait; a held drift capture marker, capture lock or compare marker;
+// a running verify or one that waits for a gate slot or for the farm; a live parent lock wait;
+// a held drift capture marker, capture lock or compare marker;
 // the status of the run runID running at a row that waits on the operator; or a shuttle wait that is not a held turn end.
 // A step at such a row is therefore never killed for idleness;
 // only `lym batten cancel` or the row's own halts end a wedged one.

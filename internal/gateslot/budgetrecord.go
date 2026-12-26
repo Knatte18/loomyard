@@ -474,13 +474,18 @@ func BudgetFindingLines(log string) []string {
 	return findings
 }
 
+// IsBudgetFindingLine reports whether line is one package's budget finding line, indented or not.
+func IsBudgetFindingLine(line string) bool {
+	return strings.HasPrefix(strings.TrimLeft(line, " "), budgetFindingPrefix)
+}
+
 // WithoutBudgetLines returns log with every budget line and every budget finding's line left out.
 // That includes the indented ones of a failure report.
 // It serves a reader that must never act on one, such as a cold fixer handed the test failures beside it.
 func WithoutBudgetLines(log string) string {
 	lines := strings.SplitAfter(log, "\n")
 	lines = slices.DeleteFunc(lines, func(line string) bool {
-		return strings.HasPrefix(line, budgetFindingsPrefix) || strings.HasPrefix(strings.TrimLeft(line, " "), budgetFindingPrefix)
+		return strings.HasPrefix(line, budgetFindingsPrefix) || IsBudgetFindingLine(line)
 	})
 	return strings.Join(lines, "")
 }

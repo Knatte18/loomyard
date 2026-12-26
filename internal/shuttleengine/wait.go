@@ -474,7 +474,6 @@ func gateEntryError(name, problem string) error {
 
 // handleGatedBoundary evaluates the gate list from its first entry at a turn boundary,
 // and it reports whether Wait finishes with the returned Result and error.
-// It never extends run.deadline.
 //
 // A pass finalizes done, and so does a failure whose budget is spent.
 // A terminal failure (GateResult.Terminal) also finalizes done, whatever the entry's failure count.
@@ -1680,6 +1679,7 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 			if err != nil {
 				return nil, err
 			}
+			run.deadline = run.deadline.Add(result.Waited)
 			if !heldAtStart {
 				run.gateSpans[i] = append(run.gateSpans[i], GateSpan{Kind: GateSpanGate, Start: closureStart, End: closureEnd})
 			}

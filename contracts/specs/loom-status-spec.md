@@ -182,7 +182,7 @@ The waits are read in order:
 2. a parent lock wait or a wait for a held landing,
    read from the one record a landing row writes while it waits for either;
 3. a push lock wait, read from the record a landing row's task-branch push writes while it retries a busy push lock;
-4. a verify, read from the verify marker, running or waiting for a gate slot;
+4. a verify, read from the verify marker, running, waiting for a gate slot or waiting for the farm;
 5. a shuttle wait, read from the run's wait marker (a gate entry or the background-shell wait).
 
 A gate wait does not hide the others: its note is followed, after `; `, by the first other wait with a live pid.
@@ -197,6 +197,8 @@ For example:
 `Code-Burler-Fix: verify running 6m (attempt 2; lym gate test --wait --gate code-burler-fix)`.
 A verify waiting for a gate slot renders `<producer>: verify waiting for a gate slot <elapsed> (<site>; holders: <worktree> <site>, ...)`.
 Its elapsed is measured from the wait start.
+A verify the farm gave no verdict renders `<producer>: verify waiting for the farm <elapsed> (<site>)`.
+Its elapsed is measured from the start of the current pause.
 A parent lock wait renders `<producer>: waiting for the parent lock on <branch> held by <slug> <elapsed>`.
 Its elapsed is measured from the record's start.
 A held landing renders `<producer>: the landing is held by <holder> <elapsed>`,
