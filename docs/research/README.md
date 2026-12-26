@@ -58,6 +58,8 @@ and leaves the rest of the report as it was.
   Outcome: open; gap 9 is acted on (`run-note-default-project`):
   a run agent's note that names no project now goes into the project of the run's entry,
   and the sampler's prompt follows that rule; the study's other gaps stand as written.
+- [snake-goal-trial](snake-goal-trial.md) — the first goal project, the game Snake in the sandbox hub `lyt`, from the interview on, and every place a person had to step in.
+  Outcome: open; nothing has yet acted on the study.
 
 ## board — the rendered board and the policy for keeping it
 
