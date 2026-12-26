@@ -122,6 +122,10 @@ type SessionFold struct {
 	derivedFromTurnEnd bool
 	turnEndAt          time.Time
 
+	openAsks OpenAsks
+	// interruptedTurnEnd is the turn-end judgment that the open asks replaced; nil when they replaced a running turn.
+	interruptedTurnEnd *SessionState
+
 	current    SessionState
 	hasCurrent bool
 	history    []SessionState
@@ -166,6 +170,7 @@ func (f *SessionFold) Fold(signals []SessionSignal, facts SessionFacts) {
 
 // applySignal moves the signal-derived state by one signal.
 func (f *SessionFold) applySignal(signal SessionSignal, facts SessionFacts) {
+	f.openAsks.Apply(signal)
 	switch signal.Kind {
 	case SessionSignalFileEdit:
 		// A file edit is no session fact, so it never stands as the newest signal an idle notice is judged against.
@@ -187,9 +192,28 @@ func (f *SessionFold) applySignal(signal SessionSignal, facts SessionFacts) {
 		f.turnEndAt = signal.At
 		f.setDerived(SessionState{Name: SessionIdleStalled, Cause: SessionCauseAPIError, Detail: signal.ErrorText, Since: signal.At}, true)
 	case SessionSignalAsk:
+		if !f.derivedIsAsk() {
+			f.interruptedTurnEnd = nil
+			if f.derivedFromTurnEnd {
+				turnEnd := f.derived
+				f.interruptedTurnEnd = &turnEnd
+			}
+		}
 		f.setDerived(SessionState{Name: SessionAsking, Cause: SessionCauseAsk, Since: signal.At}, false)
+	case SessionSignalAskEnd:
+		if !f.derivedIsAsk() || f.openAsks.Any() {
+			return
+		}
+		if f.interruptedTurnEnd != nil {
+			f.setDerived(*f.interruptedTurnEnd, true)
+		} else {
+			f.setDerived(SessionState{Name: SessionBusy, Cause: SessionCauseTurn, Since: signal.At}, false)
+		}
 	case SessionSignalIdleNotice:
-		if f.hasNewest && f.newest.Kind == SessionSignalTurnStart {
+		// An interrupted turn is idle for a known reason, so a notice after an ask's end contradicts nothing there.
+		idleAfterAskEnd := f.newest.Kind == SessionSignalAskEnd && f.derivedIsRunningTurn() && !facts.Interrupted
+		idleInTurn := f.newest.Kind == SessionSignalTurnStart || idleAfterAskEnd
+		if f.hasNewest && idleInTurn {
 			f.setDerived(SessionState{Name: SessionUnknown, Cause: SessionCauseContradiction, Since: signal.At}, false)
 		}
 	case SessionSignalSessionEnd:
@@ -258,7 +282,8 @@ func (f *SessionFold) rejudgeNewestTurnEnd(facts SessionFacts) {
 
 // applyTranscriptMarkers applies the transcript's API-error marker to the newest turn end;
 // the interrupt marker goes to the newest turn start.
-// The interrupt marker turns a running turn, and an ask the marker is not older than, into an interrupt stall.
+// The interrupt marker ends every ask it is not older than.
+// It turns a running turn, and an asking state with no ask left open, into an interrupt stall.
 func (f *SessionFold) applyTranscriptMarkers(facts SessionFacts) {
 	if !f.hasDerived {
 		return
@@ -267,7 +292,11 @@ func (f *SessionFold) applyTranscriptMarkers(facts SessionFacts) {
 		f.setDerived(SessionState{Name: SessionIdleStalled, Cause: SessionCauseAPIError, Detail: facts.APIErrorText, Since: f.turnEndAt}, true)
 		f.recordHistory(f.derived)
 	}
-	if facts.Interrupted && (f.derivedIsRunningTurn() || f.derivedIsAskReleasedBy(facts.InterruptAt)) {
+	if !facts.Interrupted {
+		return
+	}
+	f.openAsks.dropNotNewerThan(facts.InterruptAt)
+	if f.derivedIsRunningTurn() || (f.derivedIsAsk() && !f.openAsks.Any()) {
 		f.setDerived(SessionState{Name: SessionIdleStalled, Cause: SessionCauseInterrupt, Since: facts.InterruptAt}, false)
 		f.recordHistory(f.derived)
 	}
@@ -278,15 +307,10 @@ func (f *SessionFold) derivedIsRunningTurn() bool {
 	return f.derived.Name == SessionBusy && f.derived.Cause == SessionCauseTurn
 }
 
-// derivedIsAskReleasedBy reports whether the signal-derived state is an ask released by an interrupt at interruptAt.
-// An ask is released when its cause is ask, whatever signal raised it, and the marker is not older than it.
-// A zero time on either side counts as not older.
-// An awaiting-input ask from a turn end is never released.
-func (f *SessionFold) derivedIsAskReleasedBy(interruptAt time.Time) bool {
-	if f.derived.Name != SessionAsking || f.derived.Cause != SessionCauseAsk {
-		return false
-	}
-	return interruptAt.IsZero() || f.derived.Since.IsZero() || !interruptAt.Before(f.derived.Since)
+// derivedIsAsk reports whether the signal-derived state waits on an ask, whatever signal raised it.
+// A turn end's awaiting-input state is no such ask.
+func (f *SessionFold) derivedIsAsk() bool {
+	return f.derived.Name == SessionAsking && f.derived.Cause == SessionCauseAsk
 }
 
 // settle sets the current state from the first of these that applies:

@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -562,6 +563,75 @@ func creelMailRows(t *testing.T) []hookRow {
 	return rows
 }
 
+// askEndRows covers the life of two agents' asks through the hook commands and the record the ask-end verb writes.
+// A `lym` wrapper keeps the arguments a command hands the verb and passes the call on to the built binary.
+// The session reads asking until the call of each agent has ended, and with no ask open a call's end starts no verb.
+// It builds the binary and writes the wrapper, so call it before the test goes parallel.
+func askEndRows(t *testing.T) []hookRow {
+	t.Helper()
+	realLym := lymbin.Build(t)
+	binDir := t.TempDir()
+	writeExecutable(t, filepath.Join(binDir, "lym"), "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$STUB_ARGV\"\ncd \"$HOME\" && exec \"$REAL_LYM\" \"$@\"\n")
+
+	return []hookRow{{"AskEnd_EachAgentsCallReleasesItsOwnAsk", func(t *testing.T) {
+		runDir := t.TempDir()
+		eventsPath, argvPath := filepath.Join(runDir, "events.jsonl"), filepath.Join(runDir, "argv")
+		env := []string{"PATH=" + binDir + ":/usr/bin:/bin", "HOME=" + runDir, "REAL_LYM=" + realLym, "STUB_ARGV=" + argvPath}
+		commands := recordingHookCommands(t, eventsPath)
+		denied := map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "rm -f ./a-$$"}}
+		allowed := map[string]any{"agent_id": "fork-1", "tool_name": "Write", "tool_input": map[string]any{"file_path": "/w/a.go", "content": "a<b"}}
+		allowedEnd := map[string]any{"tool_response": map[string]any{"filePath": "/w/a.go"}}
+		for key, value := range allowed {
+			allowedEnd[key] = value
+		}
+		steps := []struct {
+			hook   string
+			fields map[string]any
+			// wantVerb is whether the command starts the ask-end verb.
+			wantVerb  bool
+			wantState shuttleengine.SessionStateName
+		}{
+			{"UserPromptSubmit", nil, false, shuttleengine.SessionBusy},
+			{"PostToolUse", map[string]any{"tool_name": "Read"}, false, shuttleengine.SessionBusy},
+			{"PermissionRequest", denied, false, shuttleengine.SessionAsking},
+			{"PermissionRequest", allowed, false, shuttleengine.SessionAsking},
+			{"Notification", map[string]any{"notification_type": "permission_prompt"}, false, shuttleengine.SessionAsking},
+			{"PostToolUseFailure", map[string]any{"tool_name": "Read"}, true, shuttleengine.SessionAsking},
+			{"PostToolBatch", map[string]any{"tool_calls": []any{denied}}, true, shuttleengine.SessionAsking},
+			{"PostToolUse", allowedEnd, true, shuttleengine.SessionBusy},
+			{"PostToolBatch", map[string]any{"agent_id": "fork-1"}, false, shuttleengine.SessionBusy},
+		}
+		for i, step := range steps {
+			payload := strings.TrimSuffix(signalPayload(t, step.hook, step.fields), "\n")
+			if stdout, exitCode := runHookCommand(t, commands[step.hook], payload, env); stdout != "" || exitCode != 0 {
+				t.Fatalf("step %d, %s: stdout = %q, exit = %d; want no output and exit 0", i, step.hook, stdout, exitCode)
+			}
+			argv, err := os.ReadFile(argvPath)
+			if started := err == nil; started != step.wantVerb {
+				t.Fatalf("step %d, %s: the verb started = %v; want %v", i, step.hook, started, step.wantVerb)
+			}
+			if step.wantVerb {
+				if want := "shuttle hook-ask-end claude " + eventsPath + "\n"; string(argv) != want {
+					t.Fatalf("step %d, %s: verb arguments = %q; want %q", i, step.hook, argv, want)
+				}
+				if err := os.Remove(argvPath); err != nil {
+					t.Fatal(err)
+				}
+			}
+			events, err := os.ReadFile(eventsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			signals, _ := New().ParseSessionSignals(events)
+			var fold shuttleengine.SessionFold
+			fold.Fold(signals, shuttleengine.SessionFacts{Liveness: shuttleengine.LivenessAlive})
+			if got := fold.State().Name; got != step.wantState {
+				t.Fatalf("step %d, %s: session state = %s; want %s", i, step.hook, got, step.wantState)
+			}
+		}
+	}}}
+}
+
 // standingDenyRows covers the rendered PreToolUse deny commands: a matching call echoes the deny JSON.
 // Any other call prints nothing, and every command exits 0.
 func standingDenyRows(t *testing.T) []hookRow {
@@ -925,6 +995,7 @@ func TestHookCommands_RunUnderTheirShell(t *testing.T) {
 		turnHookRows(t),
 		creelStopRows(t),
 		creelMailRows(t),
+		askEndRows(t),
 		standingDenyRows(t),
 		pythonDenyRows(t),
 		statusLineRows(t),

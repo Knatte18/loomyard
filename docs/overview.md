@@ -1048,6 +1048,9 @@ User-facing modules each get one `lym <module>` namespace:
   on `WebSearch` and `WebFetch`, which logs the query or URL with the strand, its task and the session id
   in the hub's web log beside the event record;
   it never holds up or denies the call, and Codex sessions carry no such hook.
+  While a permission dialog or question of a Claude run is open, the end of each tool call runs the hidden
+  `lym shuttle hook-ask-end`, so the session stops reading as asking once the call that raised it has run.
+  The ask of a denied or timed-out call stands until the call's whole batch has ended.
 
   The provider is swappable behind an **engine** seam;
   the engine is picked from the registry by the `shuttle.engine` key, or per run by a model-spec naming it.

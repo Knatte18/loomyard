@@ -35,9 +35,9 @@
 // A record-reading capability is set only when the engine implements it, and each one gives reading alone:
 // no type assertion on a value in the set recovers an engine that can start, open, send to or stop a run.
 //
-// ToolBoundaryRenderer, BatchingNudger, EditRecorder, WebLookupParser and ForkSpawnReader
+// ToolBoundaryRenderer, BatchingNudger, EditRecorder, AskEndRecorder, WebLookupParser and ForkSpawnReader
 // each return one hook capability of a registered engine by name, and need no shuttle config:
-// creel mail delivery, the batching nudge, edit recording, web lookups and fork targets.
+// creel mail delivery, the batching nudge, edit recording, the end of asks, web lookups and fork targets.
 //
 // KeepWarm resolves a strand's keep-warm caps on the default engine, and KeepWarmOn on a named one.
 // A numbered role such as implementer-2 resolves as its base role, implementer.

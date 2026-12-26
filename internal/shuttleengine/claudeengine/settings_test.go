@@ -94,8 +94,9 @@ func stampPrintf(hookEventName, quotedEventsPath string) string {
 // The entry appends a stamp line and then the payload to the events path in its POSIX form.
 // Stop keeps the payload append's exit status.
 // The other hooks end in `; true`, so they exit 0 whatever the append does.
-// Outside a hub, PostToolUse, PreCompact and PostCompact each carry one command.
-// It touches the activity stamp beside the events file and exits 0.
+// The two that can raise an ask also touch the ask marker beside the events file.
+// Outside a hub, each event of a tool call's end and of a compaction carries one command that exits 0.
+// It touches the activity stamp, runs the ask-end verb while the ask marker stands, or does both.
 // A run directory path with a literal apostrophe must not break out of the hooks' single-quoted shell argument.
 //
 //testtiming:keep pins the recording hooks' exact commands and their single-quote escaping, which its covering test does not assert
@@ -109,9 +110,11 @@ func TestBuildSettings_RecordingHooks(t *testing.T) {
 		quoted     string
 		// quotedStamp is the quoted activity stamp path beside the events file.
 		quotedStamp string
+		// quotedMarker is the quoted ask marker path beside the events file.
+		quotedMarker string
 	}{
-		{"plain_path", "/c/run/events.jsonl", `'/c/run/events.jsonl'`, `'/c/run/activity-stamp'`},
-		{"embedded_single_quote_escaped", `/c/run's dir/events.jsonl`, `'/c/run'\''s dir/events.jsonl'`, `'/c/run'\''s dir/activity-stamp'`},
+		{"plain_path", "/c/run/events.jsonl", `'/c/run/events.jsonl'`, `'/c/run/activity-stamp'`, `'/c/run/open-ask'`},
+		{"embedded_single_quote_escaped", `/c/run's dir/events.jsonl`, `'/c/run'\''s dir/events.jsonl'`, `'/c/run'\''s dir/activity-stamp'`, `'/c/run'\''s dir/open-ask'`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -123,6 +126,8 @@ func TestBuildSettings_RecordingHooks(t *testing.T) {
 			}
 			doc := parseSettings(t, data)
 			payload := `cat >> ` + tt.quoted + ` && printf '\n' >> ` + tt.quoted
+			raise := "; s=$?; touch " + tt.quotedMarker + "; exit $s); true"
+			endAsk := "[ -f " + tt.quotedMarker + " ] && lym shuttle hook-ask-end claude " + tt.quoted + "; true"
 			for _, hook := range []struct {
 				event   string
 				command string
@@ -130,11 +135,13 @@ func TestBuildSettings_RecordingHooks(t *testing.T) {
 				{"Stop", stampPrintf("Stop", tt.quoted) + "; " + payload},
 				{"UserPromptSubmit", stampPrintf("UserPromptSubmit", tt.quoted) + "; " + payload + "; true"},
 				{"StopFailure", stampPrintf("StopFailure", tt.quoted) + "; " + payload + "; true"},
-				{"Notification", stampPrintf("Notification", tt.quoted) + "; " + payload + "; true"},
+				{"Notification", "(" + stampPrintf("Notification", tt.quoted) + "; " + payload + raise},
 				{"SessionEnd", stampPrintf("SessionEnd", tt.quoted) + "; " + payload + "; true"},
 				{"SessionStart", stampPrintf("SessionStart", tt.quoted) + "; " + payload + "; true"},
-				{"PermissionRequest", stampPrintf("PermissionRequest", tt.quoted) + "; " + payload + "; true"},
-				{"PostToolUse", "touch " + tt.quotedStamp + "; true"},
+				{"PermissionRequest", "(" + stampPrintf("PermissionRequest", tt.quoted) + "; " + payload + raise},
+				{"PostToolUse", "touch " + tt.quotedStamp + "; " + endAsk},
+				{"PostToolUseFailure", endAsk},
+				{"PostToolBatch", endAsk},
 				{"PreCompact", "touch " + tt.quotedStamp + "; true"},
 				{"PostCompact", "touch " + tt.quotedStamp + "; true"},
 			} {
@@ -250,17 +257,18 @@ func TestHookContext(t *testing.T) {
 }
 
 // TestBuildSettings_CreelMailHook pins the creel hooks in a hub and out of one:
-// PostToolUse carries the mail hook, an entry with no matcher after the activity stamp.
+// PostToolUse carries the mail hook, an entry with no matcher after the one command every session has.
 // The hook checks the flag directory it is given.
 // Stop carries two entries: the merged turn-end command, and the idle waiter.
 // The idle waiter sets asyncRewake and an 86400-second timeout.
-// Told no flag directory, PostToolUse carries the activity stamp alone and Stop the one plain recording.
+// Told no flag directory, PostToolUse carries that one command alone and Stop the one plain recording.
 func TestBuildSettings_CreelMailHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const eventsPath = "/c/run/events.jsonl"
 	quotedEventsPath := shQuote(eventsPath)
 	quotedFlagDir := `'/c/hub'\''s/` + fabriclayout.BoltDirName + `/.lym/creel/flags'`
+	stampAndAskEnd := "touch '/c/run/activity-stamp'; " + askEndHookStep(eventsPath) + "; true"
 	// stopHook holds the compared fields of one Stop hook.
 	type stopHook struct {
 		command       string
@@ -277,13 +285,13 @@ func TestBuildSettings_CreelMailHook(t *testing.T) {
 	}{
 		{
 			"InAHub", `/c/hub's/` + fabriclayout.BoltDirName + `/.lym/creel/flags`,
-			[]string{"touch '/c/run/activity-stamp'; true", creelMailHookCommand(quotedFlagDir)},
+			[]string{stampAndAskEnd, creelMailHookCommand(quotedFlagDir)},
 			[]stopHook{
 				{command: creelStopHookCommand(quotedFlagDir, quotedEventsPath, "")},
 				{command: creelWaitHookCommand(), asyncRewake: true, timeout: 86400, rewakeMessage: creelRewakeMessage, rewakeSummary: creelRewakeSummary},
 			},
 		},
-		{"Standalone", "", []string{"touch '/c/run/activity-stamp'; true"}, []stopHook{{command: recordingCommand(hookEventStop, quotedEventsPath)}}},
+		{"Standalone", "", []string{stampAndAskEnd}, []stopHook{{command: recordingCommand(hookEventStop, quotedEventsPath)}}},
 	}
 	for _, tt := range tests {
 		data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, guardSwitches{}, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
@@ -453,9 +461,9 @@ func TestBuildSettings_DenyToggleMatrix(t *testing.T) {
 				stopHooks, _ := stopEntry["hooks"].([]any)
 				stopCmd, _ := stopHooks[0].(map[string]any)
 				stopCommand, _ := stopCmd["command"].(string)
-				wantCommand := strings.Replace(stopCommand, `"lym_stamp":"Stop"`, `"lym_stamp":"PreToolUse"`, 1)
+				wantCommand := strings.Replace(stopCommand, `"lym_stamp":"Stop"`, `"lym_stamp":"PreToolUse"`, 1) + "; s=$?; touch '/c/run/open-ask'; exit $s"
 				if command != wantCommand {
-					t.Errorf("interactive AskUserQuestion command = %q; want it to equal the Stop hook command with a PreToolUse stamp %q", command, wantCommand)
+					t.Errorf("interactive AskUserQuestion command = %q; want the Stop hook command with a PreToolUse stamp and the ask marker %q", command, wantCommand)
 				}
 			}
 			if present && !tt.interactive {
@@ -787,7 +795,7 @@ func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 	tests := []struct {
 		name  string
 		board string
-		// mail is the creel mail command expected after the activity stamp; empty expects the stamp alone.
+		// mail is the creel mail command expected after the command every session has; empty expects that one alone.
 		mail string
 	}{
 		{"InAHub", boardDir, creelMailHookCommand(shQuote(flagDir))},
@@ -828,7 +836,7 @@ func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			want := []string{"touch " + shQuote(path.Join(path.Dir(eventsPathForHook), shuttleengine.ActivityStampFileName)) + "; true"}
+			want := []string{"touch " + shQuote(path.Join(path.Dir(eventsPathForHook), shuttleengine.ActivityStampFileName)) + "; " + askEndHookStep(eventsPathForHook) + "; true"}
 			if tt.mail != "" {
 				want = append(want, tt.mail)
 			}

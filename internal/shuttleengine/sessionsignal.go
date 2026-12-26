@@ -20,6 +20,9 @@ const (
 	SessionSignalAPIErrorTurnEnd SessionSignalKind = "api_error_turn_end"
 	// SessionSignalAsk: the session is waiting on an answer, through a question tool or a permission or elicitation dialog.
 	SessionSignalAsk SessionSignalKind = "ask"
+	// SessionSignalAskEnd: a call that may have waited on an answer has ended, whether it was allowed, denied or timed out,
+	// or a dialog that belongs to no call was answered.
+	SessionSignalAskEnd SessionSignalKind = "ask_end"
 	// SessionSignalIdleNotice: the provider noticed the session sitting idle at its input.
 	SessionSignalIdleNotice SessionSignalKind = "idle_notice"
 	// SessionSignalSessionEnd: the provider reported the session ended.
@@ -76,9 +79,15 @@ type SessionSignal struct {
 	Instruction string
 	// FilePath is a file edit's file, as the provider's tool call named it; empty on every other kind.
 	FilePath string
-	// AgentID is the id of the subagent or fork that made a file edit;
-	// empty for an edit of the session itself and on every other kind.
+	// AgentID is the id of the subagent or fork that made a file edit, or whose call an ask or an ask end is about;
+	// empty for the session itself and on every other kind.
 	AgentID string
+	// Call identifies the tool call an ask waits on or an ask end ended; equal values mean the same tool and input.
+	// It is empty on an ask whose hook line names no call and on every other kind.
+	// A dialog that belongs to no call carries a value of the provider's that equals no tool call's,
+	// so it is an ask of its own, which the ask end with the same value ends.
+	// An ask end with an empty Call covers every call of its agent.
+	Call string
 	// ContentHash is a hash of a file edit's file content right after the edit;
 	// equal hashes mean equal content.
 	// It is empty when the hook could not read the file and on every other kind.

@@ -45,7 +45,7 @@ type shuttleCLI struct {
 // Its verbs share one resolution of geometry and engines, with the exceptions below.
 // The group command itself skips it and requires no git repository.
 // The await verb skips it too and needs no hub, reading only the keep-warm config inside a git worktree.
-// So do the hidden hook-batching, hook-edit and hook-fork-target verbs.
+// So do the hidden hook-batching, hook-edit, hook-ask-end and hook-fork-target verbs.
 // So do hook-python-allowed, which resolves its own config, and hook-web, which resolves its own hub.
 // The await-forks verb resolves from anywhere under the anchored directory or in the records sibling,
 // because a session's harness can move its cwd there.
@@ -67,7 +67,7 @@ provider specifics.`,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			// The bare listing and the unknown-subcommand error of the shuttle group command
 			// must not require a git repository.
-			if cmd.Name() == "shuttle" || cmd.Name() == awaitVerb || cmd.Name() == shuttleengine.BatchingHookVerb || cmd.Name() == shuttleengine.EditHookVerb || cmd.Name() == shuttleengine.PythonAllowedHookVerb || cmd.Name() == shuttleengine.WebHookVerb || cmd.Name() == shuttleengine.ForkTargetHookVerb {
+			if cmd.Name() == "shuttle" || cmd.Name() == awaitVerb || cmd.Name() == shuttleengine.BatchingHookVerb || cmd.Name() == shuttleengine.EditHookVerb || cmd.Name() == shuttleengine.AskEndHookVerb || cmd.Name() == shuttleengine.PythonAllowedHookVerb || cmd.Name() == shuttleengine.WebHookVerb || cmd.Name() == shuttleengine.ForkTargetHookVerb {
 				return nil
 			}
 
@@ -145,7 +145,7 @@ provider specifics.`,
 		},
 	}
 
-	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookPythonAllowedCmd(), hookWebCmd(), hookForkTargetCmd())
+	parent.AddCommand(c.runCmd(), c.openCmd(), c.agentCmd(), c.manifestCmd(), c.stateCmd(), c.awaitCmd(), c.awaitForksCmd(), hookBatchingCmd(), hookEditCmd(), hookAskEndCmd(), hookPythonAllowedCmd(), hookWebCmd(), hookForkTargetCmd())
 
 	return parent
 }

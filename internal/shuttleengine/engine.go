@@ -334,6 +334,20 @@ type BatchingNudger interface {
 // It records the edited file in the run's edit records file, which EditRecordsFileName names.
 const EditHookVerb = "hook-edit"
 
+// AskEndHookVerb is the name of the hidden `lym shuttle` verb an engine's hooks run when a tool call ends.
+// It records in the run's events file that the asks of the call have ended.
+const AskEndHookVerb = "hook-ask-end"
+
+// AskEndRecorder is an optional capability of an engine:
+// the hook that records the end of a call that waited on an answer.
+// Each record is read back as a SessionSignalAskEnd.
+// An engine without it installs no such hook, so its sessions read as asking until the turn ends.
+type AskEndRecorder interface {
+	// RecordAskEnd appends the call end the hook input payload describes to the events file at eventsPath.
+	// A payload that ends no open ask appends nothing.
+	RecordAskEnd(eventsPath string, payload []byte) error
+}
+
 // PythonAllowedHookVerb is the name of a hidden `lym shuttle` verb.
 // An engine's python guard hook runs it on a matching call.
 // It exits 0 only when the shuttle config the launch read allows Python at that moment,

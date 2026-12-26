@@ -1,5 +1,6 @@
 // hookedit_test.go pins the hidden hook-edit verb:
 // the record it appends for an edit, its silence on standard output, and the exit code 0 it keeps on every failure.
+// It also pins that the hook verbs taking an engine and a file run outside a hub.
 
 package shuttlecli
 
@@ -18,11 +19,13 @@ import (
 func TestHookEditVerb_RunsOutsideAHub(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	var out bytes.Buffer
-	code := clihelp.ExecuteIn(Command(), t.TempDir(), &out, []string{"hook-edit", "no-such-engine", "unused-edit-records-file"})
-	// Hub resolution outside a git repository would print its error envelope in place of the verb's own report.
-	if code != 0 || !strings.HasPrefix(out.String(), "shuttle: the engine") {
-		t.Errorf("ExecuteIn(hook-edit) = exit %d, output %q; want exit 0 and the verb's own report", code, out.String())
+	for _, verb := range []string{"hook-edit", "hook-ask-end"} {
+		var out bytes.Buffer
+		code := clihelp.ExecuteIn(Command(), t.TempDir(), &out, []string{verb, "no-such-engine", "unused-file"})
+		// Hub resolution outside a git repository would print its error envelope in place of the verb's own report.
+		if code != 0 || !strings.HasPrefix(out.String(), "shuttle: the engine") {
+			t.Errorf("ExecuteIn(%s) = exit %d, output %q; want exit 0 and the verb's own report", verb, code, out.String())
+		}
 	}
 }
 

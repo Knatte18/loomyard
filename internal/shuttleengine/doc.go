@@ -279,6 +279,9 @@
 // The optional SessionSignalParser capability reads the events file's hook lines as provider-neutral signals.
 // An engine without it reads unknown, and the idle gate falls back to the pane probe.
 // The session state is a shadow reading the wait loop never acts on.
+// A session reads as asking until every open ask has ended.
+// It then reads as a running turn, or as the turn end the first ask came after.
+// An engine that reports no ask end leaves it asking until the turn ends or a new one starts.
 // Output files are consulted first only among the output-derived states,
 // so a finished run can read dead.
 // The first consumer that acts on dead applies PATTERN-shuttle-provider-seam's output check.

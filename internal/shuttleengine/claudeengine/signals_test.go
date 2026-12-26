@@ -3,6 +3,8 @@
 package claudeengine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -37,6 +39,11 @@ func TestParseSessionSignals(t *testing.T) {
 		t.Fatalf("read the captured hook lines: %v", err)
 	}
 	first, second := "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	// callOf hashes the text that identifies a call: its tool, a newline and its input as JSON with sorted keys.
+	callOf := func(text string) string {
+		sum := sha256.Sum256([]byte(text))
+		return hex.EncodeToString(sum[:])
+	}
 
 	tests := []struct {
 		name string
@@ -107,7 +114,7 @@ func TestParseSessionSignals(t *testing.T) {
 		{
 			name:   "ask_user_question_pre_tool_use_is_an_ask_with_an_event",
 			chunks: []string{signalStamp("PreToolUse", stampTime) + askTool},
-			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1", Event: true}},
+			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1", Call: callOf("AskUserQuestion\n" + `{"questions":[{"question":"which?"}]}`), Event: true}},
 		},
 		{
 			name:   "other_tool_pre_tool_use_yields_nothing",
@@ -121,29 +128,31 @@ func TestParseSessionSignals(t *testing.T) {
 		{
 			name:   "elicitation_dialog_notification_is_an_ask",
 			chunks: []string{signalStamp("Notification", stampTime) + signalPayload(t, "Notification", map[string]any{"notification_type": "elicitation_dialog"})},
-			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1"}},
+			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1", Call: "elicitation"}},
 		},
 		{
 			name:   "permission_request_is_an_ask_without_an_event",
 			chunks: []string{signalStamp("PermissionRequest", stampTime) + signalPayload(t, "PermissionRequest", map[string]any{"tool_name": "Write"})},
-			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1"}},
+			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1", Call: callOf("Write\nnull")}},
 		},
 		{
 			name:   "fork_permission_request_is_an_ask_without_an_event",
 			chunks: []string{signalStamp("PermissionRequest", stampTime) + signalPayload(t, "PermissionRequest", map[string]any{"tool_name": "Write", "agent_id": "fork-1"})},
-			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1"}},
+			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1", AgentID: "fork-1", Call: callOf("Write\nnull")}},
 		},
 		{
 			name:   "elicitation_url_dialog_notification_is_an_ask",
 			chunks: []string{signalStamp("Notification", stampTime) + signalPayload(t, "Notification", map[string]any{"notification_type": "elicitation_url_dialog"})},
-			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1"}},
+			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAsk, At: at, SessionID: "sess-1", Call: "elicitation"}},
 		},
 		{
-			name: "agent_needs_input_and_elicitation_response_notifications_yield_nothing",
-			chunks: []string{
-				signalPayload(t, "Notification", map[string]any{"notification_type": "agent_needs_input"}),
-				signalPayload(t, "Notification", map[string]any{"notification_type": "elicitation_response"}),
-			},
+			name:   "elicitation_response_notification_ends_the_elicitation_ask",
+			chunks: []string{signalStamp("Notification", stampTime) + signalPayload(t, "Notification", map[string]any{"notification_type": "elicitation_response"})},
+			want:   []shuttleengine.SessionSignal{{Kind: shuttleengine.SessionSignalAskEnd, At: at, SessionID: "sess-1", Call: "elicitation"}},
+		},
+		{
+			name:   "agent_needs_input_notification_yields_nothing",
+			chunks: []string{signalPayload(t, "Notification", map[string]any{"notification_type": "agent_needs_input"})},
 		},
 		{
 			name:   "idle_prompt_notification_is_an_idle_notice",
@@ -239,10 +248,13 @@ func TestParseSessionSignals(t *testing.T) {
 			chunks: []string{string(captured)},
 			want: []shuttleengine.SessionSignal{
 				{Kind: shuttleengine.SessionSignalSessionStart, SessionID: first, Source: "startup"},
-				{Kind: shuttleengine.SessionSignalTurnStart, SessionID: first, Instruction: "Read /tmp/hook-capture/worktree/.lym/shuttle/1f5acf77f390fb6bb0b510d8121b5547/prompt.md in full first; it is your complete, authoritative instructions."},
+				{Kind: shuttleengine.SessionSignalTurnStart, SessionID: first, Instruction: "Read /tmp/hook-capture/worktree/.lym/shuttle/48797bb49b90dfec5094ce8cba45111a/prompt.md in full first; it is your complete, authoritative instructions."},
 				{Kind: shuttleengine.SessionSignalTurnEnd, SessionID: first, Event: true},
 				{Kind: shuttleengine.SessionSignalTurnStart, SessionID: first, Instruction: "Use the Write tool to create /tmp/hook-capture/worktree/turns-hook-capture-permission.txt containing hello, then reply with one short line saying DONE."},
-				{Kind: shuttleengine.SessionSignalAsk, SessionID: first},
+				{Kind: shuttleengine.SessionSignalAsk, SessionID: first, Call: callOf("Write\n" + `{"content":"hello","file_path":"/tmp/hook-capture/worktree/turns-hook-capture-permission.txt"}`)},
+				{Kind: shuttleengine.SessionSignalTurnEnd, SessionID: first, Event: true},
+				{Kind: shuttleengine.SessionSignalTurnStart, SessionID: first, Instruction: "Use the Write tool once to create /tmp/hook-capture/worktree/turns-hook-capture-denied.txt containing hello. Whether it works or is refused, then reply with one short line saying DONE."},
+				{Kind: shuttleengine.SessionSignalAsk, SessionID: first, Call: callOf("Write\n" + `{"content":"hello","file_path":"/tmp/hook-capture/worktree/turns-hook-capture-denied.txt"}`)},
 				{Kind: shuttleengine.SessionSignalTurnEnd, SessionID: first, Event: true},
 				{Kind: shuttleengine.SessionSignalSessionEnd, SessionID: first, Reason: "clear"},
 				{Kind: shuttleengine.SessionSignalSessionStart, SessionID: second, Source: "clear"},

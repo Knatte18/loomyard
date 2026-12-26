@@ -26,6 +26,12 @@ func TestSessionFold(t *testing.T) {
 		return SessionSignal{Kind: SessionSignalAPIErrorTurnEnd, At: at(seconds), ErrorText: text}
 	}
 	ask := func(seconds int) SessionSignal { return SessionSignal{Kind: SessionSignalAsk, At: at(seconds)} }
+	callAsk := func(seconds int, agentID, call string) SessionSignal {
+		return SessionSignal{Kind: SessionSignalAsk, At: at(seconds), AgentID: agentID, Call: call}
+	}
+	askEnd := func(seconds int, agentID, call string) SessionSignal {
+		return SessionSignal{Kind: SessionSignalAskEnd, At: at(seconds), AgentID: agentID, Call: call}
+	}
 	idleNotice := func(seconds int) SessionSignal {
 		return SessionSignal{Kind: SessionSignalIdleNotice, At: at(seconds)}
 	}
@@ -230,6 +236,82 @@ func TestSessionFold(t *testing.T) {
 			steps:       []step{{[]SessionSignal{turnStart(1), ask(2)}, factsWith()}},
 			wantState:   state(SessionAsking, SessionCauseAsk, at(2)),
 			wantHistory: []SessionState{state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2))},
+		},
+		{
+			name: "the end of the asking call, noticed twice, reads busy on the turn again",
+			steps: []step{
+				{[]SessionSignal{turnStart(1), callAsk(2, "", "write"), ask(3)}, factsWith()},
+				{[]SessionSignal{askEnd(4, "", "write")}, factsWith()},
+			},
+			wantState:       state(SessionBusy, SessionCauseTurn, at(4)),
+			wantRunningTurn: true,
+			wantHistory:     []SessionState{state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2)), state(SessionBusy, SessionCauseTurn, at(4))},
+		},
+		{
+			name:        "the end of another call or of another agent's batch leaves it asking",
+			steps:       []step{{[]SessionSignal{turnStart(1), callAsk(2, "fork", "write"), askEnd(3, "fork", "read"), askEnd(4, "", "")}, factsWith()}},
+			wantState:   state(SessionAsking, SessionCauseAsk, at(2)),
+			wantHistory: []SessionState{state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2))},
+		},
+		{
+			name:            "two agents' asks end only when the batch of each has ended",
+			steps:           []step{{[]SessionSignal{turnStart(1), callAsk(2, "", "write"), callAsk(3, "fork", "write"), askEnd(4, "", ""), askEnd(5, "fork", "")}, factsWith()}},
+			wantState:       state(SessionBusy, SessionCauseTurn, at(5)),
+			wantRunningTurn: true,
+			wantHistory:     []SessionState{state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2)), state(SessionBusy, SessionCauseTurn, at(5))},
+		},
+		{
+			name:            "a dialog of its own beside a call's ask keeps it asking after the call ends",
+			steps:           []step{{[]SessionSignal{turnStart(1), callAsk(2, "fork", "write"), callAsk(3, "", "dialog"), askEnd(4, "fork", "write"), askEnd(5, "", "dialog")}, factsWith()}},
+			wantState:       state(SessionBusy, SessionCauseTurn, at(5)),
+			wantRunningTurn: true,
+			wantHistory:     []SessionState{state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2)), state(SessionBusy, SessionCauseTurn, at(5))},
+		},
+		{
+			name: "an interrupt ends the asks before it, so a later ask is released by its own end",
+			steps: []step{
+				{[]SessionSignal{turnStart(1), callAsk(2, "", "write")}, factsWith(func(f *SessionFacts) { f.Interrupted, f.InterruptAt = true, at(50) })},
+				{[]SessionSignal{callAsk(60, "fork", "write"), askEnd(61, "fork", "write")}, factsWith(func(f *SessionFacts) { f.Interrupted, f.InterruptAt = true, at(50) })},
+			},
+			wantState: state(SessionIdleStalled, SessionCauseInterrupt, at(50)),
+			wantHistory: []SessionState{
+				state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2)), state(SessionIdleStalled, SessionCauseInterrupt, at(50)),
+				state(SessionAsking, SessionCauseAsk, at(60)), state(SessionBusy, SessionCauseTurn, at(61)), state(SessionIdleStalled, SessionCauseInterrupt, at(50)),
+			},
+		},
+		{
+			name:        "an interrupt read after a later ask has ended releases the ask before it",
+			steps:       []step{{[]SessionSignal{turnStart(1), callAsk(2, "", "write"), callAsk(60, "fork", "write"), askEnd(61, "fork", "write")}, factsWith(func(f *SessionFacts) { f.Interrupted, f.InterruptAt = true, at(50) })}},
+			wantState:   state(SessionIdleStalled, SessionCauseInterrupt, at(50)),
+			wantHistory: []SessionState{state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2)), state(SessionIdleStalled, SessionCauseInterrupt, at(50))},
+		},
+		{
+			name:        "an idle notice after an ask's end in a running turn is a contradiction",
+			steps:       []step{{[]SessionSignal{turnStart(1), callAsk(2, "", "write"), askEnd(3, "", "write"), idleNotice(4)}, factsWith()}},
+			wantState:   state(SessionUnknown, SessionCauseContradiction, at(4)),
+			wantHistory: []SessionState{state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2)), state(SessionBusy, SessionCauseTurn, at(3)), state(SessionUnknown, SessionCauseContradiction, at(4))},
+		},
+		{
+			name:        "an idle notice after an ask's end leaves an interrupted turn stalled on the interrupt",
+			steps:       []step{{[]SessionSignal{turnStart(1), callAsk(2, "", "write"), askEnd(3, "", "write"), idleNotice(60)}, factsWith(func(f *SessionFacts) { f.Interrupted, f.InterruptAt = true, at(50) })}},
+			wantState:   state(SessionIdleStalled, SessionCauseInterrupt, at(50)),
+			wantHistory: []SessionState{state(SessionBusy, SessionCauseTurn, at(1)), state(SessionAsking, SessionCauseAsk, at(2)), state(SessionBusy, SessionCauseTurn, at(3)), state(SessionIdleStalled, SessionCauseInterrupt, at(50))},
+		},
+		{
+			name:      "the end of a background fork's ask reads the turn end before it again",
+			steps:     []step{{[]SessionSignal{turnEnd(1, shell), callAsk(2, "fork", "write"), askEnd(3, "fork", "")}, factsWith()}},
+			wantState: SessionState{Name: SessionBusy, Cause: SessionCauseBackground, Outstanding: []BackgroundTask{shell}, Since: at(1)},
+			wantHistory: []SessionState{
+				{Name: SessionBusy, Cause: SessionCauseBackground, Outstanding: []BackgroundTask{shell}, Since: at(1)},
+				state(SessionAsking, SessionCauseAsk, at(2)),
+				{Name: SessionBusy, Cause: SessionCauseBackground, Outstanding: []BackgroundTask{shell}, Since: at(1)},
+			},
+		},
+		{
+			name:        "an ask that ends after its turn ended changes nothing",
+			steps:       []step{{[]SessionSignal{callAsk(1, "fork", "write"), turnEnd(2), askEnd(3, "fork", "")}, factsWith(outputs)}},
+			wantState:   state(SessionIdleDone, SessionCauseDone, at(2)),
+			wantHistory: []SessionState{state(SessionAsking, SessionCauseAsk, at(1)), state(SessionIdleDone, SessionCauseDone, at(2))},
 		},
 		{
 			name:        "an idle notice after a turn end changes nothing",

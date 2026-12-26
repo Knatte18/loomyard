@@ -59,7 +59,7 @@ Hand-written, or with nothing to show they were recorded:
 
 No `tier3` test in these packages compares a live session's output with a recording.
 `TestSmokeTurnsHookCapture` (`shuttlecli/smoke_turns_test.go`) can record:
-it keeps the events file, transcript and pane readings under `LYM_TURN_KEEP_DIR`,
+it keeps the events file, raw call ends, transcript and pane readings under `LYM_TURN_KEEP_DIR`,
 and the corpus case `hook-capture` is promoted from them by hand.
 The other turn scenarios keep events and transcript only when they fail (`keepOnFailure`).
 No test records Claude's pane screens as fixtures, and none records anything from Codex.
@@ -85,7 +85,7 @@ No test records Claude's pane screens as fixtures, and none records anything fro
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 |---|---|---|---|---|
-| `testdata/corpus/` | `corpus_test.go`, `signals_test.go` | Claude Code | `external` | Re-record reconstructed events; a `tier3` contract test per kind |
+| `testdata/corpus/` | `corpus_test.go`, `signals_test.go`, `askend_test.go` | Claude Code | `external` | Re-record reconstructed events; a `tier3` contract test per kind |
 | `testdata/turnprogress/`, `fork-spawn-boundary.jsonl` | `prober_test.go`, `audit_spawnboundary_test.go` | Claude transcripts | `external` | Source lines, no appended entries, a `tier3` recorder |
 | Other `testdata/*.jsonl` and `tokencount-run/` | `audit_test.go`, `usage_test.go`, `skillload_test.go`, `transcriptread_test.go` | Claude transcripts | `external` | Recordings with source lines in place of hand-written lines |
 | `testdata/pane-*.txt` and inline screens | `session_test.go`, `startup_test.go`, `start_test.go` and others | Claude's TUI | `external` | Recorded screens with source lines and a contract test |

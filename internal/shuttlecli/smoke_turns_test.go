@@ -626,10 +626,14 @@ func (s *paneSampler) finish() []string {
 	return s.readings
 }
 
-// TestSmokeTurnsHookCapture records the real hook corpus of one run's session,
-// covering startup, a typed turn, a permission request, /clear, /compact, /exit and a resumed launch that is killed.
+// TestSmokeTurnsHookCapture records the real hook corpus of one run's session.
+// The session covers startup, a typed turn, an approved permission request and a denied one.
+// It then covers /clear, /compact, /exit and a resumed launch that is killed.
 // Every hook line lands in the run's one events file.
-// The test keeps the events file, the transcript and the readings in a directory it logs.
+// The denial comes from a hook, so the agent works on after it.
+// Hooks of the test's own keep the raw end of each tool call and batch,
+// and the end of each asking call must read as the end of its ask.
+// The test keeps the events file, the raw call ends, the transcript and the readings in a directory it logs.
 // The readings are the pane readings with their times,
 // and Claude's session registry entries after startup, after /exit and after the kill.
 // The Claude engine's corpus case hook-capture is promoted from that directory by hand.
@@ -639,13 +643,29 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	sampler := startPaneSampler(hub.reed)
 	output := filepath.Join(hub.prime, "turns-hook-capture-never-written.txt")
 	written := filepath.Join(hub.prime, "turns-hook-capture-permission.txt")
-	// An ask rule outranks the operator's own allow rules.
-	// Writing this one file therefore raises a permission request whatever their settings say.
-	askRule := `{"permissions":{"ask":["Edit(/` + written + `)"]}}`
+	denied := filepath.Join(hub.prime, "turns-hook-capture-denied.txt")
+	callEndsPath := filepath.Join(t.TempDir(), "call-ends.jsonl")
+	commandHook := func(command string) []any {
+		return []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}}}
+	}
+	keepCallEnd := commandHook("cat >> '" + callEndsPath + "'; echo >> '" + callEndsPath + "'")
+	settings, err := json.Marshal(map[string]any{
+		// An ask rule outranks the operator's own allow rules.
+		// Writing these files therefore raises a permission request whatever their settings say.
+		"permissions": map[string]any{"ask": []string{"Edit(/" + written + ")", "Edit(/" + denied + ")"}},
+		"hooks": map[string]any{
+			"PermissionRequest": commandHook(`grep -q turns-hook-capture-denied && echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"this write is not allowed"}}}'; true`),
+			"PostToolUse":       keepCallEnd,
+			"PostToolBatch":     keepCallEnd,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal the ask rule and hooks: %v", err)
+	}
 	if err := os.MkdirAll(filepath.Join(hub.prime, ".claude"), 0o755); err != nil {
 		t.Fatalf("create .claude: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(hub.prime, ".claude", "settings.local.json"), []byte(askRule), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(hub.prime, ".claude", "settings.local.json"), settings, 0o644); err != nil {
 		t.Fatalf("write the ask rule: %v", err)
 	}
 	evidence := []string{}
@@ -706,10 +726,23 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	}
 	w.awaitHook("Stop", "", 2)
 
+	typeLine(fmt.Sprintf("Use the Write tool once to create %s containing hello. Whether it works or is refused, then reply with one short line saying DONE.", denied))
+	w.awaitHook("PermissionRequest", "", 2)
+	w.awaitHook("Stop", "", 3)
+	callEnds, err := os.ReadFile(callEndsPath)
+	if err != nil {
+		t.Fatalf("read the kept call ends: %v", err)
+	}
+	w.mu.Lock()
+	requests := hookLines(w.events, "PermissionRequest", "")
+	w.mu.Unlock()
+	requireEndsAsk(t, requests[0], hookLines(callEnds, "PostToolUse", ""))
+	requireEndsAsk(t, requests[1], hookLines(callEnds, "PostToolBatch", ""))
+
 	typeLine("/clear")
 	w.awaitHook("SessionStart", "clear", 1)
 	typeLine("Reply with one short line saying AGAIN.")
-	w.awaitHook("Stop", "", 3)
+	w.awaitHook("Stop", "", 4)
 	typeLine("/compact")
 	w.awaitHook("SessionStart", "compact", 1)
 
@@ -762,6 +795,9 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), events, 0o644); err != nil {
 		t.Fatalf("keep events: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "call-ends.jsonl"), callEnds, 0o644); err != nil {
+		t.Fatalf("keep the call ends: %v", err)
+	}
 	stops := hookLines(events, "Stop", "")
 	if transcriptPath, _ := stops[len(stops)-1]["transcript_path"].(string); transcriptPath != "" {
 		if transcript, err := os.ReadFile(transcriptPath); err == nil {
@@ -773,6 +809,38 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 		t.Fatalf("keep readings: %v", err)
 	}
 	t.Logf("kept the hook capture's events, transcript and readings in %s", dir)
+}
+
+// requireEndsAsk fails unless the newest of callEnds, recorded after request alone, reads as the end of its ask.
+func requireEndsAsk(t *testing.T, request map[string]any, callEnds []map[string]any) {
+	t.Helper()
+	if len(callEnds) == 0 {
+		t.Fatalf("no call end was kept for the request %v", request)
+	}
+	requestLine, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callEnd, err := json.Marshal(callEnds[len(callEnds)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventsPath := filepath.Join(t.TempDir(), "events.jsonl")
+	if err := os.WriteFile(eventsPath, append(requestLine, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	engine := claudeengine.New()
+	if err := engine.RecordAskEnd(eventsPath, callEnd); err != nil {
+		t.Fatalf("RecordAskEnd: %v", err)
+	}
+	events, err := os.ReadFile(eventsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signals, _ := engine.ParseSessionSignals(events)
+	if len(signals) != 2 || signals[1].Kind != shuttleengine.SessionSignalAskEnd {
+		t.Errorf("signals = %+v; want the ask, then its end from %s", signals, callEnd)
+	}
 }
 
 // keepDirEnv names the environment variable that sets the directory a scenario keeps its evidence in.

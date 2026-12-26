@@ -61,25 +61,28 @@ type hookEntry struct {
 }
 
 // settingsHooks is the "hooks" object of a Claude Code settings.json document.
-// Every event but PreToolUse and PostToolUse is a recording hook installed for every session.
+// Every event but the tool events and the two compaction events is a recording hook installed for every session.
 // PostToolUse, PreCompact and PostCompact touch the activity stamp.
+// PostToolUse, PostToolUseFailure and PostToolBatch record the end of an ask while one is open.
 // PostToolUse also carries the batching hook while it is on.
 // It carries the edit hook while shuttle's edit-loop watch is on, and the creel mail hook in a hub.
 // In a hub, Stop carries two entries: the recording merged with creel's turn-end delivery, and creel's idle waiter;
 // in no hub it carries the recording alone.
 // PreToolUse carries lym's installed denies, an interactive run's AskUserQuestion marker and the web hook.
 type settingsHooks struct {
-	Stop              []hookEntry `json:"Stop"`
-	PreToolUse        []hookEntry `json:"PreToolUse,omitempty"`
-	UserPromptSubmit  []hookEntry `json:"UserPromptSubmit"`
-	StopFailure       []hookEntry `json:"StopFailure"`
-	Notification      []hookEntry `json:"Notification"`
-	SessionEnd        []hookEntry `json:"SessionEnd"`
-	SessionStart      []hookEntry `json:"SessionStart"`
-	PermissionRequest []hookEntry `json:"PermissionRequest"`
-	PostToolUse       []hookEntry `json:"PostToolUse"`
-	PreCompact        []hookEntry `json:"PreCompact"`
-	PostCompact       []hookEntry `json:"PostCompact"`
+	Stop               []hookEntry `json:"Stop"`
+	PreToolUse         []hookEntry `json:"PreToolUse,omitempty"`
+	UserPromptSubmit   []hookEntry `json:"UserPromptSubmit"`
+	StopFailure        []hookEntry `json:"StopFailure"`
+	Notification       []hookEntry `json:"Notification"`
+	SessionEnd         []hookEntry `json:"SessionEnd"`
+	SessionStart       []hookEntry `json:"SessionStart"`
+	PermissionRequest  []hookEntry `json:"PermissionRequest"`
+	PostToolUse        []hookEntry `json:"PostToolUse"`
+	PostToolUseFailure []hookEntry `json:"PostToolUseFailure"`
+	PostToolBatch      []hookEntry `json:"PostToolBatch"`
+	PreCompact         []hookEntry `json:"PreCompact"`
+	PostCompact        []hookEntry `json:"PostCompact"`
 }
 
 // compactionMatcher is the SessionStart matcher for a session restarting after a compaction.
@@ -519,11 +522,16 @@ func recordingCommand(hookEventName, quotedEventsPath string) string {
 	return stamp + "; " + payload
 }
 
-// activityStampHook returns the hook entry that touches the activity stamp beside the events file at eventsPathPosix,
-// and the entry always exits 0, so a failed touch never blocks the session.
-func activityStampHook(eventsPathPosix string) []hookEntry {
-	stampPath := path.Join(path.Dir(eventsPathPosix), shuttleengine.ActivityStampFileName)
-	return []hookEntry{{Hooks: []hookCommand{{Type: "command", Command: "touch " + shQuote(stampPath) + "; true"}}}}
+// askRecordingCommand returns the hook command that records an ask event in the events file at eventsPathPosix.
+// The command then touches the ask marker beside that file.
+// The command's exit status is the recording's.
+func askRecordingCommand(hookEventName, eventsPathPosix string) string {
+	return recordingCommand(hookEventName, shQuote(eventsPathPosix)) + "; s=$?; touch " + quotedAskMarkerPath(eventsPathPosix) + "; exit $s"
+}
+
+// activityStampCommand returns the hook step that touches the activity stamp beside the events file at eventsPathPosix.
+func activityStampCommand(eventsPathPosix string) string {
+	return "touch " + shQuote(path.Join(path.Dir(eventsPathPosix), shuttleengine.ActivityStampFileName))
 }
 
 // buildSettings marshals settings.json:
@@ -541,6 +549,8 @@ func activityStampHook(eventsPathPosix string) []hookEntry {
 // An empty contextAfterCompaction gives a single recording entry with no matcher.
 // The recordings print nothing and exit 0, so the PermissionRequest recording answers no request,
 // and the SessionStart recording adds nothing to the session's context.
+// The recordings that can raise an ask also touch the ask marker beside the events file.
+// While that marker stands, the end of a tool call, of a failed one or of a batch is recorded as the end of its asks.
 // claude's batching nudge, when on, adds a PostToolUse entry matched to the tools a breach is made of,
 // which keeps its state in a file beside the events file.
 // A cfg whose EditLoopEdits is above 0 adds, for a run that is not interactive,
@@ -572,6 +582,9 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 	commandHook := func(command string) []hookEntry {
 		return []hookEntry{{Hooks: []hookCommand{{Type: "command", Command: command}}}}
 	}
+	askHook := func(hookEventName string) []hookEntry {
+		return commandHook("(" + askRecordingCommand(hookEventName, eventsPathPosix) + "); true")
+	}
 	stopHook := recordingHook(hookEventStop, false)
 	promptHook := recordingHook(hookEventUserPromptSubmit, true)
 	if turnHookCommand != "" {
@@ -581,15 +594,17 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 
 	doc := settingsDoc{
 		Hooks: settingsHooks{
-			Stop:              stopHook,
-			UserPromptSubmit:  promptHook,
-			StopFailure:       recordingHook(hookEventStopFailure, true),
-			Notification:      recordingHook(hookEventNotification, true),
-			SessionEnd:        recordingHook(hookEventSessionEnd, true),
-			PermissionRequest: recordingHook(hookEventPermissionRequest, true),
-			PostToolUse:       activityStampHook(eventsPathPosix),
-			PreCompact:        activityStampHook(eventsPathPosix),
-			PostCompact:       activityStampHook(eventsPathPosix),
+			Stop:               stopHook,
+			UserPromptSubmit:   promptHook,
+			StopFailure:        recordingHook(hookEventStopFailure, true),
+			Notification:       askHook(hookEventNotification),
+			SessionEnd:         recordingHook(hookEventSessionEnd, true),
+			PermissionRequest:  askHook(hookEventPermissionRequest),
+			PostToolUse:        commandHook(activityStampCommand(eventsPathPosix) + "; " + askEndHookStep(eventsPathPosix) + "; true"),
+			PostToolUseFailure: commandHook(askEndHookStep(eventsPathPosix) + "; true"),
+			PostToolBatch:      commandHook(askEndHookStep(eventsPathPosix) + "; true"),
+			PreCompact:         commandHook(activityStampCommand(eventsPathPosix) + "; true"),
+			PostCompact:        commandHook(activityStampCommand(eventsPathPosix) + "; true"),
 		},
 		AdvisorModel:      advisorModel,
 		AutoCompactWindow: contextCap,
@@ -619,7 +634,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 		// The hook records the live ask like a turn end and lets the tool call proceed.
 		doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, hookEntry{
 			Matcher: "AskUserQuestion",
-			Hooks:   recordingHook(hookEventPreToolUse, false)[0].Hooks,
+			Hooks:   []hookCommand{{Type: "command", Command: askRecordingCommand(hookEventPreToolUse, eventsPathPosix)}},
 		})
 	}
 	doc.Hooks.PreToolUse = append(doc.Hooks.PreToolUse, webLookupHookEntry())

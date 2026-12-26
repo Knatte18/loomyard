@@ -30,7 +30,11 @@ const (
 	hookEventSessionStart     = "SessionStart"
 	hookEventPostToolUse      = "PostToolUse"
 
-	hookEventPermissionRequest = "PermissionRequest"
+	hookEventPermissionRequest  = "PermissionRequest"
+	hookEventPostToolUseFailure = "PostToolUseFailure"
+	// PostToolBatch fires when every call of an agent's batch has ended, denied ones included.
+	// It comes before the agent's next call.
+	hookEventPostToolBatch = "PostToolBatch"
 )
 
 // SessionStartupPayloadFixture is the payload line Claude's SessionStart hook records when a fresh session starts,
@@ -41,21 +45,31 @@ const SessionStartupPayloadFixture = `{"hook_event_name":"` + hookEventSessionSt
 // askUserQuestionToolName is the tool whose PreToolUse payload is an ask.
 const askUserQuestionToolName = "AskUserQuestion"
 
-// Notification types the parser reads: those that wait on an answer, and the idle notice.
+// Notification types the parser reads: those that wait on an answer, the answer to one, and the idle notice.
 const (
 	notificationPermissionPrompt     = "permission_prompt"
 	notificationElicitationDialog    = "elicitation_dialog"
 	notificationElicitationURLDialog = "elicitation_url_dialog"
+	notificationElicitationResponse  = "elicitation_response"
 	notificationIdlePrompt           = "idle_prompt"
 )
 
-// notificationSignalKinds maps a Notification payload's type to the signal it yields.
-// A type absent from it, such as agent_needs_input and elicitation_response, yields no signal.
-var notificationSignalKinds = map[string]shuttleengine.SessionSignalKind{
-	notificationPermissionPrompt:     shuttleengine.SessionSignalAsk,
-	notificationElicitationDialog:    shuttleengine.SessionSignalAsk,
-	notificationElicitationURLDialog: shuttleengine.SessionSignalAsk,
-	notificationIdlePrompt:           shuttleengine.SessionSignalIdleNotice,
+// elicitationCall is the call of an elicitation dialog's ask and ask end, which no tool call raises.
+// It equals no call identity of a tool.
+// A permission prompt repeats the ask of a tool call, so it names no call, while an elicitation is an ask of its own.
+const elicitationCall = "elicitation"
+
+// notificationSignals maps a Notification payload's type to the kind and call of the signal it yields.
+// A type absent from it, such as agent_needs_input, yields no signal.
+var notificationSignals = map[string]struct {
+	kind shuttleengine.SessionSignalKind
+	call string
+}{
+	notificationPermissionPrompt:     {kind: shuttleengine.SessionSignalAsk},
+	notificationElicitationDialog:    {kind: shuttleengine.SessionSignalAsk, call: elicitationCall},
+	notificationElicitationURLDialog: {kind: shuttleengine.SessionSignalAsk, call: elicitationCall},
+	notificationElicitationResponse:  {kind: shuttleengine.SessionSignalAskEnd, call: elicitationCall},
+	notificationIdlePrompt:           {kind: shuttleengine.SessionSignalIdleNotice},
 }
 
 // stopFailureModelNotFound is the StopFailure error Claude Code writes when the API does not know the session's model.
@@ -173,16 +187,22 @@ func signalFromPayload(hookName string, fields map[string]any) (shuttleengine.Se
 		if toolName, _ := fields["tool_name"].(string); toolName != askUserQuestionToolName {
 			return shuttleengine.SessionSignal{}, false
 		}
-		return shuttleengine.SessionSignal{Kind: shuttleengine.SessionSignalAsk, Event: true}, true
+		signal := askSignal(fields)
+		signal.Event = true
+		return signal, true
 	case hookEventPermissionRequest:
-		return shuttleengine.SessionSignal{Kind: shuttleengine.SessionSignalAsk}, true
+		return askSignal(fields), true
 	case hookEventNotification:
 		notificationType, _ := fields["notification_type"].(string)
-		kind, ok := notificationSignalKinds[notificationType]
+		notification, ok := notificationSignals[notificationType]
 		if !ok {
 			return shuttleengine.SessionSignal{}, false
 		}
-		return shuttleengine.SessionSignal{Kind: kind}, true
+		signal := shuttleengine.SessionSignal{Kind: notification.kind, Call: notification.call}
+		if notification.kind != shuttleengine.SessionSignalIdleNotice {
+			signal.AgentID, _ = fields["agent_id"].(string)
+		}
+		return signal, true
 	case hookEventSessionEnd:
 		reason, _ := fields["reason"].(string)
 		return shuttleengine.SessionSignal{
@@ -194,9 +214,20 @@ func signalFromPayload(hookName string, fields map[string]any) (shuttleengine.Se
 		source, _ := fields["source"].(string)
 		return shuttleengine.SessionSignal{Kind: shuttleengine.SessionSignalSessionStart, Source: sessionStartSource(source)}, true
 	case hookEventPostToolUse:
+		if _, endsAsk := fields[askCallKey]; endsAsk {
+			return askEndSignal(fields), true
+		}
 		return fileEditSignal(fields)
+	case hookEventPostToolUseFailure, hookEventPostToolBatch:
+		return askEndSignal(fields), true
 	}
 	return shuttleengine.SessionSignal{}, false
+}
+
+// askSignal returns the ask a payload raises, naming its agent and, when the payload names a tool, the call that waits.
+func askSignal(fields map[string]any) shuttleengine.SessionSignal {
+	agentID, _ := fields["agent_id"].(string)
+	return shuttleengine.SessionSignal{Kind: shuttleengine.SessionSignalAsk, AgentID: agentID, Call: callIdentity(fields)}
 }
 
 // fileEditSignal reads a PostToolUse line the edit hook recorded as a file edit, with the file's content hash.

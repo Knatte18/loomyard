@@ -91,6 +91,13 @@
 // The outstanding-fork reading can turn empty while a session that waits on its forks is still inside the waiting call.
 // No recording hook prints to standard output, so the `PermissionRequest` recording answers no request;
 // the one exception is the command Spec.ContextAfterCompaction adds after a compaction.
+// The ask of a call that ran ends when the call ends, through `PostToolUse` or `PostToolUseFailure`.
+// A denied or timed-out call reaches neither.
+// Its ask stands until its batch ends, also while another call of the batch still runs.
+// `PostToolBatch` then ends every ask of its agent.
+// Never end an ask on a `PreToolUse`: a call of the same batch can start while the dialog still stands.
+// An elicitation dialog belongs to no call, so it is an ask of its own.
+// The `elicitation_response` notification ends it.
 // Install no SubagentStart or SubagentStop hook: an unmatched start would read a crashed fork active without bound.
 // Leave `autoContinueAtUsageLimit` unset, so a session the usage limit stopped waits for the orch instead of racing it.
 // A run's settings hold only what differs per session or role;
