@@ -2,13 +2,15 @@
      items 1 to 3, up to the measurement rule.
      The writer and its subagents run no gate, except the writer's single run of the test a task's reported failure names
      and its single measuring run of one test class, and the writer acts only on what the fixer leaves.
-     No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
+     Where `tier3` is billed, none of its tests is the writer's to run unasked: it asks its parent for the operator's leave first.
      The writer asks its parent for the measurement calls of an entry whose deliverable is gate measurements, before it runs any.
      internal/darnengine's makeChangeList reads it for the writer's engine,
      joins darn-fragment-measurements and darn-fragment-docs-and-commits after it,
      fills the {{.subagent_model}} marker its Claude engine block declares from loom.subagent_model,
      fills the {{.measure_call}} marker with the measuring call the hub's gate config can run,
      or blank on a hub that declares no test tier, where item 3 says no run exists,
+     fills the {{.tier3_test_call}} marker with the call that runs one `tier3` test,
+     or blank on a hub whose `tier3` is billed or not declared,
      sets names_empty_invocations on a hub whose gate report may name a project that ran no test,
      then fills the result whole into darn-template-write's make_change marker. -->
 
@@ -16,12 +18,17 @@
    before you diagnose it or make any edit:
    run `lym gate test --tier <its tier> <its package> -- <the args by which its tier's runner selects that one test>`
    in the foreground, in this session.
+{{- if .tier3_test_call}}
+   When the named test is a `tier3` test, run it through `{{.tier3_test_call}}`, with no leave asked:
+   the gate takes a run's `tier3` call only when it names exactly one test in full.
+{{- else}}
    When the named test is a `tier3` test, run nothing yet, since running `tier3` is the operator's call:
    ask your parent for the operator's leave to run it with `lym creel post --parent --expect-reply "<text>"`,
    naming the test exactly and its tier, and end your turn to wait.
    When the answer gives leave, make the run; when it reports a run's result, read it as your own run's.
    With no such result or leave, with no parent, or when the post is refused and no strand answers,
    diagnose the failure without the run.
+{{- end}}
    When the run's report shows the named test ran and passed,
    the failure no longer reproduces on your base: the entry is one that landed work overtook, and Step 3 settles it.
    When the report does not show the named test ran, because it was skipped for another tier or matched no test,
@@ -47,8 +54,12 @@
    A test that call does not reach, one of a tier the key does not run or one a `//lym:only` marker holds for another key,
    runs through `lym gate test --tier <its tier> <its package> -- <the args by which its tier's runner selects that one test>`,
    with no `--gate`, which holds no test back.
+{{- if .tier3_test_call}}
+   A `tier3` test runs through the call item 1 names for one, one test a call, with no leave asked.
+{{- else}}
    A `tier3` test is not yours to run unasked here either: first ask your parent for the operator's leave, as item 1 does,
    and without leave make the change without the run.
+{{- end}}
 {{- if .names_empty_invocations}}
    When that report says a project ran no test, the property that makes it run is the one its project file's `IsTestProject` condition names.
    When the tier's command holds `{args}`, run the same gate call once more with `-p:<property>=true` among the args after `--`,

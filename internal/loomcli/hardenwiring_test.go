@@ -59,6 +59,7 @@ func TestHardenLiveGate(t *testing.T) {
 		gateCfg    gateslot.Config
 		wantTiers  []int
 		wantTested []int
+		wantBilled bool
 	}{
 		{
 			name: "EachTiersCoveredTiersJoinTheTestedOnes",
@@ -69,14 +70,33 @@ func TestHardenLiveGate(t *testing.T) {
 			wantTiers:  []int{2},
 			wantTested: []int{0, 1, 2},
 		},
+		{
+			name: "Tier3IsBilledUnlessItsTierSaysNot",
+			gateCfg: gateslot.Config{
+				Tiers: map[string]gateslot.Tier{"tier3": {}},
+				Gates: map[string]gateslot.GateKey{hardenshed.LiveGateKey: {Tiers: []int{3}}},
+			},
+			wantTiers:  []int{3},
+			wantTested: []int{3},
+			wantBilled: true,
+		},
+		{
+			name: "Tier3ThatIsNotBilled",
+			gateCfg: gateslot.Config{
+				Tiers: map[string]gateslot.Tier{"tier3": {Unbilled: true}},
+				Gates: map[string]gateslot.GateKey{hardenshed.LiveGateKey: {Tiers: []int{3}}},
+			},
+			wantTiers:  []int{3},
+			wantTested: []int{3},
+		},
 		{name: "AbsentGateConfigTestsNoTier", gateCfg: gateslot.Config{}},
 	}
 	for _, tt := range keys {
 		t.Run("key/"+tt.name, func(t *testing.T) {
 			t.Parallel()
 			key := hardenLiveKey(tt.gateCfg, hardenshed.LiveGateKey)
-			if !slices.Equal(key.Tiers, tt.wantTiers) || !slices.Equal(key.Tested, tt.wantTested) {
-				t.Errorf("hardenLiveKey() = %+v; want tiers %v and tested %v", key, tt.wantTiers, tt.wantTested)
+			if !slices.Equal(key.Tiers, tt.wantTiers) || !slices.Equal(key.Tested, tt.wantTested) || key.Billed != tt.wantBilled {
+				t.Errorf("hardenLiveKey() = %+v; want tiers %v, tested %v and billed %t", key, tt.wantTiers, tt.wantTested, tt.wantBilled)
 			}
 		})
 	}

@@ -72,7 +72,8 @@ var DarnFragmentMakeChange []byte
 // The writer and its subagents run no gate in it, bar two single runs of the writer's own.
 // One is of the test a task's reported failure names, before the writer diagnoses it;
 // the other measures one test class.
-// No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
+// Where `tier3` is billed, the writer asks its parent for the operator's leave before it runs a test there.
+// Elsewhere the tier3_test_call marker holds the call that runs one such test.
 // The measuring run's call fills its measure_call marker, rendered from the hub's gate config.
 // The writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
 //

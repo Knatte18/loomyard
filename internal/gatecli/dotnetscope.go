@@ -172,6 +172,7 @@ var (
 // It considers only the projects selected for runs whose command takes no targets.
 // Each line says the pass is not green for its project, and names the way forward:
 // running the lowest declared tier, not manual, whose command reaches the project.
+// When that is a tier3 that is not billed, the call named is the one that runs one test at a time.
 // With no such tier, the way forward is to add `{targets}` to a tier's command with `lym config gate`.
 func unrunProjectLines(cfg gateslot.Config, runs []tierRun, sc scope) []string {
 	var projects []string
@@ -195,6 +196,9 @@ func unrunProjectLines(cfg gateslot.Config, runs []tierRun, sc scope) []string {
 				call += " " + project
 			}
 			wayForward = "run \"" + call + "\""
+			if one := oneTestCallFor(cfg, number); one != "" {
+				wayForward = "run \"" + one + "\"" + oneTestAtATime
+			}
 		}
 		lines = append(lines, fmt.Sprintf("gate test: the scope selected tests in %s, and no tier this call runs reaches that project, so this pass is not green for it; way forward: %s", project, wayForward))
 	}

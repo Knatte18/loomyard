@@ -120,8 +120,11 @@ type DarnInputs struct {
 	// GateFixed reports that a cold fixer clears the writer's verify gate,
 	// so the writer and its subagents run no gate.
 	// The exceptions are the writer's one run of a reported failure's test and its one measuring run of a test class.
-	// No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
 	GateFixed bool
+	// Tier3TestCall is the call the writer runs one `tier3` test by, on a hub whose `tier3` is not billed.
+	// Only the Step 4 list of a writer whose verify gate has a cold fixer names it.
+	// Empty has that list tell the writer to ask its parent for the operator's leave before it runs such a test.
+	Tier3TestCall string
 	// MeasureCall is the gate call the writer runs to measure one test class, in a form the hub's gate config can run.
 	// Only the Step 4 list of a writer whose verify gate has a cold fixer names it.
 	// Empty means the hub declares no test tier.
@@ -267,7 +270,8 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 
 // makeChangeList returns the writer prompt's Step 4 list from in.StencilsDir,
 // worded for engine, the engine the writer launches on.
-// The list names in.SubagentModel only in the Claude wording, and in.MeasureCall only when in.GateFixed is set.
+// The list names in.SubagentModel only in the Claude wording.
+// It names in.MeasureCall and in.Tier3TestCall only when in.GateFixed is set.
 // It opens with the test items for a writer whose verify gate has a cold fixer when in.GateFixed is set,
 // and with those for a writer that runs the gate itself otherwise.
 func makeChangeList(in DarnInputs, engine string) (string, error) {
@@ -286,6 +290,7 @@ func makeChangeList(in DarnInputs, engine string) (string, error) {
 	filled, err := stencil.Fill([]byte(strings.Join(parts, "\n")), map[string]string{
 		"subagent_model":          in.SubagentModel,
 		"measure_call":            in.MeasureCall,
+		"tier3_test_call":         in.Tier3TestCall,
 		"names_empty_invocations": conditionValue(in.NamesEmptyInvocations),
 	})
 	if err != nil {

@@ -33,6 +33,27 @@ func TestCallRefusals(t *testing.T) {
 	goHubWholeTier := gateslot.Config{Scoper: "go", Languages: languages, Tiers: map[string]gateslot.Tier{"tier2": {Command: "make tmux-tests {args}"}}}
 	dotnetHub := gateslot.Config{Scoper: "dotnet", Languages: languages, Tiers: map[string]gateslot.Tier{"tier2": {Command: "dotnet test {targets} {filter} {args}"}}}
 
+	tier3Hub := func(command, counter string, unbilled bool) gateslot.Config {
+		return gateslot.Config{Scoper: "none", Languages: languages, Tiers: map[string]gateslot.Tier{"tier3": {Command: command, Counter: counter, Unbilled: unbilled}}}
+	}
+	slowHub := tier3Hub("dotnet test All.sln {filter} {args}", "vstest", true)
+	slowGoHub := tier3Hub("go test {targets} {args}", "go-json", true)
+	slowPytestHub := tier3Hub("pytest {targets} {args}", "pytest", true)
+	slowVitestHub := tier3Hub("vitest run {targets} {args}", "vitest", true)
+	slowNextestHub := tier3Hub("cargo nextest run {targets} {args}", "nextest", true)
+	wantOneTest := func(form string) string {
+		return "gate test: a run agent's call of tier3 names no single test in full, and a run agent runs one test there at a time; way forward: run the one test with lym gate test --tier 3 " + form + ", and when a wider run of the tier is needed, ask your parent for it"
+	}
+	wantOneVSTest := wantOneTest("--all -- --filter 'FullyQualifiedName=<Namespace.Class.Method>'")
+	// The runners that read a bare word as a test name also say how to write another option's value.
+	wantOneWordTest := func(form string) string {
+		return strings.Replace(wantOneTest(form), form, form+", writing any other option's value in the option's own word, such as `--run-ignored=all`", 1)
+	}
+	wantOneNextest := wantOneWordTest("--all -- -E 'package(=<crate>) & test(=<module::path::test>)'")
+	tier3Call := func(targets []string, args ...string) testRequest {
+		return testRequest{runAgent: true, tiers: []int{3}, targets: targets, args: args}
+	}
+
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +93,27 @@ func TestCallRefusals(t *testing.T) {
 		{name: "dotnet_hub_filter_alone", cfg: dotnetHub, request: testRequest{runAgent: true, tiers: []int{2}, args: []string{"--filter", "FullyQualifiedName~HookloadDetection"}}},
 		{name: "dotnet_hub_upto_reaching_the_tier", cfg: dotnetHub, request: testRequest{runAgent: true, upto: 2, uptoGiven: true}},
 
+		{name: "unbilled_tier3_one_full_name", cfg: slowHub, request: tier3Call(nil, "--filter", "FullyQualifiedName=Rig.Scores.Holds")},
+		{name: "unbilled_tier3_one_full_name_with_escaped_arguments", cfg: slowHub, request: tier3Call(nil, `--filter=FullyQualifiedName=Rig.Scores.Holds\(1\)`, "--logger", "console;verbosity=detailed")},
+		{name: "unbilled_tier3_no_test", cfg: slowHub, request: tier3Call(nil), want: wantOneVSTest},
+		{name: "unbilled_tier3_two_names", cfg: slowHub, request: tier3Call(nil, "--filter", "FullyQualifiedName=Rig.Scores.Holds|FullyQualifiedName=Rig.Scores.Drops"), want: wantOneVSTest},
+		{name: "unbilled_tier3_name_part", cfg: slowHub, request: tier3Call(nil, "--filter", "FullyQualifiedName~Rig.Scores"), want: wantOneVSTest},
+		{name: "unbilled_tier3_reached_by_upto", cfg: slowHub, request: testRequest{runAgent: true, upto: 3, uptoGiven: true}, want: wantOneVSTest},
+		{name: "unbilled_tier3_whole_run_of_an_orch", cfg: slowHub, request: testRequest{runAgent: true, orch: true, tiers: []int{3}}},
+		{name: "billed_tier3_no_test", cfg: tier3Hub("dotnet test All.sln {filter} {args}", "vstest", false), request: tier3Call(nil)},
+		{name: "unbilled_go_tier3_one_anchored_name", cfg: slowGoHub, request: tier3Call([]string{"./rig"}, "-run", "^TestHolds$/^deep$")},
+		{name: "unbilled_go_tier3_open_pattern", cfg: slowGoHub, request: tier3Call([]string{"./rig"}, "-run", "TestHolds"), want: wantOneTest("<the package that holds the test> -- -run '^<TestName>$'")},
+		{name: "unbilled_go_tier3_no_package", cfg: slowGoHub, request: tier3Call(nil, "-run", "^TestHolds$"), want: wantOneTest("<the package that holds the test> -- -run '^<TestName>$'")},
+		{name: "unbilled_pytest_tier3_one_node", cfg: slowPytestHub, request: tier3Call([]string{"tests/test_rig.py::TestScores::test_holds[1-2]"})},
+		{name: "unbilled_pytest_tier3_class_node", cfg: slowPytestHub, request: tier3Call([]string{"tests/test_rig.py::TestScores"}), want: wantOneWordTest("'<test file>.py::<test_name>'")},
+		{name: "unbilled_vitest_tier3_one_name", cfg: slowVitestHub, request: tier3Call([]string{"src/rig.test.ts"}, "-t", "^scores holds$")},
+		{name: "unbilled_vitest_tier3_whole_file", cfg: slowVitestHub, request: tier3Call([]string{"src/rig.test.ts"}), want: wantOneWordTest("<its test file> -- -t '^<full test name>$'")},
+		{name: "unbilled_nextest_tier3_one_name", cfg: slowNextestHub, request: tier3Call(nil, "-E", "package(=rig) & test(=scores::holds)")},
+		{name: "unbilled_nextest_tier3_name_part", cfg: slowNextestHub, request: tier3Call(nil, "-E", "test(holds)"), want: wantOneNextest},
+		{name: "unbilled_nextest_tier3_second_filterset_attached", cfg: slowNextestHub, request: tier3Call(nil, "-E", "package(=rig) & test(=scores::holds)", "-Etest(drops)"), want: wantOneNextest},
+
+		{name: "quoted_full_name_of_an_unbilled_tier3", cfg: slowHub, words: []string{"--tier", "3", "--", "--filter", "'FullyQualifiedName=Rig.Scores.Holds'"}},
+		{name: "unbilled_tier3_with_no_filter", cfg: slowHub, words: []string{"--tier", "3"}, yes: true},
 		{name: "host_value_is_no_target", words: []string{"--tier", "2", "--host", "farm", "./..."}, yes: true},
 		{name: "word_after_dashes_is_no_target", words: []string{"--tier", "2", "--", "./internal/reedengine"}, yes: true},
 		{name: "tier_list_reaching_the_tier", words: []string{"--tier", "0,2"}, yes: true},
@@ -121,7 +163,11 @@ func TestCallRefusals(t *testing.T) {
 			t.Parallel()
 			switch {
 			case tt.words != nil:
-				if got := RefusesRunAgentCall(goHub, tt.words); got != tt.yes {
+				cfg := tt.cfg
+				if len(cfg.Tiers) == 0 {
+					cfg = goHub
+				}
+				if got := RefusesRunAgentCall(cfg, tt.words); got != tt.yes {
 					t.Errorf("RefusesRunAgentCall(%q) = %t; want %t", tt.words, got, tt.yes)
 				}
 			case tt.args != nil:
@@ -138,8 +184,8 @@ func TestCallRefusals(t *testing.T) {
 					t.Errorf("ExecuteIn(%v) = %d, %+v; want exit 1, ok false and an error holding %q and a way forward", tt.args, code, envelope, tt.want)
 				}
 			default:
-				if got := tmuxTierRefusal(tt.cfg, tt.request); got != tt.want {
-					t.Errorf("tmuxTierRefusal() = %q; want %q", got, tt.want)
+				if got := runAgentRefusal(tt.cfg, tt.request); got != tt.want {
+					t.Errorf("runAgentRefusal() = %q; want %q", got, tt.want)
 				}
 			}
 		})

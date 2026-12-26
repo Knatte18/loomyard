@@ -320,7 +320,7 @@ func mustStartTests(number int, tier gateslot.Tier, request testRequest) bool {
 
 // tierDeclaration returns what tier number declares that decides whether its runs start their tests or reuse a pass.
 func tierDeclaration(number int, tier gateslot.Tier) gatecore.TierDeclaration {
-	return gatecore.TierDeclaration{NoCarry: tier.NoCarry, Manual: tier.Manual, Billed: number == gateslot.BilledTier}
+	return gatecore.TierDeclaration{NoCarry: tier.NoCarry, Manual: tier.Manual, Billed: tier.Billed(number)}
 }
 
 // cachedCoveredTiers returns the tiers run's tier covers whose runs keep the `go test` result cache, ascending.

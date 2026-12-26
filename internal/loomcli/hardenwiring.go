@@ -342,8 +342,8 @@ func hardenPreflight(location *lymcwd.Location, cfg hardenshed.Config, entry fun
 	}
 }
 
-// hardenLiveKey returns the tiers of the gate key name as gateCfg resolves it, template included,
-// and the tiers a run of it tests, each tier's covers included.
+// hardenLiveKey returns the tiers of the gate key name as gateCfg resolves it, template included.
+// With them come the tiers a run of it tests, each tier's covers included, and whether one of its own tiers is billed.
 func hardenLiveKey(gateCfg gateslot.Config, name string) hardenshed.LiveKey {
 	gate, found := gateCfg.Gates[name]
 	if !found {
@@ -354,7 +354,7 @@ func hardenLiveKey(gateCfg gateslot.Config, name string) hardenshed.LiveKey {
 		tested = append(tested, gateCfg.Tiers[fmt.Sprintf("tier%d", tier)].Covers...)
 	}
 	slices.Sort(tested)
-	return hardenshed.LiveKey{Tiers: gate.Tiers, Tested: slices.Compact(tested)}
+	return hardenshed.LiveKey{Tiers: gate.Tiers, Tested: slices.Compact(tested), Billed: slices.ContainsFunc(gate.Tiers, gateCfg.BillsTier)}
 }
 
 // wireHarden fills the Env fields a hardener run reads: the Harden-Review segment, the campaign and Preflight's check.

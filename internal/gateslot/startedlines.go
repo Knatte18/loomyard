@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-// BilledTier is the number of the tier that drives a billed LLM session.
-// A `lym gate test --copies` call never runs it.
+// BilledTier is the number of the tier that drives a billed LLM session, unless the hub's gate config says it does not.
+// A `lym gate test --copies` call never runs it while it is billed.
 const BilledTier = 3
 
 // TmuxTier is the number of the tier whose tests drive a real tmux server and start no LLM session.

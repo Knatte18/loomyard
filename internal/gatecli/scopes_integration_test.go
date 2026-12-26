@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -128,6 +129,16 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			t.Errorf("stdout = %q; want the -trimpath line once, for the guard group alone, since the listed tier runs no command", g.stdout.String())
 		}
 		f.requireFree(t)
+	})
+
+	f.step(t, "a run agent's one-test call of a tier3 that is not billed runs it over an empty diff", func(t *testing.T) {
+		f.writeConfig(t, "go", func(cfg map[string]any) {
+			tier3 := cfg["tiers"].(map[string]any)["tier3"].(map[string]any)
+			tier3["command"], tier3["billed"] = "'"+os.Args[0]+"' {args}", false
+			delete(tier3, "prebuilt_lym")
+		})
+		g := f.gate(t, f.pair, []string{agentname.StrandNameEnv + "=lym:implementer"}, "--tier", "3", "--", "-run", "^TestOne$")
+		f.wantArgs(t, g, []string{"-run", "^TestOne$"})
 	})
 
 	f.step(t, "a key of scope all runs no command in a repository with no code, and runs whole over the removal of the last package, a first package and a named target", func(t *testing.T) {

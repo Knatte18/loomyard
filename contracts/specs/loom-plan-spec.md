@@ -358,7 +358,8 @@ so a plan names no gate, tier list or target list.
   It runs the packages that depend on the cards' packages and every `//lym:guard` test.
   Weaver sends a failure that survives a rerun to a cold verify fixer and runs the gate again,
   unless no source edit can fix it or only budget findings stand.
-- Tier 3 tests drive a real LLM or a real desktop session; no gate runs them.
+- Tier 3 tests drive a real LLM or a real desktop session, and no gate runs them,
+  unless the hub sets `gate.tiers.tier3.billed` to false, which makes tier 3 an ordinary tier.
 
 Finalize runs its own gate key whenever the tree differs from the last verified tree.
 `internal/verifytree` records that tree.

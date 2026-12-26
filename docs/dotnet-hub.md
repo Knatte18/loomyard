@@ -333,6 +333,27 @@ These still skip or narrow a `carry: false` tier:
 
 So keep the tier out of darn's gate keys and out of every tier's `covers`, and never run it through a verify site.
 
+## A slow tier numbered 3
+
+lym takes `tier3` for the tier that drives a billed LLM session, so a run asks for the operator's leave before any test there.
+A hub whose `tier3` only holds slow tests says so:
+
+```
+lym config gate --set tiers.tier3.billed=false
+```
+
+A run's agent may then run one test of the tier by itself, named in full:
+
+```
+lym gate test --tier 3 --all -- --filter FullyQualifiedName=<Namespace.Class.Method>
+```
+
+When the tier's command holds `{targets}`, name the test project before `--` in place of `--all`.
+The gate refuses a run agent's `--tier` or `--upto` call of `tier3` that names no test or several,
+such as one with `FullyQualifiedName~`, `|` or `&` in its filter.
+The hub's orch and the operator may still run more of the tier.
+The tier's command must hold `{args}`.
+
 ## Refusing raw test runs
 
 ```yaml

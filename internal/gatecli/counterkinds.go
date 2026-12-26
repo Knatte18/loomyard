@@ -51,6 +51,12 @@ type counterKind struct {
 	// passingOutputWords are the shell words that, among a call's words after `--`, print a passing test's own output.
 	// It is empty for a kind that needs none or for which the gate knows none.
 	passingOutputWords string
+	// oneTest is how a call names one test of the kind by its full name.
+	oneTest oneTest
+	// holdsFilterset reports whether words select tests by a filterset.
+	// The runner runs the union of the filtersets it is given.
+	// It is nil for a kind whose runner takes none.
+	holdsFilterset func(words []string) bool
 }
 
 // counterKinds holds the gate's code for every counter kind.
@@ -62,6 +68,7 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			return c
 		},
 		selectTests: goTestSelection,
+		oneTest:     goOneTest,
 	},
 	langtable.CounterVSTest: {
 		build: func(out io.Writer) counter {
@@ -89,9 +96,10 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			return lines
 		},
 		passingOutputWords: `--logger "console;verbosity=detailed"`,
+		oneTest:            vstestOneTest,
 	},
-	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil),
-	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}),
+	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil, pytestOneTest),
+	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}, vitestOneTest),
 	langtable.CounterNextest: nextestCounterKind(),
 }
 
@@ -126,8 +134,10 @@ func isSubtestOf(name, parent string) bool {
 
 // junitCounterKind returns the code of a counter kind that reads the JUnit XML file a test run writes.
 // resultsWords and ownedResultsWord are the test run's own words, and shareWords those of a narrowed share.
-func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ownedResultsWord func([]string) string, shareWords []string) counterKind {
+// one is how a call names one test of the kind.
+func junitCounterKind(runner junitRunner, resultsWords func(string) []string, ownedResultsWord func([]string) string, shareWords []string, one oneTest) counterKind {
 	return counterKind{
+		oneTest:          one,
 		build:            func(out io.Writer) counter { return newJUnitCounter(runner, out) },
 		resultsWords:     resultsWords,
 		shareWords:       shareWords,

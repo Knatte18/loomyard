@@ -178,6 +178,14 @@ func TestStepsWarningNamesAGateCallTheGateRefusesARun(t *testing.T) {
 			"ContinuedCallNamingAPackageIsSilent", nil,
 			map[string]any{"kind": "task", "body": "```\nlym gate test --tier 2 \\\n  ./internal/reedengine\n```"}, "",
 		},
+		{
+			"QuotedNextestFiltersetInCodeIsSilent", nil,
+			map[string]any{"kind": "task", "body": "Run `lym gate test --tier 3 --all -- -E 'package(=rig) & test(=scores::holds)'` once."}, "",
+		},
+		{
+			"VSTestFilterInProseIsSilent", nil,
+			map[string]any{"kind": "task", "body": "Run lym gate test --tier 3 --all -- --filter FullyQualifiedName=Rig.Scores.Holds once."}, "",
+		},
 		{"NoteIsSilent", nil, map[string]any{"kind": "note", "body": wholeTierBody}, ""},
 		{
 			"KindNewToAnUnchangedBodyWarns",
@@ -188,13 +196,25 @@ func TestStepsWarningNamesAGateCallTheGateRefusesARun(t *testing.T) {
 				"if its run is meant to take a refused step, move it into the steps the operator or the hub orch takes before the run starts",
 		},
 	}
+	// The rows named here are judged over a hub whose tier3 is not billed.
+	slowTier3Hub := func(command, counter string) gateslot.Config {
+		return gateslot.Config{Scoper: "none", Languages: langtable.Shipped(), Tiers: map[string]gateslot.Tier{"tier3": {Command: command, Counter: counter, Unbilled: true}}}
+	}
+	slowHubs := map[string]gateslot.Config{
+		"QuotedNextestFiltersetInCodeIsSilent": slowTier3Hub("cargo nextest run {args}", "nextest"),
+		"VSTestFilterInProseIsSilent":          slowTier3Hub("dotnet test All.sln {filter} {args}", "vstest"),
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			hub, slow := slowHubs[tt.name]
+			if !slow {
+				hub = goHub
+			}
 			b := boardengine.New(boardengine.Config{
 				Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-",
 				Types: append([]boardengine.Label{{Name: boardengine.SketchType}}, testTypes...), Labels: []boardengine.Label{{Name: "board"}}, SkipGit: true,
-				GateCallRefused: func(words []string) bool { return gatecli.RefusesRunAgentCall(goHub, words) },
+				GateCallRefused: func(words []string) bool { return gatecli.RefusesRunAgentCall(hub, words) },
 			})
 			if tt.prior != nil {
 				mustUpsertEntry(t, b, withEntryIdentity(tt.prior))

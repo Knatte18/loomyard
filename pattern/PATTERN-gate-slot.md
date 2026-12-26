@@ -31,7 +31,8 @@ Code a gate run builds never locates the module root from a `runtime.Caller` pat
 
 A test tier is skipped as already green only on `lym gate test`'s own green record, and only over a clean tree.
 The record never leaves the machine.
-`gateslot.BilledTier`, a manual tier and every tier of a gate key whose `gate.gates.<key>.reuse` is false
+The billed tier, which is `gateslot.BilledTier` unless `gate.tiers.tier3.billed` is false,
+a manual tier and every tier of a gate key whose `gate.gates.<key>.reuse` is false
 are never skipped so.
 What the record holds and how it carries between worktrees is in `internal/gatecli`'s doc.
 

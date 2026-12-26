@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -23,6 +22,8 @@ type LiveKey struct {
 	// Tested are the tiers a run of the key tests.
 	// They are Tiers with each tier's covers.
 	Tested []int
+	// Billed is set when one of Tiers drives a billed LLM session.
+	Billed bool
 }
 
 // CampaignCheck is the input of CheckCampaign.
@@ -65,7 +66,7 @@ func CheckCampaign(in CampaignCheck) error {
 			return in.refuseKey("packages", fmt.Sprintf("the hardener config names package %q, which the worktree has no directory for", pkg))
 		}
 	}
-	if slices.Contains(in.Live.Tiers, gateslot.BilledTier) {
+	if in.Live.Billed {
 		return refuse(fmt.Sprintf("gates.%s names tier%d, which drives a billed LLM session", LiveGateKey, gateslot.BilledTier), gateWrite())
 	}
 	if copiesRun(cfg.LLMDriving, cfg.Concurrency, cfg.Packages) && len(in.Live.Tiers) > 1 {

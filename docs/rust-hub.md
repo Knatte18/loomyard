@@ -105,6 +105,9 @@ and a tier command that names a profile of its own makes cargo-nextest refuse th
 The gate reads the run's counts and failed tests from the JUnit file.
 cargo-nextest's exit code 4, no test selected, reads as a pass with zero tests when the file holds none.
 A tier chooses its tests with a filterset in its command, such as `-E 'not test(slow)'`.
+The gate refuses a call whose own filterset would join such a tier's,
+since cargo-nextest runs the union of the two,
+so keep the filterset out of the command of a tier whose tests a call selects by name.
 
 Bound: cargo-nextest writes no skipped test into its JUnit file by default,
 so an `#[ignore]` test counts nowhere.

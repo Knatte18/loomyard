@@ -550,6 +550,17 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		}
 	})
 
+	rig.step("a run agent's call of a whole tier3 that is not billed is refused and runs no tier", func(t *testing.T) {
+		before := len(rig.invocations())
+		refused := rig.call(longCap, nil, "--tier", "3", "./pkg")
+		if code := refused.wait(t); code != 1 || !strings.Contains(refused.stdout.String(), "lym gate test --tier 3") {
+			t.Errorf("call = exit %d, stdout %q; want 1 and a refusal naming the one-test call", code, refused.stdout.String())
+		}
+		if got := len(rig.invocations()) - before; got != 0 {
+			t.Errorf("tier invocations = %d; want none", got)
+		}
+	})
+
 	rig.step("a pair's runner is registered under its slug with the gate role and the sparing teardown ends it", func(t *testing.T) {
 		runProcDir := fabriclayout.RunProcDir(rig.h.Location.HubPath)
 		// A call from the prime registers nothing.

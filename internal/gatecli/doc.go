@@ -68,7 +68,7 @@
 // `--gate` opens no flag combination the manual flags lack, except the key's lint steps.
 //
 // `--copies N` runs N copies of one tier side by side, each the tier's own command over the same explicit targets.
-// It needs `--gate` and explicit targets, the key must name one tier below `gateslot.BilledTier`,
+// It needs `--gate` and explicit targets, the key must name one tier that is not billed,
 // and it is refused inside a slot an enclosing gate run holds.
 // The call takes one lease of N times the tier's slots, and a count above the pool's slots runs one copy per share held.
 // Each copy runs under the tier's own counter, timeout and guards.
@@ -120,6 +120,8 @@
 // Planning refuses a `--filter` after `--` for a command that holds a `--filter` of its own.
 // That refusal names the tier's `gate.tiers.<tier>.filter` key.
 // It also refuses words after `--` that end in `--filter`, which has no expression to take.
+// It refuses a nextest filterset after `--` for a command that holds one of its own.
+// cargo-nextest would run the union of the two.
 // `{test_targets}` stands where the targets reach `go test`.
 // It renders each invocation's targets narrowed to the packages that hold a test function the tier runs,
 // so a pass starts no test binary that would find no test of its tier.
@@ -181,16 +183,27 @@
 // `-C` without explicit targets; `--gate` beside `--tier`, `--upto`, `--all` or `--base`;
 // more than one scope form; and `--main-packages` without `--card`.
 // A run agent is a call whose environment names a strand through `agentname.StrandNameEnv`.
-// Under the `go` scoper, once the config is loaded, its call is refused in one case:
+// Once the config is loaded, its call is refused in two cases.
+// The first is under the `go` scoper alone:
 // `--tier` or a reaching `--upto` lists `gateslot.TmuxTier`, that tier's command takes targets,
 // and the call names no explicit target free of `...`; a filter after `--` alone does not open the call.
 // The refusal names `lym gate test --tier <n> <package> -- <filter>` as the way forward.
 // For a whole run of the tier it names the agent's parent.
-// `RefusesRunAgentCall` judges a call's words by the same rule, so a call written into text is judged early.
 // `--host farm` does not open the call:
 // tests a passing farm run skipped for what the farm lacks still run on this machine.
 // Under any other scoper that tier is an ordinary tier, so a run agent selects one of its tests by a filter alone.
-// A `--gate` key that lists the tier is not refused, since `gate.yaml` sets its scope.
+// The second is on a hub that sets `gate.tiers.tier3.billed` false:
+// `--tier` or a reaching `--upto` lists tier3, and the call does not name exactly one test in full.
+// Each counter kind says how its runner names one, such as `--filter FullyQualifiedName=<name>` for `vstest`,
+// and the refusal names that form.
+// An orch's call is not refused so.
+// A call that passes with no target, `--base` or `--card` runs as `--all` does.
+// Its diff scope could leave the named test out.
+// On a hub whose tier3 is billed the gate refuses no such call, and the agents' prompts leave the tier to the operator.
+// `RefusesRunAgentCall` judges a call's words by the same two rules, so a call written into text is judged early.
+// Bound: both read only the call's words,
+// so a name that several files, packages or test binaries share counts as one test.
+// A `--gate` key that lists either tier is not refused, since `gate.yaml` sets its scope.
 //
 // # Scoper
 //
@@ -556,7 +569,7 @@
 // For a tier carried whole, a line before its summary line says it is carried and ran no test.
 // That line names those logs, and `--no-carry` as the way to run its tests again.
 // A tier with `carry: false` is never carried and writes no entry.
-// Neither `gateslot.BilledTier` nor a manual tier is carried, since such a tier runs only when a call names it.
+// Neither the billed tier nor a manual tier is carried, since such a tier runs only when a call names it.
 // Nor is any tier of a `--gate` call whose key sets `gate.gates.<key>.reuse` to false;
 // that call still writes its passes, so a later call of another key can carry them.
 //

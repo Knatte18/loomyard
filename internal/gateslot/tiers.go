@@ -85,6 +85,14 @@ type Tier struct {
 	// A key of scope all and a call without a gate key run it as any other tier.
 	// It fits a tier whose tests matter only when the code they test changes, such as a release's tests.
 	WatchPaths []string
+	// Unbilled says the tier numbered BilledTier drives no billed LLM session on this hub.
+	// The zero value keeps that tier billed, and no other tier sets it.
+	Unbilled bool
+}
+
+// Billed reports whether the tier, whose number is number, drives a billed LLM session.
+func (t Tier) Billed(number int) bool {
+	return number == BilledTier && !t.Unbilled
 }
 
 // WatchedChange returns the first of paths, worktree-relative slash paths, that a pattern of WatchPaths matches.
@@ -147,6 +155,7 @@ type tierFile struct {
 	Farm           *bool             `yaml:"farm"`
 	DiffOnly       bool              `yaml:"diff_only"`
 	WatchPaths     []string          `yaml:"watch_paths"`
+	Billed         *bool             `yaml:"billed"`
 }
 
 // TestTimeoutPlaceholder is the tier command placeholder a run fills with the tier's TestTimeoutMin followed by `m`.
@@ -317,6 +326,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		NoFarm:      file.Farm != nil && !*file.Farm,
 		DiffOnly:    file.DiffOnly,
 		WatchPaths:  file.WatchPaths,
+		Unbilled:    file.Billed != nil && !*file.Billed,
 	}
 	if tier.Manual && number == 0 {
 		return Tier{}, refuse("manual", "true; want false, since tier0 is the tier a call with no tier flag runs")
@@ -329,6 +339,12 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	}
 	if tier.Filter != "" && !strings.Contains(tier.Command, "{filter}") {
 		return Tier{}, refuse("filter", "set, but the command holds no {filter}; want {filter} in the command or no filter")
+	}
+	if file.Billed != nil && number != BilledTier {
+		return Tier{}, refuse(tierBilledLeaf, fmt.Sprintf("set; want it on %s alone, the one tier that may drive a billed LLM session", tierKey(BilledTier)))
+	}
+	if tier.Unbilled && !strings.Contains(tier.Command, "{args}") {
+		return Tier{}, refuse(tierBilledLeaf, "false, but the command holds no {args}; want {args} in the command, where a call puts the words that select one test")
 	}
 	if file.TimeoutMin == nil {
 		return Tier{}, refuse("timeout_min", "missing; want at least 1")
@@ -366,6 +382,9 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	}
 	if err := checkTierCounter(tier, refuse); err != nil {
 		return Tier{}, err
+	}
+	if kind, _ := tier.CounterKind(); tier.Unbilled && kind.Declaration().NamesOneTestByTargetAlone && !HoldsTargets(tier.Command) {
+		return Tier{}, refuse(tierBilledLeaf, fmt.Sprintf("false, but the counter %q names one test only through a target, and the command holds no {targets}; want {targets} in the command", tier.Counter))
 	}
 	if tier.DiffOnly && tier.NoCarry {
 		return Tier{}, refuse("diff_only", "true beside "+keyName("tiers."+key+".carry")+" false, which runs the tier whole; want one of the two dropped")
@@ -537,6 +556,12 @@ func (c Config) Tier(number int) (Tier, error) {
 		return Tier{}, useRefusal("the hub declares no %s, the key %s", tierKey(number), tierKeyName(tierKey(number)))
 	}
 	return tier, nil
+}
+
+// BillsTier reports whether tier number drives a billed LLM session on the hub.
+// A tier the hub does not declare is judged by its number alone.
+func (c Config) BillsTier(number int) bool {
+	return c.Tiers[tierKey(number)].Billed(number)
 }
 
 // RequireTier0 refuses a config that declares tiers but no tier0, naming the command that declares it.

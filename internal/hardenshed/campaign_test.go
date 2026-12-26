@@ -74,7 +74,7 @@ func TestCheckCampaign(t *testing.T) {
 		},
 		{
 			name:     "LiveKeyNamesTheBilledTier",
-			mutate:   func(in *CampaignCheck) { in.Live.Tiers = []int{3} },
+			mutate:   func(in *CampaignCheck) { in.Live.Tiers, in.Live.Billed = []int{3}, true },
 			wantSubs: []string{"gates." + LiveGateKey + " names tier3", liveWrite},
 		},
 		{

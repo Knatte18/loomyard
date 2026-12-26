@@ -27,6 +27,9 @@ var gateTestCall = regexp.MustCompile("\\blym\\s+gate\\s+test\\b([^`\\n]*)")
 // gateValueFlags holds the flags of `lym gate test` that take the next word as their value.
 var gateValueFlags = []string{"-C", "--dir", "--tags", "--gate", "--tier", "--upto", "--card", "--base", "--tier0-base", "--copies", "--host"}
 
+// gateCallWord matches one word of a call, keeping a quoted span in it whole, spaces included.
+var gateCallWord = regexp.MustCompile(`(?:'[^']*'|"[^"]*"|\S)+`)
+
 // lineContinuation matches the backslash that carries a command onto the next line, with that line's indent.
 var lineContinuation = regexp.MustCompile(`\\\r?\n[ \t]*`)
 
@@ -141,11 +144,12 @@ func refusedGateCallsWarning(task Task, refused func(words []string) bool) strin
 // inCode reports that the call stands in a code span or a fenced block.
 // Outside code the call also ends before the first word that reads as prose:
 // one that is no flag, no path and not the value of the flag before it.
+// From a `--` word on, the word after any word that opens with a dash counts as its value.
 // A bare word holding a slash is a path only while the call names no `...` pattern.
 // Punctuation closing a word there ends the call after that word.
 func gateCallWords(rest string, inCode bool) []string {
 	var words []string
-	for _, word := range strings.Fields(rest) {
+	for _, word := range gateCallWord.FindAllString(rest, -1) {
 		if strings.HasPrefix(word, "#") {
 			break
 		}
@@ -154,7 +158,12 @@ func gateCallWords(rest string, inCode bool) []string {
 			continue
 		}
 		trimmed := trimSentencePunctuation(word)
-		isFlagValue := len(words) > 0 && slices.Contains(gateValueFlags, words[len(words)-1])
+		previous := ""
+		if len(words) > 0 {
+			previous = words[len(words)-1]
+		}
+		isRunnerFlagValue := slices.Contains(words, "--") && strings.HasPrefix(previous, "-")
+		isFlagValue := slices.Contains(gateValueFlags, previous) || isRunnerFlagValue
 		namesPattern := slices.ContainsFunc(words, func(earlier string) bool { return strings.Contains(earlier, "...") })
 		isPath := strings.HasPrefix(trimmed, ".") || strings.HasPrefix(trimmed, "/") || strings.Contains(trimmed, "/") && !namesPattern
 		if !isFlagValue && !isPath && !strings.HasPrefix(trimmed, "-") {

@@ -95,7 +95,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if refusal := gateKeyRefusal(cfg, request); refusal != "" {
 		return output.Err(out, refusal)
 	}
-	if refusal := tmuxTierRefusal(cfg, request); refusal != "" {
+	if refusal := runAgentRefusal(cfg, request); refusal != "" {
 		return output.Err(out, refusal)
 	}
 	if kind == gatecore.CallKeyLintsOnly {
@@ -427,7 +427,7 @@ func flagShapeRefusal(request testRequest) string {
 // so an agent that needs one hands it on instead of stalling.
 // A tier the hub does not declare is not refused here.
 func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
-	if !request.runAgent || !cfg.GoExtras() || !runsTmuxTier(request) || namesPackage(request) {
+	if !request.runAgent || !cfg.GoExtras() || !runsTier(request, gateslot.TmuxTier) || namesPackage(request) {
 		return ""
 	}
 	tier, err := cfg.Tier(gateslot.TmuxTier)
@@ -437,9 +437,9 @@ func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
 	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it", gateslot.TmuxTier, gateslot.TmuxTier)
 }
 
-// runsTmuxTier reports whether the call's flags list the tmux tier, through --tier or an --upto range that reaches it.
-func runsTmuxTier(request testRequest) bool {
-	return slices.Contains(request.tiers, gateslot.TmuxTier) || (request.uptoGiven && request.upto >= gateslot.TmuxTier)
+// runsTier reports whether the call's flags list tier number, through --tier or an --upto range that reaches it.
+func runsTier(request testRequest, number int) bool {
+	return slices.Contains(request.tiers, number) || (request.uptoGiven && request.upto >= number)
 }
 
 // namesPackage reports whether the call's explicit targets include one that is no wildcard.
@@ -472,8 +472,8 @@ func gateKeyRefusal(cfg gateslot.Config, request testRequest) string {
 	if request.copies > 0 && key.Scope == gateslot.ScopeMarked {
 		return fmt.Sprintf("gate test: --copies runs copies of a listed tier's run, and --gate %q has scope marked, whose tests run only in the guard step, which runs no copies; way forward: drop --copies, or name a key of scope diff, own or all, then re-run the same command", request.gate)
 	}
-	if request.copies > 0 && (len(key.Tiers) > 1 || slices.Contains(key.Tiers, gateslot.BilledTier)) {
-		return fmt.Sprintf("gate test: --copies runs one tier below tier%d, and --gate %q names tiers %v; way forward: set the key to one tier below tier3 with lym config gate --set from the prime%s", gateslot.BilledTier, request.gate, key.Tiers, roleClause)
+	if request.copies > 0 && (len(key.Tiers) > 1 || slices.ContainsFunc(key.Tiers, cfg.BillsTier)) {
+		return fmt.Sprintf("gate test: --copies runs one tier that is not billed, and --gate %q names tiers %v; way forward: set the key to one tier that is not billed with lym config gate --set from the prime%s", request.gate, key.Tiers, roleClause)
 	}
 	return ""
 }

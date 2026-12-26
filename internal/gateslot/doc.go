@@ -37,7 +37,7 @@
 // Such a file of any rank is removed with its description once it is a minute old.
 // A Holder record carries the gate key of its call, so a holder's expected run time is that of its own tier and key.
 //
-// A `lym gate test --copies` call never runs BilledTier, the tier that drives a billed LLM session.
+// A `lym gate test --copies` call never runs BilledTier while that tier drives a billed LLM session.
 // On a hub whose language row takes Go's extras, every tier run prints a started line built by FormatStartedLine.
 // ParseStartedLines alone reads it back.
 //
@@ -192,6 +192,10 @@
 // A Tier's `gate.tiers.<tier>.diff_only: true` makes a gate key of scope all run it over the tests its change reaches.
 // A tier may not set it beside `gate.tiers.<tier>.carry: false`.
 // A Tier's `gate.tiers.<tier>.watch_paths` lists the paths whose change runs it at a key of scope card, diff or own.
+// `gate.tiers.tier3.billed: false` says BilledTier drives no billed LLM session on the hub.
+// The tier is then an ordinary one: a green run is carried, and a run's agent may run one named test of it.
+// Its command holds `{args}`, and `{targets}` too under a counter kind that names one test through a target alone.
+// A hub that leaves the key out has a billed tier3, and no other tier may set it.
 // ReleaseGateKey names the key a signing production deploy runs before any install, which the template leaves out.
 // A Tier's `carry: false` keeps a green run from being carried over an unchanged tree.
 // A Tier's `gate.tiers.<tier>.counter` names a counter kind `internal/langtable` declares,

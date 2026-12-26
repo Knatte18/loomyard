@@ -832,6 +832,17 @@ func TestPlanTierRuns(t *testing.T) {
 				`move the command's filter expression into gate.tiers.tier0.filter and put {filter} in its place, so the gate ANDs the two; way forward: fix it with "lym config gate" from the prime` + roleClause,
 		},
 		{
+			name: "a filterset after -- for a nextest tier whose command holds its own",
+			mutate: func(cfg *gateslot.Config) {
+				t0 := cfg.Tiers["tier0"]
+				t0.Command, t0.Counter = "cargo nextest run -E 'not test(slow)' {targets} {args}", "nextest"
+				cfg.Tiers["tier0"] = t0
+			},
+			request: testRequest{args: []string{"-E", "test(parse)"}},
+			exact: `gate test: the words after "--" carry a filterset, and the command of tier0 holds one of its own, so cargo-nextest would run every test either one selects; ` +
+				`take the filterset out of the tier's command; way forward: fix it with "lym config gate" from the prime` + roleClause,
+		},
+		{
 			name:    "words after -- that end in --filter with no expression",
 			request: testRequest{args: []string{"-v", "--filter"}},
 			exact:   `gate test: the words after "--" end in --filter with no expression; way forward: give the expression after --filter, then re-run the same command`,

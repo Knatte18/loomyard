@@ -34,6 +34,9 @@ const TierDiffOnlyLeaf = "diff_only"
 // TierWatchPathsLeaf is the key of one tier's mapping that lists the paths whose change runs the tier at a task gate.
 const TierWatchPathsLeaf = "watch_paths"
 
+// tierBilledLeaf is the key of the mapping of the tier numbered BilledTier that says whether it is billed.
+const tierBilledLeaf = "billed"
+
 // tierCommandLeaf is the key of one tier's mapping that holds the tier's command.
 const tierCommandLeaf = "command"
 

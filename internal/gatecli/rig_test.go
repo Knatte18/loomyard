@@ -787,6 +787,7 @@ type detachRig struct {
 
 // newDetachRig builds a hub whose gate.yaml declares the scenario tiers and a `finalize` key over tier0.
 // Its tier0 is never carried, so a step's call over a tree an earlier step passed on still starts a runner.
+// Its tier3 is not billed.
 // It settles every runner its calls started when the test ends.
 func newDetachRig(t *testing.T) *detachRig {
 	t.Helper()
@@ -797,6 +798,7 @@ func newDetachRig(t *testing.T) *detachRig {
 	config := scenarioConfig(t, func(cfg map[string]any) {
 		cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0}, "scope": "all"}}
 		cfg["tiers"].(map[string]any)["tier0"].(map[string]any)["carry"] = false
+		cfg["tiers"].(map[string]any)["tier3"].(map[string]any)["billed"] = false
 	})
 	if err := os.WriteFile(configengine.ConfigFile(h.BoardDir(), "gate"), config, 0o644); err != nil {
 		t.Fatal(err)

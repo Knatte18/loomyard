@@ -126,10 +126,13 @@ Examples:
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
 				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base, host: host, restart: restart,
 				phase: phaseFrom(cmd.Context()), frontTree: frontTreeFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
+				orch: strandRole(os.Getenv(agentname.StrandNameEnv)) == agentname.RoleOrch,
 			}
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
 				request.targets, request.args = args[:dash], args[dash:]
 			}
+			// A detached runner gets no strand name, so the scope a run agent's call takes is set here, in its words.
+			request = overWholeTier(cmd.Context(), request)
 			if call, capped := cappedCall(cmd.Context(), request, wait, seams); capped {
 				clihelp.SetExit(cmd.Context(), runFront(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), call, seams))
 				return nil
@@ -208,8 +211,8 @@ func (v *tierFlagValue) Type() string {
 }
 
 // RefusesRunAgentCall reports whether cfg's gate refuses a run agent's `lym gate test` call of words.
-// Such a call is refused for starting every tmux test of its scope.
-// words are the call's words after `test`, flags and targets as typed.
+// Such a call would start every tmux test of its scope, or names no single test of a tier3 that is not billed.
+// words are the call's words after `test`, flags and targets as typed; a word may keep its shell quotes.
 // words that do not parse as the verb's flags refuse nothing.
 func RefusesRunAgentCall(cfg gateslot.Config, words []string) bool {
 	testCmd, _, err := Command().Find([]string{"test"})
@@ -220,13 +223,17 @@ func RefusesRunAgentCall(cfg gateslot.Config, words []string) bool {
 		return false
 	}
 	flags := testCmd.Flags()
-	request := testRequest{runAgent: true, targets: flags.Args(), uptoGiven: flags.Changed("upto")}
+	request := testRequest{runAgent: true, uptoGiven: flags.Changed("upto")}
+	unquote := strings.NewReplacer("'", "", `"`, "")
+	for _, word := range flags.Args() {
+		request.targets = append(request.targets, unquote.Replace(word))
+	}
 	if dash := flags.ArgsLenAtDash(); dash >= 0 {
-		request.targets = request.targets[:dash]
+		request.targets, request.args = request.targets[:dash], request.targets[dash:]
 	}
 	request.tiers = *flags.Lookup("tier").Value.(*tierFlagValue).numbers
 	request.upto, _ = flags.GetInt("upto")
-	return tmuxTierRefusal(cfg, request) != ""
+	return runAgentRefusal(cfg, request) != ""
 }
 
 // tierNumberRefusal returns the refusal for a --tier word that is neither a tier number nor a tier's name.
@@ -320,6 +327,8 @@ type testRequest struct {
 	// runAgent is true when the call comes from a run agent's session, which the strand name in its environment shows.
 	// Only the verb's flag parsing sets it.
 	runAgent bool
+	// orch is true when that session is an orch's, which may run more than one test of a tier3 that is not billed.
+	orch bool
 	// targets are the arguments before `--`.
 	targets []string
 	// siteNote, when set, ends the site label of the call's slot waits and holder records.

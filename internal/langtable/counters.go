@@ -65,13 +65,16 @@ type Counter struct {
 	// NamesEmptyInvocation makes a passing invocation whose output reported no test print a line naming it.
 	// The kind's test run exits 0 over a project that skips its tests, so the gate's pass would cover none of them.
 	NamesEmptyInvocation bool
+	// NamesOneTestByTargetAlone says the kind's runner runs a path its command holds beside the test a later word names,
+	// so a call names one test alone only through a target.
+	NamesOneTestByTargetAlone bool
 }
 
 // counterDeclarations are the counter kinds' declarations, indexed by kind.
 var counterDeclarations = []Counter{
 	CounterGoJSON:  {Results: ResultsNone, TestCache: true},
 	CounterVSTest:  {Results: ResultsTRX, ResultsOptional: true, CountsPerInvocation: true, ResultsFileStaysLocal: true, NamesEmptyInvocation: true},
-	CounterPytest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
+	CounterPytest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true, NamesOneTestByTargetAlone: true},
 	CounterVitest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
 	CounterNextest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
 }

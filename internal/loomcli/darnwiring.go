@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gatecli"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/landingshed"
@@ -417,6 +418,7 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 			SubagentModel:      subagentModel,
 			GateFixed:          gateFixed,
 			MeasureCall:        measureCall,
+			Tier3TestCall:      gatecli.OneTestCall(gateCfg),
 			ExpectationSealed:  sealed,
 			BugEntry:           !cfg.Dossier && slices.Contains(labels, gateslot.BugLabel),
 			EntryLabels:        labels,

@@ -51,6 +51,10 @@ Read such a commit with `git show <commit>` before you change the code it touche
     A `lint tiers` failure: `lym loom lint-tiers`.
   - A package of a nested module, one whose `go.mod` lies below the worktree root, is given relative to that module.
     Its call takes `-C <the module's worktree-relative directory>` right after `lym gate test` or `go vet`.
+- When the gate refuses a `tier3` re-run because it names no single test in full,
+  re-run each failed test alone through the call form the refusal gives, with the test's full name.
+  A `tier3` failure outside any test, or a build failure whose only tier is `tier3`, has no such call:
+  leave its check to the gate run that follows you.
 - Never run the whole card gate call `{{.gate_call}}`: it runs again over your tree after you end, and that run judges the fix.
 
 {{template "gatefix-fragment-stale-allowlist"}}

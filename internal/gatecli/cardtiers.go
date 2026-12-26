@@ -249,7 +249,11 @@ func dirWithin(dir, base string) bool {
 // They are tests of the package target in the module at moduleDir.
 // A tier whose command takes no targets cannot narrow to them, so the call runs the tier whole.
 // One whose command takes targets but no {args} narrows to the package alone.
+// A tier3 that is not billed gets the call that runs one of them at a time.
 func tierTestsCall(cfg gateslot.Config, number int, moduleDir, target string, names []string) string {
+	if call := oneTestCallFor(cfg, number); call != "" {
+		return call + oneTestAtATime
+	}
 	tier := cfg.Tiers[tierName(number)]
 	if !gateslot.HoldsTargets(tier.Command) {
 		return fmt.Sprintf("lym gate test --tier %d", number)

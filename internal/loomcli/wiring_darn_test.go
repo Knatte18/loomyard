@@ -413,6 +413,20 @@ func TestWire_RecipeSeams(t *testing.T) {
 				wantInStep: []string{"`lym gate test --gate darn-write -- <args>`", "IsTestProject"},
 			},
 			{
+				name: "a tier3 that is not billed has the writer run one named test of it with no leave asked",
+				gateConfig: strings.Replace(gateConfigWithTwoTiers(), "tiers:\n  tier0:",
+					"tiers:\n  tier3: {command: \"dotnet test All.sln {filter} {args}\", timeout_min: 60, counter: vstest, billed: false}\n  tier0:", 1),
+				wantInStep:    []string{"`lym gate test --tier 3 --all -- --filter 'FullyQualifiedName=<Namespace.Class.Method>'`"},
+				wantNotInStep: []string{"operator's leave"},
+			},
+			{
+				name: "a tier3 the config says nothing of has the writer ask for leave",
+				gateConfig: strings.Replace(gateConfigWithTwoTiers(), "tiers:\n  tier0:",
+					"tiers:\n  tier3: {command: \"dotnet test All.sln {filter} {args}\", timeout_min: 60, counter: vstest}\n  tier0:", 1),
+				wantInStep:    []string{"operator's leave"},
+				wantNotInStep: []string{"lym gate test --tier 3"},
+			},
+			{
 				name:       "a darn-write key that lists an undeclared tier fails the table",
 				gateConfig: strings.Replace(gateConfigWithTwoTiers(), "  darn-write: {tiers: [0], scope: own}", "  darn-write: {tiers: [0, 7], scope: own}", 1),
 				wantErr:    "gates.darn-write lists tier7, which the hub does not declare",

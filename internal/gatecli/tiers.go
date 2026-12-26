@@ -201,6 +201,10 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			return nil, configRefusal("the words after \"--\" carry %s, and the command of %s holds a %s of its own, so dotnet test would get two and refuse the call; "+
 				"move the command's filter expression into %s and put {filter} in its place, so the gate ANDs the two", vstestFilterFlag, tierName(number), vstestFilterFlag, tierKeyName(tierName(number), tierFilterLeaf))
 		}
+		if holds := counterKindOf(tier).holdsFilterset; holds != nil && holds(request.args) && holds(strings.Fields(tier.Command)) {
+			return nil, configRefusal("the words after \"--\" carry a filterset, and the command of %s holds one of its own, so cargo-nextest would run every test either one selects; "+
+				"take the filterset out of the tier's command", tierName(number))
+		}
 		// The call fails here, before the tier takes its slots and the shared build runs.
 		if refusal := resultsArgsRefusal(number, tier, request.args); refusal != "" {
 			return nil, errors.New(refusal)

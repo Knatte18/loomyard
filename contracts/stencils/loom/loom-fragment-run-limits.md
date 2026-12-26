@@ -1,5 +1,6 @@
 <!-- This is the one text of what a run's session is refused, and who acts in its place:
      a change of the task's own board entry, a task filed or promoted, a hub-wide config write, a whole run of the tmux tier,
+     a run of more than one test of a `tier3` that is not billed,
      and a script in another language than the repository's or a read of lym's record files in place of its verb.
      The writers of a design, a plan or code include it with the bare {{template "loom-fragment-run-limits"}},
      and so do the rubrics that review them, the review-file format and the arbiter.
@@ -35,6 +36,11 @@ A step, decision, card or fix that crosses one is refused, and the one who acts 
   when the call names no package, on the farm too.
   Proof from that tier is a run of one named package or of one test;
   a run of the whole tier is the operator's to ask for, never the run's.
+- **More than one test of a `tier3` that is not billed.**
+  On a hub that sets `gate.tiers.tier3.billed` to false, `lym gate test` refuses a run agent's `--tier` or `--upto` call of `tier3`
+  unless the call names exactly one test in full.
+  A run agent runs such a test itself, with no leave asked; a wider run of the tier is its parent's to make.
+  On any other hub every run of `tier3` is the operator's call.
 - **A script in another language, or a read of lym's records.**
   A run's session analyses with lym's own verbs, with jq, grep or awk, or with a helper in its repository's own language.
   It never writes or runs an ad hoc script in another language, such as a Python script in a Go repository,

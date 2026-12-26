@@ -146,10 +146,12 @@ func TestRunTierCopies(t *testing.T) {
 		name        string
 		tiers       []int
 		scope       string
+		unbilled    bool
 		wantRefusal string
 	}{
-		{name: "KeyNamingTwoTiersIsRefused", tiers: []int{0, 1}, scope: "diff", wantRefusal: "set the key to one tier below tier3 with lym config gate --set from the prime"},
-		{name: "KeyNamingTheBilledTierIsRefused", tiers: []int{3}, scope: "diff", wantRefusal: "set the key to one tier below tier3 with lym config gate --set from the prime"},
+		{name: "KeyNamingTwoTiersIsRefused", tiers: []int{0, 1}, scope: "diff", wantRefusal: "set the key to one tier that is not billed with lym config gate --set from the prime"},
+		{name: "KeyNamingTheBilledTierIsRefused", tiers: []int{3}, scope: "diff", wantRefusal: "set the key to one tier that is not billed with lym config gate --set from the prime"},
+		{name: "KeyNamingATier3ThatIsNotBilledPasses", tiers: []int{3}, scope: "diff", unbilled: true},
 		{name: "KeyOfScopeMarkedIsRefused", tiers: []int{1}, scope: gateslot.ScopeMarked, wantRefusal: "drop --copies, or name a key of scope diff, own or all"},
 		{name: "KeyNamingOneLowerTierPasses", tiers: []int{1}, scope: "diff"},
 	}
@@ -157,7 +159,7 @@ func TestRunTierCopies(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := gateslot.Config{
-				Tiers: map[string]gateslot.Tier{"tier0": {}, "tier1": {}, "tier3": {}},
+				Tiers: map[string]gateslot.Tier{"tier0": {}, "tier1": {}, "tier3": {Unbilled: tt.unbilled}},
 				Gates: map[string]gateslot.GateKey{"live": {Tiers: tt.tiers, Scope: tt.scope}},
 			}
 			got := gateKeyRefusal(cfg, testRequest{gate: "live", copies: 2})
