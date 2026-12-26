@@ -152,11 +152,24 @@
 <h3>{{template "toggle" .Fold}}{{if .Folded}}▸{{else}}▾{{end}} {{.Handle}}</a> {{.Title}}
 <span class="count">{{.Open}} open</span>
 {{- if .Beam}} <span class="tag">beam</span>{{end}}
+{{- with .Goal}} <span class="tag goal">{{.Mark}}</span>{{end}}
 {{- with .Lane}} <span class="tag">{{.}}</span>{{end}}
 {{- with .DesignURL}} <a href="{{.}}" target="_blank" rel="noopener">design</a>{{end}}
 {{- with .Owner}} <span class="muted">{{.}}</span>{{end}}
 {{- with .Age}} <span class="muted">{{.}}</span>{{end}}
 {{- with .Parked}} <span class="muted">parked: {{.}}</span>{{end}}</h3>
+{{- if and .Goal (not .Folded)}}
+<div class="goal-text"><b>Goal</b>
+{{- with .Goal.Fault}}
+<p class="cause">{{.}}</p>
+{{- else}}
+{{.GoalText}}
+<p>{{.Goal.Progress}}</p>
+<ul>{{range .Goal.Checks}}<li>{{.}}</li>{{end}}</ul>
+<p>{{.Goal.Used}}</p>
+{{- end}}
+</div>
+{{- end}}
 {{- with .Brief}}
 <p class="muted">{{.}}</p>
 {{- end}}

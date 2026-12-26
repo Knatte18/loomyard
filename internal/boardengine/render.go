@@ -484,23 +484,26 @@ func projectFile(project Task) string {
 
 // renderedLine returns the line every board file states its render time on.
 func (b boardView) renderedLine() string {
-	return "Rendered " + b.now.UTC().Format(renderedTimeLayout) + "; every age below is as of then."
+	return "Rendered " + b.now.UTC().Format(renderedTimeLayout) + "; every age and any hours used on this page are as of then."
 }
 
 // fileHeader returns the opening of project's board file.
-// It holds the heading, the render time and a link up to the file above.
-// The facts line, the mode line, the brief and the body follow.
+// It holds the heading, a goal project's goal and progress, the render time and a link up to the file above.
+// The facts line, the mode line, the brief and the rest of the body follow.
 func (b boardView) fileHeader(project Task) []string {
-	title := "# " + cellText(project.Handle+" "+project.Title) + beamSuffix(project)
-	lines := []string{title, "", b.renderedLine(), "Under: " + b.upLink(project) + ".", "", b.projectFacts(project), ""}
+	goal := goalViewOf(project, b.parks, b.goals, b.now)
+	title := "# " + cellText(project.Handle+" "+project.Title) + beamSuffix(project) + goal.headingEnd()
+	lines := append([]string{title, ""}, goal.pageLines()...)
+	lines = append(lines, b.renderedLine(), "Under: "+b.upLink(project)+".", "", b.projectFacts(project), "")
 	lines = append(lines, b.modeLines(project, true)...)
 	if project.Brief != "" {
 		lines = append(lines, project.Brief, "")
 	}
-	if strings.TrimSpace(project.Body) == "" {
+	body := goal.besides(project.Body)
+	if strings.TrimSpace(body) == "" {
 		return lines
 	}
-	return append(append(lines, projectBodyLines(project.Body)...), "")
+	return append(append(lines, shiftedBodyLines(body, bodyTopHeadingLevel)...), "")
 }
 
 // projectFacts returns the line naming project's slug, its age as of the render time and its effective owner.
@@ -560,8 +563,9 @@ func (b boardView) renderProjectFile(project Task) string {
 // projectSection renders project as one section at the heading level given.
 // Its heading links the project's handle and title to its file and counts its open members.
 func (b boardView) projectSection(project Task, level int) []string {
-	heading := countedHeading(level, projectLink(project), b.openMembers(project)) + beamSuffix(project)
-	return append([]string{heading, ""}, b.projectSectionContent(project, level)...)
+	goal := goalViewOf(project, b.parks, b.goals, b.now)
+	heading := countedHeading(level, projectLink(project), b.openMembers(project)) + beamSuffix(project) + goal.headingEnd()
+	return slices.Concat([]string{heading, ""}, goal.sectionLines(level), b.projectSectionContent(project, level))
 }
 
 // openMembers counts the entries directly under project that are not done.
@@ -577,7 +581,7 @@ func (b boardView) openMembers(project Task) int {
 	return members
 }
 
-// projectSectionContent returns what a section of project at heading level level holds under its heading:
+// projectSectionContent returns what a section of project at heading level level holds under its heading and goal:
 // its facts line, its mode line for the root or a beam, its brief when it has one, and its body.
 func (b boardView) projectSectionContent(project Task, level int) []string {
 	lines := []string{b.projectFacts(project), ""}

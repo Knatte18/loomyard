@@ -402,6 +402,18 @@ article p,
   font-size: 11px;
 }
 
+.tag.goal {
+  border-color: #58a6ff;
+  color: #58a6ff;
+}
+
+.goal-text {
+  max-width: 960px;
+  margin: 4px 0 8px;
+  padding-left: 8px;
+  border-left: 2px solid #58a6ff;
+}
+
 .board {
   width: 100%;
   margin: 4px 0 8px;

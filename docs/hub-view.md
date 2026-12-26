@@ -198,7 +198,7 @@ and its filter is part of the page's URL.
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
 | `run-records` | 3×2 | the selected run's tracked records by kind, each opening as rendered markdown, and those a row of its recipe has yet to write, greyed with that row. A tile narrower than four columns shows one line per kind |
-| `board` | 6×4 | the page hub's actions in one table, then its open projects in README order, each under the project it stands in and the root's own entries last; a heading with the handle and title, the count of open members, the design file link, a beam mark, lane, age, owner and park, and the brief under it; one table per occupied section with that section's columns. A tile narrower than the grid or lower than six rows leaves out labels, recipe, owner, account, age and briefs; it also writes the board, see [Board writes](#board-writes) |
+| `board` | 6×4 | the page hub's actions in one table, then its open projects in README order, each under the project it stands in and the root's own entries last; a heading with the handle and title, the count of open members, the design file link, a beam mark, a goal mark, lane, age, owner and park, and the goal with its progress and the brief under it; one table per occupied section with that section's columns. A tile narrower than the grid or lower than six rows leaves out labels, recipe, owner, account, age and briefs; it also writes the board, see [Board writes](#board-writes) |
 | `cost-daily` | 4×2 | one stacked bar per UTC day of the window, a model to each segment, a day with no session left empty; each bar's tooltip gives the date, the total and the split, and links to the page with the day selected; today's bar is faded and outlined; chips pick the window; the subtitle gives the sum and says costs are API list prices; the legend names the models, the sessions of unknown cost and the sessions with no day. A tile narrower than eight columns or lower than three rows leaves out the totals over the bars and the legend |
 | `cost-live` | 3×2 | one line per run in flight, longest bar first, with its known cost so far and a dot while a session of the run lives; below them the window's sessions of unknown cost by engine and model, with their count and reason, each opening its sessions by run, row, role and day. A tile narrower than four columns or lower than three rows shows those sessions as their count alone |
 | `cost-landed` | 5×2 | the window's landed runs, newest first: run, recipe and profile, landing time, cost, active hours, changed lines and dollars per 100 changed lines; a head sorts the table, a picker keeps one recipe, and the selected day keeps the runs landed on it, with a link that clears it; the subtitle gives the count and the sum of the known costs; a run costing more than 1.5 times the window's median per 100 lines is bold orange. A cost with a session of unknown cost shows its known sum with a `+`, and one with no known session a dash. A tile narrower than seven columns or lower than three rows leaves out recipe and lines and the picker |
@@ -311,7 +311,11 @@ or its recipe rows do not read.
 The panel reads the hub's board as a write would see it, and shows why when it does not read.
 An open project's heading has the handle and title, the count of its open members, the link to its design file,
 a beam mark, its lane, age, owner and park, and its brief under it.
-Under it stands one table for each section that holds an entry, with the columns of that section:
+A goal project's heading also has a mark that says where its goal stands.
+Under the heading stand the goal, the count of the checks passed, each check with its latest answer
+and what is used of the budget, or what is wrong with a goal form that cannot be read.
+A folded project keeps the mark alone, and a done one has it after its title.
+Below that stands one table for each section that holds an entry, with the columns of that section:
 
 | Section | Columns |
 |---|---|

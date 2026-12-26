@@ -67,6 +67,8 @@ type ViewProject struct {
 	Lane string `json:"lane"`
 	// Parked is the project's own park reason or that of a project above it, empty when none holds it.
 	Parked string `json:"parked"`
+	// Goal is what a goal project shows of its goal, nil for every other project.
+	Goal *GoalView `json:"goal"`
 }
 
 // ViewEntry is one task or note of a BoardView.
@@ -226,6 +228,7 @@ func (b boardView) viewProjects() []ViewProject {
 			Beam:       project.Beam,
 			Lane:       project.Lane,
 			Parked:     parked,
+			Goal:       goalViewOf(project, b.parks, b.goals, b.now),
 		})
 	}
 	var walk func(parent Task)

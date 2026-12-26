@@ -1,5 +1,5 @@
 // goalevaluation_test.go covers when an evaluation of an approved goal is filed and who answers its checks.
-// It also covers what the answers settle.
+// It also covers what the answers settle and how the board files show it.
 
 package boardengine_test
 
@@ -91,6 +91,37 @@ func TestStandingOf(t *testing.T) {
 			project.Budget = &boardengine.GoalBudget{Hours: 100, Runs: 100, Evaluations: 100}
 			if limits := boardengine.UsedUpLimits(project, approved); (len(limits) == 1) != tt.stalled {
 				t.Errorf("UsedUpLimits() = %v; want one limit exactly when the work has stalled", limits)
+			}
+
+			mark, late := "GOAL: working towards it", "GOAL: stopped by the limit on hours, 200 of 100"
+			switch {
+			case tt.reached:
+				mark, late = "GOAL: reached", "GOAL: reached"
+			case tt.stalled:
+				mark = "GOAL: stopped by 2 evaluations in a row without progress"
+				late += " and 2 evaluations in a row without progress"
+			}
+			project.Handle, project.Title = "P1", "Game"
+			for at, want := range map[time.Time]string{approved.Add(9 * time.Hour): mark, approved.Add(200 * time.Hour): late} {
+				files, err := boardengine.Render([]boardengine.Task{project}, "", nil, viewOutputs, at)
+				if err != nil {
+					t.Fatalf("Render() error = %v; want nil", err)
+				}
+				page := files["project-game.md"]
+				if !strings.Contains(files["README.md"], " · "+want+"\n") || !strings.HasPrefix(page, "# P1 Game · "+want+"\n") {
+					t.Errorf("README.md = %q, project-game.md = %q; want the mark %q in both headings", files["README.md"], page, want)
+				}
+				if untried := strings.Contains(page, "No check has been tried yet"); untried != (len(tt.rounds) == 0) {
+					t.Errorf("project-game.md = %q; want it to say that no check has been tried exactly before the first evaluation", page)
+				}
+				used := "Used of the budget: 9 of 100 hours, 0 of 100 runs and 0 of 100 evaluations."
+				if at.Equal(approved.Add(9*time.Hour)) && !strings.Contains(page, used) {
+					t.Errorf("project-game.md = %q; want %q", page, used)
+				}
+				if progress := "1 of 1 must checks and 0 of 1 should checks have passed"; tt.name == "AShouldFailed" &&
+					(!strings.Contains(files["README.md"], progress) || !strings.Contains(page, "- S1, a should: failed · ")) {
+					t.Errorf("README.md = %q, project-game.md = %q; want %q and the failed check", files["README.md"], page, progress)
+				}
 			}
 		})
 	}

@@ -34,7 +34,8 @@ const choresHeading = "chores:"
 // A released task then shows "q" and its place in its release queue.
 // An entry that has a cell in accounts, by slug, then shows it in an account column after the labels.
 // A nil accounts map holds no cell.
-// A line shows "[<status>]" after its columns when the entry's status is set.
+// A goal project's line shows its goal mark after its columns.
+// A line then shows "[<status>]" when the entry's status is set.
 // An entry under its own park then ends with "parked:" and the park's reason.
 // An entry under its project's park ends with "parked by" and the project's slug instead.
 // An action's line ends with "script" and the name of its script.
@@ -99,6 +100,9 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		}
 		if queueWidth > 0 {
 			line += columnGap + pad(queueText(t), queueWidth)
+		}
+		if t.GoalMark != "" {
+			line += columnGap + t.GoalMark
 		}
 		if t.Status != nil && *t.Status != "" {
 			line += columnGap + "[" + *t.Status + "]"

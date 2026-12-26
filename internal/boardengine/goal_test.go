@@ -1,5 +1,5 @@
-// goal_test.go covers a project's goal: the form its body states it in, who may change it once it is approved,
-// and the starts counted on its budget.
+// goal_test.go covers a project's goal: the form its body states it in and who may change it once it is approved.
+// It also covers the starts counted on its budget and how the board files show it.
 
 package boardengine_test
 
@@ -70,6 +70,23 @@ func TestParseGoal(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := boardengine.ParseGoal(tt.body)
+
+			project := boardengine.Task{Handle: "P1", Slug: "game", Title: "Game", Kind: boardengine.KindProject, Body: tt.body}
+			files, renderErr := boardengine.Render([]boardengine.Task{project}, "", nil, viewOutputs, renderTime)
+			if renderErr != nil {
+				t.Fatalf("Render() error = %v; want nil", renderErr)
+			}
+			mark, shown := " · GOAL: not approved yet\n", tt.want.Text
+			if tt.refusal != "" {
+				mark, shown = " · GOAL: its form cannot be read\n", tt.refusal
+			}
+			for name, heading := range map[string]string{"README.md": "## [P1 Game](project-game.md) (0)", "project-game.md": "# P1 Game"} {
+				if content := files[name]; !strings.Contains(content, heading+mark+"\n**Goal**") || !strings.Contains(content, shown) ||
+					(tt.refusal == "" && strings.Count(content, shown) != 1) {
+					t.Errorf("%s = %q; want the heading %q and under it %q, a goal that reads shown once", name, content, heading+mark, shown)
+				}
+			}
+
 			if tt.refusal != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.refusal) {
 					t.Errorf("ParseGoal() error = %v; want one naming %q", err, tt.refusal)

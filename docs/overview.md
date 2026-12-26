@@ -699,6 +699,10 @@ User-facing modules each get one `lym <module>` namespace:
   Its `end_pull_request` says whether the project's beam lands through a pull request the operator approves.
   The operator approves the goal with `lym board approve-goal`, or in the pane of the project's goal interview,
   and from then on alone changes any of these.
+  The README, the project's file, `lym board list --text` and the hub view mark such a project with `GOAL:`
+  and where the goal stands: not approved yet, working towards it, reached, or stopped and by what.
+  All but the list also show the goal itself and how many of its checks have passed,
+  and the project's file and the hub view each check's latest answer and what is used of the budget.
   The board counts each run started under an approved goal, and refuses a start once a limit is reached.
   `lym board accept-check` records a should accepted as good enough, with the independent agent that agreed.
   An evaluation, a task lym files under an approved goal, answers each check with `lym board answer-goal`,

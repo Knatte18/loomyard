@@ -658,12 +658,16 @@ func stepProjectRelease(t *testing.T, f *cliFixture) {
 	}
 }
 
-// stepProjectGoal pins that a goal is approved, read back with its accepted should, and withdrawn through the verbs.
+// stepProjectGoal pins that a goal is approved, read back with its accepted should, and withdrawn through the verbs,
+// and that the text listing marks it as not approved yet before the approval.
 func stepProjectGoal(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"game","title":"Game","kind":"project","labels":["bug"],"budget":{"hours":24,"runs":30,"evaluations":5},`+
 		`"body":"## Goal\n\nWin.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n- S1 should\n  - do: play\n  - see: a score\n"}`)
 	if got := runJSON(t, 0, "goal", "game"); got["approved"] != nil {
 		t.Errorf("goal before the approval: approved = %v; want null", got["approved"])
+	}
+	if _, stdout := runCLI(t, "list", "--text"); !strings.Contains(stdout, "GOAL: not approved yet") {
+		t.Errorf("list --text before the approval = %q; want the goal marked as not approved yet", stdout)
 	}
 
 	runJSON(t, 0, "approve-goal", "game")

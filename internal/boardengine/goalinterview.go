@@ -113,25 +113,9 @@ func withGoalOf(body, record string, goal Goal) (string, error) {
 
 // setBodySection returns body with the lines section under heading, in place of what stood there.
 // A body without the heading gets it at its end.
-// A line inside a fenced code block is never read as a heading.
 func setBodySection(body, heading string, section []string) string {
 	written := heading + "\n\n" + strings.Trim(strings.Join(section, "\n"), "\n") + "\n"
-	start, end, offset := -1, len(body), 0
-	openFence := ""
-	for line := range strings.Lines(body) {
-		text := strings.TrimRight(line, " \t\r\n")
-		outside := openFence == ""
-		openFence = openFenceAfter(openFence, text)
-		unfenced := outside && openFence == ""
-		if start >= 0 && unfenced && (strings.HasPrefix(text, "# ") || strings.HasPrefix(text, "## ")) {
-			end = offset
-			break
-		}
-		if start < 0 && unfenced && text == heading {
-			start = offset
-		}
-		offset += len(line)
-	}
+	start, end := sectionSpan(body, heading)
 	if start < 0 {
 		return strings.TrimLeft(strings.TrimRight(body, "\n")+"\n\n"+written, "\n")
 	}
@@ -139,4 +123,26 @@ func setBodySection(body, heading string, section []string) string {
 		written += "\n"
 	}
 	return body[:start] + written + body[end:]
+}
+
+// sectionSpan returns where the first section under heading starts and ends in body, its heading line included.
+// The section ends at the next heading of its level or above.
+// Start is below zero when body does not hold the heading.
+// A line inside a fenced code block is never read as a heading.
+func sectionSpan(body, heading string) (start, end int) {
+	start, offset, openFence := -1, 0, ""
+	for line := range strings.Lines(body) {
+		text := strings.TrimRight(line, " \t\r\n")
+		outside := openFence == ""
+		openFence = openFenceAfter(openFence, text)
+		unfenced := outside && openFence == ""
+		if start >= 0 && unfenced && (strings.HasPrefix(text, "# ") || strings.HasPrefix(text, "## ")) {
+			return start, offset
+		}
+		if start < 0 && unfenced && text == heading {
+			start = offset
+		}
+		offset += len(line)
+	}
+	return start, len(body)
 }

@@ -9,18 +9,18 @@ import "strings"
 // It sits one below the file's own heading.
 const bodyTopHeadingLevel = 2
 
-// projectBodyLines returns a project's body as lines of its board file, with trailing newlines dropped.
-// Its ATX headings shift down together until the shallowest sits at `bodyTopHeadingLevel`.
-// The shift stops at `maxHeadingLevel`, so the body never adds a heading beside the file's own.
+// shiftedBodyLines returns body, or a part of one, as lines of a board file, with trailing newlines dropped.
+// Its ATX headings shift down together until the shallowest sits at the level top.
+// The shift stops at `maxHeadingLevel`.
 // A body whose headings already sit that deep keeps them.
 // A line inside a fenced code block is never read as a heading.
-func projectBodyLines(body string) []string {
+func shiftedBodyLines(body string, top int) []string {
 	lines := strings.Split(strings.TrimRight(body, "\r\n"), "\n")
 	shallowest := maxHeadingLevel
 	forEachBodyHeading(lines, func(_, level int, _ string) {
 		shallowest = min(shallowest, level)
 	})
-	shift := max(0, bodyTopHeadingLevel-shallowest)
+	shift := max(0, top-shallowest)
 	if shift == 0 {
 		return lines
 	}

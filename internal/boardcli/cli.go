@@ -979,7 +979,7 @@ A task's "owner_machine" is its effective owner, its beam's or root's; only a be
 With --text, print a "prime owner: <machine>" line ("none" when none is recorded),
 then the compact one-line-per-task listing (handle, kind, priority, age, time since last revision, slug, title, labels,
 "project <slug>" for an entry under a project, the account, "after <names>" of unmet dependencies (ten:T3 is another hub's),
-"q<n>" for a released task's place in its release queue, [status], "script <name>" for an action) instead of JSON; errors stay JSON.
+"q<n>" for a released task's place in its release queue, "GOAL: <state>" for a goal project, [status], "script <name>" for an action) instead of JSON; errors stay JSON.
 A released task's "queue" is its 1-based place in its parent's release queue; "lym board queue" moves it.
 An entry's "pending" lists its dependencies not yet met, a note's included, and its "project" is the slug of its project, absent when it has none.
 Its "parked" is the reason of the park it stands under, its own or its project's, and "parked_by" the entry carrying that park; a --text row ends with either.

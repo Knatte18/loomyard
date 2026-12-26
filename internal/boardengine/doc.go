@@ -268,6 +268,12 @@
 // board.html shows the same account in each entry's head, from the view projection's account.
 // An open plain project has no row, so its facts line names its own account.
 // A project's facts line also names its lane when it has one.
+// The heading of a goal project ends in its GoalView's mark, which says where the goal stands.
+// Such a project's body holds the heading `## Goal`, or its goal is approved.
+// The goal's text stands right under the heading with the count of the checks passed.
+// The project's own file adds each check with its latest answer and what is used of the budget.
+// It leaves the goal's section out of the body below.
+// A goal form that cannot be read shows what is wrong with it instead, and the body stays whole.
 // An open entry under a park, as Parks answers it, shows the park in its entry cell, and a project in its facts line:
 // its own park as Parked with the reason, and its project's park as Parked by with a link to that project's board file.
 // Its entry cell also leads the title with a `parked` code span, after the `draft` one of a parked draft.
@@ -314,7 +320,7 @@
 // An entry in it also carries its priority, profile, dependencies, front flag and parent beam.
 // It also carries the park it stands under and whose park it is.
 // An entry in the Running section also carries where its run stands.
-// A project also carries its owner, creation time, beam flag, lane and the park it stands under.
+// A project also carries its owner, creation time, beam flag, lane, the park it stands under and its GoalView.
 // Each entry in it carries a revision, the SHA-256 of its stored encoding, the same one Board.View gives.
 //
 // ComputeLayers names each task's section, and the same name is the layer field of `lym board list`:

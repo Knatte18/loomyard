@@ -20,7 +20,7 @@ import (
 )
 
 // boardTestHub returns a hub over a real board in a temp hub directory.
-// The board holds an open project with a nested one, a held project and a done one.
+// The board holds an open project with a nested one that has an approved goal, a held project and a done one.
 // It also holds a running task and a task with a design file and a decision record.
 // The rest are a draft, a parked task, a done task, a note, a released action that a task waits on and a done action,
 // and a recurring note stored under another type label than chore.
@@ -30,7 +30,9 @@ func boardTestHub(t *testing.T) Hub {
 	boardDir := fabriclayout.BoardDir(hubPath)
 	boardkit.WriteBoard(t, boardDir,
 		`{"id":1,"handle":"P1","slug":"alpha","title":"Alpha","kind":"project","labels":["enhancement"],"beam":true,"brief":"Alpha brief."}`,
-		`{"id":2,"handle":"P2","slug":"beta","title":"Beta","kind":"project","labels":["bug"],"project":"alpha"}`,
+		`{"id":2,"handle":"P2","slug":"beta","title":"Beta","kind":"project","labels":["bug"],"project":"alpha",`+
+			`"body":"## Goal\n\nWin **big**.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n",`+
+			`"budget":{"hours":900,"runs":9,"evaluations":3},"goal_approved":"2029-12-30T12:00:00Z"}`,
 		`{"id":3,"handle":"P3","slug":"gamma","title":"Gamma","kind":"project","labels":["bug"],"status":"done"}`,
 		`{"id":4,"handle":"P4","slug":"hold","title":"Hold","kind":"project","labels":["bug"],"parked":"waits on review"}`,
 		`{"id":5,"handle":"T1","slug":"wip","title":"Running thing","kind":"task","labels":["bug"],"project":"alpha","profile":"fast","status":"running · loom"}`,
@@ -116,7 +118,12 @@ func TestBoardPanel(t *testing.T) {
 		}
 		wantLacks(t, page, "P3</a> Gamma")
 		wantHolds(t, page, "<td>gamma</td>", "parked: waits on review", "Alpha brief.", `<span class="tag">beam</span>`,
-			`<td>done<div class="muted">commit 1a2b3c4d5e · settled 2029-12-30 10:20 UTC</div></td>`)
+			`<td>done<div class="muted">commit 1a2b3c4d5e · settled 2029-12-30 10:20 UTC</div></td>`,
+			`<span class="tag goal">GOAL: working towards it</span>`, "Win <strong>big</strong>.", "No check has been tried yet",
+			"<li>M1, a must: not answered yet · make</li>", "of 900 hours, 0 of 9 runs and 0 of 3 evaluations.")
+		if got := strings.Count(page, "GOAL: "); got != 1 {
+			t.Errorf("Render() holds %d goal marks; want the one of the project with a goal", got)
+		}
 	})
 
 	t.Run("EachSectionHasItsOwnColumns", func(t *testing.T) {

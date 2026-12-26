@@ -379,12 +379,20 @@ input[type="search"] {
     var project = node.project;
     var block = h('section', { class: 'project' });
     block.style.marginLeft = (depth * 1.25) + 'rem';
-    var headingNodes = [project.handle + ' ' + project.title];
+    var goal = project.goal;
+    var headingNodes = [project.handle + ' ' + project.title + (goal ? ' · ' + goal.mark : '')];
     if (project.design_file) {
       headingNodes.push(' ');
       headingNodes.push(h('a', { href: fileHref(project.design_file), text: 'design' }));
     }
     block.appendChild(h('h2', {}, headingNodes));
+    if (goal) {
+      block.appendChild(h('strong', { text: 'Goal' }));
+      var goalText = h('div', { class: 'body' });
+      goalText.innerHTML = markdownToHtml(goal.text);
+      block.appendChild(goalText);
+      block.appendChild(h('div', { class: 'project-brief', text: goal.fault || goal.progress }));
+    }
     if (project.brief) {
       block.appendChild(h('div', { class: 'project-brief muted', text: project.brief }));
     }

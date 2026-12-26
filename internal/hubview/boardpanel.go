@@ -79,7 +79,10 @@ type boardProject struct {
 	Age       string
 	Owner     string
 	// Parked is the park reason, empty for a project that is not parked.
-	Parked   string
+	Parked string
+	// Goal is nil for a project that is no goal project, and GoalText its goal's text, rendered.
+	Goal     *boardengine.GoalView
+	GoalText template.HTML
 	Brief    string
 	Sections []boardSection
 }
@@ -320,7 +323,14 @@ func (c boardContext) projects() ([]boardProject, error) {
 		heading := boardProject{
 			Fold:   linkPanel(request, boardPanelName, map[string]string{boardFoldParam: toggled(request.Query.Get(boardFoldParam), project.Slug)}),
 			Folded: slices.Contains(folded, project.Slug), Handle: project.Handle, Title: project.Title, Beam: project.Beam,
-			Lane: project.Lane, Parked: project.Parked,
+			Lane: project.Lane, Parked: project.Parked, Goal: project.Goal,
+		}
+		if project.Goal != nil {
+			text, err := renderMarkdown([]byte(project.Goal.Text))
+			if err != nil {
+				return nil, err
+			}
+			heading.GoalText = text
 		}
 		if project.DesignFile != "" {
 			heading.DesignURL = boardFileURL(request.Hub.Shortname, project.DesignFile)
@@ -354,9 +364,14 @@ func (c boardContext) projects() ([]boardProject, error) {
 }
 
 // doneProjectEntry returns a done project as the entry of the Done section it is listed in.
+// The title of a goal project ends in its mark.
 func doneProjectEntry(project boardengine.ViewProject) boardengine.ViewEntry {
+	title := project.Title
+	if project.Goal != nil {
+		title += " · " + project.Goal.Mark
+	}
 	return boardengine.ViewEntry{
-		Handle: project.Handle, Slug: project.Slug, Title: project.Title, Kind: boardengine.KindProject,
+		Handle: project.Handle, Slug: project.Slug, Title: title, Kind: boardengine.KindProject,
 		Areas: project.Labels, Section: doneSection, Brief: project.Brief, Owner: project.Owner,
 		Created: project.Created, DesignFile: project.DesignFile,
 	}

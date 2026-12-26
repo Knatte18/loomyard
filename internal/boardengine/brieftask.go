@@ -32,6 +32,8 @@ type BriefTask struct {
 	Lane string `json:"lane,omitempty"`
 	// Driven is RootDrivenText or SelfDrivenText for a beam project, and empty for every other entry.
 	Driven string `json:"driven,omitempty"`
+	// GoalMark says in plain words where a goal project's goal stands, and is empty for every other entry.
+	GoalMark string `json:"goal_mark,omitempty"`
 	// Queue is a released task's 1-based place in its parent's release queue, the order its parent starts tasks in;
 	// zero, stored as no key, for every other entry.
 	Queue int `json:"queue,omitempty"`
@@ -146,6 +148,9 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 		brief.TriageSkip, brief.Driven, brief.Recur, brief.Script = t.TriageSkip, DrivenText(t), t.Recur, t.Script
 		brief.Holds, brief.GoalNeed = t.Holds, t.GoalNeed
 		brief.RecurText, brief.Chore = recurrenceOf(t, parks, goals, now).Text, t.Chore
+		if goal := goalViewOf(t, parks, goals, now); goal != nil {
+			brief.GoalMark = goal.Mark
+		}
 		result = append(result, brief)
 	}
 	return result
