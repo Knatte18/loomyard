@@ -38,6 +38,7 @@ type attemptEdits struct {
 // The arbiter must leave every change committed on the branch it found, on top of the HEAD it found.
 // Each of these is a problem: a switched branch, an uncommitted change,
 // and a HEAD that no longer descends from the spawn HEAD.
+// So is any move of a HEAD that was detached at spawn, since no branch holds a commit made there.
 // An uncommitted change is any uncommitted path, tracked or untracked.
 // It counts when it was absent at spawn or its content differs from the spawn's.
 func (c *Call) readEdits(attempt loomengine.ArbiterAttempt) attemptEdits {
@@ -50,7 +51,10 @@ func (c *Call) readEdits(attempt loomengine.ArbiterAttempt) attemptEdits {
 		return attemptEdits{problem: fmt.Sprintf("the worktree could not be read after the arbiter: %v", err)}
 	}
 	if current.Branch != spawned.Branch {
-		return attemptEdits{problem: fmt.Sprintf("the arbiter left branch %q for %q", spawned.Branch, current.Branch)}
+		return attemptEdits{problem: fmt.Sprintf("the arbiter left %s for %s", headPlace(spawned.Branch), headPlace(current.Branch))}
+	}
+	if spawned.Branch == "" && current.Head != spawned.Head {
+		return attemptEdits{problem: fmt.Sprintf("the arbiter moved the detached HEAD from %s to %s, and no branch holds a commit it made there", spawned.Head, current.Head)}
 	}
 	var edits attemptEdits
 	if current.Head != spawned.Head {
@@ -76,6 +80,15 @@ func (c *Call) readEdits(attempt loomengine.ArbiterAttempt) attemptEdits {
 		edits.problem = "the arbiter left uncommitted changes in the worktree"
 	}
 	return edits
+}
+
+// headPlace returns the words that name where HEAD stands, for a checked-out branch's name;
+// an empty name means a detached HEAD.
+func headPlace(branch string) string {
+	if branch == "" {
+		return "a detached HEAD"
+	}
+	return fmt.Sprintf("branch %q", branch)
 }
 
 // appendTo returns question followed by what the parent must look at in the worktree:

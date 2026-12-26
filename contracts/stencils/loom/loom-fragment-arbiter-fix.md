@@ -12,6 +12,8 @@ You may settle the stop with one fix of your own, made and committed in `{{.work
 - Never edit under `_lym/` or `.lym/`, which hold the run's records and state, nor any file outside `{{.worktree}}`.
 - Commit every edit on the branch you found, with a message whose last line is the trailer `Arbiter-Attempt: {{.run_id}}`.
   Leave no uncommitted change behind, a new file included.
+- When you find HEAD detached, make no fix: no branch would hold your commit.
+  Name the state of the worktree in your verdict instead.
 - The only git commands you run that change anything are `git add` and `git commit`, on the branch you found.
   Never run another git command that changes the repository, its index, its refs or its worktree.
 - A `resume` after a commit names a `goto` at or before the first row whose gate checks the change, so the run's own gates check your fix before the run goes on.
@@ -20,6 +22,6 @@ You may settle the stop with one fix of your own, made and committed in `{{.work
 - When you hand on after a commit, say in the question what the commit does; the run's parent keeps or reverts it.
 
 The driver compares the worktree with the state it recorded when you spawned.
-An uncommitted change, a switched branch or rewritten history hands the stop on.
+An uncommitted change, a switched branch, rewritten history or a commit on a detached HEAD hands the stop on.
 
 {{template "loom-fragment-tooling-names"}}

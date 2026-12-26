@@ -43,6 +43,7 @@
 // The plan, the decision record and PATTERN entries still change only through the recipe's repair verbs.
 // The arbiter must leave every change committed, on the branch and on top of the HEAD it found;
 // otherwise a resume is handed on with cause `precondition`.
+// In a worktree whose HEAD it found detached it must make no commit, since no branch would hold it.
 // A resume after commits needs a goto target.
 // The run's own rows, and their gates, then check the fix before the run goes on.
 // A hand-on's question names the commits for the run's parent to keep or revert.

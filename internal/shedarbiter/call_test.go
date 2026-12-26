@@ -1073,6 +1073,8 @@ func TestCall_Edits(t *testing.T) {
 		name string
 		// noSeam leaves Deps.Worktree unset.
 		noSeam bool
+		// spawnDetached spawns the arbiter over a detached HEAD.
+		spawnDetached bool
 		// snapshotErr is what the seam's spawn read fails with.
 		snapshotErr error
 		// spawnChanges is the uncommitted paths and their content hashes at spawn;
@@ -1176,6 +1178,12 @@ func TestCall_Edits(t *testing.T) {
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition, wantReason: "rewrote the branch's history",
 		},
 		{
+			name: "a resume after a commit on a detached HEAD hands on", spawnDetached: true,
+			after: sheddriver.WorktreeSnapshot{Head: "bbb"}, descends: true, commits: []string{commit}, verdict: gotoVerdict,
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition,
+			wantReason: "moved the detached HEAD from aaa to bbb",
+		},
+		{
 			name: "a timeout after commits hands on naming them", after: moved, descends: true, commits: []string{commit},
 			waitResult:  shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout, wantCommits: []string{commit}, wantQuestion: []string{commit},
@@ -1202,6 +1210,10 @@ func TestCall_Edits(t *testing.T) {
 				current: spawn, changes: tt.spawnChanges, changesErr: tt.spawnChangesErr, snapshotErr: tt.snapshotErr,
 				descends: tt.descends, commits: tt.commits, ancestorErr: tt.ancestorErr, logErr: tt.logErr,
 			}
+			if tt.spawnDetached {
+				worktree.current.Branch = ""
+			}
+			atSpawn := worktree.current
 			if !tt.noSeam {
 				f.worktree = worktree
 			}
@@ -1265,13 +1277,13 @@ func TestCall_Edits(t *testing.T) {
 			switch {
 			case tt.noSeam && attempt.Snapshot != nil:
 				t.Errorf("attempt snapshot = %+v; want none with no worktree seam", attempt.Snapshot)
-			case !tt.noSeam && (attempt.Snapshot == nil || !attempt.Snapshot.Equal(spawn)):
-				t.Errorf("attempt snapshot = %+v; want the worktree at spawn, %+v", attempt.Snapshot, spawn)
+			case !tt.noSeam && (attempt.Snapshot == nil || !attempt.Snapshot.Equal(atSpawn)):
+				t.Errorf("attempt snapshot = %+v; want the worktree at spawn, %+v", attempt.Snapshot, atSpawn)
 			}
 			if !maps.Equal(attempt.Changes, tt.spawnChanges) {
 				t.Errorf("attempt changes = %q; want the uncommitted paths at spawn, %q", attempt.Changes, tt.spawnChanges)
 			}
-			if tt.after.Head == moved.Head {
+			if !tt.spawnDetached && tt.after.Head == moved.Head {
 				wantPair := [2]string{spawn.Head, moved.Head}
 				if worktree.ancestorArgs != wantPair {
 					t.Errorf("IsAncestor(sha, ref) = %q; want the spawn HEAD and the current HEAD, %q", worktree.ancestorArgs, wantPair)

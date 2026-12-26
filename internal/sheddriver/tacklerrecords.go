@@ -40,6 +40,7 @@ const (
 
 // WorktreeSnapshot is the state of a worktree a tackler must leave as it found it:
 // the HEAD commit, the branch, and the content hash of every dirty path.
+// Branch is empty when HEAD is detached.
 type WorktreeSnapshot struct {
 	Head   string            `json:"head"`
 	Branch string            `json:"branch"`

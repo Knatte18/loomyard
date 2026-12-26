@@ -60,6 +60,8 @@ func ArbiterSeam(location *lymcwd.Location) *shedarbiter.WorktreeSeam {
 
 // Snapshot reads the state a session must leave unchanged in the task's code worktree:
 // HEAD, branch and the SHA-256 of each tracked dirty path.
+// A worktree whose HEAD is detached under a standing detach marker has an empty branch.
+// Any other worktree must be on a branch.
 // The records side is left out, since the run's own records change under every step.
 func Snapshot(location *lymcwd.Location) (sheddriver.WorktreeSnapshot, error) {
 	fab, err := fabricengine.Open(location)
@@ -70,9 +72,15 @@ func Snapshot(location *lymcwd.Location) (sheddriver.WorktreeSnapshot, error) {
 	if err != nil {
 		return sheddriver.WorktreeSnapshot{}, err
 	}
-	branch, err := fab.CurrentBranch()
+	detached, marked, err := fabricengine.ReadHeadDetached(location)
 	if err != nil {
 		return sheddriver.WorktreeSnapshot{}, err
+	}
+	var branch string
+	if !detached || !marked {
+		if branch, err = fab.CurrentBranch(); err != nil {
+			return sheddriver.WorktreeSnapshot{}, err
+		}
 	}
 	paths, err := fab.DirtyPaths()
 	if err != nil {
