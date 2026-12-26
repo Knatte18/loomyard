@@ -236,7 +236,7 @@ A farm run sets:
 - `UV_PYTHON_DOWNLOADS=never`;
 - `UV_PYTHON` at the sent interpreter;
 - `UV_CACHE_DIR` in the run's temp directory;
-- `UV_FIND_LINKS` at the `uv-lock` dependency kind's wheel directory, below `deps/uv-lock` in the farm's RAM root.
+- `UV_FIND_LINKS` at the `uv-lock` dependency kind's wheel directory, below `deps/uv-lock` among the caches the run sees.
 
 A run's dependencies are the registry packages of the worktree's root `uv.lock` that an install on the farm reaches.
 The install starts from the project and follows each dependency edge whose marker holds on Linux,

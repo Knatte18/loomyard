@@ -38,7 +38,7 @@ type leasedSession struct {
 // newLeasedSession returns a session of runner in a new run directory.
 func newLeasedSession(t *testing.T, runner string) leasedSession {
 	t.Helper()
-	dir := newRunIn(t, &ramRoot{dir: t.TempDir()})
+	dir := newRunIn(t, &storageRoot{dir: t.TempDir()})
 	sched := newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
 	sched.request("hub", farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 	return leasedSession{

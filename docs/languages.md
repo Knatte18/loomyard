@@ -186,7 +186,7 @@ The `farm` block:
 - `version_pattern` is the regular expression of a toolchain version a farm keeps a distribution of.
 - `program_path` is the slash path of the first program inside a distribution.
 - `run_settings` are the `NAME=value` entries every command of a farm run gets.
-  A value may hold `{home}` and `{temp}`, the run's own directories, and `{root}`, the farm's RAM root.
+  A value may hold `{home}` and `{temp}`, the run's own directories, and `{root}`, the directory of the caches the run sees.
   It may also hold `{toolchain}`, the program the run uses.
 - `go_flags` are appended to `GOFLAGS` of every command of a farm run.
 - `prebuilds` lets a farm run ask for its program under test to be built once, before its commands.
@@ -197,7 +197,7 @@ The `farm` block:
 
 The `python` row's block is one example: its `run_settings` set uv offline, `UV_PYTHON` through `{toolchain}`
 and `UV_CACHE_DIR` inside `{temp}`.
-Its `uv-lock` dependency kind's settings set `UV_FIND_LINKS` at the kind's own wheel directory in the farm's RAM root.
+Its `uv-lock` dependency kind's settings set `UV_FIND_LINKS` at the kind's own wheel directory among those caches.
 [python-hub.md](python-hub.md) sets up a hub of the `python` row, its gate, red-first and farm.
 The `typescript` row's block holds the `node-dist` toolchain and the `npm-lock` dependency kind,
 and `run_settings` that set npm offline.

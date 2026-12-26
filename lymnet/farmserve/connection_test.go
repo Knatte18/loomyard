@@ -70,12 +70,11 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 				c.served.opts.OwnUser = &OwnUser{}
 				writeRecord(t, policyFile, farmkit.Peer, tt.farmAll)
 			}
-			c.served.root = &ramRoot{dir: t.TempDir()}
-			c.served.trees = newTreeStore(c.served.root.peerAt(farmkit.Peer).dir, "hub")
+			c.served.ram = newHubStores(&storageRoot{dir: t.TempDir()}, c.served.pairing)
 			c.served.sched = newScheduler(4, &fakeRoot{free: 1 << 20}, time.Now)
 			c.served.sched.request("other#1", farmwire.LeaseRequest{RunID: 1, Slots: 4}, func(farmwire.LeaseAnswer) {})
 			close(c.provisioned)
-			lease, err := json.Marshal(farmwire.LeaseRequest{RunID: 7, Slots: 4, Tier: "tier1"})
+			lease, err := json.Marshal(farmwire.LeaseRequest{RunID: 7, Slots: 4, Tier: "tier1", Storage: farmwire.StorageDisk})
 			mustDo(t, err)
 			// An answer nobody reads fails the test at this bound instead of hanging it.
 			stop := time.AfterFunc(10*time.Second, func() { callerEnd.Close() })
@@ -104,6 +103,9 @@ func TestALeaseThatWaitedIsAnsweredByThePolicyAsItThenReads(t *testing.T) {
 			}
 			if answer.Granted && answer.CPUs != held {
 				t.Errorf("lease answer names the CPUs %+v; want those the farm has as it grants, %+v", answer.CPUs, held)
+			}
+			if answer.Granted && answer.Storage != farmwire.StorageRAM {
+				t.Errorf("lease answer of a farm with no disk root names the storage %q; want ram", answer.Storage)
 			}
 			if tt.farmAll && strings.Contains(answer.Refusal, "--farm-for") {
 				t.Errorf("refusal = %q; want no step that would narrow a role for every sender", answer.Refusal)

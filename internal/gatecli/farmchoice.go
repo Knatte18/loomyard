@@ -753,6 +753,7 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 	}
 	probe := farmwire.LeaseRequest{
 		Slots: run.tier.Slots, Worktree: e.request.root, Tier: tierName(run.number), Language: language, Dependencies: dependencies,
+		Storage: e.cfg.Farm.Storage,
 	}
 	encoded, err := json.Marshal(probe)
 	if err != nil {
@@ -845,6 +846,7 @@ func (e *execution) startWait(run tierRun, choice gateslot.Choice, farm peerFarm
 		request := farmwire.LeaseRequest{
 			Slots: run.tier.Slots, Priority: int(e.priority), ExpectedSeconds: wholeSeconds(choice.FarmRunTime),
 			Worktree: e.request.root, Tier: tier, Language: farmLanguage(e.cfg), Dependencies: dependencies,
+			Storage: e.cfg.Farm.Storage,
 		}
 		go func() {
 			lease, err := requestFarmLease(ctx, farm.leaser, request, throttle, e.choiceEvery())

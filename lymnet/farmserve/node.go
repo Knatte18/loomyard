@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/links"
 	"github.com/Knatte18/lymnet/netdirs"
-	"github.com/Knatte18/lymnet/netlog"
 )
 
 // nodeDistToolchain is an official Node.js Linux distribution, kept with node and npm alone.
@@ -89,15 +87,13 @@ func (d npmLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 }
 
 // markUsed implements usageMarker: it sets the modification time of each tarball among files to now.
-// The run that uses files must hold slots during the call, so that no trim runs meanwhile.
 // A failure is only logged.
 func (npmLockDependencies) markUsed(cache string, files []string) {
-	now := time.Now()
-	for _, file := range files {
-		if err := os.Chtimes(filepath.Join(cache, filepath.FromSlash(file)), now, now); err != nil {
-			netlog.Warn("farmserve: a held npm tarball's last use was not recorded", "tarball", file, "err", err)
-		}
+	paths := make([]string, len(files))
+	for i, file := range files {
+		paths[i] = filepath.Join(cache, filepath.FromSlash(file))
 	}
+	markPathsUsed(paths)
 }
 
 // prepareRun implements runPreparer.

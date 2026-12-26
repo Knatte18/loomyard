@@ -54,7 +54,7 @@ func tmpfsMountedAt(dir string) (bool, error) {
 }
 
 // freeMB returns the free space of the root in MB.
-func (r *ramRoot) freeMB() (int64, error) {
+func (r *storageRoot) freeMB() (int64, error) {
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(r.dir, &stat); err != nil {
 		return 0, fmt.Errorf("farmserve: read the free space of %s: %w", r.dir, err)
@@ -63,7 +63,7 @@ func (r *ramRoot) freeMB() (int64, error) {
 }
 
 // sizeMB returns the size of the root in MB.
-func (r *ramRoot) sizeMB() (int64, error) {
+func (r *storageRoot) sizeMB() (int64, error) {
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(r.dir, &stat); err != nil {
 		return 0, fmt.Errorf("farmserve: read the size of %s: %w", r.dir, err)

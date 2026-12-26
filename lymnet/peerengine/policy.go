@@ -66,6 +66,8 @@ type Policy struct {
 	FarmAll bool `json:"farm_all,omitempty"`
 	// Slots is the machine's pool of run slots, which every peer's runs share.
 	Slots int `json:"slots,omitempty"`
+	// DiskRoot is what the machine allows its farm to keep on disk.
+	DiskRoot DiskRootSettings `json:"disk_root,omitzero"`
 	// Gaming is the last report that gaming mode is on, nil for none.
 	Gaming *PolicyGaming `json:"gaming,omitempty"`
 	// KeptOff are the language rows whose gates never run on this machine; the entry "all" keeps every row off.
@@ -156,7 +158,7 @@ func (r Record) Pool(now time.Time) int {
 func policyOf(record Record) Policy {
 	policy := Policy{
 		ServingOff: !record.Farms(), FarmAll: record.Joined && record.FarmAll, Peers: make([]PolicyPeer, 0, len(record.Peers)),
-		Slots: record.Slots, KeptOff: record.KeptOff,
+		Slots: record.Slots, KeptOff: record.KeptOff, DiskRoot: record.DiskRoot,
 	}
 	if record.GamingOn != nil {
 		policy.Gaming = &PolicyGaming{GamingState: *record.GamingOn, Slots: record.Gaming.Slots}

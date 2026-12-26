@@ -1,4 +1,4 @@
-// treestore.go keeps each hub's store of tree objects in the RAM root.
+// treestore.go keeps each hub's store of tree objects in the root the hub's runs lie in.
 // A run checks out the tree of its caller's commit from that store instead of receiving every file.
 
 package farmserve
@@ -32,7 +32,7 @@ const checkoutIndexName = "checkout-index"
 // objectName matches a git object name in its SHA-1 or SHA-256 form.
 var objectName = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// treeStore is one hub's repository of tree objects in the RAM root, which holds the trees of the hub's earlier runs.
+// treeStore is one hub's repository of tree objects in one root, which holds the trees of the hub's earlier runs there.
 // It holds no commit, and a file beside the repository lists the trees it holds whole, newest first.
 // It is safe for concurrent use.
 type treeStore struct {
@@ -55,10 +55,12 @@ func newTreeStore(peerDir, hub string) *treeStore {
 // It returns the trees the store holds whole, newest first, for the lease's grant;
 // none when it holds none or its list cannot be read.
 // The repository stays until the lease leaves, so a caller told of a held tree never finds the store gone.
+// It marks the store's last use.
 func (s *treeStore) joinLease() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.leases++
+	markPathsUsed([]string{filepath.Join(s.dir, netdirs.FarmTreeListName)})
 	return s.readHeld()
 }
 
@@ -167,7 +169,7 @@ func (s *treeStore) ensureRepository() error {
 
 // markHeld lists tree first among the held trees and keeps the list within its fixed bound.
 // Writing the list marks the store's last use.
-// The list is replaced whole, so a crash or a full RAM root never leaves it torn.
+// The list is replaced whole, so a crash or a full root never leaves it torn.
 // A list that cannot be written is logged, and the store then names fewer trees than it holds.
 func (s *treeStore) markHeld(tree string) {
 	s.mu.Lock()
@@ -183,7 +185,7 @@ func (s *treeStore) markHeld(tree string) {
 
 // treeStoreItems returns an item of each hub's tree store, the directories in dir, which a trim removes whole;
 // none when dir does not exist.
-// A store's last use is when it last listed a tree as held.
+// A store's last use is the later of its hub's latest grant and the latest tree it listed as held.
 func treeStoreItems(dir string) ([]cacheItem, error) {
 	hubs, err := dirNames(dir)
 	if err != nil {

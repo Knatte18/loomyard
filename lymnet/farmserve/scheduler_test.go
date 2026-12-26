@@ -134,6 +134,8 @@ func TestScheduler(t *testing.T) {
 		{"ActiveRunsRaiseTheFloorToHalfTheRootAtMost", pressureFacts{freeMB: 5000, sizeMB: 10000, active: 9}, false, rootPressure{}},
 		{"CachesOverTheirBoundHold", pressureFacts{freeMB: 4096, heldMB: 101, boundMB: 100}, false,
 			rootPressure{hold: "the caches hold 101 MB, over their bound of 100 MB", pastMark: true}},
+		{"ADiskRootOverItsBoundHolds", pressureFacts{disk: true, freeMB: 90000, sizeMB: 100000, heldMB: 101, boundMB: 100}, false,
+			rootPressure{hold: "the disk root holds 101 MB with the files of its runs, over its bound of 100 MB", pastMark: true}},
 		{"CachesPastTheirLowMarkMarkALiveTrim", pressureFacts{freeMB: 8000, heldMB: 81, boundMB: 100}, false,
 			rootPressure{pastMark: true}},
 		{"CachesAtTheirLowMarkDoNotWeigh", pressureFacts{freeMB: 8000, heldMB: 80, boundMB: 100}, false, rootPressure{}},
@@ -153,7 +155,7 @@ func TestScheduler(t *testing.T) {
 		})
 	}
 
-	held := measurement{pressure: rootPressure{hold: "full"}, taken: true}
+	held := measurement{pressure: rootPressure{hold: "full"}}
 	for _, tt := range []struct {
 		name  string
 		facts weighFacts
@@ -250,6 +252,35 @@ func TestScheduler(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ATrimOfTheDiskRootWaitsForTheRunsOnDiskAlone", func(t *testing.T) {
+		t.Parallel()
+		ram, disk := &fakeRoot{free: 8000, size: 16384}, &fakeRoot{free: 90000, size: 100000}
+		s, log := inlineLiveTrims(newScheduler(4, ram, clock)), &answerLog{}
+		s.useDisk(disk)
+		on := func(runID uint32, storage farmwire.Storage) {
+			s.request("hub", farmwire.LeaseRequest{RunID: runID, Slots: 1, Storage: storage}, log.take)
+		}
+		on(1, farmwire.StorageRAM)
+		on(2, farmwire.StorageDisk)
+		disk.over = true
+
+		on(3, farmwire.StorageDisk)
+
+		checkGrants(t, log, 1, 2)
+		if disk.trims != 0 || len(disk.liveTrims) != 1 {
+			t.Errorf("disk trims, live trims beside a run on disk = %d, %d; want 0 and 1", disk.trims, len(disk.liveTrims))
+		}
+		s.release("hub", 2)
+		checkGrants(t, log, 1, 2, 3)
+		if disk.trims != 1 || ram.trims != 0 || len(ram.liveTrims) != 0 {
+			t.Errorf("trims of the disk and RAM root = %d, %d, live RAM trims %d; want 1, 0 and 0", disk.trims, ram.trims, len(ram.liveTrims))
+		}
+		oldest, _ := s.use(s.ram)
+		if running, _ := s.use(s.disk); oldest.IsZero() || running.IsZero() {
+			t.Errorf("use() of the RAM and disk root = %v, %v; want a run on each", oldest, running)
+		}
+	})
 
 	t.Run("ASecondRequestWaitsForTheRelease", func(t *testing.T) {
 		t.Parallel()

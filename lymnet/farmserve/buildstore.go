@@ -1,4 +1,4 @@
-// buildstore.go keeps each hub's builds in the RAM root: the tree a run's build left, kept under the build's key.
+// buildstore.go keeps each hub's builds in the root its runs lie in: the tree a run's build left, under the build's key.
 // Later runs of the same key start from that tree instead of building again.
 
 package farmserve
@@ -22,7 +22,7 @@ import (
 // It opens with a letter or digit, so the key is one path element below a hub's build store.
 var buildKeyPattern = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._-]{0,127}$`)
 
-// buildStore is one hub's kept builds in the RAM root, a directory per build key that holds the tree its build left.
+// buildStore is one hub's kept builds in one root, a directory per build key that holds the tree its build left.
 // A kept build never changes, and a second keep of its key leaves it as it is.
 // It is safe for concurrent use, and a build enters the store whole.
 type buildStore struct {
@@ -46,15 +46,31 @@ func (s *buildStore) layOut(key, dir string) (bool, error) {
 		netlog.Warn("farmserve: a kept build cannot be read, so the run builds again", "build", kept, "err", err)
 		return false, nil
 	}
-	if err := copyTree(kept, dir); err != nil {
+	// Before the copy, so no trim that starts now takes the build.
+	markUsed(kept)
+	err := copyTree(kept, dir)
+	if err == nil {
+		// A build being removed has lost its name first, and its copy may lack files.
+		_, err = os.Stat(kept)
+	}
+	if err != nil {
 		netlog.Warn("farmserve: a kept build was not copied, so the run builds again", "build", kept, "err", err)
 		if emptyErr := emptyDir(dir); emptyErr != nil {
 			return false, fmt.Errorf("farmserve: empty %s after a failed copy of the kept build %s: %w", dir, key, errors.Join(err, emptyErr))
 		}
 		return false, nil
 	}
-	markUsed(kept)
 	return true, nil
+}
+
+// removeKeptBuild removes the kept build at dir, which loses its name before any of its files.
+func removeKeptBuild(dir string) error {
+	// No build key opens with a dot.
+	gone := filepath.Join(filepath.Dir(dir), ".gone-"+filepath.Base(dir))
+	if err := os.Rename(dir, gone); err != nil {
+		return err
+	}
+	return os.RemoveAll(gone)
 }
 
 // keep moves built, a whole copy of a run's tree as its build left it, into the store under key.
@@ -213,7 +229,7 @@ func emptyDir(dir string) error {
 	}
 	var failures []error
 	for _, entry := range entries {
-		failures = append(failures, os.RemoveAll(filepath.Join(dir, entry.Name())))
+		failures = append(failures, removeTree(filepath.Join(dir, entry.Name())))
 	}
 	return errors.Join(failures...)
 }

@@ -168,11 +168,20 @@ func (c *connection) admit() (farmcore.Admission, string) {
 // Its pool is the farm's whole slot count.
 // Its refusal is empty while the pairing is admitted,
 // and a refused peer can take no slot.
+// It holds the space of the disk root while the machine allows disk.
 // It also returns the verdict that report rests on.
 func (c *connection) queueReport() (farmwire.QueueReport, farmcore.Admission) {
 	pairing := c.served.current()
 	admission, refusal := c.admit()
 	report := c.served.sched.report(pairing.Peer)
+	if c.served.ram != nil {
+		report.RAMRootBoundMB = c.served.ram.root.boundMB
+	}
+	if disk := c.served.diskRoot; disk != nil && !disk.settings().Off {
+		if space, err := disk.space(); err == nil {
+			report.DiskRoot = &space
+		}
+	}
 	if refusal != "" {
 		report.Slots = 0
 	}

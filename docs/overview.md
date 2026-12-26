@@ -1713,8 +1713,10 @@ User-facing modules each get one `lym <module>` namespace:
   nothing on the Windows host starts WSL or the farm by itself.
   The peer setup script installs the base packages and writes the login, the keys command and sshd's settings.
   The farm server runs as the farm user and refuses to start as root.
+  It keeps the files of a hub on its disk or in its RAM root, as the hub's `gate.farm.storage` says,
+  and `lym peer disk-root` on the farm machine allows, bounds or empties the disk root.
   The farm machine's own peer service starts the farm server while the machine has a farm role,
-  and stops it once the role goes.
+  and stops it once the role goes, no run is active and its disk root holds no peer's files.
   It reaches the farm user over the machine's own loopback sshd, and no other machine logs in there.
   The farm swaps its server only to a release signed by the key its own machine trusts and newer than the one it runs.
   [gate-farm.md](gate-farm.md) states the swap rule in full.

@@ -22,7 +22,7 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 	at := func(minute int) time.Time { return time.Unix(int64(minute)*60, 0) }
-	root := &ramRoot{dir: t.TempDir(), boundMB: 1, jobs: farmstart.Jobs{}}
+	root := &storageRoot{dir: t.TempDir(), boundMB: 1, jobs: farmstart.Jobs{}}
 	// Registered after TempDir, so it runs before TempDir's removal.
 	t.Cleanup(func() { makeWritable(root.dir) })
 	dir := root.peerAt("neve").dir
@@ -85,7 +85,7 @@ func TestLiveTrimRemovesOnlyWhatARunningRunSurvivesLosingAndNoRunUsedSinceItsMar
 	tiercheck.Require(t, 0)
 	t.Parallel()
 	at := func(minute int) time.Time { return time.Unix(int64(minute)*60, 0) }
-	root := &ramRoot{dir: t.TempDir(), boundMB: 1, jobs: farmstart.Jobs{}}
+	root := &storageRoot{dir: t.TempDir(), boundMB: 1, jobs: farmstart.Jobs{}}
 	// Registered after TempDir, so it runs before TempDir's removal.
 	t.Cleanup(func() { makeWritable(root.dir) })
 	dir := root.peerAt("neve").dir

@@ -223,7 +223,7 @@ func nonNil(lines []string) []string {
 
 // keepAndStart keeps lingering and the units.
 // It starts the peer service and, on an own-user machine that runs tier runs, the farm server.
-// On any other machine it stops and disables the farm server's unit.
+// On any other machine it disables the farm server's unit, and stops it too unless the mode is own-user.
 // Each unit sets stateEnv, the NAME=value entries that have it read the state directory of dirs.
 // It reports whether lingering stays refused, which takes a root step.
 func keepAndStart(
@@ -263,8 +263,8 @@ func keepAndStart(
 			}
 		}
 		if !serveOwnUser {
-			// The stop ends the runs of a server the unit holds.
-			err := units.Disable(ctx, netdirs.OwnFarmServerUnitName, true)
+			// An own-user server is left running: the peer service stops it once its runs and its files on disk are gone.
+			err := units.Disable(ctx, netdirs.OwnFarmServerUnitName, mode != peerengine.ModeOwnUser)
 			if err != nil && !errors.Is(err, farmserve.ErrNoUserBus) {
 				return lingerLacking, err
 			}

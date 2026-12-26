@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
+	"github.com/Knatte18/lymnet/farmwire"
 )
 
 // RoleClause closes the way forward of a refusal that sends the caller to `lym config gate`.
@@ -133,6 +134,8 @@ type FarmConfig struct {
 	// Toolchains are the languages, besides the hub's own, whose toolchains a tier run of the hub needs on PATH on the farm.
 	// The farm gets this machine's toolchain of each, and a run gets the dependencies the worktree names in each.
 	Toolchains []string `yaml:"toolchains"`
+	// Storage is where a farm keeps the hub's files: on its disk or in its RAM.
+	Storage farmwire.Storage `yaml:"storage"`
 	// TierParallel holds each farm's parallel for each tier it names: farm machine name to tier name to count.
 	// A tier with no entry for the farm a run goes to runs there with the number of CPUs that farm names with the lease.
 	TierParallel map[string]map[string]int `yaml:"tier_parallel"`
@@ -144,6 +147,7 @@ type farmFile struct {
 	Enabled      bool                 `yaml:"enabled"`
 	Packages     []string             `yaml:"packages"`
 	Toolchains   []string             `yaml:"toolchains"`
+	Storage      farmwire.Storage     `yaml:"storage"`
 	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
 }
 
@@ -264,7 +268,7 @@ func ConfigPerNameMaps() []string {
 // These keys take a machine override:
 // `gate.slots`, `gate.tier_parallel` and `gate.farm.tier_parallel`.
 // Every key stays closed to the local layer.
-// `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
+// `gate.farm.enabled`, `gate.farm.packages` and `gate.farm.storage` are guard keys, so only the hub file sets them.
 // So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
 // So are `gate.package_count_margin` and `gate.package_cpu_factor`, so none widens its own package's cost allowance.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
@@ -319,6 +323,7 @@ func ConfigSpec() configengine.Spec {
 			FarmEnabledKey:             configengine.CategoryGuard,
 			FarmPackagesKey:            configengine.CategoryGuard,
 			FarmToolchainsKey:          configengine.CategoryGuard,
+			FarmStorageKey:             configengine.CategoryGuard,
 			FarmTierParallelKey:        configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
@@ -556,6 +561,10 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 			return Config{}, fmt.Errorf("config key %q: %q is listed twice; want each language once", keyName(FarmToolchainsKey), name)
 		}
 	}
+	if storage := file.Farm.Storage; storage != farmwire.StorageDisk && storage != farmwire.StorageRAM {
+		return Config{}, fmt.Errorf("config key %q: %q; want %s or %s",
+			keyName(FarmStorageKey), storage, farmwire.StorageDisk, farmwire.StorageRAM)
+	}
 	farmParallel, err := decodeFarmTierParallel(file.Farm.TierParallel, tiers, machineLayerApplies)
 	if err != nil {
 		return Config{}, err
@@ -563,7 +572,7 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	return Config{
 		Farm: FarmConfig{
 			Enabled: file.Farm.Enabled, Packages: file.Farm.Packages,
-			Toolchains: file.Farm.Toolchains, TierParallel: farmParallel,
+			Toolchains: file.Farm.Toolchains, Storage: file.Farm.Storage, TierParallel: farmParallel,
 		},
 		Slots:               file.Slots,
 		BusyQuitSec:         file.BusyQuitSec,

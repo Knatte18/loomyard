@@ -466,15 +466,16 @@ const OwnFarmStatusDirName = netdirs.OwnFarmStatusDirName
 const FarmStatusRecordName = netdirs.FarmStatusRecordName
 
 // OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.
-// It holds that server's lock, pid file and log, and each peer's caches.
-// A peer's caches belong to that peer's subordinate id, so only the server removes them.
+// It holds that server's lock, pid file and log, its disk root and each peer's identity.
+// A peer's files belong to that peer's subordinate id, so only the server removes them.
 const OwnFarmInstallDirName = netdirs.OwnFarmInstallDirName
 
 // OwnFarmToolchainDirName is the toolchain parent of own-user mode under the per-user lym state directory.
 const OwnFarmToolchainDirName = netdirs.OwnFarmToolchainDirName
 
-// OwnFarmStoresDirName is the directory under own-user mode's install directory that holds a directory per peer.
-// Each holds the caches that peer's runs share.
+// OwnFarmStoresDirName is the directory of own-user mode that holds a directory per peer, owned by the peer's identity.
+// Under each root it holds the caches the peer's runs share.
+// Under the install directory each is empty, and its owner alone records the peer's identity.
 const OwnFarmStoresDirName = netdirs.OwnFarmStoresDirName
 
 // OwnFarmStartLogName is the file under own-user mode's install directory that holds the output of the server's start.
@@ -556,21 +557,22 @@ const FarmUpdateRecordName = netdirs.FarmUpdateRecordName
 // The farm server removes it at its start.
 const FarmPairingsDirName = netdirs.FarmPairingsDirName
 
-// FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
+// FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of the hubs on `ram`.
+// Every run sees its files there.
 // A tmpfs of the farm user is mounted at it at every start of the distribution, as the farm machine's setup writes it,
 // and its path is short so that a unix socket path below a run directory stays within limits.
 const FarmRAMRootDir = netdirs.FarmRAMRootDir
 
-// FarmRunTreeName is the directory under a run's directory in the farm's RAM root that holds the run's source tree.
+// FarmRunTreeName is the directory under a run's directory, in either farm root, that holds the run's source tree.
 const FarmRunTreeName = netdirs.FarmRunTreeName
 
-// FarmRunPoolName is the directory under a run's directory in the farm's RAM root that holds the run's slot pool.
+// FarmRunPoolName is the directory under a run's directory, in either farm root, that holds the run's slot pool.
 const FarmRunPoolName = netdirs.FarmRunPoolName
 
-// FarmRunHomeName is the directory under a run's directory in the farm's RAM root that serves as the run's HOME.
+// FarmRunHomeName is the directory under a run's directory, in either farm root, that serves as the run's HOME.
 const FarmRunHomeName = netdirs.FarmRunHomeName
 
-// FarmRunTmpName is the directory under a run's directory in the farm's RAM root that holds the run's temporary files.
+// FarmRunTmpName is the directory under a run's directory, in either farm root, that holds the run's temporary files.
 const FarmRunTmpName = netdirs.FarmRunTmpName
 
 // FarmRunBuildName is the directory under a farm run's directory that holds a copy of the run's built tree.
@@ -582,8 +584,12 @@ const FarmRunBuildName = netdirs.FarmRunBuildName
 // The copy takes FarmRunBuildName once it is whole.
 const FarmRunBuildIncomingName = netdirs.FarmRunBuildIncomingName
 
-// FarmPeersDirName is the directory under the farm's RAM root that holds one directory per peer.
-// Each holds that peer's run directories, caches, tree stores and kept builds.
+// FarmDiskRootDirName is the directory under the farm server's install directory that is the farm's disk root.
+// It is laid out as the RAM root is and holds the files of the hubs whose storage is disk.
+const FarmDiskRootDirName = netdirs.FarmDiskRootDirName
+
+// FarmPeersDirName is the directory under each of the farm's roots that holds one directory per peer.
+// Each holds that peer's run directories, tree stores and kept builds, and its caches outside own-user mode.
 const FarmPeersDirName = netdirs.FarmPeersDirName
 
 // FarmPrebuiltDirName is the directory of a peer's caches that holds the store of prebuilt `lym` binaries and its lock.
@@ -620,11 +626,11 @@ const FarmRetiredFetchRootName = "wheels"
 // In own-user mode it lies under the install directory, where the operator's user reads it.
 const FarmLogName = netdirs.FarmLogName
 
-// FarmTreeStoreDirName is the directory under a peer's directory in the farm's RAM root that holds its hubs' tree stores.
+// FarmTreeStoreDirName is the directory under a peer's directory, in either farm root, that holds its hubs' tree stores.
 // Each hub's store of the tree objects of its runs lies under the hub's short name.
 const FarmTreeStoreDirName = netdirs.FarmTreeStoreDirName
 
-// FarmBuildStoreDirName is the directory under a peer's directory in the farm's RAM root for its hubs' kept builds.
+// FarmBuildStoreDirName is the directory under a peer's directory, in either farm root, for its hubs' kept builds.
 // Each hub's kept builds lie under the hub's short name, a directory per build key.
 const FarmBuildStoreDirName = netdirs.FarmBuildStoreDirName
 

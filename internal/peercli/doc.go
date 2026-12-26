@@ -1,5 +1,6 @@
 // Package peercli builds the `lym peer` group with its verbs.
-// The operator's verbs that set up this machine are `join`, `start`, `slots`, `ram-root`, `gaming` and `leave`.
+// The operator's verbs that set up this machine are these:
+// `join`, `start`, `slots`, `ram-root`, `disk-root`, `gaming` and `leave`.
 // Those for its peers and their work are `block`, `forget`, `list` and `keep-off`.
 // An SSH login runs `admit` and `link`.
 // A peer is a machine linked with this one after both were opted in;
@@ -17,7 +18,8 @@
 // It writes the root-step scripts and keeps lingering.
 // It keeps the systemd user units of the peer service.
 // On an own-user machine that runs tier runs it keeps those of the farm server too.
-// On a machine that runs none it stops and disables the farm server's unit.
+// On a machine that runs none it disables the farm server's unit.
+// It does not stop an own-user server, which the peer service stops once its runs and its files on disk are gone.
 // It starts each process through its unit or directly.
 // It prints the mode, the port, the scripts' paths, the units and what started,
 // and each root step the machine still lacks with its command, or that there is nothing else to do.
@@ -46,6 +48,11 @@
 // The least size is recorded even above that bound.
 // That upper bound does not hold on a WSL machine outside own-user mode, whose Windows script may raise WSL's memory.
 // After a change its `note` names the root steps the machine lacks, such as a Windows script whose RAM root differs.
+//
+// `disk-root` shows what the farm may keep on disk as `allowed`, `set_bound_mb` and `default_bound_mb`.
+// `off` and `on` say whether it may at all, `<MB>` sets the bound and `auto` drops it.
+// `empty` records a request that the farm server carries out by itself, so the verb never waits for it.
+// Each change goes in the record and the policy file.
 //
 // `gaming` shows what gaming mode means on this machine as `programs`, `cpus` and `slots`.
 // Its `running` is the program that has it on, empty while it is off.
@@ -124,12 +131,15 @@
 // It names the blocked machines as `blocked`, each with the command that lifts the block.
 // The role decides whether the machine sends and whom it runs tier runs for,
 // and the hubs each sender names decide which hubs those are.
-// A join that drops an own-user machine's last sender says before its yes that the farm server stops with its runs.
+// A join that drops an own-user machine's last sender says before its yes when the farm server stops:
+// once its runs have ended and its disk root is empty.
 //
 // `leave` opts the machine out: it clears the join, the roles and every peer.
 // It keeps blocks, kept-off rows and settings.
 // It stops and disables the units of the peer service and the farm server.
 // It names the command that ends a process outside its unit, which on a farm-user machine is a root command.
+// It does not wait for the farm server to empty its disk root.
+// On a machine that had a farm role it says that files may stay there, and names the step to take before a leave.
 // It works on a machine that has not joined, and run again it finishes a stop that failed.
 // `block <machine>` drops the entry and keeps the machine out, and `block --remove` lifts that.
 // `forget <machine>` drops the entry with no block.
@@ -153,7 +163,7 @@
 // All of these are the operator's to decide.
 // They refuse in a process whose environment names a lym strand.
 // `keep-off` refuses in both forms, since `--remove` lets a row run here again, and `slots` refuses with `--yes` too.
-// `list`, `ram-root`, `leave`, a plain `block` and `gaming` with no flag grant nothing and refuse neither.
+// `list`, `ram-root`, `disk-root`, `leave`, a plain `block` and `gaming` with no flag grant nothing and refuse neither.
 //
 // # Seams
 //

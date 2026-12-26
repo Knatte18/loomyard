@@ -80,6 +80,27 @@ func (g goSumDependencies) cacheItems(root string) ([]cacheItem, error) {
 	return moduleCacheItems(g.cache(root))
 }
 
+// markUsed implements usageMarker.
+// It marks each file that travels to a farm of the version each of files belongs to, and the module extracted.
+// A failure to record a use is only logged.
+func (goSumDependencies) markUsed(cache string, files []string) {
+	marked := map[string]bool{}
+	for _, file := range files {
+		// A file is `<module>/@v/<version>.<suffix>`, and the extracted module is `<module>@<version>`.
+		stem := strings.TrimSuffix(file, path.Ext(file))
+		if marked[stem] {
+			continue
+		}
+		marked[stem] = true
+		module, version, _ := strings.Cut(stem, "/@v/")
+		var paths []string
+		for _, suffix := range farmlang.ModuleFileSuffixes() {
+			paths = append(paths, filepath.Join(cache, filepath.FromSlash(path.Join(farmlang.ModuleDownloadDir, stem+suffix))))
+		}
+		markPathsUsed(append(paths, filepath.Join(cache, filepath.FromSlash(module+"@"+version))))
+	}
+}
+
 // moduleCacheItems returns the items of the module cache at dir:
 // a module it holds extracted is one item.
 // It lies in a directory outside the download directory whose name holds `@`.

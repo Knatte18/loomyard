@@ -97,10 +97,11 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 			"-test-swaps", farmkit.Probes(t).NeveSwaps, "-test-cgroup", cgroups.Listing, "-test-cgroup-root", cgroups.Root),
 	}
 	stores := filepath.Join(m.installDir(), netdirs.OwnFarmStoresDirName)
-	// The caches belong to a subordinate id, so a test that fails before the server removes them leaves them to this.
+	disk := filepath.Join(m.installDir(), netdirs.FarmDiskRootDirName)
+	// The peers' files belong to a subordinate id, so a test that fails before the server removes them leaves them to this.
 	t.Cleanup(func() {
-		if out, err := exec.Command("unshare", "--map-auto", "--map-root-user", "rm", "-rf", stores).CombinedOutput(); err != nil {
-			t.Errorf("remove the peers' caches: %v: %s", err, out)
+		if out, err := exec.Command("unshare", "--map-auto", "--map-root-user", "rm", "-rf", stores, disk).CombinedOutput(); err != nil {
+			t.Errorf("remove the peers' files: %v: %s", err, out)
 		}
 	})
 	// A distribution the machine keeps, which the run asks for.

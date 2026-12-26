@@ -686,7 +686,16 @@ func farmStatusOf(record farmlisten.State, live bool) map[string]any {
 			status["hold"] = record.Queue.Hold
 		}
 		if record.Queue.RAMRootMB > 0 {
-			status["ram_root"] = map[string]any{"size_mb": record.Queue.RAMRootMB, "free_mb": record.Queue.RAMRootFreeMB}
+			ram := map[string]any{"size_mb": record.Queue.RAMRootMB, "free_mb": record.Queue.RAMRootFreeMB}
+			if record.Queue.RAMRootBoundMB > 0 {
+				ram["bound_mb"] = record.Queue.RAMRootBoundMB
+			}
+			status["ram_root"] = ram
+		}
+		if disk := record.Queue.DiskRoot; disk != nil {
+			status["disk_root"] = map[string]any{
+				"size_mb": disk.SizeMB, "free_mb": disk.FreeMB, "bound_mb": disk.BoundMB, "held_mb": disk.HeldMB,
+			}
 		}
 	}
 	status["slots"], status["holders"], status["queue"] = farmPool(farm, record.Queue), holders, queued

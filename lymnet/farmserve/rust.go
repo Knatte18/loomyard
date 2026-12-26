@@ -8,17 +8,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/links"
 	"github.com/Knatte18/lymnet/netdirs"
-	"github.com/Knatte18/lymnet/netlog"
 )
 
 // rustupToolchain is a rustup toolchain directory with rustc at the row's program path, cargo beside it,
@@ -134,17 +131,9 @@ func (d cargoLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 	return items, nil
 }
 
-// markUsed implements usageMarker: it sets the modification time of the directory of each crate among files to now.
-// The run that uses the crates holds slots, so no trim runs meanwhile.
-// A failure to record a use is only logged.
+// markUsed implements usageMarker: it marks a use of each crate among files.
 func (cargoLockDependencies) markUsed(cache string, files []string) {
-	now := time.Now()
-	for _, file := range files {
-		dir := path.Dir(file)
-		if err := os.Chtimes(filepath.Join(cache, filepath.FromSlash(dir)), now, now); err != nil {
-			netlog.Warn("farmserve: a held crate's last use was not recorded", "crate", dir, "err", err)
-		}
-	}
+	markDependencyDirsUsed(cache, files)
 }
 
 // prepareRun implements runPreparer.

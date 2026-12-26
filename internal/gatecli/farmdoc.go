@@ -74,6 +74,8 @@
 // Otherwise it runs with its `gate.farm.tier_parallel` entry for the farm machine, or else the farm's own thread count.
 // That count is the CPUs the farm's runs may use as the lease is granted.
 // The farm run gets the environment the call builds for its tier.
+// Its files and caches lie on the farm's disk or in its RAM, as `gate.farm.storage` says.
+// A farm that keeps a `disk` hub in RAM is named in a line of the call's output.
 //
 // `--host` or the hub's `beam.gate_host` setting chooses the placement: `auto`, `local`, `farm` or `farm-first`.
 // `auto` weighs this machine and every connected peer.

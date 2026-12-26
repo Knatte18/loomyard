@@ -39,7 +39,8 @@ const FarmToolchainParent = "/var/lib/lymfarm-toolchains"
 // FarmDpkgStatusFile is the dpkg database of the farm distribution's installed packages, on the farm machine.
 const FarmDpkgStatusFile = "/var/lib/dpkg/status"
 
-// FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
+// FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of the hubs on `ram`.
+// Every run sees its files there.
 // A tmpfs of the farm user is mounted at it at every start of the distribution, as the farm machine's setup writes it,
 // and its path is short so that a unix socket path below a run directory stays within limits.
 const FarmRAMRootDir = "/srv/lf"
@@ -97,16 +98,16 @@ const FarmToolchainLiveLockName = "lymfarm-toolchains.lock"
 // So servers that share the parent keep one version at a time.
 const FarmToolchainStoreLockName = "lymfarm-toolchains-store.lock"
 
-// FarmRunTreeName is the directory under a run's directory in the farm's RAM root that holds the run's source tree.
+// FarmRunTreeName is the directory under a run's directory, in either farm root, that holds the run's source tree.
 const FarmRunTreeName = "tree"
 
-// FarmRunPoolName is the directory under a run's directory in the farm's RAM root that holds the run's slot pool.
+// FarmRunPoolName is the directory under a run's directory, in either farm root, that holds the run's slot pool.
 const FarmRunPoolName = "pool"
 
-// FarmRunHomeName is the directory under a run's directory in the farm's RAM root that serves as the run's HOME.
+// FarmRunHomeName is the directory under a run's directory, in either farm root, that serves as the run's HOME.
 const FarmRunHomeName = "home"
 
-// FarmRunTmpName is the directory under a run's directory in the farm's RAM root that holds the run's temporary files.
+// FarmRunTmpName is the directory under a run's directory, in either farm root, that holds the run's temporary files.
 const FarmRunTmpName = "tmp"
 
 // FarmRunBuildName is the directory under a farm run's directory that holds a copy of the run's built tree.
@@ -117,9 +118,17 @@ const FarmRunBuildName = "build"
 // The copy takes FarmRunBuildName once it is whole.
 const FarmRunBuildIncomingName = "build-incoming"
 
-// FarmPeersDirName is the directory under the farm's RAM root that holds one directory per peer.
-// Each holds that peer's run directories, caches, tree stores and kept builds.
+// FarmDiskRootDirName is the directory under the farm server's install directory that is the farm's disk root.
+// It is laid out as the RAM root is and holds the files of the hubs whose storage is disk.
+const FarmDiskRootDirName = "disk"
+
+// FarmPeersDirName is the directory under each of the farm's roots that holds one directory per peer.
+// Each holds that peer's run directories, tree stores and kept builds, and its caches outside own-user mode.
 const FarmPeersDirName = "peers"
+
+// FarmDiskHubsDirName is the directory under a peer's directory in the disk root that names the peer's hubs there.
+// It holds an empty file per hub, under the hub's short name, whose modification time is the hub's last grant on disk.
+const FarmDiskHubsDirName = "diskhubs"
 
 // FarmPrebuiltDirName is the directory of a peer's caches that holds the store of prebuilt `lym` binaries and its lock.
 const FarmPrebuiltDirName = "prebuilt"
@@ -146,11 +155,11 @@ const FarmDependencyRootName = "deps"
 // In own-user mode it lies under the install directory, where the operator's user reads it.
 const FarmLogName = "lymfarm.log"
 
-// FarmTreeStoreDirName is the directory under a peer's directory in the farm's RAM root that holds its hubs' tree stores.
+// FarmTreeStoreDirName is the directory under a peer's directory, in either farm root, that holds its hubs' tree stores.
 // Each hub's store of the tree objects of its runs lies under the hub's short name.
 const FarmTreeStoreDirName = "trees"
 
-// FarmBuildStoreDirName is the directory under a peer's directory in the farm's RAM root for its hubs' kept builds.
+// FarmBuildStoreDirName is the directory under a peer's directory, in either farm root, for its hubs' kept builds.
 // Each hub's kept builds lie under the hub's short name, a directory per build key.
 const FarmBuildStoreDirName = "builds"
 
@@ -162,8 +171,8 @@ const FarmTreeListName = "held"
 const OwnFarmStatusDirName = "farm-own-user-status"
 
 // OwnFarmInstallDirName is the directory under the per-user lym state directory of a farm server in own-user mode.
-// It holds that server's lock, pid file and log, and each peer's caches.
-// A peer's caches belong to that peer's subordinate id, so only the server removes them.
+// It holds that server's lock, pid file and log, its disk root and each peer's identity.
+// A peer's files belong to that peer's subordinate id, so only the server removes them.
 const OwnFarmInstallDirName = "farm-own-user"
 
 // OwnFarmToolchainDirName is the toolchain parent of own-user mode under the per-user lym state directory.
@@ -172,8 +181,9 @@ const OwnFarmToolchainDirName = "farm-own-user-toolchains"
 // OwnFarmStartLogName is the file under own-user mode's install directory that holds the output of the server's start.
 const OwnFarmStartLogName = "start.log"
 
-// OwnFarmStoresDirName is the directory under own-user mode's install directory that holds a directory per peer.
-// Each holds the caches that peer's runs share.
+// OwnFarmStoresDirName is the directory of own-user mode that holds a directory per peer, owned by the peer's identity.
+// Under each root it holds the caches the peer's runs share.
+// Under the install directory each is empty, and its owner alone records the peer's identity.
 const OwnFarmStoresDirName = "stores"
 
 // OwnFarmMountParent is the directory an own-user server covers with a tmpfs in its own mount namespace.

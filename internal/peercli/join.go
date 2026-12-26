@@ -691,7 +691,7 @@ func joinText(before, after peerengine.Record, dropped []string) string {
 		fmt.Fprintf(&text, "It stops running tier runs for: %s\n", strings.Join(unfarmed, ", "))
 	}
 	if before.Farms() && !after.Farms() && after.Mode == peerengine.ModeOwnUser {
-		text.WriteString("Its farm server stops, which ends the runs on it.\n")
+		text.WriteString("Its farm server stops once its runs have ended and its disk root is empty.\n")
 	}
 	if before.Relay && !after.Relay {
 		text.WriteString("It stops relaying, which ends the connections between its peers that pass through it.\n")

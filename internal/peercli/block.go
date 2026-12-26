@@ -49,6 +49,10 @@ func runLeave(ctx context.Context, out io.Writer, d deps) int {
 			"; way forward: fix what it names, then run `lym peer leave` again")
 	}
 	notes := append(outside, policyNote(written))
+	if before.Farms() {
+		notes = append(notes, "files of peers' runs may stay in this machine's disk root; way forward: before a leave, "+
+			"run `lym peer join --farm-for none` and wait until the farm server has stopped")
+	}
 	if farmUser {
 		notes = append(notes, "the farm server runs as the farm user, so this leave cannot stop it, and it gives no lease from now on; "+
 			"way forward: end it as root with `sudo pkill -u "+netdirs.FarmUserName+" -f '^"+netdirs.FarmInstallDir+"/'`")

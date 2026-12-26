@@ -169,9 +169,8 @@ func TestCargoLockCacheItemsAndMarking(t *testing.T) {
 			mustDo(t, os.Chtimes(filepath.Join(cache, crate), old, old))
 		}
 		serde := farmwire.Dependency{Name: "serde", Version: "1.0.0"}
-		tokio := farmwire.Dependency{Name: "tokio", Version: "1.0.0"}
 
-		markHeldDependenciesUsed("rust", root, []farmwire.Dependency{serde, tokio}, []farmwire.Dependency{tokio})
+		markDependenciesUsed("rust", root, []farmwire.Dependency{serde})
 
 		for crate, wantUsed := range map[string]bool{"serde-1.0.0": true, "tokio-1.0.0": false} {
 			info, err := os.Stat(filepath.Join(cache, crate))

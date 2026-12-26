@@ -36,6 +36,8 @@ type serverFacts struct {
 	// and updating says it takes an update.
 	runs     int
 	updating bool
+	// holdsDisk says the serving server's disk root holds files of a peer.
+	holdsDisk bool
 	// running is the serial of the release the server runs, or ran last, 0 for none known.
 	running uint64
 	// refused are the releases the server refused for good.
@@ -70,6 +72,7 @@ func (f serverFacts) lacksOffered() bool {
 
 // decideServerStep returns the next step.
 // A server that holds a run is never ended.
+// With no farm role, neither is one whose disk root holds files of a peer.
 // A failed release keeps the farm down until a newer one is offered or its record is lifted.
 func decideServerStep(facts serverFacts) serverStep {
 	idle := facts.runs == 0 && !facts.updating
@@ -77,7 +80,7 @@ func decideServerStep(facts serverFacts) serverStep {
 	case facts.settling:
 		return stepLeave
 	case !facts.farms:
-		if facts.serving && idle {
+		if facts.serving && idle && !facts.holdsDisk {
 			return stepStop
 		}
 		return stepLeave
@@ -213,7 +216,7 @@ func (k *serverKeeper) gather(ctx context.Context, record peerengine.Record) (se
 		running: status.Release, refused: status.Refused, putIn: k.putIn,
 	}
 	if live {
-		facts.runs, facts.updating = len(status.Runs), status.Updating
+		facts.runs, facts.updating, facts.holdsDisk = len(status.Runs), status.Updating, status.HoldsDisk
 	}
 	if record.Mode == peerengine.ModeOwnUser {
 		// An own-user server follows its machine's installed release itself, and starts as the installed lym.

@@ -94,6 +94,8 @@ type waitingLease struct {
 type callerRun struct {
 	// dir is the lease's run directory, zero until the lease is granted.
 	dir runDir
+	// stores are the hub's in the root dir lies in, nil until the lease is granted.
+	stores *hubStores
 	// cancel ends the session of the run under way, nil while no run is under way.
 	cancel context.CancelFunc
 	// over is set once the caller cancelled the lease during a run, whose end then releases what the lease holds.
@@ -560,6 +562,11 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 		}
 		return
 	}
+	if request.Storage == "" {
+		netlog.Info("farmserve: the caller's build names no storage, so its files lie in the RAM root",
+			"peer", c.served.current().Peer, "hub", c.served.hub)
+	}
+	request.Storage = c.served.storageFor(request.Storage)
 	c.served.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -580,9 +587,10 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 // answerLease sends the caller the answer to run's request.
 // A grant the policy no longer admits, as after a block, a forget or a dropped farm role while the request waited,
 // is released and answered with the refusal.
+// A grant on disk that the machine no longer allows is released too, and the request queues again, for the RAM root.
 // A grant comes with a new run directory, the dependencies of the request that the peer's cache of its language lacks,
 // and the trees the farm holds for the hub.
-// It also names the CPUs the farm's runs may use now.
+// It also names the CPUs the farm's runs may use now, and where the run's files lie.
 func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.served.opts.Machine
 	if answer.Granted {
@@ -591,16 +599,18 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, refusal
 		}
 	}
+	if answer.Granted && c.served.storageFor(request.Storage) != request.Storage {
+		// The machine stopped allowing disk while the request waited, so it queues again for the RAM root.
+		c.served.sched.release(c.caller, answer.RunID)
+		c.queueLease(request, run)
+		return
+	}
 	var dir runDir
+	stores := c.served.storesIn(request.Storage)
 	if answer.Granted {
-		created, err := c.newRun()
+		created, err := c.newRun(stores)
 		if err == nil {
-			peer := created.peer
-			err = peer.as.act(func() error {
-				answer.MissingDependencies = missingDependencies(request.Language, peer.stores, request.Dependencies)
-				markHeldDependenciesUsed(request.Language, peer.stores, request.Dependencies, answer.MissingDependencies)
-				return nil
-			})
+			answer.MissingDependencies, err = stores.root.useDependencies(created.peer, request.Language, request.Dependencies)
 			if err != nil {
 				err = errors.Join(err, created.remove())
 				created = runDir{}
@@ -611,8 +621,8 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 			c.served.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		} else {
-			answer.Trees = c.served.trees.joinLease()
-			answer.CPUs = c.served.opts.CPUs()
+			answer.Trees = stores.joinLease()
+			answer.CPUs, answer.Storage = c.served.opts.CPUs(), request.Storage
 		}
 		dir = created
 	}
@@ -622,7 +632,7 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 	switch {
 	case cancelled:
 	case answer.Granted:
-		run.dir = dir
+		run.dir, run.stores = dir, stores
 		// The caller names its commands' directories by this path, so it is the one the run's processes see.
 		answer.Tree = filepath.Join(dir.view, netdirs.FarmRunTreeName)
 	default:
@@ -630,18 +640,28 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 	}
 	c.mu.Unlock()
 	if cancelled {
-		c.endLease(dir)
+		c.endLease(dir, stores)
 		return
 	}
 	c.sendLeaseAnswer(answer.RunID, answer)
 }
 
-// newRun creates a run directory among those of this connection's peer.
-func (c *connection) newRun() (runDir, error) {
+// newRun creates a run directory among those of this connection's peer in the root of stores.
+// It notes in the disk root whether the hub's files lie there now.
+func (c *connection) newRun(stores *hubStores) (runDir, error) {
 	pairing := c.served.current()
-	peer, err := c.served.root.peer(pairing.Peer)
+	peer, err := stores.root.peer(pairing.Peer)
 	if err != nil {
 		return runDir{}, err
+	}
+	if disk := c.served.diskRoot; disk != nil {
+		if stores == c.served.disk {
+			if err := disk.holdHub(pairing.Peer, pairing.Hub); err != nil {
+				return runDir{}, err
+			}
+		} else {
+			disk.leaveHub(pairing.Peer, pairing.Hub)
+		}
 	}
 	return peer.newRun()
 }
@@ -679,16 +699,16 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		dir: run.dir,
 		launch: launch{
 			binary: c.served.opts.RunnerBinary, toolchains: c.served.opts.ToolchainParent,
-			standIns: c.served.opts.StandIns, steps: c.served.opts.Steps, log: c.served.root.log, as: run.dir.peer.as,
+			standIns: c.served.opts.StandIns, steps: c.served.opts.Steps, log: run.stores.root.log, as: run.dir.peer.as,
 		},
 		output:       farmwire.NewRunWriter(c.conn, runID),
 		dependencies: run.dependencies,
 		stores:       run.dir.peer.stores,
-		freeMB:       c.served.sched.freeMB,
+		freeMB:       run.stores.root.freeMB,
 		after:        c.served.opts.After,
 		cpus:         c.served.opts.CPUs,
-		trees:        c.served.trees,
-		builds:       c.served.builds,
+		trees:        run.stores.trees,
+		builds:       run.stores.builds,
 		release:      func(emptied bool) { c.endRun(runID, run, emptied) },
 		sendResults: func(chunks []farmwire.ResultsChunk) {
 			for _, chunk := range chunks {
@@ -725,7 +745,7 @@ func (c *connection) endRun(runID uint32, run *callerRun, emptied bool) {
 	}
 	c.mu.Unlock()
 	if over {
-		c.endLease(run.dir)
+		c.endLease(run.dir, run.stores)
 		c.served.sched.release(c.caller, runID)
 	}
 }
@@ -749,20 +769,20 @@ func (c *connection) cancelRun(runID uint32) {
 	}
 	delete(c.runs, runID)
 	c.mu.Unlock()
-	c.endLease(run.dir)
+	c.endLease(run.dir, run.stores)
 	c.served.sched.cancel(c.caller, runID)
 }
 
-// endLease removes the run directory of a lease that ended and takes the lease off the hub's tree store.
+// endLease removes the run directory of a lease that ended and takes the lease off the hub's tree store in stores.
 // A zero dir is a lease that was never granted, which holds neither.
-func (c *connection) endLease(dir runDir) {
+func (c *connection) endLease(dir runDir, stores *hubStores) {
 	if dir.path == "" {
 		return
 	}
 	if err := dir.remove(); err != nil {
 		netlog.Warn("farmserve: a run directory is left behind", "dir", dir.path, "err", err)
 	}
-	c.served.trees.leaveLease()
+	stores.trees.leaveLease()
 }
 
 // sendRunEnd ends the run for the caller, with result as its body, or with an empty one for a run that has none.

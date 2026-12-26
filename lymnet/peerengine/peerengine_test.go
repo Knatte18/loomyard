@@ -531,6 +531,14 @@ func TestPolicyFileFollowsEveryChange(t *testing.T) {
 		if beta, _ := policy.Accepts("beta"); policy.Slots != 3 || len(beta.Hubs) != 1 || beta.Hubs[0].Origin != hubThree {
 			t.Errorf("policy after SetSlots = %+v; want a pool of 3 with beta's hub three kept", policy)
 		}
+		disk := peerengine.DiskRootSettings{Off: true, SetBoundMB: 50000}
+		setDisk := func(peerengine.DiskRootSettings) peerengine.DiskRootSettings { return disk }
+		if _, write, err := peerengine.SetDiskRoot(dirs, setDisk, true); err != nil || write != peerengine.PolicyWritten {
+			t.Fatalf("SetDiskRoot() = %v, %v; want PolicyWritten", write, err)
+		}
+		if policy = readPolicy(t, dirs.PolicyFile); policy.DiskRoot != disk || policy.Slots != 3 {
+			t.Errorf("policy after SetDiskRoot = %+v; want the disk root %+v beside a pool of 3", policy, disk)
+		}
 
 		dropped := join(t, dirs, peerengine.JoinRequest{FarmFor: &peerengine.FarmFor{Machines: []string{"beta"}}, FarmUser: true})
 		if dropped.Policy != peerengine.PolicyWritten {

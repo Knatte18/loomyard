@@ -1,4 +1,4 @@
-// trim.go bounds the caches of the RAM root: what they hold, and the trim that removes their least recently used items.
+// trim.go bounds the caches of a root: what they hold, and the trim that removes their least recently used items.
 // It also holds the live trim, a trim of what a running run survives losing, which runs while runs hold slots.
 
 package farmserve
@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/lymnet/netlog"
 )
 
-// DefaultCacheBoundMB is the bound, in MB, on the combined size of these items.
+// DefaultCacheBoundMB is the bound, in MB, on the combined size of these items of the RAM root.
 // They are every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log.
 const DefaultCacheBoundMB = 8192
 
@@ -44,7 +44,7 @@ const (
 	// itemKeptBuild is a hub's kept build of one key, removed whole.
 	itemKeptBuild
 	// itemHeldParts is a dependency a cache marks as held, such as a Python package version:
-	// its marker, removed first, and then the parts it lists.
+	// its marker, removed first, and then the parts it lists, but those used too lately to be taken.
 	itemHeldParts
 	// itemPrebuilt is a prebuilt binary, which stays while a run holds it.
 	itemPrebuilt
@@ -60,7 +60,7 @@ type cacheItem struct {
 	bytes int64
 	// lastUse is the item's modification time.
 	// The build cache and the prebuilt binaries mark a use by setting it.
-	// An extracted dependency is marked when extracted, and a dependency kind that records each use marks it on use.
+	// A dependency is marked when it is extracted and by each grant that names it, and a tree store by each grant.
 	lastUse time.Time
 	// file names the item when it is one file, the zero id otherwise.
 	file fileID
@@ -70,6 +70,9 @@ type cacheItem struct {
 	parts []string
 	// as is the identity whose runs write the item, as which it is removed.
 	as runIdentity
+	// keepSince keeps the item when it turns out to have been used then or later, up to the moment of its removal.
+	// The zero time removes it whatever its last use.
+	keepSince time.Time
 }
 
 // chooseTrim returns the items a trim removes: the least recently used first, never one in use.
@@ -113,7 +116,7 @@ func liveTrimmable(item cacheItem, unusedSince time.Time) bool {
 // It holds the grant for the root's free space under its floor, or for the caches over their bound.
 // It marks a live trim due for either, and for caches past their low mark.
 // It first mounts the root again at the size it is to have.
-func (r *ramRoot) pressure(active int) (rootPressure, error) {
+func (r *storageRoot) pressure(active int) (rootPressure, error) {
 	r.fitSize()
 	free, err := r.freeMB()
 	if err != nil {
@@ -124,10 +127,6 @@ func (r *ramRoot) pressure(active int) (rootPressure, error) {
 		return rootPressure{}, err
 	}
 	if pressure, under := floorPressure(pressureFacts{freeMB: free, sizeMB: size, active: active}); under {
-		if r.own != nil {
-			// The caches lie in the install directory, so their removal frees nothing in the root.
-			pressure.shortMB = 0
-		}
 		return pressure, nil
 	}
 	items, err := r.cacheItems(nil)
@@ -143,7 +142,7 @@ func (r *ramRoot) pressure(active int) (rootPressure, error) {
 // It never removes a binary a live process runs, nor a prebuilt binary a run holds.
 // No other item takes a held binary's place, so the caches may then stay over that target.
 // A removal that fails is logged.
-func (r *ramRoot) trim(shortMB int64) {
+func (r *storageRoot) trim(shortMB int64) {
 	r.removeLeastRecentlyUsed(time.Time{}, shortMB)
 }
 
@@ -152,7 +151,7 @@ func (r *ramRoot) trim(shortMB int64) {
 // or no such item is left.
 // It keeps every item a run may have used since since, the grant of the oldest run that holds slots.
 // Like a trim it never removes a binary a live process runs, nor a prebuilt binary a run holds.
-func (r *ramRoot) trimLive(since time.Time, shortMB int64) {
+func (r *storageRoot) trimLive(since time.Time, shortMB int64) {
 	r.removeLeastRecentlyUsed(since.Add(-buildCacheMarkInterval), shortMB)
 }
 
@@ -161,36 +160,41 @@ func (r *ramRoot) trimLive(since time.Time, shortMB int64) {
 // or no item it may remove is left.
 // A zero unusedSince lets it remove any other item; otherwise it removes only what a live trim may remove.
 // A live trim keeps a build cache file used since unusedSince, up to the moment of its removal, and one it cannot stat.
-func (r *ramRoot) removeLeastRecentlyUsed(unusedSince time.Time, shortMB int64) {
+func (r *storageRoot) removeLeastRecentlyUsed(unusedSince time.Time, shortMB int64) {
 	items, err := r.cacheItems(runningBinaries())
 	if err != nil {
 		netlog.Warn("farmserve: the caches were not listed, so nothing is trimmed", "err", err)
 		return
 	}
-	// Each identity's items are removed in one turn, since a turn takes a thread of its own.
-	chosen := map[runIdentity][]cacheItem{}
-	for _, item := range chooseTrim(items, r.boundMB<<20, shortMB<<20, unusedSince) {
-		chosen[item.as] = append(chosen[item.as], item)
+	chosen := chooseTrim(items, r.boundMB<<20, shortMB<<20, unusedSince)
+	for i := range chosen {
+		if chosen[i].kind == itemBuildFile {
+			chosen[i].keepSince = unusedSince
+		}
 	}
-	var freed int64
-	removed := 0
-	for as, owned := range chosen {
+	removed, freed := r.removeItems(chosen, nil)
+	netlog.Info("farmserve: trimmed the caches", "live", !unusedSince.IsZero(), "items", removed, "freed_mb", freed>>20,
+		"held_mb", (totalBytes(items)-freed)>>20, "bound_mb", r.boundMB)
+}
+
+// removeItems removes chosen, items of the root, and returns how many went and the bytes they held.
+// An item stays when it was used at its keepSince or later, or when a run holds it.
+// oldest, unless nil, returns when the oldest run with slots was granted them, zero for none.
+// What such a run may use stays too.
+// A removal that fails is logged.
+func (r *storageRoot) removeItems(chosen []cacheItem, oldest func() time.Time) (removed int, freed int64) {
+	// Each identity's items are removed in one turn, since a turn takes a thread of its own.
+	owned := map[runIdentity][]cacheItem{}
+	for _, item := range chosen {
+		owned[item.as] = append(owned[item.as], item)
+	}
+	for as, items := range owned {
 		err := as.act(func() error {
-			for _, item := range owned {
-				if item.kind == itemBuildFile && !unusedSince.IsZero() && usedSince(item.path, unusedSince) {
-					continue
+			for _, item := range items {
+				if bytes, gone := r.removeUnused(item, oldest); gone {
+					removed++
+					freed += bytes
 				}
-				if item.kind == itemPrebuilt {
-					// One that stays is held by a run or its store is in use.
-					if !r.jobs.RemovePrebuilt(item.path) {
-						continue
-					}
-				} else if err := removeItem(item); err != nil && !errors.Is(err, fs.ErrNotExist) {
-					netlog.Warn("farmserve: a trim left an item behind", "path", item.path, "err", err)
-					continue
-				}
-				removed++
-				freed += item.bytes
 			}
 			return nil
 		})
@@ -198,8 +202,54 @@ func (r *ramRoot) removeLeastRecentlyUsed(unusedSince time.Time, shortMB int64) 
 			netlog.Warn("farmserve: a trim left a peer's caches as they are", "err", err)
 		}
 	}
-	netlog.Info("farmserve: trimmed the caches", "live", !unusedSince.IsZero(), "items", removed, "freed_mb", freed>>20,
-		"held_mb", (totalBytes(items)-freed)>>20, "bound_mb", r.boundMB)
+	return removed, freed
+}
+
+// removeUnused removes item unless it was used at its keepSince or later.
+// It reports whether the item is gone, and returns the bytes that freed.
+// No grant looks up or marks an item meanwhile.
+// oldest is as removeItems takes it.
+func (r *storageRoot) removeUnused(item cacheItem, oldest func() time.Time) (freed int64, gone bool) {
+	r.uses.Lock()
+	defer r.uses.Unlock()
+	if oldest != nil {
+		// A run granted since the items were chosen keeps what it may use.
+		if granted := oldest(); !granted.IsZero() {
+			if kept := granted.Add(-buildCacheMarkInterval); kept.Before(item.keepSince) {
+				item.keepSince = kept
+			}
+		}
+	}
+	if !item.keepSince.IsZero() && usedSince(item.markPath(), item.keepSince) {
+		return 0, false
+	}
+	if item.kind == itemPrebuilt {
+		// One that stays is held by a run or its store is in use.
+		return item.bytes, r.jobs.RemovePrebuilt(item.path)
+	}
+	if err := removeItem(item); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		netlog.Warn("farmserve: a trim left an item behind", "path", item.path, "err", err)
+		return 0, false
+	}
+	freed = item.bytes
+	for _, part := range item.parts {
+		if info, err := os.Stat(part); err == nil {
+			freed -= info.Size()
+		}
+	}
+	return freed, true
+}
+
+// markPath returns the path whose modification time is the item's last use.
+func (i cacheItem) markPath() string {
+	if i.kind == itemTreeStore {
+		// A store that never held a tree whole has no list.
+		list := filepath.Join(i.path, netdirs.FarmTreeListName)
+		if _, err := os.Stat(list); err == nil {
+			return list
+		}
+	}
+	return i.path
 }
 
 // usedSince reports whether the file at path was modified at unusedSince or later, or is gone.
@@ -210,7 +260,20 @@ func usedSince(path string, unusedSince time.Time) bool {
 
 // cacheItems returns what the caches hold: the items of every peer's directory, and the log.
 // running names the binaries live processes run, which are marked in use.
-func (r *ramRoot) cacheItems(running map[fileID]bool) ([]cacheItem, error) {
+func (r *storageRoot) cacheItems(running map[fileID]bool) ([]cacheItem, error) {
+	items, err := r.peerItems(running)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(r.logPath()); err == nil {
+		items = append(items, cacheItem{path: r.logPath(), kind: itemLog, bytes: info.Size(), lastUse: info.ModTime()})
+	}
+	return items, nil
+}
+
+// peerItems returns the items of every peer's directory.
+// running names the binaries live processes run, which are marked in use.
+func (r *storageRoot) peerItems(running map[fileID]bool) ([]cacheItem, error) {
 	peers, err := r.peers()
 	if err != nil {
 		return nil, err
@@ -222,9 +285,6 @@ func (r *ramRoot) cacheItems(running map[fileID]bool) ([]cacheItem, error) {
 			return nil, err
 		}
 		items = append(items, held...)
-	}
-	if info, err := os.Stat(r.logPath()); err == nil {
-		items = append(items, cacheItem{path: r.logPath(), kind: itemLog, bytes: info.Size(), lastUse: info.ModTime()})
 	}
 	for i := range items {
 		items[i].inUse = running[items[i].file]
@@ -373,8 +433,10 @@ func removeItem(item cacheItem) error {
 	switch item.kind {
 	case itemLog:
 		return os.Truncate(item.path, 0)
-	case itemTreeStore, itemKeptBuild:
+	case itemTreeStore:
 		return os.RemoveAll(item.path)
+	case itemKeptBuild:
+		return removeKeptBuild(item.path)
 	case itemModuleDir:
 		return removeTree(item.path)
 	case itemHeldParts:
@@ -384,6 +446,10 @@ func removeItem(item cacheItem) error {
 		}
 		var err error
 		for _, part := range item.parts {
+			// A part another marker lists may have been marked used since the items were listed.
+			if !item.keepSince.IsZero() && usedSince(part, item.keepSince) {
+				continue
+			}
 			if removeErr := os.Remove(part); !errors.Is(removeErr, fs.ErrNotExist) {
 				err = errors.Join(err, removeErr)
 			}

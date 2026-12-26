@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -266,8 +265,7 @@ func TestFarmRunOfADotnetFixtureGetsOnlyThePackagesItLacks(t *testing.T) {
 			}
 		}
 		// The farm's restore names no source it can reach, so its global packages folder holds what it was sent alone.
-		farmCache := filepath.Join("/proc", strconv.Itoa(rig.server.Process.Pid), "root", rig.ramRoot,
-			lymdirs.FarmPeersDirName, farmkit.Peer, lymdirs.FarmNuGetPackagesDirName)
+		farmCache := filepath.Join(rig.diskPeers, farmkit.Peer, lymdirs.FarmNuGetPackagesDirName)
 		if got := cachedPackages(t, farmCache); !slices.Equal(got, farmDotnetPackages) {
 			t.Errorf("the farm's global packages folder holds %q; want the %q it was sent", got, farmDotnetPackages)
 		}

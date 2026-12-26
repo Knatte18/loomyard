@@ -59,6 +59,9 @@ const FarmPackagesKey = "farm.packages"
 // A farm run needs their toolchains on PATH.
 const FarmToolchainsKey = "farm.toolchains"
 
+// FarmStorageKey is the gate.yaml key of where a farm keeps the hub's files: on its disk or in its RAM.
+const FarmStorageKey = "farm.storage"
+
 // FarmTierParallelKey is the gate.yaml mapping of each farm machine's parallel for each tier it names.
 const FarmTierParallelKey = "farm.tier_parallel"
 

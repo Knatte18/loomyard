@@ -34,7 +34,9 @@
 // # Server steps
 //
 // The peer service also keeps its machine's own farm server, through ServerSteps.
-// It starts the server while the peer record holds a farm role, and stops it once the role goes and no run is active.
+// It starts the server while the peer record holds a farm role.
+// Once the role goes it stops the server when no run is active and its disk root holds no peer's files.
+// The server's status record says whether it holds any.
 // In own-user mode it acts through the server's unit, and otherwise through the login to the farm user.
 // It does nothing until the unit is loaded, or the peer setup script of this build has run.
 // It puts the shared release in through the login when no server runs.
@@ -53,6 +55,7 @@
 // The units' processes run under no memory cap of their starter, and bound themselves as the server does.
 // The server's unit sets MemorySwapMax=0.
 // The server, its runs and the files they write in the RAM root then stay out of swap.
+// The memory of a run of a hub on disk stays out of it too.
 //
 // # Start probes
 //
@@ -161,9 +164,24 @@
 // That update waits, probes, swaps and restarts as a pushed one does, and a failed probe refuses it for good.
 // A release refused, or one that cannot be put in place, leaves the server following the share for the next.
 //
+// # Two roots
+//
+// The files of a run live in one of two roots.
+// The RAM root is a tmpfs, and the disk root is a directory below the install directory.
+// Each lease request names the storage its hub wants, and its grant names the one it got.
+// A request that names none, as one of an earlier build does, gets the RAM root.
+// The server logs that with the peer and the hub, since such a caller cannot say it.
+// So does one that wants disk while the machine allows none.
+// A request that wants the RAM root never gets the disk root.
+// Both are laid out alike, each with directories of its own per peer, and share no file:
+// a run's directory, its peer's caches and its hub's tree store and kept builds all lie in the root of its grant.
+// Toolchains, which hold no hub's code, are the machine's and lie outside both.
+// A runner sees its files at the RAM root's path whichever root holds them, so the socket paths in a run stay short.
+// The slots and the queue are one for both, and a grant weighs only the root it goes to.
+// The head of the queue holds back every request behind it, also one that goes to the other root.
+//
 // # RAM root
 //
-// The files of a run live in a tmpfs at the RAM root.
 // The farm machine's setup mounts it for the farm user at every start of the distribution.
 // Once the server holds its lock, it keeps a tmpfs it finds mounted there as it is.
 // Where none is mounted it mounts one of its own, which only a server that may mount does, as a test's server does.
@@ -175,8 +193,11 @@
 // It holds a directory per peer, with that peer's runs, its hubs' tree stores and kept builds, and its caches:
 // every language's and the prebuilt binaries.
 // So no two peers share a cache, and a trim's bound covers the caches of all of them.
-// A start removes everything in the root but each peer's stores and caches.
-// It also removes, here and in the install directory, the directory of each peer the policy no longer covers.
+// A tmpfs takes memory only for the files in it.
+// So on a machine that allows disk the server removes every cache there an hour after the last run in the RAM root.
+// The memory is then the machine's until a hub's run needs the RAM root again.
+// A start removes everything in either root but each peer's stores and caches.
+// It also removes from both the directory of each peer the policy no longer covers.
 // A policy that is missing or cannot be read removes nothing.
 // A test server may keep every language's caches in a directory outside the root.
 // Each peer's directory then links to each cache there,
@@ -190,14 +211,37 @@
 // A server started from its install directory runs in no lym worktree, so it writes no durable trace.
 // The log names connections, slots, updates and installs, never a command's output.
 //
+// # Disk root
+//
+// The policy says whether the machine allows disk and what bounds the root, read again at every lease and clean-up.
+// The bound covers the files of the runs as well as the caches.
+// The policy may set it.
+// It is otherwise DefaultDiskRootBoundMB, or half of what the disk could give the root where that is less.
+// The free space of a WSL distribution's disk is that of its virtual disk, not the host's.
+// So the bound is the guard there.
+// A grant never walks the root.
+// A trim or a clean-up measures it, and in between the change of the disk's free space stands for what it gained.
+// So another program that fills the disk counts against the root until the next measure.
+// A clean-up runs at the server's start and once an hour.
+// It removes each item no run has used for a day, an hour's margin included, so none stays longer than that.
+// It also removes the directory of each peer the policy no longer covers, once no run is on disk.
+// While the policy covers no peer, that removal waits for no clean-up: it follows within a minute or so.
+// A new order in the policy, to allow no disk or to empty the root, is carried out within a minute or so.
+// A hub that ran on disk leaves a mark there, and its first grant in the RAM root has all it left removed as soon.
+// The caches of a peer do not tell its hubs apart, so that takes the caches the peer's other hubs share on disk too.
+// While a run holds slots on disk, a clean-up keeps what was used since an hour before the oldest such grant.
+// The rest of an order is carried out once those runs have ended.
+// A running server can get an order to empty the root.
+// Its first clean-up with no run on disk beside it then also takes what was used after the order.
+//
 // # Farm user
 //
 // Outside own-user mode the server runs as the farm machine's unprivileged farm user.
 // Every run's commands run as that user too.
 // The farm machine's setup creates the user, its install directory, its toolchain parent and its RAM root.
 // The install directory is the farm user's alone.
-// Each runner masks the install directory, which holds the server's binary and release.
-// It sees of the RAM root its own run's directory and its peer's caches alone.
+// Each runner masks the install directory, which holds the server's binary and release and the disk root.
+// It sees of either root its own run's directory and its peer's caches alone.
 // So no run's command reaches the server's own files, another run or another peer's directory.
 //
 // # Own-user mode
@@ -211,8 +255,8 @@
 // A runner's identity cannot pass the operator's home to reach them.
 // The first two lie under the per-user lym state directory and survive the server; the RAM root does not.
 // Each peer gets one subordinate id, which its runs run as, with no supplementary group.
-// The owner of the peer's caches is the only record of that id.
-// The caches lie in the install directory, and the run directories and the hubs' stores in the RAM root.
+// The owner of an empty directory per peer in the install directory is the only record of that id.
+// The caches lie in a directory of their own beside the peers' directories in each root, owned by that id.
 // A runner masks the operator's home beside what every runner masks,
 // and its environment holds nothing of the server's but the PATH.
 // The server lays a run's tree out as itself and then hands the run directory to the peer's id.
@@ -292,35 +336,38 @@
 // A request waits behind those of a higher priority and those of its own that arrived before it.
 // It is granted once it is first and its slots are free, and a grant comes with a new run directory.
 // A farm with no RAM root refuses instead of granting.
-// Every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log share one bound.
-// The bound is DefaultCacheBoundMB by default.
+// The caches of the RAM root share one bound, which is DefaultCacheBoundMB by default.
+// They are every language's caches, the prebuilt binaries, the hubs' tree stores and kept builds, and the log.
+// The disk root is weighed and trimmed by the same rules, with the differences named here and its own bound.
 // A grant that finds them past 80 % of it starts a live trim beside the runs.
 // At most one starts per change of the runs that hold slots.
 // A live trim removes the least recently used of the items a running run survives losing.
 // They are the log, and the Go build cache files and prebuilt binaries no run used since an hour before the oldest grant.
 // A build that misses a build cache file builds it again, and Go marks a use of such a file only once it is an hour old.
+// On disk it removes any item unused for that long, since each grant marks what it told its run the farm holds.
 // The live trim stops at three quarters of the bound, or once no such item is left.
 // A grant that finds them over the bound holds every new grant.
-// The hold lasts until a live trim brings them under the bound, or until no run holds slots.
+// The hold lasts until a live trim brings them under the bound, or until no run holds slots in that root.
 // So does a grant that finds the root's free space under its floor.
 // The floor is higher for each run that holds slots, since the files of those runs may still grow.
 // Such a hold also ends when a run's end frees enough space, and either trim then frees what the floor lacks as well.
 // The queue report names the hold meanwhile.
-// Once no run holds slots, a trim removes their least recently used items until they hold three quarters of the bound.
+// Once no run holds slots in the root, a trim removes their least recently used items.
+// It goes on until they hold three quarters of the bound.
 // It never removes a binary a live process runs, nor a prebuilt binary a run holds.
 // No other item takes a held binary's place, so the caches may then stay over that target.
 // A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
 // A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
 // So is a package version of the NuGet global packages folder, and a crate of the cargo directory source.
 // So is a held dependency: its marker, removed first, with the parts it lists.
+// A clean-up or live trim keeps a listed part that was used too lately for it to take.
 // A Python package version for one CPython is one.
-// Its last use is the latest grant that named the package, which touches the marker.
-// A hub's tree store is one item too, removed whole, and its last use is when it last took a tree.
+// The last use of any dependency is the latest grant that named it, which touches what the cache holds of it.
+// A Go module's download files and its extracted directory are both touched.
+// A hub's tree store is one item too, removed whole, and its last use is the hub's latest grant in that root.
 // So is a kept build, whose last use is when it was kept or last laid out.
-// A trim runs only while no run holds slots, so it never removes a kept build a run lays out.
-// Bound: an extracted module or package counts as used when it was extracted.
-// Neither Go nor NuGet marks a later use.
-// A crate's last use is the latest grant that named it, which touches its directory.
+// A kept build removed while a run lays it out makes that run build again.
+// No item goes while a grant looks up and marks what it holds, so what a grant reports held is there.
 // After the trim a root whose free space is still under its floor answers busy; any other is granted.
 // A grant names the dependencies of the request that the dependency cache of each one's language lacks:
 // the request's language, or the language a dependency names of its own.
@@ -347,6 +394,8 @@
 // Each run carries the sending machine, its hub, the tier and the slot numbers.
 // It also carries the start and the sender's expected duration.
 // The record names the serial of the release the server runs, the releases it refused and whether it takes an update.
+// It also says whether the disk root holds files of a peer.
+// The server weighs that anew after each look at its roots, and writes the record when the answer changed.
 // The record lies in a directory of its own, outside the install directory and the RAM root, and every runner masks it.
 // The peer setup script that `lym peer start` writes makes that directory on a farm-user machine.
 // The operator's user reads the record there.
@@ -359,7 +408,7 @@
 // The farm runs each language whose facts its process was handed through UseLanguages, ahead of any mode.
 // The facts name the form of the toolchain's versions, its program's path in a distribution and the run settings.
 // It also names the added Go flags, whether a run prebuilds, the system packages, a toolchain kind and a dependency kind.
-// The toolchain kind owns its caches in the RAM root and the settings it derives at run time.
+// The toolchain kind owns its caches among a peer's and the settings it derives at run time.
 // .NET's DOTNET_ROOT is one, resolved from the program the run uses.
 // The toolchain kind also names the crash reports its runtime writes in a run's temp directory, if any.
 // Once a run's commands end, the runner copies such reports into the run's output and names them in the result.

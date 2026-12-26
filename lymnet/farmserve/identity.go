@@ -111,8 +111,8 @@ func (ids SubordinateIDs) identityAt(n int) (runIdentity, bool) {
 	return runIdentity{uid: ids.UIDs[0].First + n, gid: ids.GIDs[0].First + n}, true
 }
 
-// identityOfPeer returns the identity of the peer whose caches lie at dir, beside every other peer's.
-// The owner of that directory is the only record of it, so a peer keeps its id for as long as its caches stand.
+// identityOfPeer returns the identity of the peer whose id the directory dir records, beside every other peer's.
+// The owner of that directory is the only record of it, so a peer keeps its id for as long as the directory stands.
 // A peer with no directory yet gets the first identity no other peer's directory belongs to.
 func (ids SubordinateIDs) identityOfPeer(dir string) (runIdentity, error) {
 	if uid, err := ownerOf(dir); err == nil {
@@ -120,13 +120,13 @@ func (ids SubordinateIDs) identityOfPeer(dir string) (runIdentity, error) {
 			return id, nil
 		}
 		return runIdentity{}, fmt.Errorf("farmserve: %s belongs to user %d, outside the operator's subordinate range; "+
-			"way forward: remove that directory as root, which holds caches alone", dir, uid)
+			"way forward: remove that directory as root, which only records the peer's id", dir, uid)
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return runIdentity{}, fmt.Errorf("farmserve: read the owner of a peer's caches: %w", err)
+		return runIdentity{}, fmt.Errorf("farmserve: read the owner of a peer's identity: %w", err)
 	}
 	names, err := dirNames(filepath.Dir(dir))
 	if err != nil {
-		return runIdentity{}, fmt.Errorf("farmserve: list the peers' caches: %w", err)
+		return runIdentity{}, fmt.Errorf("farmserve: list the peers' identities: %w", err)
 	}
 	taken := map[int]bool{}
 	for _, name := range names {

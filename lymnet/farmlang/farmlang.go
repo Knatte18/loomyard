@@ -95,7 +95,7 @@ const (
 
 // Settings returns the run settings for one run, with their placeholders filled in.
 // home and temp are the run's own directories,
-// and root is the farm's RAM root.
+// and root is the directory of the caches the run sees.
 // toolchain is the toolchain program the run uses.
 func (f Facts) Settings(home, temp, root, toolchain string) []string {
 	filler := strings.NewReplacer(homePlaceholder, home, tempPlaceholder, temp, rootPlaceholder, root, toolchainPlaceholder, toolchain)

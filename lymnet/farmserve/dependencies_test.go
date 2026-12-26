@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
@@ -69,6 +70,8 @@ func TestReceiveDependencies(t *testing.T) {
 		// zero means no check.
 		wantModeOf string
 		wantMode   os.FileMode
+		// wantUsed is a file, by slash path below the cache, that prepare dates long ago and the install marks used.
+		wantUsed string
 	}{
 		{name: "AGoModuleFileIsInstalled", language: farmwire.LanguageGo, files: map[string]string{modFile: "module m"},
 			wantFiles: map[string]string{modCached: "module m"}},
@@ -79,11 +82,12 @@ func TestReceiveDependencies(t *testing.T) {
 				return ""
 			}},
 		{name: "AFileTheCacheHoldsIsKept", language: farmwire.LanguageGo, files: map[string]string{modFile: "new"},
-			wantFiles: map[string]string{modCached: "old"},
+			wantFiles: map[string]string{modCached: "old"}, wantUsed: modCached,
 			prepare: func(t *testing.T, cache string) string {
 				path := filepath.Join(cache, filepath.FromSlash(modCached))
 				mustDo(t, os.MkdirAll(filepath.Dir(path), 0o755))
 				mustDo(t, os.WriteFile(path, []byte("old"), 0o644))
+				mustDo(t, os.Chtimes(path, time.Unix(60, 0), time.Unix(60, 0)))
 				return ""
 			}},
 		{name: "AnEntryThatIsNoGoDependencyFileIsRefused", language: farmwire.LanguageGo,
@@ -153,6 +157,12 @@ func TestReceiveDependencies(t *testing.T) {
 				info, statErr := os.Stat(filepath.Join(cache, filepath.FromSlash(tt.wantModeOf)))
 				if statErr != nil || info.Mode().Perm() != tt.wantMode {
 					t.Errorf("mode of %s = %v, %v; want %o", tt.wantModeOf, info, statErr, tt.wantMode)
+				}
+			}
+			if tt.wantUsed != "" {
+				info, statErr := os.Stat(filepath.Join(cache, filepath.FromSlash(tt.wantUsed)))
+				if statErr != nil || !info.ModTime().After(time.Unix(60, 0)) {
+					t.Errorf("Stat(%s) = %v, %v; want its modification time advanced", tt.wantUsed, info, statErr)
 				}
 			}
 			if untouched != "" {

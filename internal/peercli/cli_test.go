@@ -426,6 +426,23 @@ func TestPeerVerbs(t *testing.T) {
 			t.Errorf("slots --yes with no terminal exit = %d, output %q, %d new questions; want 0, no question and 3 slots",
 				code, out, len(neve.asked)-asked)
 		}
+
+		// Each change of disk-root keeps what the earlier ones set.
+		bounded := peerengine.DiskRootSettings{SetBoundMB: 50000}
+		off := peerengine.DiskRootSettings{Off: true, SetBoundMB: 50000}
+		for _, step := range []struct {
+			change   string
+			want     peerengine.DiskRootSettings
+			wantCode int
+		}{{"50000", bounded, 0}, {"off", off, 0}, {"0", off, 1}, {"on", bounded, 0}, {"auto", peerengine.DiskRootSettings{}, 0}} {
+			code, out := neve.run(t, "disk-root", step.change)
+			if got := neve.record(t).DiskRoot; got != step.want || (code != 0) != (step.wantCode != 0) {
+				t.Errorf("disk-root %s exit = %d, output %q, settings %+v; want exit %d and %+v", step.change, code, out, got, step.wantCode, step.want)
+			}
+		}
+		if code, out := neve.run(t, "disk-root", "empty"); code != 0 || neve.record(t).DiskRoot.EmptyBefore.IsZero() {
+			t.Errorf("disk-root empty exit = %d, output %q; want 0 and the request recorded", code, out)
+		}
 	})
 
 	t.Run("gaming sets what the host looks for, lowers the pool while a listed program runs and gives it back", func(t *testing.T) {
@@ -588,7 +605,7 @@ func TestPeerVerbs(t *testing.T) {
 		checkKeys("a leave", foreignKeyLine)
 	})
 
-	t.Run("a join that drops the farm role says the farm server stops, turns serving off and disables its unit", func(t *testing.T) {
+	t.Run("a join that drops the farm role says the farm server stops, turns serving off and disables its unit with no stop", func(t *testing.T) {
 		t.Parallel()
 		neve := newHarness(t, "neve", false)
 		neve.joinAs(t, peerengine.JoinRequest{OwnUser: true})
@@ -599,8 +616,9 @@ func TestPeerVerbs(t *testing.T) {
 		if code != 0 || len(neve.asked) != 1 || !strings.Contains(neve.asked[0], "farm server stops") {
 			t.Fatalf("join = exit %d, error %q, questions %q; want 0 and one question naming the stop", code, got.Error, neve.asked)
 		}
-		if held := neve.callsHolding("--user disable --now", netdirs.OwnFarmServerUnitName); len(held) != 1 {
-			t.Errorf("disable calls = %q; want one", held)
+		held := neve.callsHolding("--user disable", netdirs.OwnFarmServerUnitName)
+		if len(held) != 1 || strings.Contains(held[0], "--now") {
+			t.Errorf("disable calls = %q; want one with no --now", held)
 		}
 		policy, err := peerengine.ReadRecordPolicy(neve.dirs.RecordPath())
 		if err != nil {

@@ -141,6 +141,11 @@
 // The farm machine installs them in its distribution.
 // The root step is the peer setup script that `lym peer start` writes and prints there.
 // A farm that lacks one serves without it.
+// `gate.farm.storage` is a guard key, `disk` or `ram`, and `disk` in the template.
+// It is where every farm keeps the hub's caches, tree stores, kept builds and run files.
+// Each lease request carries it.
+// Under `ram` nothing of the hub reaches a farm's disk.
+// Under `disk` a farm whose machine allows no disk keeps the hub in RAM.
 // `gate.farm.tier_parallel` maps a farm machine's name, as its Hello names it, to that farm's parallel per tier:
 // `gate.farm.tier_parallel.<farm machine>.<tier>`, a count of at least 1.
 // So one farm never takes another farm's counts.

@@ -15,6 +15,9 @@
 // SetKeptOff keeps a row off or lets it run again,
 // and the policy carries the same rows.
 // It also holds the size the operator set for the farm's RAM root, which SetRAMRoot sets or drops.
+// It also holds what the farm may keep on disk, which SetDiskRoot changes and the policy carries:
+// whether it may at all, the bound, and when the operator last asked for the disk root to be emptied.
+// DiskRootSettings.BoundMB gives the bound, DefaultDiskRootBoundMB or half the disk's free space while none is set.
 //
 // It also holds what gaming mode means on this machine, which SetGaming changes.
 // That is the programs that turn it on, the CPUs the farm then prefers and the run slots it then offers.

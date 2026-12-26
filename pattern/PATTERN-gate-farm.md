@@ -6,7 +6,8 @@ Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`,
 carried by the two peer services inside Tailscale or SSH;
 each machine enforces its own role;
 only the caller's tree, excludes, builds, toolchain, deps, settings travel;
-RAM, loopback only, no `/run`, no vsock, no root;
+files on disk or in RAM as the hub sets, a `ram` hub's never on disk;
+loopback only, no `/run`, no vsock, no root;
 forced-command logins; home masked; own-user: subuids. (test)
 
 How the farm does each is in the docs of `lymnet/farmserve`, `farmlisten`, `peerservice` and `peerengine`.
@@ -17,8 +18,10 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
 - `/run` masked: `TestFarmRunRoute` also holds the runner's default mount steps to it.
 - Vsock refused, and a run's caches and environment kept in the run: `TestRunnerMode`, in `tier1`.
 - Loopback only: `TestRunnerNamespacesAndMounts`.
-- No other run or peer: a runner sees of the RAM root its own run's directory and its peer's caches alone
+- No other run or peer: a runner sees of the farm's roots its own run's directory and its peer's caches alone
   (`TestRunnerNamespacesAndMounts`).
+- The RAM root and the disk root share no hub's file, so nothing of a `ram` hub, compiled code included, reaches the disk:
+  `TestAHubsFilesLieInTheRootOfItsStorageAlone`.
 - The status record names every peer's runs, so every runner masks its directory:
   `TestServerLogsToItsRAMRoot` under a farm user, `TestOwnUserServerConfinesAPeersRun` in own-user mode.
 - Own-user mode runs no peer's command as the operator's user:
@@ -27,7 +30,7 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
   A machine that cannot start a runner so serves no peer (`TestOwnUserModeRefusesAMachineThatLacksItsNeeds`).
 - In own-user mode the server reads, fills and trims a peer's caches through `runIdentity.act` alone,
   since the peer's runs write them and could plant a link; held by review alone.
-  These caches lie on disk, under the install directory, while every run's own files stay in RAM.
+  They lie in the same root as the peer's runs.
 - Never root: root in the farm's WSL distribution reaches the Windows host's files,
   so the server runs as the farm user or the operator's own,
   and a start probe in `lymnet/farmserve` refuses root, which that package's tests hold.

@@ -13,9 +13,11 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/netlog"
 )
 
 // stagedDependenciesName is the directory, under a run's temporary directory, for unpacking the run's dependency stream.
@@ -115,9 +117,14 @@ func makeCacheDirs(root *os.Root, dir string) error {
 // Every user may read the copy.
 // Every user may also execute it when the staged file is executable by its owner.
 // A run that reads name never sees a part of the file.
-// A file name already holds is kept.
+// A file name already holds is kept, and counts as used now.
 func installFile(root *os.Root, staged, name string) error {
 	if _, err := root.Lstat(name); err == nil {
+		// The run that sent the file is about to use the one held.
+		now := time.Now()
+		if err := root.Chtimes(name, now, now); err != nil {
+			netlog.Warn("farmserve: a held dependency file's last use was not recorded", "file", name, "err", err)
+		}
 		return nil
 	}
 	source, err := os.Open(staged)

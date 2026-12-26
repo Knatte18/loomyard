@@ -39,7 +39,7 @@ type MountSteps struct {
 	// A program that accepts only a file of root or its own user refuses such a file but accepts its copy.
 	// ssh is one, for each file its config includes.
 	OwnedCopies []string
-	// View is what the runner sees of the RAM root;
+	// View is what the runner sees of the farm's roots;
 	// the zero View leaves the root as the server sees it.
 	View RunView
 }

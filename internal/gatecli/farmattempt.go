@@ -399,6 +399,18 @@ func farmThreads(answer farmwire.LeaseAnswer, threads int) int {
 	return cmp.Or(answer.CPUs.Allowed, threads)
 }
 
+// farmStorageNote returns the words that say a farm keeps the files of a hub that wants disk in its RAM, and why.
+// It is empty when the lease of answer gives the hub the storage it wants.
+func farmStorageNote(wanted farmwire.Storage, answer farmwire.LeaseAnswer) string {
+	if wanted != farmwire.StorageDisk || answer.Storage == farmwire.StorageDisk {
+		return ""
+	}
+	if answer.Storage == "" {
+		return fmt.Sprintf("runs in the RAM of %s, whose farm server is of an earlier build that keeps no files on disk", answer.Machine)
+	}
+	return fmt.Sprintf("runs in the RAM of %s, whose farm keeps no files on disk now", answer.Machine)
+}
+
 // farmTierRun returns run with the tier settings a farm runs it under, so the farm's size, not this machine's, bounds it.
 // machine names the farm machine the run goes to, and threads is that machine's thread count.
 // The farm's count is the fixed throttle count while throttled says the farm machine is throttled.

@@ -30,13 +30,11 @@ type servedHub struct {
 	updates *updater
 	// links is told of each connection served, which every hub shares.
 	links *peerLinks
-	// root holds the run directories; nil when the server has none,
-	// and then sched grants nothing.
-	root *ramRoot
-	// trees is the hub's store of tree objects in root; nil when root is.
-	trees *treeStore
-	// builds is the hub's kept builds in root; nil when root is.
-	builds *buildStore
+	// ram and disk are what the server keeps of the hub in each of its roots.
+	// ram is nil when the server has no RAM root, and then sched grants nothing.
+	// disk is nil when it has no disk root, and so is diskRoot, the root disk lies in.
+	ram, disk *hubStores
+	diskRoot  *diskRoot
 
 	// serving is held while a connection is served, and guards connections and proofWarned.
 	serving sync.Mutex
@@ -58,8 +56,47 @@ type servedHub struct {
 	named []string
 }
 
+// hubStores is what a server keeps of one hub in one of its roots.
+type hubStores struct {
+	root *storageRoot
+	// trees is the hub's store of tree objects, and builds its kept builds.
+	trees  *treeStore
+	builds *buildStore
+}
+
+// newHubStores returns what root keeps of pairing's hub.
+func newHubStores(root *storageRoot, pairing farmwire.Pairing) *hubStores {
+	peer := root.peerAt(pairing.Peer)
+	return &hubStores{root: root, trees: newTreeStore(peer.dir, pairing.Hub), builds: newBuildStore(peer.dir, pairing.Hub)}
+}
+
+// joinLease counts a newly granted lease among the tree store's users and marks the store used.
+// It returns the trees the store holds whole.
+func (s *hubStores) joinLease() []string {
+	s.root.uses.Lock()
+	defer s.root.uses.Unlock()
+	return s.trees.joinLease()
+}
+
+// storageFor returns where the files of a request that wants wanted lie:
+// on disk when it wants that and the machine allows it now, and in RAM otherwise.
+func (h *servedHub) storageFor(wanted farmwire.Storage) farmwire.Storage {
+	if wanted == farmwire.StorageDisk && h.diskRoot != nil && !h.diskRoot.settings().Off {
+		return farmwire.StorageDisk
+	}
+	return farmwire.StorageRAM
+}
+
+// storesIn returns what the server keeps of the hub in the root of storage.
+func (h *servedHub) storesIn(storage farmwire.Storage) *hubStores {
+	if storage == farmwire.StorageDisk {
+		return h.disk
+	}
+	return h.ram
+}
+
 // hubOf returns what the server keeps of pairing's hub, made at the hub's first connection.
-// It shares the server's slots, RAM root, provisioning, updates and record of connected peers with every other hub.
+// It shares the server's slots, roots, provisioning, updates and record of connected peers with every other hub.
 func (s *server) hubOf(pairing farmwire.Pairing) *servedHub {
 	key := pairingKey(pairing)
 	s.mu.Lock()
@@ -69,12 +106,13 @@ func (s *server) hubOf(pairing farmwire.Pairing) *servedHub {
 	}
 	h := &servedHub{
 		opts: s.opts, hub: pairing.Hub, key: key, pairing: pairing,
-		sched: s.sched, root: s.root, machine: s.machine, updates: s.updates, links: s.links,
+		sched: s.sched, machine: s.machine, updates: s.updates, links: s.links,
 	}
-	if s.root != nil {
-		peer := s.root.peerAt(pairing.Peer)
-		h.trees = newTreeStore(peer.dir, pairing.Hub)
-		h.builds = newBuildStore(peer.dir, pairing.Hub)
+	if s.roots.ram != nil {
+		h.ram = newHubStores(s.roots.ram, pairing)
+	}
+	if s.roots.disk != nil {
+		h.disk, h.diskRoot = newHubStores(s.roots.disk.storageRoot, pairing), s.roots.disk
 	}
 	s.hubs[key] = h
 	return h

@@ -148,8 +148,10 @@ type farmRig struct {
 	prime, lym, farm string
 	// testRoot is the farm server's test root, and ramRoot its in-memory root below it.
 	testRoot, ramRoot string
-	paths             farmlisten.Paths
-	machine           string
+	// diskPeers is the directory of the server's disk root that holds the files of its peers' hubs on disk.
+	diskPeers string
+	paths     farmlisten.Paths
+	machine   string
 	// server is the farm server last connected to the rig's listener, and stopCarrying ends its farm connections.
 	server       *exec.Cmd
 	stopCarrying func()
@@ -199,6 +201,7 @@ func newFarmRig(t *testing.T) *farmRig {
 	rig := &farmRig{
 		hub: h, prime: h.PrimeWorktree(), lym: farm, farm: farm, testRoot: testRoot,
 		ramRoot: filepath.Join(testRoot, "ram"), paths: farmPaths(h.Location), machine: machine, stateHome: t.TempDir(),
+		diskPeers: filepath.Join(filepath.Dir(farm), lymdirs.FarmDiskRootDirName, lymdirs.FarmPeersDirName),
 	}
 	if len(rig.paths.Socket) > farmSocketLimit {
 		t.Fatalf("the listener socket path %s passes the limit of %d bytes", rig.paths.Socket, farmSocketLimit)
@@ -1559,14 +1562,8 @@ func TestSeesTheWorktree(t *testing.T) {
 	if records := r.records(t); records[len(records)-1].Host != r.machine || records[len(records)-1].Passed != 1 {
 		t.Errorf("last record = %+v; want a run on %s with its test passed; the gate call printed:\n%s", records[len(records)-1], r.machine, out)
 	}
-	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
-	serverRoot := filepath.Join("/proc", strconv.Itoa(r.server.Process.Pid), "root")
-	if _, err := os.Stat(filepath.Join(serverRoot, r.ramRoot)); err != nil {
-		t.Fatalf("stat of the farm's RAM root: %v", err)
-	}
 	// A tree listed as held shows the run took the base-tree path, which a whole-tree fallback never lists.
-	peers := filepath.Join(serverRoot, r.ramRoot, lymdirs.FarmPeersDirName)
-	held, err := filepath.Glob(filepath.Join(peers, "*", lymdirs.FarmTreeStoreDirName, "*", lymdirs.FarmTreeListName))
+	held, err := filepath.Glob(filepath.Join(r.diskPeers, "*", lymdirs.FarmTreeStoreDirName, "*", lymdirs.FarmTreeListName))
 	if err != nil || len(held) != 1 {
 		t.Errorf("the farm's tree store lists = %q, %v; want one hub's list of held trees", held, err)
 	}
@@ -1574,7 +1571,7 @@ func TestSeesTheWorktree(t *testing.T) {
 	// The server keeps that directory under the same name in its peer's.
 	run := filepath.Base(filepath.Dir(filepath.Dir(string(awaitFile(t, marker)))))
 	eventually(t, "the run directory is gone", func() bool {
-		left, err := filepath.Glob(filepath.Join(peers, "*", run))
+		left, err := filepath.Glob(filepath.Join(r.diskPeers, "*", run))
 		return err == nil && len(left) == 0
 	})
 }

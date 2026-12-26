@@ -107,7 +107,7 @@ func TestTrimLeavesTheCachesBehindSharedCacheLinks(t *testing.T) {
 	logFile := filepath.Join(rootDir, netdirs.FarmLogName)
 	// The bound is 1 MB, so the log alone holds more than the 768 KB target and the trim reaches it.
 	writeAged(t, logFile, 800<<10, at(2))
-	root := &ramRoot{dir: rootDir, boundMB: 1, sharedCaches: shared}
+	root := &storageRoot{dir: rootDir, boundMB: 1, sharedCaches: shared}
 	peer, err := root.peer("neve")
 	mustDo(t, err)
 

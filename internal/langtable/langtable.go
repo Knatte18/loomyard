@@ -107,7 +107,7 @@ type ToolchainKind int
 // The toolchain kinds a farm block may name.
 // A farm block always names one, so no kind stands for none.
 const (
-	// ToolchainGoEnv is the Go toolchain `go env` describes, with its build cache in the farm's RAM root.
+	// ToolchainGoEnv is the Go toolchain `go env` describes, with its build cache among the farm's caches of a peer.
 	ToolchainGoEnv ToolchainKind = iota
 	// ToolchainDotnetSDK is a .NET SDK, of which a distribution sent to a farm keeps the one SDK the hub uses.
 	ToolchainDotnetSDK

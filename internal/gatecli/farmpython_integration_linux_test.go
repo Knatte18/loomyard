@@ -17,7 +17,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -291,12 +290,11 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	if _, err := os.Stat(filepath.Dir(filepath.Dir(retiredWheel))); !os.IsNotExist(err) {
 		t.Errorf("stat of the retired fetch root after the farm run = %v; want it removed", err)
 	}
-	// The sent wheels must stay in the hub's uv-lock wheels directory and in the farm's copy under its RAM root.
+	// The sent wheels must stay in the hub's uv-lock wheels directory and in the farm's copy under its disk root.
 	// uv-lock's settings name that directory as uv's find-links directory.
-	// That RAM root is a mount in the server's root, so the test reads it through the server process.
 	for _, wheels := range []string{
 		filepath.Join(fetchRoot, "uv-lock", "wheels"),
-		filepath.Join("/proc", strconv.Itoa(rig.server.Process.Pid), "root", rig.ramRoot, "peers", "*", "deps", "uv-lock", "wheels"),
+		filepath.Join(rig.diskPeers, "*", "deps", "uv-lock", "wheels"),
 	} {
 		if held, err := filepath.Glob(filepath.Join(wheels, "*.whl")); err != nil || len(held) == 0 {
 			t.Errorf("wheels in %s after the farm run = %q, %v; want the sent packages' wheels", wheels, held, err)

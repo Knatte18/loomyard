@@ -342,6 +342,9 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // Their budget is left unconfirmed instead.
 func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int, throttled bool, after *farmRerun) runEnd {
 	threads = farmThreads(lease.Answer(), threads)
+	if note := farmStorageNote(e.cfg.Farm.Storage, lease.Answer()); note != "" {
+		printLine(e.request.stderr, fmt.Sprintf("gate test: %s %s", runLabel(run), note))
+	}
 	beside := e.besideFarm(run, lease.Answer().Machine)
 	// The lease's release is deferred after this, so it never waits for the local run's end.
 	defer beside.stop()

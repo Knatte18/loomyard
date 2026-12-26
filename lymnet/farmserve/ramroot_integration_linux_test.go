@@ -1,5 +1,6 @@
 // ramroot_integration_linux_test.go covers the RAM root of an installed farm server:
 // a restart over it in a namespace of its own, the log in it, the status record, and the trim of its caches.
+// It also covers that the RAM root and the disk root share no hub's file.
 
 package farmserve
 
@@ -280,6 +281,104 @@ func TestServerTrimsItsCachesBeforeAGrantOverTheirBound(t *testing.T) {
 	if _, err := os.Stat(blob); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("stat of the build cache's blob after the grant = %v; want it trimmed", err)
 	}
+}
+
+// filesNamed returns the regular files below root whose name is name, or every one for an empty name.
+func filesNamed(t *testing.T, root, name string) []string {
+	t.Helper()
+	var found []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		// The server removes files while the test reads them.
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err == nil && entry.Type().IsRegular() && (name == "" || entry.Name() == name) {
+			found = append(found, path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("list the files of %s: %v", root, err)
+	}
+	return found
+}
+
+func TestAHubsFilesLieInTheRootOfItsStorageAlone(t *testing.T) {
+	tiercheck.Require(t, 1)
+	t.Parallel()
+	server := farmstart.Install(t)
+	farm := farmkit.ConnectFarm(t, server, 1,
+		func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
+			return farmstart.StartFarm(tb, argv, stderr)
+		}, serverAt)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	disk := filepath.Join(filepath.Dir(server), netdirs.FarmDiskRootDirName, netdirs.FarmPeersDirName)
+	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
+	ram := filepath.Join("/proc", strconv.Itoa(farm.Server.Process.Pid), "root", farm.TestRoot, "ram", netdirs.FarmPeersDirName)
+	marks := t.TempDir()
+
+	// runOn runs a build under storage that leaves a file named after it in the tree, the build cache and the temp directory.
+	// It calls during while the run is under way.
+	runOn := func(storage farmwire.Storage, during func()) {
+		t.Helper()
+		lease, err := farmlisten.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1", Storage: storage})
+		if err != nil {
+			t.Fatalf("RequestFarmLease(%s) error = %v", storage, err)
+		}
+		t.Cleanup(func() { _ = lease.Release() })
+		if got := lease.Answer().Storage; got != storage {
+			t.Errorf("lease answer names the storage %q; want %q", got, storage)
+		}
+		name := string(storage)
+		started, release := filepath.Join(marks, name+"-started"), filepath.Join(marks, name+"-release")
+		build := `mkdir -p "$GOCACHE" && echo code | tee "$GOCACHE/` + name + `" "$TMPDIR/` + name + `" > ` + name
+		wait := `echo up > '` + started + `'; while [ ! -e '` + release + `' ]; do sleep 0.1; done`
+		tree := lease.Answer().Tree
+		request := farmwire.RunRequest{
+			Tier: "tier1", Commands: []farmwire.TierCommand{{Line: build, Dir: tree}, {Line: wait, Dir: tree}}, BuildKey: name,
+			PipeWaitDelay: 100 * time.Millisecond, TimeoutSeconds: 60, GraceSeconds: 60,
+		}
+		ran := make(chan error, 1)
+		go func() {
+			result, ok, err := lease.Run(ctx, request, func(io.Writer) error { return nil }, io.Discard)
+			if err == nil && (!ok || result.ExitCode != 0) {
+				err = errors.New("the run gave no passing result")
+			}
+			ran <- err
+		}()
+		awaitPath(t, started)
+		during()
+		mustDo(t, os.WriteFile(release, nil, 0o644))
+		if err := <-ran; err != nil {
+			t.Fatalf("run on %s: %v", storage, err)
+		}
+		mustDo(t, lease.Release())
+	}
+	requireNone := func(root string, name string) {
+		t.Helper()
+		if found := filesNamed(t, root, name); len(found) != 0 {
+			t.Errorf("files in the other root = %q; want none", found)
+		}
+	}
+	// The build cache and the kept build stay once the run's directory is gone.
+	requireKept := func(root string, storage farmwire.Storage) {
+		t.Helper()
+		for _, below := range []string{netdirs.FarmGoCacheDirName, netdirs.FarmBuildStoreDirName} {
+			if found := filesNamed(t, filepath.Join(root, farmkit.Peer, below), string(storage)); len(found) != 1 {
+				t.Errorf("files of the %s run below %s = %q; want one", storage, below, found)
+			}
+		}
+	}
+
+	runOn(farmwire.StorageRAM, func() { requireNone(disk, "") })
+	requireNone(disk, "")
+	requireKept(ram, farmwire.StorageRAM)
+
+	runOn(farmwire.StorageDisk, func() { requireNone(ram, string(farmwire.StorageDisk)) })
+	requireNone(ram, string(farmwire.StorageDisk))
+	requireNone(disk, string(farmwire.StorageRAM))
+	requireKept(disk, farmwire.StorageDisk)
 }
 
 func TestServerAnswersBusyWhenATrimLeavesItShortOfFreeSpace(t *testing.T) {

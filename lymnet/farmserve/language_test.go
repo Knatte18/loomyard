@@ -128,42 +128,60 @@ func TestMissingDependencies(t *testing.T) {
 	}
 }
 
-func TestMarkHeldDependenciesUsed(t *testing.T) {
+func TestMarkDependenciesUsedMarksWhatTheCacheHoldsOfEach(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 	otherDigest := strings.Repeat("a", 128)
+	const goModules, nugetPackages = netdirs.FarmGoModCacheDirName, netdirs.FarmNuGetPackagesDirName
+	const wheel = "cffi-2.0.0-py3-none-any.whl"
 	tests := []struct {
 		name     string
 		language farmwire.Language
-		// heldFile and missingFile are the marker files, by slash path below the RAM root, of held and missing.
-		heldFile, missingFile string
-		held, missing         farmwire.Dependency
+		// files are files, by slash path below the RAM root, that the cache holds of wanted.
+		// The mark of a use lies on the file or on its directory.
+		files []string
+		// listing is the content of the first of files.
+		listing string
+		wanted  []farmwire.Dependency
 	}{
-		{"APythonPackagesMarker", "python", uvLockDir + "/held/cffi/2.0.0/cp312", uvLockDir + "/held/six/1.0.0/cp312",
-			farmwire.Dependency{Name: "cffi", Version: "2.0.0/cp312"}, farmwire.Dependency{Name: "six", Version: "1.0.0/cp312"}},
-		{"AnNPMTarball", "typescript", tarballFile, npmLockDir + "/_cacache/content-v2/sha512/aa/aa/" + otherDigest[4:],
-			farmwire.Dependency{Name: "lodash", Version: "4.17.21/" + tarballDigest},
-			farmwire.Dependency{Name: "six", Version: "1.0.0/" + otherDigest}},
+		{"APythonPackagesMarkerAndTheWheelItLists", "python",
+			[]string{uvLockDir + "/held/cffi/2.0.0/cp312", uvLockDir + "/wheels/" + wheel}, wheel + "\n",
+			[]farmwire.Dependency{{Name: "cffi", Version: "2.0.0/cp312"}, {Name: "six", Version: "1.0.0/cp312"}}},
+		{"AnNPMTarball", "typescript",
+			[]string{tarballFile, npmLockDir + "/_cacache/content-v2/sha512/aa/aa/" + otherDigest[4:]}, "x",
+			[]farmwire.Dependency{{Name: "lodash", Version: "4.17.21/" + tarballDigest}, {Name: "six", Version: "1.0.0/" + otherDigest}}},
+		{"AGoModulesDownload", "go", []string{goModules + "/cache/download/example.com/m/@v/v1.0.0.info"}, "x",
+			[]farmwire.Dependency{{Name: "example.com/m", Version: "v1.0.0"}}},
+		{"AGoModuleWhoseNameOpensABracket", "go", []string{goModules + "/cache/download/example.com/[/@v/v1.0.0.info"}, "x",
+			[]farmwire.Dependency{{Name: "example.com/[", Version: "v1.0.0"}}},
+		{"AnExtractedGoModule", "go", []string{goModules + "/example.com/m@v1.0.0/m.go"}, "x",
+			[]farmwire.Dependency{{Name: "example.com/m", Version: "v1.0.0"}}},
+		{"ANuGetPackage", "dotnet", []string{nugetPackages + "/xunit/2.0.0/.nupkg.metadata"}, "x",
+			[]farmwire.Dependency{{Name: "xunit", Version: "2.0.0"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			old := time.Unix(60, 0)
 			root := t.TempDir()
-			for _, name := range []string{tt.heldFile, tt.missingFile} {
+			for i, name := range tt.files {
 				path := filepath.Join(root, filepath.FromSlash(name))
+				content := "x"
+				if i == 0 {
+					content = tt.listing
+				}
 				mustDo(t, os.MkdirAll(filepath.Dir(path), 0o755))
-				mustDo(t, os.WriteFile(path, []byte("x"), 0o644))
+				mustDo(t, os.WriteFile(path, []byte(content), 0o644))
 				mustDo(t, os.Chtimes(path, old, old))
+				mustDo(t, os.Chtimes(filepath.Dir(path), old, old))
 			}
 
-			markHeldDependenciesUsed(tt.language, root, []farmwire.Dependency{tt.held, tt.missing}, []farmwire.Dependency{tt.missing})
+			markDependenciesUsed(tt.language, root, tt.wanted)
 
-			for name, wantUsed := range map[string]bool{tt.heldFile: true, tt.missingFile: false} {
-				info, err := os.Stat(filepath.Join(root, filepath.FromSlash(name)))
-				mustDo(t, err)
-				if used := info.ModTime().After(old); used != wantUsed {
-					t.Errorf("modification time of %s advanced = %v; want %v", name, used, wantUsed)
+			for _, name := range tt.files {
+				path := filepath.Join(root, filepath.FromSlash(name))
+				if !usedSince(path, old.Add(1)) && !usedSince(filepath.Dir(path), old.Add(1)) {
+					t.Errorf("modification time of %s did not advance", name)
 				}
 			}
 		})

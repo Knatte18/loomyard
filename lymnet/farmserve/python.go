@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/netdirs"
@@ -121,19 +120,26 @@ func (d uvLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 }
 
 // markUsed implements usageMarker: it sets the modification time of each marker among files to now.
-// It runs while a run holds slots, so no trim runs meanwhile.
+// It sets that of each wheel such a marker lists too.
 // A failure is only logged.
 func (uvLockDependencies) markUsed(cache string, files []string) {
 	layout := farmlang.LayoutOf(farmlang.DependenciesUVLock)
-	now := time.Now()
+	var paths []string
 	for _, file := range files {
 		if !layout.IsHeldMarker(file) {
 			continue
 		}
-		if err := os.Chtimes(filepath.Join(cache, filepath.FromSlash(file)), now, now); err != nil {
-			netlog.Warn("farmserve: a held Python package's last use was not recorded", "marker", file, "err", err)
+		marker := filepath.Join(cache, filepath.FromSlash(file))
+		item, err := heldWheelsItem(cache, cacheItem{path: marker})
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
 		}
+		if err != nil {
+			netlog.Warn("farmserve: the wheels of a held Python package were not read", "marker", file, "err", err)
+		}
+		paths = append(append(paths, marker), item.parts...)
 	}
+	markPathsUsed(paths)
 }
 
 // heldWheelsItem returns the held item of marker, a marker file below the wheel root dir.

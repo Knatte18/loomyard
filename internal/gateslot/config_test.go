@@ -89,7 +89,7 @@ var templateDefaults = Config{
 		"harden-burler-fix": {Tiers: []int{0}, Scope: "diff"},
 	},
 	Scoper: "none",
-	Farm:   FarmConfig{Packages: []string{"gcc", "git", "tmux", "jq"}},
+	Farm:   FarmConfig{Packages: []string{"gcc", "git", "tmux", "jq"}, Storage: "disk"},
 }
 
 // equateEmpty makes a nil and an empty map or slice equal:
@@ -480,6 +480,8 @@ func TestLoadConfig(t *testing.T) {
 		{"scoper python", baseKeys + "scoper: python\n", hubWith(func(c *Config) { c.Scoper = "python" }), ""},
 		{"farm enabled", baseKeys + "farm: {enabled: true}\n", hubWith(func(c *Config) { c.Farm.Enabled = true }), ""},
 		{"farm toolchains", baseKeys + "farm: {toolchains: [dotnet]}\n", hubWith(func(c *Config) { c.Farm.Toolchains = []string{"dotnet"} }), ""},
+		{"farm storage ram", baseKeys + "farm: {storage: ram}\n", hubWith(func(c *Config) { c.Farm.Storage = "ram" }), ""},
+		{"an unknown farm storage", baseKeys + "farm: {storage: tape}\n", Config{}, `config key "gate.farm.storage": "tape"; want disk or ram` + fixIt},
 		{"a farm toolchain listed twice", baseKeys + "farm: {toolchains: [dotnet, dotnet]}\n", Config{}, `config key "gate.farm.toolchains": "dotnet" is listed twice; want each language once` + fixIt},
 		{
 			"farm tier_parallel loads a count per farm machine, and one a --set writes as a string",

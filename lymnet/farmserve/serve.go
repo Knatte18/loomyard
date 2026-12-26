@@ -142,7 +142,7 @@ func BuildID(path string) (string, error) {
 
 // Run serves until ctx ends.
 // It takes the install directory's lock before anything else.
-// It mounts and empties the RAM root, and removes the pairings an earlier build stored.
+// It mounts the RAM root, removes what earlier runs left in both roots, and removes the pairings an earlier build stored.
 // It dials nothing: it takes one farm connection per hub on its unix socket.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
 // Their pool is the policy's, read again at every lease and resized live.
@@ -153,7 +153,8 @@ func BuildID(path string) (string, error) {
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
 // It keeps the status record of the runs for peers while it serves.
 // No run sees the install directory or the status directory,
-// and of the RAM root each sees its own run and its peer's caches alone.
+// and of the roots each sees its own run and its peer's caches alone.
+// It keeps the files of a hub on disk below the install directory while the policy allows disk, and cleans them up.
 // The directories of each peer the policy no longer names are removed before any hub is served.
 // When another server holds the lock and takes connections, Run returns ErrRunning.
 // It waits a bounded time for a holder that takes none, which is starting or ending.
@@ -266,11 +267,11 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 	removeUpdateLeftovers(opts.InstallDir)
 	removeStoredPairings(opts.InstallDir)
 	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
-	var root *ramRoot
-	if opts.RAMRoot != "" {
-		root = prepareRAMRoot(opts)
+	roots := prepareRoots(opts)
+	pruneRevokedPeers(opts, roots)
+	if roots.ram != nil && roots.ram.own != nil {
+		pruneIdentities(opts, roots)
 	}
-	pruneRevokedPeers(opts, root)
 	if err := records.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
 		return "", fmt.Errorf("farmserve: write the pid file: %w", err)
 	}
@@ -284,7 +285,7 @@ func serveHeld(ctx context.Context, opts Options) (string, error) {
 	if opts.Ready != nil {
 		opts.Ready()
 	}
-	return serveHubs(ctx, opts, root, listener), nil
+	return serveHubs(ctx, opts, roots, listener), nil
 }
 
 // reapReplacedImageChildren waits in the background on every child the replaced image left, so none stays a zombie.
@@ -298,15 +299,17 @@ func reapReplacedImageChildren() {
 	netlog.Info("farmserve: waiting on the children of the replaced image", "pids", pids)
 }
 
-// server is a running farm server: the hubs it serves, with the slots, the RAM root and the machine their runs share.
+// server is a running farm server: the hubs it serves, with the slots, the roots and the machine their runs share.
 type server struct {
 	opts    Options
 	sched   *scheduler
-	root    *ramRoot
+	roots   farmRoots
 	machine *machine
 	updates *updater
 	// links holds the peers a connection is served of.
 	links *peerLinks
+	// looked holds a signal once the roots were looked at since it was last received.
+	looked chan struct{}
 	// ctx ends the server, and stop ends ctx.
 	ctx  context.Context
 	stop context.CancelFunc
@@ -324,20 +327,20 @@ type server struct {
 // serveHubs serves the farm connections listener accepts, one per hub, and takes the updates of their callers.
 // It runs until ctx ends or an update is put in place, and closes listener.
 // It returns once every connection and the runs of each have ended, with the binary an update put in place, if any.
-func serveHubs(ctx context.Context, opts Options, root *ramRoot, listener net.Listener) string {
+func serveHubs(ctx context.Context, opts Options, roots farmRoots, listener net.Listener) string {
 	var gauge rootGauge = noRoot{dir: opts.RAMRoot}
-	if root != nil {
-		gauge = root
+	if roots.ram != nil {
+		gauge = roots.ram
 	}
 	serving, stop := context.WithCancel(ctx)
 	defer stop()
 	s := &server{
-		opts: opts, sched: newScheduler(readPolicy(opts).Pool(opts.Now()), gauge, opts.Now), root: root,
+		opts: opts, sched: newScheduler(readPolicy(opts).Pool(opts.Now()), gauge, opts.Now), roots: roots,
 		machine: &machine{
 			toolchains: opts.ToolchainParent, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines, ownUser: opts.OwnUser != nil,
 			floors: opts.Floors,
 		},
-		links: newPeerLinks(), ctx: serving, stop: stop, hubs: map[string]*servedHub{},
+		links: newPeerLinks(), looked: make(chan struct{}, 1), ctx: serving, stop: stop, hubs: map[string]*servedHub{},
 	}
 	s.updates = &updater{
 		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
@@ -353,6 +356,10 @@ func serveHubs(ctx context.Context, opts Options, root *ramRoot, listener net.Li
 		s.loops.Go(s.updates.followInstalled)
 	} else if opts.ReleaseShare != "" {
 		s.loops.Go(s.updates.followShared)
+	}
+	if roots.disk != nil {
+		s.sched.useDisk(roots.disk)
+		s.loops.Go(s.keepRoots)
 	}
 	changed, unwatch := s.sched.watch()
 	s.loops.Go(func() {
@@ -380,7 +387,7 @@ func (s *server) restartInto(binary string) {
 
 // prepareRAMRoot opens the RAM root opts names and removes what an earlier server left in it.
 // A root it cannot open is warned about and yields nil, so the server still serves, granting no run.
-func prepareRAMRoot(opts Options) *ramRoot {
+func prepareRAMRoot(opts Options) *storageRoot {
 	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize, opts.CacheBoundMB)
 	if err != nil {
 		forward := "run `lym peer start` in the farm machine's distribution, then run " + netdirs.WindowsSetupScriptName +
@@ -406,7 +413,7 @@ func prepareRAMRoot(opts Options) *ramRoot {
 
 // withLog opens root's log and returns root, so the server's lines go to a root only once the server keeps it.
 // A log that cannot be opened is warned about, and the server logs to its standard error.
-func withLog(root *ramRoot) *ramRoot {
+func withLog(root *storageRoot) *storageRoot {
 	// After the sweep, which would remove it.
 	if err := root.openLog(); err != nil {
 		netlog.Warn("farmserve: the server logs to its standard error", "err", err)

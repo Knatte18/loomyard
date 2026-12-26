@@ -1,4 +1,4 @@
-// freespace.go samples the free space of the RAM root while a run works in it.
+// freespace.go samples the free space of a root while a run works in it.
 
 package farmserve
 

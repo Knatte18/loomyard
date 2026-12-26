@@ -92,10 +92,15 @@ func (d nugetLockDependencies) settings(root string) []string {
 	return []string{"NUGET_PACKAGES=" + d.cache(root)}
 }
 
+// markUsed implements usageMarker: it marks a use of each package version among files.
+func (nugetLockDependencies) markUsed(cache string, files []string) {
+	markDependencyDirsUsed(cache, files)
+}
+
 // cacheItems returns the cache items under root: each package version of the global packages folder is one item.
 // It lies two levels down, under the package's id.
 // Any other file there is one item.
-// An item's last use is when its version directory was made, since NuGet marks no later use of it.
+// An item's last use is the modification time of its version directory, which each grant that names the package sets.
 func (d nugetLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 	dir := d.cache(root)
 	var items []cacheItem

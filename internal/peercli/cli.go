@@ -212,8 +212,9 @@ under its own user, or under the farm user when it has one. It records the SSH
 port it names to its peers: --ssh-port, else the recorded one, else 2222 in a WSL
 distribution and 22 elsewhere. It writes the root-step scripts, keeps lingering
 and the systemd user units, and starts the peer service and, in own-user mode on a
-machine that runs tier runs, the farm server; on a machine that runs none it stops
-and disables the farm server's unit. The peer service starts the farm user's
+machine that runs tier runs, the farm server; on a machine that runs none it
+disables the farm server's unit, and an own-user server then stops once its runs
+have ended and its disk root is empty. The peer service starts the farm user's
 server. A release whose farm server failed to start is tried once more. It prints
 each root step the machine still lacks with its command. A WSL distribution with neither a farm user nor a recorded
 mode records no mode, and names the Windows script as a missing root step while
@@ -264,13 +265,15 @@ Example:
 
 	ramRoot := &cobra.Command{
 		Use:         "ram-root [<size-mb>]",
-		Short:       "show or set the size of the RAM root this machine's farm server keeps its runs' files in",
+		Short:       "show or set the size of the RAM root of this machine's farm server",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `ram-root shows the size of the RAM root this machine's farm server keeps its
-runs' files in, with the memory, run slots and set size it follows. The size is
-the machine's memory less what the slots' test processes and the machine's own
-processes take, and never under the least size; the slots are this machine's
-pool of run slots, or two per 16 hardware threads while none is set.
+		Long: `ram-root shows the size of the RAM root of this machine's farm server, with the
+memory, run slots and set size it follows. The root holds the files of the hubs
+whose gate.farm.storage is ram, and of every hub while the machine allows no
+disk. The size is the machine's memory less what the slots' test processes and
+the machine's own processes take, and never under the least size; the slots are
+this machine's pool of run slots, or two per 16 hardware threads while none is
+set.
 A size in MB sets the size in place of that, and auto drops the set size. A
 running own-user farm server mounts its RAM root again at the new size before
 its next grant. On a farm-user machine in WSL the Windows script mounts it: the
@@ -304,6 +307,44 @@ Example:
 		},
 	}
 	peer.AddCommand(ramRoot)
+
+	diskRoot := &cobra.Command{
+		Use:         "disk-root [<change>]",
+		Short:       "show, set or empty what this machine's farm server keeps on disk",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `disk-root shows whether this machine's farm server may keep files on disk and
+the bound set for them. A hub whose gate.farm.storage is disk has its caches,
+stores and run files there, within the bound, and what no run has used for a
+day goes.
+
+off keeps every hub in RAM and empties the disk root once its runs end, and on
+allows disk again. A number of MB sets the bound, and auto drops it, so the
+default holds: 204800 MB, or half of the disk's free space where that is less.
+empty has the farm server empty the disk root, except what an active run holds.
+A running farm server takes each change at its next lease or within about a
+minute, with no restart.
+
+It refuses a bound under 1 MB. On a farm-user machine with no policy directory
+yet it changes the peer record alone and says so.
+
+Example:
+  lym peer disk-root
+  lym peer disk-root 102400
+  lym peer disk-root empty`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			change := ""
+			if len(args) == 1 {
+				change = args[0]
+			}
+			clihelp.SetExit(cmd.Context(), runDiskRoot(cmd.OutOrStdout(), d, change))
+			return nil
+		},
+	}
+	peer.AddCommand(diskRoot)
 
 	gaming := &cobra.Command{
 		Use:         "gaming",

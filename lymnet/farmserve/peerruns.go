@@ -49,6 +49,9 @@ type PeerRuns struct {
 	Refused []farmwire.ReleaseRefusal `json:"refused_releases,omitempty"`
 	// Updating says the server takes an update.
 	Updating bool `json:"updating,omitempty"`
+	// HoldsDisk says the server's disk root holds files of a peer;
+	// false in the record of an earlier build, which does not say.
+	HoldsDisk bool `json:"holds_disk,omitempty"`
 }
 
 // PeerRun is one tier run a server runs for a peer.
@@ -330,6 +333,7 @@ func (s *server) statusRecord() PeerRuns {
 	return PeerRuns{
 		Connected: s.links.peers(), Runs: s.sched.peerRuns(),
 		Release: running.Serial, Refused: s.updates.releases.refusals(running.Serial), Updating: s.updates.busy(),
+		HoldsDisk: s.holdsDisk(),
 	}
 }
 
@@ -367,6 +371,7 @@ func (s *server) keepPeerRuns(changed <-chan struct{}) {
 		select {
 		case <-changed:
 		case <-s.links.changed:
+		case <-s.looked:
 		case <-stored:
 		case <-s.ctx.Done():
 			// An update may have put another release in place already, which this server never ran.

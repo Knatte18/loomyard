@@ -201,7 +201,7 @@ func TestListener(t *testing.T) {
 	)
 	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
 	template := gateslot.FarmConfig{
-		Enabled: false, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, TierParallel: map[string]map[string]int{},
+		Enabled: false, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, Storage: "disk", TierParallel: map[string]map[string]int{},
 	}
 	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
 	disabled := paired
@@ -390,7 +390,8 @@ func TestFarmStatusOfARecord(t *testing.T) {
 		Queued:  []farmwire.QueueHolder{{Worktree: "/hub/other", Tier: "tier1"}},
 	}
 	queueWithRoot := *queue
-	queueWithRoot.RAMRootMB, queueWithRoot.RAMRootFreeMB = 32768, 9000
+	queueWithRoot.RAMRootMB, queueWithRoot.RAMRootFreeMB, queueWithRoot.RAMRootBoundMB = 32768, 9000, 8192
+	queueWithRoot.DiskRoot = &farmwire.DiskRoot{SizeMB: 1000000, FreeMB: 700000, BoundMB: 204800, HeldMB: 12000}
 	tests := []struct {
 		name   string
 		record farmlisten.State
@@ -442,12 +443,15 @@ func TestFarmStatusOfARecord(t *testing.T) {
 			if tt.reason != "" {
 				return
 			}
-			var wantRoot any
+			var wantRAM, wantDisk any
 			if tt.record.Queue.RAMRootMB != 0 {
-				wantRoot = map[string]any{"size_mb": int64(32768), "free_mb": int64(9000)}
+				wantRAM = map[string]any{"size_mb": int64(32768), "free_mb": int64(9000), "bound_mb": int64(8192)}
+				wantDisk = map[string]any{
+					"size_mb": int64(1000000), "free_mb": int64(700000), "bound_mb": int64(204800), "held_mb": int64(12000),
+				}
 			}
-			if !reflect.DeepEqual(got["ram_root"], wantRoot) {
-				t.Errorf("farmStatusOf() ram_root = %v; want %v", got["ram_root"], wantRoot)
+			if !reflect.DeepEqual(got["ram_root"], wantRAM) || !reflect.DeepEqual(got["disk_root"], wantDisk) {
+				t.Errorf("farmStatusOf() roots = %v and %v; want %v and %v", got["ram_root"], got["disk_root"], wantRAM, wantDisk)
 			}
 			holders := got["holders"].([]map[string]any)
 			if got["queue"] != tt.wantQueue || got["slots"] != 2 || len(holders) != 1 ||

@@ -507,6 +507,16 @@ func TestSplitMissingDependencies(t *testing.T) {
 func TestFarmTierRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A farm that keeps a disk hub in RAM is named with why, and one that keeps the hub where it wants is not.
+	for _, storage := range []struct {
+		wanted, given farmwire.Storage
+		want          string
+	}{{"disk", "disk", ""}, {"ram", "ram", ""}, {"disk", "ram", "keeps no files on disk now"}, {"disk", "", "earlier build"}} {
+		note := farmStorageNote(storage.wanted, farmwire.LeaseAnswer{Machine: "septim", Storage: storage.given})
+		if (note == "") != (storage.want == "") || !strings.Contains(note, storage.want) {
+			t.Errorf("farmStorageNote(%q, given %q) = %q; want it to hold %q", storage.wanted, storage.given, note, storage.want)
+		}
+	}
 	pinned := map[string]string{"GOFLAGS": "-p={parallel}", "GOMAXPROCS": "4"}
 	tests := []struct {
 		name         string

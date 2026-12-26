@@ -62,6 +62,16 @@ type ResultsConfig struct {
 	Text string `json:"text"`
 }
 
+// Storage says where a farm keeps the files of a hub's runs and the caches they use.
+// The empty Storage comes from an end of an earlier build, whose runs lie in RAM.
+type Storage string
+
+// The places a farm keeps a hub's files in.
+const (
+	StorageDisk Storage = "disk"
+	StorageRAM  Storage = "ram"
+)
+
 // LeaseRequest asks the farm for slots for one run.
 type LeaseRequest struct {
 	// RunID is picked by the caller, and every run frame of this run carries it.
@@ -87,6 +97,8 @@ type LeaseRequest struct {
 	// Peer is the caller's name for the peer whose farm the run is for, which a listener reads on its unix socket.
 	// Empty names the listener's first peer, and the request a farm gets names none.
 	Peer string `json:"peer,omitempty"`
+	// Storage is where the caller's hub wants its files kept; empty from a caller of an earlier build, which gets RAM.
+	Storage Storage `json:"storage,omitempty"`
 }
 
 // LeaseAnswer is the farm's grant or refusal of a lease request.
@@ -109,6 +121,9 @@ type LeaseAnswer struct {
 	Trees []string `json:"trees"`
 	// CPUs are the CPUs the farm's runs may use as the lease is granted, by which the caller sizes a run's parallelism.
 	CPUs CPUs `json:"cpus,omitzero"`
+	// Storage is where the run's files lie: in RAM for a request for disk on a machine that allows none.
+	// It is empty in a refusal, and from a farm of an earlier build, which knows RAM alone.
+	Storage Storage `json:"storage,omitempty"`
 }
 
 // CPUs says how many of a farm machine's CPUs its runs may use.
@@ -320,6 +335,21 @@ type QueueReport struct {
 	// Both are 0 from a farm whose RAM root cannot be read, and from a farm of an earlier build.
 	RAMRootMB     int64 `json:"ram_root_mb,omitempty"`
 	RAMRootFreeMB int64 `json:"ram_root_free_mb,omitempty"`
+	// RAMRootBoundMB is the most MB the caches in the RAM root may hold, 0 from a farm of an earlier build.
+	RAMRootBoundMB int64 `json:"ram_root_bound_mb,omitempty"`
+	// DiskRoot is the farm's disk root, nil from a farm whose machine allows no disk and from one of an earlier build.
+	DiskRoot *DiskRoot `json:"disk_root,omitempty"`
+}
+
+// DiskRoot is the space of a farm's disk root in MB, as read for a queue report.
+type DiskRoot struct {
+	// SizeMB and FreeMB are those of the file system the root lies on.
+	SizeMB int64 `json:"size_mb"`
+	FreeMB int64 `json:"free_mb"`
+	// BoundMB is the most the root may hold, the files of its runs included.
+	BoundMB int64 `json:"bound_mb"`
+	// HeldMB is about what the root holds, the files of its runs included.
+	HeldMB int64 `json:"held_mb"`
 }
 
 // SocketMessage is the envelope of every message on the listener's unix socket.

@@ -5,12 +5,18 @@
 package farmserve
 
 import (
+	"errors"
+	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
+	"github.com/Knatte18/lymnet/netlog"
 )
 
 // serverToolchain is what the farm keeps and sets for one toolchain kind.
@@ -263,7 +269,6 @@ func missingDependencies(name farmwire.Language, root string, wanted []farmwire.
 }
 
 // usageMarker is a dependency kind that records, in its cache, each use of a dependency it holds.
-// A kind whose own tools mark a later use of their files has none.
 type usageMarker interface {
 	// markUsed records a use of the dependency whose files, by slash path below the dependency file root, are files.
 	// cache is the kind's dependency cache.
@@ -279,14 +284,47 @@ type runPreparer interface {
 	prepareRun(temp, cache string, dependencies []farmwire.Dependency) ([]string, error)
 }
 
-// markHeldDependenciesUsed records a use of each dependency of wanted that missing does not name.
+// markPathsUsed sets the modification time of each of paths to now, which counts as the last use of what lies there.
+// A path that does not exist is left out, and any other failure is only logged.
+func markPathsUsed(paths []string) {
+	now := time.Now()
+	for _, path := range paths {
+		if err := os.Chtimes(path, now, now); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			netlog.Warn("farmserve: a held dependency's last use was not recorded", "path", path, "err", err)
+		}
+	}
+}
+
+// markDependencyDirsUsed marks a use of the directory of cache that holds each of files, slash paths below cache.
+func markDependencyDirsUsed(cache string, files []string) {
+	dirs := make([]string, len(files))
+	for i, file := range files {
+		dirs[i] = filepath.Join(cache, filepath.FromSlash(path.Dir(file)))
+	}
+	markPathsUsed(dirs)
+}
+
+// useDependencies returns those of wanted that p's caches in the root lack.
+// It marks a use of what the caches hold of each of wanted.
+// name is the language of the run that wants them.
+// No item of the root is removed meanwhile, so a dependency reported held stays until it goes unused again.
+func (r *storageRoot) useDependencies(p *peerRoot, name farmwire.Language, wanted []farmwire.Dependency) ([]farmwire.Dependency, error) {
+	r.uses.Lock()
+	defer r.uses.Unlock()
+	var missing []farmwire.Dependency
+	err := p.as.act(func() error {
+		missing = missingDependencies(name, p.stores, wanted)
+		markDependenciesUsed(name, p.stores, wanted)
+		return nil
+	})
+	return missing, err
+}
+
+// markDependenciesUsed records a use of what the caches hold of each dependency of wanted, a partly held one included.
 // Only a language whose dependency kind keeps a record of use gets one.
 // The caches are the peer's, at root.
-func markHeldDependenciesUsed(name farmwire.Language, root string, wanted, missing []farmwire.Dependency) {
+func markDependenciesUsed(name farmwire.Language, root string, wanted []farmwire.Dependency) {
 	for _, dep := range wanted {
-		if slices.Contains(missing, dep) {
-			continue
-		}
 		lang, ok := languageOf(dep.LanguageIn(name))
 		if !ok {
 			continue

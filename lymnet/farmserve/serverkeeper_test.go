@@ -24,6 +24,7 @@ func TestTheFarmServersNextStepNeverEndsARunAndNeverRepeatsAFailedRelease(t *tes
 
 		{"WithNoFarmRoleAnIdleServerIsStopped", serverFacts{serving: true}, stepStop},
 		{"WithNoFarmRoleARunIsWaitedFor", serverFacts{serving: true, runs: 1}, stepLeave},
+		{"WithNoFarmRoleAServerThatHoldsFilesOnDiskIsLeft", serverFacts{serving: true, holdsDisk: true}, stepLeave},
 		{"WithNoFarmRoleAnUpdateIsWaitedFor", serverFacts{serving: true, updating: true}, stepLeave},
 		{"WithNoFarmRoleNoServerIsStarted", serverFacts{offered: 7}, stepLeave},
 

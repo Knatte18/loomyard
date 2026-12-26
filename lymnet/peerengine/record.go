@@ -116,6 +116,8 @@ type Record struct {
 	SSHPort string `json:"ssh_port,omitempty"`
 	// RAMRootMB is the size in MB the operator set for this machine's RAM root, 0 to size it from the machine's memory.
 	RAMRootMB int64 `json:"ram_root_mb,omitempty"`
+	// DiskRoot is what the operator allows this machine's farm to keep on disk.
+	DiskRoot DiskRootSettings `json:"disk_root,omitzero"`
 	// Gaming is what gaming mode means on this machine.
 	Gaming GamingSettings `json:"gaming,omitzero"`
 	// GamingOn is the last report that gaming mode is on, nil once a report said it is off.

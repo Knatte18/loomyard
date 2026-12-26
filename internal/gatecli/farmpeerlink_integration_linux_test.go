@@ -130,11 +130,11 @@ func TestPeerLinkFlows(t *testing.T) {
 		})
 		installDir := filepath.Join(runnerState, lymdirs.OwnFarmInstallDirName)
 		stores := filepath.Join(installDir, lymdirs.OwnFarmStoresDirName)
-		// The caches belong to a subordinate id, which this user cannot remove,
-		// so this cleanup takes them when a test fails before the server removes them.
+		disk := filepath.Join(installDir, lymdirs.FarmDiskRootDirName)
+		// The peers' files belong to a subordinate id, which this user cannot remove.
 		t.Cleanup(func() {
-			if out, err := execkit.Command("unshare", "--map-auto", "--map-root-user", "rm", "-rf", stores).CombinedOutput(); err != nil {
-				t.Errorf("remove the peers' caches: %v: %s", err, out)
+			if out, err := execkit.Command("unshare", "--map-auto", "--map-root-user", "rm", "-rf", stores, disk).CombinedOutput(); err != nil {
+				t.Errorf("remove the peers' files: %v: %s", err, out)
 			}
 		})
 		stderr, readStderr := captureStderr(t)

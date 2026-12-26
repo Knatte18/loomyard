@@ -1,4 +1,5 @@
 // ramroot_test.go covers how the farm's RAM root is sized from the memory, the slots and the size the operator set.
+// It also covers the bound of the farm's disk root.
 
 package peerengine_test
 
@@ -27,11 +28,19 @@ func TestRAMRootSizing(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
 
-	t.Run("DefaultSlots", func(t *testing.T) {
+	t.Run("DefaultSlotsAndDiskBound", func(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct{ threads, want int }{{1, 1}, {8, 1}, {16, 2}, {24, 3}, {32, 4}} {
 			if got := peerengine.DefaultSlots(tt.threads); got != tt.want {
 				t.Errorf("DefaultSlots(%d) = %d; want %d", tt.threads, got, tt.want)
+			}
+		}
+		// The default bound on a large disk, half of a small one, and a set bound in place of both.
+		for _, tt := range []struct{ setMB, availableMB, want int64 }{
+			{0, 900000, 204800}, {0, 100000, 50000}, {300000, 100000, 300000},
+		} {
+			if got := (peerengine.DiskRootSettings{SetBoundMB: tt.setMB}).BoundMB(tt.availableMB); got != tt.want {
+				t.Errorf("BoundMB(%d) with %d set = %d; want %d", tt.availableMB, tt.setMB, got, tt.want)
 			}
 		}
 	})

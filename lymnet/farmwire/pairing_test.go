@@ -189,9 +189,11 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.WrittenChunk{}, []string{"path", "mode", "offset", "data", "last"}},
 			{farmwire.LeaseRequest{}, []string{
 				"run_id", "slots", "priority", "expected_seconds", "worktree", "tier", "language", "dependencies", "peer,omitempty",
+				"storage,omitempty",
 			}},
 			{farmwire.LeaseAnswer{}, []string{
 				"run_id", "granted", "slots", "machine", "tree", "refusal", "missing_dependencies", "trees", "cpus,omitzero",
+				"storage,omitempty",
 			}},
 			{farmwire.CPUs{}, []string{"allowed", "online", "in_wsl,omitempty"}},
 			{farmwire.TierCommand{}, []string{"line", "dir", "env,omitempty"}},
@@ -212,8 +214,9 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
 			{farmwire.QueueReport{}, []string{
 				"slots", "holders", "queued", "hold,omitempty", "refusal,omitempty", "pool,omitempty",
-				"ram_root_mb,omitempty", "ram_root_free_mb,omitempty",
+				"ram_root_mb,omitempty", "ram_root_free_mb,omitempty", "ram_root_bound_mb,omitempty", "disk_root,omitempty",
 			}},
+			{farmwire.DiskRoot{}, []string{"size_mb", "free_mb", "bound_mb", "held_mb"}},
 			{farmwire.SocketMessage{}, []string{
 				"kind", "protocol_version", "lease_request,omitempty", "lease_answer,omitempty",
 				"run_request,omitempty", "run_result,omitempty", "queue_report,omitempty", "results_chunk,omitempty",

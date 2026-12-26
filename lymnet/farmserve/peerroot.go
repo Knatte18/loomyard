@@ -1,4 +1,4 @@
-// peerroot.go holds one peer's directory in the RAM root: its run directories, its hubs' stores and its shared caches.
+// peerroot.go holds one peer's directory in a root: its run directories, its hubs' stores and its shared caches.
 // It also holds what a runner of the peer sees of them.
 
 package farmserve
@@ -157,5 +157,9 @@ func (d runDir) empty() error {
 
 // remove deletes the run directory and everything in it.
 func (d runDir) remove() error {
+	// Only without an identity of its own: a change of mode by path could follow a link another run of the peer plants.
+	if !d.peer.as.separate() {
+		return removeTree(d.path)
+	}
 	return os.RemoveAll(d.path)
 }

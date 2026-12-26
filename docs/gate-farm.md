@@ -80,7 +80,8 @@ For a machine that runs tier runs the script registers no task, and:
 - restarts WSL when it changed either file;
 - installs no package: the peer setup script installs them;
 - creates the farm user `lymfarm`, with a home and a bash login shell and no password;
-- creates the farm user's install directory `/var/lib/lymfarm` and toolchain directory `/var/lib/lymfarm-toolchains`;
+- creates the farm user's install directory `/var/lib/lymfarm`, which also holds the farm's disk root,
+  and toolchain directory `/var/lib/lymfarm-toolchains`;
 - writes the farm's RAM root into `/etc/fstab`: a tmpfs at `/srv/lf`, of the size RAM root size below names,
   owned by the farm user and mounted at every start of the distribution,
   and mounts it, or mounts it again at that size when it is mounted already;
@@ -185,7 +186,8 @@ and nothing in Linux follows such a rule.
 ### The farm machine's peer service keeps the server
 
 While the machine has joined with `--farm-for`, its peer service keeps the farm server running.
-Once the role drops that half, the service stops the server as soon as no run is active.
+Once the role drops that half,
+the service stops the server as soon as no run is active and its disk root holds no peer's files.
 On a machine that serves as the operator's own user it does both through the server's user unit.
 On a farm-user machine it logs in to the farm user over the machine's own loopback sshd,
 with a key made for that alone.
@@ -478,6 +480,7 @@ the refusal names `git -C <prime> remote add origin <url>`.
 The server keeps each peer's runs and caches in directories of that peer's own.
 A run sees its own directory and its peer's caches, and no other run or peer.
 Once a peer is dropped, the server's next start removes its directories.
+Those on disk go within about an hour, once no run holds slots there.
 
 ### Relaying between two peers
 
@@ -690,7 +693,8 @@ so the unit restarts a crash and nothing else.
 Where an own-user server started before the unit existed still serves,
 `lym peer start` enables the unit without starting it and says so:
 the peer service starts the unit once that server has ended.
-With no farm role it disables that unit, which ends the server.
+With no farm role it disables that unit,
+and the peer service stops the server once no run is active and its disk root is empty.
 `lym machine start` starts the farm server through its unit while the machine has a farm role,
 and leaves one that serves already alone.
 A machine that served otherwise before says its new mode over the link, and each peer records it.
@@ -714,8 +718,9 @@ When that fails it serves no peer, and the result of `lym machine start` names w
 
 It keeps its files in `farm-own-user` and `farm-own-user-toolchains` under the per-user lym state directory.
 The log is `farm-own-user/lymfarm.log`, and `farm-own-user/start.log` holds the output of its starts.
-A peer's caches in `farm-own-user/stores` belong to that peer's subordinate id.
-The operator's user cannot remove them by hand: block the peer and start the server again.
+The disk root is `farm-own-user/disk`, and a peer's caches in it belong to that peer's subordinate id.
+The operator's user cannot remove them by hand: `lym peer disk-root empty` does, see Disk or RAM below.
+`farm-own-user/stores` holds an empty directory per peer, whose owner is the record of that id.
 
 The server runs the installed `lym` and trusts the release key this machine trusts.
 A newer signed release a peer brings is installed as any release is on this machine,
@@ -737,7 +742,8 @@ The way forward is then a user manager that holds the controller, or turning swa
 
 The farm's memory can then not be paged out, so a full RAM root presses on the machine's other programs.
 `lym peer ram-root 16384` lowers the root to its least size, and it goes no lower,
-so a laptop with little more memory than that is a poor farm.
+so a laptop with little more memory than that is a poor farm for a hub on `ram`.
+The root takes memory only for the files in it, so one that serves hubs on disk alone stays near empty.
 A laptop that hibernates writes the RAM root to disk with the rest of its memory.
 
 ## Moving machines an earlier build linked
@@ -777,7 +783,7 @@ The server's start probe names a wrong one, as the last section lists.
   The server probes that a connect to a closed loopback port is refused within a second,
   which mirrored networking hangs.
 - `vmIdleTimeout=-1` keeps the WSL2 VM, and the RAM root in it, from being shut down while no terminal is open.
-- `swap=0` keeps a run's files, which live in memory, out of WSL's swap file.
+- `swap=0` keeps a run's memory, and the files of a hub on `ram`, out of WSL's swap file.
   The farm user's server refuses to start while any swap is on.
 - `[automount] enabled=false` mounts no Windows drive in the distribution.
   The server refuses to start while a drvfs or 9p mount whose source is a Windows drive is present.
@@ -799,7 +805,8 @@ bar those placed by `--host farm` or `beam.gate_host: farm`, which fail.
 
 ## What a run sends
 
-The farm keeps a store of tree objects for each hub in its RAM root, and a grant names the trees the store holds.
+The farm keeps a store of tree objects for each hub in the root the hub uses,
+and a grant names the trees the store holds.
 A run sends the tree of the worktree's commit as a pack of the objects the store lacks,
 and then the files that differ from that commit as a tar stream.
 A hub's first run sends its whole tree once, packed,
@@ -925,9 +932,8 @@ A workspace member or path dependency travels with the tree.
 Each dependency kind keeps its files in a directory of its own, on both ends:
 the hub's fetch root, `.lym/farm/fetched/<kind>`, holds what a gate call fetched for the kinds that fetch,
 and the farm keeps the cache the run reads among the caches of the caller's peer, which that peer's runs alone share.
-Those lie in `peers/<peer>/` in the farm's RAM root.
-On a machine that serves as the operator's own user they lie in `stores/<peer>/` under `farm-own-user`,
-in the per-user lym state directory.
+Those lie in `peers/<peer>/` in the farm's disk root or RAM root, see Disk or RAM below.
+On a machine that serves as the operator's own user they lie in `stores/<peer>/` in that root.
 The Go module cache is `gomodcache` and the NuGet global packages folder is `nugetpackages` there.
 The `uv-lock`, `npm-lock` and `cargo-lock` kinds keep `deps/<kind>` there.
 `deps/uv-lock` is the flat wheel directory, and `deps/npm-lock` is an npm cache holding its content directory alone.
@@ -1170,6 +1176,70 @@ A pool above the machine's threads is named in the output of both verbs and neve
 Gaming mode lowers the pool for a while, see Gaming mode on a WSL farm above.
 No hub's config names a count.
 
+## Disk or RAM
+
+`gate.farm.storage` in a hub's gate config says where a farm keeps that hub's files, `disk` or `ram`.
+`disk` is the default.
+The files are the caches, the tree stores, the kept builds, and the run directories with their temporary files.
+
+A farm machine has a root for each, and the two share no file:
+
+- the disk root is `disk` below the farm server's install directory, so `/var/lib/lymfarm/disk` under a farm user;
+- the RAM root is the tmpfs at `/srv/lf`, see RAM root size below.
+
+Nothing of a hub on `ram`, compiled code included, reaches the farm's disk.
+The toolchains hold no hub's code and stay on disk for both.
+A run sees its files below `/srv/lf` in either case.
+
+The farm drops from its disk what no run has used for a day, at the server's start and while it runs.
+It keeps what a run under way may use.
+A hub that changes to `ram` has what it left on disk removed at its next run on that farm.
+The farm cannot tell the caches of one machine's hubs apart,
+so the other hubs of that machine then fill their caches on disk anew.
+
+A machine that drops its farm role with `lym peer join --farm-for none` leaves a running farm server up
+until its runs have ended and the server has removed the peers' files from its disk root, and then stops it.
+A server that is down at the drop, or ends before the files are gone, is not started for them, so they stay.
+`lym peer leave` does not wait for that, so files on disk may stay.
+Before leaving, run `lym peer join --farm-for none` and wait until the farm server has stopped.
+
+The farm machine has its own say:
+
+```
+lym peer disk-root
+lym peer disk-root off
+lym peer disk-root on
+lym peer disk-root 100000
+lym peer disk-root auto
+lym peer disk-root empty
+```
+
+- With no argument it shows whether the machine allows disk, and the bound.
+- `off` allows no disk: a hub on `disk` then runs in the RAM root there and the gate call says so,
+  and the disk root is emptied.
+  `on` allows it again.
+- A number sets the bound in MB, and `auto` goes back to the default:
+  204800 MB, or half of the disk's free space, with what the root holds counted as free, where that is less.
+- `empty` has the running server empty the disk root within a minute or so.
+  What a run under way may use goes once that run has ended.
+
+The bound covers the files of running runs as well as the caches.
+Past it, or with too little of the disk free, the farm removes the least recently used items and lets new runs wait,
+by the same rules as for the RAM root.
+In WSL the free space is that of the distribution's virtual disk, not of the Windows disk that holds it,
+so set a bound that the Windows disk has room for.
+
+A tmpfs takes memory only for the files in it.
+So a machine that allows disk needs no other size for its RAM root:
+an hour after the last run in the RAM root the server removes the caches there,
+and the memory is free for other programs until a hub on `ram` runs again.
+
+A farm or a hub of an earlier build knows no such setting, and its runs use the RAM root.
+A gate call of a hub on `disk` says so when the farm put the run in RAM.
+
+`lym gate status` shows `ram_root` and `disk_root` as of the farm's last queue report,
+each with its `size_mb`, `free_mb` and `bound_mb`, and for the disk root also `held_mb`, about what it holds.
+
 ## RAM root size
 
 The farm's RAM root at `/srv/lf` takes the memory the farm machine has,
@@ -1205,8 +1275,7 @@ A farm-user machine in WSL mounts its RAM root from the Windows script, which a 
 while the RAM root it mounted differs from a set size, or by more than 256 MB from the size the memory calls for.
 Run `lym peer start`, which writes the script anew, and then the script.
 
-`lym gate status` shows the farm's `ram_root`, its `size_mb` and `free_mb` as of the farm's last queue report,
-and a hold or busy refusal for low free space names the root's size beside its free space.
+A hold or busy refusal for low free space names the root's size beside its free space.
 The farm grants a run only while the RAM root has 4096 MB free,
 and 1024 MB more for each run that already holds slots.
 The share for running runs never raises that past half the root's size.

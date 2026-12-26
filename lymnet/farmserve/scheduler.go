@@ -1,17 +1,15 @@
 // scheduler.go holds the farm's lease queue: which runs hold its slots, which wait for them, and in what order.
-// It also starts live trims of the RAM root's caches, and holds new grants back while the caches wait for a trim.
+// It also starts live trims of each root's caches, and holds new grants back while the caches wait for a trim.
 
 package farmserve
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
-	"github.com/Knatte18/lymnet/netdirs"
 )
 
 // leaseKey names one lease: the connection that asked for it and the run id picked there.
@@ -33,7 +31,7 @@ type lease struct {
 	answer func(farmwire.LeaseAnswer)
 }
 
-// rootPressure is how the RAM root's caches weigh on a grant.
+// rootPressure is how a root's caches weigh on a grant.
 type rootPressure struct {
 	// hold is why the grant must wait for a trim, "" when it need not.
 	hold string
@@ -43,15 +41,15 @@ type rootPressure struct {
 	shortMB int64
 }
 
-// rootGauge is the RAM root as weighed before a grant.
+// rootGauge is a root as weighed before a grant.
 type rootGauge interface {
-	// pressure returns how the root weighs on a grant beside active runs that hold slots.
-	// An error says the farm has no usable RAM root.
+	// pressure returns how the root weighs on a grant beside active runs that hold slots on it.
+	// An error says the root is not usable.
 	pressure(active int) (rootPressure, error)
 	// trim removes the caches' least recently used items, down to the trim's target and at least shortMB of them.
 	trim(shortMB int64)
 	// trimLive removes as much as trim does, but only items a running run survives losing.
-	// It removes only those no run used since since, the grant of the oldest run that holds slots.
+	// It removes only those no run used since since, the grant of the oldest run that holds slots on the root.
 	trimLive(since time.Time, shortMB int64)
 	// freeMB returns the root's free space in MB.
 	freeMB() (int64, error)
@@ -59,17 +57,37 @@ type rootGauge interface {
 	sizeMB() (int64, error)
 }
 
+// rootState is one root of the scheduler with the state of its trims, which the scheduler's lock guards.
+type rootState struct {
+	gauge rootGauge
+	// disk says it is the disk root.
+	disk bool
+	// hold names the trim the last weighed grant on the root waits for.
+	hold string
+	// trimming is set while a trim runs.
+	// trimmed is set once a trim ran, until the next weighing of the queue's head.
+	trimming, trimmed bool
+	// liveTrimming is set while a live trim runs, which holds no grant.
+	// liveTrimSpent is set once a live trim starts, until a run is granted slots on the root or releases them.
+	liveTrimming, liveTrimSpent bool
+	// ended is when a run last released slots on the root, or when the scheduler was made.
+	ended time.Time
+}
+
 // scheduler hands out the farm's slots to the runs of every caller, a higher priority first and then by arrival.
-// The RAM root's caches past their low mark start a live trim beside the runs,
-// at most one per change of the runs that hold slots.
-// Caches over their bound, or the root's free space under its floor, hold every new grant.
-// The floor is higher for each run that holds slots, so no two grants are weighed by the same reading of the root.
+// Each run holds its slots on one root, the RAM root or the disk root, and only that root is weighed for it.
+// A root's caches past their low mark start a live trim beside the runs,
+// at most one per change of the runs that hold slots on the root.
+// Caches over their bound, or the root's free space under its floor, hold the grant at the head of the queue.
+// The floor is higher for each run on the root, so no two grants are weighed by the same reading of it.
 // A live trim, or a run that ends, lifts the hold when it brings the root back within its limits.
-// Otherwise the hold lasts until no run holds slots;
+// Otherwise the hold lasts until no run holds slots on the root;
 // a trim then runs, and only free space still under its floor refuses the request, as busy.
 // It is safe for concurrent use.
 type scheduler struct {
-	root rootGauge
+	ram *rootState
+	// disk is nil for a farm with no disk root, whose requests all go to the RAM root.
+	disk *rootState
 	now  func() time.Time
 	// background runs a live trim apart from the goroutine whose call started it.
 	background func(trim func())
@@ -84,12 +102,6 @@ type scheduler struct {
 	holders []lease
 	// hold names the trim new grants wait for, "" while none waits.
 	hold string
-	// trimming is set while a trim runs.
-	// trimmed is set once a trim ran, until the next weighing of the queue's head.
-	trimming, trimmed bool
-	// liveTrimming is set while a live trim runs, which holds no grant.
-	// liveTrimSpent is set once a live trim starts, until a run is granted slots or releases them.
-	liveTrimming, liveTrimSpent bool
 	// watchers are signalled when the holders, the queue or the hold change.
 	watchers map[chan struct{}]bool
 	// update names the update every new grant waits for, "" while none is pending.
@@ -108,13 +120,51 @@ type grantPause struct {
 	told bool
 }
 
-// newScheduler returns a scheduler of slots slots, which weighs root before a grant.
+// newScheduler returns a scheduler of slots slots, which weighs ram, the RAM root, before a grant.
 // now tells the time a report names.
-func newScheduler(slots int, root rootGauge, now func() time.Time) *scheduler {
+func newScheduler(slots int, ram rootGauge, now func() time.Time) *scheduler {
 	return &scheduler{
-		slots: slots, root: root, now: now, watchers: map[chan struct{}]bool{},
+		slots: slots, ram: &rootState{gauge: ram, ended: now()}, now: now, watchers: map[chan struct{}]bool{},
 		background: func(trim func()) { go trim() },
 	}
+}
+
+// useDisk has the scheduler weigh disk, the disk root, before the grant of a request that names it.
+// Call it before the first request.
+func (s *scheduler) useDisk(disk rootGauge) {
+	s.disk = &rootState{gauge: disk, disk: true, ended: s.now()}
+}
+
+// rootOf returns the root the run of l holds its slots on.
+func (s *scheduler) rootOf(l lease) *rootState {
+	if s.disk != nil && l.request.Storage == farmwire.StorageDisk {
+		return s.disk
+	}
+	return s.ram
+}
+
+// holdersLocked returns how many runs hold slots on root, and when the oldest of them was granted, zero for none.
+// The caller holds mu.
+func (s *scheduler) holdersLocked(root *rootState) (count int, oldest time.Time) {
+	for _, held := range s.holders {
+		if s.rootOf(held) != root {
+			continue
+		}
+		count++
+		if oldest.IsZero() || held.since.Before(oldest) {
+			oldest = held.since
+		}
+	}
+	return count, oldest
+}
+
+// use returns when the oldest run that holds slots on root was granted them, zero for none.
+// It also returns when a run last released slots there, or when the scheduler was made.
+func (s *scheduler) use(root *rootState) (oldest, ended time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, oldest = s.holdersLocked(root)
+	return oldest, root.ended
 }
 
 // request queues caller's request and grants it once it is first in the queue and enough slots are free.
@@ -187,29 +237,32 @@ func (s *scheduler) cancel(caller string, runID uint32) {
 func (s *scheduler) release(caller string, runID uint32) {
 	key := leaseKey{caller, runID}
 	s.mu.Lock()
-	held := len(s.holders)
-	s.holders = slices.DeleteFunc(s.holders, func(held lease) bool { return held.key == key })
-	if len(s.holders) != held {
-		s.liveTrimSpent = false
-	}
+	s.holders = slices.DeleteFunc(s.holders, func(held lease) bool {
+		if held.key != key {
+			return false
+		}
+		root := s.rootOf(held)
+		root.liveTrimSpent, root.ended = false, s.now()
+		return true
+	})
 	s.mu.Unlock()
 	s.grant()
 }
 
 // grant answers the requests at the head of the queue for as long as the head's slots are free.
 // A live trim the weighing starts runs in the background.
-// A head held for a trim stays queued; once no run holds slots, the trim runs on the calling goroutine,
-// and the queue is weighed again.
+// A head held for a trim stays queued;
+// once no run holds slots on its root, the trim runs on the calling goroutine, and the queue is weighed again.
 func (s *scheduler) grant() {
 	for {
 		pass := s.grantHeads(s.measure())
 		if pass.liveTrim {
-			s.background(func() { s.runLiveTrim(pass.liveSince, pass.shortMB) })
+			s.background(func() { s.runLiveTrim(pass.root, pass.liveSince, pass.shortMB) })
 		}
 		if pass.trim {
-			s.root.trim(pass.shortMB)
+			pass.root.gauge.trim(pass.shortMB)
 			s.mu.Lock()
-			s.trimming, s.trimmed = false, true
+			pass.root.trimming, pass.root.trimmed = false, true
 			s.mu.Unlock()
 		}
 		if !pass.trim && !pass.again {
@@ -218,18 +271,20 @@ func (s *scheduler) grant() {
 	}
 }
 
-// runLiveTrim trims, live, what no run used since since, by shortMB at least, then weighs the queue again:
+// runLiveTrim trims root, live, of what no run used since since, by shortMB at least, then weighs the queue again:
 // a live trim that brought the root back within its limits lifts the hold before the runs end.
-func (s *scheduler) runLiveTrim(since time.Time, shortMB int64) {
-	s.root.trimLive(since, shortMB)
+func (s *scheduler) runLiveTrim(root *rootState, since time.Time, shortMB int64) {
+	root.gauge.trimLive(since, shortMB)
 	s.mu.Lock()
-	s.liveTrimming = false
+	root.liveTrimming = false
 	s.mu.Unlock()
 	s.grant()
 }
 
 // grantPass is what one granting pass leaves its caller to do.
 type grantPass struct {
+	// root is the root either trim is of.
+	root *rootState
 	// trim says the caller is to run a trim, which the pass has marked as running.
 	trim bool
 	// liveTrim says the caller is to start a live trim of what no run used since liveSince, marked as running.
@@ -241,19 +296,19 @@ type grantPass struct {
 	again bool
 }
 
-// measurement is one reading of the RAM root's pressure.
+// measurement is one reading of a root's pressure.
 type measurement struct {
+	// root is the root whose pressure was read, nil when none was; the other fields are set only then.
+	root     *rootState
 	pressure rootPressure
 	err      error
-	// taken is whether the pressure was read; pressure and err are set only then.
-	taken bool
-	// active is how many runs held slots at the reading.
+	// active is how many runs held slots on the root at the reading.
 	active int
 }
 
-// measure reads the RAM root's pressure when a weighing of the next request needs it:
-// the scheduler does not trim, and the slots of the queue's head are free.
-// The root's caches are walked, so it never runs under the lock.
+// measure reads the pressure of the next request's root when a weighing of that request needs it:
+// the root is not being trimmed, and the slots of the queue's head are free.
+// The caches of the RAM root are walked, so it never runs under the lock.
 func (s *scheduler) measure() measurement {
 	s.mu.Lock()
 	free := s.slots
@@ -261,14 +316,15 @@ func (s *scheduler) measure() measurement {
 		free -= held.slots
 	}
 	next := s.nextLocked()
-	needed := next >= 0 && s.standingHoldLocked() == "" && !s.trimming && s.queue[next].slots <= free
-	active := len(s.holders)
-	s.mu.Unlock()
-	if !needed {
+	if next < 0 || s.standingHoldLocked() != "" || s.queue[next].slots > free || s.rootOf(s.queue[next]).trimming {
+		s.mu.Unlock()
 		return measurement{}
 	}
-	pressure, err := s.root.pressure(active)
-	return measurement{pressure: pressure, err: err, taken: true, active: active}
+	root := s.rootOf(s.queue[next])
+	active, _ := s.holdersLocked(root)
+	s.mu.Unlock()
+	pressure, err := root.gauge.pressure(active)
+	return measurement{root: root, pressure: pressure, err: err, active: active}
 }
 
 // standingHoldLocked returns the update or the pause every new grant waits for, and "" while neither stands.
@@ -292,8 +348,9 @@ func (s *scheduler) nextLocked() int {
 
 // grantHeads answers the requests at the head of the queue whose slots are free, and signals the watchers.
 // A request whose slots are not free holds back every request behind it.
-// measured is the root's pressure, read before the pass.
-// It answers no request once the runs that hold slots are no longer those the reading was taken beside.
+// measured is the pressure of the first request's root, read before the pass.
+// It answers no request that goes to another root.
+// It also answers none once the runs on that root are no longer those the reading was taken beside.
 // It returns what the caller is to do next: run a trim, start a live trim or measure again.
 // Caches past their low mark start a live trim, unless one runs or a trim starts.
 // None starts again until a run is granted slots or releases them after the last one started.
@@ -315,20 +372,23 @@ func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 		free -= held.slots
 	}
 	var verdict admission
-	weighed := false
+	// weighed is the root the verdict is of, nil before a weighing.
+	var weighed *rootState
 	for {
 		next := s.nextLocked()
 		if next < 0 || s.queue[next].slots > free {
 			break
 		}
+		root := s.rootOf(s.queue[next])
+		active, _ := s.holdersLocked(root)
 		// A weighing that a running trim answers needs no pressure.
-		outdated := !measured.taken || len(s.holders) != measured.active
-		if outdated && !s.trimming {
+		outdated := measured.root != root || active != measured.active
+		if outdated && !root.trimming {
 			pass.again = true
 			break
 		}
-		if !weighed {
-			verdict, weighed = s.weigh(measured), true
+		if weighed != root {
+			verdict, weighed = s.weigh(root, measured), root
 		}
 		if verdict.hold != "" {
 			break
@@ -341,39 +401,63 @@ func (s *scheduler) grantHeads(measured measurement) (pass grantPass) {
 			free -= head.slots
 			head.since, head.numbers = s.now(), s.freeNumbersLocked(head.slots)
 			s.holders = append(s.holders, head)
-			s.liveTrimSpent = false
+			root.liveTrimSpent = false
 		}
 		answers = append(answers, func() { head.answer(answer) })
 	}
 	switch {
 	case verdict.hold != "":
-		s.hold = verdict.hold
+		s.hold, weighed.hold = verdict.hold, verdict.hold
+		active, _ := s.holdersLocked(weighed)
 		// A trim may remove what a live trim walks, so it waits for the live trim to end.
-		pass.trim = len(s.holders) == 0 && !s.trimming && !s.liveTrimming
-		s.trimming = s.trimming || pass.trim
-	case (weighed || len(s.queue) == 0) && !s.trimming:
+		pass.trim = active == 0 && !weighed.trimming && !weighed.liveTrimming
+		weighed.trimming = weighed.trimming || pass.trim
+	case weighed != nil:
 		s.hold = ""
-		// A trim's mark lasts only for the queue the trim ran for.
-		if len(s.queue) == 0 {
-			s.trimmed = false
+	case len(s.queue) == 0 && !s.trimmingLocked():
+		s.hold = ""
+	}
+	if len(s.queue) == 0 {
+		s.forgetTrimsLocked()
+	}
+	if root := measured.root; root != nil && measured.err == nil && measured.pressure.pastMark &&
+		!root.liveTrimming && !root.liveTrimSpent && !root.trimming {
+		pass.liveTrim, root.liveTrimming, root.liveTrimSpent = true, true, true
+		active, oldest := s.holdersLocked(root)
+		if pass.liveSince = oldest; active == 0 {
+			pass.liveSince = s.now()
 		}
 	}
-	if measured.taken && measured.err == nil && measured.pressure.pastMark && !s.liveTrimming && !s.liveTrimSpent && !s.trimming {
-		pass.liveTrim, s.liveTrimming, s.liveTrimSpent = true, true, true
-		pass.liveSince = s.now()
-		for _, held := range s.holders {
-			if held.since.Before(pass.liveSince) {
-				pass.liveSince = held.since
-			}
-		}
-	}
-	pass.shortMB = measured.pressure.shortMB
+	pass.root, pass.shortMB = measured.root, measured.pressure.shortMB
 	s.signalWatchersLocked()
 	s.mu.Unlock()
 	for _, answer := range answers {
 		answer()
 	}
 	return pass
+}
+
+// roots returns the scheduler's roots.
+func (s *scheduler) roots() []*rootState {
+	if s.disk == nil {
+		return []*rootState{s.ram}
+	}
+	return []*rootState{s.ram, s.disk}
+}
+
+// trimmingLocked reports whether a trim that holds grants runs on any root.
+// The caller holds mu.
+func (s *scheduler) trimmingLocked() bool {
+	return slices.ContainsFunc(s.roots(), func(root *rootState) bool { return root.trimming })
+}
+
+// forgetTrimsLocked drops the mark that a trim ran from each root no trim runs on.
+// The mark lasts only for the queue the trim ran for.
+// The caller holds mu.
+func (s *scheduler) forgetTrimsLocked() {
+	for _, root := range s.roots() {
+		root.trimmed = root.trimmed && root.trimming
+	}
 }
 
 // signalWatchersLocked signals every watcher that the holders, the queue or the hold may have changed.
@@ -445,48 +529,31 @@ type admission struct {
 	hold, refusal string
 }
 
-// weigh returns how the head of the queue is answered now, by the root's pressure as measured gives it.
+// weigh returns how the head of the queue is answered now, by the pressure of its root as measured gives it.
 // The caller holds mu.
-// A RAM root that cannot be read refuses it.
+// A root that cannot be read refuses it.
 // Caches over their bound, or free space under its floor, hold it for a live trim or a trim.
 // Right after a trim, only free space still under its floor refuses it, as busy.
-func (s *scheduler) weigh(measured measurement) admission {
+func (s *scheduler) weigh(root *rootState, measured measurement) admission {
 	answer, markConsumed, checkDue := weighRoot(weighFacts{
-		trimming: s.trimming, hold: s.hold, trimmed: s.trimmed,
+		disk: root.disk, trimming: root.trimming, hold: root.hold, trimmed: root.trimmed,
 		measured: measured, ownUser: s.ownUser,
 	})
 	if markConsumed {
-		s.trimmed = false
+		root.trimmed = false
 	}
 	if !checkDue {
 		return answer
 	}
-	free, err := s.root.freeMB()
+	free, err := root.gauge.freeMB()
 	var size int64
 	if err == nil {
-		size, err = s.root.sizeMB()
+		size, err = root.gauge.sizeMB()
 	}
 	if err != nil {
-		return admission{refusal: noRootRefusal(err, s.ownUser)}
+		return admission{refusal: noRootRefusal(err, root.disk, s.ownUser)}
 	}
-	return busyAfterTrim(busyFacts{freeMB: free, sizeMB: size, ownUser: s.ownUser})
-}
-
-// noRootRefusal returns the refusal of a farm whose RAM root cannot be read, err saying why.
-// ownUser says the farm serves as the operator's own user.
-func noRootRefusal(err error, ownUser bool) string {
-	forward := "run `lym peer start` in the farm machine's distribution, then run " + netdirs.WindowsSetupScriptName +
-		" it prints as administrator, which mounts the RAM root for the farm user, " +
-		"then end the farm's server as the farm user there, which that machine's peer service starts again"
-	if ownUser {
-		forward = "end the farm server on that machine, then run `lym machine start` there"
-	}
-	return fmt.Sprintf("the farm has no usable RAM root: %v; way forward: %s", err, forward)
-}
-
-// freeMB returns the RAM root's free space in MB.
-func (s *scheduler) freeMB() (int64, error) {
-	return s.root.freeMB()
+	return busyAfterTrim(busyFacts{disk: root.disk, freeMB: free, sizeMB: size, ownUser: s.ownUser})
 }
 
 // watch returns a channel that holds a signal once the holders, the queue or the hold changed since it was last received,
@@ -538,10 +605,10 @@ func (s *scheduler) report(peer string) farmwire.QueueReport {
 	// A pool that shrank below the other peers' holdings leaves this peer none, never a negative count.
 	slots = max(slots, 0)
 	report := farmwire.QueueReport{Slots: slots, Pool: s.slots, Holders: describe(s.holders), Queued: describe(s.queue), Hold: s.hold}
-	free, err := s.root.freeMB()
+	free, err := s.ram.gauge.freeMB()
 	var size int64
 	if err == nil {
-		size, err = s.root.sizeMB()
+		size, err = s.ram.gauge.sizeMB()
 	}
 	if err == nil {
 		report.RAMRootMB, report.RAMRootFreeMB = size, free
