@@ -107,7 +107,8 @@
 //     no other machine owns it, no refusal awaits every start of its slug, no pause covers the hub or the slug,
 //     and neither a park, its own or a project's, nor a reached budget of an approved goal above it holds it.
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
-//   - A beam's dobby turns auto off once per end of its goal's work: a limit, a withdrawn approval or a done project.
+//   - A beam's dobby turns auto off once when its goal's work ends: goal reached, limit, approval withdrawn, project done.
+//   - The start step has the board file each evaluation an approved goal is due, and tells the orch each result once.
 //   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
 //     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.
 //     The count adds this dobby's runs in flight to the other hub dobbies', read by Deps.HubSlots, under one slot rule.
@@ -840,8 +841,7 @@
 //     The dobby gives that timer `beam.intake_interval_min` only on a probe tick of the prime's dobby that schedules.
 //   - A conclusion owes the triage a line at every level, and so does a timed listing that started no agent.
 //
-// The cut-off starts: a scheduling probe tick names each cold agent whose start was killed midway in one line.
-// It ends the agent's session once that line has gone out.
+// The cut-off starts: a scheduling probe tick posts a line on each agent whose start was cut off, then ends its session.
 // It looks in the dobby's own worktree and in that of each root-driven beam Deps.DrivenBeams lists.
 //
 // The recurring filing:
@@ -869,7 +869,7 @@
 //     and Triage.Post sends a line to the dobby's own worktree's orch alone.
 //     A post fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
 //   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch or dossier,
-//     not marked `outsider_text` and under no park, that holds a type label its `beam.triage_types` names
+//     not marked `outsider_text`, parked or waiting for a goal, that holds a type label its `beam.triage_types` names
 //     and whose `beam.triage_cadence` is not `off`.
 //     Where the settlement table's note-to-task row, under the note's cell overrides, gives the autonomy module the note,
 //     these rules change.

@@ -36,6 +36,8 @@ func goalWorkOf(project TaskView) (work GoalWork, why string) {
 		return "", "the project is done"
 	case !project.GoalStands:
 		return "", "the approval of the goal no longer stands"
+	case project.Round.Reached:
+		return goalWorkEnded, "the goal is reached"
 	case len(project.BudgetReached) > 0:
 		return goalWorkEnded, "the budget of the goal has reached its limit: " + boardengine.ReachedText(project.BudgetReached)
 	}
@@ -91,5 +93,5 @@ func (d *daemon) autoOffText(slug string) (off, restart string) {
 		return "", ""
 	}
 	return "; auto goes off for the beam",
-		fmt.Sprintf("once the limit is raised, the operator runs `lym beam start-goal %s` in that shell to turn auto on again", slug)
+		fmt.Sprintf("once the work may go on, the operator runs `lym beam start-goal %s` in that shell to turn auto on again", slug)
 }

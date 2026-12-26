@@ -165,6 +165,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It refuses a change to a park from any session but the operator's or an orch's, and the release of a task under a park.
 // It refuses the release of an arras task with no stored decision record.
 // It keeps the facts of each project's goal, and refuses every session but the operator's a change to an approved goal.
+// From any such session it also refuses a task made of a note that can wait.
 // It judges what the write does to the actions, and stamps the operator's release on them.
 // From any such session it also refuses making a note recur, reopening a done recurring note and changing what one files.
 // It refuses an intake strand's net change its listing does not allow.
@@ -344,6 +345,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	if err := checkGoalChanges(b.strandName, loaded, store.Tasks()); err != nil {
+		return nil, "", err
+	}
+	if err := checkWaitingNotes(b.strandName, loaded, store.Tasks(), result); err != nil {
 		return nil, "", err
 	}
 	if err := checkRecurChanges(b.strandName, loaded, store.Tasks()); err != nil {

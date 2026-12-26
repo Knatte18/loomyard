@@ -69,6 +69,7 @@ type Deps struct {
 	// HoldsCommits reports whether the beam holds commits beyond its parent.
 	HoldsCommits func() (bool, error)
 	// WorkRemains reports whether any member task of the beam is open, drafts included, or any child pair of the beam exists.
+	// It also reports true while work goes on towards an approved goal of the beam.
 	WorkRemains func() (bool, error)
 	// Watch delivers a value whenever the land request's directory changes;
 	// nil leaves the timer alone.

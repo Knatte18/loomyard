@@ -30,7 +30,7 @@ var fileLengthRatchet = map[string]int{
 	"internal/beamcli/dobbydeps.go":           1004,
 	"internal/boardcli/cli.go":                1415,
 	"internal/boardengine/render.go":          1044,
-	"internal/boardengine/store.go":           1081,
+	"internal/boardengine/store.go":           1018,
 	"internal/creelengine/verbs.go":           1324,
 	"internal/driftengine/verify.go":          1313,
 	"internal/fabricengine/destroy.go":        2619,

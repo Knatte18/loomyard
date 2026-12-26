@@ -13,12 +13,14 @@ import (
 
 // The board.json keys of the fields a goal is worked under.
 const (
-	budgetKey         = "budget"
-	endPullRequestKey = "end_pull_request"
-	evaluationKey     = "evaluation"
-	goalApprovedKey   = "goal_approved"
-	goalRunsKey       = "goal_runs"
-	goalAcceptedKey   = "goal_accepted"
+	budgetKey          = "budget"
+	endPullRequestKey  = "end_pull_request"
+	evaluationKey      = "evaluation"
+	goalApprovedKey    = "goal_approved"
+	goalRunsKey        = "goal_runs"
+	goalAcceptedKey    = "goal_accepted"
+	goalEvaluationsKey = "goal_evaluations"
+	goalNeedKey        = "goal_need"
 )
 
 // operatorShell ends a way forward that names a command only the operator may run.
@@ -37,8 +39,15 @@ type AcceptedCheck struct {
 
 // normalizeGoalFields puts the goal fields of t into their stored form, or refuses those that do not fit its kind.
 // Only a project carries a budget, whose limits are above zero, or an end pull request, and only a task is an evaluation.
-// An entry that is no project holds no approval, starts or accepted checks.
+// An entry that is no project holds no approval, starts, evaluations or accepted checks.
+// An entry that is no note holds no goal mark.
 func normalizeGoalFields(t *Task) error {
+	if t.Kind != KindNote {
+		t.GoalNeed = ""
+	}
+	if err := checkGoalNeed(*t); err != nil {
+		return err
+	}
 	if t.Evaluation && t.Kind != KindTask {
 		return fmt.Errorf("%s %q has %s, and only a task evaluates a goal: drop the %s field", t.Kind, t.Slug, evaluationKey, evaluationKey)
 	}
@@ -51,7 +60,7 @@ func normalizeGoalFields(t *Task) error {
 			return fmt.Errorf("%s %q has %s, and only a project's own landing reads it: drop the %s field, or set it on the entry's project",
 				t.Kind, t.Slug, endPullRequestKey, endPullRequestKey)
 		}
-		t.GoalApproved, t.GoalRuns, t.GoalAccepted = time.Time{}, nil, nil
+		t.GoalApproved, t.GoalRuns, t.GoalAccepted, t.GoalEvaluations = time.Time{}, nil, nil, nil
 		return nil
 	}
 	if t.Budget != nil && min(t.Budget.Hours, t.Budget.Runs, t.Budget.Evaluations) <= 0 {
@@ -72,7 +81,7 @@ func cloneBudget(budget *GoalBudget) *GoalBudget {
 }
 
 // ApproveGoal records the operator's approval of the goal, the checks and the budget of the project selector names.
-// The hours, the run starts and the evaluations count from it, and no check is accepted as good enough yet.
+// The hours, the run starts and the evaluations count from it, and no check is answered or accepted yet.
 // Only the operator's session, one with no strand name, may call it.
 // It returns the project and the warning of a render that failed after the save.
 func (b *Board) ApproveGoal(selector any) (Task, string, error) {
@@ -92,7 +101,7 @@ func (b *Board) ApproveGoal(selector any) (Task, string, error) {
 			return fmt.Errorf("the goal of project %q cannot be approved without a budget; "+
 				"way forward: set %s to {\"hours\":<n>,\"runs\":<n>,\"evaluations\":<n>} with `lym board upsert`", project.Slug, budgetKey)
 		}
-		project.GoalApproved, project.GoalRuns, project.GoalAccepted = entryTime(b.now()), nil, nil
+		project.GoalApproved, project.GoalRuns, project.GoalAccepted, project.GoalEvaluations = entryTime(b.now()), nil, nil, nil
 		return nil
 	})
 }
@@ -187,7 +196,7 @@ func (b *Board) changeProject(selector any, change func(project *Task) error) (T
 	return result.(Task), renderWarning, nil
 }
 
-// keepGoalFacts gives each project of after the approval, the starts and the accepted checks it had in loaded.
+// keepGoalFacts gives each project of after the approval, starts, evaluations and accepted checks it had in loaded.
 // An accepted check the write changed or took out of the goal is accepted no longer.
 func keepGoalFacts(loaded, after []Task) {
 	before := tasksBySlug(loaded)
@@ -198,6 +207,7 @@ func keepGoalFacts(loaded, after []Task) {
 		}
 		after[i].GoalApproved = prior.GoalApproved
 		after[i].GoalRuns = slices.Clone(prior.GoalRuns)
+		after[i].GoalEvaluations = slices.Clone(prior.GoalEvaluations)
 		after[i].GoalAccepted = slices.Clone(prior.GoalAccepted)
 		if prior.Body == after[i].Body {
 			continue

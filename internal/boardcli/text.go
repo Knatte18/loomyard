@@ -108,6 +108,9 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		if t.TriageSkip != "" {
 			line += columnGap + "triage skip: " + t.TriageSkip
 		}
+		if t.GoalNeed != "" {
+			line += columnGap + "goal: " + t.GoalNeed
+		}
 		if t.Recur != "" {
 			line += columnGap + "recurs " + t.Recur
 		}

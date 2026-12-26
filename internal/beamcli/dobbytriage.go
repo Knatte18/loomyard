@@ -134,6 +134,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			OutsiderText: task.OutsiderText,
 			Parked:       parkedBy != "",
 			GoalApproved: goals.Approved(task.Slug),
+			WaitsForGoal: goals.WaitsForGoal(task),
 			Level:        level,
 			Cells:        cells,
 			Triage:       triage,
@@ -193,7 +194,8 @@ func bundledFixesReading(prime *lymcwd.Location, tasks []boardengine.Task, slug 
 	return &reading
 }
 
-// driverRunMatcher returns a report of whether the run of a task takes the driver run profile.
+// driverRunMatcher returns a report of whether the run of a task takes the driver or the evaluation run profile.
+// Such a run files its notes in a burst while it goes.
 // A task naming no profile takes light when it is discussed, else the default of its recipe.
 // A task naming no recipe runs defaultRecipe.
 // The run profiles under dirs are read once, at the first task that names no profile.
@@ -201,7 +203,7 @@ func driverRunMatcher(dirs configengine.Dirs, defaultRecipe string) func(boarden
 	loadProfiles := sync.OnceValues(func() (runprofile.Profiles, error) { return runprofile.Load(dirs) })
 	return func(task boardengine.Task) (bool, error) {
 		if task.Profile != "" {
-			return task.Profile == runprofile.DriverProfile, nil
+			return task.Profile == runprofile.DriverProfile || task.Profile == runprofile.EvaluationProfile, nil
 		}
 		profiles, err := loadProfiles()
 		if err != nil {

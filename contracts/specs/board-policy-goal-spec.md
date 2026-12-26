@@ -55,8 +55,8 @@ The decision record of a goal interview holds the same three limits, each once, 
 
 - `hours` counts from the approval.
 - `runs` counts each start of a task's run in the project, evaluations included.
-- `evaluations` counts the starts of tasks that carry `"evaluation":true`.
-  Set it on each task that evaluates the goal, and on no other.
+- `evaluations` counts the starts of tasks that carry `"evaluation":true`, which lym sets on those it files.
+  Set it on no other task.
 
 lym counts, and `lym board goal <slug>` shows what is used.
 Make as many tasks as the goal needs between two evaluations.
@@ -64,6 +64,59 @@ Once a limit is reached, the running tasks land and no new one starts, whoever s
 A front task is the exception: it still starts and is not counted, since a running task may need it to land.
 A done project's budget still holds the tasks left in it.
 The orch and the operator are told which limit it was.
+
+## The evaluations
+
+lym files and releases a task that evaluates the goal, and nobody writes or edits one.
+It does so once nothing in the project waits to be done, and something is new since the last evaluation:
+a task of the project has run, a check is new or reworded,
+or the operator has closed a step the goal needed when that evaluation answered.
+Nothing waits while no task, no Sketch and no note marked as needed is open,
+but for a step of the operator's and for one that is parked or waits on such a step.
+A task whose run has not ended, a halted one too, always holds the evaluation back, parked or not.
+The task runs on the profile `evaluation`, by the instruction `lym board policy evaluation` prints.
+
+lym settles these from the answers, and `lym board goal <slug>` shows them:
+
+- The goal is reached when every must has passed, and every should has passed or is accepted as good enough.
+- An answer holds only while its check reads as it did when it was tried.
+- A check that failed after passing is listed first: put the work on it ahead of the rest of the round.
+- Two evaluations in a row, after the first, in which no check went from failed to passed stop the work,
+  as a spent budget does.
+  Only a new approval lets it go on.
+
+lym tells the orch the result of each evaluation once. On that line:
+
+- While the goal is not reached, see that each failed check has an open note or task, and file the note where none does.
+  With no new work in the project, no further evaluation comes.
+- A check not tried for want of a step only the operator can take has a `user` note for that step:
+  see that the operator hears of it, and start no work for the check.
+  Closing the note done brings a new evaluation.
+  Where something else stopped the check, file a note marked as needed that says what removes it.
+- An evaluation lands empty. Its notes and answers are on the board, so its landing line asks for no filing.
+- For a must marked `stuck`, which failed twice in a row, judge whether the project can reach it.
+  Where it cannot, put it to the operator as a knock-off naming the check, what was tried and the change you propose.
+  Park only the entries that work towards that check until they answer; all other work goes on.
+
+## Notes under an approved goal
+
+- A note's `goal_need` says `needed`, the goal is not reached without it, or `can_wait`:
+  `lym board upsert '{"slug":"<slug>","goal_need":"can_wait"}'`.
+- A note marked `needed` becomes a task as any other note does.
+- A note marked `can_wait` stays a note: triage leaves it out,
+  and until the goal is reached the board takes a task made of it from the operator alone.
+- Where the mark is wrong, change it, with a `"why"`.
+
+## How the program is tried
+
+`.claude/skills/verify/SKILL.md` in the project's own repository says how to build the program,
+start it, steer it, read what it shows and stop it.
+The evaluations follow it.
+
+- The first task that makes the program runnable writes it.
+- A task that changes how the program starts or is steered updates it.
+
+Whoever makes such a task, a split of a Sketch included, writes that into the task's body.
 
 ## How the work ends
 
@@ -75,6 +128,18 @@ Ask the operator which they want before they approve the goal.
   so it waits until the operator approves or merges the beam's pull request on GitHub.
 - Without it, the beam's own `beam.pull_request` decides, which a new beam starts with as `off`.
 - Either way the beam lands only on the operator's word, and the field never reaches the beam's tasks.
+
+Once the goal is reached, or a limit has stopped the work, the orch writes the operator a final report.
+It files the report as a `user` note in the project, titled `Final report: <slug>`, from what `lym board goal <slug>` prints:
+
+- whether the goal is reached, and what stopped the work when it is not;
+- each check with its latest answer and evidence;
+- each should accepted as good enough, with its reason and who agreed;
+- the notes that can wait;
+- the hours, runs and evaluations used.
+
+The work then waits for the operator's approval: start nothing more in the project,
+and close the note once they have answered.
 
 ## The approval
 
@@ -88,8 +153,8 @@ Ask the operator which they want before they approve the goal.
 - After it, `lym beam start-goal <slug>` makes the project a beam that runs by itself:
   its own dobby and orch, with auto on for that beam alone.
   The approval is the operator's yes to that, and nothing else lets an agent turn auto on.
-- The beam's dobby turns auto off when a limit is reached or the approval is withdrawn.
-  Only the operator turns it on again, with the same command once the limit is raised.
+- The beam's dobby turns auto off when the goal is reached, a limit is reached or the approval is withdrawn.
+  Only the operator turns it on again, with the same command once the work may go on.
 - After the approval, only the operator changes the goal, a check, the budget or `end_pull_request`.
   Propose such a change to them; the rest of the body stays open to edits.
 - Once the project's beam has its project record,

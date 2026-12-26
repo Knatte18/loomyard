@@ -218,10 +218,10 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 				return false, err
 			}
 			blockers, err := battencli.ReadBeamLandBlockers(hub, slug)
-			if err != nil {
-				return false, err
+			if err != nil || !blockers.Empty() {
+				return err == nil, err
 			}
-			return !blockers.Empty(), nil
+			return goalWorkGoes(hub, slug)
 		},
 		Down: func() error {
 			_, err := orchcli.BeamDown(location)
@@ -372,18 +372,30 @@ func writeStartSettings(hub, location *lymcwd.Location, slug string, settings []
 }
 
 // selfDrivenGoalRuns reports whether the board of hub marks slug self-driven with work that goes on under its own goal:
-// the operator's approval of the goal stands, and no limit of its budget is reached.
+// the operator's approval of the goal stands, the goal is not reached, and no limit of its budget is.
 func selfDrivenGoalRuns(hub *lymcwd.Location, slug string) (bool, error) {
+	project, err := boardEntry(hub, slug)
+	return !project.RootDriven && boardengine.GoalWorkGoes(project, time.Now()), err
+}
+
+// goalWorkGoes reports whether the board of hub holds an approved goal of the project slug that work still goes towards:
+// the goal is not reached, and no limit has stopped the work.
+func goalWorkGoes(hub *lymcwd.Location, slug string) (bool, error) {
+	project, err := boardEntry(hub, slug)
+	return boardengine.GoalWorkGoes(project, time.Now()), err
+}
+
+// boardEntry returns the entry slug of the board of hub, the zero entry when there is none.
+func boardEntry(hub *lymcwd.Location, slug string) (boardengine.Task, error) {
 	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hub.HubPath))
 	if err != nil {
-		return false, err
+		return boardengine.Task{}, err
 	}
 	index := slices.IndexFunc(tasks, func(task boardengine.Task) bool { return task.Slug == slug })
 	if index < 0 {
-		return false, nil
+		return boardengine.Task{}, nil
 	}
-	project := tasks[index]
-	return !project.RootDriven && project.GoalStands() && len(boardengine.ReachedLimits(project, time.Now())) == 0, nil
+	return tasks[index], nil
 }
 
 // runBeamUpStep brings the beam slug up through beamUp and surfaces the warnings of its report through notify.

@@ -427,6 +427,23 @@
 // AcceptCheck records in `goal_accepted` a should that is good enough, with its reason and the agent that agreed.
 // A check the operator then changes or removes is accepted no longer.
 //
+// A task that carries `evaluation` tries the result against the checks.
+// FileEvaluation files and releases it once Goals.RoundOf says one is due:
+// no work under the project waits to be done, and something is new since the last evaluation.
+// A run started since that one was filed is new, and so is a done step of the operator's that the goal needed.
+// A parked project is due none.
+// RecordEvaluation takes its answers into `goal_evaluations`, from that task's own run alone, one per check:
+// passed, failed or not tried, with the evidence.
+// Each answer keeps the check as it read then, and counts only while the goal states it so.
+// StandingOf settles from the answers whether the goal is reached and whether the work has stalled.
+// It also marks each check that passed before and now fails, and each must that failed twice in a row.
+// It has stalled once two evaluations in a row, the first one never among them, moved no check from failed to passed.
+// UsedUpLimits names a stall beside the budget's limits, so it stops the work as they do, until a new approval.
+//
+// A note's `goal_need` marks it as needed for the goal, or as one that can wait.
+// The write critical section refuses a task made of one that can wait until the goal is reached.
+// Only the operator's session passes before then.
+//
 // Goals answers which approved goal an entry stands under:
 // that of the nearest project above it that has one and is not done.
 // A budget covers more: every project above a task with an approved goal, done or not, holds and counts its starts.
@@ -435,7 +452,7 @@
 // It judges each of those budgets under the same hold of the write lock,
 // so no number of starts at once passes a limit, and refuses a start past one with a *BudgetReachedError.
 // A front task is neither counted nor refused, since a running task may need it to land.
-// The replay joins the `goal_runs` two machines wrote.
+// The replay joins the `goal_runs` two machines wrote, and their `goal_evaluations`.
 // It refuses a change that would leave an approval over other facts than those it was given over:
 // the goal, the budget and `end_pull_request`.
 // It drops an acceptance whose check reads differently from the one it was made against.

@@ -71,6 +71,7 @@ func checkActionFields(t Task) error {
 		{OriginBranchKey, t.OriginBranch != ""},
 		{ReviewPullRequestKey, t.ReviewPullRequest != 0},
 		{TriageSkipKey, t.TriageSkip != ""},
+		{goalNeedKey, t.GoalNeed != ""},
 		{MotifReasonKey, t.MotifReason != ""},
 		{recurKey, t.Recur != ""},
 		{"issues", len(t.Issues) > 0},

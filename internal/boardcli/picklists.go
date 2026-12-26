@@ -51,7 +51,7 @@ Example:
 		Long: `Print every run profile in the hub's profiles.yaml, in name order, with its settings:
 one block per recipe, each module name to config keys, the shape of a task's run_settings. An empty list prints as [].
 Seed-Child writes only the task recipe's block; defaults maps a recipe to the profile its task takes naming none, a discussed task taking light instead.
-docs, research, groundwork and driver are darn-only; "lym board entry-types" says when to choose each profile.
+docs, research, groundwork, driver and evaluation are darn-only; "lym board entry-types" says when to choose each profile.
 Takes no payload. Edit the profiles with "lym config profiles".
 
 Output:

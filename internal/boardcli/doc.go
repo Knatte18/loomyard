@@ -40,6 +40,9 @@
 // whether its beam lands through a pull request the operator approves.
 // Once the goal is approved, only the operator changes it, its checks, its budget or its `end_pull_request`.
 // `accept-check` records a should accepted as good enough, from the operator or an orch strand alone.
+// `answer-goal` records an evaluation's answer to each check, from the run of that evaluation alone.
+// `goal` also prints what the answers settle and the notes that can wait.
+// `upsert` takes `goal_need` on a note, `needed` or `can_wait`, and `list --text` shows it.
 //
 // A payload's `run_settings` is checked before the store is written.
 // `profile` names a run profile in the hub's `profiles.yaml`, and `""` clears it.

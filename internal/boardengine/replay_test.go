@@ -152,6 +152,13 @@ func withGoalRuns(slugs ...string) func(*Task) {
 	}
 }
 
+// withEvaluation gives the entry one evaluation of its goal by the task slug, with no answers.
+func withEvaluation(slug string) func(*Task) {
+	return func(task *Task) {
+		task.GoalEvaluations = append(task.GoalEvaluations, GoalEvaluation{Slug: slug, At: time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)})
+	}
+}
+
 // withParked gives the entry reason as the reason it is parked.
 func withParked(reason string) func(*Task) {
 	return func(task *Task) { task.Parked = reason }
@@ -951,13 +958,16 @@ func TestFabricReplay(t *testing.T) {
 			},
 		},
 		{
-			name:        "RunStartsTwoMachinesCountedAreAllKept",
+			name:        "RunStartsAndEvaluationsTwoMachinesCountedAreAllKept",
 			base:        []Task{replayEntry("a", asProject, withGoalRuns("first"))},
-			origin:      []Task{replayEntry("a", asProject, withGoalRuns("first", "theirs"))},
+			origin:      []Task{replayEntry("a", asProject, withGoalRuns("first", "theirs"), withEvaluation("theirs"))},
 			parent:      []Task{replayEntry("a", asProject, withGoalRuns("first"))},
-			commit:      []Task{replayEntry("a", asProject, withGoalRuns("first", "ours"))},
+			commit:      []Task{replayEntry("a", asProject, withGoalRuns("first", "ours"), withEvaluation("ours"))},
 			wantEntries: map[string]string{"a": "a"},
 			check: func(t *testing.T, _ string, got map[string]Task) {
+				if evaluations := got["a"].GoalEvaluations; len(evaluations) != 2 || evaluations[0].Slug != "ours" || evaluations[1].Slug != "theirs" {
+					t.Errorf("goal_evaluations = %+v; want those of ours and theirs", evaluations)
+				}
 				var slugs []string
 				for _, run := range got["a"].GoalRuns {
 					slugs = append(slugs, run.Slug)

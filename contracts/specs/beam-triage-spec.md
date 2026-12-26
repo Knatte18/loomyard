@@ -15,6 +15,7 @@ Never take a note the line does not list.
 - Read each listed note with `lym board get <slug>` first.
 - Leave out a note that is no longer a note, carries `outsider_text`, is parked, is a Sketch or a dossier,
   holds a reason in `triage_skip`, or is titled `Decision for <slug>:`.
+- Leave out a note whose `goal_need` is `can_wait`, and never bundle it into another note's task.
 - A note whose `depends_on` names an open note stays a note, in no group: its task would wait on work no run does.
   A note whose `depends_on` names only other open entries, such as an open task, joins a group like any other,
   and its task carries those waits.
@@ -36,6 +37,8 @@ Never take a note the line does not list.
 - Name no status in the write that makes a task, so the board drafts it.
 - Give the task the recipe and profile `lym board entry-types` gives its notes' types.
 - Give the task its `touches` in the same write, read from its notes' bodies and the code.
+- Where `lym board goal <slug>` shows the task's project works to an approved goal,
+  read `lym board policy goal` before you write the body of a task that makes the program run, or changes how it starts.
 - Keep the task in its note's project, for a bundle the kept note's or a merged note's project,
   or in the project `board.bundled_fixes_project` names for bundled fixes, which `lym config board --print` shows.
 - Give every write a `"why"` naming the task's notes and the rule that made it.

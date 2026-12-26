@@ -32,6 +32,7 @@ var boardPolicyTopics = []boardPolicyTopic{
 	{"benches", "the entry of a bench, spike, trial or measurement", specs.BoardPolicyBenchesSpecName},
 	{"operator-word", "what counts as the operator's go-ahead, and where a decision made in chat is written", specs.BoardPolicyOperatorWordSpecName},
 	{"goal", "a project's goal, its checks and its budget, and who may change them", specs.BoardPolicyGoalSpecName},
+	{"evaluation", "the run that evaluates a project's approved goal", specs.BoardPolicyEvaluationSpecName},
 	{"session", "a session the prime's board status-bar button opens", specs.BoardPolicySessionSpecName},
 }
 

@@ -37,6 +37,8 @@
 // It is `research` with a Sonnet writer, which commits its own report of what it ran and recorded under `docs/research`.
 // Any analysis of that report afterwards is a task of its own on `research`.
 // When that directory's index defines a report preamble, a report opens with it.
+// `evaluation` is a darn-only profile for the tasks that evaluate a project's approved goal.
+// Its Opus writer tries the result and files notes, and its run lands no code, so its Code-Review perch is off.
 // No starting profile or default covers the `pawl` recipe.
 // It is a beam's run, whose rows hold no review perch a block could tune.
 // A pawl run naming no profile runs on the hub's own config.

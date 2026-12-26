@@ -58,6 +58,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
   A **self-driven** beam runs its own orch and dobby on its owner machine.
   `lym beam start-goal` makes one of a project whose goal is approved.
   `lym adopt <beam>` makes a root-driven beam self-driven, and `lym beam root-drive <beam>` makes it root-driven again.
+- **evaluation**: the run lym files to try the result against each check of a project's approved goal. Never: judging, acceptance test.
 - **network module**: the Go module in lym's repository, `lymnet`, that holds lym's machine-to-machine code, with the farm as one consumer. Never: farm module, net package.
 - **pair**: a task's code worktree together with its records worktree.
 - **peer**: a machine linked with this one after both were opted in, which exchanges gate tier runs with it as their roles allow. Never: node, cluster member, mesh member.

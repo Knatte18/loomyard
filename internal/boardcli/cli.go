@@ -618,13 +618,13 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `A "notice" names siblings to chain or to give touches; a "warning" lists operator or orch steps.
 
 Required field:
-  "slug"       string — unique task identifier
+  "slug"       string — unique identifier
 
 Optional fields:
   "title", "brief", "body", "status" string — title, one-line summary, markdown body, status
@@ -643,12 +643,12 @@ Optional fields:
   "profile"    string — a "lym board profiles" name; "" clears
   "account"    string — "auto" or a letter of claude.account_letters; "" clears
   "project"    string — slug of its open project; "" leaves none
-  "order"      array  — a project's member slugs, in order
+  "order"      array  — a project's member slugs
   "lane"       string — "fast" starts a project's tasks first; "" clears
   "parked", "triage_skip", "motif_reason" string — each its reason; "" clears
   "recur"      string — a note's "daily", "weekly" or "monthly"; "" clears
   "script", "holds" — an action's script, slugs it holds back
-  "budget", "end_pull_request", "evaluation" — lym board policy goal
+  "budget", "end_pull_request", "evaluation", "goal_need" — lym board policy goal
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),

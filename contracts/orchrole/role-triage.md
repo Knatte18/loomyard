@@ -14,7 +14,7 @@ These per-task settings decide which notes a `[dobby triage]` line lists and whe
   or for the agent that filed it under either cadence.
 - `beam.triage_batch_count`: under `batch`, the count of fresh covered notes that sends a line at once; 0 sets none.
 
-Under every cadence but `off`, a note a driver run's agent filed, a run of profile `driver`,
+Under every cadence but `off`, a note filed by the agent of a run of profile `driver` or `evaluation`
 waits until that run lands, halts, pauses or is cancelled,
 and a note the intake agent filed waits until that agent concludes, up to `beam.triage_batch_min`.
 Once the filer ends, its notes reach you together on one line, at once.

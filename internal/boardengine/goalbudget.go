@@ -38,9 +38,9 @@ type GoalUse struct {
 	Evaluations int `json:"evaluations"`
 }
 
-// ReachedLimit is one limit of a budget that is used up.
+// ReachedLimit is one limit of a budget that is used up, or that of the evaluations in a row without progress.
 type ReachedLimit struct {
-	// Name is the limit's key in the budget.
+	// Name is the limit's key in the budget, or stalledLimitName.
 	Name        string
 	Used, Limit int
 }
@@ -84,6 +84,7 @@ func ReachedLimits(project Task, now time.Time) []ReachedLimit {
 }
 
 // UsedUpLimits returns the limits of its budget that project, whose goal is approved, has used up at now, done or not.
+// The latest evaluations in a row without progress stop the work as a used-up limit does, so they are one too.
 func UsedUpLimits(project Task, now time.Time) []ReachedLimit {
 	budget := GoalBudget{}
 	if project.Budget != nil {
@@ -93,7 +94,11 @@ func UsedUpLimits(project Task, now time.Time) []ReachedLimit {
 	limits := []ReachedLimit{
 		{"hours", use.Hours, budget.Hours}, {"runs", use.Runs, budget.Runs}, {"evaluations", use.Evaluations, budget.Evaluations},
 	}
-	return slices.DeleteFunc(limits, func(limit ReachedLimit) bool { return limit.Used < limit.Limit })
+	limits = slices.DeleteFunc(limits, func(limit ReachedLimit) bool { return limit.Used < limit.Limit })
+	if standing, err := StandingOf(project); err == nil && standing.Stalled {
+		limits = append(limits, ReachedLimit{stalledLimitName, stalledEvaluations, stalledEvaluations})
+	}
+	return limits
 }
 
 // Goals answers which approved goal each entry of one board reading stands under.
@@ -164,15 +169,23 @@ type BudgetReachedError struct {
 // Error names the task, the project and each limit reached, and what to do next.
 func (e *BudgetReachedError) Error() string {
 	return fmt.Sprintf("the run of %q does not start, since the budget of project %q has reached its limit: %s; %s",
-		e.Slug, e.Project, ReachedText(e.Reached), RaiseBudgetWayForward(e.Project))
+		e.Slug, e.Project, ReachedText(e.Reached), ReachedWayForward(e.Project, e.Reached))
 }
 
-// RaiseBudgetWayForward returns the way forward once the budget of the project slug has reached a limit.
-func RaiseBudgetWayForward(slug string) string {
+// ReachedWayForward returns the way forward once the budget of the project slug has reached the limits reached.
+func ReachedWayForward(slug string, reached []ReachedLimit) string {
+	return "way forward: let the running tasks land and report to the operator, who alone lets the work go on: " + LiftLimitsStep(slug, reached)
+}
+
+// LiftLimitsStep returns the operator's step that lets the work under the project slug go on past the limits reached.
+func LiftLimitsStep(slug string, reached []ReachedLimit) string {
+	if slices.ContainsFunc(reached, func(limit ReachedLimit) bool { return limit.Name == stalledLimitName }) {
+		return fmt.Sprintf("change the goal or its checks where they ask too much, then approve the goal afresh, which counts from zero: "+
+			"`lym board approve-goal %s --withdraw` and `lym board approve-goal %s` %s", slug, slug, operatorShell)
+	}
 	payload, _ := json.Marshal(map[string]string{"slug": slug})
-	return fmt.Sprintf("way forward: let the running tasks land and report to the operator, who alone raises the limit: "+
-		"`lym board upsert '%s,\"%s\":{\"hours\":<n>,\"runs\":<n>,\"evaluations\":<n>}}'` in a shell outside any lym session",
-		strings.TrimSuffix(string(payload), "}"), budgetKey)
+	return fmt.Sprintf("raise the limit: `lym board upsert '%s,\"%s\":{\"hours\":<n>,\"runs\":<n>,\"evaluations\":<n>}}'` %s",
+		strings.TrimSuffix(string(payload), "}"), budgetKey, operatorShell)
 }
 
 // countGoalRun records the start of task's run on each project above it whose goal is approved, done or not.

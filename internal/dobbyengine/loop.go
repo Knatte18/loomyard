@@ -310,6 +310,8 @@ type Deps struct {
 	// It is set on the prime's dobby alone.
 	// A nil FileRecurring files none.
 	FileRecurring func(now time.Time) (filed []string, err error)
+	// FileEvaluation has the board file the evaluation of the goal of the project slug, "" when none is due; nil files none.
+	FileEvaluation func(slug string, now time.Time) (filed string, err error)
 	// Triage are the seams of the covered-note triage, set on every dobby.
 	// A nil Triage.Notes runs none.
 	Triage TriageDeps

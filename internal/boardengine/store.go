@@ -19,7 +19,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -398,74 +397,6 @@ type MergeStatusUpdate struct {
 	Status   *string
 }
 
-// UpsertPayloadKeys returns the keys a task payload carries on every upsert path:
-// the required keys and the optional ones.
-// "id" and "handle" are assigned by the board and never accepted; "phase" and "group" are retired.
-// "owner_machine" is accepted only as the entry's effective owner, a no-op, and "beam" only as the entry's stored flag.
-// "front", "on_land" and "discussed" are accepted only as the entry's stored values, as "beam" is.
-// "beam_color" and "root_driven" are output only: a beam carries them, and only the owner setter records them.
-// An upsert naming either is refused as an unknown field.
-// "record_body_sha256" is output only in the same way: a write that stores the entry's decision record stamps it.
-// "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
-// "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
-// "outsider_text" is output only too: a merge and a recurring filing carry it over from an entry that holds it.
-// "filed_by" is output only as well: the write that adds a note from one of the hub's own run agents stamps it.
-// "parked", "motif_reason", "budget" and "end_pull_request" are accepted, and which sessions may change each is limited.
-// "triage_skip" is accepted from any session: a note's reason the triage with auto on leaves it out, "" clearing it.
-// "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
-// "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
-// "script" and "holds" are accepted on an action alone:
-// the name of the script it runs, and the tasks that land only once it is done.
-// "operator_release" is output only as well: the operator's release of an action stamps it.
-// So are the "action_" keys, the facts of an action's last run, and the "goal_" keys, those of a project's approved goal.
-func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey, budgetKey, endPullRequestKey, evaluationKey}
-}
-
-// upsertAllowedKeys is the set of field names every upsert path accepts.
-var upsertAllowedKeys = func() map[string]bool {
-	required, optional := UpsertPayloadKeys()
-	allowed := map[string]bool{}
-	for _, key := range append(required, optional...) {
-		allowed[key] = true
-	}
-	return allowed
-}()
-
-// validateUpsertFields returns an error for a field name that no upsert path accepts.
-// For a few retired or board-assigned field names, the error adds a hint.
-func validateUpsertFields(fields map[string]any) error {
-	for k := range fields {
-		if !upsertAllowedKeys[k] {
-			if k == "phase" {
-				return fmt.Errorf("unknown field: %q (did you mean \"status\"?)", k)
-			}
-			if k == "deferred" {
-				return fmt.Errorf("unknown field: %q (deferred is retired; use \"kind\": \"note\" for someday work)", k)
-			}
-			if k == "tier" {
-				return fmt.Errorf("unknown field: %q (tier is retired; use \"kind\")", k)
-			}
-			if k == "type" {
-				return fmt.Errorf("unknown field: %q (type is retired; use \"labels\")", k)
-			}
-			if k == "handle" {
-				return fmt.Errorf("unknown field: %q (the board assigns an entry's handle; drop it from the payload)", k)
-			}
-			if k == legacyPullRequestKey {
-				return fmt.Errorf("unknown field: %q (%s moved to run_settings: set \"run_settings\": {%q: {%q: \"<%s>\"}})",
-					k, k, beamsetting.Module, beamsetting.PullRequestKey, strings.Join(beamsetting.PullRequestValues(), "|"))
-			}
-			if k == legacyNotifyOnLandKey {
-				return fmt.Errorf("unknown field: %q (%s moved to run_settings: set \"run_settings\": {%q: {%q: %q}})",
-					k, k, beamsetting.Module, beamsetting.LandNoticeKey, beamsetting.LandNoticeOn)
-			}
-			return fmt.Errorf("unknown field: %q", k)
-		}
-	}
-	return nil
-}
-
 // UpsertTask creates or updates the task identified by fields["slug"].
 // fields must name a non-empty string slug and only keys that UpsertPayloadKeys returns.
 // An owner_machine key must equal the entry's effective owner, and it changes nothing.
@@ -512,6 +443,9 @@ func (s *Store) UpsertTask(fields map[string]any) (Task, error) {
 	}
 
 	if err := s.validateWrite(s.tasks, incoming); err != nil {
+		return Task{}, err
+	}
+	if err := checkGoalNeedPayload(fields, incoming); err != nil {
 		return Task{}, err
 	}
 
@@ -756,7 +690,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 		}
 		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
 		brief.TriageSkip, brief.Driven, brief.Recur, brief.Script = t.TriageSkip, DrivenText(t), t.Recur, t.Script
-		brief.Holds = t.Holds
+		brief.Holds, brief.GoalNeed = t.Holds, t.GoalNeed
 		result = append(result, brief)
 	}
 	return result
@@ -917,7 +851,7 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 		}
 	}
 
-	for _, slugStr := range projectedSlugs {
+	for i, slugStr := range projectedSlugs {
 		var incoming Task
 		for _, t := range snapshot {
 			if t.Slug == slugStr {
@@ -926,6 +860,9 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 			}
 		}
 		if err := s.validateWrite(snapshot, incoming); err != nil {
+			return err
+		}
+		if err := checkGoalNeedPayload(tasks[i], incoming); err != nil {
 			return err
 		}
 	}

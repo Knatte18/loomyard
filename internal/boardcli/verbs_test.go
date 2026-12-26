@@ -658,11 +658,17 @@ func stepProjectGoal(t *testing.T, f *cliFixture) {
 		t.Errorf("goal after the approval = %v; want it approved, with two checks and one accepted", got)
 	}
 
-	mustUpsertBatch(t, `{"slug":"wish","title":"Wish","labels":["bug"],"project":"game"}`, `{"slug":"loose","title":"Loose","labels":["bug"]}`)
-	if got := runJSON(t, 0, "goal", "wish"); got["project"] != "game" {
-		t.Errorf("goal of the note wish: project = %v; want game", got["project"])
+	mustUpsertBatch(t, `{"slug":"wish","title":"Wish","labels":["bug"],"project":"game","goal_need":"can_wait"}`, `{"slug":"loose","title":"Loose","labels":["bug"]}`)
+	got = runJSON(t, 0, "goal", "wish")
+	standing, _ := got["standing"].([]any)
+	if waiting, _ := got["can_wait"].([]any); got["project"] != "game" || got["goal_reached"] != false || len(standing) != 2 || len(waiting) != 1 {
+		t.Errorf("goal of the note wish = %v; want game, not reached, with two checks standing and one note that can wait", got)
 	}
 	runJSON(t, 1, "goal", "loose")
+	refused := runJSON(t, 1, "answer-goal", `{"answers":[{"check":"M1","answer":"passed","evidence":"exit code 0"}]}`)
+	if message, _ := refused["error"].(string); !strings.Contains(message, "no run of an evaluation") {
+		t.Errorf("answer-goal outside an evaluation: error = %q; want it to say so", message)
+	}
 
 	runJSON(t, 0, "approve-goal", "game", "--withdraw")
 	if got := runJSON(t, 0, "goal", "game"); got["approved"] != nil {
@@ -1306,7 +1312,7 @@ func stepProfiles(t *testing.T, f *cliFixture) {
 			t.Errorf("profile %q has no settings; got %v", name, profile)
 		}
 	}
-	if want := []string{"docs", "driver", "groundwork", "light", "research", "solid", "speed", "wide"}; !slices.Equal(names, want) {
+	if want := []string{"docs", "driver", "evaluation", "groundwork", "light", "research", "solid", "speed", "wide"}; !slices.Equal(names, want) {
 		t.Errorf("profile names = %v, want %v", names, want)
 	}
 	if want := map[string]any{"tapestry": "solid", "motif": "solid", "arras": "solid", "darn": "light", "raddle": "light"}; !reflect.DeepEqual(result["defaults"], want) {
@@ -1351,7 +1357,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		{name: "a non-object value", payload: `{"slug":"bad","run_settings":3}`, wantErr: []string{"run_settings"}},
 		{name: "an unknown module", payload: `{"slug":"bad","run_settings":{"bogus":{"x":1}}}`, wantErr: []string{"bogus"}},
 		{name: "a profile that is not a string", payload: `{"slug":"bad","profile":3}`, wantErr: []string{"profile must be a string"}},
-		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, driver, groundwork, light, research, solid, speed, wide", "lym config profiles --set heavy="}},
+		{name: "an unknown profile", payload: `{"slug":"bad","profile":"heavy"}`, wantErr: []string{`"heavy"`, "known: docs, driver, evaluation, groundwork, light, research, solid, speed, wide", "lym config profiles --set heavy="}},
 	}
 	for _, tt := range refusals {
 		t.Run("refuses "+tt.name, func(t *testing.T) {
@@ -1377,7 +1383,7 @@ func stepRunSettings(t *testing.T, f *cliFixture) {
 		t.Run(tt.name+" refuses an unknown profile", func(t *testing.T) {
 			result := runJSON(t, 1, tt.verb, tt.payload)
 			message, _ := result["error"].(string)
-			for _, want := range []string{`"heavy"`, "known: docs, driver, groundwork, light, research, solid, speed, wide"} {
+			for _, want := range []string{`"heavy"`, "known: docs, driver, evaluation, groundwork, light, research, solid, speed, wide"} {
 				if !strings.Contains(message, want) {
 					t.Errorf("error %q lacks %q", message, want)
 				}

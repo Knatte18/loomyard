@@ -77,6 +77,8 @@ type NoteView struct {
 	Parked bool
 	// GoalApproved reports whether the note stands in a project whose goal the operator has approved.
 	GoalApproved bool
+	// WaitsForGoal reports whether the note is marked as one that can wait and stands under an approved goal.
+	WaitsForGoal bool
 	// Level is the beam.autonomy the note's board chain resolves to.
 	Level AutonomyLevel
 	// Cells are the beam.autonomy_cells overrides the note's board chain resolves to.
@@ -89,7 +91,7 @@ type NoteView struct {
 	TriageSkip string
 	// Issues are the numbers of the GitHub issues the note records.
 	Issues []int
-	// FiledByRun reports that an agent of a driver run, one of the driver run profile, filed the note.
+	// FiledByRun reports that an agent of a driver run, one of the driver or evaluation run profile, filed the note.
 	FiledByRun bool
 	// FilerInFlight reports that the agent that filed the note is still in flight.
 	// A driver run is while its task holds a run status and the run's records read it as neither ended, halted nor paused.
@@ -114,6 +116,7 @@ func (note NoteView) moduleTakes() bool {
 
 // covered reports whether the triage covers note.
 // Its chain must read, it must be no Sketch or dossier, hold no outsider's text and stand under no park.
+// It must not be one that waits for the goal above it.
 // It must hold a type label its triage_types names, and its cadence must not be off.
 // These rules change where the settlement table's note-to-task row gives the autonomy module the note.
 // A note with a TriageSkip is not covered.
@@ -122,7 +125,7 @@ func (note NoteView) moduleTakes() bool {
 // The type labels that cover it are its triage_types together with bug and enhancement.
 // Under an approved goal they include feature too.
 func (note NoteView) covered() bool {
-	if note.ChainUnread || note.Sketch || note.Dossier || note.OutsiderText || note.Parked || note.Triage.Cadence == beamsetting.TriageCadenceOff {
+	if note.ChainUnread || note.Sketch || note.Dossier || note.OutsiderText || note.Parked || note.WaitsForGoal || note.Triage.Cadence == beamsetting.TriageCadenceOff {
 		return false
 	}
 	types := note.Triage.Types
@@ -416,7 +419,7 @@ func (d *daemon) sweepTakes(note NoteView) bool {
 // sweepCandidates returns the notes of notes a sweep line takes at now, each one takes answers true for.
 // A note an earlier sweep line listed, in sweptAt, is not taken until wait has passed since.
 // A note is taken only when its chain read and it is no Sketch or dossier.
-// It must hold no outsider's text and stand under no park.
+// It must hold no outsider's text, stand under no park and not wait for the goal above it.
 // It must also carry no triage_skip, be no feature note the operator keeps and be no note titled `Decision for <slug>:`.
 // A research note the orch promotes itself is not taken.
 // A note that waits for its filer is not taken.
@@ -426,7 +429,7 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 	for _, note := range notes {
 		swept, listed := sweptAt[note.Slug]
 		switch {
-		case note.ChainUnread, note.Sketch, note.Dossier, note.OutsiderText, note.Parked, note.TriageSkip != "", note.operatorKeepsFeature(),
+		case note.ChainUnread, note.Sketch, note.Dossier, note.OutsiderText, note.Parked, note.WaitsForGoal, note.TriageSkip != "", note.operatorKeepsFeature(),
 			note.orchPromotesResearch(), strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note):
 			continue
 		case note.waitsForItsFiler(now), note.covered() && now.Sub(note.Created) < wait:

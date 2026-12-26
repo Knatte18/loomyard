@@ -73,11 +73,12 @@
 // # start-goal
 //
 // `start-goal <slug>` takes the steps of `create` for a project whose goal the operator has approved.
-// It refuses a project with no approval, or with a budget that has reached a limit.
+// It refuses a project with no approval, with a reached goal, or with a budget that has reached a limit.
 // The beam is self-driven and owned by this machine, and a root-driven beam becomes so.
 // The beam's run turns auto on for that beam alone and starts its dobby and orch when it brings the beam up.
 // For a beam that is up already, the verb turns auto on and brings the two up itself.
-// The beam's dobby turns auto off once when a limit of the budget is reached or the approval is withdrawn.
+// The beam's dobby turns auto off once when the goal or a limit of the budget is reached,
+// or the approval is withdrawn.
 // From a lym session it refuses a beam whose own level has auto off.
 // It refuses one too that inherits an off after work under the goal was recorded, so no agent undoes an off.
 // The verb flags nothing ready: the beam lands only on the operator's word.

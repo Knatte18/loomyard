@@ -71,8 +71,8 @@ func TestLoad(t *testing.T) {
 		wantRefusal  []string
 	}{
 		{
-			name:         "no file reads the template's ladder, docs, research, groundwork, driver and defaults",
-			wantNames:    []string{"docs", "driver", "groundwork", "light", "research", "solid", "speed", "wide"},
+			name:         "no file reads the template's ladder, docs, research, groundwork, driver, evaluation and defaults",
+			wantNames:    []string{"docs", "driver", "evaluation", "groundwork", "light", "research", "solid", "speed", "wide"},
 			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "arras": "solid", "darn": "light", "raddle": "light"},
 		},
 		{
@@ -262,6 +262,7 @@ func TestTemplateDarnOnlyProfiles(t *testing.T) {
 		{runprofile.ResearchProfile, map[string]any{"writer": "opus[medium]", "report_dir": "docs/research"}, 1},
 		{runprofile.GroundworkProfile, map[string]any{"writer": "opus[medium]", "dossier": true}, 0},
 		{runprofile.DriverProfile, map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"}, 1},
+		{runprofile.EvaluationProfile, map[string]any{"writer": "opus[medium]"}, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.profile, func(t *testing.T) {

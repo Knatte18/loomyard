@@ -102,6 +102,7 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 		`{"id":8,"slug":"spent-front","title":"F","kind":"task","labels":["bug"],"project":"goal","front":true,"on_land":"rebase"}`,
 		`{"id":9,"slug":"closed","title":"C","kind":"project","labels":["bug"],"status":"done","budget":{"hours":1000000,"runs":1,"evaluations":1},"goal_approved":"2026-10-01T08:00:00Z","goal_runs":[{"slug":"landed","at":"2026-10-01T09:00:00Z"}]}`,
 		`{"id":10,"slug":"left","title":"T","kind":"task","labels":["bug"],"project":"closed"}`,
+		`{"id":11,"slug":"built","title":"J","kind":"project","labels":["bug"],"body":"## Goal\n\nWin.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n","budget":{"hours":1000000,"runs":9,"evaluations":9},"goal_approved":"2026-10-01T08:00:00Z","goal_runs":[{"slug":"landed","at":"2026-10-01T09:00:00Z"}]}`,
 	}, ",")
 	holds := `[{"kind":"adopt","machine":"oslo","at":"2026-11-17T09:00:00Z","subjects":[]}]`
 	content := `{"version":1,"holds":` + holds + `,"entries":[` + entries + `]}`
@@ -137,6 +138,9 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	reached := []boardengine.ReachedLimit{{Name: "runs", Used: 1, Limit: 1}}
 	if goal := bySlug["goal"]; !slices.Equal(goal.BudgetReached, reached) || goal.GoalBeam != "beam-dep" || !goal.GoalStands {
 		t.Errorf("DobbyTasks() goal BudgetReached, GoalBeam, GoalStands = %v, %q, %v; want %v, %q, true", goal.BudgetReached, goal.GoalBeam, goal.GoalStands, reached, "beam-dep")
+	}
+	if built, goal := bySlug["built"], bySlug["goal"]; !built.Round.Due || goal.Round.Due {
+		t.Errorf("DobbyTasks() Round.Due of a goal with nothing left to do and of one at its limit = %v, %v; want true, false", built.Round.Due, goal.Round.Due)
 	}
 	if spent, front := bySlug["spent"], bySlug["spent-front"]; !slices.Equal(spent.BudgetReached, reached) || front.BudgetReached != nil {
 		t.Errorf("DobbyTasks() BudgetReached of a task and a front task = %v, %v; want %v and none", spent.BudgetReached, front.BudgetReached, reached)

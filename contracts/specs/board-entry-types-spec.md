@@ -62,6 +62,7 @@ A part that looks large raises the task's profile and stays in it.
   When in doubt between the two, take `research`.
 - `driver`: work that runs things against a real hub, such as trials, walks and test drives,
   whose writer commits its own report of what it ran and recorded.
+- `evaluation`: never chosen by hand. lym sets it on the tasks it files to evaluate a project's approved goal.
 
 Hand-write `run_settings` review bounds only when no profile fits.
 

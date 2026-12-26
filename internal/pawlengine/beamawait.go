@@ -275,7 +275,8 @@ func (r *awaitRun) noticeDownDobby() {
 // noticeDrain posts one `[beam drained]` line when the beam's work is done.
 // The work is done when the beam holds commits beyond its parent and no member or child pair remains.
 // A standing ready record also keeps the work from counting as done.
-// Remaining work removes the drain marker, so a member that opens again lets the next drain post again.
+// Work towards an approved goal of the beam does so too.
+// Remaining work removes the drain marker, so a member that opens again, or such a goal, lets the next drain post again.
 // The marker is written once the post reached an orch, and a standing marker posts nothing.
 // A failure is logged and decides nothing on that wake.
 func (r *awaitRun) noticeDrain() {

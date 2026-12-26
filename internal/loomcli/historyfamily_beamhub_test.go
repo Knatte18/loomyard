@@ -7,6 +7,7 @@ package loomcli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
@@ -138,6 +139,13 @@ func TestHistoryFamily_PawlDrainOverABeam(t *testing.T) {
 		writeConfigFile(t, boardPath, `{"version":1,"entries":[`+beamEntry+`,`+memberEntry+`]}`)
 		if remains, err := deps.WorkRemains(); err != nil || !remains {
 			t.Errorf("WorkRemains() with an open draft member = %v, %v; want true, nil", remains, err)
+		}
+
+		goalEntry := strings.TrimSuffix(beamEntry, "}") + `,"body":"## Goal\n\nWin.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n",` +
+			`"budget":{"hours":1000000,"runs":9,"evaluations":9},"goal_approved":"2026-10-01T08:00:00Z"}`
+		writeConfigFile(t, boardPath, `{"version":1,"entries":[`+goalEntry+`]}`)
+		if remains, err := deps.WorkRemains(); err != nil || !remains {
+			t.Errorf("WorkRemains() with an approved goal not reached = %v, %v; want true, nil", remains, err)
 		}
 
 		writeConfigFile(t, boardPath, `{"version":1,"entries":[`+beamEntry+`]}`)

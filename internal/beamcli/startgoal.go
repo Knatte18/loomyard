@@ -132,16 +132,26 @@ func unmarkedNextStep(deps startGoalDeps, slug string, runLive bool) (string, er
 	return followRun(slug) + ", which turns auto on and starts the beam's dobby and orch at its Beam-Up row", nil
 }
 
-// judgeGoal refuses project unless the operator has approved its goal and no limit of its budget is reached at now.
+// judgeGoal refuses project unless the operator has approved its goal.
+// It also refuses a goal that is reached, and a budget with a limit reached at now.
 func judgeGoal(project boardengine.Task, now time.Time) error {
 	if !project.GoalStands() {
 		return fmt.Errorf("%s: the operator has not approved the goal of %s; way forward: read it with `lym board goal %s`, "+
 			"ask the operator to run `lym board approve-goal %s` in a shell outside any lym session, then run `%s %s` again",
 			startGoalVerb, project.Slug, project.Slug, project.Slug, startGoalVerb, project.Slug)
 	}
+	standing, err := boardengine.StandingOf(project)
+	if err != nil {
+		return fmt.Errorf("%s: read the goal of %s: %w", startGoalVerb, project.Slug, err)
+	}
+	if standing.Reached {
+		return fmt.Errorf("%s: the goal of %s is reached, so there is nothing to run; way forward: where more is asked, the operator changes the goal "+
+			"or its checks, or approves the goal afresh with `lym board approve-goal %s --withdraw` and `lym board approve-goal %s` "+
+			"in a shell outside any lym session, then run `%s %s` again", startGoalVerb, project.Slug, project.Slug, project.Slug, startGoalVerb, project.Slug)
+	}
 	if reached := boardengine.ReachedLimits(project, now); len(reached) > 0 {
 		return fmt.Errorf("%s: the budget of %s has reached its limit: %s; %s; then run `%s %s` again",
-			startGoalVerb, project.Slug, boardengine.ReachedText(reached), boardengine.RaiseBudgetWayForward(project.Slug), startGoalVerb, project.Slug)
+			startGoalVerb, project.Slug, boardengine.ReachedText(reached), boardengine.ReachedWayForward(project.Slug, reached), startGoalVerb, project.Slug)
 	}
 	return nil
 }
@@ -276,13 +286,15 @@ step whose result stands is skipped, so run it again after a stop halfway.
 
 It refuses, each naming its way forward, what "lym beam create" refuses, and:
   - a project whose goal the operator has not approved with "lym board approve-goal"
+  - a project whose goal is reached
   - a project whose budget has reached a limit
   - from a lym session, a beam that had auto turned off, by its own level or by
     inheriting one after work under the goal began: only the operator's shell
     turns it on again
 
-The beam's dobby turns auto off when a limit of the budget is reached, and when the
-approval is withdrawn. Once the operator has raised the limit, run the verb again.
+The beam's dobby turns auto off when the goal is reached, when a limit of the budget
+is reached, and when the approval is withdrawn. Once the work may go on, run the
+verb again.
 
 "end_pull_request" on the project says whether the beam lands through a pull request
 the operator approves. With it or without, the beam lands only on the operator's

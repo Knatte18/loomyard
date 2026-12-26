@@ -183,6 +183,7 @@ func actionPayloadRows() []actionRow {
 		"run_settings": map[string]any{"beam": map[string]any{"gate_host": "local"}}, "touches": []string{"internal"},
 		"isolated": true, "priority": "high", "lane": "fast", "order": []string{"x"}, "recur": "daily",
 		"triage_skip": "later", "motif_reason": "why", "issues": []int{1}, "origin_branch": "b",
+		"goal_need": boardengine.GoalNeedNeeded,
 	}
 	for field, value := range foreign {
 		rows = append(rows, actionRow{name: "the field " + field + " is refused", write: actionUpsert(map[string]any{"kind": "action", "script": "deploy", field: value}), refusal: "has " + field})

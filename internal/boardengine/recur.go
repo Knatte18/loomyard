@@ -115,9 +115,10 @@ func checkRecur(t Task) error {
 
 // recurDue returns the key of the period at now that note owes a task, and whether it owes one.
 // It owes one when it is a note, not done, naming a period this build knows and standing under no park in parks.
+// A note that goals reads as one that can wait owes none until the goal above it is reached.
 // Its `RecurFiled` must also differ from that key.
-func recurDue(note Task, parks Parks, now time.Time) (string, bool) {
-	if note.Kind != KindNote || isDone(note) {
+func recurDue(note Task, parks Parks, goals Goals, now time.Time) (string, bool) {
+	if note.Kind != KindNote || isDone(note) || goals.waitsForUnreachedGoal(note) {
 		return "", false
 	}
 	key := recurPeriodKey(note.Recur, now)
@@ -130,6 +131,16 @@ func recurDue(note Task, parks Parks, now time.Time) (string, bool) {
 	return key, true
 }
 
+// waitsForUnreachedGoal reports whether the entry note can wait and the approved goal it stands under is not reached.
+func (g Goals) waitsForUnreachedGoal(note Task) bool {
+	if !g.WaitsForGoal(note) {
+		return false
+	}
+	project, _ := g.Of(note.Slug)
+	standing, err := StandingOf(project)
+	return err != nil || !standing.Reached
+}
+
 // FileRecurring files the task each recurring note owes the period that holds at now.
 // It returns the slugs of the tasks it filed, along with any error.
 // A period that no call falls in gets no task.
@@ -139,11 +150,11 @@ func (b *Board) FileRecurring(now time.Time) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	parks := NewParks(tasks)
+	parks, goals := NewParks(tasks), NewGoals(tasks)
 	var filed []string
 	var refusals []error
 	for _, note := range tasks {
-		if _, due := recurDue(note, parks, now); !due {
+		if _, due := recurDue(note, parks, goals, now); !due {
 			continue
 		}
 		slug, err := b.fileRecurringTask(note.Slug, now)
@@ -171,7 +182,7 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 			return noWrite{}, nil
 		}
 		note := store.tasks[index]
-		key, due := recurDue(note, NewParks(store.tasks), now)
+		key, due := recurDue(note, NewParks(store.tasks), NewGoals(store.tasks), now)
 		if !due {
 			return noWrite{}, nil
 		}

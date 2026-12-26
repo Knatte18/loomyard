@@ -18,4 +18,6 @@
   Triage and the sweep leave such a note to you, so find it on your own reads of the board.
 - A rename is a task of its own, mechanical and by script, with nothing else in it and no other run in flight:
   it depends on every task released before it, and every task made before it lands depends on it.
+- Under an approved goal, `lym board policy goal` says which notes become tasks,
+  and what the body of a task that makes the program runnable, or changes how it starts, asks for.
 - A full body is no reason to lower a task's Discussion rounds.

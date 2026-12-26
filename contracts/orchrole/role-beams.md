@@ -33,12 +33,12 @@ from the same worktree and with the same `--anchor`.
 The approval is the operator's yes to it.
 The beam then runs its own dobby and orch from the start, with auto on for that beam alone.
 Run it again when it stopped halfway: it goes on from there.
-It refuses a goal that is not approved and a budget at its limit.
-The beam's dobby turns auto off when a limit is reached.
+It refuses a goal that is not approved or is reached, and a budget at its limit.
+The beam's dobby turns auto off when the goal or a limit is reached.
 You never turn it on again yourself, not with this verb either,
 which refuses you a beam with auto turned off, also one the operator set back to inherit,
 and one that reads off after its dobby has read the approved goal:
-once the operator has raised the limit, they run the verb.
+once the operator has let the work go on, they run the verb.
 
 A release never makes a beam.
 The beam's orch appears only once the beam's run reaches its Beam-Up row, later than the create.
@@ -89,13 +89,19 @@ Then run `lym loom resume` in the beam's worktree after the fix the halt names.
 ## A drained beam
 
 lym posts `[beam drained] <slug>` once a beam's work is done.
+For a project whose goal is approved, that is once the goal is reached or a limit has stopped the work,
+and no task the limit holds and no parked task is still open.
+With such a task open the line does not come,
+and the final report is then due on the limit's notice or on the evaluation's result line.
 On that line, take these steps from the first not done, for the beam the line names:
 
-1. Run `lym beam merge-parent <slug>` only when `lym beam pr open` refuses a conflict.
-   A beam only behind its parent goes straight to step 2.
-2. Write or update the description with `lym beam describe`.
-3. Run `lym beam pr open <slug>`.
-4. Read `lym beam pr status <slug>` and notify `[operator] merge ready <slug>:` with the pull request's URL and any blocker.
+1. When the project's goal is approved, write the final report `lym board policy goal` describes,
+   unless it is filed already.
+2. Run `lym beam merge-parent <slug>` only when `lym beam pr open` refuses a conflict.
+   A beam only behind its parent goes straight to step 3.
+3. Write or update the description with `lym beam describe`.
+4. Run `lym beam pr open <slug>`.
+5. Read `lym beam pr status <slug>` and notify `[operator] merge ready <slug>:` with the pull request's URL and any blocker.
 
 `lym beam ready <slug>` waits for the operator's word to land.
 Under `beam.pull_request: review` the landing then waits for the operator's approval of the beam's pull request,

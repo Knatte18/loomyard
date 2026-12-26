@@ -87,6 +87,9 @@ type State struct {
 	DryLanes []string `json:"dry_lanes,omitempty"`
 	// BudgetTold is who was told of each project whose budget has reached a limit, keyed by the project's slug.
 	BudgetTold map[string]BudgetTold `json:"budget_told,omitempty"`
+	// EvaluationsTold is the answers the orch was last told of for each project's goal, keyed by the project's slug.
+	// A value is the evaluation's slug and the time it gave the answers.
+	EvaluationsTold map[string]string `json:"evaluations_told,omitempty"`
 	// GoalWork is where the work under the goal of the dobby's own beam stood, so auto goes off once per end.
 	GoalWork GoalWork `json:"goal_work,omitempty"`
 	// Triage is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.

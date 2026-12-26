@@ -116,6 +116,10 @@ var (
 	//
 	//go:embed board-policy-goal-spec.md
 	BoardPolicyGoalSpec []byte
+	// BoardPolicyEvaluationSpec is the instruction of the run that evaluates a project's approved goal.
+	//
+	//go:embed board-policy-evaluation-spec.md
+	BoardPolicyEvaluationSpec []byte
 	// BoardPolicySessionSpec is how a session opened from the prime's board button does its work.
 	//
 	//go:embed board-policy-session-spec.md
@@ -134,6 +138,8 @@ const (
 	BoardPolicyOperatorWordSpecName = "board-policy-operator-word-spec"
 	// BoardPolicyGoalSpecName is the registered name of the board policy's goal topic.
 	BoardPolicyGoalSpecName = "board-policy-goal-spec"
+	// BoardPolicyEvaluationSpecName is the registered name of the board policy's evaluation topic.
+	BoardPolicyEvaluationSpecName = "board-policy-evaluation-spec"
 	// BoardPolicySessionSpecName is the registered name of the board policy's session topic.
 	BoardPolicySessionSpecName = "board-policy-session-spec"
 )
@@ -203,6 +209,7 @@ var entries = []registryEntry{
 	{BoardPolicyBenchesSpecName, &BoardPolicyBenchesSpec},
 	{BoardPolicyOperatorWordSpecName, &BoardPolicyOperatorWordSpec},
 	{BoardPolicyGoalSpecName, &BoardPolicyGoalSpec},
+	{BoardPolicyEvaluationSpecName, &BoardPolicyEvaluationSpec},
 	{BoardPolicySessionSpecName, &BoardPolicySessionSpec},
 	{BoardIntakeSpecName, &BoardIntakeSpec},
 	{BeamTriageSpecName, &BeamTriageSpec},

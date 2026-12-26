@@ -2,10 +2,12 @@
 // `goal` prints it with its budget.
 // `approve-goal` records the operator's approval or takes it back.
 // `accept-check` accepts a should as good enough.
+// `answer-goal` records the answers of an evaluation.
 
 package boardcli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"time"
@@ -28,9 +30,49 @@ var acceptCheckPayload = payloadKeys{
 	exclusive: [][]string{entrySelector},
 }
 
+// answerGoalPayload requires the key answers and accepts the optional why.
+var answerGoalPayload = payloadKeys{required: []string{"answers"}, optional: []string{whyKey}}
+
+// answerGoalElementPayload requires the keys check, answer and evidence of one element of answers.
+var answerGoalElementPayload = payloadKeys{required: []string{"check", "answer", "evidence"}}
+
+// answerGoalRequest is what one answer-goal payload asks to record.
+type answerGoalRequest struct {
+	Answers []boardengine.GivenAnswer `json:"answers"`
+	Why     string                    `json:"why"`
+}
+
+// decodeAnswerGoal returns the request that payload, a JSON object, holds.
+// A key that the payload or one of its answers does not declare is an error.
+func decodeAnswerGoal(payload string) (answerGoalRequest, error) {
+	var request answerGoalRequest
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
+		return request, fmt.Errorf("invalid json: %w", err)
+	}
+	if err := refuseUnknownKey(answerGoalPayload, fields); err != nil {
+		return request, err
+	}
+	if err := json.Unmarshal([]byte(payload), &request); err != nil {
+		return request, fmt.Errorf("invalid json: %w", err)
+	}
+	var keyed struct {
+		Answers []map[string]json.RawMessage `json:"answers"`
+	}
+	if err := json.Unmarshal([]byte(payload), &keyed); err != nil {
+		return request, fmt.Errorf("invalid json: %w", err)
+	}
+	for _, answer := range keyed.Answers {
+		if err := refuseUnknownKey(answerGoalElementPayload, answer); err != nil {
+			return request, err
+		}
+	}
+	return request, nil
+}
+
 // goalCommands returns the verbs over a project's goal, for the board that board returns.
 func goalCommands(board func() *boardengine.Board) []*cobra.Command {
-	return []*cobra.Command{goalCommand(board), approveGoalCommand(board), acceptCheckCommand(board)}
+	return []*cobra.Command{goalCommand(board), approveGoalCommand(board), acceptCheckCommand(board), answerGoalCommand(board)}
 }
 
 // goalCommand returns the `goal` command.
@@ -44,11 +86,15 @@ It is an error when the body states no goal in the form "lym board policy goal" 
 the check to run after writing one.
 For a task or a note it prints the approved goal the entry stands under, and is an error when there is none.
 
-Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "used", "reached", "accepted"}.
+Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "used", "reached", "accepted",
+"goal_reached", "standing", "can_wait"}.
 "end_pull_request" is whether the project's beam lands through a pull request the operator approves.
 "approved" is the time of the operator's approval, null while none stands. "used" and "reached" count
-from it: "used" holds the hours, runs and evaluations, and "reached" names each limit that is used up.
+from it: "used" holds the hours, runs and evaluations, and "reached" names each limit that is used up,
+with "evaluations_without_progress" once two evaluations in a row showed no progress.
 "accepted" lists the shoulds accepted as good enough, each with its reason and the agent that agreed.
+"goal_reached" is what the evaluations settle, "standing" lists each check with its latest answer and evidence,
+those that failed after passing first, and "can_wait" the notes left for after the goal.
 
 Example:
   lym board goal my-project`,
@@ -75,13 +121,14 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 	if !found {
 		return outputError(out, fmt.Sprintf("%v: %v", boardengine.ErrTaskNotFound, selector))
 	}
+	tasks, err := board.ListTasksFull()
+	if err != nil {
+		return outputError(out, err.Error())
+	}
+	goals := boardengine.NewGoals(tasks)
 	if project.Kind != boardengine.KindProject {
-		tasks, err := board.ListTasksFull()
-		if err != nil {
-			return outputError(out, err.Error())
-		}
 		entry := project.Slug
-		if project, found = boardengine.NewGoals(tasks).Of(entry); !found {
+		if project, found = goals.Of(entry); !found {
 			return outputError(out, fmt.Sprintf("entry %q stands under no approved goal; way forward: name a project to read a goal not approved yet", entry))
 		}
 	}
@@ -89,9 +136,14 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 	if err != nil {
 		return outputError(out, err.Error())
 	}
+	standing, err := boardengine.StandingOf(project)
+	if err != nil {
+		return outputError(out, err.Error())
+	}
 	envelope := map[string]any{
 		"project": project.Slug, "goal": goal.Text, "checks": goal.Checks, "budget": project.Budget,
 		"end_pull_request": project.EndPullRequest, "approved": nil, "used": boardengine.GoalUse{}, "reached": []string{}, "accepted": []boardengine.AcceptedCheck{},
+		"goal_reached": standing.Reached, "standing": standing.Checks, "can_wait": goals.WaitingNotes(project.Slug),
 	}
 	if !project.GoalApproved.IsZero() {
 		now := time.Now()
@@ -152,6 +204,47 @@ Examples:
 	}
 	cmd.Flags().BoolVar(&withdraw, "withdraw", false, "take the approval back")
 	return cmd
+}
+
+// answerGoalCommand returns the `answer-goal` command.
+func answerGoalCommand(board func() *boardengine.Board) *cobra.Command {
+	return &cobra.Command{
+		Use:         "answer-goal {answers, why?}",
+		Short:       "record an evaluation's answer to each check of the approved goal",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
+		Long: `Record the answers an evaluation gives the checks of the approved goal its task stands under.
+Only the run of a task with "evaluation" set may, and it answers every check "lym board goal" lists, once each.
+A second call replaces the run's first answers.
+
+"answers" is an array, each element with these keys:
+  "check"    string — the check's id
+  "answer"   string — "passed", "failed" or "not tried"
+  "evidence" string — the command and its result, the reading or what the screenshot shows; for "not tried", why
+
+Prints {"project", "goal_reached", "standing"}, as "lym board goal" does.
+
+Example:
+  lym board answer-goal '{"answers":[{"check":"M1","answer":"passed","evidence":"make check: exit code 0"}]}'`,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			if len(args) == 0 {
+				return outputError(out, "json payload required")
+			}
+			request, err := decodeAnswerGoal(args[0])
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			project, warning, err := board().WithWhy(request.Why).RecordEvaluation(request.Answers)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			standing, err := boardengine.StandingOf(project)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			return outputOkWithNoticeAndWarning(out,
+				map[string]any{"project": project.Slug, "goal_reached": standing.Reached, "standing": standing.Checks}, "", warning)
+		}),
+	}
 }
 
 // acceptCheckCommand returns the `accept-check` command.

@@ -47,6 +47,8 @@ type BriefTask struct {
 	ParkedBy string `json:"parked_by,omitempty"`
 	// TriageSkip is the reason the triage with auto on leaves the note out; empty when the note is not skipped.
 	TriageSkip string `json:"triage_skip,omitempty"`
+	// GoalNeed says whether the goal a note stands under is reached without its work; empty for no mark.
+	GoalNeed string `json:"goal_need,omitempty"`
 	// Recur is the period a recurring note files a task for; empty for every other entry.
 	Recur string `json:"recur,omitempty"`
 	// Script is the name of the script an action runs; empty for every other entry.

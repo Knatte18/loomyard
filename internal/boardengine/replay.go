@@ -216,6 +216,12 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: goalRunsKey, Get: func(t Task) any { return orEmpty(t.GoalRuns) }, Set: func(dst *Task, src Task) { dst.GoalRuns = slices.Clone(src.GoalRuns) },
 			Join: func(dst *Task, src Task) { dst.GoalRuns = joinGoalRuns(dst.GoalRuns, src.GoalRuns) }},
 		{Name: goalAcceptedKey, Get: func(t Task) any { return orEmpty(t.GoalAccepted) }, Set: func(dst *Task, src Task) { dst.GoalAccepted = slices.Clone(src.GoalAccepted) }},
+		// An evaluation left out would hide a check that passed or failed on the other machine.
+		{Name: goalEvaluationsKey, Get: func(t Task) any { return orEmpty(t.GoalEvaluations) }, Set: func(dst *Task, src Task) { dst.GoalEvaluations = slices.Clone(src.GoalEvaluations) },
+			Join: func(dst *Task, src Task) {
+				dst.GoalEvaluations = joinGoalEvaluations(dst.GoalEvaluations, src.GoalEvaluations)
+			}},
+		{Name: goalNeedKey, Get: func(t Task) any { return t.GoalNeed }, Set: func(dst *Task, src Task) { dst.GoalNeed = src.GoalNeed }},
 		{Name: evaluationKey, Get: func(t Task) any { return t.Evaluation }, Set: func(dst *Task, src Task) { dst.Evaluation = src.Evaluation }},
 		{Name: "front", Get: func(t Task) any { return t.Front }, Set: func(dst *Task, src Task) { dst.Front = src.Front }},
 		{Name: onLandKey, Get: func(t Task) any { return t.OnLand }, Set: func(dst *Task, src Task) { dst.OnLand = src.OnLand }},

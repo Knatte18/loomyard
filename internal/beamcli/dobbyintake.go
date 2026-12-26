@@ -1,5 +1,5 @@
 // dobbyintake.go fills the seams of the prime's dobby's issue intake conclusion and recurring filing over a hub.
-// It also holds the read of a worktree's autonomy level.
+// It also holds every dobby's evaluation filing and the read of a worktree's autonomy level.
 
 package beamcli
 
@@ -53,6 +53,18 @@ func hubFileRecurring(prime *lymcwd.Location) func(now time.Time) ([]string, err
 			return nil, err
 		}
 		return board.FileRecurring(now)
+	}
+}
+
+// hubFileEvaluation returns the evaluation filing of a dobby over the hub of prime:
+// each call files the evaluation the goal of the project slug is due at now.
+func hubFileEvaluation(prime *lymcwd.Location) func(slug string, now time.Time) (string, error) {
+	return func(slug string, now time.Time) (string, error) {
+		board, err := boardengine.OpenHub(prime.HubPath)
+		if err != nil {
+			return "", err
+		}
+		return board.FileEvaluation(slug, now)
 	}
 }
 

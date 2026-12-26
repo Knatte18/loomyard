@@ -49,7 +49,8 @@ type TaskView struct {
 	// BoardParent is the worktree of the entry's nearest open self-driven beam on the board; read for every entry.
 	// A root-driven beam is passed for the one above it, and with no such beam it is the prime's name.
 	BoardParent string
-	// OwnedElsewhere reports whether another machine owns the entry; read for released tasks.
+	// OwnedElsewhere reports whether another machine owns the entry.
+	// It is read for released tasks and for a project whose goal stands.
 	OwnedElsewhere bool
 	// StartRefusal is the refusal every start of the slug gets now, such as a finished run record; empty when none.
 	// Dobby spawns no pass for it and starts it on the first tick after the refusal is gone; read for released tasks.
@@ -80,6 +81,8 @@ type TaskView struct {
 	GoalBeam string
 	// GoalStands reports whether a project entry's goal is approved and the project is not done.
 	GoalStands bool
+	// Round is how far the evaluations of that goal have come; read for a project whose goal stands.
+	Round boardengine.GoalRound
 	// Fingerprint changes whenever the entry does.
 	Fingerprint string
 }
@@ -139,6 +142,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // After the starts it posts the notice of each fast-lane project that runs dry.
 // Before them it tells the orch and the operator of each reached budget, also while beam.max_runs is 0.
 // It also turns auto off for its own beam there once the work under the beam's goal has ended.
+// There it tells the orch what each new evaluation of a goal settled, and has the board file the next one that is due.
 // Starting runs the task's first pass, a full pass that claims it.
 // A slug with a pass in flight is never started twice.
 // The count covers the runs listed for this tick, halted and done ones included.
@@ -188,12 +192,14 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	}
 	d.settleGoalAutonomy(tasks)
 	d.tellReachedBudgets(ctx, now, tasks)
+	d.tellEvaluations(ctx, tasks)
 	if cfg.MaxRuns == 0 {
 		return d.clearEveryAccountWait()
 	}
 	if d.holdReadyBeam(ctx, tasks) {
 		return d.clearEveryAccountWait()
 	}
+	d.fileEvaluations(now, tasks)
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
 		return err

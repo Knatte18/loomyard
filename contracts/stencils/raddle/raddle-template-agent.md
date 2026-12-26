@@ -107,6 +107,9 @@ Put no design question to the operator before the proposal passes the spec's che
 - Never let a part guess at the interface of a part that runs beside it.
   When one part builds what another uses, either chain them with `depends_on`,
   or fix the interface in both parts' bodies.
+- Under a project with an approved goal, which `lym board goal <slug>` prints,
+  `lym board policy goal` says what the body of a part that makes the program runnable,
+  or changes how it starts, asks for.
 - Every part lands whole.
   It holds no code whose only production caller a later part builds,
   and every criterion and open risk it carries can be observed once it lands.

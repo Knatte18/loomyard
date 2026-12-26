@@ -686,6 +686,10 @@ User-facing modules each get one `lym <module>` namespace:
   and from then on alone changes any of these.
   The board counts each run started under an approved goal, and refuses a start once a limit is reached.
   `lym board accept-check` records a should accepted as good enough, with the independent agent that agreed.
+  An evaluation, a task lym files under an approved goal, answers each check with `lym board answer-goal`,
+  and the board settles from the answers whether the goal is reached or the work has stalled.
+  A note's `goal_need` says whether the goal is reached without it;
+  one that can wait becomes no task before then but on the operator's word.
   Agents use the board through the `ly:board` skill.
   A session keeping it for the operator follows the `board-policy` skill:
   every role that works on the board's entries, the orch among them,
@@ -741,12 +745,13 @@ User-facing modules each get one `lym <module>` namespace:
   Seed-Child writes the profile's block for the task's recipe under the task's `run_settings`.
   A task naming no profile takes its recipe's default profile,
   or `light` when its Discussion was approved and `light` holds a block for the recipe.
-  The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus four darn-only ones:
+  The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus darn-only ones:
   `docs` for documentation changes,
   `research` for studies, whose writer commits a report under `docs/research`,
   `groundwork` for a study of whether something can and should be built, whose report becomes its board entry, a dossier,
-  and `driver` for trials, walks and test drives against a real hub,
-  whose Sonnet writer commits a report of what it ran and recorded there.
+  `driver` for trials, walks and test drives against a real hub,
+  whose Sonnet writer commits a report of what it ran and recorded there,
+  and `evaluation` for the tasks lym files to evaluate an approved goal.
   No starting profile or default covers `pawl`, a beam's run.
   `lym config profiles --set <name>='<json object>'` adds or replaces one whole profile,
   and a dotted key such as `docs.darn.loom.code.max_bounces=0` sets one value inside it.
@@ -1279,6 +1284,8 @@ User-facing modules each get one `lym <module>` namespace:
   to rewrite the description, and records its draft as `lym beam describe` records the orch's text.
   A beam's Beam-Await row posts one `[beam drained]` line to its orch
   once the beam holds commits beyond its parent and no member, child pair or ready record stands.
+  Under an approved goal it also waits until the goal is reached or a limit has stopped the work,
+  and a task the limit holds, or a parked one, keeps the line back while it is open.
   Status prints, once, the dobby section a beam's window draws, for the prime and for each local beam:
   alive or not;
   the runs it drives with their state, stage, time in stage and last pass,
@@ -1327,7 +1334,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the task made from each older note of the line that overlaps it the same way.
   Otherwise each task stays a draft and reaches the orch as the autonomy module's draft offer.
   With auto on the triage also covers enhancement notes and the `feature` notes under an approved goal,
-  and leaves out a note whose `triage_skip` holds a reason,
+  and leaves out a note whose `triage_skip` holds a reason, one that can wait under an approved goal,
   a `feature` note while the `feature-note` row keeps it for the operator, and a note titled `Decision for <slug>:`.
   While the autonomy module runs, the line goes to it in place of the orch, as the Autonomy section says.
   A line never walks up to an ancestor orch:
@@ -1357,11 +1364,16 @@ User-facing modules each get one `lym <module>` namespace:
   A fast-lane project left with no released task that can start, even while a run of it goes,
   gets one dry notice to the orch, naming the member runs going and the released tasks waiting with what they wait on,
   and the orch proposes its next task to the operator.
-  Once the budget of an approved goal reaches a limit, the dobby starts no further task of that project;
+  Under an approved goal, once nothing in the project waits to be done and something is new since the last evaluation,
+  such as a task that ran or a step the operator closed,
+  the dobby has the board file and release an evaluation of the goal, and tells the orch its result once.
+  Once the budget of an approved goal reaches a limit, or two evaluations in a row show no progress, the dobby starts no further task of that project;
   its runs in flight go on and land, and a front task still starts.
-  The orch gets one notice naming the limit, and the operator a user note, which lym closes once the limit is raised.
+  The orch gets one notice naming the limit, and the operator a user note,
+  which lym closes once nothing holds the work back.
   When the project is the dobby's own beam, the dobby also turns auto off for that beam,
-  and so it does when the approval is withdrawn; the operator's `lym beam start-goal` turns it on again.
+  and so it does once the goal is reached or the approval is withdrawn;
+  the operator's `lym beam start-goal` turns it on again.
   A front task's `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`,
   from a closed action table and on the subject's owner machine only.
   See the `internal/beamcli` package documentation.
@@ -2956,7 +2968,7 @@ With auto on the orch decides every action the table at the end of this section 
 reporting afterwards where the table says so.
 Only the operator sets the level or an override, by hand, save for a self-driven beam under a goal the operator approved:
 `lym beam start-goal` or the beam's Beam-Up turns auto on for that beam,
-and its dobby turns auto off when a limit is reached or the approval is withdrawn.
+and its dobby turns auto off when the goal or a limit is reached, or the approval is withdrawn.
 A message from the operator, on Slack or in the pane, never changes the level,
 lym changes it on its own in no other case, and the table gives the orch no level change.
 A level that does not read answers the `off` cell.

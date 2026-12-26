@@ -28,9 +28,9 @@ type BudgetTold struct {
 }
 
 // tellReachedBudgets tells the orch and the operator of each budget that has reached a limit.
-// It covers the projects whose member tasks this dobby starts.
+// It covers the projects whose member tasks this dobby starts, but for one whose goal is reached.
 // Each is told once, and again when other limits are reached.
-// Once a project's budget holds nothing back, its note is closed and the project forgotten.
+// Once a project's budget holds nothing back, or its goal is reached, its note is closed and the project forgotten.
 // What fails is tried again on the next tick, and logged once per episode.
 func (d *daemon) tellReachedBudgets(ctx context.Context, now time.Time, tasks []TaskView) {
 	const readKey = "budget|state"
@@ -43,7 +43,7 @@ func (d *daemon) tellReachedBudgets(ctx context.Context, now time.Time, tasks []
 
 	reached := map[string]bool{}
 	for _, project := range tasks {
-		if project.Kind != boardengine.KindProject || len(project.BudgetReached) == 0 || project.GoalBeam != d.geom.Slug {
+		if project.Kind != boardengine.KindProject || len(project.BudgetReached) == 0 || project.GoalBeam != d.geom.Slug || project.Round.Reached {
 			continue
 		}
 		reached[project.Slug] = true
@@ -77,9 +77,12 @@ func (d *daemon) tellReachedBudget(ctx context.Context, now time.Time, project T
 		project.Slug, boardengine.ReachedText(project.BudgetReached), autoOff)
 	var orchErr, operatorErr error
 	if !told.Orch {
-		line := fmt.Sprintf("%s; %s", what, boardengine.RaiseBudgetWayForward(project.Slug))
+		line := fmt.Sprintf("%s; %s", what, boardengine.ReachedWayForward(project.Slug, project.BudgetReached))
 		if restart != "" {
 			line += "; " + restart
+		}
+		if project.GoalStands {
+			line += "; once the running tasks have landed, write the final report `lym board policy goal` describes, unless it is filed already"
 		}
 		orchErr = d.deps.Notice(ctx, line)
 		told.Orch = orchErr == nil
@@ -99,7 +102,7 @@ func (d *daemon) tellReachedBudget(ctx context.Context, now time.Time, project T
 }
 
 // budgetNote renders the user note slug that tells the operator what project's budget has reached.
-// restart says how auto comes on again once the limit is raised, empty when it never went off.
+// restart says how auto comes on again once the work may go on, empty when it never went off.
 func budgetNote(project TaskView, slug, what, restart string) UserNote {
 	if restart != "" {
 		restart = strings.ToUpper(restart[:1]) + restart[1:] + ".\n"
@@ -108,10 +111,10 @@ func budgetNote(project TaskView, slug, what, restart string) UserNote {
 		Slug:  slug,
 		Title: fmt.Sprintf("Budget reached for %s: %s", project.Slug, limitNames(project.BudgetReached)),
 		Body: fmt.Sprintf("%s.\n\n"+
-			"To let the work go on, raise the limit with `lym board upsert` in a shell outside any lym session.\n%s"+
-			"`lym board policy goal` shows the field, and `lym board goal %s` what is used.\n\n"+
+			"To let the work go on, %s.\n%s"+
+			"`lym board policy goal` gives the rules, and `lym board goal %s` what is used and where each check stands.\n\n"+
 			"lym closes this note once the budget holds nothing back.\n",
-			strings.ToUpper(what[:1])+what[1:], restart, project.Slug),
+			strings.ToUpper(what[:1])+what[1:], boardengine.LiftLimitsStep(project.Slug, project.BudgetReached), restart, project.Slug),
 		Why: what,
 	}
 }

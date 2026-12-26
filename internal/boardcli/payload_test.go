@@ -43,6 +43,7 @@ func TestPayloadUse_MatchesDeclaredKeys(t *testing.T) {
 		{name: "goal", path: []string{"goal"}, declared: lookupPayload, wantMatch: true},
 		{name: "approve-goal", path: []string{"approve-goal"}, declared: approveGoalPayload, wantMatch: true},
 		{name: "accept-check", path: []string{"accept-check"}, declared: acceptCheckPayload, wantMatch: true},
+		{name: "answer-goal", path: []string{"answer-goal"}, declared: answerGoalPayload, wantMatch: true},
 		{name: "a required key marked optional is a mismatch", use: "set-status {slug|id, status?}", declared: setStatusPayload, wantMatch: false},
 	}
 

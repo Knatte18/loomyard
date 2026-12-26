@@ -73,6 +73,10 @@ const GroundworkProfile = "groundwork"
 // Its Sonnet writer commits a report of what it ran and recorded under the research directory.
 const DriverProfile = "driver"
 
+// EvaluationProfile names the template's darn-only profile for a task that evaluates a project's approved goal.
+// Its run lands no code: it tries the result, answers each check and files notes.
+const EvaluationProfile = "evaluation"
+
 //go:embed template.yaml
 var configTemplate string
 

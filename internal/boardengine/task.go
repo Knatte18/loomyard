@@ -115,6 +115,12 @@ type Task struct {
 	// GoalAccepted are the shoulds of the goal accepted as good enough, in the order they were accepted.
 	// Only AcceptCheck adds to it, and a payload naming it is refused as an unknown field.
 	GoalAccepted []AcceptedCheck `json:"goal_accepted,omitempty"`
+	// GoalEvaluations are the evaluations of the goal since the approval, oldest first.
+	// Only RecordEvaluation adds to it, and a payload naming it is refused as an unknown field.
+	GoalEvaluations []GoalEvaluation `json:"goal_evaluations,omitempty"`
+	// GoalNeed marks a note under a goal as GoalNeedNeeded or GoalNeedCanWait, empty for no mark.
+	// Only a note carries it.
+	GoalNeed string `json:"goal_need,omitempty"`
 	// Evaluation marks a task whose run evaluates the approved goal of its project; only a task carries it.
 	Evaluation bool `json:"evaluation,omitempty"`
 	// Front marks a task lym filed ahead of its worktree's other starts; only FileFrontTask sets it.

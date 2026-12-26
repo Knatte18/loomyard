@@ -1,0 +1,259 @@
+// goalevaluation_test.go covers when an evaluation of an approved goal is filed and who answers its checks.
+// It also covers what the answers settle.
+
+package boardengine_test
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+func TestStandingOf(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const pass, fail, skip = boardengine.AnswerPassed, boardengine.AnswerFailed, boardengine.AnswerNotTried
+	approved := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	goal, err := boardengine.ParseGoal(goalBody)
+	if err != nil {
+		t.Fatalf("ParseGoal() error = %v; want nil", err)
+	}
+	tests := []struct {
+		name string
+		// rounds holds the answers to M1, a must, and S1, a should, of each evaluation, oldest first.
+		rounds   [][2]string
+		accepted bool
+		// body is the project's body now, goalBody when empty.
+		body             string
+		reached, stalled bool
+		// first is the check listed first, and regressed and stuck name the checks marked so.
+		first            string
+		regressed, stuck []string
+	}{
+		{name: "NothingEvaluated", first: "M1"},
+		{name: "EveryCheckPassed", rounds: [][2]string{{pass, pass}}, reached: true, first: "M1"},
+		{name: "AShouldFailed", rounds: [][2]string{{pass, fail}}, first: "S1"},
+		{name: "AnAcceptedShouldFailed", rounds: [][2]string{{pass, fail}}, accepted: true, reached: true, first: "M1"},
+		{name: "AMustNotTried", rounds: [][2]string{{skip, pass}}, first: "M1"},
+		{name: "ACheckThatPassedBeforeComesFirst", rounds: [][2]string{{fail, pass}, {fail, fail}}, first: "S1", regressed: []string{"S1"}, stuck: []string{"M1"}},
+		{name: "OneRoundWithoutProgressAfterTheFirst", rounds: [][2]string{{fail, fail}, {fail, fail}}, first: "M1", stuck: []string{"M1"}},
+		{name: "TwoRoundsWithoutProgress", rounds: [][2]string{{fail, fail}, {fail, fail}, {fail, fail}}, stalled: true, first: "M1", stuck: []string{"M1"}},
+		{name: "ProgressInTheLastRoundButOne", rounds: [][2]string{{fail, fail}, {fail, pass}, {fail, pass}}, first: "M1", stuck: []string{"M1"}},
+		{name: "ProgressTooLongAgo", rounds: [][2]string{{fail, fail}, {fail, pass}, {fail, pass}, {fail, pass}}, stalled: true, first: "M1", stuck: []string{"M1"}},
+		{name: "ACheckTriedAgainIsNoProgress", rounds: [][2]string{{pass, fail}, {skip, fail}, {pass, fail}}, stalled: true, first: "S1"},
+		{name: "ACheckFirstTriedIsNoProgress", rounds: [][2]string{{skip, fail}, {skip, fail}, {pass, fail}}, stalled: true, first: "S1"},
+		{name: "AnAnswerToAnotherWordingCountsNoMore", rounds: [][2]string{{pass, pass}}, body: strings.Replace(goalBody, "exit code 0", "exit code 1", 1), first: "M1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			project := boardengine.Task{Slug: "game", Kind: boardengine.KindProject, Body: goalBody, GoalApproved: approved}
+			if tt.body != "" {
+				project.Body = tt.body
+			}
+			if tt.accepted {
+				project.GoalAccepted = []boardengine.AcceptedCheck{{Check: "S1"}}
+			}
+			for i, round := range tt.rounds {
+				project.GoalEvaluations = append(project.GoalEvaluations, boardengine.GoalEvaluation{
+					Slug: string(rune('a' + i)), At: approved.Add(time.Duration(i+1) * time.Hour),
+					Answers: []boardengine.CheckAnswer{{Check: goal.Checks[0], Answer: round[0]}, {Check: goal.Checks[1], Answer: round[1]}},
+				})
+			}
+
+			got, err := boardengine.StandingOf(project)
+
+			if err != nil {
+				t.Fatalf("StandingOf() error = %v; want nil", err)
+			}
+			var regressed, stuck []string
+			for _, check := range got.Checks {
+				if check.Regressed {
+					regressed = append(regressed, check.Check)
+				}
+				if check.Stuck {
+					stuck = append(stuck, check.Check)
+				}
+			}
+			if got.Reached != tt.reached || got.Stalled != tt.stalled || got.Checks[0].Check != tt.first {
+				t.Errorf("reached, stalled, first = %v, %v, %s; want %v, %v, %s", got.Reached, got.Stalled, got.Checks[0].Check, tt.reached, tt.stalled, tt.first)
+			}
+			if !slices.Equal(regressed, tt.regressed) || !slices.Equal(stuck, tt.stuck) {
+				t.Errorf("regressed %v, stuck %v; want %v, %v", regressed, stuck, tt.regressed, tt.stuck)
+			}
+			project.Budget = &boardengine.GoalBudget{Hours: 100, Runs: 100, Evaluations: 100}
+			if limits := boardengine.UsedUpLimits(project, approved); (len(limits) == 1) != tt.stalled {
+				t.Errorf("UsedUpLimits() = %v; want one limit exactly when the work has stalled", limits)
+			}
+		})
+	}
+}
+
+func TestEvaluationRounds(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	// One sequence with no subtests, since each step builds on the board the one before left.
+	now := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
+	const evaluation = "game-eval-2610011000"
+	var boardPath string
+	boardOf := func(strandName string) *boardengine.Board {
+		return newProjectBoard(t, func(cfg *boardengine.Config) {
+			if boardPath == "" {
+				boardPath = cfg.Path
+			}
+			cfg.Path, cfg.StrandName, cfg.HubShortname = boardPath, strandName, "ly"
+			cfg.Types = append(cfg.Types, boardengine.Label{Name: boardengine.LabelResearch})
+			cfg.Clock = func() time.Time { return now }
+		})
+	}
+	operator := boardOf("")
+	body, err := json.Marshal(goalBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedBoardJSON(t, boardPath,
+		`{"id":0,"slug":"game","title":"Game","kind":"project","labels":["bug"],"body":`+string(body)+
+			`,"budget":{"hours":100,"runs":100,"evaluations":9},"goal_approved":"2026-10-01T06:00:00Z"}`,
+		`{"id":1,"slug":"levels","title":"Levels","kind":"project","labels":["bug"],"project":"game"}`,
+		`{"id":2,"slug":"build","title":"Build","kind":"task","labels":["bug"],"project":"levels"}`,
+		`{"id":3,"slug":"gap","title":"Gap","kind":"note","labels":["bug"],"project":"game","goal_need":"needed"}`,
+		`{"id":4,"slug":"later","title":"Later","kind":"task","labels":["bug"],"project":"game","parked":"not now"}`,
+	)
+	do := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := func(when, want string) {
+		t.Helper()
+		if got, err := operator.FileEvaluation("game", now); err != nil || got != want {
+			t.Fatalf("FileEvaluation() %s = %q, %v; want %q", when, got, err, want)
+		}
+	}
+	done, starting := boardengine.StatusDone, "starting · Worktree-Create"
+	start := func(slug string) {
+		t.Helper()
+		if claimed, err := operator.ClaimRunStart(slug, starting); err != nil || !claimed {
+			t.Fatalf("ClaimRunStart(%s) = %v, %v; want it claimed", slug, claimed, err)
+		}
+	}
+	refuses := func(what string, err error, want string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error = %v; want a refusal naming %q", what, err, want)
+		}
+	}
+
+	approved := boardengine.Task{
+		Slug: "game", Kind: boardengine.KindProject, Body: goalBody, GoalApproved: now,
+		Budget: &boardengine.GoalBudget{Hours: 100, Runs: 100, Evaluations: 9},
+	}
+	for recipe, want := range map[string]bool{shedrun.RecipeMotif: false, shedrun.RecipeDarn: true} {
+		landed := boardengine.Task{Slug: "first", Kind: boardengine.KindTask, Recipe: recipe, Project: "game", Status: &done}
+		if got := boardengine.NewGoals([]boardengine.Task{approved, landed}).RoundOf(approved, now); got.Due != want {
+			t.Errorf("RoundOf() after a done %s task alone: Due = %v; want %v", recipe, got.Due, want)
+		}
+	}
+
+	// released adds a task under game and releases it.
+	released := func(slug string) {
+		t.Helper()
+		_, err := operator.UpsertTask(map[string]any{"slug": slug, "title": slug, "kind": boardengine.KindTask, "labels": []string{"bug"}, "project": "game", "recipe": "darn"})
+		do(err)
+		do(operator.SetStatus(slug, nil))
+	}
+	note := func(b *boardengine.Board, slug, label, need string) {
+		t.Helper()
+		_, err := b.UpsertTask(map[string]any{"slug": slug, "title": slug, "labels": []string{label}, "project": "game", "goal_need": need})
+		do(err)
+	}
+
+	files("with a task to run", "")
+	start("build")
+	do(operator.SetStatus("build", &done))
+	files("with a needed note open", "")
+	do(operator.SetStatus("gap", &done))
+	released("side")
+	start("side")
+	_, err = operator.UpsertTask(map[string]any{"slug": "side", "parked": "held"})
+	do(err)
+	files("with a parked task that runs", "")
+	do(operator.SetStatus("side", &done))
+	now = now.Add(2 * time.Hour)
+	files("with nothing left but a parked task", evaluation)
+	task, _, err := operator.GetTask(evaluation)
+	if err != nil || !task.Evaluation || !boardengine.IsEmptyStatus(task.Status) || task.Profile != runprofile.EvaluationProfile || task.Project != "game" {
+		t.Fatalf("the evaluation filed = %+v, %v; want it released in game with the evaluation profile", task, err)
+	}
+	files("while the evaluation is open", "")
+	// A run that starts after the filing is not in the branch the evaluation tries.
+	now = now.Add(time.Minute)
+	released("race")
+	start("race")
+	now = now.Add(time.Minute)
+	start(evaluation)
+
+	evaluator, orch := boardOf("ly:"+evaluation+":darn"), boardOf("ly:orch")
+	note(evaluator, "wish", "bug", boardengine.GoalNeedCanWait)
+	note(evaluator, "hole", "bug", boardengine.GoalNeedNeeded)
+	note(evaluator, "device", boardengine.UserType, boardengine.GoalNeedNeeded)
+	note(evaluator, "unmarked", "bug", "")
+	passed := boardengine.GivenAnswer{Check: "M1", Answer: boardengine.AnswerPassed, Evidence: "exit code 0"}
+	failed := boardengine.GivenAnswer{Check: "S1", Answer: boardengine.AnswerFailed, Evidence: "no screen"}
+	record := func(b *boardengine.Board, given ...boardengine.GivenAnswer) error {
+		_, _, err := b.RecordEvaluation(given)
+		return err
+	}
+	refuses("an answer from the orch", record(orch, passed, failed), "ly:orch")
+	refuses("an answer from another run", record(boardOf("ly:build:darn"), passed, failed), "ly:build:darn")
+	refuses("a check left out", record(evaluator, passed), "S1")
+	refuses("an answer with no evidence", record(evaluator, passed, boardengine.GivenAnswer{Check: "S1", Answer: boardengine.AnswerFailed}), "evidence")
+	refuses("an answer over an unmarked note", record(evaluator, passed, failed), "unmarked")
+	note(evaluator, "unmarked", "bug", boardengine.GoalNeedCanWait)
+	do(record(evaluator, passed, failed))
+	game, _, err := operator.GetTask("game")
+	do(err)
+	latest, _ := game.LatestEvaluation()
+	if latest.Slug != evaluation || len(latest.Findings) != 4 || len(latest.Answers) != 2 {
+		t.Errorf("the evaluation recorded = %+v; want both answers and every finding", latest)
+	}
+
+	promote := func(b *boardengine.Board, slug string) error {
+		_, err := b.PromoteTo(slug, "", "", nil)
+		return err
+	}
+	refuses("a task of a note that can wait", promote(orch, "wish"), "wish")
+	_, _, err = orch.MergeTasks([]string{"wish"}, map[string]any{"slug": "hole", "kind": "task"}, nil)
+	refuses("a merge of a note that can wait into a task", err, "wish")
+	do(promote(orch, "hole"))
+
+	do(operator.SetStatus(evaluation, &done))
+	do(operator.SetStatus("hole", &done))
+	do(operator.SetStatus("race", &done))
+	now = now.Add(time.Hour)
+	const again = "game-eval-2610011102"
+	files("after a run that started before the evaluation did, with the operator's step open", again)
+	second, _, err := operator.GetTask(again)
+	if err != nil || !strings.Contains(second.Body, "- S1, a should: failed last time") || !strings.Contains(second.Body, "`wish`") {
+		t.Errorf("the second evaluation's body = %q, %v; want the failed check and the finding wish", second.Body, err)
+	}
+
+	start(again)
+	evaluator = boardOf("ly:" + again + ":darn")
+	note(evaluator, "cable", boardengine.UserType, boardengine.GoalNeedNeeded)
+	do(record(evaluator, passed, failed))
+	do(operator.SetStatus(again, &done))
+	now = now.Add(time.Hour)
+	files("with the operator's steps open", "")
+	// The first evaluation filed this step, and it was still open when the latest one answered.
+	do(operator.SetStatus("device", &done))
+	files("once a step the goal needs is done", "game-eval-2610011202")
+}

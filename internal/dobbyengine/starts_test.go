@@ -1278,22 +1278,28 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 		return offErr
 	}
 	for _, step := range []struct {
-		name    string
-		stands  bool
-		reached []boardengine.ReachedLimit
-		offErr  error
-		want    int
+		name        string
+		stands      bool
+		goalReached bool
+		reached     []boardengine.ReachedLimit
+		offErr      error
+		want        int
 	}{
 		{name: "the goal is approved", stands: true, want: 0},
 		{name: "a limit is reached and the write fails", stands: true, reached: []boardengine.ReachedLimit{runs}, offErr: errors.New("the records are locked"), want: 0},
 		{name: "the write goes through", stands: true, reached: []boardengine.ReachedLimit{runs}, want: 1},
 		{name: "the limit still stands", stands: true, reached: []boardengine.ReachedLimit{runs}, want: 1},
 		{name: "the limit is raised", stands: true, want: 1},
-		{name: "the approval is withdrawn", want: 2},
-		{name: "no goal stands", want: 2},
+		{name: "the goal is reached", stands: true, goalReached: true, want: 2},
+		// A reached goal ends the work, and its used-up limit is told to no one.
+		{name: "the goal is reached at a limit", stands: true, goalReached: true, reached: []boardengine.ReachedLimit{runs}, want: 2},
+		{name: "a check of the goal is changed", stands: true, want: 2},
+		{name: "the approval is withdrawn", want: 3},
+		{name: "no goal stands", want: 3},
 	} {
 		offErr = step.offErr
-		own.fake.tasks = []TaskView{{Slug: "game", Kind: "project", GoalStands: step.stands, GoalBeam: "game", BudgetReached: step.reached}}
+		own.fake.tasks = []TaskView{{Slug: "game", Kind: "project", GoalStands: step.stands, GoalBeam: "game", BudgetReached: step.reached,
+			Round: boardengine.GoalRound{Reached: step.goalReached}}}
 		own.tick(true)
 		if turnedOff != step.want {
 			t.Errorf("once %s: auto turned off %d times; want %d", step.name, turnedOff, step.want)
@@ -1301,6 +1307,40 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 	}
 	if len(own.fake.notices) != 1 || !strings.Contains(own.fake.notices[0], "lym beam start-goal game") {
 		t.Errorf("notices of the beam's own project = %q; want one naming `lym beam start-goal game`", own.fake.notices)
+	}
+
+	// The dobby that starts a project's tasks has its goal's due evaluation filed, and tells each result once.
+	judged := newPassHarness(t)
+	var evaluated []string
+	judged.d.deps.FileEvaluation = func(slug string, _ time.Time) (string, error) {
+		evaluated = append(evaluated, slug)
+		return slug + "-eval", nil
+	}
+	goal := TaskView{Slug: "game", Kind: "project", GoalStands: true, Round: boardengine.GoalRound{Due: true}}
+	other := goal
+	other.Slug, other.GoalBeam = "elsewhere", "beam"
+	away := goal
+	away.Slug, away.OwnedElsewhere = "away", true
+	judged.fake.tasks = []TaskView{goal, other, away}
+	judged.tick(true)
+	goal.Round = boardengine.GoalRound{Latest: "game-eval", Result: "the goal is reached"}
+	other.Round, away.Round = goal.Round, goal.Round
+	judged.fake.tasks = []TaskView{goal, other, away}
+	judged.tick(true)
+	judged.tick(true)
+	if !slices.Equal(evaluated, []string{"game"}) {
+		t.Errorf("evaluations filed = %q; want one of game", evaluated)
+	}
+	if len(judged.fake.notices) != 1 || !strings.Contains(judged.fake.notices[0], "game-eval of project game is in: the goal is reached") {
+		t.Errorf("notices after an evaluation = %q; want one with the result of game", judged.fake.notices)
+	}
+	// The same evaluation answering again is told once more.
+	goal.Round.AnsweredAt = time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	judged.fake.tasks = []TaskView{goal}
+	judged.tick(true)
+	judged.tick(true)
+	if len(judged.fake.notices) != 2 {
+		t.Errorf("notices after replaced answers = %q; want a second", judged.fake.notices)
 	}
 
 	// A start the last run of another task left no room for is no refused start.

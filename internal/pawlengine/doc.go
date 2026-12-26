@@ -29,6 +29,7 @@
 // A beam another machine owns removes any request and yields, deciding nothing.
 // A wake that finds no land request posts one `[beam drained]` line to the beam's orch, at every autonomy level.
 // It does so when the beam holds commits beyond its parent, no member or child pair remains and no ready record stands.
+// An approved goal of the beam must also be reached, or its work stopped by a limit.
 // The drain marker records the posted line, so a re-entry posts no second one;
 // work that opens again removes the marker, so the next drain posts again.
 // The line only informs: it opens, merges or readies nothing.
