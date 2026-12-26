@@ -90,6 +90,8 @@ and leaves the rest of the report as it was.
   Outcome: the tuned fan landed as `review-discussion`, with a walkthrough lens, a wider `existing-paths` and no off-lens escape (`005be19f8`); round one of Discussion-Review runs it by default (`118da09e9`).
 - [burler-fork-review-audit-2026-10-16](burler/burler-fork-review-audit-2026-10-16/report.md) — a reviewer master that forks its review, fixes, and reviews its own fix.
   Outcome: stage 0, a fixer that checks its own fix with forks, was built (`005be19f8`) and extended to the later review segments (`4bf8eb40b`); the reviewer master that fixes, stages 1-4, was not built.
+- [changed-symbols-review-check](changed-symbols-review-check.md) — whether a list of the symbols a diff changes, with where each is used, would have pointed reviewers at 18 defects they missed.
+  Outcome: open; no, do not build the list: it would have pointed clearly at none of the 18 and come near two, where the reviewers already had the place.
 - [code-review-cost-per-input.md](code-review-cost-per-input.md) — what the Code-Burler-Review row's extra minutes went to between two sets of darn runs, mostly the wait for the assistant reviewer, with candidate cuts.
   Outcome: declined; the assistant reviewer whose wait it measures is off, and its three changes come first if that reviewer is ever turned on.
 - [concrete-review-findings-2026-11-03](burler/concrete-review-findings-2026-11-03/report.md) — whether Plan and Discussion reviewers already write concrete findings.
