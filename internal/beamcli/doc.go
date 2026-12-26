@@ -74,6 +74,7 @@
 //
 // `start-goal <slug>` takes the steps of `create` for a project whose goal the operator has approved.
 // It refuses a project with no approval, with a reached goal, or with a budget that has reached a limit.
+// A dev build refuses it in a hub that is not its sandbox.
 // The beam is self-driven and owned by this machine, and a root-driven beam becomes so.
 // The beam's run turns auto on for that beam alone and starts its dobby and orch when it brings the beam up.
 // For a beam that is up already, the verb turns auto on and brings the two up itself.
@@ -182,6 +183,7 @@
 // A beam that fails to come up records its error on its entry, the others still start, and the verb exits non-zero.
 // A beam held by its own pawl run's landing gets its orch back, and its dobby stays down.
 // The verb is idempotent.
+// A dev build refuses it in a hub that is not its sandbox.
 //
 // # stop
 //

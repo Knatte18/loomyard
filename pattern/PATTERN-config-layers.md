@@ -16,6 +16,9 @@ Other code reads a layer file itself in two cases only:
 
 Callers take their config from `Load` or `LoadOrTemplate`, except as [Strictness](#strictness) lists.
 Only `hubreconcile.Ensure` reconciles a hub's config after a binary change.
+Code that writes a hub's tracked config, stencils or specs from the running binary's own templates
+first asks `sandboxhub.DevBuildLeaves` or `sandboxhub.RefuseDevBuild`,
+so a dev build rewrites no hub but its sandboxes.
 
 - The config registry never restates a key: `LocalKeys` and `LocalDenied` derive from `ConfigSpec().Categories`.
 - No reconcile reads, rewrites or removes a machine file.
@@ -153,7 +156,6 @@ a value the hub chose keeps its meaning or is flagged.
 
 Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile
 and the walk carries to the board's `run_settings`.
-The walk's renames of old values run with no marker, as `internal/hubreconcile`'s package doc describes.
 A name that comes back with another meaning needs a mark that tells its old uses from its new ones,
 as the current `beam.autonomy` level `off` does for `beam.autonomy_cells` entries.
 

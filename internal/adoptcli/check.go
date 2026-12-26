@@ -34,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -511,6 +512,10 @@ func checkCmd() *cobra.Command {
 			prime, err := battencli.ResolveBattenPrime(location)
 			if err != nil {
 				clihelp.SetExit(ctx, output.Err(out, err.Error()))
+				return nil
+			}
+			if err := sandboxhub.RefuseDevBuild(prime.HubPath); err != nil {
+				clihelp.SetExit(ctx, output.Err(out, fmt.Sprintf("lym adopt check: %v", err)))
 				return nil
 			}
 			deps, err := hubHoldCheckDeps(prime, nil, false)

@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -27,8 +29,8 @@ import (
 )
 
 func TestBeamHubFlow(t *testing.T) {
+	// Not parallel: the first step stamps the process's build channel.
 	tiergate.Require(t, 1)
-	t.Parallel()
 	boardkit.InstallReplay(t)
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -43,6 +45,28 @@ func TestBeamHubFlow(t *testing.T) {
 	// each builds on the board entries, owners and holds the steps before it left,
 	// so a failed step ends the flow.
 	if !t.Run("AnAdoptFromABeamRefusesASlugOffTheBoardAndOneFromATaskPairNamesThePrime", func(t *testing.T) {
+		// A dev build refuses a hub that is not its sandbox before any of the verb's own refusals, and writes nothing.
+		channel := buildinfo.Channel
+		t.Cleanup(func() { buildinfo.Channel = channel })
+		buildinfo.Channel = buildinfo.ChannelDev
+		state := func() string {
+			return gitkit.RevParse(t, h.BoardDir(), "HEAD") + gitkit.GitStatusPorcelain(t, h.BoardDir())
+		}
+		before := state()
+
+		for _, args := range [][]string{{"root"}, {"--here"}, {"check", "root"}} {
+			var out bytes.Buffer
+			clihelp.ExecuteIn(Command(), h.PrimeWorktree(), &out, args)
+
+			for _, want := range []string{"this lym is a dev build", "run the installed lym", "creel.sandbox_hubs"} {
+				envelope.RequireErr(t, out.String(), want)
+			}
+		}
+		if after := state(); after != before {
+			t.Errorf("board head and changes after a dev build's adopt = %q; want %q", after, before)
+		}
+		buildinfo.Channel = channel
+
 		primeName, err := fabricengine.PrimeName(h.Location)
 		if err != nil {
 			t.Fatalf("prime name: %v", err)

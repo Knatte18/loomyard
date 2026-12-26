@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/preflight"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 )
 
 // ReconcileGeometry builds the hubreconcile.Geometry for l.
@@ -72,6 +73,9 @@ func ReconcileCellNames(l *lymcwd.Location) error {
 		}
 	}
 	if !hubreconcile.CellNamesCurrent(geometry.BoardDir) || !prime && !hubreconcile.CellNamesCurrent(l.AnchorPath()) {
+		if refusal := sandboxhub.RefuseDevBuild(l.HubPath); refusal != nil {
+			return fmt.Errorf("the autonomy cells of the hub or of this worktree still use the earlier level names: %w", refusal)
+		}
 		return errors.New("the autonomy cells of the hub or of this worktree still use the earlier level names, since the config reconcile skipped them; " +
 			"way forward: finish any merge in progress here, check that the hub's records remote answers, then run the command again")
 	}

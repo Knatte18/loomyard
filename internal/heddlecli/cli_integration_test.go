@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -276,9 +277,33 @@ func entrySlugs(t *testing.T, env envelope.Envelope) []string {
 	return slugs
 }
 
+// requireDevBuildRendersNoBoltPage fails when a dev build's set in a hub that is not its sandbox changes the overview.
+// It sets the process's build channel and puts it back before it returns.
+func requireDevBuildRendersNoBoltPage(t *testing.T) {
+	t.Helper()
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	overview := filepath.Join(fabriclayout.BoltDir(h.Path), heddleengine.OverviewFileName)
+	before, err := os.ReadFile(overview)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read %s: %v", overview, err)
+	}
+	channel := buildinfo.Channel
+	t.Cleanup(func() { buildinfo.Channel = channel })
+	buildinfo.Channel = buildinfo.ChannelDev
+
+	requireOK(t, runVerb((&recorder{}).cli(), primeCwd(h), "text", "set", "rules", "--text-file", "-", "--order", "1", "--targets", "claude-file"))
+	buildinfo.Channel = channel
+
+	if after, err := os.ReadFile(overview); (err != nil && !errors.Is(err, os.ErrNotExist)) || string(after) != string(before) {
+		t.Errorf("%s = %q, %v after a dev build's set; want %q", heddleengine.OverviewFileName, after, err, before)
+	}
+}
+
+// TestHeddleCLI does not run in parallel: its dev build check sets the process's build channel.
+// That check ends before the parallel flows resume.
 func TestHeddleCLI(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	requireDevBuildRendersNoBoltPage(t)
 
 	// The flow opens with the checks that need a hub no write has touched:
 	// no heddle.json, a clean Bolt checkout and a prime with no rendered file.

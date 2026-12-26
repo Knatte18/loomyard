@@ -20,6 +20,7 @@ import (
 
 	"github.com/Knatte18/loomyard/contracts/specs"
 	"github.com/Knatte18/loomyard/contracts/stencils"
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -111,16 +112,16 @@ type hubStep struct {
 // The first sync seeds every board copy, and the source-tree refusals run before any step creates contracts/stencils/.
 // Each later step edits a board copy of its own, so no step disturbs another.
 // The steps share one hub and one worktree, so none calls t.Parallel.
-// The scenario itself does.
-// It touches no state outside its own hub, except the logger output the last step swaps and restores.
+// The scenario does not either, since its first step sets the process's build channel.
+// The last step swaps the logger output and restores it.
 func TestStencilCLI_Scenario(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	worktree := h.PrimeWorktree()
 
 	steps := []hubStep{
+		{"dev_build_refuses_sync", stepDevBuildRefusesSync},
 		{"list_after_first_sync", stepListAfterFirstSync},
 		{"second_sync_is_idempotent", stepSecondSyncIsIdempotent},
 		{"unstamped_sync_records_no_writer", stepUnstampedSyncRecordsNoWriter},
@@ -135,6 +136,24 @@ func TestStencilCLI_Scenario(t *testing.T) {
 		if !t.Run(step.name, func(t *testing.T) { step.run(t, h, worktree) }) {
 			return
 		}
+	}
+}
+
+// stepDevBuildRefusesSync runs a dev build's sync in a hub that is not its sandbox, before any copy is seeded.
+// It asserts the refusal and that the board is left as it stood.
+func stepDevBuildRefusesSync(t *testing.T, h *hubforge.Hub, worktree string) {
+	channel := buildinfo.Channel
+	t.Cleanup(func() { buildinfo.Channel = channel })
+	buildinfo.Channel = buildinfo.ChannelDev
+	head, status := gitkit.RevParse(t, h.BoardDir(), "HEAD"), gitkit.GitStatusPorcelain(t, h.BoardDir())
+
+	env, code, raw := runCLI(t, worktree, "sync")
+
+	if refusal, _ := env["error"].(string); code != 1 || !strings.Contains(refusal, "run the installed lym") {
+		t.Errorf("stencil sync of a dev build = %d, %s; want a refusal naming the installed lym", code, raw)
+	}
+	if got, after := gitkit.RevParse(t, h.BoardDir(), "HEAD"), gitkit.GitStatusPorcelain(t, h.BoardDir()); got != head || after != status {
+		t.Errorf("board after a dev build's sync: head %s, changes %q; want head %s, changes %q", got, after, head, status)
 	}
 }
 

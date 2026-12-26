@@ -14,8 +14,12 @@ import (
 )
 
 // Replayer is heddle's Bolt replayer, named heddle.
-// It holds no state, claims the store file and every file heddle renders at the Bolt root, and is no run ledger.
-type Replayer struct{}
+// It claims the store file and every file heddle renders at the Bolt root, and is no run ledger.
+// The zero value renders those files afresh on every replay.
+type Replayer struct {
+	// KeepsPages reports whether the rendered files of the Bolt checkout at boltDir stay as they stand; nil keeps none.
+	KeepsPages func(boltDir string) bool
+}
 
 var _ fabricengine.BoltReplayer = Replayer{}
 
@@ -62,10 +66,10 @@ type replayRun struct {
 // A change to an entry origin no longer holds is reported lost.
 // An invalid entry is reported refused and the rest of the commit still lands.
 // Every unknown key stays as origin holds it, and no store is written when no change survived.
-// It then renders every file heddle shows at the Bolt root from what origin now holds.
+// It then renders every file heddle shows at the Bolt root from what origin now holds, unless KeepsPages keeps them.
 // So the commit's own copies never land, and a replay that changed neither the store nor any of those files is empty.
 // The caller must hold the Bolt write and push locks, since Apply takes no lock.
-func (Replayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
+func (r Replayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
 	var baseBytes, parentBytes, commitBytes []byte
 	for _, file := range req.Files {
 		if file.Path == FileName {
@@ -110,15 +114,26 @@ func (Replayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayResult
 		}
 	}
 	rendered := false
-	for _, file := range BoltFiles() {
-		changed, err := file.Render(req.Dir)
-		if err != nil {
-			return fabriclayout.ReplayResult{}, fmt.Errorf("render %s: %w", file.Name, err)
+	if r.KeepsPages == nil || !r.KeepsPages(req.Dir) {
+		if rendered, err = renderReplayedPages(req.Dir); err != nil {
+			return fabriclayout.ReplayResult{}, err
 		}
-		rendered = rendered || changed
 	}
 	run.result.Empty = !run.applied && !rendered
 	return run.result, nil
+}
+
+// renderReplayedPages renders every file heddle shows at the root of boltDir and reports whether any of them changed.
+func renderReplayedPages(boltDir string) (bool, error) {
+	rendered := false
+	for _, file := range BoltFiles() {
+		changed, err := file.Render(boltDir)
+		if err != nil {
+			return false, fmt.Errorf("render %s: %w", file.Name, err)
+		}
+		rendered = rendered || changed
+	}
+	return rendered, nil
 }
 
 // lost adds a lost finding for entry's field to the result, with its reason and local value.

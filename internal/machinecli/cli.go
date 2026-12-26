@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinesetup"
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
@@ -71,6 +72,8 @@ type deps struct {
 	liveHubEntries func() ([]hubregistry.Entry, error)
 	// lookupHub returns the path of the one hub the records of hubs hold under shortname.
 	lookupHub func(shortname string) (string, error)
+	// refuseDevBuild returns why this binary may not bring up the hub at hubPath, or nil when it may.
+	refuseDevBuild func(hubPath string) error
 	// hubStart returns the prime of the hub at hub and the start deps over it, whose owner reads go through the registry.
 	hubStart func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error)
 	// identity returns this machine's identity, which reads a recorded machine name as this machine or another.
@@ -130,7 +133,8 @@ func productionDeps() deps {
 			}
 			return liveHubEntries(dir)
 		},
-		lookupHub: lookupHub,
+		lookupHub:      lookupHub,
+		refuseDevBuild: sandboxhub.RefuseDevBuild,
 		hubStart: func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error) {
 			prime, err := hubgeom.PrimeOfHub(hub)
 			if err != nil {
@@ -225,12 +229,12 @@ trusts.`,
 		Short:       "bring back every hub this machine owns, or the hub shortname names",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `start brings back what this machine owns in every hub the machine record lists
-as live, or in the one hub shortname names, from any directory. In each hub it
+as live, or in the one hub shortname names. In each hub it
 pulls the board and starts, through lym beam start in the hub's prime, the prime
 and every beam this machine owns: the prime with --all when this machine owns it,
 else each owned beam by its slug. A prime or beam another machine owns is
 skipped, naming that machine, and so is one with no recorded owner: the verb
-claims nothing, never runs lym s and resumes no run; the orchs and dobbies take
+claims nothing and resumes no run; the orchs and dobbies take
 the runs up.
 
 In each hub where it started a worktree it opens the hub's VS Code workspace file
@@ -244,8 +248,8 @@ hub's launcher is written while this machine owns anything in the hub and remove
 once it owns nothing there, a launcher whose hub the machine record no longer
 lists as live is removed, and the all-hubs launcher goes with the last hub's.
 It keeps one launcher per registered Claude account, which runs lym claude login
-<n>: a missing one is added and one no longer registered is removed. A dev build
-changes no launcher and warns of it.
+<n>: missing ones are added and unregistered ones removed. A dev build
+changes no launcher, and starts no hub if any of them is not its sandbox.
 
 On a machine that lym peer join opted in it starts the peer service too, and
 while the join serves under this user and runs tier runs for a peer that has a

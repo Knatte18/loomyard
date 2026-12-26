@@ -15,6 +15,7 @@
 // `lym adopt root` also moves the tasks of the grouping projects below root, and never a beam's members.
 // A refusal names the verb that does the job instead.
 // An anchor change standing under the subjects, or under the runs this machine holds, is refused before any write.
+// A dev build in a hub that is not its sandbox refuses every form but `--archives`, the hidden check included.
 //
 // The steps run in this order: hold, pairs, takeover, catchup, deploy, workspace, check, beam.
 // A failing catch-up or deploy ends the adopt with the hold standing.

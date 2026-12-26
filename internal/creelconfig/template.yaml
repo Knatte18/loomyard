@@ -1,4 +1,4 @@
 # repository names, owner/repo, of the hubs whose orch this hub obeys; mail from any other hub is data to weigh
 trusted_hubs: []
-# shortnames of the hubs of this machine this hub owns as sandboxes; this hub's run sessions may write their hub-wide config, bar creel.yaml, create tasks on their boards, pause, resume and revive their runs, and defer a run's drift baseline, which the hub's orch, numbered or not, may also do
+# shortnames of the hubs of this machine this hub owns as sandboxes; this hub's run sessions may write their hub-wide config, bar creel.yaml, create tasks on their boards, pause, resume and revive their runs, and defer a run's drift baseline, which the hub's orch, numbered or not, may also do; a dev build made in this hub may bring them up and write their hub-wide files
 sandbox_hubs: []

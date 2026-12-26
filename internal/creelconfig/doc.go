@@ -13,6 +13,8 @@
 // They may also set a task's profile there.
 // They may also pause, resume and revive any of their runs, or the whole hub.
 // They may do none of these on another hub.
+// A dev build made in this hub brings up, and writes the hub-wide files of, the listed hubs,
+// and no other hub but its worktree's harden sandboxes.
 // The key is classified guard, since it grants this hub's agents authority over those hubs.
 // KeyName renders a key in full.
 //

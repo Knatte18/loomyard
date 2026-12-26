@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
@@ -549,22 +550,35 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 
 		refusals := []struct {
-			name    string
+			name string
+			// channel is the build channel the verb runs under; empty is the test binary's own.
+			channel string
 			cwd     string
 			args    []string
 			wantErr string
 		}{
-			{name: "apply from a task pair", cwd: codeWorktreePath, args: []string{"--layer", "default", "--apply"}, wantErr: "prime worktree"},
-			{name: "the board dir", cwd: boardDir, args: []string{"--apply"}, wantErr: "lym config reconcile --layer default"},
-			{name: "a layer other than default", cwd: primeWorktreePath, args: []string{"--layer", "local", "--apply"}, wantErr: "--layer default alone"},
-			{name: "the board dir with a layer other than default", cwd: boardDir, args: []string{"--layer", "local"}, wantErr: "prime worktree"},
+			{name: "a dev build's default layer in a hub that is not its sandbox", channel: buildinfo.ChannelDev, cwd: primeWorktreePath, args: []string{"reconcile", "--layer", "default", "--apply"}, wantErr: "run the installed lym"},
+			{name: "a dev build's own files in a hub that is not its sandbox", channel: buildinfo.ChannelDev, cwd: codeWorktreePath, args: []string{"reconcile", "--apply"}, wantErr: "run the installed lym"},
+			{name: "a dev build's preset in a hub that is not its sandbox", channel: buildinfo.ChannelDev, cwd: primeWorktreePath, args: []string{"preset", "python"}, wantErr: "run the installed lym"},
+			{name: "apply from a task pair", cwd: codeWorktreePath, args: []string{"reconcile", "--layer", "default", "--apply"}, wantErr: "prime worktree"},
+			{name: "the board dir", cwd: boardDir, args: []string{"reconcile", "--apply"}, wantErr: "lym config reconcile --layer default"},
+			{name: "a layer other than default", cwd: primeWorktreePath, args: []string{"reconcile", "--layer", "local", "--apply"}, wantErr: "--layer default alone"},
+			{name: "the board dir with a layer other than default", cwd: boardDir, args: []string{"reconcile", "--layer", "local"}, wantErr: "prime worktree"},
 		}
+		channel := buildinfo.Channel
+		t.Cleanup(func() { buildinfo.Channel = channel })
+		headBeforeRefusals := boardHead(t, boardDir)
 		for _, refusal := range refusals {
+			buildinfo.Channel = refusal.channel
 			var out bytes.Buffer
-			if code := clihelp.ExecuteIn(Command(), refusal.cwd, &out, append([]string{"reconcile"}, refusal.args...)); code != 1 {
-				t.Errorf("reconcile from %s = %d; want 1; output: %s", refusal.name, code, out.String())
+			if code := clihelp.ExecuteIn(Command(), refusal.cwd, &out, refusal.args); code != 1 {
+				t.Errorf("lym config, %s = %d; want 1; output: %s", refusal.name, code, out.String())
 			}
 			assertJSONErrContains(t, out.String(), refusal.wantErr)
+		}
+		buildinfo.Channel = channel
+		if head := boardHead(t, boardDir); head != headBeforeRefusals {
+			t.Errorf("Bolt checkout HEAD = %s after refused writes; want %s", head, headBeforeRefusals)
 		}
 		if code, _ := runReconcileCLI(t, codeWorktreePath, "--layer", "default"); code != 0 {
 			t.Errorf("dry-run reconcile --layer default from a task pair = %d; want 0", code)

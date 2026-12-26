@@ -53,6 +53,8 @@ On another machine, a plain `lym fabric clone <project-url>` joins such a hub.
 `update-plugins.sh` is the route to production.
 It refuses a dirty tree, and a `HEAD` that is not on `origin/main`.
 `./deploy-dev` builds the working tree into `.dev-bin` instead, to try a change without touching production.
+Try it in a hub that `creel.sandbox_hubs` of this hub lists:
+in any other hub, this one included, a dev build starts no beam and leaves the config, stencils and specs as they stand.
 `lym fabric clone --help` describes `--shortname`, `--subpath` for a monorepo, `--reset` and `--single-repo`.
 
 ### Hazards of one repository

@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/termwindow"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -122,6 +123,8 @@ type startCalls struct {
 	beamStarts []string
 	workspaces []string
 	terminals  []terminalCall
+	// pulls counts the board pulls.
+	pulls int
 }
 
 // newStartDeps returns deps over fixtures under root, with a terminal launcher, and a freedesktop desktop in root.
@@ -157,9 +160,10 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 			}
 			return "", errors.New("the machine record holds no hub under " + shortname)
 		},
-		pull:       func(string) (fabriclayout.BoltSkip, string, error) { return "", "", nil },
-		readOwners: func(boardDir string) (boardengine.Owners, error) { return byBoard[boardDir].owners(), nil },
-		identity:   func() (machinename.Identity, error) { return startHereIdentity, nil },
+		refuseDevBuild: func(string) error { return nil },
+		pull:           func(string) (fabriclayout.BoltSkip, string, error) { calls.pulls++; return "", "", nil },
+		readOwners:     func(boardDir string) (boardengine.Owners, error) { return byBoard[boardDir].owners(), nil },
+		identity:       func() (machinename.Identity, error) { return startHereIdentity, nil },
 		hubStart: func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error) {
 			prime, err := lymcwd.NamedWorktree(hub, byHub[hub].prime())
 			return prime, byHub[hub].startDeps(), err
@@ -437,7 +441,7 @@ func TestStart_StartsOnlyWhatThisMachineOwns(t *testing.T) {
 	}
 }
 
-// The dev build row stamps the process-global build channel, so neither the test nor that row runs in parallel.
+// The dev build rows stamp the process-global build channel, so neither the test nor those rows run in parallel.
 // The other rows wait until the test function has returned.
 func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -450,7 +454,9 @@ func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 		// devBuild stamps the dev channel and takes the machine's real desktop lookup.
 		devBuild bool
 		wantCode int
-		check    func(t *testing.T, result startResult, calls *startCalls)
+		// wantErr are texts the error envelope's message holds.
+		wantErr []string
+		check   func(t *testing.T, result startResult, calls *startCalls)
 	}{
 		{
 			name: "ATerminalThatDoesNotOpenCarriesTheAttachCommand",
@@ -489,7 +495,27 @@ func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 			},
 		},
 		{
-			name:     "ADevBuildSaysItLeavesTheLaunchersAndTheHubStarts",
+			name: "ADevBuildTouchesNoHubWhenOneIsNotItsSandbox",
+			hubs: []hubFixture{ownedPrime, {shortname: "mx", primeOwner: startHere}},
+			mutate: func(d *deps) {
+				d.refuseDevBuild = func(hubPath string) error {
+					if filepath.Base(hubPath) == "ly-LYMHUB" {
+						return nil
+					}
+					return sandboxhub.RefuseDevBuild(hubPath)
+				}
+			},
+			devBuild: true,
+			wantCode: 1,
+			wantErr:  []string{"mx-LYMHUB", "run the installed lym", "creel.sandbox_hubs"},
+			check: func(t *testing.T, _ startResult, calls *startCalls) {
+				if calls.pulls != 0 || len(calls.beamStarts) != 0 {
+					t.Errorf("%d pulls and beam starts %q; want none", calls.pulls, calls.beamStarts)
+				}
+			},
+		},
+		{
+			name:     "ADevBuildSaysItLeavesTheLaunchersAndItsSandboxStarts",
 			hubs:     []hubFixture{ownedPrime},
 			devBuild: true,
 			check: func(t *testing.T, result startResult, calls *startCalls) {
@@ -531,10 +557,15 @@ func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 				d.desktop = desktoplauncher.Locate
 			}
 
-			code, result, _ := runStartVerb(t, d)
+			code, result, message := runStartVerb(t, d)
 
 			if code != tt.wantCode {
 				t.Errorf("start exit = %d; want %d", code, tt.wantCode)
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(message, want) {
+					t.Errorf("start error = %q; want it to hold %q", message, want)
+				}
 			}
 			tt.check(t, result, calls)
 		})

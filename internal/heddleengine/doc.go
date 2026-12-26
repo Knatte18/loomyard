@@ -63,6 +63,7 @@
 // HEDDLE.md indexes them: a section per file, listing each entry that feeds it by order, source and slug.
 // They hold no state of their own:
 // every `lym heddle` write, Bolt replay and hub config reconcile renders them all afresh.
+// A dev build in a hub that is not its sandbox renders none of them.
 // The orch role is not this package's: it comes from the reader InstallOrchRoleReader installs;
 // with none installed ORCH.md is not written.
 //

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -101,16 +102,21 @@ func applyReinterpretations(modules []configreg.Module, boardDir string, worktre
 // entryCarry rewrites one board entry's run_settings across a reinterpretation's change.
 type entryCarry = func(settings map[string]any) (map[string]any, []string)
 
+// BoardHoldsConfig reports whether the board at boardDir holds a registered module's config file.
+func BoardHoldsConfig(boardDir string) bool {
+	return slices.ContainsFunc(configreg.Modules(), func(module configreg.Module) bool {
+		return fileExists(configengine.ConfigFile(boardDir, module.Name))
+	})
+}
+
 // MarkReinterpretationsOnFirstWrite marks every registered reinterpretation on a board that has no config yet.
 // That is a board at boardDir holding no registered module's config file.
 // Such a hub holds no earlier value whose meaning changed, so no change is to be applied to what is written there next.
 // It must therefore run before the board's first config write.
 // It returns the board-relative paths of the markers it wrote.
 func MarkReinterpretationsOnFirstWrite(boardDir string) (written []string, err error) {
-	for _, module := range configreg.Modules() {
-		if fileExists(configengine.ConfigFile(boardDir, module.Name)) {
-			return nil, nil
-		}
+	if BoardHoldsConfig(boardDir) {
+		return nil, nil
 	}
 	for _, module := range reinterpretationModules() {
 		for _, change := range module.Reinterpretations {

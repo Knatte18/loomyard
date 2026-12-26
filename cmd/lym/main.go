@@ -12,6 +12,7 @@ package main
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"sync"
 	"testing"
@@ -64,6 +65,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reviewcli"
 	"github.com/Knatte18/loomyard/internal/rewritecli"
 	"github.com/Knatte18/loomyard/internal/sandboxcli"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/selfreportcli"
 	"github.com/Knatte18/loomyard/internal/shedcli"
 	"github.com/Knatte18/loomyard/internal/shortcutcli"
@@ -275,7 +277,10 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				heddleengine.InstallOrchRoleReader(orchRoleReader)
 				// A records replay merges heddle.json by entry through heddle's Bolt replayer.
 				// That replayer also claims HEDDLE.md and the files it indexes and renders them afresh after each replay.
-				fabricengine.RegisterBoltReplayer(heddleengine.Replayer{})
+				// A dev build renders them only in its sandboxes.
+				fabricengine.RegisterBoltReplayer(heddleengine.Replayer{KeepsPages: func(boltDir string) bool {
+					return sandboxhub.DevBuildLeaves(filepath.Dir(boltDir))
+				}})
 				// Every Claude session launched in a hub appends the passages heddle stores for its engine and role, an orch session's orch-prompt ones included.
 				shuttleengine.InstallPassageReader(heddlePassageReader(heddleRenderer))
 			}

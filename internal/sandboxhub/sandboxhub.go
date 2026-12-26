@@ -84,7 +84,12 @@ func mayWrite(strandName, hubPath string,
 	if err != nil || !permitted {
 		return false, err
 	}
-	recorded, err := recordedHub(target)
+	return recordedAt(target, hubPath)
+}
+
+// recordedAt reports whether the machine record of hubs holds shortname at hubPath.
+func recordedAt(shortname, hubPath string) (bool, error) {
+	recorded, err := recordedHub(shortname)
 	if err != nil {
 		return false, err
 	}
@@ -93,7 +98,7 @@ func mayWrite(strandName, hubPath string,
 			"way forward: write the hub at %s instead; or, to keep %s, the operator deletes or moves the directory %s "+
 			"from a shell outside any lym session and runs lym creel inbox once in a worktree of %s, "+
 			"since no lym verb removes a hub or changes a recorded shortname",
-			target, recorded, hubPath, recorded, hubPath, recorded, hubPath)
+			shortname, recorded, hubPath, recorded, hubPath, recorded, hubPath)
 	}
 	return true, nil
 }
@@ -121,9 +126,14 @@ func recordedSandboxes(owner string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return sandboxesOfHub(hubPath)
+}
+
+// sandboxesOfHub answers creel.sandbox_hubs of the hub at hubPath.
+func sandboxesOfHub(hubPath string) ([]string, error) {
 	cfg, err := creelconfig.LoadConfig(configengine.Dirs{Board: fabriclayout.BoltDir(hubPath)})
 	if err != nil {
-		return nil, fmt.Errorf("read %s of the hub %s: %w", creelconfig.KeyName(creelconfig.SandboxHubsKey), owner, err)
+		return nil, fmt.Errorf("read %s of the hub %s: %w", creelconfig.KeyName(creelconfig.SandboxHubsKey), hubPath, err)
 	}
 	return cfg.SandboxHubs, nil
 }

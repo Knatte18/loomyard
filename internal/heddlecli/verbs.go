@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/spf13/cobra"
 )
 
@@ -606,6 +607,7 @@ func (c *heddleCLI) renderInto(location *lymcwd.Location) (heddleengine.Report, 
 
 // saveLocked loads file, applies change and saves it under the Bolt write lock.
 // The lock also covers the overview and the orch prompt file it renders.
+// A dev build in a hub that is not its sandbox saves file and renders none of them.
 func (c *heddleCLI) saveLocked(file storeFile, change func(*heddleengine.Store) error) error {
 	lockPath, err := fabricengine.BoltLockPath(c.boltDir, fabriclayout.BoardWriteLockFile)
 	if err != nil {
@@ -622,6 +624,9 @@ func (c *heddleCLI) saveLocked(file storeFile, change func(*heddleengine.Store) 
 
 	if err := applyChange(file, change); err != nil {
 		return err
+	}
+	if sandboxhub.DevBuildLeaves(filepath.Dir(c.boltDir)) {
+		return nil
 	}
 	for _, bolt := range heddleengine.BoltFiles() {
 		if _, err := bolt.Render(c.boltDir); err != nil {

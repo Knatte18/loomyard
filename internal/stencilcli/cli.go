@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/stencilsource"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
@@ -136,7 +137,7 @@ Examples:
 
 	syncCmd := &cobra.Command{
 		Use:         "sync",
-		Short:       "force-refresh every stencil and deployed spec against the shipped registry, even from a -dev or unstamped build",
+		Short:       "force-refresh every stencil and deployed spec against the shipped registry, even from an unstamped build, and from a -dev build in its sandbox hubs alone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -144,6 +145,10 @@ Examples:
 			}
 
 			out := cmd.OutOrStdout()
+			if err := sandboxhub.RefuseDevBuild(l.HubPath); err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("lym stencil sync: %v", err)))
+				return nil
+			}
 			stencilsDir := fabriclayout.StencilsDir(l.HubPath)
 			sourceDir := resolveSourceDir(l)
 

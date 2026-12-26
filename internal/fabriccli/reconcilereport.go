@@ -1,19 +1,68 @@
 // reconcilereport.go turns a reconcile's pair walk and hub-wide config heal into the verb's envelope fields
 // and the error that fails the verb, with the way forward a failed board commit or push names.
-// It also holds the write the heal commits.
+// It also holds the heal and the write it commits.
 
 package fabriccli
 
 import (
+	"context"
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 )
+
+// healHubWideConfig seeds the absent hub-wide config files of the hub at hubPath, from primeBaseDir where it holds them.
+// It pulls the board first, commits what it wrote and pushes it.
+// rec takes every change it made, also when it returns an error.
+// A dev build in a hub that is not its sandbox changes nothing, and the heal's skipDetail says why.
+func healHubWideConfig(hubPath, primeBaseDir string, rec *fabricengine.Mutations) (hubConfigHeal, error) {
+	if refusal := sandboxhub.RefuseDevBuild(hubPath); refusal != nil {
+		return hubConfigHeal{skipDetail: fmt.Sprintf("the hub-wide config was not reconciled: %v", refusal)}, nil
+	}
+
+	// The files are written and committed under the board write lock.
+	// A commit or push failure leaves the file for the next board sync.
+	boltDir := fabriclayout.BoltDir(hubPath)
+	var heal hubConfigHeal
+	var reconcileErr error
+	bolt := fabricengine.NewBolt(boltDir)
+	healed, commitErr := bolt.PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{{
+		Message: "fabric reconcile: hub-wide config",
+		Write: func() ([]string, error) {
+			results, written, err := writeHubWideConfig(boltDir, primeBaseDir)
+			if err != nil {
+				reconcileErr = err
+				return nil, err
+			}
+			heal.results = results
+			return written, nil
+		},
+	}}, rec)
+	switch {
+	case reconcileErr != nil:
+		return hubConfigHeal{}, reconcileErr
+	case commitErr != nil && heal.results == nil:
+		// The write step never ran.
+		return hubConfigHeal{}, commitErr
+	case commitErr != nil:
+		heal.commitErr = commitErr
+	case healed.Skipped != "":
+		heal.skipDetail = healed.SkipDetail
+	default:
+		heal.pushErr = bolt.PushRecorded(fabricengine.SyncOptions{}, rec)
+		if heal.pushErr == nil {
+			boardengine.SettleOwedPush(boltDir)
+		}
+	}
+	return heal, nil
+}
 
 // writeHubWideConfig seeds the absent hub-wide config files of boardDir, from primeBaseDir where it holds them.
 // A board with no config first gets every reinterpretation's marker.

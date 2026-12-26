@@ -26,6 +26,7 @@ var hubreconcileAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/hubevents",
 	"github.com/Knatte18/loomyard/internal/lock",
 	"github.com/Knatte18/loomyard/internal/logger",
+	"github.com/Knatte18/loomyard/internal/sandboxhub",
 	"github.com/Knatte18/loomyard/internal/yamlengine",
 }
 

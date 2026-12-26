@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -43,6 +44,7 @@ func presetCommand() *cobra.Command {
 			"act on the whole hub. Running it again adds no second tier, unless the\n" +
 			"language's tier was made manual since: a manual tier is left as it is.\n" +
 			"It runs from the hub's prime worktree, outside a task session.\n" +
+			"A dev build writes it only in a hub that is its sandbox.\n" +
 			"Afterwards set what the preset cannot know, such as the directories a tier's\n" +
 			"whole run tests.\n\n" +
 			"Languages with a preset: " + strings.Join(languages, ", ") + ".",
@@ -63,6 +65,12 @@ func runPreset(ctx context.Context, out io.Writer, language, why string) int {
 		return output.Err(out, err.Error())
 	}
 	dirs := dirsOf(l)
+	// A preset's values are the binary's own, and a worktree of no hub meets the preset's own refusal.
+	if dirs.board != "" {
+		if refusal := sandboxhub.RefuseDevBuild(l.HubPath); refusal != nil {
+			return output.Err(out, refusal.Error())
+		}
+	}
 	dirs.hubWriteGuard = realHubWriteGuard(l)
 	dirs.why = why
 	code, written := applyPreset(dirs, out, langtable.Shipped(), language, commit)

@@ -191,6 +191,11 @@ func runStart(out io.Writer, d deps, shortname string) int {
 		}
 		targets = []hubregistry.Entry{{HubPath: hub, Shortname: shortname}}
 	}
+	for _, target := range targets {
+		if err := d.refuseDevBuild(target.HubPath); err != nil {
+			return output.Err(out, fmt.Sprintf("lym machine start: %v", err))
+		}
+	}
 	lymPath, err := d.lymBinary()
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("lym machine start: resolve the running lym binary: %v; way forward: run lym machine start from an installed lym", err))

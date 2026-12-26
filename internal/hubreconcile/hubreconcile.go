@@ -56,6 +56,7 @@ type Options struct {
 // A build stamp naming the running build returns nil with no lock and no git.
 // A per-worktree module with an absent repo default, or with a file in the prime's anchor, makes the stamp stale.
 // Options.Pair selects the unconditional single-pair call instead of the stamp-gated walk over the whole hub.
+// A dev build in a hub that is not its sandbox writes nothing and returns nil, with one warning.
 func Ensure(geom Geometry, opts Options) error {
 	return ensure(geom, opts, walkHooks{})
 }

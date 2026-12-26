@@ -1,4 +1,4 @@
-// buildinfo.go declares the ldflags-stamped build-channel variable and the exact-match accessors that read it.
+// buildinfo.go declares the ldflags-stamped build variables and the exact-match accessors that read the channel.
 
 package buildinfo
 
@@ -14,6 +14,10 @@ const (
 // An unstamped binary leaves it empty: a plain `go build`, a `go install` or a `go test` binary.
 // Empty is neither dev nor production.
 var Channel string
+
+// Checkout is the absolute root of the worktree a dev build was made in, stamped as Channel is.
+// It is empty in every other binary.
+var Checkout string
 
 // IsDev reports whether Channel is exactly ChannelDev.
 func IsDev() bool {

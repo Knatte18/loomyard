@@ -107,6 +107,7 @@
 // `--apply` with `--layer default` passes the default-layer write guard, commits and pushes in the background.
 // It also removes a retired module's hub file that holds no key.
 // A reconcile never reads or writes a machine file.
+// A dev build applies a reconcile, with or without `--layer default`, only in a hub that is its sandbox.
 //
 // # Presets
 //
@@ -117,6 +118,7 @@
 // A key's value replaces the one the hub file held, and a module the preset does not name is left as it was.
 // It takes the default-layer write guard.
 // Running it again writes every key anew.
+// A dev build writes it only in a hub that is its sandbox.
 //
 // A hub that has another language gets the preset's language beside it, whichever row `gate.scoper` names.
 // A row of `gate.scoper` that lists no source extension and that no tier is of, as in a new hub, is no such language.

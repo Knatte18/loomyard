@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -379,7 +380,8 @@ func TestStencilSeeding_HubScenario(t *testing.T) {
 // TestSeedStencils_NoOpAndEnvelopeUnderRoot requires that seeding stays a no-op under testing.Testing(),
 // or every untagged cmd/lym test driving a Runnable command would spawn git.
 // A pre-run seed must also never widen a command's envelope with a "mutations" or "partial" key.
-// It chdirs, which is process-global state, so it does not run in parallel.
+// A dev build's seed pass is a no-op too in a hub that is not its sandbox, and warns of it once.
+// It chdirs and stamps the build channel, which are process-global state, so it does not run in parallel.
 func TestSeedStencils_NoOpAndEnvelopeUnderRoot(t *testing.T) {
 	tiergate.Require(t, 1)
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -408,5 +410,28 @@ func TestSeedStencils_NoOpAndEnvelopeUnderRoot(t *testing.T) {
 		if _, has := result[key]; has {
 			t.Errorf("board list envelope carries a %q key; want none -- a pre-run seed must never widen a command's envelope", key)
 		}
+	}
+
+	channel := buildinfo.Channel
+	t.Cleanup(func() { buildinfo.Channel = channel })
+	buildinfo.Channel = buildinfo.ChannelDev
+	tip := gitkit.RevParse(t, hub.BoardDir(), "HEAD")
+	logs := logcapture.Capture(t)
+	for range 2 {
+		seedStencilsAt(hub.Path, hub.PrimeWorktree(), stencilstore.ModeDev, buildvcs.Identity{}, func(boltDir string) error {
+			t.Errorf("a dev build started the board pusher of %s; want none", boltDir)
+			return nil
+		})
+	}
+	for _, dir := range []string{stencilsDir, fabriclayout.SpecsDir(hub.Path)} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("stat %s after a dev build's seed pass = %v; want it still absent", dir, err)
+		}
+	}
+	if got := gitkit.RevParse(t, hub.BoardDir(), "HEAD"); got != tip {
+		t.Errorf("board head after a dev build's seed pass = %s; want %s", got, tip)
+	}
+	if got := strings.Count(logs.String(), "nothing was reconciled"); got != 1 {
+		t.Errorf("a dev build warned %d times that nothing was reconciled; want 1:\n%s", got, logs.String())
 	}
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 )
 
 // walkHooks are test seams run at fixed points of the walk; a nil hook is skipped.
@@ -45,6 +46,7 @@ type walkHooks struct {
 
 // ensure brings the hub's config up to the running build, under the hub lock.
 // It returns at once when the build stamp is current, except for a pair call, which reconciles only that pair.
+// It writes nothing for a dev build in a hub that is not its sandbox.
 func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 	running := runningStamp()
 	pairCall := opts.Pair != ""
@@ -53,6 +55,9 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 		if _, current := readCurrentStamp(geom.StampPath(), running.BuildKey); current && !configAwaitsWalk(geom) {
 			return nil
 		}
+	}
+	if sandboxhub.DevBuildLeaves(filepath.Dir(geom.BoardDir)) {
+		return nil
 	}
 
 	wait := opts.LockWait

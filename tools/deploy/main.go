@@ -44,10 +44,31 @@ func run(dev bool) error {
 	}
 	// Stamp internal/buildinfo.Channel so a dev-installed binary seeds but does not refresh an untouched stencil.
 	// Only a production-stamped binary refreshes one.
+	// A dev build also carries the checkout it is made from, which tells it the hubs it may write.
 	if dev {
-		return buildAndInstall(root, destDir, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev")
+		checkout, err := checkoutFlag(root)
+		if err != nil {
+			return err
+		}
+		return buildAndInstall(root, destDir, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev "+checkout)
 	}
 	return deployProduction(root, destDir, "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=production")
+}
+
+// checkoutFlag returns the linker flag that stamps a build with the checkout at root, its links resolved.
+// The flag is quoted as the linker flag list reads it, so a path holding both quote characters has none.
+func checkoutFlag(root string) (string, error) {
+	checkout, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("resolve the checkout %s: %w", root, err)
+	}
+	if !strings.Contains(checkout, "'") {
+		return "-X 'github.com/Knatte18/loomyard/internal/buildinfo.Checkout=" + checkout + "'", nil
+	}
+	if strings.Contains(checkout, `"`) {
+		return "", fmt.Errorf("the checkout path %s holds both a single and a double quote, which the build cannot stamp; move the checkout to a path without them", checkout)
+	}
+	return `-X "github.com/Knatte18/loomyard/internal/buildinfo.Checkout=` + checkout + `"`, nil
 }
 
 // deployProduction deploys the checkout at root, which must be clean and pushed, with lym going into destDir.

@@ -193,6 +193,20 @@ func TestReplayer(t *testing.T) {
 		if !strings.Contains(string(data), "| **repo** | `c` |") {
 			t.Errorf("%s = %q; want it to name the entry the commit added", OverviewFileName, data)
 		}
+
+		// Kept pages stand while the store takes the change.
+		kept := Replayer{KeepsPages: func(boltDir string) bool { return boltDir == dir }}
+		d := replayEntry("d", "D", 4)
+		result, err = kept.Apply(fabriclayout.ReplayRequest{
+			Dir:   dir,
+			Files: []fabriclayout.ReplayFile{{Path: FileName, Base: storeBytes(t, a, b, c), Before: storeBytes(t, a, b, c), After: storeBytes(t, a, b, c, d)}},
+		})
+		if _, held := loadStore(t, dir).Get("d"); err != nil || result.Empty || !held {
+			t.Fatalf("Apply() keeping the pages = %+v, %v, d held %v; want the entry added", result, err, held)
+		}
+		if after, err := os.ReadFile(filepath.Join(dir, OverviewFileName)); err != nil || !bytes.Equal(after, data) {
+			t.Errorf("%s = %q, %v; want it as it stood, %q", OverviewFileName, after, err, data)
+		}
 	})
 
 	t.Run("CommitsOwnOverviewNeverLands", func(t *testing.T) {
