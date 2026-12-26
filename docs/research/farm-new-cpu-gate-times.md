@@ -3,15 +3,25 @@
 ```yaml
 date: 2026-12-25
 commit: 4efd326e5
-by: farm-new-cpu-gate-times, farm-32-threads-gate-times and farm-pair-watch-limit, darn writers on claude-opus-5-6
+by: farm-new-cpu-gate-times, farm-32-threads-gate-times, farm-pair-watch-limit and septim-six-gates, darn writers on claude-opus-5-6
 status: open
 outcome: >-
   open; WSL on Septim now has all 32 threads and a file-watch limit of 512, up from 128;
   the farm tests' toolchain directory is filled in advance and the race in `TestUntilStop_EnvelopeCurrency` is fixed
   (`farm-pair-watch-limit-decisions`);
   the hub view's two restart tests now hold their port across a restart (step 5);
-  the number of run slots, the limit of 12 units and the policy reread are not acted on.
+  the finding that three whole gates fit and six do not, the limit of 12 units and the policy reread are not acted on.
 ```
+
+**Septim holds three whole gates at once, not the six its run slots offer.**
+On 2026-12-26 two rounds of three passed, every gate in 121 to 124 s.
+Six at once filled the farm's RAM root: five gates lost their verdict and the sixth failed a test.
+Four at once filled it too, but a fifth run of another task shared it, so four gates alone are not measured.
+More than six slots are not worth trying.
+Space in the RAM root is the first limit and WSL's memory the second, close behind it;
+see Three, four and six at once below.
+
+The rest of this opening is about lone gates and pairs, measured the day before.
 
 At 32 threads a lone landing gate's `tier2` is 6 to 9 % faster than at 16, and 28 to 39 % faster than on the old CPU.
 Two gates at once take 78 s at 32 threads, against 93 s at 16.
@@ -147,6 +157,141 @@ and in the first pair one failing test waited out its 60 s limit in each.
 In a pair `internal/gatecli` takes 57 to 61 s, close to its budget of 60 s.
 It took 60.6 s in one gate, which passed over it only because the change under test touched no file of the package.
 A change to that package can therefore fail on time alone when its gate shares Septim with another.
+
+### Three, four and six at once
+
+All on 2026-12-26, on `1087ffa43`, with the same call as above and one checkout per gate.
+The farm now offered six run slots, and its RAM root was 16,384 MB, against 23,904 MB the day before:
+the root is what WSL's memory leaves beside the slots, so more slots make it smaller, down to that least size.
+WSL had 32,093 MB of memory and no swap.
+
+17 calls were made: a lone warm-up, two rounds of three, one of six and one of four.
+The gates of a round started within a second of each other, once the farm showed no other run.
+Other tasks' runs could still arrive, and are named below.
+A second round of six was planned and dropped:
+the first failed for lack of space, so a second would have cost other tasks' runs again and shown nothing new.
+
+| Round | Start (+01:00) | `tier2` wall s | CPU s per gate | Result |
+|---|---|---|---|---|
+| Warm-up, 1 gate | 13:11:47 | 77.3 | 750 | 1 test failed |
+| Three, first | 13:13:42 | 122.9, 121.4, 122.5 | 796, 792, 805 | all passed |
+| Three, second | 13:17:43 | 121.6, 124.1, 122.0 | 804, 802, 791 | all passed |
+| Six | 13:21:38 | no valid time | — | 5 lost their verdict, 1 failed a test |
+| Four | 13:32:52 | no valid time | — | all 4 lost their verdict |
+
+Septim was read once a second, so a shorter peak can be missed.
+Programs are WSL's used memory less its shared memory, and the RAM root counts as shared memory.
+The peaks in one row need not fall in the same second.
+
+| Round | Peak WSL memory, MB | Peak shared memory, MB | Peak programs, MB | CPU, average | CPU at 95 % or more | Highest one-minute load |
+|---|---|---|---|---|---|---|
+| Idle | — | 7,876 | 1,833 | 1 % or less | — | — |
+| Warm-up | 12,376 | 7,450 | 5,943 | 57 % | 28 s | 75 |
+| Three, first | 23,001 | 12,424 | 12,767 | 74 % | 78 s | 249 |
+| Three, second | 24,572 | 13,335 | 12,422 | 69 % | 81 s | 246 |
+| Six | 31,834 | 16,354 | 16,931 | 88 % | 136 s | 458 |
+| Four | 29,487 | 16,311 | 14,070 | 83 % | 152 s | 409 |
+
+All 32 CPUs were allowed throughout, so no other program held the farm to fewer, and the kernel killed nothing for memory.
+Just after each round of three nothing but WSL used CPU in Windows; Windows was not read during any round.
+The figures for six and four cover the time until the first gates had lost their verdict,
+and leave out the runs the gates then repeated.
+
+**Three pass, but each waits long.**
+Three lone gates one after the other would take about 186 s, so three at once save about a third,
+while each gate takes twice as long as alone.
+The lone time used here is 61 to 64 s, from three repeated runs in the round of six.
+They ran one at a time beside two stuck runs that seemed to use little CPU, so it is an estimate.
+
+**The times do not compare with those of the day before.**
+The same tests on the same commit took 739 to 752 CPU seconds in those lone runs, against 589 to 596 then.
+Why is not known.
+
+**Three packages run past 60 s, the budget of a package, when three gates run.**
+`internal/gatecli` took 92 to 98 s, `internal/loomcli` 73 to 80 s and `internal/battencli` 75 to 80 s, which has an exemption at 90 s.
+The gates passed because the commit under test touched none of them.
+
+#### What happened with six and with four
+
+**Six.**
+Five gates got a slot at 13:21:48, and a `tier1` run of `bisect-test-fixer-fake` had the sixth.
+The RAM root had 8,535 MB free then and was full within two minutes.
+The farm takes away the verdict of every run that is going when less than 256 MB is free, and so all five lost theirs;
+each log also holds `no space left on device`.
+Three of them ended after 3 minutes.
+The other two hung on for more than 7, in `internal/gatecli`, which took 419 s.
+Each of the five then ran `tier2` once more by itself and passed.
+
+The sixth gate waited 185 s for a slot.
+Even then only three gates ran at a time, though six slots were offered:
+the farm lets a fourth run in beside three only with 7,168 MB of the root free, and there was less.
+
+**Four.**
+All four got a slot at 13:33:00, with 10,039 MB free.
+A `tier1` run of `landing-gate-fallback` joined them after 23 s, so five runs shared the root for most of the round.
+All four gates lost their verdict after about 3.5 minutes, ran `tier2` once more by themselves and passed.
+
+**Other tasks paid for it.**
+Both `tier1` runs named above lost their verdict in the same way and ran again on Neve.
+
+#### What limits the number
+
+| | RAM root, MB | Programs, MB |
+|---|---|---|
+| There with no gate running | about 8,500 | 1,833 |
+| Each whole gate adds | 1,800 to 2,100 | 3,000 to 3,600 |
+| Room | 16,384 | what the RAM root leaves of 32,093 |
+
+What stands in the RAM root with no gate running is the Go build cache, about 7,000 MB,
+and prebuilt binaries and packages, about 1,500 MB.
+What a gate adds to the root is worked out from the two rounds of three.
+What it adds in programs is from all four rounds with several gates, less the idle use;
+the lower end is from the round of six, whose short runs may never have reached their peak.
+
+1. **The RAM root.**
+   Three gates bring it to about 14,000 to 15,000 MB.
+   Four bring it to 15,700 to 16,900 MB, which is at the edge of the root or over it, even with no other run there.
+   Six would need about 20,000 MB.
+2. **WSL's memory.**
+   A larger RAM root alone makes no room for six, since memory peaked 259 MB under its end in that round.
+   Six gates would need about 40,000 to 45,000 MB for the root and the programs together, against 32,093.
+   Four need about 32,000 MB, which leaves nothing over.
+3. **The CPU.**
+   Three gates already keep it at 95 % or more for about 80 of their 122 s.
+   A fourth would probably do little but make the others wait longer.
+
+Two of the farm's own figures are lower than what a whole gate takes.
+It sizes the RAM root as if a slot's programs took 2,048 MB, and they take 3,000 to 3,600.
+It keeps 1,024 MB of the root free for each run that is going, and a gate adds 1,800 to 2,100.
+It also weighs the free space when it lets a run in, before the run has written its files,
+so gates that arrive together all get in.
+
+For more than three gates, less must lie in memory or WSL must have more of it:
+the caches and the runs' files take over half of what three gates use.
+How is left open here.
+
+#### Failed tests
+
+**The warm-up** failed `TestRun/DevServeKeepsItsOwnPortAndTheDevMarks` in `internal/hubview`.
+It failed in a lone gate the day before as well, and is fixed on `main` but not in the commit under test.
+
+**The sixth gate of the round of six** failed
+`TestJoinedMachinesLinkAndNoOtherDoes/ARenamedMachineProvingItsKeyKeepsItsEntryAndDials` in `lymnet/peerservice`.
+It gave up after 10 s with `alpha dials: no fired read had its effect`.
+Two of the runs that had lost their verdict were still going beside it.
+The cause was not looked into.
+
+**The nine lost runs** have no verdict, so their failures count for nothing.
+In the round of six they failed 3 to 79 tests each, counted with parent tests, in logs that hold the lack of space.
+In the round of four two of them failed no test, and two failed these:
+
+- `TestFarmWorktreeFlowsOnOneLiveFarm` in `internal/gatecli`, in both
+- `TestRun_RemoteBounds/a_deadline_at_or_under_the_stall_bound_kills_a_silent_remote_once,_at_the_deadline` in `internal/gitexec`
+- `TestPIDsWithEnv_FindsTheProcessCarryingTheEntry` in `internal/proc`
+- `TestBridgeReceive/ThePollsWaitsDoubleWhileAHeldMessageIsReReadAndReturnToBaseAfterANewDelivery` in `internal/slackengine`
+
+`tier4` failed in all 17 calls, on the same two GitHub tests as before.
+No compiler or runtime crash was found in the `tier2` logs.
 
 ## The longest packages
 
@@ -331,11 +476,14 @@ No other run is recorded on Septim during the old gate of `1087ffa43`, although 
 
 ## Next steps
 
-1. Decide whether Septim keeps two run slots.
-   The figures speak for it: a pair saves 28 %, and the file-watch failures are gone.
-   Against it stands one failure in six gates, from a test race that more load may bring out.
+1. Decide how many whole gates Septim may run at once.
+   The figures speak for three, and against the six slots it offers now:
+   with six, gates that arrive together fill the RAM root and take other tasks' runs down with them.
+   Short runs need far less than a whole gate, so a limit on whole gates alone would keep the other slots for them.
 2. Fix that race in `TestUntilStop_EnvelopeCurrency`, by letting the test wait until the loop has ended before it looks for the pid file.
 3. Decide which of the three changes to `internal/gatecli` to make.
    The toolchain directory comes first: it could save the most, and needs neither more memory nor a change to the farm's own code.
-4. Do not go to three run slots on these figures: they say nothing about a third.
+4. Decide whether more than three gates at once are worth the memory they need.
+   The CPU is already full for most of a round of three, so a fourth probably gains little.
 5. Look at the port that `TestRun/DevServeKeepsItsOwnPortAndTheDevMarks` frees and binds again, since that test failed in a lone gate.
+6. Bring the farm's two figures per run, 2,048 MB for programs and 1,024 MB of the RAM root, in line with what a whole gate takes.
