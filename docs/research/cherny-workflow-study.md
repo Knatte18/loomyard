@@ -9,8 +9,10 @@ outcome: >-
   items 1 and 4 are recurring board notes: `flaky-tests-weekly`, `docs-check-monthly` and `open-studies-monthly`;
   item 2 is taken into the project `goal-driven-projects`;
   item 3 is `docs/security.md` (`security-threat-model-page`);
-  of item 5 only the first part is taken over, passages rendered only where they apply (`darn-prompt-fitting-passages`),
-  and the bench of a shorter prompt is turned down for now.
+  of item 5 only the first part is taken over, passages rendered only where they apply (`darn-prompt-fitting-passages`):
+  the darn writer's prompt leaves out the .NET and test rules where they cannot apply,
+  and the measurement rule stays, because labels cannot rule it out;
+  the bench of a shorter prompt is turned down for now.
 ```
 
 Boris Cherny, who created Claude Code, described in December 2026 how he works with it now.

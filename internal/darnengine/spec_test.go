@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -98,7 +99,29 @@ const (
 const (
 	sealedExpectationHeading = "## The sealed expectation"
 	bugEntryHeading          = "## A bug entry"
+	testEconomyHeading       = "\n## Test economy\n"
+	loosenedCheckHeading     = "\n## Loosened checks\n"
 )
+
+// The texts on a project that ran no test, in the list of a writer that runs the gate and of one whose gate has a fixer.
+const (
+	ungatedSkippedProject = "bar the way forward a gate line names for a project that skipped its own tests"
+	gatedSkippedProject   = "`IsTestProject` condition"
+)
+
+// measureSubagentLine is the ungated list's pointer at the rule for measurement calls.
+const measureSubagentLine = "Keep here too the measurement calls"
+
+// labelled returns a configure function that gives the inputs labels and the shipped vocabulary's types.
+func labelled(labels ...string) func(in *DarnInputs) {
+	return func(in *DarnInputs) {
+		in.EntryLabels = labels
+		in.Vocabulary = boardengine.Vocabulary{
+			Types:  []string{"bug", "enhancement", "feature", "research"},
+			Labels: []string{"gate", "loom"},
+		}
+	}
+}
 
 // The values the report passage fills for a darn.report_dir of reportDir,
 // and the heading of the step the passage follows.
@@ -150,11 +173,66 @@ func TestDarnSpec(t *testing.T) {
 			name:      "first spawn renders the prior-work token as none",
 			configure: func(in *DarnInputs) {},
 			wantInPrompt: func(in DarnInputs) []string {
-				return []string{"fix-the-thing", in.DescriptionPath, filepath.ToSlash(in.SpecsDir), in.DecisionRecordPath, in.StopMarkerPath, in.ConditionStopMarkerPath, `model: "haiku"`, ungatedTestStep, ungatedSubagentGate, measureNoSubagent, measureNoParentWayForward}
+				return []string{"fix-the-thing", in.DescriptionPath, filepath.ToSlash(in.SpecsDir), in.DecisionRecordPath, in.StopMarkerPath, in.ConditionStopMarkerPath, `model: "haiku"`, ungatedTestStep, ungatedSubagentGate, measureSubagentLine, measureNoSubagent, measureNoParentWayForward, testEconomyHeading, loosenedCheckHeading, "or a module-wide run.\n"}
 			},
-			wantNotInPrompt: []string{gatedNoGateStep, reportPath, dossierPath, studyRule, measureCall, sealedExpectationHeading, bugEntryHeading},
+			wantNotInPrompt: []string{gatedNoGateStep, reportPath, dossierPath, studyRule, measureCall, sealedExpectationHeading, bugEntryHeading, ungatedSkippedProject},
 			wantNone:        1,
 			wantNoParent:    true,
+		},
+		{
+			name:      "an entry whose types all name a change keeps the measurement rule and the test rules",
+			configure: labelled("bug", "enhancement", "loom"),
+			wantInPrompt: func(in DarnInputs) []string {
+				return []string{measureSubagentLine, measureNoSubagent, testEconomyHeading, loosenedCheckHeading}
+			},
+			wantNone:     1,
+			wantNoParent: true,
+		},
+		{
+			name:      "a research entry in a run that writes no report keeps the measurement rule and the test rules",
+			configure: labelled("research", "loom"),
+			wantInPrompt: func(in DarnInputs) []string {
+				return []string{measureNoSubagent, testEconomyHeading, loosenedCheckHeading}
+			},
+			wantNone:     1,
+			wantNoParent: true,
+		},
+		{
+			name:            "a study that commits a report leaves out the test rules and keeps the measurement rule",
+			configure:       labelled("research", "loom"),
+			reportDir:       reportDir,
+			wantInPrompt:    func(in DarnInputs) []string { return []string{measureNoSubagent} },
+			wantAfterStep4:  []string{reportPath, "through it.\n\n## Names of the tooling"},
+			wantNotInPrompt: []string{testEconomyHeading, loosenedCheckHeading},
+			wantNone:        1,
+			wantNoParent:    true,
+		},
+		{
+			name:      "an entry that asks for a change beside its report keeps the test rules",
+			configure: labelled("research", "enhancement"),
+			reportDir: reportDir,
+			wantInPrompt: func(in DarnInputs) []string {
+				return []string{measureNoSubagent, testEconomyHeading, loosenedCheckHeading}
+			},
+			wantNone:     1,
+			wantNoParent: true,
+		},
+		{
+			name:         "a gate that names a project that ran no test has an ungated writer told of the way forward",
+			configure:    func(in *DarnInputs) { in.NamesEmptyInvocations = true },
+			wantInPrompt: func(in DarnInputs) []string { return []string{ungatedSkippedProject} },
+			wantNone:     1,
+			wantNoParent: true,
+		},
+		{
+			name: "a gate that names a project that ran no test has a gated writer told how to run it",
+			configure: func(in *DarnInputs) {
+				in.GateFixed = true
+				in.NamesEmptyInvocations = true
+			},
+			wantInPrompt: func(in DarnInputs) []string { return []string{gatedSkippedProject} },
+			wantNone:     1,
+			wantNoParent: true,
 		},
 		{
 			name: "a sealed drift expectation and a bug entry each bring their passage",
@@ -178,13 +256,13 @@ func TestDarnSpec(t *testing.T) {
 			wantNoParent:   true,
 		},
 		{
-			name:            "a dossier run has the writer write its report to the dossier's file, whatever the report directory",
-			configure:       func(in *DarnInputs) {},
+			name:            "a dossier run has the writer write its report to the dossier's file, whatever the report directory or the entry's type",
+			configure:       labelled("feature"),
 			reportDir:       reportDir,
 			dossier:         true,
-			wantInPrompt:    func(in DarnInputs) []string { return nil },
+			wantInPrompt:    func(in DarnInputs) []string { return []string{measureNoSubagent} },
 			wantAfterStep4:  []string{dossierPath, studyRule},
-			wantNotInPrompt: []string{reportPath, "`fix-the-thing-decisions`"},
+			wantNotInPrompt: []string{reportPath, "`fix-the-thing-decisions`", testEconomyHeading, loosenedCheckHeading},
 			wantNone:        1,
 			wantNoParent:    true,
 		},
@@ -222,7 +300,7 @@ func TestDarnSpec(t *testing.T) {
 			wantInPrompt: func(in DarnInputs) []string {
 				return []string{`model: "haiku"`, gatedNoGateStep, "run that one test class once through `" + measureCall + "`", measureNoSubagent, measureNoParentWayForward}
 			},
-			wantNotInPrompt: []string{ungatedTestStep, ungatedSubagentGate, "--gate darn-write", noTierStep},
+			wantNotInPrompt: []string{ungatedTestStep, ungatedSubagentGate, "--gate darn-write", noTierStep, gatedSkippedProject},
 			wantNone:        1,
 			wantNoParent:    true,
 		},

@@ -45,9 +45,6 @@ type counterKind struct {
 	readInvocation func(c counter, path string, exit int) int
 	// runMessages returns the lines that name tier and tell why its run failed, as its results files give them.
 	runMessages func(c counter, tier string) []string
-	// namesEmptyInvocation makes a passing invocation whose output reported no test print a line naming it.
-	// The kind's test run exits 0 over a project that skips its tests, so the gate's pass would cover none of them.
-	namesEmptyInvocation bool
 	// selectTests returns the words that, added to a run's own {args}, limit the test run to the tests in names.
 	// A name holds a test's whole path, so a subtest is selected without its siblings.
 	selectTests func(names []string) []string
@@ -91,8 +88,7 @@ var counterKinds = map[langtable.CounterKind]counterKind{
 			}
 			return lines
 		},
-		namesEmptyInvocation: true,
-		passingOutputWords:   `--logger "console;verbosity=detailed"`,
+		passingOutputWords: `--logger "console;verbosity=detailed"`,
 	},
 	langtable.CounterPytest:  junitCounterKind(pytestRunner, func(file string) []string { return []string{pytestJUnitArg + file} }, pytestOwnedResultsWord, nil),
 	langtable.CounterVitest:  junitCounterKind(vitestRunner, vitestResultsWords, vitestOwnedResultsWord, []string{vitestPassWithNoTests}),

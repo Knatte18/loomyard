@@ -50,16 +50,19 @@ const (
 	studyStencil   = "darn-fragment-study"
 )
 
-// sealedExpectationStencil and bugEntryStencil are the passages the writer's prompt carries only where they apply:
-// the rules on a sealed drift expectation, and the red-first rules of an entry labelled bug.
+// The passages after the writer's steps that its prompt carries only where they apply:
+// the rules on a sealed drift expectation, the red-first rules of an entry labelled bug,
+// and the two rules on tests, for a run that may change one.
 const (
 	sealedExpectationStencil = "darn-fragment-sealed-expectation"
 	bugEntryStencil          = "darn-fragment-bug-entry"
+	testEconomyStencil       = "loom-fragment-test-economy"
+	loosenedCheckStencil     = "loom-fragment-loosened-check"
 )
 
 // ConditionalPassageStencils returns the names of the stencils the writer's prompt reads only where they apply.
 func ConditionalPassageStencils() []string {
-	return []string{sealedExpectationStencil, bugEntryStencil}
+	return []string{sealedExpectationStencil, bugEntryStencil, testEconomyStencil, loosenedCheckStencil}
 }
 
 // reportIndexName is the file name of the index in the report directory.
@@ -124,6 +127,14 @@ type DarnInputs struct {
 	// Empty means the hub declares no test tier.
 	// That list then tells the writer no test run exists and has it name each unconfirmed value in the change description.
 	MeasureCall string
+	// NamesEmptyInvocations reports that a passing gate run may name a project that ran no test,
+	// so the Step 4 list says how to run that project's tests.
+	NamesEmptyInvocations bool
+	// EntryLabels are the labels of the task's board entry.
+	// Empty means they are not known, and the prompt then leaves out no passage on their account.
+	EntryLabels []string
+	// Vocabulary is the hub's label vocabulary, which tells the type labels among EntryLabels.
+	Vocabulary boardengine.Vocabulary
 	// ExpectationSealed reports that the run sealed a drift expectation before the writer starts,
 	// so the prompt carries the passage on it.
 	ExpectationSealed bool
@@ -147,7 +158,8 @@ type DarnInputs struct {
 // With in.GateFixed, the writer and its subagents act only on what the verify gate's fixer leaves.
 // Otherwise the prompt's Step 4 has the writer run the gate after each commit, and its subagents run none.
 // Either way the writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
-// With it off and cfg.ReportDir set, that passage has the writer commit the report under that directory instead.
+// It leaves the rules on tests out of a run that changes nothing but its report.
+// With cfg.Dossier off and cfg.ReportDir set, that passage has the writer commit the report under that directory instead.
 // When the directory's index defines a report preamble, the report opens with it, with an open status.
 // A friction directive that fails to render is logged and left empty, because the note is optional bookkeeping.
 func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Table, error) {
@@ -192,7 +204,7 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		frictionDirective = ""
 	}
 	engine := shuttleengine.NewModelChoice(resolved).Engine
-	makeChange, err := makeChangeList(in.StencilsDir, engine, in.GateFixed, in.SubagentModel, in.MeasureCall)
+	makeChange, err := makeChangeList(in, engine)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: Step 4 list: %w", err)
 	}
@@ -207,6 +219,15 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 	bugEntry, err := conditionalPassage(in.StencilsDir, bugEntryStencil, in.BugEntry)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: bug entry passage: %w", err)
+	}
+	mayChangeTests := !onlyWritesReport(in.EntryLabels, in.Vocabulary, cfg)
+	testEconomy, err := conditionalPassage(in.StencilsDir, testEconomyStencil, mayChangeTests)
+	if err != nil {
+		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: test economy passage: %w", err)
+	}
+	loosenedCheck, err := conditionalPassage(in.StencilsDir, loosenedCheckStencil, mayChangeTests)
+	if err != nil {
+		return seatengine.Table{}, fmt.Errorf("darn: DarnTable: loosened check passage: %w", err)
 	}
 
 	return seatengine.Table{
@@ -229,10 +250,11 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 			"report_directive":           reportDirective,
 			"sealed_expectation":         sealedExpectation,
 			"bug_entry":                  bugEntry,
+			"test_rules":                 testEconomy + loosenedCheck,
 			"pattern_directive":          patternDirective,
 			friction.MarkerName:          frictionDirective,
 		},
-		Optional: []string{"pattern_directive", "project_directive", "report_directive", "sealed_expectation", "bug_entry", friction.MarkerName},
+		Optional: []string{"pattern_directive", "project_directive", "report_directive", "sealed_expectation", "bug_entry", "test_rules", friction.MarkerName},
 		Seats: []seatengine.Seat{{
 			Stencil:     darnStencilName,
 			ModelChoice: shuttleengine.NewModelChoice(resolved),
@@ -243,29 +265,41 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 	}, nil
 }
 
-// makeChangeList returns the writer prompt's Step 4 list from stencilsDir,
+// makeChangeList returns the writer prompt's Step 4 list from in.StencilsDir,
 // worded for engine, the engine the writer launches on.
-// The list names subagentModel only in the Claude wording, and measureCall only when gateFixed is set.
-// It opens with the test items for a writer whose verify gate has a cold fixer when gateFixed is set,
+// The list names in.SubagentModel only in the Claude wording, and in.MeasureCall only when in.GateFixed is set.
+// It opens with the test items for a writer whose verify gate has a cold fixer when in.GateFixed is set,
 // and with those for a writer that runs the gate itself otherwise.
-func makeChangeList(stencilsDir, engine string, gateFixed bool, subagentModel, measureCall string) (string, error) {
-	head := makeChangeStencil
-	if gateFixed {
-		head = makeChangeGatedStencil
+func makeChangeList(in DarnInputs, engine string) (string, error) {
+	names := []string{makeChangeStencil, measurementsStencil, docsAndCommitsStencil}
+	if in.GateFixed {
+		names[0] = makeChangeGatedStencil
 	}
 	var parts []string
-	for _, name := range []string{head, measurementsStencil, docsAndCommitsStencil} {
-		content, err := stencilstore.ReadForEngine(stencilsDir, engine, name)
+	for _, name := range names {
+		content, err := stencilstore.ReadForEngine(in.StencilsDir, engine, name)
 		if err != nil {
 			return "", err
 		}
 		parts = append(parts, strings.Trim(stencil.StripLeadingComment(string(content)), "\n"))
 	}
-	filled, err := stencil.Fill([]byte(strings.Join(parts, "\n")), map[string]string{"subagent_model": subagentModel, "measure_call": measureCall})
+	filled, err := stencil.Fill([]byte(strings.Join(parts, "\n")), map[string]string{
+		"subagent_model":          in.SubagentModel,
+		"measure_call":            in.MeasureCall,
+		"names_empty_invocations": conditionValue(in.NamesEmptyInvocations),
+	})
 	if err != nil {
-		return "", fmt.Errorf("fill stencils %s, %s and %s: %w", head, measurementsStencil, docsAndCommitsStencil, err)
+		return "", fmt.Errorf("fill stencils %s: %w", strings.Join(names, ", "), err)
 	}
 	return strings.TrimSpace(string(filled)), nil
+}
+
+// conditionValue returns the value a stencil's {{if}} reads as on: a non-empty text when on is set, and "" otherwise.
+func conditionValue(on bool) string {
+	if on {
+		return "true"
+	}
+	return ""
 }
 
 // reportPassage returns the passage that says where the writer's report goes and how to run the study, worded for engine.

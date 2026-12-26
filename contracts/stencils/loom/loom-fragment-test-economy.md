@@ -4,6 +4,7 @@
      It is the rule's one statement in the shipped stencils, and it holds for every repository.
      It ships for a brief to include by name, with no pipeline,
      and for a review rubric to point at; neither restates it.
+     Go gives the darn writer's prompt this fragment for a run that may change more than its report.
      It declares no marker and no engine block. -->
 
 ## Test economy

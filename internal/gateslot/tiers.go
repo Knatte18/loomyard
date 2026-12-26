@@ -109,6 +109,12 @@ func (t Tier) CounterKind() (langtable.CounterKind, bool) {
 	return langtable.CounterKindNamed(t.Counter)
 }
 
+// NamesEmptyInvocation reports whether a passing run of the tier prints a line naming a project that ran no test.
+func (t Tier) NamesEmptyInvocation() bool {
+	kind, declared := t.CounterKind()
+	return declared && kind.Declaration().NamesEmptyInvocation
+}
+
 // ResultsFormat returns the results format the tier sets.
 // A value that names no format reads as none;
 // a tier a gate config loads holds no such value.
@@ -630,6 +636,16 @@ func (c Config) MeasureCall(key string) (string, error) {
 		words = append(words, "<its package or test project>")
 	}
 	return strings.Join(append(words, "--", "<args>"), " "), nil
+}
+
+// NamesEmptyInvocations reports whether some declared tier's passing run prints a line naming a project with no test run.
+func (c Config) NamesEmptyInvocations() bool {
+	for _, tier := range c.Tiers {
+		if tier.NamesEmptyInvocation() {
+			return true
+		}
+	}
+	return false
 }
 
 // tiersRunBy returns numbers sorted ascending and without repeats, minus each tier a higher listed tier covers.

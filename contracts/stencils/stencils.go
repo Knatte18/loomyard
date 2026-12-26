@@ -270,8 +270,9 @@ var LoomFragmentArbiterFix []byte
 //go:embed loom/loom-fragment-arbiter-no-fix.md
 var LoomFragmentArbiterNoFix []byte
 
-// LoomFragmentLoosenedCheck is the Loosened-Check commit trailer rule,
-// for every brief of a session that commits code.
+// LoomFragmentLoosenedCheck is the Loosened-Check commit trailer rule.
+// It is for every brief of a session that commits code.
+// The darn writer's brief is the exception: it carries the rule only for a run that may change more than its report.
 //
 //go:embed loom/loom-fragment-loosened-check.md
 var LoomFragmentLoosenedCheck []byte
@@ -288,7 +289,7 @@ var LoomFragmentToolingNames []byte
 var LoomFragmentNoRecordLater []byte
 
 // LoomFragmentTestEconomy is the rule on which tests a change adds, keeps or merges, and what a review raises about them.
-// A brief includes it by name, and a review rubric points at it, so neither restates it.
+// A brief includes it, and a review rubric points at it, so neither restates it.
 //
 //go:embed loom/loom-fragment-test-economy.md
 var LoomFragmentTestEconomy []byte

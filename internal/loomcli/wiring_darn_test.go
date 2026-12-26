@@ -401,12 +401,14 @@ func TestWire_RecipeSeams(t *testing.T) {
 				name:          "a darn-write tier that takes targets names the target, and a pair run with a fixer drops its own gate runs",
 				gateConfig:    gateConfigWithTwoTiers(),
 				wantInStep:    []string{"`lym gate test --gate darn-write <its package or test project> -- <args>`", gatedNoGateStep},
-				wantNotInStep: []string{ungatedTestStep},
+				wantNotInStep: []string{ungatedTestStep, "IsTestProject"},
 			},
 			{
-				name:       "a darn-write tier that takes no targets names none",
-				gateConfig: strings.Replace(gateConfigWithTwoTiers(), `  tier0: {command: "go test -json {targets} {args}"`, `  tier0: {command: "dotnet test All.sln {args}"`, 1),
-				wantInStep: []string{"`lym gate test --gate darn-write -- <args>`"},
+				name: "a darn-write tier that takes no targets names none, and a vstest tier brings the lines on a project that ran no test",
+				gateConfig: strings.Replace(gateConfigWithTwoTiers(),
+					`  tier0: {command: "go test -json {targets} {args}", all_targets: ./..., timeout_min: 60, counter: go-json}`,
+					`  tier0: {command: "dotnet test All.sln {args}", all_targets: ./..., timeout_min: 60, counter: vstest}`, 1),
+				wantInStep: []string{"`lym gate test --gate darn-write -- <args>`", "IsTestProject"},
 			},
 			{
 				name:       "a darn-write key that lists an undeclared tier fails the table",

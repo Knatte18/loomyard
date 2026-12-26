@@ -45,6 +45,7 @@ var resultsFormatNames = []string{"", "trx", "junit"}
 
 // Counter is what lym declares about one counter kind:
 // the results its tier sets, whether the tier may keep a test cache, and the facts that keep a tier run off the farm.
+// It also says whether a passing run names a project that ran no test.
 type Counter struct {
 	// Results is the results format the kind reads.
 	Results ResultsFormat
@@ -61,12 +62,15 @@ type Counter struct {
 	// OneInvocationPerResultsFile says the kind's results file holds one invocation,
 	// and the farm sends back one file per run, so a farm run of more than one invocation stays on the calling machine.
 	OneInvocationPerResultsFile bool
+	// NamesEmptyInvocation makes a passing invocation whose output reported no test print a line naming it.
+	// The kind's test run exits 0 over a project that skips its tests, so the gate's pass would cover none of them.
+	NamesEmptyInvocation bool
 }
 
 // counterDeclarations are the counter kinds' declarations, indexed by kind.
 var counterDeclarations = []Counter{
 	CounterGoJSON:  {Results: ResultsNone, TestCache: true},
-	CounterVSTest:  {Results: ResultsTRX, ResultsOptional: true, CountsPerInvocation: true, ResultsFileStaysLocal: true},
+	CounterVSTest:  {Results: ResultsTRX, ResultsOptional: true, CountsPerInvocation: true, ResultsFileStaysLocal: true, NamesEmptyInvocation: true},
 	CounterPytest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
 	CounterVitest:  {Results: ResultsJUnit, OneInvocationPerResultsFile: true},
 	CounterNextest: {Results: ResultsJUnit, OneInvocationPerResultsFile: true},

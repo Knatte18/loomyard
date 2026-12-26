@@ -905,7 +905,7 @@ func runCommandStep(ctx context.Context, run tierRun, step commandStep, inv invo
 // The hand run is offered only while the hub's `gate.refuse_raw` does not list `dotnet test`.
 // A run whose args carry a test filter gets a line about the filter instead.
 func noTestNotice(run tierRun, inv invocation, dir string, discovered int) string {
-	if !counterKindOf(run.tier).namesEmptyInvocation || discovered > 0 {
+	if !run.tier.NamesEmptyInvocation() || discovered > 0 {
 		return ""
 	}
 	project := dir

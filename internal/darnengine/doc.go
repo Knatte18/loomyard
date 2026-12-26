@@ -36,5 +36,12 @@
 // With either key set, the writer runs each trial program as the task's body says: by whom and from where.
 // The body lifts only the standing rules it names.
 //
+// The writer's prompt leaves out a passage only when its case is ruled out.
+// The run's config, its entry's labels and the hub's test tiers decide that.
+//
+//   - The rules on tests are left out of a dossier run,
+//     and of a run with `darn.report_dir` set whose entry has `research` as its only type label.
+//   - The lines on a project that ran no test are left out where no tier's counter names such a project.
+//
 // The package is told every path it reads and imports no resolver.
 package darnengine

@@ -9,6 +9,7 @@
      fills the {{.subagent_model}} marker its Claude engine block declares from loom.subagent_model,
      fills the {{.measure_call}} marker with the measuring call the hub's gate config can run,
      or blank on a hub that declares no test tier, where item 3 says no run exists,
+     sets names_empty_invocations on a hub whose gate report may name a project that ran no test,
      then fills the result whole into darn-template-write's make_change marker. -->
 
 1. When the task starts from a reported test failure, run that test once on your base yourself,
@@ -48,10 +49,12 @@
    with no `--gate`, which holds no test back.
    A `tier3` test is not yours to run unasked here either: first ask your parent for the operator's leave, as item 1 does,
    and without leave make the change without the run.
+{{- if .names_empty_invocations}}
    When that report says a project ran no test, the property that makes it run is the one its project file's `IsTestProject` condition names.
    When the tier's command holds `{args}`, run the same gate call once more with `-p:<property>=true` among the args after `--`,
    and never the raw command the report's line suggests.
    When that run still runs no test, or the tier's command holds no `{args}`, name the tests to your parent.
+{{- end}}
 {{- else}}
    This hub declares no test tier, so no `lym gate test` call runs a test, and the verify gate of your commits runs none either:
    neither exception has a run, and no test you write or change runs before it lands.

@@ -5,10 +5,12 @@
      It then hands the result to shuttle as the writer's whole prompt.
      Every marker below is a top-level {{.X}} substitution, and the file has no {{if}}/{{range}} conditionals.
      Every marker must be non-empty except pattern_directive, project_directive, friction_directive, parent_directive, report_directive,
-     sealed_expectation and bug_entry.
+     sealed_expectation, bug_entry and test_rules.
      sealed_expectation holds darn-fragment-sealed-expectation, led by a blank line, for a run that sealed a drift expectation;
-     bug_entry holds darn-fragment-bug-entry, led by a blank line, for an entry labelled `bug`.
-     Both end the line of the paragraph before them, so an empty value leaves the prompt's bytes unchanged.
+     bug_entry holds darn-fragment-bug-entry, led by a blank line, for an entry labelled `bug`;
+     test_rules holds loom-fragment-test-economy and loom-fragment-loosened-check, each led by a blank line,
+     for a run that may change more than its report.
+     All three end the line of the paragraph before them, so an empty value leaves the prompt's bytes unchanged.
      project_directive is rendered by internal/loomengine.ProjectRecordDirective for a run under a beam.
      It shares the pattern directive's line, so an empty value leaves the prompt's bytes unchanged.
      decision_record_path names the decision record the writer reads as its scope.
@@ -108,11 +110,7 @@ Once the entry exists, the omission is no deviation from the amended board entry
 Once a Code-Review round has run, your parent's ruling records the drop, and the omission stays named in the design decisions.
 With no parent to ask, stop and report the step,
 unless a parent's ruling in the record's `## Rulings` section says the scope is closed and files the drop: then leave the step out and name it.
-The route admits a drop of an own-entry step only: no other step is left out through it.{{.sealed_expectation}}{{.bug_entry}}
-
-{{template "loom-fragment-test-economy"}}
-
-{{template "loom-fragment-loosened-check"}}
+The route admits a drop of an own-entry step only: no other step is left out through it.{{.sealed_expectation}}{{.bug_entry}}{{.test_rules}}
 
 {{template "loom-fragment-tooling-names"}}
 

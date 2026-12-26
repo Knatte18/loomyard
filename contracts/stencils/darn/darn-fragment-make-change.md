@@ -6,6 +6,7 @@
      internal/darnengine's makeChangeList reads it for the writer's engine,
      joins darn-fragment-measurements and darn-fragment-docs-and-commits after it,
      fills the {{.subagent_model}} marker its Claude engine block declares from loom.subagent_model,
+     sets names_empty_invocations on a hub whose gate report may name a project that ran no test,
      then fills the result whole into darn-template-write's make_change marker. -->
 
 1. Edit the repository to make the change.
@@ -17,7 +18,10 @@
    Keep here too the measurement calls of an entry whose deliverable is gate measurements, under item 3's rule for them.
 3. Test with `lym gate test` after the last edit of each commit: it computes its scope from your changes.
    Commit a step once that run passes, so each commit leaves the tree green.
-   Never run a raw test command or a module-wide run, bar the way forward a gate line names for a project that skipped its own tests,
+   Never run a raw test command or a module-wide run
+{{- if .names_empty_invocations}}, bar the way forward a gate line names for a project that skipped its own tests,
    and check that such a run's summary line reports the tests.
    When the hub refuses that command, name the skipped tests to your parent, or with no parent in the change description.
+{{- else}}.
+{{- end}}
    {{template "loom-fragment-external-tools"}}

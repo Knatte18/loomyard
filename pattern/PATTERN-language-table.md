@@ -30,7 +30,7 @@ and a tier's counting code behind the kind the tier names.
   A new kind is a new name in `internal/langtable` and a new entry in that registry.
 - A counter kind is named by a hub's tier, not by a row.
   Its declaration states the results format its tier sets, whether it may keep a test cache,
-  and the facts farm placement reads, so tier validation and placement read the declaration and never a kind's name.
+  whether a passing run names a project that ran no test, and the facts farm placement reads, so tier validation and placement read the declaration and never a kind's name.
 - An import-reading scope kind is a language's import reader in the kind's own package, such as `internal/pythonimpact`.
   It runs over `internal/importimpact`, the closure every such kind shares.
 - A farm kind's code spans both ends of a farm run, so it has one registry in each farm package that holds code for it.

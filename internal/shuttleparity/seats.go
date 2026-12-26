@@ -218,6 +218,7 @@ func buildDarn(env SeatEnv) ([]seatengine.Table, error) {
 		LanguageSkills:          skills,
 		SubagentModel:           standInModel,
 		MeasureCall:             measureCallStandIn,
+		NamesEmptyInvocations:   true,
 	}, cfg, env.Registry)
 	return []seatengine.Table{table}, err
 }

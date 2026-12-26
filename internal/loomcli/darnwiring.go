@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/driftengine"
@@ -365,15 +366,17 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 		if err != nil {
 			return seatengine.Table{}, err
 		}
-		// Only a writer whose gate has a cold fixer names the measuring call, so only its table needs one.
+		// Only a writer whose gate has a cold fixer names the measuring call, so only its table needs a gate config.
+		// An absent config rules nothing out, so the prompt then keeps the lines on a project that ran no test.
+		gateCfg, err := gateslot.LoadConfig(dirs)
+		gateCfgAbsent := errors.Is(err, gateslot.ErrConfigAbsent)
+		if err != nil && (gateFixed || !gateCfgAbsent) {
+			return seatengine.Table{}, err
+		}
 		// The call follows the hub's gate config, so the prompt names only a form that config can run.
 		// On a hub that declares no tier, it names none.
 		var measureCall string
 		if gateFixed {
-			gateCfg, err := gateslot.LoadConfig(dirs)
-			if err != nil {
-				return seatengine.Table{}, err
-			}
 			measureCall, err = gateCfg.MeasureCall(darnWriteGateKey)
 			if err != nil {
 				return seatengine.Table{}, err
@@ -382,6 +385,10 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 		labels, err := entryLabels(location)()
 		if err != nil {
 			return seatengine.Table{}, entryLabelsError{fmt.Errorf("the darn writer's prompt needs the entry's labels: %w; way forward: check that `lym board get <slug>` reads the run's entry, then re-step", err)}
+		}
+		boardCfg, err := boardengine.HubConfig(location.HubPath)
+		if err != nil {
+			return seatengine.Table{}, err
 		}
 		sealed, err := expectationSealed(location)
 		if err != nil {
@@ -405,7 +412,10 @@ func (c *loomCLI) wireDarn(location *lymcwd.Location, stencilsDir, specsDir, fri
 			MeasureCall:        measureCall,
 			ExpectationSealed:  sealed,
 			BugEntry:           !cfg.Dossier && slices.Contains(labels, gateslot.BugLabel),
+			EntryLabels:        labels,
+			Vocabulary:         boardCfg.Vocabulary(),
 
+			NamesEmptyInvocations:   gateCfgAbsent || gateCfg.NamesEmptyInvocations(),
 			ConditionStopMarkerPath: shedrun.ConditionStopMarker(location, c.runID),
 		}, cfg, registry)
 		if err != nil {
