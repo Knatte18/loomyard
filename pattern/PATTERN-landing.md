@@ -73,6 +73,7 @@ A run at Finalize writes an entry in its parent branch's landing queue and waits
   An entry with no outcome gets `failed` before its run's own fixer or fix review runs.
   The batch is a chain of landing commits that fabric writes with no worktree.
 - **Gate.** A batch that passes is gated once, in the leader's task worktree detached at the chain commit.
+  What a gate run changes in tracked files is discarded right after it, since the worktree is clean before the first run.
   The worktree is restored on every way out.
 - **Late arrival.** A leader marks in the queue the first gate it runs after each take of its batch,
   a batch of itself alone included.

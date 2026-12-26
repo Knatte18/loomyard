@@ -556,6 +556,9 @@ type DetachDeps struct {
 	RemoveMarker func() error
 	// Checkout checks commit out with a detached HEAD.
 	Checkout func(commit string) error
+	// Discard puts each changed tracked file of the detached worktree back to the commit checked out.
+	// It returns the paths it put back.
+	Discard func() ([]string, error)
 	// Restore checks the task branch out again, leaving the branch where it points.
 	Restore func() error
 }

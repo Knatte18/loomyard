@@ -211,6 +211,16 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			wantHalt:   HaltRunnerCrash,
 		},
 		{
+			// A pause stopped the command after it rewrote a tracked file, so the call finds the tree dirty.
+			// The call is made again once the file is put back.
+			name:       "DirtyResultOverTheGatesOwnChangesIsGatedAgain",
+			results:    []verifytree.Result{{Status: verifytree.StatusDirty, Dirty: []string{"packages.lock.json"}}, failing, failing, passing, crashed},
+			logs:       []string{"", bothTiers, failureReport(tier0Lines...), "", ""},
+			wantCalls:  []string{whole, whole, rerun, probe, whole},
+			wantMarked: []bool{false, false, false, false, false},
+			wantHalt:   HaltRunnerCrash,
+		},
+		{
 			// A gate the farm refused blames no run: the same chain is gated again under the mark until a call judges code.
 			name:       "ChainIsGatedAgainUntilACallJudgesCode",
 			results:    []verifytree.Result{failing, failing, failing, failing, failing, crashed},
@@ -244,7 +254,13 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 			var marked []bool
 			var waits []time.Duration
 			notices := 0
+			// Each verify rewrites a tracked file, as a package restore does with its lock file.
+			rewritten := false
 			verify := func(_ context.Context, _ verifytree.Paths, _ verifytree.Site, command string) (verifytree.Result, error) {
+				if rewritten {
+					t.Errorf("verify call %d ran over the file an earlier call rewrote; want it put back", len(calls))
+				}
+				rewritten = true
 				call := min(len(calls), len(tt.results)-1)
 				calls = append(calls, command)
 				mark, found, err := queue.ReadGateMark()
@@ -282,6 +298,7 @@ func TestLeadBatch_GatesTheChainAndActsOnItsVerdict(t *testing.T) {
 					Detach: DetachDeps{
 						WriteMarker: func() error { return nil },
 						Checkout:    func(string) error { return nil },
+						Discard:     func() ([]string, error) { rewritten = false; return []string{"packages.lock.json"}, nil },
 						Restore:     func() error { return nil },
 					},
 				},

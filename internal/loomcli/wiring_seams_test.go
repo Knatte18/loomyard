@@ -52,6 +52,7 @@ var intentionallyNil = map[string]string{
 	"Landing.Detach.WriteMarker":          "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.Detach.RemoveMarker":         "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.Detach.Checkout":             "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
+	"Landing.Detach.Discard":              "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.Detach.Restore":              "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.PullRequest.Mode":            "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.PullRequest.Origin":          "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",

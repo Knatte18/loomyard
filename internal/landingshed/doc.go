@@ -76,6 +76,7 @@
 // While a batch is not full, `landing.batch_restart_min` sets how long its gate restarts to take a joining run.
 // A batch builds one chain of landing commits, gates it,
 // and moves the parent over the passing runs with one fast-forward.
+// What that gate changes in tracked files, such as a lock file a package restore rewrites, is discarded.
 // While another live run holds the parent lock, Finalize also gates the task worktree with no lock held.
 // A run whose task head and parent head still match that pass gates nothing under the lock,
 // unless it leads a batch of runs waiting in the queue.

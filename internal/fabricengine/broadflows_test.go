@@ -645,8 +645,33 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 	}
 	requireMarker(t, pair, false)
 
+	work, stray := filepath.Join(code, "work.txt"), filepath.Join(code, "stray.txt")
+	discard := func() ([]string, error) { return traced(t, "DiscardDetachedChanges", f.DiscardDetachedChanges) }
+	requireWork := func(want string) {
+		t.Helper()
+		if got, err := os.ReadFile(work); err != nil || string(got) != want {
+			t.Errorf("work.txt = %q, %v; want %q", got, err, want)
+		}
+	}
+	writeFile(t, work, "uncommitted\n")
+	if paths, err := discard(); err == nil {
+		t.Errorf("DiscardDetachedChanges() on the branch = %v, nil; want a refusal", paths)
+	}
+	requireWork("uncommitted\n")
+	mustGit(code, "checkout", "--", "work.txt")
+
 	if err := detach("HEAD"); err != nil {
 		t.Fatalf("CheckoutDetached(HEAD) error = %v", err)
+	}
+	writeFile(t, work, "rewritten\n")
+	writeFile(t, stray, "stray\n")
+	if paths, err := discard(); err != nil || !slices.Equal(paths, []string{"work.txt"}) {
+		t.Errorf("DiscardDetachedChanges() = %v, %v; want work.txt alone", paths, err)
+	}
+	requireWork("work\n")
+	requireStands(t, stray, true)
+	if err := os.Remove(stray); err != nil {
+		t.Fatalf("remove stray.txt: %v", err)
 	}
 	markDetach(t, pair, "gone-branch")
 	_, err = restore()

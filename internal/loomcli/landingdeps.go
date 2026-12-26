@@ -246,6 +246,13 @@ func landingDeps(
 				}
 				return f.CheckoutDetached(commit)
 			},
+			Discard: func() ([]string, error) {
+				f, err := fabricengine.Open(l)
+				if err != nil {
+					return nil, err
+				}
+				return f.DiscardDetachedChanges()
+			},
 			Restore: func() error {
 				f, err := fabricengine.Open(l)
 				if err != nil {
@@ -875,33 +882,6 @@ func runHandOver(l *lymcwd.Location, slug string) func(owner, subject string) er
 func commitRunStatus(l *lymcwd.Location, slug string) (sha string, committed bool, err error) {
 	paths := loomcore.StatusWithKeptPathspec(shedrun.StatusRel(l, shedrun.SelfRunID), loomcore.RecordPresence{Rel: shedrun.KeptDirRel(), Present: shedrun.HoldsFile(shedrun.KeptDir(l))})
 	return fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, paths, loomcore.RunCommitSubject(loomcore.RunCommitStatus, slug), fabricengine.EnvSyncOptions())
-}
-
-// errNoParentPair is the failure of a landing step for a run whose hub records no parent pair.
-var errNoParentPair = errors.New("loomcli: the hub records no parent pair for this run; way forward: re-create the parent pair, then run `lym loom resume`")
-
-// landingParentTarget returns the pusher target of the parent branch that the run of l lands on.
-func landingParentTarget(l *lymcwd.Location) (runpusher.Target, error) {
-	prime, err := primeOfHub(l)
-	if err != nil {
-		return runpusher.Target{}, err
-	}
-	parent, err := parentPairLocation(l)
-	if err != nil {
-		return runpusher.Target{}, err
-	}
-	if parent == nil {
-		return runpusher.Target{}, errNoParentPair
-	}
-	return runpusher.ParentTarget(prime, parent)
-}
-
-// parentLedgerKey returns the push ledger key under which the landings of the parent target are recorded.
-func parentLedgerKey(parent runpusher.Target) pushledger.Key {
-	if parent.Kind == runpusher.KindLanding {
-		return pushledger.LandingKey
-	}
-	return pushledger.RecordsKey(fabricengine.RecordsWorktree(parent.Location))
 }
 
 // landLocally returns the seam that records the landing of the run slug, whose task pair is l, on its parent branch.

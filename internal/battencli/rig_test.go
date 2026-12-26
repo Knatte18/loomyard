@@ -309,6 +309,7 @@ var intentionallyNil = map[string]string{
 	"Landing.Detach.WriteMarker":          "loom-only seam, batten lands no branch",
 	"Landing.Detach.RemoveMarker":         "loom-only seam, batten lands no branch",
 	"Landing.Detach.Checkout":             "loom-only seam, batten lands no branch",
+	"Landing.Detach.Discard":              "loom-only seam, batten lands no branch",
 	"Landing.Detach.Restore":              "loom-only seam, batten lands no branch",
 	"Landing.PullRequest.Mode":            "loom-only seam, batten lands no branch",
 	"Landing.PullRequest.Origin":          "loom-only seam, batten lands no branch",

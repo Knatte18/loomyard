@@ -604,6 +604,8 @@ func (fz *Finalize) failAsCulprit(ctx context.Context, base string, result verif
 // When probe holds a run of failed tests alone, that run's result and reason stand for the gate's,
 // and the whole gate does not run, if its failure report names a probed test again,
 // or if it passes and probe covers the gate it stands in for.
+// The worktree is clean before the first run, so what a run changes in tracked files is discarded after it.
+// A verify call that finds the tree dirty is made again when that discard leaves the tree clean.
 // It puts the worktree back on the task branch on every way out.
 // A run that joins while a watched gate is young stops it, and it then returns no verdict.
 // It writes the detach marker and leaves it standing.
@@ -665,6 +667,21 @@ func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe te
 	if fz.gate.verify != nil {
 		gate.verify = fz.gate.verify
 	}
+	verify := gate.verify
+	gate.verify = func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error) {
+		for {
+			result, err := verify(ctx, p, site, command)
+			if err := errors.Join(err, fz.discardGateChanges(commit)); err != nil || result.Status != verifytree.StatusDirty {
+				return result, err
+			}
+			// A pause can stop the command inside one verify call, which then finds the stopped command's own changes.
+			// A change the discard cannot put back keeps the dirty result.
+			left, err := fz.gate.dirtyPaths(finalizeName, "after the batch gate's changes were discarded")
+			if err != nil || len(left) > 0 {
+				return result, err
+			}
+		}
+	}
 	if probe.call != "" {
 		probed, repeated, err := gate.repeatsFailure(ctx, finalizeName, probe)
 		if err != nil {
@@ -699,6 +716,18 @@ func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe te
 		return result, "", gateFailures{}, fail(ctx, finalizeName, err)
 	}
 	return result, reason, firstRun, nil
+}
+
+// discardGateChanges puts back the tracked files that a gate run over commit changed in the detached task worktree.
+func (fz *Finalize) discardGateChanges(commit string) error {
+	discarded, err := fz.deps.Detach.Discard()
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: discard what the batch gate changed in tracked files: %w", finalizeName, err)
+	}
+	if len(discarded) > 0 {
+		logger.Info("landingshed: discarded what the batch gate changed in tracked files", "producer", finalizeName, "commit", commit, "paths", listShown(discarded))
+	}
+	return nil
 }
 
 // removeDetachMarker removes the detach marker once the task worktree is back on a branch.

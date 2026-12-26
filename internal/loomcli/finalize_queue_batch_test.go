@@ -57,6 +57,7 @@ func holdLeaderUnderLock(t *testing.T, deps *landingshed.Deps, branch, slug stri
 // aBatchLandsItsRuns covers how a leader gates and lands its batch over real git.
 // The leader records and keeps its own chain commit in its call, and a member does the same in its own.
 // The leader's branch holds every parent commit, so its task head stays.
+// The gate rewrites a tracked file, as a package restore does with its lock file, and the leader's worktree ends clean.
 // A queued run an action holds stays out of the batch.
 // A hold on the leader's own landing sends it to its wait before the parent moves.
 func (q *queueHub) aBatchLandsItsRuns(t *testing.T) {
@@ -65,7 +66,7 @@ func (q *queueHub) aBatchLandsItsRuns(t *testing.T) {
 		q.join("two", true)
 		q.join("three", true)
 		q.join("waiting", true)
-		gate, record := q.headGate("")
+		gate, record := q.headGate("echo rewritten >> one.txt")
 		deps := q.leader("one", 5, gate)
 		holdQueuedRun(&deps, q.h.PairCodeWorktree("waiting"))
 		waits := holdLeaderUnderLock(t, &deps, q.branch, "one")

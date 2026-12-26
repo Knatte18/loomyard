@@ -197,6 +197,7 @@ func TestGateChainCommit_ARestoreThatFailsHaltsNamingItsPathsAndKeepsTheMarker(t
 			Detach: DetachDeps{
 				WriteMarker: func() error { markers++; return nil },
 				Checkout:    func(string) error { return nil },
+				Discard:     func() ([]string, error) { return nil, nil },
 				Restore: func() error {
 					restoreAttempts++
 					return context.DeadlineExceeded

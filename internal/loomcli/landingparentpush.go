@@ -1,10 +1,12 @@
 // landingparentpush.go reads the tips and the push state of the parent branch a run lands on:
 // whether its landing tips are still owed to origin, whether a refused push stands, and that refusal's way forward.
-// It also builds the landing's readers of the paths that commits of the task pair hold.
+// It also resolves that parent's push target and ledger key.
+// The landing's readers of the paths that commits of the task pair hold are built here too.
 
 package loomcli
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -120,4 +122,31 @@ func parentFailedPushWayForward(parent runpusher.Target, owed bool) (string, err
 		return "", nil
 	}
 	return fabricengine.FailedPushWayForward(record), nil
+}
+
+// errNoParentPair is the failure of a landing step for a run whose hub records no parent pair.
+var errNoParentPair = errors.New("loomcli: the hub records no parent pair for this run; way forward: re-create the parent pair, then run `lym loom resume`")
+
+// landingParentTarget returns the pusher target of the parent branch that the run of l lands on.
+func landingParentTarget(l *lymcwd.Location) (runpusher.Target, error) {
+	prime, err := primeOfHub(l)
+	if err != nil {
+		return runpusher.Target{}, err
+	}
+	parent, err := parentPairLocation(l)
+	if err != nil {
+		return runpusher.Target{}, err
+	}
+	if parent == nil {
+		return runpusher.Target{}, errNoParentPair
+	}
+	return runpusher.ParentTarget(prime, parent)
+}
+
+// parentLedgerKey returns the push ledger key under which the landings of the parent target are recorded.
+func parentLedgerKey(parent runpusher.Target) pushledger.Key {
+	if parent.Kind == runpusher.KindLanding {
+		return pushledger.LandingKey
+	}
+	return pushledger.RecordsKey(fabricengine.RecordsWorktree(parent.Location))
 }

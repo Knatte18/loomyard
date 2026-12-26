@@ -2292,6 +2292,7 @@ User-facing modules each get one `lym <module>` namespace:
   A run whose landing an action holds is not waited for: it waits for that action before its own lock-free merge.
   It then waits in the parent lock's queue,
   and the lock's holder gates and lands up to `landing.batch_max` queued runs together.
+  What that gate changes in tracked files, such as a package manager's lock file, is discarded.
   A run that joins the queue early in the holder's gate stops that gate,
   and the holder gates again with the run in its batch.
   That holds for the holder's first gate after each take of its batch, within `landing.batch_restart_min` of its start.

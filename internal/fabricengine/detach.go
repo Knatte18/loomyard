@@ -1,5 +1,5 @@
 // detach.go holds the detached checkout of a task pair's code worktree:
-// the marker that says the detach is lym's own, the two checkouts, and the state read and restore.
+// the marker that says the detach is lym's own, the two checkouts, the discard, and the state read and restore.
 
 package fabricengine
 
@@ -93,6 +93,47 @@ func (f *Fabric) CheckoutDetached(commit string) error {
 // CheckoutBranch checks branch out in the pair's code worktree and leaves the branch where it points.
 func (f *Fabric) CheckoutBranch(branch string) error {
 	return checkoutClean(f.code, f.warpPath, branch, "--")
+}
+
+// DiscardDetachedChanges puts each changed tracked file of the pair's code worktree back to the commit HEAD holds.
+// The worktree must have a detached HEAD, and every change to its tracked files since the detach is lost.
+// Untracked files stay.
+// It returns the paths it put back, relative to the worktree and slash-separated.
+func (f *Fabric) DiscardDetachedChanges() ([]string, error) {
+	hubPath := filepath.Dir(f.warpPath)
+	branch, detached, err := newSnapshotReader(hubPath, nil).headRef(f.warpPath)
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: read the head of %s: %w", f.warpPath, err)
+	}
+	if !detached {
+		return nil, fmt.Errorf("fabricengine: %s is on the branch %s, so its uncommitted changes are kept", f.warpPath, branch)
+	}
+	entries, err := f.code.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedNone})
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: check for uncommitted changes in %s: %w", f.warpPath, err)
+	}
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	commit, err := f.code.CurrentSHA()
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: read the head of %s: %w", f.warpPath, err)
+	}
+	req := pathRequest{
+		what:      "discard the changes to tracked files of a detached worktree",
+		container: hubPath,
+		target:    f.warpPath,
+		ownership: ownedWarpCheckout(f.warpPath),
+		dirtiness: dirtinessNA("a detach starts from a clean worktree, so the changes since it are no work of the task branch"),
+	}
+	if err := resetHardTo(NewMutations(hubPath), req, f.code, commit); err != nil {
+		return nil, fmt.Errorf("fabricengine: discard the changes to tracked files in %s: %w", f.warpPath, err)
+	}
+	paths := make([]string, len(entries))
+	for i, entry := range entries {
+		paths[i] = entry.Path
+	}
+	return paths, nil
 }
 
 // allDirtyPaths returns the uncommitted and untracked paths of the checkout at dir, relative to it and slash-separated.

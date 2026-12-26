@@ -6,7 +6,8 @@ commit: 120dc8ecb
 by: csharp-farm-trial, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; fault 1 is fixed: a landing batch's gate now has its changes to tracked files discarded after each run;
+  faults 2 to 5 are not yet acted on.
 ```
 
 Yes, the gates of real C# runs work on the farm, also when the run adds or changes NuGet packages.
