@@ -18,7 +18,7 @@ import (
 const tacklerStencilName = "shed-template-tackler"
 
 // TacklerPromptInput carries what the tackler stencil's markers are filled from.
-// ReportPath and ParentName may be empty;
+// ParentName, ReportPath, TraceCopy, StderrPath, TraceDir and DriverLog may be empty;
 // every other field is required.
 type TacklerPromptInput struct {
 	RunID string
@@ -44,7 +44,7 @@ type TacklerPromptInput struct {
 // It fills the tackler stencil in stencilsDir with the input and the edit directive of engine.
 // It also fills in the hand-back parent directive, naming the input's parent.
 // The hand-back directive is rendered because the verdict file is the tackler's only channel.
-// An empty report path is filled as the literal "none".
+// An empty report or log path is filled as the literal "none".
 func RenderTacklerPrompt(stencilsDir, engine string, in TacklerPromptInput) (string, error) {
 	for _, required := range []struct{ marker, value string }{{"recipe", in.Recipe}, {"goto_rows", in.GotoRows}} {
 		if required.value == "" {
@@ -71,10 +71,10 @@ func RenderTacklerPrompt(stencilsDir, engine string, in TacklerPromptInput) (str
 		"worktree":                 in.Worktree,
 		"envelope_path":            in.EnvelopePath,
 		"report_path":              pathOrNone(in.ReportPath),
-		"trace_copy":               in.TraceCopy,
-		"stderr_path":              in.StderrPath,
-		"trace_dir":                in.TraceDir,
-		"driver_log":               in.DriverLog,
+		"trace_copy":               pathOrNone(in.TraceCopy),
+		"stderr_path":              pathOrNone(in.StderrPath),
+		"trace_dir":                pathOrNone(in.TraceDir),
+		"driver_log":               pathOrNone(in.DriverLog),
 		"verdict_path":             in.VerdictPath,
 		"case_brief_path":          in.CaseBriefPath,
 		parentdirective.MarkerName: directive,

@@ -8,9 +8,10 @@
      {{.recipe}} the one-line description of the recipe the run belongs to,
      {{.goto_rows}} the rows a `resume` may name in its `goto`,
      {{.envelope_path}} the stop envelope,
-     {{.report_path}} the shed driver's stop report so far (the literal `none` when absent),
+     {{.report_path}} the shed driver's stop report so far,
      {{.trace_copy}} the copy of the stop step's trace, {{.stderr_path}} the stop step's captured stderr,
-     {{.trace_dir}} the directory of the child traces, {{.driver_log}} the shed driver's own log,
+     {{.trace_dir}} the directory of the child traces, {{.driver_log}} the shed driver's own log
+     (each of these five the literal `none` when absent),
      {{.verdict_path}} the file the tackler always writes, {{.case_brief_path}} the file it writes on an escalate,
      {{.parent_directive}} the hand-back variant of the shared parent directive rendered by internal/parentdirective,
      and {{.edit_directive}} the edit directive of the engine the prompt launches on, rendered by internal/editdirective.

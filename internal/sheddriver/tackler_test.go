@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -148,6 +149,8 @@ type tacklerFixture struct {
 	reportPath     string
 	gotoRoutedFrom bool
 	noSnapshot     bool
+	// The log paths the prompt points at, each empty for a log that does not exist.
+	traceDir, driverLog, traceCopy, stderrPath string
 	// gotoGuard is the told goto guard the deps carry, nil for none.
 	gotoGuard shedengine.GotoGuard
 	// stencilsDir, when set, is where the call reads its stencils;
@@ -179,6 +182,10 @@ func newTacklerFixture(t *testing.T) *tacklerFixture {
 		producers:      []string{"Plan-Draft", "Plan-Write", "Plan-Bouncer", "PR-Gate"},
 		envelope:       filepath.Join(root, "stop-envelope.json"),
 		reportPath:     filepath.Join(root, "report.md"),
+		traceDir:       filepath.Join(root, "traces"),
+		driverLog:      filepath.Join(root, "driver.log"),
+		traceCopy:      filepath.Join(root, "step.trace.log"),
+		stderrPath:     filepath.Join(root, "step.stderr.log"),
 		gotoRoutedFrom: true,
 	}
 }
@@ -223,8 +230,8 @@ func (f *tacklerFixture) deps() TacklerDeps {
 			Slug:       "operator-surface-task",
 			ParentName: "tst:beam-b:orch",
 			Worktree:   f.root,
-			TraceDir:   filepath.Join(f.root, "traces"),
-			DriverLog:  filepath.Join(f.root, "driver.log"),
+			TraceDir:   f.traceDir,
+			DriverLog:  f.driverLog,
 		},
 		StencilsDir: stencilsDir,
 		Shuttle:     f.fake,
@@ -243,8 +250,8 @@ func (f *tacklerFixture) settle() (TacklerEnvelope, error) {
 		RunID:        tacklerTestRun,
 		EnvelopePath: f.envelope,
 		ReportPath:   f.reportPath,
-		TraceCopy:    filepath.Join(f.root, "step.trace.log"),
-		StderrPath:   filepath.Join(f.root, "step.stderr.log"),
+		TraceCopy:    f.traceCopy,
+		StderrPath:   f.stderrPath,
 	})
 	if err != nil {
 		f.t.Fatalf("NewTacklerCall() error = %v; want nil", err)
@@ -334,6 +341,13 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 		{
 			name:        "a stop with no report yet renders it as none",
 			setup:       func(f *tacklerFixture) { f.reportPath = "" },
+			wantVerdict: TacklerVerdictResume, wantStarts: 1,
+		},
+		{
+			name: "a stop with no log paths still gets its verdict",
+			setup: func(f *tacklerFixture) {
+				f.traceDir, f.driverLog, f.traceCopy, f.stderrPath = "", "", "", ""
+			},
 			wantVerdict: TacklerVerdictResume, wantStarts: 1,
 		},
 		{
@@ -472,14 +486,27 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			if len(spec.Skills)+len(spec.Requires) != 0 || spec.Interactive || spec.ForkSubagents || spec.Parent != "" || spec.NameOverride != "" || spec.Display != (render.Display{}) {
 				t.Errorf("spec = %+v; want no skills, requirements, interactivity, forks, parent, name override or display", spec)
 			}
-			wantReport := f.reportPath
-			if wantReport == "" {
-				wantReport = "`none`"
-			}
-			for _, want := range []string{"tst:beam-b:orch", "operator-surface-task", "test: a recipe for the tackler tests", wantReport, f.root, filepath.Join(f.root, "traces"), filepath.Join(f.root, "driver.log"), TacklerCaseBriefPath(f.attemptDir(1))} {
+			for _, want := range []string{"tst:beam-b:orch", "operator-surface-task", "test: a recipe for the tackler tests", f.root, TacklerCaseBriefPath(f.attemptDir(1))} {
 				if !strings.Contains(spec.Prompt, want) {
 					t.Errorf("prompt does not carry %q", want)
 				}
+			}
+			absent := 0
+			for _, path := range []string{f.reportPath, f.traceDir, f.driverLog, f.traceCopy, f.stderrPath} {
+				if path == "" {
+					absent++
+				} else if !strings.Contains(spec.Prompt, path) {
+					t.Errorf("prompt does not carry %q", path)
+				}
+			}
+			template, err := stencilstore.Read(stencilkit.Seed(t), "shed-template-tackler")
+			if err != nil {
+				t.Fatalf("read the tackler stencil: %v", err)
+			}
+			// The stencil's own text may quote the word, outside the header comment the prompt drops.
+			_, body, _ := strings.Cut(string(template), "-->")
+			if got, want := strings.Count(spec.Prompt, "`none`"), strings.Count(body, "`none`")+absent; got != want {
+				t.Errorf("prompt holds `none` %d times; want %d", got, want)
 			}
 			if strings.Contains(spec.Prompt, "{{.") {
 				t.Error("prompt left a marker unfilled")
