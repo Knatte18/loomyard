@@ -117,4 +117,17 @@
 // A key's value replaces the one the hub file held, and a module the preset does not name is left as it was.
 // It takes the default-layer write guard.
 // Running it again writes every key anew.
+//
+// A hub that has another language gets the preset's language beside it, whichever row `gate.scoper` names.
+// A row of `gate.scoper` that lists no source extension and that no tier is of, as in a new hub, is no such language.
+// Each tier of the preset becomes a tier with its own `scoper` and `build`:
+// a tier the hub has of the language, or a new number above every declared one, never `gateslot.BilledTier`.
+// A manual tier and the tier of that number are never reused, and stay untouched.
+// `gate.inert_paths` and the scopes of the gate keys stay as they are.
+// So do `gate.scoper` and `gate.build` unless `gate.scoper` names the preset's language.
+// A gate key that runs the hub's lowest tier, itself or through a tier that covers it, lists a new tier too,
+// and a reused one that no gate key lists.
+// Left out are a key of scope `marked` and the hardener's live key, whose copies run one tier.
+// Every other list, `lenses.lens_set` among them, keeps the hub's entries and gains the preset's.
+// A scalar of another module, such as `shuttle.deny_python`, is written as it stands.
 package configcli

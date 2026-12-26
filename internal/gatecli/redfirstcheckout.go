@@ -24,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
-	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
@@ -104,10 +103,9 @@ type checkoutVerdict struct {
 
 // run runs the changed tests that labels name once for each of the call's tiers that language fits,
 // in a checkout of the base.
-// It prints the verdict to out and returns the verb's exit code.
 // The output of the build and of the tier runs goes to the verb's stderr as it comes,
 // or is discarded when there is none.
-func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []string, language checkoutLanguage) int {
+func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, language checkoutLanguage) redFirstReport {
 	var tiers []int
 	for _, number := range c.tiers {
 		if tier, err := c.cfg.Tier(number); err == nil && language.fits(tier) {
@@ -115,7 +113,7 @@ func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []s
 		}
 	}
 	if len(tiers) == 0 {
-		return redFirstCannotJudge(out, fmt.Sprintf(language.noFitReason, c.request.gate))
+		return redFirstCannotJudge(fmt.Sprintf(language.noFitReason, c.request.gate))
 	}
 	stderr := c.request.run.stderr
 	if stderr == nil {
@@ -123,26 +121,26 @@ func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []s
 	}
 	dirs := c.packageDirs(tiers)
 	if refusal := c.ensurePackages(ctx, &lockedWriter{w: stderr}, tiers, dirs, language); refusal != "" {
-		return output.Err(out, refusal)
+		return redFirstRefusal("%s", refusal)
 	}
 
 	dir, err := lymtemp.MkdirTemp("red-first-")
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: cannot make the checkout directory: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("cannot make the checkout directory: %v; way forward: re-run the same command", err)
 	}
 	defer os.RemoveAll(dir)
 	checkout := filepath.Join(dir, "base")
 	if err := c.exportBase(checkout); err != nil {
-		return output.Err(out, fmt.Sprintf("%s: cannot check out the base %s: %v; way forward: re-run the same command", redFirstVerb, c.base, err))
+		return redFirstRefusal("cannot check out the base %s: %v; way forward: re-run the same command", c.base, err)
 	}
 	kept, err := c.keepHeadTestSide(checkout, language)
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("%v; way forward: re-run the same command", err)
 	}
 	links, err := c.linkPackages(checkout, dirs, language)
 	defer removeLinks(links)
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("%v; way forward: re-run the same command", err)
 	}
 
 	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s in a checkout of it; "+
@@ -172,8 +170,7 @@ func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []s
 		run.stderr = sink
 		code := c.runTiers(runCtx, sink, run)
 		if caught.Load() != 0 {
-			output.Err(out, redFirstVerb+": the call was cancelled; way forward: re-run the same command")
-			return exitAfterSignal(caught, 1)
+			return redFirstCancelled(exitAfterSignal(caught, 1))
 		}
 		verdict := judgeCheckoutRun(tier, code, junitPath, language)
 		for _, label := range verdict.red {
@@ -206,14 +203,14 @@ func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []s
 	}
 	if len(red) == 0 && unjudgedCode == 0 {
 		if !ran {
-			return redFirstCannotJudge(out, strings.Join(noTestRan, "; "))
+			return redFirstCannotJudge(strings.Join(noTestRan, "; "))
 		}
 		unran := slices.DeleteFunc(slices.Clone(labels), func(label string) bool { return slices.Contains(ranLabels, label) })
 		if len(unran) > 0 {
-			return redFirstCannotJudge(out, "no tier's run ran "+strings.Join(unran, ", ")+language.unranNote)
+			return redFirstCannotJudge("no tier's run ran " + strings.Join(unran, ", ") + language.unranNote)
 		}
 	}
-	return redFirstVerdictExit(out, c.base, labels, red, unjudgedCode, nil)
+	return redFirstJudged(c.base, labels, red, unjudgedCode, nil)
 }
 
 // judgeCheckoutRun judges one run of tier from its exitCode and the JUnit file at junitPath.
@@ -253,14 +250,21 @@ func (c checkoutRedFirstCall) packageDirs(tiers []int) []string {
 // Such a tier's dir and the worktree root both hold none.
 // The builds run once each, up to the first that does not pass.
 // It returns "" when nothing is refused, and otherwise a refusal to print.
+// In a hub of several languages a refusal that no build is declared names a tier's own build,
+// so that the hub's build stays the other languages'.
+// So does the way forward when a run of the hub's build made no packages for a language other than the hub's own.
 func (c checkoutRedFirstCall) ensurePackages(ctx context.Context, stderr io.Writer, tiers []int, dirs []string, language checkoutLanguage) string {
 	held := c.holdsPackages(dirs, language)
 	var builds []gateslot.BuildStep
 	if held {
 		builds = c.ownBuildsLackingPackages(tiers, language)
 	} else if builds = c.cfg.BuildsOf(tiers); len(builds) == 0 {
-		return fmt.Sprintf("%s: the worktree holds no %s %s to link into the base's checkout, and the hub declares no %s to make one; way forward: %s, then re-run the same command",
-			redFirstVerb, language.packagesAbout, language.packagesDir, keyName(buildKey), language.buildWayForward(keyName(buildKey)))
+		missing := keyName(buildKey)
+		if len(c.cfg.HubLanguages()) > 1 {
+			missing = tierKeyName(tierName(tiers[0]), buildKey)
+		}
+		return fmt.Sprintf("the worktree holds no %s %s to link into the base's checkout, and the hub declares no %s to make one; way forward: %s, then re-run the same command",
+			language.packagesAbout, language.packagesDir, missing, language.buildWayForward(missing))
 	}
 	var names []string
 	for _, build := range builds {
@@ -276,8 +280,12 @@ func (c checkoutRedFirstCall) ensurePackages(ctx context.Context, stderr io.Writ
 	}
 	if !held && !c.holdsPackages(dirs, language) {
 		ran := strings.Join(names, " and ")
-		return fmt.Sprintf("%s: %s passed in the worktree but made no %s %s there to link into the base's checkout; way forward: %s, then re-run the same command",
-			redFirstVerb, ran, language.packagesAbout, language.packagesDir, language.buildWayForward(ran))
+		change := ran
+		if c.cfg.IsView() && slices.ContainsFunc(builds, func(build gateslot.BuildStep) bool { return build.Tier == "" }) {
+			change = tierKeyName(tierName(tiers[0]), buildKey)
+		}
+		return fmt.Sprintf("%s passed in the worktree but made no %s %s there to link into the base's checkout; way forward: %s, then re-run the same command",
+			ran, language.packagesAbout, language.packagesDir, language.buildWayForward(change))
 	}
 	return ""
 }
@@ -318,23 +326,23 @@ func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Wri
 	}.run(ctx, stderr)
 	switch {
 	case end.slotErr != nil:
-		return fmt.Sprintf("%s: cannot hold a gate slot for %s: %v, %s; way forward: re-run the same command", redFirstVerb, buildKeyName, end.slotErr, noPackages)
+		return fmt.Sprintf("cannot hold a gate slot for %s: %v, %s; way forward: re-run the same command", buildKeyName, end.slotErr, noPackages)
 	case ctx.Err() != nil:
-		return redFirstVerb + ": the call was cancelled; way forward: re-run the same command"
+		return redFirstCancelled(1).reason
 	case errors.Is(end.runErr, proc.ErrMemoryCap):
-		return fmt.Sprintf("%s: the build in %s did not start in a scope of its own: %v, %s; "+
+		return fmt.Sprintf("the build in %s did not start in a scope of its own: %v, %s; "+
 			"way forward: run from a session that reaches the systemd user manager, which must hand the memory controller to its scopes, then re-run the same command",
-			redFirstVerb, end.dir, end.runErr, noPackages)
+			end.dir, end.runErr, noPackages)
 	case !end.started:
-		return fmt.Sprintf("%s: could not start the shell for the build in %s: %v, %s; way forward: make the dir of %s an existing directory and put the platform shell on PATH, then re-run the same command",
-			redFirstVerb, end.dir, end.runErr, noPackages, buildKeyName)
+		return fmt.Sprintf("could not start the shell for the build in %s: %v, %s; way forward: make the dir of %s an existing directory and put the platform shell on PATH, then re-run the same command",
+			end.dir, end.runErr, noPackages, buildKeyName)
 	case end.timedOut:
-		return fmt.Sprintf("%s: %s ran past its timeout of %s in the worktree, %s; way forward: find the hang in the build's output above; "+
+		return fmt.Sprintf("%s ran past its timeout of %s in the worktree, %s; way forward: find the hang in the build's output above; "+
 			"when the build is slow but healthy, raise its timeout with \"lym config gate\" from the prime, then re-run the same command",
-			redFirstVerb, buildKeyName, end.timeout, noPackages)
+			buildKeyName, end.timeout, noPackages)
 	case end.exit != 0:
-		return fmt.Sprintf("%s: %s exited %d in the worktree, %s; way forward: read the build's output above, fix what it names, then re-run the same command",
-			redFirstVerb, buildKeyName, end.exit, noPackages)
+		return fmt.Sprintf("%s exited %d in the worktree, %s; way forward: read the build's output above, fix what it names, then re-run the same command",
+			buildKeyName, end.exit, noPackages)
 	}
 	return ""
 }

@@ -1,4 +1,5 @@
-// preset_test.go covers lym config preset: each shipped preset written into a hub's config, and the verb's refusals.
+// preset_test.go covers lym config preset and its refusals.
+// Each shipped preset is written into a new hub's config and into a hub of every other row.
 
 package configcli
 
@@ -6,12 +7,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/lenses"
@@ -168,5 +172,220 @@ func TestApplyPreset(t *testing.T) {
 				t.Errorf("language skills = %v; want %v", languageConfig.Skills, tt.wantSkills)
 			}
 		})
+	}
+	// Every hub below is compared with the same new hub of each preset, so each is built once.
+	alone := map[string]hubLanguageConfig{}
+	for _, language := range presetLanguages(langtable.Shipped()) {
+		alone[language] = presetHub{t: t, fx: newHubFixture(t)}.apply(language)
+	}
+	for _, hub := range langtable.Shipped().Names() {
+		checkPresetsBeside(t, hub, alone)
+	}
+	checkPresetBesideHandSetTiers(t)
+	checkPresetBesideUnnamedTier(t)
+}
+
+// checkPresetBesideHandSetTiers adds the python preset to a go hub whose Python tiers are set by hand.
+// The manual tier and the one numbered for a billed tier must stay, and the third must be reused.
+// A key that runs the lowest tier only through a tier that covers it must then list the reused one.
+func checkPresetBesideHandSetTiers(t *testing.T) {
+	t.Helper()
+	h := presetHub{t: t, fx: newHubFixture(t)}
+	goTier := `{command: "first {args}", timeout_min: 5, counter: go-json`
+	pythonTier := `{command: "hand {targets} {args}", all_targets: tests, timeout_min: 5, scoper: python, counter: pytest, results: junit`
+	h.write("gate", "scoper: go\ntiers:\n  tier0: "+goTier+"}\n  tier1: "+goTier+", covers: [0]}\n"+
+		"  tier2: "+pythonTier+", manual: true}\n  tier3: "+pythonTier+", billed: false}\n  tier4: "+pythonTier+"}\n"+
+		"gates:\n  finalize: {tiers: [1], scope: all}\n")
+	first := h.load()
+
+	got := h.apply("python")
+
+	for _, name := range []string{"tier2", "tier3"} {
+		if !reflect.DeepEqual(got.gate.Tiers[name], first.gate.Tiers[name]) {
+			t.Errorf("the python preset changed the hand-set %s to %+v; want %+v", name, got.gate.Tiers[name], first.gate.Tiers[name])
+		}
+	}
+	if len(got.gate.Tiers) != len(first.gate.Tiers) || got.gate.Tiers["tier4"].Command == first.gate.Tiers["tier4"].Command {
+		t.Errorf("the python preset left the tiers %+v; want tier4 taken over and none added", got.gate.Tiers)
+	}
+	if finalize := got.gate.Gates[gateslot.FinalizeGateKey].Tiers; !slices.Equal(finalize, []int{1, 4}) {
+		t.Errorf("finalize after the python preset runs tiers %v; want [1 4]", finalize)
+	}
+}
+
+// checkPresetBesideUnnamedTier writes the rust preset into a rust hub with a pytest tier that names no scoper.
+// The preset must then be added beside Python, keeping the hub's own list entries.
+func checkPresetBesideUnnamedTier(t *testing.T) {
+	t.Helper()
+	h := presetHub{t: t, fx: newHubFixture(t)}
+	h.write("gate", "scoper: rust\ntiers:\n  tier0: {command: \"first {args}\", timeout_min: 5, counter: nextest, results: junit}\n"+
+		"  tier1: {command: \"second {args}\", timeout_min: 5, counter: pytest, results: junit}\n")
+	h.write("language", "skills: [first-skill]\n")
+
+	if got := h.apply("rust"); !slices.Contains(got.skills, "first-skill") {
+		t.Errorf("the rust preset into a hub with an unnamed pytest tier left the skills %q; want first-skill among them", got.skills)
+	}
+}
+
+// presetHub is a hub fixture whose config presets are written into.
+type presetHub struct {
+	t  *testing.T
+	fx hubFixture
+}
+
+// hubLanguageConfig is what a hub's config says of its languages.
+type hubLanguageConfig struct {
+	gate   gateslot.Config
+	lenses []string
+	skills []string
+}
+
+// write replaces the hub's file of module with contents.
+func (h presetHub) write(module, contents string) {
+	h.t.Helper()
+	if err := os.WriteFile(configengine.ConfigFile(h.fx.board, module), []byte(contents), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// apply writes the preset of each language into the hub, in order, and returns the config the hub has after the last.
+func (h presetHub) apply(languages ...string) hubLanguageConfig {
+	h.t.Helper()
+	for _, language := range languages {
+		var out bytes.Buffer
+		if code, _ := applyPreset(dirsOf(h.fx.layout), &out, langtable.Shipped(), language, (&fakeHubCommit{}).commitFunc()); code != 0 {
+			h.t.Fatalf("applyPreset(%q) = %d, output %q; want 0", language, code, out.String())
+		}
+	}
+	return h.load()
+}
+
+// load returns the hub's config.
+func (h presetHub) load() hubLanguageConfig {
+	h.t.Helper()
+	board := configengine.Dirs{Board: h.fx.board}
+	gate, err := gateslot.LoadConfig(board)
+	if err != nil {
+		h.t.Fatalf("gateslot.LoadConfig() error = %v; want nil", err)
+	}
+	lensConfig, err := lenses.Load(board)
+	if err != nil {
+		h.t.Fatalf("lenses.Load() error = %v; want nil", err)
+	}
+	languageConfig, err := languageconfig.Load(board)
+	if err != nil {
+		h.t.Fatalf("languageconfig.Load() error = %v; want nil", err)
+	}
+	return hubLanguageConfig{gate: gate, lenses: lensConfig.LensSet, skills: languageConfig.Skills}
+}
+
+// checkPresetsBeside adds every other row's preset to a hub of the row named hub.
+// The hub has two tiers and settings of its own, which must stay.
+// Each added language must have a tier with the scoper and build of its preset.
+// A preset written again, the hub's own row's included, must change no other language's tier and add none.
+// newHubs holds, by language, the config of a new hub with that language's preset alone.
+func checkPresetsBeside(t *testing.T, hub string, newHubs map[string]hubLanguageConfig) {
+	t.Helper()
+	h := presetHub{t: t, fx: newHubFixture(t)}
+	counter := langtable.CounterGoJSON
+	if row, _ := langtable.Shipped().Lookup(hub); len(row.Gate.Counters) > 0 {
+		counter = row.Gate.Counters[0]
+	}
+	tier := `{command: "first {args}", timeout_min: 5, counter: ` + counter.String()
+	if results := counter.Declaration().Results; results != langtable.ResultsNone {
+		tier += ", results: " + results.String()
+	}
+	h.write("gate", "scoper: "+hub+"\nbuild: {command: first build, timeout_min: 1}\ninert_paths: [first/*]\nrefuse_raw: [first run]\n"+
+		"tiers:\n  tier0: "+tier+"}\n  tier2: "+tier+"}\n")
+	h.write("language", "skills: [first-skill]\n")
+
+	first := h.load()
+	withPreset := presetLanguages(langtable.Shipped())
+	addedLanguages := slices.DeleteFunc(slices.Clone(withPreset), func(language string) bool { return language == hub })
+	wantLanguages, wantSkills := append([]string{hub}, addedLanguages...), []string{"first-skill"}
+	got := h.apply(addedLanguages...)
+	if names := got.gate.HubLanguages(); !slices.Equal(names, wantLanguages) {
+		t.Fatalf("a %s hub with every preset added has the languages %q; want %q", hub, names, wantLanguages)
+	}
+	if !reflect.DeepEqual(got.gate.Build, first.gate.Build) || !slices.Equal(got.gate.InertPaths, first.gate.InertPaths) {
+		t.Errorf("a %s hub with every preset added has the build %+v and inert paths %q; want its own, %+v and %q",
+			hub, got.gate.Build, got.gate.InertPaths, first.gate.Build, first.gate.InertPaths)
+	}
+	for name, own := range first.gate.Tiers {
+		if !reflect.DeepEqual(got.gate.Tiers[name], own) {
+			t.Errorf("a %s hub with every preset added has %s = %+v; want its own, %+v", hub, name, got.gate.Tiers[name], own)
+		}
+	}
+	if live := got.gate.Gates[hardenshed.LiveGateKey].Tiers; !slices.Equal(live, []int{0}) {
+		t.Errorf("a %s hub with every preset added runs tiers %v under %s; want tier0 alone", hub, live, hardenshed.LiveGateKey)
+	}
+	finalize, err := got.gate.TierList(gateslot.FinalizeGateKey)
+	if err != nil {
+		t.Fatalf("TierList(%s) error = %v; want nil", gateslot.FinalizeGateKey, err)
+	}
+	var wantLenses []string
+	for _, language := range addedLanguages {
+		var numbers []int
+		for _, number := range got.gate.TierNumbers() {
+			if tier, err := got.gate.Tier(number); err == nil && got.gate.LanguageOf(tier).Name == language {
+				numbers = append(numbers, number)
+			}
+		}
+		alone := newHubs[language]
+		freshNumbers := alone.gate.TierNumbers()
+		if len(numbers) != len(freshNumbers) {
+			t.Fatalf("a %s hub with the %s preset added has the %s tiers %v; want one per tier of the preset, %v", hub, language, language, numbers, freshNumbers)
+		}
+		for i, number := range numbers {
+			added, err := got.gate.Tier(number)
+			if err != nil {
+				t.Fatalf("Tier(%d) of a %s hub with the %s preset added: %v; want a tier", number, hub, language, err)
+			}
+			fresh, err := alone.gate.Tier(freshNumbers[i])
+			if err != nil {
+				t.Fatalf("Tier(%d) of a new %s hub: %v; want a tier", freshNumbers[i], language, err)
+			}
+			build := alone.gate.BuildOf(fresh).Command
+			if number == gateslot.BilledTier || added.Scoper != language || added.Command != fresh.Command ||
+				added.Build.Command != build || !slices.Contains(finalize, number) {
+				t.Errorf("tier%d of a %s hub = %+v, with %v under %s; want the %s preset's tier with its build %q, under that key too",
+					number, hub, added, finalize, gateslot.FinalizeGateKey, language, build)
+			}
+		}
+		wantSkills = append(wantSkills, alone.skills...)
+		for _, lens := range alone.lenses {
+			if !slices.Contains(wantLenses, lens) {
+				wantLenses = append(wantLenses, lens)
+			}
+		}
+		for _, prefix := range alone.gate.RefuseRaw {
+			if !slices.Contains(got.gate.RefuseRaw, prefix) {
+				t.Errorf("a %s hub with the %s preset added refuses the raw runs %q; want %q among them", hub, language, got.gate.RefuseRaw, prefix)
+			}
+		}
+	}
+	if !slices.Equal(got.skills, wantSkills) || !slices.Equal(got.lenses, wantLenses) || !slices.Contains(got.gate.RefuseRaw, "first run") {
+		t.Errorf("a %s hub with every preset added has the skills %q, lenses %q and refused raw runs %q; want its own beside each preset's",
+			hub, got.skills, got.lenses, got.gate.RefuseRaw)
+	}
+
+	if slices.Contains(withPreset, hub) {
+		own := h.apply(hub)
+		for name, before := range got.gate.Tiers {
+			if got.gate.LanguageOf(before).Name != hub && !reflect.DeepEqual(own.gate.Tiers[name], before) {
+				t.Errorf("the preset of a %s hub's own row changed %s to %+v; want %+v", hub, name, own.gate.Tiers[name], before)
+			}
+		}
+		if !slices.Equal(own.gate.InertPaths, got.gate.InertPaths) || !reflect.DeepEqual(own.gate.Gates, got.gate.Gates) {
+			t.Errorf("the preset of a %s hub's own row leaves the inert paths %q and gate keys %+v; want %q and %+v",
+				hub, own.gate.InertPaths, own.gate.Gates, got.gate.InertPaths, got.gate.Gates)
+		}
+		if len(own.gate.Tiers) != len(got.gate.Tiers) {
+			t.Errorf("the preset of a %s hub's own row leaves %d tiers; want %d", hub, len(own.gate.Tiers), len(got.gate.Tiers))
+		}
+		got = own
+	}
+	if again := h.apply(addedLanguages...); !reflect.DeepEqual(again, got) {
+		t.Errorf("the presets %q written again into a %s hub changed its config to %+v; want %+v", addedLanguages, hub, again, got)
 	}
 }

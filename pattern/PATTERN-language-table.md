@@ -15,13 +15,15 @@ No hub overrides a row or adds one.
   A step that a row's gate extras add to a call reads the first of the hub's languages whose row takes them,
   through `Config.ExtrasView`, and acts only on the tiers `Config.TakesGoExtras` holds for.
   Any other choice reads the hub's own row.
-- Code that serves the tiers of one language, such as a scope kind's derivation, gets `Config.ViewOf` that language,
+- Code that serves the tiers of one language, such as a scope kind's derivation or a red-first kind's run,
+  gets `Config.ViewOf` that language,
   so it reads the row and the tiers of its own language alone.
 - What a farm is offered for a hub is derived from every row its tiers name, by `Config.FarmLanguages`.
 - Code that chooses between a hub's languages names none of them, so a new row works beside every other.
   `TestConfig_LanguageRowReads` in `internal/gateslot`, and `TestKindRegistries_CoverEveryDeclaredKind`
   and `TestComputeScope_JudgesAChangePerLanguageInAHubOfEveryRow` in `internal/gatecli`,
   go over every row of the shipped table, each as a hub's own row beside all the others.
+  `TestApplyPreset` in `internal/configcli` adds every preset to a hub of each row.
 - A consumer that loads the hub's gate config reads the row through the config that load returns.
   No decision site reads a package-level table, so a test hands a consumer a table it parsed itself.
 - A plan names its row in its front matter `language`, by the row's name or its glyph alphabet's name.

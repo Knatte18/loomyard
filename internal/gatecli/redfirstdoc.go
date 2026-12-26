@@ -16,8 +16,18 @@
 // The key's lints and scope do not run,
 // and each tier's command must hold `{args}`.
 //
-// Under every scoper only the key's tiers of the hub's own language run the tests.
-// A key with none of them exits `gateslot.RedFirstUnjudgedExit`.
+// In a hub of several languages the verb runs once per language that a changed file may hold a test of.
+// Each run takes the key's tiers of that language alone, under that language's scoper.
+// A language whose row names the red-first kind none, or that no tier of the key is of, is unjudged.
+// It counts once a changed file is a test file by its row, or any of its code when the row names no test-file pattern.
+// An inert file counts for no unjudged language.
+// A row that names no source file counts once a changed file is none of these:
+// an inert file, another language's code, another language's build configuration.
+// A deleted file counts for no language.
+// One envelope covers every language, and the first of these ends that a language has gives the exit code:
+// a red test, a refusal, unjudged tests, green tests and no test.
+// The envelope of a red call lists the languages it did not judge under `unjudged`, each with its reason.
+// A hub of one language always runs that language.
 //
 // Under the dotnet scoper the changed tests are the test methods the diff adds or changes.
 // Each belongs to the `.csproj` nearest above its file.
@@ -72,7 +82,7 @@
 //   - `gateslot.RedFirstNoTestExit` when the diff adds or changes no test;
 //     its way forward is to add a test that fails on the merge base and passes with the fix,
 //     or, when the bug has no seam a test can reach, to record a decision whose title opens `gateslot.NoTestSeamTitle`.
-//   - `gateslot.RedFirstUnjudgedExit` when the hub's language row names the red-first kind none,
+//   - `gateslot.RedFirstUnjudgedExit` when the tests are of a language that is unjudged,
 //     or when a C# change's tests cannot be selected or run.
 //     So it is when a Python or TypeScript change's tests cannot be run or one ran in no tier.
 //     A red-first gate passes that exit.

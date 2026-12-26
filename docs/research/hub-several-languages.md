@@ -20,7 +20,10 @@ outcome: >-
   task 8 was done too (`farm-run-tier-language`): a farm run goes in the language of its tier,
   the toolchains and packages a farm is offered are derived from the tiers,
   and an unreadable toolchain or a kept-off row holds back the tiers of that language alone;
-  the other tasks of the list are left to do.
+  tasks 7 and 10, the last of the list, were done after it (`second-language-setup`):
+  the test-first check runs once per language of the changed tests,
+  a preset adds a language to a hub that has others as a tier with its own `scoper` and `build`,
+  and `docs/languages.md` says how to set up a hub of several languages.
 ```
 
 Let a tier name its own `scoper` and `build`, each defaulting to the hub's,

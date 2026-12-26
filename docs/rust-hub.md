@@ -16,6 +16,8 @@ The machine needs `cargo` and `cargo-nextest` on PATH, and `rustfmt` for the for
 The other gate keys keep the template's tiers and scopes,
 which are the ones [below](#inert-paths-and-gate-keys) recommends.
 Each key the preset names replaces the value the hub file held, and each module's write is committed as a `--set` is.
+In a hub that has another language it adds a tier instead,
+as [languages.md](languages.md#setting-up-a-hub-of-several-languages) says.
 
 ## The rust scoper
 

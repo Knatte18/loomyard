@@ -78,8 +78,8 @@
 // The parent or the run relay's answerer may record it.
 // A decision titled `No bug fixed` passes it too, for a change that only adds tests pinning existing behaviour.
 // A diff from the merge base that changes only prose, every path a `.md` file, passes with no decision.
-// The check judges the tests by the red-first kind of the hub's language row.
-// A hub whose row names the kind none passes it, since the check cannot judge the tests there.
+// The check judges each test by the red-first kind of its own language's row.
+// Tests of a row that names the kind none pass it, since the check cannot judge them.
 // A diff that adds no test holds the run without spending an attempt.
 // The hold lasts until a new commit or that record, so its entry is MayHold.
 // An entry without the label passes at once.

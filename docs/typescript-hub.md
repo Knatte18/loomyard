@@ -19,6 +19,8 @@ Each key the preset names replaces the value the hub file held, and each module'
 Set the tier's `gate.tiers.tier0.all_targets`, which the preset writes as `src tests`,
 to the directories that hold the project's tests.
 The preset sets no farm key, since a hub sends tier runs to a farm only once [the farm](#the-farm) is paired.
+In a hub that has another language it adds a tier instead,
+as [languages.md](languages.md#setting-up-a-hub-of-several-languages) says.
 
 ## The typescript scoper
 

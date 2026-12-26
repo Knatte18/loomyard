@@ -37,10 +37,6 @@ import (
 // redFirstVerb labels the refusals of `lym gate red-first`.
 const redFirstVerb = "gate red-first"
 
-// noteScoper is the format of the note for a hub whose scoper leaves red-first nothing to judge.
-// Its one %s takes the scoper's name.
-var noteScoper = "the hub's " + keyName(scoperKey) + " is %s, whose changed tests red-first cannot run on the base, so red-first judged nothing"
-
 // verbDiffBase returns the commit a verb diffs from, or a refusal when there is none.
 // requested is the verb's --base value.
 // It is a commit the repository holds, or empty for the merge base with the parent branch.
@@ -90,6 +86,7 @@ func redFirstCmd(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, rer
 		Long: `red-first proves that a bug fix's test was red before the fix.
 It takes the tests the worktree's diff adds or changes, from --base, else the merge base with the parent branch.
 It runs them through the tiers of the gate key --gate names, on the code of that base, never the key's lints or its scope.
+In a hub of several languages each language's changed tests run once, through the key's tiers of that language.
 Under the go scoper a Go build overlay puts the base's production files and the non-Go files they embed back.
 Under the dotnet, python and typescript scopers it runs them in a checkout of the base,
 where the changed test-side files keep their working-tree text.
@@ -101,7 +98,7 @@ It exits 0 when a changed test failed on the base, and prints the red tests.
 It exits ` + fmt.Sprint(gateslot.RedFirstGreenExit) + ` when every changed test passed on the base, since such a test does not show the bug.
 It exits ` + fmt.Sprint(gateslot.RedFirstNoTestExit) + ` when the diff adds or changes no test.
 It exits ` + fmt.Sprint(gateslot.RedFirstUnjudgedExit) + ` when the run cannot judge the tests on the base:
-on a hub whose scoper's changed tests it cannot run on the base, such as none,
+when they are of a language whose tests it cannot run on the base, such as none,
 or when the changed tests cannot be selected, no tier of the key can run them, or a changed test ran in no tier.
 It exits 1 for a refusal, when the build the run needs is undeclared, fails or makes nothing to link,
 or when tests ran and the run judged none of them.
@@ -137,12 +134,10 @@ Examples:
 // The code is 0 when a changed test failed on the base.
 // It is gateslot.RedFirstGreenExit when all passed.
 // It is gateslot.RedFirstNoTestExit when the diff holds no changed test.
-// It is gateslot.RedFirstUnjudgedExit when red-first cannot run the changed tests of the hub's scoper on the base.
-// It is the same when a C# hub's changed tests cannot be selected or run.
-// So it is when a Python or TypeScript hub's changed tests cannot be run or ran in no tier.
-// So it is when every tier of the gate key is of another language than the hub's.
+// It is gateslot.RedFirstUnjudgedExit when changed tests cannot be selected or run on the base, or ran in no tier.
 // It is 1 for a refusal, a failed build the run needs, or a run that ran tests and judged none of them.
 // After a terminating signal the code is 128 plus the signal number.
+// In a hub of several languages a red test of one decides alone, and then a refusal, unjudged tests and green tests.
 func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) int {
 	if request.gate == "" {
 		return output.Err(out, redFirstVerb+": --gate names no gate key; way forward: pass --gate with a key of "+keyName(gatesKey)+", then re-run the same command")
@@ -163,10 +158,8 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 		return output.Err(out, fmt.Sprintf("%s: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
 	}
 	cfg = cfg.WithDefaultDir(location.AnchorRel)
-	kind := redFirstKinds[cfg.RedFirstMode()]
-	if kind.run == nil {
-		output.Err(out, fmt.Sprintf("%s: "+noteScoper+"; way forward: none needed, a red-first gate passes this exit", redFirstVerb, cfg.Scoper))
-		return gateslot.RedFirstUnjudgedExit
+	if names := cfg.HubLanguages(); !slices.ContainsFunc(names, func(name string) bool { return runsRedFirst(cfg, name) }) {
+		return redFirstCannotJudge(cannotRunOnBase(names)).print(out)
 	}
 	tiers, err := cfg.TierList(request.gate)
 	if err != nil {
@@ -175,20 +168,11 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	if len(tiers) == 0 {
 		return output.Err(out, fmt.Sprintf("%s: --gate %q runs no tier, since the hub declares none; way forward: declare tier0 with lym config gate from the prime, then re-run the same command", redFirstVerb, request.gate))
 	}
-	if tiers = hubTiersAmong(cfg, tiers); len(tiers) == 0 {
-		return redFirstCannotJudge(out, fmt.Sprintf("no tier of --gate %q is of the hub's own language row, %s", request.gate, cfg.Scoper))
-	}
 	hubEnv, err := envconfig.LoadConfig(configDirs(location, inHub))
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: cannot read the env config: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
 	}
 	root := location.WorktreePath()
-	var module goModule
-	if kind.readModule != nil {
-		if module, err = kind.readModule(cfg, root); err != nil {
-			return output.Err(out, fmt.Sprintf("%s: %v; way forward: declare tier0 or tier1 with its dir at the Go module's root with lym config gate from the prime, then re-run the same command", redFirstVerb, err))
-		}
-	}
 	fabric, err := fabricengine.Open(location)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
@@ -201,22 +185,21 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
 	}
-	return kind.run(ctx, out, redFirstDiff{
-		request: request, cfg: cfg, tiers: tiers, root: root, module: module, base: base, changed: changed,
+	return runLanguagesRedFirst(ctx, redFirstLanguages(cfg, request.gate, tiers), redFirstDiff{
+		request: request, cfg: cfg, tiers: tiers, root: root, base: base, changed: changed,
 		baseTree: commitTree{fabric: fabric, rev: base}, fabric: fabric, location: location, hubEnv: hubEnv,
-	})
+	}).print(out)
 }
 
 // redFirstDiff is one red-first call's resolved diff.
 type redFirstDiff struct {
 	request redFirstRequest
-	cfg     gateslot.Config
-	// tiers are the tier numbers of the gate key that are of the hub's own language, at least one.
+	// cfg is the hub's gate config; a run of one language's tests gets the config's view of that language.
+	cfg gateslot.Config
+	// tiers are the tier numbers of the gate key, at least one; a run of one language's tests gets that language's alone.
 	tiers []int
-	// root is the worktree root, and module the Go module a kind that reads one runs the tests in.
-	// A test of a module nested in it runs in that nested module.
-	root   string
-	module goModule
+	// root is the worktree root.
+	root string
 	// base is the commit whose code the tests run on.
 	base string
 	// changed are the worktree-relative slash paths that differ between base and the working tree.
@@ -229,93 +212,53 @@ type redFirstDiff struct {
 	hubEnv   envconfig.Config
 }
 
-// redFirstKind is the gate's code for one red-first kind.
-type redFirstKind struct {
-	// readModule, when set, reads the module the kind runs the tests in, before the diff is resolved.
-	readModule func(cfg gateslot.Config, root string) (goModule, error)
-	// run runs the diff's changed tests on its base and returns the verb's exit code;
-	// nil for a kind that cannot run them, whose call exits gateslot.RedFirstUnjudgedExit.
-	run func(ctx context.Context, out io.Writer, diff redFirstDiff) int
-}
-
 // redFirstKinds holds the gate's code for each red-first kind the language table declares.
-var redFirstKinds = map[langtable.RedFirstKind]redFirstKind{
-	langtable.RedFirstNone:               {},
-	langtable.RedFirstGoOverlay:          {readModule: goModuleOf, run: runGoOverlayRedFirst},
-	langtable.RedFirstDotnetCheckout:     {run: runDotnetCheckoutRedFirst},
-	langtable.RedFirstPythonCheckout:     {run: runPythonCheckoutRedFirst},
-	langtable.RedFirstTypeScriptCheckout: {run: runTypeScriptCheckoutRedFirst},
+// The code runs a diff's changed tests of one language on the diff's base.
+// It is nil for a kind that cannot run them.
+var redFirstKinds = map[langtable.RedFirstKind]func(ctx context.Context, diff redFirstDiff) redFirstReport{
+	langtable.RedFirstNone:               nil,
+	langtable.RedFirstGoOverlay:          runGoOverlayRedFirst,
+	langtable.RedFirstDotnetCheckout:     runDotnetCheckoutRedFirst,
+	langtable.RedFirstPythonCheckout:     runPythonCheckoutRedFirst,
+	langtable.RedFirstTypeScriptCheckout: runTypeScriptCheckoutRedFirst,
 }
 
-// runPythonCheckoutRedFirst runs the pytest test functions diff adds or changes in a checkout of the base
-// and returns the verb's exit code.
-func runPythonCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
-	return checkoutCallOf(diff).runPython(ctx, out)
+// runPythonCheckoutRedFirst runs the pytest test functions diff adds or changes in a checkout of the base.
+func runPythonCheckoutRedFirst(ctx context.Context, diff redFirstDiff) redFirstReport {
+	return checkoutCallOf(diff).runPython(ctx)
 }
 
-// runTypeScriptCheckoutRedFirst runs the vitest test files diff adds or changes in a checkout of the base
-// and returns the verb's exit code.
-func runTypeScriptCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
-	return checkoutCallOf(diff).runTypeScript(ctx, out)
+// runTypeScriptCheckoutRedFirst runs the vitest test files diff adds or changes in a checkout of the base.
+func runTypeScriptCheckoutRedFirst(ctx context.Context, diff redFirstDiff) redFirstReport {
+	return checkoutCallOf(diff).runTypeScript(ctx)
 }
 
-// runGoOverlayRedFirst runs the Go tests diff adds or changes under an overlay of the base's production files
-// and returns the verb's exit code.
-func runGoOverlayRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
-	tests, err := changedTestsAt(diff.baseTree, workingTree{root: diff.root}, diff.module, diff.changed)
+// runGoOverlayRedFirst runs the Go tests diff adds or changes under an overlay of the base's production files.
+func runGoOverlayRedFirst(ctx context.Context, diff redFirstDiff) redFirstReport {
+	module, err := goModuleOf(diff.cfg, diff.root)
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: find the tests the diff changes: %v; way forward: fix the file it names, then re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("%v; way forward: set the dir of the hub's lowest Go tier to the Go module's root with lym config gate from the prime, then re-run the same command", err)
+	}
+	tests, err := changedTestsAt(diff.baseTree, workingTree{root: diff.root}, module, diff.changed)
+	if err != nil {
+		return redFirstRefusal("find the tests the diff changes: %v; way forward: fix the file it names, then re-run the same command", err)
 	}
 	if len(tests) == 0 {
-		return redFirstNoTest(out, diff.base)
+		return redFirstNoTest(diff.base)
 	}
 	return redFirstCall{
-		request: diff.request, tiers: diff.tiers, root: diff.root, module: diff.module, base: diff.base, changed: diff.changed, tests: tests, baseTree: diff.baseTree,
+		request: diff.request, tiers: diff.tiers, root: diff.root, module: module, base: diff.base, changed: diff.changed, tests: tests, baseTree: diff.baseTree,
 		runTiers: runTest,
-	}.run(ctx, out)
+	}.run(ctx)
 }
 
-// runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base
-// and returns the verb's exit code.
-func runDotnetCheckoutRedFirst(ctx context.Context, out io.Writer, diff redFirstDiff) int {
+// runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base.
+func runDotnetCheckoutRedFirst(ctx context.Context, diff redFirstDiff) redFirstReport {
 	return dotnetRedFirstCall{
 		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
 		exportBase: func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
 		runTiers:   runTest,
-	}.run(ctx, out)
-}
-
-// redFirstNoTest prints the refusal of a diff from base that adds or changes no test and returns its exit code.
-func redFirstNoTest(out io.Writer, base string) int {
-	output.Err(out, fmt.Sprintf("%s: the diff from %s adds or changes no test, so nothing shows the bug failing before the fix; "+
-		"way forward: add a test that fails on the merge base and passes with the fix and commit it; "+
-		"when the bug has no seam a test can reach, %s", redFirstVerb, base, noSeamWayForward()))
-	return gateslot.RedFirstNoTestExit
-}
-
-// redFirstVerdictExit prints the verdict of a run of the changed tests labels on base and returns the verb's exit code.
-// red are the labels of the tests that failed on the base, and extra holds more keys for the envelope of a red run.
-// unjudgedCode is the tier exit code of the first run that judged none of its tests, 0 when every run judged its tests.
-// A red test exits 0;
-// otherwise a run that judged none exits 1, and every test passing exits gateslot.RedFirstGreenExit.
-func redFirstVerdictExit(out io.Writer, base string, labels, red []string, unjudgedCode int, extra map[string]any) int {
-	switch {
-	case len(red) > 0:
-		envelope := map[string]any{"base": base, "red_tests": red, "tests": labels}
-		maps.Copy(envelope, extra)
-		return output.Ok(out, envelope)
-	case unjudgedCode == 0:
-		output.Err(out, fmt.Sprintf("%s: every test the diff adds or changes passed on the base %s: %s; "+
-			"a test that passes before the fix does not show the bug; "+
-			"way forward: when the change fixes a bug, make a test reach the bug through code the base already has, so it fails there, "+
-			"and commit it, then re-run the same command; "+
-			"when it fixes no bug, as a change that only adds tests pinning existing behaviour, "+
-			"the run's parent records that with `lym loom decision add` under a title opening %q",
-			redFirstVerb, base, strings.Join(labels, ", "), gateslot.NoBugFixedTitle))
-		return gateslot.RedFirstGreenExit
-	}
-	return output.Err(out, fmt.Sprintf("%s: the tiers exited %d on the base %s and judged none of %s; "+
-		"way forward: read the failure report above and re-run the same command", redFirstVerb, unjudgedCode, base, strings.Join(labels, ", ")))
+	}.run(ctx)
 }
 
 // redFirstCall is one run of a diff's changed tests on its base, once the diff is resolved.
@@ -339,26 +282,26 @@ type redFirstCall struct {
 }
 
 // run runs the changed tests with the base's production files and the non-Go files they embed
-// in place of the working tree's, prints the verdict and returns the verb's exit code.
+// in place of the working tree's.
 // A test of one package never runs by another's name.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
-func (c redFirstCall) run(ctx context.Context, out io.Writer) int {
+func (c redFirstCall) run(ctx context.Context) redFirstReport {
 	dir, err := lymtemp.MkdirTemp("red-first-")
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: cannot make the overlay directory: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("cannot make the overlay directory: %v; way forward: re-run the same command", err)
 	}
 	defer os.RemoveAll(dir)
 	modules, err := goModulesWithNested(c.module)
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: %v; way forward: fix the go.mod it names, then re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("%v; way forward: fix the go.mod it names, then re-run the same command", err)
 	}
 	replace, err := baseOverlay(dir, c.root, c.module, c.changed, c.baseTree)
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("%v; way forward: re-run the same command", err)
 	}
 	overlayPath, err := writeOverlay(dir, replace)
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: cannot write the overlay: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("cannot write the overlay: %v; way forward: re-run the same command", err)
 	}
 
 	stderr := c.request.run.stderr
@@ -385,8 +328,7 @@ func (c redFirstCall) run(ctx context.Context, out io.Writer) int {
 		run.stderr = sink
 		code := c.runTiers(runCtx, sink, run)
 		if caught.Load() != 0 {
-			output.Err(out, redFirstVerb+": the call was cancelled; way forward: re-run the same command")
-			return exitAfterSignal(caught, 1)
+			return redFirstCancelled(exitAfterSignal(caught, 1))
 		}
 		verdict := judgeRedFirst(code, captured.String(), group)
 		red = append(red, verdict.red...)
@@ -395,7 +337,7 @@ func (c redFirstCall) run(ctx context.Context, out io.Writer) int {
 		}
 	}
 
-	return redFirstVerdictExit(out, c.base, labels, testLabels(red), unjudgedCode, nil)
+	return redFirstJudged(c.base, labels, testLabels(red), unjudgedCode, nil)
 }
 
 // testsByPackage splits tests into one slice per package, in the order of each package's first test.

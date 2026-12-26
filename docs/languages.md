@@ -40,7 +40,7 @@ Name such files in the tier's `input_paths`, whose patterns match as those of `g
 
 ```yaml
 tiers:
-  tier3:
+  tier4:
     scoper: python
     input_paths: ["schema/*.json", "cmd/export/*.go"]
 ```
@@ -59,10 +59,71 @@ What else differs between the hub's languages:
 
 - The gate steps a row adds, such as Go's guard tests, act on the tiers of that row alone, whatever `gate.scoper` names.
 - A repository that holds no code of one language yet gives only the tiers of that language nothing to run.
-- `lym gate red-first` runs no changed test under a tier of another language than the hub's own,
-  since that check runs the hub's own row alone.
+- `lym gate red-first` runs once per language of the changed tests, through the gate key's tiers of that language.
+  A language no changed file may hold a test of is left out.
+  A deleted file holds no test, and an inert file counts for no language the check cannot judge.
+  A red test of one language is enough for the check to pass.
+  With none red, a refusal in one language fails the check,
+  and changed tests of a language the check cannot judge pass the red-first gate, whatever the other languages showed.
+  Such a language is one whose row has the red-first kind `none`, or one the gate key lists no tier of.
+  For a row that lists no source extension, any changed file counts
+  that is neither inert nor another language's code or build configuration.
 
 Below, the hub's row is the one `gate.scoper` names.
+
+## Setting up a hub of several languages
+
+The steps are the same for two languages or more, and any of them may be the one `gate.scoper` names.
+Run each command from the hub's prime.
+
+1. Set the first language up by its hub doc, such as [python-hub.md](python-hub.md),
+   with its `lym config preset` when it has one.
+   A language with no preset needs its `gate.scoper` and tiers set before step 2,
+   since a preset takes `gate.scoper` for itself in a hub that has no language yet.
+2. Run `lym config preset <language>` for each further language.
+   The language gets a tier with its own `scoper` and `build`, and the call prints the tier's name.
+   Each gate key that runs the hub's lowest tier, itself or through a tier that covers it,
+   then lists the new tier too, bar `upkeep` and `harden-live`.
+   The first language's scoper, build, tiers and gate scopes stay as they are.
+   `gate.refuse_raw`, `lenses.lens_set`, `language.skills` and the rename lists gain the language's entries.
+   A preset's single-value keys of other modules, such as `shuttle.deny_python`, act on the whole hub.
+3. Point the new tier at the language's tests, as below.
+4. Check `gate.inert_paths` by hand: no preset changes it for a further language, since it holds for the tiers of every language.
+   A path belongs there only when no language's tests read it.
+5. Name in each tier's `input_paths` the files its tests read that another language owns,
+   as [above](#what-a-change-runs-in-each-language).
+
+A preset run again writes the same tier anew, so set the keys of steps 3 and 5 again after it.
+A tier made manual since is left as it is, and the run adds another.
+
+A further language with no preset, such as `dotnet`, is set by hand after its hub doc:
+a tier with `scoper` and `build`, its number in the `tiers` of the gate keys,
+and its entries in `lenses.lens_set`, `language.skills` and `gate.refuse_raw`.
+Take no `tier3` for it, which is kept for a billed tier.
+
+### In separate folders
+
+Give the tier and its build the language's folder as `dir`, which must exist in the prime.
+The tier's `all_targets` are then relative to that folder.
+For a Python project in `tools` whose tier is `tier1`:
+
+```
+lym config gate --layer default --set tiers.tier1.dir=tools --set tiers.tier1.build.dir=tools --set tiers.tier1.all_targets=tests
+```
+
+The build makes what the language installs, such as a `.venv` or a `node_modules`, inside that folder,
+and `lym gate red-first` finds it there.
+When the first language has a folder of its own too, set the `dir` of its tiers and of `gate.build` the same way.
+
+### Mixed in one folder
+
+Leave both tiers and builds with the same `dir`, and set each tier's `all_targets` to the directories that hold its tests.
+Each runner picks its own files by name or extension, so two languages' tests may share a directory.
+A changed file runs the tiers of its own language.
+The `go` and `rust` rows also place a file of another language under one of their package or crate directories,
+so such a change runs that package's or crate's tests too.
+Name a file both languages read, such as a schema, in the `input_paths` of the tiers whose tests read it
+when it lies where one of the rows would place it.
 
 ## What a row holds
 
@@ -105,7 +166,7 @@ The `gate` group:
   A row sets it when its scope kind cannot narrow to the changed units alone.
 - `card_as_diff` runs a `--card` call as the diff scope, for a scope kind that reads no plan cards.
 - `test_unit` names what a narrowed share selects, as in "the scope selected no test class".
-- `red_first` is the red-first kind: the code that runs a diff's changed tests on the diff's base.
+- `red_first` is the red-first kind: the code that runs a diff's changed tests of the language on the diff's base.
 - `red_first_shared_build` records that the language's tests run from built output,
   so a red-first check needs the shared build of its tiers first.
   A row that leaves it false runs no shared build in the checkout of the base.
@@ -205,6 +266,8 @@ The verb writes the modules into the hub's default layer from the prime, in the 
 Each module is one committed write.
 A module's write that its loader refuses stops the verb there,
 so a preset holds only values every hub of the row may take.
+In a hub that has another language the same preset is written as tiers beside the other's,
+as [the setup above](#setting-up-a-hub-of-several-languages) says.
 A value that depends on the project, such as `gate.tiers.<tier>.all_targets`,
 is a common default the operator then sets.
 The `python`, `typescript` and `rust` rows hold one each.
@@ -326,6 +389,7 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
    It covers the scoper, the build step, the tiers, red-first and the farm.
 7. The row's `preset`, holding the doc's config so `lym config preset` writes it.
    `TestApplyPreset` in `internal/configcli` names each row with a preset and checks the hub config it writes.
+   It also adds every preset to a hub of each row of the table, with no edit for a new row.
 8. The row's `machine` block, naming the programs a hub of the row needs on this machine.
 
 A language a farm runs also needs a `farm` block,

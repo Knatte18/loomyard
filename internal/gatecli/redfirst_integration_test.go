@@ -115,8 +115,8 @@ func TestGateRedFirst(t *testing.T) {
 			[]string{"names no commit", "pass the SHA of a commit"},
 		},
 		{
-			"ATierDirHoldingNoGoModuleIsRefused", strings.Replace(redFirstGateYAML, "counter: go-json", "counter: go-json, dir: calc", 1), []string{"--base", "HEAD"},
-			[]string{"holds no go.mod naming a module inside the worktree", "declare tier0 or tier1 with its dir at the Go module's root"},
+			"ATierDirHoldingNoGoModuleIsRefused", strings.Replace(redFirstGateYAML, "counter: go-json", "counter: go-json, dir: calc", 1), []string{"--base", base},
+			[]string{"holds no go.mod naming a module inside the worktree", "set the dir of the hub's lowest Go tier to the Go module's root"},
 		},
 	}
 	for _, tt := range refusals {
@@ -133,18 +133,6 @@ func TestGateRedFirst(t *testing.T) {
 			}
 		})
 	}
-	t.Run("AKeyWhoseTestsTheHubsRowCannotRunExitsUnjudged", func(t *testing.T) {
-		for _, tt := range []struct{ old, new, want string }{
-			{"scoper: go", "scoper: none", "scoper is none"},
-			{"counter: go-json", "counter: go-json, scoper: python", "is of the hub's own language row, go"},
-		} {
-			setGate(strings.Replace(redFirstGateYAML, tt.old, tt.new, 1))
-			code, envelope, message := run()
-			if code != gateslot.RedFirstUnjudgedExit || strings.Contains(envelope, `"ok":true`) || !strings.Contains(message, tt.want) || !strings.Contains(message, "a red-first gate passes this exit") {
-				t.Errorf("red-first with %q = exit %d, envelope %q, error %q; want exit %d naming %q and that a red-first gate passes it", tt.new, code, envelope, message, gateslot.RedFirstUnjudgedExit, tt.want)
-			}
-		}
-	})
 	setGate(redFirstGateYAML)
 
 	fix()
@@ -183,6 +171,26 @@ func TestGateRedFirst(t *testing.T) {
 		code, envelope, message := run()
 		if code != 0 || !strings.Contains(envelope, `"red_tests":["github.com/Knatte18/loomyard/spec.TestTextIsFixed"]`) {
 			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit 0 naming TestTextIsFixed as red on the base's text", code, envelope, message)
+		}
+	})
+	t.Run("AHubOfSeveralLanguagesRunsTheTestsOfTheKeysTiersAlone", func(t *testing.T) {
+		plankit.WriteTree(t, prime, map[string]string{"app/test_app.py": "def test_app():\n    assert True\n"})
+		for _, tt := range []struct{ old, new, want string }{
+			{"scoper: go", "scoper: none", "the language row none"},
+			{"counter: go-json", "counter: go-json, scoper: python", `no tier of --gate "rf" is of the go row`},
+			{"scoper: go", "scoper: python", "set gate.tiers.tier0.scoper to go"},
+		} {
+			setGate(strings.Replace(redFirstGateYAML, tt.old, tt.new, 1))
+			code, envelope, message := run()
+			if code != gateslot.RedFirstUnjudgedExit || strings.Contains(envelope, `"ok":true`) || !strings.Contains(message, tt.want) || !strings.Contains(message, "a red-first gate passes this exit") {
+				t.Errorf("red-first with %q = exit %d, envelope %q, error %q; want exit %d naming %q and that a red-first gate passes it", tt.new, code, envelope, message, gateslot.RedFirstUnjudgedExit, tt.want)
+			}
+		}
+
+		setGate(strings.NewReplacer("scoper: go", "scoper: python", "counter: go-json", "counter: go-json, scoper: go").Replace(redFirstGateYAML))
+		code, envelope, message := run()
+		if code != 0 || !strings.Contains(envelope, `"red_tests":["github.com/Knatte18/loomyard/spec.TestTextIsFixed"]`) || !strings.Contains(envelope, `"unjudged":["python: no tier of`) {
+			t.Errorf("red-first in a python hub with a go tier = exit %d, envelope %q, error %q; want exit 0 naming the red Go test and the python tests as unjudged", code, envelope, message)
 		}
 	})
 }

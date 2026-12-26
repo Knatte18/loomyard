@@ -276,7 +276,7 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 				runTiers:   runs.run,
 			}
 			var out bytes.Buffer
-			code := call.runPython(context.Background(), &out)
+			code := call.runPython(context.Background()).print(&out)
 			if code != tt.wantExit {
 				t.Errorf("run() = exit %d, output %q; want exit %d", code, out.String(), tt.wantExit)
 			}

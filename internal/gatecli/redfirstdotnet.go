@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
-	"github.com/Knatte18/loomyard/internal/output"
 )
 
 // csharpCompileError matches an MSBuild line that reports a C# compile error.
@@ -59,7 +58,6 @@ type projectTests struct {
 }
 
 // run selects the changed test methods and runs them once per test project in a checkout of the base.
-// It prints the verdict and returns the verb's exit code.
 // A diff with no changed test method exits gateslot.RedFirstNoTestExit.
 // It exits gateslot.RedFirstUnjudgedExit when no changed test can be selected by name, as one of an abstract class.
 // It exits so too when a test file's project cannot be told.
@@ -67,39 +65,39 @@ type projectTests struct {
 // It exits so too when a project's tier run discovered no test, as its filter selected none or a restore or build failed.
 // A run that started tests and judged none of them exits 1.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
-func (c dotnetRedFirstCall) run(ctx context.Context, out io.Writer) int {
+func (c dotnetRedFirstCall) run(ctx context.Context) redFirstReport {
 	tests, err := c.changedTests()
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: find the tests the diff changes: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("find the tests the diff changes: %v; way forward: re-run the same command", err)
 	}
 	selectable := slices.DeleteFunc(slices.Clone(tests), func(test dotnetimpact.ChangedTest) bool { return test.Abstract })
 	if len(selectable) == 0 {
 		if len(tests) > 0 {
-			return redFirstCannotJudge(out, fmt.Sprintf("the tests the diff changes, %s, are methods of abstract classes, which no filter selects by name", strings.Join(dotnetLabels(tests), ", ")))
+			return redFirstCannotJudge(fmt.Sprintf("the tests the diff changes, %s, are methods of abstract classes, which no filter selects by name", strings.Join(dotnetLabels(tests), ", ")))
 		}
-		return redFirstNoTest(out, c.base)
+		return redFirstNoTest(c.base)
 	}
 	tiers := c.targetTiers()
 	if len(tiers) == 0 {
-		return redFirstCannotJudge(out, fmt.Sprintf("no tier of --gate %q holds {targets}, so no tier can run a test project of the base's checkout", c.request.gate))
+		return redFirstCannotJudge(fmt.Sprintf("no tier of --gate %q holds {targets}, so no tier can run a test project of the base's checkout", c.request.gate))
 	}
 	groups, reason := c.byProject(selectable)
 	if reason != "" {
-		return redFirstCannotJudge(out, reason)
+		return redFirstCannotJudge(reason)
 	}
 
 	dir, err := lymtemp.MkdirTemp("red-first-")
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: cannot make the checkout directory: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("cannot make the checkout directory: %v; way forward: re-run the same command", err)
 	}
 	defer os.RemoveAll(dir)
 	checkout := filepath.Join(dir, "base")
 	if err := c.exportBase(checkout); err != nil {
-		return output.Err(out, fmt.Sprintf("%s: cannot check out the base %s: %v; way forward: re-run the same command", redFirstVerb, c.base, err))
+		return redFirstRefusal("cannot check out the base %s: %v; way forward: re-run the same command", c.base, err)
 	}
 	kept, err := c.keepHeadProjectFiles(checkout, groups)
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("%v; way forward: re-run the same command", err)
 	}
 
 	stderr := c.request.run.stderr
@@ -126,8 +124,7 @@ func (c dotnetRedFirstCall) run(ctx context.Context, out io.Writer) int {
 		run.stderr = sink
 		code := c.runTiers(runCtx, sink, run)
 		if caught.Load() != 0 {
-			output.Err(out, redFirstVerb+": the call was cancelled; way forward: re-run the same command")
-			return exitAfterSignal(caught, 1)
+			return redFirstCancelled(exitAfterSignal(caught, 1))
 		}
 		verdict := judgeDotnetRedFirst(code, captured.String(), group.tests, filepath.Join(checkout, filepath.FromSlash(path.Dir(group.project))))
 		red = append(red, dotnetLabels(verdict.red)...)
@@ -143,19 +140,13 @@ func (c dotnetRedFirstCall) run(ctx context.Context, out io.Writer) int {
 		}
 	}
 	if len(red) == 0 && unjudgedCode == 0 && len(noTestRan) > 0 {
-		return redFirstCannotJudge(out, strings.Join(noTestRan, "; "))
+		return redFirstCannotJudge(strings.Join(noTestRan, "; "))
 	}
 	var extra map[string]any
 	if len(buildErrors) > 0 {
 		extra = map[string]any{"build_errors": buildErrors}
 	}
-	return redFirstVerdictExit(out, c.base, labels, red, unjudgedCode, extra)
-}
-
-// redFirstCannotJudge prints why the check cannot judge the tests on the base and returns gateslot.RedFirstUnjudgedExit.
-func redFirstCannotJudge(out io.Writer, reason string) int {
-	output.Err(out, fmt.Sprintf("%s: %s, so the check cannot judge the tests on the base; way forward: none needed, a red-first gate passes this exit", redFirstVerb, reason))
-	return gateslot.RedFirstUnjudgedExit
+	return redFirstJudged(c.base, labels, red, unjudgedCode, extra)
 }
 
 // noTestRanReason says why the tier run of project, which exited with exitCode, discovered no test.

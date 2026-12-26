@@ -244,7 +244,7 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 				runTiers:   runs.run,
 			}
 			var out bytes.Buffer
-			code := call.runTypeScript(context.Background(), &out)
+			code := call.runTypeScript(context.Background()).print(&out)
 			if code != tt.wantExit {
 				t.Errorf("runTypeScript() = exit %d, output %q; want exit %d", code, out.String(), tt.wantExit)
 			}

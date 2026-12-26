@@ -41,10 +41,105 @@ func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 	for _, row := range langtable.Shipped().Rows() {
 		checkOtherLanguagesBeside(t, row.Name)
 		checkFarmRunsBeside(t, row.Name)
+		checkRedFirstBeside(t, row.Name)
 		if len(row.Files.SourceExtensions) == 0 {
 			checkSymbolCardKeepsTiersWhole(t, row.Name)
 		}
 	}
+}
+
+// checkRedFirstBeside splits a red-first call of the row named hub beside tiers of every other row.
+// It checks that a changed test of each row is that row's alone, and that the row's own tier runs it.
+// A file no source extension fits is a test of every row that lists none.
+// A row whose red-first kind runs nothing must leave its tests unjudged.
+// Such a row must count neither a deleted file nor an inert one.
+// Another row's build configuration is no test of a row that lists no source extension.
+func checkRedFirstBeside(t *testing.T, hub string) {
+	t.Helper()
+	cfg, _, _ := hubBesideEveryRow(hub)
+	languages := redFirstLanguages(cfg, "rf", cfg.TierNumbers())
+	holders := func(languages []redFirstLanguage, changed string) []string {
+		var names []string
+		for _, language := range languages {
+			if language.mayHoldChangedTest([]string{changed}) {
+				names = append(names, language.name)
+			}
+		}
+		return names
+	}
+	var sourceless []string
+	for _, language := range languages {
+		if len(language.cfg.Language().Files.SourceExtensions) == 0 {
+			sourceless = append(sourceless, language.name)
+		}
+	}
+	for _, row := range langtable.Shipped().Rows() {
+		changed := changedTestOf(row)
+		for _, language := range languages {
+			if !language.mayHoldChangedTest([]string{changed}) {
+				continue
+			}
+			ownTier := slices.ContainsFunc(language.tiers, func(number int) bool {
+				scoper := cfg.Tiers[tierName(number)].Scoper
+				return scoper == language.name || scoper == "" && language.name == hub
+			})
+			if runs := redFirstKinds[language.cfg.Language().Gate.RedFirst] != nil; !ownTier || runs != (language.unjudged == "") {
+				t.Errorf("a red-first call of a %s hub runs the %s tests on tiers %v, unjudged %q; want its own tier, and the tests judged: %t",
+					hub, language.name, language.tiers, language.unjudged, runs)
+			}
+		}
+		want := []string{row.Name}
+		if len(row.Files.SourceExtensions) == 0 {
+			want = sourceless
+		}
+		if got := holders(languages, changed); !slices.Equal(got, want) {
+			t.Errorf("a changed %s in a %s hub may be a test of %q; want %q", changed, hub, got, want)
+		}
+
+		if redFirstKinds[row.Gate.RedFirst] == nil {
+			// The diff names a file the empty root does not hold.
+			deleted := runLanguagesRedFirst(t.Context(), languages, redFirstDiff{root: t.TempDir(), base: "abc", changed: []string{changed}})
+			if !reflect.DeepEqual(deleted, redFirstNoTest("abc")) {
+				t.Errorf("a red-first call of a %s hub over a deleted %s = %+v; want no test", hub, changed, deleted)
+			}
+			inert := cfg
+			inert.InertPaths = []string{changed}
+			if got := holders(redFirstLanguages(inert, "rf", inert.TierNumbers()), changed); len(got) > 0 {
+				t.Errorf("an inert %s in a %s hub may be a test of %q; want none", changed, hub, got)
+			}
+		}
+
+		buildFiles := slices.Clone(row.Files.BuildConfig.BaseNames)
+		for _, extension := range row.Files.BuildConfig.Extensions {
+			buildFiles = append(buildFiles, "x/x"+extension)
+		}
+		for _, file := range buildFiles {
+			for _, name := range holders(languages, file) {
+				if name != row.Name && slices.Contains(sourceless, name) {
+					t.Errorf("the %s build file %s in a %s hub may be a test of %s; want it left to its own row", row.Name, file, hub, name)
+				}
+			}
+		}
+	}
+}
+
+// changedTestOf returns the path of a test file of row, or of a file no row's source extension fits when row lists none.
+func changedTestOf(row langtable.Row) string {
+	if len(row.Files.SourceExtensions) == 0 {
+		return "x/data.unowned"
+	}
+	dir, prefix, suffix := "x", "", row.Files.SourceExtensions[0]
+	patterns := row.Plan.TestFiles
+	if len(patterns.DirSuffixes) > 0 {
+		dir += patterns.DirSuffixes[0]
+	}
+	if len(patterns.NamePrefixes) > 0 {
+		prefix = patterns.NamePrefixes[0]
+	}
+	if len(patterns.NameSuffixes) > 0 {
+		suffix = patterns.NameSuffixes[0]
+	}
+	return dir + "/" + prefix + "x" + suffix
 }
 
 // checkSymbolCardKeepsTiersWhole derives a --card scope for the row named hub beside tiers of every other row.
@@ -238,7 +333,7 @@ func TestLanguageRow_AnExtraRowRunsAsItSays(t *testing.T) {
 	if want := (scope{form: scopeComputed, whole: true}); !reflect.DeepEqual(got, want) {
 		t.Errorf("computeScope() = %+v; want %+v", got, want)
 	}
-	if redFirstKinds[cfg.RedFirstMode()].run != nil {
+	if redFirstKinds[cfg.RedFirstMode()] != nil {
 		t.Errorf("the red-first kind of the extra row runs the changed tests; want it to leave them unjudged")
 	}
 	if cfg.GoExtras() {

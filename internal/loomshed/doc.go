@@ -75,9 +75,9 @@
 // So does a decision record holding an added entry whose title opens gateslot.NoTestSeamTitle.
 // So does one whose title opens gateslot.NoBugFixedTitle, for a change that only adds tests pinning existing behaviour.
 // So does a committed diff from the merge base that changes only prose, as gateslot.ProseOnly judges its paths.
-// The check judges the tests by the red-first kind of the hub's language row.
-// A hub whose row names the kind none passes too, since no check can show the test red there.
-// So does a change whose tests the row's kind cannot select or run.
+// The check judges each test by the red-first kind of its own language's row, and one red test is enough.
+// Tests of a row that names the kind none pass too, since no check can show them red.
+// So do tests their row's kind cannot select or run.
 // A diff that adds or changes no test holds the run without spending an attempt.
 // The hold lasts until a new commit or the parent's record.
 // Failing exits name their way forward, and any other exit code, a timeout or an unjudged run fails terminally.

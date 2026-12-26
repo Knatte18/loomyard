@@ -23,16 +23,25 @@ func presetCommand() *cobra.Command {
 	languages := presetLanguages(langtable.Shipped())
 	cmd := &cobra.Command{
 		Use:         "preset <language>",
-		Short:       "write the hub config a new hub of a language starts from",
+		Short:       "write the hub config of a language, for a new hub or beside the languages a hub has",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Args:        cobra.ExactArgs(1),
 		ValidArgs:   languages,
-		Long: "preset writes the hub config a new hub of one language starts from:\n" +
+		Long: "preset writes the hub config a new hub of one language starts from,\n" +
+			"or adds the language to a hub that has others:\n" +
 			"the preset of the language's row in the language table, such as the scoper,\n" +
 			"the shared build, a test tier, the inert paths, the refused raw test runs and\n" +
 			"the review lens set. Each module's keys are written into the hub's default\n" +
 			"layer as `lym config <module> --layer default --set` writes them, replacing\n" +
 			"the value a key held, and committed in " + fabriclayout.BoltDirName + ".\n" +
+			"In a hub that has tiers of another language, the language gets a tier of its\n" +
+			"own instead, with its scoper and build, which each gate key that runs the\n" +
+			"lowest tier, itself or through a tier that covers it, then lists too. The\n" +
+			"other languages' tiers and builds stay as they are, as do the inert paths,\n" +
+			"and the lists both have, such as the lens set and the skills, hold both. A\n" +
+			"preset's single-value keys of other modules, such as shuttle.deny_python,\n" +
+			"act on the whole hub. Running it again adds no second tier, unless the\n" +
+			"language's tier was made manual since: a manual tier is left as it is.\n" +
 			"It runs from the hub's prime worktree, outside a task session.\n" +
 			"Afterwards set what the preset cannot know, such as the directories a tier's\n" +
 			"whole run tests.\n\n" +
@@ -76,6 +85,8 @@ func presetLanguages(languages langtable.Table) []string {
 
 // applyPreset writes the preset of the row named language into the hub's default layer, module by module in its order.
 // Each module's keys are one write to its hub file, checked and committed as a --set there is.
+// In a hub that has other languages, the language is added beside them,
+// and the envelope names them, its tiers and the keys that act on the whole hub.
 // It stops at the first module whose write fails or is not committed,
 // and the refusal names the modules already written.
 // It returns the modules it wrote.
@@ -103,8 +114,13 @@ func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, lang
 			return exitCode, nil
 		}
 	}
+	preset, err := presetForHub(dirs.board, row)
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("the %s preset wrote nothing, since the languages the hub has cannot be read: %v; "+
+			"way forward: take the step the error names, then run lym config preset %s again", language, err, language)), nil
+	}
 	var written []langtable.PresetModule
-	for i, part := range row.Preset {
+	for i, part := range preset.Preset {
 		pairs := make([]yamlengine.KV, len(part.Settings))
 		for j, setting := range part.Settings {
 			pairs[j] = yamlengine.KV{Key: setting.Key, Value: setting.Value}
@@ -117,12 +133,22 @@ func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, lang
 		}
 		written = append(written, part)
 	}
-	return output.Ok(out, map[string]any{
+	envelope := map[string]any{
 		"language": language,
 		"message": fmt.Sprintf("wrote the %s preset into the hub's %s config and committed each in %s",
 			language, strings.Join(moduleNames(written), ", "), fabriclayout.BoltDirName),
 		"written": moduleNames(written),
-	}), written
+	}
+	if len(preset.beside) > 0 {
+		envelope["beside"], envelope["tiers"] = preset.beside, preset.tiers
+		message := fmt.Sprintf("%s beside %s, with its tests in %s; the tiers and builds of %s are unchanged",
+			envelope["message"], strings.Join(preset.beside, ", "), strings.Join(preset.tiers, ", "), strings.Join(preset.beside, ", "))
+		if len(preset.wholeHub) > 0 {
+			message += "; set for the whole hub: " + strings.Join(preset.wholeHub, ", ")
+		}
+		envelope["message"] = message
+	}
+	return output.Ok(out, envelope), written
 }
 
 // moduleNames returns the names of modules in order, an empty list for none.

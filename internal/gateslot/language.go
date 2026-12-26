@@ -56,7 +56,7 @@ func (c Config) TestedLanguage(tier Tier) string {
 
 // ViewOf returns the config as a hub whose own language is the row named language would hold it.
 // Every tier and the hub keep their languages, so the tiers of the view's own language are those of that row.
-// The view serves scoping alone: a tier with no build step of its own still reads the hub's.
+// A tier of the view with no build step of its own still reads the hub's.
 func (c Config) ViewOf(language string) Config {
 	if language == c.Scoper {
 		return c
@@ -70,6 +70,11 @@ func (c Config) ViewOf(language string) Config {
 	}
 	view.Scoper = language
 	return view
+}
+
+// IsView reports whether the config is a view of another language than the hub's own.
+func (c Config) IsView() bool {
+	return c.viewedFrom != "" && c.viewedFrom != c.Scoper
 }
 
 // OtherLanguageFile reports whether rel, a worktree-relative slash path, is another language's to the row named language.

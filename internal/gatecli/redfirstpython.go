@@ -6,7 +6,6 @@ package gatecli
 import (
 	"context"
 	"fmt"
-	"io"
 	"path"
 	"path/filepath"
 	"slices"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pythonimpact"
 )
 
@@ -23,17 +21,16 @@ const pythonHubGuide = "docs/python-hub.md"
 
 // runPython runs the test functions the diff changes by node id, in a checkout of the base.
 // A tier runs them when its command takes {targets} and it sets results junit.
-// It prints the verdict and returns the verb's exit code.
 // A diff with no changed test function exits gateslot.RedFirstNoTestExit.
-func (c checkoutRedFirstCall) runPython(ctx context.Context, out io.Writer) int {
+func (c checkoutRedFirstCall) runPython(ctx context.Context) redFirstReport {
 	tests, err := pythonimpact.ChangedTests(c.changed, c.baseTree.file, workingTree{root: c.root}.file)
 	if err != nil {
-		return output.Err(out, fmt.Sprintf("%s: find the tests the diff changes: %v; way forward: re-run the same command", redFirstVerb, err))
+		return redFirstRefusal("find the tests the diff changes: %v; way forward: re-run the same command", err)
 	}
 	if len(tests) == 0 {
-		return redFirstNoTest(out, c.base)
+		return redFirstNoTest(c.base)
 	}
-	return c.run(ctx, out, pythonLabels(tests), checkoutLanguage{
+	return c.run(ctx, pythonLabels(tests), checkoutLanguage{
 		testSide:      pythonimpact.Reader{}.TestSide,
 		packagesDir:   pythonimpact.VenvDirName,
 		packagesAbout: "virtual environment",

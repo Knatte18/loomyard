@@ -43,7 +43,7 @@ type RedFirstGate struct {
 //
 // A run that passes or is skipped passes the gate, and a run on a dirty tree fails with the dirty paths.
 // A failed run whose tests are green on the merge base fails with the way forward of a green test.
-// A run that cannot judge the tests passes, as in a hub whose language row has the red-first kind none:
+// A run that cannot judge the tests passes, as when their language's row has the red-first kind none:
 // holding would halt a bug fix that no change of the writer's can let through.
 // A run that finds no added or changed test waits on a new commit or the parent's record:
 // Gate answers it pending, so the run holds without spending an attempt.
@@ -52,7 +52,7 @@ type RedFirstGate struct {
 // While HEAD's tree stays the one the refusal judged, Gate answers pending again without running command.
 // Final answers that refusal as a failure whose findings name the same way forward,
 // and on that same tree it runs no command again.
-// Any other failed run, a timeout or an unjudged run included, judged none of the diff's tests and fails terminally:
+// Any other failed run, a timeout or an unjudged run included, did not judge every test of the diff and fails terminally:
 // no change to the code mends it, and resuming the run runs the check again.
 func NewRedFirstGate(worktreeRoot, verifyDir, siteLabel, command string, labels func() ([]string, error), recordPath string, mergeBase func() (string, error), hold *verifytree.PauseHold, farmWait *verifytree.FarmWait) RedFirstGate {
 	g := &redFirstGate{
@@ -299,7 +299,7 @@ func redFirstFailure(res verifytree.Result) shuttleengine.GateResult {
 			"Way forward: add and commit a test that fails on the merge base and passes with the fix. "+
 			"When the bug has no seam a test can reach, %s", parentRecordAsk(gateslot.NoTestSeamTitle))
 	default:
-		fmt.Fprintf(&b, "The red-first check failed with exit code %d, so it judged none of the diff's tests. %s", res.ExitCode, redFirstNoMend)
+		fmt.Fprintf(&b, "The red-first check failed with exit code %d, so it did not judge every test of the diff. %s", res.ExitCode, redFirstNoMend)
 		if res.Detail != "" {
 			fmt.Fprintf(&b, " Its shell could not start: %s.", res.Detail)
 		}
@@ -318,5 +318,5 @@ func parentRecordAsk(title string) string {
 		"`lym loom decision add` under a title opening %q and naming why, then end your turn.", title)
 }
 
-// redFirstNoMend closes the findings of a red-first run that judged none of the diff's tests.
+// redFirstNoMend closes the findings of a red-first run that no change to the code mends.
 const redFirstNoMend = "No change to the code mends it, so the run stops here; resuming it runs the check again."

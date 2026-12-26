@@ -65,7 +65,7 @@ gates:
   pr-review: {tiers: [0], scope: diff}
   upkeep: {tiers: [0], scope: marked}
 
-# The hub's language row, one of go, dotnet, python, typescript, rust and none, which each tier without a gate.tiers.<tier>.scoper takes; it decides how a computed, base or card scope maps to {targets} and how lym gate red-first runs the changed tests on the base: go derives the impacted Go packages per module, dotnet derives the impacted C# test projects and classes from the type-name closure over test classes, python and typescript derive the pytest or vitest test files a change's import closure reaches, rust derives the Cargo workspace crates a change reaches and the crates depending on them, and none runs every tier whole; rust and none leave red-first unjudged.
+# The hub's language row, one of go, dotnet, python, typescript, rust and none, which each tier without a gate.tiers.<tier>.scoper takes; it decides how a computed, base or card scope maps to {targets} and how lym gate red-first runs the row's changed tests on the base: go derives the impacted Go packages per module, dotnet derives the impacted C# test projects and classes from the type-name closure over test classes, python and typescript derive the pytest or vitest test files a change's import closure reaches, rust derives the Cargo workspace crates a change reaches and the crates depending on them, and none runs every tier whole; rust and none leave red-first unjudged.
 scoper: none
 
 # The build step of every tier without a gate.tiers.<tier>.build; a gate.tiers.<tier> entry with shared_build runs its step once per call on this machine, once more there when it crashes, and once per call on the farm, as the first command of the call's first such run sent there; {} declares none.

@@ -289,7 +289,8 @@ and `internal/fabricengine`'s package doc names it.
 - **`lym config` command**: implemented.
   Bare `lym config` lists modules and verbs.
   `lym config menu` is the interactive picker, `lym config <module>` edits, and `lym config reconcile` reconciles.
-  `lym config preset <language>` writes the hub config a new hub of a language starts from.
+  `lym config preset <language>` writes the hub config a new hub of a language starts from,
+  or adds the language to a hub that has others.
 
 ```
 github.com/Knatte18/loomyard/
@@ -721,6 +722,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym config menu` picks a module to edit interactively, and `lym config <module>` edits that module's config.
   `lym config preset <language>`, run from the prime, writes the language row's preset into the hub's default layer.
   The preset is the hub config a new hub of the language starts from, such as its scoper, build step, tier and lens set.
+  In a hub that has another language, it adds the language as a tier of its own and leaves the other's tiers and builds.
   `lym config reconcile` reconciles all module config files against their live templates.
   It is a dry run by default, and `--apply` writes atomically.
   Seed-only modules, such as `models`, are the exception:
@@ -1788,8 +1790,10 @@ User-facing modules each get one `lym <module>` namespace:
   with the worktree's `.venv` linked in, judged from each tier run's JUnit file;
   a run in which every one passes, a diff with no test, and a run the check cannot judge
   each exit with their own code from `internal/gateslot`.
-  The check runs only the key's tiers of the hub's own language, and cannot judge a key with none.
-  Nor can it judge a hub whose language row names the red-first kind none, C# tests no filter or tier can reach,
+  The check runs once per language of the changed tests, through the key's tiers of that language,
+  and a red test of any one of them exits 0.
+  It cannot judge changed tests of a language the key has no tier of.
+  Nor can it judge those of a row that names the red-first kind none, C# tests no filter or tier can reach,
   a C# test file whose project cannot be told, a C# run that discovered no test,
   a Python key with no tier that holds `{targets}` and sets results `junit`,
   or a Python run in which a changed test ran in no tier.
@@ -1959,8 +1963,8 @@ User-facing modules each get one `lym <module>` namespace:
   or the parent one titled `No bug fixed` for a change that only adds tests pinning existing behaviour;
   a diff from the merge base that changes only prose, every path a `.md` file, passes with no decision;
   a diff with no test holds the handoff without spending an attempt until a new commit or that record;
-  the check judges the tests by the red-first kind of the hub's language row,
-  and a hub whose row names the kind `none` passes the gate, since the check cannot judge the tests there;
+  the check judges each test by the red-first kind of its own language's row,
+  and tests of a row that names the kind `none` pass the gate, since the check cannot judge them;
   the fix's commit carries a `Root-Cause:` trailer that the `Code-Review` perch checks.
   `Drift-Verify` checks the writer's code by containment and has a judge rule on the expected changes.
   The judge also rules on each loosened check,

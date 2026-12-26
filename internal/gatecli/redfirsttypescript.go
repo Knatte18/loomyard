@@ -7,7 +7,6 @@ package gatecli
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,9 +24,8 @@ const typescriptHubGuide = "docs/typescript-hub.md"
 // runTypeScript runs the test files the diff adds or changes and the working tree still holds, in a checkout of the base.
 // A tier runs the files under its dir, relative to that dir, when its command takes `{targets}` and its counter is vitest.
 // A tier with none of them under its dir runs nothing.
-// It writes the verdict to out and returns its exit code.
-// A diff with no such test file returns `gateslot.RedFirstNoTestExit`.
-func (c checkoutRedFirstCall) runTypeScript(ctx context.Context, out io.Writer) int {
+// A diff with no such test file exits `gateslot.RedFirstNoTestExit`.
+func (c checkoutRedFirstCall) runTypeScript(ctx context.Context) redFirstReport {
 	row := c.cfg.Language()
 	var files []string
 	for _, rel := range c.changed {
@@ -39,9 +37,9 @@ func (c checkoutRedFirstCall) runTypeScript(ctx context.Context, out io.Writer) 
 		}
 	}
 	if len(files) == 0 {
-		return redFirstNoTest(out, c.base)
+		return redFirstNoTest(c.base)
 	}
-	return c.run(ctx, out, files, checkoutLanguage{
+	return c.run(ctx, files, checkoutLanguage{
 		testSide:      typescriptimpact.Reader{}.TestSide,
 		packagesDir:   typescriptimpact.NodeModulesDirName,
 		packagesAbout: "npm package directory",

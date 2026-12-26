@@ -14,9 +14,9 @@ Where the gate counts tests, it fails a package whose tests outnumber the merge 
 until `lym gate baseline raise <package> --reason <why>` states why.
 Once you end your turn, the row's red-first gate runs the tests your diff adds or changes once on the merge base's code.
 It fails when every one of them passes there.
-The check judges the tests by the red-first kind of the hub's language row, which decides how they run on the merge base.
+The check judges each test by the red-first kind of its own language's row, which decides how it runs on the merge base.
 A test that does not build or load there counts as failing where the kind sees it, as one that reads a member only your change adds.
-On a hub whose row names the red-first kind `none` the check cannot judge the tests, and the gate passes.
+Tests of a row that names the red-first kind `none` cannot be judged, and the gate passes them.
 A fix whose diff from the merge base changes only prose, every changed path a `.md` file, needs no test:
 the gate passes it, so ask your parent nothing about a test.
 Otherwise, when the diff adds or changes no test, it holds your handoff without spending an attempt until a new commit or your parent's record lands.

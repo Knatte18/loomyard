@@ -301,6 +301,38 @@ func TestJudgeRedFirst_ReadsTheRunsExitCodeAndFailureReport(t *testing.T) {
 	}
 }
 
+func TestJoinRedFirstReports_OneLanguageDecidesForTheCall(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	red := languageReport{"a", redFirstJudged("abc", []string{"a.One", "a.Two"}, []string{"a.One"}, 1, map[string]any{"build_errors": []string{"a: broken"}})}
+	green := languageReport{"b", redFirstJudged("abc", []string{"b.One"}, nil, 0, nil)}
+	unjudged := languageReport{"c", redFirstCannotJudge("no tier")}
+	refused := languageReport{"d", redFirstRefusal("no build")}
+	noTest := languageReport{"e", redFirstNoTest("abc")}
+	tests := []struct {
+		name    string
+		reports []languageReport
+		want    redFirstReport
+	}{
+		{"NoLanguageHasNoTest", nil, redFirstNoTest("abc")},
+		{"OneLanguageKeepsItsReport", []languageReport{unjudged}, unjudged.redFirstReport},
+		{"ARedTestDecidesAndNamesWhatWasNotJudged", []languageReport{green, refused, unjudged, red, noTest}, redFirstReport{
+			base: "abc", labels: []string{"b.One", "a.One", "a.Two"}, red: []string{"a.One"},
+			extra: map[string]any{"build_errors": []string{"a: broken"}, "unjudged": []string{"d: no build", "c: no tier"}},
+		}},
+		{"ARefusalDecidesOverUnjudgedTests", []languageReport{unjudged, refused, green}, redFirstReport{exit: 1, base: "abc", labels: []string{"b.One"}, reason: "d: no build"}},
+		{"UnjudgedTestsDecideOverGreenOnes", []languageReport{green, unjudged, noTest}, redFirstReport{
+			exit: gateslot.RedFirstUnjudgedExit, base: "abc", labels: []string{"b.One"}, reason: "c: no tier",
+		}},
+		{"GreenTestsDecideOverNoTest", []languageReport{noTest, green}, redFirstReport{exit: gateslot.RedFirstGreenExit, base: "abc", labels: []string{"b.One"}}},
+	}
+	for _, tt := range tests {
+		if diff := cmp.Diff(tt.want, joinRedFirstReports("abc", tt.reports), cmp.AllowUnexported(redFirstReport{})); diff != "" {
+			t.Errorf("%s: joinRedFirstReports() mismatch (-want +got):\n%s", tt.name, diff)
+		}
+	}
+}
+
 func TestRedFirstCallRun_JudgesTheTierRunsOfTheChangedTestsOnTheBase(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -366,7 +398,7 @@ func TestRedFirstCallRun_JudgesTheTierRunsOfTheChangedTestsOnTheBase(t *testing.
 				},
 			}
 			var out bytes.Buffer
-			code := call.run(context.Background(), &out)
+			code := call.run(context.Background()).print(&out)
 			if code != tt.wantExit {
 				t.Errorf("run() = exit %d, output %q; want exit %d", code, out.String(), tt.wantExit)
 			}
