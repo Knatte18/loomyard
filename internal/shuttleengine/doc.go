@@ -293,6 +293,8 @@
 //
 // Start, StartGated, Run and RunGated issue a handle only once the provider is ready,
 // with any one-time startup gate dismissed.
+// A gate is confirmed only from a fresh capture that shows the caret on its accepting option;
+// until then each probe only moves the caret.
 // No caller outside this package probes readiness or plays gate keys.
 // A not-ready provider is torn down and reported as ErrNotStarted from StartGated.
 // A provider on its first-run setup or login screen is torn down at once and never launched again;
@@ -301,7 +303,7 @@
 // A start that died with its strand removed is launched again in a fresh run directory.
 // This repeats up to shuttle.start_retries times.
 // A timed-out start and any failure before the strand registered are never launched again.
-// Runner.AcceptStartupGate dismisses the gate of a strand already live, such as one added by hand.
+// Runner.AcceptStartupGate plays one step of dismissing the gate of a strand already live, such as one added by hand.
 // `TestProviderSeamImportRule` pins that no production file outside this package calls it.
 // A production caller is a new decision.
 //

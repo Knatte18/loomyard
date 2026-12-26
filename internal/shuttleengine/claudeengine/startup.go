@@ -246,16 +246,11 @@ func locateGateLines(capture string) (caretLine, acceptLine int) {
 	return caretLine, acceptLine
 }
 
-// gateSelectSettleMS is the pause after each caret-moving key press.
-// It stops a burst of arrow keys from being coalesced into one escape-sequence read and silently dropped.
-const gateSelectSettleMS = 150
-
-// TrustDismissSequence returns the key choreography that accepts the one-time claude gate shown in capture:
-// Down or Up presses that move the caret onto the accepting option, then Enter.
+// TrustDismissSequence returns the next key that accepts the one-time claude gate shown in capture:
+// Enter when the caret stands on the accepting option, and otherwise the Down or Up that moves it there.
 //
-// The presses start from where the caret is in capture:
-// the provider chooses which option the caret starts on, and that option can be the refusing one.
-// A bare Enter would then confirm the refusing option, and claude would quit.
+// A move never comes with an Enter, since claude can lose the move:
+// the Enter would then confirm the refusing option, and claude would quit.
 //
 // It returns no inputs when capture has no caret line or no accepting option line,
 // or when the two are not adjacent, since a blind Enter presses whatever is selected.
@@ -264,19 +259,13 @@ func (c *Claude) TrustDismissSequence(capture string) []shuttleengine.PaneInput 
 	if caretLine == -1 || !acceptLineIsGateOption(caretLine, acceptLine) {
 		return nil
 	}
-
-	steps := acceptLine - caretLine
-	key := "Down"
-	if steps < 0 {
+	key := "Enter"
+	if acceptLine > caretLine {
+		key = "Down"
+	} else if acceptLine < caretLine {
 		key = "Up"
-		steps = -steps
 	}
-
-	inputs := make([]shuttleengine.PaneInput, 0, steps+1)
-	for i := 0; i < steps; i++ {
-		inputs = append(inputs, shuttleengine.PaneInput{Key: key, SettleMS: gateSelectSettleMS})
-	}
-	return append(inputs, shuttleengine.PaneInput{Key: "Enter"})
+	return []shuttleengine.PaneInput{{Key: key}}
 }
 
 // ComposeSend returns the choreography that submits text as claude's next turn: the text step and the Enter.

@@ -176,10 +176,12 @@ type Engine interface {
 	Startup(capture string) StartupState
 	// InterruptSequence returns the key choreography that interrupts an in-progress turn (e.g. Escape).
 	InterruptSequence() []PaneInput
-	// TrustDismissSequence returns the key choreography that accepts the trust gate rendered in capture.
+	// TrustDismissSequence returns the next step of accepting the trust gate rendered in capture.
 	// It takes the capture because a provider's gate is a selection list:
 	// its caret does not necessarily start on the accepting option.
-	// Confirming whatever is selected turns a dismissal into a refusal that quits the provider outright.
+	// While the caret stands elsewhere, the step only moves it.
+	// The Enter that confirms is returned alone, for a capture that shows the caret on the accepting option:
+	// a pane can lose a move, and an Enter sent with it would confirm the refusal and quit the provider outright.
 	// An implementation that cannot locate the accepting option in capture returns no inputs at all.
 	// It never sends a blind confirmation; the startup window then expires as the died outcome.
 	TrustDismissSequence(capture string) []PaneInput

@@ -57,10 +57,6 @@ const interruptSettle = 2 * time.Second
 // Codex reads a fast burst of characters as a paste and drops an Enter inside it.
 const composeSubmitSettleMS = 1000
 
-// optionMoveSettleMS is the pause after each caret-moving key,
-// so a burst of arrow keys is not read as one escape sequence and dropped.
-const optionMoveSettleMS = 150
-
 // paneMinRows is the fewest rows that draw the composer with the status line under it.
 const paneMinRows = 3
 
@@ -145,23 +141,22 @@ func (c *Codex) Startup(capture string) shuttleengine.StartupState {
 	return shuttleengine.StartupPending
 }
 
-// TrustDismissSequence returns the keys that accept the folder-trust prompt capture shows:
-// Up or Down until the caret sits on "Trust and continue", then Enter.
+// TrustDismissSequence returns the next key that accepts the folder-trust prompt capture shows:
+// Enter when the caret sits on "Trust and continue", and otherwise the Up or Down that moves it there.
+// A move never comes with an Enter, since a lost move would leave the Enter to confirm "Quit".
 // It returns no keys when capture shows no caret, no accepting option, or an option that is not next to the caret.
 func (c *Codex) TrustDismissSequence(capture string) []shuttleengine.PaneInput {
 	caretLine, acceptLine := locateTrustLines(capture)
 	if !trustOptionAdjacent(caretLine, acceptLine) {
 		return nil
 	}
-	steps, key := acceptLine-caretLine, "Down"
-	if steps < 0 {
-		steps, key = -steps, "Up"
+	key := "Enter"
+	if acceptLine > caretLine {
+		key = "Down"
+	} else if acceptLine < caretLine {
+		key = "Up"
 	}
-	inputs := make([]shuttleengine.PaneInput, 0, steps+1)
-	for range steps {
-		inputs = append(inputs, shuttleengine.PaneInput{Key: key, SettleMS: optionMoveSettleMS})
-	}
-	return append(inputs, shuttleengine.PaneInput{Key: "Enter"})
+	return []shuttleengine.PaneInput{{Key: key}}
 }
 
 // InterruptSequence returns one Escape, which interrupts Codex's turn.

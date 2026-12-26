@@ -5,6 +5,8 @@ package claudeengine
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,19 +31,72 @@ func (cannedLaunchEngine) Prepare(string, shuttleengine.Spec, shuttleengine.Conf
 	return shuttleengine.Launch{Cmd: "claude", SessionID: "start-test", PromptLine: "Read the prompt."}, nil
 }
 
-func TestStart_LoneEOLMarkBoxTakesStartupSends(t *testing.T) {
+// gatedPane is a Claude pane that shows its startup gates in turn and then the idle capture.
+// Each gate opens with the caret on its refusing option, and Enter there quits Claude, which sets refused.
+type gatedPane struct {
+	clock *virtualClock
+	// gates holds the captures of the gates not yet accepted, the one on screen first.
+	gates []string
+	idle  string
+	// lostMoves is how many caret moves the pane still loses.
+	lostMoves int
+
+	caretOnAccept bool
+	refused       bool
+	// keys and keyTimes hold each key pressed while a gate was on screen, and when.
+	keys     []string
+	keyTimes []time.Time
+}
+
+// caretToAccept redraws a gate capture with its caret on the accepting option in place of the refusing one.
+var caretToAccept = strings.NewReplacer("❯ No, exit", "  No, exit", "  Yes, I", "❯ Yes, I")
+
+func (p *gatedPane) capture(string) (string, error) {
+	switch {
+	case len(p.gates) == 0:
+		return p.idle, nil
+	case p.caretOnAccept:
+		return caretToAccept.Replace(p.gates[0]), nil
+	default:
+		return p.gates[0], nil
+	}
+}
+
+func (p *gatedPane) sendKey(_, key string) error {
+	if len(p.gates) == 0 {
+		return nil
+	}
+	p.keys = append(p.keys, key)
+	p.keyTimes = append(p.keyTimes, p.clock.Now())
+	switch {
+	case key == "Enter" && p.caretOnAccept:
+		p.gates, p.caretOnAccept = p.gates[1:], false
+	case key == "Enter":
+		p.refused = true
+	case p.lostMoves > 0:
+		p.lostMoves--
+	default:
+		p.caretOnAccept = !p.caretOnAccept
+	}
+	return nil
+}
+
+func TestStart_GatesWithALostMoveThenALoneEOLMarkBoxTakeStartupKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	capture, err := os.ReadFile(filepath.Join("testdata", "pane-idle-eol-mark.txt"))
+	idle, err := os.ReadFile(filepath.Join("testdata", "pane-idle-eol-mark.txt"))
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
 	worktree := t.TempDir()
+	clock := &virtualClock{now: time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)}
+	pane := &gatedPane{clock: clock, gates: []string{realTrustGateCapture, realBypassGateCapture}, idle: string(idle), lostMoves: 1}
 	reed := &shuttlefake.Reed{
-		CapturePaneFn: func(string) (string, error) { return string(capture), nil },
-		// The capture has no escape sequences, so the styled capture is the same text.
-		CapturePaneStyledFn: func(string) (string, error) { return string(capture), nil },
+		CapturePaneFn: pane.capture,
+		// The captures have no escape sequences, so the styled capture is the same text.
+		CapturePaneStyledFn: pane.capture,
+		SendKeyFn:           pane.sendKey,
 	}
 	reed.AddStrandFn = func(spec reedengine.AddSpec) (reedengine.Strand, error) {
 		strand := reedengine.Strand{GUID: "start-test-guid", Name: spec.Role, SessionID: spec.SessionID}
@@ -50,9 +105,9 @@ func TestStart_LoneEOLMarkBoxTakesStartupSends(t *testing.T) {
 	}
 
 	claude := New()
-	cfg := shuttleengine.Config{PollIntervalMS: 1000, LivenessEveryNPolls: 1, RunTimeoutMin: 60, StartupTimeoutS: 30, BackgroundShellWaitMin: 10}
+	cfg := shuttleengine.Config{PollIntervalMS: 1000, LivenessEveryNPolls: 10, RunTimeoutMin: 60, StartupTimeoutS: 30, BackgroundShellWaitMin: 10}
 	runner := shuttleengine.NewRunner(reed, shuttlefake.EngineSet(cannedLaunchEngine{claude}), worktree, worktree, cfg)
-	runner.SetClock(&virtualClock{now: time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)})
+	runner.SetClock(clock)
 
 	spec := shuttleengine.Spec{
 		Prompt:      "start",
@@ -62,8 +117,19 @@ func TestStart_LoneEOLMarkBoxTakesStartupSends(t *testing.T) {
 		Skills:      []string{"scribe:prose"},
 	}
 	run, err := runner.StartGated(spec, nil)
+	if pane.refused {
+		t.Errorf("Enter was pressed with the caret on the refusing option; keys: %v", pane.keys)
+	}
 	if err != nil || run == nil {
 		t.Fatalf("StartGated = (%v, %v); want a run and a nil error", run, err)
+	}
+
+	if want := []string{"Down", "Down", "Enter", "Down", "Enter"}; !slices.Equal(pane.keys, want) {
+		t.Fatalf("keys pressed at the gates = %v; want %v", pane.keys, want)
+	}
+	// The dismissal gap is 10 s here; the second gate's Enter follows its move at the next poll.
+	if waited := pane.keyTimes[4].Sub(pane.keyTimes[2]); waited != 2*time.Second {
+		t.Errorf("the second gate was accepted %s after the first; want 2s", waited)
 	}
 
 	pasted := make(map[string]bool)

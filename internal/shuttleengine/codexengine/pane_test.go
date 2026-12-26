@@ -117,7 +117,7 @@ func TestTrustDismissSequence(t *testing.T) {
 		want    []shuttleengine.PaneInput
 	}{
 		{"CaretOnAccept", trustCapture, []shuttleengine.PaneInput{{Key: "Enter"}}},
-		{"CaretOnQuit", caretOnQuit, []shuttleengine.PaneInput{{Key: "Up", SettleMS: optionMoveSettleMS}, {Key: "Enter"}}},
+		{"CaretOnQuit", caretOnQuit, []shuttleengine.PaneInput{{Key: "Up"}}},
 		{"NoAcceptOption", strings.Replace(trustCapture, "Trust and continue", "Continue", 1), nil},
 		{"NoCaret", strings.ReplaceAll(trustCapture, "›", " "), nil},
 		{"QuotedOptionFarFromCaret", "  1. Trust and continue, it said\n\n\n\n› Ask Codex to do anything", nil},

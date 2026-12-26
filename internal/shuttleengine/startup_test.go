@@ -537,10 +537,11 @@ func TestStartupCaptureExcerpt(t *testing.T) {
 
 // TestStartup_GateNeverClearsUntilWindowExpires covers a startup gate that never clears:
 // the startup window expires with a not-ready teardown.
-// Each row pins the virtual times of the gate's dismissals, at most one play per dismissal gap.
+// Each row pins the virtual times of the gate's keys:
+// sent confirmations come at most once per dismissal gap, and a failed send leaves the next probe free.
 // It owns the process-global logger capture, so its rows do not run in parallel.
 //
-//testtiming:keep pins a gate that never clears: its dismissals' virtual times, at most one play per dismissal gap, until the window expires
+//testtiming:keep pins a gate that never clears: its key times, confirmations one dismissal gap apart, until the window expires
 func TestStartup_GateNeverClearsUntilWindowExpires(t *testing.T) {
 	tiergate.Require(t, 0)
 	startupGateConfig := Config{StartupTimeoutS: 30, RunTimeoutMin: 5, PollIntervalMS: 1000, LivenessEveryNPolls: 10}
@@ -557,22 +558,13 @@ func TestStartup_GateNeverClearsUntilWindowExpires(t *testing.T) {
 	for i := range everyProbe {
 		everyProbe[i] = time.Duration(i) * time.Second
 	}
-	twice := func(offsets []time.Duration) []time.Duration {
-		var doubled []time.Duration
-		for _, offset := range offsets {
-			doubled = append(doubled, offset, offset)
-		}
-		return doubled
-	}
 	tests := []struct {
 		name     string
 		cfg      Config
 		captures []string
 		engine   func() Engine
 		// sendKeyErr fails every key of the fake reed.
-		sendKeyErr error
-		// failKey fails the calls of that one key.
-		failKey         string
+		sendKeyErr      error
 		wantKeyOffsets  []time.Duration
 		wantDismissLogs int
 	}{
@@ -600,16 +592,6 @@ func TestStartup_GateNeverClearsUntilWindowExpires(t *testing.T) {
 			sendKeyErr:     errors.New("tmux: send-keys failed"),
 			wantKeyOffsets: everyProbe,
 		},
-		{
-			name:     "a play that sends its first key and fails a later one starts the gap",
-			cfg:      startupGateConfig,
-			captures: distinctCaptures(),
-			engine: func() Engine {
-				return &fakeEngine{StartupScript: []StartupState{StartupTrustPrompt}, TrustDismissInputs: []PaneInput{{Key: "Enter"}, {Key: "Down"}}}
-			},
-			failKey:        "Down",
-			wantKeyOffsets: twice(perGap),
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -620,7 +602,7 @@ func TestStartup_GateNeverClearsUntilWindowExpires(t *testing.T) {
 				SendKeyErr:      tt.sendKeyErr,
 			}
 			fc := newFakeClock(time.Now())
-			reed := &keyTimesReed{fakeReed: inner, clock: fc, failKey: tt.failKey}
+			reed := &keyTimesReed{fakeReed: inner, clock: fc}
 			fx := newFixture(t, reed, tt.engine(), withConfig(tt.cfg), withClock(fc))
 			runner, anchorPath := fx.Runner, fx.Anchor
 			start := fc.Now()
@@ -2509,6 +2491,7 @@ func TestStart_PromptSendWaitsOutAPauseLongerThanTheRunTimeout(t *testing.T) {
 
 // TestRunner_AcceptStartupGate covers the seam that accepts a provider's startup gate on a live strand:
 // a gate capture plays the engine's accept sequence with that same capture.
+// A sequence that only moves the caret is played and reported as not accepted.
 // A ready, pending or unlocatable-gate capture sends nothing.
 // A strand with no run record is accepted through its live provider's engine.
 // A damaged run record, a dead strand and a failing capture each return an error with nothing sent.
@@ -2520,19 +2503,22 @@ func TestRunner_AcceptStartupGate(t *testing.T) {
 		name          string
 		startup       StartupState
 		undismissable bool
+		// moves makes the engine answer the gate with a caret move alone.
+		moves bool
 		// recordless leaves the strand with no run record and names a second engine as its provider.
-		recordless bool
-		damaged    bool
-		dead       bool
-		captureErr error
-		wantSent   bool
-		wantErr    bool
+		recordless   bool
+		damaged      bool
+		dead         bool
+		captureErr   error
+		wantAccepted bool
+		wantErr      bool
 	}{
-		{name: "a trust gate is accepted", startup: StartupTrustPrompt, wantSent: true},
+		{name: "a trust gate is accepted", startup: StartupTrustPrompt, wantAccepted: true},
+		{name: "a gate whose caret is off the accepting option gets the move and is not accepted", startup: StartupTrustPrompt, moves: true},
 		{name: "a ready pane sends nothing", startup: StartupReady},
 		{name: "a pending pane sends nothing", startup: StartupPending},
 		{name: "a gate with no locatable accepting option sends nothing", startup: StartupTrustPrompt, undismissable: true},
-		{name: "a strand with no run record is accepted through its provider's engine", startup: StartupTrustPrompt, recordless: true, wantSent: true},
+		{name: "a strand with no run record is accepted through its provider's engine", startup: StartupTrustPrompt, recordless: true, wantAccepted: true},
 		{name: "a run record that cannot be read is an error", startup: StartupTrustPrompt, damaged: true, wantErr: true},
 		{name: "a dead strand is an error", startup: StartupTrustPrompt, dead: true, wantErr: true},
 		{name: "a failing capture is an error", startup: StartupTrustPrompt, captureErr: errors.New("pane gone"), wantErr: true},
@@ -2546,6 +2532,9 @@ func TestRunner_AcceptStartupGate(t *testing.T) {
 			var engine Engine = first
 			if tt.undismissable {
 				first.TrustDismissInputs = []PaneInput{}
+			}
+			if tt.moves {
+				first.TrustDismissInputs = []PaneInput{{Key: "Down"}}
 			}
 			handler := first
 			opts := []fixtureOpt{withStrand("strand-1")}
@@ -2561,17 +2550,21 @@ func TestRunner_AcceptStartupGate(t *testing.T) {
 				}
 			}
 
-			sent, err := fx.Runner.AcceptStartupGate("strand-1")
+			accepted, err := fx.Runner.AcceptStartupGate("strand-1")
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("AcceptStartupGate error = %v; want error %v", err, tt.wantErr)
 			}
-			if sent != tt.wantSent {
-				t.Errorf("AcceptStartupGate sent = %v; want %v", sent, tt.wantSent)
+			if accepted != tt.wantAccepted {
+				t.Errorf("AcceptStartupGate accepted = %v; want %v", accepted, tt.wantAccepted)
 			}
 			var wantKeys []struct{ GUID, Key string }
 			var wantCaptures []string
-			if tt.wantSent {
+			if tt.wantAccepted {
 				wantKeys = append(wantKeys, struct{ GUID, Key string }{"strand-1", "Enter"})
+				wantCaptures = []string{gateCapture}
+			}
+			if tt.moves {
+				wantKeys = append(wantKeys, struct{ GUID, Key string }{"strand-1", "Down"})
 				wantCaptures = []string{gateCapture}
 			}
 			if !reflect.DeepEqual(reed.SendKeyCalls, wantKeys) {

@@ -367,7 +367,7 @@ type Run struct {
 	startupEventsOffset int64
 	// startupHookReason is why the latest startup probe held a ready pane back for want of a session-start line, empty when it held nothing back.
 	startupHookReason string
-	// dismissed reports that this run sent a key to dismiss the startup gate; dismissedAt is when, on the run's clock.
+	// dismissed reports a confirmed startup gate with no caret move since; dismissedAt is when, on the run's clock.
 	dismissed   bool
 	dismissedAt time.Time
 
