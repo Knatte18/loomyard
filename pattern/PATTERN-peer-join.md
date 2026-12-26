@@ -39,6 +39,9 @@ and the others by `TestJoinedMachinesLinkAndNoOtherDoes`:
 - On an accepted connection a proven key the record holds is served, and a blocked key is told of its block.
   Any other caller is told what the answering hello holds and that it is unlearned,
   and nothing but the key made for its name is recorded of it.
+- The keys made for callers this machine has not learned are bounded in number,
+  apart for those a connection proved and those none did, and past a bound the oldest of that kind goes.
+  A key for a machine the record holds or blocks never goes to make room.
 - With a host status older than three minutes no discovery round dials a peer of that status,
   no link ends and every entry stays;
   a peer with an SSH destination and no direct link is still dialled,
@@ -47,8 +50,8 @@ and the others by `TestJoinedMachinesLinkAndNoOtherDoes`:
 Review alone holds these bounds:
 
 - A link and a release push go to whoever proves a linked peer's key.
-- A caller that completes a proof leaves one key file per name it gives, past the peer cap.
-  Behind the port proxy any process that reaches the port can do this, and nothing bounds the number of files.
+- Behind the port proxy any process that reaches the port can push out the key made for a machine not yet learned.
+  A machine that recorded that key then refuses this one, until its operator forgets this machine there.
 - A received release still installs only once it was verified against the trusted key, newer and probed.
 
 ## Finding on the local network

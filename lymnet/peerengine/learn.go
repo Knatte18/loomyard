@@ -56,7 +56,8 @@ type Learned struct {
 }
 
 // LearnPeer takes sighting into the peer record in one update and rewrites the policy in the same step.
-// Whatever the verdict, it unmarks this machine's key that the connection proved.
+// This machine's key for an admitted machine, or for one a block names, is never removed to make room for another.
+// The key for any other refused machine is kept only while few enough such machines have proved theirs since.
 // A blocked machine is refused, whatever else holds.
 // A proven key an entry holds is that peer, which becomes proven, takes a missing node id and takes its new name.
 // A name an entry holds under another key is refused when that entry is proven.
@@ -68,32 +69,35 @@ func LearnPeer(dirs Dirs, sighting Sighting, farmUser bool) (Learned, error) {
 	if err := validateMachineName(sighting.Name); err != nil {
 		return Learned{}, err
 	}
-	record, err := ReadRecord(dirs)
-	if err != nil {
-		return Learned{}, err
-	}
-	if err := unmarkKey(dirs, record.KeyName(sighting.PublicKey, sighting.Name)); err != nil {
-		return Learned{}, err
-	}
-
 	var learned Learned
 	var renamedFrom string
-	err = records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
+	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
 		next := current
 		next.Peers = slices.Clone(next.Peers)
 		var verdict LearnVerdict
 		var index int
+		var err error
 		verdict, index, renamedFrom, err = next.learn(dirs, sighting)
 		if err != nil {
 			return Record{}, err
 		}
 		learned = Learned{Verdict: verdict}
 		if verdict != LearnAdmitted {
+			if err := settleRefusedKey(dirs, current, sighting); err != nil {
+				return Record{}, err
+			}
 			return Record{}, errRecordUnchanged
 		}
 		learned.Name = next.Peers[index].Name
+		if err := unmarkKey(dirs, learned.Name); err != nil {
+			return Record{}, err
+		}
 		if index < len(current.Peers) && samePeerLearned(current.Peers[index], next.Peers[index]) {
 			return Record{}, errRecordUnchanged
+		}
+		// With its mark gone, no other machine's key can push this one out any more.
+		if _, _, err := ensurePeerKey(dirs, learned.Name); err != nil {
+			return Record{}, err
 		}
 		if _, err := writePolicy(dirs, next, farmUser); err != nil {
 			return Record{}, err
@@ -111,6 +115,17 @@ func LearnPeer(dirs Dirs, sighting Sighting, farmUser bool) (Learned, error) {
 	}
 	return learned, errors.Join(removeRenamedPeerKey(dirs, renamedFrom),
 		SyncLinkLine(dirs, renamedFrom), SyncLinkLine(dirs, learned.Name))
+}
+
+// settleRefusedKey settles the mark on this machine's key that the refused machine of sighting proved.
+// The mark goes when an entry or a block of record holds the key's name, and otherwise notes the proof.
+func settleRefusedKey(dirs Dirs, record Record, sighting Sighting) error {
+	name := record.KeyName(sighting.PublicKey, sighting.Name)
+	if slices.ContainsFunc(record.Peers, func(peer Peer) bool { return peer.Name == name }) ||
+		slices.ContainsFunc(record.Blocked, func(blocked BlockedPeer) bool { return blocked.Name == name }) {
+		return unmarkKey(dirs, name)
+	}
+	return markProved(dirs, name)
 }
 
 // KeyName returns the name under which this machine holds its key for a machine that claims publicKey and states name.
@@ -184,12 +199,8 @@ func (r *Record) learn(dirs Dirs, sighting Sighting) (LearnVerdict, int, string,
 	case len(r.Peers) >= peerCap:
 		return LearnFull, 0, "", nil
 	}
-	_, keyFile, err := ensurePeerKey(dirs, sighting.Name)
-	if err != nil {
-		return 0, 0, "", err
-	}
 	added := Peer{
-		Name: sighting.Name, PublicKey: sighting.PublicKey, KeyFile: keyFile, Hubs: []AcceptedHub{},
+		Name: sighting.Name, PublicKey: sighting.PublicKey, KeyFile: peerKeyFileName(sighting.Name), Hubs: []AcceptedHub{},
 		Node: sighting.NodeID, Proven: true,
 	}
 	if relayed {

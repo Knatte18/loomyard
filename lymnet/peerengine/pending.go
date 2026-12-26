@@ -14,24 +14,27 @@ import (
 	"github.com/Knatte18/lymnet/internal/records"
 )
 
-// markedCap is the most keys discovery made that a machine keeps marked.
+// markedCap is the most marked keys a machine keeps of each kind, those a connection proved and those none did.
 const markedCap = 256
 
-// MarkedKey is a key that discovery made for a peer and that no connection has proved.
+// MarkedKey is a key that discovery made for a machine the record has not taken in.
 type MarkedKey struct {
-	// Name is the peer's machine name.
+	// Name is the machine's name.
 	Name string `json:"name"`
 	// Marked is when discovery made the key.
 	Marked time.Time `json:"marked"`
+	// Proved says a connection proved the key, so the other machine may hold it as this machine's.
+	Proved bool `json:"proved,omitempty"`
 }
 
-// Pending is the store of marked keys, in the order they were marked.
+// Pending is the store of marked keys.
+// Those of each kind stand in the order they were made or last proved.
 type Pending struct {
 	Marked []MarkedKey `json:"marked,omitempty"`
 }
 
 // DiscoveryKey returns this machine's public key for peer in authorized-keys form, for a connection discovery makes.
-// It makes the key when there is none and marks it, and past the cap on marks removes the oldest marked key.
+// It makes the key when there is none and marks it, and past the cap on marks removes the oldest marked key not proved.
 // A key that already existed gets no mark.
 func DiscoveryKey(dirs Dirs, peer string, now time.Time) (string, error) {
 	if err := validateMachineName(peer); err != nil {
@@ -78,14 +81,40 @@ func unmarkKey(dirs Dirs, peer string) error {
 	})
 }
 
-// dropMarkedPastCap removes the oldest marked keys until the marks are within their cap.
+// markProved notes on the mark of this machine's key for peer that a connection proved the key just now.
+// Past the cap on such marks it removes the key proved longest ago.
+// A key with no mark gets none.
+func markProved(dirs Dirs, peer string) error {
+	return records.UpdateJSON(dirs.PendingPath(), dirs.pendingLockPath(), func(pending Pending, _ bool) (Pending, error) {
+		at := slices.IndexFunc(pending.Marked, func(mark MarkedKey) bool { return mark.Name == peer })
+		if at < 0 {
+			return pending, nil
+		}
+		mark := pending.Marked[at]
+		mark.Proved = true
+		pending.Marked = append(slices.Delete(pending.Marked, at, at+1), mark)
+		return dropMarkedPastCap(dirs, pending)
+	})
+}
+
+// dropMarkedPastCap removes the oldest marked keys of each kind until the marks of that kind are within their cap.
 func dropMarkedPastCap(dirs Dirs, pending Pending) (Pending, error) {
-	for len(pending.Marked) > markedCap {
-		if err := removePeerKey(dirs, pending.Marked[0].Name); err != nil {
+	excess := map[bool]int{false: -markedCap, true: -markedCap}
+	for _, mark := range pending.Marked {
+		excess[mark.Proved]++
+	}
+	kept := make([]MarkedKey, 0, len(pending.Marked))
+	for _, mark := range pending.Marked {
+		if excess[mark.Proved] <= 0 {
+			kept = append(kept, mark)
+			continue
+		}
+		if err := removePeerKey(dirs, mark.Name); err != nil {
 			return pending, err
 		}
-		pending.Marked = pending.Marked[1:]
+		excess[mark.Proved]--
 	}
+	pending.Marked = kept
 	return pending, nil
 }
 

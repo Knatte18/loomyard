@@ -262,7 +262,7 @@ func TestLearningAPeerFollowsItsProvenKey(t *testing.T) {
 		}
 	})
 
-	t.Run("AKeyProvedToACallerThatIsNotLearnedOutlivesTheCapOnMarks", func(t *testing.T) {
+	t.Run("CallersThatAreNotLearnedLeaveABoundedNumberOfKeysAndPushOutNoPeers", func(t *testing.T) {
 		t.Parallel()
 		dirs := machineDirs(t, 0, false)
 		mark := func(peer string) {
@@ -270,10 +270,14 @@ func TestLearningAPeerFollowsItsProvenKey(t *testing.T) {
 				t.Fatalf("DiscoveryKey(%s) failed: %v", peer, err)
 			}
 		}
-		mark("proved")
-		if _, err := peerengine.LearnPeer(dirs, sighting("proved", keyA, "", false), false); err != nil {
-			t.Fatalf("LearnPeer() failed: %v", err)
+		prove := func(peer, key string, vouched bool) {
+			mark(peer)
+			if _, err := peerengine.LearnPeer(dirs, sighting(peer, key, "", vouched), false); err != nil {
+				t.Fatalf("LearnPeer(%s) failed: %v", peer, err)
+			}
 		}
+		prove("known", keyB, true)
+		prove("proved", keyA, false)
 		mark("unused")
 		for i := range 256 {
 			mark(fmt.Sprintf("filler%d", i))
@@ -287,6 +291,24 @@ func TestLearningAPeerFollowsItsProvenKey(t *testing.T) {
 			if _, err := os.Stat(dirs.KeyPath(peer)); err != nil {
 				t.Errorf("key for peer %s: %v; want it kept", peer, err)
 			}
+		}
+
+		for i := range 256 {
+			prove(fmt.Sprintf("caller%d", i), keyA, false)
+		}
+
+		left, err = filepath.Glob(dirs.KeyPath("proved") + "*")
+		if err != nil || len(left) != 0 {
+			t.Errorf("files of the key proved longest ago = %v, %v; want none", left, err)
+		}
+		for _, peer := range []string{"known", "caller0"} {
+			if _, err := os.Stat(dirs.KeyPath(peer)); err != nil {
+				t.Errorf("key for peer %s: %v; want it kept", peer, err)
+			}
+		}
+		// The known peer's key, 256 proved ones, and the fillers left once the last caller's key counted as proved.
+		if keys, err := filepath.Glob(dirs.KeyPath("*") + ".pub"); err != nil || len(keys) != 1+256+255 {
+			t.Errorf("keys kept = %d, %v; want 512", len(keys), err)
 		}
 	})
 

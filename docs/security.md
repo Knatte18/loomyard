@@ -102,8 +102,9 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
 
 ## Open risks
 
-The operator refused these on 2026-12-26 and wants them closed;
-of the risk from a Windows port proxy, the refused part is the key files without limit.
+The operator refused these on 2026-12-26 and wants them closed.
+Of the risk from a Windows port proxy, the refused part was key files without limit;
+their number is bounded now, and the item says what is left.
 
 - **Unmarked text.**
   Web pages, dependencies and command output reach an agent with no mark.
@@ -134,5 +135,8 @@ of the risk from a Windows port proxy, the refused part is the key files without
   ([PATTERN-fabric-boundary](../pattern/PATTERN-fabric-boundary.md)).
 - **Peers behind a Windows port proxy.**
   In WSL without its own Tailscale, lym cannot tell who connects.
-  An unknown caller gets no link, but learns what the greeting holds and can leave key files without limit
+  An unknown caller gets no link, but learns what the greeting holds:
+  the machine's name, its key for the name the caller gave and the release key it trusts.
+  Many such callers can push out the key made for a machine not yet learned, which may then have to be linked anew,
+  but never a known peer's
   ([The WSL bound](../pattern/PATTERN-peer-join.md#the-wsl-bound)).

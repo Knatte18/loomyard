@@ -97,8 +97,10 @@
 // RecordPeerWord records it, each named hub with its OS packages.
 // It grants no role of this machine, which the join alone does.
 //
-// A key that DiscoveryKey made is marked until a connection proves it.
-// Past 256 marks the oldest marked key is removed.
+// A key that DiscoveryKey made is marked until the record takes its machine in, or a block names that machine.
+// A mark says whether a connection has proved the key.
+// Past 256 marks of either kind the oldest marked key of that kind is removed.
+// So callers this machine never learns leave a bounded number of keys and push out no peer's.
 // The marks lie in a store beside the record, under a lock of its own.
 //
 // The policy file is what a serving process reads to decide which peer it takes work from.
