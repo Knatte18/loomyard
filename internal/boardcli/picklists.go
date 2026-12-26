@@ -27,7 +27,8 @@ func pickListCommands(config *boardengine.Config, profiles func() (runprofile.Pr
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Print the type labels and the other labels configured in board.yaml, each list in file order
 with its descriptions. An empty list prints as []. Takes no payload.
-Every board also has the types user, for a step only the operator can take, and sketch and dossier, which only lym writes.
+Every board also has the types user, for a step only the operator can take, chore, which every note with recur takes,
+and sketch and dossier, which only lym writes.
 Add a label with "lym config board --set labels.<name>=<description>", or edit both maps with "lym config board".
 
 Output:

@@ -156,6 +156,23 @@ type Task struct {
 	// RecurFiled is the key of the last period a task was filed for from the recurring note, empty before the first.
 	// Only the write that files that task stamps it, and a payload naming it is refused as an unknown field.
 	RecurFiled string `json:"recur_filed,omitempty"`
+	// RecurFiledAt is when the last task was filed from the recurring note, in whole UTC seconds.
+	// It is zero before the first, and for a note whose last task a build that stored no time filed.
+	// Only the write that files that task stamps it, and a payload naming it is refused as an unknown field.
+	RecurFiledAt time.Time `json:"recur_filed_at,omitzero"`
+	// RecurAt is the day and clock time within Recur's period the task is filed at, empty for the period's first check.
+	// It reads `06:00` for a daily note, `Monday 06:00` for a weekly one and `15 06:00` for a monthly one.
+	RecurAt string `json:"recur_at,omitempty"`
+	// RecurSet is when Recur or RecurAt was last changed, in whole UTC seconds, zero for a note with no RecurAt.
+	// Only the write critical section stamps it, and a payload naming it is refused as an unknown field.
+	RecurSet time.Time `json:"recur_set,omitzero"`
+	// RecurType is the type label the tasks a chore files carry, empty for an entry that is no chore.
+	// The board takes it from the type label a write gives the note beside its recur,
+	// and a payload naming it is refused as an unknown field.
+	RecurType string `json:"recur_type,omitempty"`
+	// Chore is the slug of the chore that filed the task, empty for any other entry.
+	// Only the write that files the task stamps it, and a payload naming it is refused as an unknown field.
+	Chore string `json:"chore,omitempty"`
 	// FiledBy is the slug in the session name of the agent, of a run of the board's hub, that added the note.
 	// It is empty for a note any other session added.
 	// Only the write that adds the note stamps it, and no write changes it.
@@ -455,7 +472,9 @@ func CheckAccount(value string) error {
 // and the dates are stored in whole UTC seconds.
 // A park's reason, a note's triage skip reason and a motif reason are stored trimmed.
 // Touches are stored cleaned, each once, and a malformed path is refused.
-// An entry that is not a note holds no triage skip, and one that does not recur holds no recur_filed.
+// An entry that is not a note holds no triage skip.
+// One that does not recur holds no filing time and no record of a filing.
+// A filing time that reads is stored in one form.
 // The owner, beam color and root-driven mark are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
@@ -493,7 +512,11 @@ func normalizeTask(t *Task) error {
 		t.TriageSkip = ""
 	}
 	if t.Recur == "" {
-		t.RecurFiled = ""
+		t.RecurFiled, t.RecurFiledAt = "", time.Time{}
+		t.RecurAt, t.RecurSet = "", time.Time{}
+	}
+	if at, reads := parseRecurAt(t.Recur, t.RecurAt); reads {
+		t.RecurAt = at.text(t.Recur)
 	}
 	if t.Kind != KindProject || !t.Beam {
 		t.OwnerMachine = ""

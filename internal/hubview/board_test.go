@@ -22,7 +22,8 @@ import (
 // boardTestHub returns a hub over a real board in a temp hub directory.
 // The board holds an open project with a nested one, a held project and a done one.
 // It also holds a running task and a task with a design file and a decision record.
-// The rest are a draft, a parked task, a done task, a note, a released action that a task waits on and a done action.
+// The rest are a draft, a parked task, a done task, a note, a released action that a task waits on and a done action,
+// and a recurring note stored under another type label than chore.
 func boardTestHub(t *testing.T) Hub {
 	t.Helper()
 	hubPath := boardkit.HubWithBoardConfig(t)
@@ -44,6 +45,7 @@ func boardTestHub(t *testing.T) Hub {
 		`{"id":13,"handle":"A1","slug":"ship","title":"Ship it","kind":"action","labels":[],"script":"deploy","depends_on":["ready1"]}`,
 		`{"id":14,"handle":"A2","slug":"shipped","title":"Shipped","kind":"action","labels":[],"script":"deploy","status":"done",`+
 			`"action_commit":"1a2b3c4d5e6f","action_settled":"2029-12-30T10:20:00Z"}`,
+		`{"id":15,"handle":"B2","slug":"upkeep","title":"Upkeep","kind":"note","labels":["bug"],"recur":"weekly","recur_filed":"2026w51"}`,
 	)
 	files := map[string]string{
 		"design-ready1.md":   "# Ready body\n\n<script>alert(1)</script>\n",
@@ -123,6 +125,8 @@ func TestBoardPanel(t *testing.T) {
 			"<tr><th>Handle</th><th>Task</th><th>Labels</th><th>Slug</th><th>Recipe</th><th>At</th><th>Owner</th><th>Account</th><th>Age</th><th>Revised</th></tr>",
 			"<tr><th>Handle</th><th>Task</th><th>Labels</th><th>Slug</th><th>Recipe</th><th>After</th><th>Queue</th><th>Age</th><th>Revised</th></tr>",
 			"<tr><th>Handle</th><th>Priority</th><th>Note</th><th>Labels</th><th>Slug</th><th>After</th><th>Age</th><th>Revised</th></tr>",
+			"<tr><th>Handle</th><th>Priority</th><th>Note</th><th>Files</th><th>Labels</th><th>Slug</th><th>After</th><th>Age</th><th>Revised</th></tr>",
+			"<td>weekly, last 2026w51, next ",
 			"<tr><th>Handle</th><th>Entry</th><th>Slug</th><th>Age</th><th>Revised</th></tr>",
 			"<tr><th>Handle</th><th>Action</th><th>Slug</th><th>Script</th><th>After</th><th>Waited on by</th><th>Status</th><th>Age</th><th>Revised</th></tr>",
 		)

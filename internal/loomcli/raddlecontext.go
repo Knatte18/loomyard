@@ -29,7 +29,8 @@ import (
 // An open task other than the run's own carries the paths its work changes:
 // the files its run in flight changed since it forked, and the packages its part lists in a stored proposal.
 // A run whose changes cannot be read, such as one on another machine, adds no paths and is logged.
-// TypeLabels holds the board config's type labels, and LabelVocabulary its module labels.
+// TypeLabels holds the board config's type labels but the chore type, which no part takes.
+// LabelVocabulary holds its module labels.
 // Profiles names the profiles that hold a block for each recipe a part may name.
 // SketchProfile is the light profile every part takes.
 // BoundaryProfile is the solid one an arras part crossing a trust or process boundary takes instead.
@@ -73,7 +74,7 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 		Sketch:          sketch,
 		Entry:           sketch,
 		Store:           store.Slugs(),
-		TypeLabels:      vocabulary.Types,
+		TypeLabels:      slices.DeleteFunc(slices.Clone(vocabulary.Types), func(label string) bool { return label == boardengine.ChoreType }),
 		LabelVocabulary: vocabulary.Labels,
 		Profiles:        map[string][]string{},
 		SketchProfile:   runprofile.LightProfile,

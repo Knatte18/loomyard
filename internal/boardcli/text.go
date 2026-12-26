@@ -19,6 +19,9 @@ const columnGap = "  "
 // sketchesHeading is the line the listing puts over its Sketches.
 const sketchesHeading = "sketches:"
 
+// choresHeading is the line the listing puts over its chores.
+const choresHeading = "chores:"
+
 // RenderCompact renders the entries as a compact listing, one line per entry, in the order given.
 // Each line holds the handle, kind, priority, age, time since last revision, slug and title;
 // the labels follow, joined by commas.
@@ -35,7 +38,9 @@ const sketchesHeading = "sketches:"
 // An entry under its own park then ends with "parked:" and the park's reason.
 // An entry under its project's park ends with "parked by" and the project's slug instead.
 // An action's line ends with "script" and the name of its script.
-// The Sketches follow every other entry, in the order given, under a sketches: line.
+// The line of a task a chore filed ends with "from chore" and the chore's slug, and a chore's with when it files.
+// The Sketches follow the other entries, in the order given, under a sketches: line.
+// The chores come last, in the order given, under a chores: line.
 // The priority column holds high or low and is blank for a normal entry.
 // The ages are as of now, blank for an unknown date.
 // Empty input renders as the empty string.
@@ -58,7 +63,7 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		queueWidth = max(queueWidth, len(queueText(t)))
 	}
 
-	var sb, sketches strings.Builder
+	var sb, sketches, chores strings.Builder
 	for _, t := range tasks {
 		line := ""
 		if handleWidth > 0 {
@@ -111,15 +116,21 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		if t.GoalNeed != "" {
 			line += columnGap + "goal: " + t.GoalNeed
 		}
-		if t.Recur != "" {
-			line += columnGap + "recurs " + t.Recur
+		if t.RecurText != "" {
+			line += columnGap + t.RecurText
+		}
+		if t.Chore != "" {
+			line += columnGap + "from chore " + t.Chore
 		}
 		if t.Script != "" {
 			line += columnGap + "script " + t.Script
 		}
 		target := &sb
-		if boardengine.IsSketch(t.Kind, t.Labels) {
+		switch {
+		case boardengine.IsSketch(t.Kind, t.Labels):
 			target = &sketches
+		case boardengine.IsChore(t.Kind, t.Labels):
+			target = &chores
 		}
 		target.WriteString(strings.TrimRight(line, " "))
 		target.WriteByte('\n')
@@ -127,6 +138,10 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 	if sketches.Len() > 0 {
 		sb.WriteString(sketchesHeading + "\n")
 		sb.WriteString(sketches.String())
+	}
+	if chores.Len() > 0 {
+		sb.WriteString(choresHeading + "\n")
+		sb.WriteString(chores.String())
 	}
 	return sb.String()
 }

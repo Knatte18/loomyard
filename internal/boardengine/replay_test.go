@@ -342,7 +342,58 @@ func TestFabricReplay(t *testing.T) {
 	looserGoal := strings.Replace(replayGoal, "60 frames", "30 frames", 1)
 	unapproved := []Task{replayEntry("a", asProject, withGoal(replayGoal))}
 	approved := []Task{replayEntry("a", asProject, withGoal(replayGoal), asApproved)}
+	weekly := func(task *Task) { task.Recur = RecurWeekly }
+	monthly := func(task *Task) { task.Recur = RecurMonthly }
+	filesBugs := func(task *Task) { task.RecurType = "bug" }
+	bugChore := []Task{replayEntry("a", asNote, weekly, withLabels(ChoreType), filesBugs)}
 	rows := []replayRow{
+		{
+			name:        "AClearedRecurReplayedOntoNewLabelsLeavesTheNoteItsFormerType",
+			extraLabel:  true,
+			base:        bugChore,
+			origin:      []Task{replayEntry("a", asNote, weekly, withLabels(ChoreType, "area"), filesBugs)},
+			parent:      bugChore,
+			commit:      []Task{replayEntry("a", asNote)},
+			wantLost:    []fabriclayout.ReplayFinding{{Entry: "a", Field: "labels", Reason: "origin changed the field too", Local: `["bug"]`}},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if a := got["a"]; a.Recur != "" || !slices.Equal(a.Labels, []string{"bug", "area"}) || a.RecurType != "" {
+					t.Errorf("entry a = %+v; want a bug note under origin's area with no recur", a)
+				}
+			},
+		},
+		{
+			name:       "AClearedRecurReplayedOntoANewPeriodKeepsTheChoresFormerType",
+			extraLabel: true,
+			base:       bugChore,
+			origin:     []Task{replayEntry("a", asNote, monthly, withLabels(ChoreType, "area"), filesBugs)},
+			parent:     bugChore,
+			commit:     []Task{replayEntry("a", asNote)},
+			wantLost: []fabriclayout.ReplayFinding{
+				{Entry: "a", Field: "labels", Reason: "origin changed the field too", Local: `["bug"]`},
+				{Entry: "a", Field: "recur", Reason: "origin changed the field too", Local: `""`},
+			},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if a := got["a"]; a.Recur != RecurMonthly || !slices.Equal(a.Labels, []string{ChoreType, "area"}) || a.RecurType != "bug" {
+					t.Errorf("entry a = %+v; want origin's monthly chore, still filing bug tasks", a)
+				}
+			},
+		},
+		{
+			name:   "AChoreReplayedOntoARecurringNoteStoredUnderItsOldTypeMerges",
+			base:   []Task{replayEntry("a", asNote, weekly)},
+			origin: []Task{replayEntry("a", asNote, weekly, withBody("origin"))},
+			parent: []Task{replayEntry("a", asNote, weekly)},
+			commit: []Task{replayEntry("a", asNote, weekly, withTitle("A2"), withLabels(ChoreType),
+				func(task *Task) { task.RecurType = "bug" })},
+			wantEntries: map[string]string{"a": "A2"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if a := got["a"]; a.Body != "origin" || !slices.Equal(a.Labels, []string{ChoreType}) || a.RecurType != "bug" {
+					t.Errorf("entry a = %+v; want origin's body on a chore that files bug tasks", a)
+				}
+			},
+		},
 		{
 			name:        "AnApprovalReplayedOntoAChangedCheckIsRefused",
 			base:        unapproved,

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -482,14 +483,29 @@ func stepListAndFindText(t *testing.T, f *cliFixture) {
 // stepListShowsASketch pins that the hub's board takes a note of the built-in sketch type,
 // whatever its board.yaml lists,
 // and that list --text lists it with handle S1.
+// It pins too that a note given recur is listed as a chore, last and with when it files, and that get returns both times.
 func stepListShowsASketch(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"sketched","title":"Sketched thing","kind":"note","labels":["sketch"]}`)
+	mustUpsert(t, `{"slug":"upkeep","title":"Upkeep","kind":"note","labels":["bug"],"recur":"weekly","recur_at":"monday 6:00"}`)
 
 	exitCode, stdout := runCLI(t, "list", "--text")
 	if exitCode != 0 {
 		t.Fatalf("list --text: exit %d, stdout %q", exitCode, stdout)
 	}
-	for _, line := range strings.Split(stdout, "\n") {
+	const wantText = "weekly on Monday 06:00, never filed, next "
+	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
+	if last := lines[len(lines)-1]; lines[len(lines)-2] != "chores:" || !strings.HasPrefix(last, "C1 ") || !strings.Contains(last, wantText) {
+		t.Errorf("list --text = %q; want it to end with a chores: line and a C1 row holding %q", stdout, wantText)
+	}
+	got := runJSON(t, 0, "get", "upkeep")
+	next, _ := got["recur_next"].(string)
+	if at, err := time.Parse(time.RFC3339, next); err != nil || at.Weekday() != time.Monday || at.Hour() != 6 {
+		t.Errorf("get: recur_next = %q; want a Monday at 06:00 in RFC 3339", next)
+	}
+	if task, _ := got["task"].(map[string]any); task["recur_at"] != "Monday 06:00" {
+		t.Errorf("get: recur_at = %v; want Monday 06:00", task["recur_at"])
+	}
+	for _, line := range lines {
 		if strings.HasPrefix(line, "S1 ") && strings.Contains(line, "sketched") {
 			return
 		}
@@ -1237,27 +1253,22 @@ func sketchPair(t *testing.T, result map[string]any) [2]string {
 	return pairs[0]
 }
 
-// dossierPair returns the last but one type label the labels verb printed.
-// It fails t unless that label is the built-in dossier type with a description.
-func dossierPair(t *testing.T, result map[string]any) [2]string {
+// withClosingTypes returns listed followed by the last three type labels the labels verb printed.
+// It fails t unless those are the built-in dossier, user and chore types, each with a description.
+func withClosingTypes(t *testing.T, result map[string]any, listed ...[2]string) [][2]string {
 	t.Helper()
 	pairs := labelPairs(t, result, "types")
-	at := len(pairs) - 2
-	if at < 0 || pairs[at][0] != "dossier" || pairs[at][1] == "" {
-		t.Fatalf("types = %v; want the described dossier type label last but one", pairs)
+	builtIn := []string{"dossier", "user", "chore"}
+	if len(pairs) < len(builtIn) {
+		t.Fatalf("types = %v; want them to end with %v", pairs, builtIn)
 	}
-	return pairs[at]
-}
-
-// userPair returns the last type label the labels verb printed.
-// It fails t unless that label is the built-in user type with a description, which follows a board's listed types.
-func userPair(t *testing.T, result map[string]any) [2]string {
-	t.Helper()
-	pairs := labelPairs(t, result, "types")
-	if len(pairs) == 0 || pairs[len(pairs)-1][0] != "user" || pairs[len(pairs)-1][1] == "" {
-		t.Fatalf("types = %v; want the described user type label last", pairs)
+	closing := pairs[len(pairs)-len(builtIn):]
+	for i, name := range builtIn {
+		if closing[i][0] != name || closing[i][1] == "" {
+			t.Fatalf("types = %v; want them to end with %v, each described", pairs, builtIn)
+		}
 	}
-	return pairs[len(pairs)-1]
+	return append(listed, closing...)
 }
 
 // stepLabelsMapShapedPrintsFileOrderWithDescriptions pins that labels prints map-shaped types and labels
@@ -1268,7 +1279,7 @@ func stepLabelsMapShapedPrintsFileOrderWithDescriptions(t *testing.T, f *cliFixt
 	seedHubBoardConfig(t, filepath.Dir(cwd), content)
 
 	result := runJSON(t, 0, "labels")
-	wantTypes := [][2]string{sketchPair(t, result), {"enhancement", "A new capability"}, {"bug", "Something broken"}, dossierPair(t, result), userPair(t, result)}
+	wantTypes := withClosingTypes(t, result, sketchPair(t, result), [2]string{"enhancement", "A new capability"}, [2]string{"bug", "Something broken"})
 	wantLabels := [][2]string{{"quarry", "The code index"}, {"board", "The task board"}}
 	if got := labelPairs(t, result, "types"); !slices.Equal(got, wantTypes) {
 		t.Fatalf("types = %v, want %v", got, wantTypes)
@@ -1286,7 +1297,7 @@ func stepLabelsListShapedPrintsNamesWithEmptyDescriptions(t *testing.T, f *cliFi
 	seedHubBoardConfig(t, filepath.Dir(cwd), content)
 
 	result := runJSON(t, 0, "labels")
-	wantTypes := [][2]string{sketchPair(t, result), {"bug", ""}, {"enhancement", ""}, dossierPair(t, result), userPair(t, result)}
+	wantTypes := withClosingTypes(t, result, sketchPair(t, result), [2]string{"bug", ""}, [2]string{"enhancement", ""})
 	wantLabels := [][2]string{{"quarry", ""}}
 	if got := labelPairs(t, result, "types"); !slices.Equal(got, wantTypes) {
 		t.Fatalf("types = %v, want %v", got, wantTypes)

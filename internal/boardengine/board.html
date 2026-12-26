@@ -440,6 +440,12 @@ input[type="search"] {
     if (entry.script) {
       headParts.push(h('span', { class: 'chip', title: 'script', text: 'script ' + entry.script }));
     }
+    if (entry.recurrence) {
+      headParts.push(h('span', { class: 'account', title: 'files', text: entry.recurrence }));
+    }
+    if (entry.chore) {
+      headParts.push(h('span', { class: 'chip', title: 'chore', text: 'from chore ' + entry.chore }));
+    }
     if (entry.settled) {
       headParts.push(h('span', { class: 'account', title: 'last run', text: entry.settled }));
     }

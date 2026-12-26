@@ -131,6 +131,10 @@ type ViewEntry struct {
 	// Settled is how the last run of an action's script ended, in plain text: its commit, its time and its failure.
 	// It is empty for an action no run has settled since its last release, and for every other entry.
 	Settled string `json:"settled"`
+	// Recurrence is the text of a chore's Recurrence, empty for every other entry.
+	Recurrence string `json:"recurrence"`
+	// Chore is the slug of the chore that filed the task, empty for every other entry.
+	Chore string `json:"chore"`
 }
 
 // EntryRevision returns the revision of t: the lowercase hex SHA-256 of its JSON encoding.
@@ -269,6 +273,8 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 		Script:     twl.Script,
 		WaitedOnBy: []string{},
 		Settled:    actionSettledText(twl.Task),
+		Recurrence: recurrenceOf(twl.Task, b.parks, b.goals, b.now).Text,
+		Chore:      twl.Chore,
 	}
 	if entry.Section == runningHeading && twl.Status != nil {
 		entry.At = atText(twl.Task)

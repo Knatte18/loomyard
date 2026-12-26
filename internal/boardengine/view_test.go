@@ -25,7 +25,7 @@ var viewOutputs = boardengine.Outputs{
 	Readme:        "README.md",
 	DesignPrefix:  "design-",
 	DefaultRecipe: "darn",
-	Types:         []string{"bug", "enhancement"},
+	Types:         []string{"bug", boardengine.ChoreType, "enhancement"},
 	Labels:        []string{"area", "docs"},
 }
 
@@ -62,7 +62,9 @@ func viewFixture() []boardengine.Task {
 		{ID: 17, Handle: "T11", Slug: "glanded", Title: "Gamma landed", Kind: task, Labels: []string{"bug"}, Project: "gamma", Status: stringPtr(boardengine.StatusDone)},
 		{ID: 18, Handle: "P5", Slug: "epsilon", Title: "Epsilon", Kind: project, Labels: []string{"bug"}, Project: "gamma", Status: stringPtr(boardengine.StatusDone)},
 		{ID: 19, Handle: "P6", Slug: "hold", Title: "Hold", Kind: project, Labels: []string{"bug"}, Parked: "waits on review", Created: renderTime.AddDate(0, 0, -3)},
-		{ID: 20, Handle: "T12", Slug: "held", Title: "Held", Kind: task, Labels: []string{"bug"}, Project: "hold"},
+		{ID: 20, Handle: "T12", Slug: "held", Title: "Held", Kind: task, Labels: []string{"bug"}, Project: "hold", Chore: "upkeep"},
+		{ID: 21, Handle: "C1", Slug: "upkeep", Title: "Upkeep", Kind: note, Labels: []string{boardengine.ChoreType}, Recur: boardengine.RecurWeekly,
+			RecurFiled: "2026w42", RecurFiledAt: renderTime},
 	}
 }
 
@@ -128,6 +130,7 @@ func TestRenderBoardData(t *testing.T) {
 			"T12": {project: "P6", section: "Ready"},
 			"B1":  {project: "P0", section: "Bugs"},
 			"E1":  {project: "P0", section: "Enhancements"},
+			"C1":  {project: "P0", section: "Chores"},
 		}
 		if len(view.Entries) != len(want) {
 			t.Errorf("entries = %d; want every task and note, %d", len(view.Entries), len(want))
@@ -200,7 +203,7 @@ func TestRenderBoardData(t *testing.T) {
 		if !reflect.DeepEqual(view.Types, viewOutputs.Types) || !reflect.DeepEqual(view.Areas, viewOutputs.Labels) {
 			t.Errorf("types, areas = %v, %v; want %v, %v", view.Types, view.Areas, viewOutputs.Types, viewOutputs.Labels)
 		}
-		want := []string{"Running", "Ready", "Layer A", "Layer B", "Independent", "Draft", "Bugs", "Enhancements", "Done"}
+		want := []string{"Running", "Ready", "Layer A", "Layer B", "Independent", "Draft", "Bugs", "Enhancements", "Chores", "Done"}
 		if !slices.Equal(view.Sections, want) {
 			t.Errorf("sections = %v; want %v", view.Sections, want)
 		}
@@ -226,6 +229,13 @@ func TestRenderBoardData(t *testing.T) {
 		}
 		if bug := entries["bugnote"]; !slices.Equal(bug.Types, []string{"bug"}) || !slices.Equal(bug.Areas, []string{"area"}) {
 			t.Errorf("bugnote types, areas = %v, %v; want [bug], [area]", bug.Types, bug.Areas)
+		}
+		const wantRecurrence = "weekly, last 2026-10-12, next 2026-10-19"
+		if got := entries["upkeep"].Recurrence; got != wantRecurrence || !strings.Contains(files["README.md"], wantRecurrence) {
+			t.Errorf("upkeep recurrence = %q; want %q there and in README.md", got, wantRecurrence)
+		}
+		if got := entries["held"].Chore; got != "upkeep" || !strings.Contains(files["project-hold.md"], "chore: upkeep") {
+			t.Errorf("held chore = %q; want upkeep there and in project-hold.md", got)
 		}
 		type storedValues struct {
 			priority, profile, at, parked, parkedBy, parentBeam string

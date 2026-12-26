@@ -132,7 +132,7 @@ type BoardContext struct {
 	Entries      []BoardEntry
 	// Store holds the slugs the raddle store keeps, each as a Sketch slug or a filed slug.
 	Store []string
-	// TypeLabels are the board's type labels.
+	// TypeLabels are the board's type labels a part may take.
 	TypeLabels []string
 	// LabelVocabulary holds the board's module labels, the configured labels that are not type labels.
 	LabelVocabulary []string

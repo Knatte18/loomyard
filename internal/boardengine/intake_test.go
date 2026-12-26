@@ -81,10 +81,10 @@ func TestImportIssueNewEntry(t *testing.T) {
 	}{
 		{
 			name:        "issue labels filtered to the vocabulary",
-			req:         boardengine.ImportRequest{Issue: testIssue(7, "bug", "undecided", "stray"), Slug: "from-inbox"},
+			req:         boardengine.ImportRequest{Issue: testIssue(7, "bug", "undecided", "chore", "stray"), Slug: "from-inbox"},
 			wantTitle:   "Issue title",
 			wantLabels:  []string{"bug", "undecided"},
-			wantDropped: []string{"stray"},
+			wantDropped: []string{"chore", "stray"},
 			wantBody:    plainBody,
 		},
 		{
@@ -141,7 +141,7 @@ func TestImportIssueNewEntry(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, _ := newTestBoard(t)
+			b, _ := newTestBoard(t, withChoreTypes)
 			res, err := b.ImportIssue(tt.req)
 			if err != nil {
 				t.Fatalf("ImportIssue: %v", err)
@@ -168,16 +168,16 @@ func TestImportIssueNewEntry(t *testing.T) {
 
 func TestImportIssueFold(t *testing.T) {
 	tiergate.Require(t, 0)
-	b, _ := newTestBoard(t)
+	b, _ := newTestBoard(t, withChoreTypes)
 	mustUpsert(t, b, map[string]any{"slug": "work", "kind": "task", "labels": bugLabels, "body": "Existing."})
 	mustUpsert(t, b, map[string]any{"slug": "old", "kind": "task", "labels": bugLabels, "status": "done"})
 	mustUpsert(t, b, map[string]any{"slug": "idea", "labels": bugLabels})
 
-	res, err := b.ImportIssue(boardengine.ImportRequest{Issue: testIssue(3, "enhancement", "undecided", "stray", "bug"), Into: "work"})
+	res, err := b.ImportIssue(boardengine.ImportRequest{Issue: testIssue(3, "enhancement", "undecided", "stray", "chore", "bug"), Into: "work"})
 	if err != nil {
 		t.Fatalf("fold into task: %v", err)
 	}
-	if !slices.Equal(res.Entry.Labels, []string{"bug", "enhancement", "undecided"}) || !slices.Equal(res.Dropped, []string{"stray"}) || !slices.Equal(res.Entry.Issues, []int{3}) {
+	if !slices.Equal(res.Entry.Labels, []string{"bug", "enhancement", "undecided"}) || !slices.Equal(res.Dropped, []string{"stray", "chore"}) || !slices.Equal(res.Entry.Issues, []int{3}) {
 		t.Errorf("task fold = %+v", res)
 	}
 	wantBody := "Existing.\n\n## From issue #3\n\nImported from [issue #3](https://example.test/issues/1).\n\nIssue body."

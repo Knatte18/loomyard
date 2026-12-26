@@ -22,6 +22,12 @@
   Close the note done on the operator's word that the step is taken, or once the step shows done,
   such as an approval that now passes.
   `lym board list --text --label user` lists what the operator can do now.
+- A note of type `chore` files a released task each period: `recur` is `daily`, `weekly` or `monthly`.
+  Give the note the type label its tasks are to carry and set `recur`; the board makes it a chore by itself.
+  `recur_at` sets the local time it files at: `06:00` for daily, `Monday 06:00` for weekly, `15 06:00` for monthly.
+  With no `recur_at` it files at the first check of each period, read in UTC.
+  Only the operator or an orch sets either, and triage and sweeps leave a chore alone.
+  End a chore by closing it done, or by clearing `recur`, which makes it a note of its former type again.
 - Never file a note whose work is to record a case from a live session or to replace a rebuilt stand-in with a recording.
   A rebuilt stand-in stays, marked as rebuilt with its source, until its kind's contract test records it again.
 - A body holds only the current design, and must work without the hub's config.

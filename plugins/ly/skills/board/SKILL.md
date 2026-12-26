@@ -38,6 +38,8 @@ and `get`, `promote` and `remove` also take either one bare as the whole argumen
 
 Every entry carries `labels`: a note exactly one type label, a task or project one or more, and any other labels.
 Run `lym board labels` before you choose them.
+A note given `recur` becomes a `chore`, such as `C1`, which files a released task each day, week or month;
+`lym board policy notes` prints how to set one.
 
 An entry with a status such as `running · Plan-Write` is held by a run and takes no scope edit.
 

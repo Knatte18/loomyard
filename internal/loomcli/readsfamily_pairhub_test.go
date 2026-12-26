@@ -163,6 +163,9 @@ func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 			t.Errorf("TypeLabels = %v; want it to hold %q", got.TypeLabels, label)
 		}
 	}
+	if slices.Contains(got.TypeLabels, boardengine.ChoreType) {
+		t.Errorf("TypeLabels = %v; want no chore type, which no part takes", got.TypeLabels)
+	}
 	if want := []string{"mod-a"}; !slices.Equal(got.LabelVocabulary, want) {
 		t.Errorf("LabelVocabulary = %v; want %v, the board config's module labels", got.LabelVocabulary, want)
 	}

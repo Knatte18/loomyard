@@ -213,7 +213,7 @@ func ConfigSpec() configengine.Spec {
 // LoadConfig returns the configuration of the board module named module, from the hub-wide layer stack under dirs.
 // An absent `_lym/` under the hub's board dir is refused, as is an absent board.yaml under a present one.
 // Unless board.yaml lists them, the built-in sketch type label leads the types,
-// and the built-in dossier and user ones end them, in that order.
+// and the built-in dossier, user and chore ones end them, in that order.
 // A type label must begin with a letter, its notes' handle letter,
 // which no other type label, tasks, projects or actions may take.
 // A design_prefix that would let a design file take a decision record's name is refused.
@@ -259,6 +259,7 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	}
 	cfg.Types = withBuiltInType(withSketchType(cfg.Types), Label{Name: DossierType, Description: dossierTypeDescription})
 	cfg.Types = withBuiltInType(cfg.Types, Label{Name: UserType, Description: userTypeDescription})
+	cfg.Types = withBuiltInType(cfg.Types, Label{Name: ChoreType, Description: choreTypeDescription})
 	if err := validateTypeLetters(cfg.Types); err != nil {
 		return Config{}, err
 	}

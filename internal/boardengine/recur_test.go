@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -19,6 +20,12 @@ func recurringNote(slug, period string) map[string]any {
 		"recipe": "darn", "profile": "driver", "recur": period,
 	}
 }
+
+// choreTypes is testTypes with the built-in chore type, which a loaded board config always holds.
+var choreTypes = append(slices.Clone(testTypes), boardengine.Label{Name: boardengine.ChoreType})
+
+// withChoreTypes gives cfg the types a chore needs.
+func withChoreTypes(cfg *boardengine.Config) { cfg.Types = choreTypes }
 
 // utc returns the time that text holds, which must be in RFC 3339 format.
 func utc(t *testing.T, text string) time.Time {
@@ -33,55 +40,149 @@ func utc(t *testing.T, text string) time.Time {
 func TestFileRecurringFilesOneReleasedTaskPerPeriod(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	// A step sets the clock to at, writes the payload unless it is nil, and files.
+	type step struct {
+		at    string
+		write map[string]any
+		// want is the slug filed, empty for none.
+		want string
+		// wantText is the chore's line after the step, unchecked when empty.
+		wantText string
+	}
+	chore := func(period, at string) map[string]any {
+		payload := recurringNote("upkeep", period)
+		payload["recur_at"] = at
+		return payload
+	}
+	motif := recurringNote("upkeep", "daily")
+	motif["recipe"], motif["motif_reason"] = "motif", "needs a new store"
 	tests := []struct {
-		name   string
-		period string
-		// first and samePeriod fall in one period, and next in the period after it.
-		first, samePeriod, next string
-		wantFirst, wantNext     string
-		// motifReason, when set, makes the bug note recur on recipe motif with that stated reason.
-		motifReason string
+		name string
+		// steps end with one that files a task.
+		steps []step
 	}{
-		{"Daily", boardengine.RecurDaily, "2026-12-14T00:00:00Z", "2026-12-14T23:59:59Z", "2026-12-15T00:00:00Z", "upkeep-20261214", "upkeep-20261215", ""},
-		{"Weekly_AcrossAYearEnd", boardengine.RecurWeekly, "2026-12-28T00:00:00Z", "2027-01-03T23:59:59Z", "2027-01-04T00:00:00Z", "upkeep-2026w53", "upkeep-2027w01", ""},
-		{"Monthly", boardengine.RecurMonthly, "2026-12-01T00:00:00Z", "2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z", "upkeep-202612", "upkeep-202701", ""},
-		{"Daily_MotifBugNoteWithAReason", boardengine.RecurDaily, "2026-12-14T00:00:00Z", "2026-12-14T23:59:59Z", "2026-12-15T00:00:00Z", "upkeep-20261214", "upkeep-20261215", "needs a new store"},
+		{"Daily", []step{
+			{"2026-12-14T00:00:00Z", recurringNote("upkeep", "daily"), "upkeep-20261214", ""},
+			{"2026-12-14T23:59:59Z", nil, "", ""},
+			{"2026-12-15T00:00:00Z", nil, "upkeep-20261215", "daily, last 2026-12-15, next 2026-12-16"},
+		}},
+		{"Daily_MotifBugNoteWithAReason", []step{{"2026-12-14T00:00:00Z", motif, "upkeep-20261214", ""}}},
+		{"Weekly_AcrossAYearEnd", []step{
+			{"2026-12-28T00:00:00Z", recurringNote("upkeep", "weekly"), "upkeep-2026w53", ""},
+			{"2027-01-03T23:59:59Z", nil, "", ""},
+			{"2027-01-04T00:00:00Z", nil, "upkeep-2027w01", ""},
+		}},
+		{"Monthly", []step{
+			{"2026-12-01T00:00:00Z", recurringNote("upkeep", "monthly"), "upkeep-202612", ""},
+			{"2026-12-31T23:59:59Z", nil, "", ""},
+			{"2027-01-01T00:00:00Z", nil, "upkeep-202701", ""},
+		}},
+		// A nil first write leaves the note as a board of before the chore type stored it.
+		{"Weekly_StoredUnderItsOldType", []step{
+			{"2026-12-16T12:00:00Z", nil, "", "weekly, last 2026w51, next 2026-12-21"},
+			{"2026-12-21T12:00:00Z", nil, "upkeep-2026w52", ""},
+		}},
+		{"Weekly_MadeUpOnceAfterADowntime", []step{
+			{"2026-12-23T12:00:00+02:00", chore("weekly", "monday 6:00"), "", "weekly on Monday 06:00, never filed, next 2026-12-28 06:00"},
+			{"2026-12-28T05:59:00+02:00", nil, "", ""},
+			{"2026-12-28T06:00:00+02:00", nil, "upkeep-2026w53", "weekly on Monday 06:00, last 2026-12-28, next 2027-01-04 06:00"},
+			{"2026-12-28T06:01:00+02:00", nil, "", ""},
+			{"2027-01-17T09:00:00+02:00", nil, "upkeep-2027w02", "weekly on Monday 06:00, last 2027-01-17, next 2027-01-18 06:00"},
+			{"2027-01-17T09:01:00+02:00", nil, "", ""},
+			{"2027-01-18T06:00:00+02:00", nil, "upkeep-2027w03", ""},
+		}},
+		{"Weekly_MissedTimeOfTheWeekBeforeIsMadeUp", []step{
+			{"2026-12-14T12:00:00+02:00", chore("weekly", "Friday 08:00"), "", ""},
+			{"2026-12-21T09:00:00+02:00", nil, "upkeep-2026w51", "weekly on Friday 08:00, last 2026-12-21, next 2026-12-25 08:00"},
+		}},
+		{"Weekly_ANewTimeWaitsForAPeriodWithNoTask", []step{
+			{"2026-12-23T12:00:00+02:00", chore("weekly", "Monday 06:00"), "", ""},
+			{"2026-12-28T06:00:00+02:00", nil, "upkeep-2026w53", ""},
+			{"2026-12-28T10:00:00+02:00", map[string]any{"slug": "upkeep", "recur_at": "Friday 08:00"}, "",
+				"weekly on Friday 08:00, last 2026-12-28, next 2027-01-08 08:00"},
+			{"2027-01-01T08:00:00+02:00", nil, "", ""},
+			{"2027-01-08T08:00:00+02:00", nil, "upkeep-2027w01", ""},
+		}},
+		{"Monthly_ADayTheMonthLacksIsItsLast", []step{
+			{"2027-01-31T07:00:00+02:00", chore("monthly", "31 06:00"), "", "monthly on day 31 06:00, never filed, next 2027-02-28 06:00"},
+			{"2027-02-28T06:00:00+02:00", nil, "upkeep-202702", "monthly on day 31 06:00, last 2027-02-28, next 2027-03-31 06:00"},
+		}},
+		{"Daily_ReadsItsDayInLocalTime", []step{
+			{"2026-12-14T12:00:00+02:00", chore("daily", "01:00"), "", ""},
+			{"2026-12-15T00:59:00+02:00", nil, "", ""},
+			{"2026-12-15T01:00:00+02:00", nil, "upkeep-20261215", "daily at 01:00, last 2026-12-15, next 2026-12-16 01:00"},
+		}},
+		// Chile's clocks skip the midnight that begins 6 September 2026.
+		{"Daily_ADayWhoseMidnightTheClockSkips", []step{
+			{"2026-09-05T05:00:00-04:00 America/Santiago", chore("daily", "06:00"), "", ""},
+			{"2026-09-05T06:00:00-04:00 America/Santiago", nil, "upkeep-20260905", ""},
+			{"2026-09-06T06:00:00-03:00 America/Santiago", nil, "upkeep-20260906", "daily at 06:00, last 2026-09-06, next 2026-09-07 06:00"},
+		}},
+		{"NoTime_KeepsTheFirstCheckOfTheUTCPeriod", []step{
+			{"2026-12-28T12:00:00+02:00", recurringNote("upkeep", "weekly"), "upkeep-2026w53", "weekly, last 2026-12-28, next 2027-01-04"},
+			{"2026-12-28T13:00:00+02:00", map[string]any{"slug": "upkeep", "recur": "daily"}, "", "daily, last 2026-12-28, next 2026-12-29"},
+			{"2026-12-29T01:59:00+02:00", nil, "", ""},
+			{"2026-12-29T02:00:00+02:00", nil, "upkeep-20261229", ""},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, _ := newTestBoard(t)
-			payload, wantRecipe := recurringNote("upkeep", tt.period), "darn"
-			if tt.motifReason != "" {
-				wantRecipe = "motif"
-				payload["recipe"], payload["motif_reason"] = wantRecipe, tt.motifReason
+			var now time.Time
+			b, path := newTestBoard(t, withChoreTypes, func(cfg *boardengine.Config) { cfg.Clock = func() time.Time { return now } })
+			wantRecipe, wantReason, wantLabels := "darn", "", bugLabels
+			switch first := tt.steps[0].write; {
+			case first == nil:
+				wantLabels = []string{"bug", "undecided"}
+				boardkit.WriteBoard(t, path, `{"id":1,"handle":"B1","slug":"upkeep","title":"Weekly upkeep","brief":"Upkeep","body":"Run the upkeep.",`+
+					`"kind":"note","labels":["bug","undecided"],"recipe":"darn","profile":"driver","recur":"weekly","recur_filed":"2026w51"}`)
+			case first["motif_reason"] != nil:
+				wantRecipe, wantReason = "motif", "needs a new store"
 			}
-			if _, err := b.UpsertTask(payload); err != nil {
-				t.Fatalf("UpsertTask(recurring note) = %v; want nil", err)
-			}
-			steps := []struct {
-				at   string
-				want []string
-			}{{tt.first, []string{tt.wantFirst}}, {tt.samePeriod, nil}, {tt.next, []string{tt.wantNext}}}
-			for _, step := range steps {
-				filed, err := b.FileRecurring(utc(t, step.at))
-				if err != nil || !slices.Equal(filed, step.want) {
-					t.Errorf("FileRecurring(%s) = %v, %v; want %v, nil", step.at, filed, err, step.want)
+			for _, step := range tt.steps {
+				// A step's time may name its zone after a space.
+				text, zone, zoned := strings.Cut(step.at, " ")
+				location := time.FixedZone("local", 2*60*60)
+				if zoned {
+					var err error
+					if location, err = time.LoadLocation(zone); err != nil {
+						t.Fatalf("time.LoadLocation(%q) = %v", zone, err)
+					}
+				}
+				now = utc(t, text).In(location)
+				if step.write != nil {
+					if _, err := b.UpsertTask(step.write); err != nil {
+						t.Fatalf("UpsertTask(%v) = %v; want nil", step.write, err)
+					}
+				}
+				filed, err := b.FileRecurring(now)
+				if err != nil || strings.Join(filed, " ") != step.want {
+					t.Errorf("FileRecurring(%s) = %v, %v; want %q, nil", step.at, filed, err, step.want)
+				}
+				if got, err := b.Recurrence("upkeep"); err != nil || (step.wantText != "" && got.Text != step.wantText) {
+					t.Errorf("Recurrence(upkeep) at %s = %q, %v; want %q", step.at, got.Text, err, step.wantText)
 				}
 			}
-			task, found, err := b.GetTask(tt.wantNext)
+
+			last := tt.steps[len(tt.steps)-1]
+			task, found, err := b.GetTask(last.want)
 			if err != nil || !found {
-				t.Fatalf("GetTask(%q) = %v, %v; want the filed task", tt.wantNext, found, err)
+				t.Fatalf("GetTask(%q) = %v, %v; want the filed task", last.want, found, err)
 			}
 			if task.Kind != boardengine.KindTask || task.Status != nil || task.Title != "Weekly upkeep" || task.Brief != "Upkeep" ||
-				task.Body != "Run the upkeep." || task.Recipe != wantRecipe || task.MotifReason != tt.motifReason ||
-				task.Profile != "driver" || !slices.Equal(task.Labels, bugLabels) || task.Recur != "" {
-				t.Errorf("GetTask(%q) = %+v; want a released task carrying the note's fields and no recur", tt.wantNext, task)
+				task.Body != "Run the upkeep." || task.Recipe != wantRecipe || task.MotifReason != wantReason ||
+				task.Profile != "driver" || !slices.Equal(task.Labels, wantLabels) || task.Recur != "" || task.Chore != "upkeep" {
+				t.Errorf("GetTask(%q) = %+v; want a released task carrying the note's fields, its first type and its slug, and no recur", last.want, task)
 			}
 			note, _, err := b.GetTask("upkeep")
-			wantStamp := strings.TrimPrefix(tt.wantNext, "upkeep-")
-			if err != nil || note.Kind != boardengine.KindNote || note.RecurFiled != wantStamp {
-				t.Errorf("GetTask(upkeep) = %+v, %v; want the note stamped %q", note, err, wantStamp)
+			wantStamp := strings.TrimPrefix(last.want, "upkeep-")
+			if err != nil || note.Handle != "C1" || !boardengine.IsChore(note.Kind, note.Labels) || note.Body != "Run the upkeep." ||
+				note.RecurFiled != wantStamp || !note.RecurFiledAt.Equal(now) {
+				t.Errorf("GetTask(upkeep) = %+v, %v; want chore C1 stamped %q at %s", note, err, wantStamp, last.at)
+			}
+			cleared, err := b.UpsertTask(map[string]any{"slug": "upkeep", "recur": ""})
+			if err != nil || !slices.Equal(cleared.Labels, wantLabels) || cleared.RecurType != "" {
+				t.Errorf("UpsertTask(recur cleared) = %+v, %v; want the note under its first type again", cleared, err)
 			}
 		})
 	}
@@ -104,7 +205,7 @@ func TestFileRecurringPassesOverAParkedOrDoneNoteAndATakenSlug(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, _ := newTestBoard(t)
+			b, _ := newTestBoard(t, withChoreTypes)
 			for _, payload := range []map[string]any{tt.taken, tt.note} {
 				if payload == nil {
 					continue
@@ -193,11 +294,31 @@ func TestRecurRuleRefusesWrites(t *testing.T) {
 			_, err := b.UpsertTask(payload)
 			return err
 		}, `unknown field: "recur_filed"`},
+		{"AChoreWithNoRecur", func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "upkeep", "title": "Upkeep", "labels": []string{boardengine.ChoreType}})
+			return err
+		}, `set "recur" to daily, weekly or monthly`},
+		{"ATimeWithNoRecur", func(b *boardengine.Board) error {
+			_, err := b.UpsertTask(map[string]any{"slug": "upkeep", "title": "Upkeep", "labels": bugLabels, "recur_at": "06:00"})
+			return err
+		}, "has recur_at and no recur"},
+		{"ATimeOfAnotherPeriodsForm", func(b *boardengine.Board) error {
+			payload := recurringNote("upkeep", boardengine.RecurWeekly)
+			payload["recur_at"] = "06:00"
+			_, err := b.UpsertTask(payload)
+			return err
+		}, `"<weekday> HH:MM" for weekly`},
+		{"ADayNoMonthHas", func(b *boardengine.Board) error {
+			payload := recurringNote("upkeep", boardengine.RecurMonthly)
+			payload["recur_at"] = "32 06:00"
+			_, err := b.UpsertTask(payload)
+			return err
+		}, `"<day of the month> HH:MM" for monthly`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			b, _ := newTestBoard(t)
+			b, _ := newTestBoard(t, withChoreTypes)
 			err := tt.write(b)
 			switch {
 			case tt.wantErr == "" && err != nil:
@@ -221,6 +342,7 @@ func TestRecurIsSetByTheOperatorOrAnOrchAlone(t *testing.T) {
 	}{
 		{"RunAgentAddsARecurringNote", runAgent, recurringNote("chores", boardengine.RecurDaily), false, true},
 		{"RunAgentChangesThePeriod", runAgent, map[string]any{"slug": "upkeep", "recur": boardengine.RecurDaily}, false, true},
+		{"RunAgentSetsTheTime", runAgent, map[string]any{"slug": "upkeep", "recur_at": "Monday 06:00"}, false, true},
 		{"RunAgentChangesTheFiledBody", runAgent, map[string]any{"slug": "upkeep", "body": "Do something else."}, false, true},
 		{"RunAgentReopensADoneNote", runAgent, map[string]any{"slug": "upkeep", "status": nil}, true, true},
 		{"RunAgentSkipsItInTriage", runAgent, map[string]any{"slug": "upkeep", "triage_skip": "upkeep"}, false, false},
@@ -230,7 +352,7 @@ func TestRecurIsSetByTheOperatorOrAnOrchAlone(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			operator, path := newTestBoard(t)
+			operator, path := newTestBoard(t, withChoreTypes)
 			if _, err := operator.UpsertTask(recurringNote("upkeep", boardengine.RecurWeekly)); err != nil {
 				t.Fatalf("UpsertTask(recurring note) = %v; want nil", err)
 			}
@@ -240,7 +362,7 @@ func TestRecurIsSetByTheOperatorOrAnOrchAlone(t *testing.T) {
 				}
 			}
 			session := boardengine.New(boardengine.Config{Path: path, Readme: "Home.md", DesignPrefix: "proposal-",
-				Types: testTypes, Labels: testLabels, SkipGit: true, StrandName: tt.strandName})
+				Types: choreTypes, Labels: testLabels, SkipGit: true, StrandName: tt.strandName})
 			_, err := session.UpsertTask(tt.write)
 			switch {
 			case !tt.refused && err != nil:

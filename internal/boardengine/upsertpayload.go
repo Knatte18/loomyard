@@ -24,13 +24,14 @@ import (
 // "parked", "motif_reason", "budget" and "end_pull_request" are accepted, and which sessions may change each is limited.
 // "triage_skip" is accepted from any session: a note's reason the triage with auto on leaves it out, "" clearing it.
 // "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
-// "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
+// "recur_at" is accepted beside it: the day and clock time it files at, "" filing at the first check of a period.
+// The other "recur_" keys and "chore" are output only as well: the board stamps them.
 // "script" and "holds" are accepted on an action alone:
 // the name of the script it runs, and the tasks that land only once it is done.
 // "operator_release" is output only as well: the operator's release of an action stamps it.
 // So are the "action_" keys, the facts of an action's last run, and the other "goal_" keys, those of an approved goal.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey, budgetKey, endPullRequestKey, evaluationKey, goalNeedKey}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, recurAtKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey, budgetKey, endPullRequestKey, evaluationKey, goalNeedKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts.
@@ -77,8 +78,13 @@ func validateUpsertFields(fields map[string]any) error {
 	return nil
 }
 
-// checkGoalNeedPayload refuses fields that give a goal mark to an entry that is no note once written as incoming.
-func checkGoalNeedPayload(fields map[string]any, incoming Task) error {
+// checkNotePayload refuses fields that give a goal mark to an entry that is no note once written as incoming,
+// or a filing time to one that has no recur.
+func checkNotePayload(fields map[string]any, incoming Task) error {
+	if at, _ := fields[recurAtKey].(string); at != "" && incoming.Recur == "" {
+		return fmt.Errorf("%s %q has %s and no %s, and only a note with %s files tasks; way forward: set %s to %s in the same write, or drop the %s field",
+			incoming.Kind, incoming.Slug, recurAtKey, recurKey, recurKey, recurKey, strings.Join(recurPeriods, ", "), recurAtKey)
+	}
 	if mark, _ := fields[goalNeedKey].(string); mark != "" && incoming.Kind != KindNote {
 		return fmt.Errorf("%s %q has %s, and only a note carries it; way forward: drop the %s field",
 			incoming.Kind, incoming.Slug, goalNeedKey, goalNeedKey)

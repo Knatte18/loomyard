@@ -183,6 +183,11 @@ var (
 		{"Labels", true, labelsCell}, {"Slug", false, slugCell}, {"After", false, afterCell},
 		{"Age", true, ageCell}, {"Revised", false, revisedCell},
 	}
+	choreColumns = []boardColumn{
+		{"Handle", false, handleCell}, {"Priority", false, priorityCell}, {"Note", false, titleCell}, {"Files", false, recurrenceCell},
+		{"Labels", true, labelsCell}, {"Slug", false, slugCell}, {"After", false, afterCell},
+		{"Age", true, ageCell}, {"Revised", false, revisedCell},
+	}
 	actionColumns = []boardColumn{
 		{"Handle", false, handleCell}, {"Action", false, actionTitleCell}, {"Slug", false, slugCell}, {"Script", false, scriptCell},
 		{"After", false, afterCell}, {"Waited on by", false, waitedOnByCell}, {"Status", false, actionStatusCell},
@@ -377,6 +382,8 @@ func (c boardContext) section(name string, entries []boardengine.ViewEntry) (boa
 		columns = doneColumns
 	case name == actionsSection:
 		columns = actionColumns
+	case boardengine.IsChore(inSection[0].Kind, inSection[0].Types):
+		columns = choreColumns
 	case inSection[0].Kind == boardengine.KindNote:
 		columns = noteColumns
 	}
@@ -423,6 +430,7 @@ func (c boardContext) detail(entry boardengine.ViewEntry) (boardDetail, error) {
 	}
 	for _, fact := range []struct{ key, value string }{
 		{"status", status}, {"script", entry.Script}, {"waited on by", strings.Join(entry.WaitedOnBy, ", ")}, {"recipe", entry.Recipe}, {"profile", entry.Profile}, {"account", entry.Account},
+		{"files", entry.Recurrence}, {"chore", entry.Chore},
 		{"owner", entry.Owner}, {"waits on", strings.Join(entry.WaitsOn, ", ")},
 		{"depends on", strings.Join(entry.DependsOn, ", ")}, {"beam", entry.ParentBeam},
 		{"created", entry.Created}, {"revised", entry.Revised},
@@ -483,6 +491,11 @@ func actionTitleCell(c boardContext, e boardengine.ViewEntry) boardCell {
 // scriptCell shows the entry's script.
 func scriptCell(_ boardContext, e boardengine.ViewEntry) boardCell {
 	return boardCell{Text: e.Script}
+}
+
+// recurrenceCell shows when a chore files its tasks.
+func recurrenceCell(_ boardContext, e boardengine.ViewEntry) boardCell {
+	return boardCell{Text: e.Recurrence}
 }
 
 // waitedOnByCell shows what waits on the entry.

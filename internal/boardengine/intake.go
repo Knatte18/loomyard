@@ -278,7 +278,8 @@ func (s *Store) importNote(req ImportRequest) (ImportResult, error) {
 		labels = []string{}
 		for _, label := range issue.Labels {
 			switch {
-			case !vocab.Known(label):
+			// An import sets no recur, which a chore needs.
+			case !vocab.Known(label), label == ChoreType:
 				dropped = append(dropped, label)
 			case !slices.Contains(labels, label):
 				labels = append(labels, label)
@@ -294,7 +295,8 @@ func (s *Store) importNote(req ImportRequest) (ImportResult, error) {
 		case len(typeLabels) > 1:
 			return ImportResult{}, fmt.Errorf("issue #%d carries more than one type label (%s), and a note takes exactly one: pass labels naming the one to use", issue.Number, strings.Join(typeLabels, ", "))
 		case len(typeLabels) == 0:
-			return ImportResult{}, fmt.Errorf("issue #%d carries no type label the board knows (%s): pass labels with one type label of %s in board.yaml", issue.Number, strings.Join(vocab.Types, ", "), typesName())
+			offered := slices.DeleteFunc(slices.Clone(vocab.Types), func(label string) bool { return label == ChoreType })
+			return ImportResult{}, fmt.Errorf("issue #%d carries no type label an import takes (%s): pass labels with one type label of %s in board.yaml", issue.Number, strings.Join(offered, ", "), typesName())
 		}
 	}
 
@@ -333,7 +335,7 @@ func (s *Store) foldIssue(issue InboxIssue, into string) (ImportResult, error) {
 	for _, label := range issue.Labels {
 		switch {
 		case slices.Contains(target.Labels, label), slices.Contains(labels, label):
-		case !vocab.Known(label), target.Kind == KindNote && vocab.IsType(label):
+		case !vocab.Known(label), label == ChoreType, target.Kind == KindNote && vocab.IsType(label):
 			dropped = append(dropped, label)
 		default:
 			labels = append(labels, label)

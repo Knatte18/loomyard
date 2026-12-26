@@ -35,7 +35,7 @@ func withBuiltInType(types []Label, builtIn Label) []Label {
 
 // validateLabels returns nil for an entry whose labels are configured, each listed once, and meet the type rules below.
 // A note carries exactly one type label, and a task or a project carries at least one.
-// The user and dossier type labels are allowed only on a note.
+// The user and dossier type labels are allowed only on a note, and the chore type label only on a note with recur.
 // A write that turns a dossier into a task or a project is refused, whatever labels it gives the entry.
 // A project may not carry the sketch type label, and a task may carry it only with recipe raddle.
 // It does not change the order of the labels.
@@ -76,6 +76,9 @@ func validateLabels(t Task, prior *Task, v Vocabulary) error {
 	if err := checkDossierLabel(t, prior); err != nil {
 		return err
 	}
+	if err := checkChoreLabel(t); err != nil {
+		return err
+	}
 	return checkSketchLabel(t, prior)
 }
 
@@ -98,4 +101,24 @@ func checkSketchLabel(t Task, prior *Task) error {
 		return fmt.Errorf("task %q carries the %s type label with recipe %q, and a Sketch becomes a task only as a raddle run's entry; way forward: `%s`, which gives it recipe raddle", t.Slug, SketchType, t.Recipe, SketchPromoteCommand(t.Slug))
 	}
 	return fmt.Errorf("task %q carries the %s type label with recipe %q, and only a raddle run's entry is a Sketch made a task; way forward: `lym board upsert` setting the entry's recipe to raddle, or dropping the label", t.Slug, SketchType, t.Recipe)
+}
+
+// hasAllLabels reports whether t carries every label in want; an empty want matches everything.
+func hasAllLabels(t Task, want []string) bool {
+	for _, w := range want {
+		if !slices.Contains(t.Labels, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// anyEntryCarries reports whether any entry, of any kind or status, carries label.
+func (s *Store) anyEntryCarries(label string) bool {
+	for _, t := range s.tasks {
+		if slices.Contains(t.Labels, label) {
+			return true
+		}
+	}
+	return false
 }

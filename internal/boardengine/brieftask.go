@@ -51,6 +51,10 @@ type BriefTask struct {
 	GoalNeed string `json:"goal_need,omitempty"`
 	// Recur is the period a recurring note files a task for; empty for every other entry.
 	Recur string `json:"recur,omitempty"`
+	// RecurText is the text of that note's Recurrence; empty for every other entry.
+	RecurText string `json:"recur_text,omitempty"`
+	// Chore is the slug of the chore that filed the task; empty for every other entry.
+	Chore string `json:"chore,omitempty"`
 	// Script is the name of the script an action runs; empty for every other entry.
 	Script string `json:"script,omitempty"`
 	// Holds lists the slugs of the tasks that land only once an action is done; empty for every other entry.
@@ -60,4 +64,89 @@ type BriefTask struct {
 // IsDone reports whether the entry is done.
 func (t BriefTask) IsDone() bool {
 	return t.Layer == doneLayer
+}
+
+// ListTasksBrief returns the tasks carrying every label in labels, or all tasks when labels is empty.
+// Each brief is enriched with the computed Layer and HasProposal fields.
+// A task and a project carry their effective owner, which for a task comes from its beam or the root;
+// a note carries none.
+func (s *Store) ListTasksBrief(labels []string) []BriefTask {
+	layerMap, err := ComputeLayers(s.tasks, s.foreign)
+	if err != nil {
+		// A list never fails on layers it cannot compute: every layer is then empty.
+		layerMap = make(map[string]string)
+		for _, t := range s.tasks {
+			layerMap[t.Slug] = ""
+		}
+	}
+
+	// list, find and --text agree with the rendered board, which is in README order.
+	// A list never fails on an order it cannot compute: it then keeps the store order.
+	ordered := s.tasks
+	if ro, err := RenderOrder(s.tasks, s.foreign); err == nil {
+		ordered = make([]Task, len(ro))
+		for i, twl := range ro {
+			ordered[i] = twl.Task
+		}
+	}
+
+	owners := ownersOf(s.primeOwner, s.tasks)
+	parentOf := parentOfOrPrime(s.parentOf)
+	dependencies := NewDependencies(s.tasks).WithForeign(s.foreign)
+	queue := QueuePositions(s.tasks)
+	parks, goals, now := NewParks(s.tasks), NewGoals(s.tasks), s.now()
+	result := make([]BriefTask, 0, len(s.tasks))
+	for _, t := range ordered {
+		if !hasAllLabels(t, labels) {
+			continue
+		}
+		owner := ""
+		if t.Kind == KindTask || t.Kind == KindProject {
+			// A resolver error leaves the cell empty: a list never fails on a parent it cannot read.
+			owner, _ = owners.Effective(t.Slug, parentOf)
+		}
+		// The listing prints the prime as RootSubject, since an empty value reads as no beam.
+		// A resolver error leaves the cell empty, as for the owner.
+		parentBeam := ParentBeam(s.tasks, t.Slug)
+		var parentErr error
+		if s.parentOf != nil {
+			parentBeam, parentErr = s.parentOf(t.Slug)
+		}
+		switch {
+		case parentErr != nil:
+			parentBeam = ""
+		case parentBeam == "":
+			parentBeam = RootSubject
+		}
+		brief := BriefTask{
+			ID:           t.ID,
+			Handle:       t.Handle,
+			Slug:         t.Slug,
+			Title:        t.Title,
+			DependsOn:    t.DependsOn,
+			Pending:      dependencies.Pending(t),
+			After:        dependencies.shownPending(t),
+			Kind:         t.Kind,
+			Labels:       t.Labels,
+			Isolated:     t.Isolated,
+			Brief:        t.Brief,
+			Priority:     t.Priority,
+			Status:       t.Status,
+			Created:      t.Created,
+			Revised:      t.Revised,
+			Layer:        layerMap[t.Slug],
+			HasProposal:  t.Body != "",
+			Project:      t.Project,
+			Lane:         t.Lane,
+			Queue:        queue[t.Slug],
+			OwnerMachine: owner,
+			ParentBeam:   parentBeam,
+		}
+		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
+		brief.TriageSkip, brief.Driven, brief.Recur, brief.Script = t.TriageSkip, DrivenText(t), t.Recur, t.Script
+		brief.Holds, brief.GoalNeed = t.Holds, t.GoalNeed
+		brief.RecurText, brief.Chore = recurrenceOf(t, parks, goals, now).Text, t.Chore
+		result = append(result, brief)
+	}
+	return result
 }

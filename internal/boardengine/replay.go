@@ -235,6 +235,11 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: MotifReasonKey, Get: func(t Task) any { return t.MotifReason }, Set: func(dst *Task, src Task) { dst.MotifReason = src.MotifReason }},
 		{Name: recurKey, Get: func(t Task) any { return t.Recur }, Set: func(dst *Task, src Task) { dst.Recur = src.Recur }},
 		{Name: recurFiledKey, Get: func(t Task) any { return t.RecurFiled }, Set: func(dst *Task, src Task) { dst.RecurFiled = src.RecurFiled }},
+		{Name: recurFiledAtKey, Get: func(t Task) any { return t.RecurFiledAt }, Set: func(dst *Task, src Task) { dst.RecurFiledAt = src.RecurFiledAt }},
+		{Name: recurAtKey, Get: func(t Task) any { return t.RecurAt }, Set: func(dst *Task, src Task) { dst.RecurAt = src.RecurAt }},
+		{Name: recurSetKey, Get: func(t Task) any { return t.RecurSet }, Set: func(dst *Task, src Task) { dst.RecurSet = src.RecurSet }},
+		{Name: recurTypeKey, Get: func(t Task) any { return t.RecurType }, Set: func(dst *Task, src Task) { dst.RecurType = src.RecurType }},
+		{Name: choreKey, Get: func(t Task) any { return t.Chore }, Set: func(dst *Task, src Task) { dst.Chore = src.Chore }},
 		{Name: scriptKey, Get: func(t Task) any { return t.Script }, Set: func(dst *Task, src Task) { dst.Script = src.Script }},
 		{Name: holdsKey, Get: func(t Task) any { return orEmpty(t.Holds) }, Set: func(dst *Task, src Task) { dst.Holds = slices.Clone(src.Holds) }},
 		{Name: operatorReleaseKey, Get: func(t Task) any { return t.OperatorRelease }, Set: func(dst *Task, src Task) { dst.OperatorRelease = src.OperatorRelease }},
@@ -292,7 +297,8 @@ func parsePrimeOwner(data []byte) (string, error) {
 
 // parseReplayBoard decodes a board.json read from a commit into its entries, keyed by slug and in file order.
 // An absent or empty file is a board with no entry.
-func parseReplayBoard(data []byte) (map[string]Task, []Task, error) {
+// A note with recur reads as a chore under vocab, as a load of the board reads it.
+func parseReplayBoard(data []byte, vocab Vocabulary) (map[string]Task, []Task, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return map[string]Task{}, nil, nil
 	}
@@ -301,8 +307,9 @@ func parseReplayBoard(data []byte) (map[string]Task, []Task, error) {
 		return nil, nil, err
 	}
 	bySlug := make(map[string]Task, len(tasks))
-	for _, task := range tasks {
-		bySlug[task.Slug] = task
+	for i := range tasks {
+		settleChore(&tasks[i], vocab)
+		bySlug[tasks[i].Slug] = tasks[i]
 	}
 	return bySlug, tasks, nil
 }
@@ -311,7 +318,7 @@ func parseReplayBoard(data []byte) (map[string]Task, []Task, error) {
 // Each holds the entry's slug, whether it is done, whether its status is a run status and its created stamp.
 // Empty data holds no entry.
 func (FabricReplay) Runs(data []byte) ([]fabriclayout.LedgerRun, error) {
-	_, tasks, err := parseReplayBoard(data)
+	_, tasks, err := parseReplayBoard(data, Vocabulary{})
 	if err != nil {
 		return nil, err
 	}
@@ -518,15 +525,15 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 		}
 	}
 
-	base, _, err := parseReplayBoard(baseJSON)
+	base, _, err := parseReplayBoard(baseJSON, vocabulary)
 	if err != nil {
 		return fabriclayout.ReplayResult{}, fmt.Errorf("merge base %s: %w", boardFile, err)
 	}
-	parent, parentTasks, err := parseReplayBoard(parentJSON)
+	parent, parentTasks, err := parseReplayBoard(parentJSON, vocabulary)
 	if err != nil {
 		return fabriclayout.ReplayResult{}, fmt.Errorf("parent %s: %w", boardFile, err)
 	}
-	_, commitTasks, err := parseReplayBoard(commitJSON)
+	_, commitTasks, err := parseReplayBoard(commitJSON, vocabulary)
 	if err != nil {
 		return fabriclayout.ReplayResult{}, fmt.Errorf("commit %s: %w", boardFile, err)
 	}
@@ -876,6 +883,13 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 		}
 		return commit.Body
 	})
+	// The labels and the recur may come from two sides, so the merged entry is settled again.
+	// A commit that clears recur empties recur_type too, and the merge can still keep origin's chore label or recur.
+	// Such a chore takes origin's former type back.
+	if incoming.RecurType == "" && IsChore(incoming.Kind, incoming.Labels) {
+		incoming.RecurType = origin.RecurType
+	}
+	r.store.settleChore(&incoming)
 	if err := normalizeTask(&incoming); err != nil {
 		return label, err
 	}

@@ -558,12 +558,22 @@ User-facing modules each get one `lym <module>` namespace:
   and starts the agent when one was written wholly by trusted accounts; at every level it concludes the agent.
   A listing with more untrusted open issues than one intake takes, those already named included, is a flood:
   it starts no agent, trusted issues included, and the orch hears of the flood once.
-  A note whose `recur` names a period, `daily`, `weekly` or `monthly`, is a recurring note.
+  A note whose `recur` names a period, `daily`, `weekly` or `monthly`, is a chore:
+  the board gives it the built-in type `chore`, handle letter C, and its tasks carry the type label it had.
   At every level the prime's dobby has the board file one released task from it for each UTC period,
   a week being an ISO week, and the task's slug is the note's with the period's key appended, such as `upkeep-2026w51`.
-  A parked or done note files none, a period the dobby was down for gets none, and the triage leaves a recurring note out.
-  Only the operator or an orch sets `recur`, reopens a done recurring note or changes what one files.
+  The task's `chore` field names the chore.
+  A parked or done chore files none, a period the dobby was down for gets none, and the triage leaves a chore out.
+  A chore's `recur_at` sets the day and time it files at instead:
+  `06:00` for a daily one, `Monday 06:00` for a weekly one and `15 06:00` for a monthly one, the last day of a shorter month.
+  Both the time and the period are then local to the machine whose dobby files,
+  and the last time that passed while that dobby was down is made up once, at its first check.
+  A change of `recur` or `recur_at` files nothing for a period that already has its task.
+  The listing, the README and the hub view show each chore's period, last filing and next filing.
+  Only the operator or an orch sets `recur` or `recur_at`, reopens a done chore or changes what one files.
   Any session clears `recur`.
+  An older lym does not know the type: it refuses a change to a chore and files none of its tasks,
+  so update lym on every machine of the hub together.
   An action names one script of `action.scripts` in its `script` field and waits on other entries through `depends_on`.
   It stands outside every project, in the Actions section of the README, the hub view and the board page.
   Only the operator and an orch write one, and it is released as a task is.
@@ -626,7 +636,7 @@ User-facing modules each get one `lym <module>` namespace:
   For a command after every landing, use `landing.deploy` instead; an action runs a script at one chosen moment.
   The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer;
   the entries of one layer can run in parallel.
-  It then renders one section per note type label, Operator steps, Sketches and then Dossiers first,
+  It then renders one section per note type label, Operator steps, Sketches and then Dossiers first and Chores last,
   and leaves out every section with no entry.
   No done entry stands in the README or a project's file; `lym board list`, `get` and `find` still show it until a prune.
   Each section is one numbered table that links each slug to its design doc.

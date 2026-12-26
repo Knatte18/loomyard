@@ -275,6 +275,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		keepGoalFacts(loaded, store.tasks)
 	}
 	stampDates(loaded, store.tasks, now, promotedSlug)
+	stampRecurSet(loaded, store.tasks, now)
 	stampFiledBy(b.strandName, b.hubShortname, loaded, store.tasks)
 	assignHandles(store.tasks, store.vocab)
 	importedIssue := 0
@@ -707,6 +708,7 @@ func (b *Board) loadStore() (*Store, error) {
 	store.vocab = &b.vocab
 	store.parentOf = b.parentOf
 	store.pairExists = b.pairExists
+	store.now = b.now
 	if err := store.Load(); err != nil {
 		return nil, err
 	}

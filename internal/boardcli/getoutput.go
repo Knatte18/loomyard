@@ -1,10 +1,11 @@
 // getoutput.go writes the envelope `get` prints.
-// It holds the entry, the beam it belongs to, how a beam project is driven, and a project's members.
+// It holds the entry, the beam it belongs to, how a beam project is driven, when a chore files, and a project's members.
 
 package boardcli
 
 import (
 	"io"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -16,9 +17,11 @@ import (
 // A beam project's task also writes `driven`, with the value `root-driven` or `self-driven`.
 // A task's own fields are written as they are, except that `discussed` is written only as `true`,
 // when its run's Discussion was approved; otherwise there is no `discussed` key.
+// A chore read from board also writes `recur_text`, the line that says when it files its tasks.
+// It writes `recur_next`, the time of its next filing in RFC 3339, when it will file one.
 // A non-nil `members` is written under the `members` key.
 // A nil one writes no `members` key.
-func outputGetTask(out io.Writer, task *boardengine.Task, parentBeam string, members *projectMembers) int {
+func outputGetTask(out io.Writer, board *boardengine.Board, task *boardengine.Task, parentBeam string, members *projectMembers) int {
 	envelope := map[string]any{"task": task}
 	if task != nil {
 		if parentBeam == "" {
@@ -27,6 +30,16 @@ func outputGetTask(out io.Writer, task *boardengine.Task, parentBeam string, mem
 		envelope["parent_beam"] = parentBeam
 		if driven := boardengine.DrivenText(*task); driven != "" {
 			envelope["driven"] = driven
+		}
+		if task.Recur != "" {
+			recurrence, err := board.Recurrence(task.Slug)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			envelope["recur_text"] = recurrence.Text
+			if !recurrence.Next.IsZero() {
+				envelope["recur_next"] = recurrence.Next.Format(time.RFC3339)
+			}
 		}
 	}
 	if members != nil {

@@ -618,7 +618,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, why?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `A "notice" names siblings to chain or to give touches; a "warning" lists operator or orch steps.
@@ -634,19 +634,19 @@ Optional fields:
   "kind"      string — "task", "note", "project" or "action", default "note"
   "labels"     array  — replaces the list; a task needs a type label, a note exactly one
   "recipe"    string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
-  "priority"   string — a note's "high", "normal" or "low"; "normal" clears it
+  "priority"   string — a note's "high", "normal" or "low"; "normal" clears
   "short_name" string — display label; default the slug
   "issues"     array  — hub issue numbers
   "created", "revised" string — RFC 3339 creation and scope change
-  "run_settings" object — module name to config keys; {} clears it; beam.pull_request, beam.land_notice,
+  "run_settings" object — module name to config keys; {} clears; beam.pull_request, beam.land_notice,
     beam.autonomy, beam.run_watch, beam.window_placement, beam.plan_ahead and beam.gate_host are per task
   "profile"    string — a "lym board profiles" name; "" clears
   "account"    string — "auto" or a letter of claude.account_letters; "" clears
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs
   "lane"       string — "fast" starts a project's tasks first; "" clears
-  "parked", "triage_skip", "motif_reason" string — each its reason; "" clears
-  "recur"      string — a note's "daily", "weekly" or "monthly"; "" clears
+  "parked", "triage_skip", "motif_reason" string — a reason; "" clears
+  "recur", "recur_at" string — daily, weekly or monthly, at "Monday 06:00"; "" clears
   "script", "holds" — an action's script, slugs it holds back
   "budget", "end_pull_request", "evaluation", "goal_need" — lym board policy goal
 
@@ -874,6 +874,7 @@ Examples:
 		Long: `Fetch a single task by slug, numeric ID or handle. Returns {"task":null} if not found (not an error).
 The result is the envelope {"task": {...}}, which the discussion stencil reads.
 A task's "owner_machine" is the machine that owns it: the owner it reads as through its beam, or through root.
+A chore also has "recur_text", its line, and "recur_next", its next filing (RFC 3339), if it will file one.
 A project's envelope also carries "members", the entries whose project is this one, in README order:
 "open" holds those not done and "done" the done ones, each member as its handle, slug, kind and status.
 --body writes the entry's body alone, verbatim, with no envelope; an empty body writes nothing.
@@ -892,7 +893,6 @@ Fields:
 Examples:
   lym board get '{"id":96}'
   lym board get B4
-  lym board get my-task
   lym board get '{"slug":"my-task"}' --body
   lym board get '{"slug":"my-task"}' --record` + slugLimitNote(),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -957,9 +957,9 @@ Examples:
 						}
 						members = splitMembers(listed)
 					}
-					return outputGetTask(out, &task, parentBeam, members)
+					return outputGetTask(out, board(), &task, parentBeam, members)
 				}
-				return outputGetTask(out, nil, "", nil)
+				return outputGetTask(out, board(), nil, "", nil)
 			})(cmd, args)
 		},
 	}

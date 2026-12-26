@@ -303,7 +303,7 @@ func typeHeading(typeLabel string) string {
 
 // notesTypeOrder returns the order of the note sections.
 // The leading note types come first, in their configured order.
-// The other types follow in configured order, and "" for Other comes last.
+// The other types follow in configured order, then "" for Other, and the chore type comes last.
 func notesTypeOrder(types []string) []string {
 	var order []string
 	for _, lead := range leadingNoteTypes {
@@ -312,11 +312,11 @@ func notesTypeOrder(types []string) []string {
 		}
 	}
 	for _, typeLabel := range types {
-		if !slices.Contains(leadingNoteTypes, typeLabel) {
+		if !slices.Contains(leadingNoteTypes, typeLabel) && typeLabel != ChoreType {
 			order = append(order, typeLabel)
 		}
 	}
-	return append(order, "")
+	return append(order, "", ChoreType)
 }
 
 // projectFileName returns the name of the board file that renders the project slug and the entries under it.
@@ -381,6 +381,8 @@ type boardView struct {
 	dependencies Dependencies
 	// parks answers the park each entry stands under.
 	parks Parks
+	// goals answers whether a note waits for the goal above it.
+	goals Goals
 	// queue is each released task's place in its parent's release queue, by slug.
 	queue map[string]int
 	// startPlaces is, by slug, a released task's place in start order, set only for the board files.
@@ -408,6 +410,7 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 		bySlug:       bySlug,
 		dependencies: NewDependencies(entries).WithForeign(out.Foreign),
 		parks:        NewParks(entries),
+		goals:        NewGoals(entries),
 		queue:        QueuePositions(entries),
 		primeOwner:   primeOwner,
 		ownerOf:      readmeOwners(ordered, primeOwner),
@@ -837,6 +840,7 @@ func ageCell(t Task, now time.Time) string {
 // entryCell returns the bold title, led by a `draft` code span for a draft task
 // and a `parked` one when a park holds t.
 // The park t stands under follows as one bullet when one holds it, and the brief as one bullet when there is one.
+// A chore's recurrence follows as one bullet.
 // Then come one code-span bullet per run field the entry sets and one per run setting.
 func (b boardView) entryCell(t Task) string {
 	cell := "**" + cellText(t.Title) + "**"
@@ -848,6 +852,9 @@ func (b boardView) entryCell(t Task) string {
 	}
 	if t.Brief != "" {
 		cell += cellBullet + cellText(t.Brief)
+	}
+	if filing := recurrenceOf(t, b.parks, b.goals, b.now).Text; filing != "" {
+		cell += cellBullet + cellText(filing)
 	}
 	for _, line := range append(runFieldLines(t), settingLines(t.RunSettings)...) {
 		cell += cellBullet + codeSpan(cellText(line))
@@ -872,18 +879,6 @@ func (b boardView) parkText(t Task) string {
 		return parkedLabel + ": " + cellText(reason)
 	}
 	return parkedLabel + " by " + projectLink(b.bySlug[parkedBy].Task)
-}
-
-// runFieldLines returns one `<key>: <value>` line per field of t that changes how its run goes, in a fixed order.
-// It leaves out the run settings and the Recipe cell.
-// on_land names the action that runs once the task lands.
-// A field left empty gives no line.
-func runFieldLines(t Task) []string {
-	var lines []string
-	if t.OnLand != "" {
-		lines = append(lines, onLandKey+": "+t.OnLand)
-	}
-	return lines
 }
 
 // accountCell returns the account a running t runs on as the README shows it, as a code span such as `A [1]`.
@@ -915,51 +910,6 @@ func (b boardView) listedAccount(t Task) (ListedAccount, bool) {
 	}
 	account, found := b.modes.Accounts[t.Slug]
 	return account, found
-}
-
-// settingLines returns one `<module>: <key path> <value>` line per leaf of a task's run settings.
-// Nested keys join with dots, and the lines come back sorted.
-func settingLines(settings map[string]any) []string {
-	var lines []string
-	for module, value := range settings {
-		lines = appendSettingLeaves(lines, module, "", value)
-	}
-	slices.Sort(lines)
-	return lines
-}
-
-// appendSettingLeaves appends one setting line per leaf under value.
-// path is the dotted key path from the module down to value.
-func appendSettingLeaves(lines []string, module, path string, value any) []string {
-	if nested, ok := value.(map[string]any); ok {
-		for key, child := range nested {
-			childPath := key
-			if path != "" {
-				childPath = path + "." + key
-			}
-			lines = appendSettingLeaves(lines, module, childPath, child)
-		}
-		return lines
-	}
-	line := module + ":"
-	if path != "" {
-		line += " " + path
-	}
-	return append(lines, line+" "+settingValue(value))
-}
-
-// settingValue returns a string setting as itself and any other value as compact JSON without HTML escaping.
-func settingValue(value any) string {
-	if s, ok := value.(string); ok {
-		return s
-	}
-	// The value was decoded from the board's JSON, so it always encodes back.
-	// HTML escaping is off so a list holding <, > or & renders as stored.
-	var out strings.Builder
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-	_ = encoder.Encode(value)
-	return strings.TrimSuffix(out.String(), "\n")
 }
 
 // codeSpan wraps s in a code span whose backtick fence is longer than any backtick run in s.

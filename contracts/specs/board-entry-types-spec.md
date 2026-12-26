@@ -22,6 +22,8 @@
   never the whole report, and keep the dossier until that work is done.
   On a no, delete the dossier.
 - `user`: never a task.
+- `chore`: never a task itself. The board files a released task from it each period its `recur` names,
+  with the chore's own recipe and profile, and under the type the note had before it became a chore.
 - Any other type the hub adds: a `darn` task, unless the type's description, which `lym board labels` prints, says otherwise.
 
 A `motif` task runs Discussion alone:

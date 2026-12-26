@@ -291,8 +291,9 @@ func (b formBuilder) opening(name string) string {
 		}
 		if !b.digest {
 			// A new entry opens on the first type that is no sketch, since a sketch takes a recipe of its own.
+			// It opens on no chore either, which the form does not offer.
 			for _, label := range b.view.Types {
-				if !boardengine.IsSketch(boardengine.KindNote, []string{label}) {
+				if label != boardengine.ChoreType && !boardengine.IsSketch(boardengine.KindNote, []string{label}) {
 					return label
 				}
 			}
@@ -359,7 +360,12 @@ func (b formBuilder) field(name, opening string) boardField {
 	case "kind":
 		field.Kind, field.Options = "select", []boardChoice{{boardengine.KindNote, "note"}, {boardengine.KindTask, "task"}}
 	case "type":
-		field.Kind, field.Options = "select", textChoices(b.view.Types)
+		types := b.view.Types
+		// No form has a recur field, which a chore needs, so only a chore keeps that choice.
+		if !slices.Contains(b.entry.Types, boardengine.ChoreType) {
+			types = slices.DeleteFunc(slices.Clone(types), func(label string) bool { return label == boardengine.ChoreType })
+		}
+		field.Kind, field.Options = "select", textChoices(types)
 	case "project":
 		field.Kind, field.Options = "select", b.projectChoices(false)
 	case "parking":

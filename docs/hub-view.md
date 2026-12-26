@@ -318,6 +318,7 @@ Under it stands one table for each section that holds an entry, with the columns
 | Running | handle, task, labels, slug, recipe and profile, at, owner, account, age and revised |
 | Ready, Layer, Independent, Draft | handle, task, labels, slug, recipe and profile, after, queue, age and revised |
 | note sections | handle, priority, note, labels, slug, after, age and revised |
+| Chores, the last note section | handle, priority, note, when it files, labels, slug, after, age and revised |
 | Done | handle, entry, slug, age and revised |
 | Actions | handle, action, slug, script, after, waited on by, status, age and revised |
 

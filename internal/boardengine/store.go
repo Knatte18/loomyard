@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -152,6 +153,8 @@ type Store struct {
 	// foreign is the board.json record of the other hubs' entries that the board's entries wait on.
 	// It can also hold this machine's unread marks.
 	foreign ForeignRecord
+	// now returns the time a listing reads the chores' next filings as of.
+	now func() time.Time
 }
 
 // NewStore creates an empty Store over boardDir, which Load populates from disk.
@@ -160,6 +163,7 @@ func NewStore(boardDir string) *Store {
 	return &Store{
 		tasks:    []Task{},
 		boardDir: boardDir,
+		now:      time.Now,
 	}
 }
 
@@ -169,7 +173,8 @@ func NewStore(boardDir string) *Store {
 // A task written with a retired pull_request or notify_on_land key has the setting it carries folded.
 // The fold goes into its beam run settings.
 // A pull_request of off is dropped with nothing folded, and a project keeps both keys as kept keys.
-// The fold is in memory, persisted on the next Save.
+// A note with recur under another type label becomes a chore, and the handle rule above then judges it as one.
+// The fold and the chore are in memory, persisted on the next Save.
 func (s *Store) Load() error {
 	s.tasks = []Task{}
 	s.primeOwner = ""
@@ -223,6 +228,7 @@ func (s *Store) Load() error {
 			entries[i].Labels = []string{}
 		}
 		foldLegacyBeamFields(&entries[i])
+		s.settleChore(&entries[i])
 	}
 	assignHandles(entries, s.vocab)
 	s.tasks = entries
@@ -434,9 +440,9 @@ func (s *Store) UpsertTask(fields map[string]any) (Task, error) {
 	var err error
 
 	if existing, exists := index[slugStr]; exists {
-		incoming, err = ApplyPatch(*existing, fields)
+		incoming, err = s.patchedEntry(*existing, fields)
 	} else {
-		incoming, err = NewTask(fields, s.nextID())
+		incoming, err = s.newEntry(fields, s.nextID())
 	}
 	if err != nil {
 		return Task{}, err
@@ -445,7 +451,7 @@ func (s *Store) UpsertTask(fields map[string]any) (Task, error) {
 	if err := s.validateWrite(s.tasks, incoming); err != nil {
 		return Task{}, err
 	}
-	if err := checkGoalNeedPayload(fields, incoming); err != nil {
+	if err := checkNotePayload(fields, incoming); err != nil {
 		return Task{}, err
 	}
 
@@ -592,110 +598,6 @@ func (s *Store) SetDeps(selector any, dependsOn []string) error {
 	return nil
 }
 
-// hasAllLabels reports whether t carries every label in want; an empty want matches everything.
-func hasAllLabels(t Task, want []string) bool {
-	for _, w := range want {
-		if !slices.Contains(t.Labels, w) {
-			return false
-		}
-	}
-	return true
-}
-
-// anyEntryCarries reports whether any entry, of any kind or status, carries label.
-func (s *Store) anyEntryCarries(label string) bool {
-	for _, t := range s.tasks {
-		if slices.Contains(t.Labels, label) {
-			return true
-		}
-	}
-	return false
-}
-
-// ListTasksBrief returns the tasks carrying every label in labels, or all tasks when labels is empty.
-// Each brief is enriched with the computed Layer and HasProposal fields.
-// A task and a project carry their effective owner, which for a task comes from its beam or the root;
-// a note carries none.
-func (s *Store) ListTasksBrief(labels []string) []BriefTask {
-	layerMap, err := ComputeLayers(s.tasks, s.foreign)
-	if err != nil {
-		// A list never fails on layers it cannot compute: every layer is then empty.
-		layerMap = make(map[string]string)
-		for _, t := range s.tasks {
-			layerMap[t.Slug] = ""
-		}
-	}
-
-	// list, find and --text agree with the rendered board, which is in README order.
-	// A list never fails on an order it cannot compute: it then keeps the store order.
-	ordered := s.tasks
-	if ro, err := RenderOrder(s.tasks, s.foreign); err == nil {
-		ordered = make([]Task, len(ro))
-		for i, twl := range ro {
-			ordered[i] = twl.Task
-		}
-	}
-
-	owners := ownersOf(s.primeOwner, s.tasks)
-	parentOf := parentOfOrPrime(s.parentOf)
-	dependencies := NewDependencies(s.tasks).WithForeign(s.foreign)
-	queue := QueuePositions(s.tasks)
-	parks := NewParks(s.tasks)
-	result := make([]BriefTask, 0, len(s.tasks))
-	for _, t := range ordered {
-		if !hasAllLabels(t, labels) {
-			continue
-		}
-		owner := ""
-		if t.Kind == KindTask || t.Kind == KindProject {
-			// A resolver error leaves the cell empty: a list never fails on a parent it cannot read.
-			owner, _ = owners.Effective(t.Slug, parentOf)
-		}
-		// The listing prints the prime as RootSubject, since an empty value reads as no beam.
-		// A resolver error leaves the cell empty, as for the owner.
-		parentBeam := ParentBeam(s.tasks, t.Slug)
-		var parentErr error
-		if s.parentOf != nil {
-			parentBeam, parentErr = s.parentOf(t.Slug)
-		}
-		switch {
-		case parentErr != nil:
-			parentBeam = ""
-		case parentBeam == "":
-			parentBeam = RootSubject
-		}
-		brief := BriefTask{
-			ID:           t.ID,
-			Handle:       t.Handle,
-			Slug:         t.Slug,
-			Title:        t.Title,
-			DependsOn:    t.DependsOn,
-			Pending:      dependencies.Pending(t),
-			After:        dependencies.shownPending(t),
-			Kind:         t.Kind,
-			Labels:       t.Labels,
-			Isolated:     t.Isolated,
-			Brief:        t.Brief,
-			Priority:     t.Priority,
-			Status:       t.Status,
-			Created:      t.Created,
-			Revised:      t.Revised,
-			Layer:        layerMap[t.Slug],
-			HasProposal:  t.Body != "",
-			Project:      t.Project,
-			Lane:         t.Lane,
-			Queue:        queue[t.Slug],
-			OwnerMachine: owner,
-			ParentBeam:   parentBeam,
-		}
-		brief.Parked, brief.ParkedBy = parks.Of(t.Slug)
-		brief.TriageSkip, brief.Driven, brief.Recur, brief.Script = t.TriageSkip, DrivenText(t), t.Recur, t.Script
-		brief.Holds, brief.GoalNeed = t.Holds, t.GoalNeed
-		result = append(result, brief)
-	}
-	return result
-}
-
 // promoteTo makes the entry identified by idOrSlug a task and clears its priority.
 // When recipe is not empty, it is set in the same write, and so is account when it is not empty.
 // The task keeps the note's account when account is empty.
@@ -837,13 +739,13 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 			}
 		}
 		if foundIdx >= 0 {
-			incoming, err := ApplyPatch(snapshot[foundIdx], fields)
+			incoming, err := s.patchedEntry(snapshot[foundIdx], fields)
 			if err != nil {
 				return err
 			}
 			snapshot[foundIdx] = incoming
 		} else {
-			incoming, err := NewTask(fields, nextIDIn(snapshot))
+			incoming, err := s.newEntry(fields, nextIDIn(snapshot))
 			if err != nil {
 				return err
 			}
@@ -862,7 +764,7 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 		if err := s.validateWrite(snapshot, incoming); err != nil {
 			return err
 		}
-		if err := checkGoalNeedPayload(tasks[i], incoming); err != nil {
+		if err := checkNotePayload(tasks[i], incoming); err != nil {
 			return err
 		}
 	}
@@ -936,9 +838,9 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 	}
 
 	if foundIdx >= 0 {
-		incoming, err = ApplyPatch(projected[foundIdx], upsert)
+		incoming, err = s.patchedEntry(projected[foundIdx], upsert)
 	} else {
-		incoming, err = NewTask(upsert, nextIDIn(projected))
+		incoming, err = s.newEntry(upsert, nextIDIn(projected))
 	}
 
 	if err != nil {
