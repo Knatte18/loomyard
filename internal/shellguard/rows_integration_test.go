@@ -536,6 +536,13 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"push", "push_in_a_grep_flag", "git log --grep=push", false},
 		{"push", "commit_message_naming_a_push", `git commit -m "Refuse git push"`, false},
 		{"push", "lym_fabric_push", "lym fabric push", false},
+		{"push", "lym_fabric_git_push", "lym fabric git-push -- origin main", false},
+
+		{"hand-push", "git_push_verb", "lym fabric git-push --dir /hub/main -- origin main", true},
+		{"hand-push", "after_a_flag_and_a_commit", "git commit -m x && lym --envelope fabric git-push", true},
+		{"hand-push", "dir_ahead_of_the_verb", "lym fabric --dir /hub/main git-push -- origin main", true},
+		{"hand-push", "pair_push", "lym fabric push", false},
+		{"hand-push", "commit_message_naming_the_verb", `git commit -m "Add lym fabric git-push"`, false},
 
 		{"publish", "gh_pr_merge", "gh pr merge 3", true},
 		{"publish", "gh_pr_close", "gh pr close 3", true},
@@ -823,6 +830,7 @@ func TestRows_PatternsDenyAndAllow(t *testing.T) {
 		{"session-bus", "x; systemd-run --user true"},
 		{"hub-tmux-server", "x; tmux -L lym-hub-1a2b3c4d ls"},
 		{"push", "x; git push"},
+		{"hand-push", "x; lym fabric git-push"},
 		{"publish", "x; gh pr merge 3"},
 		{"read-only-lym", "x; lym creel send a b"},
 		{"read-only-git", "x; git push"},

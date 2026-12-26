@@ -199,7 +199,7 @@ It holds four parts:
 
    On a remote-teardown failure notice for the slug, take the way forward it names, then check again.
    When ten minutes pass with neither both checks holding nor a notice,
-   push the code tag by hand from the prime, `git -C <prime> push origin refs/tags/archive/<slug>/<12 hex>`, then check again.
+   push the code tag by hand from the prime, `lym fabric git-push --dir <prime> -- origin refs/tags/archive/<slug>/<12 hex>`, then check again.
    When the records branch is still listed after that, stop and tell the operator,
    naming the branch and the move note's path in your `.scratch/`.
    The entry stays a draft under its old parent, and the move goes on at step 4 once the branch is gone from origin.

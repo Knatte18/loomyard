@@ -4,6 +4,7 @@ package fabricengine
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -17,6 +18,9 @@ const ExcludeListKey = "warp_exclude"
 
 // SecretPathsKey is fabric.yaml's key holding the secret-file patterns a hub adds to the ones lym ships.
 const SecretPathsKey = "secret_paths"
+
+// SecretFixturesKey is fabric.yaml's key holding the fingerprints of texts that only look like secrets.
+const SecretFixturesKey = "secret_fixtures"
 
 // PushIntervalKey is fabric.yaml's key holding the seconds between two pushes of one branch.
 const PushIntervalKey = "push_interval_s"
@@ -45,6 +49,7 @@ type Config struct {
 	Pathspec                      string `yaml:"pathspec"`
 	WarpExclude                   string `yaml:"warp_exclude"`
 	SecretPaths                   string `yaml:"secret_paths"`
+	SecretFixtures                string `yaml:"secret_fixtures"`
 	PushIntervalS                 int    `yaml:"push_interval_s"`
 	PushCeilingS                  int    `yaml:"push_ceiling_s"`
 	PushNoticeAfterMin            int    `yaml:"push_notice_after_min"`
@@ -126,6 +131,23 @@ func (c Config) SecretPathMatcher() (secretpath.Matcher, error) {
 	return m, nil
 }
 
+// secretFingerprintPattern matches the fingerprint of one secret.
+var secretFingerprintPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// SecretFixtureFingerprints returns the set of fingerprints SecretFixtures lists.
+// A malformed one is an error wrapping configengine.ErrInvalid that names the key.
+func (c Config) SecretFixtureFingerprints() (map[string]bool, error) {
+	fingerprints := map[string]bool{}
+	for _, fingerprint := range strings.Fields(c.SecretFixtures) {
+		if !secretFingerprintPattern.MatchString(fingerprint) {
+			return nil, fmt.Errorf("%w: fabric.yaml's %s: %q is not a fingerprint of 16 lower-case hex digits",
+				configengine.ErrInvalid, SecretFixturesKey, fingerprint)
+		}
+		fingerprints[fingerprint] = true
+	}
+	return fingerprints, nil
+}
+
 // Dirs returns the pathspec as a slice of directory names, split on whitespace.
 func (c Config) Dirs() []string {
 	return strings.Fields(c.Pathspec)
@@ -137,8 +159,8 @@ func (c Config) WarpExcludePaths() []string {
 }
 
 // ConfigSpec returns fabric's layered-load spec.
-// Every worktree of the hub gets one value of the pathspec, the warp exclude list, the secret-file key,
-// the board squash switch and the origin archive tag retention.
+// Every worktree of the hub gets one value of the pathspec, the warp exclude list and the board squash switch.
+// So it does of the origin archive tag retention and the keys of the check for secrets.
 // The branch prefix, the push timing and the local archive tag retention are machine conventions,
 // so a machine's override may set them over the hub file.
 // No key may be set in the local layer.
@@ -152,6 +174,7 @@ func ConfigSpec() configengine.Spec {
 			"pathspec":                   configengine.CategoryCrossPair,
 			ExcludeListKey:               configengine.CategoryCrossPair,
 			SecretPathsKey:               configengine.CategoryGuard,
+			SecretFixturesKey:            configengine.CategoryGuard,
 			PushIntervalKey:              configengine.CategoryMachine,
 			PushCeilingKey:               configengine.CategoryMachine,
 			PushNoticeAfterKey:           configengine.CategoryMachine,

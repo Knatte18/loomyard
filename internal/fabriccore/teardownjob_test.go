@@ -24,9 +24,9 @@ func TestFailedTeardownSteps(t *testing.T) {
 		taskDelete     = "the delete of its task branch on origin"
 		removeAgain    = "run `lym fabric remove pair --remote` again"
 		discardAgain   = "run the command that discarded the task branch again"
-		pushOwner      = " (the orch's or the operator's step, since any other agent session is refused a raw push and asks the orch to run it)"
-		recordsPush    = "; when origin still lacks the archive tag archive/pair/aaa after that, push it with `git -C /weft push origin refs/tags/archive/pair/aaa:refs/lym/tags/archive/pair/aaa`" + pushOwner
-		taskPush       = "; when origin still lacks the archive tag archive/pair/bbb after that, push it with `git -C /code push origin refs/tags/archive/pair/bbb:refs/lym/code-tags/archive/pair/bbb`" + pushOwner
+		pushOwner      = " (the orch's or the operator's step, since any other agent session is refused a push by hand and asks the orch to run it)"
+		recordsPush    = "; when origin still lacks the archive tag archive/pair/aaa after that, push it with `lym fabric git-push --dir /weft -- origin refs/tags/archive/pair/aaa:refs/lym/tags/archive/pair/aaa`" + pushOwner
+		taskPush       = "; when origin still lacks the archive tag archive/pair/bbb after that, push it with `lym fabric git-push --dir /code -- origin refs/tags/archive/pair/bbb:refs/lym/code-tags/archive/pair/bbb`" + pushOwner
 	)
 	recordsTag := &fabriccore.ArchiveTagPush{Dir: "/weft", Tag: "archive/pair/aaa", Destination: "refs/lym/tags/archive/pair/aaa", Remote: "origin"}
 	taskTag := &fabriccore.ArchiveTagPush{Dir: "/code", Tag: "archive/pair/bbb", Destination: "refs/lym/code-tags/archive/pair/bbb", Remote: "origin"}

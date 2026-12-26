@@ -43,7 +43,7 @@ type DiscardFacts struct {
 	LocalInOrigin     bool
 	OriginInLocalRead bool
 	OriginInLocal     bool
-	// LocalTipWithheld reports that a push of LocalTip would publish a secret file.
+	// LocalTipWithheld reports that a push of LocalTip would publish a secret.
 	LocalTipWithheld bool
 }
 

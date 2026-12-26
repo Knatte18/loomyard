@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -58,6 +59,7 @@ func TestPushAndFetch(t *testing.T) {
 		{"EachLeasedTagDeleteIsAnsweredItsOwnOutcome", c.leasedTagDeletes},
 		{"QueuedPushesShareARound", c.pushRounds},
 		{"ALandedPushSucceedsWithoutItsRecord", c.unrecordedPushes},
+		{"APushByHandRunsOnlyOnceItsSourcesAreAdmitted", c.handPush},
 		{"DropRemoteTracking", c.dropTracking},
 		{"FetchAndPull", c.fetchAndPull},
 	}
@@ -132,6 +134,65 @@ func (c *pushClone) firstPush(t *testing.T) {
 		}
 	}
 	gitkit.Git(t, c.dir, "remote", "add", "second", c.second)
+}
+
+// handPush pushes and deletes a branch by git's own arguments, refused first and then admitted.
+func (c *pushClone) handPush(t *testing.T) {
+	const ref = "refs/heads/by-hand"
+	tip := newBranch(t, c.dir, "by-hand")
+	refused := errors.New("refused")
+	push := []string{"origin", "by-hand"}
+	if _, err := c.PushArgs(push, func([]string) error { return refused }); !errors.Is(err, refused) {
+		t.Errorf("PushArgs() with a refusal error = %v; want the refusal", err)
+	}
+	requireRemoteRef(t, c.origin, ref, "")
+
+	for _, args := range [][]string{
+		{"--no-dry-run", "origin", "by-hand"},
+		{"--recurse-submodules=on-demand", "origin", "by-hand"},
+		{"origin", "HEAD^{tree}:refs/tags/by-tree"},
+	} {
+		_, err := c.PushArgs(args, func([]string) error {
+			t.Errorf("PushArgs(%v) asked for admission; want it refused first", args)
+			return nil
+		})
+		if err == nil {
+			t.Errorf("PushArgs(%v) error = nil; want a refusal", args)
+		}
+	}
+	requireRemoteRef(t, c.origin, ref, "")
+	requireRemoteRef(t, c.origin, "refs/tags/by-tree", "")
+
+	moved := gitkit.Git(t, c.dir, "commit-tree", "HEAD^{tree}", "-p", tip, "-m", "made during the check")
+	if _, err := c.PushArgs(push, func([]string) error { gitkit.Git(t, c.dir, "update-ref", ref, moved); return nil }); err == nil {
+		t.Error("PushArgs() of a branch that moved during the check error = nil; want a refusal")
+	}
+	requireRemoteRef(t, c.origin, ref, "")
+	gitkit.Git(t, c.dir, "update-ref", ref, tip)
+
+	var asked []string
+	if _, err := c.PushArgs([]string{"origin", ":/commit on by-hand:refs/heads/by-text"}, func(sources []string) error { asked = sources; return nil }); err != nil || !slices.Equal(asked, []string{tip}) {
+		t.Errorf("PushArgs() of a :/text source = %v with the sources %v; want nil with %v", err, asked, tip)
+	}
+	requireRemoteRef(t, c.origin, "refs/heads/by-text", tip)
+
+	for _, step := range []struct {
+		args    []string
+		sources []string
+		want    string
+		tip     string
+	}{
+		{push, []string{tip}, ref + ":" + ref, tip},
+		{[]string{"origin", "--delete", "by-hand"}, nil, ":" + ref, ""},
+	} {
+		var sources []string
+		pushed, err := c.PushArgs(step.args, func(asked []string) error { sources = asked; return nil })
+		if err != nil || !slices.Equal(pushed, []string{step.want}) || !slices.Equal(sources, step.sources) {
+			t.Errorf("PushArgs(%v) = %v, %v with the sources %v; want %s with %v", step.args, pushed, err, sources, step.want, step.sources)
+		}
+		requireRemoteRef(t, c.origin, ref, step.tip)
+		c.requireTracking(t, "origin", "by-hand", step.tip)
+	}
 }
 
 // defaultDestinations checks which remote and ref name a default push goes to under each setting.

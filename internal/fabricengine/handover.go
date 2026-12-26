@@ -58,7 +58,7 @@ type HandOverResult struct {
 
 // HandOverTips hands the run req names over to the machine of req.Entry, under the slug's teardown lock.
 // It pushes the owed code tip and archives the local tips origin lacks under owner archive tags.
-// The tag of a code tip that would publish a secret file stays on this machine, and the notice names it.
+// The tag of a tip that would publish a secret stays on this machine, and the notice names it.
 // It resets a parent branch only the run's own merge put ahead of its upstream, and it posts one notice.
 // The hand-over mark is written last, only once every earlier step succeeded and every tag it pushes landed.
 // A failed archive wraps ErrArchiveFailed.

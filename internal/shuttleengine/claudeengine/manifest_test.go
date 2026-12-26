@@ -181,7 +181,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			wantAbsent: guards(shellRowNames(shellguard.SwitchDenyRawTmux)),
 		},
 		{
-			name: "AllowPushSpecHoldsNoPushRow", spec: func() shuttleengine.Spec {
+			name: "AllowPushSpecHoldsNoHandPushRow", spec: func() shuttleengine.Spec {
 				spec := base
 				spec.AllowPush = true
 				return spec

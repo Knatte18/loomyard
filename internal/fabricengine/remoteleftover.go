@@ -47,12 +47,12 @@ func (e *ErrRemoteLeftover) Error() string {
 	switch e.kind {
 	case leftoverDivergedAdoptedWeft:
 		return fmt.Sprintf(
-			"weft branch %q on origin (at %s) diverges from the local %q this add would adopt; delete it with \"git push origin --delete %s\"%s once its content is disposable, or use a different slug",
-			e.Branch, e.RemoteTip, e.Branch, e.originRef, fabriclayout.RawPushOwner)
+			"weft branch %q on origin (at %s) diverges from the local %q this add would adopt; once its content is disposable, delete it from the prime's records worktree with %s, or use a different slug",
+			e.Branch, e.RemoteTip, e.Branch, fabriclayout.HandPush("", "origin --delete "+e.originRef))
 	default:
 		return fmt.Sprintf(
-			"warp branch %q already exists on origin at %s and is not an ancestor of this worktree's HEAD; once its work is landed, run \"lym fabric cleanup --apply --remote\" from the prime, which deletes landed leftover task branches on origin and also sweeps the rest of the hub's leftover branches, so read the dry run \"lym fabric cleanup --remote\" first; delete a landed branch that sweep keeps with \"git push origin --delete %s\"%s; or use a different slug",
-			e.Branch, e.RemoteTip, e.Branch, fabriclayout.RawPushOwner)
+			"warp branch %q already exists on origin at %s and is not an ancestor of this worktree's HEAD; once its work is landed, run \"lym fabric cleanup --apply --remote\" from the prime, which deletes landed leftover task branches on origin and also sweeps the rest of the hub's leftover branches, so read the dry run \"lym fabric cleanup --remote\" first; delete a landed branch that sweep keeps from the prime with %s; or use a different slug",
+			e.Branch, e.RemoteTip, fabriclayout.HandPush("", "origin --delete "+e.Branch))
 	}
 }
 

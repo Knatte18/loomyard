@@ -38,7 +38,7 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 		{"SwitchesOff", sampleRefuseRaw, guardInputs{}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return slices.Contains(switchedRows, name) })},
 		{"ReadOnlyAlone", sampleRefuseRaw, guardInputs{readOnly: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "publish" })},
 		{"RawTmuxAllowed", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true, allowRawTmux: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "tmux-script" })},
-		{"PushAllowed", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true, allowPush: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "push" })},
+		{"PushAllowed", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true, allowPush: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "hand-push" })},
 		{"NoRefuseList", nil, guardInputs{denyPython: true, denyPublish: true, readOnly: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "refuse-raw" })},
 		{"AutonomousInAGoHub", sampleRefuseRaw, autonomous, everyGo},
 		{"InteractiveInAGoHub", sampleRefuseRaw, interactive, slices.DeleteFunc(slices.Clone(everyGo), func(name string) bool { return name == "foreign-script" })},

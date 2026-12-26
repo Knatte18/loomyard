@@ -53,6 +53,7 @@ func TestOwnerPreflight_GoneTaskWorktree(t *testing.T) {
 	notLiveTask := &fabricengine.ErrNotLive{Branch: slug}
 	leftover := &fabricengine.ErrRemoteLeftover{Slug: slug, Branch: recordsBranch, RemoteTip: leftoverTip}
 	recordsAt := "git -C " + fakeRecordsRoot + " "
+	pushAt := "lym fabric git-push --dir " + fakeRecordsRoot + " -- "
 
 	tests := []struct {
 		name     string
@@ -245,8 +246,8 @@ func TestOwnerPreflight_GoneTaskWorktree(t *testing.T) {
 			wantErrors: []string{
 				recordsAt + "fetch origin " + leftoverTip,
 				recordsAt + "tag " + leftoverTag + " " + leftoverTip,
-				recordsAt + "push origin refs/tags/" + leftoverTag + ":refs/tags/" + leftoverTag,
-				recordsAt + "push --force-with-lease=refs/heads/" + recordsBranch + ":" + leftoverTip + " origin --delete refs/heads/" + recordsBranch + "` (the orch's or the operator's step",
+				pushAt + "origin refs/tags/" + leftoverTag + ":refs/tags/" + leftoverTag,
+				pushAt + "--force-with-lease=refs/heads/" + recordsBranch + ":" + leftoverTip + " origin --delete refs/heads/" + recordsBranch + "` (the orch's or the operator's step",
 				recordsAt + "branch --unset-upstream " + recordsBranch,
 				rerun,
 			},
@@ -261,7 +262,7 @@ func TestOwnerPreflight_GoneTaskWorktree(t *testing.T) {
 			producer: battenrecipe.NameLand,
 			fake: fakeReadopt{gone: true, report: active, addErr: leftover,
 				tags: []fabriclayout.RecordsTag{{Name: leftoverTag, Commit: leftoverTip}}},
-			wantErrors:       []string{recordsAt + "push origin refs/tags/" + leftoverTag + ":refs/tags/" + leftoverTag, rerun},
+			wantErrors:       []string{pushAt + "origin refs/tags/" + leftoverTag + ":refs/tags/" + leftoverTag, rerun},
 			notErrors:        []string{"--unset-upstream", recordsAt + "tag "},
 			wantCalls:        []string{"gone", "reconcile", "prune", "add"},
 			wantState:        shedengine.StateFailed,

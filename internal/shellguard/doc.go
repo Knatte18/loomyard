@@ -92,10 +92,13 @@
 // It also refuses a gh read of comments, reviews, a timeline or events, whose authors gh leaves unsorted.
 // The way forward is lym loom pr-comments, which sorts them by whether the hub trusts the author.
 // A new gh subcommand is refused until listed.
-// SwitchDenyPush, which the push row hangs on, is on for every run whose launch spec does not set `AllowPush`.
-// The row refuses git push whatever the destination, since a raw push passes no check for secret files.
+// The push row, a SwitchNone row, refuses git push whatever the destination.
+// A raw push passes no check for secrets.
 // Its way forward is a plain commit:
 // lym pushes the commits of a run after that check, and one made outside a run may stay unpushed.
+// A session that pushes by hand runs lym fabric git-push, which makes the same check.
+// The hand push row refuses that verb, and hangs on SwitchDenyPush.
+// That switch is on for every run whose launch spec does not set `AllowPush`.
 // SwitchReadOnly, which the read-only rows hang on, is turned on only by a launch spec.
 // The session that sets it may only read and write its one output file.
 // The read-only lym row refuses every lym verb but the listed reads, and lym config unless it carries --resolved.

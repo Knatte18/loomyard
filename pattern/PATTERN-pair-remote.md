@@ -13,9 +13,9 @@ A teardown's push of a weft branch it archives and deletes goes with no code bra
 - The push is never left to an agent, no transition waits for it, and no detached push spawn pushes in its own flow.
 - Every remote git call of a pusher, and its every unbounded wait for a push lock, the push round lock
   or the remote-refs lock, ends with the context the pusher runs under.
-- Nothing but another machine's ownership of the run, or a secret file in an unpushed code commit,
+- Nothing but another machine's ownership of the run, or a secret in an unpushed commit,
   stops a run's commits from reaching origin.
-  A push or rescue of the code branch refused over such a file pauses the run and names the commit and the file.
+  A push or rescue refused over a secret pauses the run and names the commit and the file.
 - A pair's pusher never forces the run's branch and never pauses the run for what origin did to it.
   When origin moved a branch of the pair past this machine's tip, rewound it or no longer has it, or ended the run,
   the pre-push check pushes both branches' tips to rescue branches on origin instead,

@@ -183,7 +183,8 @@ func writeCommits(t *testing.T, dir string, repo *gitrepo.Repo) {
 // stageChanges stages the tracked changes of a checkout that also holds new and ignored files, and reads both kinds.
 func stageChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 	base := requireCurrentSHA(t, repo)
-	commitFiles(t, dir, map[string]string{"a.txt": "modified\n", "notes/added.txt": "new\n", "notes-old.txt": "new\n", "transient.txt": "short-lived\n"})
+	// A tracked attribute that hides a file's patch hides none of its lines from AddedTexts.
+	commitFiles(t, dir, map[string]string{".gitattributes": "a.txt -diff\n", "a.txt": "modified\n", "notes/added.txt": "new\n", "notes-old.txt": "new\n", "transient.txt": "short-lived\n"})
 	adding := requireCurrentSHA(t, repo)
 	tip := commitFiles(t, dir, map[string]string{"transient.txt": ""})
 	// The merge adds the same files over both its parents, and its other parent adds none.
@@ -194,9 +195,20 @@ func stageChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 		want string
 	}{{tip, adding}, {merge, merge}} {
 		added, err := repo.AddedPaths(gitrepo.CommitQuery{Tips: []string{tt.tip}, Hide: []string{base}})
-		want := []gitrepo.CommitAdditions{{Commit: tt.want, Paths: []string{"notes-old.txt", "notes/added.txt", "transient.txt"}}}
+		want := []gitrepo.CommitAdditions{{Commit: tt.want, Paths: []string{".gitattributes", "notes-old.txt", "notes/added.txt", "transient.txt"}}}
 		if err != nil || !reflect.DeepEqual(added, want) {
 			t.Errorf("AddedPaths(%s) = %+v, %v; want %+v", tt.tip, added, err, want)
+		}
+		texts, err := repo.AddedTexts(gitrepo.CommitQuery{Tips: []string{tt.tip}, Hide: []string{base}})
+		wantTexts := []gitrepo.AddedText{
+			{Commit: tt.want, Path: ".gitattributes", Line: 1, Text: "a.txt -diff"},
+			{Commit: tt.want, Path: "a.txt", Line: 1, Text: "modified"},
+			{Commit: tt.want, Path: "notes-old.txt", Line: 1, Text: "new"},
+			{Commit: tt.want, Path: "notes/added.txt", Line: 1, Text: "new"},
+			{Commit: tt.want, Path: "transient.txt", Line: 1, Text: "short-lived"},
+		}
+		if err != nil || !reflect.DeepEqual(texts, wantTexts) {
+			t.Errorf("AddedTexts(%s) = %+v, %v; want %+v", tt.tip, texts, err, wantTexts)
 		}
 	}
 	tracked, err := repo.Files(gitrepo.FileQuery{Tracked: true, Pathspec: []string{"notes"}})

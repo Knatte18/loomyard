@@ -1,5 +1,5 @@
 // prepush.go judges a loom run against origin and its owners right before the run's work leaves the machine,
-// stopping a run whose owner or branches moved since it last looked, and pausing one on a secret-file refusal.
+// stopping a run whose owner or branches moved since it last looked, and pausing one whose push would publish a secret.
 // The pusher's check stops no push but for another machine's ownership, and rescues tips when origin cannot take one.
 
 package loomcli
@@ -172,7 +172,7 @@ func withRescue(rescues []fabriclayout.Rescue, rescue fabriclayout.Rescue) []fab
 // prePushCheckOf builds the pre-push check of the run runID in the pair at location.
 // The check is skipped when skipOnPause reports a pause it yields to.
 // A stop that would pause a run a pause already covers leaves the run as it is.
-// A push refused over a secret file is the exception: it pauses a run that has no pause of its own.
+// A push refused over a secret is the exception: it pauses a run that has no pause of its own.
 // Its reconcile goes out under network, and ends with it.
 func prePushCheckOf(network context.Context, location *lymcwd.Location, runID string, skipOnPause func() bool) prePushCheck {
 	slug := seedSlug(location.WorktreeName)
@@ -324,7 +324,7 @@ func (c prePushCheck) guardedPush(push func() error) func() error {
 	}
 }
 
-// pauseOnSecretFile pauses the run when err refuses a push over a secret file.
+// pauseOnSecretFile pauses the run when err refuses a push over a secret.
 // It posts the refusal with its way forward, unless the run already has a pause of its own.
 // The pusher's check posts the notice of a failed pause once per refusal.
 func (c prePushCheck) pauseOnSecretFile(err error) {
@@ -340,7 +340,7 @@ func (c prePushCheck) pauseOnSecretFile(err error) {
 
 // pushPastStop settles a stop of the pusher's check, never stopping the push.
 // A stop naming sides to rescue pushes their tips to rescue branches.
-// It pauses nothing, unless a rescue is refused over a secret file.
+// It pauses nothing, unless a rescue is refused over a secret.
 // It posts one alarm per rescue branch it opens, naming it and the way forward.
 // It returns an error wrapping runpusher.ErrRescueOwed, so the pusher's next attempt pushes them again;
 // a failed rescue is logged and returned the same way.

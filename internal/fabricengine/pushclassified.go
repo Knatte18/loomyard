@@ -106,7 +106,8 @@ type pushJob struct {
 //
 // Of the weft and task branches with an upstream,
 // a branch gone from origin is not pushed, so a parked push never recreates a branch landed or deleted elsewhere,
-// and neither is a task branch origin rewound, nor a code branch with an unpushed commit that adds a secret file.
+// and neither is a task branch origin rewound.
+// No branch with an unpushed commit that adds a secret is pushed.
 // A transport failure and a rejection are retried with backoff before they are recorded;
 // with opts.SingleAttempt a transport failure is not retried.
 // retryRecords replaces the code side's retry of a rejection when it is not nil.
@@ -908,11 +909,7 @@ func retryWeftPush(rec *Mutations, reader *snapshotReader, hubPath, weftPath, ru
 	if deferred || err != nil {
 		return deferred, err
 	}
-	ns, err := originNamespaceAt(repo, weftPath)
-	if err != nil {
-		return false, err
-	}
-	return false, repo.PushRebaseFree(ns)
+	return false, pushCheckedTip(repo, weftPath)
 }
 
 // replayWeftOntoUpstream replays the weft's local commits onto its fetched upstream;

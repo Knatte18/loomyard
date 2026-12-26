@@ -53,11 +53,13 @@ var guardVerbs = map[string]guardVerb{
 	"unwire":          {args: []string{"unwire"}},
 	"commit":          {args: []string{"commit"}},
 	"push":            {args: []string{"push"}},
-	"pull":            {args: []string{"pull"}},
-	"sync":            {args: []string{"sync"}},
-	"merge":           {args: []string{"merge", "branch"}},
-	"merge-in":        {args: []string{"merge-in", "branch"}},
-	"merge-stage":     {args: []string{"merge-stage", "path"}},
+	// The push by hand passes, since the shell guard decides which sessions may run it; the walk counts it a reader.
+	"git-push":    {args: []string{"git-push"}, reader: true},
+	"pull":        {args: []string{"pull"}},
+	"sync":        {args: []string{"sync"}},
+	"merge":       {args: []string{"merge", "branch"}},
+	"merge-in":    {args: []string{"merge-in", "branch"}},
+	"merge-stage": {args: []string{"merge-stage", "path"}},
 }
 
 // refusalMarker is the text every guard refusal carries.

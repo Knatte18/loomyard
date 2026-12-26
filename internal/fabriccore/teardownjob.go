@@ -122,7 +122,8 @@ func (p *ArchiveTagPush) followedByHandPush(wayForward string) string {
 	if p == nil {
 		return wayForward
 	}
-	return fmt.Sprintf("%s; when origin still lacks the archive tag %s after that, push it with `git -C %s push %s refs/tags/%s:%s`%s", wayForward, p.Tag, p.Dir, p.Remote, p.Tag, p.Destination, fabriclayout.RawPushOwner)
+	return fmt.Sprintf("%s; when origin still lacks the archive tag %s after that, push it with %s",
+		wayForward, p.Tag, fabriclayout.HandPush(p.Dir, fmt.Sprintf("%s refs/tags/%s:%s", p.Remote, p.Tag, p.Destination)))
 }
 
 // discardRerunWayForward returns the re-run that retries the remote steps of a discard job: the command the job names.

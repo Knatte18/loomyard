@@ -336,7 +336,7 @@ type guardSwitches struct {
 	readOnly bool
 	// allowRawTmux leaves out the deny of a raw tmux or script command, which every other run carries.
 	allowRawTmux bool
-	// allowPush leaves out the deny of git push, which every other run carries.
+	// allowPush leaves out the deny of lym fabric git-push, which every other run carries.
 	allowPush bool
 }
 

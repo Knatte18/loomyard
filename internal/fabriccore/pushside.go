@@ -31,7 +31,7 @@ const (
 	OutcomeDeferred OutcomeClass = "deferred"
 	// OutcomeRetriesExhausted is a push the remote refused retryably until its attempts ran out.
 	OutcomeRetriesExhausted OutcomeClass = "retries_exhausted"
-	// OutcomeSecretFile is a retry that found a secret file in the commits it would have sent.
+	// OutcomeSecretFile is a retry that found a secret in the commits it would have sent.
 	OutcomeSecretFile OutcomeClass = "secret_file"
 )
 
@@ -83,12 +83,12 @@ type PushSideFacts struct {
 	UnpushedRead bool
 	Unpushed     bool
 	UnpushedErr  error
-	// CheckedTip is the newest commit of a code side checked for secret files, empty for any other side.
+	// CheckedTip is the newest commit checked for secrets.
 	CheckedTip string
-	// SecretCommits are the commits up to CheckedTip that origin lacks and that add a secret file.
-	// SecretKey names the config key a hub adds secret-file patterns under, and SecretsErr is the failed check.
+	// SecretCommits are the commits up to CheckedTip that origin lacks and that add a secret.
+	// SecretKeys names the config keys that adjust the check, and SecretsErr is the failed check.
 	SecretCommits []SecretCommit
-	SecretKey     string
+	SecretKeys    SecretKeys
 	SecretsErr    error
 	Origin        PushOriginView
 	Board         PushBoardFacts

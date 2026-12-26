@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -26,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/secretform"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -610,7 +612,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 				t.Fatalf("RunTeardownChild() error = %v", err)
 			}
 			pending, err := fabricengine.PendingTeardowns(p.hub.Location.HubPath)
-			if err != nil || len(pending) != 1 || pending[0].WayForward == "" || strings.Contains(pending[0].WayForward, "push origin") {
+			if err != nil || len(pending) != 1 || pending[0].WayForward == "" || strings.Contains(pending[0].WayForward, fabriclayout.HandPushVerb) {
 				t.Errorf("PendingTeardowns() = %+v, %v; want one whose way forward names no hand push", pending, err)
 			}
 			if err := os.Remove(hook); err != nil {
@@ -631,6 +633,54 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 					t.Errorf("origin holds the commit %s with the secret file after %s", secret, step)
 				}
 			}
+		}},
+		{"SecretTextIsRefusedUntilTheHubListsItsFingerprint", func(t *testing.T, p syncPair) {
+			// Put together at run time, so that this file holds no text of a secret's form.
+			token := "ghp_" + "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY1zA2"
+			recordsRef := "refs/heads/" + p.recordsBranch
+			recordsBefore := refAt(t, p.hub.RecordsBare, recordsRef)
+			secret := commitFile(t, p.records, "notes/log.txt", "first\n"+token+"\n")
+
+			_, pushErr := syncPush(t, p)
+			failed := requireSyncPushFailure(t, p, pushErr, fabriclayout.RepoRecords, fabriclayout.PushFailureSecretFile)
+			if !slices.Equal(failed.Record.Commits, []string{secret}) {
+				t.Errorf("failure record's commits = %v; want %s", failed.Record.Commits, secret)
+			}
+			_, rescueErr := fabricengine.PushRescue(t.Context(), p.location, p.slug, fabriclayout.RepoRecords, "", time.Now())
+			_, handErr := fabricengine.HandPush(p.records, []string{"origin", p.recordsBranch})
+			for name, err := range map[string]error{"PushPairAnchored": pushErr, "PushRescue": rescueErr, "HandPush": handErr} {
+				if !errors.Is(err, fabricengine.ErrSecretFile) {
+					t.Errorf("%s() error = %v; want ErrSecretFile", name, err)
+					continue
+				}
+				if text := err.Error(); !strings.Contains(text, secret) || !strings.Contains(text, "GitHub token at notes/log.txt:2") || strings.Contains(text, token) {
+					t.Errorf("%s() error = %q; want the commit, form, file and line, and never the secret", name, text)
+				}
+			}
+			requireSyncTip(t, p.hub.RecordsBare, recordsRef, recordsBefore)
+
+			config := configengine.ConfigFile(fabriclayout.BoltDir(p.hub.Location.HubPath), "fabric")
+			syncWrite(t, config, "secret_fixtures: "+secretform.Find(token)[0].Fingerprint+"\n")
+			pushed, err := fabricengine.HandPush(p.records, []string{"origin", p.recordsBranch})
+			if want := []string{recordsRef + ":" + recordsRef}; err != nil || !slices.Equal(pushed, want) {
+				t.Errorf("HandPush() of a listed fixture = %v, %v; want %v", pushed, err, want)
+			}
+			requireSyncTip(t, p.hub.RecordsBare, recordsRef, secret)
+			codeTip := commitFile(t, p.code, "fixture.txt", token+"\n")
+			if _, err := syncPush(t, p); err != nil {
+				t.Errorf("PushPairAnchored() of a listed fixture error = %v; want nil", err)
+			}
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeTip)
+
+			// A key put between an unchanged header and footer is found, though the commit adds its body alone.
+			header, footer := "-----BEGIN "+"PRIVATE KEY-----\n", "\n-----END "+"PRIVATE KEY-----\n"
+			commitFile(t, p.code, "notes/key.txt", header+strings.Repeat("x", 64)+footer)
+			commitFile(t, p.code, "notes/key.txt", header+"MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj"+footer)
+			_, keyErr := syncPush(t, p)
+			if !errors.Is(keyErr, fabricengine.ErrSecretFile) || !strings.Contains(keyErr.Error(), "private key at notes/key.txt:1") {
+				t.Errorf("PushPairAnchored() of a key under an old header error = %v; want ErrSecretFile naming it", keyErr)
+			}
+			requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, codeTip)
 		}},
 		{"ARetryChecksTheTipItSends", func(t *testing.T, p syncPair) {
 			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)

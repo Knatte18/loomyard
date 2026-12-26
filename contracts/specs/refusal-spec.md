@@ -14,7 +14,8 @@ A refusal has a way forward when its message names one of these:
 
 A way forward never names a command the agents' settings deny (`PATTERN-refusal-way-forward` holds the list);
 when a step needs one, lym performs it itself, as `lym weaver reset` does.
-The one exception is a raw push that no lym verb does, which carries the owner clause `PATTERN-refusal-way-forward` describes.
+The one exception is a push by hand, through the `git-push` verb of `lym fabric`, where no other lym verb does the push;
+it carries the owner clause `PATTERN-refusal-way-forward` describes.
 
 Hand-editing a lym-owned state file (`state.json`, `status.json`, `seed.json`, report files) never counts,
 and neither does a code fix plus a deploy.

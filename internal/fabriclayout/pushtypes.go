@@ -40,7 +40,7 @@ const (
 	// Such a stop is another machine's ownership or a landing commit nothing records.
 	// The record carries its own way forward.
 	PushFailureHeldBack PushFailureClass = "held_back"
-	// PushFailureSecretFile means the push was refused because a commit origin lacks adds a secret file.
+	// PushFailureSecretFile means the push was refused because a commit origin lacks adds a secret.
 	// The record's commits are the ones that add one.
 	PushFailureSecretFile PushFailureClass = "secret_file"
 )
@@ -55,9 +55,25 @@ const (
 	RepoBolt = "bolt"
 )
 
-// RawPushOwner is the clause a way forward puts right after a raw git push it names.
-// It says whose step the push is, since an agent session that is no orch is refused the command.
-const RawPushOwner = " (the orch's or the operator's step, since any other agent session is refused a raw push and asks the orch to run it)"
+// HandPushVerb is the fabric subcommand that runs a git push by hand, behind the check for secrets.
+const HandPushVerb = "git-push"
+
+// handPushOwner says whose step a push by hand is, since an agent session that is no orch is refused the command.
+const handPushOwner = " (the orch's or the operator's step, since any other agent session is refused a push by hand and asks the orch to run it)"
+
+// HandPush words the push by hand a way forward names, followed by whose step it is.
+// args are git push's own arguments, as typed in a shell, and may be empty.
+// An empty dir names the current directory.
+func HandPush(dir, args string) string {
+	command := "lym fabric " + HandPushVerb
+	if dir != "" {
+		command += " --dir " + dir
+	}
+	if args != "" {
+		command += " -- " + args
+	}
+	return "`" + command + "`" + handPushOwner
+}
 
 // RescueBranchPrefix opens the name of every rescue branch on origin.
 // A rescue branch carries the local tip of a pair's branch while origin cannot take one of the pair's branches,

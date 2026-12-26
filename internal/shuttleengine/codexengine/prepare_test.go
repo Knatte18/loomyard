@@ -389,7 +389,7 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 		readOnly    bool
 		// allowRawTmux is the spec's exemption from the tmux and script row.
 		allowRawTmux bool
-		// allowPush is the spec's exemption from the push row.
+		// allowPush is the spec's exemption from the hand push row.
 		allowPush  bool
 		wantRefuse []string
 		wantInputs guardInputs

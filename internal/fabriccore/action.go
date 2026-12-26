@@ -385,7 +385,7 @@ type Produced struct {
 	Committed bool
 	// Tag is the set-aside tag a Local ActionTag made, or the owner archive tag an ActionOwnerArchive pushed.
 	Tag string
-	// WithheldTag is the owner archive tag an ActionOwnerArchive kept on this machine over a secret file.
+	// WithheldTag is the owner archive tag an ActionOwnerArchive kept on this machine over a secret.
 	WithheldTag string
 	// Landing is the snapshot the landing flow of an ActionTakeoverLand ended on.
 	Landing *Snapshot

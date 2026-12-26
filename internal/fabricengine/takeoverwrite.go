@@ -239,12 +239,7 @@ func runTakeoverPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 	if takeoverBeforePushHook != nil {
 		takeoverBeforePushHook(env.pushes)
 	}
-	weft := env.reader.repo(action.Path)
-	ns, err := originNamespaceAt(weft, action.Path)
-	if err != nil {
-		return fabriccore.Produced{}, err
-	}
-	return fabriccore.Produced{}, weft.PushRebaseFree(ns)
+	return fabriccore.Produced{}, pushCheckedTip(env.reader.repo(action.Path), action.Path)
 }
 
 // runHandOverMarkDrop drops the hand-over mark of the run Ref.

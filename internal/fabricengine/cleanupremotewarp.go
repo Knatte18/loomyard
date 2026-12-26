@@ -328,8 +328,9 @@ func PlainArchiveTagsOnOrigin(l *lymcwd.Location) ([]fabriclayout.PlainArchiveTa
 		}
 		name := strings.TrimPrefix(ref, "refs/tags/")
 		tags = append(tags, fabriclayout.PlainArchiveTag{Ref: ref, SHA: sha, WayForward: fmt.Sprintf(
-			"move it under %s with `git -C %s fetch --no-tags %s %s`, then `git -C %s push --atomic %s %s:%s%s :%s`%s",
-			codeTags, codeDir, originRemoteName, ref, codeDir, originRemoteName, sha, codeTags, name, ref, fabriclayout.RawPushOwner)})
+			"move it under %s with `git -C %s fetch --no-tags %s %s`, then %s",
+			codeTags, codeDir, originRemoteName, ref,
+			fabriclayout.HandPush(codeDir, fmt.Sprintf("--atomic %s %s:%s%s :%s", originRemoteName, sha, codeTags, name, ref)))})
 	}
 	sort.Slice(tags, func(i, j int) bool { return tags[i].Ref < tags[j].Ref })
 	return tags, nil

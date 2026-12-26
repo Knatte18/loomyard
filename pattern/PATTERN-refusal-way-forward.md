@@ -27,8 +27,9 @@ and the text names that verb.
   A spec may still describe the plan verify commands Go runs.
 - The raw `go` deny also refuses a command naming the slot, strand or prebuilt-binary variable,
   so no refusal, stencil or spec may spell one.
-- A fabric, batten or runpusher way forward may name a raw `git push` where no lym verb does the step.
-  It then puts `fabriclayout.RawPushOwner` right after the command, which says the step is the orch's or the operator's,
+- A fabric, batten or runpusher way forward may name `lym fabric git-push` where no other lym verb does the step,
+  and never a raw `git push`.
+  `fabriclayout.HandPush` words the command with the clause that says the step is the orch's or the operator's,
   and a module that passes such a text on, as loom's landing halt does, keeps the clause with it.
   Review holds this, since the scan does not reach those modules.
 - `git reset --keep <sha>`, `git checkout <head> -- <path>` and a plain `rm <path>` are not denied and stay valid steps.

@@ -29,7 +29,7 @@ func identityFields(result shuttleengine.Result) map[string]any {
 	}
 }
 
-// callerMayPush reports whether a session started by the caller of strand name strand may run git push.
+// callerMayPush reports whether a session started by the caller of strand name strand may push by hand.
 // It may for an orchestrator and for a caller with an empty name, which stands outside every strand.
 func callerMayPush(strand string) bool {
 	if strand == "" {
@@ -71,7 +71,7 @@ A run's output files ARE its return value: "done" means every
 A turn end without them holds the run: it waits until the outputs exist,
 the pane dies or the deadline passes; an interactive run is answered in
 its pane.
-The session may git push, which checks no secrets, only when your own
+The session may push by hand, with lym fabric git-push, only when your own
 shell or an orch starts it.
 
 A run's strand opens in a detached window of its own; --focus=false keeps

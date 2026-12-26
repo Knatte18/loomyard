@@ -11,8 +11,8 @@ They see only direct imports of production files.
 
 - No import at all, not even the standard library: `buildinfo`.
 - Standard library only: `claudeimports`, `consoletitle`, `dotgit`, `durfmt`, `fabricvocab`, `gocmdenv`,
-  `gopanic`, `haltnote`, `lensreport`, `secretpath`, `segmentcolor`, `sleepjournal`, `standalonestate`, `stopclass`,
-  `toolfloor`.
+  `gopanic`, `haltnote`, `lensreport`, `secretform`, `secretpath`, `segmentcolor`, `sleepjournal`, `standalonestate`,
+  `stopclass`, `toolfloor`.
 - A wider set: `agentconfig`, `fabriccore`, `fabriclayout`, `friction`, `fswatch`, `gitkit`, `lenses`, `lymtemp`,
   `machinename`, `modelspec`, `pattern`, `pauserecord`, `reviewbudget`, `runproc`, `selfexec`, `shellguard`.
 
@@ -36,6 +36,7 @@ All are under `internal/`.
 | `gocmdenv` | Spawns and logs nothing. |
 | `sleepjournal` | Spawns no process. |
 | `toolfloor` | Spawns, caches and logs nothing. |
+| `secretform` | Never returns or logs a secret, only its form, line and fingerprint. |
 | `secretpath` | Reads no config: the caller hands it the patterns a hub adds. |
 | `stopclass` | Does no I/O. No other package decides who settles a stop class. |
 | `dotgit` | The sole `.git` parser; spawns nothing. `doc.go` says why it is a package of its own. |

@@ -305,7 +305,7 @@ func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEn
 // A run past its parent-side merge is handed over the same way, so its owner finishes the Finalize.
 // It pushes only commits origin lacks, never force-pushes and writes no board.
 // Nothing is archived before a failed push.
-// A push refused over a secret file does not stop the hand-over, which leaves that tip on this machine.
+// A push refused over a secret does not stop the hand-over, which leaves that tip on this machine.
 // Of push it reads only BackoffSleep, Notifier and Context.
 // BackoffSleep serves the pushes of the owed commits.
 // Context serves those pushes, the read of the record on origin and the hand-over's remote calls.
@@ -351,11 +351,23 @@ func readOriginBattenStatus(ctx context.Context, prime *lymcwd.Location, slug st
 
 // pushOwedRunCommits pushes the prime's records and then the pair of slug when it stands here.
 // It ignores push.LockWait and waits for the push lock as long as a status push does.
+// A push of the prime's records refused over a secret does not hold back the pair's push.
+// That refusal is returned when nothing else failed, and any other failure is returned alone.
 func pushOwedRunCommits(prime *lymcwd.Location, slug string, push RunPush) error {
 	push.LockWait = fabriclayout.StatusPushLockWait
-	if _, err := PushRun(prime, prime, slug, push); err != nil {
-		return err
+	_, refused := PushRun(prime, prime, slug, push)
+	if refused != nil && !errors.Is(refused, fabricengine.ErrSecretFile) {
+		return refused
 	}
+	err := pushStandingPair(prime, slug, push)
+	if refused != nil && (err == nil || errors.Is(err, fabricengine.ErrSecretFile)) {
+		return refused
+	}
+	return err
+}
+
+// pushStandingPair pushes the pair of slug when it stands here.
+func pushStandingPair(prime *lymcwd.Location, slug string, push RunPush) error {
 	td, err := New(prime)
 	if err != nil {
 		return err

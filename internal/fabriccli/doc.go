@@ -125,6 +125,13 @@
 // The envelope's `sides` lists every side in pull order with its `kind`, `worktree`, `outcome` and `detail`.
 // Any stopped side makes it an error envelope that still carries every side's entry.
 //
+// # Push by hand
+//
+// `lym fabric git-push` runs git push with the arguments after `--`.
+// It makes the check for secrets that every push of lym's makes.
+// It works in any repository, one outside a hub included.
+// It is what a way forward names where no other verb does the push.
+//
 // # Parent locks
 //
 // A verb that takes a parent lock first writes the ledger landings that a standing landing-queue move mark

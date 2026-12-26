@@ -151,8 +151,8 @@ func TestRemoteWarpSweep(t *testing.T) {
 			change: func(f *fabriccore.RemoteWarpFacts) { f.MergedPRs = map[string]int{"gone": 7} }, produced: fabriccore.Produced{Deleted: true},
 			want: []string{push, "read landed", remove + " merged tip"}, wantDeleted: true},
 		{name: "ARefusalReasonIsCopied", fails: remove, detail: "refused",
-			produced: fabriccore.Produced{Refusal: `1 commit(s); delete it by hand with: git push origin --delete gone`},
-			want:     []string{push, "read landed", remove}, wantError: `1 commit(s); delete it by hand with: git push origin --delete gone`},
+			produced: fabriccore.Produced{Refusal: `1 commit(s) not landed`},
+			want:     []string{push, "read landed", remove}, wantError: `1 commit(s) not landed`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

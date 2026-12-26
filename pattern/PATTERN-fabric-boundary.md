@@ -37,13 +37,19 @@ Review holds what `rawgitmutation_test.go`, `boardguard_test.go` and `destructiv
 - Every weft-commit caller passes a positive-only file list via `fabriclayout.ScopedPathspec`.
 - `Commit` hard-errors on a path under `fabriclayout.StructuralNeverCommittedDirs`,
   and refuses, before any lock, to add a new path `internal/secretpath` matches, `fabric.secret_paths` included.
-- A push of a code branch, a rescue branch, an owner archive tag, a hand-over's owed tip,
-  or an archive tag a discard pushes or an earlier teardown left, refuses such a path in every commit origin lacks,
-  whoever made it, also one a later commit deletes; an archive tag so refused stays local.
-- A raw `git push` passes no such check, so the shell guard refuses it in every session lym launches,
-  bar one whose launch spec sets `AllowPush`: the orch's,
-  and a `lym shuttle run`'s when the operator's own shell or an orch starts it.
-  A role needing a push gets a lym verb that runs the check, never the exemption.
+- A push of a code, records or board branch, a rescue branch, an archive tag or a hand-over's owed tip
+  refuses a line `internal/secretform` matches in every commit origin lacks, whoever made it,
+  also one a later commit deletes; an archive tag so refused stays local.
+  A code push refuses a path `internal/secretpath` matches the same way.
+  A new push path checks a fixed commit and sends it.
+  One exception: `PushArgs`, behind `lym fabric git-push`, sends refs,
+  so one that moves just before the transfer goes unchecked.
+- The refusal never prints the secret.
+  A text that only looks like one passes once `fabric.secret_fixtures` lists its fingerprint.
+- A raw `git push` skips the check, so the shell guard refuses it in every session lym launches.
+  The guard refuses `lym fabric git-push`, the checked push by hand, unless the launch spec sets `AllowPush`:
+  the orch's, and a `lym shuttle run`'s when the operator's own shell or an orch starts it.
+  Any other role needing a push gets a lym verb that runs the check.
 
 ### Excludes
 

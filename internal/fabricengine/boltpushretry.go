@@ -51,9 +51,5 @@ func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string) (def
 	if deferred || err != nil {
 		return deferred, err
 	}
-	ns, err := originNamespaceAt(repo, boardDir)
-	if err != nil {
-		return false, err
-	}
-	return false, repo.PushRebaseFree(ns)
+	return false, pushCheckedTip(repo, boardDir)
 }

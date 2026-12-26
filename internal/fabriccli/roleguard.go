@@ -340,7 +340,7 @@ func readerVerb(cmd *cobra.Command) bool {
 // A push carrying the hidden path flags passes when every path it names is the role's own worktree,
 // that worktree's records sibling, or a path under the role's own sandbox root;
 // a path flag on any other subcommand is refused.
-// The hidden teardown child of a removal passes.
+// The hidden teardown child of a removal passes, and so does a push by hand, which the shell guard refuses instead.
 // A merge task's writer and a sampler session pass on the merge verbs.
 // A darn writer on a research, groundwork or driver run passes on adding and removing its own bench pairs.
 // It does so from its task worktree, and it also passes on a push of such a pair.
@@ -357,7 +357,8 @@ func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
 		return ""
 	}
 	// The hidden teardown child inherits the strand name of the removal that spawned it.
-	if cmd.Name() == fabriclayout.TeardownChildVerb {
+	// A session an orch starts to push by hand carries a task role's name, which cannot tell it from the others.
+	if cmd.Name() == fabriclayout.TeardownChildVerb || cmd.Name() == fabriclayout.HandPushVerb {
 		return ""
 	}
 	injectedWeft, _ := cmd.Flags().GetString("weft-path")

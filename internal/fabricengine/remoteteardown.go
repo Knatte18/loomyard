@@ -234,7 +234,7 @@ func (r *teardownRun) reader() *snapshotReader {
 }
 
 // readLocalSides reads into facts the job, the origin remote's name and what each store the job needs holds locally.
-// Of the code store's archive tags it keeps those whose push publishes no secret file.
+// Of each store's archive tags it keeps those whose push publishes no secret.
 // It also sets recordsRoot, unless the job is a discard.
 // The store it returns is the one a returned error belongs to.
 func (r *teardownRun) readLocalSides(facts *fabriccore.TeardownFacts) (fabriccore.Store, error) {
@@ -247,6 +247,9 @@ func (r *teardownRun) readLocalSides(facts *fabriccore.TeardownFacts) (fabriccor
 		if facts.Records, err = r.readLocalSide(r.recordsRoot); err != nil {
 			return fabriccore.StoreRecords, err
 		}
+		if facts.Records.LocalTags, err = r.publishableTags(r.recordsRoot, facts.Records.LocalTags); err != nil {
+			return fabriccore.StoreRecords, err
+		}
 	}
 	if r.job.Kind == fabriccore.TeardownKindDiscard || r.job.DeleteTaskOnOrigin {
 		if facts.Code, err = r.readLocalSide(r.location.WorktreePath()); err == nil {
@@ -256,7 +259,7 @@ func (r *teardownRun) readLocalSides(facts *fabriccore.TeardownFacts) (fabriccor
 	return fabriccore.StoreCode, err
 }
 
-// publishableTags returns those of tags in the code store at dir whose push publishes no secret file.
+// publishableTags returns those of tags in the store at dir whose push publishes no secret.
 func (r *teardownRun) publishableTags(dir string, tags []string) ([]string, error) {
 	if len(tags) == 0 {
 		return nil, nil
@@ -405,9 +408,13 @@ func (r *teardownRun) readTaskTip(side *fabriccore.TeardownSide) {
 }
 
 // archiveTagPushOf returns the hand push of slug's archive tag at tip from the store at dir.
-// It is nil when tip or dir is empty, or when the store's archive prefix cannot be read.
+// It is nil when tip or dir is empty, when the store's archive prefix cannot be read,
+// when the push would publish a secret, or when that cannot be checked.
 func archiveTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore.ArchiveTagPush {
 	if tip == "" || dir == "" {
+		return nil
+	}
+	if publishable, err := holdsPublishableCommit(reader.repo(dir), dir, tip); err != nil || !publishable {
 		return nil
 	}
 	ns, err := archiveTagNamespaceAt(reader, dir)
@@ -416,16 +423,6 @@ func archiveTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore
 	}
 	tag := fabriclayout.ArchiveTagName(slug, tip)
 	return &fabriccore.ArchiveTagPush{Dir: dir, Tag: tag, Destination: ns.Tag(tag), Remote: originRemoteName}
-}
-
-// codeTagPushOf returns the hand push of slug's archive tag at tip from the code store at dir.
-// It is nil when tip or dir is empty, when the store's archive prefix cannot be read,
-// when the push would publish a secret file, or when that cannot be checked.
-func codeTagPushOf(reader *snapshotReader, dir, slug, tip string) *fabriccore.ArchiveTagPush {
-	if publishable, err := holdsPublishableCommit(reader.repo(dir), dir, tip); err != nil || !publishable {
-		return nil
-	}
-	return archiveTagPushOf(reader, dir, slug, tip)
 }
 
 // noticeRemoteTeardown logs every failed remote step of job and of its follow-up and mails the hub's orch one line.
@@ -448,7 +445,7 @@ func teardownFailures(reader *snapshotReader, job fabriccore.TeardownJob, out re
 	var push *fabriccore.ArchiveTagPush
 	if out.err != nil {
 		if job.Kind == fabriccore.TeardownKindDiscard {
-			push = codeTagPushOf(reader, job.Worktree, job.Slug, job.TaskTip)
+			push = archiveTagPushOf(reader, job.Worktree, job.Slug, job.TaskTip)
 		} else {
 			push = archiveTagPushOf(reader, weftRoot, job.Slug, job.WeftTip)
 		}

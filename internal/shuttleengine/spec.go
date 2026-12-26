@@ -67,8 +67,8 @@ type Spec struct {
 	// The guard refuses gh calls beyond reads, comments, and title and body edits,
 	// and a gh read of comments, reviews, a timeline or events.
 	DenyPublish bool
-	// AllowPush, when true, exempts this one run from the shell guard that refuses git push.
-	// Only a session that pushes by hand sets it.
+	// AllowPush, when true, exempts this one run from the shell guard that refuses lym fabric git-push.
+	// Only a session that pushes by hand sets it, and a raw git push is refused there too.
 	AllowPush bool
 	// ReadOnly, when true, makes the engine install the read-only guard for this one run and announce it.
 	// The shell guard refuses every lym verb but the reads, every git write, and a shell write to a file.

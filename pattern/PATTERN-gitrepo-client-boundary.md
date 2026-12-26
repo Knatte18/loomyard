@@ -90,8 +90,9 @@ the pause gate, writes that take none and judges that hold it per the background
 - A push's transfer, retries included, runs outside the lock, since a push to the push URL writes no tracking ref.
   After a successful transfer it takes the lock to write the tracking ref and, on a first push, the upstream.
   A tracking ref a later fetch already moved past the pushed commit stays where it is.
-- The one exception is `UpdateRemoteBranchLeasedUnderHeldLocks`:
-  it transfers under the remote-refs lock its caller holds, together with the push round lock.
+- Two pushes transfer under the lock:
+  `UpdateRemoteBranchLeasedUnderHeldLocks`, whose caller holds it together with the push round lock,
+  and `PushArgs`, whose git writes the tracking refs itself.
 - A tag push, a `--refmap=` fetch and a probe-clone fetch write no remote-tracking ref and take no lock.
 - A judge of origin against tracking refs holds the lock from reading origin to its verdict,
   so no tracking-ref write lands between the read and the verdict.

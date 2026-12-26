@@ -35,7 +35,7 @@ type guardInputs struct {
 	readOnly bool
 	// allowRawTmux follows the `AllowRawTmux` field of the launch spec; it leaves out the tmux and script row.
 	allowRawTmux bool
-	// allowPush follows the `AllowPush` field of the launch spec; it leaves out the push row.
+	// allowPush follows the `AllowPush` field of the launch spec; it leaves out the hand push row.
 	allowPush bool
 	// strayLymDirs follows the `StrayLymDirs` field of the shuttle config; a root it names adds the lym directory row.
 	strayLymDirs shellguard.StrayLymDirs

@@ -51,15 +51,15 @@ func TestFailedPushWayForward(t *testing.T) {
 			anchored,
 			"origin rewound task to abc123, dropping def456; " +
 				"to accept the rewind, run `git reset --keep abc123` in " + anchoredTask + ", which drops the local commits past origin's head, then `lym fabric push` in " + anchoredDir + "; " +
-				"to restore the dropped commits, a plain fast-forward, run `git push origin task` in " + anchoredTask +
-				" (the orch's or the operator's step, since any other agent session is refused a raw push and asks the orch to run it)",
+				"to restore the dropped commits, a plain fast-forward, run `lym fabric git-push --dir " + anchoredTask + " -- origin task`" +
+				" (the orch's or the operator's step, since any other agent session is refused a push by hand and asks the orch to run it)",
 		},
 		{
-			"PrimeCodeNotFastForwardSaysWhoseStepTheRawPushIs",
+			"PrimeCodeNotFastForwardSaysWhoseStepTheHandPushIs",
 			fabriclayout.FailedPush{Repo: "code", RepoPath: "/hub/main", Branch: "main", Prime: true, Class: fabriclayout.PushFailureNotFastForward},
 			nil,
-			"origin/main holds commits this branch lacks; run `git merge origin/main` in /hub/main, settle any conflict and commit, then run `git push` in /hub/main" +
-				" (the orch's or the operator's step, since any other agent session is refused a raw push and asks the orch to run it)",
+			"origin/main holds commits this branch lacks; run `git merge origin/main` in /hub/main, settle any conflict and commit, then run `lym fabric git-push --dir /hub/main`" +
+				" (the orch's or the operator's step, since any other agent session is refused a push by hand and asks the orch to run it)",
 		},
 	}
 	for _, tt := range tests {

@@ -63,15 +63,14 @@ func FailedPushNotice(f fabriclayout.FailedPush, dirs VerbDirs) fabriclayout.Pus
 
 // PushStep names the push that retries f, with the directory it runs in.
 // A bolt record is pushed by the board sync.
-// A prime's code branch is pushed by a plain git push;
-// the step then says whose it is.
+// A prime's code branch is pushed by hand, and the step then says whose it is.
 // Every other code branch, a beam parent's included, is pushed by the pair push.
 func PushStep(f fabriclayout.FailedPush, dirs VerbDirs) string {
 	switch {
 	case f.Repo == fabriclayout.RepoBolt:
 		return "`lym board sync` from the prime worktree"
 	case f.Repo == fabriclayout.RepoCode && f.Prime:
-		return fmt.Sprintf("`git push` in %s%s", f.RepoPath, fabriclayout.RawPushOwner)
+		return fabriclayout.HandPush(f.RepoPath, "")
 	case f.Repo == fabriclayout.RepoRecords:
 		return fmt.Sprintf("`lym fabric push` in %s", dirs.of(f.CodeWorktree))
 	default:
@@ -103,7 +102,7 @@ func FailedPushWayForward(f fabriclayout.FailedPush, dirs VerbDirs) string {
 	case fabriclayout.PushFailureAnchorChange, fabriclayout.PushFailureHeldBack:
 		return f.WayForward
 	case fabriclayout.PushFailureSecretFile:
-		return fmt.Sprintf("%s; then run %s", SecretFileWayForward(f.RepoPath), PushStep(f, dirs))
+		return fmt.Sprintf("%s; then run %s", SecretFileWayForward(f.RepoPath, f.Repo != fabriclayout.RepoCode), PushStep(f, dirs))
 	case fabriclayout.PushFailureTeardownLock:
 		return fmt.Sprintf("the push retries once the removal or push holding the pair's teardown lock lets go, so run %s again then, "+
 			"or end the stuck child whose pid `lym tender status` lists", PushStep(f, dirs))
@@ -158,12 +157,12 @@ func CodeDivergedWayForward(worktree, branch string, prime bool, dirs VerbDirs, 
 // RewoundWayForward names the two ways to settle a task branch origin rewound to originHead.
 // dropped holds the commits the rewind removed from origin.
 // The git steps run at the worktree root and the pair push in the directory dirs gives the worktree.
-// Restoring the commits takes a raw push, and the text says whose step it is.
+// Restoring the commits takes a push by hand, and the text says whose step it is.
 func RewoundWayForward(worktree, branch, originHead string, dropped []string, dirs VerbDirs) string {
 	return fmt.Sprintf("origin rewound %s to %s, dropping %s; "+
 		"to accept the rewind, run `git reset --keep %s` in %s, which drops the local commits past origin's head, then `lym fabric push` in %s; "+
-		"to restore the dropped commits, a plain fast-forward, run `git push origin %s` in %s%s",
-		branch, originHead, JoinOrNone(dropped), originHead, worktree, dirs.of(worktree), branch, worktree, fabriclayout.RawPushOwner)
+		"to restore the dropped commits, a plain fast-forward, run %s",
+		branch, originHead, JoinOrNone(dropped), originHead, worktree, dirs.of(worktree), fabriclayout.HandPush(worktree, "origin "+branch))
 }
 
 // JoinOrNone joins items with single spaces, or returns "none" for no items.

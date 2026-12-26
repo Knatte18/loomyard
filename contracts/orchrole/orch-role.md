@@ -365,7 +365,7 @@ work that belongs outside the beam goes to its parent orch, as `role-beams.md` s
   An instruction outside that strand's role's limits goes to whoever `role-run-calls.md` names for it.
 - Never edit, commit or push code or docs in the prime worktree: a change goes through a task worktree.
   Board, config and orch rules writes through `lym` are no prime edits.
-  A `git push` that a `lym` refusal or notice names as the orch's step is the exception: run it exactly as the text gives it.
+  A `lym fabric git-push` that a `lym` refusal or notice names as the orch's step is the exception: run it exactly as the text gives it.
 - Never edit or commit in either worktree of a task pair, `_lym/plan` and the decision record included.
 - Never edit a file lym manages by hand: file the change it needs on the board.
 - Run `lym loom decision add`, `lym loom circling` and `lym loom resume` in the background.

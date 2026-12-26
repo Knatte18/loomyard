@@ -54,6 +54,7 @@
 //   - HoldRemoteRefs takes the remote-refs lock, a file in the common git dir that every worktree shares.
 //     Fetch, FetchWithArgs, Pull, DropRemoteTracking and DeleteRemoteTrackingRef run under it and wait while it is held.
 //     Push methods transfer outside the lock and take it only to write the tracking ref or upstream afterwards.
+//     PushArgs is the exception: git writes its tracking refs itself, so its transfer runs under the lock.
 //     A caller that reads origin and then judges the tracking refs holds the lock across both.
 //     It passes the pause gate before taking the lock, so a pause never holds a lock others wait on.
 //     That gate is the one a handle NewContext returned carries, else the process's installed gate.
@@ -63,7 +64,8 @@
 //   - A push goes out in the repository's push round.
 //     That covers a plain push, as PushBranch, PushCommit and PushRebaseFree make,
 //     a tag push, a remote-branch delete, and a leased update or delete.
-//     It passes the pause gate before it takes the round lock.
+//     PushArgs, the push by git's own arguments, takes no part in a round.
+//     A push in a round passes the pause gate before it takes the round lock.
 //     The pushes of every worktree and process of a repository share one connection per round,
 //     and each push gets its own outcome.
 //     A ref the remote refused fails no other ref.
@@ -107,7 +109,7 @@
 // # Push
 //
 // A push only pushes: committing is the caller's separate, prior step, and push never stages anything.
-// Every push names its branch explicitly.
+// Every push names its branch explicitly, except PushArgs, which sends what its arguments name.
 // PushRebaseFree sends the checked-out branch to the same-named branch of its push remote, its upstream remote or origin.
 // A branch with no upstream takes that remote branch as its upstream once that push succeeds.
 // No push rebases, so a rejected one returns ErrPushRejected and leaves the local commits and the worktree as they were.
@@ -121,6 +123,7 @@
 // PushLockPath names the single-pusher lock file in the checkout's own git dir.
 // A caller that lets one push run at a time takes it around the push.
 // Every push or remote-branch delete that lands leaves a trace line naming the checkout, the remote ref and its new tip.
+// The line of PushArgs names the checkout and the refspecs it sent.
 //
 // # Pull and reset
 //

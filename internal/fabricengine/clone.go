@@ -892,10 +892,14 @@ func PushCloneBoard(res CloneResult, rec *Mutations) error {
 	if res.seed == nil {
 		return NewBolt(res.BoardDir).PushRecorded(SyncOptions{}, rec)
 	}
+	// Both tips are checked before the first push, so a refusal leaves origin untouched.
+	if err := refuseSecretSeed(res.seed); err != nil {
+		return AbandonSeededClone(res, rec, err)
+	}
 	return pushCloneSeed(rec, newSnapshotReader(res.HubPath, nil), res.seed)
 }
 
-// AbandonSeededClone recovers from a SingleRepo clone that fails after CloneHub and before PushCloneBoard.
+// AbandonSeededClone recovers from a SingleRepo clone that fails before its seed is pushed.
 // For a seeded clone it removes the hub, so no hub is left to be pushed unleased,
 // and returns cause with the same clone as its way forward.
 // For any other clone it returns cause unchanged.

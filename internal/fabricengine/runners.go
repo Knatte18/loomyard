@@ -629,7 +629,8 @@ func runTagPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, err
 
 // runPush pushes the commit of the action's Refspec to the Refspec's branch on its store's origin.
 // The Refspec reads "<commit>:refs/heads/<branch>".
-// With Path it pushes the branch Ref of the checkout there instead, nothing past a set SHA.
+// A commit that would publish a secret is not pushed, and returns an error wrapping ErrSecretFile.
+// With Path it pushes the branch Ref of the checkout there instead, nothing past a set SHA, and checks nothing.
 func runPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if action.Path != "" {
 		return fabriccore.Produced{}, pushCheckout(env.reader.repo(action.Path), action.Path, action.Ref, action.SHA)
@@ -644,7 +645,11 @@ func runPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error)
 	if err != nil {
 		return fabriccore.Produced{}, fmt.Errorf("read the layout of the repo holding branch %q: %w", branch, err)
 	}
-	if err := repo.PushCommit(originRemoteName, tip, branch, ns); err != nil {
+	err = refuseSecretFiles(repo, root, tip)
+	if err == nil {
+		err = repo.PushCommit(originRemoteName, tip, branch, ns)
+	}
+	if err != nil {
 		logger.Warn("fabricengine: pushing a branch before its archive tag failed; the tag still holds the local tip", "branch", branch, "error", err)
 		return fabriccore.Produced{}, err
 	}

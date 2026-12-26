@@ -281,7 +281,7 @@ and `internal/fabricengine`'s package doc names it.
 
 - **Go implementation** (paths geometry, paired spawn, `lym fabric` command): implemented.
   `fabric` (paths geometry, paired `lym fabric add` spawn,
-  and `lym fabric status|commit|push|pull|sync|diff|merge-in|merge|merge-stage`)
+  and `lym fabric status|commit|push|git-push|pull|sync|diff|merge-in|merge|merge-stage`)
   is the sole git-coordination module.
   `status` is the unified both-sides uncommitted-change view.
   It also reports `merge_in_progress`, whether this pair has a fabric merge parked.
@@ -776,11 +776,12 @@ User-facing modules each get one `lym <module>` namespace:
   Records content-sync is commit, push, pull, sync and diff;
   in the prime, push, commit and sync push the records side only.
   `push` reports an unpushed code branch as `code_push_skipped`.
+  `git-push` runs git push with the arguments after `--`, behind the check for secrets every push of lym's passes.
   The merge and conflict lifecycle is `merge-in`, `merge`, `merge-stage`, `merge --continue` and `merge --abort`.
   It mirrors git's own exit codes and surfaces conflicts as unified, worktree-relative paths.
   `merge-stage` marks resolved paths so `--continue`'s index gate can pass.
   It is the only route for a conflict under a wired junction name, which git refuses to stage through.
-  CLI surface is `lym fabric clone|add|list|remove|checkout|pairs|reconcile|prune|cleanup|unwire|shortname|status|commit|push|pull|sync|diff|merge-in|merge|merge-stage`.
+  CLI surface is `lym fabric clone|add|list|remove|checkout|pairs|reconcile|prune|cleanup|unwire|shortname|status|commit|push|git-push|pull|sync|diff|merge-in|merge|merge-stage`.
   `clone` takes the records URL first with the code URL optional.
   When omitted, the code URL is derived from the code binding recorded on the records main branch.
   `clone` also takes `--shortname` to record the repo's shortname as `.lym-shortname` on the records main branch,

@@ -34,7 +34,7 @@ type OwedTipFacts struct {
 	CodeBranch string
 	// OriginTip is origin's tip of the code branch, empty when origin lacks the branch.
 	OriginTip string
-	// Held reports that this repository holds Tip and that pushing it publishes no secret file.
+	// Held reports that this repository holds Tip and that pushing it publishes no secret.
 	Held bool
 	// HoldsRead reports that OriginHolds, whether origin's tip contains Tip, was read.
 	HoldsRead   bool
@@ -65,7 +65,7 @@ type ParentAheadFacts struct {
 	// ParentsRead reports that Parents, the parent count of the one foreign commit, was read.
 	ParentsRead bool
 	Parents     int
-	// Withheld reports that a push of Tip would publish a secret file.
+	// Withheld reports that a push of Tip would publish a secret.
 	Withheld bool
 }
 
@@ -212,7 +212,7 @@ func handOverOwedTip(snapshot Snapshot) Answer {
 // Either no commit beyond the upstream is foreign to the pair, or the one foreign commit is the branch's tip and a merge.
 // A branch holding another run's landing beyond the upstream is left alone.
 // That holds even when the pair's tip contains the landing, as it does after the pair merged its parent in.
-// A branch whose tip would publish a secret file is left alone too, since its reset needs the tag on origin.
+// A branch whose tip would publish a secret is left alone too, since its reset needs the tag on origin.
 func handOverParent(facts HandOverFacts) Answer {
 	parent := facts.Parent
 	read := Answer{Phase: PhaseUnderLock, Read: []Field{FieldParentAhead}}
@@ -261,7 +261,7 @@ func handOverTags(snapshot Snapshot) []string {
 	return tags
 }
 
-// withheldTags returns the owner archive tags the hand-over kept on this machine over a secret file.
+// withheldTags returns the owner archive tags the hand-over kept on this machine over a secret.
 func withheldTags(snapshot Snapshot) []string {
 	var tags []string
 	for _, outcome := range snapshot.Outcomes {
@@ -283,7 +283,7 @@ func handOverNoticeLine(facts HandOverFacts, tags, withheld []string) string {
 		line += " under " + strings.Join(tags, ", ")
 	}
 	if len(withheld) > 0 {
-		line += "; " + strings.Join(withheld, ", ") + " stays on this machine alone, since pushing it would publish a secret file"
+		line += "; " + strings.Join(withheld, ", ") + " stays on this machine alone, since pushing it would publish a secret"
 	}
 	if len(facts.DroppedIntents) > 0 {
 		line += fmt.Sprintf("; its %s never reached origin, so repeat each on machine %s", strings.Join(facts.DroppedIntents, " and "), facts.Machine)

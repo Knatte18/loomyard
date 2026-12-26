@@ -1,6 +1,6 @@
 // ownerarchive.go archives local tips of a subject another machine now owns, and reads those archives for the new owner.
 // Each tip origin lacks is tagged and the tag pushed with no branch push.
-// The tag of a code tip that would publish a secret file is not pushed, and a notice names it.
+// The tag of a tip that would publish a secret is not pushed, and a notice names it.
 
 package fabricengine
 
@@ -34,7 +34,7 @@ type OwnerArchivePair struct {
 // A re-run reuses the tags an earlier run made and pushes what is missing.
 // A review pair is left out, since nothing of it goes to origin.
 // It returns the tags it pushed.
-// A code tip that would publish a secret file gets its local tag alone, is not among them and is posted in a notice.
+// A tip that would publish a secret gets its local tag alone, is not among them and is posted in a notice.
 // Every pair is tried, and the error joins each pair's failure, each wrapping ErrArchiveFailed.
 // Its calls to origin go through the network gate ctx carries, ahead of the process's installed gate.
 // The end of ctx also ends a remote git call that runs under it.
@@ -93,14 +93,14 @@ func archiveOwnerPair(rec *Mutations, reader *snapshotReader, hubPath string, pa
 	return tags, nil
 }
 
-// postWithheldTag posts that tag, of the worktree at dir, stays on this machine over a secret file.
+// postWithheldTag posts that tag, of the worktree at dir, stays on this machine over a secret.
 // A failed post is logged and fails nothing.
 func postWithheldTag(hubPath, slug, dir, tag string) {
 	notify := installedNotifier()
 	if notify == nil {
 		return
 	}
-	line := fmt.Sprintf("the owner archive tag %s of %s stays on this machine alone, since pushing it would publish a secret file", tag, dir)
+	line := fmt.Sprintf("the owner archive tag %s of %s stays on this machine alone, since pushing it would publish a secret", tag, dir)
 	if _, err := notify(hubPath, fabriclayout.PushNotice{Line: line, Topic: "owner-archive/" + slug}); err != nil {
 		logger.Warn("fabricengine: the notice of a withheld owner archive tag was not posted", "slug", slug, "tag", tag, "error", err)
 	}
@@ -108,7 +108,7 @@ func postWithheldTag(hubPath, slug, dir, tag string) {
 
 // archiveOwnerTip tags and pushes the tip of the branch checked out at dir when origin lacks it, and returns the tag.
 // It returns no tag for a missing directory, a repository with no origin remote or a tip origin holds.
-// A code tip that would publish a secret file is tagged and not pushed: its tag comes back as withheld, with no tag.
+// A tip that would publish a secret is tagged and not pushed: its tag comes back as withheld, with no tag.
 // With commitUncommitted set, uncommitted files are archived at a commit made off the tip; the branch and index stay put.
 func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side string, commitUncommitted bool) (tag, withheld string, err error) {
 	if !pathPresent(dir) {
@@ -150,18 +150,16 @@ func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side str
 	if !fabriccore.OwnerTipToArchive(facts) {
 		return "", "", nil
 	}
-	var refused error
-	if side == fabriclayout.OwnerArchiveSideCode {
-		if refused = refuseSecretFiles(repo, dir, tip); refused != nil && !errors.Is(refused, ErrSecretFile) {
-			return "", "", refused
-		}
+	refused := refuseSecretFiles(repo, dir, tip)
+	if refused != nil && !errors.Is(refused, ErrSecretFile) {
+		return "", "", refused
 	}
 	tag = fabriclayout.OwnerArchiveTagName(slug, tip)
 	if err := createTagAt(repo, tag, tip, side); err != nil {
 		return "", "", err
 	}
 	if refused != nil {
-		logger.Warn("fabricengine: owner archive tag kept on this machine over a secret file", "tag", tag, "worktree", dir, "error", refused)
+		logger.Warn("fabricengine: owner archive tag kept on this machine over a secret", "tag", tag, "worktree", dir, "error", refused)
 		return "", tag, nil
 	}
 	if err := pushArchiveTag(rec, reader, dir, tag, nil); err != nil {

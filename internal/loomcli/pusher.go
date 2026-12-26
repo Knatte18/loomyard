@@ -315,7 +315,7 @@ func pusherVerbDeps(prime *lymcwd.Location, t runpusher.Target, pushRun func(pri
 // A records target pushes through pushRun, with the owed push's failure left unrecorded since the pusher retries it.
 // A pair pushes its pair for its slug inside the pair, so a takeover leaves the pair for the parent.
 // The prime pushes its own records and names no run, so a takeover of any batten run is handed over.
-// A pair's push refused over a secret file pauses its run.
+// A pair's push refused over a secret pauses its run.
 // Guard, for a pair only, is the pre-push check that check holds.
 // The board target commits and pushes the hub's board.
 // The landing target pushes nothing but the landing tips of its parent step, and a beam pair runs both.

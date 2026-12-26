@@ -72,8 +72,9 @@ func TestPushSide(t *testing.T) {
 	}
 	secrets := []fabriccore.SecretCommit{
 		{Commit: "c2", Files: []fabriccore.SecretHit{{Path: "tls/a.pem", Pattern: "*.pem"}}},
-		{Commit: "c1", Files: []fabriccore.SecretHit{{Path: ".env", Pattern: ".env"}}},
+		{Commit: "c1", Texts: []fabriccore.SecretText{{Path: "a.txt", Line: 3, Form: "GitHub token", Fingerprint: "0123456789abcdef"}}},
 	}
+	secretKeys := fabriccore.SecretKeys{Paths: "fabric.secret_paths", Fixtures: "fabric.secret_fixtures"}
 	boltPath := "/hub/" + fabriclayout.BoltDirName
 	board := func(change func(*fabriccore.PushBoardFacts)) func(*fabriccore.PushSideFacts) {
 		return func(f *fabriccore.PushSideFacts) {
@@ -186,9 +187,9 @@ func TestPushSide(t *testing.T) {
 		{name: "FailedNamespaceReadIsOtherBeforeOriginIsRead",
 			facts: func(f *fabriccore.PushSideFacts) { f.NamespaceErr, f.Origin = boom, fabriccore.PushOriginView{} },
 			want:  with(record(fabriclayout.PushFailureOther, -1), func(v *fabriccore.PushVerdict) { v.Err = boom })},
-		{name: "SecretFileIsRefusedBeforeThePush", facts: func(f *fabriccore.PushSideFacts) { f.SecretCommits, f.SecretKey = secrets, "fabric.secret_paths" },
+		{name: "SecretFileIsRefusedBeforeThePush", facts: func(f *fabriccore.PushSideFacts) { f.SecretCommits, f.SecretKeys = secrets, secretKeys },
 			want: with(record(fabriclayout.PushFailureSecretFile, -1), func(v *fabriccore.PushVerdict) {
-				v.Commits, v.Err = []string{"c2", "c1"}, fabriccore.SecretFileError(secrets, "fabric.secret_paths")
+				v.Commits, v.Err = []string{"c2", "c1"}, fabriccore.SecretFileError(secrets, secretKeys)
 			})},
 		{name: "SecretFileRetryStopsAtOnce", classes: classes{rejected, fabriccore.OutcomeSecretFile},
 			wantTrace: []string{"push", "seam_call"}, want: record(fabriclayout.PushFailureSecretFile, 1)},

@@ -11,7 +11,10 @@ Its agents are trusted to mean well and expected to make mistakes.
 **Mistakes by its own agents**
 
 - A shell command that would do harm, or go around a lym verb, is refused with a way forward: `internal/shellguard`.
-- A code push that would publish a file with a secret's name is refused: `internal/secretpath`, `internal/fabricengine/secretfiles.go`.
+- A push of code, records or the board that would publish a private key or a GitHub, Slack or Anthropic token is refused,
+  and so is a code push of a file with a secret's name:
+  `internal/secretform`, `internal/secretpath`, `internal/fabricengine/secretfiles.go`.
+  A raw `git push` is refused in every session, and `lym fabric git-push` makes the same check for a push by hand.
 - A program named in a worktree's tracked config does not start:
   lym refuses such keys there (`ValidateWorktree` in `internal/configengine`)
   and overrides most of git's own (Repository config in `internal/gitexec/doc.go`, with its bounds).
@@ -121,12 +124,13 @@ of the risk from a Windows port proxy, the refused part is the key files without
   or when the operator runs an import at a terminal, with no new reading, after an agent's was refused for it.
   A comment deleted and replaced by a new one keeps the number of comments,
   and is seen only when GitHub's timeline of the issue lists the deletion.
-- **Secrets by name only.**
-  The secret check reads file names, never content.
-  A secret in a file of any other name is pushed, a run's records included, and a records repository may be public.
-  A raw `git push` passes no secret check at all,
-  and two sessions are exempt from the guard that refuses it:
-  the orch's, and that of a `lym shuttle run` that an orch or the operator starts
+- **Secrets the push check does not know.**
+  The check finds only the forms `internal/secretform` lists, so a password or another service's token is pushed,
+  a run's records included, and a records repository may be public.
+  It reads the lines a commit adds, not commit messages or files git takes as binary.
+  It reads the commits origin lacks, whatever remote the push names,
+  so what a private origin holds can be pushed by hand to a public second remote unchecked.
+  A `git push` around the shell guard, such as one in a script file, or one in the operator's own shell, passes no check
   ([PATTERN-fabric-boundary](../pattern/PATTERN-fabric-boundary.md)).
 - **Peers behind a Windows port proxy.**
   In WSL without its own Tailscale, lym cannot tell who connects.

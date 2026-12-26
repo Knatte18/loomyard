@@ -926,6 +926,7 @@ func rowsAfterRawGo() []Row {
 		},
 		llmCreditRow(),
 		pushRow(),
+		handPushRow(),
 		{
 			// Installed only for a launch spec that sets DenyPublish.
 			// A guardrail, not a barrier.

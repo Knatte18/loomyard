@@ -66,8 +66,8 @@ func TestJudgeUnansweredSeedPush(t *testing.T) {
 		}
 	}
 	const boardKept = "way forward: list what origin holds with `git -C /hub/main-weft ls-remote origin refs/lym/heads/bolt refs/lym/heads/main-weft`, " +
-		"delete each ref listed with `git -C /hub/main-weft push origin --delete <ref>`" +
-		" (the orch's or the operator's step, since any other agent session is refused a raw push and asks the orch to run it)" +
+		"delete each ref listed with `lym fabric git-push --dir /hub/main-weft -- origin --delete <ref>`" +
+		" (the orch's or the operator's step, since any other agent session is refused a push by hand and asks the orch to run it)" +
 		", then remove the hub at /hub and run the same clone again"
 
 	tests := []struct {
