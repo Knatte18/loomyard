@@ -210,6 +210,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: "ahead_of", Get: func(t Task) any { return orEmpty(t.AheadOf) }, Set: func(dst *Task, src Task) { dst.AheadOf = slices.Clone(src.AheadOf) }},
 		{Name: "beam", Get: func(t Task) any { return t.Beam }, Set: func(dst *Task, src Task) { dst.Beam = src.Beam }},
 		{Name: budgetKey, Get: func(t Task) any { return t.Budget }, Set: func(dst *Task, src Task) { dst.Budget = cloneBudget(src.Budget) }},
+		{Name: endPullRequestKey, Get: func(t Task) any { return t.EndPullRequest }, Set: func(dst *Task, src Task) { dst.EndPullRequest = src.EndPullRequest }},
 		{Name: goalApprovedKey, Get: func(t Task) any { return t.GoalApproved }, Set: func(dst *Task, src Task) { dst.GoalApproved = src.GoalApproved }},
 		// Two machines may each count a start, and a start left out would let the project pass its budget.
 		{Name: goalRunsKey, Get: func(t Task) any { return orEmpty(t.GoalRuns) }, Set: func(dst *Task, src Task) { dst.GoalRuns = slices.Clone(src.GoalRuns) },

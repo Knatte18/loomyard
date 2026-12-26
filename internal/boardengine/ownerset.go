@@ -101,9 +101,12 @@ type OwnerRequest struct {
 	Beam bool
 	// RootDriven, with Beam, marks each project the write makes a beam as root-driven, and records no owner on it.
 	// A project that is a beam already keeps its mark.
-	// Without Takeover, a root-driven beam the request names keeps no owner.
-	// With Takeover, the write records the owner and makes the beam self-driven.
+	// Without Takeover or SelfDriven, a root-driven beam the request names keeps no owner.
+	// With either, the write records the owner and makes the beam self-driven.
 	RootDriven bool
+	// SelfDriven records the owner of each named root-driven beam and makes it self-driven.
+	// Unlike Takeover, it leaves an entry that reads as another machine's alone.
+	SelfDriven bool
 	// RootDrive clears the recorded owner of each named open beam project and marks it root-driven.
 	// Such a project then reads the owner of the worktree above it, whose agents drive its tasks.
 	// A named entry that is no beam, or is root-driven already, is left alone.

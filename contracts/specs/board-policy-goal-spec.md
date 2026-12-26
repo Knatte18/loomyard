@@ -55,13 +55,29 @@ A front task is the exception: it still starts and is not counted, since a runni
 A done project's budget still holds the tasks left in it.
 The orch and the operator are told which limit it was.
 
+## How the work ends
+
+The project's `end_pull_request` field says whether its beam lands through a pull request:
+`lym board upsert '{"slug":"<slug>","end_pull_request":true}'`.
+Ask the operator which they want before they approve the goal.
+
+- With `true`, the beam's own landing reads `beam.pull_request` as `review`,
+  so it waits until the operator approves or merges the beam's pull request on GitHub.
+- Without it, the beam's own `beam.pull_request` decides, which a new beam starts with as `off`.
+- Either way the beam lands only on the operator's word, and the field never reaches the beam's tasks.
+
 ## The approval
 
 - Only the operator approves a goal, with `lym board approve-goal <slug>` in a shell outside any lym session.
 - While the approval stands, it is the operator's yes to each `feature` task and note in the project,
   and the `feature-note` row of `lym beam autonomy` gives those to the orch.
   It says nothing about an entry outside the project.
-- After it, only the operator changes the goal, a check or the budget.
+- After it, `lym beam start-goal <slug>` makes the project a beam that runs by itself:
+  its own dobby and orch, with auto on for that beam alone.
+  The approval is the operator's yes to that, and nothing else lets an agent turn auto on.
+- The beam's dobby turns auto off when a limit is reached or the approval is withdrawn.
+  Only the operator turns it on again, with the same command once the limit is raised.
+- After the approval, only the operator changes the goal, a check, the budget or `end_pull_request`.
   Propose such a change to them; the rest of the body stays open to edits.
 - Once the project's beam has its project record,
   the beam's orch also records the operator's change of the goal or a check there with `lym loom decision add <beam-slug>`,

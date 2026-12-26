@@ -111,6 +111,8 @@ and the separate lookup of `beam.autonomy_cells`.
 Beyond it:
 
 - A beam, open or done, never reads its entry's values, and takes no `account` on its entry.
+  The one exception is `end_pull_request`, which makes the beam's own landing read `beam.pull_request` as `review`;
+  the beam's tasks never read it.
 - A slug the board lacks walks `hubgeom.ParentOf` over the worktrees on this machine, and a loop of links ends at P0.
   A task moved to another project reads the new project's chain,
   while `hubgeom.ParentOf` still lands it on its recorded parent.

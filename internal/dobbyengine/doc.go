@@ -107,6 +107,7 @@
 //     no other machine owns it, no refusal awaits every start of its slug, no pause covers the hub or the slug,
 //     and neither a park, its own or a project's, nor a reached budget of an approved goal above it holds it.
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
+//   - A beam's dobby turns auto off once per end of its goal's work: a limit, a withdrawn approval or a done project.
 //   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
 //     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.
 //     The count adds this dobby's runs in flight to the other hub dobbies', read by Deps.HubSlots, under one slot rule.
@@ -444,15 +445,14 @@
 //   - `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`,
 //     `beam.plan_ahead` and `beam.gate_host` are per-task settings, read only through LookupPullRequest,
 //     LookupLandNotice, LookupAutonomy, LookupRunWatch, LookupPlanAhead, LookupGateHost and LookupWithSource.
-//     `beam.window_placement` has no lookup of its own: LookupWithSource reads it.
 //     LookupWithSource also names the place of the chain that set the value, or TemplateSource.
 //     GateHostOverrides reads one place's own `beam.gate_host`, for each place it is handed.
-//     The chain's places run up the board's project links, nearest first, and the first that sets the key decides.
+//     The chain's places run up the board's project links, nearest first; the first to set the key wins, else the template.
 //     A board entry's place reads its worktree's own files on this machine, then its run_settings' beam key.
 //     For `beam.window_placement` it reads only its run_settings, since its worktree's files are its parent's at the fork.
 //     A beam's place reads its worktree's own files; a beam not on this machine is passed over.
 //     The prime's place reads the hub's beam.yaml in the board dir, the prime's tracked config, and the prime's local file.
-//     With no place setting it, the template's value applies.
+//     A beam at the head marked for an end pull request lands by review whatever is set; its tasks read their places.
 //   - `beam.autonomy_cells` is no per-task setting: LookupAutonomyCells resolves it per cell, nearest place first.
 //     It reads only the tracked beam.yaml of each beam place on this machine and the prime's Bolt file,
 //     never a board entry's place, a local file or a run_settings value.

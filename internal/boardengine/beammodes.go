@@ -50,6 +50,7 @@ type BeamMode struct {
 	// TriageTypes is the members' beam.triage_types: the type labels the triage covers, comma-separated.
 	TriageTypes SettingValue
 	// PullRequest is beam.pull_request as it resolves for the members.
+	// For a beam marked for an end pull request it is how the beam itself lands, set by the beam.
 	PullRequest SettingValue
 	// WindowPlacement is the window mode in force for the members' terminal windows: off, same or next.
 	// Where beam.window_placement resolves to "", it is this machine's own desktop.window_placement, set by MachineSubject.
@@ -137,10 +138,10 @@ type HubAccountWindow struct {
 	Forecast float64
 }
 
-// SettingValue is one resolved setting and the place whose own files set it.
+// SettingValue is one resolved setting and the place that set it.
 type SettingValue struct {
 	Value string
-	// SetBy is the slug of the worktree whose own files set Value.
+	// SetBy is the slug of the worktree that set Value, by its own files or by its board entry.
 	// RootSubject stands for the prime and MachineSubject for this machine's own config, neither a slug.
 	// It is empty when no worktree sets it, so a default decides:
 	// the template, or for beam.max_runs the hub's default file.

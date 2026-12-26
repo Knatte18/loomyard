@@ -7,15 +7,19 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -25,6 +29,8 @@ const (
 
 	// recordsMarkedPair is a plain pair, whose beam mark is the step's own work.
 	recordsMarkedPair = "marked-pair"
+	// recordsGoalPair is the plain pair of a project whose goal is approved.
+	recordsGoalPair = "goal-pair"
 )
 
 func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
@@ -33,10 +39,11 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 
 	h := copyHubTemplate(t, beamHubRegistration)
 	// The beam testBeam sees a hub with no beam config of its own.
-	// The pair recordsMarkedPair is added after the hub's beam config is seeded, so it forks holding that config.
+	// The other two pairs are added after the hub's beam config is seeded, so they fork holding that config.
 	// Each step works on a pair of its own, so the steps share the hub and not a pair's state.
-	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\nautonomy: \"on\"\npull_request: trail\nmax_runs: 3\n"})
+	hubforge.SeedConfig(t, h, map[string]string{beamsetting.Module: "account: A\ntask_account: B\nautonomy: \"off\"\npull_request: trail\nmax_runs: 3\n"})
 	hubforge.AddPair(t, h, recordsMarkedPair)
+	hubforge.AddPair(t, h, recordsGoalPair)
 	resolve := func(t *testing.T, slug string) *lymcwd.Location {
 		t.Helper()
 		location, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
@@ -90,6 +97,58 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 			t.Fatalf("second MarkBeam() error = %v; want nil", err)
 		}
 		requirePullRequest("a second call on the marked beam", "review")
+	})
+
+	// The approval of the goal turns auto on for the beam alone, over the off its parent's beam.yaml set.
+	t.Run("MarkBeamTurnsAutoOnUnderAnApprovedGoal", func(t *testing.T) {
+		boardkit.InstallReplay(t)
+		cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+		if err != nil {
+			t.Fatalf("load board config: %v", err)
+		}
+		cfg.Path = h.BoardDir()
+		board := boardengine.New(cfg)
+		if _, err := board.UpsertTask(map[string]any{
+			"slug": recordsGoalPair, "kind": "project", "title": "Goal", "labels": []string{"bug"},
+			"body":   "## Goal\n\nShip it.\n\n## Checks\n\n- M1 must\n  - run: make\n  - expect: exit code 0\n",
+			"budget": map[string]any{"hours": 1000000, "runs": 1, "evaluations": 1},
+		}); err != nil {
+			t.Fatalf("seed the project %s: %v", recordsGoalPair, err)
+		}
+		if _, _, err := board.ApproveGoal(recordsGoalPair); err != nil {
+			t.Fatalf("approve the goal of %s: %v", recordsGoalPair, err)
+		}
+		machine, err := machinename.Name()
+		if err != nil {
+			t.Fatalf("machinename.Name() = %v; want nil", err)
+		}
+		request := boardengine.OwnerRequest{Machine: machine, Slugs: []string{recordsGoalPair}, Beam: true, SelfDriven: true}
+		if _, err := boardengine.SetOwners(h.BoardDir(), request); err != nil {
+			t.Fatalf("SetOwners(%+v): %v", request, err)
+		}
+		beam := resolve(t, recordsGoalPair)
+		deps, err := pawlDeps(beam, recordsGoalPair)
+		if err != nil {
+			t.Fatalf("pawlDeps(%s) error = %v; want nil", recordsGoalPair, err)
+		}
+
+		if err := deps.MarkBeam(); err != nil {
+			t.Fatalf("MarkBeam() error = %v; want nil", err)
+		}
+
+		for key, want := range map[string]string{beamsetting.AutonomyKey: "on", beamsetting.PullRequestKey: "off"} {
+			value, _, set, err := configengine.TopLevelValue(configengine.Dirs{Anchor: beam.AnchorPath()}, dobbyengine.ConfigSpec(), key)
+			if err != nil || !set || value != want {
+				t.Errorf("TopLevelValue(%s, %s) = %v, set %v, %v after the mark; want %s", recordsGoalPair, key, value, set, err, want)
+			}
+		}
+		geometry, err := hubgeom.DobbyGeometry(h.Location, recordsGoalPair)
+		if err != nil {
+			t.Fatalf("DobbyGeometry(%s) = %v; want nil", recordsGoalPair, err)
+		}
+		if record, _, err := dobbyengine.ReadState(geometry.StatePath); err != nil || record.GoalWork != "going" {
+			t.Errorf("state record goal work = %q, %v after the mark; want going", record.GoalWork, err)
+		}
 	})
 
 	// The read seam names the pull request the landing record holds.

@@ -681,7 +681,8 @@ User-facing modules each get one `lym <module>` namespace:
   The board refuses a `bug` or `enhancement` task on recipe `motif` with no `motif_reason`.
   A project may state a goal with checks in its body and carry a `budget` of hours, runs and evaluations,
   in the form `lym board policy goal` prints; `lym board goal <slug>` shows them with what is used.
-  The operator approves the goal with `lym board approve-goal`, and from then on alone changes the goal, its checks or the budget.
+  Its `end_pull_request` says whether the project's beam lands through a pull request the operator approves.
+  The operator approves the goal with `lym board approve-goal`, and from then on alone changes any of these.
   The board counts each run started under an approved goal, and refuses a start once a limit is reached.
   `lym board accept-check` records a should accepted as good enough, with the independent agent that agreed.
   Agents use the board through the `ly:board` skill.
@@ -1207,6 +1208,8 @@ User-facing modules each get one `lym <module>` namespace:
   `lym beam create <slug>` makes a root-driven beam, whose tasks and landing the dobby and orch
   of the nearest self-driven worktree above it drive, the prime's at the top.
   `lym adopt <slug>` makes it self-driven, with a dobby and orch of its own.
+  `lym beam start-goal <slug>` makes a project whose goal the operator has approved a self-driven beam at once,
+  with auto on for that beam alone, and a second run finishes one that stopped halfway.
   `lym beam root-drive <slug>` makes a self-driven beam root-driven again, on the machine that owns the beam:
   it takes the beam's orch and dobby down, clears its owner and sets its root-driven mark,
   and the dobby and orch of the nearest self-driven worktree above it then drive its tasks,
@@ -1241,6 +1244,7 @@ User-facing modules each get one `lym <module>` namespace:
   its Record-Write writes the project record from the project entry's body under `_lym/project/<slug>/`,
   and its Beam-Up sets `beam.pull_request: off` in the new beam's own `beam.yaml`, whatever its parent has set,
   removes the accounts and the `beam.autonomy` that file forked with, so the beam inherits them,
+  except that it sets `beam.autonomy: on` instead for a self-driven beam under an approved goal,
   and marks it.
   The create envelope names how the beam gets an orch of its own:
   for a root-driven beam `lym adopt <slug>` and then `lym beam start <slug>`,
@@ -1355,6 +1359,8 @@ User-facing modules each get one `lym <module>` namespace:
   Once the budget of an approved goal reaches a limit, the dobby starts no further task of that project;
   its runs in flight go on and land, and a front task still starts.
   The orch gets one notice naming the limit, and the operator a user note, which lym closes once the limit is raised.
+  When the project is the dobby's own beam, the dobby also turns auto off for that beam,
+  and so it does when the approval is withdrawn; the operator's `lym beam start-goal` turns it on again.
   A front task's `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`,
   from a closed action table and on the subject's owner machine only.
   See the `internal/beamcli` package documentation.
@@ -2936,15 +2942,17 @@ With auto off the orch moves the start queue and sets the runs' own settings,
 and asks the operator in chat about new directions, hub config, heddle and deploy.
 With auto on the orch decides every action the table at the end of this section gives it,
 reporting afterwards where the table says so.
-Only the operator sets the level or an override, by hand:
-a message from the operator, on Slack or in the pane, never changes the level,
-lym never changes it on its own, and the table gives the orch no level change.
+Only the operator sets the level or an override, by hand, save for a self-driven beam under a goal the operator approved:
+`lym beam start-goal` or the beam's Beam-Up turns auto on for that beam,
+and its dobby turns auto off when a limit is reached or the approval is withdrawn.
+A message from the operator, on Slack or in the pane, never changes the level,
+lym changes it on its own in no other case, and the table gives the orch no level change.
 A level that does not read answers the `off` cell.
 A notice stamped `halts`, `true` or `false` reads as `off`, and `full` or `unattended` as `on`.
 A stored `halts` or `full` still reads as `off` or `on`, and the config reconcile rewrites it.
 "Full auto" names auto on while the operator is away, which no key stores.
 A beam that sets no level of its own inherits the nearest one set above it, up to the prime's,
-and a new beam starts that way.
+and a new beam starts that way, unless its Beam-Up turns auto on under an approved goal.
 Reed's status bar shows the level as the `auto` toggle, lit with auto on and in brackets while it is inherited.
 A click on it goes through off, on and inherit in a beam, and through off and on in the prime, at once;
 inherit removes the beam's own level, so a later change above reaches the beam.
@@ -3269,7 +3277,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `project-or-wide` | make a project, or set profile `wide` | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `profile-or-project` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy | operator | operator | text: contracts/orchrole/orch-role.md |
 | `profile-triage-keys` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.triage_cadence, beam.triage_types, beam.triage_quiet_min, beam.triage_batch_min or beam.triage_batch_count | operator | orch, reports | text: contracts/orchrole/orch-role.md |
-| `set-autonomy` | set or unset beam.autonomy in a worktree's beam.yaml or a task's `run_settings`, or beam.autonomy_cells in a beam's or the prime's beam.yaml | operator | operator | text: contracts/orchrole/orch-role.md |
+| `set-autonomy` | set or unset beam.autonomy in a worktree's beam.yaml or a task's `run_settings`, or beam.autonomy_cells in a beam's or the prime's beam.yaml; `lym beam start-goal` under a goal the operator approved turns auto on for that beam, and the approval is the operator's word for it | operator | operator | text: contracts/orchrole/orch-role.md |
 | `set-triage-keys` | set beam.triage_cadence, beam.triage_types, beam.triage_quiet_min, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `set-other-key` | set any other per-worktree config key or `run_settings` key | orch | orch | text: contracts/orchrole/orch-role.md |
 | `set-capacity` | set a capacity key, such as beam.max_runs or beam.gate_host | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |

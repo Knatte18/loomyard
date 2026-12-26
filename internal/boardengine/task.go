@@ -91,7 +91,8 @@ type Task struct {
 	// The dobby and orch of the nearest self-driven worktree above it drive them, the prime's at the top.
 	// False marks a self-driven beam, which runs a dobby and an orch of its own.
 	// A root-driven beam records no owner, so it reads the owner of the worktree above it and moves with it.
-	// Only the owner setter writes it: `lym beam create` sets it on a new beam, and `lym adopt` of the beam clears it.
+	// Only the owner setter writes it: `lym beam create` sets it on a new beam,
+	// and `lym adopt` or `lym beam start-goal` of the beam clears it.
 	// Only a beam project carries it.
 	RootDriven bool `json:"root_driven,omitempty"`
 	// Lane names the lane a project's tasks start in, LaneFast or empty for the plain release queue;
@@ -100,6 +101,10 @@ type Task struct {
 	// Budget is the limits a project's goal is worked under, nil for none; only a project carries it.
 	// Once the goal is approved, only the operator changes it.
 	Budget *GoalBudget `json:"budget,omitempty"`
+	// EndPullRequest makes a beam project's own landing wait for the operator's approval of its pull request.
+	// False leaves that to the beam's settings; only a project carries it.
+	// Once the goal is approved, only the operator changes it.
+	EndPullRequest bool `json:"end_pull_request,omitempty"`
 	// GoalApproved is when the operator approved the goal the project's body states, in whole UTC seconds.
 	// It is zero, stored as no key, while no approval stands.
 	// Only ApproveGoal and WithdrawGoal write it, and a payload naming it is refused as an unknown field.

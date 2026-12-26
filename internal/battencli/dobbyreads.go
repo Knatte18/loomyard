@@ -854,7 +854,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 			view.Lane, view.LaneBeam = task.Lane, laneBeam(tasks, task)
 		}
 		if task.GoalStands() {
-			view.BudgetReached, view.GoalBeam = boardengine.ReachedLimits(task, now), laneBeam(tasks, task)
+			view.GoalStands, view.BudgetReached, view.GoalBeam = true, boardengine.ReachedLimits(task, now), laneBeam(tasks, task)
 		}
 		view.PendingDependencies = dependencies.Pending(task)
 		released := task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status)

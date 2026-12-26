@@ -50,6 +50,9 @@ type TaskSettingPlace struct {
 	// Absent marks a beam whose worktree is not on this machine.
 	// The lookup passes it over for every key but the two account keys, which it refuses with an *AccountBeamAbsentError.
 	Absent bool
+	// EndPullRequest marks a beam that lands through a pull request the operator approves.
+	// It wins over the beam's files.
+	EndPullRequest bool
 	// MergeTask marks an entry whose slug names a merge task, the task that merges a beam's parent branch into the beam.
 	// The caller judges the slug.
 	MergeTask bool
@@ -86,9 +89,13 @@ func TaskSettingKeys() []string {
 // LookupPullRequest returns the beam.pull_request the task at the chain's head lands by: review, off or trail.
 // A beam's merge task lands by merge-in, a true merge with no pull request, whatever any place sets.
 // No place may set merge-in itself.
+// A beam at the head marked EndPullRequest lands by review, and its tasks still read their own places.
 func LookupPullRequest(chain TaskSettingChain) (string, error) {
 	if isBeamMergeTask(chain) {
 		return PullRequestMergeIn, nil
+	}
+	if len(chain.Places) > 0 && chain.Places[0].EndPullRequest {
+		return PullRequestReview, nil
 	}
 	return lookupTaskSetting(chain, PullRequestKey)
 }

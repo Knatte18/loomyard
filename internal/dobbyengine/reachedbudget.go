@@ -72,11 +72,16 @@ func (d *daemon) tellReachedBudget(ctx context.Context, now time.Time, project T
 	if told.Orch && told.Operator {
 		return nil
 	}
-	what := fmt.Sprintf("the budget of project %s has reached its limit: %s; its running tasks land, and no new one starts",
-		project.Slug, boardengine.ReachedText(project.BudgetReached))
+	autoOff, restart := d.autoOffText(project.Slug)
+	what := fmt.Sprintf("the budget of project %s has reached its limit: %s; its running tasks land, and no new one starts%s",
+		project.Slug, boardengine.ReachedText(project.BudgetReached), autoOff)
 	var orchErr, operatorErr error
 	if !told.Orch {
-		orchErr = d.deps.Notice(ctx, fmt.Sprintf("%s; %s", what, boardengine.RaiseBudgetWayForward(project.Slug)))
+		line := fmt.Sprintf("%s; %s", what, boardengine.RaiseBudgetWayForward(project.Slug))
+		if restart != "" {
+			line += "; " + restart
+		}
+		orchErr = d.deps.Notice(ctx, line)
 		told.Orch = orchErr == nil
 	}
 	if !told.Operator {
@@ -87,22 +92,26 @@ func (d *daemon) tellReachedBudget(ctx context.Context, now time.Time, project T
 				return errors.Join(orchErr, err)
 			}
 		}
-		operatorErr = d.deps.WaitReminders.FileNote(ctx, budgetNote(project, told.Note, what))
+		operatorErr = d.deps.WaitReminders.FileNote(ctx, budgetNote(project, told.Note, what, restart))
 		told.Operator = operatorErr == nil
 	}
 	return errors.Join(orchErr, operatorErr, d.keepBudgetTold(project.Slug, &told))
 }
 
 // budgetNote renders the user note slug that tells the operator what project's budget has reached.
-func budgetNote(project TaskView, slug, what string) UserNote {
+// restart says how auto comes on again once the limit is raised, empty when it never went off.
+func budgetNote(project TaskView, slug, what, restart string) UserNote {
+	if restart != "" {
+		restart = strings.ToUpper(restart[:1]) + restart[1:] + ".\n"
+	}
 	return UserNote{
 		Slug:  slug,
 		Title: fmt.Sprintf("Budget reached for %s: %s", project.Slug, limitNames(project.BudgetReached)),
 		Body: fmt.Sprintf("%s.\n\n"+
-			"To let the work go on, raise the limit with `lym board upsert` in a shell outside any lym session.\n"+
+			"To let the work go on, raise the limit with `lym board upsert` in a shell outside any lym session.\n%s"+
 			"`lym board policy goal` shows the field, and `lym board goal %s` what is used.\n\n"+
 			"lym closes this note once the budget holds nothing back.\n",
-			strings.ToUpper(what[:1])+what[1:], project.Slug),
+			strings.ToUpper(what[:1])+what[1:], restart, project.Slug),
 		Why: what,
 	}
 }

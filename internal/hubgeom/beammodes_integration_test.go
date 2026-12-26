@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -215,6 +216,15 @@ func requireAccountOfAbsentBeamUnread(t *testing.T, h *hubforge.Hub, beamLocatio
 	writeFile(t, filepath.Join(h.BoardDir(), "board.json"), `{"version":1,"entries":[`+
 		`{"id":0,"slug":"far-beam","title":"Far","kind":"project","labels":["bug"],"beam":true},`+
 		`{"id":1,"slug":"`+beam+`","title":"Beam","kind":"project","labels":["bug"],"beam":true,"project":"far-beam"}]}`)
+	boardkit.InstallReplay(t)
+	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	cfg.Path = h.BoardDir()
+	if _, err := boardengine.New(cfg).UpsertTask(map[string]any{"slug": beam, "end_pull_request": true}); err != nil {
+		t.Fatalf("mark %s for an end pull request: %v", beam, err)
+	}
 	logs := logcapture.CaptureVerbose(t)
 
 	got, err := hubgeom.BeamModes(h.BoardDir(), []string{beam})
@@ -227,6 +237,9 @@ func requireAccountOfAbsentBeamUnread(t *testing.T, h *hubforge.Hub, beamLocatio
 	}
 	if want := (boardengine.SettingValue{Value: "on", SetBy: beam}); mode.Autonomy != want {
 		t.Errorf("BeamModes() autonomy = %+v; want %+v", mode.Autonomy, want)
+	}
+	if want := (boardengine.SettingValue{Value: "review", SetBy: beam}); mode.PullRequest != want {
+		t.Errorf("BeamModes() pull request of a beam marked for an end pull request = %+v; want %+v", mode.PullRequest, want)
 	}
 	if !strings.Contains(logs.String(), "the account reaches a beam not on this machine") || strings.Contains(logs.String(), "a beam setting did not read") {
 		t.Errorf("log lacks the absent-beam line, or warns of a failed read:\n%s", logs.String())

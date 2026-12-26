@@ -410,7 +410,7 @@ type MergeStatusUpdate struct {
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 // "outsider_text" is output only too: a merge and a recurring filing carry it over from an entry that holds it.
 // "filed_by" is output only as well: the write that adds a note from one of the hub's own run agents stamps it.
-// "parked", "motif_reason" and "budget" are accepted, and which sessions may change each is limited.
+// "parked", "motif_reason", "budget" and "end_pull_request" are accepted, and which sessions may change each is limited.
 // "triage_skip" is accepted from any session: a note's reason the triage with auto on leaves it out, "" clearing it.
 // "recur" is accepted on a note alone: the period it files a task for, "" clearing it.
 // "recur_filed" is output only as well: the write that files a recurring note's task stamps it.
@@ -419,7 +419,7 @@ type MergeStatusUpdate struct {
 // "operator_release" is output only as well: the operator's release of an action stamps it.
 // So are the "action_" keys, the facts of an action's last run, and the "goal_" keys, those of a project's approved goal.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey, budgetKey, evaluationKey}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", TouchesKey, "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed", parkedKey, TriageSkipKey, MotifReasonKey, recurKey, OriginBranchKey, ReviewPullRequestKey, scriptKey, holdsKey, budgetKey, endPullRequestKey, evaluationKey}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts.

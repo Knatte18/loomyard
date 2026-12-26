@@ -78,6 +78,8 @@ type TaskView struct {
 	// GoalBeam is the slug of the beam whose dobby starts a project entry's member tasks, empty for the prime;
 	// read for a project whose goal is approved.
 	GoalBeam string
+	// GoalStands reports whether a project entry's goal is approved and the project is not done.
+	GoalStands bool
 	// Fingerprint changes whenever the entry does.
 	Fingerprint string
 }
@@ -136,6 +138,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // A review takes no slot, so its start leaves the count as it was.
 // After the starts it posts the notice of each fast-lane project that runs dry.
 // Before them it tells the orch and the operator of each reached budget, also while beam.max_runs is 0.
+// It also turns auto off for its own beam there once the work under the beam's goal has ended.
 // Starting runs the task's first pass, a full pass that claims it.
 // A slug with a pass in flight is never started twice.
 // The count covers the runs listed for this tick, halted and done ones included.
@@ -183,6 +186,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("read the board: %w", err)
 	}
+	d.settleGoalAutonomy(tasks)
 	d.tellReachedBudgets(ctx, now, tasks)
 	if cfg.MaxRuns == 0 {
 		return d.clearEveryAccountWait()

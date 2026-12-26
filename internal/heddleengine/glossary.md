@@ -56,6 +56,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
   The orch and dobby of the nearest self-driven worktree above it, the prime's at the top, drive its tasks.
   It moves with that worktree's owner machine, and `lym beam create` makes one.
   A **self-driven** beam runs its own orch and dobby on its owner machine.
+  `lym beam start-goal` makes one of a project whose goal is approved.
   `lym adopt <beam>` makes a root-driven beam self-driven, and `lym beam root-drive <beam>` makes it root-driven again.
 - **network module**: the Go module in lym's repository, `lymnet`, that holds lym's machine-to-machine code, with the farm as one consumer. Never: farm module, net package.
 - **pair**: a task's code worktree together with its records worktree.

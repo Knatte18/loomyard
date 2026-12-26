@@ -38,7 +38,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
-// hubCreateDeps fills createDeps over the hub the prime belongs to.
+// hubCreateDeps fills createDeps over the hub the prime belongs to, for `lym beam create`.
+// The caller sets Acting.
 func hubCreateDeps(prime *lymcwd.Location) (createDeps, error) {
 	config, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(prime))
 	if err != nil {
@@ -48,6 +49,7 @@ func hubCreateDeps(prime *lymcwd.Location) (createDeps, error) {
 	boardDir := fabriclayout.BoardDir(prime.HubPath)
 
 	return createDeps{
+		Verb:       createVerb,
 		PrimeName:  prime.WorktreeName,
 		Machine:    machinename.Name,
 		Identity:   machinename.ReadIdentity,

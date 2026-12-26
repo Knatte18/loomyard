@@ -171,6 +171,12 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 			want: []string{"is a task"},
 		},
 		{
+			name: "StartGoalFromABeamReachesTheVerbsOwnRefusal",
+			cwd:  h.PairCodeWorktree("b"),
+			args: []string{"start-goal", "t"},
+			want: []string{"lym beam start-goal", "is a task"},
+		},
+		{
 			name: "CreateFromThePrimeNamesTheParentWorktree",
 			cwd:  h.PrimeWorktree(),
 			args: []string{"create", "t"},

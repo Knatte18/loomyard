@@ -175,6 +175,7 @@ func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.Setti
 // Each value carries the place that set it.
 // Autonomy reads as off or on.
 // A window placement of "" hands the decision to this machine's desktop placement, which desktop holds.
+// A beam marked for an end pull request shows how its own landing goes.
 func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.SettingValue) boardengine.BeamMode {
 	window := readBeamSetting(chain, dobbyengine.WindowPlacementKey)
 	if !window.Unread && window.Value == "" {
@@ -184,11 +185,27 @@ func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.Se
 		Autonomy:        readBeamSetting(chain, dobbyengine.AutonomyKey),
 		TriageCadence:   readBeamSetting(chain, beamsetting.TriageCadenceKey),
 		TriageTypes:     readBeamSetting(chain, beamsetting.TriageTypesKey),
-		PullRequest:     readBeamSetting(chain, dobbyengine.PullRequestKey),
+		PullRequest:     readPullRequestSetting(chain),
 		WindowPlacement: window,
 		Account:         readBeamSetting(chain, dobbyengine.AccountKey),
 		TaskAccount:     readBeamSetting(chain, dobbyengine.TaskAccountKey),
 	}
+}
+
+// readPullRequestSetting reads beam.pull_request over chain.
+// For a head marked for an end pull request the value is how that head lands, set by the head itself.
+// A failed read is marked unread with a warning.
+func readPullRequestSetting(chain dobbyengine.TaskSettingChain) boardengine.SettingValue {
+	head := chain.Places[0]
+	if !head.EndPullRequest {
+		return readBeamSetting(chain, dobbyengine.PullRequestKey)
+	}
+	value, err := dobbyengine.LookupPullRequest(chain)
+	if err != nil {
+		logger.Warn("hubgeom: a beam setting did not read, the board files show it as not read", "key", configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.PullRequestKey), "error", err)
+		return boardengine.SettingValue{Unread: true}
+	}
+	return boardengine.SettingValue{Value: value, SetBy: head.Name}
 }
 
 // readEntryAccounts reads the account each open task of the board at boardDir runs on, by slug.

@@ -97,7 +97,7 @@ func planOwnerWrite(store *Store, req OwnerRequest, lost map[string]string) (wri
 			entry.OwnerMachine = ""
 			entry.RootDriven = true
 		// A root-driven beam records no owner of its own, so it reads the owner of the worktree above it.
-		case isBeam && entry.RootDriven && !req.Takeover:
+		case isBeam && entry.RootDriven && !req.Takeover && !req.SelfDriven:
 		case isBeam:
 			entry.OwnerMachine = req.Machine
 			entry.RootDriven = false

@@ -36,6 +36,7 @@ func TaskSettingChain(prime *lymcwd.Location, slug string) (dobbyengine.TaskSett
 // the entry itself, then its project, then that project's project up to the root, and then the prime.
 // A task, note or plain project is a place of its board entry's values, and of its worktree's own files on this machine.
 // A beam, open or done, is a place of its worktree's own files, marked absent when its worktree is not on this machine.
+// Of its entry the place holds only whether the beam's own landing goes through a pull request.
 // A project link to a slug the board lacks, or a loop among the links, ends the walk at the prime.
 // A slug the board lacks keeps the walk through ParentOf, its worktree and each parent's on this machine;
 // a worktree absent here is left out of that walk and named in the chain's AbsentParents.
@@ -66,6 +67,7 @@ func TaskSettingChainFromBoard(prime *lymcwd.Location, tasks []boardengine.Task,
 		place := dobbyengine.TaskSettingPlace{Name: slug, Anchor: anchor}
 		if entry.Kind == boardengine.KindProject && entry.Beam {
 			place.Absent = !present
+			place.EndPullRequest = entry.EndPullRequest
 		} else {
 			place.Entry = true
 			place.MergeTask = fabriclayout.IsMergeTaskSlug(slug)

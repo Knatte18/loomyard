@@ -21,12 +21,24 @@ A new beam starts with `beam.pull_request: off` in its own `beam.yaml`, whatever
 so its tasks land with no pull request unless GitHub's rules for the beam's branch require one.
 Set another value only on the operator's word, with `lym config beam --set pull_request=<value>` in the beam's worktree,
 once its Beam-Up row is done: a value set before that is overwritten.
-The beam's own landing reads the new value.
+The beam's own landing reads the new value, unless the project's `end_pull_request` is true: it then reads `review`.
 Among its tasks it reaches only those started after it, since a task's worktree forks the beam's `beam.yaml`.
 For a task already running, run the same command in that task's worktree.
 When that task's `run_settings` or run profile set the key, add `--layer local`: the local file holds that value and wins.
 A `beam.pull_request` in the `run_settings` of a grouping project under the beam loses to that forked value too,
 so set it in the task's own `run_settings` before the task starts.
+
+For a project whose goal the operator has approved, run `lym beam start-goal <slug>` in place of `lym beam create`,
+from the same worktree and with the same `--anchor`.
+The approval is the operator's yes to it.
+The beam then runs its own dobby and orch from the start, with auto on for that beam alone.
+Run it again when it stopped halfway: it goes on from there.
+It refuses a goal that is not approved and a budget at its limit.
+The beam's dobby turns auto off when a limit is reached.
+You never turn it on again yourself, not with this verb either,
+which refuses you a beam with auto turned off, also one the operator set back to inherit,
+and one that reads off after its dobby has read the approved goal:
+once the operator has raised the limit, they run the verb.
 
 A release never makes a beam.
 The beam's orch appears only once the beam's run reaches its Beam-Up row, later than the create.

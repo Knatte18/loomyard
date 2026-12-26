@@ -79,6 +79,7 @@ func newCreateWorld() *createWorld {
 // deps returns create seams that read and write the world.
 func (w *createWorld) deps() createDeps {
 	return createDeps{
+		Verb:        createVerb,
 		Acting:      w.acting,
 		PrimeName:   primeName,
 		Machine:     func() (string, error) { return here, nil },
@@ -108,7 +109,7 @@ func (w *createWorld) deps() createDeps {
 				return boardengine.OwnerWrite{}, errors.New("the beam owner write carries no colour picker")
 			}
 			entry := w.owners.Entries[slug]
-			if !entry.Beam {
+			if !entry.Beam || req.SelfDriven {
 				entry.RootDriven = req.RootDriven
 			}
 			entry.Beam = req.Beam

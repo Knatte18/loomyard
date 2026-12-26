@@ -1,5 +1,5 @@
 // goalapproval.go holds the operator's approval of a project's goal and the checks accepted as good enough under it.
-// It also refuses every other session's change to an approved goal, its checks and its budget.
+// It also refuses every other session's change to an approved goal, its checks, its budget and how its work ends.
 
 package boardengine
 
@@ -13,11 +13,12 @@ import (
 
 // The board.json keys of the fields a goal is worked under.
 const (
-	budgetKey       = "budget"
-	evaluationKey   = "evaluation"
-	goalApprovedKey = "goal_approved"
-	goalRunsKey     = "goal_runs"
-	goalAcceptedKey = "goal_accepted"
+	budgetKey         = "budget"
+	endPullRequestKey = "end_pull_request"
+	evaluationKey     = "evaluation"
+	goalApprovedKey   = "goal_approved"
+	goalRunsKey       = "goal_runs"
+	goalAcceptedKey   = "goal_accepted"
 )
 
 // operatorShell ends a way forward that names a command only the operator may run.
@@ -35,7 +36,7 @@ type AcceptedCheck struct {
 }
 
 // normalizeGoalFields puts the goal fields of t into their stored form, or refuses those that do not fit its kind.
-// Only a project carries a budget, whose limits are above zero, and only a task is an evaluation.
+// Only a project carries a budget, whose limits are above zero, or an end pull request, and only a task is an evaluation.
 // An entry that is no project holds no approval, starts or accepted checks.
 func normalizeGoalFields(t *Task) error {
 	if t.Evaluation && t.Kind != KindTask {
@@ -45,6 +46,10 @@ func normalizeGoalFields(t *Task) error {
 		if t.Budget != nil {
 			return fmt.Errorf("%s %q has %s, and only a project carries a budget: drop the %s field, or set it on the entry's project",
 				t.Kind, t.Slug, budgetKey, budgetKey)
+		}
+		if t.EndPullRequest {
+			return fmt.Errorf("%s %q has %s, and only a project's own landing reads it: drop the %s field, or set it on the entry's project",
+				t.Kind, t.Slug, endPullRequestKey, endPullRequestKey)
 		}
 		t.GoalApproved, t.GoalRuns, t.GoalAccepted = time.Time{}, nil, nil
 		return nil
@@ -218,7 +223,8 @@ func dropStaleAcceptances(accepted []AcceptedCheck, body string, madeAgainst fun
 	})
 }
 
-// checkReplayedApproval refuses an approval that stands over a goal or a budget other than those it was given over.
+// checkReplayedApproval refuses an approval that stands over other facts than those it was given over:
+// the goal, the budget and whether the end goes through a pull request.
 // incoming is the merge onto origin of the change from before to commit.
 // An approval that neither origin nor commit changed against before passes.
 func checkReplayedApproval(before, origin, commit, incoming Task) error {
@@ -234,19 +240,20 @@ func checkReplayedApproval(before, origin, commit, incoming Task) error {
 	default:
 		return nil
 	}
-	if reflect.DeepEqual(approving.Budget, incoming.Budget) {
+	if reflect.DeepEqual(approving.Budget, incoming.Budget) && approving.EndPullRequest == incoming.EndPullRequest {
 		approved, approvedErr := ParseGoal(approving.Body)
 		merged, mergedErr := ParseGoal(incoming.Body)
 		if approvedErr == nil && mergedErr == nil && reflect.DeepEqual(approved, merged) {
 			return nil
 		}
 	}
-	return fmt.Errorf("the goal or the budget of project %q is not the one its approval was given over; "+
+	return fmt.Errorf("the goal, the budget or the %s of project %q is not the one its approval was given over; "+
 		"way forward: the operator reads it with `lym board goal %s` and approves it with `lym board approve-goal` %s, withdrawing a standing approval first",
-		incoming.Slug, incoming.Slug, operatorShell)
+		endPullRequestKey, incoming.Slug, incoming.Slug, operatorShell)
 }
 
 // checkGoalChanges refuses every session but the operator's a change to an approved goal, its checks or its budget.
+// So it does a change to whether the end goes through a pull request.
 // The operator's session has no strand name.
 // The rest of the project's body takes every session's edit.
 // It refuses the operator too a write that leaves the project with no goal in the fixed form, or with no budget.
@@ -264,8 +271,8 @@ func checkGoalChanges(strandName string, loaded, after []Task) error {
 			}
 			return goalChangeRefusal(strandName, before.Slug)
 		}
-		sameBudget := reflect.DeepEqual(before.Budget, now.Budget)
-		if before.Body == now.Body && sameBudget {
+		sameFields := reflect.DeepEqual(before.Budget, now.Budget) && before.EndPullRequest == now.EndPullRequest
+		if before.Body == now.Body && sameFields {
 			continue
 		}
 		goal, err := ParseGoal(now.Body)
@@ -279,7 +286,7 @@ func checkGoalChanges(strandName string, loaded, after []Task) error {
 			continue
 		}
 		approved, err := ParseGoal(before.Body)
-		if err != nil || !sameBudget || !reflect.DeepEqual(approved, goal) {
+		if err != nil || !sameFields || !reflect.DeepEqual(approved, goal) {
 			return goalChangeRefusal(strandName, before.Slug)
 		}
 	}
@@ -288,7 +295,7 @@ func checkGoalChanges(strandName string, loaded, after []Task) error {
 
 // goalChangeRefusal is the refusal of the session strandName's change to the approved goal of the project slug.
 func goalChangeRefusal(strandName, slug string) error {
-	return fmt.Errorf("the session %s cannot change the approved goal of project %q, its checks or its budget, or remove the project, since only the operator does; "+
-		"way forward: leave what stands under %q and %q and the %s field as they are, and ask the operator to make the change %s",
-		strandName, slug, GoalHeading, ChecksHeading, budgetKey, operatorShell)
+	return fmt.Errorf("the session %s cannot change the approved goal of project %q, its checks, its budget or how its work ends, or remove the project, since only the operator does; "+
+		"way forward: leave what stands under %q and %q and the fields %s and %s as they are, and ask the operator to make the change %s",
+		strandName, slug, GoalHeading, ChecksHeading, budgetKey, endPullRequestKey, operatorShell)
 }

@@ -44,7 +44,8 @@ It is an error when the body states no goal in the form "lym board policy goal" 
 the check to run after writing one.
 For a task or a note it prints the approved goal the entry stands under, and is an error when there is none.
 
-Prints {"project", "goal", "checks", "budget", "approved", "used", "reached", "accepted"}.
+Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "used", "reached", "accepted"}.
+"end_pull_request" is whether the project's beam lands through a pull request the operator approves.
 "approved" is the time of the operator's approval, null while none stands. "used" and "reached" count
 from it: "used" holds the hours, runs and evaluations, and "reached" names each limit that is used up.
 "accepted" lists the shoulds accepted as good enough, each with its reason and the agent that agreed.
@@ -90,7 +91,7 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 	}
 	envelope := map[string]any{
 		"project": project.Slug, "goal": goal.Text, "checks": goal.Checks, "budget": project.Budget,
-		"approved": nil, "used": boardengine.GoalUse{}, "reached": []string{}, "accepted": []boardengine.AcceptedCheck{},
+		"end_pull_request": project.EndPullRequest, "approved": nil, "used": boardengine.GoalUse{}, "reached": []string{}, "accepted": []boardengine.AcceptedCheck{},
 	}
 	if !project.GoalApproved.IsZero() {
 		now := time.Now()
@@ -117,7 +118,8 @@ func approveGoalCommand(board func() *boardengine.Board) *cobra.Command {
 Only the operator gives it, in a shell outside any lym session; every lym session is refused.
 
 The project's body must state the goal in the form "lym board policy goal" gives, and its "budget" must be set.
-From the approval on, the budget counts, and only the operator changes the goal, its checks or the budget.
+From the approval on, the budget counts, and only the operator changes the goal, its checks, the budget
+or "end_pull_request".
 While it stands, it is the operator's yes to each feature task and note in the project.
 --withdraw takes the approval back. An approval after that counts the budget from zero.
 Prints {"task"}, the project.

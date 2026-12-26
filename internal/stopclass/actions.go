@@ -232,7 +232,9 @@ var actionTable = map[Action]actionRow{
 		enforcedBy: enforcedByOrchRole,
 	},
 	ActionSetAutonomy: {
-		text:  "set or unset %s in a worktree's beam.yaml or a task's `run_settings`, or %s in a beam's or the prime's beam.yaml",
+		text: "set or unset %s in a worktree's beam.yaml or a task's `run_settings`, or %s in a beam's or the prime's beam.yaml; " +
+			"`lym beam start-goal` under a goal the operator approved turns auto on for that beam, " +
+			"and the approval is the operator's word for it",
 		keys:  []SettingKey{KeyAutonomy, KeyAutonomyCells},
 		atOff: VerdictOperator, atOn: VerdictOperator, noOverride: true,
 		enforcedBy: enforcedByOrchRole,

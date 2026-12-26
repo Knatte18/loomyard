@@ -178,6 +178,8 @@ type Deps struct {
 	OrphanRecord string
 	// Notice carries one line for the nearest live orch.
 	Notice func(ctx context.Context, line string) error
+	// TurnAutoOff gives the dobby's own beam a level of its own with auto off, recording why; nil on the prime's dobby.
+	TurnAutoOff func(why string) error
 	// PushSummary are the reads of the push summary, set on the prime's dobby alone.
 	PushSummary PushSummaryDeps
 	// ReleaseParentLock releases the parent lock record that names the run's child, which a run another machine owns needs.

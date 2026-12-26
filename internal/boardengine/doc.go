@@ -413,9 +413,10 @@
 //
 // A project's body may state a goal under `## Goal` and its checks under `## Checks`, which ParseGoal alone reads.
 // The `budget` field holds the limits it is worked under: hours since the approval, runs started and evaluations.
+// The `end_pull_request` field makes a beam project land only once the operator approves its pull request.
 // ApproveGoal records the operator's approval as `goal_approved`, and WithdrawGoal takes it back.
 // Both take only a board with no strand name, the operator's.
-// While `goal_approved` is set, the write critical section guards the goal, the checks and the budget:
+// While `goal_approved` is set, the write critical section guards the goal, the checks, the budget and that field:
 // it refuses every other session a change to them, and the removal of a project that is not done.
 // The rest of the body takes any edit.
 // The operator's own change keeps the approval.
@@ -431,7 +432,8 @@
 // so no number of starts at once passes a limit, and refuses a start past one with a *BudgetReachedError.
 // A front task is neither counted nor refused, since a running task may need it to land.
 // The replay joins the `goal_runs` two machines wrote.
-// It refuses a change that would leave an approval over a goal or a budget other than those it was given over.
+// It refuses a change that would leave an approval over other facts than those it was given over:
+// the goal, the budget and `end_pull_request`.
 // It drops an acceptance whose check reads differently from the one it was made against.
 // A write that names none of these facts leaves them as they stood, a merge included.
 //

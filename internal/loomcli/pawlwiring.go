@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battencli"
@@ -102,8 +103,10 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			if err := writeNewBeamSettings(hub, location, slug); err != nil {
 				return err
 			}
-			_, err = fabricengine.MarkBeam(fabricengine.NewMutations(""), hub, slug)
-			return err
+			if _, err := fabricengine.MarkBeam(fabricengine.NewMutations(""), hub, slug); err != nil {
+				return err
+			}
+			return turnOnMissedAuto(hub, location, slug)
 		},
 		SpawnPush: func() error { return fabricengine.SpawnPairPush(location) },
 		RegenerateWorkspace: func() error {
@@ -269,6 +272,7 @@ func landingDobbyStartCommand(prime *lymcwd.Location, slug string) string {
 // writeNewBeamSettings gives a new beam's tracked beam.yaml the settings a beam starts with, and commits the file.
 // It sets beam.pull_request to off, whatever value the file forked with.
 // It removes the beam.account, beam.task_account and beam.autonomy the file forked with.
+// It sets beam.autonomy to on for a self-driven beam whose project's work under an approved goal goes on.
 // It acts on the beam slug at location only while the pair has an origin record and is not yet marked a beam.
 // A value set in the unmarked pair is replaced as well.
 // A key the worktree's local file holds is left, and wins over the tracked file.
@@ -297,10 +301,56 @@ func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
 			return fmt.Errorf("drop the accounts and autonomy level the beam %s forked with: %w", slug, err)
 		}
 	}
-	pullRequestOff := []yamlengine.KV{{Key: beamsetting.PullRequestKey, Value: beamsetting.PullRequestOff}}
-	if _, err := configengine.Set(fabricengine.ConfigDirs(location), dobbyengine.ConfigSpec(), configengine.LayerWorktree, pullRequestOff); err != nil {
-		return fmt.Errorf("set %s to %s in the beam %s: %w",
-			configengine.KeyName(beamsetting.Module, beamsetting.PullRequestKey), beamsetting.PullRequestOff, slug, err)
+	goalRuns, err := selfDrivenGoalRuns(hub, slug)
+	if err != nil {
+		return fmt.Errorf("read whether the beam %s works under an approved goal: %w", slug, err)
+	}
+	settings := []yamlengine.KV{{Key: beamsetting.PullRequestKey, Value: beamsetting.PullRequestOff}}
+	return writeStartSettings(hub, location, slug, settings, goalRuns)
+}
+
+// turnOnMissedAuto turns auto on for the beam slug at location.
+// It does so only while the board of hub reads the work under an approved goal as going on.
+// A beam whose files set a level, or whose work under the goal is recorded, is left as it is.
+// It covers a board write that came after the beam's start settings were written.
+func turnOnMissedAuto(hub, location *lymcwd.Location, slug string) error {
+	goalRuns, err := selfDrivenGoalRuns(hub, slug)
+	if err != nil {
+		return fmt.Errorf("read whether the beam %s works under an approved goal: %w", slug, err)
+	}
+	if !goalRuns {
+		return nil
+	}
+	file, err := dobbyengine.OwnSettingFile(configengine.Dirs{Anchor: location.AnchorPath()}, beamsetting.AutonomyKey)
+	if err != nil {
+		return fmt.Errorf("read where %s is set in the beam %s: %w", configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey), slug, err)
+	}
+	if file != "" {
+		return nil
+	}
+	// A recorded state means auto came on or the dobby read the goal, so an off since then is the operator's.
+	geometry, err := hubgeom.DobbyGeometry(hub, slug)
+	if err != nil {
+		return err
+	}
+	record, _, err := dobbyengine.ReadState(geometry.StatePath)
+	if err != nil {
+		return fmt.Errorf("read the state record of the beam %s: %w", slug, err)
+	}
+	if record.GoalWork != "" {
+		return nil
+	}
+	return writeStartSettings(hub, location, slug, nil, true)
+}
+
+// writeStartSettings sets settings in the tracked beam.yaml of the beam slug at location, and commits the file.
+// With autoOn it also sets beam.autonomy to on, and records that the work under the beam's goal goes on.
+func writeStartSettings(hub, location *lymcwd.Location, slug string, settings []yamlengine.KV, autoOn bool) error {
+	if autoOn {
+		settings = append(settings, yamlengine.KV{Key: beamsetting.AutonomyKey, Value: string(dobbyengine.AutonomyOn)})
+	}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(location), dobbyengine.ConfigSpec(), configengine.LayerWorktree, settings); err != nil {
+		return fmt.Errorf("write the start settings of the beam %s: %w", slug, err)
 	}
 	// An earlier call may have written the file and failed to commit it, so this commits even when nothing changed.
 	subject := loomcore.NewBeamSettingsSubject(slug)
@@ -308,7 +358,32 @@ func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
 		[]string{configengine.ConfigFileRel(beamsetting.Module)}, subject, fabricengine.SyncOptions{}); err != nil {
 		return fmt.Errorf("commit the start settings of the beam %s: %w", slug, err)
 	}
+	if !autoOn {
+		return nil
+	}
+	geometry, err := hubgeom.DobbyGeometry(hub, slug)
+	if err != nil {
+		return err
+	}
+	if err := dobbyengine.RecordGoalWorkGoing(geometry.StatePath); err != nil {
+		return fmt.Errorf("record that the work under the goal of the beam %s goes on: %w", slug, err)
+	}
 	return nil
+}
+
+// selfDrivenGoalRuns reports whether the board of hub marks slug self-driven with work that goes on under its own goal:
+// the operator's approval of the goal stands, and no limit of its budget is reached.
+func selfDrivenGoalRuns(hub *lymcwd.Location, slug string) (bool, error) {
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hub.HubPath))
+	if err != nil {
+		return false, err
+	}
+	index := slices.IndexFunc(tasks, func(task boardengine.Task) bool { return task.Slug == slug })
+	if index < 0 {
+		return false, nil
+	}
+	project := tasks[index]
+	return !project.RootDriven && project.GoalStands() && len(boardengine.ReachedLimits(project, time.Now())) == 0, nil
 }
 
 // runBeamUpStep brings the beam slug up through beamUp and surfaces the warnings of its report through notify.

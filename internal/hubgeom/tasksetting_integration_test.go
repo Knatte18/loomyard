@@ -24,14 +24,14 @@ import (
 type chainPlace struct {
 	Name, Anchor, Board, Account string
 	Entry, Absent                bool
-	MergeTask                    bool
+	MergeTask, EndPullRequest    bool
 }
 
 // placesOf returns the compared form of chain's places.
 func placesOf(chain dobbyengine.TaskSettingChain) []chainPlace {
 	var places []chainPlace
 	for _, place := range chain.Places {
-		places = append(places, chainPlace{Name: place.Name, Anchor: place.Anchor, Board: place.Board, Account: place.Account, Entry: place.Entry, Absent: place.Absent, MergeTask: place.MergeTask})
+		places = append(places, chainPlace{Name: place.Name, Anchor: place.Anchor, Board: place.Board, Account: place.Account, Entry: place.Entry, Absent: place.Absent, MergeTask: place.MergeTask, EndPullRequest: place.EndPullRequest})
 	}
 	return places
 }
@@ -66,7 +66,7 @@ func TestTaskSettingChain(t *testing.T) {
 		entry(`"id":1,"slug":"` + plain + `","kind":"project","project":"` + beam + `","account":"2","run_settings":{"beam":{"autonomy":"off"}}`),
 		entry(`"id":2,"slug":"` + task + `","kind":"task","project":"` + plain + `"`),
 		entry(`"id":3,"slug":"` + unspawned + `","kind":"task","project":"` + plain + `","account":"auto"`),
-		entry(`"id":4,"slug":"` + doneBeam + `","kind":"project","beam":true,"status":"done"`),
+		entry(`"id":4,"slug":"` + doneBeam + `","kind":"project","beam":true,"status":"done","end_pull_request":true`),
 		entry(`"id":5,"slug":"` + underDone + `","kind":"task","project":"` + doneBeam + `"`),
 		entry(`"id":6,"slug":"` + cycleA + `","kind":"project","project":"` + cycleB + `"`),
 		entry(`"id":7,"slug":"` + cycleB + `","kind":"project","project":"` + cycleA + `"`),
@@ -92,7 +92,7 @@ func TestTaskSettingChain(t *testing.T) {
 			{Name: task, Anchor: fabricengine.WorktreePath(l, task), Entry: true}, plainPlace, beamPlace, prime,
 		}},
 		{"TaskWithNoWorktreeIsItsEntryAlone", unspawned, []chainPlace{{Name: unspawned, Account: "auto", Entry: true}, plainPlace, beamPlace, prime}},
-		{"DoneBeamNotOnThisMachineIsMarkedAbsent", underDone, []chainPlace{{Name: underDone, Entry: true}, {Name: doneBeam, Absent: true}, prime}},
+		{"DoneBeamNotOnThisMachineIsMarkedAbsent", underDone, []chainPlace{{Name: underDone, Entry: true}, {Name: doneBeam, Absent: true, EndPullRequest: true}, prime}},
 		{"ProjectLoopEndsTheChainAtThePrime", inLoop, []chainPlace{{Name: inLoop, Entry: true}, {Name: cycleA, Entry: true}, {Name: cycleB, Entry: true}, prime}},
 		{"MovedTaskReadsItsNewProjectsChain", moved, []chainPlace{{Name: moved, Anchor: fabricengine.WorktreePath(l, moved), Entry: true}, {Name: otherPlain, Entry: true}, prime}},
 		{"ProjectLinkTheBoardLacksEndsTheChainAtThePrime", danglingRef, []chainPlace{{Name: danglingRef, Entry: true}, prime}},

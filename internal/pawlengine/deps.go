@@ -36,6 +36,7 @@ type Deps struct {
 	// it is a no-op on a marked pair.
 	// Before the first mark it drops the account keys and beam.autonomy the pair's beam.yaml forked with from its parent's.
 	// It also sets beam.pull_request to off there.
+	// A self-driven beam that works under an approved goal gets beam.autonomy on as well.
 	MarkBeam func() error
 	// SpawnPush starts the beam's push.
 	SpawnPush func() error

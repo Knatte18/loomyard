@@ -245,6 +245,17 @@ func TestOwnerWritePlan(t *testing.T) {
 			wantRootDriven: map[string]bool{"rooted": false},
 		},
 		{
+			name: "ASelfDrivenWriteTakesARootDrivenBeamOfThisMachineAndLeavesAnotherMachines", primeOwner: "neve",
+			extra: func(t *testing.T, store *Store) {
+				addBeam(t, store, "rooted", "", false)
+				store.tasks[len(store.tasks)-1].RootDriven = true
+			},
+			req:          OwnerRequest{Machine: "neve", Slugs: []string{"rooted", "boxed"}, Beam: true, SelfDriven: true},
+			wantRecorded: []string{"rooted"}, wantLost: map[string]string{"boxed": "box"},
+			wantOwners: map[string]string{"rooted": "neve", "boxed": "box"}, wantPrime: "neve",
+			wantRootDriven: map[string]bool{"rooted": false},
+		},
+		{
 			name: "ARootDriveClearsTheOwnerOfASelfDrivenBeamAndMarksIt", primeOwner: "neve",
 			extra:        func(t *testing.T, store *Store) { addBeam(t, store, "mine", "neve", false) },
 			req:          OwnerRequest{Machine: "neve", Slugs: []string{"mine", "grouping"}, RootDrive: true},

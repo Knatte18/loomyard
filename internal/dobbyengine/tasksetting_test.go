@@ -290,7 +290,7 @@ func TestLookupTaskSettings(t *testing.T) {
 		}
 	})
 
-	t.Run("a beam's merge task lands by merge-in whatever its places set", func(t *testing.T) {
+	t.Run("a merge task and a beam's own landing read their marks ahead of the places' settings", func(t *testing.T) {
 		t.Parallel()
 		setsOff := map[string]any{"beam": map[string]any{"pull_request": "off"}}
 		tests := []struct {
@@ -302,6 +302,8 @@ func TestLookupTaskSettings(t *testing.T) {
 			{"AMergeTaskInAGroupingProjectReadsItsSetting", TaskSettingChain{Places: []TaskSettingPlace{{Name: "g-merge-in", Entry: true, MergeTask: true, RunSettings: setsOff}, {Name: "g", Entry: true}, {}}}, PullRequestOff},
 			{"AMergeTaskWithNoProjectReadsTheTemplate", TaskSettingChain{Places: []TaskSettingPlace{{Name: "x-merge-in", Entry: true, MergeTask: true}, {}}}, PullRequestReview},
 			{"AnEntryNotMarkedAMergeTaskInABeamReadsItsSetting", TaskSettingChain{Places: []TaskSettingPlace{{Name: "b-task", Entry: true, RunSettings: setsOff}, {Name: "b"}, {}}}, PullRequestOff},
+			{"ABeamMarkedForAnEndPullRequestLandsByReview", TaskSettingChain{Places: []TaskSettingPlace{{Name: "b", EndPullRequest: true}, {Name: "outer", Entry: true, RunSettings: setsOff}, {}}}, PullRequestReview},
+			{"ATaskOfABeamMarkedForAnEndPullRequestReadsItsSetting", TaskSettingChain{Places: []TaskSettingPlace{{Name: "b-task", Entry: true, RunSettings: setsOff}, {Name: "b", EndPullRequest: true}, {}}}, PullRequestOff},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

@@ -135,14 +135,14 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 		t.Errorf("DobbyTasks() HeldBy = %q, %q; want the hold's machine for the released task and none for the draft", released.HeldBy, bySlug["open-dep"].HeldBy)
 	}
 	reached := []boardengine.ReachedLimit{{Name: "runs", Used: 1, Limit: 1}}
-	if goal := bySlug["goal"]; !slices.Equal(goal.BudgetReached, reached) || goal.GoalBeam != "beam-dep" {
-		t.Errorf("DobbyTasks() goal BudgetReached, GoalBeam = %v, %q; want %v, %q", goal.BudgetReached, goal.GoalBeam, reached, "beam-dep")
+	if goal := bySlug["goal"]; !slices.Equal(goal.BudgetReached, reached) || goal.GoalBeam != "beam-dep" || !goal.GoalStands {
+		t.Errorf("DobbyTasks() goal BudgetReached, GoalBeam, GoalStands = %v, %q, %v; want %v, %q, true", goal.BudgetReached, goal.GoalBeam, goal.GoalStands, reached, "beam-dep")
 	}
 	if spent, front := bySlug["spent"], bySlug["spent-front"]; !slices.Equal(spent.BudgetReached, reached) || front.BudgetReached != nil {
 		t.Errorf("DobbyTasks() BudgetReached of a task and a front task = %v, %v; want %v and none", spent.BudgetReached, front.BudgetReached, reached)
 	}
-	if closed := bySlug["closed"]; !slices.Equal(closed.BudgetReached, reached) {
-		t.Errorf("DobbyTasks() BudgetReached of a done project that holds a task = %v; want %v", closed.BudgetReached, reached)
+	if closed := bySlug["closed"]; !slices.Equal(closed.BudgetReached, reached) || closed.GoalStands {
+		t.Errorf("DobbyTasks() BudgetReached, GoalStands of a done project that holds a task = %v, %v; want %v, false", closed.BudgetReached, closed.GoalStands, reached)
 	}
 	if draft := bySlug["open-dep"]; draft.Parent != "" {
 		t.Errorf("DobbyTasks() draft Parent = %q; want none read for a task with a status", draft.Parent)

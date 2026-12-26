@@ -66,6 +66,7 @@ func checkActionFields(t Task) error {
 		{"beam", t.Beam},
 		{"lane", t.Lane != ""},
 		{budgetKey, t.Budget != nil},
+		{endPullRequestKey, t.EndPullRequest},
 		{evaluationKey, t.Evaluation},
 		{OriginBranchKey, t.OriginBranch != ""},
 		{ReviewPullRequestKey, t.ReviewPullRequest != 0},

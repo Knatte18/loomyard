@@ -1266,6 +1266,43 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 		t.Errorf("once the limits are raised: %d notes closed, starts %+v; want 2 closed and level started", len(closed), h.fake.spawned)
 	}
 
+	// The dobby of the project's own beam turns auto off once at each end of the work, and never on.
+	own := newPassHarness(t)
+	own.d.geom.Slug, own.d.geom.WorktreeName = "game", "game"
+	var turnedOff int
+	var offErr error
+	own.d.deps.TurnAutoOff = func(string) error {
+		if offErr == nil {
+			turnedOff++
+		}
+		return offErr
+	}
+	for _, step := range []struct {
+		name    string
+		stands  bool
+		reached []boardengine.ReachedLimit
+		offErr  error
+		want    int
+	}{
+		{name: "the goal is approved", stands: true, want: 0},
+		{name: "a limit is reached and the write fails", stands: true, reached: []boardengine.ReachedLimit{runs}, offErr: errors.New("the records are locked"), want: 0},
+		{name: "the write goes through", stands: true, reached: []boardengine.ReachedLimit{runs}, want: 1},
+		{name: "the limit still stands", stands: true, reached: []boardengine.ReachedLimit{runs}, want: 1},
+		{name: "the limit is raised", stands: true, want: 1},
+		{name: "the approval is withdrawn", want: 2},
+		{name: "no goal stands", want: 2},
+	} {
+		offErr = step.offErr
+		own.fake.tasks = []TaskView{{Slug: "game", Kind: "project", GoalStands: step.stands, GoalBeam: "game", BudgetReached: step.reached}}
+		own.tick(true)
+		if turnedOff != step.want {
+			t.Errorf("once %s: auto turned off %d times; want %d", step.name, turnedOff, step.want)
+		}
+	}
+	if len(own.fake.notices) != 1 || !strings.Contains(own.fake.notices[0], "lym beam start-goal game") {
+		t.Errorf("notices of the beam's own project = %q; want one naming `lym beam start-goal game`", own.fake.notices)
+	}
+
 	// A start the last run of another task left no room for is no refused start.
 	late := newPassHarness(t)
 	late.fake.hold = true
