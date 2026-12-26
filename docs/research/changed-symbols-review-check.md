@@ -4,9 +4,9 @@
 date: 2026-12-26
 commit: 80fa3f383
 by: changed-symbols-review-check, darn writer on claude-opus-5-6
-status: open
+status: declined
 outcome: >-
-  open; no, do not build the changed-symbol list for review prompts:
+  declined; the changed-symbol list for review prompts is not built:
   of 18 defects that reviewers missed, it would have pointed clearly at none and come near two,
   and in both of those the reviewers already had the place in front of them.
 ```

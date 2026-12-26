@@ -91,7 +91,7 @@ and leaves the rest of the report as it was.
 - [burler-fork-review-audit-2026-10-16](burler/burler-fork-review-audit-2026-10-16/report.md) — a reviewer master that forks its review, fixes, and reviews its own fix.
   Outcome: stage 0, a fixer that checks its own fix with forks, was built (`005be19f8`) and extended to the later review segments (`4bf8eb40b`); the reviewer master that fixes, stages 1-4, was not built.
 - [changed-symbols-review-check](changed-symbols-review-check.md) — whether a list of the symbols a diff changes, with where each is used, would have pointed reviewers at 18 defects they missed.
-  Outcome: open; no, do not build the list: it would have pointed clearly at none of the 18 and come near two, where the reviewers already had the place.
+  Outcome: declined; the list is not built: it would have pointed clearly at none of the 18 and come near two, where the reviewers already had the place.
 - [code-review-cost-per-input.md](code-review-cost-per-input.md) — what the Code-Burler-Review row's extra minutes went to between two sets of darn runs, mostly the wait for the assistant reviewer, with candidate cuts.
   Outcome: declined; the assistant reviewer whose wait it measures is off, and its three changes come first if that reviewer is ever turned on.
 - [concrete-review-findings-2026-11-03](burler/concrete-review-findings-2026-11-03/report.md) — whether Plan and Discussion reviewers already write concrete findings.
@@ -474,7 +474,7 @@ and leaves the rest of the report as it was.
 ## quarry — code search
 
 - [tsa-quarry-2026-10-24](quarry/tsa-quarry-2026-10-24/report.md) — ideas from tree-sitter-analyzer for quarry.
-  Outcome: declined; the plan check already finds missed callers, and a monthly job reads the docs against changed code; the exception is the list of changed symbols in review prompts, which `changed-symbols-review-check` first tests against past reviews.
+  Outcome: declined; the plan check already finds missed callers, and a monthly job reads the docs against changed code; the list of changed symbols in review prompts, tested by `changed-symbols-review-check`, is declined too, so nothing of the report is left open.
 
 ## raddle — splitting a Sketch into tasks
 

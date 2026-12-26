@@ -7,8 +7,9 @@ by: unknown
 status: declined
 outcome: >-
   declined; the plan check already finds missed callers, and a monthly job reads the docs against changed code.
-  The exception is the list of changed symbols in review prompts,
-  which `changed-symbols-review-check` first tests against past reviews.
+  Idea 3, the list of changed symbols in review prompts, is declined too:
+  `changed-symbols-review-check` tested it against past reviews, and it would have pointed clearly at no missed defect.
+  Nothing of this report is left open.
 ```
 
 A research report of ideas: inspiration, nothing here is a commitment to build.
