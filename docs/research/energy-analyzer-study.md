@@ -23,14 +23,17 @@ What it reports for C# is read from its source and from the recorded results in 
 
 ### 1. Name the parameters a caller can swap or cannot read
 
-- **The idea:** its `primitive-obsession` and `opaque-boolean` detectors flag two neighbouring parameters of the same primitive type,
+- **The idea:** its `primitive-obsession` and `opaque-boolean` detectors flag
+  two neighbouring parameters of the same primitive type,
   two or more booleans in a signature, a boolean parameter that picks between two behaviours,
   and a bare `true` or `false` among other arguments.
-- **What it gives:** a swapped pair of `double` arguments compiles, and in numerical code it gives a plausible wrong number.
+- **What it gives:** a swapped pair of `double` arguments compiles,
+  and in numerical code it gives a plausible wrong number.
   Nothing in lym asks for this by name.
   `scribe:code-quality` says only "Make the signature strict, so that wrong use is hard to write".
   The C# `numerics` lens names units "mixed or converted inconsistently", not arguments that can change places.
-  Only the Rust `api-design` lens mentions "a bool or an Option standing in for an enum", and `api-design` is not in the `review-code` fan.
+  Only the Rust `api-design` lens mentions "a bool or an Option standing in for an enum",
+  and `api-design` is not in the `review-code` fan.
 - **What it costs:** two or three lines of text, no code.
 - **Where:** scribe's `code-quality`, under "Boundaries", and the `numerics` lens in `internal/lenses/sets/csharp.yaml`,
   which the C# `review-code` fan already runs.
@@ -42,26 +45,32 @@ What it reports for C# is read from its source and from the recorded results in 
 
 ### 2. Say how to treat a finding, and when to leave the code alone
 
-- **The idea:** its agent skill sorts each finding as valid, an intentional exception, or a fault in the detector or its configuration.
+- **The idea:** its agent skill sorts each finding as valid, an intentional exception,
+  or a fault in the detector or its configuration.
   It forbids weakening a threshold to pass.
-  When a change made for a finding leaves the code worse, the agent keeps or restores the better version and reports the finding as unresolved.
-- **What it gives:** scribe tells an agent how to write a suppression, and to split a long function or "answer with that reason".
+  When a change made for a finding leaves the code worse,
+  the agent keeps or restores the better version and reports the finding as unresolved.
+- **What it gives:** scribe tells an agent how to write a suppression,
+  and to split a long function or "answer with that reason".
   It has no general rule for a finding that is wrong, nor one against moving code around only to satisfy a check.
   The nearest rule in lym is the `Loosened-Check:` trailer, which covers assertions and limits in tests only.
 - **What it costs:** two lines of text.
 - **Where:** scribe's `code-quality`, under "Before you are done".
 - **Proposed text:**
-  "When a fix for a lint or review finding makes the code harder to read, keep the better code and answer with the reason.
+  "When a fix for a lint or review finding makes the code harder to read,
+  keep the better code and answer with the reason.
   Never loosen a rule or a threshold to pass."
 - **One more line from the same skill, for "Functions and files":**
-  "When a `switch` is too long, keep it and move the work of its cases into named functions; never replace it with a map to shorten it."
+  "When a `switch` is too long, keep it and move the work of its cases into named functions;
+  never replace it with a map to shorten it."
   Scribe today only says that a flat `switch` may stay whole.
 
 ### 3. Turn on .NET's own complexity rule in a C# repository
 
 - **The idea:** a complexity limit that a run meets before a person reads the code.
 - **What it gives:** the .NET SDK ships
-  [CA1502](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1502), a cyclomatic complexity limit.
+  [CA1502](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1502),
+  a cyclomatic complexity limit.
   It is off by default, with a default threshold of 25.
   A repository turns it on in `.editorconfig` and sets the threshold in a `CodeMetricsConfig.txt`.
   With severity `error` a break fails `gate.build`, so the run fixes it like any build error,
@@ -76,7 +85,8 @@ What it reports for C# is read from its source and from the recorded results in 
 ### 4. Check the length of functions a change makes longer
 
 - **The idea:** compare each changed function with its version on the base branch, and report only what got worse.
-- **What it gives:** scribe sets 60 lines as the point to consider a split, and says what to do "when a lint or a reviewer flags it".
+- **What it gives:** scribe sets 60 lines as the point to consider a split,
+  and says what to do "when a lint or a reviewer flags it".
   No lint in lym does: the only length check on code is 1000 lines per Go file, for this repository alone.
   No lens and no line of the code review rubric names function length.
 - **How large the problem is here:** small for new code, as the table shows.
@@ -89,19 +99,24 @@ What it reports for C# is read from its source and from the recorded results in 
   | 2026-12-12 | 18970 | 638 (3.4 %) | 172 | 32 |
   | 2026-12-26 | 21305 | 641 (3.0 %) | 163 | 25 |
 
-  Counted with `awk` over production Go files, from a line that opens with `func` to the closing brace in column one, one-line functions left out.
+  Counted with `awk` over production Go files,
+  from a line that opens with `func` to the closing brace in column one, one-line functions left out.
   In the last two weeks 2335 functions came and only 3 more, net, are over 60 lines.
 - **What it costs:** a small package and a finding in a `lym loom lint-*` verb.
-  The quarry library lym links already gives each symbol's first line, end of signature and last line in Go, C#, Python, TypeScript and Rust,
+  The quarry library lym links already gives each symbol's first line, end of signature and last line
+  in Go, C#, Python, TypeScript and Rust,
   so one check could cover every language without a new parser.
 - **Where:** beside `lym loom lint-limits`, which already compares test counts with the merge base.
-  It should be a report to the writer and the reviewer, never a gate failure, since scribe allows a long function that has no nameable parts.
-- **Recommendation:** build it only if C# runs turn out to write long methods; the figures above do not justify it for this repository.
+  It should be a report to the writer and the reviewer, never a gate failure,
+  since scribe allows a long function that has no nameable parts.
+- **Recommendation:** build it only if C# runs turn out to write long methods;
+  the figures above do not justify it for this repository.
 
 ### 5. Pick what to refactor by how often a file changes
 
 - **The idea:** `--hotspots` ranks files by commits times score over six months.
-  It follows renames, and skips merges, commits that touch more than 50 files, and commits listed in `.git-blame-ignore-revs`.
+  It follows renames, and skips merges, commits that touch more than 50 files,
+  and commits listed in `.git-blame-ignore-revs`.
 - **What it gives:** a reason to split one file before another.
   The same count of commits on this repository, set beside file length, points at a few files:
 
@@ -126,7 +141,8 @@ What it reports for C# is read from its source and from the recorded results in 
 
 - **The idea:** `--duplicates` finds functions, blocks and runs of statements with the same syntax tree,
   whatever their names and literals, when they occur at least three times with at least 30 tokens each.
-  It lists what the copies call each name they differ in, so the reader sees how many parameters a shared function would take.
+  It lists what the copies call each name they differ in,
+  so the reader sees how many parameters a shared function would take.
 - **What it gives:** agents that work in separate runs write the same helper again, and a review sees only its own diff.
   Nothing in lym compares code across files.
 - **What it costs:** the trial is one command by hand on a machine with Node:
@@ -168,11 +184,13 @@ Only idea 1 can hide a wrong result.
 The ideas are; the tool is not, as it stands:
 
 - **It counts `else if` as nesting in C#.**
-  Its recorded result for `CyclomaticComplexity.cs` reports a flat chain of one `if` and ten `else if` as nested up to 10 deep, at high severity.
+  Its recorded result for `CyclomaticComplexity.cs` reports a flat chain of one `if` and ten `else if`
+  as nested up to 10 deep, at high severity.
   The cause is in `detectors/nesting.rs`, which counts every `if_statement` inside another.
 - **It does not know C# test files by their usual name.**
   `is_test_file` accepts `OrderTest.cs` and a directory named `tests`,
-  but not `OrderTests.cs` or a project directory such as `Orders.Tests`, so expected values in tests are reported as magic numbers.
+  but not `OrderTests.cs` or a project directory such as `Orders.Tests`,
+  so expected values in tests are reported as magic numbers.
 - **It measures methods, constructors, local functions and lambdas**, not property accessors or operators.
 - **Numerical code would drown in magic numbers and swappable `double` pairs.**
 - **It is one more program for each machine**: a native binary from npm, which the farm's .NET runs do not carry.
@@ -189,15 +207,19 @@ Scribe lacks the triage, the rule for `switch`, and the advice on swappable para
 ### How do the comparison, the ranking and the duplicate search work?
 
 - **Comparison with a base branch.**
-  It lists the files changed since the merge base, scores each at both versions with 1, 4 and 9 points per low, medium and high finding, and fails when any file's score rises.
+  It lists the files changed since the merge base,
+  scores each at both versions with 1, 4 and 9 points per low, medium and high finding,
+  and fails when any file's score rises.
   It never sets a rise in one file against a fall in another, which is the part worth copying.
   Three weaknesses make it a poor gate:
   a new or renamed file never fails, one high finding can be traded for two medium ones in the same file,
-  and the old version is read from the tip of the base branch, not the merge base, so others' landed work can show up as the change's own.
+  and the old version is read from the tip of the base branch, not the merge base,
+  so others' landed work can show up as the change's own.
   lym's reviews already read the diff from the merge base, and its ratchets already hold single counts per file or package.
 - **Ranking by history.** See idea 5.
 - **Duplicates.**
-  Each syntax node gets a fingerprint that ignores names and literals; nodes that agree are then compared by the pattern in which they repeat their names.
+  Each syntax node gets a fingerprint that ignores names and literals;
+  nodes that agree are then compared by the pattern in which they repeat their names.
   Repeated runs of statements are found with a suffix array.
   Signatures, imports, comments and test files are left out.
   See idea 6.
@@ -219,12 +241,16 @@ For the review rounds only idea 4 is of use, for the upkeep run none, and for pi
 
 - **The tool as a gate step in C# hubs:** the `else if` fault, the test file names and a new program on every machine.
 - **Its score, 1, 4 and 9 points per finding:** it adds unlike things, and an agent can lower it without better code.
-- **Failing a run on a complexity limit in Go:** few new functions are long, and scribe allows a long function that cannot be split well.
+- **Failing a run on a complexity limit in Go:** few new functions are long,
+  and scribe allows a long function that cannot be split well.
 - **Magic numbers and strings:** too many harmless findings, most of all in numerical code.
 - **File coherence and god class:** guesses from names and types; the reviewer reads the file anyway.
 - **Oversized blocks, inversion and match opportunities:** style; the function length of idea 4 catches the worst cases.
-- **Reporting an ignore comment that hides nothing:** a sound idea, but it needs a linter of our own with ignore comments first.
-- **Three copies before code is shared:** scribe already sets the limit at two call sites, and nothing here shows that to be wrong.
+- **Reporting an ignore comment that hides nothing:** a sound idea,
+  but it needs a linter of our own with ignore comments first.
+- **Three copies before code is shared:** scribe already sets the limit at two call sites,
+  and nothing here shows that to be wrong.
 - **Its ban on `&&` as a statement:** neither C# nor Go allows it.
 - **Its GitHub Action, badge, editor views and language server:** they serve people in an editor or on GitHub, not a run.
-- **SonarAnalyzer in place of CA1502:** its [repository](https://github.com/SonarSource/sonar-dotnet) now carries Sonar's own source-available licence; not studied further.
+- **SonarAnalyzer in place of CA1502:** its [repository](https://github.com/SonarSource/sonar-dotnet)
+  now carries Sonar's own source-available licence; not studied further.
