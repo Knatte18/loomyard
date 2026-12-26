@@ -35,6 +35,7 @@ Read only these sources, and use read-only git for the diff:
   When a record carries an `## Integration suite triage` section, carry it into your description as an item for the reviewer to check too, naming the flaky and pre-existing identities it lists.
   Name each verify command failure the section lists by its first run's log, as a failure of the verify step rather than a flaky test.
   When a record carries an `## Integration suite fix` section, carry it into your description as an item for the reviewer to check, naming the fix commits and the identities they cleared.
+{{template "landing-fragment-earlier-facts"}}
 
 ## The regression check
 

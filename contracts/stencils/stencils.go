@@ -26,6 +26,12 @@ var LandingTemplateDescribe []byte
 //go:embed landing/landing-template-describe-review.md
 var LandingTemplateDescribeReview []byte
 
+// LandingFragmentEarlierFacts is the rule on the sources of facts a change's diff cannot show:
+// the earlier change description and the board notes the run filed.
+//
+//go:embed landing/landing-fragment-earlier-facts.md
+var LandingFragmentEarlierFacts []byte
+
 // LandingTemplateFixer is the landing merge fixer's shipped-default prompt.
 //
 //go:embed landing/landing-template-fixer.md
@@ -1269,6 +1275,7 @@ var entries = []registryEntry{
 	{"landing-template-conflict", &LandingTemplateConflict},
 	{"landing-template-describe", &LandingTemplateDescribe},
 	{"landing-template-describe-review", &LandingTemplateDescribeReview},
+	{"landing-fragment-earlier-facts", &LandingFragmentEarlierFacts},
 	{"landing-template-fixer", &LandingTemplateFixer},
 	{"landing-template-ahead-align", &LandingTemplateAheadAlign},
 	{"landing-template-fix-review", &LandingTemplateFixReview},

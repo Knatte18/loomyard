@@ -24,6 +24,7 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		def  []byte
 		want []string
 	}{
+		{"landing-fragment-earlier-facts", LandingFragmentEarlierFacts, []string{"description_path", "slug"}},
 		{"burler-focus-directive", BurlerFocusDirective, []string{"focus_path"}},
 		{"burler-fork-reading", BurlerForkReading, nil},
 		{"burler-diff-pieces", BurlerDiffPieces, []string{"piece_list"}},

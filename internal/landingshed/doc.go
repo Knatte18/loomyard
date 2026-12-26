@@ -222,6 +222,7 @@
 // DescribeTable builds the Describe session: the lead writes the change description and an assistant reviews it.
 // Both sessions are told the changed tests a passing verify call left unrun and no later one ran.
 // The description names them.
+// For facts the diff cannot show, both may read the archived earlier description and the board notes the run filed.
 // The reviewer checks the text for the tooling's terms and for missing deliverables.
 // It also checks for claims the diff does not bear out.
 // The table's gate runs behind the row's own gates: the clean gate, then the description gate.
