@@ -421,7 +421,7 @@ github.com/Knatte18/loomyard/
 ├── internal/machinesetup/        the report of what this machine lacks for lym and its live hubs: lym's own programs, each hub's language rows' programs, the claude program, the GitHub token and the Claude accounts, each with its fix
 ├── internal/sleepjournal/        the machine's suspends and hibernates read from systemd-sleep's journal entries, spawning no process, a stdlib-only leaf
 ├── internal/lymdirs/             the two directory-name tokens (`_lym` durable, `.lym` ephemeral), a leaf that imports only the network module's names
-├── internal/buildinfo/           the ldflags-stamped build channel, a zero-import leaf
+├── internal/buildinfo/           the ldflags-stamped build channel and the worktree a dev build was made in, a zero-import leaf
 ├── internal/buildvcs/            the running binary's VCS identity, a stdlib-only leaf
 ├── internal/standalonestate/     target-path-to-hash8-and-state-directory derivation, also resolving the per-user config directory, a stdlib-only leaf
 ├── internal/segmentcolor/        the loom segments, lym's color palette and its tmux colors, a stdlib-only leaf
@@ -452,7 +452,7 @@ github.com/Knatte18/loomyard/
 ├── internal/viewcli/             the `lym view` CLI command (`open`, `serve`) and the hubs it hands the hub view
 ├── internal/reportconfig/        the hub-wide `report.yaml` config: the run count a cell of `lym report cost` needs before it shows figures, and the days the hub's event record keeps a line
 ├── internal/hubregistry/         the machine record of hubs in the hub directory under the per-user state directory, which maps a hub's shortname to its path, creel socket and repository, over `internal/state` and the Bolt shortname record
-├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks and set a task's profile on its board, pause, resume and revive its runs (a piecer excepted for runs) or defer a run's drift baseline, the deferral also admitted to the owning hub's orch, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record; the closed table of verbs `lym sandbox` runs on such a hub, the judge that admits a typed request of a row and its config write rules, the host runner of a row's lym child and the in-process reader of a sandbox task's records
+├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks and set a task's profile on its board, pause, resume and revive its runs (a piecer excepted for runs) or defer a run's drift baseline, the deferral also admitted to the owning hub's orch, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record; which hubs a dev build may bring up and write the hub-wide files of; the closed table of verbs `lym sandbox` runs on such a hub, the judge that admits a typed request of a row and its config write rules, the host runner of a row's lym child and the in-process reader of a sandbox task's records
 ├── internal/sandboxcli/          the `lym sandbox` command, which reads its command line into a request of `internal/sandboxhub`'s table and runs the admitted row
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, and the shortnames of the hubs of the machine this hub owns as sandboxes
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
@@ -1548,7 +1548,8 @@ User-facing modules each get one `lym <module>` namespace:
   followed by the shortname when another live hub has the same name.
   The verb also keeps one launcher per Claude account the machine-wide registry holds,
   adding a missing one and removing an unregistered one.
-  A dev build leaves every launcher as it stands.
+  A dev build leaves every launcher as it stands,
+  and refuses before the first hub when one it would start is not its sandbox.
   `lym machine setup [--language <row>]...` reports what this machine lacks for lym and its live hubs,
   one line per item with the hubs that need it and its fix,
   shows the commands that install what has a route,
@@ -1591,6 +1592,10 @@ User-facing modules each get one `lym <module>` namespace:
   each hub of the machine its `creel.sandbox_hubs` lists,
   as `internal/sandboxhub` decides, while every other hub refuses them those writes.
   The listed hub still refuses them a write of its `creel` config, whose hub lists would let them reach their own hub.
+  The same list names the sandboxes of a dev build made in the hub, beside its worktree's own harden sandboxes.
+  In any other hub, the one it was made in included, a dev build refuses `lym beam start`, `lym beam start-goal`,
+  `lym machine start` and `lym adopt`,
+  and every other verb leaves the hub's config, stencils and specs as they stand and warns of it once.
   A run drives such a hub with `lym sandbox <shortname> <verb path>`, through one row of a closed verb table.
   Every Claude session shuttle launches gets, through one `append-system-prompt.txt` file,
   the sentence that tells it to follow `[creel]` mail and how to reply;
@@ -1887,7 +1892,8 @@ User-facing modules each get one `lym <module>` namespace:
   `diff` shows upstream changes not yet taken or, with `--all` or `--exit-code`, board edits not yet ported back.
   `changed <slug>` lists the stencils whose board copies changed since that task's run started,
   and tells a copy lym rewrote, as after an update, from one changed by hand.
-  `sync` force-refreshes every stencil against the shipped registry, even from a `-dev` or unstamped build.
+  `sync` force-refreshes every stencil against the shipped registry, even from an unstamped build,
+  and from a `-dev` build in its sandbox hubs alone.
   It commits under its own `lym: sync <subtree> (...)` subject.
   `promote` copies a board-copy edit back into the worktree's `contracts/stencils/` source tree.
   The port-back drift warning classifies a differing board copy as hand-edited, source-ahead, both, neither or behind.
@@ -1901,7 +1907,7 @@ User-facing modules each get one `lym <module>` namespace:
   The root pre-run seeds both subtrees only when a write is due.
   A board copy moves forward only, by the build ancestry or commit time recorded in its banner (the writer keys).
   It moves only from a clean, stamped production binary;
-  an unstamped or dev build seeds an absent file and warns instead of refreshing.
+  an unstamped build, or a dev build in its sandbox, seeds an absent file and warns instead of refreshing.
   A due write pulls Bolt first and writes nothing when Bolt cannot be brought up to date.
   Each seed commit is labelled `lym: seed <subtree> (<revision> <channel> <executable>)`.
   A seed commit that conflicts at push is dropped and regenerated.

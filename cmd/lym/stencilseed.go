@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/preflight"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/stencilsource"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
@@ -110,7 +111,12 @@ func stencilSeedTarget(ctx context.Context) (hub, worktree string, ok bool) {
 // After a write that committed, it calls startBoardPusher with the Bolt checkout,
 // so that the seed commits reach origin without waiting for a later board write.
 // The pass is best-effort: a skipped pull or a failure is only logged.
+// A dev build in a hub that is not its sandbox seeds nothing.
 func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildvcs.Identity, startBoardPusher func(boltDir string) error) {
+	if sandboxhub.DevBuildLeaves(hub) {
+		return
+	}
+
 	sourceDir := filepath.Join(worktree, "contracts", "stencils")
 	if _, err := os.Stat(sourceDir); err != nil {
 		// The empty string means "no source tree here",

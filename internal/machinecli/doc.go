@@ -19,6 +19,7 @@
 //
 // `lym machine start [<shortname>]` brings back what this machine owns, from any directory.
 // It reaches every hub the records of hubs list as live, or the one hub they resolve for shortname.
+// A dev build refuses before it touches the first hub when one of them is not its sandbox.
 // It pulls each hub's board.
 // A prime or beam another machine owns is skipped, naming that machine and `lym adopt`.
 // One with no recorded owner is skipped too, since starting a prime with none would claim it.

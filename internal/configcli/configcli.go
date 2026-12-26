@@ -767,6 +767,7 @@ an absent one from the prime. Keys the template lacks are removed.
 --apply with it runs only from the hub's prime worktree,
 outside a task session, and commits the files in ` + fabriclayout.BoltDirName + `;
 the board's background pusher pushes the commit.
+A dev build applies it only in a hub that is its sandbox.
 Reconcile is refused in the board dir itself.
 
 Beside "lym config <module> --unset <key>", this verb is the one way to remove

@@ -1,5 +1,5 @@
 // Package sandboxhub decides what a run session of one hub may do on a hub of the machine it owns as a sandbox.
-// It also runs what it admits.
+// It also runs what it admits, and decides which hubs a dev build may write and bring up.
 //
 // # The permit
 //
@@ -16,6 +16,19 @@
 // The hub written must be the one the machine record holds under its shortname, so another clone of a sandbox is not one.
 // Like the refusals it lifts, the permit guards a mistaken write, not a determined agent:
 // it reads the strand name the caller passes and nothing else about the session.
+//
+// # Dev builds
+//
+// A dev build writes the tracked hub-wide files of its sandboxes alone, and brings up no other hub.
+// Its sandboxes are the hubs that creel.sandbox_hubs of the hub it was built in lists.
+// As for a run session, the machine record must hold such a hub under its shortname.
+// A throwaway hub under the harden sandbox root of the worktree it was built in is one too, with no list naming it.
+// The hub it was built in is never one, also when it lists itself.
+// A list that does not read lists no hub, and a dev build that does not say where it was made has no sandbox.
+// [RefuseDevBuild] and [DevBuildLeaves] are the one place that decides this.
+// A verb that brings a hub or a beam up refuses on the first.
+// A write of config, stencils, specs or a marker is left out on the second, with one warning per hub and process.
+// A production build and a build with no channel are never refused.
 //
 // # The verb table
 //

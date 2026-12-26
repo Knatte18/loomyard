@@ -12,6 +12,10 @@
 // So does a per-worktree module whose repo default is absent or whose file the prime's anchor holds.
 // A lock still held after Options' wait returns *LockTimeoutError and touches nothing.
 //
+// A dev build in a hub that is not its sandbox, as `internal/sandboxhub` decides, takes no lock and writes nothing:
+// no config, marker, stamp or rendered page.
+// Ensure then returns nil, and the caller goes on with the config as it stands.
+//
 // # The walk
 //
 // The walk pulls the board, reconciles and commits the board's config, then reconciles each code worktree the hub lists.

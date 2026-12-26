@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 )
 
 // CloneAndWireFromLocalBares clones a hub named shortname under container from two local bare repositories and wires it.
@@ -55,6 +56,8 @@ func CloneAndWireFromLocalOrigin(container, origin, shortname string) (hubPath, 
 // The warning of a failed render into the prime goes in SeamWarning,
 // or in the error when the hub reconcile that follows fails.
 //
+// A dev build that joins a hub that is not its sandbox reconciles no config there.
+//
 // A failure before the board push removes a seeded hub.
 // On error, the clone is left intact, and the operator completes the wiring with `lym fabric reconcile`.
 // The result's Mutations records every change the call made.
@@ -68,25 +71,12 @@ func CloneAndWire(cwd string, opts fabriclayout.CloneOptions) (res fabricengine.
 	rec.Extend(res.Mutated())
 	defer func() { res.Mutations = rec.Snapshot() }()
 
+	// A new hub has no settings a dev build could change, and no verb runs in it without its first config.
+	leaveConfig := hubreconcile.BoardHoldsConfig(res.BoardDir) && sandboxhub.DevBuildLeaves(res.HubPath)
 	// The whole-repo commit below carries every file this call wrote.
-	// The markers come first, since a new hub is told apart by a board that holds no config yet.
-	markers, err := hubreconcile.MarkReinterpretationsOnFirstWrite(res.BoardDir)
-	if err != nil {
-		return fabricengine.CloneResult{}, fabricengine.AbandonSeededClone(res, rec, err)
-	}
-	for _, marker := range markers {
-		rec.Append(fabriclayout.KindFileWritten, filepath.Join(res.BoardDir, marker), "")
-	}
-	hubWideResults, err := configsync.ReconcileHubWideAt(res.BoardDir, res.WeftBase, configsync.HubWideOptions{Apply: true})
-	if err != nil {
-		return fabricengine.CloneResult{}, fabricengine.AbandonSeededClone(res, rec, err)
-	}
-	for _, hubWideResult := range hubWideResults {
-		if hubWideResult.Applied {
-			rec.Append(fabriclayout.KindFileWritten, configengine.ConfigFile(res.BoardDir, hubWideResult.Module), "")
-		}
-		if hubWideResult.WroteTemplateBase {
-			rec.Append(fabriclayout.KindFileWritten, configengine.TemplateBaseFile(res.BoardDir, hubWideResult.Module), "")
+	if !leaveConfig {
+		if err := writeCloneHubConfig(res, rec); err != nil {
+			return fabricengine.CloneResult{}, fabricengine.AbandonSeededClone(res, rec, err)
 		}
 	}
 	b := fabricengine.NewBolt(res.BoardDir)
@@ -119,15 +109,17 @@ func CloneAndWire(cwd string, opts fabriclayout.CloneOptions) (res fabricengine.
 	// .lym is excluded through the warp's .git/info/exclude by WireJunctionsWith above, not a .gitignore entry.
 	// A committed .gitignore entry in the user's own repo would advertise that LYM is in use,
 	// and a warp→weft junction must never leave a tracked artifact behind in the user's repo.
-	results, err := configsync.ReconcileAll(res.WeftBase, res.BoardDir, configsync.Options{Apply: true})
-	if err != nil {
-		return fabricengine.CloneResult{}, err
-	}
 	var relPaths []string
-	for _, r := range results {
-		if r.Applied && r.Layer == configengine.LayerWorktree {
-			rec.Append(fabriclayout.KindFileWritten, configengine.ConfigFile(res.WeftBase, r.Module), "")
-			relPaths = append(relPaths, configengine.ConfigFileRel(r.Module))
+	if !leaveConfig {
+		results, err := configsync.ReconcileAll(res.WeftBase, res.BoardDir, configsync.Options{Apply: true})
+		if err != nil {
+			return fabricengine.CloneResult{}, err
+		}
+		for _, r := range results {
+			if r.Applied && r.Layer == configengine.LayerWorktree {
+				rec.Append(fabriclayout.KindFileWritten, configengine.ConfigFile(res.WeftBase, r.Module), "")
+				relPaths = append(relPaths, configengine.ConfigFileRel(r.Module))
+			}
 		}
 	}
 
@@ -164,6 +156,32 @@ func CloneAndWire(cwd string, opts fabriclayout.CloneOptions) (res fabricengine.
 	}
 
 	return res, nil
+}
+
+// writeCloneHubConfig writes the hub-wide config of the clone res, uncommitted, and records in rec each file it wrote.
+// A board that holds no config yet also gets every reinterpretation's marker.
+func writeCloneHubConfig(res fabricengine.CloneResult, rec *fabricengine.Mutations) error {
+	// The markers come first, since a new hub is told apart by a board that holds no config yet.
+	markers, err := hubreconcile.MarkReinterpretationsOnFirstWrite(res.BoardDir)
+	if err != nil {
+		return err
+	}
+	for _, marker := range markers {
+		rec.Append(fabriclayout.KindFileWritten, filepath.Join(res.BoardDir, marker), "")
+	}
+	results, err := configsync.ReconcileHubWideAt(res.BoardDir, res.WeftBase, configsync.HubWideOptions{Apply: true})
+	if err != nil {
+		return err
+	}
+	for _, result := range results {
+		if result.Applied {
+			rec.Append(fabriclayout.KindFileWritten, configengine.ConfigFile(res.BoardDir, result.Module), "")
+		}
+		if result.WroteTemplateBase {
+			rec.Append(fabriclayout.KindFileWritten, configengine.TemplateBaseFile(res.BoardDir, result.Module), "")
+		}
+	}
+	return nil
 }
 
 // absentRepoDefaults returns the per-worktree modules whose repo default is absent under boardDir.

@@ -4,11 +4,13 @@ package adoptcli
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/spf13/cobra"
 )
 
@@ -28,7 +30,7 @@ moves with its pair and the runs whose parent is its worktree; a nested beam kee
 is never named: it moves with its beam or with root. --all names root and every open
 self-driven beam. It runs from the prime and from any beam.
 
-It runs every step in this process and prints each as it ends: one pushed Bolt commit writes
+It prints each step as it ends: one pushed Bolt commit writes
 the hold, the owners and this machine's registry entry; each beam's pair is added from origin and
 each run another machine left is taken over from origin with a pushed takeover entry; the catch-up
 over the hub, the deploy when root is a subject and the workspace follow; the hub's adopt gate then
@@ -38,6 +40,7 @@ each orch down; an orch session passes it by default. The envelope then names
 one files a fix task and keeps the hold, with its try counts, under it, and the call exits
 non-zero. A re-run goes on from the tracked state. While another machine holds the hub, a plain
 adopt refuses, naming it and its time. --take-hold moves that hold here and is the operator's alone.
+A dev build refuses outside its sandbox hubs.
 
 --here adopts the subject of the worktree it runs in, root in the prime and the beam in a
 beam: it pulls Bolt and ends owned_here when no other machine owns the subject; in any other
@@ -71,6 +74,10 @@ Example:
 					return nil
 				}
 				clihelp.SetExit(ctx, runArchives(deps, req, flags, out))
+				return nil
+			}
+			if err := sandboxhub.RefuseDevBuild(prime.HubPath); err != nil {
+				clihelp.SetExit(ctx, output.Err(out, fmt.Sprintf("lym adopt: %v", err)))
 				return nil
 			}
 			deps, err := hubCallerDeps(prime)

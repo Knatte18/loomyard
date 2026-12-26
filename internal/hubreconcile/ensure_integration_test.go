@@ -17,6 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
@@ -1394,7 +1395,7 @@ func (refusingSeam) Made(fabriclayout.WorktreeEvent) error {
 func (refusingSeam) TookIn(fabriclayout.WorktreeEvent) error { return nil }
 
 func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
-	// Not parallel: it swaps the process's notifier and worktree seam and captures the logger.
+	// Not parallel: it swaps the process's notifier, worktree seam and build channel and captures the logger.
 	tiergate.Require(t, 1)
 
 	h := newStaleHub(t)
@@ -1417,6 +1418,35 @@ func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
 	}
 	before := newestWrite()
 	logs := logcapture.Capture(t)
+
+	// A dev build in a hub that is not its sandbox leaves the stale hub as it stands, by the walk and by the pair call.
+	channel := buildinfo.Channel
+	t.Cleanup(func() { buildinfo.Channel = channel })
+	buildinfo.Channel = buildinfo.ChannelDev
+	checkouts := []string{board, prime, pair}
+	state := func() (snapshot []string) {
+		for _, dir := range checkouts {
+			snapshot = append(snapshot, gitkit.RevParse(t, dir, "HEAD"), gitkit.GitStatusPorcelain(t, dir))
+		}
+		return snapshot
+	}
+	stale := state()
+	for _, opts := range []hubreconcile.Options{{}, {Pair: pair}} {
+		if err := hubreconcile.Ensure(geom, opts); err != nil {
+			t.Fatalf("Ensure(%+v) of a dev build = %v; want nil", opts, err)
+		}
+	}
+	if got := state(); !slices.Equal(got, stale) {
+		t.Errorf("heads and changes after a dev build = %q; want %q", got, stale)
+	}
+	if got := readOrEmpty(t, pairLoomLocal); got != oldLoomKey {
+		t.Errorf("%s = %q after a dev build; want %q", pairLoomLocal, got, oldLoomKey)
+	}
+	assertStamped(t, geom, false, "after a dev build")
+	if got := strings.Count(logs.String(), "nothing was reconciled"); got != 1 {
+		t.Errorf("a dev build warned %d times that nothing was reconciled; want 1:\n%s", got, logs.String())
+	}
+	buildinfo.Channel = channel
 
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
 		t.Fatalf("Ensure() error = %v; want nil whatever the seam, the notifier and the board's remote do", err)

@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
@@ -549,17 +550,23 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 
 		refusals := []struct {
-			name    string
+			name string
+			// channel is the build channel the verb runs under; empty is the test binary's own.
+			channel string
 			cwd     string
 			args    []string
 			wantErr string
 		}{
+			{name: "a dev build in a hub that is not its sandbox", channel: buildinfo.ChannelDev, cwd: primeWorktreePath, args: []string{"--layer", "default", "--apply"}, wantErr: "run the installed lym"},
 			{name: "apply from a task pair", cwd: codeWorktreePath, args: []string{"--layer", "default", "--apply"}, wantErr: "prime worktree"},
 			{name: "the board dir", cwd: boardDir, args: []string{"--apply"}, wantErr: "lym config reconcile --layer default"},
 			{name: "a layer other than default", cwd: primeWorktreePath, args: []string{"--layer", "local", "--apply"}, wantErr: "--layer default alone"},
 			{name: "the board dir with a layer other than default", cwd: boardDir, args: []string{"--layer", "local"}, wantErr: "prime worktree"},
 		}
+		channel := buildinfo.Channel
+		t.Cleanup(func() { buildinfo.Channel = channel })
 		for _, refusal := range refusals {
+			buildinfo.Channel = refusal.channel
 			var out bytes.Buffer
 			if code := clihelp.ExecuteIn(Command(), refusal.cwd, &out, append([]string{"reconcile"}, refusal.args...)); code != 1 {
 				t.Errorf("reconcile from %s = %d; want 1; output: %s", refusal.name, code, out.String())

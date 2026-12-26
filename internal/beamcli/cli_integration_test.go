@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamcli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -28,8 +29,8 @@ import (
 )
 
 func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
+	// Not parallel: the dev build rows stamp the process's build channel.
 	tiergate.Require(t, 1)
-	t.Parallel()
 
 	h := hubforge.CopyRegistered(t, beamcli.BeamHub)
 	boardkit.InstallReplay(t)
@@ -102,12 +103,30 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 
 	// The start and stop rows come first: they assert a hub no verb has reconciled.
 	tests := []struct {
-		name  string
-		cwd   string
-		args  []string
-		want  []string
-		check func(t *testing.T, out string)
+		name string
+		// channel is the build channel the verb runs under; empty is the test binary's own.
+		channel string
+		cwd     string
+		args    []string
+		want    []string
+		check   func(t *testing.T, out string)
 	}{
+		{
+			name:    "StartFromADevBuildInAHubThatIsNotItsSandbox",
+			channel: buildinfo.ChannelDev,
+			cwd:     h.PrimeWorktree(),
+			args:    []string{"start", "--all"},
+			want:    []string{"lym beam start: this lym is a dev build", "run the installed lym", "creel.sandbox_hubs"},
+			check:   startWroteNothing,
+		},
+		{
+			name:    "StartGoalFromADevBuildInAHubThatIsNotItsSandbox",
+			channel: buildinfo.ChannelDev,
+			cwd:     h.PrimeWorktree(),
+			args:    []string{"start-goal", "b"},
+			want:    []string{"lym beam start-goal: this lym is a dev build", "run the installed lym", "creel.sandbox_hubs"},
+			check:   startWroteNothing,
+		},
 		{
 			name:  "StartInATaskPairOfABeamNamesTheBeamAndItsPath",
 			cwd:   h.PairCodeWorktree("task-in-b"),
@@ -207,6 +226,11 @@ func TestCLI_EachVerbReachesItsOwnRefusal(t *testing.T) {
 	for _, tt := range tests {
 		// The rows share their hubs, so they run in sequence.
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.channel != "" {
+				channel := buildinfo.Channel
+				t.Cleanup(func() { buildinfo.Channel = channel })
+				buildinfo.Channel = tt.channel
+			}
 			var out bytes.Buffer
 			exit := clihelp.ExecuteIn(beamcli.Command(), tt.cwd, &out, tt.args)
 

@@ -39,6 +39,7 @@ type Config struct {
 	TrustedHubs []string `yaml:"trusted_hubs"`
 	// SandboxHubs lists the shortnames of the hubs of the machine this hub owns as sandboxes.
 	// This hub's run sessions may write their hub-wide config, bar their creel.yaml, and create tasks on their boards.
+	// A dev build made in this hub may bring them up.
 	SandboxHubs []string `yaml:"sandbox_hubs"`
 }
 

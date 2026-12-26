@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 )
 
 // runReconcile runs lym config reconcile and returns the exit code: 0 on success, 1 on any error.
@@ -46,7 +47,12 @@ func runReconcile(ctx context.Context, out io.Writer, apply bool, layer string) 
 	}
 	if layer != "" {
 		guard := realHubWriteGuard(l)
-		return reconcileDefaultLayer(l, out, apply, func() (string, error) { return guard("") })
+		return reconcileDefaultLayer(l, out, apply, func() (string, error) {
+			if refusal := sandboxhub.RefuseDevBuild(l.HubPath); refusal != nil {
+				return refusal.Error(), nil
+			}
+			return guard("")
+		})
 	}
 
 	baseDir := baseDirOf(l)

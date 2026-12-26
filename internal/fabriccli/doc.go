@@ -30,6 +30,9 @@
 // A plain one-URL clone of an origin holding that board joins it.
 // A failure between a seeded clone and its board push removes the seeded hub.
 //
+// A dev build that joins a hub that is not its sandbox leaves that hub's config as it stands.
+// It writes the first config of a new hub, but none of the repo defaults the hub walk seeds.
+//
 // # Add
 //
 // `lym fabric add --parent <slug>` forks the pair from that live pair of the hub.

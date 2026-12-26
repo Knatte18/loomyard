@@ -11,9 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configsync"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -285,7 +283,8 @@ It also heals every hub-wide config file, such as fabric.yaml or gate.yaml, at
 the hub's board dir: an absent board.yaml is seeded from the prime worktree's copy
 when it has one, and the written files are committed in ` + fabriclayout.BoltDirName + ` and pushed. The
 board is pulled first; when it cannot be brought up to date nothing is written
-and the reason is reported under hub_config_detail without failing the verb.
+and the reason is reported under hub_config_detail without failing the verb. The
+same holds for a dev build in a hub that is not its sandbox.
 The envelope reports each module under hub_config, a commit or push failure of
 the hub-wide config under hub_config_detail, which fails the verb with the
 envelope kept, how the recorded warp binding compares with the warp origin under
@@ -640,9 +639,9 @@ func runPairs(ctx context.Context, out io.Writer, _ []string) int {
 
 // runReconcile executes the fabric reconcile subcommand, repairing all warp↔weft pairs.
 // It reports as warp_binding how the recorded warp-URL binding compares with the warp origin, compared once per hub.
-// A hub-wide config heal skipped because the Bolt checkout could not be brought up to date
-// is reported under hub_config_detail;
-// it is no failure.
+// A skipped hub-wide config heal is reported under hub_config_detail and is no failure.
+// It is skipped when the Bolt checkout could not be brought up to date.
+// A dev build in a hub that is not its sandbox skips it too.
 func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 	// Nothing has been mutated yet at cwd/location resolution: a bare output.Err carries no record.
 	_, l, err := resolveWarpLocation(ctx)
@@ -676,39 +675,10 @@ func runReconcile(ctx context.Context, out io.Writer, _ []string) int {
 		primeBaseDir = filepath.Join(l.HubPath, primeName, primeLoc.AnchorRel)
 	}
 
-	// The files are written and committed under the board write lock.
-	// A commit or push failure leaves the file for the next board sync.
-	var hubWideResults []configsync.Result
-	var reconcileErr error
-	hubConfigBolt := fabricengine.NewBolt(boltDir)
-	healed, commitErr := hubConfigBolt.PullThenCommitWritten(context.Background(), []fabricengine.BoltWrite{{
-		Message: "fabric reconcile: hub-wide config",
-		Write: func() ([]string, error) {
-			results, written, err := writeHubWideConfig(boltDir, primeBaseDir)
-			if err != nil {
-				reconcileErr = err
-				return nil, err
-			}
-			hubWideResults = results
-			return written, nil
-		},
-	}}, rec)
-	if reconcileErr != nil {
+	heal, err := healHubWideConfig(l.HubPath, primeBaseDir, rec)
+	if err != nil {
 		// ReconcileHubWideAt can fail after a partial write, so this emits whatever rec holds rather than a bare error.
-		return errWithRecord(out, rec.Snapshot(), reconcileErr)
-	}
-	if commitErr != nil && hubWideResults == nil {
-		// The write step never ran.
-		return errWithRecord(out, rec.Snapshot(), commitErr)
-	}
-	heal := hubConfigHeal{results: hubWideResults, commitErr: commitErr}
-	if commitErr == nil && healed.Skipped != "" {
-		heal.skipDetail = healed.SkipDetail
-	} else if commitErr == nil {
-		heal.pushErr = hubConfigBolt.PushRecorded(fabricengine.SyncOptions{}, rec)
-		if heal.pushErr == nil {
-			boardengine.SettleOwedPush(boltDir)
-		}
+		return errWithRecord(out, rec.Snapshot(), err)
 	}
 
 	// A failure past the heal still reports why the heal did not run:

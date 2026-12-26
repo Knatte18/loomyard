@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/specverb"
 	"github.com/spf13/cobra"
 )
@@ -389,6 +390,7 @@ orch back and its dobby stays down, so the operator can follow a halted Finalize
 the orch.
 
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
+A dev build refuses every hub that is not its sandbox, before it writes anything.
 It prints the outcome per beam and exits non-zero when any beam failed to come up.
 
 Example:
@@ -425,6 +427,9 @@ func start(cmd *cobra.Command, slug string, all, noPrimeClaim bool) (*startResul
 	location, err := actingLocation(cmd, "start")
 	if err != nil {
 		return nil, err
+	}
+	if err := sandboxhub.RefuseDevBuild(location.HubPath); err != nil {
+		return nil, fmt.Errorf("lym beam start: %w", err)
 	}
 	targets, err := startTargets(location, slug, all)
 	if err != nil {

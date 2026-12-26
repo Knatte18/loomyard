@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
@@ -285,6 +286,7 @@ at its Beam-Up row. For a beam already brought up, the verb does both itself. A
 step whose result stands is skipped, so run it again after a stop halfway.
 
 It refuses, each naming its way forward, what "lym beam create" refuses, and:
+  - a dev build in a hub that is not its sandbox
   - a project whose goal the operator has not approved with "lym board approve-goal"
   - a project whose goal is reached
   - a project whose budget has reached a limit
@@ -305,6 +307,9 @@ Example:
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runVerb(cmd, func(_ context.Context, acting string, prime *lymcwd.Location) (any, error) {
+				if err := sandboxhub.RefuseDevBuild(prime.HubPath); err != nil {
+					return nil, fmt.Errorf("%s: %w", startGoalVerb, err)
+				}
 				deps, err := hubStartGoalDeps(prime, acting)
 				if err != nil {
 					return nil, err

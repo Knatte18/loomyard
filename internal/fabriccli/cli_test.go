@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
@@ -88,7 +89,7 @@ func makeCLICloneWeftBare(t *testing.T, dir, name string) string {
 	return bare
 }
 
-// TestCommand_CloneFlow runs without t.Parallel because it installs the process-wide worktree seam and notifier.
+// TestCommand_CloneFlow runs without t.Parallel because it changes the process's worktree seam, notifier and channel.
 //
 //testtiming:keep the skipped warp_binding, the binding file left absent and the profiles template base tracked again after a reconcile; coverage of its blocks by other tests does not show an assertion of this
 func TestCommand_CloneFlow(t *testing.T) {
@@ -270,6 +271,23 @@ func TestCommand_CloneFlow(t *testing.T) {
 		gitkit.MustRun(t, boardDir, "git", "rm", fabriclayout.WarpBindingFileName, baseRel)
 		gitkit.MustRun(t, boardDir, "git", "commit", "-a", "-m", "test fixture: unbind hub, drop the profiles template base and add a key")
 
+		// A dev build in a hub that is not its sandbox skips the heal the installed build makes below.
+		channel := buildinfo.Channel
+		t.Cleanup(func() { buildinfo.Channel = channel })
+		buildinfo.Channel = buildinfo.ChannelDev
+		tip := gitkit.RevParse(t, boardDir, "HEAD")
+		devCode, devOutput := runFabric(t, primeCwd, "reconcile")
+		buildinfo.Channel = channel
+		if devCode != 0 {
+			t.Fatalf("Execute(reconcile) of a dev build = %d; want 0\noutput: %s", devCode, devOutput)
+		}
+		if detail, _ := envelope.RequireOK(t, devOutput).Raw["hub_config_detail"].(string); !strings.Contains(detail, "run the installed lym") {
+			t.Errorf("Execute(reconcile) of a dev build hub_config_detail = %q; want it to name the installed lym", detail)
+		}
+		if got, status := gitkit.RevParse(t, boardDir, "HEAD"), gitkit.GitStatusPorcelain(t, boardDir); got != tip || status != "" {
+			t.Errorf("board after a dev build's reconcile: head %s, changes %q; want head %s and none", got, status, tip)
+		}
+
 		code, output := runFabric(t, primeCwd, "reconcile")
 		if code != 0 {
 			t.Fatalf("Execute(reconcile) = %d; want 0\noutput: %s", code, output)
@@ -295,6 +313,28 @@ func TestCommand_CloneFlow(t *testing.T) {
 		}
 		if kept, err := os.ReadFile(boardPath); err != nil || !strings.Contains(string(kept), newerKey) {
 			t.Errorf("board.yaml = %q, %v after reconcile; want the key the template lacks kept", kept, err)
+		}
+
+		// A dev build that joins the hub leaves its config as origin holds it.
+		gitkit.MustRun(t, boardDir, "git", "rm", baseRel)
+		gitkit.MustRun(t, boardDir, "git", "commit", "-m", "test fixture: drop the profiles template base")
+		gitkit.MustRun(t, boardDir, "git", "push", "origin", "HEAD")
+		buildinfo.Channel = buildinfo.ChannelDev
+
+		code, output = runFabric(t, callerCwd, "clone", "--into", t.TempDir(), "--subpath", "backend", weftBare, warpBare)
+		if code != 0 {
+			t.Fatalf("Execute(clone) of a dev build = %d; want 0\noutput: %s", code, output)
+		}
+
+		joined, _ := envelope.RequireOK(t, output).Raw["hub"].(string)
+		hubforge.RegisterTeardown(t, joined)
+		joinedBoard := fabriclayout.BoardDir(joined)
+		if slices.Contains(gitkit.LsFiles(t, joinedBoard), baseRel) {
+			t.Errorf("the board a dev build joined tracks %q; want its config left as it stood", baseRel)
+		}
+		stamp := hubreconcile.Geometry{BoardDir: joinedBoard}.StampPath()
+		if _, err := os.Stat(stamp); !os.IsNotExist(err) {
+			t.Errorf("Stat(%s) = %v; want no build stamp from a dev build", stamp, err)
 		}
 	})
 }

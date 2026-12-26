@@ -10,9 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hardenshed"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
@@ -111,7 +113,7 @@ func TestChildStatus(t *testing.T) {
 }
 
 func TestRunMayWrite(t *testing.T) {
-	// Not parallel: it sets the per-user state directory through the environment.
+	// Not parallel: it sets the per-user state directory through the environment, and the process's build channel.
 	tiergate.Require(t, 0)
 
 	stateDir := t.TempDir()
@@ -138,7 +140,7 @@ func TestRunMayWrite(t *testing.T) {
 		}
 		return hub
 	}
-	owner := newHub("ly", "sandbox_hubs:\n  - lyt\n  - lyu\n")
+	owner := newHub("ly", "sandbox_hubs:\n  - lyt\n  - lyu\n  - ly\n")
 	sandbox := newHub("lyt", "")
 	secondClone := newHub("lyt", "")
 	unrecorded := newHub("lyu", "")
@@ -193,5 +195,47 @@ func TestRunMayWrite(t *testing.T) {
 				t.Errorf("%s(%q, %s) = %v, %v; want %v and an error holding %q", checkName, tt.strandName, tt.hubPath, got, err, tt.want, tt.wantErr)
 			}
 		})
+	}
+
+	checkout := filepath.Join(owner, "worktree")
+	unreadable := newHub("lyx", "sandbox_hubs: {\n")
+	hardenHub := filepath.Join(hardenshed.SandboxRoot(checkout), "hub-1", "throwaway")
+	if err := os.MkdirAll(hardenHub, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%s) = %v; want nil", hardenHub, err)
+	}
+	channel, builtIn := buildinfo.Channel, buildinfo.Checkout
+	t.Cleanup(func() { buildinfo.Channel, buildinfo.Checkout = channel, builtIn })
+	builds := []struct {
+		name     string
+		channel  string
+		checkout string
+		hubPath  string
+		refused  bool
+	}{
+		{name: "DevBuildInAListedHub", channel: buildinfo.ChannelDev, checkout: checkout, hubPath: sandbox},
+		{name: "DevBuildInAHardenSandboxOfItsWorktree", channel: buildinfo.ChannelDev, checkout: checkout, hubPath: hardenHub},
+		{name: "DevBuildInAnUnlistedHub", channel: buildinfo.ChannelDev, checkout: checkout, hubPath: other, refused: true},
+		{name: "DevBuildInASecondCloneOfAListedHub", channel: buildinfo.ChannelDev, checkout: checkout, hubPath: secondClone, refused: true},
+		{name: "DevBuildInTheHubItWasMadeInThatListsItself", channel: buildinfo.ChannelDev, checkout: checkout, hubPath: owner, refused: true},
+		{name: "DevBuildWhoseListDoesNotRead", channel: buildinfo.ChannelDev, checkout: filepath.Join(unreadable, "worktree"), hubPath: sandbox, refused: true},
+		{name: "DevBuildThatNamesNoWorktree", channel: buildinfo.ChannelDev, hubPath: sandbox, refused: true},
+		{name: "ProductionBuildInAnUnlistedHub", channel: buildinfo.ChannelProduction, hubPath: other},
+		{name: "BuildWithNoChannelInAnUnlistedHub", hubPath: other},
+	}
+	for _, tt := range builds {
+		buildinfo.Channel, buildinfo.Checkout = tt.channel, tt.checkout
+
+		err := sandboxhub.RefuseDevBuild(tt.hubPath)
+
+		if (err != nil) != tt.refused {
+			t.Errorf("%s: RefuseDevBuild(%s) = %v; want a refusal: %v", tt.name, tt.hubPath, err, tt.refused)
+			continue
+		}
+		if tt.refused && (!strings.Contains(err.Error(), "way forward: run the installed lym") || !strings.Contains(err.Error(), "creel.sandbox_hubs")) {
+			t.Errorf("%s: RefuseDevBuild(%s) = %v; want it to name the installed lym and creel.sandbox_hubs", tt.name, tt.hubPath, err)
+		}
+		if got := sandboxhub.DevBuildLeaves(tt.hubPath); got != tt.refused {
+			t.Errorf("%s: DevBuildLeaves(%s) = %v; want %v", tt.name, tt.hubPath, got, tt.refused)
+		}
 	}
 }
