@@ -69,8 +69,13 @@
 // When present it points at `pattern/<the entry's own name>.md`, and that file exists.
 // Every file under `pattern/` is named by exactly one entry.
 //
+// A background file holds the rule, when it applies, its exceptions and its bounds.
+// It gives the reason where the rule does not show it.
+// It names the test or lint that enforces the rule, or says that review alone holds it.
+// How a mechanism works, and a list the code already holds, belong in the code and its documentation.
+//
 // A format checker in the package's tests enforces the shape; the real file is checked under `go test`.
-// MaxOverviewBytes is a hard cap on any tree.
+// MaxOverviewBytes is a hard cap on the overview of any tree, and maxBackgroundBytes one on each background file.
 // Headroom binds a branch's own growth to the HeadroomBytes line.
 // The size a merge of the parent left is not the branch's own growth, so it answers only to the cap.
 // PATTERN text states rules for the code only:

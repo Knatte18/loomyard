@@ -7,151 +7,68 @@ generic verb bodies only in `internal/shedverbs`,
 the step-until-stop loop only in `internal/sheddriver`,
 run paths, ids and `Seed` only in `internal/shedrun`. (test)
 
-`internal/sheddriver` is the one Go driver of shed runs.
-It steps a run to its stops and decides each stop by a closed rule table.
-It spawns the tackler for a stop the table does not settle,
-and it hands back what it cannot.
-No `<module>cli` and no producer runs a step-until-stop loop of its own.
-That second clause is review discipline, not a scan, as the verb set's first clause below is.
+No `<module>cli` and no producer runs a step-until-stop loop of its own; review holds that.
+Batten's InnerRun row checks a child run it does not step, once per pass, and yields when the check ends nothing.
+It is no step loop and stays in `internal/battenshed`; a yield is logged at Debug.
 
-A `git-transport` or `github-api` stop is re-stepped with no cap on the re-steps.
-The waits start at 15 seconds and double up to `fabric.push_ceiling_s`,
-and the driver keeps a wait record while it waits.
-
-The rule table itself settles a refused board claim, a failed agent, an exhausted bounce budget
-and a Stuck after a row's gate attempts ran out,
-within the bound `internal/stopclass`'s settlement table gives, and hands them back past it.
-Each row matches its class by a named error kind, a Stuck cause or the bounce-budget prefix,
+The driver's rule table, waits and seams are in `internal/sheddriver`'s package doc.
+A rule-table row matches its class by a named error kind, a Stuck cause or the bounce-budget prefix,
 never by other message text.
-A Stuck after the gate attempts ran out on an entry only the run's parent settles, named by the gate-parent cause,
+A Stuck after the gate attempts ran out on an entry only the run's parent settles (the gate-parent cause)
 is always handed back as the parent's run question.
 
-### Told geometry
-
-- `sheddriver` is a told-geometry engine:
-  it takes every path from its caller and reaches recipe behaviour only through `Deps` and `TacklerDeps`.
-- It imports no `lymcwd`, `loomengine`, `loomshed` or `internal/*cli` package.
-  Its other imports are a closed allowlist.
-- `shedrun` is on that list for the driver-kind vocabulary and its validator only.
-  Every `shedrun` path constructor takes a `*lymcwd.Location`, which the package can never hold.
-- Enforced by `internal/sheddriver/seam_enforcement_test.go`.
-
-### Seams a recipe fills
-
-The arming module fills `Deps` and `TacklerDeps`;
-the optional groups are the recipe-specific part.
-
-- `Arbiter`, `HandOver` and `Tamper` are optional groups on `Deps`.
-  `Watched`, `CommitRecords`, `WriteFrictionNote`, `Wait` and `BoardSync` are optional closures.
-- `TacklerDeps.Snapshot` and `GotoRoutedFrom` shape the tackler's tamper comparison and the rows its resume may name.
-- A nil group or closure, `Wait` excepted, only removes rows or agents from the rule table.
-  A nil `Wait` removes no row: the driver waits on the real clock before a re-step.
-  A stop a removed row would have caught meets the later rows unchanged.
-  It ends in the tackler under its spawn budget, a re-step under the repair cap, or a hand-back.
-  No unwired seam adds a resume path.
-
-### Outside it
-
-Batten's InnerRun checks a child run it does not step, once per pass, and yields when the check ends nothing.
-It keeps its memory between passes in a per-run record, so it is not a step loop and stays in `internal/battenshed`.
-A yield is logged at Debug.
+`sheddriver` is told geometry: it takes every path from its caller,
+and reaches recipe behaviour only through `Deps` and `TacklerDeps`.
+It imports no `lymcwd`, `loomengine`, `loomshed` or `internal/*cli` package,
+and its other imports are the closed `sheddriverAllowedImports`.
+Held by `TestToldGeometryInvariant_AllowlistOnly` in `internal/sheddriver`.
 
 ### The verb set
 
 `internal/shedverbs` owns the generic `run`, `step`, `status`, `pause` and `goto` verb bodies;
-no `<module>cli` reimplements one.
-That first clause is review discipline, not a scan: "reimplements" has no static shape a scan can see.
-A recipe's `run` verb may be `internal/sheddriver`'s body.
-That body steps through `shedverbs`' `--until-stop` and goto bodies and restates neither.
+no `<module>cli` reimplements one (review alone).
+A recipe's `run` verb may be `internal/sheddriver`'s body,
+which steps through `shedverbs`' `--until-stop` and goto bodies and restates neither.
+`shedverbs` is no CLI module and is not counted in the cli-cobra entry's tally:
+it exposes no `Command()`, only `Verbs(texts, spec)`.
 
-#### No derived paths
+`shedverbs` derives no path and imports no resolver: no `lymcwd`, no `os.Getwd`, no `git rev-parse`.
+Nor does it import a `<module>cli`, which keeps `internal/shedcli`'s imports acyclic.
+Every run-state path is told through `Spec`, and the loop's through `Spec.Loop`;
+the loop reads and copies only the paths it is told there.
+`logger.TraceFile` and `logger.TraceDir` are the only path sources admitted:
+their results are reported verbatim, never joined, read, written or used to locate run state.
+Its non-standard-library imports are the closed `shedverbsAllowedImports`.
+Held by the tests in `internal/shedverbs/seam_enforcement_test.go`.
 
-- `shedverbs` derives no path and imports no resolver: no `lymcwd`, no `os.Getwd`, no `git rev-parse`.
-  It also imports no `<module>cli`,
-  which keeps it a leaf and keeps `internal/shedcli`'s own imports acyclic.
-- `shedverbs` imports `internal/logger`, for step-boundary logging.
-  `logger.TraceFile` and `logger.TraceDir` are the only path sources admitted into it.
-  They are not derived paths here: each returns the logger's own sink location.
-  `shedverbs` reports it verbatim on the envelope,
-  and never joins, reads, writes or uses it to locate run state.
-- Every run-state path (`StatusPath`, `ScratchDir`, `FrictionDir`, …) stays told through `Spec`,
-  and the `lymcwd` import stays denied.
-- The loop and its waiter behind `step --until-stop` live in `internal/shedverbs`, in its `loop*.go` files.
-  Its loop paths reach it told through `Spec.Loop`.
-  A child's trace files reach it through the told `TraceFiles` and `StopFiles` closures.
-  The loop reads and copies only the paths they tell it.
-  `logger.TraceFile` and `logger.TraceDir` stay reported verbatim.
-- Its non-standard-library imports are the allowlist `shedverbsAllowedImports`.
-  From `proc` it takes the child record type, the tied start, the tree kill and the named job.
-- Enforced by `internal/shedverbs/seam_enforcement_test.go`.
-
-#### Recipe table
+Neither `shedverbs` nor `shedcli` joins the told-geometry bound list in `PATTERN-cwd-resolution`,
+which binds engines.
+`shedcli` alone of the two resolves, because it reads a seed before it knows which recipe to arm;
+every path it touches comes from an `internal/shedrun` constructor, none derived locally.
 
 The `lym shed` recipe table lives in `internal/shedcli` alone, as one map literal reached through accessors.
-Every name is armed by exactly one arming function, and there is no `init()` self-registration.
-Enforced by `internal/shedcli/table_test.go`.
+Every name is armed by exactly one arming function, with no `init()` self-registration.
+Held by `internal/shedcli/table_test.go`.
 
-#### Step envelope
+The `step` refusal-kind vocabulary (`shedverbs.StepKinds`) and the full and short envelopes' key sets are closed.
+Held by `internal/shedverbs/step_test.go` and `steprecord_test.go`.
 
-- The `step` refusal-kind vocabulary stays closed;
-  `KindInterrupted` is the one the loop emits, for a child step that ended without an envelope.
-- The full step envelope's key set is closed by doc comment and test, and is the one the step record holds.
-  Stdout prints a short envelope by default.
-  Its success and error key sets are closed and stated in `internal/shedverbs`.
-  `--full`, or a record that could not be written, prints the full envelope instead.
-  The full envelope carries these keys on the success and every error envelope:
-  `trace_file`, `friction_dir`, `scratch_dir`, `trace_id` and `run_id`.
-  The success envelope and every error envelope also carry `friction` (the `AfterStep` hook's status, or empty).
-  Every error envelope also carries `transient` (the transient class name, or empty;
-  it is a key, not a kind).
-  `run`'s error envelope carries a module's `PostRun` extras,
-  and every status envelope carries `trace_dir`.
-- `internal/shedverbs/step_test.go` enforces the full envelope.
-  `internal/shedverbs/steprecord_test.go` enforces the short ones.
-
-#### goto
-
-`goto` is a history-only outcome.
-`internal/shedengine` declares it (`OutcomeGoto`) and no producer returns it.
+`goto` is a history-only outcome: `shedengine.OutcomeGoto`, which no producer returns.
 Every reader that validates history outcomes accepts it.
-
-#### Layering
-
-- `internal/shedverbs` is not itself a CLI module and is not counted in the cli-cobra entry's tally.
-  It exposes no `Command()`, only the `Verbs(texts, spec)` constructor the subtrees build from.
-- Neither `shedverbs` nor `shedcli` is added to the told-geometry bound-packages list in `PATTERN-cwd-resolution`.
-  That list binds engines, and both packages sit above that layer.
-- `shedverbs` keeps the no-resolver clause verbatim as its no-derived-paths obligation.
-- `internal/shedcli` is carved out of that clause by name, as the one site in this pair that resolves.
-  `resolvePersistentPreRun` must read a seed before it knows which recipe to arm.
-  A seed read is a path read, and a path read needs an anchor.
-  So `shedcli` calls `lymcwd.Resolve` and builds seed paths from the result.
-  Its narrower obligation is that every path it touches comes from an `internal/shedrun` constructor.
-  None is derived locally.
 
 ### The run directory
 
-`internal/shedrun` is the sole builder of the run paths under the `shed` segment
-and the sole declarer of the run-id vocabulary.
-That vocabulary includes the literal `self`.
-It is also the sole parser and writer of `seed.json`.
+`internal/shedrun` is the sole builder of the run paths under the `shed` segment,
+the sole declarer of the run-id vocabulary, `self` included, and the sole parser and writer of `seed.json`.
 
-- No other production file builds a run's path under the `shed` segment
-  or names the `seed.json` filename in path-construction context.
-- No other package decodes or encodes the `Seed` struct.
-- A run-id is validated as a single path segment (`ValidateRunID`) before being joined onto any anchor.
+- No other production file builds a path under the `shed` segment or names `seed.json` in path construction.
+- No other package decodes or encodes `Seed`.
+- A run-id is validated (`ValidateRunID`) as a single path segment before it is joined onto any anchor.
+- Only `shedrun.ResolveRunID` interprets the `self` alias, as the told location's worktree slug.
+  No other package resolves `self` or joins `SelfRunID` onto a path itself.
 
-#### The `self` alias
-
-- `self` is an alias only `shedrun.ResolveRunID` interprets.
-  It maps to the told location's worktree slug (`l.WorktreeName`), and a run's directory is named by that slug.
-- No other package resolves `self`, and none joins `SelfRunID` onto a path itself.
-
-#### Forked branches
-
-A freshly forked weft branch never carries its parent's shed run records.
-`fabricengine.Add` drops the run-records root that fabric's run-records seam supplies in the pair's first weft commit,
-and the adopt path drops nothing.
+A freshly forked weft branch never carries its parent's shed run records:
+`fabricengine.Add` drops them in the pair's first weft commit, and the adopt path drops nothing.
 
 ## Stop chain
 
@@ -160,7 +77,7 @@ a stop the driver's arbiter seam marks as judged first, by row and reason, skips
 the `shed.arbiter`, `shed.arbiter_timeout_min` and `shed.arbiter_max_spawns` keys,
 batten's overridable by the `batten` keys of the same names, a loom recipe's own via its profile block.
 
-Held by review alone; no test enforces it.
+Review alone holds it.
 
 ## Transient stop
 
@@ -168,11 +85,11 @@ Rule: Marking a failure transient:
 only `internal/shedengine`'s mark, translated by `internal/shedtransient` at a producer or step-bootstrap boundary;
 never on a gate verdict.
 
-Held by review alone; no test enforces it.
+Review alone holds it.
 
 ## Shared machinery
 
 Rule: Adding what every phase machine needs:
 once, in shed's packages, never in one recipe's or module's own package.
 
-Held by review alone; no test enforces it.
+Review alone holds it.

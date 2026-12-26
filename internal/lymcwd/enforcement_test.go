@@ -535,7 +535,6 @@ var weftnameImportOwners = map[string]bool{
 	"internal/gitkit":       true,
 	// For weftname's own external-package test.
 	"internal/weftname": true,
-	// PATTERN-fabric-boundary names internal/hubforge in the narrower weftname-import subset.
 	// This map is an allowlist of what may import weftname, not an assertion of what does,
 	// so this entry is correct even when internal/hubforge imports no weftname identifier.
 	"internal/hubforge": true,

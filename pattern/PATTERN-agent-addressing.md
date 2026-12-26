@@ -2,18 +2,14 @@
 
 Agent names are formed only via `internal/agentname`, and messages to another session go only through creel.
 
-## Trust and relay
-
-Rule: Messages across hubs carry the receiving daemon's confirmation with the sending one;
-messages across machines go orch to orch over a peer link that carries mail to the machine,
-and through the Slack relay otherwise.
-
-The clauses are the Across hubs and Across machines sections below.
-
 ## Agent messaging
 
 Rule: Messaging another session from an agent: only through creel, never an engine's own tool,
 bar a fork addressed in-session under ForkSubagents. (test)
+
+`TestAgentMessaging_NoEngineTool` in `cmd/lym` fails on `SendMessage` in a stencil, prompt fixture or Go string,
+past the lines `engineToolAllowed` admits.
+Bound: review holds any other engine tool, and which engine renders an admitted line.
 
 ## Across hubs
 
@@ -32,16 +28,16 @@ Rule: Messaging an orch of another machine:
 only an orch of the hub or of a beam posts and replies, and only to an orch.
 It does so over a link that carries mail to the machine without Slack,
 and otherwise with its slack button on and Slack set up.
-The message is a creel post to `<machine>::<name>` that creel journals and one of two carriers takes:
-the peer service over a link to that machine whose two sides take mail, and the Slack relay otherwise.
-The relay also posts a message still pending two minutes after its post.
-Mail from another machine reaches an agent only from creel's deliver verb,
-which only `<shortname>:SLACK` and `<shortname>:PEER` may call.
-It is stored once whichever carrier brings it, and stamped `(other machine, …)`.
-It has authority only for the orch of a machine the operator named as trusted,
-by `lym approve` for the relay and by `lym peer join --trust-orch` for a link, never by a peer link alone.
 
-The Slack relay stays the route that reaches every machine, such as one outside the tailnet or one whose link is down.
+- The message is a creel post to `<machine>::<name>`, which creel journals and one of two carriers takes:
+  the peer service over a link to that machine whose two sides take mail, and the Slack relay otherwise.
+  The Slack relay reaches every machine, such as one outside the tailnet or one whose link is down,
+  and also posts a message still pending two minutes after its post.
+- Mail from another machine reaches an agent only from creel's deliver verb,
+  which only `<shortname>:SLACK` and `<shortname>:PEER` may call.
+  It is stored once whichever carrier brings it, and stamped `(other machine, …)`.
+- It has authority only for the orch of a machine the operator named as trusted,
+  by `lym approve` for the relay and by `lym peer join --trust-orch` for a link, never by a peer link alone.
 
 Held by the tests in `internal/creelengine`, `internal/creelcli` and `internal/slackengine`,
 by `TestStore_MachineInbound` for which carrier's mail is trusted,

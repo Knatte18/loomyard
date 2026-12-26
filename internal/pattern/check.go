@@ -18,6 +18,9 @@ const (
 	// HeadroomBytes is the line a branch's own growth of the overview must not cross, 5% below the cap.
 	HeadroomBytes = MaxOverviewBytes * 95 / 100
 
+	// maxBackgroundBytes caps the size of one background file.
+	maxBackgroundBytes = 10 * 1024
+
 	// MaxEntryTextChars caps the length in characters of one entry's rule text.
 	// The rule text follows the backticked name and its separator,
 	// and it drops any trailing background link and test marker.

@@ -6,41 +6,34 @@ run machinery and the run relay run at every level, outside it.
 
 ## Only the module does the board work with auto on
 
-Rule: A step a settlement row gives the module with auto on is taken only by the autonomy module in
+A step a settlement row gives the module with auto on is taken only by the autonomy module in
 `internal/autonomyengine`.
 
-The dobby always builds the module, and runs it only while `stopclass.RunsModule` says its worktree's reading runs it,
-read at each call.
-So a level change takes effect at the next tick with no restart, and no level compare lands outside `stopclass`.
-The module carries the board path from note to released task, intake and the board tidy's note removals.
-The dobby hands it, within its tick, each triage, sweep, triage conclusion, intake conclusion and tidy line
-it would post the orch, and sets its triage memory by the outcome the module returns.
-On each probe tick the dobby also runs the module's own timers: the intake interval and the release offers.
+The dobby always builds the module, and runs it only while `stopclass.RunsModule` says its worktree's reading runs it, read at each call,
+so a level change takes effect at the next tick and no level compare lands outside `stopclass`.
 The module asks `stopclass.Decide` per item at the item's own level,
 and names the operator's channel through `stopclass.OperatorReach`.
 
-- Bound: while the module does not run, those lines reach the orch through the run relay, as `PATTERN-run-relay` says,
+- Bound: while the module does not run, its lines reach the orch through the run relay (`PATTERN-run-relay`),
   and a step a `module` cell gives waits for the operator.
 - Bound: the board admits from the module's name the removal of a note alone;
   every other write stays the orch's or the operator's.
 
 ## Only through lym verbs and its own mail
 
-Rule: The module acts only by running `lym` verbs as children, under its unscoped `<shortname>:AUTONOMY`,
+The module acts only by running `lym` verbs as children, under its unscoped `<shortname>:AUTONOMY`,
 and mails the orch only through its own creel client, signed `<shortname>:AUTONOMY` or `<shortname>:<slug>:AUTONOMY`.
 
-A verb runs under the unscoped name, never the scoped one, which the board would read as a run agent's,
-and never the name of the session that started the dobby.
-So every board write the module makes passes the board's own guards, and the event record names the module as its actor.
+A verb never runs under the scoped name, which the board would read as a run agent's,
+nor under the name of the session that started the dobby.
+So every board write passes the board's own guards, with the module as its actor.
 A module mail asks for no reply: its instruction has the orch act through verbs, and the module reads no mail.
 The module imports no board, dobby, shuttle, creel-engine or tender package, so it cannot reach past the verbs.
 
 ## Run machinery stays outside the module
 
-Rule: Run machinery, the stall chain and the run relay run at every level, and none of them lives in the module.
-
-A run's stops are the orch's at every level, and the run relay brings them to it.
-A step that moved into the module would stop with auto off, where the module does not run.
+Run machinery, the stall chain and the run relay run at every level, and none of them lives in the module:
+a step moved into it would stop with auto off, where the module does not run.
 
 ## Enforcement
 

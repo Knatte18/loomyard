@@ -1,13 +1,12 @@
 # PATTERN-fabric-core
 
-Deciding a fabric verb: rules only in `fabriccore`, snapshot to action list, no git or I/O, tested at tier0;
-`fabricengine` reads a field once a phase unless reread, one runner per action kind, under the verb's locks,
-broad flow tests only.
+`internal/fabriccore`'s package doc states the snapshot, the action list and what the core never does.
 
 ## The snapshot
 
 Rule: A verb's rule reads a snapshot of plain data, read in phases,
 and answers each phase with a refusal, an action list or a request for the next phase.
+An answer with none of them means the verb is done.
 
 - The snapshot holds the facts the verb's rules read, the answers of its seams included, in fabric's vocabulary.
   A config value is such a fact: the engine loads config, and the core takes the values.
@@ -18,9 +17,6 @@ and answers each phase with a refusal, an action list or a request for the next 
 - The engine reads a field once a phase.
   It reads the field again in that phase only when an answer names it stale,
   and again in a later phase under that phase's lock.
-- An answer with no refusal, phase request or action list means the verb is done.
-- The core runs no git, starts no process, touches no filesystem and takes no lock,
-  as [PATTERN-leaf-packages](PATTERN-leaf-packages.md) holds it.
 
 ## The action list
 
@@ -51,7 +47,7 @@ Rule: Guards, locks and the mutation record sit in the engine, at execution.
   which runs the gate, or meets a guard of a kind `PATTERN-fabric-boundary` lists,
   named in the executor's doc comment.
   The one exception is the board branch's leased history push in `internal/fabricengine/boltsquash.go`,
-  as the declared `PATTERN-fabric-boundary` text states it.
+  as `PATTERN-fabric-boundary` states it.
   The core's action never replaces a probe made just before acting.
 - The engine takes and holds the verb's locks.
 - The executor records in `fabricengine.Mutations` what each effect did.
@@ -62,8 +58,8 @@ Rule: Guards, locks and the mutation record sit in the engine, at execution.
 
 Rule: A detached child is a verb of its own, handed facts and verdicts and never an action list.
 
-- It reads its own snapshot under its own lock and asks the core itself.
-- Its parent hands it the facts it cannot read again and the verdicts the parent made, which it obeys.
+It reads its own snapshot under its own lock and asks the core itself.
+Its parent hands it the facts it cannot read again and the verdicts the parent made, which it obeys.
 
 ## Seams
 
@@ -92,9 +88,9 @@ Rule: A rule is tested in the core, and the engine has broad flow tests only.
 - The engine holds no narrow test of one rule, helper or corner, whether or not a core row covers it.
   A rule's corner is a core row; a new git effect extends the broad test of its family.
   The exceptions are:
-  - `fabric.yaml`'s own values, since the engine loads config and no core row reaches that code:
-    `config_test.go` and `reinterpret_test.go` hold one `tier0` table each,
-    over the reading of a value and over the rewrite of a hub's file.
+  - `config_test.go` and `reinterpret_test.go`, one `tier0` table each,
+    over the reading of a `fabric.yaml` value and over the rewrite of a hub's file:
+    the engine loads config, and no core row reaches that code.
   - `snapshotread_reftable_test.go`, which holds the snapshot reader's ref reads
     over a repository whose refs are not files, since the core runs no git.
   - `spawn_test.go`, which holds that a test binary forks no detached pusher, since the core starts no process.

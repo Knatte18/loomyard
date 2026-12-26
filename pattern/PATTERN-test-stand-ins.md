@@ -1,10 +1,7 @@
 # PATTERN-test-stand-ins
 
-A test never uses made-up data or behaviour that simulates another module of this repository.
-Such a stand-in goes stale the moment the module it simulates changes,
-and the test keeps passing against a module that no longer exists.
-
-## Terms
+A test never uses made-up data or behaviour that simulates another module of this repository:
+it goes stale when that module changes, and the test keeps passing against a module that no longer exists.
 
 - A **module** is a Go package of this repository.
 - A **stand-in** is anything a test writes by hand in place of what production gets from somewhere else:
@@ -30,21 +27,6 @@ and the test keeps passing against a module that no longer exists.
 - A kit under `internal/testkit/` may build fixtures through a module's real code;
   it holds no stand-in for a module.
 
-### The exception: the network module's stand-ins for lym
-
-The network module `lymnet` imports no lym package, so its tests cannot drive what lym hands it.
-It stands in for lym in these places alone,
-and a contract test of lym holds each to the real module.
-
-- The job interface: `farmstart.Jobs` in `lymnet/testkit/farmstart`,
-  held by `TestFarmJobs_TheStandInAnswersAsTheGateDoes` in `cmd/lym`.
-- The farm's language facts: the named sets of `lymnet/testkit/netkit`,
-  held by `TestFarmLanguageFacts_MatchTheShippedTable` in `cmd/lym`.
-- The hub facts reader: `netkit.StandInHubFacts` in `lymnet/testkit/netkit`,
-  held by `TestHubFacts_TheStandInAnswersAsTheReaderDoes` in `cmd/lym`.
-- The machine mail carrier: `netkit.StandInMachineMail` in `lymnet/testkit/netkit`,
-  held by `TestMachineMail_TheStandInAnswersAsTheCarrierDoes` in `cmd/lym`.
-
 What is not a stand-in:
 
 - A module's own state, built by hand for its own rules: values of types it declares and files it alone writes or parses.
@@ -56,6 +38,16 @@ What is not a stand-in:
   or an output file whose presence alone counts.
 - A clock, a sleeper and a random or id source: they hand the module a value it reads as data.
 - A wrapper that records or counts calls and passes each one to the real module.
+
+### The exception: the network module's stand-ins for lym
+
+The network module `lymnet` imports no lym package, so its tests cannot drive what lym hands it.
+It stands in for lym in these places alone, and a contract test in `cmd/lym` holds each to the real module.
+
+- The job interface, `farmstart.Jobs`: `TestFarmJobs_TheStandInAnswersAsTheGateDoes`.
+- The farm's language facts, the named sets of `netkit`: `TestFarmLanguageFacts_MatchTheShippedTable`.
+- The hub facts reader, `netkit.StandInHubFacts`: `TestHubFacts_TheStandInAnswersAsTheReaderDoes`.
+- The machine mail carrier, `netkit.StandInMachineMail`: `TestMachineMail_TheStandInAnswersAsTheCarrierDoes`.
 
 ## Git, hubs and repositories are always real
 
@@ -71,9 +63,8 @@ What is not a stand-in:
 
 ## Something outside the repository
 
-An LLM agent session, tmux, GitHub, Slack, the operating system
-and a library of another repository are outside.
-Git is not: the section above holds it.
+An LLM agent session, tmux, GitHub, Slack, the operating system and a library of another repository are outside;
+git is not.
 A test may stand in for one, under these rules.
 
 - The stand-in replaces the outside thing alone, below the one module that reaches it in production.
@@ -93,21 +84,18 @@ A test may stand in for one, under these rules.
   the fields, the event kinds and how a screen is classified, never free text.
   It lives in the tier that needs the real thing, as [PATTERN-test-speed](PATTERN-test-speed.md) names them.
 
-The network module's boundary to systemd, `systemctl` and `loginctl`, is stood in for by `farmkit.Systemd`,
-which replays the recordings in `lymnet/testkit/farmkit/testdata/`.
-`TestContract_TheRealSystemctlAnswersAsRecorded` in `lymnet/farmserve` holds them to the real programs.
+The network module's boundaries:
 
-Its boundary to `tailscale` is reached by `lymnet/tailnet` alone.
-`lymnet/tailnet/testdata/status.json` records `tailscale status --json`, and `tailnet.Parse` runs over it at `tier0`.
-`TestContract_TheRealTailscaleStatusCarriesTheFieldsDiscoveryReads` in `lymnet/tailnet`
-holds it to the real program at `tier3`.
-The recording holds no tagged node and no node of another user,
-so the decisions over those states are tested over built `tailnet.Status` values, the parsed form.
+- systemd (`systemctl` and `loginctl`): `farmkit.Systemd` replays the recordings in `lymnet/testkit/farmkit/testdata/`,
+  held by `TestContract_TheRealSystemctlAnswersAsRecorded` in `lymnet/farmserve`.
+- `tailscale`, reached by `lymnet/tailnet` alone: `testdata/status.json` there,
+  held at `tier3` by `TestContract_TheRealTailscaleStatusCarriesTheFieldsDiscoveryReads`.
+  The recording holds no tagged node and no node of another user,
+  so the decisions over those states are tested over built `tailnet.Status` values, the parsed form.
 
 ## The LLM session
 
-Only `tier3` runs a real LLM, and no gate runs `tier3`,
-so its stand-in takes these rules too.
+Only `tier3` runs a real LLM, and no gate runs `tier3`, so its stand-in takes these rules too.
 
 - Each kind of recording has a `tier3` contract test that can record it again from a live session.
 - A change to how an engine launches its provider, types into the pane, reads an event, a screen or a transcript,
@@ -116,11 +104,9 @@ so its stand-in takes these rules too.
   Running `tier3` is the operator's call, so a run asks its parent for it.
 - A fault a real session shows adds its recording, and the case that names what went wrong.
 - A recording rebuilt because no real one was at hand, such as events rebuilt from a transcript,
-  stays as it is, marked as rebuilt beside its source.
-  Its kind's `tier3` contract test is what replaces it.
+  stays as it is, marked as rebuilt beside its source, until its kind's `tier3` contract test replaces it.
   No note asks for a recording the next time a live session shows the case:
-  such a note waits on chance,
-  and the recording goes stale with the next version of the provider.
+  such a note waits on chance, and the recording goes stale with the next version of the provider.
 - Bound: a provider that changes by itself goes unseen until the next `tier3` run.
 
 `internal/shuttleengine/claudeengine`'s turn-end corpus is the model for a recording and its source lines.
@@ -133,5 +119,5 @@ No change adds a stand-in this rule forbids.
 
 ## Enforcement
 
-Review discipline.
-No test scans for a stand-in.
+The contract tests named above hold the stand-ins they name to the real thing.
+Review alone holds the rest, and no test scans for a stand-in.

@@ -1,5 +1,5 @@
-// check_test.go holds Check, the pure PATTERN format checker, and covers it:
-// one case per finding kind plus the clean overviews.
+// check_test.go holds Check, the pure PATTERN format checker, and covers it.
+// Its cases are one per way a PATTERN tree fails, bar an unreadable background file, plus the clean overviews.
 
 package pattern
 
@@ -32,6 +32,9 @@ const (
 	KindUnresolvedLink   = "unresolved-link"
 	KindWrongLink        = "wrong-link"
 	KindOrphanBackground = "orphan-background"
+
+	KindOversizeBackground   = "oversize-background"
+	KindUnreadableBackground = "unreadable-background"
 )
 
 var (
@@ -58,7 +61,7 @@ func Check(root fs.FS) []Finding {
 	}
 	if strings.TrimSpace(string(data)) == "" {
 		add(KindEmptyOverview, overviewFileName, 0, "overview is empty or whitespace-only")
-		return append(findings, orphans(root, nil)...)
+		return append(findings, checkBackgrounds(root, nil)...)
 	}
 
 	lines := strings.Split(string(data), "\n")
@@ -107,21 +110,35 @@ func Check(root fs.FS) []Finding {
 	if entries == 0 {
 		add(KindNoEntries, overviewFileName, 0, "overview has no entry bullet")
 	}
-	return append(findings, orphans(root, named)...)
+	return append(findings, checkBackgrounds(root, named)...)
 }
 
-// orphans reports every file under pattern/ that no entry's background link names.
-func orphans(root fs.FS, named map[string]bool) []Finding {
+// checkBackgrounds reports every file under pattern/ that named does not hold or that is over maxBackgroundBytes.
+func checkBackgrounds(root fs.FS, named map[string]bool) []Finding {
 	dirEntries, err := fs.ReadDir(root, "pattern")
 	if err != nil {
 		return nil
 	}
 	var out []Finding
 	for _, e := range dirEntries {
-		if e.IsDir() || named[e.Name()] {
+		if e.IsDir() {
 			continue
 		}
-		out = append(out, Finding{Kind: KindOrphanBackground, Subject: "pattern/" + e.Name(), Message: "no entry names this background file"})
+		file := "pattern/" + e.Name()
+		if !named[e.Name()] {
+			out = append(out, Finding{Kind: KindOrphanBackground, Subject: file, Message: "no entry names this background file"})
+		}
+		data, err := fs.ReadFile(root, file)
+		if err != nil {
+			out = append(out, Finding{Kind: KindUnreadableBackground, Subject: file, Message: fmt.Sprintf("cannot read %s: %v", file, err)})
+			continue
+		}
+		if len(data) > maxBackgroundBytes {
+			out = append(out, Finding{Kind: KindOversizeBackground, Subject: file, Message: fmt.Sprintf(
+				"%s is %d bytes, %d over the %d cap; way forward: keep the rule, its reason, its exceptions, its bounds and what enforces it, "+
+					"and move how the code works to the package's doc.go",
+				file, len(data), len(data)-maxBackgroundBytes, maxBackgroundBytes)})
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Subject < out[j].Subject })
 	return out
@@ -226,6 +243,17 @@ func TestCheck(t *testing.T) {
 				"pattern/PATTERN-z.md": bg,
 			},
 			want: []string{KindOrphanBackground + ":pattern/PATTERN-z.md"},
+		},
+		{
+			name: "oversize background file",
+			fsys: fstest.MapFS{
+				"PATTERN.md":           overview(entryLine("PATTERN-a", "pattern/PATTERN-a.md")),
+				"pattern/PATTERN-a.md": &fstest.MapFile{Data: []byte(strings.Repeat("x", maxBackgroundBytes+7))},
+			},
+			want: []string{KindOversizeBackground + ":pattern/PATTERN-a.md"},
+			wantMessage: fmt.Sprintf("pattern/PATTERN-a.md is %d bytes, 7 over the %d cap; "+
+				"way forward: keep the rule, its reason, its exceptions, its bounds and what enforces it, "+
+				"and move how the code works to the package's doc.go", maxBackgroundBytes+7, maxBackgroundBytes),
 		},
 		{
 			name: "absent overview",

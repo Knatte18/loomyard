@@ -1,12 +1,5 @@
 # PATTERN-gitrepo-client-boundary
 
-Running git or writing remote-tracking refs goes through `gitexec` and `gitrepo`, raw only at pinned sites;
-every git child of lym's takes lym's own hooks and runs no program of the repository's,
-the program-running keys gitexec's package doc lists being overridden;
-fabric parses no git output, `gitrepo` and `dotgit` do;
-a git-dir write runs in process only where git writes the same bytes, a ref or config write under git's lock file;
-fetch, pull and push run under the remote-refs lock.
-
 ## Git client boundary
 
 Rule: Running git: `gitexec.Run`, or `runChecked` and its kin in `internal/gitrepo`,
@@ -20,37 +13,36 @@ Go-git and the `dotgit` geometry do its local reads;
 
 - A local read also runs git where go-git lacks the mode, as first-parent blame,
   or where its walk grows with the history, as a first-parent walk by path or message.
-  Go-git decodes each commit and diffs whole trees, so a long history costs it tens of seconds.
 - A local read runs git too where its answer is git's own judgment or listing,
   as a porcelain status, the ignore rules, or a commit count.
-  The config listing reads in process through `gitexec` and runs git only where that read cannot answer as git would.
-  So do the ref listings, the branch checkouts, the reflogs, the commit probes, the index reads,
-  the paths that differ between two commits and the ancestry checks on a short history:
-  each answers in process and runs git only where that read cannot.
-  It parses git's output in `internal/gitrepo` and returns typed values, so no caller parses git's text.
-- Fabric parses no git output.
-  Its reads are typed `gitrepo` methods and `dotgit` geometry, which parse git's text and on-disk formats for it.
+  A read that answers one of these in process runs git wherever it cannot answer as git would.
+- Git's output is parsed in `internal/gitrepo` and returned as typed values, so no caller parses git's text.
+  Fabric parses none: its reads are typed `gitrepo` methods and `dotgit` geometry.
 
-Each such method is pinned in `cmd/lym/gitrepoboundary_test.go`, like every other CLI-bound method.
+Every CLI-bound method is pinned in `cmd/lym/gitrepoboundary_test.go` (`TestGitrepoBoundary_PinnedRunCallSites`).
+Review a new git call inside an already pinned method by hand: the test cannot see it.
 
 - A write in the git dir runs git,
   bar the writes `internal/gitrepo` makes in process where git would write the same bytes.
   They are a moved worktree's registration, a push's remote-tracking ref with its reflog entry,
   and a branch's upstream section new to the repository's own config file.
   Each runs git wherever git could write otherwise, as for a ref backend other than files or a name git would quote.
-- The ref and config writes take the lock file git takes for the file they change:
+- A ref or config write takes the lock file git takes for the file it changes:
   `<file>.lock`, created only where none exists and renamed over the file to commit.
-  So such a write and a git writing the same file exclude each other, and a held lock leaves the write to git.
+  So it and a git writing the same file exclude each other, and a held lock leaves the write to git.
   A ref write appends the reflog entry git would, under git's committer identity and its `core.logAllRefUpdates` rule,
-  before the rename, as git does.
+  before the rename.
 - The parity oracle `internal/gitrepo/internal/gitoracle` never imports `gitrepo`.
-  It imports only the standard library and `gitexec`, and its leaf test enforces it.
+  It imports only the standard library and `gitexec`, and its `TestLeafInvariant_AllowlistOnly` enforces it.
 
 ### Checked calls
 
 Running git goes through `gitexec.Run`, or in `internal/gitrepo` through `runChecked`
 or its kin that feed stdin, add to the environment or bound a remote command.
 A raw `RunGit` or `r.run` call stands only at a site pinned with a `//gitexec:raw` marker.
+
+`TestCheckedCallInvariant_RawSitesMarkedAndPinned` in `cmd/lym` pins the sites per package.
+It matches text, so review holds a call split across lines or added inside an already marked region.
 
 ### Never force-add
 
@@ -60,67 +52,29 @@ elsewhere review holds it.
 
 ### The go-git read helper
 
-Every go-git read in `internal/gitrepo` runs through `readGoGit` in `gogit.go`.
-It is the only production caller of `goGit()`.
+Every go-git read in `internal/gitrepo` runs through `readGoGit` in `gogit.go`,
+the only production caller of `goGit()`.
+It serializes reads over the object store the common git directory's checkouts share,
+and retries once when an object is missing because the pack set changed.
 
-- Every handle on a checkout of one common git directory reads objects through one object store the process keeps.
-  A large repository's pack indexes take CPU to decode,
-  so a process decodes them once per pack set while it reads, never once per handle.
-- A decoded index holds tens of bytes per object of the repository for as long as it is kept.
-  So a store that no read looked up an object through for a while drops its index with its cached objects,
-  and `ReleaseObjectMemory` drops those of every store before a long wait.
-  The next read that looks up an object decodes the index again.
-- `readGoGit` holds the store's lock across the whole read, since go-git builds and drops its index unsynchronized.
-  Before the first object lookup of a read it compares the pack set on disk with the one the index was built from,
-  so a read of a ref or of the config decodes no index.
-  It rebuilds the index when they differ:
-  a fetch adds packs the index lacks, and a repack or a garbage collection deletes packs it points at.
-- A failed index build is never kept.
-  Over one, only a read that succeeds without looking up an object, such as of a ref, is returned.
-  Every other read reports the build's error.
-- A pack written while a read ran is missing from the index it read with.
-  A read that fails with `plumbing.ErrObjectNotFound` is retried whole once, when the pack set changed under it.
-  The retry covers the whole read, not each object lookup.
-  A `Log` walk, a tree diff or `Worktree.Status()` reaches objects no single lookup wrapper covers.
-- The retry happens at most once per call, only on object-not-found,
-  so an absent object costs no reindex while the pack set stays unchanged.
-- A read closure resolves everything it needs from the handle it is given and calls no other `Repo` method.
-  The lock is not reentrant.
-  A method that expects a missing object maps the not-found after `readGoGit` returns.
-- `internal/gitrepo/gogitcaller_test.go` enforces it with an AST scan.
-  The scan fails when any function other than `readGoGit` calls `goGit()`.
-  The regression tests for a stale index are `TestMixedBackend_RepackBetweenCommitAndRead`
-  and the deleted-pack and packed-while-reading steps of `TestGoGit_StandaloneRepo`.
+- A read closure resolves everything it needs from the handle it is given and calls no other `Repo` method:
+  the lock is not reentrant, and the closure may run twice.
+- A method that expects a missing object maps the not-found after `readGoGit` returns.
+
+`TestGoGitCallers_OnlyReadGoGitCallsGoGit` enforces the single caller.
+`TestMixedBackend_RepackBetweenCommitAndRead` and `TestGoGit_StandaloneRepo` cover the stale index.
 
 ## Repository programs
 
-Rule: Starting git: every child but the unconfined spawns `gitexec`'s package doc names
-takes `core.hooksPath` from lym's own hooks directory,
-runs with the file system monitor off and with no external diff or textconv on a diff,
-takes a bare repository only when the call names it with `--git-dir`,
-stays out of submodules,
-and has the program-running keys `gitexec`'s package doc lists overridden where a repository scope sets them. (test)
+Rule: Starting git: every child but the unconfined spawns takes lym's own hooks and runs no program of the repository's,
+and takes a bare repository only when the call names it with `--git-dir`. (test)
 
 A hook or a program-running config key an agent writes in a worktree would otherwise run at lym's next git call.
+`gitexec`'s package doc, under "Repository config", states what every child is started with,
+the unconfined spawns, the overridden keys and what `-c` cannot reach.
 
-- lym's hooks directory sits under the per-user lym state directory, outside every worktree,
-  and holds fabric's post-checkout hook alone.
-  A hook in a repository's own hooks directory, or one its `core.hooksPath` names, never runs under lym's git.
-- The overridden keys are the ssh command, the signing programs, every filter and merge driver,
-  and the credential helpers, set in the local or worktree config or a file either includes.
-  Each takes the operator's own value from the system, global or command scope,
-  or else one that runs no program of the repository's.
-  So the operator's credential helpers, which Bolt's pushes use, keep working.
-- A bare repository planted where lym runs git is refused, never read:
-  a call into a bare repository names it with `--git-dir`, as every handle `gitrepo.NewBare` returns does.
-- `gitexec`'s package doc names what -c cannot reach.
-- `internal/gitexec/confine_unix_test.go` drives real git through a repository
-  whose hooks, config and attributes name a program each.
-
-## Pinned raw git
-
-Rule: Git outside the checked calls: raw only at pinned `//gitexec:raw` sites;
-fabric parses no git output. (test)
+`TestRun_StartsNoProgramTheRepositoryNames` and `TestRun_EntersNoRepositoryTheCallDoesNotName`
+in `internal/gitexec` enforce it.
 
 ## Remote-refs lock
 
@@ -128,21 +82,13 @@ Rule: Writing remote-tracking refs by fetch, pull or push:
 under the repository's remote-refs lock via `gitrepo`, waiting while held;
 the pause gate, writes that take none and judges that hold it per the background. (test)
 
-The wait for the lock ends when the context the `gitrepo` handle carries ends.
+`internal/gitrepo`'s package doc states how the lock is waited for, host wait included.
 
-- The taker passes the pause gate its handle's context carries, else the process's, before it takes the lock.
-  Until the release, the calls through that same gate pass at once.
+- The taker passes the pause gate before it takes the lock, and until the release every call through that gate passes.
   A paused process therefore never holds the lock,
   and no other process, an exempt cancel included, waits on a pause through it.
-- A taker that waits for the lock first waits out the machine's host wait on origin,
-  then passes the pause gate and takes the lock.
-  While any taker holds the lock, a remote call of the process probes the host once and,
-  if the host does not answer, is refused as owed instead of sleeping a standing host wait.
-- A push sends to the remote's push URL, which writes no remote-tracking ref,
-  so its transfer, retries included, runs outside the lock.
-  Once the transfer succeeded, the push takes the lock.
-  Under it, the push writes the branch's tracking ref and, on a first push, the upstream setting,
-  each in process where Git client boundary allows it.
+- A push's transfer, retries included, runs outside the lock, since a push to the push URL writes no tracking ref.
+  After a successful transfer it takes the lock to write the tracking ref and, on a first push, the upstream.
   A tracking ref a later fetch already moved past the pushed commit stays where it is.
 - The one exception is `UpdateRemoteBranchLeasedUnderHeldLocks`:
   it transfers under the remote-refs lock its caller holds, together with the push round lock.
@@ -151,4 +97,6 @@ The wait for the lock ends when the context the `gitrepo` handle carries ends.
   so no tracking-ref write lands between the read and the verdict.
   A push transfer that lands meanwhile is judged against the origin read before it.
 
-A test enforces it.
+`TestRemoteRefsLock` in `internal/gitrepo` holds that fetch, pull and push wait for the lock,
+and `TestRemoteRefsLock_FabricengineFetchesWritingTrackingRefsGoThroughGitrepo` in `internal/fabricengine`
+catches a fetch there that skips it; review holds the rest.

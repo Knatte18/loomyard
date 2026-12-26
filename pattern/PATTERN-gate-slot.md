@@ -1,9 +1,5 @@
 # PATTERN-gate-slot
 
-This cluster guards running and clearing a gate:
-in held `internal/gateslot` slots, verify via `verifytree.Verify`,
-and a cold fixer only via `gatefixer`, judged by Go's re-run.
-
 ## Gate slot
 
 Rule: Running gate build, test or verify: in held `internal/gateslot` slots, verify via `verifytree.Verify`,
@@ -12,186 +8,96 @@ a gate and its self-check call one function. (test)
 
 The slots keep the hub from running more gate builds and tests at once than its configured count.
 
-- A gate build or test runs only holding `internal/gateslot` slots, in one of these places:
-  - Inside a `lym gate test` tier run, holding the slots its tier asks for;
-    the tier's config sets its parallelism and environment.
-  - In a non-tier holder, as `internal/gateslot`'s doc describes it, holding one slot;
-    the holder sets its own `-trimpath` Go flag, plus `-p` from `tier0`'s parallel when the hub declares `tier0`.
-- Every Go gate build keeps `-trimpath`,
-  so a fresh worktree reuses the build and test cache;
+- A gate build or test runs only holding `internal/gateslot` slots:
+  - inside a `lym gate test` tier run, holding the slots its tier asks for,
+    with parallelism and environment from the tier's config;
+  - or in a non-tier holder, as `internal/gateslot`'s doc describes it, holding one slot
+    and setting its Go flags through `gateslot.HolderEnv`.
+- A tier run on the farm holds a farm lease from `internal/gateslot`, and the slot count then holds per machine.
+- Every Go gate build keeps `-trimpath`, so a fresh worktree reuses the build and test cache;
   a `dotnet` build takes no Go flags.
 - No Go file of the module imports `"C"`:
-  the shared cache keeps a cgo package's generated files naming the source by absolute path.
-  The path is that of the checkout that first built it, so `go vet` in another worktree opens that checkout's files.
-  A cgo dependency in the module cache sits at the same path in every worktree and stays allowed.
+  the shared cache keeps a cgo package's generated files, which name the first checkout's absolute paths,
+  so `go vet` in another worktree opens that checkout's files.
+  A cgo dependency in the module cache stays allowed.
   Enforced by `cmd/lym/nocgo_test.go`.
-- The hub's shared build step runs once per `lym gate test` call, inside the slots of the first tier that opts into it.
-  The farm runs it once per call too, as the first command of the call's first such tier run there,
-  and keeps the tree it left for the call's later runs.
-  A local build that crashes, exiting 128 plus a crash signal's number,
-  runs once more after the tier rerun's delay, as a crashed tier run does,
-  and the rerun's result is the build's.
-- A tier run on the farm holds a farm lease from `internal/gateslot`, and the slot count then holds per machine.
 
 ### Trimpath-safe root
 
-Code a gate run builds never locates the module root from a `runtime.Caller` path alone;
-`-trimpath` strips the absolute path that call would return.
+Code a gate run builds never locates the module root from a `runtime.Caller` path alone:
+`-trimpath` strips the absolute path.
 
 ### Gate carry
 
 A test tier is skipped as already green only on `lym gate test`'s own green record, and only over a clean tree.
-The record is the worktree's, joined in a hub by the hub's record for the same tree,
-so a pass run in one worktree carries in another worktree whose tree is the same,
-as a beam's landing after its last member's.
-The hub's record holds only passes run on their tree.
 The record never leaves the machine.
-It holds only passes, plus the entries an inert-only carry writes for the tree it carried to.
-A skipped tier names the earlier run it reuses.
 `gateslot.BilledTier`, a manual tier and every tier of a gate key whose `gate.gates.<key>.reuse` is false
 are never skipped so.
+What the record holds and how it carries between worktrees is in `internal/gatecli`'s doc.
 
 ### Self-check parity
 
 A mechanical gate's **closure** and its CLI self-check verb call the same package function for every mode.
+A gate's call sits in a standalone row or in a producer's own closure; the rule holds either way.
+Adding a mechanical gate means adding its verb and its parity check in the same task.
 
-#### Pairs
+The pairs, gate and verb, with the shared function:
 
-- Discussion-Write's and Discussion-Burler-Fix's gates and `validate-discussion`:
-  `loomshed.ValidateDiscussion` runs `discussionparser.Validate` and `discussionparser.CheckDecisionIDs`.
-  It also runs the history check `discussionparser.CheckAddedDecisionsKept`.
-  For a Discussion-Write record it adds the citation check `citationFindings`.
-  That check runs over `discussionparser.Citations` and `discussionparser.CheckRelevant`.
-- Plan-Burler-Fix's gate, a Plan-Write run's gate whose record carries no fork authorization and `validate-plan`:
-  `loomshed.ValidatePlan` runs `planindex.Index.ValidateFormat`, implemented by `planglyph`, plus the done-card checks.
-- A twill-spawned Plan-Write run's gate and `validate-plan --lens-review`:
-  `loomshed.ValidatePlanLensReview` adds a check that `lens-review.md` is present;
-  the run's recorded fork authorization selects it.
-- PR-Rework's gate and `validate-plan --rework`:
-  `loomshed.ValidateReworkPlan` checks the whole new plan plus the told `first_card`.
-- `validate-plan --overlay`, a self-check mode no gate runs:
-  it calls `loomshed.ValidatePlan`, the flag-less mode's function, over a plan parsed through a `planparser.Overlay`.
-- Describe's gate and `validate-description`: `summaryparser.ValidateDescription`.
-- Code-Burler-Fix's `verify` gate (`loomshed.NewVerifyGate`) goes through `verifytree.Verify`:
-  it runs the comment lint and the derived round command.
-- A gate key's `comments` lint step in `lym gate test` and `lym loom lint-comments`: `commentlint.Lint`.
-  The Code-Burler-Fix round gate (`loomshed.NewVerifyGate`)
-  runs the same rules over the committed range through `commentlint.LintCommitRange`.
-- A gate key's `pattern` lint step in `lym gate test` and `lym loom lint-pattern`:
-  `patternlint.Lint` over `pattern.Headroom`.
-  The Code-Burler-Fix round gate (`loomshed.NewVerifyGate`) is the pair's third caller when it is told a merge base.
-  The lint step and that gate measure from the same merge base,
-  and the size a merge of the parent left the overview at counts against no branch up to the hard cap.
-- A gate key's `tiers` lint step in `lym gate test` and `lym loom lint-tiers`: `tierlint.Lint`.
-- The test count check of a tier run and `lym loom lint-limits`:
+- Discussion-Write and Discussion-Burler-Fix gates, `validate-discussion`: `loomshed.ValidateDiscussion`.
+- Plan-Burler-Fix gate and a Plan-Write gate with no fork authorization, `validate-plan`: `loomshed.ValidatePlan`.
+- A twill-spawned Plan-Write gate, `validate-plan --lens-review`: `loomshed.ValidatePlanLensReview`,
+  which the run's recorded fork authorization selects.
+- PR-Rework gate, `validate-plan --rework`: `loomshed.ValidateReworkPlan`.
+- Describe gate, `validate-description`: `summaryparser.ValidateDescription`.
+- Every burler round's `review` gate, `lym burler validate-review`: `burlerengine.CheckReviewFile`.
+- Code-Burler-Fix's `verify` gate (`loomshed.NewVerifyGate`): `verifytree.Verify`.
+- A gate key's `comments` lint step, `lym loom lint-comments`: `commentlint.Lint`;
+  that `verify` gate runs the same rules through `commentlint.LintCommitRange`.
+- A gate key's `pattern` lint step, `lym loom lint-pattern`: `patternlint.Lint`;
+  that `verify` gate, told a merge base, calls it too and measures from the same base as the lint step.
+- A gate key's `tiers` lint step, `lym loom lint-tiers`: `tierlint.Lint`.
+- The test count check of a tier run, `lym loom lint-limits`:
   `readTestCounts` and `countRise` in `internal/gatecli/testcounts.go`.
-- `TestCLIForm_EveryCommand` in `cmd/lym` and `lym loom lint-limits` share the help text cap, not the reading:
-  the test measures the built commands, and `helplint.Lint` reads the texts from source
-  against the constant the test marks `//lym:help-cap`.
-- The round and darn verify gate's notebook lint (`loomshed.NewVerifyGate`, told a merge base)
-  runs `notebooklint.LintCommitRange`.
-  It has no self-check verb.
-  Its fixer verb `lym loom strip-notebooks` runs `notebooklint.StripChanged` over the same notebooks,
-  with the same check of a code cell's outputs and execution count.
-- Every burler round's `review` gate and `lym burler validate-review`:
-  `burlerengine.CheckReviewFile`, over `ParseReview`.
 
-#### Rules
+Exceptions:
 
-- Adding a mechanical gate means adding its verb and its parity check in the same task.
-- The verb's `--require-approved` mode, running the full check set, has no recipe counterpart by design.
-  Both plan gate sites run before the Plan-Review segment's approve seam writes the approval flag,
+- `validate-plan --overlay` is a mode no gate runs; it calls `loomshed.ValidatePlan` over a `planparser.Overlay`.
+- `validate-plan --require-approved` has no gate counterpart by design:
+  both plan gate sites run before the Plan-Review segment's approve seam writes the approval flag,
   so demanding it would fail every fix round.
   The flag's guarantee rests on that seam failing loudly, never on a row re-checking it.
-- A gate's call sits in a standalone row or in a producer's own closure;
-  the property this section binds holds either way.
+- `TestCLIForm_EveryCommand` in `cmd/lym` and `lym loom lint-limits` share the help text cap, not the reading:
+  the test measures the built commands,
+  and `helplint.Lint` reads the source against the constant marked `//lym:help-cap`.
+- The verify gate's notebook lint (`notebooklint.LintCommitRange`) has no self-check verb;
+  its fixer verb `lym loom strip-notebooks` runs `notebooklint.StripChanged` with the same check.
 
 ### Verified tree
 
-Every verify site runs the call rendered from a gate of the hub's `gate.yaml` through `verifytree.Verify`.
+Every verify site runs the call rendered from a gate of the hub's `gate.yaml` through `verifytree.Verify`,
+and tells `Site.Hold`, built by `verifytree.NewPauseHold` from its wiring's pause geometry.
+While its run holds the parent lock, Finalize's site hold counts only hub pause entries.
+The record, skips, logs and landing failure record are in `internal/verifytree`'s doc;
+the verify rows' lint bases and darn form are in the doc of `loomshed.NewVerifyGate`,
+and Finalize's reruns and tier0 narrowing in `internal/landingshed`'s.
 
-- `Verify` takes no gate slot and applies no timeout:
-  its command is `lym gate test --wait` calls, or the `lym gate red-first` call,
-  which take their own slots and bound themselves.
+- `Verify` takes no gate slot and applies no timeout,
+  so its command is `lym gate test --wait` or `lym gate red-first` calls, which take their own slots and bound themselves.
 - No site verifies a dirty tree: `Verify` refuses one with its paths before running anything.
-- Records are per command, each entry with its tree and its commit;
-  a skip requires an entry of the same command naming HEAD's tree.
-- The record is written only by `Verify`, and only after a pass; no prompt names its path.
-- The sites are Weaver's gates, the Code-Burler-Fix, Darn-Write, Harden-Burler-Fix, Drift-Verify and PR-Review gates
-  and Finalize.
-- The Darn-Write red-first gate is a site too:
-  it runs the `lym gate red-first` call that `gateslot.RedFirstCall` renders for the `darn-write` key
-  through `verifytree.Verify` under the verify hold.
-  That call takes its slots through the in-process tier run, as a `lym gate test --wait` call does.
-- The Darn-Write guard pass is a site too:
-  when the verify element of the darn recipe names `guards`,
-  the row runs that key's `lym gate test --wait --gate <key>` call each time its verify gate passes,
-  through `verifytree.Verify` under the verify hold, labelled `<row> guards gate`.
-  It keeps its own record entries, so a pass on the same tree skips.
-- Weaver's plan-level verify, `runVerify`, is a site too:
-  it runs the hub's `weave` call through `verifytree.Verify` under the geometry's pause hold.
-- Weaver's batch strand gate is a site too:
-  the `batch` entry of `batchGateSpec` runs the `card` key's call
-  through `verifytree.Verify` under the geometry's pause hold.
-- Code-Burler-Fix, Darn-Write and Harden-Burler-Fix each run their own gate key's call through `Verify`:
-  the `code-burler-fix`, `darn-write` and `harden-burler-fix` keys.
-  They share no pass with Weaver's plan-level verify.
-  Each lints from its own latest recorded pass or the merge base.
-  Darn-Write, and Code-Burler-Fix in a darn run, lint from the merge base on every attempt.
-  For a diff wholly under `darn.tree_scope` they run their own key's call over the touched trees' targets;
-  otherwise they run their own key's call alone.
-  Darn-Write's call carries `--stop-on-fail`, so it ends at its first failed tier.
-  After a run whose failure report names failed tests alone,
-  the next arrival first runs those tests alone through `Verify`.
-  `gateslot.FailedTestsCall` renders that call from the report, the one call a site spells with tiers and targets.
-  The rerun the Finalize bullet below describes renders its call the same way.
-- PR-Review runs its own `pr-review` key's call through `Verify` over each clean head its agent commits,
-  and it shares no pass with another site.
-- Finalize runs the `finalize` key's call through `Verify` with `BaseCommand` set to the base command.
-  The base command is the `code-burler-fix` call,
-  so a `finalize` pass keeps the entry the next round diffs from.
-  A darn Finalize runs its `finalize` key's call over the touched trees' targets instead, for a tree-scoped diff.
-  When the key has scope `all`, Finalize runs the call with `--tier0-base`,
-  through `gateslot.Tier0BaseCall`, naming the task's merge base with the parent before its merge-in:
-  tier0 runs over what the run's whole change and the parent commits merged by that merge reach,
-  and the other tiers run whole.
-  A darn Finalize's tree-scoped call keeps its targets, which the flag does not narrow.
-  The flag is not added for a beam's landing on its parent,
-  nor when the diff from that merge base to the task head
-  touches a file `gateslot.Config.NarrowingTrusted` does not trust:
-  any file but the scoper's source files outside a fixture directory and the files under `docs/`.
-  Nor is it added when that diff touches a `gate.risk.high_paths` path.
-  The call is resolved each time it runs and is one `lym gate test --wait` call;
-  an empty one, rendered when no touched tree contributes a target, runs nothing.
-  A Finalize gate failure whose report lists tier and guard runs alone reruns once on the same head before any fixer,
-  and a passing rerun is recorded as flaky.
-  A failure whose tests cannot run alone, such as one naming a test that is not Go, takes no rerun.
-  A batch's chain gate reruns the same way and only logs a failure the rerun did not repeat.
-- Each run that spawns its command writes its own `verify-<n>.log` in the verify directory and names it on its result,
-  so no later verify overwrites an earlier run's log.
-  After each such run, `Verify` keeps the newest logs up to its retention bound plus the one the failure record names,
-  and it removes the rest.
-- The failure record in the verify directory is the landing failure record.
-  Finalize writes it when its `finalize` call exits non-zero, bar a timed-out, unjudged or budget-only run.
-  It records the failing gate as kind, the failing tier, tests and run log, HEAD and the merge commit.
-  A pass, a skip or a failure that writes none removes it, and the other sites neither write nor remove it.
-  A batch's chain gate writes none;
-  a leader that is its own batch's culprit writes it from the prefix gate's result.
-- Every site tells `Site.Hold`, built by `verifytree.NewPauseHold` from its wiring's pause geometry.
-  Finalize's site hold reads hub entries only while its run holds the parent lock.
-  `cardverify` and battencli's `verifyrun` rows tell none, being no verify site.
-- `internal/cardverify/runner.go` reruns a card's own `**Verify:**` command through `verifyrun` directly.
-  It is no plan-verify site.
-- `internal/battencli/land.go` runs the `landing.deploy` command through `verifyrun` directly.
-  It is no plan-verify site: it verifies no tree.
-- `internal/languageconfig/renamecheck.go` runs each `language.rename_checks` command through `verifyrun` directly.
-  It is no plan-verify site: it proves a rename tool runs and verifies no tree.
+- Only `Verify` writes the verified-tree record, and only after a pass; no prompt names its path.
+- Only Finalize writes or removes the landing failure record.
+- Each row runs its own gate key's call, and records are per command,
+  so a pass carries only to a site running the same command.
+- The failed-tests rerun from `gateslot.FailedTestsCall` is the one call a site spells with tiers and targets.
+
+A direct `verifyrun.Run` caller is no verify site and tells no hold;
+`verifyRunAllowed` in `cmd/lym/verifiedtree_test.go` names each with its reason.
 
 #### Enforcement
 
 `cmd/lym/verifiedtree_test.go`, a tripwire rather than a completeness proof.
-Each site names `verifytree.Verify` and also names a `Hold` it passes;
-outside `internal/verifytree`, only the files `verifyRunAllowed` names there call `verifyrun.Run`,
+Each file in `planVerifySites` names `verifytree.Verify` and a `Hold` it passes;
+outside `internal/verifytree`, only the files `verifyRunAllowed` names call `verifyrun.Run`;
 and no production file names the retired `verify-pending` marker.
 
 ## Gate fixer

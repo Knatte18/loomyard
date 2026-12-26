@@ -1,8 +1,8 @@
 # PATTERN-sole-parsers
 
-Each on-disk format has one parser; consumers read only its model.
-
 ## Formats and their sole parsers
+
+A consumer of a format reads only the model its sole parser returns.
 
 - The plan: `internal/planparser`.
 - The parts file: `internal/partsparser`.
@@ -14,6 +14,7 @@ Each on-disk format has one parser; consumers read only its model.
 - The raddle proposal: `internal/raddleparser`.
 - The lens report's outcome: `internal/lensreport`.
 - The burler review file and the fixer-report frontmatter: `internal/burlerengine`.
+- The merge fixer's report and the fix review's report: `internal/landingshed`.
 - Bridge envelope: `internal/slackengine`.
 - The Bouncer's verification file: `internal/shedadapters`, through `parseVerification`.
 - A review segment's hard-cap grant: `internal/shedadapters`, through `ReadHardCapGrant`,
@@ -47,130 +48,63 @@ Each on-disk format has one parser; consumers read only its model.
 
 A format another task adds joins this list with its sole parser.
 
-## Language table (`internal/langtable`)
+## Bounds on single formats
 
-`internal/langtable`'s `Parse` is the sole parser of the language table file,
-`internal/langtable/languages.yaml`, which the binary embeds.
-Consumers read only the `Table` and `Row` models it returns, through `Shipped` or a table a test parses.
-The parser is strict and refuses an unknown key, so a misspelt fact never reads as its zero value.
-
-## Plan format (`internal/planparser`)
-
-`internal/planparser` is the sole production parser and writer of the on-disk plan format (`_lym/plan/`).
-
-- Consumers read only from the `planparser.Plan` model.
-- These are the write paths, and no others:
-  - `SetApproved` (approval).
-  - `RewriteRefs` (ref substitution across the plan).
-  - `AppendAmendment` (the append-only amendment log).
-  - `InsertCard` and `RemoveCard` (one card added or dropped, the cards after it renumbered under a journal).
-  - `RestoreRenumber` (the journal's only reader, which undoes an interrupted renumber).
-  - `JoinParts` (a plan joined from the plans of a split task's parts).
-- In tests, `internal/testkit/plankit` is the one writer of valid plans,
+- **Plan** (`_lym/plan/`): `internal/planparser` is its sole production parser and writer.
+  Consumers read only the `planparser.Plan` model.
+  These are the write paths, and no others: `SetApproved` (approval), `RewriteRefs` (ref substitution),
+  `AppendAmendment` (the append-only amendment log), `InsertCard` and `RemoveCard` (renumbering under a journal),
+  `RestoreRenumber` (the journal's only reader, undoing an interrupted renumber)
+  and `JoinParts` (a split task's parts' plans joined).
+  In tests, `internal/testkit/plankit` is the one writer of valid plans,
   and a test may write raw plan bytes only to test rejection of a malformed plan.
-  The testkit importer rule makes the kit reachable only from `_test.go` files.
-- The kit renders through `planparser.RecognizedFormat`, so a format bump fails at one site,
-  and `TestValidate_GoldenFixture_ZeroFindings` stays the parser-side anchor.
+  The kit renders through `planparser.RecognizedFormat`, so a format bump fails at one site;
+  `TestValidate_GoldenFixture_ZeroFindings` stays the parser-side anchor.
+- **Parts** (`_lym/parts/parts.md`): `internal/partsparser` also solely declares the parts directory's paths,
+  and reads decision ids only through `discussionparser.DecisionIDs`.
+  A part directory's plan is read and written only by `internal/planparser`.
+- **Halt note**: `internal/haltnote` is its sole renderer too.
+- **Language table** (`internal/langtable/languages.yaml`):
+  consumers read only the `Table` and `Row` models, through `Shipped` or a table a test parses.
+- **Summary**: in production code `internal/summaryparser` is also the sole declarer of the artifact's filename.
+- **Drift** (`_lym/drift/`): `ParseExpectation` and `ParseJudgement` are the only readers;
+  consumers read their `Expectation` and `Judgement` models.
+- **Raddle proposal** (`_lym/raddle/proposal.yaml`): `internal/raddleparser` is also the sole home of its checks;
+  consumers read only the `raddleparser.Proposal` model and the findings.
+  The format is `contracts/specs/raddle-proposal-spec.md`.
+- **Lens report**: `lensreport.Returned` is the sole Go reader, of the `outcome` key alone
+  (`contracts/specs/twill-lens-report-spec.md`).
+- **Plan-ahead** (`_lym/loom/plan-ahead.json`): `ReadPlanAhead` and `UpdatePlanAhead` are its only reader and rewriter,
+  both through `internal/state`, so an undeclared key survives a rewrite.
+  `ParsePlanAhead` alone reads the record's bytes as a commit stores them,
+  and `ParseAheadVerdict` alone reads the verdict file.
+- **Landing reports**: `ParseFixerReport` and `ParseFixReviewReport`, specified in
+  `contracts/specs/landing-fixer-report-spec.md` and `contracts/specs/landing-fix-review-spec.md`;
+  Finalize reads only the models they return.
+- **Burler**: `ParseReview` parses the review file's frontmatter, `ParseCurrentReview` adds the current round's
+  strict checks, and `burlerengine.ParseFixerReport` parses the fixer-report's.
+  Every consumer reads only the `Verdict`, `Finding` and `FixerReport` models.
+- **Bridge envelope**: `FormatBridgeMessage` is its sole writer and `ParseBridgeMessage` its sole parser;
+  consumers read only the `BridgeEnvelope`.
+- The language table, drift and plan-ahead verdict parsers are strict and refuse an unknown key,
+  and the burler fixer-report's an unknown top-level key:
+  a misspelt or agent-invented key never reads as a zero value.
 
-### Ref shapes
+## Ref shapes
 
 `internal/planparser` is the sole declarer of ref-shape vocabulary:
 classification (`classifyRef` and `refKind`) and the `plan:` handle grammar (`HandlePrefix` and the exported helpers).
+Every ref-shape decision in `internal/planparser` and `internal/planglyph` routes through
+the kind-policy ledger in `internal/planparser/shape.go` or the exported handle vocabulary.
 
-- Every ref-shape decision in `internal/planparser` and `internal/planglyph` routes through
-  the kind-policy ledger in `internal/planparser/shape.go` or the exported handle vocabulary.
-- Enforced by these checks:
-  - The `refKind` enum to `allRefKinds` sync meta-test.
-  - The `refGate` constants to `ledger` keys sync meta-test.
-  - The ledger completeness meta-test.
-  - The AST-based boundary-enforcement scans, each with a package-qualified exempt set.
-    The `refKind` scan exempts `{internal/planparser/classify.go, internal/planparser/shape.go}`.
-    The `plan:`-op scan also exempts `internal/planparser/handle.go`.
-    No planglyph file is exempt.
-- The two sync meta-tests are separate obligations,
-  and both parse a const block from the AST because Go cannot reflect over constants.
-  Ledger completeness ranges `ledger`'s own keys and therefore cannot see a gate missing from it entirely.
+## Enforcement
 
-## Parts format (`internal/partsparser`)
-
-`internal/partsparser` is the sole parser of `_lym/parts/parts.md`
-and sole declarer of the parts directory's paths.
-It reads decision ids only through `discussionparser.DecisionIDs`.
-A part directory holds a plan in the plan format, which only `internal/planparser` reads and writes.
-
-## Discussion format (`internal/discussionparser`)
-
-`internal/discussionparser` is the sole reader of `_lym/discussion/`'s on-disk format.
-It imports the standard library only.
-
-## Summary format (`internal/summaryparser`)
-
-In production code, `internal/summaryparser` is the sole declarer of the final-summary artifact's filename.
-It is also the sole parser of the artifact's format.
-It imports the standard library only.
-
-## Halt-note format (`internal/haltnote`)
-
-`internal/haltnote` is the sole renderer and parser of the Go-authored halt note.
-`loomcli` writes that note into the loom friction directory.
-`internal/haltnote` imports the standard library only.
-
-## Recipe format (`internal/shedbuild`)
-
-`internal/shedbuild` is the sole parser of the recipe file format,
-and declares no on-disk location for recipe files.
-
-## Drift expectation and judgement (`internal/driftengine`)
-
-`ParseExpectation` is the only reader of `_lym/drift/expected.yaml`.
-`ParseJudgement` is the only reader of `_lym/drift/judgement.yaml`.
-Consumers read the `Expectation` and `Judgement` models they return.
-Both files are agent-written, so both parsers are strict and refuse an unknown key.
-
-## Raddle proposal (`internal/raddleparser`)
-
-`internal/raddleparser` is the sole parser of the raddle proposal, `_lym/raddle/proposal.yaml`.
-It reads the format `contracts/specs/raddle-proposal-spec.md` pins and is the sole home of the checks that judge it.
-It imports the standard library and `internal/discussionparser` only.
-It reads the Sketch's decision record through `internal/discussionparser` alone.
-Consumers read only the `raddleparser.Proposal` model and the findings its checks return.
-
-## Lens report outcome (`internal/lensreport`)
-
-`internal/lensreport`'s `Returned` is the sole Go reader of a lens report.
-It reads the `outcome` key alone, in the format `contracts/specs/twill-lens-report-spec.md` pins.
-
-## Plan-ahead record and verdict (`internal/loomshed`)
-
-`ReadPlanAhead` and `UpdatePlanAhead` are the only reader and rewriter of `_lym/loom/plan-ahead.json`.
-Both go through `internal/state`, so a key the record's type does not declare survives a rewrite.
-`ParsePlanAhead` is the only reader of the record's bytes as a commit stores them, such as the committed park mark.
-`ParseAheadVerdict` is the only reader of the Ahead-Check session's verdict file.
-The verdict file is agent-written, so its parser is strict and refuses an unknown key.
-
-## Fixer report format (`internal/landingshed`)
-
-`internal/landingshed`'s `ParseFixerReport` is the sole parser of the merge fixer's report format.
-`contracts/specs/landing-fixer-report-spec.md` defines that format.
-Finalize reads only the `FixerReport` it returns.
-
-## Burler review file and fixer-report frontmatter (`internal/burlerengine`)
-
-`internal/burlerengine`'s `ParseReview` is the sole parser of the burler review file's frontmatter.
-`ParseCurrentReview` adds the current round's strict checks to it.
-`internal/burlerengine`'s `ParseFixerReport` is the sole parser of the fixer-report's frontmatter.
-Every consumer, the round gates, the producers and the judges among them,
-reads only the `Verdict`, `Finding` and `FixerReport` models they return.
-The fixer-report is agent-written, so `ParseFixerReport` is strict and refuses an unknown top-level key.
-
-## Bridge envelope (`internal/slackengine`)
-
-`internal/slackengine`'s `FormatBridgeMessage` is the sole writer, and `ParseBridgeMessage` the sole parser,
-of the envelope line that opens a bridge message between two machines' orchs.
-Consumers read only the `BridgeEnvelope` it returns.
-
-## Fix review report format (`internal/landingshed`)
-
-`internal/landingshed`'s `ParseFixReviewReport` is the sole parser of the fix review's report format.
-`contracts/specs/landing-fix-review-spec.md` defines that format.
-Finalize reads only the `FixReviewReport` it returns.
+In `internal/planparser`, `TestRefKindScan_RealTreeClean` and `TestPlanOpScan_RealTreeClean` scan both packages,
+with their exempt files in `refKindScanExempt` and `planOpScanExempt`.
+`TestRefKindEnumMatchesAllRefKinds`, `TestRefGateConstantsMatchLedger` and `TestLedgerCompleteness`
+hold the registry complete; ledger completeness alone cannot see a gate missing from the ledger.
+`TestSoleParser_NoOtherProductionFileSpellsTheNoteTitle` covers the halt note's title.
+The discussion, summary, halt note and raddle parsers have import allowlist tests:
+the first three import the standard library only, and `internal/raddleparser` adds `internal/discussionparser` only,
+through which alone it reads the Sketch's decision record.
+Review alone holds the rest.
