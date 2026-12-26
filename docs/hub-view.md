@@ -289,8 +289,8 @@ a goto, a resume that names who resumed it, or the run going on.
 A halt with no such entry is open, unless the run is running again, which shows it as resumed.
 
 A run's records are read from its task worktree:
-the decision record and support log, the plan and its parts, each review round's findings, the friction notes
-and the change description.
+the decision record and support log, the plan and its parts, each review round's findings, the friction notes,
+the change description and the dossier.
 A record opens on a page of its own, rendered from its markdown by goldmark, which drops raw HTML.
 A run another machine owns shows no records.
 

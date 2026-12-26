@@ -170,6 +170,8 @@ The files under the hub's board dir, which are the hub-wide modules' files and t
 are reconciled by `lym config reconcile --layer default`, applied from the hub's prime.
 After a binary change, the hub reconcile also reconciles them.
 The first start verb runs it, or the first verb outside `lym config` that loads the loom or arras config.
+A `--set` or `--unset` of a `beam.autonomy_cells` entry also runs it
+while the hub's `beam.yaml` uses the earlier names of the autonomy levels.
 
 ## The `_lym` token
 
