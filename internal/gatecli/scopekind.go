@@ -83,6 +83,11 @@ func scopeKindOf(cfg gateslot.Config) scopeKind {
 	return scopeKinds[cfg.Language().Gate.Scope]
 }
 
+// tierScopeKind returns the gate's code for the scope kind of tier's own language row.
+func tierScopeKind(cfg gateslot.Config, tier gateslot.Tier) scopeKind {
+	return scopeKinds[cfg.LanguageOf(tier).Gate.Scope]
+}
+
 // deriveWholeScope returns a scope that runs every tier whole.
 // A hub with gate.inert_paths gives the empty share to the tiers of a computed or --base group whose diff is inert-only.
 // A --card call still reads its cards.
@@ -94,7 +99,7 @@ func deriveWholeScope(ctx context.Context, call scopeCall) (scope, error) {
 		return scope{form: call.form, whole: true}, nil
 	}
 	if len(call.cfg.InertPaths) > 0 {
-		return noneScope(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green), nil
+		return noneScope(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, hubKeptTiers(call.cfg, call.request)), nil
 	}
 	return scope{form: call.form, whole: true}, nil
 }

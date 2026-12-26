@@ -50,7 +50,7 @@ func importScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	seeds []planparser.Seed, green *greenRun, derivations importDerivations) (scope, error) {
 	if form == scopeCard {
 		shares := map[int]tierScope{}
-		for _, group := range groupByDir(cfg, keptTiers(cfg, request)) {
+		for _, group := range groupByDir(cfg, hubKeptTiers(cfg, request)) {
 			derived, err := derivations.cards(ctx, root, group.dir, seeds, cfg.Language(), cfg.Inert)
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the test files of the cards: %w; way forward: re-run the same command", err)

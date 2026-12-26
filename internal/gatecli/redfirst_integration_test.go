@@ -133,11 +133,16 @@ func TestGateRedFirst(t *testing.T) {
 			}
 		})
 	}
-	t.Run("AHubWhoseScoperIsNotGoExitsUnjudged", func(t *testing.T) {
-		setGate(strings.Replace(redFirstGateYAML, "scoper: go", "scoper: none", 1))
-		code, envelope, message := run()
-		if code != gateslot.RedFirstUnjudgedExit || strings.Contains(envelope, `"ok":true`) || !strings.Contains(message, "scoper is none") || !strings.Contains(message, "a red-first gate passes this exit") {
-			t.Errorf("red-first = exit %d, envelope %q, error %q; want exit %d naming the scoper and that a red-first gate passes it", code, envelope, message, gateslot.RedFirstUnjudgedExit)
+	t.Run("AKeyWhoseTestsTheHubsRowCannotRunExitsUnjudged", func(t *testing.T) {
+		for _, tt := range []struct{ old, new, want string }{
+			{"scoper: go", "scoper: none", "scoper is none"},
+			{"counter: go-json", "counter: go-json, scoper: python", "is of the hub's own language row, go"},
+		} {
+			setGate(strings.Replace(redFirstGateYAML, tt.old, tt.new, 1))
+			code, envelope, message := run()
+			if code != gateslot.RedFirstUnjudgedExit || strings.Contains(envelope, `"ok":true`) || !strings.Contains(message, tt.want) || !strings.Contains(message, "a red-first gate passes this exit") {
+				t.Errorf("red-first with %q = exit %d, envelope %q, error %q; want exit %d naming %q and that a red-first gate passes it", tt.new, code, envelope, message, gateslot.RedFirstUnjudgedExit, tt.want)
+			}
 		}
 	})
 	setGate(redFirstGateYAML)

@@ -94,7 +94,7 @@ Under the go scoper a Go build overlay puts the base's production files and the 
 Under the dotnet, python and typescript scopers it runs them in a checkout of the base,
 where the changed test-side files keep their working-tree text.
 A Python or TypeScript checkout links in the worktree's ` + pythonimpact.VenvDirName + ` or ` + typescriptimpact.NodeModulesDirName + `;
-when the worktree holds none, the hub's ` + keyName(buildKey) + ` runs once in the worktree first, on this machine.
+when the worktree holds none, each build of those tiers, ` + keyName(buildKey) + ` by default, runs once there first, on this machine.
 A test that does not build or import on the base counts as failing there,
 except a TypeScript test file that vitest records neither as a test case nor as a failing suite, which reads unjudged.
 It exits 0 when a changed test failed on the base, and prints the red tests.
@@ -140,6 +140,7 @@ Examples:
 // It is gateslot.RedFirstUnjudgedExit when red-first cannot run the changed tests of the hub's scoper on the base.
 // It is the same when a C# hub's changed tests cannot be selected or run.
 // So it is when a Python or TypeScript hub's changed tests cannot be run or ran in no tier.
+// So it is when every tier of the gate key is of another language than the hub's.
 // It is 1 for a refusal, a failed build the run needs, or a run that ran tests and judged none of them.
 // After a terminating signal the code is 128 plus the signal number.
 func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) int {
@@ -174,6 +175,9 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 	if len(tiers) == 0 {
 		return output.Err(out, fmt.Sprintf("%s: --gate %q runs no tier, since the hub declares none; way forward: declare tier0 with lym config gate from the prime, then re-run the same command", redFirstVerb, request.gate))
 	}
+	if tiers = hubTiersAmong(cfg, tiers); len(tiers) == 0 {
+		return redFirstCannotJudge(out, fmt.Sprintf("no tier of --gate %q is of the hub's own language row, %s", request.gate, cfg.Scoper))
+	}
 	hubEnv, err := envconfig.LoadConfig(configDirs(location, inHub))
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("%s: cannot read the env config: %v; way forward: take the step it names, then re-run the same command", redFirstVerb, err))
@@ -207,7 +211,7 @@ func runRedFirst(ctx context.Context, out io.Writer, request redFirstRequest) in
 type redFirstDiff struct {
 	request redFirstRequest
 	cfg     gateslot.Config
-	// tiers are the tier numbers of the gate key.
+	// tiers are the tier numbers of the gate key that are of the hub's own language, at least one.
 	tiers []int
 	// root is the worktree root, and module the Go module a kind that reads one runs the tests in.
 	// A test of a module nested in it runs in that nested module.

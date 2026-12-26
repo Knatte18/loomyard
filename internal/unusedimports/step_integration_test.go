@@ -74,9 +74,10 @@ func TestStepRun(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// buildCommand is the hub's gate.build command; noBuild tells the step no build at all.
+		// buildCommand is the hub's gate.build command, empty for a hub that declares no build.
 		buildCommand string
-		noBuild      bool
+		// tierBuild is the command of a dotnet tier's own build, empty for a hub with no such tier.
+		tierBuild string
 		// edit leaves an uncommitted edit in the worktree before the run.
 		edit       bool
 		wantBuilds int
@@ -87,7 +88,8 @@ func TestStepRun(t *testing.T) {
 	}{
 		{name: "ARemovalThatBuilds_IsCommittedAndCarriesThePass", buildCommand: touchOld, wantBuilds: 1, wantNew: removed, wantCommit: true},
 		{name: "ARemovalThatDoesNotBuild_IsPutBackWithANote", buildCommand: touchOld + "; exit 1", wantBuilds: 1, wantNew: unchanged, wantNote: "Lib/New.cs were put back, since the worktree was not built without them: gate.build exited 1"},
-		{name: "AHubWithNoBuild_RemovesNothing", noBuild: true, wantNew: unchanged, wantNote: "the hub declares no gate.build"},
+		{name: "ARemovalATiersOwnBuildRefuses_IsPutBackWithANoteNamingIt", buildCommand: touchOld, tierBuild: "exit 1", wantBuilds: 2, wantNew: unchanged, wantNote: "gate.tiers.tier1.build exited 1"},
+		{name: "AHubWithNoBuild_RemovesNothing", wantNew: unchanged, wantNote: "the hub declares no gate.build"},
 		{name: "ADirtyWorktree_IsLeftAlone", buildCommand: touchOld, edit: true, wantNew: unchanged},
 	}
 	for _, tt := range tests {
@@ -101,16 +103,18 @@ func TestStepRun(t *testing.T) {
 			}
 			status := gitkit.GitStatusPorcelain(t, root)
 			builds := 0
+			cfg := gateslot.Config{Slots: 1, Scoper: "dotnet", Build: gateslot.BuildStep{Command: tt.buildCommand, TimeoutMin: 1}}
+			if tt.tierBuild != "" {
+				cfg.Tiers = map[string]gateslot.Tier{"tier1": {Build: gateslot.BuildStep{Command: tt.tierBuild, TimeoutMin: 1, Tier: "tier1"}}}
+			}
 			step := unusedimports.Step{
 				Root: root, GateDir: t.TempDir(), Languages: langtable.Shipped(),
-				Leave: func(file string) bool { return file == "Lib/Kept.cs" },
-			}
-			if !tt.noBuild {
-				cfg := gateslot.Config{Slots: 1, Build: gateslot.BuildStep{Command: tt.buildCommand, TimeoutMin: 1}}
-				step.Build = func(ctx context.Context, out io.Writer) error {
+				Leave:  func(file string) bool { return file == "Lib/Kept.cs" },
+				Builds: cfg.LanguageBuilds,
+				Build: func(ctx context.Context, step gateslot.BuildStep, out io.Writer) error {
 					builds++
-					return gatecli.BuildWorktree(ctx, h.Location, cfg, "test build", out)
-				}
+					return gatecli.BuildWorktree(ctx, h.Location, cfg, step, "test build", out)
+				},
 			}
 
 			notes, err := step.Run(context.Background(), base)

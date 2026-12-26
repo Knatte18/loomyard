@@ -143,10 +143,14 @@ The worktree's `.venv` is linked into the checkout, so red-first runs no `gate.b
 The tier needs `{targets}` in its command and `gate.tiers.<tier>.results` junit.
 When neither the worktree root nor a tier's `dir` holds a `.venv`,
 as in a fresh worktree whose tiers ran only on the farm,
-the check first runs `gate.build` once in the worktree, on this machine, and then links.
-It fails with exit 1 when that build fails or makes no `.venv`.
-It fails so too when the hub declares no `gate.build` to make one, and names the build to declare.
-The check runs no `gate.build` in the checkout itself, whatever a tier's `shared_build` says.
+the check first runs each distinct build step of the key's tiers that run the tests,
+once in the worktree, on this machine, and then links.
+A tier's step is its own `gate.tiers.<tier>.build`, or else `gate.build`.
+When some of those directories hold a `.venv`, it runs only the own build of each such tier
+whose `dir` holds none while the worktree root holds none either.
+It fails with exit 1 when a build fails, or when no directory holds a `.venv` after the builds.
+It fails so too when the hub declares no build step to make one, and names the build to declare.
+The check runs no build step in the checkout itself, whatever a tier's `shared_build` says.
 
 Bound:
 

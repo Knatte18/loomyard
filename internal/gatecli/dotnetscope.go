@@ -36,7 +36,7 @@ type dirGroup struct {
 func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, seeds []planparser.Seed, green *greenRun) (scope, error) {
 	shares := map[int]tierScope{}
 	if form == scopeCard {
-		for _, group := range groupByDir(cfg, keptTiers(cfg, request)) {
+		for _, group := range groupByDir(cfg, hubKeptTiers(cfg, request)) {
 			derived, err := dotnetimpact.DeriveCards(ctx, root, group.dir, seeds, cfg.Inert)
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the test projects of the cards: %w; way forward: re-run the same command", err)
@@ -110,7 +110,7 @@ func diffScopeByDir(ctx context.Context, cfg gateslot.Config, location *lymcwd.L
 	derive func(ctx context.Context, dir, base string) (derivedShare, error),
 ) (scope, error) {
 	shares := map[int]tierScope{}
-	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
+	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green, hubKeptTiers(cfg, request))
 	for _, baseGroup := range groups {
 		for _, group := range groupByDir(cfg, baseGroup.Tiers) {
 			derived, err := derive(ctx, group.dir, baseGroup.Base)
@@ -170,11 +170,13 @@ var (
 
 // unrunProjectLines returns one stderr line per test project of sc that no run of runs reaches, in path order.
 // It considers only the projects selected for runs whose command takes no targets.
+// A run or a tier of another language than the hub's reaches none.
 // Each line says the pass is not green for its project, and names the way forward:
 // running the lowest declared tier, not manual, whose command reaches the project.
 // When that is a tier3 that is not billed, the call named is the one that runs one test at a time.
 // With no such tier, the way forward is to add `{targets}` to a tier's command with `lym config gate`.
 func unrunProjectLines(cfg gateslot.Config, runs []tierRun, sc scope) []string {
+	runs = slices.DeleteFunc(slices.Clone(runs), func(run tierRun) bool { return run.otherLanguage })
 	var projects []string
 	for _, run := range runs {
 		if !gateslot.HoldsTargets(run.tier.Command) {
@@ -219,8 +221,9 @@ func runReachesProject(run tierRun, projectPath string) bool {
 	return slices.ContainsFunc(run.invocations, func(inv invocation) bool { return namesProject(inv.targets, projectPath) })
 }
 
-// lowestTierReaching returns the lowest declared tier, not manual, whose command reaches the project at projectPath,
-// and whether that command takes targets, which reach every project.
+// lowestTierReaching returns the lowest declared tier whose command reaches the project at projectPath.
+// It leaves out manual tiers and those of another language than the hub's.
+// It also reports whether that command takes targets, which reach every project.
 // The last result is false when no such tier exists.
 func lowestTierReaching(cfg gateslot.Config, projectPath string) (number int, holdsTargets, found bool) {
 	numbers := make([]int, 0, len(cfg.Tiers))
@@ -232,7 +235,7 @@ func lowestTierReaching(cfg gateslot.Config, projectPath string) (number int, ho
 	for _, candidate := range numbers {
 		tier := cfg.Tiers[tierName(candidate)]
 		switch {
-		case tier.Manual:
+		case tier.Manual || !cfg.OfHubLanguage(tier):
 		case gateslot.HoldsTargets(tier.Command):
 			return candidate, true, true
 		case namesProject(strings.Fields(tier.Command), projectPath):

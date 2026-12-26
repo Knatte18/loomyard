@@ -183,14 +183,14 @@ func (e *execution) printStartedLines(run tierRun, result tierResult) {
 // A copies run adds its stray-file failure once, under the run's own label, rather than once per copy.
 func (e *execution) addFailedRuns(run tierRun, result tierResult, logPath string) {
 	if len(result.copies) == 0 {
-		e.failed = append(e.failed, tierFailedRun(run, result, logPath, e.request.root, e.cfg.Language()))
+		e.failed = append(e.failed, tierFailedRun(run, result, logPath, e.request.root, e.cfg.LanguageOf(run.tier)))
 		return
 	}
 	for i, one := range result.copies {
 		if one.record.ExitCode == 0 {
 			continue
 		}
-		failed := tierFailedRun(run, one, logPath, e.request.root, e.cfg.Language())
+		failed := tierFailedRun(run, one, logPath, e.request.root, e.cfg.LanguageOf(run.tier))
 		failed.label = copyLabel(runLabel(run), i+1)
 		e.failed = append(e.failed, failed)
 	}

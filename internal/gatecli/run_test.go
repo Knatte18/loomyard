@@ -77,8 +77,18 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 		},
 		{
 			name:       "ABuildFailureIsNamedOnceBeforeTheFirstTierItBlocked",
-			steps:      []step{{tierRun{number: 0}, runEnd{code: 3, blocked: true}}, {tierRun{number: 6}, runEnd{code: 3, blocked: true}}},
+			steps:      []step{{tierRun{number: 0}, runEnd{code: 3, blockedBy: "build"}}, {tierRun{number: 6}, runEnd{code: 3, blockedBy: "build"}}},
 			wantLabels: []string{"build (exit 3)", "tier0 (blocked by the build)", "tier6 (blocked by the build)"},
+			wantCode:   3,
+			wantFirst:  "build",
+		},
+		{
+			name: "EachDistinctFailedBuildIsNamedOnceBeforeTheFirstTierItBlocked",
+			steps: []step{
+				{tierRun{number: 0}, runEnd{code: 3, blockedBy: "build"}}, {tierRun{number: 2}, runEnd{code: 4, blockedBy: "build of tier2"}},
+				{tierRun{number: 6}, runEnd{code: 3, blockedBy: "build"}},
+			},
+			wantLabels: []string{"build (exit 3)", "tier0 (blocked by the build)", "build of tier2 (exit 4)", "tier2 (blocked by the build of tier2)", "tier6 (blocked by the build)"},
 			wantCode:   3,
 			wantFirst:  "build",
 		},
@@ -99,7 +109,7 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 		},
 		{
 			name:       "ACrashBesideTheBuildBlockingATierClosesWithoutTheRunnerCrashLine",
-			steps:      []step{{tierRun{number: 0}, runEnd{code: 3, blocked: true}}, {tierRun{number: 2}, crash}},
+			steps:      []step{{tierRun{number: 0}, runEnd{code: 3, blockedBy: "build"}}, {tierRun{number: 2}, crash}},
 			wantLabels: []string{"build (exit 3)", "tier0 (blocked by the build)", "tier2 (exit 134, a runner crash, SIGABRT, in its run and its rerun with no failing test: the code under test was not judged)"},
 			wantCode:   3,
 			wantFirst:  "build",
@@ -215,7 +225,7 @@ func TestHaltedAndStoppedCalls_ExitAndSayWhatDidNotRun(t *testing.T) {
 		if got, want := stopOnFailLine("build", []tierRun{{number: 2}, {number: 0, guardStep: true}}), "gate test: --stop-on-fail ended the call after build failed, so tier2, guard tier0 did not run"; got != want {
 			t.Errorf("stopOnFailLine = %q; want %q", got, want)
 		}
-		if !stopsCall(runEnd{code: 3, blocked: true}) || !stopsCall(runEnd{code: 7, ran: true}) || stopsCall(runEnd{ran: true}) {
+		if !stopsCall(runEnd{code: 3, blockedBy: "build"}) || !stopsCall(runEnd{code: 7, ran: true}) || stopsCall(runEnd{ran: true}) {
 			t.Error("stopsCall: want a blocked run and a failed run to stop the call, and a passed run not to")
 		}
 	})

@@ -328,12 +328,13 @@ func TestRunBuild(t *testing.T) {
 			if ok != tt.wantOK || result.buildFailed == tt.wantOK {
 				t.Errorf("runBuild() = ok %v, buildFailed %v; want ok %v", ok, result.buildFailed, tt.wantOK)
 			}
-			timeoutLine := gateslot.BuildTimeoutLine(unit)
+			timeoutLine := gateslot.BuildTimeoutLine(gateslot.BuildStep{}, unit)
 			if got := strings.Contains(stderr.String(), timeoutLine); got != tt.wantTimedOut {
 				t.Errorf("runBuild() stderr = %q; want it to hold the timeout line: %v", stderr.String(), tt.wantTimedOut)
 			}
-			if blocked := e.buildFailure != ""; blocked == tt.wantOK || e.buildExit != tt.wantExit {
-				t.Errorf("runBuild() left buildFailure %q, buildExit %d; want it set: %v, exit %d", e.buildFailure, e.buildExit, !tt.wantOK, tt.wantExit)
+			built := e.builds[e.cfg.Build.ID()]
+			if blocked := built.failureLog != ""; blocked == tt.wantOK || built.exit != tt.wantExit {
+				t.Errorf("runBuild() left the build outcome %+v; want a failure log: %v, exit %d", built, !tt.wantOK, tt.wantExit)
 			}
 			runs, err := os.ReadFile(filepath.Join(dir, "runs"))
 			if err != nil {
@@ -376,7 +377,7 @@ func TestLocalShellsGetTheGatesVariables(t *testing.T) {
 		cfg: gateslot.Config{Build: gateslot.BuildStep{Command: check, Env: own, Dir: dir, TimeoutMin: 1}},
 	}
 	if _, ok := e.runBuild(tierRun{number: 0}, env); !ok {
-		t.Errorf("runBuild() = not ok, exit %d; want ok", e.buildExit)
+		t.Errorf("runBuild() = not ok, outcomes %+v; want ok", e.builds)
 	}
 }
 

@@ -46,7 +46,8 @@ func TestWatchdogLine(t *testing.T) {
 		wantOK   bool
 	}{
 		{"the timeout line amid test output", "=== RUN   TestX\n" + timeoutLine + "\nSIGQUIT: quit\n", "tier2", true},
-		{"the build timeout line", "restoring\n" + BuildTimeoutLine(5*time.Minute) + "\n", "build", true},
+		{"the build timeout line", "restoring\n" + BuildTimeoutLine(BuildStep{}, 5*time.Minute) + "\n", "build", true},
+		{"the timeout line of a tier's own build", BuildTimeoutLine(BuildStep{Tier: "tier3"}, 5*time.Minute) + "\n", "build of tier3", true},
 		{"test output with no timeout line", "=== RUN   TestX\n--- PASS: TestX (0.00s)\nPASS\n", "", false},
 	}
 	for _, tt := range timeoutTests {
@@ -62,8 +63,10 @@ func TestWatchdogLine(t *testing.T) {
 	if want := "--set 'tiers.tier2={...}'"; !strings.Contains(timeoutLine, want) {
 		t.Errorf("TierTimeoutLine() = %q; want it to name the whole-tier step %q", timeoutLine, want)
 	}
-	if line, want := BuildTimeoutLine(5*time.Minute), "--set 'build={...}'"; !strings.Contains(line, want) {
-		t.Errorf("BuildTimeoutLine() = %q; want it to name the whole-build step %q", line, want)
+	for tier, want := range map[string]string{"": "--set 'build={...}'", "tier3": "--set 'tiers.tier3.build={...}'"} {
+		if line := BuildTimeoutLine(BuildStep{Tier: tier}, 5*time.Minute); !strings.Contains(line, want) {
+			t.Errorf("BuildTimeoutLine(build of %q) = %q; want it to name the whole-build step %q", tier, line, want)
+		}
 	}
 
 	crashLine := RunnerCrashLine("tier1 (exit 134, SIGABRT)")

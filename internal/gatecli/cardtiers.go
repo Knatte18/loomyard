@@ -25,6 +25,7 @@ import (
 // tagTiers returns the numbers, ascending, of the tiers cfg declares
 // whose build tag `tierN` alone adds a `.go` file to a package.
 // The package directories lie under root.
+// A tier of another language than the hub's is left out.
 // Matching uses the host's GOOS and GOARCH.
 func tagTiers(cfg gateslot.Config, root string, modules []moduleTargets) []int {
 	var dirs []string
@@ -34,9 +35,9 @@ func tagTiers(cfg gateslot.Config, root string, modules []moduleTargets) []int {
 		}
 	}
 	var numbers []int
-	for key := range cfg.Tiers {
+	for key, tier := range cfg.Tiers {
 		number, err := strconv.Atoi(strings.TrimPrefix(key, "tier"))
-		if err != nil {
+		if err != nil || !cfg.OfHubLanguage(tier) {
 			continue
 		}
 		tagged := build.Default
@@ -85,7 +86,7 @@ const editedTier = 1
 // withEditedTiers returns sc with a share for tier1 over the packages that hold tier1 tests and a changed `_test.go` file.
 // The share lists those packages in scope order and carries the watch skip of sc.
 // sc is the scope of a card, or of a gate key of the scope `own`.
-// The share is added only when tier1 is declared and not manual,
+// The share is added only when tier1 is declared in the hub's language and not manual,
 // the call neither lists tier1 nor a tier that covers it,
 // tier1's command takes targets, neither tier1 nor the call turns carrying off,
 // and tier1's command holds `{args}` when the call passes extra arguments.
@@ -97,7 +98,7 @@ func withEditedTiers(cfg gateslot.Config, request testRequest, root string, sc s
 	}
 	listed := runTiers(cfg, keptTiers(cfg, request))
 	tier, declared := cfg.Tiers[tierName(editedTier)]
-	eligible := declared && !slices.Contains(listed, editedTier) && !tier.Manual && !tier.NoCarry && !request.noCarry &&
+	eligible := declared && cfg.OfHubLanguage(tier) && !slices.Contains(listed, editedTier) && !tier.Manual && !tier.NoCarry && !request.noCarry &&
 		gateslot.HoldsTargets(tier.Command) && (len(request.args) == 0 || strings.Contains(tier.Command, "{args}"))
 	if !eligible {
 		return sc
@@ -158,7 +159,7 @@ func scopePackages(sc scope) map[string]scopePackage {
 // sc is the scope of a card, or of a gate key of the scope `own`.
 // sc must have its guard tests scanned.
 // plan lists the runs the call reached.
-// A test counts when neither plan nor the guard step runs it and its tier is declared.
+// A test counts when neither plan nor the guard step runs it and its tier is declared in the hub's language.
 // A manual tier does not count, since only a call that names it runs it.
 // Only a changed `_test.go` file in a package of sc counts.
 // Each line names the unrun tests of one tier in one package and the call that runs them through that tier.
@@ -175,7 +176,7 @@ func unrunEditedTestLines(cfg gateslot.Config, root string, sc scope, plan []tie
 			continue
 		}
 		for number, names := range testFunctionTiers(filepath.Join(root, filepath.FromSlash(changed))) {
-			if tier, declared := cfg.Tiers[tierName(number)]; !declared || tier.Manual {
+			if tier, declared := cfg.Tiers[tierName(number)]; !declared || tier.Manual || !cfg.OfHubLanguage(tier) {
 				continue
 			}
 			for _, name := range names {

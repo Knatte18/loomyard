@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"go/build"
 	"io"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,11 +111,12 @@ func (t announcedTree) Write(w io.Writer, delta treeDelta) error {
 // besideFarm returns the run, not yet started, of the tests the farm machine is expected to skip of run.
 // The run takes slots of its own, waits for them as long as it must, and changes nothing of e.
 // It does nothing for an upkeep call, whose farm skips stand, and when the farm's skips of run are not listed.
-// Nor does it for a run that needs the hub's build first.
+// Nor does it for a run that needs its tier's build first.
 func (e *execution) besideFarm(run tierRun, machine string) *besideRun {
 	ctx, cancel := context.WithCancel(e.ctx)
 	beside := &besideRun{cancel: cancel}
-	if upkeepOnFarm(e.request) || !listsFarmSkips(run, e.request.args) || buildsFirst(run) && !e.buildDone {
+	_, built := e.buildOutcome(run)
+	if upkeepOnFarm(e.request) || !listsFarmSkips(run, e.request.args) || buildsFirst(run) && !built {
 		return beside
 	}
 	request := e.request
@@ -122,7 +124,7 @@ func (e *execution) besideFarm(run tierRun, machine string) *besideRun {
 	request.siteNote = "(tests the farm skips)"
 	local := &execution{
 		ctx: ctx, out: &beside.out, env: e.env, request: request, cfg: e.cfg, location: e.location,
-		pool: e.pool, priority: e.priority, buildDone: e.buildDone, executor: e.executor, listUntracked: e.listUntracked,
+		pool: e.pool, priority: e.priority, builds: maps.Clone(e.builds), executor: e.executor, listUntracked: e.listUntracked,
 	}
 	recordDir := e.runLogDir
 	beside.body = func() (tierResult, bool) {

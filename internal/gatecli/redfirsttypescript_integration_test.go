@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,6 +46,8 @@ type typescriptTierRuns struct {
 	wantTargets []string
 	// tiers are the tiers run so far, in order.
 	tiers []int
+	// packagesUnder is the directory that holds the installed packages; empty for the worktree root.
+	packagesUnder string
 }
 
 // run records the tier the request asks for and returns the exit code every run has.
@@ -64,6 +67,9 @@ func (r *typescriptTierRuns) run(_ context.Context, out io.Writer, request testR
 		r.t.Errorf("tier run JUnit file %s lies inside the checkout %s; want it outside", request.junitFile, checkout)
 	}
 	for rel, want := range r.fixture.checkoutFiles() {
+		if rel == typescriptInstallMarker {
+			rel = path.Join(r.packagesUnder, rel)
+		}
 		if got, err := os.ReadFile(filepath.Join(checkout, filepath.FromSlash(rel))); err != nil || string(got) != want {
 			r.t.Errorf("checkout %s = %q, %v; want %q", rel, got, err, want)
 		}
@@ -101,6 +107,12 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 		// uninstalled leaves the worktree without installed packages, and build is the hub's build command.
 		uninstalled bool
 		build       string
+		// ownBuild is the command of the tier's own build; empty leaves it the hub's.
+		ownBuild string
+		// packagesUnder is the one directory that holds installed packages; empty leaves that to uninstalled.
+		// The key then holds a second tier, in the dir api, whose own build is secondBuild, empty for none.
+		packagesUnder string
+		secondBuild   string
 		// recording is the file every tier run writes; empty writes none.
 		recording string
 		tierExit  int
@@ -148,6 +160,19 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			wantExit: 1, wantContains: []string{"gate.build exited 3 in the worktree"},
 		},
 		{
+			name: "ATiersOwnBuildRunsInPlaceOfTheHubs", fixture: failing, uninstalled: true, build: makesPackages, ownBuild: "exit 4",
+			wantExit: 1, wantContains: []string{"gate.tiers.tier0.build exited 4 in the worktree"},
+		},
+		{
+			name: "ATiersOwnBuildRunsWhenOnlyAnotherTiersDirHoldsPackages", fixture: failing, uninstalled: true, ownBuild: "exit 4", packagesUnder: "api",
+			wantExit: 1, wantContains: []string{"gate.tiers.tier0.build exited 4 in the worktree"},
+		},
+		{
+			name: "ATierWithNoChangedTestFileRunsNoBuildOfItsOwn", fixture: failing, uninstalled: true, packagesUnder: "web", secondBuild: "exit 5",
+			recording: "vitest-failed.xml", tierExit: 1,
+			wantRuns: []int{0}, wantExit: 0, wantContains: []string{`"red_tests":["web/src/failing.test.ts"]`},
+		},
+		{
 			name: "ABuildThatMakesNoNodeModulesExitsOneNamingThem", fixture: failing, uninstalled: true, build: "true",
 			wantExit: 1, wantContains: []string{"made no npm package directory node_modules there", typescriptHubGuide},
 		},
@@ -180,6 +205,9 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			if tt.counter != "" {
 				tier.Counter = tt.counter
 			}
+			if tt.ownBuild != "" {
+				tier.Build = gateslot.BuildStep{Command: tt.ownBuild, Dir: ".", TimeoutMin: 1, Tier: tierName(0)}
+			}
 			cfg := gateslot.Config{Scoper: "typescript", Languages: langtable.Shipped(), Tiers: map[string]gateslot.Tier{tierName(0): tier}}
 			if tt.build != "" {
 				cfg.Build = gateslot.BuildStep{Command: tt.build, Dir: ".", TimeoutMin: 1}
@@ -188,15 +216,29 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			if wantTargets == nil {
 				wantTargets = []string{"src/" + tt.fixture.testFile}
 			}
-			if err := os.RemoveAll(filepath.Join(prime, "node_modules")); err != nil {
-				t.Fatal(err)
+			for _, installed := range []string{"node_modules", "web/node_modules", "api/node_modules"} {
+				if err := os.RemoveAll(filepath.Join(prime, filepath.FromSlash(installed))); err != nil {
+					t.Fatal(err)
+				}
 			}
 			plankit.WriteTree(t, prime, tt.fixture.headFiles(!tt.uninstalled))
+			tiers := []int{0}
+			if tt.packagesUnder != "" {
+				second := tier
+				second.Dir = "api"
+				second.Build = gateslot.BuildStep{}
+				if tt.secondBuild != "" {
+					second.Build = gateslot.BuildStep{Command: tt.secondBuild, Dir: ".", TimeoutMin: 1, Tier: tierName(1)}
+				}
+				cfg.Tiers[tierName(1)] = second
+				tiers = append(tiers, 1)
+				plankit.WriteTree(t, prime, map[string]string{path.Join(tt.packagesUnder, typescriptInstallMarker): typescriptInstalled})
+			}
 
-			runs := &typescriptTierRuns{t: t, fixture: tt.fixture, recording: tt.recording, exit: tt.tierExit, wantTargets: wantTargets}
+			runs := &typescriptTierRuns{t: t, fixture: tt.fixture, recording: tt.recording, exit: tt.tierExit, wantTargets: wantTargets, packagesUnder: tt.packagesUnder}
 			call := checkoutRedFirstCall{
 				request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
-				tiers: []int{0}, root: prime, location: h.Location, base: base, changed: tt.fixture.changed(),
+				tiers: tiers, root: prime, location: h.Location, base: base, changed: tt.fixture.changed(),
 				baseTree:   commitTree{fabric: fabric, rev: base},
 				exportBase: func(dest string) error { return fabric.ExportCodeTreeAt(base, dest) },
 				runTiers:   runs.run,
@@ -215,7 +257,7 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 				}
 			}
 			if tt.wantExit == 0 {
-				if got, err := os.ReadFile(filepath.Join(prime, filepath.FromSlash(typescriptInstallMarker))); err != nil || string(got) != typescriptInstalled {
+				if got, err := os.ReadFile(filepath.Join(prime, filepath.FromSlash(path.Join(tt.packagesUnder, typescriptInstallMarker)))); err != nil || string(got) != typescriptInstalled {
 					t.Errorf("the worktree's installed packages after the call = %q, %v; want %q kept", got, err, typescriptInstalled)
 				}
 			}

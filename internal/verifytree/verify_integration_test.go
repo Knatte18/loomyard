@@ -223,7 +223,7 @@ func TestVerify_Scenario(t *testing.T) {
 	}
 
 	if !t.Run("a command printing the build timeout line fails as timed out naming the build", func(t *testing.T) {
-		line := gateslot.BuildTimeoutLine(5 * time.Minute)
+		line := gateslot.BuildTimeoutLine(gateslot.BuildStep{}, 5*time.Minute)
 		res := mustVerify(t, p, "echo '"+strings.ReplaceAll(line, "'", `'\''`)+"'; exit 1")
 		if res.Status != StatusFailed || !res.TimedOut || res.ExitCode != 1 {
 			t.Fatalf("Verify = (%q, timedOut %v, %d); want (%q, true, 1)", res.Status, res.TimedOut, res.ExitCode, StatusFailed)

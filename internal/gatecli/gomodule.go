@@ -19,10 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testreach"
 )
 
-// moduleTiers are the tiers whose dir names the Go module, lowest first.
-var moduleTiers = []int{0, 1}
-
-// errNoGoModule is the cause of goModuleOf's error when the hub declares neither tier, or the tier's dir inside the worktree holds no go.mod.
+// errNoGoModule is the cause of goModuleOf's error when the hub declares no tier of its own language.
+// It is so too when the tier's dir inside the worktree holds no go.mod.
 var errNoGoModule = errors.New("no Go module is known")
 
 // sourceTree reads the files of one tree: the working tree, or the tree a commit stores.
@@ -136,27 +134,24 @@ func (m goModule) relativePackage(importPath string) string {
 }
 
 // goModuleOf returns the Go module of the worktree at root:
-// the dir of the lowest of tier0 and tier1 that cfg declares, whose go.mod names the import path.
+// the dir of the lowest tier of the hub's language that cfg declares, whose go.mod names the import path.
 func goModuleOf(cfg gateslot.Config, root string) (goModule, error) {
-	for _, number := range moduleTiers {
-		tier, err := cfg.Tier(number)
-		if err != nil {
-			continue
-		}
-		dir := resolveRunDir(root, tier.Dir)
-		rel, err := filepath.Rel(root, dir)
-		modulePath := impactset.ModulePath(dir)
-		inside := err == nil && filepath.IsLocal(rel)
-		if modulePath == "" || !inside {
-			refusal := dir + " holds no go.mod naming a module inside the worktree"
-			if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); inside && errors.Is(statErr, fs.ErrNotExist) {
-				return goModule{}, fmt.Errorf("%s, so %w", refusal, errNoGoModule)
-			}
-			return goModule{}, errors.New(refusal)
-		}
-		return goModule{dir: dir, rel: filepath.ToSlash(rel), path: modulePath}, nil
+	tier, found := lowestHubTier(cfg)
+	if !found {
+		return goModule{}, fmt.Errorf("the hub declares no tier of its own language, so %w", errNoGoModule)
 	}
-	return goModule{}, fmt.Errorf("the hub declares neither tier0 nor tier1, so %w", errNoGoModule)
+	dir := resolveRunDir(root, tier.Dir)
+	rel, err := filepath.Rel(root, dir)
+	modulePath := impactset.ModulePath(dir)
+	inside := err == nil && filepath.IsLocal(rel)
+	if modulePath == "" || !inside {
+		refusal := dir + " holds no go.mod naming a module inside the worktree"
+		if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); inside && errors.Is(statErr, fs.ErrNotExist) {
+			return goModule{}, fmt.Errorf("%s, so %w", refusal, errNoGoModule)
+		}
+		return goModule{}, errors.New(refusal)
+	}
+	return goModule{dir: dir, rel: filepath.ToSlash(rel), path: modulePath}, nil
 }
 
 // goModulesWithNested returns module followed by the modules nested in it that its go.mod builds with, by directory.

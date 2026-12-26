@@ -37,8 +37,9 @@ func (c checkoutRedFirstCall) runPython(ctx context.Context, out io.Writer) int 
 		testSide:      pythonimpact.Reader{}.TestSide,
 		packagesDir:   pythonimpact.VenvDirName,
 		packagesAbout: "virtual environment",
-		buildWayForward: fmt.Sprintf("make %s create the virtual environment in the worktree, as %s gives it",
-			keyName(buildKey), pythonHubGuide),
+		buildWayForward: func(key string) string {
+			return fmt.Sprintf("make %s create the virtual environment in the worktree, as %s gives it", key, pythonHubGuide)
+		},
 		fits: func(tier gateslot.Tier) bool {
 			return gateslot.HoldsTargets(tier.Command) && tier.ResultsFormat() == langtable.ResultsJUnit
 		},

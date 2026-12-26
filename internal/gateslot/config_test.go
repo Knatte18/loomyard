@@ -41,6 +41,9 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 		{Key: "build.command", Value: "go build ./..."},
 		{Key: "build.timeout_min", Value: "5"},
 		{Key: "build.env.CGO_ENABLED", Value: "0"},
+		{Key: "tiers.tier0.scoper", Value: "dotnet"},
+		{Key: "tiers.tier0.build.command", Value: "dotnet build"},
+		{Key: "tiers.tier0.build.timeout_min", Value: "7"},
 	}
 	if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
 		t.Fatalf("Set() = %v; want nil", err)
@@ -52,6 +55,9 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 	tier := cfg.Tiers["tier0"]
 	if tier.Command != "go test -json {targets} {args}" || tier.TimeoutMin != 30 || !maps.Equal(tier.Env, map[string]string{"LYM_TEST_TIER": "0"}) {
 		t.Errorf("LoadConfig() tier0 = %+v; want command kept, timeout_min 30 and env LYM_TEST_TIER=0", tier)
+	}
+	if want := (BuildStep{Tier: "tier0", Command: "dotnet build", TimeoutMin: 7}); tier.Scoper != "dotnet" || !cmp.Equal(tier.Build, want, cmpopts.EquateEmpty()) {
+		t.Errorf("LoadConfig() tier0 scoper = %q, build = %+v; want dotnet and %+v", tier.Scoper, tier.Build, want)
 	}
 	if cfg.Build.Command != "go build ./..." || cfg.Build.TimeoutMin != 5 || !maps.Equal(cfg.Build.Env, map[string]string{"CGO_ENABLED": "0"}) {
 		t.Errorf("LoadConfig() build = %+v; want command go build ./..., timeout_min 5 and env CGO_ENABLED=0", cfg.Build)
@@ -183,6 +189,63 @@ func TestConfig_LanguageRowReads(t *testing.T) {
 			}
 		})
 	}
+	for _, hub := range langtable.Shipped().Names() {
+		checkEveryRowBeside(t, hub)
+	}
+}
+
+// checkEveryRowBeside loads a hub whose scoper is the row named hub and whose further tiers are of every other row.
+// It checks the languages and builds the config derives, and that no tier covers one of another language.
+func checkEveryRowBeside(t *testing.T, hub string) {
+	t.Helper()
+	const tierLine = "  tier%d: {command: x, timeout_min: 5, counter: vstest%s}\n"
+	want := []string{hub}
+	tiers := fmt.Sprintf(tierLine, 0, "")
+	for _, other := range langtable.Shipped().Names() {
+		if other == hub {
+			continue
+		}
+		tiers += fmt.Sprintf(tierLine, len(want), fmt.Sprintf(", scoper: %s, build: {command: build %s, timeout_min: 1}", other, other))
+		want = append(want, other)
+	}
+	last := len(want)
+	tiers += fmt.Sprintf(tierLine, last, ", covers: [0], scoper: "+hub)
+	contents := baseKeys + "scoper: " + hub + "\nbuild: {command: build " + hub + ", timeout_min: 1}\ntiers:\n" + tiers
+
+	cfg, err := LoadConfig(configengine.Dirs{Board: seedGateConfig(t, contents)})
+	if err != nil {
+		t.Fatalf("LoadConfig(scoper %s) error = %v; want a hub of every language to load", hub, err)
+	}
+	if got := cfg.HubLanguages(); !slices.Equal(got, want) {
+		t.Errorf("Config{Scoper: %q}.HubLanguages() = %q; want %q", hub, got, want)
+	}
+	lines := cfg.TiersValue()
+	for number, language := range append(slices.Clone(want), hub) {
+		tier := cfg.Tiers[tierKey(number)]
+		if got := cfg.LanguageOf(tier).Name; got != language || cfg.OfHubLanguage(tier) != (language == hub) {
+			t.Errorf("tier%d is of language %q, the hub's own %t; want %q", number, got, cfg.OfHubLanguage(tier), language)
+		}
+		if got := cfg.LanguageBuilds(language); len(got) != 1 || got[0].Command != "build "+language {
+			t.Errorf("LanguageBuilds(%q) = %+v; want its one build", language, got)
+		}
+		row, _ := langtable.Shipped().Lookup(language)
+		spelling := row.Plan.GlyphAlphabet
+		if spelling == "" {
+			spelling = language
+		}
+		if line := fmt.Sprintf("- tier%d: (language: %s)\n", number, spelling); !strings.Contains(lines+"\n", line) {
+			t.Errorf("TiersValue() = %q; want the line %q", lines, line)
+		}
+	}
+	if got := cfg.BuildsOf(cfg.TierNumbers()); len(got) != len(want) {
+		t.Errorf("BuildsOf(every tier) = %+v; want one build per language, %d", got, len(want))
+	}
+	for number := 1; number < last; number++ {
+		covering := strings.Replace(contents, "covers: [0]", fmt.Sprintf("covers: [%d]", number), 1)
+		if _, err := LoadConfig(configengine.Dirs{Board: seedGateConfig(t, covering)}); err == nil || !strings.Contains(err.Error(), fmt.Sprintf(`"gate.tiers.tier%d.covers": %d`, last, number)) {
+			t.Errorf("LoadConfig(a %s tier covering a %s one) error = %v; want the covers key refused", hub, want[number], err)
+		}
+	}
 }
 
 func TestConfig_NarrowingTrusted(t *testing.T) {
@@ -281,6 +344,18 @@ func TestCheckDirs(t *testing.T) {
 			tiers:   "tiers:\n" + tier1,
 			build:   "build: {command: make, dir: gone, timeout_min: 1}\n",
 			wantErr: []string{`key "gate.build.dir"`, filepath.Join(root, "gone")},
+		},
+		{
+			name:    "AMissingDirOfATiersOwnBuildIsRefused",
+			tiers:   "tiers:\n  tier0: {command: run, build: {command: make, dir: gone, timeout_min: 1}, timeout_min: 1, counter: vstest}\n",
+			build:   "build: {}\n",
+			wantErr: []string{`key "gate.tiers.tier0.build.dir"`, filepath.Join(root, "gone")},
+		},
+		{
+			name:    "ABuildWithNoDirThatDisagreesWithOneNamingTheAnchorIsRefused",
+			tiers:   "tiers:\n  tier0: {command: run, dir: dotnet, build: {command: make, dir: dotnet, timeout_min: 2}, timeout_min: 1, counter: vstest}\n",
+			build:   "build: {command: make, timeout_min: 1}\n",
+			wantErr: []string{`key "gate.tiers.tier0.build"`, "gate.build.timeout_min", `"lym config gate" from the prime`},
 		},
 	}
 	for _, tt := range tests {
@@ -573,6 +648,15 @@ inert_paths: ["*.md", "docs/*"]
 		{"build without timeout_min", baseKeys + "build: {command: b}\n", Config{}, `config key "gate.build.timeout_min": missing; want at least 1` + fixIt},
 		{"build with timeout_min 0", baseKeys + "build: {command: b, timeout_min: 0}\n", Config{}, `config key "gate.build.timeout_min": 0; want at least 1` + fixIt},
 		{"shared_build with no build step", baseKeys + `tiers: {tier0: {command: x, shared_build: true, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.shared_build": true, but the hub declares no build step; want a build step or shared_build false` + fixIt},
+		{
+			"shared_build with a build of the tier's own", baseKeys + `tiers: {tier0: {command: x, shared_build: true, build: {command: b, timeout_min: 3}, timeout_min: 5, counter: vstest}}`,
+			hubWith(func(c *Config) {
+				c.Tiers["tier0"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, SharedBuild: true, Build: BuildStep{Tier: "tier0", Command: "b", TimeoutMin: 3}}
+			}), "",
+		},
+		{"a tier's own build without timeout_min", baseKeys + `tiers: {tier0: {command: x, build: {command: b}, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.build.timeout_min": missing; want at least 1` + fixIt},
+		{"one build command and dir with two timeouts", baseKeys + "build: {command: b, dir: a, timeout_min: 3}\n" + `tiers: {tier0: {command: x, build: {command: b, dir: a/, timeout_min: 4}, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.build": the command and dir of gate.build, but env or gate.build.timeout_min differs; want both alike, since a call runs one command once per dir` + fixIt},
+		{"unknown tier scoper", baseKeys + `tiers: {tier0: {command: x, scoper: ruby, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.scoper": "ruby"; want go, none, dotnet, python, typescript or rust, or no scoper for the hub's own` + fixIt},
 		{"refuse_raw entry with a double space", baseKeys + `refuse_raw: ["go  test"]`, Config{}, `config key "gate.refuse_raw": "go  test"; want one or more words of letters, digits, '.', '_' and '-' separated by single spaces` + fixIt},
 		{"covers a negative tier", baseKeys + `tiers: {tier1: {command: x, timeout_min: 5, counter: vstest, covers: [-1]}}`, Config{}, `config key "gate.tiers.tier1.covers": -1; want tier numbers lower than 1` + fixIt},
 		{"refuse_raw entry with a shell character", baseKeys + `refuse_raw: ["go;test"]`, Config{}, `config key "gate.refuse_raw": "go;test"; want one or more words of letters, digits, '.', '_' and '-' separated by single spaces` + fixIt},
@@ -1273,9 +1357,20 @@ func TestConfig_TierUse(t *testing.T) {
 		}
 		dotnet := twoTier
 		dotnet.Scoper, dotnet.Languages = "dotnet", langtable.Shipped()
-		wantDotnet := "- language: csharp, which a plan of the hub's dotnet row writes in its overview\n" + want
+		const dotnetLine = "- language: csharp, which a plan of the hub's dotnet row writes in its overview\n"
+		wantDotnet := dotnetLine + strings.ReplaceAll(want, " tests\n", " tests (language: csharp)\n")
 		if got := dotnet.TiersValue(); got != wantDotnet {
 			t.Errorf("TiersValue() under the dotnet scoper = %q; want %q", got, wantDotnet)
+		}
+		mixed := dotnet
+		mixed.Tiers = maps.Clone(dotnet.Tiers)
+		python := mixed.Tiers["tier1"]
+		python.Scoper = "python"
+		mixed.Tiers["tier1"] = python
+		wantMixed := dotnetLine + "- the hub's languages: csharp, python; each tier below tests the one its line names\n" +
+			"- tier0: unit tests (language: csharp)\n- tier1: integration tests (language: python)\n- gate card:"
+		if got := mixed.TiersValue(); !strings.HasPrefix(got, wantMixed) {
+			t.Errorf("TiersValue() of a hub of two languages = %q; want it to open %q", got, wantMixed)
 		}
 		template, err := TemplateConfig()
 		if err != nil {

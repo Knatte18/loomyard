@@ -261,7 +261,8 @@ func (t worktreeTree) Toolchain(ctx context.Context) (farmwire.Toolchain, error)
 	return toolchain, nil
 }
 
-// farmBuildStep is the hub's build as a farm run runs it before the tier's commands; the zero farmBuildStep runs none.
+// farmBuildStep is the build step of a run's tier as a farm run runs it before the tier's commands;
+// the zero farmBuildStep runs none.
 type farmBuildStep struct {
 	step gateslot.BuildStep
 	// key names the call's build on the farm, which keeps the tree a passing build left for the call's later runs.
@@ -336,7 +337,7 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 			return farmwire.RunRequest{}, nil, fmt.Sprintf("the dir %s of %s lies outside the worktree %s", dir, tierName(run.number), request.root)
 		}
 		testTargets := invocation.targets
-		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) && !request.tierTestsUnread {
+		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) && run.readsGoTests(request) {
 			testTargets = tierTestTargets(ctx, request.goBinary, dir, run, invocation.targets, commandEnv)
 			if len(testTargets) == 0 {
 				printLine(request.stderr, fmt.Sprintf("gate test: no package of %s in %s holds a %s test, so the command of %s does not run there", renderTargetList(invocation.targets, " ", "targets"), dir, tierName(run.number), tierName(run.number)))
@@ -649,7 +650,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	envLine, trimpathNote := "", ""
 	if len(run.invocations) > 0 {
 		envLine = envOverrideLine(tierName(run.number), renderTierEnv(run.tier), request.sessionEnv)
-		if request.goNotices {
+		if run.getsGoNotices(request) {
 			trimpathNote = trimpathLine(tierName(run.number), tierEnv)
 		}
 	}

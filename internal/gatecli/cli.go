@@ -146,7 +146,7 @@ Examples:
 	testCmd.Flags().StringVar(&gate, "gate", "", "key of "+keyName(gatesKey)+" whose tiers and scope the call runs; goes with none of --tier, --upto, --all and --base")
 	testCmd.Flags().Var(&tierFlagValue{numbers: &tiers}, "tier", "tier to run, by number or name, such as 3 or tier3; repeatable, default 0 without --upto or --gate")
 	testCmd.Flags().IntVar(&upto, "upto", 0, "run every declared tier numbered 0 through N but the manual ones")
-	testCmd.Flags().StringArrayVar(&cards, "card", nil, "plan card id whose packages, and the packages that depend on them, are the scope; under --gate card every tier runs the cards' packages alone, and the guard step only the guard tests of the tiers the key lists or they cover; under --gate batch a tier above tier0 that does not cover tier0 runs the cards' packages alone; repeatable")
+	testCmd.Flags().StringArrayVar(&cards, "card", nil, "plan card id whose packages, and the packages that depend on them, are the scope; under --gate card every tier runs the cards' packages alone, and the guard step only the guard tests of the tiers the key lists or they cover; under --gate batch a tier above the lowest tier of the hub's language that does not cover that tier runs the cards' packages alone; repeatable")
 	testCmd.Flags().BoolVar(&mainPackages, gateslot.MainPackagesFlag, false, "with --card under the go scoper, add every package main of tier0's module to the scope")
 	testCmd.Flags().StringVar(&base, "base", "", "revision whose diff to the working tree is the scope")
 	testCmd.Flags().BoolVar(&all, "all", false, "run every tier over its all_targets")

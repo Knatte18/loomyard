@@ -42,10 +42,12 @@ func (c checkoutRedFirstCall) runTypeScript(ctx context.Context, out io.Writer) 
 		return redFirstNoTest(out, c.base)
 	}
 	return c.run(ctx, out, files, checkoutLanguage{
-		testSide:        typescriptimpact.Reader{}.TestSide,
-		packagesDir:     typescriptimpact.NodeModulesDirName,
-		packagesAbout:   "npm package directory",
-		buildWayForward: fmt.Sprintf("make %s install the lock, as %s gives it", keyName(buildKey), typescriptHubGuide),
+		testSide:      typescriptimpact.Reader{}.TestSide,
+		packagesDir:   typescriptimpact.NodeModulesDirName,
+		packagesAbout: "npm package directory",
+		buildWayForward: func(key string) string {
+			return fmt.Sprintf("make %s install the lock, as %s gives it", key, typescriptHubGuide)
+		},
 		fits: func(tier gateslot.Tier) bool {
 			kind, known := tier.CounterKind()
 			return known && kind == langtable.CounterVitest && gateslot.HoldsTargets(tier.Command)

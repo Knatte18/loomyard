@@ -19,7 +19,8 @@ import (
 // nestedAllTargets is what a whole run of a tier makes in a nested module.
 const nestedAllTargets = "./..."
 
-// nestedModuleDirs maps each declared tier's dir to the worktree-relative directories of the modules nested in it.
+// nestedModuleDirs maps the dir of each declared tier of the hub's language to the modules nested in it.
+// They are named by worktree-relative directory.
 // A dir with none has no entry, and so does one whose go.mod cannot be read or parsed.
 // Under a scoper with Go's extras, nested holds those directories and unrun is empty.
 // Under a scoper with Go's extras, a dir whose go.mod cannot be read or parsed also gets a line on stderr.
@@ -40,7 +41,7 @@ func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) (neste
 	read := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Tiers)) {
 		dir := cfg.Tiers[name].Dir
-		if read[dir] {
+		if read[dir] || !cfg.OfHubLanguage(cfg.Tiers[name]) {
 			continue
 		}
 		read[dir] = true

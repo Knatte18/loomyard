@@ -485,7 +485,7 @@ github.com/Knatte18/loomyard/
 ├── internal/weavercli/          Weaver's cobra module, mounted on the root: `lym weaver reset`
 ├── internal/verifytree/         the one plan-verify function: clean-tree check, verified-tree record and running marker, used by landing, Weaver's gates and the row verify gates
 ├── internal/verifyrun/          in-process shell-command runner behind `internal/verifytree` and `internal/cardverify`
-├── internal/unusedimports/      the import remover kinds' code and the step that removes the unused imports of the files a branch changed, just before the formatting: checks the removal with one run of `gate.build`, commits it or puts it back; `gate.unused_imports.remove: true` turns it on
+├── internal/unusedimports/      the import remover kinds' code and the step that removes the unused imports of the files a branch changed, just before the formatting: checks the removal with one run of each distinct build step of those files' languages, commits it or puts it back; `gate.unused_imports.remove: true` turns it on
 └── internal/sourceformat/       the formatter kinds' code and the format step a run's code-writing rows run once their gates have passed: formats the files a branch changed, commits the rewrite and records the formatted trees a green pass carries to; `gate.format: false` turns off the step, the formatting of the files a card gate's cold fixer left, and the formatting of a rewritten block's source files by `lym rewrite check`
 ```
 
@@ -1778,7 +1778,8 @@ User-facing modules each get one `lym <module>` namespace:
   with the worktree's `.venv` linked in, judged from each tier run's JUnit file;
   a run in which every one passes, a diff with no test, and a run the check cannot judge
   each exit with their own code from `internal/gateslot`.
-  The check cannot judge a hub whose language row names the red-first kind none, C# tests no filter or tier can reach,
+  The check runs only the key's tiers of the hub's own language, and cannot judge a key with none.
+  Nor can it judge a hub whose language row names the red-first kind none, C# tests no filter or tier can reach,
   a C# test file whose project cannot be told, a C# run that discovered no test,
   a Python key with no tier that holds `{targets}` and sets results `junit`,
   or a Python run in which a changed test ran in no tier.
@@ -1791,6 +1792,8 @@ User-facing modules each get one `lym <module>` namespace:
   a tier's `memory_mb` runs its whole command under a kernel memory cap.
   Each `gate.scoper` value names a row of lym's language table in `internal/langtable`,
   which every choice that differs by the hub's language reads;
+  a tier of another language names its own row in `gate.tiers.<tier>.scoper`,
+  so one hub may hold tiers of any number of languages;
   `docs/languages.md` says what a row holds and how a language is added.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes
   to the test projects and classes that name a changed type,
@@ -1802,12 +1805,15 @@ User-facing modules each get one `lym <module>` namespace:
   a `--card` scope starting from the files the cards name (`internal/typescriptimpact` over `internal/importimpact`),
   and the `rust` scoper narrows them to the Cargo workspace crates the change touches and the crates depending on them,
   read from `cargo metadata` (`internal/rustimpact`).
-  A hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`,
+  A tier's build step is its own `gate.tiers.<tier>.build`, or else the hub's `gate.build`.
+  Each distinct step, told by its command and directory,
+  runs once per call inside the slots of the first tier with it that sets `shared_build`,
   with its own summary line and run record,
   and once per call on the farm, as the first command of the call's first such tier run sent there,
   whose built tree the farm keeps for the call's later runs.
   A build on this machine that crashes runs once more.
-  A repository that holds no code of the hub's language yet gives a tier nothing to run, so the tier passes and says so.
+  A repository that holds no code of the hub's language yet gives a tier of that language nothing to run,
+  so the tier passes and says so.
   `gate.inert_paths` makes a diff of files no test reads run no tier,
   and a tier with `carry: false` runs whole under every scope form but explicit targets, bar in a repository with no code,
   and never carries.

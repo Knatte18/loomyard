@@ -4,9 +4,14 @@
 date: 2026-12-25
 commit: 120dc8ecb
 by: several-languages-research, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  design A was chosen, and tasks 2 and 4 of the list were done (`tier-names-its-language`):
+  a tier may set `scoper` and `build`, the hub's languages are derived from its tiers,
+  `covers` joins only tiers of one language, each tier line writers read names the tier's language,
+  and each distinct build runs once, in the green record, the red-first checkout and the unused-imports check too;
+  a tier whose `scoper` is not the hub's runs whole until task 3 derives its scope;
+  the other tasks of the list are left to do.
 ```
 
 Let a tier name its own `scoper` and `build`, each defaulting to the hub's,

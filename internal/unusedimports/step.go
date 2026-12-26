@@ -42,24 +42,28 @@ type Step struct {
 	Languages langtable.Table
 	// Leave reports whether the step leaves a file, by worktree-relative slash path, as it is; nil leaves none.
 	Leave func(file string) bool
-	// Build builds the worktree as it stands, uncommitted edits included, and writes the build's output to out.
-	// Its error says why the build did not pass.
-	// Nil is a hub that declares no build step, for which the step removes nothing.
-	Build func(ctx context.Context, out io.Writer) error
+	// Builds returns the distinct build steps that together check a change to files of language, a row's name.
+	// It returns none when the hub declares no such step, and the step then removes nothing from those files.
+	Builds func(language string) []gateslot.BuildStep
+	// Build runs one of those steps over the worktree as it stands, uncommitted edits included.
+	// It writes the build's output to out, and its error says why the build did not pass.
+	Build func(ctx context.Context, step gateslot.BuildStep, out io.Writer) error
 }
 
 // languageFiles are the files of one language row the step works on.
 type languageFiles struct {
 	row   langtable.Row
 	files []string
+	// builds are the distinct build steps that check a removal from the files.
+	builds []gateslot.BuildStep
 }
 
 // Run removes the unused imports of the files that differ between base and HEAD, and commits what still builds.
 // It answers one note per thing it left undone, each of which it logs.
 // A dirty worktree is left alone with no note, since a commit would take in edits the step did not make.
 // A change of no file with an import remover runs no program and no build.
-// The build runs once, and only when an import was removed.
-// A removal that does not build, or whose commit fails, is put back.
+// Each distinct build of a language an import was removed from runs once, up to the first that does not pass.
+// A removal that does not build, or whose commit fails, is put back, in the files of every language.
 // So is any other tracked file the import removers or the build changed.
 func (s Step) Run(ctx context.Context, base string) (notes []string, err error) {
 	defer func() {
@@ -80,12 +84,9 @@ func (s Step) Run(ctx context.Context, base string) (notes []string, err error) 
 	if err != nil {
 		return nil, fmt.Errorf("unusedimports: list the files changed since %s: %w", base, err)
 	}
-	groups := s.languageGroups(changed)
+	groups, notes := s.checkableGroups(s.languageGroups(changed))
 	if len(groups) == 0 {
-		return nil, nil
-	}
-	if s.Build == nil {
-		return []string{fmt.Sprintf("no unused import was removed, since the hub declares no %s to check the removal with", gateslot.BuildKeyName())}, nil
+		return notes, nil
 	}
 
 	for _, group := range groups {
@@ -99,7 +100,7 @@ func (s Step) Run(ctx context.Context, base string) (notes []string, err error) 
 		return notes, errors.Join(ctx.Err(), s.putBack(repo, nil))
 	}
 	if len(removed) > 0 {
-		if buildErr := s.build(ctx); buildErr != nil {
+		if buildErr := s.build(ctx, buildsChecking(groups, removed)); buildErr != nil {
 			notes = append(notes, fmt.Sprintf("the unused imports of %s were put back, since the worktree was not built without them: %v", strings.Join(removed, ", "), buildErr))
 			return notes, errors.Join(ctx.Err(), s.putBack(repo, nil))
 		}
@@ -139,6 +140,30 @@ func (s Step) languageGroups(changed []string) []*languageFiles {
 	return groups
 }
 
+// checkableGroups returns the groups a build step can check, with those steps set, and a note per group none can.
+func (s Step) checkableGroups(groups []*languageFiles) (checkable []*languageFiles, notes []string) {
+	for _, group := range groups {
+		group.builds = s.Builds(group.row.Name)
+		if len(group.builds) == 0 {
+			notes = append(notes, fmt.Sprintf("%s: no unused import was removed, since the hub declares no %s to check the removal with", group.row.Name, gateslot.BuildKeyName()))
+			continue
+		}
+		checkable = append(checkable, group)
+	}
+	return checkable, notes
+}
+
+// buildsChecking returns the distinct build steps of the groups that hold one of the files removed.
+func buildsChecking(groups []*languageFiles, removed []string) []gateslot.BuildStep {
+	var builds []gateslot.BuildStep
+	for _, group := range groups {
+		if slices.ContainsFunc(group.files, func(file string) bool { return slices.Contains(removed, file) }) {
+			builds = append(builds, group.builds...)
+		}
+	}
+	return gateslot.DistinctBuilds(builds)
+}
+
 // remove makes the program runs that remove the unused imports of group's files.
 // It returns a note per skip and per run that failed; what a failed run removed stands, for the build to judge.
 func (s Step) remove(ctx context.Context, group *languageFiles) []string {
@@ -176,18 +201,21 @@ func (s Step) rewritten(groups []*languageFiles) ([]string, error) {
 	return files, nil
 }
 
-// build runs the hub's build over the removal and logs the end of a failed build's output.
-func (s Step) build(ctx context.Context) error {
-	var out bytes.Buffer
-	err := s.Build(ctx, &out)
-	if err != nil {
-		tail := out.Bytes()
-		if len(tail) > buildTailBytes {
-			tail = tail[len(tail)-buildTailBytes:]
+// build runs each of builds over the removal, up to the first that does not pass, whose error it returns.
+// It logs the end of that build's output.
+func (s Step) build(ctx context.Context, builds []gateslot.BuildStep) error {
+	for _, step := range builds {
+		var out bytes.Buffer
+		if err := s.Build(ctx, step, &out); err != nil {
+			tail := out.Bytes()
+			if len(tail) > buildTailBytes {
+				tail = tail[len(tail)-buildTailBytes:]
+			}
+			logger.Warn("unusedimports: the worktree did not build without the removed imports", "cause", err, "output", strings.TrimSpace(string(tail)))
+			return err
 		}
-		logger.Warn("unusedimports: the worktree did not build without the removed imports", "cause", err, "output", strings.TrimSpace(string(tail)))
 	}
-	return err
+	return nil
 }
 
 // putBack writes each tracked file outside keep that differs from HEAD back to its content there, and unstages it.

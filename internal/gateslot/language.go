@@ -1,8 +1,9 @@
-// language.go reads the hub's language row, which gate.scoper names.
+// language.go reads the language rows a gate config names: the hub's own and each tier's.
 
 package gateslot
 
 import (
+	"cmp"
 	"path"
 	"slices"
 	"strings"
@@ -15,6 +16,41 @@ import (
 func (c Config) Language() langtable.Row {
 	row, _ := c.Languages.Lookup(c.Scoper)
 	return row
+}
+
+// LanguageOf returns the row of the language table that tier's scoper names, or the hub's own row when it names none.
+func (c Config) LanguageOf(tier Tier) langtable.Row {
+	row, _ := c.Languages.Lookup(c.scoperOf(tier))
+	return row
+}
+
+// OfHubLanguage reports whether tier is of the language the config's own scoper names.
+// A tier that names no scoper always is.
+func (c Config) OfHubLanguage(tier Tier) bool {
+	return c.scoperOf(tier) == c.Scoper
+}
+
+// HubLanguages returns the names of the hub's language rows, each once.
+// The one the config's own scoper names comes first, then each other one a tier names, in tier order.
+func (c Config) HubLanguages() []string {
+	names := []string{c.Scoper}
+	for _, number := range c.TierNumbers() {
+		if name := c.scoperOf(c.Tiers[tierKey(number)]); !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// scoperOf returns the name of tier's language row: the one it names itself, or the hub's.
+func (c Config) scoperOf(tier Tier) string {
+	return cmp.Or(tier.Scoper, c.Scoper)
+}
+
+// planSpelling returns the language row named name as a plan's overview spells it: its glyph alphabet, or else its name.
+func (c Config) planSpelling(name string) string {
+	row, _ := c.Languages.Lookup(name)
+	return cmp.Or(row.Plan.GlyphAlphabet, name)
 }
 
 // RedFirstMode returns the red-first kind of the config's language row.

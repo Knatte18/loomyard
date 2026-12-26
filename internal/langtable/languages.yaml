@@ -1,4 +1,4 @@
-# languages.yaml is lym's language table: one row per language a hub names through gate.scoper.
+# languages.yaml is lym's language table: one row per language a hub names through gate.scoper or gate.tiers.<tier>.scoper.
 # docs/languages.md says what a row holds and how to add one.
 # A row's preset is the hub config a new hub of the language starts from, module by module,
 # each dotted key and value as `lym config <module> --set` takes it; `lym config preset <language>` writes it.

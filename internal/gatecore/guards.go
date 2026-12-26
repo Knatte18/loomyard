@@ -97,16 +97,18 @@ func SkippedInside(run []int, inside map[string][]GuardTest) map[string][]GuardT
 }
 
 // OwnPackageTiers returns the kept tiers of a call of the batch key that run the cards' packages alone, ascending.
-// They are the tiers above tier0 that do not cover tier0, which run no tier that runs whole:
+// dependentsTier is the number of the tier that runs the packages that depend on the cards.
+// The result holds neither that tier nor one that covers it.
+// It also holds no tier that runs whole:
 // a `carry: false` tier, every tier of a --no-carry call, and one whose command takes no targets.
 // A call of any other key returns none.
-func OwnPackageTiers(batchKey, noCarryCall bool, kept []TierFacts) []int {
+func OwnPackageTiers(batchKey, noCarryCall bool, dependentsTier int, kept []TierFacts) []int {
 	if !batchKey {
 		return nil
 	}
 	var numbers []int
 	for _, tier := range kept {
-		if tier.Number == 0 || slices.Contains(tier.Covers, 0) {
+		if tier.Number == dependentsTier || slices.Contains(tier.Covers, dependentsTier) {
 			continue
 		}
 		if !tier.NoCarry && !noCarryCall && tier.HoldsTargets {

@@ -1,13 +1,16 @@
 // scopekind_test.go covers the gate's kind registries and a language row the gate learns from a table it is handed.
+// It covers each shipped row as the hub's own beside a tier of every other one, in planning and in scope derivation.
 // It also covers the words the vitest and nextest counter kinds open an invocation's {args} with.
 
 package gatecli
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -31,6 +34,80 @@ func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 	for _, kind := range langtable.RedFirstKinds() {
 		if _, ok := redFirstKinds[kind]; !ok {
 			t.Errorf("redFirstKinds holds no entry for the red-first kind %s; want one per declared kind", kind)
+		}
+	}
+	for _, row := range langtable.Shipped().Names() {
+		checkOtherLanguagesBeside(t, row)
+	}
+}
+
+// hubBesideEveryRow returns a hub's config and the numbers of its tiers of other rows.
+// Its scoper is the row named hub, and it declares a tier0 of its own and one further tier of every other row.
+func hubBesideEveryRow(hub string) (gateslot.Config, []int) {
+	own := gateslot.Tier{Command: "run {targets} {args}", Dir: ".", AllTargets: "all", TimeoutMin: 1, Counter: "go-json", Slots: 1, SharedBuild: true}
+	cfg := gateslot.Config{
+		Scoper: hub, Languages: langtable.Shipped(), Build: gateslot.BuildStep{Command: "build " + hub},
+		Tiers: map[string]gateslot.Tier{"tier0": own},
+	}
+	var others []int
+	for _, name := range langtable.Shipped().Names() {
+		if name == hub {
+			continue
+		}
+		number := len(others) + 1
+		other := own
+		other.Scoper, other.Build = name, gateslot.BuildStep{Command: "build " + name, Tier: tierName(number)}
+		cfg.Tiers[tierName(number)] = other
+		others = append(others, number)
+	}
+	return cfg, others
+}
+
+// checkOtherLanguagesBeside plans calls of a hub whose scoper is the row named hub.
+// The hub declares one further tier of every other row.
+// It checks that a narrowed scope reaches the hub's own tier alone.
+// It checks that every other tier runs whole with its own build.
+func checkOtherLanguagesBeside(t *testing.T, hub string) {
+	t.Helper()
+	cfg, others := hubBesideEveryRow(hub)
+	var wantOthers []string
+	for _, number := range others {
+		wantOthers = append(wantOthers, fmt.Sprintf("tier%d computed dir=. all", number))
+	}
+
+	request := testRequest{tiers: others, stderr: io.Discard}
+	whole := scope{form: scopeComputed, whole: true}
+	if got, err := computeScope(t.Context(), cfg, nil, t.TempDir(), request, nil); err != nil || !reflect.DeepEqual(got, whole) {
+		t.Errorf("computeScope(a %s hub's tiers of every other row) = %+v, %v; want %+v", hub, got, err, whole)
+	}
+
+	request.tiers = append([]int{0}, others...)
+	narrowed := scope{form: scopeComputed, tiers: map[int]tierScope{0: {modules: []moduleTargets{{dir: ".", targets: []string{"one"}}}}}}
+	sc := withOtherLanguageTiers(t.Context(), scopeCall{cfg: cfg, request: request, form: scopeComputed}, narrowed)
+	for _, planned := range []struct {
+		noCode bool
+		want   string
+	}{{false, "tier0 computed dir=. one share"}, {true, "tier0 computed none"}} {
+		sc.noCode = planned.noCode
+		runs, err := planTierRuns(cfg, request, sc)
+		if err != nil {
+			t.Fatalf("planTierRuns(scoper %s) error = %v; want nil", hub, err)
+		}
+		exe := &execution{cfg: cfg, callID: "call", builds: map[gateslot.BuildID]buildOutcome{cfg.Build.ID(): {name: "build", failureLog: "/log", exit: 1}}}
+		var got []string
+		farmKeys := map[string]bool{}
+		for _, run := range runs {
+			got = append(got, describe(run))
+			farmKeys[exe.farmBuildKey(cfg.BuildOf(run.tier))] = true
+			if blocked := exe.buildPlan(run).Blocked; blocked != (run.number == 0) {
+				t.Errorf("a failed build of a %s hub blocks %s: %t; want it to block the tiers of that build alone", hub, tierName(run.number), blocked)
+			}
+		}
+		if want := append([]string{planned.want}, wantOthers...); !slices.Equal(got, want) {
+			t.Errorf("planTierRuns(scoper %s, no code of it %t) = %q; want %q", hub, planned.noCode, got, want)
+		}
+		if len(farmKeys) != len(runs) {
+			t.Errorf("the farm keeps the builds of a %s hub under %d keys; want one per build, %d", hub, len(farmKeys), len(runs))
 		}
 	}
 }

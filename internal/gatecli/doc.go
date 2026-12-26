@@ -208,6 +208,14 @@
 // # Scoper
 //
 // `gate.scoper` decides what the computed, `--base` and `--card` forms mean.
+// It decides so for the tiers of its own language alone.
+// A tier whose `gate.tiers.<tier>.scoper` names another row runs whole under each of them.
+// It also runs whole under every narrowing of a key of scope `all`.
+// A computed or `--base` diff that changes inert files alone still runs none of it, and its `watch_paths` still hold.
+// It gets nothing of the hub's language: no nested module, no guard, held or watched test and no line about Go.
+// Guard tests under the number of such a tier are named on stderr as left unrun.
+// The go.mod and the guard tests of a call are read in tier0's directory.
+// When tier0 is of another language, the lowest tier of the hub's own stands in for it there.
 // The computed form takes its base per listed tier.
 // The base is the newest ancestor of HEAD the green record holds whole-green for the tier.
 // Whole-green there means under the tier's current fingerprint, in its own module and in every nested module it covers.
@@ -249,8 +257,8 @@
 // Under `--gate card` every listed tier runs the cards' packages alone,
 // and the guard step takes only the guard tests of the tiers the listed runs are or cover.
 // It says so on stderr, since a `--gate batch` call over the cards runs the dependent packages and every guard test.
-// Under `--gate batch` only tier0, and a listed tier that covers it, run that scope.
-// Each other listed tier runs the cards' packages alone, with the main packages when asked,
+// Under `--gate batch` the lowest declared tier of the hub's language runs that scope, and so does a tier covering it.
+// Each listed tier above it that does not cover it runs the cards' packages alone, with the main packages when asked,
 // and the call names it on stderr.
 // A tier that runs whole is neither narrowed nor named there.
 // The gates that run the whole tree run the slower tests of the dependent packages once per plan.
@@ -368,7 +376,8 @@
 // so a repository whose only code stands there passes such a tier.
 // Bound: a file under a directory named like one of the row's fixture or tool directories is no code file.
 // Code only there, such as `src/coverage` under `typescript` or `crates/target` under `rust`, passes such a tier.
-// Bound: a tier whose command runs another language's tests than the hub's row passes too, if it takes targets.
+// A tier whose `gate.tiers.<tier>.scoper` names another row still runs.
+// Bound: a tier that names no row of its own but runs another language's tests passes too, if it takes targets.
 // Bound: only a `go` card scope names packages here.
 // Under another scoper a `--card` call can pass when the source its card names was not written.
 // Bound: with no parent branch, a removal that is already committed is not seen.
@@ -397,19 +406,22 @@
 //
 // # Build step
 //
-// A hub's `gate.build` declares a shell command, run once per call here, that `shared_build: true` tiers depend on.
-// The first such tier in plan order whose run takes slots runs it inside its slots, before its own command.
+// A build step declares a shell command that `shared_build: true` tiers depend on.
+// A tier's step is its own `gate.tiers.<tier>.build`, or else the hub's `gate.build`.
+// Steps with one command and one directory are one build, which runs once per call here, whichever tiers declare it.
+// The first such tier in plan order whose run takes slots runs its build inside its slots, before its own command.
 // A call whose opted-in tiers are all carried or empty runs no build; a `carry: false` tier runs it before its command.
 // A `shared_build` tier with no invocation, bar in a repository with no code, takes its slots only to run the build,
 // so a compile break still fails the gate.
 // The command runs in the build's `dir` with the call's environment plus the build's `env`.
 // The words after `--` never reach it.
-// The build's own `gate.build.timeout_min` counts from the hold.
+// The build's own `timeout_min` counts from the hold.
 // A timeout kills the tree, exits 1 and prints `gateslot.BuildTimeoutLine`.
 // The build writes a run record with `build` true and scope form `build`, and prints `gateslot.BuildSummaryLine`.
-// A failed build is a failed run counted before its tier, and every tier that opted in from there on runs no command:
+// A failed build is a failed run counted before its tier, and every tier that opts into it from there on runs no command:
 // its record has outcome failed, the build's exit code and `blocked_by` the build's log.
-// Tiers that do not opt in still run.
+// Tiers that do not opt in, and tiers with another build, still run.
+// Messages name the hub's build `build`, and one a tier declares `build of tier<N>`.
 // A build whose shell could not start ran no build, so the next opted-in tier runs it before its command.
 // That holds after a budget re-run on this machine that such a refusal left unmeasured.
 // `lym gate report` totals build records apart, in `build_runs` and `build_seconds`.
@@ -417,11 +429,12 @@
 //
 // A `shared_build` tier run sent to the farm runs the build there as its first command.
 // The run names the call's id as the build's key, and the farm keeps the tree as a passing build left it under that key.
-// A later farm run of the call, a budget re-run included, starts from that tree and skips the build,
-// so the farm builds once per call, and that run's log says it reused the build.
+// A build other than the hub's `gate.build` adds a digest of its command and directory to the key.
+// A later farm run of the call with that build, a budget re-run included, starts from that tree and skips the build,
+// so the farm runs each build once per call, and that run's log says it reused the build.
 // A kept build is a cache item of the farm, so once a trim drops it the call's next farm run builds again.
 // The build runs in the build's `dir` in the farm's tree, with the build's `env` over the run's environment,
-// and the build's `gate.build.timeout_min` adds to the tier's bound.
+// and the build's `timeout_min` adds to the tier's bound.
 // The build also gets the call's own value of each variable the tier's `env` sets and of `GOFLAGS`,
 // so it builds as a local build does, and the build's own `env` wins over them.
 // A variable the call's environment lacks keeps the tier's value, since a sent entry cannot unset it.
@@ -436,7 +449,7 @@
 // Bound: the farm record of the run that built counts the build in its `wall`, while a local record does not,
 // so the machine choice weighs that farm run with its build against a local run without it.
 // A run of the build alone, whose scope selected no test class, stays on this machine.
-// A tier rerun on this machine after its farm attempt runs the call's build first, unless the call already ran it.
+// A tier rerun on this machine after its farm attempt runs its build first, unless the call already ran it.
 //
 // # Farm machines
 //
@@ -499,9 +512,9 @@
 // A `card` or `batch` call waits next, and every other call last.
 // A parent lock store that cannot be read is logged and reads as no lock held.
 // Bound: no timeout caps a tier's hold of its slots as a whole.
-// The hold spans the call's build step when the tier opts into it.
+// The hold spans the tier's build step when the tier opts into it and is the first of the call to run it.
 // When that build crashed, the hold also spans its one rerun after the rerun delay.
-// Each build run is under its own `gate.build.timeout_min`.
+// Each build run is under the build's own `timeout_min`.
 // It goes on through the tier's attempt, its one rerun after the rerun delay and its budget re-run.
 // Each of the three runs under its own `gate.tiers.<tier>.timeout_min`.
 // The build step takes no slots of its own.
@@ -542,14 +555,14 @@
 // and it keeps the entries of the 50 trees written last.
 // A tier's fingerprint hashes its declaration without `gate.tiers.<tier>.parallel` and `gate.tiers.<tier>.slots`.
 // It leaves out `gate.tiers.<tier>.timeout_min` and `gate.tiers.<tier>.test_timeout_min` too.
-// It adds the hub's `gate.build` declaration for a `shared_build` tier.
+// It adds the declaration of the tier's build step for a `shared_build` tier, wherever the step is declared.
 // It adds the hub's `gate.inert_paths` when non-empty.
 // A changed command, env, targets, counter, filter, build or inert list therefore never carries.
 //
 // A pass also carries to a tree that the format step made from the pass's tree.
 // A formatted-trees record in the same gate directory names such trees, over any number of steps.
 // A formatter keeps behaviour, so no tier runs again over the formatting.
-// A removal of unused imports keeps it too once the hub's build has passed without them.
+// A removal of unused imports keeps it too once each build of those files' languages has passed without them.
 // The record names the tree of such a removal as well.
 // A carried entry keeps the `ran_on_tree` of the entry it copies,
 // so a call of Finalize's gate key takes a pass that ran on the earlier tree.
@@ -558,7 +571,7 @@
 // A worktree dirty at the call's start neither reads nor writes the record.
 // On a clean worktree each listed tier subtracts what the record holds green for the current tree:
 // a whole entry covers every target, and under the `go` scoper a package entry covers its packages.
-// Under every other scoper only a whole entry carries.
+// Under every other scoper, and for a tier of another language than the hub's, only a whole entry carries.
 // An entry with empty args covers a request with empty args, the guard step's own `-run` filter and the watch skip;
 // any other args need an exact match, so `-- -count=1` reruns.
 // An entry records the held tests apart from its args.
@@ -602,7 +615,7 @@
 // The tree is the shell's process group and every process that carries the shell's marker in its environment.
 // The bound counts only the time the host was awake.
 // A tier the host suspended or hibernated through therefore keeps the time left on it.
-// The build's `gate.build.timeout_min` counts the same way.
+// A build's `timeout_min` counts the same way.
 // The work before the first tier is bounded by a ceiling;
 // a step that outlives it fails naming the step, and the way forward is to run the same command again.
 //

@@ -1,4 +1,4 @@
-// worktreebuild.go runs the hub's build step once in a worktree, outside every tier run, and reports how it ended.
+// worktreebuild.go runs one build step of a hub once in a worktree, outside every tier run, and reports how it ended.
 
 package gatecli
 
@@ -20,21 +20,23 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// worktreeBuild is one run of the hub's build step in a worktree, outside every tier run.
+// worktreeBuild is one run of a hub's build step in a worktree, outside every tier run.
 type worktreeBuild struct {
 	// location is the worktree's place in its hub, whose gate slots the build holds.
 	location *lymcwd.Location
 	// root is the worktree root the build's dir resolves against.
 	root string
-	// cfg is the gate config whose build step runs; the step is declared.
+	// cfg is the gate config whose limits bound the gate slots.
 	cfg gateslot.Config
+	// step is the declared build step to run.
+	step gateslot.BuildStep
 	// hubEnv holds the hub's environment variables, which the build gets.
 	hubEnv envconfig.Config
 	// site labels the build in the log, in its gate slot and in its wait record.
 	site string
 	// gate is the gate key whose priority the slot is taken with, empty for none.
 	gate string
-	// timeoutUnit is the length of one gate.build.timeout_min minute.
+	// timeoutUnit is the length of one minute of the step's timeout_min.
 	timeoutUnit time.Duration
 	// pipeWaitDelay and niceness are those of a tier's shell.
 	pipeWaitDelay time.Duration
@@ -62,7 +64,7 @@ type worktreeBuildEnd struct {
 // The build is bounded by its own timeout_min counted from the slot hold.
 // It writes no run record.
 func (b worktreeBuild) run(ctx context.Context, out io.Writer) worktreeBuildEnd {
-	step := b.cfg.Build
+	step := b.step
 	end := worktreeBuildEnd{dir: resolveRunDir(b.root, step.Dir), timeout: time.Duration(step.TimeoutMin) * b.timeoutUnit}
 	lease, tier0Parallel, err := b.holdSlot(ctx)
 	if err != nil {
@@ -120,22 +122,26 @@ func (b worktreeBuild) holdSlot(ctx context.Context) (*gateslot.Lease, int, erro
 	return lease, limits.Tier0Parallel, err
 }
 
-// BuildWorktree runs the build step of cfg once in location's worktree, on this machine and with no test run.
+// BuildWorktree runs step once in location's worktree, on this machine and with no test run.
 // A nil error means the build passed: the worktree, uncommitted edits included, still builds.
-// cfg is the gate config of location's hub as loaded, and must declare a build step.
+// cfg is the gate config of location's hub, and step a build step it declares.
+// A step that sets no dir runs in the worktree's anchor.
 // site labels the build in the log and in the gate slot it holds.
 // The build's output goes to out.
-func BuildWorktree(ctx context.Context, location *lymcwd.Location, cfg gateslot.Config, site string, out io.Writer) error {
+func BuildWorktree(ctx context.Context, location *lymcwd.Location, cfg gateslot.Config, step gateslot.BuildStep, site string, out io.Writer) error {
+	if step.Dir == "" {
+		step.Dir = location.AnchorRel
+	}
 	root := location.WorktreePath()
 	hubEnv, err := envconfig.LoadConfig(configDirs(location, true))
 	if err != nil {
 		return fmt.Errorf("read the env config: %w", err)
 	}
 	end := worktreeBuild{
-		location: location, root: root, cfg: cfg.WithDefaultDir(location.AnchorRel), hubEnv: hubEnv,
+		location: location, root: root, cfg: cfg, step: step, hubEnv: hubEnv,
 		site: site, timeoutUnit: time.Minute, pipeWaitDelay: defaultPipeWaitDelay,
 	}.run(ctx, out)
-	buildKeyName := keyName(buildKey)
+	buildKeyName := step.KeyName()
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("%s was cancelled: %w", buildKeyName, ctx.Err())

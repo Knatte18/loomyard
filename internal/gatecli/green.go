@@ -392,7 +392,7 @@ type greenRun struct {
 	scoperGo bool
 	goBinary string
 	// cfg is the call's gate config.
-	// Its build step and gate.inert_paths join a tier's fingerprint, and its gate.inert_paths decide an inert carry.
+	// A tier's build step and gate.inert_paths join its fingerprint, and gate.inert_paths decide an inert carry.
 	cfg gateslot.Config
 	// noReuse is set for a call whose gate key sets `gate.gates.<key>.reuse` to false:
 	// it carries nothing, yet still records its passes.
@@ -413,7 +413,7 @@ func (g *greenRun) allTargetsOf(tier gateslot.Tier, key string) ([]string, bool)
 	switch {
 	case key == moduleKey(g.root, tier.Dir):
 		return strings.Fields(tier.AllTargets), true
-	case slices.Contains(g.nested[tier.Dir], key):
+	case slices.Contains(g.nestedOf(tier), key):
 		return []string{nestedAllTargets}, true
 	}
 	return nil, false
@@ -449,7 +449,7 @@ func (g *greenRun) wholeBase(tier gateslot.Tier, heldTests []string, isAncestor 
 	fingerprint := g.fingerprint(tier)
 	var nested []string
 	if gateslot.HoldsTargets(tier.Command) {
-		nested = g.nested[tier.Dir]
+		nested = g.nestedOf(tier)
 	}
 	wholeAt := func(commit, key string) bool {
 		return slices.ContainsFunc(g.record.Entries, func(held greenEntry) bool {
@@ -464,7 +464,22 @@ func (g *greenRun) wholeBase(tier gateslot.Tier, heldTests []string, isAncestor 
 
 // fingerprint returns the fingerprint a pass of tier is recorded and looked up under.
 func (g *greenRun) fingerprint(tier gateslot.Tier) string {
-	return tierFingerprint(tier, g.cfg.Build, g.cfg.InertPaths)
+	return tierFingerprint(tier, g.cfg.BuildOf(tier), g.cfg.InertPaths)
+}
+
+// carriesPackages reports whether a package entry of tier carries its packages:
+// the hub's scoper takes Go's extras and the tier is of the hub's language.
+func (g *greenRun) carriesPackages(tier gateslot.Tier) bool {
+	return g.scoperGo && g.cfg.OfHubLanguage(tier)
+}
+
+// nestedOf returns the worktree-relative directories of the modules nested in tier's module that it covers.
+// A tier of another language than the hub's covers none.
+func (g *greenRun) nestedOf(tier gateslot.Tier) []string {
+	if !g.cfg.OfHubLanguage(tier) {
+		return nil
+	}
+	return g.nested[tier.Dir]
 }
 
 // reuses reports whether run may be carried on an earlier pass.
@@ -611,7 +626,7 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 				continue
 			}
 		}
-		if len(packages) == 0 || !g.scoperGo || !hasTargets || len(inv.targets) == 0 {
+		if len(packages) == 0 || !g.carriesPackages(run.tier) || !hasTargets || len(inv.targets) == 0 {
 			plan.invocations = append(plan.invocations, inv)
 			continue
 		}
@@ -746,7 +761,7 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 		pass := gatecore.EntryForPass(gatecore.EntryFacts{
 			NoCarry: run.tier.NoCarry, Partial: inv.partial, GuardStep: run.guardStep, HoldsTargets: gateslot.HoldsTargets(run.tier.Command),
 			CarriedPackages: len(plan.carried[key]), RanAllTargets: g.ranAllTargets(run.tier, ran, key),
-			InTierModule: covered, ScoperGo: g.scoperGo,
+			InTierModule: covered, ScoperGo: g.carriesPackages(run.tier),
 		})
 		switch pass.Kind {
 		case gatecore.EntrySkipped:

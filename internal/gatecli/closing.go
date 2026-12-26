@@ -7,6 +7,7 @@ package gatecli
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -24,14 +25,15 @@ func refuseScope(out io.Writer, err error) int {
 // It holds the labels the closing line names, the exit code of the first failure and whether any failure judged the code.
 // It also counts the tests the call's farm attempts skipped.
 type callFailures struct {
-	// labels are the failed runs' labels, the build's before the first tier it blocked.
+	// labels are the failed runs' labels, each failed build's before the first tier it blocked.
 	labels []string
 	// code is the exit code of the first failed run,
 	// and firstFailed names that run;
 	// both are zero while nothing failed.
 	code        int
 	firstFailed string
-	buildNamed  bool
+	// buildsNamed are the names of the failed builds that labels holds.
+	buildsNamed []string
 	unjudged    unjudgedRuns
 	farmSkips   farmSkipTally
 }
@@ -42,21 +44,21 @@ type farmSkipTally struct {
 	skipped, unrun int
 }
 
-// addRun records the run of the plan that ended as end, when it failed or the build blocked it.
+// addRun records the run of the plan that ended as end, when it failed or its build blocked it.
 // It counts the run's farm skips whatever its outcome.
 func (c *callFailures) addRun(run tierRun, end runEnd) {
 	c.farmSkips.skipped += end.farmSkips.skipped
 	c.farmSkips.unrun += end.farmSkips.unrun
-	if end.blocked {
+	if end.blockedBy != "" {
 		c.unjudged.judged = true
-		if !c.buildNamed {
-			c.buildNamed = true
-			c.labels = append(c.labels, fmt.Sprintf("build (exit %d)", end.code))
+		if !slices.Contains(c.buildsNamed, end.blockedBy) {
+			c.buildsNamed = append(c.buildsNamed, end.blockedBy)
+			c.labels = append(c.labels, fmt.Sprintf("%s (exit %d)", end.blockedBy, end.code))
 			if c.code == 0 {
-				c.code, c.firstFailed = end.code, "build"
+				c.code, c.firstFailed = end.code, end.blockedBy
 			}
 		}
-		c.labels = append(c.labels, runLabel(run)+" (blocked by the build)")
+		c.labels = append(c.labels, runLabel(run)+" (blocked by the "+end.blockedBy+")")
 	} else if end.ran && end.code != 0 {
 		c.labels = append(c.labels, failedRunLabel(run, end))
 		c.unjudged.add(runLabel(run), end)
@@ -189,7 +191,7 @@ func (t farmSkipTally) line() string {
 // Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
 // Nor does one whose prebuilt lym binary vanished while its tests used it, or one the farm gave no verdict.
 func stopsCall(end runEnd) bool {
-	return end.blocked || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop && !end.prebuiltLost && !end.farmFault)
+	return end.blockedBy != "" || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop && !end.prebuiltLost && !end.farmFault)
 }
 
 // stopOnFailLine returns the stderr line for a --stop-on-fail stop, naming the failed run and every skipped run.
@@ -244,9 +246,9 @@ type runEnd struct {
 	halt bool
 	// ran is whether the run's command reached an outcome, not a refusal or a slot wait that ended the call.
 	ran bool
-	// blocked is set when a build step the tier opts into failed, so no command ran;
+	// blockedBy names the build step the tier opts into when it failed, so no command ran; empty otherwise.
 	// code is then the build's exit code.
-	blocked bool
+	blockedBy string
 	// shortage is the resource-shortage marker when the run and its rerun both failed on one; empty otherwise.
 	shortage string
 	// crash is the signal name of a test runner that crashed in the run and its rerun with no failing test; empty otherwise.

@@ -218,7 +218,8 @@
 // Every row of the shipped table takes part.
 // The step commits the rewrite.
 // While `gate.unused_imports.remove` is true, `internal/unusedimports` first removes those files' unused imports.
-// It commits the removal once the hub's build step passes without them, and else puts the files back and notes it.
+// It commits the removal once the build steps of those files' languages pass without them.
+// Else it puts the files back and notes it.
 //
 // `lint-comments` and `lint-limits` run from the anchored directory, any directory below it, or the records sibling.
 // From each they act on the same worktree's code checkout.

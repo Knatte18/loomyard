@@ -4,8 +4,16 @@
 
 A choice that differs by a hub's language reads the hub's row, or every row,
 of the table `internal/langtable` parses from its one embedded file.
-A hub names its row through `gate.scoper`; no hub overrides a row or adds one.
+A hub names its own row through `gate.scoper`,
+and a tier of another language names that language's row through `gate.tiers.<tier>.scoper`.
+No hub overrides a row or adds one.
 
+- The hub's languages are derived, by `Config.HubLanguages` in `internal/gateslot`, and no key lists them:
+  the row of `gate.scoper` first, then each other row a tier names.
+- A choice about one tier reads that tier's row, through `Config.LanguageOf`, and any other choice the hub's own.
+- Code that chooses between a hub's languages names none of them, so a new row works beside every other.
+  `TestConfig_LanguageRowReads` in `internal/gateslot` and `TestKindRegistries_CoverEveryDeclaredKind` in `internal/gatecli`
+  go over every row of the shipped table, each as a hub's own row beside all the others.
 - A consumer that loads the hub's gate config reads the row through the config that load returns.
   No decision site reads a package-level table, so a test hands a consumer a table it parsed itself.
 - A plan names its row in its front matter `language`, by the row's name or its glyph alphabet's name.

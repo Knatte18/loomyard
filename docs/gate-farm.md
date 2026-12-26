@@ -1170,8 +1170,9 @@ A call whose farm runs skipped tests closes with a line of its own counting them
 and how many of them did not run on the hub's machine either, which the call's verdict does not cover.
 
 A `shared_build` tier's run goes to the farm.
-The call's first such run there runs the hub's build first, and the farm keeps the tree a passing build left,
-so the call's later runs there skip the build,
+The first such run there with each build step runs that step first,
+and the farm keeps the tree a passing build left,
+so the call's later runs there with the same step skip it,
 while a run of the build alone, whose scope selected no test class, stays on the hub's machine.
 
 The farm's server updates itself only to a release signed by the key the farm machine trusts

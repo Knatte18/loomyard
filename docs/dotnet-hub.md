@@ -97,8 +97,8 @@ or set `TESTINGPLATFORM_EXITCODE_IGNORE: "8"` in the tier's `env`.
 
 ## The build step
 
-`gate.build` is the one build a call runs for every tier with `shared_build`.
-It runs inside the slots of the first such tier whose run takes slots:
+`gate.build` is the build step of every tier with `shared_build` that declares no `gate.tiers.<tier>.build` of its own.
+A call runs each distinct step once, inside the slots of the first such tier of that step whose run takes slots:
 
 ```yaml
 build:
@@ -122,13 +122,13 @@ A scope whose changes no test class names still runs the build inside the first 
 It runs no test command in that tier, so a compile break fails the gate.
 A tier that does not opt in runs whole.
 A call whose opted-in tiers are all carried, or whose scope is empty, runs no build.
-A failed or timed-out build fails every opted-in tier of the call without running its command.
+A failed or timed-out build fails every opted-in tier of the call with that step, without running its command.
 Each failure names the build's log.
 The call exits with the build's code, or 1 for a timeout.
 
 A `shared_build` tier run sent to the farm runs the build there, as the first command of that run.
 The farm keeps the tree as a passing build left it,
-and the call's later runs sent there start from that tree and skip the build.
+and the call's later runs with the same step sent there start from that tree and skip the build.
 Each farm machine keeps its own builds, so a call whose tiers go to two farm machines builds once on each.
 A later run starts from a build made with the tier `env` of the run that built,
 for each variable that env sets and neither the call nor the build's `env` sets.
@@ -178,12 +178,15 @@ under `--severity info` the command exits 0 and removes nothing,
 unless the repository's `.editorconfig` raises `IDE0005`.
 
 Removing an import can break code in ways formatting cannot,
-so the hub's `gate.build` runs once after a removal, with no test:
+so each distinct build step of the .NET tiers, `gate.build` by default, runs once after a removal, with no test:
 
 - When it passes, the removal is committed and the gate's pass carries over to it.
 - When it fails, the files are put back and the run's parent gets a note.
   No agent is needed.
 - A hub with no `gate.build` removes nothing, and the run's parent gets a note.
+
+A tier of the `dotnet` row with a build step of its own, `gate.tiers.<tier>.build`, has that step run once too,
+and the removal stands only when every one passes.
 
 The build cannot check code outside its own configuration.
 An import that only another build property or an unset conditional symbol needs looks unused,
@@ -368,7 +371,7 @@ and steers it to `lym gate test`.
 lym sets `MSBUILDDISABLENODEREUSE=1` and `DOTNET_CLI_USE_MSBUILD_SERVER=0` in every gate run and agent pane it starts.
 No MSBuild worker node or MSBuild server then outlives the build that started it.
 Otherwise idle reuse nodes from parallel agents' builds pile up until the user's task limit refuses every fork.
-What calls still save is the one build per call and the `--no-build` test runs, not warmth across calls.
+What calls still save is running each build step once per call and the `--no-build` test runs, not warmth across calls.
 The shared compiler server is left at the SDK's default.
 Every gate run also gets `DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=true`,
 since the SDK's background workload update check is the likely cause of an `Internal CLR error` that aborts `dotnet`.

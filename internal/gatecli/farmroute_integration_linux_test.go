@@ -811,8 +811,8 @@ func (r *farmRig) runFallbackCase(t *testing.T, tt fallbackCase) {
 		}
 		_, markerErr := os.Stat(filepath.Join(r.prime, "build-marker"))
 		if tt.wantBuildBlock {
-			if records[2].BlockedBy == "" || records[2].BlockedBy != exe.buildFailure {
-				t.Errorf("record 2 = %+v; want it blocked by the build's log %q", records[2], exe.buildFailure)
+			if failure := exe.builds[exe.cfg.Build.ID()].failureLog; records[2].BlockedBy == "" || records[2].BlockedBy != failure {
+				t.Errorf("record 2 = %+v; want it blocked by the build's log %q", records[2], failure)
 			}
 		} else if markerErr != nil || records[2].BlockedBy != "" || !records[2].Rerun {
 			t.Errorf("marker error %v, record 2 = %+v; want the build to have run in %s before the rerun", markerErr, records[2], r.prime)

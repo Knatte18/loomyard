@@ -165,7 +165,7 @@
 // It runs once the gates of a row that writes code have passed and no agent of the row edits again.
 // `gate.unused_imports.remove` is false in the template.
 // True removes the unused imports of those files just before the formatting,
-// and the removal is committed once `gate.build` passes without them.
+// and the removal is committed once each build step Config.LanguageBuilds gives for those files' languages passes.
 // `gate.unused_imports.leave_paths` lists the files it leaves alone.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.
 // LoadLaunchGuards needs `gate.refuse_raw` and the row `gate.scoper` names alone,
@@ -176,6 +176,13 @@
 // `gate.gates`, `gate.scoper`, `gate.refuse_raw`, `gate.inert_paths` and the `gate.risk` keys are guard keys.
 // All of them are hub-file only.
 // `gate.tiers` is an open map keyed `tier0`, `tier1`, and so on, each a Tier.
+// A Tier's `gate.tiers.<tier>.scoper` names the language row its tests are of, `gate.scoper` when it names none.
+// Config.HubLanguages derives the hub's languages from them, so no key lists them.
+// A tier covers only tiers of its own language, since a run of one language's tests stands in for no other's.
+// A Tier's `gate.tiers.<tier>.build` is a build step of its own, in place of `gate.build`.
+// It needs no `shared_build` beside it.
+// Like `gate.build`, it also builds a red-first checkout and checks a removal of unused imports.
+// Two steps with an equal BuildID are one build, so they must agree on `env` and `timeout_min` too.
 // `gate.gates` is a per-name map from a gate key to a GateKey,
 // so a hub file that sets one key keeps the template's value for every other.
 // A GateKey's scope is `card`, `diff`, ScopeOwn, `all` or ScopeMarked, and only the `card` and `batch` keys take `card`.

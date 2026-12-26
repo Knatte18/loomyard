@@ -424,15 +424,15 @@ func TierTimeoutLine(tier string, timeout time.Duration) string {
 		tierTimeoutPrefix, tier, tierTimeoutMid, timeout, tier, keyName("tiers."+tier+".timeout_min"))
 }
 
-// BuildTimeoutLine renders the line the gate prints to stderr and into the log when the build step outlives timeout.
-// It names the timeout and the way forward.
-func BuildTimeoutLine(timeout time.Duration) string {
-	return fmt.Sprintf("%s%s%s%s; find the hang in this log; when the build is slow but healthy, rewrite the build whole from the prime with \"lym config gate --set 'build={...}'\", carrying every key of the build and the raised %s, since a dotted key under the build writes an entry the loader refuses; a session that is not the prime reports status: FAILED and the orch runs it",
-		buildTimeoutPrefix, buildTierName, tierTimeoutMid, timeout, keyName("build.timeout_min"))
+// BuildTimeoutLine renders the line the gate prints to stderr and into the log when build outlives timeout.
+// It names the build, the timeout and the way forward.
+func BuildTimeoutLine(build BuildStep, timeout time.Duration) string {
+	return fmt.Sprintf("%s%s%s%s; find the hang in this log; when the build is slow but healthy, rewrite the build whole from the prime with \"lym config gate --set '%s={...}'\", carrying every key of the build and the raised %s, since a dotted key under the build writes an entry the loader refuses; a session that is not the prime reports status: FAILED and the orch runs it",
+		buildTimeoutPrefix, build.Name(), tierTimeoutMid, timeout, build.keyPath(), build.KeyName()+".timeout_min")
 }
 
 // FindTierTimeout returns the tier of the first tier or build timeout line in log.
-// The tier is `build` for a build line; ok is false when log holds none.
+// For a build line it is the build step's name; ok is false when log holds none.
 func FindTierTimeout(log string) (tier string, ok bool) {
 	for _, line := range strings.Split(log, "\n") {
 		rest, found := strings.CutPrefix(line, tierTimeoutPrefix)

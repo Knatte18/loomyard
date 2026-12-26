@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -787,6 +788,25 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		report, closing := strings.Index(output, failureReportHeader), strings.Index(output, want)
 		if at := strings.Index(output, wantReport); report < 0 || at < report || closing < at {
 			t.Errorf("stdout = %q; want the failure report listing %q between its header and the closing line", output, wantReport)
+		}
+
+		// tier6 is of another language and declares a build of its own: the hub's command in the hub's dir, then in another.
+		for dir, wantDirs := range map[string][]string{"sub": {f.buildDir}, ".": {f.buildDir, f.prime}} {
+			f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
+				withSharedBuild("sub")(cfg)
+				own := maps.Clone(cfg["build"].(map[string]any))
+				own["dir"] = dir
+				tier6 := cfg["tiers"].(map[string]any)["tier6"].(map[string]any)
+				tier6["scoper"], tier6["build"] = "python", own
+			}))
+			g := passGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "6", "./pkg", "--no-carry"}})
+			var dirs []string
+			for _, build := range buildRecords(t, g) {
+				dirs = append(dirs, build.Cwd)
+			}
+			if !slices.Equal(dirs, wantDirs) {
+				t.Errorf("with tier6's own build in %q the builds ran in %q; want each distinct command and directory once, %q", dir, dirs, wantDirs)
+			}
 		}
 		f.requireFree(t)
 	})
@@ -2003,7 +2023,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 			plankit.WriteTree(t, f.prime, map[string]string{"source.txt": tt.source})
 			var out bytes.Buffer
 
-			err := BuildWorktree(context.Background(), f.hub.Location, cfg, "test build", &out)
+			err := BuildWorktree(context.Background(), f.hub.Location, cfg, cfg.Build, "test build", &out)
 
 			if (err == nil) != (tt.wantErr == "") || (err != nil && err.Error() != tt.wantErr) {
 				t.Errorf("BuildWorktree() over %q = %v; want error %q", tt.source, err, tt.wantErr)

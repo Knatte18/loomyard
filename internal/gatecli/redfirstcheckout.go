@@ -70,8 +70,9 @@ type checkoutLanguage struct {
 	packagesDir string
 	// packagesAbout names that directory in a message, such as "virtual environment".
 	packagesAbout string
-	// buildWayForward says how to give the hub a build step that makes packagesDir.
-	buildWayForward string
+	// buildWayForward says how to give the hub a build step that makes packagesDir;
+	// key names the config key or keys that declare the step.
+	buildWayForward func(key string) string
 	// fits reports whether a tier can run the changed tests by target and write the JUnit file the verdict reads.
 	fits func(tier gateslot.Tier) bool
 	// noFitReason says why no tier of the key fits; its one %q takes the gate key.
@@ -121,7 +122,7 @@ func (c checkoutRedFirstCall) run(ctx context.Context, out io.Writer, labels []s
 		stderr = io.Discard
 	}
 	dirs := c.packageDirs(tiers)
-	if refusal := c.ensurePackages(ctx, &lockedWriter{w: stderr}, dirs, language); refusal != "" {
+	if refusal := c.ensurePackages(ctx, &lockedWriter{w: stderr}, tiers, dirs, language); refusal != "" {
 		return output.Err(out, refusal)
 	}
 
@@ -246,27 +247,55 @@ func (c checkoutRedFirstCall) packageDirs(tiers []int) []string {
 	return dirs
 }
 
-// ensurePackages makes sure one of dirs in the worktree holds language's directory of installed packages.
-// When none does, it runs the hub's build step there once.
-// It returns "" when they are held, and otherwise a refusal to print.
-func (c checkoutRedFirstCall) ensurePackages(ctx context.Context, stderr io.Writer, dirs []string, language checkoutLanguage) string {
-	if c.holdsPackages(dirs, language) {
-		return ""
-	}
-	buildKeyName := keyName(buildKey)
-	if c.cfg.Build.Command == "" {
+// ensurePackages makes sure the worktree holds language's directory of installed packages for tiers, in dirs.
+// When none of dirs holds one, it runs each distinct build of tiers there and requires one to hold it afterwards.
+// Otherwise it runs the own build of each of tiers that has a test to run and lacks packages.
+// Such a tier's dir and the worktree root both hold none.
+// The builds run once each, up to the first that does not pass.
+// It returns "" when nothing is refused, and otherwise a refusal to print.
+func (c checkoutRedFirstCall) ensurePackages(ctx context.Context, stderr io.Writer, tiers []int, dirs []string, language checkoutLanguage) string {
+	held := c.holdsPackages(dirs, language)
+	var builds []gateslot.BuildStep
+	if held {
+		builds = c.ownBuildsLackingPackages(tiers, language)
+	} else if builds = c.cfg.BuildsOf(tiers); len(builds) == 0 {
 		return fmt.Sprintf("%s: the worktree holds no %s %s to link into the base's checkout, and the hub declares no %s to make one; way forward: %s, then re-run the same command",
-			redFirstVerb, language.packagesAbout, language.packagesDir, buildKeyName, language.buildWayForward)
+			redFirstVerb, language.packagesAbout, language.packagesDir, keyName(buildKey), language.buildWayForward(keyName(buildKey)))
 	}
-	printLine(stderr, fmt.Sprintf("%s: the worktree holds no %s %s, so %s runs in the worktree first", redFirstVerb, language.packagesAbout, language.packagesDir, buildKeyName))
-	if refusal := c.buildInWorktree(ctx, stderr, language); refusal != "" {
-		return refusal
+	var names []string
+	for _, build := range builds {
+		lacking := "the worktree"
+		if held {
+			lacking = "the dir of " + build.Tier
+		}
+		printLine(stderr, fmt.Sprintf("%s: %s holds no %s %s, so %s runs in the worktree first", redFirstVerb, lacking, language.packagesAbout, language.packagesDir, build.KeyName()))
+		if refusal := c.buildInWorktree(ctx, stderr, build, language); refusal != "" {
+			return refusal
+		}
+		names = append(names, build.KeyName())
 	}
-	if !c.holdsPackages(dirs, language) {
+	if !held && !c.holdsPackages(dirs, language) {
+		ran := strings.Join(names, " and ")
 		return fmt.Sprintf("%s: %s passed in the worktree but made no %s %s there to link into the base's checkout; way forward: %s, then re-run the same command",
-			redFirstVerb, buildKeyName, language.packagesAbout, language.packagesDir, language.buildWayForward)
+			redFirstVerb, ran, language.packagesAbout, language.packagesDir, language.buildWayForward(ran))
 	}
 	return ""
+}
+
+// ownBuildsLackingPackages returns the distinct own builds of the tiers, among those numbered, that lack packages.
+// Such a tier has no directory of installed packages of language in its dir or at the worktree root.
+// A tier that declares no build of its own, has no target of language or has an absolute dir adds none.
+func (c checkoutRedFirstCall) ownBuildsLackingPackages(tiers []int, language checkoutLanguage) []gateslot.BuildStep {
+	var builds []gateslot.BuildStep
+	for _, number := range tiers {
+		tier, _ := c.cfg.Tier(number)
+		// Whether a tier has a target does not depend on where the checkout is.
+		if filepath.IsAbs(tier.Dir) || len(language.targets(tier, "")) == 0 || c.holdsPackages([]string{".", tier.Dir}, language) {
+			continue
+		}
+		builds = append(builds, tier.Build)
+	}
+	return gateslot.DistinctBuilds(builds)
 }
 
 // holdsPackages reports whether one of dirs in the worktree holds language's directory of installed packages.
@@ -277,13 +306,13 @@ func (c checkoutRedFirstCall) holdsPackages(dirs []string, language checkoutLang
 	})
 }
 
-// buildInWorktree runs the hub's build step in the worktree, with its output to stderr.
+// buildInWorktree runs the build step build in the worktree, with its output to stderr.
 // It returns a refusal when the build does not pass, and "" when it does.
-func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Writer, language checkoutLanguage) string {
-	buildKeyName := keyName(buildKey)
+func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Writer, build gateslot.BuildStep, language checkoutLanguage) string {
+	buildKeyName := build.KeyName()
 	noPackages := fmt.Sprintf("so the base's checkout has no %s %s to link", language.packagesAbout, language.packagesDir)
 	end := worktreeBuild{
-		location: c.location, root: c.root, cfg: c.cfg, hubEnv: c.hubEnv,
+		location: c.location, root: c.root, cfg: c.cfg, step: build, hubEnv: c.hubEnv,
 		site: redFirstVerb + " build", gate: c.request.gate,
 		timeoutUnit: c.request.run.timeoutUnit, pipeWaitDelay: c.request.run.pipeWaitDelay, niceness: c.request.run.niceness,
 	}.run(ctx, stderr)

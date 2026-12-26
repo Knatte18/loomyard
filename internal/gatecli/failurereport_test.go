@@ -302,14 +302,14 @@ func TestBuildFailedRun_KeepsTheLastLinesOfItsOutput(t *testing.T) {
 	for i := range unparsedLines + 2 {
 		fmt.Fprintf(&output, "line %d\n\n", i)
 	}
-	got := buildFailedRun(2, false, "/logs/build.log", []byte(output.String()))
+	got := buildFailedRun("build", 2, false, "/logs/build.log", []byte(output.String()))
 	if got.label != "build" || got.outcome != "exit 2" || got.log != "/logs/build.log" {
 		t.Errorf("buildFailedRun() = %+v; want the build labelled with its exit code and log", got)
 	}
 	if len(got.unparsed) != unparsedLines || got.unparsed[0] != "line 2" || got.unparsed[unparsedLines-1] != fmt.Sprintf("line %d", unparsedLines+1) {
 		t.Errorf("buildFailedRun() unparsed = %q; want the last %d non-empty lines", got.unparsed, unparsedLines)
 	}
-	if timedOut := buildFailedRun(1, true, "/l", nil); timedOut.outcome != "timed out" {
+	if timedOut := buildFailedRun("build", 1, true, "/l", nil); timedOut.outcome != "timed out" {
 		t.Errorf("buildFailedRun(timed out) outcome = %q; want timed out", timedOut.outcome)
 	}
 }

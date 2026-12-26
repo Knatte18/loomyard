@@ -69,16 +69,18 @@ type Config struct {
 	Tiers map[string]Tier `yaml:"tiers"`
 	// Gates maps a gate key to the tiers and scope that site runs.
 	Gates map[string]GateKey `yaml:"gates"`
-	// Scoper names the row of the language table that decides every choice of the gate that differs by language.
+	// Scoper names the hub's own row of the language table, which each tier that names no other row takes.
+	// The row decides every choice of the gate that differs by language.
 	// One such choice is how a computed, base or card scope maps to targets.
 	Scoper string `yaml:"scoper"`
-	// Languages is the language table the load checked Scoper against.
+	// Languages is the language table the load checked every scoper against.
 	Languages langtable.Table `yaml:"-"`
 	// RefuseRaw lists the command prefixes the shell guard refuses.
 	RefuseRaw []string `yaml:"refuse_raw"`
 	// TierParallel holds this machine's parallel for each declared tier it overrides.
 	TierParallel map[string]int `yaml:"tier_parallel"`
-	// Build is the hub's shared build step; its zero value declares none, and a declared step has a non-empty Command.
+	// Build is the build step of every tier that declares none of its own.
+	// Its zero value declares none, and a declared step has a non-empty Command.
 	Build BuildStep `yaml:"build"`
 	// InertPaths are the path patterns of files no test reads, matched by Inert.
 	InertPaths []string `yaml:"inert_paths"`
@@ -154,7 +156,7 @@ type farmFile struct {
 // UnusedImportsConfig is the gate.yaml unused_imports mapping; its zero value removes no import.
 type UnusedImportsConfig struct {
 	// Remove is whether a run removes the unused imports of the source files its branch changed.
-	// The removal is committed once the hub's build step passes without them.
+	// The removal is committed once each build step of those files' languages passes without them.
 	Remove bool `yaml:"remove"`
 	// LeavePaths are the patterns of files the removal leaves alone, matched by Leaves.
 	LeavePaths []string `yaml:"leave_paths"`
@@ -198,8 +200,11 @@ const (
 	RiskHigh RiskLevel = "high"
 )
 
-// BuildStep is the build a gate call runs once for every tier that sets shared_build.
+// BuildStep is a build a gate call runs once for all the tiers it belongs to that set shared_build.
 type BuildStep struct {
+	// Tier is the tier that declares the step as its own, empty for the hub's gate.build.
+	// It says where the step is declared and not what it runs, so the step's JSON leaves it out.
+	Tier string `json:"-"`
 	// About is one line saying what the build produces.
 	About string
 	// Command is the shell command the build runs.
@@ -212,7 +217,7 @@ type BuildStep struct {
 	TimeoutMin int
 }
 
-// buildFile is the build step as gate.yaml spells it, before defaults and validation.
+// buildFile is a build step as gate.yaml spells it, before defaults and validation.
 type buildFile struct {
 	About      string            `yaml:"about"`
 	Command    string            `yaml:"command"`
@@ -494,7 +499,7 @@ func withConfigWayForward(err error, files []string, local string) error {
 // decodeConfig decodes and validates a stacked gate document.
 // machineLayerApplies tells whether the load stacked a machine layer;
 // it decides the steps the dropped-gate.tier_parallel warning names.
-// The scoper must name a row of languages, which the config carries.
+// The hub's scoper and each tier's must name a row of languages, which the config carries.
 // Cross-references between gate lists and tiers are never checked here.
 func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Table) (Config, error) {
 	var file configFile
@@ -540,14 +545,12 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	if _, known := languages.Lookup(file.Scoper); !known {
 		return Config{}, fmt.Errorf("config key %q: %q; want %s", keyName(ScoperKey), file.Scoper, englishList(languages.Names()))
 	}
-	build, err := decodeBuild(file.Build)
+	build, err := decodeBuild("", file.Build)
 	if err != nil {
 		return Config{}, err
 	}
-	for _, key := range sortedKeys(tiers) {
-		if tiers[key].SharedBuild && build.Command == "" {
-			return Config{}, fmt.Errorf("config key %q: true, but the hub declares no build step; want a build step or shared_build false", keyName("tiers."+key+".shared_build"))
-		}
+	if err := checkTiersTogether(Config{Tiers: tiers, Scoper: file.Scoper, Languages: languages, Build: build}); err != nil {
+		return Config{}, err
 	}
 	if err := decodeRefuseRaw(file.RefuseRaw); err != nil {
 		return Config{}, err
@@ -661,14 +664,15 @@ func decodeFarmTierParallel(entries map[string]yaml.Node, tiers map[string]Tier,
 	return counts, nil
 }
 
-// decodeBuild validates the build step and fills its defaults;
+// decodeBuild validates the build step that tier declares, or the hub's when tier is empty, and fills its defaults;
 // a build with no key set is no step and decodes to the zero BuildStep.
-func decodeBuild(file buildFile) (BuildStep, error) {
+func decodeBuild(tier string, file buildFile) (BuildStep, error) {
 	if file.About == "" && file.Command == "" && file.Dir == "" && len(file.Env) == 0 && file.TimeoutMin == nil {
 		return BuildStep{}, nil
 	}
+	step := BuildStep{Tier: tier, About: file.About, Command: file.Command, Dir: file.Dir, Env: file.Env}
 	refuse := func(field, want string) error {
-		return fmt.Errorf("config key %q: %s", keyName("build."+field), want)
+		return fmt.Errorf("config key %q: %s", step.KeyName()+"."+field, want)
 	}
 	if strings.TrimSpace(file.Command) == "" {
 		return BuildStep{}, refuse("command", "missing; want the shell command the build runs")
@@ -679,7 +683,8 @@ func decodeBuild(file buildFile) (BuildStep, error) {
 	if *file.TimeoutMin < 1 {
 		return BuildStep{}, refuse("timeout_min", fmt.Sprintf("%d; want at least 1", *file.TimeoutMin))
 	}
-	return BuildStep{About: file.About, Command: file.Command, Dir: file.Dir, Env: file.Env, TimeoutMin: *file.TimeoutMin}, nil
+	step.TimeoutMin = *file.TimeoutMin
+	return step, nil
 }
 
 // ResolveCommandDir returns the directory a hub command whose configured dir is dir runs in:
@@ -709,6 +714,8 @@ func StatCommandDir(worktreeRoot, anchorDir, dir string) (string, error) {
 
 // CheckDirs loads the gate config under dirs and refuses a tier or build dir that is no existing directory.
 // Relative dirs resolve against worktreeRoot, and an unset dir resolves to anchorDir.
+// It also refuses two build steps that share a command and dir but not their env or timeout_min.
+// An unset dir counts there as anchorDir.
 func CheckDirs(dirs configengine.Dirs, worktreeRoot, anchorDir string) error {
 	cfg, err := LoadConfig(dirs)
 	if err != nil {
@@ -719,10 +726,17 @@ func CheckDirs(dirs configengine.Dirs, worktreeRoot, anchorDir string) error {
 			return useRefusal("key %q: %v", keyName("tiers."+key+".dir"), err)
 		}
 	}
-	if cfg.Build.Command != "" {
-		if _, err := StatCommandDir(worktreeRoot, anchorDir, cfg.Build.Dir); err != nil {
-			return useRefusal("key %q: %v", keyName("build.dir"), err)
+	for _, build := range cfg.declaredBuilds() {
+		if _, err := StatCommandDir(worktreeRoot, anchorDir, build.Dir); err != nil {
+			return useRefusal("key %q: %v", build.KeyName()+".dir", err)
 		}
+	}
+	anchor, err := filepath.Rel(worktreeRoot, anchorDir)
+	if err != nil {
+		return err
+	}
+	if err := checkBuildsAgree(cfg.WithDefaultDir(anchor).declaredBuilds()); err != nil {
+		return useRefusal("%v", err)
 	}
 	return nil
 }

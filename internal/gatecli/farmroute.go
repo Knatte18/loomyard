@@ -79,7 +79,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 		}
 		// A cancelled call kills the toolchain's programs, so its failed read says nothing of the toolchain.
 		if _, err := e.worktreeToolchain(); err != nil && e.ctx.Err() == nil {
-			build := buildCommandLine(cfg.Build, e.location.AnchorRel, ".")
+			build := hubBuildLine(cfg, e.location.AnchorRel, ".")
 			return farmcaller.UnreadToolchainCause(gateslot.FarmFacts(cfg.Languages), farmLanguage(cfg), "the worktree "+e.request.root, build, err), true
 		}
 		return e.dependencyCause(), false
@@ -365,7 +365,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	language := farmLanguage(e.cfg)
 	tree := worktreeTree{
 		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
-		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), fetchRoot: farmFetchRoot(e.location), build: buildCommandLine(e.cfg.Build, e.location.AnchorRel, "."),
+		toolchain: e.worktreeToolchain, listener: farmPaths(e.location), fetchRoot: farmFetchRoot(e.location), build: hubBuildLine(e.cfg, e.location.AnchorRel, "."),
 	}
 	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads, throttled), e.env, e.request, e.farmBuild(run), lease,
 		announcedTree{farmTree: tree, sent: beside.start})
@@ -585,7 +585,7 @@ func (e *execution) rerunOnFarm(lease farmLease, tree farmTree, machine string, 
 const farmUnconfirmedCause = "it could not run on the farm: "
 
 // rerunOnLocalSlots runs run, a narrowed run, on local slots of its own, and returns its result or why it could not run.
-// A run that opts into the hub's build first runs the call's build in those slots, unless the call already ran it.
+// A run that opts into its tier's build first runs that build in those slots, unless the call already ran it.
 func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
 	var refusal bytes.Buffer
 	lease, _ := acquireSlot(e.ctx, &refusal, e.pool, e.location, e.request, tierName(run.number), run.tier.Slots, e.priority)
@@ -607,7 +607,7 @@ func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
 	env := lease.InheritEnv(e.env)
-	if buildsFirst(run) && !e.buildDone {
+	if _, done := e.buildOutcome(run); buildsFirst(run) && !done {
 		if built, ok := e.runBuild(run, env); !ok {
 			if built.refusal != "" {
 				return tierResult{}, "the build on this machine could not run: " + built.refusal
@@ -623,12 +623,14 @@ func (e *execution) rerunOnLocalSlots(run tierRun) (tierResult, string) {
 }
 
 // farmBuild returns the build a farm run of run runs before its commands, and the zero farmBuildStep when it runs none.
-// Its key is the call's id, so the farm builds once per call and the call's later farm runs start from that build.
+// Its key is the call's and the build's own,
+// so the farm runs each distinct build once per call and the call's later farm runs with it start from that build.
 func (e *execution) farmBuild(run tierRun) farmBuildStep {
 	if !buildsFirst(run) {
 		return farmBuildStep{}
 	}
-	return farmBuildStep{step: e.cfg.Build, key: e.callID}
+	step := e.cfg.BuildOf(run.tier)
+	return farmBuildStep{step: step, key: e.farmBuildKey(step)}
 }
 
 // farmRerunCause returns why a farm attempt that ended as result is run once more on this machine.
@@ -675,7 +677,7 @@ func farmPrograms(cfg gateslot.Config, extras []farmwire.Toolchain) []string {
 
 // rerunAfterFarm runs run once on local slots, as the rerun of a farm attempt.
 // The slots are those of held, or its own when held is nil.
-// A run that opts into the hub's build first runs the call's build in those slots, unless the call already ran it.
+// A run that opts into its tier's build first runs that build in those slots, unless the call already ran it.
 // The tests the farm attempt skipped for what the farm lacks run here with the rest.
 func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, rerun farmRerun, held *heldSlots) runEnd {
 	if held == nil {
@@ -694,10 +696,11 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, rerun farmRerun, 
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
 	env := held.lease.InheritEnv(e.env)
-	if buildsFirst(run) && !e.buildDone {
+	if _, done := e.buildOutcome(run); buildsFirst(run) && !done {
 		if result, ok := e.runBuild(run, env); !ok {
 			if result.buildFailed {
-				printLine(e.request.stderr, fmt.Sprintf("gate test: the local rerun of %s did not run, since the build failed; see %s", tierName(run.number), e.buildFailure))
+				built, _ := e.buildOutcome(run)
+				printLine(e.request.stderr, fmt.Sprintf("gate test: the local rerun of %s did not run, since the %s failed; see %s", tierName(run.number), built.name, built.failureLog))
 			}
 			// A build that failed or was refused ran no test.
 			end := e.report(run, result, wait)

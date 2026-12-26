@@ -193,8 +193,9 @@ func (e *execution) runSkippedHere(run, skipped tierRun, missed []toolSkip, resu
 		line := fmt.Sprintf("gate test: the tests %s skipped on the farm did not run on this machine: %s", label, cause)
 		code := 1
 		if again.buildFailed {
-			line = fmt.Sprintf("gate test: the tests %s skipped on the farm did not run, since the build failed; see %s", label, e.buildFailure)
-			code = e.buildExit
+			built, _ := e.buildOutcome(run)
+			line = fmt.Sprintf("gate test: the tests %s skipped on the farm did not run, since the %s failed; see %s", label, built.name, built.failureLog)
+			code = built.exit
 		}
 		printLine(e.request.stderr, line)
 		result.log = append(result.log, line+"\n"...)

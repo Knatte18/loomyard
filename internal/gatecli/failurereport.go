@@ -98,7 +98,7 @@ type failedRun struct {
 
 // tierFailedRun returns the failed run of the tier, vet or guard run that ended as result.
 // logPath is the run's log, and root is the worktree root.
-// language is the hub's row, which decides whether the run's module path is read from its go.mod.
+// language is the row of the run's tier, which decides whether the run's module path is read from its go.mod.
 // A run that read no test, and gave no failure or output line, gets its log's error lines as its output.
 func tierFailedRun(run tierRun, result tierResult, logPath, root string, language langtable.Row) failedRun {
 	outcome := fmt.Sprintf("exit %d", result.record.ExitCode)
@@ -142,9 +142,9 @@ func addErrorLine(lines []string, line string) []string {
 	return lines[max(0, len(lines)-unparsedLines):]
 }
 
-// buildFailedRun returns the failed run of the build step that exited with code, or timed out.
+// buildFailedRun returns the failed run of the build step named name that exited with code, or timed out.
 // logPath is its log. Of output, it keeps the last non-empty lines, where a build states its errors.
-func buildFailedRun(code int, timedOut bool, logPath string, output []byte) failedRun {
+func buildFailedRun(name string, code int, timedOut bool, logPath string, output []byte) failedRun {
 	outcome := fmt.Sprintf("exit %d", code)
 	if timedOut {
 		outcome = "timed out"
@@ -158,7 +158,7 @@ func buildFailedRun(code int, timedOut bool, logPath string, output []byte) fail
 	if len(lines) > unparsedLines {
 		lines = lines[len(lines)-unparsedLines:]
 	}
-	return failedRun{label: "build", outcome: outcome, log: logPath, unparsed: lines}
+	return failedRun{label: name, outcome: outcome, log: logPath, unparsed: lines}
 }
 
 // runLints runs the lint steps in names, in order, over the worktree at root.

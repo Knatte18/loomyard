@@ -26,7 +26,7 @@ func deriveRustScope(ctx context.Context, call scopeCall) (scope, error) {
 	}
 	if call.form == scopeCard {
 		shares := map[int]tierScope{}
-		for _, group := range groupByDir(call.cfg, keptTiers(call.cfg, call.request)) {
+		for _, group := range groupByDir(call.cfg, hubKeptTiers(call.cfg, call.request)) {
 			derived, err := rustimpact.DeriveCards(ctx, call.root, group.dir, seeds, call.cfg.Language(), call.cfg.Inert)
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the crates of the cards: %w; way forward: re-run the same command", err)

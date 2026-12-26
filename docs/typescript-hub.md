@@ -174,10 +174,15 @@ Every other changed file keeps the base's text.
 The worktree's `node_modules` is linked into the checkout, from the worktree root and from each tier's `dir`.
 When neither the worktree root nor a tier's `dir` holds a `node_modules`,
 as in a fresh worktree of a hub whose vitest tiers run on the farm,
-the check first runs `gate.build` once in the worktree, on this machine, and then links.
-A build that fails, or that makes no `node_modules`, fails the check with exit 1 and names the way forward.
-So does a hub that declares no `gate.build` to make one, and the check names the build to declare.
-The check runs no `gate.build` in the checkout itself:
+the check first runs each distinct build step of the key's tiers that run the tests,
+once in the worktree, on this machine, and then links.
+A tier's step is its own `gate.tiers.<tier>.build`, or else `gate.build`.
+When some of those directories hold a `node_modules`, it runs only the own build of each such tier
+that has a changed test file under its `dir`, while neither that `dir` nor the worktree root holds one.
+A build that fails, or builds that leave no directory with a `node_modules`,
+fail the check with exit 1 and name the way forward.
+So does a hub that declares no build step to make one, and the check names the build to declare.
+The check runs no build step in the checkout itself:
 the row's `red_first_shared_build` is false, so the shared build does not run there and `tsc` never judges the base.
 
 The tier's JUnit file names each test case's `classname` and each test suite from vitest's root.

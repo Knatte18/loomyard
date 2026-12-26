@@ -16,6 +16,9 @@
 // The key's lints and scope do not run,
 // and each tier's command must hold `{args}`.
 //
+// Under every scoper only the key's tiers of the hub's own language run the tests.
+// A key with none of them exits `gateslot.RedFirstUnjudgedExit`.
+//
 // Under the dotnet scoper the changed tests are the test methods the diff adds or changes.
 // Each belongs to the `.csproj` nearest above its file.
 // A changed method of an abstract class cannot be selected by name and is not run;
@@ -34,7 +37,10 @@
 // Each kind selects its own changed tests.
 // Changed files the language counts as test-side keep their working-tree text.
 // The language's directory of installed packages is `.venv` or `node_modules`.
-// When neither the worktree root nor any tier's `dir` holds it, the hub's `gate.build` runs once in the worktree first.
+// When neither the worktree root nor any tier's `dir` holds it, the build steps of the tiers that fit the kind run first.
+// Each distinct one runs once in the worktree.
+// When some of those directories hold it, only tiers' own builds run.
+// Such a build is that of a tier with a changed test to run, whose `dir` and the worktree root both hold none.
 // Each tier that fits the kind runs once, with the checkout as its root.
 // The verdict reads each tier's JUnit file whatever its exit code.
 // The checkout's tiers run no shared build unless the row sets `red_first_shared_build`, as the dotnet row does.

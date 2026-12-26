@@ -22,7 +22,7 @@ const (
 	unusedImportsLeavePathsKey = "unused_imports.leave_paths"
 )
 
-// BuildKey is the gate.yaml key that holds the hub's build step.
+// BuildKey is the gate.yaml key that holds the hub's build step, and the key of one tier's mapping that holds its own.
 const BuildKey = "build"
 
 // tiersKey is the gate.yaml key that holds the tiers.
@@ -46,7 +46,7 @@ const tierAllTargetsLeaf = "all_targets"
 // GatesKey is the gate.yaml key that holds the gate keys.
 const GatesKey = "gates"
 
-// ScoperKey is the gate.yaml key that names the hub's language row.
+// ScoperKey is the gate.yaml key that names the hub's language row, and the key of one tier's mapping that names its own.
 const ScoperKey = "scoper"
 
 // FarmKey is the gate.yaml mapping that holds the farm's keys.
@@ -149,10 +149,13 @@ func tierKeyName(tier string) string {
 	return keyName(tiersKey + "." + tier)
 }
 
-// TimeoutKeyName returns the full name of the gate.yaml key bounding the run named tier, a tier or the build.
-func TimeoutKeyName(tier string) string {
-	if tier == buildTierName {
-		return keyName("build.timeout_min")
+// TimeoutKeyName returns the full name of the gate.yaml key bounding the run named run: a tier or a build step's name.
+func TimeoutKeyName(run string) string {
+	mapping := tierKeyName(run)
+	if tier, own := ownBuildTier(run); own {
+		mapping = BuildStep{Tier: tier}.KeyName()
+	} else if run == buildTierName {
+		mapping = BuildKeyName()
 	}
-	return keyName("tiers." + tier + ".timeout_min")
+	return mapping + ".timeout_min"
 }

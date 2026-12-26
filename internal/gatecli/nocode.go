@@ -17,6 +17,7 @@ import (
 // withoutCode returns sc with noCode set and no guard test when the repository of request holds no code to test.
 // A scope of explicit targets and a marked scope are returned as they are, since each names tests that must exist.
 // So is a card scope that names packages.
+// The code is that of the hub's own language, so noCode says nothing about a tier of another one.
 func withoutCode(cfg gateslot.Config, location *lymcwd.Location, request testRequest, sc scope) scope {
 	namesTests := sc.form == scopeTargets || sc.form == scopeMarked || sc.form == scopeCard && len(sc.modules) > 0
 	if namesTests || !lacksCode(cfg.Language(), location, request) {

@@ -7,7 +7,6 @@ package gatecli
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -170,6 +169,7 @@ func callsAny(body *ast.BlockStmt, functions map[string]bool) bool {
 
 // guardScanDir returns the module directory the guard scan lists, relative to the worktree root unless absolute:
 // the scope's own guard directory, else the -C directory of explicit targets, else the directory of tier 0.
+// The lowest tier of the hub's language stands in for a tier 0 of another one.
 func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, error) {
 	switch {
 	case sc.guardDir != "":
@@ -177,11 +177,8 @@ func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, e
 	case request.dir != "":
 		return request.dir, nil
 	}
-	tier0, err := cfg.Tier(0)
-	if err != nil {
-		return "", fmt.Errorf("gate test: %w", err)
-	}
-	return tier0.Dir, nil
+	moduleTier, err := hubModuleTier(cfg)
+	return moduleTier.Dir, err
 }
 
 // scanGuards fills sc.guards with the guard tests the scope's listed runs leave out, grouped by their file's tier.

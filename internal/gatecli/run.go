@@ -6,6 +6,7 @@ package gatecli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -307,11 +308,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 			return closeHalted(end)
 		}
 		if request.stopOnFail && stopsCall(end) && i+1 < len(plan) {
-			failed := runLabel(run)
-			if end.blocked {
-				failed = "build"
-			}
-			printLine(request.stderr, stopOnFailLine(failed, plan[i+1:]))
+			printLine(request.stderr, stopOnFailLine(cmp.Or(end.blockedBy, runLabel(run)), plan[i+1:]))
 			reached = plan[:i+1]
 			break
 		}
@@ -418,7 +415,7 @@ func flagShapeRefusal(request testRequest) string {
 
 // tmuxTierRefusal returns the refusal for a run agent's call that would start every tmux test of its scope.
 // It returns "" for any other call.
-// Only a hub that takes Go's extras has a tmux tier.
+// Only a hub that takes Go's extras has a tmux tier, and that tier is of the hub's language.
 // A call that lists it and names no package is refused when the tier's command takes targets,
 // so that naming one package narrows the call.
 // A call that asks for the farm is refused too:
@@ -431,7 +428,7 @@ func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
 		return ""
 	}
 	tier, err := cfg.Tier(gateslot.TmuxTier)
-	if err != nil || !gateslot.HoldsTargets(tier.Command) {
+	if err != nil || !gateslot.HoldsTargets(tier.Command) || !cfg.OfHubLanguage(tier) {
 		return ""
 	}
 	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it", gateslot.TmuxTier, gateslot.TmuxTier)
@@ -550,12 +547,9 @@ type execution struct {
 	green *greenRun
 	// uncommitted is whether the worktree was read and held uncommitted changes when the call started.
 	uncommitted bool
-	// buildDone is set once the build step's shell starts, so only the first opted-in tier that starts it runs it.
-	buildDone bool
-	// buildFailure is the build step's log path once it failed or timed out; later opted-in tiers run no command.
-	buildFailure string
-	// buildExit is the exit code of the failed build.
-	buildExit int
+	// builds holds how each build step whose shell started ended, so only the first opted-in tier that starts one runs it.
+	// Later tiers that opt into a step that failed run no command.
+	builds map[gateslot.BuildID]buildOutcome
 	// callID identifies this call; every record the call writes carries it.
 	callID string
 	// failed holds the call's failed runs in plan order, its lint steps last, for the failure report.
@@ -682,7 +676,7 @@ func (e *execution) runGuard(planned tierRun) runEnd {
 // The rest runs on the farm when the run may go there, and inside the tier's local slots when not.
 // The records of its attempts keep how its machine was decided.
 // A module carried over an inert-only diff gets its whole entry for the current tree before the run goes on.
-// The first slotted tier that opts into the build runs the call's build step inside its slots, before its own command.
+// The first slotted tier that opts into a build step runs it inside its slots, before its own command.
 // A pass in which a test skipped for a program or host capability its host lacks is not recorded.
 // Nor is one whose budget re-run neither machine could run, so a later call measures its packages again.
 func (e *execution) runGreenAware(run tierRun) runEnd {
@@ -844,7 +838,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	}
 	printLine(e.request.stderr, gateslot.TierSummaryLine(shown, logPath))
 	printLines(e.request.stderr, result.toolSkipLines(runLabel(run)))
-	if e.request.goNotices {
+	if run.getsGoNotices(e.request) {
 		e.printStartedLines(run, result)
 	}
 	if record.ExitCode != 0 {

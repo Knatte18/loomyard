@@ -39,18 +39,18 @@ func formatStepOf(location *lymcwd.Location) func(ctx context.Context, base stri
 		return report.Notes, err
 	}
 	removeImports := func(ctx context.Context, cfg gateslot.Config, base string) ([]string, error) {
-		removal := unusedimports.Step{
+		// Two steps of one command are told apart by dir, so each takes its default dir before they are compared.
+		cfg = cfg.WithDefaultDir(location.AnchorRel)
+		return unusedimports.Step{
 			Root:      location.WorktreePath(),
 			GateDir:   gateDir,
 			Languages: langtable.Shipped(),
 			Leave:     cfg.UnusedImports.Leaves,
-		}
-		if cfg.Build.Command != "" {
-			removal.Build = func(ctx context.Context, out io.Writer) error {
-				return gatecli.BuildWorktree(ctx, location, cfg, importBuildSite, out)
-			}
-		}
-		return removal.Run(ctx, base)
+			Builds:    cfg.LanguageBuilds,
+			Build: func(ctx context.Context, step gateslot.BuildStep, out io.Writer) error {
+				return gatecli.BuildWorktree(ctx, location, cfg, step, importBuildSite, out)
+			},
+		}.Run(ctx, base)
 	}
 	return switchedByGateConfig(fabricengine.ConfigDirs(location), removeImports, format)
 }

@@ -82,20 +82,28 @@ func TestOwnPackageTiers(t *testing.T) {
 		{Number: 4},
 		{Number: 5, HoldsTargets: true, Covers: []int{1}},
 	}
+	fromTier1 := []gatecore.TierFacts{
+		{Number: 1, HoldsTargets: true},
+		{Number: 2, HoldsTargets: true},
+		{Number: 3, HoldsTargets: true, Covers: []int{1}},
+	}
 	tests := []struct {
-		name        string
-		batchKey    bool
-		noCarryCall bool
-		want        []int
+		name           string
+		batchKey       bool
+		noCarryCall    bool
+		dependentsTier int
+		kept           []gatecore.TierFacts
+		want           []int
 	}{
-		{"TheBatchKeyNarrowsTheTiersAboveTier0ThatDoNotCoverIt", true, false, []int{1, 5}},
-		{"AnyOtherKeyNarrowsNone", false, false, nil},
-		{"ANoCarryCallRunsEveryTierWhole", true, true, nil},
+		{"TheBatchKeyNarrowsTheTiersAboveTier0ThatDoNotCoverIt", true, false, 0, kept, []int{1, 5}},
+		{"TheDependentsTierAndATierCoveringItStayWide", true, false, 1, fromTier1, []int{2}},
+		{"AnyOtherKeyNarrowsNone", false, false, 0, kept, nil},
+		{"ANoCarryCallRunsEveryTierWhole", true, true, 0, kept, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := gatecore.OwnPackageTiers(tt.batchKey, tt.noCarryCall, kept)
+			got := gatecore.OwnPackageTiers(tt.batchKey, tt.noCarryCall, tt.dependentsTier, tt.kept)
 			if diff := cmp.Diff(tt.want, got, cmpopts.EquateEmpty()); diff != "" {
 				t.Errorf("OwnPackageTiers() mismatch (-want +got):\n%s", diff)
 			}

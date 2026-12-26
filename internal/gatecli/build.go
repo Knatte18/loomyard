@@ -1,5 +1,5 @@
-// build.go runs the hub's shared build step for the test gate, once per call.
-// The build runs inside the slots of the first tier that opts into it,
+// build.go runs the tiers' shared build steps for the test gate, each distinct step once per call.
+// A build runs inside the slots of the first tier that opts into it,
 // and it reports the tiers that a failed build blocks.
 
 package gatecli
@@ -8,6 +8,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -30,18 +32,34 @@ import (
 // scopeBuild labels the run record of the build step.
 const scopeBuild = "build"
 
-// buildAttempt is one run of the hub's build command: its run record and its output.
+// buildAttempt is one run of a build command: its run record and its output.
 type buildAttempt struct {
 	record gateslot.RunRecord
 	log    []byte
 }
 
-// runBuild runs the hub's shared build command for the tier run, with env followed by the build's own env.
+// buildOutcome is how a build step of the call ended.
+type buildOutcome struct {
+	// name is the step's name as the tier that ran it declares it.
+	name string
+	// failureLog is the build's log path once it failed or timed out, empty for a build that passed.
+	failureLog string
+	// exit is the build's exit code.
+	exit int
+}
+
+// buildOutcome returns how the build step of run's tier ended, and whether it has run in the call.
+func (e *execution) buildOutcome(run tierRun) (buildOutcome, bool) {
+	built, done := e.builds[e.cfg.BuildOf(run.tier).ID()]
+	return built, done
+}
+
+// runBuild runs the build command of run's tier, with env followed by the build's own env.
 // The command gets no word the call gave after `--`, and runs in the build's directory.
-// Each run of it is bounded by `gate.build.timeout_min`, counted from its start.
+// Each run of it is bounded by the build's own timeout_min, counted from its start.
 // Its output goes to the call's output and to the build's log.
 // Each run is recorded and summarized.
-// A build whose shell started is marked done, so no later tier runs it again.
+// A build whose shell started is marked done, so no later tier with the same build runs it again.
 // A build the toolchain crashes runs once more after the call's rerun delay, and that rerun's result is the build's.
 // ok is true when the build passed, so run may run its command.
 // When ok is false, result holds the outcome for the tier.
@@ -52,7 +70,6 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	if refusal != "" {
 		return tierResult{refusal: refusal}, false
 	}
-	e.buildDone = true
 	attempt.record.RunnerCrash = e.buildCrash(attempt.record)
 	logPath := e.recordBuild(attempt)
 	if attempt.record.RunnerCrash != "" {
@@ -60,12 +77,17 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 			attempt, logPath = again, e.recordBuild(again)
 		}
 	}
-	if attempt.record.ExitCode == 0 {
-		return tierResult{}, true
+	step := e.cfg.BuildOf(run.tier)
+	built := buildOutcome{name: step.Name(), exit: attempt.record.ExitCode}
+	if built.exit != 0 {
+		built.failureLog = logPath
+		e.failed = append(e.failed, buildFailedRun(built.name, built.exit, attempt.record.TimedOut, logPath, attempt.log))
 	}
-	e.failed = append(e.failed, buildFailedRun(attempt.record.ExitCode, attempt.record.TimedOut, logPath, attempt.log))
-	e.buildFailure, e.buildExit = logPath, attempt.record.ExitCode
-	return tierResult{buildFailed: true}, false
+	if e.builds == nil {
+		e.builds = map[gateslot.BuildID]buildOutcome{}
+	}
+	e.builds[step.ID()] = built
+	return tierResult{buildFailed: built.exit != 0}, built.exit == 0
 }
 
 // buildCrash returns the name of the crash signal that ended the build of record, and "" for any other end.
@@ -111,10 +133,10 @@ func (e *execution) recordBuild(attempt buildAttempt) string {
 	return logPath
 }
 
-// attemptBuild runs the hub's build command once before run, with preface opening its log, and returns how it ended.
-// A refusal is returned in place of the outcome.
+// attemptBuild runs the build command of run's tier once before run, with preface opening its log.
+// It returns how the build ended, or a refusal in place of the outcome.
 func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (buildAttempt, string) {
-	step := e.cfg.Build
+	step := e.cfg.BuildOf(run.tier)
 	dir := resolveRunDir(e.request.root, step.Dir)
 	timeout := time.Duration(step.TimeoutMin) * e.request.timeoutUnit
 	started := time.Now()
@@ -139,14 +161,14 @@ func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (bui
 	exit := gaterun.TierExitCode(runErr)
 	logger.Info("gate test: the build ended", "before", tierName(run.number), "exit", exit, "error", runErr)
 	if errors.Is(runErr, proc.ErrMemoryCap) && e.ctx.Err() == nil {
-		return buildAttempt{}, gaterun.ScopeStartRefusal("the build", dir, runErr)
+		return buildAttempt{}, gaterun.ScopeStartRefusal("the "+step.Name(), dir, runErr)
 	}
 	if cmd.Process == nil && e.ctx.Err() == nil {
-		return buildAttempt{}, fmt.Sprintf("gate test: could not start the shell for the build in %s: %v; way forward: make build.dir an existing directory and put the platform shell on PATH, then re-run the same command", dir, runErr)
+		return buildAttempt{}, fmt.Sprintf("gate test: could not start the shell for the %s in %s: %v; way forward: make %s.dir an existing directory and put the platform shell on PATH, then re-run the same command", step.Name(), dir, runErr, step.KeyName())
 	}
 
 	if carriedCapKilled {
-		line := gaterun.CarriedCapKillLine("the build", "", configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey))
+		line := gaterun.CarriedCapKillLine("the "+step.Name(), "", configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey))
 		logger.Warn("gate test: the kernel killed a process of the build at the session's memory cap", "before", tierName(run.number), "exit", exit)
 		logBuffer.WriteString(line + "\n")
 		printLine(e.request.stderr, line)
@@ -157,7 +179,7 @@ func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (bui
 	})
 	if timedOut {
 		exit = 1
-		line := gateslot.BuildTimeoutLine(timeout)
+		line := gateslot.BuildTimeoutLine(step, timeout)
 		logBuffer.WriteString(line + "\n")
 		printLine(e.request.stderr, line)
 	}
@@ -170,47 +192,67 @@ func (e *execution) attemptBuild(run tierRun, env []string, preface []byte) (bui
 	return buildAttempt{record: record, log: logBuffer.Bytes()}, ""
 }
 
-// reportBlocked writes the run record of a tier that opts into the failed build and ran no command.
+// reportBlocked writes the run record of a tier whose own opted-in build failed, so it ran no command.
 // The record's outcome is failed, with the build's exit code and the build's log as blocked_by.
 // It names the tier and the log on stderr, and prints no tier summary line.
 // It returns the build's exit code with the tier marked blocked.
 func (e *execution) reportBlocked(run tierRun) runEnd {
 	now := time.Now()
+	built, _ := e.buildOutcome(run)
 	record := gateslot.RunRecord{
 		Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep,
-		WaitStart: now, Start: now, End: now, ExitCode: e.buildExit, Outcome: "failed", BlockedBy: e.buildFailure,
+		WaitStart: now, Start: now, End: now, ExitCode: built.exit, Outcome: "failed", BlockedBy: built.failureLog,
 	}
-	line := fmt.Sprintf("gate test: %s did not run, since the build failed; see %s", tierName(run.number), e.buildFailure)
+	line := fmt.Sprintf("gate test: %s did not run, since the %s failed; see %s", tierName(run.number), built.name, built.failureLog)
 	e.writeRecord(record, []byte(line+"\n"), tierName(run.number))
 	printLine(e.request.stderr, line)
 	if e.request.observer.Ended != nil {
 		e.request.observer.Ended(record)
 	}
-	return runEnd{code: e.buildExit, halt: e.ctx.Err() != nil, ran: true, blocked: true}
+	return runEnd{code: built.exit, halt: e.ctx.Err() != nil, ran: true, blockedBy: built.name}
 }
 
-// buildsFirst reports whether run needs the hub's build before its command:
+// buildsFirst reports whether run needs its tier's build before its command:
 // it opts into the build and is no guard or vet step.
 func buildsFirst(run tierRun) bool {
 	return gatecore.PlanBuild(gatecore.BuildFacts{OptsIn: run.tier.SharedBuild, GuardStep: run.guardStep, VetStep: run.vetStep}).Needed
 }
 
-// buildPlan returns run's part in the call's shared build, given whether the build has started and whether it failed.
+// buildPlan returns run's part in its tier's shared build, given whether the build has started and whether it failed.
 func (e *execution) buildPlan(run tierRun) gatecore.BuildPlan {
+	built, done := e.buildOutcome(run)
 	return gatecore.PlanBuild(gatecore.BuildFacts{
-		OptsIn: run.tier.SharedBuild, GuardStep: run.guardStep, VetStep: run.vetStep, Done: e.buildDone, Failed: e.buildFailure != "",
+		OptsIn: run.tier.SharedBuild, GuardStep: run.guardStep, VetStep: run.vetStep, Done: done, Failed: built.failureLog != "",
 	})
 }
 
+// farmBuildKey returns the name the farm keeps the call's build of step under.
+// It is the call's id for the hub's own step, and the id with a digest of the step for any other.
+func (e *execution) farmBuildKey(step gateslot.BuildStep) string {
+	id := step.ID()
+	if id == e.cfg.Build.ID() {
+		return e.callID
+	}
+	sum := sha256.Sum256([]byte(id.Command + "\x00" + id.Dir))
+	return e.callID + "-" + hex.EncodeToString(sum[:8])
+}
+
+// hubBuildLine returns the POSIX shell line of the first build step of the language gate.scoper names, "" for none.
+// anchorRel is the hub's anchor directory relative to a worktree root.
+// from is the directory the user runs the line in, relative to the worktree root too.
+func hubBuildLine(cfg gateslot.Config, anchorRel, from string) string {
+	builds := cfg.LanguageBuilds(cfg.Scoper)
+	if len(builds) == 0 {
+		return ""
+	}
+	return buildCommandLine(builds[0], anchorRel, from)
+}
+
 // buildCommandLine returns the POSIX shell line that does by hand what the build step does.
-// It is "" for a hub with no build step.
 // anchorRel is the hub's anchor directory relative to a worktree root, where a step with no dir runs.
 // from is the directory the user runs the line in, relative to the worktree root too.
 // A step with no env that runs in from is its command alone.
 func buildCommandLine(step gateslot.BuildStep, anchorRel, from string) string {
-	if step.Command == "" {
-		return ""
-	}
 	quote := shell.Posix().Quote
 	dir := cmp.Or(step.Dir, anchorRel)
 	if !filepath.IsAbs(dir) {

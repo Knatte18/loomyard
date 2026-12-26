@@ -105,7 +105,7 @@ func needsPrebuiltLym(run tierRun, request testRequest) bool {
 	if !run.tier.PrebuiltLym {
 		return false
 	}
-	if !gateslot.HoldsTargets(run.tier.Command) || request.tierTestsUnread || invocationsUseLymBinary(request.root, run.invocations) {
+	if !gateslot.HoldsTargets(run.tier.Command) || !run.readsGoTests(request) || invocationsUseLymBinary(request.root, run.invocations) {
 		return true
 	}
 	logger.Info("gate test: no targeted package's tests use the lym binary, so the tier builds none", "tier", tierName(run.number))
@@ -271,7 +271,7 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 
 	tierEnv := slices.Concat(env, renderTierEnv(run.tier))
 	trimpathNote := ""
-	if len(run.invocations) > 0 && request.goNotices {
+	if len(run.invocations) > 0 && run.getsGoNotices(request) {
 		trimpathNote = trimpathLine(tierName(run.number), tierEnv)
 	}
 	if trimpathNote != "" {
@@ -832,7 +832,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 	for _, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
 		steps := []commandStep{{number: run.number, tier: run.tier, targets: invocation.targets, testTargets: invocation.targets, env: commandEnv}}
-		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) && !request.tierTestsUnread {
+		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) && run.readsGoTests(request) {
 			var skipped string
 			steps, skipped = narrowedSteps(ctx, run, invocation, dir, cached, env, commandEnv, request)
 			if skipped != "" {

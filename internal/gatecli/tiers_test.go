@@ -155,6 +155,8 @@ func TestPlanTierRuns(t *testing.T) {
 		// wantBuildsFirst is whether each run needs the shared build before its command;
 		// nil leaves it unchecked.
 		wantBuildsFirst []bool
+		// wantVetEnv is the env every vet run of the plan must hold; nil leaves it unchecked.
+		wantVetEnv map[string]string
 	}{
 		{name: "the default is tier0 over its all_targets in its dir", want: []string{"tier0 all dir=. ./..."}},
 		{
@@ -419,6 +421,21 @@ func TestPlanTierRuns(t *testing.T) {
 			want:  []string{"tier0 computed dir=. ./a ./b share | dir=nested . share", "tier0 vet dir=. ./c", "tier1 guard dir=. guard"},
 		},
 		{
+			name: "the importers' vet run takes the env of the hub's language when tier0 is of another",
+			mutate: func(cfg *gateslot.Config) {
+				t0 := cfg.Tiers["tier0"]
+				t0.Scoper, t0.Env = "python", map[string]string{"PYTHONHASHSEED": "0"}
+				cfg.Tiers["tier0"] = t0
+				t1 := cfg.Tiers["tier1"]
+				t1.Covers, t1.Env = nil, map[string]string{"CGO_ENABLED": "1"}
+				cfg.Tiers["tier1"] = t1
+			},
+			request:    testRequest{tiers: []int{1}},
+			scope:      importing,
+			want:       []string{"tier1 computed dir=. ./a ./b share | dir=nested . share", "tier0 vet dir=. ./c", "tier1 guard dir=. guard"},
+			wantVetEnv: map[string]string{"CGO_ENABLED": "1"},
+		},
+		{
 			name:   "a --card scope under the none scoper plans no vet run",
 			mutate: func(cfg *gateslot.Config) { cfg.Scoper = "none" },
 			scope:  scope{form: scopeCard, whole: true, tagTiers: []int{1}},
@@ -578,6 +595,22 @@ func TestPlanTierRuns(t *testing.T) {
 			wantStderr: heldLine,
 		},
 		{
+			name: "a tier of another language gets no Go skip, and its number's guard tests are named as unrun",
+			mutate: func(cfg *gateslot.Config) {
+				t1 := cfg.Tiers["tier1"]
+				t1.Covers, t1.Scoper = nil, "python"
+				cfg.Tiers["tier1"] = t1
+				cfg.Gates = map[string]gateslot.GateKey{"finalize": {Tiers: []int{0, 1}, Scope: "all"}}
+			},
+			request: testRequest{gate: "finalize", guards: true, held: []string{"TestH"}},
+			scope:   scope{form: scopeAll, whole: true, guards: tier1Guards, nested: map[string][]string{"sub": {"sub/nested"}}},
+			want: []string{
+				"tier0 all dir=. ./... args=-skip ^(TestH)$ skip=TestH held=TestH recorded=",
+				"tier1 all dir=sub ./... ./x/...",
+			},
+			wantStderr: "the guard and marked tests of tier1 in g do not run, since that tier is of the python row",
+		},
+		{
 			name:       "explicit targets beside --gate skip a held test",
 			mutate:     finalizeKey,
 			request:    testRequest{gate: "finalize", targets: []string{"./a"}, held: []string{"TestH"}},
@@ -688,6 +721,9 @@ func TestPlanTierRuns(t *testing.T) {
 			got := make([]string, len(runs))
 			for i, run := range runs {
 				got[i] = describe(run)
+				if tc.wantVetEnv != nil && run.vetStep && !reflect.DeepEqual(run.tier.Env, tc.wantVetEnv) {
+					t.Errorf("planTierRuns() run %q env = %v; want %v", got[i], run.tier.Env, tc.wantVetEnv)
+				}
 				if tc.wantOtherTiers != nil && !slices.Equal(run.otherTiers, tc.wantOtherTiers) {
 					t.Errorf("planTierRuns() run %q otherTiers = %v; want %v", got[i], run.otherTiers, tc.wantOtherTiers)
 				}
@@ -797,6 +833,16 @@ func TestPlanTierRuns(t *testing.T) {
 			request: testRequest{guards: true},
 			scope:   scope{form: scopeAll, whole: true, guards: map[int]map[string][]string{1: {"g": {"TestG"}}}},
 			want:    "must hold {targets} or {test_targets} and {args}",
+		},
+		{
+			name: "a marked scope whose tests are of a tier of another language",
+			mutate: func(cfg *gateslot.Config) {
+				t1 := cfg.Tiers["tier1"]
+				t1.Covers, t1.Scoper = nil, "python"
+				cfg.Tiers["tier1"] = t1
+			},
+			scope: scope{form: scopeMarked, guardStep: true, guards: map[int]map[string][]string{1: {"g": {"TestG"}}}},
+			want:  "tier1, which is of the python row",
 		},
 		{
 			name:    "--guards under the none scoper",

@@ -2,11 +2,14 @@
 // So no agent spends a turn on them, and no build need fail on one.
 //
 // A removal is a lint fix, not formatting: it changes code, and a wrong one breaks the build.
-// So the step checks itself with one build of the worktree and no test run:
+// So the step checks itself by building the worktree, with no test run.
+// It runs each distinct build step of the languages it removed imports from once:
 //
-//   - A build that passes keeps the removal, which the step commits.
+//   - When they all pass, the step commits the removal.
 //     The commit joins the formatted-trees record, so a gate pass of the earlier tree carries over.
-//   - A build that fails, or that cannot run, puts every file back and leaves a note.
+//   - When one fails or cannot run, the step puts every file back and leaves a note.
+//
+// The step removes nothing from the files of a language no build step checks, and leaves a note.
 //
 // Step runs only on a clean worktree.
 // It puts back every tracked file it or the build changed, bar the removal it commits.

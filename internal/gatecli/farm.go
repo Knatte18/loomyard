@@ -355,7 +355,7 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 		logger.Info("gate farm listen: the hub's scoper names no farm language, so the farm runs none of its tiers", "scoper", cfg.Scoper)
 	} else if own, root, err := farmcaller.CallerToolchain(ctx, languages, language, location.AnchorPath()); err != nil {
 		logger.Warn("gate farm listen: the farm's runs use the farm's own toolchain, since this machine's is unknown",
-			"cause", farmcaller.UnreadToolchainCause(languages, language, "the hub's anchor worktree "+location.AnchorPath(), buildCommandLine(cfg.Build, location.AnchorRel, location.AnchorRel), err))
+			"cause", farmcaller.UnreadToolchainCause(languages, language, "the hub's anchor worktree "+location.AnchorPath(), hubBuildLine(cfg, location.AnchorRel, location.AnchorRel), err))
 	} else {
 		toolchain, toolchainRoot = own, root
 	}

@@ -94,9 +94,9 @@ func (e *execution) needsPeer(run tierRun) bool {
 
 // holdsNoTierTest reports whether no command of run would start on any machine:
 // its tier's command takes only the packages holding a test of the tier, and none of run's packages holds one.
-// It is false for a run that starts the hub's build first.
+// It is false for a run that starts its tier's build first.
 func (e *execution) holdsNoTierTest(run tierRun) bool {
-	if len(run.invocations) == 0 || buildsFirst(run) || e.request.tierTestsUnread ||
+	if len(run.invocations) == 0 || buildsFirst(run) || !run.readsGoTests(e.request) ||
 		!strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) {
 		return false
 	}

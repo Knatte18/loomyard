@@ -19,6 +19,7 @@ func TestTimeoutKeyName(t *testing.T) {
 	}{
 		{"Tier", "tier2", "gate.tiers.tier2.timeout_min"},
 		{"Build", "build", "gate.build.timeout_min"},
+		{"ATiersOwnBuild", "build of tier3", "gate.tiers.tier3.build.timeout_min"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

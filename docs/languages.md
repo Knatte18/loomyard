@@ -1,9 +1,24 @@
 # Languages
 
-lym learns everything that differs by a hub's language from one row of its language table.
-The table is `internal/langtable/languages.yaml`, embedded in the lym binary,
-and a hub picks its row by naming it in `gate.scoper`.
+lym learns everything that differs by language from its language table, which holds one row per language.
+The table is `internal/langtable/languages.yaml`, embedded in the lym binary.
+A hub names its own row in `gate.scoper`,
+and a tier whose tests are of another language names that row in `gate.tiers.<tier>.scoper`.
+The hub's languages are those rows: the one of `gate.scoper` first, then each other one a tier names, in tier order.
 A hub neither overrides a row nor adds one: only a lym release changes the table.
+
+A tier of another language than the hub's differs from the hub's own tiers in these ways:
+
+- A computed, `--base` or `--card` gate call runs it whole, since only the hub's own row narrows a scope.
+  A change that `gate.inert_paths` matches entirely still runs none of it.
+- It gets none of the gate steps the hub's own row adds, such as its guard tests.
+- `lym gate red-first` runs no changed test under it, since that check runs the hub's own row alone.
+- `covers` joins only tiers of one language.
+
+Any tier, of the hub's language or another, may declare a build step of its own in `gate.tiers.<tier>.build`,
+in place of `gate.build`.
+
+Below, the hub's row is the one `gate.scoper` names.
 
 ## What a row holds
 
@@ -18,7 +33,7 @@ The `files` group:
 - `source_extensions` are the extensions of the language's source files; no two rows share one.
 - `runner_extensions` are the extensions of the other files the language's test runners run, such as `.js` for TypeScript.
   A repository that holds no file of either list has no code to test,
-  so a gate tier that takes targets runs nothing there.
+  so a gate tier of the hub's own row that takes targets runs nothing there.
 - `fixture_dirs` are the directories whose files tests read by path.
 - `tool_paths` are the directories the language's tools leave that no test reads, such as a venv or a cache.
 - `shell_guard_extensions` are the extensions of the files the shell guard refuses a shell write to.
@@ -47,7 +62,7 @@ The `gate` group:
 - `test_unit` names what a narrowed share selects, as in "the scope selected no test class".
 - `red_first` is the red-first kind: the code that runs a diff's changed tests on the diff's base.
 - `red_first_shared_build` records that the language's tests run from built output,
-  so a red-first check needs the hub's shared build first.
+  so a red-first check needs the shared build of its tiers first.
   A row that leaves it false runs no shared build in the checkout of the base.
 - `build_cache` is the build cache kind: the code that finds and trims the language's shared build cache.
 - `extras` is the gate extras kind: the gate steps the language adds to every call.
@@ -99,7 +114,7 @@ The `plan` group, each key absent for a language whose plans have none:
 - `import_remover` is the import remover kind: the code that removes the unused imports of a source file of the language.
   lym runs it just before the formatting, over the same files, while the hub's `gate.unused_imports.remove` is true.
   It is off by default.
-  A removal is a lint fix and not formatting, so it stands only once the hub's `gate.build` passes without the imports;
+  A removal is a lint fix and not formatting, so it stands only once each distinct build step of the language's tiers passes without the imports;
   a removal that does not build is put back.
   [dotnet-hub.md](dotnet-hub.md#unused-imports) sets it up for the `dotnet` row, the one row that names such a kind.
 - `comments` is the comment kind: the code that tells the comments of a source file of the language from its code,
@@ -257,7 +272,7 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
 
 A language a farm runs also needs a `farm` block,
 and its facts in `ShippedFarmLanguages` in `lymnet/testkit/netkit/languages.go`.
-The hub then names the row in `gate.scoper`.
+The hub then names the row in `gate.scoper`, or in the `gate.tiers.<tier>.scoper` of each tier of the language.
 
 ## Adding a kind
 

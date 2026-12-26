@@ -349,9 +349,10 @@ func (e *execution) budgetRerun(run tierRun, packages []string, past string, rer
 	again, cause := rerunner(narrowed)
 	if cause != "" {
 		if again.buildFailed {
-			result.causes = append(result.causes, fmt.Sprintf("gate test: %s's budget re-run did not run, since the build failed; see %s", runLabel(run), e.buildFailure))
+			built, _ := e.buildOutcome(run)
+			result.causes = append(result.causes, fmt.Sprintf("gate test: %s's budget re-run did not run, since the %s failed; see %s", runLabel(run), built.name, built.failureLog))
 			if result.record.ExitCode == 0 {
-				result.record.ExitCode, result.record.Outcome = e.buildExit, "failed"
+				result.record.ExitCode, result.record.Outcome = built.exit, "failed"
 			}
 		}
 		return measurement{void: cause, farmUnconfirmed: strings.HasPrefix(cause, farmUnconfirmedCause)}
@@ -613,7 +614,7 @@ func (b *budgetRuns) add(end runEnd) {
 		b.testsChanged = append(b.testsChanged, end.testsChanged...)
 		b.baselinesBehind = append(b.baselinesBehind, end.baselinesBehind...)
 		b.othersStand = b.othersStand || !end.budgetOnly
-	case end.blocked || end.code != 0:
+	case end.blockedBy != "" || end.code != 0:
 		b.othersStand = true
 	}
 }

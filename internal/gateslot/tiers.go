@@ -23,6 +23,8 @@ import (
 type Tier struct {
 	// About is one line saying what the tier tests.
 	About string
+	// Scoper names the row of the language table the tier's tests are of, empty for the hub's own.
+	Scoper string
 	// Command is the shell command run.
 	// Its placeholders are {targets}, {test_targets}, {parallel}, {args}, {filter} and {test_timeout}.
 	Command string
@@ -59,7 +61,10 @@ type Tier struct {
 	// Filter is the tier's own test-filter expression, which a run renders into the command's {filter} placeholder.
 	// A `--filter` among a call's words after `--` replaces it.
 	Filter string
-	// SharedBuild makes the tier run after the hub's build step, which the first such tier of a call runs once for all.
+	// Build is the tier's own build step, in place of the hub's; its zero value leaves the tier with the hub's.
+	Build BuildStep
+	// SharedBuild makes the tier run after its build step.
+	// The first such tier of a call runs the step once for every tier with the same one.
 	SharedBuild bool
 	// NoCarry keeps a green run from being carried over an unchanged tree;
 	// the zero value carries.
@@ -134,6 +139,7 @@ func (t Tier) ResultsFormat() langtable.ResultsFormat {
 // tierFile is a tier as gate.yaml spells it, before defaults and validation.
 type tierFile struct {
 	About          string            `yaml:"about"`
+	Scoper         string            `yaml:"scoper"`
 	Command        string            `yaml:"command"`
 	Dir            string            `yaml:"dir"`
 	Env            map[string]string `yaml:"env"`
@@ -148,6 +154,7 @@ type tierFile struct {
 	PrebuiltLym    bool              `yaml:"prebuilt_lym"`
 	Manual         bool              `yaml:"manual"`
 	Filter         string            `yaml:"filter"`
+	Build          buildFile         `yaml:"build"`
 	SharedBuild    bool              `yaml:"shared_build"`
 	Carry          *bool             `yaml:"carry"`
 	TestCache      bool              `yaml:"test_cache"`
@@ -306,8 +313,14 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	refuse := func(field, want string) error {
 		return fmt.Errorf("config key %q: %s", keyName("tiers."+key+"."+field), want)
 	}
+	build, err := decodeBuild(key, file.Build)
+	if err != nil {
+		return Tier{}, err
+	}
 	tier := Tier{
 		About:       file.About,
+		Scoper:      file.Scoper,
+		Build:       build,
 		Command:     file.Command,
 		Dir:         file.Dir,
 		Env:         file.Env,
@@ -531,7 +544,7 @@ func useRefusal(format string, args ...any) error {
 	return fmt.Errorf("gate config: %s; fix it with \"lym config gate\" from the prime%s", fmt.Sprintf(format, args...), roleClause)
 }
 
-// WithDefaultDir returns c with dir as the run directory of every tier and of the build step that set none.
+// WithDefaultDir returns c with dir as the run directory of every tier and build step that set none.
 // dir is a path relative to the worktree root.
 // With the worktree's anchor as dir, a hub whose commands only work in a subdirectory anchor need not set dir per tier.
 func (c Config) WithDefaultDir(dir string) Config {
@@ -540,13 +553,23 @@ func (c Config) WithDefaultDir(dir string) Config {
 		if tier.Dir == "" {
 			tier.Dir = dir
 		}
+		tier.Build = tier.Build.withDefaultDir(dir)
 		tiers[key] = tier
 	}
 	c.Tiers = tiers
-	if c.Build.Command != "" && c.Build.Dir == "" {
-		c.Build.Dir = dir
-	}
+	c.Build = c.Build.withDefaultDir(dir)
 	return c
+}
+
+// TierNumbers returns the numbers of the declared tiers, ascending.
+func (c Config) TierNumbers() []int {
+	numbers := make([]int, 0, len(c.Tiers))
+	for key := range c.Tiers {
+		number, _ := strconv.Atoi(strings.TrimPrefix(key, "tier"))
+		numbers = append(numbers, number)
+	}
+	slices.Sort(numbers)
+	return numbers
 }
 
 // Tier returns the declared tier with the given number.
@@ -807,8 +830,10 @@ func (c Config) renderGateCall(key string, wait bool, cards []string) (string, e
 
 // TiersValue renders the value prompts take for the hub's tiers.
 // When gate.scoper is set it opens with the hub's language: `- language: <plan language>, ...`.
-// The language is spelled as a plan's overview writes it: the row's glyph alphabet, or else its name.
-// It holds one line per declared tier in number order: `- tier<N>: <about>`.
+// A language is spelled as a plan's overview writes it: the row's glyph alphabet, or else its name.
+// A hub whose tiers are of several languages lists them all in a line of its own.
+// It holds one line per declared tier in number order: `- tier<N>: <about> (language: <plan language>)`.
+// The language is left out when neither the tier nor the hub names one.
 // Then it holds one line per Go-read gate key the config lists: `- gate <key>: [<n>, ...] <scope>`.
 // A set plan tier0 budget ends it with one line naming the seconds a plan's tier0 tests may add.
 // With no tier declared it is the language line alone, or `none` when gate.scoper is unset or `none`.
@@ -816,22 +841,28 @@ func (c Config) TiersValue() string {
 	if len(c.Tiers) == 0 && (c.Scoper == "" || c.Scoper == "none") {
 		return "none"
 	}
-	numbers := make([]int, 0, len(c.Tiers))
-	for key := range c.Tiers {
-		number, _ := strconv.Atoi(strings.TrimPrefix(key, "tier"))
-		numbers = append(numbers, number)
-	}
-	sort.Ints(numbers)
-	lines := make([]string, 0, len(numbers)+len(goReadGates)+1)
+	numbers := c.TierNumbers()
+	lines := make([]string, 0, len(numbers)+len(goReadGates)+2)
 	if c.Scoper != "" {
-		spelling := cmp.Or(c.Language().Plan.GlyphAlphabet, c.Scoper)
-		lines = append(lines, fmt.Sprintf("- language: %s, which a plan of the hub's %s row writes in its overview", spelling, c.Scoper))
+		lines = append(lines, fmt.Sprintf("- language: %s, which a plan of the hub's %s row writes in its overview", c.planSpelling(c.Scoper), c.Scoper))
 	}
 	if len(c.Tiers) == 0 {
 		return strings.Join(lines, "\n")
 	}
+	if names := c.HubLanguages(); len(names) > 1 {
+		spellings := make([]string, len(names))
+		for i, name := range names {
+			spellings[i] = c.planSpelling(name)
+		}
+		lines = append(lines, fmt.Sprintf("- the hub's languages: %s; each tier below tests the one its line names", strings.Join(spellings, ", ")))
+	}
 	for _, number := range numbers {
-		lines = append(lines, fmt.Sprintf("- %s: %s", tierKey(number), c.Tiers[tierKey(number)].About))
+		tier := c.Tiers[tierKey(number)]
+		line := fmt.Sprintf("- %s: %s", tierKey(number), tier.About)
+		if name := c.scoperOf(tier); name != "" {
+			line = strings.TrimSpace(line) + fmt.Sprintf(" (language: %s)", c.planSpelling(name))
+		}
+		lines = append(lines, line)
 	}
 	for _, gate := range goReadGates {
 		key, ok := c.Gates[gate]

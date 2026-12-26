@@ -6,6 +6,7 @@ package gatecli
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"runtime"
 	"slices"
@@ -89,6 +90,9 @@ type tierRun struct {
 	// coveredTiers holds the declaration of each tier the run's tier covers, by number.
 	// It is nil for a guard or vet run, whose packages all run under the tier's own command.
 	coveredTiers map[int]gateslot.Tier
+	// otherLanguage marks a run of a tier of another language than the hub's.
+	// Its {test_targets} takes every target, a tier asking for a prebuilt `lym` builds it, and it gets no line about Go.
+	otherLanguage bool
 }
 
 // greenArgs returns the args a green entry of run records and matches on: args without the held tests' skip.
@@ -136,20 +140,25 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 // The edited tier of sc.editedTiers follows them, over its own share.
 // For a --card scope under the go scoper, it adds one vet run per tier of sc.tagTiers that no listed tier is or covers.
 // It adds a tier0 vet run over sc.importers when there are any.
+// That run takes the env, parallel and timeout_min of the tier whose directory is the scope's module.
 // It adds the guard step when --guards or the scope's form asks for it:
 // one guard run per tier that sc.guards holds guard tests for, ascending.
 // It leaves out a tier the listed tiers already ran whole.
+// It leaves out a tier of another language than the hub's too, naming its guard tests on request.stderr.
+// A marked scope is refused there, since it would run none of the tests marked for such a tier.
 // A narrowed tier whose share names watched tests to skip gets `-skip '^(<names>)$'` after the call's own words.
 // The skip also names every test request.held holds, under every scope form.
 // It gets none when those words carry a filter flag or the command holds no {args}.
+// A tier of another language than the hub's gets none either.
 // A line on request.stderr names the watched tests, and another the held ones.
 // A guard run is returned as a placeholder, without its packages and names.
 // A covered tier is named on request.stderr when it has one.
 // A tier that a scope selecting no test runs whole is named on request.stderr when it has one.
 // So is a tier whose command holds neither {targets} nor {test_targets}, which runs whole over any scope;
 // that line prints only once no refusal can follow.
-// Under sc.noCode a tier whose command takes targets makes no invocation and no build, and a line there says so.
-// A call in a checkout of a base runs no shared build unless the hub's language row sets red_first_shared_build.
+// Under sc.noCode a tier of the hub's language whose command takes targets makes no invocation and no build,
+// and a line there says so.
+// A call in a checkout of a base runs no shared build of a tier whose language row leaves red_first_shared_build unset.
 func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun, error) {
 	if _, declared := cfg.Tiers[tierName(0)]; !declared {
 		return nil, noTier0Refusal()
@@ -168,7 +177,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		tier.NoCarry = tier.NoCarry || request.noCarry
 		// Only a row whose tests run from built output needs the build in a checkout of the base,
 		// and the build's own checks, such as a type check, would judge the base instead of the changed tests.
-		if request.checkoutRoot != "" && !cfg.Language().Gate.RedFirstSharedBuild {
+		if request.checkoutRoot != "" && !cfg.LanguageOf(tier).Gate.RedFirstSharedBuild {
 			tier.SharedBuild = false
 		}
 		tiers[number] = tier
@@ -209,14 +218,17 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		if refusal := resultsArgsRefusal(number, tier, request.args); refusal != "" {
 			return nil, errors.New(refusal)
 		}
-		share := sc.forTier(number)
+		share, held, otherLanguage := sc.forTier(number), request.held, !cfg.OfHubLanguage(tier)
+		if otherLanguage {
+			share, held = withoutHubExtras(share), nil
+		}
 		share.noCode = share.noCode && gateslot.HoldsTargets(tier.Command)
 		if share.noCode {
 			share.noTests = false
 			printLine(request.stderr, noCodeLine(cfg.Language(), number))
 		}
 		if share.noTests && !tier.SharedBuild {
-			printLine(request.stderr, fmt.Sprintf("gate test: the scope selected no %s, so %s runs whole", cfg.Language().Gate.TestUnit, tierName(number)))
+			printLine(request.stderr, fmt.Sprintf("gate test: the scope selected no %s, so %s runs whole", cfg.LanguageOf(tier).Gate.TestUnit, tierName(number)))
 		}
 		invocations, ignoresTargets := scopeInvocations(cfg, tier, request, share)
 		if ignoresTargets {
@@ -226,34 +238,35 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			unrunLines = append(unrunLines, line)
 		}
 		run := tierRun{
-			number:       number,
-			tier:         tier,
-			scopeForm:    sc.form,
-			invocations:  invocations,
-			args:         request.args,
-			junitFile:    request.junitFile,
-			buildOnly:    tier.SharedBuild && share.noTests && len(invocations) == 0,
-			coveredTiers: coveredTiers[number],
-			noCode:       share.noCode,
+			number:        number,
+			tier:          tier,
+			scopeForm:     sc.form,
+			invocations:   invocations,
+			args:          request.args,
+			junitFile:     request.junitFile,
+			buildOnly:     tier.SharedBuild && share.noTests && len(invocations) == 0,
+			coveredTiers:  coveredTiers[number],
+			noCode:        share.noCode,
+			otherLanguage: otherLanguage,
 		}
 		var watched []string
 		if !share.whole {
 			watched = share.skip
 		}
 		// A caller's own filter decides what runs, so neither skip goes into it.
-		if names := unionSorted(watched, request.held); len(names) > 0 && len(invocations) > 0 && strings.Contains(tier.Command, "{args}") && !slices.ContainsFunc(request.args, isFilterFlag) {
+		if names := unionSorted(watched, held); len(names) > 0 && len(invocations) > 0 && strings.Contains(tier.Command, "{args}") && !slices.ContainsFunc(request.args, isFilterFlag) {
 			run.args = append(slices.Clone(request.args), watchSkipArgs(names)...)
 			run.skip = names
 			if len(watched) > 0 {
 				printLine(request.stderr, fmt.Sprintf("gate test: %s skips %s, since no changed file matches their //lym:watch patterns", tierName(number), strings.Join(watched, ", ")))
 			}
-			if len(request.held) > 0 {
-				run.held = request.held
+			if len(held) > 0 {
+				run.held = held
 				run.unheldArgs = slices.Clone(request.args)
 				if len(watched) > 0 {
 					run.unheldArgs = append(run.unheldArgs, watchSkipArgs(watched)...)
 				}
-				printHeldLine(request.stderr, number, request.gate, request.held)
+				printHeldLine(request.stderr, number, request.gate, held)
 			}
 		}
 		runs = append(runs, run)
@@ -268,7 +281,11 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			if slices.Contains(numbers, number) || slices.ContainsFunc(kept, func(listed int) bool { return slices.Contains(tiers[listed].Covers, number) }) {
 				continue
 			}
-			run, err := vetStepRun(cfg, number, request.goBinary, sc.modules)
+			tier, err := cfg.Tier(number)
+			if err != nil {
+				return nil, fmt.Errorf("gate test: %w", err)
+			}
+			run, err := vetStepRun(number, tier, request.goBinary, sc.modules)
 			if err != nil {
 				return nil, err
 			}
@@ -276,7 +293,11 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		}
 	}
 	if len(sc.importers) > 0 {
-		run, err := vetStepRun(cfg, 0, request.goBinary, sc.importers)
+		moduleTier, err := hubModuleTier(cfg)
+		if err != nil {
+			return nil, err
+		}
+		run, err := vetStepRun(0, moduleTier, request.goBinary, sc.importers)
 		if err != nil {
 			return nil, err
 		}
@@ -303,10 +324,18 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 	}
 	sort.Ints(groupTiers)
 	for _, number := range groupTiers {
+		tier, declared := cfg.Tiers[tierName(number)]
+		if declared && !cfg.OfHubLanguage(tier) {
+			language := cfg.LanguageOf(tier).Name
+			if sc.form == scopeMarked {
+				return nil, configRefusal("--gate %q runs tests marked in files of %s, which is of the %s row and not the hub's, so its command runs none of them", request.gate, tierName(number), language)
+			}
+			unrunLines = append(unrunLines, unrunGuardsLine(number, language, slices.Sorted(maps.Keys(sc.guards[number]))))
+			continue
+		}
 		if ranWhole(runs, number, sc) {
 			continue
 		}
-		tier, declared := cfg.Tiers[tierName(number)]
 		if !declared {
 			return nil, configRefusal("the guard step runs the guard and marked tests of %s under its command, but the hub declares no %s", tierName(number), tierName(number))
 		}
@@ -359,7 +388,7 @@ func watchSkipArgs(names []string) []string {
 // scopeInvocations returns the invocations one tier makes over sc, and whether its command ignores the scope's narrowing.
 // Explicit targets run in the -C directory, else the tier's dir, under the call's class filter terms.
 // Terms make the invocation partial.
-// They run in one invocation, or in one each when the hub's scope kind takes one target per invocation.
+// They run in one invocation, or in one each when the scope kind of the tier's row takes one target per invocation.
 // Without -C, a target that lies in a module nested in the tier's module runs in that module's directory,
 // and the tier's own invocation is left out when no target is left for it.
 // A whole scope runs the tier's all_targets, split at spaces, in the tier's dir.
@@ -376,7 +405,7 @@ func watchSkipArgs(names []string) []string {
 // A marked scope makes none, whatever the tier's settings, since only its guard step runs tests.
 // Neither does a scope with noCode set, bar one of explicit targets.
 func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testRequest, sc scope) (invocations []invocation, ignoresTargets bool) {
-	oneTargetEach := scopeKindOf(cfg).oneTargetPerInvocation && gateslot.HoldsTargets(tier.Command)
+	oneTargetEach := tierScopeKind(cfg, tier).oneTargetPerInvocation && gateslot.HoldsTargets(tier.Command)
 	allTargets := strings.Fields(tier.AllTargets)
 	runsWhole := []invocation{{dir: tier.Dir, targets: allTargets}}
 	// An option belongs to the target beside it, so a value that holds one cannot be split.
@@ -436,12 +465,8 @@ func scopeInvocations(cfg gateslot.Config, tier gateslot.Tier, request testReque
 
 // vetStepRun returns the vet run of the tier numbered number over modules.
 // It runs `<goBinary> vet -tags tierN` over each module's packages in that module's directory:
-// the run takes the tier's env, parallel and gate.tiers.<tier>.timeout_min, and holds one slot.
-func vetStepRun(cfg gateslot.Config, number int, goBinary string, modules []moduleTargets) (tierRun, error) {
-	tier, err := cfg.Tier(number)
-	if err != nil {
-		return tierRun{}, fmt.Errorf("gate test: %w", err)
-	}
+// the run takes the env, parallel and timeout_min of tier, and holds one slot.
+func vetStepRun(number int, tier gateslot.Tier, goBinary string, modules []moduleTargets) (tierRun, error) {
 	quoted, err := quoteAll([]string{goBinary})
 	if err != nil {
 		return tierRun{}, err
