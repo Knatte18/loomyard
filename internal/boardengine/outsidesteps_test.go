@@ -17,8 +17,9 @@ func TestStepsWarningNamesTheStepsATaskBodyAsksOfItsRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const allSteps = "The task asked its writer to clone a sandbox hub, configure it and start one run there."
-	const everyStep = "cloning a hub, writing hub-wide config, creating tasks on another hub"
+	const allSteps = "The task asked its writer to clone a sandbox hub, configure it, start one run and make a throwaway worktree there."
+	const worktreeStep = "adding or removing a worktree on another hub (a sandbox hub included)"
+	const everyStep = "cloning a hub, writing hub-wide config, creating tasks on another hub, " + worktreeStep
 	tests := []struct {
 		name string
 		// defaultRecipe is the board's default_recipe, "" for none.
@@ -57,6 +58,11 @@ func TestStepsWarningNamesTheStepsATaskBodyAsksOfItsRun(t *testing.T) {
 			"HubSetUpUnderANameWarns", "", nil,
 			map[string]any{"kind": "task", "body": "Set up a hub called ts from the repo lym-typescript."}, false,
 			"cloning a hub",
+		},
+		{
+			"FabricAddCommandOnASandboxHubWarns", "", nil,
+			map[string]any{"kind": "task", "body": "Run `lym fabric add trial` in the sandbox hub."}, false,
+			worktreeStep,
 		},
 		{
 			"BodyEditAddingAStepWarns", "", map[string]any{"kind": "task", "body": "Fix the parser."},

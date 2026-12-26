@@ -1,7 +1,9 @@
 // outsidesteps.go finds the steps a task's body names that a run's session is refused:
-// cloning a hub, writing hub-wide config, creating tasks on another hub, and `lym gate test` calls the hub gate refuses.
-// The operator or the hub orch takes the first three before the run starts.
+// cloning a hub, writing hub-wide config, creating tasks on another hub, adding or removing a worktree on another hub,
+// and `lym gate test` calls the hub gate refuses.
+// The operator or the hub orch takes all but the gate calls before the run starts.
 // A run may write config and create tasks on a sandbox hub that its own hub lists, bar a write of that hub's creel.yaml.
+// It may add or remove no worktree there.
 
 package boardengine
 
@@ -57,11 +59,19 @@ var outsideRunSteps = []struct {
 			regexp.MustCompile(`(?i)` + otherHubPattern),
 		},
 	}},
+	{"adding or removing a worktree on another hub (a sandbox hub included)", [][]*regexp.Regexp{
+		{
+			regexp.MustCompile(`(?i)\b(add(s|ed|ing)?|creat(e|es|ed|ing)|mak(e|es|ing)|made|needs?|needed|remov(e|es|ed|ing)|delet(e|es|ed|ing)|set(s|ting)?\s+up|(spin(s|ning)?|spun)\s+up|(tear(s|ing)?|tore|torn)\s+down|clean(s|ed|ing)?\s+up|(throwaway|temporary|scratch)\s+worktrees?)\b`),
+			regexp.MustCompile(`(?i)\bworktrees?\b`),
+			regexp.MustCompile(`(?i)` + otherHubPattern),
+		},
+		{regexp.MustCompile(`(?i)\blym\s+fabric\s+(add|remove)\b`), regexp.MustCompile(`(?i)` + otherHubPattern)},
+	}},
 }
 
 // outsideRunStepsWarning returns the warning for a write that leaves task as it is, when task runs recipe.
 // It is set when task is an open task whose body names a step a run's session is refused:
-// cloning a hub, writing hub-wide config or creating tasks on another hub.
+// cloning a hub, writing hub-wide config, creating tasks on another hub or adding or removing a worktree there.
 // It names each step found once and the operator or the hub orch as the one to take a refused step before the run starts.
 // It also says that a run may write the config, bar creel.yaml, and create the tasks of a sandbox hub its own hub lists.
 // It is empty for a note, a project, a done task, a body that names none of the steps

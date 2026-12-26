@@ -736,10 +736,11 @@
 //
 // # Steps outside a run
 //
-// A run's session is refused cloning a hub, writing hub-wide config and creating tasks on another hub.
+// A run's session is refused cloning a hub and writing hub-wide config.
+// It is also refused creating tasks, and adding or removing a worktree, on another hub.
 // The exception is a hub its own hub lists in `creel.sandbox_hubs`:
 // the run may write that hub's hub-wide config, bar its `creel.yaml`, and create tasks on its board.
-// It may also set a task's profile there.
+// It may also set a task's profile there, but adding or removing a worktree there stays refused.
 // Every write that files a task or changes one reports a steps warning in its result:
 // the upserts, the batch upsert, the merge, the promote and the raddle filing.
 // A task warns when a paragraph of its body holds the words of such a step, such as a form of clone beside the word hub,
