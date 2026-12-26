@@ -64,6 +64,7 @@ var sessionEnvNames = []string{
 	gateslot.PrebuiltLymEnv,
 	gaterun.EnclosingGateEnv,
 	ReexecEnv,
+	ListenerEnv,
 }
 
 // findingSeverities are the severities a finding of an answer takes, gravest first.

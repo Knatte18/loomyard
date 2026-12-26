@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -414,38 +415,64 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("FailedReexecEndsTheServerAndAKeptIdentityServesAgain", func(t *testing.T) {
+	t.Run("AReexecHandsOnThePortAndIdentityAndAFailedOneEndsTheServer", func(t *testing.T) {
 		t.Parallel()
 		clock := newFakeClock()
 		opts := runOptions(t, clock)
+		// Windows hands no socket on, so the test itself keeps the port bound between the two servers.
+		if runtime.GOOS == "windows" {
+			opts.Listen = newHeldPorts(t).Listen
+		}
 		paths := opts.Paths
-		opts.Listen = newHeldPorts(t).Listen
-		var environment []string
+		environment := map[string]string{}
 		opts.Setenv = func(key, value string) error {
-			environment = append(environment, key+"="+value)
+			environment[key] = value
 			return nil
 		}
-		errExec := errors.New("exec refused")
+		var st hubview.State
+		var inherited net.Listener
 		liveAtExec := true
 		opts.Replaced = func() bool { return true }
-		opts.CheckBinary = func(beforeExec func(), failed func(error)) {
+		// It stands for an exec that succeeds: the next server takes over what this one left open.
+		opts.CheckBinary = func(beforeExec func(), _ func(error)) {
+			if inherited != nil {
+				return
+			}
 			beforeExec()
 			liveAtExec, _ = hubview.Live(paths)
-			failed(errExec)
+			// Windows replaces no process, so it hands no socket on.
+			if runtime.GOOS == "windows" {
+				return
+			}
+			if taken, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(st.Port))); err == nil {
+				_ = taken.Close()
+				t.Errorf("the port %d was free at the exec; want it held", st.Port)
+			}
+			var err error
+			if inherited, err = hubview.InheritListener(environment[hubview.ListenerEnv]); err != nil {
+				t.Errorf("InheritListener: %v", err)
+			}
 		}
 
 		wait := startRun(t, opts)
 		timer := clock.next(t)
-		st := readState(t, paths)
+		st = readState(t, paths)
 		clock.wake(timer, time.Second)
-		if err := wait(); !errors.Is(err, errExec) {
-			t.Errorf("Run = %v; want the exec's error", err)
+		if err := wait(); err != nil {
+			t.Errorf("Run = %v; want nil", err)
 		}
 		if live, err := hubview.Live(paths); liveAtExec || live || err != nil {
 			t.Errorf("Live at the exec and after Run = %v, %v, %v; want the lock free at both", liveAtExec, live, err)
 		}
-		if want := []string{"LYM_VIEW_REEXEC=1"}; !slices.Equal(environment, want) {
-			t.Errorf("Setenv calls = %v; want %v", environment, want)
+		if got := environment["LYM_VIEW_REEXEC"]; got != "1" {
+			t.Errorf("LYM_VIEW_REEXEC = %q; want 1", got)
+		}
+		wantNames := []string{"LYM_VIEW_LISTENER", "LYM_VIEW_REEXEC"}
+		if runtime.GOOS == "windows" {
+			wantNames = []string{"LYM_VIEW_REEXEC"}
+		}
+		if got := slices.Sorted(maps.Keys(environment)); !slices.Equal(got, wantNames) {
+			t.Errorf("variables set at the exec = %v; want %v", got, wantNames)
 		}
 		if got := readState(t, paths); got.Token != st.Token || got.Port != st.Port {
 			t.Errorf("state after the exec = %+v; want the token and port of %+v", got, st)
@@ -461,8 +488,16 @@ func TestRun(t *testing.T) {
 			t.Fatalf("write the state: %v", err)
 		}
 
+		// The first server may have left a timer on its clock.
+		clock = newFakeClock()
 		again := runOptionsOver(t, clock, paths)
-		again.KeepIdentity, again.Listen = true, opts.Listen
+		again.KeepIdentity, again.Inherited, again.Listen = true, inherited, opts.Listen
+		errExec := errors.New("exec refused")
+		again.Replaced = func() bool { return true }
+		again.CheckBinary = func(beforeExec func(), failed func(error)) {
+			beforeExec()
+			failed(errExec)
+		}
 		again.ListHubs = func([]string) []hubview.Hub {
 			return []hubview.Hub{{Shortname: "aa", Path: "/hubs/aa", ReadRuns: func() ([]hubview.HubRun, error) {
 				return []hubview.HubRun{{Slug: "alpha", State: runfsm.Halted, Row: "Plan", Halt: &hubview.Halt{
@@ -470,8 +505,8 @@ func TestRun(t *testing.T) {
 				}}}, nil
 			}}}
 		}
-		startRun(t, again)
-		clock.next(t)
+		wait = startRun(t, again)
+		timer = clock.next(t)
 		got := readState(t, paths)
 		if got.Token != st.Token || got.Port != st.Port {
 			t.Errorf("state of the next server = %+v; want the token and port of %+v", got, st)
@@ -482,6 +517,14 @@ func TestRun(t *testing.T) {
 		status, panel := fetch(t, got, http.MethodGet, "/h/aa/p/inbox?l=now&w=8&h=4", nil)
 		if status != http.StatusOK || !strings.Contains(panel, `<span class="cause">the run is landing</span>`) {
 			t.Errorf("inbox of the next server = %d, %s; want 200 with the kept refusal", status, panel)
+		}
+
+		clock.wake(timer, time.Second)
+		if err := wait(); !errors.Is(err, errExec) {
+			t.Errorf("Run after a failed exec = %v; want the exec's error", err)
+		}
+		if live, err := hubview.Live(paths); live || err != nil {
+			t.Errorf("Live after a failed exec = %v, %v; want false, nil", live, err)
 		}
 	})
 

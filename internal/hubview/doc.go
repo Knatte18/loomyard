@@ -79,6 +79,8 @@
 // It keeps the port when it is free, and draws a new token.
 // It exits once no authorized request has come within its idle bound.
 // When its binary is replaced it replaces itself, and the new process keeps the port and token.
+// The listening socket stays open across the exec, so no other process can take the port in between.
+// The new process inherits it as a descriptor that an environment variable names.
 //
 // In dev mode the server reads its templates, static files and layouts from a directory on each request,
 // and an open page reloads when a file there changes.

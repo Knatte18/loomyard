@@ -30,6 +30,7 @@ A newly started [dev-mode](#dev-mode) server takes a free one.
 A new server draws a new token and keeps each handed hub that still resolves.
 When its binary is replaced, the server replaces itself with the new one and keeps its port and token,
 so open pages go on refreshing.
+The port stays bound throughout, so no other process can take it.
 It exits after 30 minutes with no request that carries the token, and on SIGINT or SIGTERM.
 The re-exec, the idle exit and the stop all wait until no [action](#actions) is in flight.
 An open page refreshes its panels, which keeps the server running;

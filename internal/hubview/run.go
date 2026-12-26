@@ -80,9 +80,14 @@ type Options struct {
 	// Setenv sets a variable of the environment the replacement starts with;
 	// nil is os.Setenv.
 	Setenv func(key, value string) error
-	// Listen opens the server's listener, whose address is a *net.TCPAddr;
+	// Listen opens the server's listener, which implements syscall.Conn and whose address is a *net.TCPAddr;
 	// nil is net.Listen.
 	Listen func(network, address string) (net.Listener, error)
+	// Inherited is the listener a replaced server left open.
+	// When it is on the previous server's port for this mode, the server serves on it instead of opening one.
+	// The server closes a listener on any other port.
+	// nil is none.
+	Inherited net.Listener
 	// Log receives the server's log lines.
 	Log io.Writer
 	// Now is the clock the idle exit and the request stamp read.
@@ -176,6 +181,7 @@ func Run(ctx context.Context, opts Options) error {
 	}()
 
 	var execErr error
+	closeKept := func() {}
 	opts.beforeExec = func() {
 		if err := opts.Setenv(ReexecEnv, "1"); err != nil {
 			fmt.Fprintf(opts.Log, "lym view serve could not set %s: %v\n", ReexecEnv, err)
@@ -183,7 +189,17 @@ func Run(ctx context.Context, opts Options) error {
 		if err := record.write(); err != nil {
 			fmt.Fprintf(opts.Log, "lym view serve: %v\n", err)
 		}
-		// Both close errors are moot: the replacement drops every descriptor,
+		// A child started from here on would inherit the kept descriptor, so it is opened as late as possible.
+		if descriptor, closeDescriptor, err := keepAcrossExec(listener); err != nil {
+			fmt.Fprintf(opts.Log, "lym view serve could not keep its port open: %v\n", err)
+		} else if err := opts.Setenv(ListenerEnv, strconv.Itoa(descriptor)); err != nil {
+			fmt.Fprintf(opts.Log, "lym view serve could not set %s: %v\n", ListenerEnv, err)
+			// A replacement that does not know of the socket could not open its port again while it is held.
+			closeDescriptor()
+		} else {
+			closeKept = closeDescriptor
+		}
+		// Both close errors are moot: the replacement drops both descriptors,
 		// and a failed one ends the server.
 		_ = listener.Close()
 		_ = httpServer.Close()
@@ -192,6 +208,7 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	}
 	opts.execFailed = func(err error) {
+		closeKept()
 		execErr = fmt.Errorf("replace the hub view server with its new binary: %w", err)
 		fmt.Fprintf(opts.Log, "lym view serve: %v\n", execErr)
 	}
@@ -248,7 +265,9 @@ func startingState(opts Options, previous State) (State, error) {
 	return starting, nil
 }
 
-// listenForMode listens on the port of the starting server's mode and records it in starting.
+// listenForMode returns the listener of the starting server's mode and records its port in starting.
+// It is the inherited listener when that one is on the previous server's port for this mode;
+// an inherited listener on another port is closed.
 // A dev-mode server and a server without dev mode never bind each other's port.
 // A dev-mode server takes its previous port again only when it replaces itself.
 func listenForMode(opts Options, previous State, starting *State) (net.Listener, error) {
@@ -259,9 +278,19 @@ func listenForMode(opts Options, previous State, starting *State) (net.Listener,
 			wanted = previous.DevPort
 		}
 	}
-	listener, err := listenLoopback(opts.Listen, wanted, excluded)
-	if err != nil {
-		return nil, err
+	listener := opts.Inherited
+	if listener != nil {
+		if port := listener.Addr().(*net.TCPAddr).Port; port != wanted {
+			fmt.Fprintf(opts.Log, "lym view serve closes the inherited socket on port %d, which is not its previous port\n", port)
+			_ = listener.Close()
+			listener = nil
+		}
+	}
+	if listener == nil {
+		var err error
+		if listener, err = listenLoopback(opts.Listen, wanted, excluded); err != nil {
+			return nil, err
+		}
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	if opts.DevDir == "" {
