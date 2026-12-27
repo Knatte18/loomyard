@@ -625,6 +625,9 @@ func TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected(t *testing
 	}
 	var landed, late string
 	fabricengine.SetTakeoverBeforePushHookForTest(t, func(int) {
+		if late != "" {
+			return
+		}
 		for dir, tip := range before {
 			if refAt(t, dir, "HEAD") != tip {
 				landed, late = dir, commitFile(t, dir, "late.txt", "late\n")
