@@ -74,7 +74,7 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 	}
 
 	for call := 1; call <= 2; call++ {
-		got, err := hubgeom.InheritAutonomy(beam, "a test", lymBinary, env)
+		got, err := hubgeom.InheritAutonomy(beam, "a test", lymBinary, env, nil)
 		if err != nil {
 			t.Fatalf("InheritAutonomy() call %d = %v; want nil", call, err)
 		}
@@ -82,7 +82,7 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 			t.Errorf("InheritAutonomy() call %d = %q from %q; want %q from %q", call, got.Reading.Level, got.From, dobbyengine.AutonomyOff, prime.WorktreeName)
 		}
 	}
-	if _, err := hubgeom.InheritAutonomy(prime, "a test", lymBinary, env); err == nil {
+	if _, err := hubgeom.InheritAutonomy(prime, "a test", lymBinary, env, nil); err == nil {
 		t.Error("InheritAutonomy() of the prime = nil; want an error")
 	}
 
@@ -97,7 +97,7 @@ func TestSetAutonomy_WritesTheLevelOfTheBeamItRunsIn(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), wayForward) {
 		t.Errorf("SetAutonomy() under a local override = %v; want an error naming %q", err, wayForward)
 	}
-	if _, err := hubgeom.InheritAutonomy(beam, "a test", lymBinary, env); err == nil || !strings.Contains(err.Error(), wayForward) {
+	if _, err := hubgeom.InheritAutonomy(beam, "a test", lymBinary, env, nil); err == nil || !strings.Contains(err.Error(), wayForward) {
 		t.Errorf("InheritAutonomy() under a local override = %v; want an error naming %q", err, wayForward)
 	}
 }

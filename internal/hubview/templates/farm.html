@@ -2,7 +2,7 @@
 <p class="cause">{{.Cause}}</p>
 {{- end}}
 {{- if .Unpaired}}
-<p class="quiet">No farm machine is paired with this machine; way forward: link one with <code>lym peer join</code> on both machines, after which the hub's next gate call records it.</p>
+<p class="quiet">No farm machine is paired with this machine; way forward: run <code>lym peer join --send</code> here and <code>lym peer join --farm-for &lt;this machine&gt;</code> on the farm machine, keeping the names it covers already in the list, since the flag replaces it, after which the hub's next gate call records it.</p>
 {{- else if .Machines}}
 <div class="farm">
 {{- if .HubPaired}}
@@ -18,6 +18,9 @@
 {{- end}}
 {{- with .Down}}
 <p class="cause">{{.}}</p>
+{{- end}}
+{{- if and .Storage (not .Compact)}}
+<p class="quiet">this hub asks a farm to keep its files on: {{.Storage}}</p>
 {{- end}}
 {{- if and .Enabled (not .Compact)}}
 <div class="switch">placement
@@ -50,6 +53,9 @@
 <form hx-post="{{$.ActionURL}}/throttle-off" hx-target="next .status"><input type="hidden" name="machine" value="{{.Name}}">
 <button{{if .Throttle.Running}} disabled{{end}}>off</button></form>
 <span class="status">{{template "status" .Throttle}}</span>
+{{- with .Resources}}
+<div class="quiet">{{.}}</div>
+{{- end}}
 {{- range .Holders}}
 <div class="quiet">{{.}}</div>
 {{- end}}
@@ -61,7 +67,7 @@
 </ul>
 {{- if and .HubPaired (not .Compact)}}
 {{- with .Elsewhere}}
-<p>connected farm {{.}} · {{len $.ElsewhereHolders}} of {{$.ElsewhereSlots}} slots held{{range $.ElsewhereHolders}} · {{.}}{{end}}</p>
+<p>connected farm {{.}} · {{len $.ElsewhereHolders}} of {{$.ElsewhereSlots}} slots held{{with $.ElsewhereResources}} · {{.}}{{end}}{{range $.ElsewhereHolders}} · {{.}}{{end}}</p>
 {{- end}}
 <p class="quiet">queue:{{range .Queue}} <span>{{.}}</span>{{else}} empty{{end}}</p>
 {{- end}}
@@ -70,12 +76,19 @@
 {{- with .PeersCause}}
 <p class="cause">this machine's peers cannot be read: {{.}}</p>
 {{- end}}
+{{- with .LinksCause}}
+<p class="cause">the links to this machine's peers cannot be read: {{.}}</p>
+{{- end}}
 {{- if .Peers}}
 <ul class="farm-machines">
 {{- range .Peers}}
 <li><b>{{.Name}}</b> peer
-{{- if not $.Compact}} · {{.Serves}}
-{{- if .RunsHere}} · this machine farms for it{{else}} · this machine does not farm for it{{end}}
+{{- with .Link}} · {{.}}{{end}}
+{{- if not $.Compact}}
+{{- with .LinkCause}} <span class="cause">{{.}}</span>{{end}}
+{{- if .Linked}} · {{if .Mail}}mail goes over the link{{else}}no mail over the link{{end}}{{end}} · {{.Serves}}
+{{- if .RunsHere}} · this machine farms for it · {{if .SendsHere}}it may send runs here{{else}}it sends no runs here{{end}}
+{{- else}} · this machine does not farm for it{{end}}
 {{- end}}</li>
 {{- end}}
 </ul>

@@ -175,7 +175,7 @@ func TestListHubs(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<a href="/h/two" title="` + hubB + `">two</a></td><td>2</td><td class="state-halted">1</td>` +
-			`<td><a class="inbox-count due" href="/h/two/l/now">2</a></td><td>off</td>`,
+			`<td><a class="inbox-count due" href="/h/two/l/now">2</a></td><td>manual</td>`,
 		`<a class="inbox-count" href="/h/one/l/now">0</a>`,
 	} {
 		if !strings.Contains(panel, want) {

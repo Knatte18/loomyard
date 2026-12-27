@@ -1,4 +1,5 @@
-// header.go serves the header of a hub's pages and runs its autonomy switch, the one write the view makes in process.
+// header.go serves the header of a hub's pages and runs its auto switches, of the hub's prime and of each local beam.
+// Beside the board writes, theirs is the one write the view makes in process.
 
 package hubview
 
@@ -16,8 +17,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// autonomyAction names the autonomy write: its flight's action and its key within a hub.
+// autonomyAction names the autonomy write: its flight's action, and the key within a hub of the prime's.
 const autonomyAction = "autonomy"
+
+// AutonomyInherit is the setting that takes a beam's own auto away, so the beam follows the places above it.
+const AutonomyInherit = "inherit"
 
 // accountWarnPercent is the used share past which an account window's bar warns.
 const accountWarnPercent = 80
@@ -27,9 +31,9 @@ var headerFiles embed.FS
 
 var headerTemplate = parsedOnce(headerFiles, "templates/header.html")
 
-// HeaderFacts is what a hub's header shows of the hub's prime.
+// HeaderFacts is what a hub's header shows of the hub's prime and its local beams.
 type HeaderFacts struct {
-	// Daemons holds the dobby and orch of the prime and of each local beam that runs them.
+	// Daemons holds the prime, first, and each local beam that runs a dobby and an orch of its own.
 	Daemons []Daemon
 	// Beams is the number of local beams.
 	Beams int
@@ -37,8 +41,6 @@ type HeaderFacts struct {
 	Accounts []AccountWindow
 	// AccountsKept reports that an engine keeps accounts.
 	AccountsKept bool
-	// Autonomy is the prime's autonomy level.
-	Autonomy stopclass.Level
 }
 
 // AccountWindow is one usage window of one account.
@@ -98,15 +100,49 @@ func slotSquares(slots, held int) []bool {
 	return squares
 }
 
-// Daemon is whether the dobby and the orch of one worktree run.
+// Daemon is one worktree with a dobby and an orch: whether they run, and the level the worktree stands at.
 type Daemon struct {
 	// Name is the beam's slug, or the label of the prime.
-	Name      string
+	Name string
+	// Slug is the beam's slug, empty for the prime.
+	Slug      string
 	DobbyLive bool
 	OrchLive  bool
+	WorktreeLevel
 }
 
-// autonomyStatus is what the autonomy switch shows of its latest write.
+// WorktreeLevel is the level of one worktree with an orch, and the auto and away the level follows from.
+type WorktreeLevel struct {
+	// Level is empty when the auto or away it depends on did not read.
+	Level stopclass.BeamLevel
+	// Auto is empty when it did not read.
+	Auto stopclass.Level
+	// AutoInherited reports that Auto comes from AutoFrom, a place above this one:
+	// the nearest that sets it, or the prime when none does.
+	AutoInherited bool
+	AutoFrom      string
+	// Away reports that the operator is away from the worktree's orch.
+	Away          bool
+	AwayInherited bool
+	// AwayCause is why Away does not read, and empty when it reads.
+	AwayCause string
+}
+
+// worktreeLine is one worktree as the header shows it.
+type worktreeLine struct {
+	Daemon
+	Write autonomyStatus
+}
+
+// autonomyKey returns the key within a hub of the auto switch of the beam worktree, or of the prime when it is empty.
+func autonomyKey(worktree string) string {
+	if worktree == "" {
+		return autonomyAction
+	}
+	return autonomyAction + "/" + worktree
+}
+
+// autonomyStatus is what an auto switch shows of its latest write.
 type autonomyStatus struct {
 	actionStatus
 	// PID is the process id of the write's child, 0 until the child started.
@@ -125,19 +161,21 @@ type headerPage struct {
 	// FarmState is the farm's state: up, idle or down.
 	FarmState string
 	GateCause string
-	// Cause is why the facts of the prime cannot be read, and empty when they read.
-	Cause       string
-	Facts       HeaderFacts
-	Accounts    []accountBar
-	Levels      []stopclass.Level
-	Autonomy    autonomyStatus
+	// Cause is why the facts of the prime and its beams cannot be read, and empty when they read.
+	Cause     string
+	Facts     HeaderFacts
+	Worktrees []worktreeLine
+	Accounts  []accountBar
+	// Autos are the values of auto that every switch offers, and Inherit the one a beam's switch offers beside them.
+	Autos       []stopclass.Level
+	Inherit     string
 	AutonomyURL string
 	// Dev marks the page as a dev-mode server's.
 	Dev bool
 }
 
 // serveHeader answers the header of a hub's pages, read as the hub's records stand now.
-// Facts of the prime that do not read show their cause,
+// Facts of the prime and its beams that do not read show their cause,
 // and the rest of the header still shows.
 func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 	hub, _, ok := s.lookupHub(w, r)
@@ -146,7 +184,8 @@ func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 	}
 	page := headerPage{
 		Block:       readHubBlock(hub),
-		Levels:      stopclass.Levels(),
+		Autos:       stopclass.Levels(),
+		Inherit:     AutonomyInherit,
 		AutonomyURL: hubURL(hub.Shortname) + "/" + autonomyAction,
 		Dev:         s.dev != nil,
 	}
@@ -180,8 +219,12 @@ func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 	page.Facts = facts
 	now := s.cfg.Now()
 	page.Accounts = accountBars(page.Facts.Accounts, now)
-	if write, found := s.flight(hub.Shortname + "/" + autonomyAction); found {
-		page.Autonomy = autonomyStatus{actionStatus: statusOf(write, now, hub.Shortname, autonomyAction), PID: write.pid}
+	for _, daemon := range facts.Daemons {
+		line, key := worktreeLine{Daemon: daemon}, autonomyKey(daemon.Slug)
+		if write, found := s.flight(hub.Shortname + "/" + key); found {
+			line.Write = autonomyStatus{actionStatus: statusOf(write, now, hub.Shortname, key), PID: write.pid}
+		}
+		page.Worktrees = append(page.Worktrees, line)
 	}
 	markup, err := PanelRequest{dev: s.dev}.template("header.html", headerTemplate())
 	if err != nil {
@@ -191,7 +234,30 @@ func (s *Server) serveHeader(w http.ResponseWriter, r *http.Request) {
 	writeFragment(w, http.StatusOK, markup, "header.html", page)
 }
 
-// serveAutonomy writes the posted autonomy level of the hub's prime.
+// checkAutonomy refuses a setting the auto switch of worktree does not offer, and a worktree that has no switch.
+// An empty worktree is the prime.
+func checkAutonomy(hub Hub, worktree, setting string) error {
+	settings := []string{}
+	for _, level := range stopclass.Levels() {
+		settings = append(settings, string(level))
+	}
+	if worktree != "" {
+		settings = append(settings, AutonomyInherit)
+		facts, err := hub.ReadHeader()
+		if err != nil {
+			return fmt.Errorf("the beams of this hub cannot be read: %w", err)
+		}
+		if !slices.ContainsFunc(facts.Daemons, func(daemon Daemon) bool { return daemon.Slug == worktree }) {
+			return fmt.Errorf("no local beam %q runs an orch of its own; refresh the page for the ones that do", worktree)
+		}
+	}
+	if !slices.Contains(settings, setting) {
+		return fmt.Errorf("the auto switch has no value %q; pick one of %s", setting, strings.Join(settings, ", "))
+	}
+	return nil
+}
+
+// serveAutonomy writes the posted auto of the hub's prime, or of the local beam the form names.
 // It waits on the write at most the action wait, and then answers that the write still runs.
 func (s *Server) serveAutonomy(w http.ResponseWriter, r *http.Request) {
 	hub, _, ok := s.lookupHub(w, r)
@@ -201,14 +267,12 @@ func (s *Server) serveAutonomy(w http.ResponseWriter, r *http.Request) {
 	answer := func(status int, line autonomyStatus) {
 		writeFragment(w, status, headerTemplate(), "autonomy-status", line)
 	}
-	level := stopclass.Level(r.PostFormValue("level"))
-	if !slices.Contains(stopclass.Levels(), level) {
-		answer(http.StatusUnprocessableEntity, autonomyStatus{actionStatus: actionStatus{
-			Refusal: fmt.Sprintf("there is no autonomy level %q; pick one of the switch's levels", level),
-		}})
+	worktree, setting := r.PostFormValue("worktree"), r.PostFormValue("level")
+	if err := checkAutonomy(hub, worktree, setting); err != nil {
+		answer(http.StatusUnprocessableEntity, autonomyStatus{actionStatus: actionStatus{Refusal: err.Error()}})
 		return
 	}
-	write, err := s.writeAutonomy(hub, level)
+	write, err := s.writeAutonomy(hub, worktree, setting)
 	if err != nil {
 		answer(refusalStatus(err), autonomyStatus{actionStatus: actionStatus{Refusal: err.Error()}})
 		return
@@ -225,22 +289,27 @@ func (s *Server) serveAutonomy(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusUnprocessableEntity
 	}
 	answer(status, autonomyStatus{
-		actionStatus: statusOf(current, s.cfg.Now(), hub.Shortname, autonomyAction), PID: current.pid,
+		actionStatus: statusOf(current, s.cfg.Now(), hub.Shortname, autonomyKey(worktree)), PID: current.pid,
 	})
 }
 
-// writeAutonomy starts the write of level and returns its flight without waiting for the write to end.
+// writeAutonomy starts the write of setting as the auto of the beam worktree, or of the prime when it is empty.
+// It returns the write's flight without waiting for the write to end.
 // The write is in flight until its child ended, so no exit of the server runs ahead of it.
-func (s *Server) writeAutonomy(hub Hub, level stopclass.Level) (*flight, error) {
-	key := hub.Shortname + "/" + autonomyAction
+func (s *Server) writeAutonomy(hub Hub, worktree, setting string) (*flight, error) {
+	key := hub.Shortname + "/" + autonomyKey(worktree)
+	subject := hub.Shortname
+	if worktree != "" {
+		subject = worktree + " in " + hub.Shortname
+	}
 	write := &flight{action: autonomyAction, ended: make(chan struct{})}
 	end, err := s.life.begin(key, func() string {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if write.pid == 0 {
-			return "the autonomy write of " + hub.Shortname
+			return "the autonomy write of " + subject
 		}
-		return fmt.Sprintf("the autonomy write of %s (pid %d)", hub.Shortname, write.pid)
+		return fmt.Sprintf("the autonomy write of %s (pid %d)", subject, write.pid)
 	})
 	if err != nil {
 		return nil, err
@@ -259,7 +328,7 @@ func (s *Server) writeAutonomy(hub Hub, level stopclass.Level) (*flight, error) 
 			// Called without s.mu, which the action's note takes.
 			s.life.noted()
 		}
-		if err := hub.SetAutonomy(level, childEnv(os.Environ()), started); err != nil {
+		if err := hub.SetAutonomy(worktree, setting, childEnv(os.Environ()), started); err != nil {
 			refusal = err.Error()
 		}
 		s.finish(write, refusal)

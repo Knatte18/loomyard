@@ -63,7 +63,7 @@ The bound is the one above: the token cookie, the Host check and the Origin chec
 which run before the route.
 A [dev-mode](#dev-mode) server answers the route 403.
 
-Beside the `lym config` child of its [autonomy switch](#switches),
+Beside the `lym config` child of its [auto switches](#levels-and-switches),
 the view runs only the verbs of its action table, with the arguments its checks let through,
 and each verb keeps every refusal it has.
 A process that holds the token runs each of them as the operator's own unnamed shell,
@@ -84,7 +84,7 @@ the strand name among them, which a run's agent may not set or read.
 | `/h/<shortname>/r/<slug>/<record>` | one record the run of `<slug>` wrote under its tracked `_lym/` directory, rendered from its markdown |
 | `/h/<shortname>/b/<file>` | one design file or decision record the board's view lists, rendered from its markdown; any other name answers 404 and names the `Board` layout |
 | `/static/<file>` | the served scripts and styles |
-| `POST /h/<shortname>/autonomy` | sets the autonomy level of the hub's prime to the form field `level` |
+| `POST /h/<shortname>/autonomy` | sets `beam.autonomy` of the local beam in the form field `worktree`, or of the hub's prime when it is empty, to the field `level`: `off`, `on` or, for a beam, `inherit` |
 | `POST /h/<shortname>/board/<op>` | one [board write](#board-writes) of the form posted, answered with the Board panel drawn anew; the query is the panel's own |
 | `POST /hubs` | takes a hub's path in the form field `path` |
 | `POST /h/<shortname>/a/<action>` | runs one action on the item the form names |
@@ -160,31 +160,42 @@ Every layout's page shows its hub's header above the tiles, read again every 5 s
   these and the inbox's run links go to the layout named `Runs`, and stay plain text on a hub whose layouts have none;
 - one square per gate slot, filled when held, the runs waiting for one,
   and the farm's state as the [farm panel](#farm) reads it;
-- a dot for the dobby and for the orch of the prime and of each local beam, lit while it runs, with the beam count;
-  a root-driven beam is counted and has no dots;
+- the beam count, and for the prime and each local beam a dot for its dobby and for its orch, lit while it runs,
+  with its [level and auto switch](#levels-and-switches);
+  a root-driven beam has no orch of its own, so it is counted and shows none of these;
 - a bar for each usage window of each account, with its used share and reset time,
   and no bar when no engine keeps accounts;
   a bar turns amber past 80 % and red at 100 % or while the account is blocked,
   and its tooltip then names the block's end;
-- the count of inbox items the operator settles, linked to the hub's `Now` layout;
-- the autonomy switch.
+- the count of inbox items the operator settles, linked to the hub's `Now` layout.
 
-When the facts of the prime cannot be read, the header shows why in place of the dots, the bars and the switches.
+When the facts of the prime and its beams cannot be read, the header shows why in place of the dots, the levels, the bars and the switches.
 
-### Switches
+### Levels and switches
 
 Every button of the view has one dark style.
 The chosen button of a switch, the farm's included, is filled blue and leads with a check mark.
 
-The autonomy switch shows the prime's `beam.autonomy`, `off` or `on`.
-It writes the level as the `auto` toggle of reed's bar does, under the same lock,
-so a click on the level already set writes nothing.
+The prime and each local beam with an orch show their level, manual, auto or full auto,
+which `lym board policy levels` explains.
+Beside it stand the auto and the away it follows from:
+an inherited auto names the beam, project or prime it comes from, and an inherited away is marked as inherited.
+An auto or away that does not read says so, and the level is left out when it depends on it.
+
+The auto switch sets the worktree's `beam.autonomy` to `off` or `on`.
+A beam's switch also has `inherit`, which takes the beam's own value away.
+The view sets no away, since `lym slack away` and `lym slack inherit` are for the operator's own terminal:
+a tooltip on the away names the commands.
+So a worktree goes to full auto in the view only while the operator is already away from it.
+
+A switch writes as the `auto` toggle of reed's bar does, under the same lock,
+so a click on the value already set writes nothing.
 A write that outlasts the request's wait shows as still running with the process id of its `lym config` child.
 That child has no end action, so end the process if it hangs.
-While it runs, a second write of the hub answers 422 naming the process id.
+While it runs, a second write of the same switch answers 422 naming the process id.
 
-The switch redraws from the setting,
-and a refusal shows under it.
+A switch redraws from the setting,
+and a refusal shows beside it.
 Every setting the view writes carries a why naming the hub view.
 
 ## Panels
@@ -194,10 +205,10 @@ and its filter is part of the page's URL.
 
 | Panel | Smallest tile | Shows |
 |---|---|---|
-| `hubs` | 4×2 | every hub of the machine as one row: its name, linked to its page and with its path on hover, its runs in flight, the halted ones among them, the count of inbox items the operator settles, linked to the hub's `Now` layout, and the autonomy level of its prime; why a hub or its runs cannot be read, in place of the figures; filters to the unreadable ones |
+| `hubs` | 4×2 | every hub of the machine as one row: its name, linked to its page and with its path on hover, its runs in flight, the halted ones among them, the count of inbox items the operator settles, linked to the hub's `Now` layout, and the [level](#levels-and-switches) of its prime; why a hub or its runs cannot be read, in place of the figures; filters to the unreadable ones |
 | `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, with their progress, and the gate failures that still stand; on every hub's page, one group of the runs this machine runs for its peers; filters by state, where `ended` lists every run that ended, newest first. A tile of two rows shows only the runs in flight |
 | `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which filters the tile to its kind |
-| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle when paired with the hub and how to pair it when not; the connected farm's slots and holders; below them this machine's peers. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
+| `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle when paired with the hub and how to pair it when not; the connected farm's slots, holders, threads, disk and RAM root; where the hub asks a farm to keep its files; below them this machine's peers with their links. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
 | `runs` | 6×2 | the runs of the page's hub: state, name, title, recipe, beam, row strip, current row, time at that row and owner machine; filters by state, in flight by default, by recipe and by beam, and sorts by a column, time at row by default. A tile narrower than the grid or of two rows drops title, beam and machine and folds the state filter into a picker |
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
@@ -265,6 +276,12 @@ While `gate.farm.enabled` is on, an idle farm says the next `lym gate test` star
 and a down farm shows why, with the way forward.
 The slots and holders it shows are those of this hub's peer:
 the slots it can take now and the runs of its own that hold them.
+Under the connected machine it shows what the farm last reported of itself, leaving out what the farm does not report:
+its hardware threads, what its disk root holds against its bound with the disk's free space,
+and its RAM root's free space with the bound on the caches there.
+These are the `disk_root` and `ram_root` of `lym gate status`.
+It shows `gate.farm.storage`, where the hub asks a farm to keep its files: `disk` or `ram`.
+A farm machine that allows no disk keeps them in RAM all the same, and then reports no disk root.
 It lists every farm machine of this machine by its machine name.
 A machine not paired with the hub shows how the hub becomes paired with it,
 and one whose record does not read shows why.
@@ -272,8 +289,12 @@ A run of another hub's worktree, holding or waiting, shows without its name.
 For a hub no farm machine is paired with, the panel shows its machines alone, with no state or switch.
 For a machine with no farm machine, it says how to pair one and shows no state or switch.
 Below these, every hub's panel lists the peers of this machine's peer record:
-whether each farms for this machine, and as which user, and whether this machine farms for it,
+whether each is linked now, directly or through which machine, or why not where a cause is known,
+whether mail goes over the link,
+whether it farms for this machine, and as which user,
+whether this machine farms for it, and then whether it may send runs here,
 and the pool of run slots they share.
+The link is the one the peer service last recorded, as in `lym peer list`, which also names the way forward.
 
 Each switch runs one `lym` verb in the hub's prime, under the [action](#actions) rules:
 

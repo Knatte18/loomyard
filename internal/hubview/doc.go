@@ -9,7 +9,7 @@
 // Its filter and sort are read from the page's query.
 //
 // A run's records are found from the hub's prime.
-// The hubs panel is one table of every hub: its runs in flight, its halted runs, its inbox count and its autonomy level.
+// The hubs panel is one table of every hub: its runs in flight, its halted runs, its inbox count and its prime's level.
 // InboxItems builds a hub's attention inbox from its runs, and OperatorCount counts the items the operator settles.
 // The gate-runs panel lists the page hub's tier runs in flight and the gate failures no later run has cleared.
 // Its filter lists every run that ended, newest first.
@@ -17,8 +17,11 @@
 // Those belong to no hub here, so each is labelled with the sending machine and hub.
 // The farm panel shows the page hub's farm: up, idle while no listener runs, or down, and its queue.
 // It lists every farm machine of this machine, naming how one not paired with the hub becomes paired.
-// Beside them it lists this machine's peers, with whether each farms for this machine and this machine for it,
-// and the pool of run slots they share.
+// Of the connected farm it shows the threads, the disk root and the RAM root, as far as the farm reports them.
+// It also shows where the hub asks a farm to keep its files.
+// Beside them it lists this machine's peers and the pool of run slots they share.
+// Of each peer it says whether it farms for this machine and this machine for it.
+// It also says whether the peer is linked now, which way and with mail.
 // The panel's switches throttle a machine, turn the farm on or off and pick where tier runs go.
 //
 // The run list lists the page hub's runs, filtered by state, recipe and beam and sorted by a column.
@@ -41,8 +44,10 @@
 //
 // Every layout's page has a header with the hub's run counts, gate slots and farm, dobbies and orchs.
 // Each run count links to the run list filtered to its state.
-// It also shows the account windows, the inbox count and the autonomy switch.
-// The autonomy switch is the one write the server makes by calling its Hub rather than the action table.
+// It also shows the account windows and the inbox count.
+// Of the prime and of each local beam with an orch it shows the level, and whether its auto and away are inherited.
+// A switch beside each sets the auto; the away is shown alone.
+// These switches are the one write the server makes by calling its Hub rather than the action table.
 //
 // The inbox's items, the selected run and the farm panel's switches offer actions from a fixed table.
 // Each action runs one lym verb as a child process, in the run's task worktree or the hub's prime.

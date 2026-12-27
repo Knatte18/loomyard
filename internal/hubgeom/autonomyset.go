@@ -60,9 +60,10 @@ func SetAutonomy(location *lymcwd.Location, level dobbyengine.AutonomyLevel, why
 // The write records why as its reason.
 // It writes through a `config beam --unset` child of the binary lymBinary resolves, run in the worktree's anchor.
 // The child gets env as its environment, or this process's when env is nil.
+// started, unless nil, is called with the child's process id once it runs.
 // A beam that already inherits its level is written nothing.
 // The level the beam's local file sets is left there, and the call then changes nothing.
-func InheritAutonomy(location *lymcwd.Location, why string, lymBinary func() (string, error), env []string) (AutonomyState, error) {
+func InheritAutonomy(location *lymcwd.Location, why string, lymBinary func() (string, error), env []string, started func(pid int)) (AutonomyState, error) {
 	var state AutonomyState
 	err := withAutonomySetLock(location, func() error {
 		var refusal error
@@ -94,7 +95,7 @@ func InheritAutonomy(location *lymcwd.Location, why string, lymBinary func() (st
 			return fmt.Errorf("beam: %s is set in %s, which a click leaves alone; way forward: %s",
 				autonomyKeyName(), file, localUnsetWayForward(location))
 		}
-		if err := runAutonomyWrite(location, []string{"--unset", beamsetting.AutonomyKey}, why, lymBinary, env, nil); err != nil {
+		if err := runAutonomyWrite(location, []string{"--unset", beamsetting.AutonomyKey}, why, lymBinary, env, started); err != nil {
 			return err
 		}
 		state, err = readBackAutonomy(location)

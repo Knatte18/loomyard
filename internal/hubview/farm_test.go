@@ -29,10 +29,10 @@ func TestFarmPanel(t *testing.T) {
 		{
 			// The hub's path holds no farm listener, as one holds before the hub's first gate call.
 			"PairedHubWithNoListenerIsIdle",
-			FarmFacts{Enabled: true, Machines: []FarmMachineRow{neve, unread, septim}},
+			FarmFacts{Enabled: true, Storage: "disk", Machines: []FarmMachineRow{neve, unread, septim}},
 			nil,
 			[]string{
-				"farm <b>idle</b>", "the hub's next <code>lym gate test</code> starts it",
+				"farm <b>idle</b>", "this hub asks a farm to keep its files on: disk", "the hub's next <code>lym gate test</code> starts it",
 				"<b>septim</b> not throttled", unpairedNeve,
 				`<b>octavia</b> <span class="cause">its record cannot be read: bad json</span>`,
 			},
@@ -48,14 +48,19 @@ func TestFarmPanel(t *testing.T) {
 		{
 			"AMachineWithPeersAndNoFarmMachineListsThePeers",
 			FarmFacts{PeersCause: "bad json", Slots: 3, Peers: []FarmPeerRow{
-				{Name: "osl46", Serves: "farms for this machine as its own user", RunsHere: true},
-				{Name: "octavia", Serves: "does not farm for this machine"},
+				{
+					Name: "osl46", Link: "linked through neve", Linked: true, Mail: true,
+					Serves: "farms for this machine as its own user", RunsHere: true, SendsHere: true,
+				},
+				{Name: "octavia", Link: "not linked now", LinkCause: "it is full", Serves: "does not farm for this machine"},
 			}},
 			nil,
 			[]string{
 				"No farm machine", "peers cannot be read: bad json",
-				"<b>osl46</b> peer · farms for this machine as its own user · this machine farms for it</li>",
-				"<b>octavia</b> peer · does not farm for this machine · this machine does not farm for it</li>",
+				"<b>osl46</b> peer · linked through neve · mail goes over the link · farms for this machine as its own user" +
+					" · this machine farms for it · it may send runs here</li>",
+				`<b>octavia</b> peer · not linked now <span class="cause">it is full</span>` +
+					" · does not farm for this machine · this machine does not farm for it</li>",
 				"peers share 3 slots</p>",
 			},
 			[]string{"farm switch"},

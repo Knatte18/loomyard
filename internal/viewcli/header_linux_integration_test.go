@@ -1,6 +1,6 @@
 //go:build linux
 
-// header_linux_integration_test.go drives the header and its autonomy switch of the built `lym view serve`.
+// header_linux_integration_test.go drives the header and its auto switches of the built `lym view serve`.
 
 package viewcli
 
@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
@@ -35,12 +36,14 @@ func pollUntil(t *testing.T, what string, done func() bool) {
 	}
 }
 
-// checkHeaderSwitches flips the autonomy switch of the header of a server of its own, handed hub.
-// It then replaces the server's binary while the switch's write waits on the hub's board lock.
+// checkHeaderSwitches flips the auto switches of the header of a server of its own, handed hub.
+// It then replaces the server's binary while the write of the prime's switch waits on the hub's board lock.
 // hub's shortname is halts, its autonomy level off, and it holds one halt the operator settles and one others do.
-// It leaves the hub with auto off.
+// It adds the beam wide, and leaves the hub with auto off and the operator present.
 func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 	t.Helper()
+
+	hubforge.AddPairWith(t, hub, "wide", fabricengine.AddOptions{SkipPush: true, Beam: true})
 
 	built := lymbin.Build(t)
 	bin := filepath.Join(t.TempDir(), "lym")
@@ -135,6 +138,45 @@ func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 		t.Errorf("events = %+v; want the autonomy write with the why the hub view", span.Events)
 	}
 
+	// beamSwitch posts setting on the beam's switch and waits for a header whose switch has it chosen, which it returns.
+	beamSwitch := func(setting string) string {
+		t.Helper()
+		status, body := postAction(t, st, "/h/halts/autonomy", url.Values{"worktree": {"wide"}, "level": {setting}})
+		if status != http.StatusOK {
+			t.Fatalf("auto %s of the beam = %d, %s", setting, status, body)
+		}
+		var settledHeader string
+		pollUntil(t, "beam's switch at "+setting, func() bool {
+			settledHeader = header()
+			_, form, _ := strings.Cut(settledHeader, `name="worktree" value="wide">`)
+			form, _, _ = strings.Cut(form, "</form>")
+			return strings.Contains(form, `value="`+setting+`" class="current"`) && !strings.Contains(settledHeader, "running since")
+		})
+		return settledHeader
+	}
+	setAway := func(setting slackengine.AwaySetting) {
+		t.Helper()
+		away, orch, err := hubgeom.OrchAway(hub.Path, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := away.Set(orch, setting, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setAway(slackengine.AwayOn)
+	if body := beamSwitch("off"); strings.Count(body, "<b>full auto</b>") != 1 || strings.Count(body, "<b>manual</b>") != 1 {
+		t.Errorf("header = %s; want the prime at full auto and the beam at manual", body)
+	}
+	if body := beamSwitch("inherit"); strings.Count(body, "<b>full auto</b>") != 2 {
+		t.Errorf("header = %s; want the prime and the beam that inherits from it at full auto", body)
+	}
+	setAway(slackengine.AwayOff)
+	status, body := postAction(t, st, "/h/halts/autonomy", url.Values{"worktree": {"mine"}, "level": {"on"}})
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("auto on of a worktree that is no beam = %d, %s; want 422", status, body)
+	}
+
 	// sameServer waits for the replaced server's start line, and checks that it kept the port and token.
 	sameServer := func(count int) {
 		t.Helper()
@@ -157,7 +199,7 @@ func checkHeaderSwitches(t *testing.T, hub *hubforge.Hub) {
 
 	started := serves()
 	release := holdBoardLock()
-	status, body := setLevel("off")
+	status, body = setLevel("off")
 	named := regexp.MustCompile(`as pid (\d+)`).FindStringSubmatch(body)
 	if status != http.StatusOK || named == nil {
 		t.Fatalf("level off under the held lock = %d, %s; want 200, still running with its pid", status, body)

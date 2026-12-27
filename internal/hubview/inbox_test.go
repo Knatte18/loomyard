@@ -272,10 +272,10 @@ func TestHubsPanelShowsRuns(t *testing.T) {
 	t.Parallel()
 
 	onDialog := HubRun{Slug: "india", Title: "India", State: runfsm.Running, Row: "Weave", Asking: []AskingSession{{Strand: "ly:india:weaver"}}}
-	level := func() stopclass.Level { return stopclass.LevelOn }
-	hub := Hub{Shortname: "aa", Path: "/hubs/aa", ReadAutonomy: level,
+	level := func() stopclass.BeamLevel { return stopclass.BeamFullAuto }
+	hub := Hub{Shortname: "aa", Path: "/hubs/aa", ReadLevel: level,
 		ReadRuns: func() ([]HubRun, error) { return append(inboxTestRuns(), onDialog), nil }}
-	failing := Hub{Shortname: "bb", Path: "/hubs/bb", ReadAutonomy: level,
+	failing := Hub{Shortname: "bb", Path: "/hubs/bb", ReadLevel: level,
 		ReadRuns: func() ([]HubRun, error) { return nil, errors.New("the board is gone") }}
 
 	var page strings.Builder
@@ -285,9 +285,9 @@ func TestHubsPanelShowsRuns(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<tr><td><a href="/h/aa" title="/hubs/aa">aa</a></td><td>7</td><td class="state-halted">5</td>` +
-			`<td><a class="inbox-count due" href="/h/aa/l/now">7</a></td><td>on</td></tr>`,
+			`<td><a class="inbox-count due" href="/h/aa/l/now">7</a></td><td>full auto</td></tr>`,
 		`<tr><td><a href="/h/bb" title="/hubs/bb">bb</a></td>` +
-			`<td class="cause" colspan="3">its runs cannot be read: the board is gone</td><td>on</td></tr>`,
+			`<td class="cause" colspan="3">its runs cannot be read: the board is gone</td><td>full auto</td></tr>`,
 	} {
 		if !strings.Contains(page.String(), want) {
 			t.Errorf("Render() = %s; want it to hold %q", page.String(), want)

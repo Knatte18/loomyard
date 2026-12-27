@@ -33,7 +33,7 @@ func TestGateRows_ShowTheHubsRunOfItsListenersQueueReport(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = lease.Release() })
 	}
-	farmkit.WaitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && len(s.Queue.Holders) == 2 })
+	state := farmkit.WaitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && len(s.Queue.Holders) == 2 })
 	machine, err := machinename.Name()
 	if err != nil {
 		t.Fatal(err)
@@ -53,5 +53,8 @@ func TestGateRows_ShowTheHubsRunOfItsListenersQueueReport(t *testing.T) {
 	}
 	if got := rows[0].Progress; !got.Bar || !strings.HasSuffix(got.Text, " / 2m0s") {
 		t.Errorf("progress = %+v; want a bar against the two minutes its caller sent", got)
+	}
+	if threads := state.Farms[0].Threads; threads == 0 || gate.farm.Threads != threads {
+		t.Errorf("the farm's threads = %d; want the %d its record names, above zero", gate.farm.Threads, threads)
 	}
 }

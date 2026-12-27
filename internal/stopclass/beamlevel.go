@@ -35,6 +35,17 @@ func ParseBeamLevel(text string) (BeamLevel, error) {
 	return level, nil
 }
 
+// BeamLevelOf returns the level of a worktree whose auto reads as reading, with the operator away from its orch or not.
+func BeamLevelOf(reading Reading, away bool) BeamLevel {
+	switch {
+	case !RunsModule(reading):
+		return BeamManual
+	case away:
+		return BeamFullAuto
+	}
+	return BeamAuto
+}
+
 // Autonomy returns the autonomy level a beam at l has, which is off for a value that names no level.
 func (l BeamLevel) Autonomy() Level {
 	if l == BeamAuto || l == BeamFullAuto {

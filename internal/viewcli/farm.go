@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/lymnet/farmserve"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 )
 
 // farmOf returns the reader of the farm facts of the hub whose prime is prime.
@@ -45,38 +46,80 @@ var servesText = map[peerengine.Mode]string{
 	peerengine.ModeNone:     "serves no peer",
 }
 
+// linkText words whether the link of meeting is open, and which way it goes.
+func linkText(meeting peerservice.Meeting) string {
+	switch {
+	case !meeting.Linked:
+		return "not linked now"
+	case meeting.Relay != "":
+		return "linked through " + meeting.Relay
+	case meeting.SSH:
+		return "linked directly over SSH"
+	}
+	return "linked directly"
+}
+
+// setLink fills in what row shows of the link to peer, from the last meeting with each machine.
+func setLink(row *hubview.FarmPeerRow, peer peerengine.Peer, meetings []peerservice.Meeting) {
+	var meeting peerservice.Meeting
+	if at := slices.IndexFunc(meetings, func(met peerservice.Meeting) bool { return met.Machine == peer.Name }); at >= 0 {
+		meeting = meetings[at]
+	}
+	row.Link, row.Linked, row.Mail = linkText(meeting), meeting.Linked, peerservice.MailMachines(meetings)[peer.Name]
+	switch {
+	case meeting.Linked:
+	case meeting.Cause != "":
+		row.LinkCause = meeting.Cause
+	case peer.BlockedBy:
+		row.LinkCause = peerservice.CauseBlockedBy
+	default:
+		row.LinkCause = peerservice.RelayAwayCause(peer.Name, peerservice.AwayRelays(peer, meetings))
+	}
+}
+
 // readPeers returns a row for each peer of the machine's record under stateDir, and the machine's pool of run slots.
 // A record that has not joined has no peer, and the pool is 0 while there is none.
-func readPeers(stateDir string) ([]hubview.FarmPeerRow, int, error) {
-	record, err := peerengine.ReadRecord(peerengine.Dirs{
+// Links that do not read are linksErr, which comes with the rows, and the rows then say nothing of them.
+func readPeers(stateDir string) (rows []hubview.FarmPeerRow, slots int, linksErr, err error) {
+	dirs := peerengine.Dirs{
 		State: stateDir, PolicyFile: filepath.Join(lymdirs.FarmPolicyDir, lymdirs.FarmPolicyFileName),
-	})
+	}
+	record, err := peerengine.ReadRecord(dirs)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	if !record.Joined {
-		return nil, 0, nil
+		return nil, 0, nil, nil
 	}
-	var rows []hubview.FarmPeerRow
+	meetings, linksErr := peerservice.ReadMeetings(dirs)
 	for _, peer := range record.Peers {
 		serves := "does not farm for this machine"
 		if peer.Farms {
 			serves = servesText[peer.Mode]
 		}
-		rows = append(rows, hubview.FarmPeerRow{Name: peer.Name, Serves: serves, RunsHere: record.FarmsFor(peer.Name)})
+		runsHere := record.FarmsFor(peer.Name)
+		row := hubview.FarmPeerRow{Name: peer.Name, Serves: serves, RunsHere: runsHere, SendsHere: runsHere && peer.Sends}
+		if linksErr == nil {
+			setLink(&row, peer, meetings)
+		}
+		rows = append(rows, row)
 	}
-	return rows, record.Pool(time.Now()), nil
+	return rows, record.Pool(time.Now()), linksErr, nil
 }
 
 // readFarm reads the farm settings of the hub whose prime is prime and every farm machine and peer under stateDir.
 // On a machine with no farm machine it reads the peers alone.
 // A machine whose record or throttle record does not read carries its cause.
-// Overrides and peers that do not read carry their cause too, so the hub's switches still show.
+// Overrides, peers and links that do not read carry their cause too, so the hub's switches still show.
 func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error) {
 	var facts hubview.FarmFacts
-	var err error
-	if facts.Peers, facts.Slots, err = readPeers(stateDir); err != nil {
+	rows, slots, linksErr, err := readPeers(stateDir)
+	facts.Peers, facts.Slots = rows, slots
+	if err != nil {
 		facts.PeersCause = oneLine(err)
+	}
+	if linksErr != nil {
+		facts.LinksCause = oneLine(linksErr)
 	}
 	machines, err := gatecli.FarmMachines(stateDir, prime.HubPath)
 	if err != nil {
@@ -89,7 +132,7 @@ func readFarm(prime *lymcwd.Location, stateDir string) (hubview.FarmFacts, error
 	if err != nil {
 		return facts, fmt.Errorf("read the gate config: %w", err)
 	}
-	facts.Enabled = config.Farm.Enabled
+	facts.Enabled, facts.Storage = config.Farm.Enabled, string(config.Farm.Storage)
 	chain, err := hubgeom.TaskSettingChain(prime, prime.WorktreeName)
 	if err != nil {
 		return facts, err

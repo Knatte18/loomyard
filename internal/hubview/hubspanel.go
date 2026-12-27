@@ -70,8 +70,8 @@ type hubLine struct {
 	hubBlock
 	// URL is the hub's page, empty for a hub that cannot be read.
 	URL string
-	// Level is the autonomy level of the hub's prime, empty when it is not read.
-	Level stopclass.Level
+	// Level is the level of the hub's prime, empty when it is not read.
+	Level stopclass.BeamLevel
 }
 
 // Smallest implements Panel.
@@ -91,8 +91,8 @@ func (hubsPanel) Render(w io.Writer, request PanelRequest) error {
 		if hub.Cause == "" {
 			line.URL = hubURL(hub.Shortname)
 		}
-		if hub.ReadAutonomy != nil {
-			line.Level = hub.ReadAutonomy()
+		if hub.ReadLevel != nil {
+			line.Level = hub.ReadLevel()
 		}
 		lines = append(lines, line)
 	}

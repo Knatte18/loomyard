@@ -160,7 +160,8 @@ func TestServer(t *testing.T) {
 	t.Run("FarmPanelOfAnUnpairedHub", func(t *testing.T) {
 		t.Parallel()
 		response, body := send(t, server, exchange{target: "/h/aa/p/farm?l=now&w=4&h=3"})
-		want := "No farm machine is paired with this machine; way forward: link one with <code>lym peer join</code>"
+		want := "No farm machine is paired with this machine; way forward: run <code>lym peer join --send</code> here and " +
+			"<code>lym peer join --farm-for &lt;this machine&gt;</code> on the farm machine"
 		if response.StatusCode != http.StatusOK || !strings.Contains(body, want) || strings.Contains(body, "farm switch") {
 			t.Errorf("farm panel = %d, %s; want 200 holding %q and no farm switch", response.StatusCode, body, want)
 		}

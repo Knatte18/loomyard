@@ -33,16 +33,18 @@ type Hub struct {
 	Prime string
 	// WorktreeOf returns the anchor path of a run's task worktree when it stands on this machine.
 	WorktreeOf func(slug string) (string, bool)
-	// ReadHeader reads what the header shows of the hub's prime.
+	// ReadHeader reads what the header shows of the hub's prime and its local beams.
 	// A hub that reads has one.
 	ReadHeader func() (HeaderFacts, error)
-	// ReadAutonomy reads the autonomy level of the hub's prime alone.
+	// ReadLevel reads the level of the hub's prime alone, empty when it does not read.
 	// It is nil for a hub whose level is not read, such as one that cannot be read.
-	ReadAutonomy func() stopclass.Level
-	// SetAutonomy writes the autonomy level of the hub's prime through a child process with env as its environment.
+	ReadLevel func() stopclass.BeamLevel
+	// SetAutonomy writes the auto of the hub's prime, or of the local beam that worktree names unless it is empty.
+	// setting is an autonomy level, or AutonomyInherit for a beam.
+	// The write runs in a child process with env as its environment.
 	// It calls started with the child's process id once it runs, and returns once the child ended.
 	// A hub that reads has one.
-	SetAutonomy func(level stopclass.Level, env []string, started func(pid int)) error
+	SetAutonomy func(worktree, setting string, env []string, started func(pid int)) error
 	// ReadFarm reads the hub's farm settings and paired farm machines.
 	// It is nil for a hub no farm is read of, which shows as one with no paired machine.
 	ReadFarm func() (FarmFacts, error)

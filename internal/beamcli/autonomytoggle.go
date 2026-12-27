@@ -40,7 +40,7 @@ func autonomyLevelNamed(name string) (dobbyengine.AutonomyLevel, bool) {
 func switchAutonomy(location *lymcwd.Location, value string) (outcome string, err error) {
 	subject := autonomyName() + " of " + location.WorktreeName
 	if value == reedengine.AutonomyInherit {
-		state, err := hubgeom.InheritAutonomy(location, autonomySetWhy, selfexec.LymBinary, nil)
+		state, err := hubgeom.InheritAutonomy(location, autonomySetWhy, selfexec.LymBinary, nil, nil)
 		if err != nil {
 			return "", err
 		}

@@ -15,11 +15,20 @@ still running since {{.Age}}{{with .PID}} as pid {{.}}; end that process if it h
 {{- if .Cause}}
 <span class="cause">{{.Cause}}</span>
 {{- else}}
-<span>{{.Facts.Beams}} beams
-{{- range .Facts.Daemons}} · {{.Name}}
+<span>{{.Facts.Beams}} beams</span>
+{{- range .Worktrees}}
+{{- $line := .}}
+<span class="switch">{{.Name}}
 <span class="dot{{if .DobbyLive}} live{{end}}" title="dobby {{if .DobbyLive}}live{{else}}down{{end}}"></span> dobby
 <span class="dot{{if .OrchLive}} live{{end}}" title="orch {{if .OrchLive}}live{{else}}down{{end}}"></span> orch
-{{- end}}</span>
+{{- with .Level}} · <b>{{.}}</b>{{end}} · auto
+{{- if not .Auto}} <span class="cause">not read</span>{{else if .AutoInherited}} <span class="quiet">{{.Auto}} from {{.AutoFrom}}</span>{{end}}
+<form hx-post="{{$.AutonomyURL}}" hx-target="next .status"><input type="hidden" name="worktree" value="{{.Slug}}">
+{{- range $.Autos}}<button name="level" value="{{.}}"{{if and (eq . $line.Auto) (not $line.AutoInherited)}} class="current"{{end}}>{{.}}</button>{{end}}
+{{- if .Slug}}<button name="level" value="{{$.Inherit}}"{{if .AutoInherited}} class="current"{{end}}>{{$.Inherit}}</button>{{end -}}
+</form>
+<span class="status">{{template "autonomy-status" .Write}}</span> · <span title="set in a terminal in this worktree, with lym slack away, lym slack back{{if .Slug}} or lym slack inherit{{end}}">away {{if .AwayCause}}<span class="cause">not read: {{.AwayCause}}</span>{{else}}{{if .Away}}on{{else}}off{{end}}{{if .AwayInherited}} <span class="quiet">inherited</span>{{end}}{{end}}</span></span>
+{{- end}}
 {{- if .Facts.AccountsKept}}
 {{- range .Accounts}}
 <span title="{{.Hint}}">{{.Account}} {{.Window}}
@@ -29,9 +38,3 @@ still running since {{.Age}}{{with .PID}} as pid {{.}}; end that process if it h
 {{- end}}
 {{- end}}
 <span>inbox <a class="inbox-count{{if .Block.Inbox}} due{{end}}" href="{{.Block.InboxURL}}">{{.Block.Inbox}}</a></span>
-{{- if not .Cause}}
-<span class="switch">autonomy
-<form hx-post="{{.AutonomyURL}}" hx-target="next .status">
-{{- range .Levels}}<button name="level" value="{{.}}"{{if eq . $.Facts.Autonomy}} class="current"{{end}}>{{.}}</button>{{end -}}
-</form>
-<span class="status">{{template "autonomy-status" .Autonomy}}</span></span>{{- end}}

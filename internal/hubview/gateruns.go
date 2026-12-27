@@ -51,6 +51,22 @@ type farmQueue struct {
 	Slots   int
 	Running []farmEntry
 	Waiting []farmEntry
+	// Threads is the farm machine's hardware thread count, 0 when the farm names none.
+	Threads int
+	// DiskRoot is the farm's disk root, nil when the farm reports none.
+	DiskRoot *farmDiskRoot
+	// RAMRootMB and RAMRootFreeMB are the size and free space of the farm's RAM root, 0 when the farm reports none.
+	RAMRootMB, RAMRootFreeMB int64
+	// RAMRootBoundMB is the most the caches in the RAM root may hold, 0 when the farm names no bound.
+	RAMRootBoundMB int64
+}
+
+// farmDiskRoot is the disk a farm keeps files on, in MB.
+type farmDiskRoot struct {
+	// SizeMB and FreeMB are those of the file system the root lies on.
+	SizeMB, FreeMB int64
+	// BoundMB is the most the root may hold, and HeldMB about what it holds.
+	BoundMB, HeldMB int64
 }
 
 // farmEntry is one run in the farm's queue: running on its slots or waiting for them.
@@ -239,9 +255,12 @@ func readFarmQueue(hub Hub) (*farmQueue, error) {
 	if err != nil || !found || record.Queue == nil {
 		return nil, err
 	}
-	queue := &farmQueue{Slots: record.Queue.Slots}
+	queue := &farmQueue{
+		Slots: record.Queue.Slots, DiskRoot: (*farmDiskRoot)(record.Queue.DiskRoot),
+		RAMRootMB: record.Queue.RAMRootMB, RAMRootFreeMB: record.Queue.RAMRootFreeMB, RAMRootBoundMB: record.Queue.RAMRootBoundMB,
+	}
 	if len(record.Farms) > 0 {
-		queue.Host = record.Farms[0].Machine
+		queue.Host, queue.Threads = record.Farms[0].Machine, record.Farms[0].Threads
 	}
 	for _, holder := range record.Queue.Holders {
 		queue.Running = append(queue.Running, farmEntry{Worktree: holder.Worktree, Tier: holder.Tier, Since: holder.Since,
