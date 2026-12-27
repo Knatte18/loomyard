@@ -100,11 +100,11 @@ func (t *Teardown) settleBoardClaim(slug string, landed bool) {
 		return
 	case claimHeldGone:
 		logger.Warn("pairteardown: batten's run for the slug reads running but its process is gone, so the board claim is kept", "slug", slug,
-			"wayForward", fmt.Sprintf("check it with `lym batten status %s`, and end the run and release the claim with `lym batten cancel %s`", slug, slug))
+			"way_forward", fmt.Sprintf("check it with `lym batten status %s`, and end the run and release the claim with `lym batten cancel %s`", slug, slug))
 		return
 	case claimHeld:
 		logger.Warn("pairteardown: batten's run for the slug is still running, so the board claim is kept", "slug", slug,
-			"wayForward", fmt.Sprintf("check it with `lym batten status %s`, and turn a running run into an abandon with `lym batten pause %s`", slug, slug))
+			"way_forward", fmt.Sprintf("check it with `lym batten status %s`, and turn a running run into an abandon with `lym batten pause %s`", slug, slug))
 		return
 	case claimDone:
 		done := "done"

@@ -61,6 +61,7 @@ func DefaultEditor(path string) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
+	logger.FlushWarnings()
 	logger.Info("configengine: spawning editor", "editor", editorCmd, "path", path)
 	if err := cmd.Run(); err != nil {
 		logger.Warn("configengine: editor spawn failed", "editor", editorCmd, "path", path, "cause", err)

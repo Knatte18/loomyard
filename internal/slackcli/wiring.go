@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/netstate"
@@ -85,6 +86,7 @@ func readHiddenTerminalLine(in io.Reader, prompt string) (string, bool, error) {
 	}
 	// Buffered, so the read's goroutine never blocks once an interrupt has ended the wait for it.
 	read := make(chan readResult, 1)
+	logger.FlushWarnings()
 	fmt.Fprint(os.Stderr, prompt)
 	go func() {
 		line, err := term.ReadPassword(fd)

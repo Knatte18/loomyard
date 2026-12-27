@@ -513,7 +513,7 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 		}
 		pendingKey := "pending:" + run.gate[run.gatePendingAt].Name
 		if serr := run.sendWithin(run.gatePendingSend); serr != nil {
-			run.failures.Fail(pendingKey, "shuttle: gate: pending send failed, entry stays pending", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "gate", run.gate[run.gatePendingAt].Name, "error", serr, "wayForward", run.gatePendingWayForward)
+			run.failures.Fail(pendingKey, "shuttle: gate: pending send failed, entry stays pending", "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "gate", run.gate[run.gatePendingAt].Name, "error", serr, "way_forward", run.gatePendingWayForward)
 			return Result{}, false, nil
 		}
 		run.failures.Recover(pendingKey, "shuttle: gate: pending send delivered again", "strandGUID", run.state.StrandGUID, "gate", run.gate[run.gatePendingAt].Name)

@@ -76,6 +76,7 @@ func RunInstall(env []string, program string, args ...string) (string, error) {
 	cmd.Stdin = os.Stdin
 	shown := io.MultiWriter(os.Stderr, &captured)
 	cmd.Stdout, cmd.Stderr = shown, shown
+	logger.FlushWarnings()
 	err := cmd.Run()
 	logger.Info("machinesetup: install end", "program", program, "error", err)
 	output := captured.Bytes()
@@ -101,6 +102,7 @@ func confirmAtTerminal(commands []string) (string, error) {
 		fmt.Fprintf(&prompt, "  %s\n", command)
 	}
 	prompt.WriteString(installQuestion)
+	logger.FlushWarnings()
 	if _, err := io.WriteString(os.Stderr, prompt.String()); err != nil {
 		return "", err
 	}

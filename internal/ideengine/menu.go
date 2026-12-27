@@ -70,6 +70,7 @@ func Menu(l *lymcwd.Location, in io.Reader, out io.Writer) error {
 		slugs = append(slugs, slug)
 	}
 
+	logger.FlushWarnings()
 	if len(activeWorktrees) == 0 {
 		fmt.Fprintln(out, "no active worktrees")
 		return nil

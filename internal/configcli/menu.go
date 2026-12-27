@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/output"
 )
 
@@ -45,6 +46,7 @@ func menu(dirs configDirs, in io.Reader, out io.Writer, edit configengine.Editor
 	}
 	modules := configreg.Modules()
 
+	logger.FlushWarnings()
 	for i, mod := range modules {
 		fmt.Fprintf(out, "%d) %s (%s)\n", i+1, mod.Name, dirs.layersHolding(mod))
 	}

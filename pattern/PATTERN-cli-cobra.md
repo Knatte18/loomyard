@@ -22,7 +22,8 @@ Adding a CLI module: a cobra subtree under one root in `cmd/lym/main.go`.
   and `Long` stays within `maxLongBytes`, which `lym loom lint-limits` checks without a test run.
 - Errors are JSON via `internal/output`, one object per line, and every `RunE` checks `clihelp.ShouldAbort` first.
 - The global `--json` flag prints a command's help as JSON and never runs it,
-  and the global `--envelope` flag keeps the full JSON envelope where an operator verb would print a readable summary.
+  and the global `--envelope` flag keeps the full JSON envelope where an operator verb would print a readable summary,
+  and the whole log line where it would print a warning short.
   A command's own local flag of either name shadows the global one, as in `lym shed status --json`.
 
 `cmd/lym/clitree_test.go` checks the audience, `Use`, `Short` and `Long` form, bare-group listing

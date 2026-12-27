@@ -23,6 +23,8 @@ import (
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/spawn"
+
+	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 const (
@@ -195,6 +197,7 @@ func openAdmission(ctx context.Context, dirs peerengine.Dirs, login sshLogin, ma
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open the output of the ssh session: %w", err), os.Remove(session.hostKeys))
 	}
+	logger.FlushWarnings()
 	if err := spawn.Start(command, "the ssh session of a join"); err != nil {
 		return nil, errors.Join(fmt.Errorf("start ssh to %s: %w", login.destination, err), os.Remove(session.hostKeys))
 	}

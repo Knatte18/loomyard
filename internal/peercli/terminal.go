@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"golang.org/x/term"
+
+	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // confirmPrompt ends the text a verb shows before it changes what this machine grants, and asks for the one yes.
@@ -19,6 +21,7 @@ const confirmPrompt = "Go ahead? [y/N] "
 // terminalAsk writes text and prompt to stderr, reads one line from in and returns it.
 // A closed stdin reads as an empty line.
 func terminalAsk(in *bufio.Reader, text, prompt string) (string, error) {
+	logger.FlushWarnings()
 	if _, err := fmt.Fprint(os.Stderr, text, prompt); err != nil {
 		return "", err
 	}

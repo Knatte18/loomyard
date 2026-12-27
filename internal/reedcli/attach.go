@@ -119,6 +119,7 @@ func runAttachChild(tmux string, args []string) (exitCode int, err error) {
 	attach.Stderr = os.Stderr
 
 	logger.Info("reedcli: spawning tmux attach", "tmux", tmux, "args", args)
+	logger.FlushWarnings()
 	runErr := attach.Run()
 	var exitErr *exec.ExitError
 	switch {

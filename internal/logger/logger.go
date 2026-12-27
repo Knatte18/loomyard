@@ -11,6 +11,17 @@
 // So with -v, a failing test shows no logger lines unless it redirects the sink with SetOutput.
 // The durable sink admits Info and above, and Debug at Debug verbosity, whatever the stderr threshold.
 //
+// # Short warnings
+//
+// ShortenWarnings makes the stderr sink print each warning as one short line for a person.
+// The line says what is wrong, in which hub, and the one command that fixes it.
+// It takes these from the record's message, its cause field, its `hub` field or a path inside a hub,
+// and the command its way forward opens with.
+// Warnings that differ only in their hub share one line, which is held up to a second for them;
+// FlushWarnings prints it at once, before a prompt or another program takes the terminal.
+// PrintWholeWarnings ends the short form.
+// The whole record goes to the durable sink where one is open, and to stderr at any verbosity above the default.
+//
 // # Trace identity
 //
 // Every process has exactly one trace identity: a 16-character lowercase hex ID.
@@ -343,10 +354,16 @@ func SetVerbosity(count int) {
 }
 
 // SetOutput redirects the stderr output of the log sink to w and leaves the durable sink untouched.
+// It ends the short form of warnings, after printing what that form holds.
 // It is safe to call while other goroutines log.
 func SetOutput(w io.Writer) {
 	sinkMu.Lock()
+	previous := shortened
+	shortened = nil
 	out = w
 	currentStderr = slog.NewTextHandler(w, &slog.HandlerOptions{Level: &levelVar})
 	sinkMu.Unlock()
+	if previous != nil {
+		previous.end()
+	}
 }

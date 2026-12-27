@@ -28,7 +28,8 @@ func handOver(tmux string, args []string) (exitCode int, err error) {
 	if err != nil {
 		return 1, err
 	}
-	// The exec skips the root's post-run, so the log line comes first.
+	// The exec skips the root's post-run, so the held warnings and the log line come first.
+	logger.FlushWarnings()
 	logger.Info("reedcli: exec tmux attach", "tmux", resolved, "args", args)
 	if err := syscall.Exec(resolved, append([]string{resolved}, args...), os.Environ()); err != nil {
 		return 1, err

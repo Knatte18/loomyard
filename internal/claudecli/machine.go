@@ -269,6 +269,7 @@ func chosenAccount(cmd *cobra.Command, verb string, given []string, keeper shutt
 		return 0, errors.New("no account is registered on this machine; way forward: register one with `lym claude account register <n>`")
 	}
 	prompt := cmd.ErrOrStderr()
+	logger.FlushWarnings()
 	fmt.Fprintln(prompt, "Registered Claude accounts:")
 	numbers := make([]int, 0, len(accounts))
 	for _, account := range accounts {

@@ -523,6 +523,10 @@ All commands print JSON: `{"ok":true, ...}` on success, `{"ok":false,"error":"..
 On a terminal, an `operator` command prints each envelope line as a short summary, rendered by `output.Summary`.
 The global `--envelope` flag keeps the JSON on a terminal,
 and output that is no terminal, such as an agent's or a script's, always gets it.
+By the same rule an `operator` command prints each logged warning on a terminal as one short line:
+what is wrong, in which hubs, and the one command that fixes it.
+`-v` and `--envelope` print the whole log line there,
+and the trace file of a run inside a lym worktree holds it.
 
 ## Modules
 

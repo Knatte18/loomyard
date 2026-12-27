@@ -228,8 +228,9 @@ never runs the command.
 
 On a terminal, an operator verb prints a short readable summary of its JSON
 envelope: what it did, each error and warning, and each way forward, with long
-lists collapsed to a count. --envelope prints the full envelope instead; any
-output that is no terminal, as an agent's or a script's, gets the envelope.
+lists collapsed to a count. A warning is one short line; -v prints its whole
+text. --envelope prints the full envelope and whole warnings instead; any
+output that is no terminal, as an agent's or a script's, gets both.
 
 Available modules: board, config, ide, reed, fabric, selfreport, shuttle, burler, weaver, stencil, loom, quarry, batten, shed, orch, cleanup, adopt, beam, report, retro, rewrite, tender, hibernate, drift, gate, creel, slack, heddle, machine, claude, harden, view, peer, sandbox, action, version, help.
 Shortcuts, declared in internal/shortcutcli's embedded file, are listed under their own heading in lym --help.`,
@@ -242,6 +243,8 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 			if verbosity > 0 {
 				logger.SetVerbosity(verbosity)
 			}
+			// Ahead of every step that can warn.
+			clihelp.UseShortWarnings(cmd, clihelp.WriterIsTerminal)
 			if !testing.Testing() {
 				logger.MintOrAdoptAndExport()
 				logger.Arm()

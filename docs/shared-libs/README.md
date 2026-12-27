@@ -46,7 +46,9 @@ their mechanics are documented there per the [doc-lifecycle convention](../overv
   the sink is opened, appended to and closed per record, not held open,
   and swept at exit by trace group and last activity;
   its bounds come from `logger.yaml`, with a per-file size cap;
-  under `go test` the sink requires the `LYM_TRACE=1` opt-in
+  under `go test` the sink requires the `LYM_TRACE=1` opt-in;
+  an operator verb at a terminal prints each warning as one short line,
+  and a caller runs `FlushWarnings` before a prompt or another program takes the terminal
 - `internal/loggerconfig` — the `logger.yaml` loader for the trace-retention bounds;
   it lives outside `internal/logger` to avoid the `configengine` import cycle;
   `cmd/lym`'s exit hook loads it only after the sink has armed
