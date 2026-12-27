@@ -7,7 +7,9 @@ package shuttlecli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,13 +22,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -544,24 +549,135 @@ func (w *turnWatch) awaitHook(hook, source string, n int) {
 	}
 }
 
-// registryEntries returns the content of every file in Claude's session registry that names sessionID, or "none".
-func registryEntries(t *testing.T, sessionID string) string {
+// sessionConfigDir returns the Claude config directory of the session that wrote hookLine.
+// The line's transcript path is <config directory>/projects/<project>/<session id>.jsonl.
+func sessionConfigDir(t *testing.T, hookLine map[string]any) string {
 	t.Helper()
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatalf("home dir: %v", err)
+	transcriptPath, _ := hookLine["transcript_path"].(string)
+	projects := filepath.Dir(filepath.Dir(transcriptPath))
+	if filepath.Base(projects) != "projects" {
+		t.Fatalf("transcript path %q lies in no projects directory; want one that names the session's config directory", transcriptPath)
 	}
-	paths, _ := filepath.Glob(filepath.Join(home, ".claude", "sessions", "*.json"))
+	return filepath.Dir(projects)
+}
+
+// registryEntries returns the content of every file in configDir's session registry that names one of sessionIDs.
+// With no such file it returns "none in" and the registry's path.
+func registryEntries(configDir string, sessionIDs ...string) string {
+	registry := filepath.Join(configDir, "sessions")
+	paths, _ := filepath.Glob(filepath.Join(registry, "*.json"))
 	var found []string
 	for _, path := range paths {
-		if data, err := os.ReadFile(path); err == nil && bytes.Contains(data, []byte(sessionID)) {
+		data, err := os.ReadFile(path)
+		if err == nil && slices.ContainsFunc(sessionIDs, func(id string) bool { return bytes.Contains(data, []byte(id)) }) {
 			found = append(found, filepath.Base(path)+": "+string(bytes.TrimSpace(data)))
 		}
 	}
 	if len(found) == 0 {
-		return "none"
+		return "none in " + registry
 	}
 	return fmt.Sprint(found)
+}
+
+// installTreeLym builds the tree's lym under the name `lym` in a directory of its own and returns its path.
+// For the rest of the test, the hooks that name lym by its absolute path name that binary.
+// Cleanup ends every process that still runs it, such as a daemon a hook started.
+func installTreeLym(t *testing.T) string {
+	t.Helper()
+	// A process's executable link reads with symlinks resolved, and the cleanup compares against it.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve the directory of the tree's lym: %v", err)
+	}
+	treeLym := filepath.Join(dir, "lym")
+	lymbin.CopyExecutable(t, lymbin.Build(t), treeLym)
+	previous := claudeengine.LymBinary
+	claudeengine.LymBinary = func() (string, error) { return treeLym, nil }
+	t.Cleanup(func() {
+		claudeengine.LymBinary = previous
+		if !pollkit.Until(10*time.Second, 20*time.Millisecond, func() bool { return killProcessesOf(treeLym) == 0 }) {
+			t.Errorf("processes of %s still run after their kill", treeLym)
+		}
+	})
+	return treeLym
+}
+
+// killProcessesOf kills every process that runs the executable at path and returns how many it found.
+// Where /proc does not exist it finds none.
+func killProcessesOf(path string) int {
+	found := 0
+	for _, pid := range testmain.Pids() {
+		if exe, ok := testmain.ProcExe(pid); ok && exe == path {
+			_ = proc.KillPID(pid)
+			found++
+		}
+	}
+	return found
+}
+
+// hookCaptureFiles are the files the hook capture's session settings name.
+type hookCaptureFiles struct {
+	// treeLym is the lym binary the session's hooks must run.
+	treeLym string
+	// written and denied are the files whose write raises a permission request; the one for denied is refused.
+	written, denied string
+	// callEnds receives the raw end of each tool call and batch.
+	callEnds string
+	// hookLym receives, at each session start, the path a hook's shell resolves `lym` to.
+	hookLym string
+}
+
+// writeHookCaptureSettings writes the project settings of the session that runs in worktree.
+func writeHookCaptureSettings(t *testing.T, worktree string, files hookCaptureFiles) {
+	t.Helper()
+	commandHook := func(command string) []any {
+		return []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}}}
+	}
+	keepCallEnd := commandHook("cat >> '" + files.callEnds + "'; echo >> '" + files.callEnds + "'")
+	settings, err := json.Marshal(map[string]any{
+		// The pane shell's startup files can put an installed lym first on the PATH the session inherits.
+		"env": map[string]string{"PATH": filepath.Dir(files.treeLym) + string(os.PathListSeparator) + os.Getenv("PATH")},
+		// An ask rule outranks the operator's own allow rules.
+		// Writing these files therefore raises a permission request whatever their settings say.
+		"permissions": map[string]any{"ask": []string{"Edit(/" + files.written + ")", "Edit(/" + files.denied + ")"}},
+		"hooks": map[string]any{
+			"SessionStart":      commandHook("{ command -v lym || echo none; } >> '" + files.hookLym + "'"),
+			"PermissionRequest": commandHook(`grep -q ` + filepath.Base(files.denied) + ` && echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"this write is not allowed"}}}'; true`),
+			"PostToolUse":       keepCallEnd,
+			"PostToolBatch":     keepCallEnd,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal the session settings: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(worktree, ".claude"), 0o755); err != nil {
+		t.Fatalf("create .claude: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, ".claude", "settings.local.json"), settings, 0o644); err != nil {
+		t.Fatalf("write the session settings: %v", err)
+	}
+}
+
+// requireHooksRunTreeLym fails unless every session start so far resolved `lym` to the tree's build.
+// starts is the number of session starts so far, and it waits a short while for each to record its path.
+func requireHooksRunTreeLym(t *testing.T, files hookCaptureFiles, starts int) {
+	t.Helper()
+	var paths []string
+	if !pollkit.Until(10*time.Second, 20*time.Millisecond, func() bool {
+		resolved, err := os.ReadFile(files.hookLym)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("read which lym the session's hooks run: %v", err)
+		}
+		paths = slices.DeleteFunc(strings.Split(string(resolved), "\n"), func(line string) bool { return line == "" })
+		return len(paths) >= starts
+	}) {
+		t.Fatalf("%d session starts recorded which lym their hooks run; want %d", len(paths), starts)
+	}
+	for _, path := range paths {
+		if path != files.treeLym {
+			t.Fatalf("the session's hooks run lym from %s; want the tree's build %s, since a recording of another build is no evidence about this tree", path, files.treeLym)
+		}
+	}
 }
 
 // paneSampler records each change in the pane reading, with the time it was seen, until it is stopped.
@@ -631,43 +747,28 @@ func (s *paneSampler) finish() []string {
 // It then covers /clear, /compact, /exit and a resumed launch that is killed.
 // Every hook line lands in the run's one events file.
 // The denial comes from a hook, so the agent works on after it.
+// The session's hooks run the tree's build of lym, and the test fails when they resolve another one.
 // Hooks of the test's own keep the raw end of each tool call and batch,
 // and the end of each asking call must read as the end of its ask.
 // The test keeps the events file, the raw call ends, the transcript and the readings in a directory it logs.
 // The readings are the pane readings with their times,
-// and Claude's session registry entries after startup, after /exit and after the kill.
+// and the session's registry entries after startup, after /exit and after the kill.
+// The registry read is the one under the config directory the session itself reports.
 // The Claude engine's corpus case hook-capture is promoted from that directory by hand.
 func TestSmokeTurnsHookCapture(t *testing.T) {
 	tiergate.Require(t, 3)
 	hub := newTurnHub(t)
 	sampler := startPaneSampler(hub.reed)
 	output := filepath.Join(hub.prime, "turns-hook-capture-never-written.txt")
-	written := filepath.Join(hub.prime, "turns-hook-capture-permission.txt")
-	denied := filepath.Join(hub.prime, "turns-hook-capture-denied.txt")
-	callEndsPath := filepath.Join(t.TempDir(), "call-ends.jsonl")
-	commandHook := func(command string) []any {
-		return []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}}}
+	recordDir := t.TempDir()
+	files := hookCaptureFiles{
+		treeLym:  installTreeLym(t),
+		written:  filepath.Join(hub.prime, "turns-hook-capture-permission.txt"),
+		denied:   filepath.Join(hub.prime, "turns-hook-capture-denied.txt"),
+		callEnds: filepath.Join(recordDir, "call-ends.jsonl"),
+		hookLym:  filepath.Join(recordDir, "hook-lym.txt"),
 	}
-	keepCallEnd := commandHook("cat >> '" + callEndsPath + "'; echo >> '" + callEndsPath + "'")
-	settings, err := json.Marshal(map[string]any{
-		// An ask rule outranks the operator's own allow rules.
-		// Writing these files therefore raises a permission request whatever their settings say.
-		"permissions": map[string]any{"ask": []string{"Edit(/" + written + ")", "Edit(/" + denied + ")"}},
-		"hooks": map[string]any{
-			"PermissionRequest": commandHook(`grep -q turns-hook-capture-denied && echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"this write is not allowed"}}}'; true`),
-			"PostToolUse":       keepCallEnd,
-			"PostToolBatch":     keepCallEnd,
-		},
-	})
-	if err != nil {
-		t.Fatalf("marshal the ask rule and hooks: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(hub.prime, ".claude"), 0o755); err != nil {
-		t.Fatalf("create .claude: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(hub.prime, ".claude", "settings.local.json"), settings, 0o644); err != nil {
-		t.Fatalf("write the ask rule: %v", err)
-	}
+	writeHookCaptureSettings(t, hub.prime, files)
 	evidence := []string{}
 	w := startTurnScenario(t, hub, shuttleengine.Spec{
 		PromptEngine:   "claude",
@@ -691,9 +792,11 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 
 	w.awaitHook("SessionStart", "startup", 1)
 	w.mu.Lock()
-	sessionID, _ := hookLines(w.events, "SessionStart", "startup")[0]["session_id"].(string)
+	startup := hookLines(w.events, "SessionStart", "startup")[0]
 	w.mu.Unlock()
-	evidence = append(evidence, "registry after SessionStart(startup): "+registryEntries(t, sessionID))
+	sessionID, _ := startup["session_id"].(string)
+	configDir := sessionConfigDir(t, startup)
+	evidence = append(evidence, "registry after SessionStart(startup): "+registryEntries(configDir, sessionID))
 
 	typeLine := func(text string) {
 		t.Helper()
@@ -704,6 +807,7 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	}
 
 	w.awaitHook("Stop", "", 1)
+	requireHooksRunTreeLym(t, files, 1)
 	// The operator's own settings may start the session in a mode that approves a write unasked.
 	for range 6 {
 		capture, err := hub.reed.CapturePane(guid)
@@ -715,7 +819,7 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	typeLine(fmt.Sprintf("Use the Write tool to create %s containing hello, then reply with one short line saying DONE.", written))
+	typeLine(fmt.Sprintf("Use the Write tool to create %s containing hello, then reply with one short line saying DONE.", files.written))
 	w.awaitHook("PermissionRequest", "", 1)
 	time.Sleep(2 * time.Second)
 	if capture, err := hub.reed.CapturePane(guid); err == nil {
@@ -726,10 +830,10 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	}
 	w.awaitHook("Stop", "", 2)
 
-	typeLine(fmt.Sprintf("Use the Write tool once to create %s containing hello. Whether it works or is refused, then reply with one short line saying DONE.", denied))
+	typeLine(fmt.Sprintf("Use the Write tool once to create %s containing hello. Whether it works or is refused, then reply with one short line saying DONE.", files.denied))
 	w.awaitHook("PermissionRequest", "", 2)
 	w.awaitHook("Stop", "", 3)
-	callEnds, err := os.ReadFile(callEndsPath)
+	callEnds, err := os.ReadFile(files.callEnds)
 	if err != nil {
 		t.Fatalf("read the kept call ends: %v", err)
 	}
@@ -747,9 +851,15 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	w.awaitHook("SessionStart", "compact", 1)
 
 	typeLine("/exit")
-	w.awaitSignal(shuttleengine.SessionSignalSessionEnd, true)
+	// /clear ended a session too, so the first SessionEnd line is its own and the second is the one of /exit.
+	w.awaitHook("SessionEnd", "", 2)
 	time.Sleep(2 * time.Second)
-	evidence = append(evidence, "registry after /exit: "+registryEntries(t, sessionID))
+	w.mu.Lock()
+	sessionEnds := hookLines(w.events, "SessionEnd", "")
+	w.mu.Unlock()
+	exitedID, _ := sessionEnds[len(sessionEnds)-1]["session_id"].(string)
+	evidence = append(evidence, fmt.Sprintf("registry after /exit (exited session %s, startup session %s): %s",
+		exitedID, sessionID, registryEntries(configDir, exitedID, sessionID)))
 
 	// A pane back at its shell after /exit still counts as alive, so a resume through reed relaunches nothing.
 	cwd, err := lymcwd.Getwd()
@@ -777,12 +887,15 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 		}
 	}
 	w.awaitHook("SessionStart", "resume", 1)
+	// The starts are startup, clear, compact and resume.
+	// The check runs before the kill, which can end the resumed session before its hook has written.
+	requireHooksRunTreeLym(t, files, 4)
 	if err := hub.runner.StopStrand(guid); err != nil {
 		t.Fatalf("StopStrand: %v", err)
 	}
 	time.Sleep(3 * time.Second)
 	w.poll()
-	evidence = append(evidence, "registry after the kill: "+registryEntries(t, sessionID))
+	evidence = append(evidence, "registry after the kill: "+registryEntries(configDir, sessionID))
 
 	readings := sampler.finish()
 	dir, err := makeKeepDir("lym-hook-capture-")

@@ -23,7 +23,7 @@ session_start_startup_order: >-
   The resumed launch types no turn and still writes SessionStart(resume), so no typed turn is what starts the recording.
   The blocker clause for a startup line that does not land on its own does not apply.
 registry_after_session_start_startup: >-
-  Not read: the test searches only ~/.claude/sessions, and this session ran under another config directory.
+  Not read: the test then searched only ~/.claude/sessions, and this session ran under another config directory.
 registry_after_exit: >-
   Not read, for the same reason.
 registry_after_kill: >-
