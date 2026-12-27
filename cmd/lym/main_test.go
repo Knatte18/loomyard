@@ -51,6 +51,7 @@ func TestRootWiring(t *testing.T) {
 		{"root hook reads the pause slug", checkPauseSlugOverride},
 		{"root hook reads the detached child", checkDetachedChild},
 		{"only a run's own verbs are marked", checkRunCommandMarks},
+		{"every hidden hook verb skips the stencil seed", checkHookVerbsSkipStencilSeed},
 		{"help paths exit zero", checkHelpPaths},
 		{"unknown command envelope", checkUnknownCommand},
 		{"handler failure envelope", checkHandlerFailure},
@@ -239,6 +240,24 @@ func checkRunCommandMarks(t *testing.T) {
 		if got := runCommand(cmd); got != tt.want {
 			t.Errorf("runCommand(%s) = %v; want %v", path, got, tt.want)
 		}
+	}
+}
+
+// checkHookVerbsSkipStencilSeed asserts that every hidden command named as a hook skips the stencil seed pass.
+// Sessions run such a verb around their tool calls and turns, where a seed would cost git calls and could commit.
+func checkHookVerbsSkipStencilSeed(t *testing.T) {
+	found := 0
+	walkCommands(newRoot(), func(cmd *cobra.Command) {
+		if !cmd.Hidden || !strings.HasPrefix(cmd.Name(), "hook") {
+			return
+		}
+		found++
+		if !skipStencilSeed(cmd) {
+			t.Errorf("%s runs the stencil seed pass; set clihelp.SkipStencilSeedAnnotation on it", cmd.CommandPath())
+		}
+	})
+	if found == 0 {
+		t.Error("the command tree holds no hidden hook verb; want the shuttle, creel and slack ones")
 	}
 }
 

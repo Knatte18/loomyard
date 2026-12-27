@@ -20,10 +20,13 @@ import (
 // a failure goes to standard error and the exit code is 0 either way, so the hook never disturbs the session.
 func hookAskEndCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:         shuttleengine.AskEndHookVerb + " <engine> <events-file>",
-		Short:       "record the end of a call that waited on an answer in a run's events file (run by the hook)",
-		Hidden:      true,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Use:    shuttleengine.AskEndHookVerb + " <engine> <events-file>",
+		Short:  "record the end of a call that waited on an answer in a run's events file (run by the hook)",
+		Hidden: true,
+		Annotations: map[string]string{
+			clihelp.AudienceAnnotation:        clihelp.AudienceInternal,
+			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,
+		},
 		Long: `hook-ask-end reads the engine's after-tool-call hook input from standard input.
 When the call that ended had a permission dialog or question open, it appends that
 end to the run's events file, so the session no longer reads as asking.

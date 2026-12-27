@@ -20,10 +20,13 @@ import (
 // a failure goes to standard error and the exit code is 0 either way, so the hook never disturbs the session.
 func hookBatchingCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:         shuttleengine.BatchingHookVerb + " <engine> <state-file>",
-		Short:       "print the engine's batching nudge for the tool call on standard input (run by the hook)",
-		Hidden:      true,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Use:    shuttleengine.BatchingHookVerb + " <engine> <state-file>",
+		Short:  "print the engine's batching nudge for the tool call on standard input (run by the hook)",
+		Hidden: true,
+		Annotations: map[string]string{
+			clihelp.AudienceAnnotation:        clihelp.AudienceInternal,
+			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,
+		},
 		Long: `hook-batching reads the engine's after-tool-call hook input from standard
 input, judges the call and the calling chain's recent messages against the
 run's batching nudge state file, and prints the engine's hook output that adds one

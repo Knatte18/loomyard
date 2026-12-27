@@ -20,10 +20,13 @@ import (
 // a failure goes to standard error and the exit code is 0 either way, so the hook never disturbs the session.
 func hookEditCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:         shuttleengine.EditHookVerb + " <engine> <edit-records-file>",
-		Short:       "record the file edit on standard input in a run's edit records file (run by the hook)",
-		Hidden:      true,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Use:    shuttleengine.EditHookVerb + " <engine> <edit-records-file>",
+		Short:  "record the file edit on standard input in a run's edit records file (run by the hook)",
+		Hidden: true,
+		Annotations: map[string]string{
+			clihelp.AudienceAnnotation:        clihelp.AudienceInternal,
+			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,
+		},
 		Long: `hook-edit reads the engine's after-edit hook input from standard input and
 appends a record of each edited file and a hash of its content to the run's edit
 records file. The run's wait counts the edits that return a file to content it held
