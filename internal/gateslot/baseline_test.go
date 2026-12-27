@@ -4,12 +4,13 @@
 package gateslot_test
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
+	gocmp "github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -23,6 +24,8 @@ func TestPackageBaselines(t *testing.T) {
 	t.Parallel()
 
 	const pkg = "example.com/m/a"
+	// tree is the tree measured and landed where a case names none.
+	const tree = "tree"
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	cost := func(git, processes int, cpu float64) testcost.Cost {
 		return testcost.Cost{Counts: testcost.Counts{Processes: processes, GitCalls: git, SleepSeconds: 1.5}, UserSeconds: cpu}
@@ -41,17 +44,27 @@ func TestPackageBaselines(t *testing.T) {
 	}
 	path := gateslot.BaselinesPath(t.TempDir())
 	lapsed := at.Add(10*time.Hour + gateslot.BaselineRaiseHold)
+	// raisedByS10 is the baseline of git git calls that stands since s10's landing.
+	raisedByS10 := func(git int) gateslot.TierBaseline {
+		return raisedBy("s10", lapsed, baseline(git, 65, map[string]float64{"neve": 12}, lapsed))
+	}
 
 	steps := []struct {
 		name string
 		// keep, settle and raise are the step's writes.
 		// They keep a measurement of tier 1 on host for slug, land slug, and raise pkg by slug.
+		// A step that keeps with no host is a call that measured nothing.
 		keep   bool
 		settle bool
 		raise  bool
 		host   string
 		slug   string
 		cost   testcost.Cost
+		// measuredOn is the tree the call ran on, and sameTests are the trees its passes were carried from.
+		// lands is the tree that lands, measuredOn when empty.
+		measuredOn string
+		sameTests  []string
+		lands      string
 		// cpus are the CPUs the farm host named for the measuring run.
 		cpus farmwire.CPUs
 		now  time.Time
@@ -127,6 +140,31 @@ func TestPackageBaselines(t *testing.T) {
 			cost: cost(70, 72, 20), cpus: farmwire.CPUs{Allowed: 24, Online: 24}, now: lapsed,
 			want: baseline(70, 72, map[string]float64{"neve": 16, "septim": 10}, lapsed), wantFound: true,
 		},
+		{name: "a rise drops it before a landing whose gate runs on two trees", raise: true, slug: "s10", now: lapsed},
+		{name: "the first runs on a tree without the parent's newest commit", keep: true, host: "neve", slug: "s10", cost: cost(30, 40, 9), measuredOn: "before the merge", now: lapsed},
+		{
+			name: "the landing takes the figures of the second, whose tree lands", keep: true, settle: true, host: "neve", slug: "s10",
+			cost: cost(60, 65, 12), measuredOn: "after the merge", now: lapsed,
+			want: raisedByS10(60), wantFound: true,
+		},
+		{
+			name: "a gate over the part of a batch that passes", keep: true, host: "neve", slug: "s11", cost: cost(55, 65, 12), measuredOn: "passing part", now: lapsed,
+			want: raisedByS10(60), wantFound: true,
+		},
+		{
+			name: "the landing of that part takes its figures, not those of a later gate over more of the batch", keep: true, settle: true, host: "neve", slug: "s11",
+			cost: cost(10, 10, 1), measuredOn: "failing part", lands: "passing part", now: lapsed,
+			want: raisedByS10(55), wantFound: true,
+		},
+		{
+			name: "a gate before a merge that brings docs alone", keep: true, host: "neve", slug: "s12", cost: cost(50, 65, 12), measuredOn: "before the docs", now: lapsed,
+			want: raisedByS10(55), wantFound: true,
+		},
+		{
+			name: "a landing whose gate was carried from that tree takes its figures", keep: true, settle: true, slug: "s12",
+			measuredOn: "with the docs", sameTests: []string{"before the docs"}, now: lapsed,
+			want: raisedByS10(50), wantFound: true,
+		},
 	}
 	for _, step := range steps {
 		if step.raise {
@@ -134,14 +172,18 @@ func TestPackageBaselines(t *testing.T) {
 				t.Fatalf("%s: RaiseBaselines() = %v; want nil", step.name, err)
 			}
 		}
+		measuredOn := cmp.Or(step.measuredOn, tree)
 		if step.keep {
-			measured := []gateslot.Measurement{{Tier: 1, Host: step.host, CPUs: step.cpus, Costs: map[string]testcost.Cost{pkg: step.cost}}}
-			if err := gateslot.KeepMeasurement(path, step.slug, measured, step.now); err != nil {
+			var measured []gateslot.Measurement
+			if step.host != "" {
+				measured = append(measured, gateslot.Measurement{Tier: 1, Host: step.host, CPUs: step.cpus, Costs: map[string]testcost.Cost{pkg: step.cost}})
+			}
+			if err := gateslot.KeepMeasurement(path, step.slug, gateslot.MeasuredTree{ID: measuredOn, SameTests: step.sameTests}, measured, step.now); err != nil {
 				t.Fatalf("%s: KeepMeasurement() = %v; want nil", step.name, err)
 			}
 		}
 		if step.settle {
-			if err := gateslot.SettleMeasurement(path, step.slug, "", nil, step.now); err != nil {
+			if err := gateslot.SettleMeasurement(path, step.slug, gateslot.Landing{Tree: cmp.Or(step.lands, measuredOn)}, nil, step.now); err != nil {
 				t.Fatalf("%s: SettleMeasurement() = %v; want nil", step.name, err)
 			}
 		}
@@ -153,7 +195,7 @@ func TestPackageBaselines(t *testing.T) {
 		if found != step.wantFound {
 			t.Fatalf("%s: Of() found = %v; want %v", step.name, found, step.wantFound)
 		}
-		if diff := cmp.Diff(step.want, got, cmpopts.IgnoreFields(gateslot.TierBaseline{}, "CountsSource", "CPUSource", "Landed")); diff != "" {
+		if diff := gocmp.Diff(step.want, got, cmpopts.IgnoreFields(gateslot.TierBaseline{}, "CountsSource", "CPUSource", "Landed")); diff != "" {
 			t.Errorf("%s: Of() mismatch (-want +got):\n%s", step.name, diff)
 		}
 	}
@@ -163,10 +205,10 @@ func TestPackageBaselines(t *testing.T) {
 		sleeping := gateslot.BaselinesPath(t.TempDir())
 		for _, tt := range []struct{ measured, want float64 }{{100, 100}, {90, 100}, {50, 50}} {
 			costs := map[string]testcost.Cost{pkg: {Counts: testcost.Counts{SleepSeconds: tt.measured}}}
-			if err := gateslot.KeepMeasurement(sleeping, "s1", []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: costs}}, at); err != nil {
+			if err := gateslot.KeepMeasurement(sleeping, "s1", gateslot.MeasuredTree{ID: tree}, []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: costs}}, at); err != nil {
 				t.Fatalf("KeepMeasurement() = %v; want nil", err)
 			}
-			if err := gateslot.SettleMeasurement(sleeping, "s1", "", nil, at); err != nil {
+			if err := gateslot.SettleMeasurement(sleeping, "s1", gateslot.Landing{Tree: tree}, nil, at); err != nil {
 				t.Fatalf("SettleMeasurement() = %v; want nil", err)
 			}
 			baselines, err := gateslot.ReadBaselines(sleeping)
@@ -189,10 +231,10 @@ func TestPackageBaselines(t *testing.T) {
 			{nil, &testcost.KernelCounts{ReadBytes: 700, MinorFaults: 40}},
 		} {
 			costs := map[string]testcost.Cost{pkg: {Counts: testcost.Counts{Kernel: tt.measured}}}
-			if err := gateslot.KeepMeasurement(kernel, "s1", []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: costs}}, at); err != nil {
+			if err := gateslot.KeepMeasurement(kernel, "s1", gateslot.MeasuredTree{ID: tree}, []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: costs}}, at); err != nil {
 				t.Fatalf("KeepMeasurement() = %v; want nil", err)
 			}
-			if err := gateslot.SettleMeasurement(kernel, "s1", "", nil, at); err != nil {
+			if err := gateslot.SettleMeasurement(kernel, "s1", gateslot.Landing{Tree: tree}, nil, at); err != nil {
 				t.Fatalf("SettleMeasurement() = %v; want nil", err)
 			}
 			baselines, err := gateslot.ReadBaselines(kernel)
@@ -200,7 +242,7 @@ func TestPackageBaselines(t *testing.T) {
 				t.Fatalf("ReadBaselines() = %v; want nil", err)
 			}
 			got, _ := baselines.Of(pkg, 0, at)
-			if diff := cmp.Diff(tt.want, got.Counts.Kernel); diff != "" {
+			if diff := gocmp.Diff(tt.want, got.Counts.Kernel); diff != "" {
 				t.Errorf("kernel baseline after measuring %+v mismatch (-want +got):\n%s", tt.measured, diff)
 			}
 		}
@@ -213,10 +255,10 @@ func TestPackageBaselines(t *testing.T) {
 			t.Fatal(err)
 		}
 		measured := []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: map[string]testcost.Cost{pkg: cost(1, 1, 1)}}}
-		if err := gateslot.KeepMeasurement(malformed, "s1", measured, at); err != nil {
+		if err := gateslot.KeepMeasurement(malformed, "s1", gateslot.MeasuredTree{ID: tree}, measured, at); err != nil {
 			t.Fatalf("KeepMeasurement() = %v; want nil", err)
 		}
-		if err := gateslot.SettleMeasurement(malformed, "s1", "", nil, at); err != nil {
+		if err := gateslot.SettleMeasurement(malformed, "s1", gateslot.Landing{Tree: tree}, nil, at); err != nil {
 			t.Fatalf("SettleMeasurement() = %v; want nil", err)
 		}
 		baselines, err := gateslot.ReadBaselines(malformed)
@@ -268,10 +310,10 @@ func TestPackageBaselines(t *testing.T) {
 				}
 			}
 			measured := []gateslot.Measurement{{Tier: 0, Host: tt.host, Costs: map[string]testcost.Cost{pkg: tt.cost}}}
-			if err := gateslot.KeepMeasurement(landings, "s1", measured, at); err != nil {
+			if err := gateslot.KeepMeasurement(landings, "s1", gateslot.MeasuredTree{ID: tree}, measured, at); err != nil {
 				t.Fatalf("KeepMeasurement() = %v; want nil", err)
 			}
-			if err := gateslot.SettleMeasurement(landings, "s1", tt.commit, nil, at); err != nil {
+			if err := gateslot.SettleMeasurement(landings, "s1", gateslot.Landing{Commit: tt.commit, Tree: tree}, nil, at); err != nil {
 				t.Fatalf("SettleMeasurement() = %v; want nil", err)
 			}
 			baselines, err := gateslot.ReadBaselines(landings)
@@ -282,16 +324,16 @@ func TestPackageBaselines(t *testing.T) {
 			if got.CountsLoweredBy != tt.wantCounts {
 				t.Errorf("CountsLoweredBy after landing %s = %q; want %q", tt.commit, got.CountsLoweredBy, tt.wantCounts)
 			}
-			if diff := cmp.Diff(tt.wantCPU, got.CPULoweredBy); diff != "" {
+			if diff := gocmp.Diff(tt.wantCPU, got.CPULoweredBy); diff != "" {
 				t.Errorf("CPULoweredBy after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
 			}
-			if diff := cmp.Diff(tt.wantCountsFrom, got.CountsSource); diff != "" {
+			if diff := gocmp.Diff(tt.wantCountsFrom, got.CountsSource); diff != "" {
 				t.Errorf("CountsSource after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
 			}
-			if diff := cmp.Diff(tt.wantCPUFrom, got.CPUSource); diff != "" {
+			if diff := gocmp.Diff(tt.wantCPUFrom, got.CPUSource); diff != "" {
 				t.Errorf("CPUSource after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
 			}
-			if diff := cmp.Diff(gateslot.LandedCost{FigureSource: from(tt.host, tt.commit), LandedAt: at, Cost: tt.cost}, got.Landed[tt.host]); diff != "" {
+			if diff := gocmp.Diff(gateslot.LandedCost{FigureSource: from(tt.host, tt.commit), LandedAt: at, Cost: tt.cost}, got.Landed[tt.host]); diff != "" {
 				t.Errorf("Landed after landing %s mismatch (-want +got):\n%s", tt.commit, diff)
 			}
 		}

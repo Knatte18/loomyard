@@ -64,25 +64,28 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 		return testcost.Cost{Counts: testcost.Counts{GitCalls: gitCalls}, UserSeconds: cpu}
 	}
 
-	// judge returns the commit a cost finding lacks for a run of gitCalls and cpu,
-	// and the packages whose baseline is behind.
+	// landing is one landing's commit and what it measured of the package.
+	type landing struct {
+		commit   string
+		gitCalls int
+		cpu      float64
+	}
+	// judge returns the cost findings of a run of gitCalls and cpu, and the packages whose baseline is behind.
 	// The baseline is 30 git calls and 4 CPU seconds.
 	// countsBy is a landing that lowers the baseline's git calls,
 	// and cpuBy one that lowers its CPU time.
-	judge := func(t *testing.T, countsBy, cpuBy string, gitCalls int, cpu float64) (lacked string, behind []string) {
+	// The landings of later follow them.
+	judge := func(t *testing.T, countsBy, cpuBy string, gitCalls int, cpu float64, later ...landing) (findings []gateslot.CostOverrun, behind []string) {
 		t.Helper()
 		gateDir, now := t.TempDir(), time.Now()
 		path := gateslot.BaselinesPath(gateDir)
-		for _, landing := range []struct {
-			commit   string
-			gitCalls int
-			cpu      float64
-		}{{"", 31, 5}, {countsBy, 30, 5}, {cpuBy, 30, 4}} {
+		const tree = "tree"
+		for _, landing := range append([]landing{{"", 31, 5}, {countsBy, 30, 5}, {cpuBy, 30, 4}}, later...) {
 			measured := []gateslot.Measurement{{Tier: 0, Host: "neve", Costs: map[string]testcost.Cost{pkg: costOf(landing.gitCalls, landing.cpu)}}}
-			if err := gateslot.KeepMeasurement(path, "seed", measured, now); err != nil {
+			if err := gateslot.KeepMeasurement(path, "seed", gateslot.MeasuredTree{ID: tree}, measured, now); err != nil {
 				t.Fatal(err)
 			}
-			if err := gateslot.SettleMeasurement(path, "seed", landing.commit, nil, now); err != nil {
+			if err := gateslot.SettleMeasurement(path, "seed", gateslot.Landing{Commit: landing.commit, Tree: tree}, nil, now); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -96,10 +99,7 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 		got := e.checkBudget(run, tierResult{packageTimes: times}, func(tierRun) (tierResult, string) {
 			return tierResult{packageTimes: times}, ""
 		})
-		if len(got.record.CostFindings) != 1 {
-			t.Fatalf("CostFindings = %+v; want one", got.record.CostFindings)
-		}
-		return got.record.CostFindings[0].LackedCommit, e.report(run, got, slotWait{}).baselinesBehind
+		return got.record.CostFindings, e.report(run, got, slotWait{}).baselinesBehind
 	}
 
 	tests := []struct {
@@ -108,20 +108,32 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 		gitCalls        int
 		cpu             float64
 		want            string
+		// later are the landings after the baseline's, oldest first.
+		later []landing
+		// passes says the run has no finding, since its branch already had the rise.
+		passes bool
 	}{
-		{"CountsLandingOnTheParent", landed, held, 40, 4, landed},
-		{"LandingTheBranchHolds", held, held, 40, 4, ""},
-		{"LandingOnAnotherBranch", elsewhere, held, 40, 4, ""},
-		{"CommitTheRepositoryLacks", unknown, held, 40, 4, ""},
-		{"CPULandingDoesNotNameACountsRise", held, landed, 40, 4, ""},
-		{"CountsLandingDoesNotNameACPURise", landed, held, 30, 20, ""},
-		{"CPULandingOnTheParent", held, landed, 30, 20, landed},
+		{name: "CountsLandingOnTheParent", countsBy: landed, cpuBy: held, gitCalls: 40, cpu: 4, want: landed},
+		{name: "LandingTheBranchHolds", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4},
+		{name: "LandingOnAnotherBranch", countsBy: elsewhere, cpuBy: held, gitCalls: 40, cpu: 4},
+		{name: "CommitTheRepositoryLacks", countsBy: unknown, cpuBy: held, gitCalls: 40, cpu: 4},
+		{name: "CPULandingDoesNotNameACountsRise", countsBy: held, cpuBy: landed, gitCalls: 40, cpu: 4},
+		{name: "CountsLandingDoesNotNameACPURise", countsBy: landed, cpuBy: held, gitCalls: 30, cpu: 20},
+		{name: "CPULandingOnTheParent", countsBy: held, cpuBy: landed, gitCalls: 30, cpu: 20, want: landed},
+		{name: "RisesTheNewestLandingTheBranchHoldsHad", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 20, later: []landing{{held, 39, 19.5}}, passes: true},
+		{name: "RisePastTheNewestLandingTheBranchHolds", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{held, 37, 4}}},
+		{name: "RiseOnlyALandingTheBranchLacksHad", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{landed, 40, 4}}, want: landed},
+		{name: "CheaperParentLandingAfterTheHeldOne", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{held, 40, 4}, {landed, 35, 4}}, passes: true},
+		{name: "CheaperLandingElsewhereAfterTheHeldOne", countsBy: held, cpuBy: held, gitCalls: 40, cpu: 4, later: []landing{{held, 40, 4}, {elsewhere, 30, 4}}, passes: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lacked, behind := judge(t, tt.countsBy, tt.cpuBy, tt.gitCalls, tt.cpu)
-			if lacked != tt.want {
-				t.Errorf("LackedCommit = %q; want %q", lacked, tt.want)
+			findings, behind := judge(t, tt.countsBy, tt.cpuBy, tt.gitCalls, tt.cpu, tt.later...)
+			if passes := len(findings) == 0; passes != tt.passes {
+				t.Fatalf("CostFindings = %+v; want none: %v", findings, tt.passes)
+			}
+			if len(findings) > 0 && findings[0].LackedCommit != tt.want {
+				t.Errorf("LackedCommit = %q; want %q", findings[0].LackedCommit, tt.want)
 			}
 			var wantBehind []string
 			if tt.want != "" {
@@ -139,8 +151,8 @@ func TestBudgetFindings_OverAHubsBranches(t *testing.T) {
 	gitkit.CommitFile(t, prime, "go.mod", "module example.com/m\n", "a Go module")
 	gitkit.CommitFile(t, prime, "a/a_test.go", oneTest, "a package with one table test")
 	gitkit.Git(t, pair, "merge", "-q", "--no-edit", parent)
-	if lacked, _ := judge(t, landed, held, 40, 4); lacked != "" {
-		t.Errorf("LackedCommit after the merge of the parent branch = %q; want none", lacked)
+	if findings, _ := judge(t, landed, held, 40, 4); len(findings) != 1 || findings[0].LackedCommit != "" {
+		t.Errorf("CostFindings after the merge of the parent branch = %+v; want one that lacks no commit", findings)
 	}
 
 	gateDir := t.TempDir()

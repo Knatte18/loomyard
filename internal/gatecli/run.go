@@ -327,7 +327,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	budget.printLine(request.stderr)
 	code := failed.code
-	exe.keepMeasurements(code)
+	exe.keepMeasurements()
 	// A --card scope and a --gate key of scope own read the change's files, so both name the changed tests they leave unrun.
 	printLines(request.stderr, unrunEditedTestLines(cfg.ExtrasView(), request.root, sc, reached))
 	if sc.form == scopeCard && code == 0 {
@@ -575,13 +575,13 @@ type execution struct {
 	budget budgetPolicy
 	// ratchet is the call's cost ratchet.
 	ratchet ratchetPolicy
-	// measured are the package costs a finalize call's passing runs measured, kept once the call has passed.
+	// measured are the costs of the packages that passed in a finalize call's runs, kept once the call's runs have ended.
 	measured []gateslot.Measurement
 	// touched holds the directories of the packages the change under test touches, once a budget check read them.
 	touched map[string]bool
 	// touchedTests holds those of touched that hold a test or fixture file the change touches, read with touched.
 	touchedTests map[string]bool
-	// commitsLacked maps each landing commit a cost finding's baseline names to whether the branch lacks it.
+	// commitsLacked maps each landing commit read for a cost finding to whether the branch lacks it.
 	// A commit the parent branch does not hold maps to false.
 	commitsLacked map[string]bool
 	// host is this machine's name, once a budget check read it.

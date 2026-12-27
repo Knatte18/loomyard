@@ -107,7 +107,7 @@ type ratchetPolicy struct {
 	// countMargin is `gate.package_count_margin` and cpuFactor `gate.package_cpu_factor`.
 	countMargin float64
 	cpuFactor   float64
-	// records is set for a finalize call, whose passing runs' measurements the call keeps.
+	// records is set for a finalize call, which keeps the measurements of the packages that pass in it.
 	records bool
 	// covering maps a tier number to the numbers of the tiers whose runs cover it, lowest first.
 	covering map[int][]int
@@ -303,7 +303,9 @@ func (e *execution) confirmed(run tierRun, host costHost, overrun gateslot.CostO
 // So does a CPU time that rerun repeats on a loaded host, which the record keeps apart as unconfirmed.
 // One that counts only beside a count's rise, with no such rise left, is instead noticed as lone and not kept.
 // So does a CPU rise beside no count's on a farm that may have had other CPUs than its baseline's.
-// A finalize call's run that then passes adds its packages' costs to the call's measurements.
+// So does a rise the newest landing the branch holds had already measured.
+// A finalize call's run adds the costs of the packages that passed in it to the call's measurements.
+// It does so also when another package failed the run.
 func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgment, rerun *measurement) tierResult {
 	if !e.ratchet.on || run.guardStep {
 		return result
@@ -354,11 +356,15 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 			result.log = append(result.log, line+"\n"...)
 			printLine(e.request.stderr, line)
 		}
+		finding.Origins = e.riseOrigins(finding, run.number)
+		finding, inherited := e.splitInherited(finding, run.number)
+		if len(inherited.Rises) > 0 {
+			notice(inherited, inheritedNoticeLine(label, inherited))
+		}
 		if len(finding.Rises) == 0 {
 			continue
 		}
 		finding.LackedCommit = e.lackedBaselineCommit(finding, run.number)
-		finding.Origins = e.riseOrigins(finding, run.number)
 		result.record.CostFindings = append(result.record.CostFindings, finding)
 		line := gateslot.CostFindingLine(label, finding)
 		result.log = append(result.log, line+"\n"...)
@@ -369,10 +375,121 @@ func (e *execution) checkCosts(run tierRun, result tierResult, judged costJudgme
 		result.record.ExitCode, result.record.Outcome = 1, "failed"
 		result.budgetOnly = true
 	}
-	if e.ratchet.records && result.record.ExitCode == 0 {
+	if e.ratchet.records {
 		e.addMeasurement(run, result, judged.host, costs)
 	}
 	return result
+}
+
+// splitInherited splits overrun into the rises the change under test made and those its branch had from its parent.
+// overrun, of a run of tier, must name the origin of each rise.
+// A rise is inherited when the newest landing HEAD of the worktree under test holds measured as much.
+// The rise may stand above that landing's figure by the noise of its measure.
+// The origin of an inherited rise names that landing's figure.
+func (e *execution) splitInherited(overrun gateslot.CostOverrun, tier int) (own, inherited gateslot.CostOverrun) {
+	baseline, _, _ := e.ratchet.baselineOf(e.costBaselines(), overrun.Package, tier)
+	own, inherited = overrun, overrun
+	own.Rises, own.Origins, inherited.Rises, inherited.Origins = nil, nil, nil, nil
+	for i, origin := range overrun.Origins {
+		rise := overrun.Rises[i]
+		part := &own
+		if figure := e.inheritedFigure(rise, comparableLandings(baseline, overrun.Host, rise.Measure)); figure != nil {
+			origin.Landed = figure
+			part = &inherited
+		}
+		part.Rises, part.Origins = append(part.Rises, rise), append(part.Origins, origin)
+	}
+	return own, inherited
+}
+
+// comparableLandings returns the landings of baseline whose figure of measure compares with one taken on host.
+// A CPU time compares only with host's own, and a count with every machine's.
+// It leaves out those older than a landing a machine's full history may have dropped.
+// They come newest first, and host's first among those that landed together.
+func comparableLandings(baseline gateslot.TierBaseline, host, measure string) []gateslot.LandedCost {
+	machines := []string{host}
+	if measure != gateslot.CPUMeasure {
+		others := slices.DeleteFunc(slices.Sorted(maps.Keys(baseline.Landed)), func(name string) bool { return name == host })
+		machines = append(machines, others...)
+	}
+	var landings []gateslot.LandedCost
+	// horizon is the oldest landing still kept of the full history that reaches back the least.
+	var horizon time.Time
+	for _, machine := range machines {
+		newest, found := baseline.Landed[machine]
+		if !found {
+			continue
+		}
+		earlier := baseline.LandedBefore[machine]
+		if len(earlier) == gateslot.LandedHistory && earlier[len(earlier)-1].LandedAt.After(horizon) {
+			horizon = earlier[len(earlier)-1].LandedAt
+		}
+		landings = append(append(landings, newest), earlier...)
+	}
+	landings = slices.DeleteFunc(landings, func(landing gateslot.LandedCost) bool { return landing.LandedAt.Before(horizon) })
+	slices.SortStableFunc(landings, func(a, b gateslot.LandedCost) int { return b.LandedAt.Compare(a.LandedAt) })
+	return landings
+}
+
+// inheritedFigure returns the figure of rise's measure from the newest landing HEAD holds, when it is as much as rise.
+// It returns nil otherwise, also when it cannot read whether HEAD holds a landing.
+// landings must come newest first.
+func (e *execution) inheritedFigure(rise gateslot.CostRise, landings []gateslot.LandedCost) *gateslot.LandedFigure {
+	measuredAsMuch := func(landing gateslot.LandedCost) bool {
+		figure := landedFigure(landing, rise.Measure)
+		return landingMeasured(rise, &figure)
+	}
+	// With no landing that measured as much, no commit needs reading.
+	if !slices.ContainsFunc(landings, measuredAsMuch) {
+		return nil
+	}
+	for _, landing := range landings {
+		if landing.Commit == "" {
+			continue
+		}
+		held, err := fabricengine.HeadContains(e.location.WorktreePath(), landing.Commit)
+		if err != nil {
+			logger.Warn("gate test: could not read whether the branch holds a landing of a package, so its rise counts as the change's own",
+				"commit", landing.Commit, "cause", err)
+			return nil
+		}
+		if !held {
+			continue
+		}
+		if !measuredAsMuch(landing) {
+			return nil
+		}
+		figure := landedFigure(landing, rise.Measure)
+		return &figure
+	}
+	return nil
+}
+
+// landedFigure returns what landing measured of measure, one a rise names.
+func landedFigure(landing gateslot.LandedCost, measure string) gateslot.LandedFigure {
+	if measure == gateslot.CPUMeasure {
+		return gateslot.LandedFigure{FigureSource: landing.FigureSource, Value: landing.CPUSeconds()}
+	}
+	return gateslot.LandedFigure{FigureSource: landing.FigureSource, Value: costCountNamed(measure).of(landing.Counts)}
+}
+
+// landingMeasured reports whether landed, a landing's figure of rise's measure that names a commit, is as much as rise.
+// The rise may stand above that figure by the noise of its measure.
+func landingMeasured(rise gateslot.CostRise, landed *gateslot.LandedFigure) bool {
+	return landed != nil && landed.Commit != "" && rise.Measured <= landed.Value+noiseOf(rise.Measure, landed.Value)
+}
+
+// noiseOf returns how far two runs of the same tests may differ in measure, one a rise names, around value.
+func noiseOf(measure string, value float64) float64 {
+	if measure == gateslot.CPUMeasure {
+		return gateslot.CPUSlackSeconds
+	}
+	return costCountNamed(measure).floor(value)
+}
+
+// costCountNamed returns the judged count called name.
+func costCountNamed(name string) costCount {
+	return costCounts[slices.IndexFunc(costCounts, func(count costCount) bool { return count.name == name })]
 }
 
 // addMeasurement adds costs, what result's run of run measured on host, to the call's measurements.
@@ -392,14 +509,17 @@ func (e *execution) addMeasurement(run tierRun, result tierResult, host costHost
 	}
 }
 
-// keepMeasurements keeps the call's measurements as its task's pending ones, for a call whose exit code is code.
-// A failed call keeps none.
+// keepMeasurements adds the call's measurements to its task's pending ones, under the tree the call ran on.
+// Earlier measurements of a tree whose passes the call carried to its own then stand for its own too.
+// It does so for a failed call as well, since a landing may follow once the failed tests alone have passed again.
+// A call on a tree with uncommitted changes keeps none.
 // A failed write is only logged.
-func (e *execution) keepMeasurements(code int) {
-	if code != 0 || len(e.measured) == 0 {
+func (e *execution) keepMeasurements() {
+	if !e.ratchet.on || !e.ratchet.records || e.green == nil || len(e.measured)+len(e.green.sameTests) == 0 {
 		return
 	}
-	if err := gateslot.KeepMeasurement(e.ratchet.path, e.slug, e.measured, e.ratchet.now); err != nil {
+	tree := gateslot.MeasuredTree{ID: e.green.tree, SameTests: e.green.sameTests}
+	if err := gateslot.KeepMeasurement(e.ratchet.path, e.slug, tree, e.measured, e.ratchet.now); err != nil {
 		logger.Warn("gate test: could not keep the call's package costs for the cost baselines", "path", e.ratchet.path, "cause", err)
 	}
 }
@@ -418,10 +538,13 @@ func (e *execution) costBaselines() gateslot.PackageBaselines {
 	return *e.ratchet.baselines
 }
 
-// lackedBaselineCommit returns a landing commit that lowered a baseline figure finding, of a run of tier, rose past.
-// It returns "" when no such landing is one the branch lacks and its parent branch holds, or the baseline names none.
-// A branch that lacks that landing may still run the costlier tests it replaced,
-// so its finding is judged against a baseline its own tests never ran under.
+// lackedBaselineCommit returns the commit of a landing behind finding, of a run of tier.
+// That landing lowered a baseline figure the finding rose past.
+// With no such landing, it is a newest landing that had already measured one of the rises.
+// finding must name the origin of each rise.
+// It returns "" when no such landing is one the branch lacks and its parent branch holds.
+// A branch that lacks a lowering landing may still run the costlier tests it replaced.
+// One that lacks a measuring landing has not merged what that landing measured.
 func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int) string {
 	baseline, _, found := e.ratchet.baselineOf(e.costBaselines(), finding.Package, tier)
 	if !found {
@@ -436,12 +559,18 @@ func (e *execution) lackedBaselineCommit(finding gateslot.CostOverrun, tier int)
 			return commit
 		}
 	}
+	for i, origin := range finding.Origins {
+		if landingMeasured(finding.Rises[i], origin.Landed) && e.lacksCommit(origin.Landed.Commit) {
+			return origin.Landed.Commit
+		}
+	}
 	return ""
 }
 
 // riseOrigins returns where the baseline of each rise of finding, of a run of tier, was measured.
 // Each origin also holds the newest landing's figure of the same measure where the record keeps one:
 // a CPU time only from the finding's own machine, and a count from the newest landing of any machine.
+// A landing measured on several machines gives the count of the finding's own machine where it has one.
 // For a measurement the baseline does not name, a CPU time gives the landing that last lowered it on that machine,
 // and a count gives an empty source.
 func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gateslot.RiseOrigin {
@@ -450,8 +579,7 @@ func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gatesl
 		return nil
 	}
 	own, ownFound := baseline.Landed[finding.Host]
-	var newest gateslot.LandedCost
-	newestFound := false
+	newest, newestFound := own, ownFound
 	for _, host := range slices.Sorted(maps.Keys(baseline.Landed)) {
 		if landed := baseline.Landed[host]; !newestFound || landed.LandedAt.After(newest.LandedAt) {
 			newest, newestFound = landed, true
@@ -467,17 +595,19 @@ func (e *execution) riseOrigins(finding gateslot.CostOverrun, tier int) []gatesl
 			}
 			origin.Source = source
 			if ownFound {
-				origin.Landed = &gateslot.LandedFigure{FigureSource: own.FigureSource, Value: own.CPUSeconds()}
+				figure := landedFigure(own, rise.Measure)
+				origin.Landed = &figure
 			}
 			origins = append(origins, origin)
 			continue
 		}
-		count := costCounts[slices.IndexFunc(costCounts, func(count costCount) bool { return count.name == rise.Measure })]
+		count := costCountNamed(rise.Measure)
 		if source := count.source(baseline.CountsSource); source != nil {
 			origin.Source = *source
 		}
 		if newestFound {
-			origin.Landed = &gateslot.LandedFigure{FigureSource: newest.FigureSource, Value: count.of(newest.Counts)}
+			figure := landedFigure(newest, rise.Measure)
+			origin.Landed = &figure
 		}
 		origins = append(origins, origin)
 	}
@@ -494,7 +624,7 @@ func (e *execution) lacksCommit(commit string) bool {
 	}
 	lacked, err := e.readLackedCommit(commit)
 	if err != nil {
-		logger.Warn("gate test: could not read whether the branch lacks the landing that set a cost baseline, so it counts as held",
+		logger.Warn("gate test: could not read whether the branch lacks a landing a cost finding rests on, so it counts as held",
 			"commit", commit, "cause", err)
 	}
 	if e.commitsLacked == nil {
@@ -541,6 +671,12 @@ func overrunPackages(overruns []gateslot.CostOverrun) []string {
 func loneCPUNoticeLine(run string, overrun gateslot.CostOverrun) string {
 	return fmt.Sprintf("gate test: budget notice: %s %s rose past its cost baseline on %s: %s; "+
 		"no count of processes, git calls or tmux servers rose with it, and that farm cannot tell whether it had the CPUs it had at the baseline, so it passes",
+		run, overrun.Package, overrun.Host, gateslot.RisesText(overrun.Rises))
+}
+
+// inheritedNoticeLine renders the stderr line of overrun, the rises of a touched package that its branch already had.
+func inheritedNoticeLine(run string, overrun gateslot.CostOverrun) string {
+	return fmt.Sprintf("gate test: budget notice: %s %s rose past its cost baseline on %s: %s; the newest landing this branch holds measured as much, so it passes",
 		run, overrun.Package, overrun.Host, gateslot.RisesText(overrun.Rises))
 }
 

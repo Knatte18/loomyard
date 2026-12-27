@@ -602,7 +602,7 @@ type budgetRuns struct {
 	packages []string
 	// testsChanged names those of packages whose test files the change under test touches, in plan order.
 	testsChanged []string
-	// baselinesBehind names those of packages judged against a baseline whose landing the tree lacks, in plan order.
+	// baselinesBehind names those of packages whose cost finding names a landing the tree lacks, in plan order.
 	baselinesBehind []string
 	// othersStand is set once a failure other than a budget finding happened.
 	othersStand bool
@@ -630,7 +630,7 @@ func (b budgetRuns) printLine(stderr io.Writer) {
 }
 
 // findingPackages returns the packages record's time, test count and cost findings name, in that order,
-// and those of its cost findings judged against a baseline whose landing the tree under test lacks.
+// and those of its cost findings that name a landing the tree under test lacks.
 func findingPackages(record gateslot.RunRecord) (budget, behind []string) {
 	for _, finding := range record.BudgetFindings {
 		budget = append(budget, finding.Package)

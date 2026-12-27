@@ -99,7 +99,7 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // Cutting tests to a time is a call for the run's parent to send back.
 // mergeParent is the told merge of the run's parent branch, and nil merges nothing.
 // Told one, the gate merges the parent once on a budget-only result that names packages behind their baselines.
-// Those are packages judged against cost baselines set by landings the branch lacks.
+// Those are packages whose cost finding names a landing the branch lacks.
 // A merge that moves HEAD's tree makes the gate arrive again at once on the merged tree, with no further merge.
 // That arrival's failure opens with the tip merged.
 // A refused or failed merge fails terminally, opening with why the merge did not help.

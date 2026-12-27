@@ -1,4 +1,4 @@
-// parentmerge.go merges the parent branch for a budget-only result whose cost baselines the worktree's branch lacks.
+// parentmerge.go merges the parent branch for a budget-only result that names landings the worktree's branch lacks.
 // The merge itself is told by the caller.
 
 package verifytree
@@ -28,11 +28,11 @@ func MergeForBaselines(worktreeRoot, siteLabel string, attempt int, merge Parent
 	tip, refusal, err := merge(context.Background())
 	if err != nil {
 		logger.Warn("verifytree: the parent merge failed", "gate", siteLabel, "attempt", attempt, "error", err)
-		return false, fmt.Sprintf("The gate tried to merge the parent branch, which holds the landings that set those cost baselines, and the merge failed: %v.\n\n", err), nil
+		return false, fmt.Sprintf("The gate tried to merge the parent branch, which holds the landings those cost findings name, and the merge failed: %v.\n\n", err), nil
 	}
 	if refusal != "" {
 		logger.Warn("verifytree: could not merge the parent branch for its cost baselines", "gate", siteLabel, "attempt", attempt, "reason", refusal)
-		return false, fmt.Sprintf("The gate tried to merge the parent branch, which holds the landings that set those cost baselines, and did not: %s.\n\n", refusal), nil
+		return false, fmt.Sprintf("The gate tried to merge the parent branch, which holds the landings those cost findings name, and did not: %s.\n\n", refusal), nil
 	}
 	after, err := HeadTree(worktreeRoot)
 	if err != nil {

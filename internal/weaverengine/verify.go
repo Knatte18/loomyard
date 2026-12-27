@@ -85,7 +85,7 @@ type RunDeps struct {
 	// ParentBranch names the parent branch a clean merge-in comes from.
 	ParentBranch ParentBranchFunc
 	// MergeParent merges the parent branch for a batch attempt's gate and for the plan-level verify.
-	// It is used when the run's only failures are budget findings, some judged against cost baselines the branch lacks.
+	// It is used when the run's only failures are budget findings, some naming a landing the branch lacks.
 	// It takes only a conflict-free merge.
 	// Nil merges nothing.
 	MergeParent verifytree.ParentMerge
@@ -185,7 +185,7 @@ type verifyOutcome struct {
 // When that rerun passes, the first run's budget findings are left as a budget-only result,
 // and the call's verified-tree entry the pass wrote is dropped, so the verify runs again after a stop.
 // An unjudged run halts with no fixer, and so does a rerun whose failure no source edit can fix.
-// A budget-only result judged against baselines the branch lacks first merges the parent once.
+// A budget-only result that names a landing the branch lacks first merges the parent once.
 // A merge that moves HEAD's tree verifies again, and without one a budget-only result halts with no fixer.
 // A failure writes the verify-failure record and returns its findings.
 // Each run of the verify appends one gate span to spans.

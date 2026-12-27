@@ -130,7 +130,7 @@ func TestWatchdogLine(t *testing.T) {
 			BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", OthersStand: true, TestsChanged: "example.com/m/a, example.com/m/b", TestsStated: true}, true,
 		},
 		{
-			"the rendered line names each package judged against a baseline whose landing the branch lacks once, sorted",
+			"the rendered line names each package whose finding names a landing the branch lacks once, sorted",
 			BudgetLine([]string{pkgA, pkgB}, []string{pkgA}, []string{pkgB, pkgA, pkgB}, false) + "\n",
 			BudgetLineFacts{Packages: "example.com/m/a, example.com/m/b", TestsChanged: pkgA, TestsStated: true, BaselinesBehind: "example.com/m/a, example.com/m/b"}, true,
 		},

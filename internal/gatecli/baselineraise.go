@@ -36,7 +36,7 @@ func baselineCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
 		Long: fmt.Sprintf(`raise states a rise of each named Go test package's cost or test count, named as go test -json names it, and --reason says why, such as the broad test the change adds.
 It drops the packages' cost baselines on this machine in every tier and keeps them open for the worktree's task.
-Until that task's work lands, with what its passing %s call measured, a call judges their cost by %s alone.
+Until that task's work lands, with what its %s calls measured on the tree that lands, a call judges their cost by %s alone.
 That task's own calls, and a batch's gate on its chain commit, also pass them holding more tests
 than at the merge base with the parent branch.
 A package two tasks raised stays open until both land. A rise whose task never lands lapses after %d days.

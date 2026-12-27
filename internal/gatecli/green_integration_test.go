@@ -166,6 +166,9 @@ func TestGreenRunSubtract_InertCarry(t *testing.T) {
 			if tt.wantCarried && !slices.Equal(plan.reusedFrom, []string{"ancestor.log"}) {
 				t.Errorf("subtract() reused from %q; want the ancestor's run named once", plan.reusedFrom)
 			}
+			if tt.wantCarried && plan.inertCarried[0].tree != ancestorTree {
+				t.Errorf("subtract() carried from tree %q; want the ancestor's %q", plan.inertCarried[0].tree, ancestorTree)
+			}
 		})
 	}
 }

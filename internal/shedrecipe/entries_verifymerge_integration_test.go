@@ -34,7 +34,7 @@ func TestVerifyGateEntry_MergesTheParentForItsCostBaselines(t *testing.T) {
 	gitkit.CommitFile(t, parent, "landed.txt", "baselines\n", "land the baselines")
 
 	// The steps drive the "verify" gate entry on one kind of result:
-	// a budget-only result whose cost baselines the task branch lacks.
+	// a budget-only result that names landings the task branch lacks.
 	report := filepath.Join(t.TempDir(), "budget.txt")
 	budgetLine := gateslot.BudgetLine([]string{"example.com/m/a"}, nil, []string{"example.com/m/a"}, false)
 	if err := os.WriteFile(report, []byte(budgetLine+"\n"), 0o644); err != nil {

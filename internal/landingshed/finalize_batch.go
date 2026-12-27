@@ -875,10 +875,6 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 		logger.Warn("landingshed: read the first parent of the landing commit failed", "producer", finalizeName, "cause", err)
 		diffBase = ""
 	}
-	landed := make([]string, len(mark.Members))
-	for i, member := range mark.Members {
-		landed[i] = member.Slug
-	}
-	fz.recordLanding(own, diffBase, nil, landed...)
+	fz.recordLanding(own, diffBase, nil, landedBatch{tip: prefix[len(prefix)-1].Commit, slugs: chainSlugs(prefix)})
 	return true, fz.pushParent(ctx, own, nil, notice)
 }

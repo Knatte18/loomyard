@@ -173,9 +173,9 @@ func driftGateHandedToParent(gate shuttleengine.Gate, reportPath string) shuttle
 }
 
 // batchGateClosure returns the gate that runs call at each arrival of the attempt whose report is at reportPath.
-// A result that fails only on cost baselines the branch lacks merges the parent once and is judged on the merged tree.
+// A budget-only result that names a landing the branch lacks merges the parent once and is judged on the merged tree.
 // Without a merge that moves the tree, such as on a conflict, that result fails terminally.
-// When the result still lacks those baselines, the merge's note is kept in unmerged, which every arrival clears first.
+// When the result still names such a landing, the merge's note is kept in unmerged, which every arrival clears first.
 func batchGateClosure(deps RunDeps, name, call, reportPath string, unmerged *unmergedParent) shuttleengine.Gate {
 	geom := deps.Geom
 	paths := verifytree.NewPaths(geom.PaneCwd, geom.VerifyDir)

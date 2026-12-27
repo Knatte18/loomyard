@@ -947,7 +947,7 @@
 // Its `counts_source` names each judged count's last setting or lowering measurement by machine, commit and time.
 // `cpu_source` names the same of each machine's CPU time.
 // `cpu_counts` names how many CPUs a farm had at that measurement, absent for a machine that named none.
-// `landed` keeps per machine the newest landing's whole measurement of the package.
+// `landed` keeps per machine the newest landing's whole measurement of the package, and `landed_before` earlier ones.
 // Inside a hub, `fixers` tallies the gate fixers of each reported slug from the hub's records repository.
 // It reads each archive tag and records branch of the slug, and counts a fixer kept at several of them once.
 // A fixer row holds the episodes, the replies, the ends without a reply with their timeouts and interruptions,

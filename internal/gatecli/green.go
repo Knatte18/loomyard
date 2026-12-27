@@ -403,6 +403,9 @@ type greenRun struct {
 	// nested maps a tier's dir to the worktree-relative directories of the modules nested in its module.
 	// The tier covers those modules beside its own.
 	nested map[string][]string
+	// sameTests are the trees whose passes stand for tree:
+	// those the format step turned into it, and those a tier of the call was carried from over an inert-only diff.
+	sameTests []string
 }
 
 // allTargetsOf returns the targets a whole run of tier makes in the module of key.
@@ -505,7 +508,8 @@ func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg
 	}
 	recordPath := filepath.Join(gateDir, greenFileName)
 	record := readGreen(recordPath)
-	record.Entries = append(record.Entries, formattedCarries(record, sourceformat.TreesFormattedInto(gateDir, start.tree), start)...)
+	formatted := sourceformat.TreesFormattedInto(gateDir, start.tree)
+	record.Entries = append(record.Entries, formattedCarries(record, formatted, start)...)
 	var hubPath string
 	if opening.ReadsHub {
 		hubPath = filepath.Join(hubGateDir, hubGreenFileName)
@@ -513,7 +517,7 @@ func openGreen(gateDir, hubGateDir string, start startTree, goBinary string, cfg
 	}
 	return &greenRun{
 		path: recordPath, hubPath: hubPath, root: start.root, tree: start.tree, commit: start.commit, record: record, goBinary: goBinary, cfg: cfg,
-		noReuse: opening.NoReuse, exactTreeOnly: opening.ExactTreeOnly,
+		noReuse: opening.NoReuse, exactTreeOnly: opening.ExactTreeOnly, sameTests: formatted,
 	}
 }
 
@@ -578,9 +582,10 @@ type greenPlan struct {
 }
 
 // inertCarry is a module an ancestor's whole entry carries over an inert-only diff.
-// It holds the log paths of the runs that entry stands on.
+// It holds the tree that entry stands for and the log paths of the runs it stands on.
 type inertCarry struct {
 	key  string
+	tree string
 	runs []string
 }
 
@@ -618,7 +623,7 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 		if len(packages) == 0 {
 			if base, found := g.carriesOverInert(ctx, run, inv, key, fingerprint); found {
 				carriedWhole[key] = true
-				plan.inertCarried = append(plan.inertCarried, inertCarry{key: key, runs: base.Runs})
+				plan.inertCarried = append(plan.inertCarried, inertCarry{key: key, tree: base.Tree, runs: base.Runs})
 				plan.reusedFrom = append(plan.reusedFrom, base.reusedRuns()...)
 				continue
 			}
@@ -687,10 +692,12 @@ func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invoca
 // recordInertCarried writes a whole entry for the current tree for each module plan carried over an inert-only diff.
 // A later gate then carries each one directly, naming the ancestor's runs.
 // No entry is marked as run on the current tree, since no run passed on it.
+// It adds the tree each module was carried from to the trees whose passes stand for the current one.
 // A failed write is logged and decides nothing.
 func (g *greenRun) recordInertCarried(run tierRun, plan greenPlan, now time.Time) {
 	fingerprint := g.fingerprint(run.tier)
 	for _, carried := range plan.inertCarried {
+		g.sameTests = append(g.sameTests, carried.tree)
 		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: carried.key, Held: run.held, Whole: true, Runs: carried.runs}
 		if err := recordGreen(g.path, entry, now); err != nil {
 			logger.Warn("gate test: could not write the green record", "tier", tierName(run.number), "cause", err)

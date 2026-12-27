@@ -407,6 +407,14 @@ func TestBudgetJudgment(t *testing.T) {
 			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 20}, CPUSeconds: map[string]float64{"neve": 3, "septim": 6}},
 		},
 		{
+			name: "a finalize run another package failed still gives the landing the costs of the package that passed",
+			gate: gateslot.FinalizeGateKey, firstExit: 1, seeds: seedsA,
+			first:            append(costed(pkgA, 20, 3), goPackageEvent(pkgB, "start", "", 0, 0), goPackageEvent(pkgB, "fail", "", 0, 0.5)),
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(20, 3)}},
+			wantBaselineA:    &gateslot.TierBaseline{Counts: testcost.Counts{Processes: 40, GitCalls: 20}, CPUSeconds: map[string]float64{"neve": 3, "septim": 6}},
+			wantExit:         1, wantOthersStand: true,
+		},
+		{
 			name: "a tier with no baseline is judged against a covering tier's", first: costed(pkgB, 40, 4),
 			seeds:            []costSeed{{tier: 2, host: "neve", pkg: pkgB, gitCalls: 30, cpu: 4}},
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgB, Cost: costOf(40, 4)}},
@@ -512,19 +520,21 @@ func TestBudgetJudgment(t *testing.T) {
 			}}
 			gateDir := t.TempDir()
 			now := time.Now()
+			const tree = "tree"
 			for _, seed := range tt.seeds {
 				path := gateslot.BaselinesPath(gateDir)
 				costs := map[string]testcost.Cost{seed.pkg: costOf(seed.gitCalls, seed.cpu)}
-				if err := gateslot.KeepMeasurement(path, "seed", []gateslot.Measurement{{Tier: seed.tier, Host: seed.host, CPUs: seed.cpus, Costs: costs}}, now); err != nil {
+				measured := []gateslot.Measurement{{Tier: seed.tier, Host: seed.host, CPUs: seed.cpus, Costs: costs}}
+				if err := gateslot.KeepMeasurement(path, "seed", gateslot.MeasuredTree{ID: tree}, measured, now); err != nil {
 					t.Fatal(err)
 				}
-				if err := gateslot.SettleMeasurement(path, "seed", seed.commit, nil, now.Add(seed.later)); err != nil {
+				if err := gateslot.SettleMeasurement(path, "seed", gateslot.Landing{Commit: seed.commit, Tree: tree}, nil, now.Add(seed.later)); err != nil {
 					t.Fatal(err)
 				}
 			}
 			e := &execution{
 				ctx: t.Context(), request: request, budget: newBudgetPolicy(cfg, request), ratchet: newRatchetPolicy(cfg, request, gateDir, now),
-				touched: touched, host: "neve", runLogDir: t.TempDir(),
+				touched: touched, host: "neve", runLogDir: t.TempDir(), green: &greenRun{tree: tree},
 			}
 			if tt.testsTouched {
 				e.touchedTests = touched
@@ -546,9 +556,9 @@ func TestBudgetJudgment(t *testing.T) {
 				packageTimes: measuredTimes(t, tt.first...), toolSkips: tt.toolSkips,
 			}
 			got := e.checkBudget(run, first, rerunner)
-			// What the passing call keeps becomes the baseline once its work lands.
-			e.keepMeasurements(got.record.ExitCode)
-			if err := gateslot.SettleMeasurement(gateslot.BaselinesPath(gateDir), "", "", nil, now); err != nil {
+			// What the call keeps becomes the baseline once its tree lands.
+			e.keepMeasurements()
+			if err := gateslot.SettleMeasurement(gateslot.BaselinesPath(gateDir), "", gateslot.Landing{Tree: tree}, nil, now); err != nil {
 				t.Fatal(err)
 			}
 			if diff := cmp.Diff(tt.wantRerunTargets, rerunTargets); diff != "" {

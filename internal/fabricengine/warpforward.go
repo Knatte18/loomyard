@@ -108,6 +108,11 @@ func CommitExistsAt(worktreePath, sha string) bool {
 	return newSnapshotReader("", nil).repo(worktreePath).SHAExists(sha)
 }
 
+// CommitTreeAt returns the id of the git tree that the commit sha records, in the repository at worktreePath.
+func CommitTreeAt(worktreePath, sha string) (string, error) {
+	return newSnapshotReader("", nil).repo(worktreePath).CommitTree(sha)
+}
+
 // IsAncestorAt reports whether ancestor is an ancestor of descendant in the repository at worktreePath.
 func IsAncestorAt(worktreePath, ancestor, descendant string) (bool, error) {
 	return newSnapshotReader("", nil).repo(worktreePath).IsAncestor(ancestor, descendant)

@@ -17,7 +17,7 @@
 // Unless the call refused its scope, such an end judged no code either.
 // Result.BudgetFindings holds the over-budget packages of a failed command.
 // Result.BudgetTestsChanged holds those whose test or fixture files the change under test edits.
-// Result.BudgetBaselinesBehind holds those judged against a cost baseline set by a landing the tree lacks.
+// Result.BudgetBaselinesBehind holds those whose cost finding names a landing the tree lacks.
 // Their way forward is a merge of the parent branch.
 // Result.BudgetOnly reports a result whose only failures they are.
 // Such a result calls for no rerun, bisection or fixer, since cutting tests to a time is the writer's call.

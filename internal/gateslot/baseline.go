@@ -28,11 +28,14 @@ const baselineFileName = "package-baselines.json"
 // A pending measurement older than it is dropped.
 const BaselineRaiseHold = 14 * 24 * time.Hour
 
+// LandedHistory is how many landings before the newest a tier baseline keeps per machine.
+const LandedHistory = 10
+
 // PackageBaselines is the cost baseline record of a hub's Go test packages.
 type PackageBaselines struct {
 	// Packages maps a package's import path, as `go test -json` names it, to its baselines.
 	Packages map[string]PackageBaseline `json:"packages,omitempty"`
-	// Pending maps a task's slug to what its newest passing gate measured, which no baseline holds yet.
+	// Pending maps a task's slug to what its gate calls measured, which no baseline holds yet.
 	Pending map[string]PendingMeasurement `json:"pending,omitempty"`
 }
 
@@ -72,6 +75,9 @@ type TierBaseline struct {
 	// Landed maps a machine name to the newest landing's measurement of the package there.
 	// It holds one that lowered no figure too, and none of a farm held to fewer CPUs than it has.
 	Landed map[string]LandedCost `json:"landed,omitempty"`
+	// LandedBefore maps a machine name to the measurements of the landings before the one in Landed, newest first.
+	// It keeps a bounded number of them, and none of a landing with an unknown commit.
+	LandedBefore map[string][]LandedCost `json:"landed_before,omitempty"`
 }
 
 // FigureSource says where a figure was measured.
@@ -80,7 +86,7 @@ type FigureSource struct {
 	// Either is empty when it is unknown.
 	Host   string `json:"host,omitempty"`
 	Commit string `json:"commit,omitempty"`
-	// At is when the measuring call passed; it is zero when it is unknown.
+	// At is when the measuring call was made; it is zero when it is unknown.
 	At time.Time `json:"at,omitzero"`
 }
 
@@ -128,17 +134,36 @@ type BaselineRaise struct {
 	At     time.Time `json:"at"`
 }
 
-// Measurement is what one passing tier run measured per package on one machine.
+// MeasuredTree names the git tree a gate call ran on.
+type MeasuredTree struct {
+	ID string
+	// SameTests are earlier trees whose passes stand for ID too, since no test can tell them from it.
+	SameTests []string
+}
+
+// Landing is a landing on a parent branch, whose tree a gate judged.
+// Either field is empty when it is unknown.
+type Landing struct {
+	Commit string
+	// Tree is the git tree of Commit.
+	Tree string
+}
+
+// Measurement is what one tier run measured on one machine, per package that passed in it.
 type Measurement struct {
-	Tier int    `json:"tier"`
-	Host string `json:"host"`
+	// Trees are the git trees the measurement stands for, and At is when it was kept.
+	Trees []string  `json:"trees,omitempty"`
+	At    time.Time `json:"at,omitzero"`
+	Tier  int       `json:"tier"`
+	Host  string    `json:"host"`
 	// CPUs are the CPUs a farm named for the run; the zero CPUs is a run on the gate's own machine or a farm that names none.
 	CPUs  farmwire.CPUs            `json:"cpus,omitzero"`
 	Costs map[string]testcost.Cost `json:"costs"`
 }
 
-// PendingMeasurement is what a task's passing gate measured, kept until the task's work lands.
+// PendingMeasurement is what a task's gate calls measured, on every tree they ran on, kept until the task's work lands.
 type PendingMeasurement struct {
+	// At is when a call last added to it.
 	At           time.Time     `json:"at"`
 	Measurements []Measurement `json:"measurements"`
 }
@@ -185,43 +210,58 @@ func (b PackageBaselines) Of(pkg string, tier int, now time.Time) (TierBaseline,
 	return baseline, ok
 }
 
-// KeepMeasurement keeps measured in the record at path as the pending measurement of the task slug.
-// It replaces the task's earlier one and changes no baseline; an empty measured keeps the earlier one.
+// KeepMeasurement adds measured, taken on tree, to the pending measurement of the task slug in the record at path.
+// The task's earlier measurements stay, each for its own trees.
+// One of a tree in tree.SameTests stands for tree as well from then on.
+// It changes no baseline.
 // A malformed record is replaced.
-func KeepMeasurement(path, slug string, measured []Measurement, now time.Time) error {
+func KeepMeasurement(path, slug string, tree MeasuredTree, measured []Measurement, now time.Time) error {
 	return updateBaselines(path, func(b PackageBaselines) PackageBaselines {
 		dropStalePending(b, now)
-		if len(measured) == 0 {
+		kept := b.Pending[slug].Measurements
+		for i, earlier := range kept {
+			if !slices.Contains(earlier.Trees, tree.ID) && slices.ContainsFunc(earlier.Trees, func(id string) bool { return slices.Contains(tree.SameTests, id) }) {
+				kept[i].Trees = append(earlier.Trees, tree.ID)
+			}
+		}
+		for _, measurement := range measured {
+			measurement.Trees, measurement.At = []string{tree.ID}, now
+			kept = append(kept, measurement)
+		}
+		if len(kept) == 0 {
 			return b
 		}
 		if b.Pending == nil {
 			b.Pending = map[string]PendingMeasurement{}
 		}
-		b.Pending[slug] = PendingMeasurement{At: now, Measurements: measured}
+		b.Pending[slug] = PendingMeasurement{At: now, Measurements: kept}
 		return b
 	})
 }
 
-// SettleMeasurement folds the pending measurement of the task slug into the baselines of the record at path.
+// SettleMeasurement folds what the task slug measured on landing's tree into the baselines of the record at path.
 // It is for a landing of the work of slug and of every task of landed, which slug's gate covered.
-// commit is that landing's commit on the parent branch, empty when it is unknown.
+// A measurement of any other tree is dropped, and so is every one when the tree is unknown.
 // A package with no baseline in a tier takes the measured cost as its baseline there.
 // One with a baseline keeps the lower of the two values of each count and the lower CPU time on the host,
 // so a baseline follows its package down and never rises by itself.
 // A measurement on a farm held to fewer CPUs than it has sets and lowers counts alone, since it costs more CPU time.
 // A CPU time measured with another number of CPUs than the baseline's replaces it, higher or lower.
-// A lowered judged count or CPU time names commit as what lowered it.
+// A lowered judged count or CPU time names landing's commit as what lowered it.
 // A figure set where there was none names no such commit, since it replaced no costlier one and may follow a rise.
 // Every figure set or lowered names its measurement as its source.
 // Each measured cost is also kept as the package's newest landed one on its host, a costlier one included.
+// The one it replaces is kept among the landings before it, when it names another commit.
 // A rise of slug or of a task of landed ends, and the measured costs become the package's baselines afresh.
 // A raised package the measurement lacks is left with no baseline, for a later landing to set.
 // A package another task's rise still holds stays open, and is left as it is unless a settled task raised it too.
 // The pending measurements of slug and landed are dropped.
-func SettleMeasurement(path, slug, commit string, landed []string, now time.Time) error {
+func SettleMeasurement(path, slug string, landing Landing, landed []string, now time.Time) error {
 	return updateBaselines(path, func(b PackageBaselines) PackageBaselines {
 		dropStalePending(b, now)
-		pending := b.Pending[slug]
+		measured := slices.DeleteFunc(slices.Clone(b.Pending[slug].Measurements), func(measurement Measurement) bool {
+			return landing.Tree == "" || !slices.Contains(measurement.Trees, landing.Tree)
+		})
 		for _, done := range landed {
 			delete(b.Pending, done)
 		}
@@ -232,20 +272,20 @@ func SettleMeasurement(path, slug, commit string, landed []string, now time.Time
 				packages[pkg] = true
 			}
 		}
-		for _, measurement := range pending.Measurements {
+		for _, measurement := range measured {
 			for pkg := range measurement.Costs {
 				packages[pkg] = true
 			}
 		}
 		for _, pkg := range slices.Sorted(maps.Keys(packages)) {
-			foldPackage(&b, pkg, pending, slug, commit, landed, now)
+			foldPackage(&b, pkg, measured, slug, landing.Commit, landed, now)
 		}
 		return b
 	})
 }
 
-// foldPackage folds what pending holds of pkg into its baselines in b, by the rules for settling a measurement.
-func foldPackage(b *PackageBaselines, pkg string, pending PendingMeasurement, slug, commit string, landed []string, now time.Time) {
+// foldPackage folds what measurements hold of pkg into its baselines in b, by the rules for settling a measurement.
+func foldPackage(b *PackageBaselines, pkg string, measurements []Measurement, slug, commit string, landed []string, now time.Time) {
 	entry := b.Packages[pkg]
 	var ended *BaselineRaise
 	var live []BaselineRaise
@@ -268,12 +308,12 @@ func foldPackage(b *PackageBaselines, pkg string, pending PendingMeasurement, sl
 	if ended != nil {
 		entry.Tiers = nil
 	}
-	for _, measurement := range pending.Measurements {
+	for _, measurement := range measurements {
 		cost, measured := measurement.Costs[pkg]
 		if !measured {
 			continue
 		}
-		source := FigureSource{Host: measurement.Host, Commit: commit, At: pending.At}
+		source := FigureSource{Host: measurement.Host, Commit: commit, At: measurement.At}
 		current, found := entry.Tiers[measurement.Tier]
 		if found {
 			counts := lowerCounts(current.Counts, cost.Counts)
@@ -289,7 +329,7 @@ func foldPackage(b *PackageBaselines, pkg string, pending PendingMeasurement, sl
 		if !measurement.CPUs.Held() {
 			whole := cost
 			whole.Counts = judgedCounts(cost.Counts)
-			current.Landed = withEntry(current.Landed, measurement.Host, LandedCost{FigureSource: source, LandedAt: now, Cost: whole})
+			current.keepLanded(LandedCost{FigureSource: source, LandedAt: now, Cost: whole})
 			current.foldCPU(cost.CPUSeconds(), measurement.CPUs.Allowed, source)
 		}
 		current.Updated = now
@@ -302,6 +342,17 @@ func foldPackage(b *PackageBaselines, pkg string, pending PendingMeasurement, sl
 		b.Packages = map[string]PackageBaseline{}
 	}
 	b.Packages[pkg] = entry
+}
+
+// keepLanded makes landing b's newest landed measurement on its machine.
+// The one it replaces joins the earlier landings there when it names a commit other than landing's.
+func (b *TierBaseline) keepLanded(landing LandedCost) {
+	host := landing.Host
+	if previous, found := b.Landed[host]; found && previous.Commit != "" && previous.Commit != landing.Commit {
+		earlier := append([]LandedCost{previous}, b.LandedBefore[host]...)
+		b.LandedBefore = withEntry(b.LandedBefore, host, earlier[:min(len(earlier), LandedHistory)])
+	}
+	b.Landed = withEntry(b.Landed, host, landing)
 }
 
 // foldCPU folds seconds, the CPU time source measured on its machine with count CPUs, into b's CPU time there.

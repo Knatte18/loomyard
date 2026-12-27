@@ -108,13 +108,25 @@
 // With no such figure recorded, the line says how the parent branch's session measures one.
 // It fails the run as a budget finding does, and the budget line names its package too.
 // A baseline names the landing commit that last lowered its counts, and each machine's CPU time.
-// A branch whose HEAD lacks the commit of a figure it rose past may still run the costlier tests that landing replaced.
-// When the parent branch holds that commit, the finding's line names it.
+// A branch may lack the commit that lowered a figure it rose past.
+// Such a branch may still run the costlier tests that landing replaced.
+// One that lacks the newest landing, when that landing had already measured a rise, has not merged what it measured.
+// When the parent branch holds such a commit, the finding's line names it.
 // Its way forward is then to merge the parent branch and run again, ahead of cutting tests or stating a rise.
 // The budget line names such packages in a `baselines behind` clause.
 // An untouched package past its baseline passes with a notice line on stderr.
-// A passing `finalize` call keeps what its runs measured as its task's pending measurement;
-// the task's landing folds it into the baselines, so a baseline follows its package down.
+// So does a rise of a touched one that the newest landing HEAD holds had already measured:
+// the change did not make it.
+// The record keeps a few landings per machine, so a newer one the branch lacks does not hide that figure.
+// A landing older than one a machine's full history may have dropped is not read.
+// The measure may stand above that landing's figure by its noise alone, the count's floor or the second of CPU time.
+// A `finalize` call keeps what its runs measured under the git tree it ran on, in its task's pending measurement.
+// The task's landing folds what was measured on the tree that landed into the baselines,
+// so a baseline follows its package down.
+// A call that fails still keeps the packages that passed in it.
+// A landing may follow once the failed tests alone have passed again.
+// A call whose passes were carried from a tree that differs by inert files or formatting alone keeps that tree's figures.
+// A call over uncommitted changes keeps nothing.
 // Only a run of a whole package is kept.
 // A run on a farm held to fewer CPUs than it has sets no CPU baseline.
 // A package with a test skipped for what the host lacks is left out.

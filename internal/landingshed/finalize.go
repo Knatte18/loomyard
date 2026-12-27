@@ -651,7 +651,7 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 			if err := fz.settleLanding(made); err != nil {
 				return fz.keptRecordFailure(ctx, "keep the landing commit", err)
 			}
-			fz.recordLanding(landed, fz.parentHeadMerged, headErr)
+			fz.recordLanding(landed, fz.parentHeadMerged, headErr, landedBatch{})
 			end := fz.pushParent(ctx, landed, headErr, notice)
 			if end.err == nil && end.outcome == shedengine.Done && landing.dropBeamRecord {
 				fz.dropBeamRecord()

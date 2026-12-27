@@ -312,8 +312,10 @@ type Deps struct {
 	// A failure, of the head read or of the record, is only logged; nil records nothing.
 	RecordLanding func(commit string, emptyDiff bool) error
 	// SettleBaselines sets the cost baselines of the hub's test packages from what the run's gate measured.
-	// It is for work that has landed in commit, the landing commit on the parent, empty when its read failed.
-	// landed are the other tasks whose work landed with it, which the same gate covered.
+	// It is for work that has landed in commit, the parent commit whose tree the gate judged, empty when its read failed.
+	// For a run that landed alone it is the landing commit, and for a batch the last landing commit of the batch.
+	// landed are the tasks of that batch, the run's own included, which the same gate covered;
+	// it is empty for a run that landed alone.
 	// It runs at every landing that is recorded.
 	// It only logs a failure; nil settles nothing.
 	SettleBaselines func(commit string, landed []string) error

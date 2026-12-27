@@ -159,7 +159,7 @@ func MergeParent(ctx context.Context, deps Deps, producer string) (mergedTip, st
 }
 
 // MergeParentIntoWork merges the parent into a task branch that holds work of its own, for the row producer.
-// It is for a branch whose cost findings were judged against baselines set by landings the branch lacks.
+// It is for a branch whose cost findings name landings the branch lacks.
 // It commits the status file, then takes the parent's upstream tip after a fetch, never an owed local tip.
 // It clears the row's own parked merge-in and refuses a task worktree with uncommitted changes, naming the paths.
 // A conflict-resolution session resolves each conflict or hands it back for a decision.

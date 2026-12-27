@@ -196,7 +196,8 @@ type RunRecord struct {
 	// TestCountFindings lists the packages the run fails for holding more tests than at the merge base, sorted by package.
 	TestCountFindings []TestCountRise `json:"test_count_findings,omitempty"`
 	// CostNotices lists the rises past a cost baseline that the run reports without failing on them, sorted by package.
-	// They are those of packages the change under test does not touch.
+	// They are those of packages the change under test does not touch,
+	// and those the newest landing the tree under test holds had already measured.
 	// Beside them stand the CPU rises with no count's rise on a farm that cannot tell whether it had its baseline's CPUs.
 	CostNotices []CostOverrun `json:"cost_notices,omitempty"`
 	// CostUnconfirmed lists, sorted by package, the CPU rises of touched packages that the re-run repeated on a loaded host.

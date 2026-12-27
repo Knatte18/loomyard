@@ -275,7 +275,7 @@
 // FindBudgetFindings finds it.
 // The line says whether another failure stands beside them, so a result whose only failures they are can be told.
 // It also names those of them whose test or fixture files the change under test edits,
-// and those whose cost was judged against a baseline set by a landing the tree under test lacks.
+// and those whose cost finding names a landing the tree under test lacks.
 // BudgetFindingLine renders the line of one package's time finding and CostFindingLine of its cost finding.
 // TestCountFindingLine renders the line of its test count finding.
 // All open alike, and WithoutBudgetLines drops them and the budget line.
@@ -286,8 +286,10 @@
 //
 // The cost baseline record, BaselinesPath in the hub's gate directory, holds each Go test package's least measured cost.
 // Per tier it keeps the package's counts, and its CPU time per machine.
-// KeepMeasurement keeps what a task's passing gate measured, which changes no baseline.
-// SettleMeasurement folds it in once the task's work has landed.
+// KeepMeasurement keeps what a task's gate call measured under the git tree the call ran on, which changes no baseline.
+// SettleMeasurement folds in what was measured on the tree that landed, once the task's work has landed.
+// A task's gate runs on several trees, such as before and after a merge of the parent or over a part of a batch,
+// so a measurement of a tree that did not land is dropped there.
 // A baseline so follows its package down and never rises by itself.
 // `cpu_counts` names how many CPUs a farm had when its CPU time was measured.
 // A farm held to fewer CPUs than it has gives its counts alone, since its runs cost more CPU time than they need.
@@ -299,6 +301,7 @@
 // `counts_source` and `cpu_source` name the machine, landing commit and time of every figure's measurement:
 // the first per judged count, and the second per machine,
 // and `landed` keeps per machine the newest landing's whole measurement, so a cost finding can name both.
+// `landed_before` keeps those of a few landings before it, so the figure of a landing a branch holds is not lost.
 // The sleep time is sampled, so it follows down only past SleepSlack.
 // RaiseBaselines is the one way up: a stated rise drops a package's baselines and keeps them open for its task.
 // Each task's rise of a package stands beside the others.

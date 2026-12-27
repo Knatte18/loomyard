@@ -223,7 +223,7 @@ func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
 	if err != nil {
 		return fz.keptRecordFailure(ctx, "keep the landing commit", err)
 	}
-	fz.recordLanding(commit, base, nil)
+	fz.recordLanding(commit, base, nil, landedBatch{})
 	return fz.pushParent(ctx, commit, nil, notice)
 }
 

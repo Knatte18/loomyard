@@ -272,7 +272,7 @@ type runEnd struct {
 	budget []string
 	// testsChanged names those of budget whose test or fixture files the change under test touches.
 	testsChanged []string
-	// baselinesBehind names those of budget whose cost finding was judged against a baseline whose landing the tree lacks.
+	// baselinesBehind names those of budget whose cost finding names a landing the tree lacks.
 	baselinesBehind []string
 	// budgetOnly is set when the run's only failure is a budget finding.
 	budgetOnly bool

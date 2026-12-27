@@ -2,22 +2,35 @@
 
 package landingshed
 
-import "github.com/Knatte18/loomyard/internal/logger"
+import (
+	"cmp"
+
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+// landedBatch is the batch a run's landing was part of.
+// Its zero value is a run that landed alone.
+type landedBatch struct {
+	// tip is the batch's last landing commit, whose tree the gate judged.
+	tip string
+	// slugs are the runs that landed in it.
+	slugs []string
+}
 
 // recordLanding records commit, the landing commit on the parent, with whether the landed diff is empty,
 // and records the landed diff's size.
 // base is the commit the landed diff is read from, empty when none is known.
-// It also settles the cost baselines with commit and members, the other tasks that landed with the run.
+// It also settles the cost baselines of the run and of batch, with the batch's tip, or commit for a run alone.
 // A non-nil headErr is the failed read of commit:
 // then no landing or size is recorded, and the baselines are settled with "" for the commit.
 // A failure is only logged and leaves the verdict unchanged.
-func (fz *Finalize) recordLanding(commit, base string, headErr error, members ...string) {
+func (fz *Finalize) recordLanding(commit, base string, headErr error, batch landedBatch) {
 	if fz.deps.SettleBaselines != nil {
-		settled := commit
+		settled := cmp.Or(batch.tip, commit)
 		if headErr != nil {
 			settled = ""
 		}
-		if err := fz.deps.SettleBaselines(settled, members); err != nil {
+		if err := fz.deps.SettleBaselines(settled, batch.slugs); err != nil {
 			logger.Warn("landingshed: settle the test packages' cost baselines failed", "producer", finalizeName, "cause", err)
 		}
 	}
