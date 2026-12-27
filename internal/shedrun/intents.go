@@ -48,6 +48,7 @@ func WriteCancelIntent(l *lymcwd.Location, runID string, intent shedengine.Cance
 }
 
 // FinishCancel records finish on the run's cancel intent and sets the run's state to cancelled.
+// It clears the run's error, halt kind and wait, and keeps the rest of its activity.
 // It reports found false and writes nothing when the run has no status file.
 // The caller commits the record.
 func FinishCancel(l *lymcwd.Location, runID string, finish shedengine.CancelFinish) (found bool, err error) {
@@ -57,7 +58,9 @@ func FinishCancel(l *lymcwd.Location, runID string, finish shedengine.CancelFini
 		}
 		st.Cancel.Finish = &finish
 		st.State = shedengine.StateCancelled
+		st.Error = ""
 		st.HaltKind = ""
+		st.Activity.Wait = ""
 		return nil
 	})
 }

@@ -196,7 +196,9 @@ type Takeover struct {
 //
 // Field ownership follows who writes each field.
 // CurrentProducer, State, PauseReason, Error, Activity, and History are Shed-owned and rewritten on every persist.
-// The one exception is a history entry's HaltFacts, which RecordHaltFacts writes for the Go driver's hand-back.
+// There are two exceptions.
+// A history entry's HaltFacts are written in a write of their own, after the persist that appended the entry.
+// A finished cancel sets State to cancelled and clears Error, HaltKind and the activity's Wait.
 // PauseRequested is shared write-to-clear.
 // An outside actor sets it true; Shed writes it false, exactly once, in the persist that records StatePaused.
 // PauseBefore and PauseAfter are set from outside.

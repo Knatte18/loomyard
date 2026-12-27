@@ -76,7 +76,16 @@ func TestRunIntents(t *testing.T) {
 	t.Run("CancelThenFinishLeavesCancelledWithBothRecorded", func(t *testing.T) {
 		t.Parallel()
 		l := syntheticLocation(t)
-		seedIntentStatus(t, l, runID)
+		blocked := shedengine.Status{
+			CurrentProducer: "Build",
+			State:           shedengine.StateBlocked,
+			Error:           "needs a human",
+			HaltKind:        "question",
+			Activity:        shedengine.Activity{Now: "Build", Last: "Build → stuck", Wait: "needs a human"},
+		}
+		if err := state.WriteJSON(StatusFile(l, runID), StatusLock(l, runID), blocked); err != nil {
+			t.Fatalf("seed status file: %v", err)
+		}
 		if found, err := WriteCancelIntent(l, runID, cancel); err != nil || !found {
 			t.Fatalf("WriteCancelIntent() = %v, %v; want true, nil", found, err)
 		}
@@ -88,6 +97,10 @@ func TestRunIntents(t *testing.T) {
 		wantCancel.Finish = &finish
 		if got.State != shedengine.StateCancelled || !reflect.DeepEqual(got.Cancel, &wantCancel) {
 			t.Errorf("status = state %q, cancel %+v; want state %q, cancel %+v", got.State, got.Cancel, shedengine.StateCancelled, &wantCancel)
+		}
+		wantActivity := shedengine.Activity{Now: "Build", Last: "Build → stuck"}
+		if got.Error != "" || got.HaltKind != "" || got.Activity != wantActivity {
+			t.Errorf("status = error %q, halt kind %q, activity %+v; want no error, no halt kind, activity %+v", got.Error, got.HaltKind, got.Activity, wantActivity)
 		}
 	})
 
