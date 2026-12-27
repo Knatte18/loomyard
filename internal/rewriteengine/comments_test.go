@@ -30,6 +30,12 @@ func TestCommentsOnlyTellsCommentsFromCode(t *testing.T) {
 			code:     [][2]string{{"linux", "darwin"}, {"// x", "// y"}, {"// hi", "// ho"}},
 		},
 		{
+			name: "GoWithCPreambles", kind: langtable.CommentsGo, path: "a.go",
+			before:   "package a\n\n// Old.\n\n/*\nstatic int one(void) { return 1; }\n*/\nimport \"C\"\n\nimport (\n\t// Old.\n\t\"os\"\n\t// static int two(void) { return 2; }\n\t\"C\"\n)\n",
+			comments: "package a\n\n// New.\n\n/*\nstatic int one(void) { return 1; }\n*/\nimport \"C\"\n\nimport (\n\t// New.\n\t\"os\"\n\t// static int two(void) { return 2; }\n\t\"C\"\n)\n",
+			code:     [][2]string{{"return 1", "return 3"}, {"return 2", "return 3"}},
+		},
+		{
 			name: "CSharp", kind: langtable.CommentsCSharp, path: "A.cs",
 			before:   "/// <summary>Old.</summary>\nclass A { string s = \"// x\"; /* old */ }\n",
 			comments: "/// <summary>\n/// New.\n/// </summary>\nclass A\n{\n    string s = \"// x\";\n}\n",

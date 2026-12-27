@@ -7,6 +7,7 @@
 // one worker on a larger model takes it alone, for the text of every source round, without a reviewer.
 // A finished block is judged by the transcripts of its agents and by whether its source files differ in comments alone.
 // A directive comment, such as a build constraint or a lint suppression, counts as code.
+// So does the comment directly above an import of "C" in a Go file, since it holds C code.
 // Layout does not count, and the check formats the block's source files.
 // The context a finished block's worker used is kept as a measurement,
 // and the measurements of a round on one model and effort give the rate its later blocks are sized by.

@@ -24,7 +24,7 @@ var commentReaders = map[langtable.CommentKind]func(source []byte) reading{
 }
 
 // directivePattern matches a comment that a compiler, test runner, linter or formatter acts on.
-var directivePattern = regexp.MustCompile(`^//([a-z0-9]+:[a-z0-9]|line |export |extern |nolint| \+build | (Unordered )?[Oo]utput:)|^(//|/\*)\s*#(cgo|include)` +
+var directivePattern = regexp.MustCompile(`^//([a-z0-9]+:[a-z0-9]|line |export |extern |nolint| \+build | (Unordered )?[Oo]utput:)` +
 	`|^#!|#\s*(noqa|type:\s*ignore|(pyright|pylint|mypy|ruff|isort|pragma):|fmt:\s*(on|off|skip)|-\*-)` +
 	`|^(///?|/\*)\s*(eslint-|@ts-|prettier-ignore|biome-ignore|@vitest|(v8|c8|istanbul) ignore|webpack[A-Z]|[#@]__|ReSharper )|^/\*\s*eslint\s|^///\s*<(reference|amd-)`)
 
@@ -76,6 +76,7 @@ func readGo(source []byte) reading {
 	file := files.AddFile("", files.Base(), len(source))
 	var tokens scanner.Scanner
 	tokens.Init(file, source, func(token.Position, string) {}, scanner.ScanComments)
+	preamble := cgoPreambleOffsets(source)
 	inExpectedOutput := false
 	for {
 		pos, tok, literal := tokens.Scan()
@@ -84,7 +85,8 @@ func readGo(source []byte) reading {
 		}
 		// The lines below an example's output comment are what its test compares with.
 		inExpectedOutput = tok == token.COMMENT && (inExpectedOutput || expectedOutputPattern.MatchString(literal) && strings.Contains(string(source), "func Example"))
-		if tok == token.COMMENT && !inExpectedOutput && !directivePattern.MatchString(literal) {
+		isCode := inExpectedOutput || preamble[file.Offset(pos)] || directivePattern.MatchString(literal)
+		if tok == token.COMMENT && !isCode {
 			found.addComment(file.Line(pos), file.Line(pos)+strings.Count(literal, "\n"))
 			continue
 		}
@@ -93,6 +95,38 @@ func readGo(source []byte) reading {
 	found.code = code.String()
 	found.undocumented = hasUndocumentedGo(source)
 	return found
+}
+
+// cgoPreambleOffsets returns the byte offset of each comment directly above an import of "C" in the Go source.
+// Those comments hold C code, which is compiled with the file.
+func cgoPreambleOffsets(source []byte) map[int]bool {
+	offsets := map[int]bool{}
+	files := token.NewFileSet()
+	// Source that does not parse still gives the imports read before the fault.
+	file, _ := parser.ParseFile(files, "", source, parser.ImportsOnly|parser.ParseComments)
+	for _, declaration := range file.Decls {
+		imports, ok := declaration.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range imports.Specs {
+			imported, ok := spec.(*ast.ImportSpec)
+			if !ok || imported.Path.Value != `"C"` {
+				continue
+			}
+			preamble := imported.Doc
+			if preamble == nil && len(imports.Specs) == 1 {
+				preamble = imports.Doc
+			}
+			if preamble == nil {
+				continue
+			}
+			for _, comment := range preamble.List {
+				offsets[files.Position(comment.Pos()).Offset] = true
+			}
+		}
+	}
+	return offsets
 }
 
 // hasUndocumentedGo reports whether a function or type of the Go source has no doc comment, test functions aside.
