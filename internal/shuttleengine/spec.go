@@ -18,6 +18,7 @@ import (
 // Spec describes one shuttle run: its prompt, its output files, and its display and lifecycle settings.
 // It is built as a plain value.
 // Its validate method normalizes and checks it in place.
+// A run directory keeps it as JSON under its field names, so a renamed field is lost to the runs already started.
 type Spec struct {
 	// Prompt is the task text handed to the provider as the launch argument.
 	// The caller composes it; shuttle never templates prompt content.
@@ -130,7 +131,7 @@ type Spec struct {
 	// Past the maximum deferral it is noticed whatever the predicate reports.
 	// A new event or turn start drops the pending notice.
 	// The predicate must not block, since the run's wait stalls while it runs.
-	HoldDeferral func() bool
+	HoldDeferral func() bool `json:"-"`
 	// Segment is the loom segment of the run's role.
 	// The segment's palette colors the strand's bar button and border.
 	// Validation does not inspect it.

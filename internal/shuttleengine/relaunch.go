@@ -19,7 +19,8 @@ import (
 // The run directory's prompt.md is replaced with text.
 // The run's record takes the new strand, whether the resume copied the session's transcript,
 // and the events file's size at the resume.
-// The first session's lines in the events file never mark the resumed session started.
+// The first session's lines in the events file never mark the resumed session started,
+// and its turn ends and API errors count for nothing in the resumed one.
 // finished reports that the run is over, and result and err then say how it ended.
 // That is so when the new provider never becomes ready,
 // and when a stop had already made the record terminal:
@@ -41,7 +42,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	}
 
 	runner := run.runner
-	spec := run.spec
+	spec := run.launchSpec()
 	spec.ResumeSessionID = run.state.SessionID
 	spec.ResumeRunDir = run.runDir
 	spec.Prompt = text
@@ -103,6 +104,7 @@ func (run *Run) relaunchForReprompt(text string) (result Result, finished bool, 
 	}
 
 	run.startupEventsOffset = startupEventsOffset
+	run.apiErrors = apiErrorWatch{cursor: startupEventsOffset, handledOffset: run.apiErrors.handledOffset}
 	if result, err := run.awaitStartup(true); err != nil {
 		return result, true, err
 	}

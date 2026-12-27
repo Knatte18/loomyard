@@ -425,7 +425,7 @@ type Run struct {
 	// Wait reads an unended one from the record at its entry.
 	usageWait *UsageLimitWait
 	// unrecordedUsageWaits holds each ended wait whose end the record never took, so no reload of state can drop it.
-	// The next relaunch-record write or stop that succeeds carries them, and empties it.
+	// The next successful write through this handle carries and empties it; a stop or relaunch step skips a terminal record.
 	// recordMu guards it.
 	unrecordedUsageWaits []UsageLimitWait
 
@@ -805,7 +805,7 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 	return run, Result{}, nil
 }
 
-// loadSkillsThenPrompt loads spec.Skills for a launch that deferred its prompt, once the provider is ready,
+// loadSkillsThenPrompt loads the launch spec's skills for a launch that deferred its prompt, once the provider is ready,
 // and then delivers promptLine through the verified send path.
 // The launch line carries the first load turn, so nothing is typed for it.
 // Skills the model did not load are retried once, with a typed load message.
@@ -840,16 +840,16 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 // Residual: a prompt consumed between that turn-start read and the strand removal is killed with its agent;
 // if it wrote an output file, the re-step refuses on that file.
 func (run *Run) loadSkillsThenPrompt(promptLine string) (Result, error) {
-	if len(run.spec.Skills) > 0 {
+	if spec := run.launchSpec(); len(spec.Skills) > 0 {
 		loader, err := run.runner.skillLoader(run.engine)
 		if err != nil {
 			return run.abandonStartup(OutcomeDied, err)
 		}
-		timeout := run.spec.SkillLoadTimeout
+		timeout := spec.SkillLoadTimeout
 		if timeout <= 0 {
 			timeout = loader.DefaultSkillLoadTimeout()
 		}
-		missing, died, err := run.settleLoadTurn(loader, run.spec.Skills, timeout, false)
+		missing, died, err := run.settleLoadTurn(loader, spec.Skills, timeout, false)
 		if err == nil && !died && len(missing) > 0 {
 			_, died, err = run.settleLoadTurn(loader, missing, timeout, true)
 		}

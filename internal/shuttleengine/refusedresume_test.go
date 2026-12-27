@@ -90,6 +90,35 @@ func TestWait_RefusedResumeStartsFresh(t *testing.T) {
 			name: "AResumeWhoseFirstTurnEndPastItsLaunchOffsetIsAnAPIErrorStartsFresh", events: "START\nAPIERR:old\nSTART\nAPIERR:new\n",
 			copied: true, launchOffset: int64(len("START\nAPIERR:old\n")), finishes: true, check: startedFresh,
 		}},
+		{waitRelaunchRow: waitRelaunchRow{
+			name: "ACopiedResumeAfterAGateRepromptInALostStrandStartsFreshThoughEarlierTurnsEnded", events: "START\nSTOP:turn1\n", finishes: true,
+			setup: func(h *waitRelaunchHarness) {
+				h.engine.carried = true
+				h.engine.PrepareHook = func(string) {
+					if len(h.engine.prepared) == 1 {
+						appendEventsLine(h.t, h.events, "START")
+						appendEventsLine(h.t, h.events, "APIERR:overloaded")
+					}
+				}
+				h.run.gate = failOnceGate()
+				// The first turn end is read, and held, a tick before the one the gate fails.
+				h.run.clock = &multiStepClock{fakeClock: h.run.clock.(*fakeClock), steps: []func(){func() {
+					touchOutputFile(h.t, h.output)
+					appendEventsLine(h.t, h.events, "START")
+					appendEventsLine(h.t, h.events, "STOP:turn2")
+					h.reed.loseStrand()
+				}}}
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				h.checkRelaunched(t)
+				if len(h.engine.prepared) != 2 || h.engine.prepared[0].ResumeSessionID != "session-1" || h.engine.prepared[1].ResumeSessionID != "" {
+					t.Errorf("Prepare specs = %+v; want session-1 resumed for the re-prompt, then a fresh session", h.engine.prepared)
+				}
+				if typed := typedTexts(h.reed.skillReed); slices.Contains(typed, apiErrorRetryLine) {
+					t.Errorf("typed = %q; want no re-send into the refused session", typed)
+				}
+			},
+		}},
 
 		{
 			waitRelaunchRow: waitRelaunchRow{name: "RefusedResumeAnswersTrueForAFirstAPIErrorTurnEndOfACopiedResume", events: firstAPIError, copied: true},

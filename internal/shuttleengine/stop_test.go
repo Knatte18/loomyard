@@ -648,6 +648,21 @@ func TestRun_RecordWritesKeepFieldsAnotherProcessWrote(t *testing.T) {
 			wantOutcome: string(OutcomeDied),
 		},
 		{
+			name: "FinalizeAfterAStopThatFoundTheRunStopped",
+			write: func(t *testing.T, _ *fixture, run *Run) {
+				// The write that ended the wait at offset 25 failed, so only the handle knows its end.
+				run.unrecordedUsageWaits = []UsageLimitWait{{End: time.Date(2026, 12, 1, 10, 30, 0, 0, time.UTC), Offset: 25, Ended: true}}
+				if err := run.Stop(); err != nil {
+					t.Fatalf("Stop() error = %v", err)
+				}
+				if _, err := run.finalize(OutcomeDied); err != nil {
+					t.Fatalf("finalize(died) error = %v", err)
+				}
+			},
+			written:     func(rs RunState) bool { return len(rs.UsageLimitWaits) == 1 && rs.UsageLimitWaits[0].Ended },
+			wantOutcome: string(OutcomeDied),
+		},
+		{
 			name: "AttachPID",
 			write: func(t *testing.T, fx *fixture, run *Run) {
 				if _, err := fx.Runner.reconstruct(attachCandidate{runDir: run.runDir, state: run.state}, Spec{}, GateSpec{}); err != nil {

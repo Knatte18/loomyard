@@ -37,6 +37,7 @@ const apiErrorUnknownText = "unknown error"
 type apiErrorWatch struct {
 	// cursor is the events-file offset the next signal read starts from;
 	// it starts at the prompt offset, so an attach counts the run's earlier API errors.
+	// A relaunch or a resume for a gate re-prompt restarts it at the launch offset.
 	cursor int64
 	// handledOffset is the events-file offset past the last turn end an account switch handled;
 	// no read starts before it.
@@ -48,7 +49,7 @@ type apiErrorWatch struct {
 	turnEnds int
 	// turnEndsSeeded is true once turnEnds holds the turn ends between the launch offset and the cursor.
 	turnEndsSeeded bool
-	// errors counts the API-error turn ends read past the prompt offset.
+	// errors counts the API-error turn ends read past the offset the cursor started at.
 	errors int
 	// pending is true while the newest turn signal read is an API-error turn end.
 	pending bool

@@ -1832,6 +1832,9 @@ func (e *switchFakeEngine) CheckResume(string, string, string) (string, error) {
 	return "", e.checkErr
 }
 
+// SessionHolder finds no process holding the session.
+func (e *switchFakeEngine) SessionHolder(string) (int, bool, error) { return 0, false, nil }
+
 // limited reports whether turnEnd reads as the usage limit.
 func (e *switchFakeEngine) limited(turnEnd Event) bool {
 	return e.limitLine != "" && strings.TrimSpace(string(turnEnd.Raw)) == e.limitLine
@@ -1869,6 +1872,7 @@ var (
 	_ AccountSwitcher     = (*switchFakeEngine)(nil)
 	_ UsageLimitReader    = (*switchFakeEngine)(nil)
 	_ SessionResumer      = (*switchFakeEngine)(nil)
+	_ SessionHolderFinder = (*switchFakeEngine)(nil)
 	_ TranscriptCarrier   = (*switchFakeEngine)(nil)
 	_ SessionSignalParser = (*switchFakeEngine)(nil)
 )
@@ -2749,7 +2753,8 @@ func (e *waitingEngine) ParseEvents(data []byte) ([]Event, error) {
 	return events, nil
 }
 
-// relaunchReed is a skillReed whose one strand, strand-1, is live until EndStrandProcess holds it, and gone once removed.
+// relaunchReed is a skillReed whose one strand is live until EndStrandProcess holds it, and gone once removed or lost.
+// The strand is strand-1 until AddStrand puts another in its place.
 // RelaunchStrand brings it live again and plays the launch line's load turn, as a relaunched pane would.
 // onRelaunch runs after that.
 type relaunchReed struct {
@@ -2763,12 +2768,32 @@ type relaunchReed struct {
 	beforeRelaunch func()
 
 	mu                  sync.Mutex
+	guid                string
 	live, held, removed bool
 }
 
 // newRelaunchReed returns a relaunchReed over skill whose strand is live.
 func newRelaunchReed(skill *skillReed) *relaunchReed {
-	return &relaunchReed{skillReed: skill, live: true}
+	return &relaunchReed{skillReed: skill, guid: "strand-1", live: true}
+}
+
+// loseStrand makes reed stop tracking its strand, and gives the next added one the guid strand-2.
+func (r *relaunchReed) loseStrand() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.removed = true
+	r.AddStrandResult = reedengine.Strand{GUID: "strand-2"}
+}
+
+func (r *relaunchReed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
+	strand, err := r.skillReed.AddStrand(spec)
+	if err != nil {
+		return strand, err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.guid, r.live, r.held, r.removed = strand.GUID, true, false, false
+	return strand, nil
 }
 
 func (r *relaunchReed) Status() (reedengine.StatusResult, error) {
@@ -2777,7 +2802,7 @@ func (r *relaunchReed) Status() (reedengine.StatusResult, error) {
 	if r.removed {
 		return reedengine.StatusResult{}, nil
 	}
-	return reedengine.StatusResult{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%1", Live: r.live, Held: r.held}}}, nil
+	return reedengine.StatusResult{Strands: []reedengine.StrandStatus{{GUID: r.guid, PaneID: "%1", Live: r.live, Held: r.held}}}, nil
 }
 
 func (r *relaunchReed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {

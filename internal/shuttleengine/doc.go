@@ -120,6 +120,8 @@
 // so a caller that bounds the run by a deadline of its own extends that deadline as it does by the paused time.
 // Runner.HoldAtUsageLimit gives a run that no Wait awaits the same wait, one call per poll of its caller.
 // A relaunch keeps the run's run directory, strand and GUID, and changes only the process behind the strand.
+// It launches from the spec the run was started with, also when the waiting handle attached.
+// The run directory keeps that spec.
 // The record carries RunState.RelaunchingAt while it happens, and an attach reads such a record as live within its bound.
 // A failure of any relaunch step ends the run as a strand that died.
 //
@@ -173,6 +175,8 @@
 // Runner.Attach answers one question:
 // is there a still-live-or-already-finished, never-terminated run for this exact output-file set?
 // If so, it waits on that run instead of starting a second agent; a not-found answer is the caller's cue to start one.
+// The attach spec decides how the run is waited on.
+// It decides how the session is relaunched only when the run directory holds no readable launch spec.
 // Output-file existence alone is not evidence:
 // a bounce that re-runs a producer over present files looks like a finished run.
 // An absent or unreadable reed state file and a Status() failure are errors, never found == false.

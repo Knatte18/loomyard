@@ -274,8 +274,8 @@ func (r *Runner) reconstruct(candidate attachCandidate, normalized Spec, gate Ga
 	createdAt := r.clock.Now()
 	run := &Run{
 		runner: r,
-		// spec is the caller's own normalized spec, never one rebuilt from run.json: RunState
-		// persists only OutputFiles out of the whole Spec, so rebuilding one is not possible.
+		// spec is the caller's own normalized spec, since the caller decides how this handle waits.
+		// A relaunch of the session starts from launchSpec instead.
 		spec: normalized,
 		// Wait needs the run's persisted EventsPath, StrandGUID, and SessionID.
 		runDir:     candidate.runDir,

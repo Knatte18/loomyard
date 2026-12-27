@@ -17,7 +17,7 @@ import (
 // startPromptFileName is the file in a run directory that holds the start prompt.
 const startPromptFileName = "start-prompt.md"
 
-// prepareStart prepares the launch of a new run in runDir and keeps spec's prompt there.
+// prepareStart prepares the launch of a new run in runDir and keeps spec and its prompt there.
 func (r *Runner) prepareStart(engine Engine, runDir string, spec Spec) (Launch, error) {
 	launch, err := r.prepareLaunch(engine, runDir, spec)
 	if err != nil {
@@ -25,6 +25,9 @@ func (r *Runner) prepareStart(engine Engine, runDir string, spec Spec) (Launch, 
 	}
 	if err := os.WriteFile(filepath.Join(runDir, startPromptFileName), []byte(spec.Prompt), 0o644); err != nil {
 		return Launch{}, fmt.Errorf("shuttle: write the start prompt: %w", err)
+	}
+	if err := saveLaunchSpec(runDir, spec); err != nil {
+		return Launch{}, fmt.Errorf("shuttle: write the launch spec: %w", err)
 	}
 	return launch, nil
 }

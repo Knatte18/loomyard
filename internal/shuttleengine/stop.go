@@ -57,44 +57,40 @@ func (run *Run) updateState(change func(rs *RunState)) error {
 // Any other record, an unawaited run's included, reads stopped.
 // A stop racing another writer of the record loses neither change.
 // The handle's copy of the record follows what the stop read and wrote.
-// That copy also takes every ended usage-limit wait an earlier failed write left out.
+// That copy also takes every ended usage-limit wait an earlier failed write left out,
+// and the run keeps holding such a wait when the record was already terminal.
 // A wait on this handle that sees the strand go records stopped, unless the run's files show it done.
 func (run *Run) Stop() error {
 	run.recordMu.Lock()
-	previousState, previousMark := run.state, run.stopMarked
-	err := updateRunState(run.runDir, func(rs RunState, found bool) (RunState, error) {
-		if !found {
-			rs = run.state
-		}
-		run.foldUnrecordedUsageWaits(&rs)
-		run.state = rs
-		if isTerminalOutcome(rs.Outcome) {
-			return rs, errLeaveRunRecord
-		}
-		run.stopMarked = true
+	terminal, err := run.changeUnendedRecord(func(rs *RunState) {
 		rs.Outcome = stopOutcome(runOutcomeRunning, run.spec.OutputFiles)
-		run.state = rs
-		return rs, nil
 	})
+	if err == nil && !terminal {
+		run.stopMarked = true
+	}
+	run.recordMu.Unlock()
 	if err != nil {
-		run.state, run.stopMarked = previousState, previousMark
-		run.recordMu.Unlock()
 		return fmt.Errorf("shuttle: stop strand %s: record the stop in %s: %w", run.state.StrandGUID, run.runDir, err)
 	}
-	run.unrecordedUsageWaits = nil
-	run.recordMu.Unlock()
 	return removeStrandIfPresent(run.runner.reed, run.state.StrandGUID)
 }
 
 // updateRelaunchRecord changes the run's record through change, in one hold of its lock.
-// The handle's copy of the record follows what the hold read and wrote.
-// Each write also carries every ended usage-limit wait an earlier failed write left out of the record,
-// and the run holds such a wait apart until a write that carries it succeeds.
-// A record a stop made terminal is left as it is, and stopped reports it;
-// the handle's copy still takes the held waits, and the run keeps holding them.
+// A record a stop made terminal is left as it is, and stopped reports it.
 func (run *Run) updateRelaunchRecord(change func(rs *RunState)) (stopped bool, err error) {
 	run.recordMu.Lock()
 	defer run.recordMu.Unlock()
+	return run.changeUnendedRecord(change)
+}
+
+// changeUnendedRecord changes the run's record through change, unless the record is terminal, which it reports.
+// The handle's copy of the record follows what the hold read and wrote.
+// Each write also carries every ended usage-limit wait an earlier failed write left out of the record,
+// and the run holds such a wait apart until a write that carries it succeeds.
+// A terminal record is left as it is;
+// the handle's copy still takes the held waits, and the run keeps holding them.
+// The caller holds run.recordMu.
+func (run *Run) changeUnendedRecord(change func(rs *RunState)) (terminal bool, err error) {
 	previous := run.state
 	err = updateRunState(run.runDir, func(rs RunState, found bool) (RunState, error) {
 		if !found {
@@ -102,7 +98,7 @@ func (run *Run) updateRelaunchRecord(change func(rs *RunState)) (stopped bool, e
 		}
 		run.state = rs
 		if isTerminalOutcome(rs.Outcome) {
-			stopped = true
+			terminal = true
 			run.foldUnrecordedUsageWaits(&run.state)
 			return rs, errLeaveRunRecord
 		}
@@ -113,10 +109,10 @@ func (run *Run) updateRelaunchRecord(change func(rs *RunState)) (stopped bool, e
 	})
 	if err != nil {
 		run.state = previous
-	} else if !stopped {
+	} else if !terminal {
 		run.unrecordedUsageWaits = nil
 	}
-	return stopped, err
+	return terminal, err
 }
 
 // stopForRelaunch is the stop verb's relaunch mode: it ends the run's strand process and keeps the strand and its GUID.

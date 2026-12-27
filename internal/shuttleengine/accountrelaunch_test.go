@@ -182,6 +182,64 @@ func newWaitRelaunchHarness(t *testing.T, row waitRelaunchRow) *waitRelaunchHarn
 	return h
 }
 
+// failOnceGate returns a gate of one entry that fails its first evaluation and passes every later one.
+func failOnceGate() GateSpec {
+	calls := 0
+	return GateSpec{{Attempts: 3, Gate: func() (GateResult, error) {
+		calls++
+		return GateResult{Passed: calls > 1, Findings: "fix the thing"}, nil
+	}}}
+}
+
+// attachStartedRun starts a run with a full spec and puts a handle attached to it in place of the harness's run.
+// The attach spec names no prompt, prompt engine, model or skills, and the attached run carries gate.
+// The started run's prompt has had one turn, which ended on the line turnEnd.
+func (h *waitRelaunchHarness) attachStartedRun(turnEnd string, gate GateSpec) {
+	h.t.Helper()
+	if err := os.RemoveAll(h.runDir); err != nil {
+		h.t.Fatalf("remove the seeded run directory: %v", err)
+	}
+	const prompt = "do the task"
+	h.engine.PrepareLaunch.PromptLine = prompt
+	h.engine.originalLaunches = 1
+	h.reed.Screen = "the ready screen"
+	h.reed.EventsPath = func() string {
+		return filepath.Join(soleStartupRunDir(h.t, h.fx.Runner.cfg, h.fx.Anchor), eventsFileName)
+	}
+	started, err := h.fx.Runner.StartGated(Spec{
+		Prompt: prompt, PromptEngine: "claude", ModelChoice: ModelChoice{Model: "judge-model"}, Skills: []string{"a"}, DenyPublish: true,
+		OutputFiles: []string{h.output}, Timeout: time.Hour,
+	}, gate)
+	if err != nil {
+		h.t.Fatalf("StartGated() error: %v", err)
+	}
+	h.runDir = started.RunDir()
+	h.events = filepath.Join(h.runDir, eventsFileName)
+	appendEventsLine(h.t, h.events, "START:"+prompt)
+	appendEventsLine(h.t, h.events, turnEnd)
+	seedPresentReedState(h.t, h.fx.DotLym)
+	attached, found, err := h.fx.Runner.ProbeGated(Spec{OutputFiles: []string{h.output}, Timeout: time.Hour, KeepPane: true}, gate)
+	if err != nil || !found {
+		h.t.Fatalf("ProbeGated() = found %v, error %v; want the started run", found, err)
+	}
+	h.run = attached
+}
+
+// checkRelaunchedAsStarted fails unless the relaunch after attachStartedRun was prepared from the start's spec.
+func (h *waitRelaunchHarness) checkRelaunchedAsStarted(t *testing.T) {
+	t.Helper()
+	if len(h.engine.prepared) != 2 {
+		t.Fatalf("Prepare calls = %d; want the start's and one relaunch's", len(h.engine.prepared))
+	}
+	spec := h.engine.prepared[1]
+	if err := CheckPromptEngine(spec, "claude"); err != nil {
+		t.Errorf("the relaunch's prompt engine is refused: %v", err)
+	}
+	if spec.Model != "judge-model" || !slices.Equal(spec.Skills, []string{"a"}) || !spec.DenyPublish {
+		t.Errorf("the relaunch's Prepare spec = model %q, skills %q, deny publish %v; want the start's judge-model, [a] and true", spec.Model, spec.Skills, spec.DenyPublish)
+	}
+}
+
 // wait runs the harness's Wait and reads the run record it left.
 func (h *waitRelaunchHarness) wait() {
 	h.t.Helper()
@@ -404,6 +462,49 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 				}) {
 					t.Errorf("texts typed = %v; want no API-error re-send", h.reed.SendTextCalls)
 				}
+			},
+		},
+		{
+			name: "AnAttachedRunIsRelaunchedWithTheSpecItWasStartedWith", finishes: true,
+			setup: func(h *waitRelaunchHarness) { h.attachStartedRun("STOP:limit", nil) },
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				h.checkRelaunched(t)
+				h.checkRelaunchedAsStarted(t)
+			},
+		},
+		{
+			name: "AnAttachedRunWithNoTranscriptIsRelaunchedFreshWithItsPromptAndSkills", finishes: true,
+			setup: func(h *waitRelaunchHarness) {
+				h.engine.checkErr = fmt.Errorf("check: %w", ErrNoTranscript)
+				h.attachStartedRun("STOP:limit", nil)
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				h.checkRelaunched(t)
+				h.checkRelaunchedAsStarted(t)
+				if spec := h.engine.prepared[1]; spec.Prompt != "do the task" || spec.ResumeSessionID != "" {
+					t.Errorf("the relaunch's Prepare spec has prompt %q and resumes %q; want the start's prompt in a fresh session", spec.Prompt, spec.ResumeSessionID)
+				}
+				if h.engine.classified != 2 {
+					t.Errorf("load turns read = %d; want the start's and the relaunch's", h.engine.classified)
+				}
+			},
+		},
+		{
+			name: "AnAttachedRunWhoseStrandIsGoneAtARepromptIsResumedWithTheSpecItWasStartedWith",
+			setup: func(h *waitRelaunchHarness) {
+				h.attachStartedRun("STOP:turn1", failOnceGate())
+				touchOutputFile(h.t, h.output)
+				h.reed.loseStrand()
+				h.engine.PrepareHook = func(string) {
+					appendEventsLine(h.t, h.events, "START")
+					appendEventsLine(h.t, h.events, "STOP:turn2")
+				}
+			},
+			check: func(t *testing.T, h *waitRelaunchHarness) {
+				if h.err != nil || h.result.Outcome != OutcomeDone || h.record.StrandGUID != "strand-2" {
+					t.Errorf("Wait() = outcome %q, error %v, strand %q; want done in strand-2", h.result.Outcome, h.err, h.record.StrandGUID)
+				}
+				h.checkRelaunchedAsStarted(t)
 			},
 		},
 	}

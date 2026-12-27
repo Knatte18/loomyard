@@ -23,7 +23,7 @@ const (
 	relaunchContinue relaunchLaunch = iota
 	// relaunchFresh starts a new session with the run's own skills and prompt.
 	relaunchFresh
-	// relaunchRepeat launches the run's own spec again unchanged.
+	// relaunchRepeat launches the run's launch spec again unchanged.
 	relaunchRepeat
 )
 
@@ -331,7 +331,7 @@ func (run *Run) relaunchUnderAccount(launch relaunchLaunch, startPath bool) (Res
 // A spec with no session to resume runs no check.
 // A continuing relaunch resumes the session under the account the run's own record names.
 func (run *Run) relaunchSpec(launch relaunchLaunch) (Spec, bool, error) {
-	spec := run.spec
+	spec := run.launchSpec()
 	switch launch {
 	case relaunchContinue:
 		if run.state.SessionID == "" {
