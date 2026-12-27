@@ -31,6 +31,11 @@ var gitInitValuedOptions = map[string]bool{
 // That word is never read as the path.
 var gitWorktreeAddValuedOptions = map[string]bool{"-b": true, "-B": true, "--reason": true}
 
+// gitNewBranchOptions holds the git checkout and git switch options whose value is a branch to make.
+var gitNewBranchOptions = map[string]bool{
+	"-b": true, "-B": true, "-c": true, "-C": true, "--create": true, "--force-create": true, "--orphan": true,
+}
+
 // gitCloneValuedOptions holds the git clone options whose value is the following word.
 // That word is never read as the source or the directory.
 var gitCloneValuedOptions = map[string]bool{
@@ -434,9 +439,6 @@ func (made madeRepositories) refWriteOf(call gitCall) refWrite {
 
 // writtenRefWords returns the words of call that can name a ref it writes, leaving out those it only reads.
 func writtenRefWords(call gitCall) []string {
-	hasAny := func(flags ...string) bool {
-		return slices.ContainsFunc(call.args, func(arg string) bool { return slices.Contains(flags, arg) })
-	}
 	firstOperand := func(valuedOptions map[string]bool) []string {
 		operands := gitOperands(call.args, valuedOptions)
 		return operands[:min(1, len(operands))]
@@ -447,10 +449,8 @@ func writtenRefWords(call gitCall) []string {
 	case "worktree":
 		return worktreeBranchWords(call.args)
 	case "checkout", "switch":
-		for i := 0; i+1 < len(call.args); i++ {
-			if slices.Contains([]string{"-b", "-B", "-c", "-C", "--orphan"}, call.args[i]) {
-				return []string{call.args[i+1]}
-			}
+		if branch, named := newBranchName(call.args, gitNewBranchOptions); named {
+			return []string{branch}
 		}
 		return nil
 	case "stash":
@@ -459,15 +459,16 @@ func writtenRefWords(call gitCall) []string {
 		}
 		return nil
 	case "branch":
-		if !hasAny("-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy") {
+		// -u and -t take the rest of their cluster as their value.
+		if !hasOption(call.args, "ut", "-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy") {
 			return firstOperand(nil)
 		}
 	case "tag":
-		if !hasAny("-d", "--delete") {
+		if !hasOption(call.args, "mFun", "-d", "--delete") {
 			return firstOperand(map[string]bool{"-m": true, "-F": true, "-u": true, "--message": true, "--file": true, "--local-user": true})
 		}
 	case "update-ref", "symbolic-ref":
-		if !hasAny("--stdin") {
+		if !hasOption(call.args, "", "--stdin") {
 			return firstOperand(map[string]bool{"-m": true})
 		}
 	}
@@ -493,15 +494,72 @@ func worktreeBranchWords(args []string) []string {
 	if len(operands) < 2 || operands[0] != "add" {
 		return nil
 	}
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] == "-b" || args[i] == "-B" {
-			return []string{args[i+1]}
-		}
+	options := slices.Clone(args)
+	// The value of --reason is free text, which can start with a dash.
+	if at := slices.Index(options, "--reason"); at >= 0 {
+		options = slices.Delete(options, at, min(at+2, len(options)))
 	}
-	if len(operands) > 2 || slices.Contains(args, "--detach") || slices.Contains(args, "-d") {
+	if branch, named := newBranchName(options, map[string]bool{"-b": true, "-B": true}); named {
+		return []string{branch}
+	}
+	if len(operands) > 2 || hasOption(options, "bB", "-d", "--detach") {
 		return nil
 	}
 	return []string{path.Base(operands[1])}
+}
+
+// newBranchName returns the branch args give as the value of one of options, and whether they give one.
+// The value is the following word.
+// It can also be glued: the rest of a short cluster after the option's letter, or the text behind a long option's =.
+// The letters of a cluster from a t on are the value of -t and name no branch.
+func newBranchName(args []string, options map[string]bool) (branch string, named bool) {
+	for i, arg := range args {
+		if takesNextWord(arg, options) && i+1 < len(args) {
+			return args[i+1], true
+		}
+		if !isShortCluster(arg) {
+			if name, value, glued := strings.Cut(arg, "="); glued && options[name] {
+				return value, true
+			}
+			continue
+		}
+		for at, letter := range arg[1:] {
+			if letter == 't' {
+				break
+			}
+			if value := arg[1+at+1:]; options["-"+string(letter)] && value != "" {
+				return value, true
+			}
+		}
+	}
+	return "", false
+}
+
+// hasOption reports whether args hold one of options, a short one alone or inside a cluster.
+// valued holds the letters that take the rest of a cluster as their value, which is not read as options.
+func hasOption(args []string, valued string, options ...string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		if slices.Contains(options, arg) {
+			return true
+		}
+		if !isShortCluster(arg) {
+			return false
+		}
+		for _, letter := range arg[1:] {
+			if slices.Contains(options, "-"+string(letter)) {
+				return true
+			}
+			if strings.ContainsRune(valued, letter) {
+				break
+			}
+		}
+		return false
+	})
+}
+
+// isShortCluster reports whether word is one or more short options behind a single dash.
+func isShortCluster(word string) bool {
+	return strings.HasPrefix(word, "-") && !strings.HasPrefix(word, "--")
 }
 
 // pushedPrefixes returns the prefixes of the refs of the target call, a push, can write without naming them.
@@ -578,7 +636,7 @@ func gitOperands(args []string, valuedOptions map[string]bool) []string {
 		switch {
 		case args[i] == "--":
 			return append(operands, args[i+1:]...)
-		case valuedOptions[args[i]]:
+		case takesNextWord(args[i], valuedOptions):
 			i++
 		case strings.HasPrefix(args[i], "-"):
 		default:
@@ -586,6 +644,17 @@ func gitOperands(args []string, valuedOptions map[string]bool) []string {
 		}
 	}
 	return operands
+}
+
+// takesNextWord reports whether word is an option whose value is the following word, given the options that take one.
+// The first option of a short cluster that takes a value has the rest of the cluster as that value.
+// It takes the following word only when it is the cluster's last letter.
+func takesNextWord(word string, valuedOptions map[string]bool) bool {
+	if !isShortCluster(word) {
+		return valuedOptions[word]
+	}
+	valued := strings.IndexFunc(word[1:], func(letter rune) bool { return valuedOptions["-"+string(letter)] })
+	return valued >= 0 && valued == len(word)-2
 }
 
 // isHelpFlag reports whether word asks git for usage output.

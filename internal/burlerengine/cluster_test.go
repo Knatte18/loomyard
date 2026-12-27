@@ -43,6 +43,15 @@ func TestAuditClusterRound(t *testing.T) {
 	tiergate.Require(t, 0)
 	headMoved := gitmark.Change{What: "HEAD moved from task at 1 to task at 2"}
 	branchMade := gitmark.Change{What: "branch probe was created at 1", Ref: "refs/heads/probe"}
+	sideMade := gitmark.Change{What: "branch side was created at 1", Ref: "refs/heads/side"}
+	gluedBranchMade := gitmark.Change{What: "branch glued was created at 1", Ref: "refs/heads/glued"}
+	joinedMade := gitmark.Change{What: "branch joined was created at 1", Ref: "refs/heads/joined"}
+	trackedMade := gitmark.Change{What: "branch tracked was created at 1", Ref: "refs/heads/tracked"}
+	copiedMade := gitmark.Change{What: "branch copied was created at 1", Ref: "refs/heads/copied"}
+	longMade := gitmark.Change{What: "branch long was created at 1", Ref: "refs/heads/long"}
+	orphanMade := gitmark.Change{What: "branch orphaned was created at 1", Ref: "refs/heads/orphaned"}
+	tagMade := gitmark.Change{What: "tag v1.0 was created at 1", Ref: "refs/tags/v1.0"}
+	gluedTagMade := gitmark.Change{What: "tag v1.1 was created at 1", Ref: "refs/tags/v1.1"}
 	stashed := gitmark.Change{What: "the stash was created at 1", Ref: "refs/stash"}
 	const unattributed = " while the forks ran, and no fork command accounts for it, so the round stands"
 	heldMade := gitmark.Change{What: branchMade.What, Ref: branchMade.Ref, CheckedOut: true}
@@ -220,6 +229,28 @@ func TestAuditClusterRound(t *testing.T) {
 			wantWayForward: revertWayForward,
 		},
 		{
+			name:           "a tag written behind a cluster of short options is a change of the fork",
+			forks:          []shuttleengine.ForkReport{forkRunning("a", `git tag -am "release" v1.0`, "git tag -mam v1.1")},
+			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{tagMade, gluedTagMade}},
+			wantN:          1,
+			wantErr:        tagMade.What + "; " + gluedTagMade.What,
+			wantWayForward: revertWayForward,
+		},
+		{
+			name: "a branch a clustered, glued or long option names is a change of the fork",
+			forks: []shuttleengine.ForkReport{forkRunning("a",
+				"git switch -qc probe", "git worktree add -fb side .scratch/w",
+				"git switch -cglued", "git worktree add -fbjoined .scratch/j",
+				"git switch -tdirect -c tracked", "git branch -qc old copied",
+				"git switch --create long", "git checkout --orphan=orphaned")},
+			target: &shuttleengine.ForkTarget{Changes: []gitmark.Change{branchMade, sideMade, gluedBranchMade, joinedMade, trackedMade, copiedMade, longMade, orphanMade}},
+			wantN:  1,
+			wantErr: strings.Join([]string{
+				branchMade.What, sideMade.What, gluedBranchMade.What, joinedMade.What, trackedMade.What, copiedMade.What, longMade.What, orphanMade.What,
+			}, "; "),
+			wantWayForward: revertWayForward,
+		},
+		{
 			name:           "a ref written through a variable in the target is a change of the fork",
 			forks:          []shuttleengine.ForkReport{forkRunning("a", "b=probe; git branch $b")},
 			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{branchMade}},
@@ -229,7 +260,7 @@ func TestAuditClusterRound(t *testing.T) {
 		},
 		{
 			name:           "a checked-out branch a worktree add derives from its path is a change of the fork",
-			forks:          []shuttleengine.ForkReport{forkRunning("a", "git worktree add .scratch/probe")},
+			forks:          []shuttleengine.ForkReport{forkRunning("a", `git worktree add --lock --reason "- held" .scratch/probe`)},
 			target:         &shuttleengine.ForkTarget{Changes: []gitmark.Change{heldMade}},
 			wantN:          1,
 			wantErr:        branchMade.What,
@@ -237,7 +268,7 @@ func TestAuditClusterRound(t *testing.T) {
 		},
 		{
 			name:   "a checked-out branch no fork writes is its worktree's own",
-			forks:  []shuttleengine.ForkReport{forkRunning("a", "git fetch origin probe", "git worktree add --detach .scratch/w probe")},
+			forks:  []shuttleengine.ForkReport{forkRunning("a", "git fetch origin probe", "git worktree add --detach .scratch/w probe", "git worktree add -fd .scratch/probe")},
 			target: &shuttleengine.ForkTarget{Changes: []gitmark.Change{heldMade}},
 			wantN:  1,
 		},
@@ -403,6 +434,7 @@ func TestReadForkCommandsNotesEachPushThatMayLeaveTheThrowawayRepositories(t *te
 		{"push after git init inside a cd", []string{"cd /tmp/r && git init && git push"}, passes},
 		{"push from a clone in its derived directory", []string{"cd /tmp/p && git clone ../b/src.git && git -C src push origin HEAD"}, passes},
 		{"push from a worktree of a created repository", []string{"git init /tmp/r", "git -C /tmp/r worktree add -b br /tmp/w", "git -C /tmp/w push origin br"}, passes},
+		{"push from a repository git init makes behind a cluster", []string{"git init -qb main /tmp/r && git -C /tmp/r push ../o main"}, passes},
 		{"push to a file URL", []string{"git init /tmp/r", "git -C /tmp/r push file:///tmp/o main"}, passes},
 		{"push after a bare cd and an anchored one", []string{"git init /tmp/r && cd && cd /tmp/r && git push"}, passes},
 
