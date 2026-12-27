@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/planindex"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -323,18 +324,54 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("GateConfigWithoutAKeyRefusesNamingTheWayForward", func(t *testing.T) {
+	t.Run("AFaultBeforeTheStrandStartsStopsTheRowAndCountsAsNoAttempt", func(t *testing.T) {
 		t.Parallel()
-		for _, key := range []string{"card"} {
+		faults := []struct {
+			name string
+			// gateConfig answers the read numbered read, counted from one.
+			gateConfig func(read int) (gateslot.Config, error)
+			want       []string
+		}{
+			{
+				name: "PromptOverAGateConfigWithoutTheCardKey",
+				gateConfig: func(int) (gateslot.Config, error) {
+					cfg := testGateConfig()
+					delete(cfg.Gates, "card")
+					return cfg, nil
+				},
+				want: []string{`gates holds no key "card"`, "lym config gate"},
+			},
+			{
+				name: "GateSpecWhoseGateConfigReadFails",
+				gateConfig: func(read int) (gateslot.Config, error) {
+					if read > 1 {
+						return gateslot.Config{}, errors.New("the gate config is unreadable")
+					}
+					return testGateConfig(), nil
+				},
+				want: []string{"read the gate config for the batch gate", "the gate config is unreadable"},
+			},
+		}
+		for _, tt := range faults {
 			fx := newRunFixture(t, 1, "one")
+			healthy, reads := fx.deps.Geom.GateConfig, 0
 			fx.deps.Geom.GateConfig = func() (gateslot.Config, error) {
-				cfg := testGateConfig()
-				delete(cfg.Gates, key)
-				return cfg, nil
+				reads++
+				return tt.gateConfig(reads)
 			}
-			requireStuck(t, mustRun(t, fx), `gates holds no key "`+key+`"`, "lym config gate")
+			requireStuck(t, mustRun(t, fx), tt.want...)
 			if len(fx.runner.specs) != 0 {
-				t.Errorf("without the %q key, %d strand(s) started; want none", key, len(fx.runner.specs))
+				t.Errorf("%s: %d strand(s) started; want none", tt.name, len(fx.runner.specs))
+			}
+
+			fx.deps.Geom.GateConfig = healthy
+			requireDone(t, mustRun(t, fx), 1)
+			var outcomes []string
+			for _, attempt := range fx.loadState().Attempts {
+				outcomes = append(outcomes, attempt.Outcome)
+			}
+			if !slices.Equal(outcomes, []string{"done"}) {
+				t.Errorf("%s: attempt outcomes after the repair = %v; want the one started attempt, done", tt.name, outcomes)
 			}
 		}
 	})
@@ -789,7 +826,13 @@ func TestRun(t *testing.T) {
 		fx := newRunFixture(t, 1, "one")
 		ranOne := "--- PASS: TestLate (0.00s)\nok  \texample.test/lib\t0.01s\n"
 		fx.verify.scripts = []verifyScript{{failing: "TestBroken"}, {failing: "TestBroken"}, {status: verifytree.StatusPassed, rawLog: ranOne}}
-		fx.fixer.scripts = []fixerScript{{commit: "fix: repair the broken test"}}
+		const fixerStrand, decision = "hub:task:verify-fixer", "## a decision"
+		fx.reed.Strands = append(fx.reed.Strands, reedengine.StrandStatus{GUID: "fixer-1", Name: fixerStrand, Live: true})
+		fx.fixer.scripts = []fixerScript{{commit: "fix: repair the broken test", onAwait: func() {
+			if err := weaverengine.RecordDelivery(fx.anchor, fixerStrand, []string{decision}); err != nil {
+				t.Errorf("RecordDelivery() error = %v", err)
+			}
+		}}}
 		if err := os.WriteFile(filepath.Join(fx.deps.Geom.WorktreeRoot, "go.mod"), []byte("module example.test\n"), 0o644); err != nil {
 			t.Fatalf("write go.mod: %v", err)
 		}
@@ -810,6 +853,9 @@ func TestRun(t *testing.T) {
 		}
 		if len(fx.fixer.specs) != 1 {
 			t.Fatalf("fixers spawned = %d; want 1", len(fx.fixer.specs))
+		}
+		if got := fx.loadState().Fixers[0].Delivered; !slices.Equal(got, []string{decision}) {
+			t.Errorf("fixer Delivered = %v; want the decision sent to the fresh fixer's strand, %q", got, decision)
 		}
 		gate, rework := shuttleengine.GateSpanGate, shuttleengine.GateSpanRework
 		wantSpans := []shuttleengine.GateSpan{spanAt(gate, 0, 1), spanAt(gate, 1, 2), spanAt(rework, 2, 7), spanAt(gate, 7, 8)}

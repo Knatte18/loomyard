@@ -467,11 +467,46 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 				}
 			}
 		}
+		reportPath := AttemptReportPath(geom.ReportsDir, number, slug, attemptNumber)
+
+		// An attempt saved in flight counts as a lost strand after a crash, so everything that can fail is built first.
+		engine := deps.Runner.EngineName(deps.Ladder[rung])
+		prompt, err := RenderBatchPrompt(BatchPromptInputs{
+			StencilsDir:        geom.StencilsDir,
+			Engine:             engine,
+			PromptsDir:         geom.PromptsDir,
+			Label:              label,
+			Attempt:            attemptNumber,
+			Plan:               plan,
+			Cards:              batch.Cards,
+			PlanDirDisplay:     planDirDisplay(geom),
+			Gate:               gate,
+			AnchorPath:         geom.PaneCwd,
+			RepoRoot:           geom.WorktreeRoot,
+			DecisionRecordPath: geom.DecisionRecordPath,
+			JournalPath:        JournalPath(geom.RunDir),
+			ReportPath:         reportPath,
+			FailureDigest:      failureDigest,
+			UncommittedPaths:   uncommitted,
+			GateTiers:          gate.TiersValue(),
+			RenameTools:        deps.Rename.Tools,
+			ParentName:         geom.ParentName,
+			NotePath:           frictionNotePath(deps, label, attemptNumber),
+		})
+		if err != nil {
+			return batchEnd{}, err
+		}
+		gateSpec, unmerged, err := batchGateSpec(deps, batch.Cards, reportPath)
+		if err != nil {
+			return batchEnd{}, err
+		}
+		spec := attemptSpec(attemptLaunch{Prompt: prompt, Engine: engine, ReportPath: reportPath, Choice: deps.Ladder[rung], Label: label, Skills: deps.LanguageSkills, Timeout: deps.attemptTimeout(), RowName: deps.RowName})
+
 		attempt := &AttemptState{
 			Batch:      number,
 			Number:     attemptNumber,
 			Rung:       rung,
-			ReportPath: AttemptReportPath(geom.ReportsDir, number, slug, attemptNumber),
+			ReportPath: reportPath,
 			InFlight:   true,
 			BeganAt:    deps.clock().Now().UTC().Format(time.RFC3339),
 		}
@@ -489,38 +524,6 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		if err := saveRunState(geom, st, false); err != nil {
 			return batchEnd{}, err
 		}
-
-		engine := deps.Runner.EngineName(deps.Ladder[rung])
-		prompt, err := RenderBatchPrompt(BatchPromptInputs{
-			StencilsDir:        geom.StencilsDir,
-			Engine:             engine,
-			PromptsDir:         geom.PromptsDir,
-			Label:              label,
-			Attempt:            attemptNumber,
-			Plan:               plan,
-			Cards:              batch.Cards,
-			PlanDirDisplay:     planDirDisplay(geom),
-			Gate:               gate,
-			AnchorPath:         geom.PaneCwd,
-			RepoRoot:           geom.WorktreeRoot,
-			DecisionRecordPath: geom.DecisionRecordPath,
-			JournalPath:        JournalPath(geom.RunDir),
-			ReportPath:         attempt.ReportPath,
-			FailureDigest:      failureDigest,
-			UncommittedPaths:   uncommitted,
-			GateTiers:          gate.TiersValue(),
-			RenameTools:        deps.Rename.Tools,
-			ParentName:         geom.ParentName,
-			NotePath:           frictionNotePath(deps, label, attemptNumber),
-		})
-		if err != nil {
-			return batchEnd{}, err
-		}
-		gateSpec, unmerged, err := batchGateSpec(deps, batch.Cards, attempt.ReportPath)
-		if err != nil {
-			return batchEnd{}, err
-		}
-		spec := attemptSpec(attemptLaunch{Prompt: prompt, Engine: engine, ReportPath: attempt.ReportPath, Choice: deps.Ladder[rung], Label: label, Skills: deps.LanguageSkills, Timeout: deps.attemptTimeout(), RowName: deps.RowName})
 
 		var verdict attemptVerdict
 		run, startErr := deps.Runner.StartGated(spec, gateSpec)
@@ -933,6 +936,7 @@ func runFixer(deps RunDeps, st *State, fixer *FixerState, spans *[]shuttleengine
 	defer func() {
 		*spans = append(*spans, shuttleengine.GateSpan{Kind: shuttleengine.GateSpanRework, Start: start, End: deps.clock().Now()})
 	}()
+	fixer.StrandName = strandNameOf(deps.Reed, rec.StrandGUID)
 	if err := saveRunState(deps.Geom, st, false); err != nil {
 		return "", err
 	}

@@ -492,6 +492,8 @@ type fixerScript struct {
 	warnings []string
 	// commit is the subject of a commit the fixer makes, empty for none.
 	commit string
+	// onAwait runs while the run waits on the fixer, nil for nothing.
+	onAwait func()
 }
 
 // The time one run of the scripted verify and one wait on a fake fixer take on the run's clock.
@@ -539,6 +541,9 @@ func (f *fakeFixer) Await(rec *gatefixer.Record, _, _ time.Duration) (*gatefixer
 		script = f.scripts[index]
 	}
 	f.mu.Unlock()
+	if script.onAwait != nil {
+		script.onAwait()
+	}
 	if script.commit != "" {
 		f.git.commit(script.commit)
 	}
