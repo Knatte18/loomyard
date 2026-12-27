@@ -137,7 +137,7 @@ func NewServer(cfg ServerConfig) *Server {
 		ended := make(chan struct{})
 		close(ended)
 		s.flights[outcome.Hub+"/"+outcome.Key] = &flight{
-			action: outcome.Action, done: true, refusal: outcome.Refusal, finished: outcome.Ended, ended: ended,
+			action: outcome.Action, settled: true, done: true, refusal: outcome.Refusal, finished: outcome.Ended, ended: ended,
 		}
 	}
 	s.routes.HandleFunc("GET "+authRoute, s.serveAuth)

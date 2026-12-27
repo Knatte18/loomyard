@@ -1,4 +1,4 @@
-// hubissues_test.go covers Repo's calls against httptest servers,
+// hubissues_test.go covers Repo's calls against httptest servers and an in-memory transport,
 // so no test reaches real token resolution or the network.
 
 package hubissues_test
@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-github/v75/github"
@@ -38,8 +39,14 @@ const (
 // The constants are top-level so the untagged-test sleep guard can resolve them.
 const (
 	pageDelay = 250 * time.Millisecond
-	pauseHold = 150 * time.Millisecond
+	pauseHold = 200 * time.Millisecond
 )
+
+// roundTripFunc is an http.RoundTripper that is one function.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+// RoundTrip implements http.RoundTripper.
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 // requestCapture is one request a test server received.
 type requestCapture struct {
@@ -160,66 +167,75 @@ func TestListOpenIssues_PaginatesAndExcludesPullRequests(t *testing.T) {
 // It sets environment variables and installs the process-wide pause gate, so it does not run in parallel.
 func TestListOpenIssues_PausedPageGetsItsOwnDeadline(t *testing.T) {
 	tiergate.Require(t, 0)
+	// One page fits in the deadline.
+	// Two pages do not, and neither does the hold with a page after it.
 	const perRequest = 400 * time.Millisecond
+	const baseURL = "http://github.invalid"
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("LOCALAPPDATA", t.TempDir())
 	t.Setenv("GH_TOKEN", "test-token")
 	t.Setenv("GITHUB_TOKEN", "")
 
-	recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
-	setLive := func(live bool) {
-		if _, err := pauserecord.Update(recordPath, time.Now(), func(r *pauserecord.Record) error {
-			r.Live = nil
-			if live {
-				r.Live = []pauserecord.Entry{{Scope: pauserecord.ScopeHub, PausedAt: time.Now()}}
+	synctest.Test(t, func(t *testing.T) {
+		recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
+		setLive := func(live bool) {
+			if _, err := pauserecord.Update(recordPath, time.Now(), func(r *pauserecord.Record) error {
+				r.Live = nil
+				if live {
+					r.Live = []pauserecord.Entry{{Scope: pauserecord.ScopeHub, PausedAt: time.Now()}}
+				}
+				return nil
+			}); err != nil {
+				t.Errorf("update the pause record: %v", err)
 			}
-			return nil
-		}); err != nil {
-			t.Errorf("update the pause record: %v", err)
 		}
-	}
-	var sleeps atomic.Int32
-	t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{
-		Geometry: pauserecord.Geometry{RecordPath: recordPath},
-		Notify:   func(string) {},
-		Sleep: func(ctx context.Context, d time.Duration) error {
-			sleeps.Add(1)
-			time.Sleep(pauseHold)
-			setLive(false)
-			return nil
-		},
-	}))
+		var sleeps atomic.Int32
+		t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{
+			Geometry: pauserecord.Geometry{RecordPath: recordPath},
+			Notify:   func(string) {},
+			Sleep: func(ctx context.Context, d time.Duration) error {
+				sleeps.Add(1)
+				time.Sleep(pauseHold)
+				setLive(false)
+				return nil
+			},
+		}))
 
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("page") == "2" {
-			time.Sleep(pageDelay)
-			_, _ = w.Write([]byte(`[{"number":3,"title":"three","state":"open","labels":[]}]`))
-			return
+		// A connection to a real server would keep the fake clock from moving.
+		answer := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			if r.URL.Query().Get("page") == "2" {
+				_, _ = w.WriteString(`[{"number":3,"title":"three","state":"open","labels":[]}]`)
+			} else {
+				setLive(true)
+				w.Header().Set("Link", fmt.Sprintf(`<%s%s?page=2>; rel="next"`, baseURL, issuesPath))
+				_, _ = w.WriteString(`[{"number":1,"title":"one","state":"open","labels":[]}]`)
+			}
+			select {
+			case <-time.After(pageDelay):
+				return w.Result(), nil
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			}
+		})
+		client, err := githubclient.NewWithBaseURL(baseURL, &http.Client{Transport: answer})
+		if err != nil {
+			t.Fatalf("NewWithBaseURL(%s): %v", baseURL, err)
 		}
-		setLive(true)
-		time.Sleep(pageDelay)
-		w.Header().Set("Link", fmt.Sprintf(`<%s%s?page=2>; rel="next"`, server.URL, issuesPath))
-		_, _ = w.Write([]byte(`[{"number":1,"title":"one","state":"open","labels":[]}]`))
-	}))
-	t.Cleanup(server.Close)
-	client, err := githubclient.NewWithBaseURL(server.URL, nil)
-	if err != nil {
-		t.Fatalf("NewWithBaseURL(%s): %v", server.URL, err)
-	}
-	repo := hubissues.New(client, repoOwner, repoName)
-	repo.SetPerRequest(perRequest)
+		repo := hubissues.New(client, repoOwner, repoName)
+		repo.SetPerRequest(perRequest)
 
-	got, err := repo.ListOpenIssues()
-	if err != nil {
-		t.Fatalf("ListOpenIssues() with a %v deadline error = %v; want nil", perRequest, err)
-	}
-	if len(got) != 2 || got[0].Number != 1 || got[1].Number != 3 {
-		t.Fatalf("ListOpenIssues() = %+v; want issues 1 and 3", got)
-	}
-	if sleeps.Load() != 1 {
-		t.Errorf("gate waits = %d; want the second page held once", sleeps.Load())
-	}
+		got, err := repo.ListOpenIssues()
+		if err != nil {
+			t.Fatalf("ListOpenIssues() with a %v deadline error = %v; want nil", perRequest, err)
+		}
+		if len(got) != 2 || got[0].Number != 1 || got[1].Number != 3 {
+			t.Fatalf("ListOpenIssues() = %+v; want issues 1 and 3", got)
+		}
+		if sleeps.Load() != 1 {
+			t.Errorf("gate waits = %d; want the second page held once", sleeps.Load())
+		}
+	})
 }
 
 func TestListIssueComments_PaginatesOldestFirst(t *testing.T) {

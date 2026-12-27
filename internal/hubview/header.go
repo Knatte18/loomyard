@@ -331,9 +331,7 @@ func (s *Server) writeAutonomy(hub Hub, worktree, setting string) (*flight, erro
 		if err := hub.SetAutonomy(worktree, setting, childEnv(os.Environ()), started); err != nil {
 			refusal = err.Error()
 		}
-		s.finish(write, refusal)
-		end()
-		close(write.ended)
+		s.finish(write, refusal, end)
 	}()
 	return write, nil
 }

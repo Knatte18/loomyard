@@ -6,7 +6,10 @@ commit: 600b648a9
 by: farm-disk-measure, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the races behind four of the five tests that failed are fixed (step 4), one of them in the hub view's server;
+  the likely cause of the fifth failure, in `lymnet/peerservice`, a port held by a forked child,
+  is removed but was not proven (step 4);
+  steps 1, 2, 3 and 5 are not acted on.
 ```
 
 **On disk a warm LoomYard gate takes 76 s, against 62 s in RAM, and only two whole gates at once passed there.**

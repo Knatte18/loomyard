@@ -10,6 +10,8 @@ outcome: >-
   the farm tests' toolchain directory is filled in advance and the race in `TestUntilStop_EnvelopeCurrency` is fixed
   (`farm-pair-watch-limit-decisions`);
   the hub view's two restart tests now hold their port across a restart (step 5);
+  the likely cause of the `lymnet/peerservice` failure in the round of six, a port held by a forked child,
+  is removed but was not proven (`farm-load-test-failures`);
   the finding that three whole gates fit and six do not, the limit of 12 units and the policy reread are not acted on.
 ```
 

@@ -1,4 +1,4 @@
-// lifecycle_test.go covers what the actions in flight refuse and hold back.
+// lifecycle_test.go covers what the actions in flight refuse and hold back, and the order in which an action ends.
 
 package hubview
 
@@ -79,5 +79,33 @@ func TestLifecycle(t *testing.T) {
 		wantCheck(t, &l, false, false, true, true, false)
 		end()
 		wantCheck(t, &l, false, false, true, true, true)
+	})
+
+	t.Run("AnActionShowsAsEndedOnlyOnceTheNextOneIsTaken", func(t *testing.T) {
+		t.Parallel()
+		const key = "aa/one"
+		wantRunning := func(t *testing.T, s *Server, when string) {
+			t.Helper()
+			if run, _ := s.flight(key); run.done {
+				t.Errorf("flight %s = done; want it running", when)
+			}
+		}
+		var server *Server
+		server = NewServer(ServerConfig{OutcomesChanged: func([]ActionOutcome) error {
+			wantRunning(t, server, "before the outcome is kept")
+			wantRefusal(t, &server.life, key, http.StatusUnprocessableEntity)
+			return nil
+		}})
+		end := mustBegin(t, &server.life)
+		run := &flight{action: autonomyAction, ended: make(chan struct{})}
+		server.flights[key] = run
+		// This runs under the lifecycle's lock, so it calls no lifecycle method.
+		server.life.changed = func([]string) { wantRunning(t, server, "when the entry ends") }
+		server.finish(run, "", end)
+		server.life.changed = nil
+		if got, _ := server.flight(key); !got.done {
+			t.Error("flight after its end = running; want it done")
+		}
+		mustBegin(t, &server.life)
 	})
 }

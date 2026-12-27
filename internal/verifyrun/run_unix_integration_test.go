@@ -55,15 +55,17 @@ func TestRun_ExpiryKillsBackgroundedDescendant(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const delay = 200 * time.Millisecond
 	tests := []struct {
-		name             string
-		trap             string
+		name string
+		trap string
+		// delay is how long after the SIGTERM the SIGKILL goes out.
+		// run may return right after the SIGKILL, so a descendant that must be gone by then gets time to exit first.
+		delay            time.Duration
 		wantMarker       bool
 		wantGoneOnReturn bool
 	}{
-		{"a descendant exiting on SIGTERM is gone when run returns", `trap "echo term > $MARKER; exit 0" TERM`, true, true},
-		{"a descendant ignoring SIGTERM is killed after the delay", `trap "" TERM`, false, false},
+		{"a descendant exiting on SIGTERM is gone when run returns", `trap "echo term > $MARKER; exit 0" TERM`, time.Minute, true, true},
+		{"a descendant ignoring SIGTERM is killed after the delay", `trap "" TERM`, 200 * time.Millisecond, false, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,7 +74,7 @@ func TestRun_ExpiryKillsBackgroundedDescendant(t *testing.T) {
 			pidFile := filepath.Join(dir, "descendant.pid")
 			marker := filepath.Join(dir, "term.marker")
 			// The backgrounded descendant holds the output pipe.
-			command := "sh -c '" + tt.trap + "; echo $$ > " + pidFile + "; sleep 60 & wait' & wait"
+			command := "sh -c '" + tt.trap + "; sleep 60 & echo $$ > " + pidFile + "; wait' & wait"
 			ctx := newExpiringContext()
 			defer ctx.expire()
 			expired := make(chan time.Time, 1)
@@ -87,13 +89,13 @@ func TestRun_ExpiryKillsBackgroundedDescendant(t *testing.T) {
 				ctx.expire()
 			}()
 
-			code, err := run(ctx, command, dir, append(os.Environ(), "MARKER="+marker), &bytes.Buffer{}, delay)
+			code, err := run(ctx, command, dir, append(os.Environ(), "MARKER="+marker), &bytes.Buffer{}, tt.delay)
 			returned := time.Now()
 			if !errors.Is(err, context.DeadlineExceeded) || code != -1 {
 				t.Fatalf("run = (%d, %v); want (-1, context.DeadlineExceeded)", code, err)
 			}
-			if elapsed := returned.Sub(<-expired); !tt.wantGoneOnReturn && elapsed < delay {
-				t.Errorf("run took %s after the expiry; want at least the wait delay %s", elapsed, delay)
+			if elapsed := returned.Sub(<-expired); !tt.wantGoneOnReturn && elapsed < tt.delay {
+				t.Errorf("run took %s after the expiry; want at least the wait delay %s", elapsed, tt.delay)
 			}
 
 			pid := waitForPidFile(t, pidFile)

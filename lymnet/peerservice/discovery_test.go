@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -102,6 +103,10 @@ func freePort(t *testing.T) int {
 
 // listensOnEveryMachine reports whether port can be listened on at the loopback address of every machine of these tests.
 func listensOnEveryMachine(port int) bool {
+	// A child forked while a listener is open holds it until the child runs its program.
+	// The port would then still be in use when its machine binds it, so no process forks before the listeners close.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	for _, host := range []string{"127.0.0.2", "127.0.0.3", "127.0.0.4"} {
 		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		if err != nil {

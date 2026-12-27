@@ -36,13 +36,16 @@ type flight struct {
 	action string
 	owner  string
 	// pid is 0 until the child started, and for a flight restored from the state record.
-	pid     int
-	start   time.Time
+	pid   int
+	start time.Time
+	// settled reports that refusal and finished hold the outcome.
+	settled bool
+	// done reports that the outcome is recorded and the item takes its next action.
 	done    bool
 	refusal string
 	// finished is when the child ended.
 	finished time.Time
-	// ended is closed once the child ended and its outcome is recorded.
+	// ended is closed once done is set.
 	ended chan struct{}
 }
 
@@ -109,14 +112,11 @@ func (s *Server) runAction(hub Hub, request actionRequest) (*flight, error) {
 		if registerErr != nil {
 			refusal = "the action's process could not be registered, so it was ended: " + registerErr.Error()
 		}
-		s.finish(run, refusal)
 		if err := runproc.Remove(dir, request.owner, record); err != nil {
 			logger.Warn("view: an ended action's process record stays behind", "pid", pid, "error", err)
 		}
 		removeFindings()
-		// The lifecycle entry ends last, so an exit it lets through never runs ahead of the outcome's write.
-		end()
-		close(run.ended)
+		s.finish(run, refusal, end)
 	}()
 	return run, nil
 }
@@ -195,15 +195,23 @@ func (s *Server) flight(key string) (flight, bool) {
 	return *run, true
 }
 
-// finish marks run ended with refusal, empty for a success, and persists the outcomes.
-func (s *Server) finish(run *flight, refusal string) {
+// finish persists the outcome of run, whose refusal is empty for a success, and marks run done.
+// end ends the lifecycle entry of run.
+func (s *Server) finish(run *flight, refusal string, end func()) {
 	s.mu.Lock()
-	run.done, run.refusal, run.finished = true, refusal, s.cfg.Now()
+	run.settled, run.refusal, run.finished = true, refusal, s.cfg.Now()
 	s.mu.Unlock()
 	s.recordOutcomes()
+	// An exit that the entry's end lets through must not run ahead of the outcome's write.
+	// A page that shows the action as ended must not have its next one refused, so the entry ends before run is done.
+	end()
+	s.mu.Lock()
+	run.done = true
+	s.mu.Unlock()
+	close(run.ended)
 }
 
-// recordOutcomes persists the outcome of every ended flight.
+// recordOutcomes persists the outcome of every settled flight.
 func (s *Server) recordOutcomes() {
 	// Held across the write, so that each persisted list holds the outcomes of the ones before it.
 	s.recording.Lock()
@@ -211,7 +219,7 @@ func (s *Server) recordOutcomes() {
 	var outcomes []ActionOutcome
 	s.mu.Lock()
 	for key, run := range s.flights {
-		if !run.done {
+		if !run.settled {
 			continue
 		}
 		hub, item, _ := strings.Cut(key, "/")
@@ -314,7 +322,7 @@ func (s *Server) serveEnd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run, found := s.flight(hub.Shortname + "/" + r.PostFormValue("key"))
-	if !found || run.done {
+	if !found || run.settled {
 		writeStatus(w, http.StatusUnprocessableEntity,
 			actionStatus{Refusal: "the action already ended; its outcome shows at the next refresh"})
 		return

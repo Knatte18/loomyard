@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
@@ -1384,6 +1385,7 @@ func TestDriveVerb(t *testing.T) {
 				}
 				lockPath = filepath.Join(blocker, "driver.lock")
 			}
+			var releaseHeld func() error
 			if tt.holdLock {
 				if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 					t.Fatalf("create lock directory: %v", err)
@@ -1393,19 +1395,21 @@ func TestDriveVerb(t *testing.T) {
 					t.Fatalf("test could not take the driver lock: acquired %t, %v", acquired, err)
 				}
 				t.Cleanup(func() { _ = held.Release() })
-				if tt.holdBriefly {
-					go func() {
-						time.Sleep(20 * time.Millisecond)
-						_ = held.Release()
-					}()
-				}
+				releaseHeld = held.Release
 			}
 
 			runs := 0
 			var out strings.Builder
 			var code int
 			var recovered any
-			func() {
+			// On the fake clock the grace never runs out before a release that comes within it.
+			synctest.Test(t, func(t *testing.T) {
+				if tt.holdBriefly {
+					go func() {
+						time.Sleep(20 * time.Millisecond)
+						_ = releaseHeld()
+					}()
+				}
 				defer func() { recovered = recover() }()
 				code = DriveVerb(&out, DriveLock{Path: lockPath, Stale: stale, Refusal: refusal, RefusalExit: tt.refusalExit, RetryClause: retryClause}, func(release func() error) (map[string]any, error) {
 					runs++
@@ -1419,7 +1423,7 @@ func TestDriveVerb(t *testing.T) {
 					}
 					return map[string]any{"drove": true}, nil
 				})
-			}()
+			})
 
 			if (recovered != nil) != tt.panics {
 				t.Errorf("DriveVerb() panic = %v; want a panic = %t", recovered, tt.panics)

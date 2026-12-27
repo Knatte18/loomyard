@@ -248,9 +248,8 @@ func TestViewFarm_SwitchesRunTheirVerbsAndAHungChildEnds(t *testing.T) {
 	if refused.Refusal == "" {
 		t.Fatalf("outcomes = %+v; want the farm child's refusal", outcomes)
 	}
-	if body := panel(); !strings.Contains(body, refused.Refusal) {
-		t.Errorf("panel = %s; want %q on the switch", body, refused.Refusal)
-	}
+	// The server keeps the outcome before its pages show the action as ended.
+	pollUntil(t, "refusal "+refused.Refusal+" on the switch", func() bool { return strings.Contains(panel(), refused.Refusal) })
 
 	release = holdBoardLock()
 	if status, body := post("placement", url.Values{"gate_host": {"auto"}}); status != http.StatusOK ||
