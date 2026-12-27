@@ -56,12 +56,18 @@ func newRunDirectory(t *testing.T, ramRoot, name string) string {
 
 // startRunner starts bin's runner mode over runDir, with env on top of the test's environment.
 // The runner starts in the namespaces the test-only mode starts a runner in.
+// It leaves the directory that holds runDir writable on any file system.
 // Cleanup closes the runner's input, which ends it, and waits for it.
 func startRunner(t *testing.T, bin, runDir string, env ...string) *runnerProcess {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runnerDeadline)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, bin, farmwire.FarmCommand, farmserve.RunnerMode, farmserve.StandInsRunnerFlag, runDir)
+	ramRoot, err := filepath.EvalSymlinks(filepath.Dir(runDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, bin, farmwire.FarmCommand, farmserve.RunnerMode,
+		farmserve.StandInsRunnerFlag, farmserve.WritableRunnerFlag, ramRoot, runDir)
 	cmd.SysProcAttr = farmserve.RunnerAttributes()
 	cmd.Env = append(os.Environ(), env...)
 	log := &bytes.Buffer{}

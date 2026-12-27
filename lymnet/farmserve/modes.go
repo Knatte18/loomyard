@@ -240,6 +240,9 @@ func ModeArgs(args []string) ([]string, bool) {
 // `-test-bound <MB>` replaces the bound on what the root's caches hold.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
 // `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
+// `-test-writable <dir>`, repeatable, names a directory each runner binds onto itself and leaves writable.
+// It may lie below a read-only path or on a disk, and its path holds no symlink.
+// The directory `-test-caches` names is left writable in the same way.
 // `-test-owned-copy <dir>`, repeatable, replaces the directories each runner covers with copies its user owns.
 // They are none without it.
 // These flags replace the files the start probes read.
@@ -509,6 +512,10 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		testSteps.ReadOnly = append(testSteps.ReadOnly, path)
 		return nil
 	})
+	flags.Func("test-writable", "", func(dir string) error {
+		testSteps.Writable = append(testSteps.Writable, dir)
+		return nil
+	})
 	flags.Func("test-owned-copy", "", func(dir string) error {
 		testSteps.OwnedCopies = append(testSteps.OwnedCopies, dir)
 		return nil
@@ -568,7 +575,11 @@ func serveOptions(host Host, args []string) (Options, string, bool) {
 		if *testToolchains != "" {
 			opts.ToolchainParent = *testToolchains
 		}
-		opts.SharedCaches = *testCaches
+		if *testCaches != "" {
+			opts.SharedCaches = *testCaches
+			// The peers' cache directories link there, out of the view whose binds are writable.
+			opts.Steps.Writable = append(opts.Steps.Writable, *testCaches)
+		}
 		if *testSize != "" {
 			opts.RAMRootSize = *testSize
 		}

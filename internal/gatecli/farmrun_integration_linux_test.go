@@ -88,11 +88,14 @@ type farmSharedDir struct {
 	err  error
 }
 
-// path returns the directory, which the first call makes and fills.
+// path returns the directory, with no symlink in its path, which the first call makes and fills.
 func (d *farmSharedDir) path(t testing.TB) string {
 	t.Helper()
 	d.once.Do(func() {
-		if d.dir, d.err = lymtemp.MkdirTemp(d.pattern); d.err == nil && d.fill != nil {
+		if d.dir, d.err = lymtemp.MkdirTemp(d.pattern); d.err == nil {
+			d.dir, d.err = filepath.EvalSymlinks(d.dir)
+		}
+		if d.err == nil && d.fill != nil {
 			d.err = d.fill(d.dir)
 		}
 	})
@@ -168,6 +171,32 @@ type farmRig struct {
 	listenerEnv []string
 	// stateHome is the rig's own state home, which holds the record of the rig's farm peer.
 	stateHome string
+	// marks is the one directory outside the farm's own that a run on the rig's farm may write.
+	marks string
+}
+
+// newMarks makes a directory in which a run on the rig's farm can leave files for the test.
+func (r *farmRig) newMarks(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(r.marks, "m-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// diskFarmFlags returns the serve flags that have a rig's server treat this binary's temporary files as a farm's disk.
+// Its runs then write none of them but the rig's marks and the shared caches, whatever file system holds them.
+func (r *farmRig) diskFarmFlags(t *testing.T) []string {
+	t.Helper()
+	dir, err := lymtemp.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+		t.Fatal(err)
+	}
+	return []string{"-test-read-only", dir, "-test-writable", r.marks}
 }
 
 // rigPeerName is the machine name of the peer a farm rig's record holds.
@@ -198,10 +227,15 @@ func newFarmRig(t *testing.T) *farmRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	marks, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	rig := &farmRig{
 		hub: h, prime: h.PrimeWorktree(), lym: farm, farm: farm, testRoot: testRoot,
 		ramRoot: filepath.Join(testRoot, "ram"), paths: farmPaths(h.Location), machine: machine, stateHome: t.TempDir(),
 		diskPeers: filepath.Join(filepath.Dir(farm), lymdirs.FarmDiskRootDirName, lymdirs.FarmPeersDirName),
+		marks:     marks,
 	}
 	if len(rig.paths.Socket) > farmSocketLimit {
 		t.Fatalf("the listener socket path %s passes the limit of %d bytes", rig.paths.Socket, farmSocketLimit)
@@ -553,7 +587,7 @@ func (l *peerLink) callOn(t *testing.T, tier string, args ...string) (output, ma
 // The tier that runs it counts nothing from a cache, so every call runs the test.
 func (l *peerLink) writeHoldingFixture(t *testing.T) {
 	t.Helper()
-	marks := t.TempDir()
+	marks := l.rig.newMarks(t)
 	l.holdMarker, l.holdRelease = filepath.Join(marks, "running"), filepath.Join(marks, "release")
 	l.rig.write(t, "hold/hold_test.go", `package hold
 
@@ -737,6 +771,7 @@ func (r *farmRig) replaceAnIdleListenerOfAnotherBinary(t *testing.T) {
 // startServer starts a farm server with flags beside the test root testRoot, and connects it to the rig's listener.
 // The returned stop ends the server's farm connections and opens no other.
 // The server keeps its toolchains and caches where the test binary's servers share them, unless the rig keeps its own.
+// Its runs find the test binary's temporary files on a read-only disk, but for the rig's marks.
 func (r *farmRig) startServer(t *testing.T, binary, testRoot string, flags ...string) (server *exec.Cmd, stop func()) {
 	t.Helper()
 	token, err := readFarmToken(farmTokenPath(r.hub.Location))
@@ -751,7 +786,7 @@ func (r *farmRig) startServer(t *testing.T, binary, testRoot string, flags ...st
 	})
 	argv := slices.Concat(
 		[]string{binary, farmwire.FarmCommand, farmwire.ServeMode, "-test-root", testRoot},
-		sharedFarmFlags(t, r.ownToolchains, r.ownCaches), farmkit.ProbeFlags(t), flags,
+		sharedFarmFlags(t, r.ownToolchains, r.ownCaches), r.diskFarmFlags(t), farmkit.ProbeFlags(t), flags,
 	)
 	if r.serverUmask != "" {
 		// The shell sets the umask and execs the server in its place, so the server keeps the pid StartFarm returns.
@@ -975,7 +1010,7 @@ func (r *farmRig) runOnTheFarmThroughAListenerRestart(t *testing.T) {
 	t.Helper()
 	r.farm = lymbin.InstallFarm(t, r.lym)
 	server := r.startFarm(t)
-	marks := t.TempDir()
+	marks := r.newMarks(t)
 	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
 	ended := r.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done", io.Discard)
 	awaitFile(t, started)
@@ -1081,7 +1116,7 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T) {
 		t.Errorf("farm status refused = %+v; want %s refused with the way forward", refused, r.machine)
 	}
 
-	marks := t.TempDir()
+	marks := r.newMarks(t)
 	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
 	ended := r.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done", io.Discard)
 	awaitFile(t, started)
@@ -1184,7 +1219,7 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	r.declareTiersOfOneBuild(t)
 	r.startFarm(t)
 	r.buildOnceForTwoTiers(t)
-	marks := t.TempDir()
+	marks := r.newMarks(t)
 	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
 	ended := r.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done", io.Discard)
 	awaitFile(t, started)
@@ -1297,7 +1332,7 @@ func TestFarmWorktreeFlowsOnOneLiveFarm(t *testing.T) {
 // It returns the file that test writes once it blocks.
 func (r *farmRig) writeBlockingFixture(t *testing.T) string {
 	t.Helper()
-	marker := filepath.Join(t.TempDir(), "running")
+	marker := filepath.Join(r.newMarks(t), "running")
 	r.write(t, "cut/cut_test.go", fmt.Sprintf(`package cut
 
 import (
@@ -1333,7 +1368,7 @@ func TestPasses(t *testing.T) {}
 
 func TestFails(t *testing.T) { t.Error("got 1; want 2") }
 `)
-	dirs := filepath.Join(t.TempDir(), "dirs")
+	dirs := filepath.Join(rig.newMarks(t), "dirs")
 	rig.write(t, "tagged/doc.go", "package tagged\n")
 	rig.write(t, "tagged/t_test.go", "//go:build tier4\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) {}\n")
 	rig.write(t, "sub/go.mod", "module example.com/sub\n\ngo 1.24\n")
@@ -1504,7 +1539,7 @@ func (r *farmRig) seeTheWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitkit.Git(t, r.prime, "config", "core.excludesFile", globalExclude)
-	marker := filepath.Join(t.TempDir(), "dir")
+	marker := filepath.Join(r.newMarks(t), "dir")
 	r.write(t, "wt/wt_test.go", fmt.Sprintf(`package wt
 
 import (
@@ -1580,7 +1615,7 @@ func TestSeesTheWorktree(t *testing.T) {
 // A run beside it keeps its whole output.
 // It also checks that a pass the farm gave is carried on a clean tree, which it commits.
 func (r *farmRig) cancelAStalledClientAndCarryAPass(t *testing.T) {
-	marks := t.TempDir()
+	marks := r.newMarks(t)
 	pidFile, started, release := filepath.Join(marks, "pid"), filepath.Join(marks, "started"), filepath.Join(marks, "release")
 	stalled := blockedWriter{release: make(chan struct{})}
 	var besideOutput bytes.Buffer
@@ -1649,7 +1684,7 @@ func (r *farmRig) rerunLocallyAfterTheServerIsCut(t *testing.T, marker string) {
 // endARunOfALostListener kills the listener while a run is on the farm.
 // It checks that the run ends with no result and that the farm ends its command and removes its directory.
 func (r *farmRig) endARunOfALostListener(t *testing.T) {
-	marks := t.TempDir()
+	marks := r.newMarks(t)
 	pidFile, treeFile := filepath.Join(marks, "pid"), filepath.Join(marks, "tree")
 
 	ended := r.startLeaseRun(t, "pwd > '"+treeFile+"'; echo up > '"+pidFile+"'; exec tail -f '"+pidFile+"'", io.Discard)

@@ -153,6 +153,27 @@ func startFarm(t *testing.T, slots int, configure ...func(*farmlisten.Options)) 
 	return farmkit.ConnectFarm(t, farmstart.Install(t), slots, farmstart.StartFarm, serverAt, configure...)
 }
 
+// newMarksDir returns a new directory, with no symlink in its path, for files a farm command writes for its test.
+// A runner that is told to leave it writable does so on any file system.
+func newMarksDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// startMarkedFarm starts a farm as startFarm does, and returns it with a directory its runs can write in for the test.
+func startMarkedFarm(t *testing.T, slots int, configure ...func(*farmlisten.Options)) (farm startedFarm, marks string) {
+	t.Helper()
+	marks = newMarksDir(t)
+	serve := func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
+		return farmstart.StartFarm(tb, append(argv, "-test-writable", marks), stderr)
+	}
+	return farmkit.ConnectFarm(t, farmstart.Install(t), slots, serve, serverAt, configure...), marks
+}
+
 // lose kills the farm server and waits until the listener has dropped it and its queue report.
 func lose(t *testing.T, farm startedFarm) {
 	t.Helper()

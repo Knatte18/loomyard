@@ -50,12 +50,13 @@ func releaseMachine(t *testing.T, lym string, serial uint64) lymrelease.Machine 
 }
 
 // startUpdatingFarm starts a listener and the farm server installed at installed, connected to it.
+// The server gets flags beside the kit's own.
 // The listener's farm server binary is callerBinary, of which its machine holds a release with serial.
 // The server's stderr is logged when the test fails.
-func startUpdatingFarm(t *testing.T, installed, callerBinary string, serial uint64) updatingFarm {
+func startUpdatingFarm(t *testing.T, installed, callerBinary string, serial uint64, flags ...string) updatingFarm {
 	t.Helper()
 	opts, stop := farmkit.Listen(t, farmkit.ShortPaths(t), holding(releaseMachine(t, callerBinary, serial)))
-	return serveUpdatingFarm(t, opts, stop, installed)
+	return serveUpdatingFarm(t, opts, stop, installed, flags...)
 }
 
 // serveUpdatingFarm starts the farm server installed at installed with flags beside the kit's own.
@@ -371,11 +372,14 @@ func TestUpdate(t *testing.T) {
 		installed := lymbin.InstallFarm(t, bin)
 		own, _ := buildOf(t, bin, "")
 		dirty, dirtyBuild := buildOf(t, bin, "dirty")
-		first := startUpdatingFarm(t, installed, own, 1)
+		// The flag takes a path with no symlink.
+		marks, err := filepath.EvalSymlinks(t.TempDir())
+		mustDo(t, err)
+		first := startUpdatingFarm(t, installed, own, 1, "-test-writable", marks)
 		// The farm runs own's lym, so it stores the pushed release and connects again.
 		farmkit.WaitState(t, first.listener.Paths, farmHolding(built, 1))
 		active := leaseThrough(t, first.listener.Paths)
-		marker := filepath.Join(t.TempDir(), "active")
+		marker := filepath.Join(marks, "active")
 		request := commandRequest(active.Answer().Tree, heldSleep("active", marker)+` wait`)
 		request.TimeoutSeconds, request.GraceSeconds = 600, 600
 		runOn(active, request, noTree)

@@ -511,8 +511,10 @@ func TestRunSession(t *testing.T) {
 
 	t.Run("ACancelEndsTheRunner", func(t *testing.T) {
 		t.Parallel()
-		marker := filepath.Join(t.TempDir(), "marker")
+		marks := newMarksDir(t)
+		marker := filepath.Join(marks, "marker")
 		session := newLeasedSession(t, bin)
+		session.launch.steps.Writable = []string{marks}
 		request := session.requestOf("touch " + marker + "; sleep 600")
 		// The grace outlasts the deadline below, so only the cancel can end the runner in time.
 		request.TimeoutSeconds, request.GraceSeconds = 60, 60
@@ -574,7 +576,7 @@ func TestRunSession(t *testing.T) {
 
 	t.Run("ARunReachesTheFarmAndItsOutputAndResultComeBack", func(t *testing.T) {
 		t.Parallel()
-		farm := startFarm(t, 1)
+		farm, marks := startMarkedFarm(t, 1)
 		lease := grantedLease(t, farm)
 		if got := lease.Answer(); !strings.HasPrefix(got.Tree, farm.TestRoot+"/") || got.Machine != machine || got.Slots != 1 {
 			t.Errorf("Answer() = %+v; want the farm's grant", got)
@@ -591,7 +593,6 @@ func TestRunSession(t *testing.T) {
 			}
 			return writer.Close()
 		}
-		marks := t.TempDir()
 		started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
 		var output bytes.Buffer
 
@@ -765,9 +766,9 @@ func TestRunSession(t *testing.T) {
 
 	t.Run("AReleaseMidRunCancelsTheRunOnTheFarm", func(t *testing.T) {
 		t.Parallel()
-		farm := startFarm(t, 1)
+		farm, marks := startMarkedFarm(t, 1)
 		lease := grantedLease(t, farm)
-		pidFile := filepath.Join(t.TempDir(), "pid")
+		pidFile := filepath.Join(marks, "pid")
 		outcome := runLease(lease, "echo up > '"+pidFile+"'; exec tail -f '"+pidFile+"'", noTree, io.Discard)
 		awaitFile(t, pidFile)
 
@@ -804,11 +805,10 @@ func TestRunSession(t *testing.T) {
 		var drain atomic.Bool
 		fired := make(chan time.Time)
 		close(fired)
-		farm := startFarm(t, 3, func(opts *farmlisten.Options) {
+		farm, marks := startMarkedFarm(t, 3, func(opts *farmlisten.Options) {
 			opts.Draining = func() (bool, string) { return drain.Load(), cause }
 			opts.DrainAfter = func(time.Duration) <-chan time.Time { return fired }
 		})
-		marks := t.TempDir()
 		started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
 		active := grantedLease(t, farm)
 		activeRun := runLease(active, waitForRelease(started, release), noTree, io.Discard)
@@ -863,7 +863,7 @@ func TestRunSession(t *testing.T) {
 // Both runs share one connection.
 func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 	t.Helper()
-	farm := startFarm(t, 2)
+	farm, marks := startMarkedFarm(t, 2)
 	uploading, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	held := leaseOn(t, farm)
@@ -878,7 +878,7 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 		t.Fatal("the first run's tree never started")
 	}
 	second := leaseOn(t, farm)
-	marker := filepath.Join(t.TempDir(), "held")
+	marker := filepath.Join(marks, "held")
 	request := commandRequest(second.Answer().Tree, heldSleep("held", marker)+` wait`)
 	request.TimeoutSeconds, request.GraceSeconds = 600, 600
 	returned := runOn(second, request, noTree)
@@ -900,10 +900,10 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 // The runner and a process of the run that left the runner's process group are both gone by then.
 func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T) {
 	t.Helper()
-	farm := startFarm(t, 1)
+	farm, marks := startMarkedFarm(t, 1)
 	lost := leaseOn(t, farm)
 	runDir := filepath.Dir(lost.Answer().Tree)
-	marker := filepath.Join(t.TempDir(), "stray")
+	marker := filepath.Join(marks, "stray")
 	request := commandRequest(lost.Answer().Tree, heldSleep("stray", marker)+` wait`)
 	request.TimeoutSeconds, request.GraceSeconds = 600, 600
 	runOn(lost, request, noTree)

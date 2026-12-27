@@ -71,14 +71,18 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	tiercheck.Require(t, 1)
 	farmkit.SkipInsideFarmRun(t, "the farm run's own namespaces and read-only mounts stand between this test's runner and the host whose view it checks")
 	t.Parallel()
-	masked, readOnly := t.TempDir(), t.TempDir()
+	masked, readOnly := t.TempDir(), newMarksDir(t)
 	if err := os.WriteFile(filepath.Join(masked, "host.sock"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(readOnly, "kept")
+	if err := os.Mkdir(kept, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// The server masks its install directory on its own, and a command holds no capability, so it cannot unmount a mask.
 	const noCapability = "0000000000000000"
 	want := map[string]string{
-		"masked": "", "mask": "writable", "read-only": "refused", "tree": "writable",
+		"masked": "", "mask": "writable", "read-only": "refused", "kept": "writable", "tree": "writable",
 		"installdir": "", "capeff": noCapability, "capamb": noCapability,
 	}
 	diskCheck := ""
@@ -88,7 +92,7 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	} else {
 		t.Log("no disk directory is writable here, so only the read-only / is checked")
 	}
-	farmArgs := []string{"-test-mask", masked, "-test-read-only", readOnly}
+	farmArgs := []string{"-test-mask", masked, "-test-read-only", readOnly, "-test-writable", kept}
 	// In the runner's user namespace a root-owned file reads as owned by the overflow uid; its copy is the run user's.
 	copyCheck := ""
 	if dir, file := rootOwnedFile(); dir != "" {
@@ -126,6 +130,7 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 		`echo "capamb=$(awk '/^CapAmb:/ { print $2 }' /proc/self/status)"`,
 		`if touch '` + masked + `/made'; then echo mask=writable; fi`,
 		`if touch '` + readOnly + `/made' 2>/dev/null; then echo read-only=writable; else echo read-only=refused; fi`,
+		`if touch '` + kept + `/made' 2>/dev/null; then echo kept=writable; else echo kept=refused; fi`,
 		diskCheck,
 		copyCheck,
 		// The last entry at / is the one the runner's namespace sees there.
@@ -162,7 +167,7 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	if first, _, _ := strings.Cut(facts["root"], ","); first != "ro" {
 		t.Errorf("options of / = %q; want read-only first\n%s", facts["root"], output.String())
 	}
-	for dir, wantNames := range map[string][]string{masked: {"host.sock"}, readOnly: nil} {
+	for dir, wantNames := range map[string][]string{masked: {"host.sock"}, readOnly: {"kept"}, kept: {"made"}} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)

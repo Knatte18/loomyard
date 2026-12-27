@@ -50,6 +50,7 @@ var memoryFileSystems = map[string]bool{
 // It then remounts / read-only, which changes that one mount, in this namespace's view alone.
 // Every other mount of the namespace's mount table is remounted read-only the same way, keeping its other flags.
 // That holds for a mount of a disk's data and for one steps.ReadOnly or steps.OwnedCopies names.
+// A mount steps.Writable names stays writable.
 // A mount the namespace no longer reaches is left alone:
 // one at or below /proc or a masked path, and one a later mount covers at its mount point or a parent directory.
 func PrepareRunNamespace(steps MountSteps) error {
@@ -216,6 +217,7 @@ func coverWithOwnedCopy(dir string) error {
 
 // readOnlyRemounts returns the entries other than / that the mount steps remount read-only, in their order.
 // It leaves out an entry already read-only, one the namespace no longer reaches and one bound in steps.View.
+// It leaves out one steps.Writable names too.
 // It also leaves out one of a memory file system that neither steps.ReadOnly nor steps.OwnedCopies names.
 func readOnlyRemounts(entries []Mount, steps MountSteps) []Mount {
 	var remounts []Mount
@@ -229,7 +231,7 @@ func readOnlyRemounts(entries []Mount, steps MountSteps) []Mount {
 			return entry.Target == filepath.Join(steps.View.Root, bind.Name)
 		})
 		switch {
-		case bound:
+		case bound, slices.Contains(steps.Writable, entry.Target):
 		case entry.Target == "/", slices.Contains(entry.Options, "ro"):
 		case memoryFileSystems[entry.Type] && !named:
 		case atOrBelow(entry.Target, procDir), masked, covered:
@@ -299,8 +301,10 @@ func bringLoopbackUp() error {
 // its own exit then ends every process left in the namespace.
 func RunInit(opts InitOptions) (int, error) {
 	if opts.StandIns {
-		for _, path := range opts.Steps.ReadOnly {
-			if err := syscall.Mount(path, path, "", syscall.MS_BIND, ""); err != nil {
+		// The writable paths go last, since a later bind of a directory above one would cover it.
+		for _, path := range slices.Concat(opts.Steps.ReadOnly, opts.Steps.Writable) {
+			// The kernel refuses a bind that would uncover what a mount below the path hides, so those mounts come along.
+			if err := syscall.Mount(path, path, "", syscall.MS_BIND|syscall.MS_REC, ""); err != nil {
 				return 0, fmt.Errorf("farmserve: bind %s onto itself: %w", path, err)
 			}
 		}

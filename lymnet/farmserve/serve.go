@@ -73,6 +73,7 @@ type Options struct {
 	RunnerBinary string
 	// StandIns selects the mode tests run the server in.
 	// Each runner binds each path of Steps.ReadOnly onto itself first, standing in for a disk mount.
+	// It binds each path of Steps.Writable the same way.
 	// It keeps a hard core file size limit below 1 instead of refusing it.
 	StandIns bool
 	// Steps are the mount steps of every runner.

@@ -48,6 +48,11 @@ func TestReadOnlyRemounts(t *testing.T) {
 			MountSteps{View: RunView{Root: "/srv/lf", Binds: []ViewBind{{Name: "gocache"}}}}, nil,
 		},
 		{
+			"ADiskDirectoryTheStepsKeepWritableIsLeftAloneBelowOneRemounted",
+			rootLine + "/dev/nvme0n1p2 /srv/lf/run ext4 rw,relatime 0 0\n/dev/nvme0n1p2 /srv/lf/run/tmp/marks ext4 rw,relatime 0 0\n",
+			MountSteps{ReadOnly: []string{"/srv/lf/run"}, Writable: []string{"/srv/lf/run/tmp/marks"}}, []string{"/srv/lf/run"},
+		},
+		{
 			"AMountPointWithAnEscapedSpace",
 			rootLine + "/dev/sdb1 /mnt/my\\040disk ext4 rw,relatime 0 0\n", MountSteps{}, []string{"/mnt/my disk"},
 		},

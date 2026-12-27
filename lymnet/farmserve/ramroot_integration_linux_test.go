@@ -217,7 +217,8 @@ func awaitPath(t *testing.T, path string) {
 func TestServerTrimsItsCachesBeforeAGrantOverTheirBound(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
-	farm := connectWithFlags(t, 2, "-test-bound", "1")
+	marks := newMarksDir(t)
+	farm := connectWithFlags(t, 2, "-test-bound", "1", "-test-writable", marks)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	first, err := farmlisten.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
@@ -225,7 +226,6 @@ func TestServerTrimsItsCachesBeforeAGrantOverTheirBound(t *testing.T) {
 		t.Fatalf("RequestFarmLease() error = %v", err)
 	}
 	t.Cleanup(func() { _ = first.Release() })
-	marks := t.TempDir()
 	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
 	// The run puts 2 MB in the build cache, over the bound of 1 MB, and holds its slot until the test releases it.
 	line := `mkdir -p "$GOCACHE" && head -c 2097152 /dev/zero > "$GOCACHE/blob" && echo up > '` + started +
@@ -307,16 +307,16 @@ func TestAHubsFilesLieInTheRootOfItsStorageAlone(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 	server := farmstart.Install(t)
+	marks := newMarksDir(t)
 	farm := farmkit.ConnectFarm(t, server, 1,
 		func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
-			return farmstart.StartFarm(tb, argv, stderr)
+			return farmstart.StartFarm(tb, append(argv, "-test-writable", marks), stderr)
 		}, serverAt)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	disk := filepath.Join(filepath.Dir(server), netdirs.FarmDiskRootDirName, netdirs.FarmPeersDirName)
 	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
 	ram := filepath.Join("/proc", strconv.Itoa(farm.Server.Process.Pid), "root", farm.TestRoot, "ram", netdirs.FarmPeersDirName)
-	marks := t.TempDir()
 
 	// runOn runs a build under storage that leaves a file named after it in the tree, the build cache and the temp directory.
 	// It calls during while the run is under way.

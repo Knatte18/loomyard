@@ -50,6 +50,7 @@ const TestToolchainsFlag = "-test-toolchains"
 
 // TestCachesFlag is the serve mode's test flag.
 // It names a directory that holds a test server's language caches in place of its RAM root.
+// The directory's path holds no symlink.
 // Test servers that name one directory share their caches.
 // It takes effect only beside the test root flag.
 const TestCachesFlag = "-test-caches"

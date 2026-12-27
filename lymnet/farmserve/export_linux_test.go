@@ -9,3 +9,6 @@ func RunnerAttributes() *syscall.SysProcAttr { return runnerAttributes(true, run
 
 // StandInsRunnerFlag is the runner argument with which the test-only mode starts a runner.
 const StandInsRunnerFlag = "-" + runnerFlagStandIns
+
+// WritableRunnerFlag is the runner argument that names a directory the runner leaves writable.
+const WritableRunnerFlag = "-" + runnerFlagWritable

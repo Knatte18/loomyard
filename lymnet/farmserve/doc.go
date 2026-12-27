@@ -585,6 +585,8 @@
 // Only a server that holds the capabilities can make them there, as a test's server does.
 // A start that fails there too reports both starts' errors.
 // In the test-only mode each read-only path the test names is first bound onto itself, standing in for a disk mount.
+// A directory the test names writable is bound so too and stays writable, also below such a path or on a disk.
+// A test's commands leave files there for the test; no runner outside that mode has such a directory.
 // The commands' process reads one run request from its input.
 // It hands the request's commands and the run's tree to the Jobs of its options as one job.
 // The job interface also removes a prebuilt binary and tells its hold file, for the trim.

@@ -19,6 +19,7 @@ import (
 const (
 	runnerFlagMask       = "mask"
 	runnerFlagReadOnly   = "read-only"
+	runnerFlagWritable   = "writable"
 	runnerFlagOwnedCopy  = "owned-copy"
 	runnerFlagView       = "view"
 	runnerFlagBind       = "bind"
@@ -33,6 +34,10 @@ type MountSteps struct {
 	Masks []string
 	// ReadOnly are mount points remounted read-only whatever their file system type.
 	ReadOnly []string
+	// Writable, for tests, are mount points left writable whatever their file system type.
+	// Each path holds no symlink.
+	// Empty in every runner outside tests, which so writes no disk but its view's directories.
+	Writable []string
 	// OwnedCopies are directories each covered by a read-only tmpfs of copies of their regular files.
 	// The runner's user owns the copies.
 	// In the runner's own user namespace a file of an unmapped uid, root's among them, reads as owned by the overflow uid.
@@ -79,8 +84,9 @@ type InitOptions struct {
 	RunDir string
 	// Steps are the mount steps taken before anything runs.
 	Steps MountSteps
-	// StandIns bind-mounts each path of Steps.ReadOnly onto itself before the steps,
+	// StandIns bind-mounts each path of Steps.ReadOnly, with the mounts below it, onto itself before the steps,
 	// so a test directory stands in for a disk mount.
+	// It then does the same with each path of Steps.Writable, which may lie below one of those.
 	// It marks the test-only mode, in which a core file size hard limit below 1 is kept instead of refused.
 	StandIns bool
 	// Probe ends the init once its seccomp filter is installed, with no run and an empty RunDir:
@@ -105,6 +111,10 @@ func ParseRunnerArgs(args []string) (InitOptions, error) {
 	})
 	flags.Func(runnerFlagReadOnly, "", func(path string) error {
 		opts.Steps.ReadOnly = append(opts.Steps.ReadOnly, path)
+		return nil
+	})
+	flags.Func(runnerFlagWritable, "", func(path string) error {
+		opts.Steps.Writable = append(opts.Steps.Writable, path)
 		return nil
 	})
 	flags.Func(runnerFlagOwnedCopy, "", func(path string) error {
@@ -145,7 +155,8 @@ type launch struct {
 	// toolchains holds the toolchain directories of the runs;
 	// empty leaves the runner the farm's toolchain parent.
 	toolchains string
-	// standIns starts the runner in the test-only mode: each path of steps.ReadOnly is bind-mounted onto itself first.
+	// standIns starts the runner in the test-only mode:
+	// each path of steps.ReadOnly, then each of steps.Writable, is bind-mounted onto itself first.
 	standIns bool
 	steps    MountSteps
 	// log takes the runner's standard error;
@@ -206,6 +217,9 @@ func (l launch) modeArgs() []string {
 	}
 	for _, path := range l.steps.ReadOnly {
 		args = append(args, "-"+runnerFlagReadOnly, path)
+	}
+	for _, path := range l.steps.Writable {
+		args = append(args, "-"+runnerFlagWritable, path)
 	}
 	for _, path := range l.steps.OwnedCopies {
 		args = append(args, "-"+runnerFlagOwnedCopy, path)
