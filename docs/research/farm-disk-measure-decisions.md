@@ -7,7 +7,9 @@ by: farm-disk-measure-decisions, darn writer on claude-opus-5-6
 status: open
 outcome: >-
   open; the three tests with fixed limits and the watchdog that missed a busy binary on a full CPU are repaired (step 2),
-  but four whole gates at once were not measured again; steps 1, 3 and 4 are not acted on.
+  but four whole gates at once were not measured again;
+  the race in `TestPIDsWithEnv_FindsTheProcessCarryingTheEntry` had the likely cause named here, now proven,
+  and is fixed in `PIDsWithEnv` itself (step 3, `pids-with-env-test-exec-race`); steps 1 and 4 are not acted on.
 ```
 
 **Moving a run's temporary files to RAM removed the wait for the disk. Three whole gates at once now work, and four do not.**
