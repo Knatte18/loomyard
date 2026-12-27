@@ -32,7 +32,10 @@ A ruling never widens the scope.
 The change description at `_lym/landing/summary.md`, when present, is the writer's own account of the diff: read it as evidence about the code, a claim to check against the diff, never as the measuring stick.
 
 `Code-Review` is the LLM producer, not the mechanical one — over-flagging is a judgment failure mode a mechanical producer, which has only checks and never judgment, cannot exhibit.
-This perch sits downstream of mechanical gates, among them the verify gate that ran on this tree, so a finding re-derived from one of their subjects is duplicated work rather than coverage.
+This perch sits downstream of mechanical gates, so a finding re-derived from one of their subjects is duplicated work rather than coverage.
+The one exception is a failing test:
+the verify gate before this perch may run the changed packages alone, so a test that fails in a package depending on them can reach this review unreported.
+`## Running the tests` below says how the review finds one.
 
 ## Determining the review range
 
@@ -50,12 +53,26 @@ The step is read-only.
 If the range above reads `git diff none..HEAD`, its base could not be read: raise a BLOCKING finding stating that the review range could not be determined, and review nothing.
 Silently reviewing a guessed range is a worse failure than an honest block.
 
+## Running the tests
+
+The agent that writes the review file runs `lym gate test` once each round, before it writes the file;
+a fork, a subagent and an assistant reviewer run none.
+Give the call no package, no `--gate` and no `--tier`:
+it then computes its scope from the diff, with the packages that depend on the changed ones,
+while a list you pick hides each failure outside it.
+When it answers `done: false`, run the same command again in a turn that does nothing else.
+
+- Raise each failing test, and each build failure, as a BLOCKING finding, one finding per cause, naming every test that cause fails.
+  Its `location` is the site the fix changes, and an incremental round locates it on the changed line that causes it.
+- A call that ran no test because the hub declares no such tier, or that failed for a reason outside the tree, such as a farm fault, is no finding:
+  say in the review's prose that the tests were not run, and why.
+
 ## Do not flag
 
 Do not flag any of the following as a finding:
 
-- **Anything a mechanical gate already decides.**
-  A failing build or test is the verify gate's to report.
+- **Anything a mechanical gate already decides, bar a failing build or test.**
+  A failure the call under `## Running the tests` shows is always a finding.
   With a plan, the plan's *format* is enforced deterministically by `Plan-Write`'s and `Plan-Burler-Fix`'s own gates and is not this perch's subject.
 - **Findings raised against the answer key itself.**
   The answer key is the measuring stick and never the subject.

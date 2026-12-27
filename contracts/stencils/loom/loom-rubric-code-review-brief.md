@@ -41,7 +41,7 @@ A finding a ruling in the record's `## Rulings` section settles is not raised ag
 
 ## Do not flag
 
-- Anything a mechanical gate already decides.
+- Anything a mechanical gate already decides, bar a failing build or test.
 - Findings raised against the answer key itself.
 - A missing `ImpactSummary` on any card, or an incomplete `After` list.
 - A fix that needs a whole run of the tmux tier.
