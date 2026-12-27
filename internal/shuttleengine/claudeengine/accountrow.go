@@ -352,7 +352,7 @@ func (c *Claude) checkLogin(account numberedAccount, letter string) error {
 // The prime or a beam moves off it through its beam.yaml.
 // Either may register the number, or map the letter to another number, instead.
 func (c *Claude) unregisteredRefusal(accounts []numberedAccount, choice accountChoice) error {
-	move := fmt.Sprintf("pin the worktree to another letter with `lym claude account set <letter>` run in the worktree, "+
+	move := fmt.Sprintf("pin the worktree to another letter with `lym claude account set <letter>` run in the worktree's anchored directory, "+
 		"or change the account the hub gives the task: its entry's account with `lym board upsert`, or %s in the beam.yaml of the prime or the beam above it; "+
 		"`lym claude account set %s` only leaves a pinned letter",
 		taskAccountSettingKeyName, beamsetting.AccountAuto)
