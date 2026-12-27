@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -327,7 +328,7 @@ func endSessionByNameVia(probe serverProbe, shellPath, socketKey, sessionName, s
 		if err := cmd.run("kill-server"); err != nil {
 			logger.Debug("reed: best-effort kill-server failed", "socket", socketKey, "err", err)
 		}
-		if err := removeSocketFileOnceGone(socketDirFromEnv(), socketKey, socketGoneWait); err != nil {
+		if err := removeSocketFileOnceGone(filepath.Dir(resolvedSocketPath(socketKey)), socketKey, socketGoneWait); err != nil {
 			logger.Debug("reed: could not remove the torn-down server's socket file", "socket", socketKey, "err", err)
 		}
 	}

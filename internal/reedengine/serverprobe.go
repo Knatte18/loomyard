@@ -279,7 +279,7 @@ func (e *Engine) ensureServerGoneLocked(server reapTarget) error {
 			return err
 		}
 	}
-	if err := removeStaleSocket(socketDirFromEnv(), e.Socket()); err != nil {
+	if err := removeStaleSocket(filepath.Dir(resolvedSocketPath(e.Socket())), e.Socket()); err != nil {
 		logger.Debug("reed: could not remove the torn-down server's socket file", "socket", e.Socket(), "err", err)
 	}
 	return nil

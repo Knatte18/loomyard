@@ -197,7 +197,8 @@ too (down waits until the server process has actually exited). When down
 ends the hub's server it also asks the watchdog daemon to stop and waits up
 to ten seconds for the daemon to leave, warning and still succeeding on
 timeout. down is idempotent: calling it again with no session up still
-succeeds.
+succeeds. It fails, and keeps the strand state, only when the hub's server
+does not answer while it may still be running: the error names the way forward.
 
 In a task pair, down first ends the pair's registered processes, its loom
 driver, step loop and batten among them, and lists each {pid, role} in
