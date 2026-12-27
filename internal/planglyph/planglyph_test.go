@@ -422,6 +422,10 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 	const useLostSecondNamespace = "**Edit:**\n- `cs/Half.cs`\n\n**Uses:**\n- `Acme.Depot#Lost`\n\n**Intent:** use it\n"
 	const useLostNamespace = "**Edit:**\n- `cs/Half.cs`\n\n**Uses:**\n- `Acme.Solo#Lost`\n\n**Intent:** use it\n"
 	const createInLostNamespace = "**Create:**\n- `plan:Acme.Solo#Lost`\n\n**Intent:** add the class\n"
+	const useMissingModuleMember = "**Edit:**\n- `pkg/cart.py`\n\n**Uses:**\n- `pkg.cart#plane`\n\n**Intent:** use it\n"
+	const useMissingClassMember = "**Edit:**\n- `cs/Half.cs`\n\n**Uses:**\n- `pkg.cart#Basket.totl`\n\n**Intent:** use it\n"
+	const editModule = "**Edit:**\n- `pkg/cart.py`\n\n**Intent:** unrelated\n"
+	const useTypeWithoutArity = "**Edit:**\n- `cs/Draw.cs`\n\n**Uses:**\n- `Acme.Draw#Renderer`\n- `Acme.Draw#Renderer.Title`\n\n**Intent:** use it\n"
 	const testFileWay = " (a _test.go file the card changes goes under Custom on a card of its own, since edit-test-file refuses it under Edit;" +
 		" Uses still takes it when the card only reads it)"
 	files := map[string]string{
@@ -435,6 +439,9 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 		"ext_test/b.go":      "package ext_test\n\nfunc Present() {}\n",
 		"shop.py":            "def before():\n    pass\n\ndef broken(:\n",
 		"scripts/run-all.py": "def run():\n    pass\n",
+		"pkg/__init__.py":    "",
+		"pkg/cart.py":        "def plain():\n    pass\n\nclass Basket:\n    def total(self):\n        pass\n",
+		"cs/Draw.cs":         "namespace Acme.Draw;\n\npublic class Canvas { }\n\npublic class Renderer<T>\n{\n    public string Title { get; set; }\n}\n",
 		// Its readable symbols are all of another namespace, while a namespace line of its text spells Depot.
 		"cs/Two.cs": "namespace Acme.Pay;\n\n// namespace Acme.Depot\npublic class Two\n{\n    public void Broken( { }\n}\n",
 		// It only uses Depot.
@@ -478,14 +485,14 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 			language: "csharp",
 			cards:    []string{useLostClass},
 			want: []string{`target "Acme.Shop#Lost"'s unit exists but the member was not found, and quarry could not read cs/Half.cs, cs/Latin.cs whole, so the member may be declared there` +
-				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it`},
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it; members beside it: Half`},
 		},
 		{
 			name:     "NamespaceNamesAFileWhoseTextSpellsIt",
 			language: "csharp",
 			cards:    []string{useLostSecondNamespace},
 			want: []string{`target "Acme.Depot#Lost"'s unit exists but the member was not found, and quarry could not read cs/Latin.cs, cs/Two.cs whole, so the member may be declared there` +
-				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it`},
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it; members beside it: Store`},
 		},
 		{
 			name:     "NamespaceDeclaredOnlyInAnUnreadFileNamesTheFile",
@@ -506,7 +513,32 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 			language: "python",
 			cards:    []string{useLostModuleMember},
 			want: []string{`target "shop#Lost"'s unit exists but the member was not found, and quarry could not read shop.py whole, so the member may be declared there` +
-				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it`},
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it; members beside it: before, broken`},
+		},
+		{
+			name:     "MissingMemberOfModuleListsItsOwnerlessMembers",
+			language: "python",
+			cards:    []string{useMissingModuleMember},
+			want: []string{`target "pkg.cart#plane"'s unit exists but the member is missing — check for a misspelled member; ` +
+				`no card of the plan creates it; members beside it: Basket, plain`},
+		},
+		{
+			name:     "MissingMemberReadAsAnotherLanguageFirstListsTheClassMembers",
+			language: "csharp",
+			cards:    []string{useMissingClassMember, editModule},
+			want: []string{`target "pkg.cart#Basket.totl"'s unit exists but the member was not found, and quarry could not read cs/Latin.cs whole, so the member may be declared there` +
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it; members beside it: Basket.total`},
+		},
+		{
+			name:     "TypeWithoutItsArityListsTheNamespaceAndTheMembersOfTheGenericType",
+			language: "csharp",
+			cards:    []string{useTypeWithoutArity},
+			want: []string{
+				`target "Acme.Draw#Renderer"'s unit exists but the member was not found, and quarry could not read cs/Latin.cs whole, so the member may be declared there` +
+					` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it; members beside it: Canvas, Renderer<>`,
+				`target "Acme.Draw#Renderer.Title"'s unit exists but the member was not found, and quarry could not read cs/Latin.cs whole, so the member may be declared there` +
+					` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it; members beside it: Renderer<>.Title`,
+			},
 		},
 		{
 			name:  "HalfReadTestFileNamesTheGroupThatTakesIt",

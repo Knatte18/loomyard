@@ -38,6 +38,7 @@
 //     glyph-rejected also covers an answer no policy understands.
 //     A target spelling the member an earlier card's Create handle names resolves for every card from that one on.
 //     A glyph-not-found member of a unit that exists lists the members declared beside it.
+//     For a member of a C# type, those are the members of the types of that name at every arity.
 //     A glyph-not-found member names the files that may declare it but that quarry could not read whole,
 //     also when its unit was not found.
 //     A namespace or module is no path.

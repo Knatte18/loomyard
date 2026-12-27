@@ -491,7 +491,7 @@ and leaves the rest of the report as it was.
 ## quarry — code search
 
 - [quarry-glyph-evaluation](quarry/quarry-glyph-evaluation.md) — whether quarry's glyphs are right in Go, C#, Python, TypeScript and Rust, what the plan checks catch, how agents use quarry, what it costs, and the faults found.
-  Outcome: open; fault 3 is acted on: the plan check names the files quarry could not read whole when a member is not found, and tells of a `Create` it cannot verify; fault 6 is acted on: `lym quarry` takes an absolute path inside the worktree; the other faults stand.
+  Outcome: open; fault 3 is acted on: the plan check names the files quarry could not read whole when a member is not found, and tells of a `Create` it cannot verify; fault 6 is acted on: `lym quarry` takes an absolute path inside the worktree; fault 8 is acted on: the plan check lists the neighbours of a misspelled Python or C# name; the other faults stand.
 - [tsa-quarry-2026-10-24](quarry/tsa-quarry-2026-10-24/report.md) — ideas from tree-sitter-analyzer for quarry.
   Outcome: declined; the plan check already finds missed callers, and a monthly job reads the docs against changed code; the list of changed symbols in review prompts, tested by `changed-symbols-review-check`, is declined too, so nothing of the report is left open.
 

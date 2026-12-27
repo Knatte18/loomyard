@@ -33,13 +33,19 @@ type incompleteFinder struct {
 	worktreeRoot string
 	plan         *planparser.Plan
 	units        map[unitKey][]string
-	// tree lists the whole worktree, nil until a unit that is no path needs it.
-	tree *quarry.GlyphsAnswer
+	// tree lists the whole worktree, for a unit that is no path.
+	tree *treeListing
 }
 
 // newIncompleteFinder returns a finder for the refs of plan over repo, which is rooted at worktreeRoot.
 func newIncompleteFinder(repo *quarry.Repo, worktreeRoot string, plan *planparser.Plan) *incompleteFinder {
-	return &incompleteFinder{repo: repo, worktreeRoot: worktreeRoot, plan: plan, units: make(map[unitKey][]string)}
+	return &incompleteFinder{
+		repo:         repo,
+		worktreeRoot: worktreeRoot,
+		plan:         plan,
+		units:        make(map[unitKey][]string),
+		tree:         &treeListing{repo: repo},
+	}
 }
 
 // filesFor returns the incomplete files that may declare the member target names, worktree-relative and sorted.
@@ -121,19 +127,16 @@ func (f *incompleteFinder) pathFiles(lang glyph.Language, unitPath string) ([]st
 // A file whose namespace declarations name the last dotted segment of a namespace other than global is one as well.
 // For a Python module, a file that yields no symbol is one only when its path spells the module.
 func (f *incompleteFinder) namedUnitFiles(g glyph.Glyph) ([]string, error) {
-	if f.tree == nil {
-		answer, err := f.repo.Glyphs(".")
-		if err != nil {
-			return nil, fmt.Errorf("%w: list the worktree's declarations: %v", ErrQuarryUnavailable, err)
-		}
-		f.tree = &answer
+	tree, err := f.tree.glyphs()
+	if err != nil {
+		return nil, err
 	}
 	inUnit := make(map[string]bool)
-	for _, s := range f.tree.Symbols {
+	for _, s := range tree.Symbols {
 		inUnit[s.File] = inUnit[s.File] || s.Glyph.Unit == g.Unit
 	}
 	var files []string
-	for _, file := range f.tree.Incomplete {
+	for _, file := range tree.Incomplete {
 		holds, hasSymbols := inUnit[file]
 		if !holds {
 			var err error

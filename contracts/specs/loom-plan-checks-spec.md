@@ -122,6 +122,7 @@ and leaves the refs of the other languages alone.
   A target spelling the member a `Create` handle names passes on the creating card and every card after it;
   on an earlier card its finding names the creating card.
   A missing member of a unit that exists says no card creates it and lists the members declared beside it.
+  For a member of a C# type, those are the members of the types of that name at every arity.
   When quarry could not read a file that may declare a missing member whole, the finding names the file,
   also when the unit was not found:
   the member may exist, and the way forward is then to name the file in its place.

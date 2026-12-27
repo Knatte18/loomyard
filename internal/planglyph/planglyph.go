@@ -415,16 +415,23 @@ func missingMembers(repo *quarry.Repo, plan *planparser.Plan, results []quarry.R
 		if _, isCreated := createdBy(created, r); isCreated {
 			continue
 		}
-		g, err := planparser.ParseRef(plan, r.Target)
+		readings, err := planparser.RefReadings(plan, r.Target)
 		if err != nil {
 			return nil, fmt.Errorf("planglyph: parse missing target %q: %w", r.Target, err)
 		}
 		var names []string
 		// A unit that was not found has nothing to list, and listing its path fails.
 		if r.Unit == quarry.StatusFound {
-			if names, err = siblingMembers(repo, g); err != nil {
-				return nil, err
+			// The unit is found when any reading's alphabet has it, so each reading is listed.
+			for _, g := range readings {
+				siblings, err := siblingMembers(repo, finder.tree, g)
+				if err != nil {
+					return nil, err
+				}
+				names = append(names, siblings...)
 			}
+			slices.Sort(names)
+			names = slices.Compact(names)
 		}
 		files, err := finder.filesFor(r.Target)
 		if err != nil {

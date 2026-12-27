@@ -8,7 +8,8 @@ status: open
 outcome: >-
   open; fault 3 is acted on: the plan check names the files quarry could not read whole
   when a member is not found, and tells of a `Create` it cannot verify;
-  fault 6 is acted on: `lym quarry` takes an absolute path inside the worktree; the other faults stand.
+  fault 6 is acted on: `lym quarry` takes an absolute path inside the worktree;
+  fault 8 is acted on: the plan check lists the neighbours of a misspelled Python or C# name; the other faults stand.
 ```
 
 The study reads quarry v0.8.1, the version this repository pins.

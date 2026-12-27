@@ -1,6 +1,6 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
 // naming owners, renaming, re-signing, rejected Create handle bodies and interface methods.
-// It holds unit containment and unread declarations too.
+// It holds unit containment, unread declarations and owner matching too.
 
 package planglyph
 
@@ -49,6 +49,8 @@ type alphabetCode struct {
 	// hasSymbols tells that file lists symbols of other units, and source returns file's text.
 	// It serves a unit that is no path.
 	mayDeclareUnread func(unit, file string, hasSymbols bool, source func() ([]byte, error)) (bool, error)
+	// sameOwner reports whether wanted, the owner chain of a member that was not found, may stand for the chain declared.
+	sameOwner func(wanted, declared []string) bool
 }
 
 // alphabetCodes maps each glyph alphabet the language table names to its code.
@@ -65,6 +67,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		namesRejectedBodies: true,
 		selfGlyphHolds:      noUnitHold,
 		mayDeclareUnread:    noUnreadDeclaration,
+		sameOwner:           slices.Equal[[]string],
 	},
 	glyph.CSharp: {
 		displayName:       "C#",
@@ -77,6 +80,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		rejectedBodyWay:   "spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types",
 		selfGlyphHolds:    noUnitHold,
 		mayDeclareUnread:  csharpMayDeclareUnread,
+		sameOwner:         csharpSameOwner,
 	},
 	glyph.Python: {
 		displayName:       "Python",
@@ -89,6 +93,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		rejectedBodyWay:   "spell the handle plan:<module>#<owner.member> in the Python alphabet, with no parameter list",
 		selfGlyphHolds:    pythonModuleHolds,
 		mayDeclareUnread:  pythonMayDeclareUnread,
+		sameOwner:         slices.Equal[[]string],
 	},
 	glyph.TypeScript: {
 		displayName:       "TypeScript",
@@ -101,6 +106,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the TypeScript alphabet, with no parameter list",
 		selfGlyphHolds:    noUnitHold,
 		mayDeclareUnread:  noUnreadDeclaration,
+		sameOwner:         slices.Equal[[]string],
 	},
 	glyph.Rust: {
 		displayName:       "Rust",
@@ -113,6 +119,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the Rust alphabet, with no parameter list",
 		selfGlyphHolds:    noUnitHold,
 		mayDeclareUnread:  noUnreadDeclaration,
+		sameOwner:         slices.Equal[[]string],
 	},
 }
 
@@ -237,6 +244,15 @@ func pythonMayDeclareUnread(unit, file string, hasSymbols bool, _ func() ([]byte
 	stem := strings.TrimSuffix(strings.TrimSuffix(file, path.Ext(file)), "/__init__")
 	module := strings.ReplaceAll(stem, "/", ".")
 	return module == unit || strings.HasSuffix(module, "."+unit), nil
+}
+
+// csharpSameOwner reports whether two C# owner chains name the same types, at any arity and with any type arguments.
+func csharpSameOwner(wanted, declared []string) bool {
+	return slices.EqualFunc(wanted, declared, func(a, b string) bool {
+		bareA, _, _ := strings.Cut(a, "<")
+		bareB, _, _ := strings.Cut(b, "<")
+		return bareA == bareB
+	})
 }
 
 // noNameFailureWay adds nothing to a handle-name-failed finding: quarry's own error names the way.

@@ -134,14 +134,42 @@ func unitListingPaths(lang glyph.Language, unitPath string) []string {
 	return []string{unitPath}
 }
 
+// treeListing lists every declaration of one repository's worktree.
+// It keeps the answer of its first query, so it serves one pass over an unchanged tree.
+type treeListing struct {
+	repo *quarry.Repo
+	// answer is nil until the first query.
+	answer *quarry.GlyphsAnswer
+}
+
+// glyphs returns the listing.
+func (l *treeListing) glyphs() (quarry.GlyphsAnswer, error) {
+	if l.answer == nil {
+		answer, err := l.repo.Glyphs(".")
+		if err != nil {
+			return quarry.GlyphsAnswer{}, fmt.Errorf("%w: list the worktree's declarations: %v", ErrQuarryUnavailable, err)
+		}
+		l.answer = &answer
+	}
+	return *l.answer, nil
+}
+
 // siblingMembers returns the members declared beside g's member, each spelled as a glyph's member half, sorted.
-// They are the members of g's owner type, or the unit's members with no owner when g has none.
-// An owner that is no type lists none, and so does a unit whose alphabet does not spell it as a path.
+// They are the members of g's owner, or the unit's members with no owner when g has none.
+// A C# owner stands for the types of its name at every arity.
+// In a unit that is a path, an owner that is no type lists none.
 // A Go external test unit's members may also sit in its package's directory, so that directory is listed too.
-// A failed query is wrapped in ErrQuarryUnavailable.
-func siblingMembers(repo *quarry.Repo, g glyph.Glyph) ([]string, error) {
+// tree lists the worktree of repo.
+func siblingMembers(repo *quarry.Repo, tree *treeListing, g glyph.Glyph) ([]string, error) {
 	var symbols []quarry.Symbol
-	if n := len(g.Owner); n > 0 {
+	path, isPath := glyph.Glyph{Lang: g.Lang, Unit: g.Unit}.UnitPath()
+	if !isPath {
+		answer, err := tree.glyphs()
+		if err != nil {
+			return nil, err
+		}
+		symbols = answer.Symbols
+	} else if n := len(g.Owner); n > 0 {
 		owner := glyph.Glyph{Lang: g.Lang, Unit: g.Unit, Owner: g.Owner[:n-1], Name: g.Owner[n-1]}
 		answer, err := repo.Expand(owner.String())
 		var notType *quarry.NotATypeError
@@ -153,10 +181,6 @@ func siblingMembers(repo *quarry.Repo, g glyph.Glyph) ([]string, error) {
 		}
 		symbols = answer.Members
 	} else {
-		path, ok := glyph.Glyph{Lang: g.Lang, Unit: g.Unit}.UnitPath()
-		if !ok {
-			return nil, nil
-		}
 		for _, listed := range unitListingPaths(g.Lang, path) {
 			answer, err := repo.Glyphs(listed)
 			if errors.Is(err, quarry.ErrTargetNotFound) {
@@ -168,9 +192,10 @@ func siblingMembers(repo *quarry.Repo, g glyph.Glyph) ([]string, error) {
 			symbols = append(symbols, answer.Symbols...)
 		}
 	}
+	sameOwner := codeOf(g.Lang).sameOwner
 	var names []string
 	for _, s := range symbols {
-		if s.Glyph.Unit != g.Unit || !slices.Equal(s.Glyph.Owner, g.Owner) || s.Glyph.Name == "" {
+		if s.Glyph.Lang != g.Lang || s.Glyph.Unit != g.Unit || !sameOwner(g.Owner, s.Glyph.Owner) || s.Glyph.Name == "" {
 			continue
 		}
 		_, member, _ := strings.Cut(s.ID, "#")
