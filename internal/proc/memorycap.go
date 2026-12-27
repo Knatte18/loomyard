@@ -18,12 +18,16 @@ var ErrMemoryCap = errors.New("the memory cap could not be set")
 // Such a host, as a headless or sandboxed one, never caps a process, so the error is its normal state and no fault.
 var ErrNoUserBus = errors.New("no user bus is reachable")
 
+// ErrScopeLeftovers is wrapped by the error of a run in a scope whose leftover processes could not be killed.
+// It comes joined to the command's own error, so it says nothing of how the command ended.
+var ErrScopeLeftovers = errors.New("the processes left in the scope could not be killed")
+
 // RunMemoryCapped runs cmd as cmd.Run does, with a cap of limit bytes on the memory cmd and the processes it starts hold.
 // It exists so a runaway command is ended alone, before it takes the memory of everything beside it.
 // On Linux, cmd runs in a transient scope of the systemd user manager, with no swap.
 // The kernel kills a command that passes the limit, and killed reports that kill.
-// After a SIGKILL of cmd or a kill at the cap, every process left in the scope is killed too,
-// and the kill raises no desktop low-memory notice.
+// However cmd ends, every process left in the scope is then killed, and so it is when the calling process dies.
+// A kill at the cap raises no desktop low-memory notice.
 // cmd keeps its pid and process group there, so a cancel that kills the group still reaches it.
 // On a Linux host whose user manager cannot cap a scope's memory, the data segment of each process is limited instead.
 // On Windows, cmd runs in a job object, and a cancel ends the whole job.
@@ -31,6 +35,7 @@ var ErrNoUserBus = errors.New("no user bus is reachable")
 // Under those two an allocation past the limit fails in the process that asks for it, and killed stays false.
 // In a scope cmd.ExtraFiles is replaced, so cmd sets none.
 // The error is cmd.Run's, or wraps ErrMemoryCap for a cap that could not be set, a scope that never ran cmd included.
+// When a process left in the scope could not be killed, it also wraps ErrScopeLeftovers.
 func RunMemoryCapped(cmd *exec.Cmd, limit int64) (killed bool, err error) {
 	killed, _, err = RunMemoryCappedVia(cmd, limit, startDirect)
 	return killed, err
@@ -60,11 +65,13 @@ func RunMemoryCappedVia(cmd *exec.Cmd, limit int64, start StartFunc) (killed, tr
 // It also does so when cmd's environment names neither `DBUS_SESSION_BUS_ADDRESS` nor `XDG_RUNTIME_DIR`,
 // which leaves the user manager out of reach.
 // So it does when there is no cap to keep and no scope starts with cmd's environment.
+// In a scope, every process cmd leaves is killed once cmd ends or the calling process dies.
 // treeKilled reports that the kernel killed a process of cmd's tree at the scope's memory limit.
 // That process may be cmd itself or one it started.
 // It stays false where the cap fails an allocation instead of killing.
 // The error is the wait's, or wraps ErrMemoryCap for a scope or cap that could not be set.
 // A scope that never ran cmd is one such case.
+// When a process left in the scope could not be killed, the error also wraps ErrScopeLeftovers.
 func RunScopedVia(cmd *exec.Cmd, limit int64, start StartFunc) (treeKilled bool, err error) {
 	return runScopedPlatform(cmd, limit, start)
 }

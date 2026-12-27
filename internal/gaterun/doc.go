@@ -39,17 +39,18 @@
 // # Child lifetime
 //
 // The tree of a tier's shell ends when the process dies, a hard kill included.
-// Bound: the parent-death signal reaches the shell alone,
-// so a command the shell forks rather than replaces outlives a hard kill of the caller;
+// Bound: where the shell runs in no scope of its own, the parent-death signal reaches the shell alone,
+// so a command the shell forks rather than replaces outlives a hard kill of the caller there;
 // a tier command that must die with it starts with `exec`.
 //
 // A tier's or the build's shell that exits ends its run with its own exit code.
 // This holds even while a leftover process holds its output pipe.
 // One example is an MSBuild worker node a crashed `dotnet` left.
-// After a bounded delay what is left of the shell's process group is killed.
+// After a bounded delay every process left in the shell's scope is killed, and what is left of its process group.
 // Every process carrying the shell's own `LYM_GATE_CHILD_<pid>_<token>_<n>=1` environment entry is then killed too.
 // A leftover in a session of its own, such as a test host, therefore dies too.
-// Bound: a process that cleared its environment, or runs where no environment is readable by pid, escapes that kill;
+// The same holds for a shell a timeout, a cancel or a memory kill ended.
+// Bound: with no scope of the shell's own, a process outside the group with no readable environment escapes that kill;
 // on Windows the shell's kill-on-close job ends its tree instead.
 //
 // A tier's or the build's shell runs at a low CPU priority.

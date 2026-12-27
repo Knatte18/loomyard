@@ -124,6 +124,9 @@ type scope struct {
 	noCodeTiers []int
 	// noCode is set from the tier's share: such a tier runs nothing when its command takes targets.
 	noCode bool
+	// packagelessDirs maps a tier number to the run directories where its whole run matches no package.
+	// The tier runs no `./...` command in them.
+	packagelessDirs map[int][]string
 }
 
 // forTier returns s with the narrowing of tier number in place of its own whole, modules, noTests, skip and noCode.

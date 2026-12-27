@@ -448,8 +448,9 @@ type tierEnd struct {
 
 // finishTierRun turns how the commands of run ended into the run's result.
 // counter must already have read their output, and logBuffer holds the run's log so far.
-// It prints and logs the lines of a timeout and of what the guards stopped,
-// and fails a passing run in which a package that holds a test of the tier ran none.
+// It prints and logs the lines of a timeout and of what the guards stopped.
+// After a timeout or a memory kill it logs the tests that never reported a result and counts them among the causes.
+// It fails a passing run in which a package that holds a test of the tier ran none.
 // The record keeps the slowest tests of each package the run ran whole.
 func finishTierRun(run tierRun, request testRequest, counter counter, end tierEnd, logBuffer *bytes.Buffer) tierResult {
 	exit, stops := end.exit, end.stops
@@ -487,9 +488,15 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		logBuffer.WriteString(line + "\n")
 		causes = append(causes, line)
 	}
-	if line := unfinishedTestsLine(counter.Unfinished()); line != "" && len(memoryLines) > 0 {
-		logBuffer.WriteString(line + "\n")
-		causes = append(causes, line)
+	if end.timedOut || len(memoryLines) > 0 {
+		opening := openingAfterTimeout
+		if len(memoryLines) > 0 {
+			opening = openingAfterMemoryKill
+		}
+		if line := unfinishedTestsLine(counter.Unfinished(), opening); line != "" {
+			logBuffer.WriteString(line + "\n")
+			causes = append(causes, line)
+		}
 	}
 	exit = gatecore.ForcedExit(gatecore.ExitFacts{Exit: exit, TimedOut: end.timedOut, ProcessCapped: stops.ProcessCap != "", MemoryStopped: len(memoryLines) > 0})
 
@@ -633,29 +640,6 @@ func failedBeyondKills(failures []runFailure) bool {
 	return slices.ContainsFunc(failures, func(failure runFailure) bool {
 		return failure.test != "" || !failure.killed
 	})
-}
-
-// unfinishedTestsShown caps the tests the line of unfinished tests names per package.
-const unfinishedTestsShown = 10
-
-// unfinishedTestsLine returns the line naming the tests a memory kill left running, or "" when there are none.
-// unfinished maps a package to the tests that started in it and never reported a result, as the counter reads them.
-// Each package names at most unfinishedTestsShown tests.
-func unfinishedTestsLine(unfinished map[string][]string) string {
-	if len(unfinished) == 0 {
-		return ""
-	}
-	var packages []string
-	for _, pkg := range slices.Sorted(maps.Keys(unfinished)) {
-		tests := unfinished[pkg]
-		shown := tests[:min(len(tests), unfinishedTestsShown)]
-		named := pkg + ": " + strings.Join(shown, ", ")
-		if more := len(tests) - len(shown); more > 0 {
-			named += fmt.Sprintf(" and %d more", more)
-		}
-		packages = append(packages, named)
-	}
-	return "gate test: the tests running when the memory kill ended their test binary, which never reported a result: " + strings.Join(packages, "; ")
 }
 
 // testFailures returns the failed tests of failures as the run record carries them.

@@ -63,7 +63,7 @@
 // It runs the tier whole when the task's change touches a file a pattern matches, and runs no test of it otherwise.
 // A change that cannot be read runs it whole, and a key of scope `all` or explicit targets run it as any other tier.
 // Under `--no-carry` or a tier's `carry: false`, a key of scope `card`, `diff` or `own` runs it whole on any change.
-// A repository with no code is the exception.
+// A tier with nothing to run, as the section on a repository with no code says, is the exception.
 // A key of scope `marked` runs only the tests marked for it, as the Held tests section says.
 // Explicit `<targets>` beside `--gate` replace the key's scope, bar a key of scope `marked`, whose call they narrow.
 // Each run record carries the key as `gate_key`.
@@ -139,6 +139,9 @@
 // The command runs in the run directory, the tier's `dir` or the worktree's anchor.
 // The environment is this process's, less the strand-name and trace-id variables.
 // An inherited `gateslot.PrebuiltLymEnv` is dropped too.
+// So is each PATH entry an agent session put there for itself, as `shuttleengines.WithoutSessionPath` tells them.
+// A test that hands PATH to a sandbox would otherwise find a program there that the sandbox cannot read.
+// `lym gate card-verify` drops them for its line too.
 // A value of the `env` config module then replaces an inherited value.
 // `proc.BuildServerOffEnv` replaces an env module value, and the tier's `env` replaces an env module value.
 // The switch that turns off the .NET SDK's workload update check replaces one too.
@@ -300,7 +303,7 @@
 // An empty scope, such as a diff of Markdown files only, runs no listed tier's command, bar a tier with `carry: false`:
 // each other listed tier passes with zero discovered and takes no slot, and only the guard step runs.
 // A tier with `carry: false` runs whole over its `all_targets` under every scope form but explicit targets.
-// A repository with no code is the exception.
+// A tier with nothing to run, as the section on a repository with no code says, is the exception.
 // The import graph cannot see everything a narrower run skips, such as `go build ./...`;
 // the whole runs at `final` and `landing` cover that.
 // A landing gate that a `--tier0-base` call narrows lacks that cover.
@@ -389,7 +392,18 @@
 // So the call that tests the removal of the last code file still runs its tiers, and fails where the runner does.
 // These run as in any other repository:
 // explicit targets, a key of scope `marked`, a `--card` scope that names packages, and a command that takes no targets.
-// Bound: a repository whose only code files are ones its runner leaves out still runs its tiers.
+//
+// A hub that takes Go's extras also judges each run directory of a whole run on its own.
+// Take a `./...` invocation where the pattern matches no package under the tier's build tags:
+// it runs nothing and prints a stderr line that says so, while the tier's other invocations still run.
+// A tier left with no invocation passes as in a repository with no code.
+// The invocation runs as usual in two cases:
+// the change since the commit above removed or altered a Go file there that the pattern could have matched,
+// or it altered a `go.mod` or `go.work` there while that commit held such a file.
+// It runs too when the packages or that commit cannot be read.
+// So does one of a call whose words after `--` set build tags, such as `-tags` or `-race`.
+// Explicit targets and narrowed shares are never dropped.
+// Bound: a command that takes targets and is of another language still runs where its runner matches nothing.
 // Bound: the listings show no ignored file and nothing inside a git submodule,
 // so a repository whose only code stands there passes such a tier.
 // Bound: a file under a directory named like one of the row's fixture or tool directories is no code file.
@@ -428,8 +442,9 @@
 // Steps with one command and one directory are one build, which runs once per call here, whichever tiers declare it.
 // The first such tier in plan order whose run takes slots runs its build inside its slots, before its own command.
 // A call whose opted-in tiers are all carried or empty runs no build; a `carry: false` tier runs it before its command.
-// A `shared_build` tier with no invocation, bar in a repository with no code, takes its slots only to run the build,
+// A `shared_build` tier with no invocation takes its slots only to run the build,
 // so a compile break still fails the gate.
+// A tier with nothing to test, in a repository with no code or with no package in any run directory, runs no build.
 // The command runs in the build's `dir` with the call's environment plus the build's `env`.
 // The words after `--` never reach it.
 // The build's own `timeout_min` counts from the hold.
@@ -596,7 +611,9 @@
 // The tier's `gate.tiers.<tier>.timeout_min` bounds the prebuild and every invocation of its command.
 // It counts once the tier's slots are held.
 // A tier that outlives it has its process tree killed, fails with exit code 1 and prints `gateslot.TierTimeoutLine`.
-// The tree is the shell's process group and every process that carries the shell's marker in its environment.
+// The tree is what the Child lifetime section says the verb kills.
+// The log and the failure report then name the tests that started and never finished, at most a few per package.
+// Bound: only a `go-json` tier reports when a test starts, so a tier of any other counter names none.
 // The bound counts only the time the host was awake.
 // A tier the host suspended or hibernated through therefore keeps the time left on it.
 // A build's `timeout_min` counts the same way.
@@ -687,18 +704,19 @@
 // A tier's shell ends when the verb dies, a hard kill included.
 // On a terminating signal, including one sent to the verb's own group, the verb kills the shell's whole tree.
 // It releases its slots and exits with 128 plus the signal number.
-// Bound: the parent-death signal reaches the shell alone,
-// so a command the shell forks rather than replaces outlives a hard kill of the verb;
+// Bound: where the shell runs in no scope of its own, the parent-death signal reaches the shell alone,
+// so a command the shell forks rather than replaces outlives a hard kill of the verb there;
 // a tier command that must die with it starts with `exec`.
 //
 // A tier's or the build's shell that exits ends its run with its own exit code.
 // This holds even while a leftover, such as an MSBuild worker node a crashed `dotnet` left, holds its output pipe.
-// After a bounded delay the verb kills what is left of the shell's process group.
+// After a bounded delay the verb kills every process left in the shell's scope, and what is left of its process group.
 // Every shell gets an environment entry of its own, `LYM_GATE_CHILD_<pid>_<token>_<n>=1`, inherited by what it starts.
 // The token is random per gate process, since a gate in another PID namespace may share its pid.
 // The verb then also kills every process carrying that entry.
 // A leftover in a session of its own, such as a test host, therefore dies too.
-// Bound: a process that cleared its environment, or runs where no environment is readable by pid, escapes that kill;
+// The same holds for a shell a timeout, a terminating signal or a memory kill ended.
+// Bound: with no scope of the shell's own, a process outside the group with no readable environment escapes that kill;
 // on Windows the shell's kill-on-close job ends its tree instead.
 //
 // The `go list` that expands a tier's package pattern sets `GOTOOLCHAIN=local` and appends `-mod=readonly` to GOFLAGS,

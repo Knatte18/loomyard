@@ -1,6 +1,6 @@
 // memorycap_linux_test.go covers what memory-capped and scoped runs do on Linux alone:
 // the kill at the cap, the scope and the holder that keeps it, a run with no user manager or no usable scope,
-// a cancel, and the scope's CPU weight and memory limit.
+// a cancel, a hard kill of the caller, and the scope's CPU weight and memory limit.
 
 package proc_test
 
@@ -71,6 +71,40 @@ func TestRunMemoryCapped_AKillAtTheCapEndsWhatTheChildLeftInItsScope(t *testing.
 	pid, err := strconv.Atoi(strings.TrimSpace(out.String()))
 	if err != nil {
 		t.Fatalf("the capped shell printed %q; want the sleep's pid", out.String())
+	}
+	requireProcessGone(t, pid)
+}
+
+func TestRunMemoryCapped_AHardKillOfTheCallerEndsTheScope(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	if !proc.MemoryCapCoversTree() {
+		t.Skip("this host has no systemd user manager that caps a scope's memory")
+	}
+
+	testBinary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The sleep leaves the command's process group and holds no environment, so only the scope still names it.
+	caller := execkit.Command(testBinary)
+	caller.Env = append(os.Environ(), cappedLineEnv+`=setsid env -i sleep 300 >/dev/null 2>&1 & p=$!; `+
+		`until [ "$(cat /proc/$p/comm)" = sleep ]; do sleep 0.01; done; echo $p; exec sleep 300`)
+	stdout, err := caller.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := caller.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, readErr := bufio.NewReader(stdout).ReadString('\n')
+	if err := caller.Process.Kill(); err != nil {
+		t.Errorf("kill the caller of the capped run: %v", err)
+	}
+	_ = caller.Wait()
+	pid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatalf("the capped shell printed %q, %v; want the sleep's pid", line, readErr)
 	}
 	requireProcessGone(t, pid)
 }

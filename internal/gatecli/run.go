@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/lymnet/farmcore"
 )
 
@@ -120,7 +121,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.memoryQuit = cfg.MemoryQuit()
 	request.goNotices = cfg.GoExtras()
 	request.hubEnv = hubEnv
-	request.sessionEnv = os.Environ()
+	// The tiers' environment is compared with this one, so both lack the session's own PATH entries.
+	request.sessionEnv = shuttleengines.WithoutSessionPath(os.Environ())
 	request.tierTestsUnread = !scopeKindOf(cfg.ExtrasView()).readsTierTests
 
 	// The green record lives in the wait dir of location, the hub's worktree, beside the hub's record in its gate dir.
@@ -165,7 +167,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if nestedNotes.Len() > 0 {
 		printLine(request.stderr, strings.TrimSuffix(nestedNotes.String(), "\n"))
 	}
-	sc = withoutCode(cfg, location, request, sc)
+	sc = withoutPackages(preCtx, cfg, location, request, withoutCode(cfg, location, request, sc))
+	if refusal := preTierExpiry(preCtx, runCtx, request, "listing the packages"); refusal != "" {
+		return output.Err(out, refusal)
+	}
 
 	// The guard groups come from the scan's tiers, so the scan runs before the plan.
 	if (request.guards || sc.guardStep) && cfg.GoExtras() && sc.guards == nil {
@@ -709,7 +714,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 	if gatecore.RecordsPass(gatecore.PassFacts{
 		ExitCode: end.code, Halted: end.halt, ToolSkipped: end.toolSkipped, BudgetUnconfirmed: end.budgetUnconfirmed, GreenOpen: e.green != nil,
 	}) {
-		e.green.recordPass(e.ctx, run, run.invocations, plan, e.env, end.log, time.Now())
+		e.green.recordPass(e.ctx, run, slices.Concat(run.invocations, run.packageless), plan, e.env, end.log, time.Now())
 	}
 	return end
 }

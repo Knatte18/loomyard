@@ -1877,8 +1877,10 @@ User-facing modules each get one `lym <module>` namespace:
   A build on this machine that crashes runs once more.
   A repository that holds no code of a tier's language yet gives that tier nothing to run,
   so the tier passes and says so.
+  In a hub that takes Go's extras, a whole run also leaves out `./...` in a run directory where it matches no package,
+  unless the change itself took one from there.
   `gate.inert_paths` makes a diff of files no test reads run no tier,
-  and a tier with `carry: false` runs whole under every scope form but explicit targets, bar in a repository with no code,
+  and a tier with `carry: false` runs whole under every scope form but explicit targets, bar one with nothing to run,
   and never carries.
   `gate.risk` ranks a task's change by the paths it touches:
   a high-risk change widens the scope-`own` keys to the packages that depend on it,

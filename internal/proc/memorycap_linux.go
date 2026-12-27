@@ -1,6 +1,7 @@
 // memorycap_linux.go caps a command's memory with a transient scope of the systemd user manager,
 // or, where that manager cannot cap a scope's memory, by limiting the data segment of each process.
-// It also runs a command in such a scope at a low CPU weight, and ends what a kill at the cap leaves in a scope.
+// It also runs a command in such a scope at a low CPU weight.
+// It ends what a command leaves in its scope, however the command ends.
 
 package proc
 
@@ -80,6 +81,7 @@ const (
 // Otherwise it writes the scope's cgroup to file descriptor 3, which tells the caller the scope started under the cap.
 // It then starts a holder that keeps the scope until file descriptor 4 reaches end of file,
 // so the scope and its memory events outlast the command until the caller has read them.
+// At that end of file, which the caller's death brings too, the holder kills every process left in the scope.
 // The holder leaves the shell's tree and process group at once, in a session of its own,
 // so the command never sees it as a child of its own and a signal to the command's group never reaches it.
 // The holder's stdin, stdout and stderr must be /dev/null from its start,
@@ -90,7 +92,8 @@ const scopeStartScript = `while IFS= read -r line; do case $line in 0::*) scope=
 	`IFS= read -r max < "` + cgroupMount + `$scope/` + cgroupMemoryMaxFile + `" && [ "$max" = "$1" ] || ` +
 	`{ echo "memory cap: the scope $scope holds ` + cgroupMemoryMaxFile + ` ${max:-unread}, not $1" >&2; exit 125; }; ` +
 	`command -v setsid >/dev/null || { echo "memory cap: setsid is not on the scope's PATH" >&2; exit 125; }; ` +
-	`printf '0::%s\n' "$scope" >&3; exec 3>&-; ( exec </dev/null >/dev/null 2>&1; setsid sh -c 'read -r line' <&4 & ); exec 4<&-; shift; exec "$@"`
+	`printf '0::%s\n' "$scope" >&3; exec 3>&-; ( exec </dev/null >/dev/null 2>&1; setsid sh -c 'read -r line; echo 1 > "$0"' "` +
+	cgroupMount + `$scope/` + cgroupKillFile + `" <&4 & ); exec 4<&-; shift; exec "$@"`
 
 // markerReadBound bounds how long the read of the scope's cgroup listing may go on once the command has ended.
 // Every writer of the start pipe has closed by then, so the read ends at once unless a stray process holds the pipe.
@@ -243,7 +246,8 @@ func memoryCapCoversTreePlatform() bool {
 // treeKilled reports that the kernel killed a process in the scope at the scope's own limit.
 // A SIGKILL sent from outside, to the command or to any other process, is no such kill.
 // Neither is a kill at the limit of a cgroup that encloses the scope.
-// After any SIGKILL of the command or kill at the cap, every process left in the scope is killed too.
+// However the command ends, a cancel included, every process left in the scope is then killed.
+// The scope's processes are killed as well when the calling process dies.
 // A cap that could not be set returns an error wrapping ErrMemoryCap.
 // So does a scope that never ran the command, or whose memory.max is not the limit rounded down to a whole page.
 // That error is never an *exec.ExitError, so it never reads as a failing command.
@@ -292,6 +296,14 @@ func runMemoryCapped(cmd *exec.Cmd, properties scopeProperties, scope memoryScop
 	err = wait()
 	_ = started.SetReadDeadline(time.Now().Add(markerReadBound))
 	cgroup, ranUnderCap := scopeCgroup(started)
+	oomKilled := false
+	if ranUnderCap {
+		// The kill empties the scope, which removes its memory events, so they are read first.
+		oomKilled = scopeHadOOMKill(cgroup)
+		if killErr := killScope(cgroup); killErr != nil {
+			err = errors.Join(err, killErr)
+		}
+	}
 	if cmd.ProcessState == nil || cancelled.Load() {
 		return false, false, err
 	}
@@ -300,13 +312,6 @@ func runMemoryCapped(cmd *exec.Cmd, properties scopeProperties, scope memoryScop
 	}
 	status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
 	killed = ok && status.Signaled() && status.Signal() == syscall.SIGKILL
-	oomKilled := scopeHadOOMKill(cgroup)
-	if !killed && !oomKilled {
-		return false, false, err
-	}
-	if killErr := killScope(cgroup); killErr != nil {
-		err = errors.Join(err, killErr)
-	}
 	return killed, oomKilled, err
 }
 
@@ -352,8 +357,7 @@ func scopeCgroup(started *os.File) (cgroup string, ok bool) {
 }
 
 // killScope kills every process left in the scope whose cgroup is cgroup.
-// The scope's OOM policy keeps it running after the kernel kills its command,
-// so the processes the command started would otherwise outlive it.
+// A scope runs on until its last process ends, so the processes the command started would otherwise outlive it.
 // A scope already emptied and removed is no error.
 func killScope(cgroup string) error {
 	killFile := filepath.Join(cgroupMount, filepath.FromSlash(cgroup), cgroupKillFile)
@@ -365,7 +369,7 @@ func killScope(cgroup string) error {
 		}
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, unix.ENODEV) {
-		return fmt.Errorf("kill what the capped command left in its scope: %w", err)
+		return fmt.Errorf("%w: %w", ErrScopeLeftovers, err)
 	}
 	return nil
 }

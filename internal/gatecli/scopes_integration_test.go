@@ -186,6 +186,47 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib", "./nested"})
 		plankit.WriteTree(t, f.pair, map[string]string{"lib/lib.go": "package lib\n"})
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."})
+
+		// The root module builds with a nested one, and the parent branch holds a package in each.
+		plankit.WriteTree(t, f.pair, map[string]string{
+			"go.mod":        scopesReplacingGoMod,
+			"nested/go.mod": "module example.com/scopes/nested\n\ngo 1.21\n",
+			"nested/n.go":   "package nested\n",
+		})
+		gitkit.Git(t, f.pair, "add", "go.mod", "lib", "nested")
+		gitkit.Git(t, f.pair, "commit", "-q", "-m", "a package in the root and in a nested module")
+		gitkit.Git(t, f.prime, "merge", "--ff-only", "-q", gitkit.RevParse(t, f.pair, "HEAD"))
+		gitkit.Git(t, f.pair, "rm", "-r", "-q", "lib")
+		gitkit.Git(t, f.pair, "commit", "-q", "-m", "remove the root's last package")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."}, []string{"./..."})
+
+		// The same tree, once the parent branch holds it too: the change removes nothing.
+		gitkit.Git(t, f.prime, "merge", "--ff-only", "-q", gitkit.RevParse(t, f.pair, "HEAD"))
+		f.edit(t, "docs/note.md", "a note beside a root module with no package\n")
+		// A module file altered where the parent branch held no package takes none away.
+		f.edit(t, "nested/go.mod", "module example.com/scopes/nested\n\ngo 1.21\n\n// altered\n")
+		nestedOnly := f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, nestedOnly, []string{"./..."})
+		if records := nestedOnly.tierRecords(t); len(records) == 1 && records[0].Cwd != filepath.Join(f.pair, "nested") {
+			t.Errorf("tier cwd = %q; want the nested module", records[0].Cwd)
+		}
+		if want := "gate test: ./... matches no package in ., so tier0 runs no command there\n"; !strings.Contains(nestedOnly.stdout.String(), want) {
+			t.Errorf("stdout = %q; want the line %q", nestedOnly.stdout.String(), want)
+		}
+
+		// The listing runs under no tag of the call's own words, so such a call drops nothing.
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize", "--", "-tags=extra"), []string{"./...", "-tags=extra"}, []string{"./...", "-tags=extra"})
+
+		// A pass on a clean tree records the root module whole, so it can serve as a diff base.
+		gitkit.Git(t, f.pair, "add", "docs", "nested")
+		gitkit.Git(t, f.pair, "commit", "-q", "-m", "a note and a module comment")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."})
+		head := gitkit.RevParse(t, f.pair, "HEAD")
+		if !slices.ContainsFunc(readGreen(f.greenPath).Entries, func(entry greenEntry) bool {
+			return entry.Commit == head && entry.ModuleDir == "." && entry.Whole
+		}) {
+			t.Errorf("green record = %+v; want a whole entry of the root module for %s", readGreen(f.greenPath).Entries, head)
+		}
 	})
 
 	f.step(t, "a key of scope all runs whole and names why when the parent branch's merge base cannot be read", func(t *testing.T) {

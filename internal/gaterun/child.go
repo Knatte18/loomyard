@@ -51,6 +51,7 @@ var TerminatingSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SI
 // What is left of the child's process group, on Windows of its tree, is then killed.
 // So is every process that carries the child's marker, an environment entry cmd gets on top of its own.
 // That reaches a process of the tree that left the group, such as a test host in a session of its own.
+// In a scope of the child's own, a process that also cleared its environment is killed as well.
 // Once the child runs, the CPU priority of its process group is lowered to niceness, 0 for the default.
 // A non-nil started is called with the child's pid once it is running, before the wait.
 // The child runs in a scope of its own at a low CPU weight where the host can start one,
@@ -60,6 +61,7 @@ var TerminatingSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SI
 // capKilled reports that the kernel killed a process of the tree at a memoryLimit above 0.
 // carriedCapKilled reports that it killed one at the cap a memoryLimit of 0 kept.
 // An error wrapping `proc.ErrMemoryCap` reports a scope or cap that could not be set, in which the child never ran.
+// A scope whose leftovers could not be killed is logged as a warning and left out of the returned error.
 func RunTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memoryLimit int64, started func(pid int)) (capKilled, carriedCapKilled bool, err error) {
 	cmd.WaitDelay = pipeWaitDelay
 	env := cmd.Env
@@ -114,12 +116,28 @@ func RunTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memo
 		killLeftovers(handle.Record())
 	}
 	killMarkedLeftovers(marker)
+	if errors.Is(waitErr, proc.ErrScopeLeftovers) {
+		logger.Warn("gate test: could not kill what the shell left in its scope", "pid", cmd.Process.Pid, "cause", waitErr)
+		waitErr = withoutScopeLeftovers(waitErr)
+	}
 	if errors.Is(waitErr, exec.ErrWaitDelay) && cmd.ProcessState != nil {
 		// Wait reports the delay only after a zero exit: a failing exit's own error wins over it.
 		logger.Warn("gate test: a process the shell left behind held its output past the wait delay", "pid", cmd.Process.Pid, "delay", pipeWaitDelay)
 		return capKilled, carriedCapKilled, nil
 	}
 	return capKilled, carriedCapKilled, waitErr
+}
+
+// withoutScopeLeftovers returns err, a join of errors, without those that wrap proc.ErrScopeLeftovers.
+// It returns nil when none other is joined, and an error that joins none unchanged.
+func withoutScopeLeftovers(err error) error {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return err
+	}
+	return errors.Join(slices.DeleteFunc(slices.Clone(joined.Unwrap()), func(part error) bool {
+		return errors.Is(part, proc.ErrScopeLeftovers)
+	})...)
 }
 
 // RunAtLowPriority runs cmd as cmd.Run does, at the low CPU priority.

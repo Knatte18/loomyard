@@ -25,6 +25,7 @@
 //
 // EnvScrub returns the union of the environment keys the engines' processes inject,
 // which a spawned process must not inherit.
+// WithoutSessionPath takes the PATH entries an engine adds for its own session out of an environment.
 //
 // SessionNamers returns each registered engine's session namer keyed by the provider tag shuttle sets on its strands.
 // It also maps the empty tag to the claude engine's namer.

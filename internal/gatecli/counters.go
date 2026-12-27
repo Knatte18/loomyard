@@ -100,7 +100,8 @@ type counter interface {
 	// A counter that reads no events but tells its invocations apart returns the error lines of one that ran no test.
 	// It is nil for any other counter.
 	Unparsed() []string
-	// Unfinished returns, per package, the tests that sent a run event and no pass, fail or skip event, in name order.
+	// Unfinished returns, per package, the tests that sent a run event and no pass, fail or skip event.
+	// The tests that are not paused come first and the paused ones after them, each group in name order.
 	// A test binary killed in the middle of a test leaves such tests.
 	// It is nil when none is unfinished, and for a counter that does not read tests.
 	Unfinished() map[string][]string
@@ -277,6 +278,7 @@ type goJSONCounter struct {
 	// testLines holds, per test in flight, its first printed lines except go test's status lines, until it ends.
 	testLines map[testKey]keptLines
 	// running holds each test that sent a run event and has sent no pass, fail or skip event yet.
+	// Its value reports whether the test is paused.
 	running map[testKey]bool
 	// packageLines and buildLines hold the first lines outside tests and of build output, per package and import path.
 	packageLines map[string]keptLines
@@ -496,7 +498,8 @@ func (c *goJSONCounter) Unparsed() []string {
 	return slices.Clone(c.unparsed)
 }
 
-// Unfinished returns the tests that started and have not ended, by package, each package's tests sorted.
+// Unfinished returns the tests that started and have not ended, by package.
+// Each package lists the tests that are not paused before the paused ones, by name within each group.
 func (c *goJSONCounter) Unfinished() map[string][]string {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
@@ -507,8 +510,17 @@ func (c *goJSONCounter) Unfinished() map[string][]string {
 		}
 		unfinished[key.pkg] = append(unfinished[key.pkg], key.test)
 	}
-	for _, tests := range unfinished {
-		slices.Sort(tests)
+	for pkg, tests := range unfinished {
+		slices.SortFunc(tests, func(a, b string) int {
+			pausedA, pausedB := c.running[testKey{pkg, a}], c.running[testKey{pkg, b}]
+			switch {
+			case pausedA == pausedB:
+				return strings.Compare(a, b)
+			case pausedA:
+				return 1
+			}
+			return -1
+		})
 	}
 	return unfinished
 }
@@ -559,7 +571,11 @@ func (c *goJSONCounter) observeTest(event goTestEvent) {
 		if c.running == nil {
 			c.running = map[testKey]bool{}
 		}
-		c.running[key] = true
+		c.running[key] = false
+	case "pause", "cont":
+		if _, open := c.running[key]; open {
+			c.running[key] = event.Action == "pause"
+		}
 	case "output":
 		if line := strings.TrimSpace(event.Output); !isStatusLine(line) {
 			if c.testLines == nil {

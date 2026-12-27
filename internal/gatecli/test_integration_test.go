@@ -316,6 +316,15 @@ func runGateRoleHelper() int {
 // runStandIn runs the stand-in role and returns its exit code; an invocation that holds never returns.
 func runStandIn() int {
 	cwd, _ := os.Getwd()
+	// A listing is no tier command: the real go command answers it, and it is not recorded.
+	if len(os.Args) > 1 && os.Args[1] == "list" {
+		list := execkit.Command(defaultGoBinary, os.Args[1:]...)
+		list.Stdout, list.Stderr = os.Stdout, os.Stderr
+		if err := list.Run(); err != nil {
+			return 1
+		}
+		return 0
+	}
 	sharedBuild := len(os.Args) > 1 && os.Args[1] == "sharedbuild"
 	isBuild := sharedBuild || (len(os.Args) > 1 && os.Args[1] == "build")
 	record := standInRecord{Args: os.Args[1:], Build: isBuild, Cwd: cwd, GoFlags: os.Getenv("GOFLAGS"), BuildMark: os.Getenv("BUILD_MARK"), Slot: os.Getenv(gateslot.InheritEnv), Strand: os.Getenv(agentname.StrandNameEnv), Prebuilt: os.Getenv(gateslot.PrebuiltLymEnv), Enclosing: os.Getenv(enclosingGateEnv), Trace: os.Getenv(logger.TraceIDEnv), NodeReuse: os.Getenv("MSBUILDDISABLENODEREUSE"), MSBuildServer: os.Getenv("DOTNET_CLI_USE_MSBUILD_SERVER"), PID: os.Getpid()}

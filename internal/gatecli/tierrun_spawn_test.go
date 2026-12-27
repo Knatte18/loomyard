@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -228,22 +229,39 @@ func TestRunTierKillsWhatLeftTheProcessGroup(t *testing.T) {
 	tests := []struct {
 		name string
 		// tail ends the command once the escaped process is running.
-		tail         string
+		tail string
+		// clearsEnv starts the escaped process with an empty environment, so only the command's scope still holds it.
+		clearsEnv    bool
 		wantTimedOut bool
 	}{
 		{name: "ACommandThatExits", tail: "exit 0"},
 		{name: "ACommandThatOutlivesTheTimeout", tail: "sleep 300", wantTimedOut: true},
+		{name: "ACommandThatExitsBesideAProcessWithNoEnvironment", tail: "exit 0", clearsEnv: true},
+		{name: "ACommandThatOutlivesTheTimeoutBesideAProcessWithNoEnvironment", tail: "sleep 300", clearsEnv: true, wantTimedOut: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			pidFile := filepath.Join(dir, "escaped.pid")
-			command := fmt.Sprintf(`setsid sh -c 'echo $$ > "%[1]s"; exec sleep 300' >/dev/null 2>&1 & while [ ! -s "%[1]s" ]; do sleep 0.01; done; %[2]s`, pidFile, tt.tail)
-			request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: time.Second, pipeWaitDelay: defaultPipeWaitDelay}
+			escape, env, timeoutUnit := "setsid", []string{"PATH=" + os.Getenv("PATH")}, time.Second
+			if tt.clearsEnv {
+				if !proc.MemoryCapCoversTree() {
+					t.Skip("this host has no systemd user manager that runs a command in a scope")
+				}
+				// The scope starts through the user manager's bus, which the whole environment names, and takes a moment.
+				escape, env, timeoutUnit = "setsid env -i", os.Environ(), 5*time.Second
+			}
+			const events = `{"Action":"run","Package":"example.com/m/p","Test":"TestDone"}' ` +
+				`'{"Action":"pass","Package":"example.com/m/p","Test":"TestDone"}' ` +
+				`'{"Action":"run","Package":"example.com/m/p","Test":"TestHung"}`
+			// The process has escaped once it has become sleep.
+			command := fmt.Sprintf(`printf '%%s\n' '%s'; %s sleep 300 >/dev/null 2>&1 & p=$!; `+
+				`until [ "$(cat /proc/$p/comm)" = sleep ]; do sleep 0.01; done; echo $p > "%s"; %s`, events, escape, pidFile, tt.tail)
+			request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: timeoutUnit, pipeWaitDelay: defaultPipeWaitDelay}
 			run := tierRun{number: 0, tier: gateslot.Tier{Command: command, Counter: counterGoJSON, TimeoutMin: 1}, invocations: []invocation{{dir: dir}}}
 
-			result := runTier(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
+			result := runTier(context.Background(), io.Discard, run, env, request)
 
 			data, err := os.ReadFile(pidFile)
 			if err != nil {
@@ -256,6 +274,11 @@ func TestRunTierKillsWhatLeftTheProcessGroup(t *testing.T) {
 			t.Cleanup(func() { _ = proc.SignalProcess(pid, true) })
 			if result.record.TimedOut != tt.wantTimedOut {
 				t.Errorf("runTier() TimedOut = %v; want %v", result.record.TimedOut, tt.wantTimedOut)
+			}
+			const unfinished = "example.com/m/p: TestHung"
+			named := slices.ContainsFunc(result.causes, func(cause string) bool { return strings.HasSuffix(cause, unfinished) })
+			if logged := strings.Contains(string(result.log), unfinished+"\n"); named != tt.wantTimedOut || logged != tt.wantTimedOut {
+				t.Errorf("runTier() causes = %q, log = %q; want both to name TestHung alone as unfinished: %v", result.causes, result.log, tt.wantTimedOut)
 			}
 			// The killed process is reaped by whichever process adopted it, a moment after the kill.
 			for deadline := time.Now().Add(10 * time.Second); proc.IsRunning(pid); time.Sleep(10 * time.Millisecond) {

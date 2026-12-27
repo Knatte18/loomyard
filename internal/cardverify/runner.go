@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -65,9 +66,11 @@ type Runner struct {
 // No line sees the prebuilt-lym variable, because a line's own go test builds lym once per test binary.
 // No line sees the strand-name variable,
 // so a gate call inside a line runs in-process and never takes the capped form of a strand.
+// No line's PATH holds an entry an agent session put there for itself.
 func (r Runner) RunLine(ctx context.Context, line string, out io.Writer) string {
 	line = strings.TrimSpace(line)
-	env := slices.DeleteFunc(gateslot.StripPrebuilt(os.Environ()), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
+	inherited := shuttleengines.WithoutSessionPath(os.Environ())
+	env := slices.DeleteFunc(gateslot.StripPrebuilt(inherited), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
 	if IsGateCall(line) {
 		r.phase(false)
 		return r.execute(ctx, line, env, out, 0)

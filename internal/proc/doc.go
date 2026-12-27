@@ -56,6 +56,9 @@
 // A kill at the cap never fails the scope with the result `oom-kill`,
 // which KDE Plasma's out-of-memory notifier reports as a host low on memory.
 // The command keeps its pid and process group, so a group kill still reaches it.
+// Every process left in the scope is killed once the command ends, however it ends, or the calling process dies.
+// That reaches a process that left the command's group and cleared its environment.
+// Bound: a process that moved to another cgroup, as one in a scope of its own, is left running.
 // Where the user manager cannot cap a scope's memory, `RLIMIT_DATA` limits each process's data segment instead.
 // An allocation past that limit fails in the process, and the call reports no kill.
 // On Windows the command runs in a kill-on-close job object with a job memory limit.

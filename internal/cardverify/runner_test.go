@@ -38,9 +38,10 @@ func TestRunner(t *testing.T) {
 		}
 	})
 
-	t.Run("the strand name never reaches a line", func(t *testing.T) {
+	t.Run("the strand name and the session's own PATH entry never reach a line", func(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, "sh:slug:implementer")
-		const line = `test -z "$` + agentname.StrandNameEnv + `"`
+		t.Setenv("PATH", "/home/user/.claude/rm-guard/0123abcd"+string(os.PathListSeparator)+os.Getenv("PATH"))
+		const line = `test -z "$` + agentname.StrandNameEnv + `" && case "$PATH" in *rm-guard*) exit 1;; esac`
 		pool := newPool(t, func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1}, nil })
 		for name, runner := range map[string]Runner{"unslotted": {Worktree: t.TempDir()}, "slot-held": {Worktree: t.TempDir(), Slots: pool}} {
 			if got := runner.RunLine(context.Background(), line, io.Discard); got != "" {

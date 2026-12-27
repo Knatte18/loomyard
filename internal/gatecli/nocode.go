@@ -1,14 +1,17 @@
-// nocode.go finds the languages of a hub that the repository holds no code of yet, whose tiers have nothing to run.
+// nocode.go finds what a tier has nothing to run over:
+// a language the repository holds no code of yet, and a run directory where a whole run matches no package.
 
 package gatecli
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -115,6 +118,76 @@ func changeStart(location *lymcwd.Location, request testRequest) (string, error)
 		return "HEAD", nil
 	}
 	return base, nil
+}
+
+// withoutPackages returns sc with packagelessDirs naming run directories where a whole run has no package to run.
+// It names them per tier of request that takes Go's extras and targets.
+// A directory is named only when the change since its starting commit took no package from it.
+// Explicit targets and a marked scope are returned as they are.
+func withoutPackages(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, request testRequest, sc scope) scope {
+	if sc.form == scopeTargets || sc.form == scopeMarked {
+		return sc
+	}
+	sc.packagelessDirs = map[int][]string{}
+	for _, number := range slices.Concat(keptTiers(cfg, request), sc.editedTiers) {
+		tier, err := cfg.Tier(number)
+		// The plan reports a tier that cannot be read.
+		if err != nil || !cfg.TakesGoExtras(tier) || !gateslot.HoldsTargets(tier.Command) {
+			continue
+		}
+		invocations, _ := scopeInvocations(cfg, tier, request, sc.forTier(number))
+		for _, inv := range invocations {
+			if isWholeRunOfAllPackages(inv) && hasNoPackageToRun(ctx, location, request, tier, inv.dir) {
+				sc.packagelessDirs[number] = append(sc.packagelessDirs[number], inv.dir)
+			}
+		}
+	}
+	return sc
+}
+
+// isWholeRunOfAllPackages reports whether inv runs `./...` alone, as no narrowed share does.
+func isWholeRunOfAllPackages(inv invocation) bool {
+	return !inv.share && slices.Equal(inv.targets, []string{nestedAllTargets})
+}
+
+// hasNoPackageToRun reports whether `./...` in dir matches no package of tier,
+// and the change under test neither removed nor altered one there.
+// A failure to tell either is logged and reports false.
+// So does a call whose own words set build tags, which the listing does not run under.
+func hasNoPackageToRun(ctx context.Context, location *lymcwd.Location, request testRequest, tier gateslot.Tier, dir string) bool {
+	if slices.ContainsFunc(request.args, setsBuildTags) {
+		return false
+	}
+	packages, err := expandPackages(ctx, request.goBinary, resolveRunDir(request.root, dir), tier, []string{nestedAllTargets}, request.sessionEnv)
+	if err != nil {
+		logger.Warn("gate test: could not list the packages of a run directory, so its command runs", "dir", dir, "cause", err)
+		return false
+	}
+	if len(packages) > 0 {
+		return false
+	}
+	base, err := changeStart(location, request)
+	if err != nil {
+		logger.Warn("gate test: could not read the commit the change starts from, so the command runs", "dir", dir, "cause", err)
+		return false
+	}
+	touched, err := impactset.PackagesTouchedSince(ctx, request.root, moduleKey(request.root, dir), base)
+	if err != nil {
+		logger.Warn("gate test: could not compare a run directory with the commit the change starts from, so its command runs", "dir", dir, "base", base, "cause", err)
+		return false
+	}
+	return !touched
+}
+
+// setsBuildTags reports whether the go command word arg adds build tags, by name or through a sanitizer.
+func setsBuildTags(arg string) bool {
+	flag, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+	return strings.HasPrefix(arg, "-") && slices.Contains([]string{"tags", "race", "msan", "asan"}, flag)
+}
+
+// noPackagesLine returns the line saying that tier number runs no command in dir, where `./...` matches no package.
+func noPackagesLine(number int, dir string) string {
+	return fmt.Sprintf("gate test: %s matches no package in %s, so %s runs no command there", nestedAllTargets, dir, tierName(number))
 }
 
 // noCodeLine returns the line saying that tier number has nothing to run in a repository with no code of row.

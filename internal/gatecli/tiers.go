@@ -59,6 +59,9 @@ type tierRun struct {
 	// scopeForm labels the run in its summary line and record.
 	scopeForm   string
 	invocations []invocation
+	// packageless are the whole-run invocations left out of invocations, since their directories hold no package.
+	// A pass records them green beside those that ran.
+	packageless []invocation
 	// args are the words that fill the command's {args}.
 	args []string
 	// junitFile is the file the gate's results words of a `results: junit` tier name, and it stays after counting.
@@ -72,7 +75,8 @@ type tierRun struct {
 	vetStep bool
 	// buildOnly marks a shared_build tier whose share selected no test: it runs only the build step.
 	buildOnly bool
-	// noCode marks a tier with no invocation because the repository holds no code to test.
+	// noCode marks a tier with no invocation for want of code to test:
+	// the repository holds none, or none of the tier's run directories does.
 	noCode bool
 	// skip names the `//lym:watch` and held tests whose `-skip` filter args carries, so their absence leaves no tier empty.
 	skip []string
@@ -159,6 +163,8 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 // that line prints only once no refusal can follow.
 // A tier of sc.noCodeTiers whose command takes targets makes no invocation and no build, and a line there says so.
 // A call in a checkout of a base runs no shared build of a tier whose language row leaves red_first_shared_build unset.
+// A tier of sc.packagelessDirs makes no `./...` invocation in the directories named there, and a line names each.
+// One left with no invocation is marked as having no code to test.
 func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun, error) {
 	if _, declared := cfg.Tiers[tierName(0)]; !declared {
 		return nil, noTier0Refusal()
@@ -237,6 +243,21 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		if ignoresTargets {
 			wholeTiers = append(wholeTiers, number)
 		}
+		noCode := share.noCode
+		var packageless []invocation
+		if empty := sc.packagelessDirs[number]; len(empty) > 0 {
+			invocations = slices.DeleteFunc(invocations, func(inv invocation) bool {
+				drop := isWholeRunOfAllPackages(inv) && slices.Contains(empty, inv.dir)
+				if drop {
+					packageless = append(packageless, inv)
+				}
+				return drop
+			})
+			noCode = len(invocations) == 0
+			for _, dir := range empty {
+				printLine(request.stderr, noPackagesLine(number, moduleKey(request.root, dir)))
+			}
+		}
 		if line := unrunNestedLine(cfg, number, tier, request, share); line != "" {
 			unrunLines = append(unrunLines, line)
 		}
@@ -245,11 +266,12 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 			tier:         tier,
 			scopeForm:    sc.form,
 			invocations:  invocations,
+			packageless:  packageless,
 			args:         request.args,
 			junitFile:    request.junitFile,
 			buildOnly:    tier.SharedBuild && share.noTests && len(invocations) == 0,
 			coveredTiers: coveredTiers[number],
-			noCode:       share.noCode,
+			noCode:       noCode,
 			noGoExtras:   noGoExtras,
 		}
 		var watched []string

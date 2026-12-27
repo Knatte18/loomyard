@@ -4,6 +4,8 @@ package shuttleengines
 
 import (
 	"fmt"
+	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -56,11 +58,14 @@ type Reinterpretation struct {
 	Rewrite func(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error)
 }
 
-// entry pairs a registered engine's constructor with its config module and the environment keys it declares scrubbed.
+// entry pairs a registered engine's constructor with its config module and what it declares of a session's environment.
 type entry struct {
 	constructor constructor
 	config      ConfigModule
-	scrub       reedengine.EnvScrub
+	// scrub names the environment keys a spawned process must not inherit.
+	scrub reedengine.EnvScrub
+	// sessionPathDir reports whether a PATH entry is one the engine adds for its own session; nil when it adds none.
+	sessionPathDir func(dir string) bool
 }
 
 // claudeScrub returns the claude engine's declared scrub.
@@ -78,7 +83,8 @@ func codexScrub() reedengine.EnvScrub {
 // registry maps each registered engine name to its entry.
 var registry = map[string]entry{
 	"claude": {
-		scrub: claudeScrub(),
+		scrub:          claudeScrub(),
+		sessionPathDir: claudeengine.IsSessionPathDir,
 		constructor: func(cfg shuttleengine.Config, dirs configengine.Dirs, _ LaunchSeams, worktree shuttleengine.Worktree) shuttleengine.Engine {
 			return claudeengine.NewForWorktree(cfg, dirs, worktree)
 		},
@@ -250,6 +256,32 @@ func scrubOf(entries map[string]entry) reedengine.EnvScrub {
 		}
 	}
 	return reedengine.EnvScrub{Names: sortedKeys(names), Prefixes: sortedKeys(prefixes)}
+}
+
+// WithoutSessionPath returns a copy of env whose PATH lacks the entries a registered engine adds for its own session.
+// A PATH with no such entry is kept byte for byte.
+func WithoutSessionPath(env []string) []string {
+	clean := slices.Clone(env)
+	for i, variable := range clean {
+		name, value, _ := strings.Cut(variable, "=")
+		// Windows spells the variable Path.
+		if !strings.EqualFold(name, "PATH") {
+			continue
+		}
+		dirs := slices.DeleteFunc(strings.Split(value, string(os.PathListSeparator)), isSessionPathDir)
+		clean[i] = name + "=" + strings.Join(dirs, string(os.PathListSeparator))
+	}
+	return clean
+}
+
+// isSessionPathDir reports whether dir is a PATH entry a registered engine adds for its own session.
+func isSessionPathDir(dir string) bool {
+	for _, registered := range registry {
+		if registered.sessionPathDir != nil && registered.sessionPathDir(dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // sortedKeys returns the keys of set in ascending order.

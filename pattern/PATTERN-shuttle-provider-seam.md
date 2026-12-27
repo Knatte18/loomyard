@@ -13,7 +13,8 @@ Provider specifics live only under `internal/shuttleengine/<engine>`.
   - its environment scrub keys through `EnvScrub()`, which every production `reedengine.New` caller passes;
   - its session namer through `SessionNamers()`, keyed by reed's strand provider tag,
     which shuttle sets to the engine name and reed stores and never interprets;
-  - its record reading through `RecordReaders()`, as adapters that expose reading alone.
+  - its record reading through `RecordReaders()`, as adapters that expose reading alone;
+  - the PATH entries it adds for its own session, through `WithoutSessionPath()`, which takes them out of an environment.
 - Claude's user setup reaches `codexengine` only through `shuttleengine.UserSetupSource`,
   wired in `internal/shuttleengines`.
   `shuttleengines.NewWithSeams` is the one entry point that builds the set with a caller's hook runner
