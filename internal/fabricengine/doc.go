@@ -36,7 +36,9 @@
 // The push moves origin's board branch only while origin still holds the tip the verb read.
 // Its one `UpdateRemoteBranchLeased` call is exempt from the destructive guard for that reason.
 //
-// A replay of local commits never leaves one on no ref, whenever its process ends.
+// A replay of local commits never leaves one of the commits it started from on no ref, whenever its process ends.
+// A commit made while the branch moves is put back by a check after the move;
+// only the reflog holds it if the process ends before that check.
 // Its picks are written as objects first, and the branch then moves once, onto the last of them.
 // A by-entry commit of the board is made on the moved branch, so a tag `set-aside/interrupted-replay/` keeps the old tip.
 // The replay drops the tag as it ends.
