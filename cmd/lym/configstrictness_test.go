@@ -41,6 +41,7 @@ var configStrictnessDegradingSet = map[string]bool{
 	"internal/envconfig":                  true,
 	"internal/ideconfig":                  true,
 	"internal/reportconfig":               true,
+	"internal/selfreportconfig":           true,
 	"internal/creelconfig":                true,
 	"internal/slackengine":                true,
 	"internal/viewconfig":                 true,

@@ -12,7 +12,11 @@ Review alone holds it.
 
 Rule: Halting or crash-resuming a run:
 Go writes a note via `internal/friction`;
-none is deleted before a reflection covers it. (test)
+no note handed on to the hub friction directory is deleted before a reflection covers it. (test)
+
+A run hands no note on when `selfreport.agent_issues` is off or its own worktree's `loom.friction.model` is empty.
+No reflection starts when the setting is off or the dobby worktree's model is empty,
+and a note already handed on is then kept.
 
 A copy of a run's notes is written only by `friction.CopyNotes`, so the notes keep their one writer.
 A reflection that timed out covers no note.

@@ -488,7 +488,8 @@ type RaddleConfig struct {
 	AutoApprove bool `yaml:"auto_approve"`
 }
 
-// FrictionConfig is the friction area: the Tier 2 friction-reflection agent; an empty Model turns it off.
+// FrictionConfig is the friction area: the Tier 2 friction-reflection agent.
+// An empty Model starts none, and a set one does not decide whether anything is filed.
 type FrictionConfig struct {
 	Model      string `yaml:"model"`
 	TimeoutMin int    `yaml:"timeout_min"`

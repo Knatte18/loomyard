@@ -22,6 +22,17 @@ Its agents are trusted to mean well and expected to make mistakes.
   and any write of the `action` module.
   A task session is also refused every other hub-wide config write, bar those to a sandbox hub other than of `creel`,
   while the hub's orch may make them from the prime worktree: Guards in `internal/configcli/doc.go`.
+- An agent's report of a bug in lym reaches LoomYard's public GitHub repository only as `selfreport.agent_issues` of its hub allows:
+  - `off`, the default: `lym selfreport create` is refused in every agent session, and nothing is sent.
+  - `ask`: the call is refused too, and the report becomes a `user` note on the hub's own board,
+    which is pushed only to the hub's records repository.
+    In a one-repository hub, that is the project's own repository.
+    The operator reads the exact title and text there and runs the command that files it.
+  - `send`: the agent files the issue with the user's GitHub token, and no person reads it first.
+    It holds the title, the text and the label, and can name runs and quote lym's output.
+    Only the agent's instructions keep private content out.
+
+  The setting guards `lym selfreport create`, not a raw GitHub call by an agent (`internal/selfreportcli/cli.go`).
 
 **Text from strangers**
 

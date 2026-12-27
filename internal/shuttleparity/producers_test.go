@@ -587,10 +587,11 @@ func buildGateFixer(fx parityFixture, engine string) (shuttleengine.Spec, error)
 func buildReflection(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
 	prompt, err := frictionengine.ReflectionPrompt(env.StencilsDir, engine, frictionengine.PromptInput{
-		RunsDir:    standInPath(env, "runs"),
-		Notes:      []frictionengine.Note{{Slug: env.Slug, Name: "stand-in-note.md"}},
-		ReportPath: standInPath(env, "reflection-report.md"),
-		Parent:     env.ParentName,
+		RunsDir:      standInPath(env, "runs"),
+		Notes:        []frictionengine.Note{{Slug: env.Slug, Name: "stand-in-note.md"}},
+		ReportPath:   standInPath(env, "reflection-report.md"),
+		IssueCommand: "lym selfreport create",
+		Parent:       env.ParentName,
 	})
 	if err != nil {
 		return shuttleengine.Spec{}, err

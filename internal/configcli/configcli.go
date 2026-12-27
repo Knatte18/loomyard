@@ -642,9 +642,9 @@ func buildConfigLong() string {
 		"success. A hub-wide module (" + strings.Join(hubWide, ", ") + ") is edited at the\n" +
 		"hub's board dir and committed in " + fabriclayout.BoltDirName + ". With no argument it lists\n" +
 		"modules and verbs; with a module\n" +
-		"name it edits that module; `lym config menu` is the interactive\n" +
-		"picker. The editor is $VISUAL, then $EDITOR, then `code --wait` when code is\n" +
-		"on PATH, then notepad on Windows or nano or vi elsewhere.\n\n" +
+		"name it edits it; `lym config menu` picks interactively.\n" +
+		"The editor is $VISUAL, then $EDITOR, then `code --wait` if on PATH,\n" +
+		"then notepad on Windows, nano or vi elsewhere.\n\n" +
 		"--set key=value (repeatable) writes with no editor, e.g.\n" +
 		"  lym config board --set design_prefix=foo- --set readme=Home.md\n" +
 		"key=, key=\"\" and key='' set the empty string.\n" +

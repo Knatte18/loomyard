@@ -58,7 +58,7 @@ The orch files most work under shorter [recipes](#recipes).
 | Implementation | `lym` groups the cards into batches and gives each to a fresh agent, which moves to a stronger model when an attempt fails. `lym` runs each batch's tests, records its commits and tests the whole plan after the last one. |
 | Code review | The task's diff is reviewed. A project with a regression check takes a baseline before implementation and checks the change against it. |
 | Landing | An agent writes the change description, which becomes the landing commit's message. The parent branch is merged in and the result tested. The task goes through a GitHub pull request or straight into its parent branch, and runs landing on one branch queue for its lock. |
-| Cleanup | The worktree pair is torn down. The run's notes on what was hard or broken in LoomYard's own tooling go to dobby, which reflects over several runs' notes at once and files issues against LoomYard. |
+| Cleanup | The worktree pair is torn down. The run's notes on what was hard or broken in LoomYard's own tooling stay in its records, unless you let agents [report them to LoomYard](#reports-to-loomyard). |
 
 The decision record, the plan and the final diff each pass **review rounds** before the run moves on.
 A fresh reviewer reviews the artifact and a fresh fixer fixes what it found.
@@ -100,6 +100,20 @@ Once you approve it with `lym board approve-goal`,
 An **action** is a board entry that runs a script of the hub's, such as a deploy,
 once the entries it waits on are done.
 A script can require your release first, and `lym action stop` ends a running one.
+
+### Reports to LoomYard
+
+Agents notice bugs in `lym` itself.
+The hub's `selfreport.agent_issues` setting decides what becomes of them:
+
+| Value | What is sent, and where |
+|---|---|
+| `off` | The default. No agent files an issue, and nothing is sent. |
+| `ask` | Each report becomes a note for you on the hub's own board, with the exact title and text and the command that files it. The note is pushed with the board to the hub's records repository, which in a one-repository hub is the project's own repository. Nothing goes to LoomYard before you run that command. |
+| `send` | Agents file issues at once on LoomYard's public GitHub repository, with your GitHub token and no approval. An issue can name your runs and quote `lym`'s output; only the agent's instructions keep private content out. |
+
+With `ask` or `send`, dobby also starts an agent now and then that reads the notes of several finished runs and reports what they show.
+Change the value from the hub's prime worktree, such as with `lym config selfreport --set agent_issues=ask`.
 
 ### Recipes
 

@@ -653,13 +653,13 @@
 //     the worktree whose dobby started it, the notes it covers, its attempt directory, report, deadline and strand.
 //     The record keeps at most one reflection in flight per hub and machine.
 //     A record or retry state that does not decode reads as absent with a Warn, and the next write replaces it.
-//   - With none in flight, once the dobby worktree's `loom.friction.model` is set,
+//   - With none in flight, once `selfreport.agent_issues` is not off and the dobby worktree's `loom.friction.model` is set,
 //     the retry state's next start has passed and at least `loom.friction.reflect_every` run directories hold notes,
 //     and the window is at least a minute: `loom.friction.timeout_min`, or the shuttle run timeout when that is 0,
 //     the dobby copies the notes into a fresh attempt directory under its own `.lym/beam/friction-reflect/`,
 //     keeping their `runs/<slug>/` layout, writes the record and starts one agent over the copies.
 //     A record update after the start that fails stops the agent again.
-//   - The starter's own dobby settles the reflection, whatever its model setting reads.
+//   - The starter's own dobby settles the reflection, whatever those settings read.
 //     On the report it stops the agent, deletes the covered notes, the run directories left with no note
 //     and its older attempt directories, clears the record and resets the retry state.
 //     Past the deadline, which the agent's waits at a usage limit move later, it stops the agent, clears the record

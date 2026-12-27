@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
@@ -2473,7 +2474,7 @@ type reflectHarness struct {
 }
 
 // newReflectHarness returns a reflect harness at 2026-12-11 12:00 UTC over an empty hub friction directory,
-// with a reflect-every setting of 2 and a 30-minute timeout.
+// with a reflect-every setting of 2, a 30-minute timeout and agents that file issues themselves.
 func newReflectHarness(t *testing.T) *reflectHarness {
 	t.Helper()
 	stencils := filepath.Join(t.TempDir(), "stencils")
@@ -2481,7 +2482,7 @@ func newReflectHarness(t *testing.T) *reflectHarness {
 	base := t.TempDir()
 	return &reflectHarness{
 		t: t, shuttle: &tidyShuttleFake{}, base: base, hub: filepath.Join(base, "hub-friction"), stencils: stencils,
-		cfg: FrictionReflectConfig{Model: "sonnet", TimeoutMin: 30, ReflectEvery: 2},
+		cfg: FrictionReflectConfig{AgentIssues: selfreportconfig.ModeSend, Model: "sonnet", TimeoutMin: 30, ReflectEvery: 2},
 		now: time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC),
 	}
 }

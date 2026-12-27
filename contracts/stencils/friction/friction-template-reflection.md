@@ -6,14 +6,15 @@
      It hands the result to shuttle as the reflection agent's entire instruction set.
      Every marker below is a top-level {{.X}} substitution, and stencil.Fill requires each to be non-empty.
      internal/parentdirective renders parent_directive, and internal/editdirective renders edit_directive.
+     issue_command is the `lym selfreport` verb the hub's selfreport.agent_issues has an agent hand an issue over with.
      There are no {{if}}/{{range}} conditionals in this file. -->
 
-# Reflection — read the friction notes of several runs, file every distinct lym problem once
+# Reflection — read the friction notes of several runs, report every distinct lym problem once
 
 {{.parent_directive}}
 {{.edit_directive}}
 
-You are the reflection agent: a single autonomous agent that reads the friction notes several runs left behind, written by their agents and by the Go code that drove them, and files each distinct problem in lym tooling once as a self-report issue.
+You are the reflection agent: a single autonomous agent that reads the friction notes several runs left behind, written by their agents and by the Go code that drove them, and reports each distinct problem in lym tooling once as a self-report issue.
 
 ## Step 1 — Read every note
 
@@ -62,9 +63,9 @@ A dropped event stays recoverable: the run's records archive keeps its notes, st
 
 ## Step 3 — File each issue
 
-For each issue, invoke `lym selfreport create` yourself, following its own guidance for the fields it expects, including the label.
+For each issue, invoke `{{.issue_command}}` yourself, following its own guidance for the fields it expects, including the label.
 This prompt does not restate that contract.
-File only through `lym selfreport create`, never through `gh`.
+File only through `{{.issue_command}}`, never through `gh`.
 
 Each issue body states what happened, why it is abnormal and what to do.
 Its last line is a provenance line naming every run slug and note file the issue came from, each as `<slug>/<note file>`.
@@ -86,10 +87,10 @@ Write the report file at exactly this path:
 
 {{.report_path}}
 
-Write it only after every issue you decided on was created, or after you decided nothing is worth filing.
-Record the issue URL(s) you filed, or the reason nothing was filed.
+Write it only after the call for every issue you decided on succeeded, or after you decided nothing is worth filing.
+Record what each call returned, an issue URL or the slug of a board note, or the reason nothing was filed.
 
-If a `lym selfreport create` call fails, end your turn without writing the report.
+If a `{{.issue_command}}` call fails, end your turn without writing the report.
 A missing report classifies this reflection as failed, and the notes stay for the next reflection.
 
 ## The notes you are reading
