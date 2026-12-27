@@ -47,7 +47,7 @@ func (e *Engine) EndStrandProcess(guid string) error {
 		if paneID := st.Strands[idx].PaneID; paneID != "" {
 			paneIDs = []string{paneID}
 		}
-		reapPIDs, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
+		reapTargets, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
 		st.Strands[idx].PaneID = ""
 		e.clearIdentityBindingsLocked([]string{guid})
 		if warning := e.relayoutSharedWindowsLocked(leftWindows); warning != "" {
@@ -58,7 +58,7 @@ func (e *Engine) EndStrandProcess(guid string) error {
 		// The reap runs even when the layout repair failed,
 		// since the panes are already killed and their subtrees are dying either way.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
-		reapPaneChildren(reapPIDs, e.reapTimeout)
+		reapPaneChildren(reapTargets, e.reapTimeout)
 		return applyErr
 	})
 }

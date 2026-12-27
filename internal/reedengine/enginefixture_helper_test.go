@@ -58,7 +58,10 @@ func newTestEngine(t *testing.T) *Engine {
 		// Only the segment keys set here get a color.
 		SegmentColors: map[string]string{"review": "orange", "plan": "cyan"},
 	}
-	return New(cfg, geom, testScrub)
+	e := New(cfg, geom, testScrub)
+	// A scripted server never settles, so its first reading counts.
+	e.serverGrace = 0
+	return e
 }
 
 // containsArg reports whether want appears verbatim anywhere in args.

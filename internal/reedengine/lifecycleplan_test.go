@@ -29,9 +29,9 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 }
 
 // testDownWritesDiscoverStop pins that Down asks the hub's watchdog to stop through the discover signal file,
-// and only when it tears the server down:
-// on a session listing that is empty, that no server answers, or that fails with the socket free,
-// never on one that fails while a process holds the socket or the socket scan fails.
+// and only when it tears the server down.
+// It does so on a session listing that is empty or that fails with no server left.
+// It never does so on one that fails while a server lives or the process scan fails, whatever the listing's error says.
 // A write failure or an unconfirmed server death never hides the stop or swallows the error.
 // Down holds the hub-wide server lock across its kill-session, its session listing and its kill-server.
 // A Down over a corrupt reed.json that leaves a sibling live lists the session's panes in every window to reap them,
@@ -43,7 +43,7 @@ func testDownWritesDiscoverStop(t *testing.T) {
 		name            string
 		siblingLive     bool
 		listingErr      error
-		socketPIDs      []int
+		servers         []socketServer
 		socketScanErr   error
 		noPathTold      bool
 		pathIsDirectory bool
@@ -57,7 +57,9 @@ func testDownWritesDiscoverStop(t *testing.T) {
 		{name: "LastSession", wantEnded: true, wantMarker: true},
 		{name: "SiblingLive", siblingLive: true, corruptState: true},
 		{name: "NoServerAnswersTheListing", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), wantEnded: true, wantMarker: true},
-		{name: "ListingFailsWithAProcessOnTheSocket", listingErr: errors.New("lost server"), socketPIDs: []int{5151}},
+		{name: "NoServerAnswersTheListingWhileOneLives", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), servers: []socketServer{{PID: 5151}}},
+		{name: "ListingEmptyWhileAServerLivesElsewhere", servers: []socketServer{{PID: 5151, SocketPath: "/elsewhere/tmux-1000/lym-hub"}}},
+		{name: "ListingFailsWithAServerOnTheSocket", listingErr: errors.New("lost server"), servers: []socketServer{{PID: 5151}}},
 		{name: "ServerExitsDuringTheListing", listingErr: errors.New("exit status 1: server exited unexpectedly"), wantEnded: true, wantMarker: true},
 		{name: "ListingAndSocketScanFail", listingErr: errors.New("lost server"), socketScanErr: errors.New("list /proc: permission denied")},
 		{name: "NoPathTold", noPathTold: true, wantEnded: true},
@@ -97,9 +99,9 @@ func testDownWritesDiscoverStop(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			e.serverProcesses = func() ([]int, error) { return tt.socketPIDs, tt.socketScanErr }
+			e.serverProcesses = func() ([]socketServer, error) { return tt.servers, tt.socketScanErr }
 			if tt.goneErr != nil {
-				e.ensureServerGone = func(int) error { return tt.goneErr }
+				e.ensureServerGone = func(reapTarget) error { return tt.goneErr }
 			}
 			statePath := filepath.Join(e.stateDir(), reedStateFileName)
 			if tt.corruptState {

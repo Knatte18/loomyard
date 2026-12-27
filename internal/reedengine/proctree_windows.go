@@ -5,6 +5,7 @@
 package reedengine
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -70,20 +71,21 @@ func tmuxProcessName(binary string) string {
 	return name
 }
 
-// serverProcessesOnSocket returns OS pids on this engine's socket.
-// Returns nil on query failure.
-func (e *Engine) serverProcessesOnSocket() []int {
-	pids, _ := e.socketProcesses()
-	return pids
+// warmHelperName is the session name psmux starts its idle helper under, which never hosts a session of a caller's.
+const warmHelperName = "__warm__"
+
+// askForNewSocket returns errors.ErrUnsupported: the multiplexer keeps no socket file on Windows.
+func askForNewSocket(socketServer) error {
+	return errors.ErrUnsupported
 }
 
-// socketProcesses returns OS pids on this engine's socket,
-// and an error when the query fails, so a caller can tell a failed query from a free socket.
-func (e *Engine) socketProcesses() ([]int, error) {
+// socketServers returns the processes on this engine's socket, each with the path this engine resolves the key to.
+// It returns an error when the query fails, so a caller can tell a failed query from no server.
+func (e *Engine) socketServers() ([]socketServer, error) {
 	// The Name filter must match the configured binary: any other name finds no server,
 	// so the probe reports the socket as clear and the server leaks.
 	script := fmt.Sprintf(
-		`(Get-CimInstance Win32_Process -Filter "Name='%s'" | Where-Object { $_.CommandLine -match [regex]::Escape('-L %s') }).ProcessId`,
+		`Get-CimInstance Win32_Process -Filter "Name='%s'" | Where-Object { $_.CommandLine -match [regex]::Escape('-L %s') } | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }`,
 		tmuxProcessName(e.cfg.Tmux),
 		e.Socket(),
 	)
@@ -92,12 +94,13 @@ func (e *Engine) socketProcesses() ([]int, error) {
 	if err != nil {
 		return nil, fmt.Errorf("query the process table for socket %s: %w", e.Socket(), err)
 	}
-	var pids []int
+	var servers []socketServer
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		pid, err := strconv.Atoi(strings.TrimSpace(line))
+		id, commandLine, _ := strings.Cut(strings.TrimSpace(line), " ")
+		pid, err := strconv.Atoi(id)
 		if err == nil && pid > 0 {
-			pids = append(pids, pid)
+			servers = append(servers, socketServer{PID: pid, SocketPath: resolvedSocketPath(e.Socket()), HostsNone: strings.Contains(commandLine, warmHelperName)})
 		}
 	}
-	return pids, nil
+	return servers, nil
 }

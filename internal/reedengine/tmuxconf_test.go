@@ -175,14 +175,14 @@ func testTmuxConfBootGuard(t *testing.T) {
 			name            string
 			listing         string
 			listingErr      error
-			socketPIDs      []int
+			servers         []socketServer
 			socketScanErr   error
 			wantServerEnded bool
 		}{
 			{name: "AnotherSessionRemains", listing: "other\n"},
 			{name: "NoSessionRemains", wantServerEnded: true},
 			{name: "ListingFailsWithTheSocketFree", listingErr: lostServer, wantServerEnded: true},
-			{name: "ListingFailsWithAProcessOnTheSocket", listingErr: lostServer, socketPIDs: []int{5151}},
+			{name: "ListingFailsWithAServerOnTheSocket", listingErr: lostServer, servers: []socketServer{{PID: 5151}}},
 			{name: "ListingAndSocketScanFail", listingErr: lostServer, socketScanErr: errors.New("list /proc: permission denied")},
 		}
 		for _, tt := range tests {
@@ -190,7 +190,7 @@ func testTmuxConfBootGuard(t *testing.T) {
 			identities(fake, "200 2")
 			fake.answer("has-session", "", exitCodeErr{code: 1})
 			fake.answer("list-sessions", tt.listing, tt.listingErr)
-			e.serverProcesses = func() ([]int, error) { return tt.socketPIDs, tt.socketScanErr }
+			e.serverProcesses = func() ([]socketServer, error) { return tt.servers, tt.socketScanErr }
 
 			err := e.guardBootSessionLocked("100 1", path)
 

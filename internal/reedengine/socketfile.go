@@ -52,6 +52,11 @@ func resolvedSocketDir() string {
 	return socketDirUnder(base)
 }
 
+// resolvedSocketPath returns the socket path of the `-L` key as tmux binds it, with the socket base's symlinks resolved.
+func resolvedSocketPath(key string) string {
+	return filepath.Join(resolvedSocketDir(), key)
+}
+
 // unixSocketPathLimit returns the longest socket path in bytes that the OS accepts for goos.
 // The limit is the `sun_path` size less the terminating NUL: 108 bytes on linux, 104 elsewhere.
 func unixSocketPathLimit(goos string) int {
