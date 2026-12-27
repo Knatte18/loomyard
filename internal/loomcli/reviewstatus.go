@@ -1,5 +1,5 @@
 // reviewstatus.go makes `lym loom status` report what a run waits on:
-// a gate slot, the parent lock, the push lock, a verify or a shuttle.
+// a gate slot, a dialog, the parent lock, the push lock, a verify or a shuttle.
 
 package loomcli
 
@@ -12,12 +12,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -111,6 +113,31 @@ func gateWaiting(waitDir string, holders func() ([]gateslot.Holder, error), now 
 			note.Steady += "; " + rest.Steady
 		}
 		return note, nil
+	}
+}
+
+// dialogWaiting returns the Waiting hook that reports the first session readDialogs finds waiting on a dialog.
+// With no such session, or when readDialogs fails, the hook falls through to next.
+// The note reads `<producer>: <strand> waits on a dialog <elapsed>`.
+// Elapsed counts from the session's newest ask.
+func dialogWaiting(readDialogs func(now time.Time) ([]shuttleengine.RunSessionState, error), now func() time.Time, next func(st shedengine.Status) (shedverbs.WaitNote, error)) func(st shedengine.Status) (shedverbs.WaitNote, error) {
+	return func(st shedengine.Status) (shedverbs.WaitNote, error) {
+		readAt := now()
+		dialogs, err := readDialogs(readAt)
+		if err != nil {
+			logger.Debug("loom: reading the run's dialog waits for the status failed", "err", err)
+			return next(st)
+		}
+		if len(dialogs) == 0 {
+			return next(st)
+		}
+		since := dialogs[0].State.Since
+		if since.IsZero() {
+			since = readAt
+		}
+		return timedNote(func(shown string) string {
+			return fmt.Sprintf("%s: %s waits on a dialog %s", st.CurrentProducer, dialogs[0].StrandName, shown)
+		}, readAt.Sub(since)), nil
 	}
 }
 
@@ -222,7 +249,7 @@ func pushLockWaiting(waitPath string, alive func(pid int, startTime string) bool
 
 // reviewWaitingFor builds the Waiting hook for loc's worktree, or nil when no location is wired.
 // A gate wait is reported first and never hides the rest.
-// After it come a parent lock wait, a push lock wait, a verify and a shuttle wait; the first live one wins.
+// After it come a dialog, a parent lock wait, a push lock wait, a verify and a shuttle wait; the first live one wins.
 func reviewWaitingFor(loc *lymcwd.Location) func(st shedengine.Status) (shedverbs.WaitNote, error) {
 	if loc == nil {
 		return nil
@@ -240,5 +267,8 @@ func reviewWaitingFor(loc *lymcwd.Location) func(st shedengine.Status) (shedverb
 	verify := verifyWaiting(markerPath, holders, time.Now, shuttleWaiting(readShuttleMarker, time.Now, noWait))
 	pushLock := pushLockWaiting(pushLockWaitPath(loc), parentlock.ProcessAlive, time.Now, verify)
 	parentLock := parentLockWaiting(parentlock.WaitRecordPath(loomengine.LoomScratchDir(loc)), parentlock.ProcessAlive, time.Now, pushLock)
-	return gateWaiting(gateslot.WaitDir(loc.AnchorPath()), holders, time.Now, parentLock)
+	readDialogs := func(now time.Time) ([]shuttleengine.RunSessionState, error) {
+		return shuttleengines.ReadDialogWaits(fabricengine.ConfigDirs(loc), loc.AnchorPath(), now)
+	}
+	return gateWaiting(gateslot.WaitDir(loc.AnchorPath()), holders, time.Now, dialogWaiting(readDialogs, time.Now, parentLock))
 }

@@ -93,17 +93,19 @@ type runsLink struct {
 
 // runListLine is one run as the run list shows it.
 type runListLine struct {
-	Name     string
-	Title    string
-	State    runfsm.State
-	Recipe   string
-	Beam     string
-	Row      string
-	Time     string
-	Machine  string
-	URL      string
-	Selected bool
-	Strip    rowStrip
+	Name  string
+	Title string
+	State runfsm.State
+	// StateLabel is the text that shows the state.
+	StateLabel string
+	Recipe     string
+	Beam       string
+	Row        string
+	Time       string
+	Machine    string
+	URL        string
+	Selected   bool
+	Strip      rowStrip
 }
 
 // Smallest implements Panel.
@@ -167,7 +169,8 @@ func (runsPanel) Render(w io.Writer, request PanelRequest) error {
 	lines := make([]runListLine, 0, len(listed))
 	for _, run := range listed {
 		line := runListLine{
-			Name: run.Name(), Title: run.Title, State: run.State, Recipe: run.Recipe, Beam: run.Beam, Row: run.Row,
+			Name: run.Name(), Title: run.Title, State: run.State, StateLabel: run.StateLabel(),
+			Recipe: run.Recipe, Beam: run.Beam, Row: run.Row,
 			Machine: run.Owner, Selected: run.Slug == selected,
 			URL:   filterURL(request, map[string]string{runParam: run.Slug}),
 			Strip: runStrip(run, reachedRows(run, request.Now)),
@@ -308,7 +311,8 @@ type rowFact struct {
 	row   string
 	start time.Time
 	end   time.Time
-	// outcome is the outcome of the row's latest call, and the run's state for the current row of a run in flight.
+	// outcome is the outcome of the row's latest call,
+	// and the text that shows the run's state for the current row of a run in flight.
 	outcome string
 	repeats int
 	// gateAttempts is the gate's re-prompt count of the row's latest gated call, nil when no call was gated.
@@ -320,7 +324,7 @@ type rowFact struct {
 
 // reachedRows returns a fact for each row run reached, in the order it first reached them.
 // A goto's entry is no call of its row, so it reaches no row.
-// The current row of a run in flight ends at now and takes the run's state as its outcome.
+// The current row of a run in flight ends at now and takes the text that shows the run's state as its outcome.
 func reachedRows(run HubRun, now time.Time) []rowFact {
 	at := map[string]int{}
 	var facts []rowFact
@@ -363,7 +367,7 @@ func reachedRows(run HubRun, now time.Time) []rowFact {
 			index = len(facts)
 			facts = append(facts, rowFact{row: run.Row, start: cmp.Or(run.RowSince, lastEnd)})
 		}
-		facts[index].current, facts[index].end, facts[index].outcome = true, now, string(run.State)
+		facts[index].current, facts[index].end, facts[index].outcome = true, now, run.StateLabel()
 	}
 	return facts
 }

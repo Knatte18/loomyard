@@ -104,8 +104,27 @@ func TestShuttleWaiting(t *testing.T) {
 		// waits are the live gate wait records, written in the order listed.
 		waits   []gateslot.Wait
 		holders []gateslot.Holder
-		want    string
+		// dialogs are the sessions that wait on a dialog, and dialogsErr the error of reading them.
+		dialogs    []shuttleengine.RunSessionState
+		dialogsErr error
+		want       string
 	}{
+		{
+			name:         "a session on a dialog is named ahead of the verify and shuttle markers",
+			kind:         "held",
+			shuttlePID:   os.Getpid(),
+			verifyMarker: func(t *testing.T) string { return writeVerifyMarker(t, os.Getpid(), 0) },
+			dialogs:      []shuttleengine.RunSessionState{{StrandName: "ly:task:writer", State: shuttleengine.SessionState{Since: started}}},
+			want:         "Plan-Write: ly:task:writer waits on a dialog 6m",
+		},
+		{
+			name:         "sessions that do not read fall to the next wait",
+			kind:         "held",
+			shuttlePID:   os.Getpid(),
+			verifyMarker: func(t *testing.T) string { return filepath.Join(t.TempDir(), "absent.yaml") },
+			dialogsErr:   errors.New("unreadable"),
+			want:         "Plan-Write: held running 6m",
+		},
 		{
 			name:         "two live wait records render both sites oldest first, then the holders once, then the next note",
 			kind:         "gate validate-plan",
@@ -180,7 +199,8 @@ func TestShuttleWaiting(t *testing.T) {
 			}
 			holders := func() ([]gateslot.Holder, error) { return tt.holders, nil }
 			verify := verifyWaiting(tt.verifyMarker(t), holders, now, shuttleWaiting(readMarker, now, fixedNextStep))
-			hook := gateWaiting(waitDir, holders, now, verify)
+			readDialogs := func(time.Time) ([]shuttleengine.RunSessionState, error) { return tt.dialogs, tt.dialogsErr }
+			hook := gateWaiting(waitDir, holders, now, dialogWaiting(readDialogs, now, verify))
 			note, err := hook(shedengine.Status{CurrentProducer: "Plan-Write"})
 			if err != nil {
 				t.Fatal(err)

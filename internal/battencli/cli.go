@@ -270,6 +270,8 @@ absent -- hand-seeded, or never stepped yet -- is reported as a determined
 answer on the success envelope, not as an error. While a pause covers the
 slug, the envelope also carries "paused_since" (when the pause began, RFC
 3339) and "paused_by" (the pause's scope); an uncovered slug carries neither.
+A running run whose child run has an agent waiting on a dialog carries
+"waiting", which names the child's row, the agent and the minutes waited.
 
 With --watch, it performs the same read once as a pre-flight, then tails
 the file and never exits, printing a line only when the composed activity

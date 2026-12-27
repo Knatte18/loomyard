@@ -44,6 +44,9 @@ const (
 	overviewColumnGap    = "  "
 	// overviewPausedFormat is the state cell of a run under a live pause; %s takes the minutes since the pause began.
 	overviewPausedFormat = "paused %s"
+	// overviewDialogFormat is the state cell of a run whose agent waits on a dialog;
+	// %s takes the minutes since the session's newest ask.
+	overviewDialogFormat = "waits on a dialog %s"
 	// overviewPushOwed is the Owes text of a run holding an owed push; the push's last error follows when one is recorded.
 	overviewPushOwed = "push owed"
 	// overviewCodeTipFormat is the Owes text of a run whose code tip origin lacks; %s takes the tip's leading characters.
@@ -91,12 +94,17 @@ type overviewRun struct {
 	// ChildWeave is the implementer's batches and agents while the child stands at the implementer row;
 	// empty at every other row, and its batches empty before the implementer records them.
 	ChildWeave childWeave
+	// ChildOnDialog reports that a session of the child waits on a dialog while the child's row runs.
+	// ChildDialogSince is the time of the waiting session's newest ask, zero when unknown.
+	ChildOnDialog    bool
+	ChildDialogSince time.Time
 }
 
 // RunCells is what a dobby's lines draw of one run between its slug and its pass cell.
 type RunCells struct {
 	// State is the word the board shows for the run, which follows from batten's state and row.
 	// It reads `paused <minutes>` while a live pause covers a running, paused or starting run.
+	// A running run no pause covers reads `waits on a dialog <minutes>` while an agent of it waits on one.
 	State string
 	// Stage is the row the run is in, numbered from its recipe, the child's row while batten runs the child.
 	Stage string
@@ -148,8 +156,11 @@ func overviewRunCells(run overviewRun, now time.Time) RunCells {
 		stageStarted = run.StartedAt
 	}
 
-	if !run.PausedAt.IsZero() && (state == string(shedengine.StateRunning) || state == string(shedengine.StatePaused) || state == overviewStarting) {
+	switch {
+	case !run.PausedAt.IsZero() && (state == string(shedengine.StateRunning) || state == string(shedengine.StatePaused) || state == overviewStarting):
 		state = fmt.Sprintf(overviewPausedFormat, overviewSince(run.PausedAt, now))
+	case run.ChildOnDialog && state == string(shedengine.StateRunning):
+		state = fmt.Sprintf(overviewDialogFormat, overviewSince(run.ChildDialogSince, now))
 	}
 	return RunCells{State: state, Stage: stage, InStage: overviewSince(stageStarted, now), Batches: batches}
 }
@@ -529,6 +540,25 @@ func (r *DobbyRunCells) resolveChildImplementer(slug string, now time.Time) (str
 	return weaverengine.Title, weave
 }
 
+// childDialog reports whether a session of the task worktree of slug waits on a dialog at now, and since when.
+// It reports false when the worktree or its sessions do not read.
+func (r *DobbyRunCells) childDialog(slug string, now time.Time) (since time.Time, waits bool) {
+	pair, err := r.childPair(slug)
+	if err != nil {
+		logger.Debug("batten: resolving a task worktree for the overview's dialog waits failed", "slug", slug, "err", err)
+		return time.Time{}, false
+	}
+	sessions, err := shuttleengines.ReadDialogWaits(fabricengine.ConfigDirs(pair), pair.AnchorPath(), now)
+	if err != nil {
+		logger.Debug("batten: reading a task worktree's dialog waits for the overview failed", "slug", slug, "err", err)
+		return time.Time{}, false
+	}
+	if len(sessions) == 0 {
+		return time.Time{}, false
+	}
+	return sessions[0].State.Since, true
+}
+
 // resolveChildRecipe returns the recipe the seed of the task worktree of slug names, empty when the seed is absent.
 func (r *DobbyRunCells) resolveChildRecipe(slug string) (string, error) {
 	if recipe, ok := r.childRecipes[slug]; ok {
@@ -547,7 +577,7 @@ func (r *DobbyRunCells) resolveChildRecipe(slug string) (string, error) {
 }
 
 // poll builds the overviewRun of slug at now from its seed and from batten's status.
-// While batten's current producer is Run-Shed, it adds the child's status and recipe,
+// While batten's current producer is Run-Shed, it adds the child's status and recipe, a running child's dialog wait,
 // and the child's implementer with its batches and agents while the child stands at the implementer row.
 func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 	run := overviewRun{Slug: slug}
@@ -584,6 +614,9 @@ func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 		}
 		if run.Child.Found && run.Child.Status.CurrentProducer == loomshed.NameWeave {
 			run.ChildImplementer, run.ChildWeave = r.childImplementer(slug, now)
+		}
+		if run.Child.Found && run.Child.Status.State == shedengine.StateRunning {
+			run.ChildDialogSince, run.ChildOnDialog = r.childDialog(slug, now)
 		}
 		recipe, err := r.resolveChildRecipe(slug)
 		if err != nil {

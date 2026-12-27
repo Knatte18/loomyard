@@ -44,6 +44,70 @@ type RunSessionState struct {
 // now is the reading's time.
 // An absent root returns no readings and no error.
 func ReadSessionStates(cfg Config, anchorPath string, engines EngineSet, now time.Time) ([]RunSessionState, error) {
+	runs, err := readRunningRuns(cfg, anchorPath, engines)
+	if err != nil {
+		return nil, err
+	}
+	var readings []RunSessionState
+	bound := relaunchBound(cfg)
+	for _, run := range runs {
+		readings = append(readings, readRecordedRunSessionState(run.record, run.engine, now, bound))
+	}
+	return readings, nil
+}
+
+// ReadDialogWaits returns the session state, read at now, of each running run whose session waits on an open dialog.
+// The runs are those under the run-directory root of anchorPath, in directory order.
+// A run being relaunched waits on none.
+// It is cheap enough for a caller that redraws every second.
+func ReadDialogWaits(cfg Config, anchorPath string, engines EngineSet, now time.Time) ([]RunSessionState, error) {
+	runs, err := readRunningRuns(cfg, anchorPath, engines)
+	if err != nil {
+		return nil, err
+	}
+	var waits []RunSessionState
+	bound := relaunchBound(cfg)
+	for _, run := range runs {
+		// A full reading also scans the transcript, so only a run whose events leave an ask open gets one.
+		if !hasOpenAsk(run.record, run.engine) {
+			continue
+		}
+		if reading := readRecordedRunSessionState(run.record, run.engine, now, bound); reading.State.OnDialog() {
+			waits = append(waits, reading)
+		}
+	}
+	return waits, nil
+}
+
+// hasOpenAsk reports whether the events of rs's run past its prompt offset leave an ask open.
+// It reports false when the events do not read and for an engine that cannot parse session signals.
+func hasOpenAsk(rs RunState, engine Engine) bool {
+	parser, ok := engine.(SessionSignalParser)
+	if !ok {
+		return false
+	}
+	data, _, err := readEventsFrom(rs.EventsPath, rs.PromptOffset)
+	if err != nil {
+		return false
+	}
+	signals, _ := parser.ParseSessionSignals(data)
+	var asks OpenAsks
+	for _, signal := range signals {
+		asks.Apply(signal)
+	}
+	return asks.Any()
+}
+
+// runningRun is one run whose record reads running, with the engine its record names.
+type runningRun struct {
+	record RunState
+	engine Engine
+}
+
+// readRunningRuns returns the running runs under the run-directory root of anchorPath, in directory order.
+// Undecodable records, and runs naming an engine the set does not hold, are left out, each logged once per episode.
+// An absent root returns no runs and no error.
+func readRunningRuns(cfg Config, anchorPath string, engines EngineSet) ([]runningRun, error) {
 	root := runDirRoot(cfg, anchorPath)
 	entries, err := os.ReadDir(root)
 	if os.IsNotExist(err) {
@@ -52,8 +116,7 @@ func ReadSessionStates(cfg Config, anchorPath string, engines EngineSet, now tim
 	if err != nil {
 		return nil, err
 	}
-	var readings []RunSessionState
-	bound := relaunchBound(cfg)
+	var runs []runningRun
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -72,9 +135,9 @@ func ReadSessionStates(cfg Config, anchorPath string, engines EngineSet, now tim
 		if !ok {
 			continue
 		}
-		readings = append(readings, readRecordedRunSessionState(rs, engine, now, bound))
+		runs = append(runs, runningRun{record: rs, engine: engine})
 	}
-	return readings, nil
+	return runs, nil
 }
 
 // readRecordedRunSessionState reads the session state of the run rs names from its files, at now.

@@ -346,7 +346,7 @@ func readAsking(worktree *lymcwd.Location, now time.Time) (asking []hubview.Aski
 // A session idle at its prompt after a turn that wrote no output asks nothing, so it is left out.
 func askingSessions(states []shuttleengine.RunSessionState) (asking []hubview.AskingSession, live bool) {
 	for _, session := range states {
-		if session.State.Name == shuttleengine.SessionAsking && session.State.Cause == shuttleengine.SessionCauseAsk {
+		if session.State.OnDialog() {
 			asking = append(asking, hubview.AskingSession{Strand: session.StrandName, Since: session.State.Since})
 		}
 		if session.State.Name != shuttleengine.SessionDead && session.State.Name != shuttleengine.SessionUnknown {

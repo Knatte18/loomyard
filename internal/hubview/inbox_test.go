@@ -270,7 +270,8 @@ func TestHubsPanelShowsRuns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	hub := Hub{Shortname: "aa", Path: "/hubs/aa", ReadRuns: func() ([]HubRun, error) { return inboxTestRuns(), nil }}
+	onDialog := HubRun{Slug: "india", Title: "India", State: runfsm.Running, Row: "Weave", Asking: []AskingSession{{Strand: "ly:india:weaver"}}}
+	hub := Hub{Shortname: "aa", Path: "/hubs/aa", ReadRuns: func() ([]HubRun, error) { return append(inboxTestRuns(), onDialog), nil }}
 	failing := Hub{Shortname: "bb", Path: "/hubs/bb", ReadRuns: func() ([]HubRun, error) { return nil, errors.New("the board is gone") }}
 	render := func(t *testing.T, size Size) string {
 		t.Helper()
@@ -283,8 +284,9 @@ func TestHubsPanelShowsRuns(t *testing.T) {
 
 	page := render(t, Size{Width: 4, Height: 4})
 	for _, want := range []string{
-		`<a class="inbox-count due" href="/h/aa/l/now">inbox 6</a>`,
-		`<span class="state-halted">halted 5</span> <span class="state-landing">landing 1</span> <span class="state-queued">queued 1</span>`,
+		`<a class="inbox-count due" href="/h/aa/l/now">inbox 7</a>`,
+		`<span class="state-halted">halted 5</span> <span class="state-running">running 1</span> <span class="state-landing">landing 1</span> <span class="state-queued">queued 1</span>`,
+		`<p class="run"><b>india</b> India · Weave · waits on a dialog</p>`,
 		`<p class="run halted"><b>T1</b> Alpha · Code-Review · halted</p>`,
 		`<p class="run"><b>delta</b> Delta · PR-Review · landing</p>`,
 		"its runs cannot be read: the board is gone",

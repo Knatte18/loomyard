@@ -954,7 +954,9 @@ User-facing modules each get one `lym <module>` namespace:
   while creel's `awaits-reply` reports the run's strand awaiting the reply to a question it asked,
   so the reply starts a turn in a live session.
   An autonomous run notifies its parent, as creel mail to the orch,
-  once per held turn end, once per permission or input dialog its pane shows past 60 s, and once per edit loop.
+  once per held turn end, once per permission or input dialog its pane still shows 150 s after its newest ask,
+  and once per edit loop.
+  Claude Code denies some unanswered dialogs by itself after two minutes, so such a dialog is never notified.
   An edit loop is one file edited back to content an earlier edit of it undid
   `shuttle.edit_loop_edits` times within `shuttle.edit_loop_window_s`;
   an edit back to content the file held earlier, such as a restored break, undoes the edits since and never counts.
@@ -2118,7 +2120,7 @@ User-facing modules each get one `lym <module>` namespace:
   a wait's growing elapsed time alone is no change.
   On a terminal `status` renders a human view instead, and `--json` forces the envelope there;
   `--watch --json` is refused.
-  `status` also carries a waiting note while a run waits on a verify or a shuttle wait.
+  `status` also carries a waiting note while a run waits, such as on a verify, a shuttle wait or an agent's open dialog.
   The note names the producer, what it waits on and for how long.
   The envelope carries `run_id`, `progress` and `last_step`.
   `progress` is the main-line position and bounce count over the recipe's producer graph.
@@ -2754,6 +2756,7 @@ User-facing modules each get one `lym <module>` namespace:
   The stage cell carries the stage's entry number, such as `8. Land`.
   A child stage under Run-Shed carries one like `6.5 Plan-Write`.
   A run a live pause covers shows `paused <minutes>` in its state cell.
+  A running run no pause covers shows `waits on a dialog <minutes>` there while an agent of it waits on one.
   Below the dobby come the hub's Claude accounts registered on the machine,
   each by its letters and number with its windows' use, reset, reading age and forecast,
   an absent window, a stale reading and a block named;

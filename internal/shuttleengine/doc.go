@@ -67,6 +67,7 @@
 // An autonomous run (Spec.Interactive false) sends the parent a notice per held turn end;
 // a second for a permission or input dialog lym cannot answer, and a third for an edit loop.
 // The last two name the attach command with the path of the lym binary that runs the session.
+// The dialog's notice waits until the provider has had time to end the dialog by itself.
 // HeldNoticeAgent reads the held agent's strand name back from a held turn end's notice.
 // A start whose prompt is still held busy after its last send notices the parent once, naming the strand.
 // An interactive run, a runner with no notifier and Spec.QuietHold hold the turn end silently.
@@ -286,7 +287,7 @@
 // Output files are consulted first only among the output-derived states,
 // so a finished run can read dead.
 // The first consumer that acts on dead applies PATTERN-shuttle-provider-seam's output check.
-// ReadAgentActivity, ReadStrandSessionWrites, ReadSessionStates and ReadAgentWaits read files only,
+// ReadAgentActivity, ReadStrandSessionWrites, ReadSessionStates, ReadDialogWaits and ReadAgentWaits read files only,
 // so a process that runs no shuttle may call them.
 // ReadRunOutputs does too: it gives an agent the output paths its run's record holds.
 //

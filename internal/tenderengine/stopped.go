@@ -5,13 +5,14 @@ package tenderengine
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // StoppedSession is a session a revive found stopped and did not get going again.
-// Nothing else restarts it, so it names what does.
+// The revive does nothing more for it, so it names what gets it going again.
 type StoppedSession struct {
 	Strand string `json:"strand"`
 	// Slug is the pair's slug.
@@ -30,7 +31,7 @@ type StoppedSession struct {
 // skippedStop returns the stop of s, a session that reads state and is not stalled on an API error.
 // It reports false for a session that is not stopped, one a live pause entry covers, and an orch, whose idle is no stop.
 func skippedStop(deps Deps, s session, state shuttleengine.SessionState) (StoppedSession, bool, error) {
-	wayOut := stateWayOut(s.Strand, state)
+	wayOut := stateWayOut(s.Strand, state, deps.Now())
 	if wayOut == "" || isOrchStrand(s.Strand, deps.Shortname) {
 		return StoppedSession{}, false, nil
 	}
@@ -45,9 +46,13 @@ func skippedStop(deps Deps, s session, state shuttleengine.SessionState) (Stoppe
 	return StoppedSession{Strand: s.Strand, Slug: s.Slug, Reason: reason, WayOut: wayOut}, true, nil
 }
 
-// stateWayOut names the step that gets strand going again from state, empty for a state that is no stop.
-func stateWayOut(strand string, state shuttleengine.SessionState) string {
+// stateWayOut names the step that gets strand going again from state at now, empty for a state that is no stop.
+// For a dialog young enough to end by itself, the step names the time from which it needs the operator.
+func stateWayOut(strand string, state shuttleengine.SessionState, now time.Time) string {
 	switch {
+	case state.OnDialog() && !state.Since.IsZero() && now.Sub(state.Since) < shuttleengine.DialogNoticeBound:
+		due := state.Since.Add(shuttleengine.DialogNoticeBound).Format(time.RFC3339)
+		return fmt.Sprintf("the dialog may end by itself; if it still stands at %s, the operator answers it in its pane", due)
 	case state.Name == shuttleengine.SessionAsking:
 		return "a question it mailed is answered with `lym creel post --reply <id> \"<text>\"`; anything else the operator answers in its pane"
 	case state.Name == shuttleengine.SessionIdleStalled:

@@ -704,7 +704,7 @@ func TestRevive(t *testing.T) {
 			}
 		}},
 		{"a skipped session that stands stopped is listed with the way out, and a busy, finished, covered or orch one is not", func(t *testing.T) {
-			p := newPair("p1", "writer", "asker", "reviewer", "busy", "done", "lym:p1:orch")
+			p := newPair("p1", "writer", "asker", "fresh", "reviewer", "busy", "done", "lym:p1:orch")
 			p.states["g-reviewer"] = shuttleengine.SessionState{Name: shuttleengine.SessionAsking, Cause: shuttleengine.SessionCauseAwaitingInput}
 			waiting := shuttleengine.SessionState{Name: shuttleengine.SessionIdleStalled, Cause: shuttleengine.SessionCauseNoOutput}
 			p.states["g-writer"], p.states["g-lym:p1:orch"] = waiting, waiting
@@ -715,13 +715,16 @@ func TestRevive(t *testing.T) {
 			e := newEnv(t, p, covered)
 			now := e.clock.Now()
 			e.seedLive(pauserecord.Entry{Scope: "p2", PausedAt: now, GraceEnd: now, Caller: "EXTERNAL"})
+			p.states["g-fresh"] = shuttleengine.SessionState{Name: shuttleengine.SessionAsking, Cause: shuttleengine.SessionCauseAsk, Since: now.Add(-30 * time.Second)}
 
 			report := revive(t, e, "")
 
+			mayEnd := "the dialog may end by itself; if it still stands at " + now.Add(2*time.Minute).Format(time.RFC3339) + ", the operator answers it in its pane"
 			waitsOnAnswer := "a question it mailed is answered with `lym creel post --reply <id> \"<text>\"`; anything else the operator answers in its pane"
 			want := []StoppedSession{
 				{Strand: "writer", Slug: "p1", Reason: "idle-stalled (no-output), which is no API-error stall", WayOut: "answer the question it waits on, or tell it to carry on, with `lym creel post writer \"<text>\"`"},
 				{Strand: "asker", Slug: "p1", Reason: "asking (ask), which is no API-error stall", WayOut: waitsOnAnswer},
+				{Strand: "fresh", Slug: "p1", Reason: "asking (ask), which is no API-error stall", WayOut: mayEnd},
 				{Strand: "reviewer", Slug: "p1", Reason: "asking (awaiting-input), which is no API-error stall", WayOut: waitsOnAnswer},
 			}
 			if !reflect.DeepEqual(report.Stopped, want) || len(p.conditioned)+len(covered.conditioned) != 0 {

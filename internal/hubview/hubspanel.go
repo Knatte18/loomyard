@@ -63,10 +63,11 @@ type stateCount struct {
 
 // runLine is one run in flight as the panel shows it.
 type runLine struct {
-	Name   string
-	Title  string
-	Row    string
-	State  runfsm.State
+	Name  string
+	Title string
+	Row   string
+	// State is the text that shows the run's state.
+	State  string
 	Halted bool
 }
 
@@ -120,7 +121,7 @@ func readHubBlock(hub Hub) hubBlock {
 		byState[run.State]++
 		if run.InFlight() {
 			block.Lines = append(block.Lines, runLine{
-				Name: run.Name(), Title: run.Title, Row: run.Row, State: run.State, Halted: run.State == runfsm.Halted,
+				Name: run.Name(), Title: run.Title, Row: run.Row, State: run.StateLabel(), Halted: run.State == runfsm.Halted,
 			})
 		}
 	}

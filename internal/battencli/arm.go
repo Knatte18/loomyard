@@ -383,6 +383,7 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 			PreRun:       c.battenPreRun,
 			PreStep:      c.battenPreStep,
 			StatusExtras: c.battenStatusExtras,
+			Waiting:      c.battenWaiting,
 			PreGoto:      c.battenPreGoto,
 		},
 	}

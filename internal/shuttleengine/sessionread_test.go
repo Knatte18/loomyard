@@ -1,4 +1,4 @@
-// sessionread_test.go covers ReadSessionStates over run directories the test writes.
+// sessionread_test.go covers ReadSessionStates and ReadDialogWaits over run directories the test writes.
 // Its engine double parses session signals and answers the prober and the transcript reading.
 // TestReadSessionStates captures the process-global logger, so it does not run in parallel.
 
@@ -38,6 +38,7 @@ func TestReadSessionStates(t *testing.T) {
 	const (
 		startLine = "START@2026-10-08T07:00:00Z\n"
 		endLine   = "END@2026-10-08T07:05:00Z\n"
+		askLine   = "ASK@2026-10-08T07:05:00Z\n"
 	)
 	finished := readRun{outcome: runOutcomeRunning, events: startLine + endLine, outputExists: true}
 
@@ -62,7 +63,29 @@ func TestReadSessionStates(t *testing.T) {
 		wantSessionID string
 		// wantRelaunching is the first reading's Relaunching.
 		wantRelaunching bool
+		// wantDialogs is what ReadDialogWaits returns.
+		wantDialogs []wanted
 	}{
+		{
+			name:          "an open dialog reads asking, and is a dialog wait",
+			runs:          map[string]readRun{"run-a": {outcome: runOutcomeRunning, events: startLine + askLine}},
+			want:          []wanted{{"hub:task:driver", SessionAsking, SessionCauseAsk, end}},
+			wantSessionID: "recorded-session",
+			wantDialogs:   []wanted{{"hub:task:driver", SessionAsking, SessionCauseAsk, end}},
+		},
+		{
+			name:          "an ended dialog reads busy again, and is no dialog wait",
+			runs:          map[string]readRun{"run-a": {outcome: runOutcomeRunning, events: startLine + askLine + "ASKEND@2026-10-08T07:07:00Z\n"}},
+			want:          []wanted{{"hub:task:driver", SessionBusy, SessionCauseTurn, start.Add(7 * time.Minute)}},
+			wantSessionID: "recorded-session",
+		},
+		{
+			name:          "an open dialog of a dead process is no dialog wait",
+			runs:          map[string]readRun{"run-a": {outcome: runOutcomeRunning, events: startLine + askLine}},
+			engine:        readEngine{livenessByID: map[string]Liveness{"recorded-session": LivenessDead}},
+			want:          []wanted{{"hub:task:driver", SessionDead, SessionCauseProcessGone, now}},
+			wantSessionID: "recorded-session",
+		},
 		{
 			name:            "a relaunching record within its bound reads unknown relaunching, whatever its events end on",
 			runs:            map[string]readRun{"run-a": {outcome: runOutcomeRunning, events: startLine + endLine, relaunchingAt: now.Add(-time.Second).Format(time.RFC3339)}},
@@ -171,16 +194,24 @@ func TestReadSessionStates(t *testing.T) {
 				engine = tt.engine.fakeEngine
 			}
 
-			got, err := ReadSessionStates(Config{RunDir: root, StartupTimeoutS: 30}, t.TempDir(), singleEngineSet(engine), now)
+			cfg := Config{RunDir: root, StartupTimeoutS: 30}
+			got, err := ReadSessionStates(cfg, t.TempDir(), singleEngineSet(engine), now)
 			if err != nil {
 				t.Fatalf("ReadSessionStates error = %v; want nil", err)
 			}
-			var gotWanted []wanted
-			for _, reading := range got {
-				gotWanted = append(gotWanted, wanted{reading.StrandName, reading.State.Name, reading.State.Cause, reading.State.Since})
+			wantedOf := func(readings []RunSessionState) []wanted {
+				var all []wanted
+				for _, reading := range readings {
+					all = append(all, wanted{reading.StrandName, reading.State.Name, reading.State.Cause, reading.State.Since})
+				}
+				return all
 			}
-			if !reflect.DeepEqual(gotWanted, tt.want) {
+			if gotWanted := wantedOf(got); !reflect.DeepEqual(gotWanted, tt.want) {
 				t.Errorf("ReadSessionStates = %+v; want %+v", gotWanted, tt.want)
+			}
+			dialogs, err := ReadDialogWaits(cfg, t.TempDir(), singleEngineSet(engine), now)
+			if gotDialogs := wantedOf(dialogs); err != nil || !reflect.DeepEqual(gotDialogs, tt.wantDialogs) {
+				t.Errorf("ReadDialogWaits = %+v, %v; want %+v", gotDialogs, err, tt.wantDialogs)
 			}
 			if len(got) > 0 && !got[0].SessionStartAt.Equal(tt.wantSessionStartAt) {
 				t.Errorf("ReadSessionStates SessionStartAt = %v; want %v", got[0].SessionStartAt, tt.wantSessionStartAt)

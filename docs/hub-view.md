@@ -212,6 +212,10 @@ Its inbox line shows the owner and how long ago the records were pushed.
 Its actions are disabled, with a tooltip that names the owner and `lym adopt`, which takes the run over to this machine.
 Its parent asks, pull request, dobby notices and asking sessions are not read, so its halt is its one inbox item.
 
+The `hubs` and `runs` panels show a running run with an asking session as `waits on a dialog`,
+and so does the current row of the run's row table;
+the counts, the filters and the sort still take it as `running`.
+
 ### Gate runs
 
 A local run waiting for a slot or holding one is read from the hub's slot pool.

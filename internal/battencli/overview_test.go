@@ -99,6 +99,16 @@ func TestOverviewRunCells(t *testing.T) {
 			want: RunCells{State: "running", Stage: "6.13 Plan-Write", InStage: "30m"},
 		},
 		{
+			name: "a run whose agent waits on a dialog shows the wait and its minutes, not running",
+			run: overviewRun{
+				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry,
+				Batten:        foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
+				Child:         foundStatus(shedengine.StateRunning, "Plan-Write", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
+				ChildOnDialog: true, ChildDialogSince: minutesAgo(2),
+			},
+			want: RunCells{State: "waits on a dialog 2m", Stage: "6.13 Plan-Write", InStage: "30m"},
+		},
+		{
 			name: "a child row in a review segment takes its segment's number",
 			run: overviewRun{
 				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry,

@@ -72,19 +72,23 @@ func TestWait_DialogNotice(t *testing.T) {
 	}{
 		{
 			name: "an ask with no input box notifies once at the bound, with the offset persisted before the call", events: "ASK\n", strand: strandName,
-			wantAt: []time.Duration{permissionNoticeBound}, wantPersisted: []int64{4}, wantFinal: 4,
+			wantAt: []time.Duration{DialogNoticeBound}, wantPersisted: []int64{4}, wantFinal: 4,
 		},
 		{
 			name: "an ask followed by a turn end with outstanding tasks still notifies", events: "ASK\nWAIT:background work\n", outstand: shell,
-			wantAt: []time.Duration{permissionNoticeBound}, wantPersisted: []int64{int64(len("ASK\nWAIT:background work\n"))}, wantFinal: int64(len("ASK\nWAIT:background work\n")),
+			wantAt: []time.Duration{DialogNoticeBound}, wantPersisted: []int64{int64(len("ASK\nWAIT:background work\n"))}, wantFinal: int64(len("ASK\nWAIT:background work\n")),
 		},
 		{
 			name: "an input box shown before the bound sends nothing", events: "ASK\n",
 			steps: map[int]func(*dialogEnv){1: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneBox} }},
 		},
 		{
+			name: "a dialog the provider ends by itself after two minutes sends nothing", events: "ASK\n",
+			steps: map[int]func(*dialogEnv){23: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneBox} }},
+		},
+		{
 			name: "a dialog latched past the bound while a pause covers the run sends no notice", events: "ASK\n", covered: true,
-			steps: map[int]func(*dialogEnv){15: func(env *dialogEnv) {
+			steps: map[int]func(*dialogEnv){31: func(env *dialogEnv) {
 				env.reed.CaptureQueue = []string{dialogPaneBox}
 				env.resume()
 			}},
@@ -93,12 +97,12 @@ func TestWait_DialogNotice(t *testing.T) {
 		{name: "a runner with no notifier sends nothing and persists no offset", events: "ASK\n", noNotifier: true},
 		{
 			name: "a quiet-hold run still notifies", events: "ASK\n", quiet: true,
-			wantAt: []time.Duration{permissionNoticeBound}, wantPersisted: []int64{4}, wantFinal: 4,
+			wantAt: []time.Duration{DialogNoticeBound}, wantPersisted: []int64{4}, wantFinal: 4,
 		},
 		{
-			name: "two asks within the bound notify once", events: "ASK\n",
-			steps:  map[int]func(*dialogEnv){1: func(env *dialogEnv) { env.appendEvents("ASK") }},
-			wantAt: []time.Duration{permissionNoticeBound}, wantPersisted: []int64{8}, wantFinal: 8,
+			name: "two asks within the bound notify once, a bound after the second", events: "ASK\n",
+			steps:  map[int]func(*dialogEnv){23: func(env *dialogEnv) { env.appendEvents("ASK") }},
+			wantAt: []time.Duration{120*time.Second + DialogNoticeBound}, wantPersisted: []int64{8}, wantFinal: 8,
 		},
 		{
 			name: "an input box between two asks restarts the bound from the second ask", events: "ASK\n",
@@ -107,39 +111,39 @@ func TestWait_DialogNotice(t *testing.T) {
 				2:  func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneNoBox} },
 				10: func(env *dialogEnv) { env.appendEvents("ASK") },
 			},
-			wantAt: []time.Duration{55*time.Second + permissionNoticeBound}, wantPersisted: []int64{8}, wantFinal: 8,
+			wantAt: []time.Duration{55*time.Second + DialogNoticeBound}, wantPersisted: []int64{8}, wantFinal: 8,
 		},
 		{
 			name: "a notified dialog answered and then asked again notifies a second time", events: "ASK\n",
 			steps: map[int]func(*dialogEnv){
-				13: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneBox} },
-				14: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneNoBox} },
-				15: func(env *dialogEnv) { env.appendEvents("ASK") },
+				31: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneBox} },
+				32: func(env *dialogEnv) { env.reed.CaptureQueue = []string{dialogPaneNoBox} },
+				33: func(env *dialogEnv) { env.appendEvents("ASK") },
 			},
-			wantAt: []time.Duration{permissionNoticeBound, 80*time.Second + permissionNoticeBound}, wantPersisted: []int64{4, 8}, wantFinal: 8,
+			wantAt: []time.Duration{DialogNoticeBound, 170*time.Second + DialogNoticeBound}, wantPersisted: []int64{4, 8}, wantFinal: 8,
 		},
 		{
 			name: "a hold deferral's pending held-turn-end notice is still sent after a dialog notice", events: "STOP:hello\nASK\n",
 			deferral: func(elapsed func() time.Duration) func() bool {
-				return func() bool { return elapsed() < 100*time.Second }
+				return func() bool { return elapsed() < 200*time.Second }
 			},
-			wantAt: []time.Duration{permissionNoticeBound}, wantPersisted: []int64{int64(len("STOP:hello\nASK\n"))}, wantFinal: int64(len("STOP:hello\nASK\n")), wantHold: 1,
+			wantAt: []time.Duration{DialogNoticeBound}, wantPersisted: []int64{int64(len("STOP:hello\nASK\n"))}, wantFinal: int64(len("STOP:hello\nASK\n")), wantHold: 1,
 		},
 		{
 			name: "a failed capture sends nothing on that tick and the notice follows on a later tick that reads no box", events: "ASK\n", failCapture: true,
-			steps:  map[int]func(*dialogEnv){12: func(env *dialogEnv) { env.reed.CaptureErr = nil }},
-			wantAt: []time.Duration{65 * time.Second}, wantPersisted: []int64{4}, wantFinal: 4, wantCaptureEpisode: true,
+			steps:  map[int]func(*dialogEnv){30: func(env *dialogEnv) { env.reed.CaptureErr = nil }},
+			wantAt: []time.Duration{155 * time.Second}, wantPersisted: []int64{4}, wantFinal: 4, wantCaptureEpisode: true,
 		},
 		{name: "an engine that reads no input box sends nothing", events: "ASK\n", noReader: true},
 		{name: "a pane too short to draw the box sends nothing", events: "ASK\n", tooShort: true},
 		{
 			name: "a further ask after the notice advances the persisted offset past it", events: "ASK\n",
-			steps:  map[int]func(*dialogEnv){15: func(env *dialogEnv) { env.appendEvents("ASK") }},
-			wantAt: []time.Duration{permissionNoticeBound}, wantPersisted: []int64{4}, wantFinal: 8,
+			steps:  map[int]func(*dialogEnv){31: func(env *dialogEnv) { env.appendEvents("ASK") }},
+			wantAt: []time.Duration{DialogNoticeBound}, wantPersisted: []int64{4}, wantFinal: 8,
 		},
 		{
 			name: "a reattach with a pending ask past the persisted offset notifies once", events: "ASK\nASK\n", dialogOffset: 4,
-			wantAt: []time.Duration{permissionNoticeBound}, wantPersisted: []int64{8}, wantFinal: 8,
+			wantAt: []time.Duration{DialogNoticeBound}, wantPersisted: []int64{8}, wantFinal: 8,
 		},
 		{
 			name: "a reattach whose persisted offset is past every ask sends nothing", events: "ASK\nASK\n", dialogOffset: 8,
@@ -172,7 +176,7 @@ func TestWait_DialogNotice(t *testing.T) {
 			if tt.deferral != nil {
 				holdDeferral = tt.deferral(elapsed)
 			}
-			timeout := 5 * time.Minute
+			timeout := 6 * time.Minute
 			run := fx.newRun(Spec{OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")}, Timeout: timeout, Interactive: tt.interact, QuietHold: tt.quiet, HoldDeferral: holdDeferral},
 				withRunState(RunState{StrandGUID: "strand-1", StrandName: tt.strand, SessionID: "session-1", DialogNotifiedOffset: tt.dialogOffset}),
 				withRunEvents(tt.events),

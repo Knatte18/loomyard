@@ -67,6 +67,12 @@ func (s SessionState) RunningTurn() bool {
 	return s.Name == SessionBusy && s.Cause != SessionCauseBackground
 }
 
+// OnDialog reports whether the session waits on an open dialog or question.
+// A session that is idle at its prompt after a turn waits on none.
+func (s SessionState) OnDialog() bool {
+	return s.Name == SessionAsking && s.Cause == SessionCauseAsk
+}
+
 // Liveness is what the caller proved about the session's process.
 type Liveness int
 
@@ -310,7 +316,7 @@ func (f *SessionFold) derivedIsRunningTurn() bool {
 // derivedIsAsk reports whether the signal-derived state waits on an ask, whatever signal raised it.
 // A turn end's awaiting-input state is no such ask.
 func (f *SessionFold) derivedIsAsk() bool {
-	return f.derived.Name == SessionAsking && f.derived.Cause == SessionCauseAsk
+	return f.derived.OnDialog()
 }
 
 // settle sets the current state from the first of these that applies:

@@ -59,7 +59,8 @@ and leaves the rest of the report as it was.
   a run agent's note that names no project now goes into the project of the run's entry,
   and the sampler's prompt follows that rule; the study's other gaps stand as written.
 - [snake-goal-trial](snake-goal-trial.md) — the first goal project, the game Snake in the sandbox hub `lyt`, from the interview on, and every place a person had to step in.
-  Outcome: open; the goal was reached, and the asking state that outlived its dialog is fixed (`77686dfc4`, `ask-state-outlives-dialog`).
+  Outcome: open; the goal was reached, and the asking state that outlived its dialog is fixed (`77686dfc4`, `ask-state-outlives-dialog`);
+  so are the run that read `running` while it waited on a dialog and the early notice of that dialog (`dialog-wait-misreported`).
   Also fixed are the installed build writing over a dev build's stencils, the driver's gate resolving to the installed binary
   and the notice naming a plain `lym` (`installed-lym-reseeds-dev-hub`).
 

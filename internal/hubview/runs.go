@@ -123,6 +123,15 @@ func (r HubRun) InFlight() bool {
 	return slices.Contains(inFlightStates, r.State)
 }
 
+// StateLabel returns the text that shows the run's state.
+// A running run with a session that waits on a dialog reads as waiting on it, and any other run as its State.
+func (r HubRun) StateLabel() string {
+	if r.State == runfsm.Running && len(r.Asking) > 0 {
+		return "waits on a dialog"
+	}
+	return string(r.State)
+}
+
 // Name returns the run's handle when its board entry has one, and its slug otherwise.
 func (r HubRun) Name() string {
 	if r.Handle != "" {

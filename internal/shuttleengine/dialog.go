@@ -13,10 +13,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 )
 
-// permissionNoticeBound is how long a permission or input dialog stands on a run's pane before its parent is notified.
-// It is long enough that an operator answering a dialog at once sees no notice.
+// DialogNoticeBound is the age, from its newest ask, at which a permission or input dialog needs the operator.
+// A provider may deny an unanswered dialog by itself after two minutes, and the agent then goes on.
+// The bound leaves that time and a margin, so a dialog that ends by itself is never reported as a stop.
 // It is short enough to surface a stall well inside any run's timeout.
-const permissionNoticeBound = 60 * time.Second
+const DialogNoticeBound = 150 * time.Second
 
 // dialogLatch is the in-memory state of a run's pending-dialog watch in its wait loop.
 type dialogLatch struct {
@@ -24,7 +25,7 @@ type dialogLatch struct {
 	cursor int64
 	// set is true while an ask has been folded and no input box has shown since.
 	set bool
-	// since is the stamp of the ask that set the latch.
+	// since is the stamp of the newest ask folded into the current episode before its notice was sent.
 	since time.Time
 	// latestOffset is the cursor after the batch holding the latest ask folded into the current episode.
 	latestOffset int64
@@ -57,7 +58,7 @@ func (r *Runner) attachCommand() string {
 }
 
 // watchDialog advances the dialog latch one tick.
-// It notifies the parent once when the latch has stood for the permission notice bound with no input box on the pane.
+// It notifies the parent once when the newest ask is the dialog notice bound old and no input box has shown since.
 // It does nothing for an interactive run or for a runner with no notifier.
 // It also does nothing for an engine that cannot parse session signals or read an input box.
 // A failed capture is logged, changes nothing and is retried on a later tick.
@@ -89,15 +90,17 @@ func (run *Run) watchDialog() {
 		return
 	case box.read:
 		run.dialog.set, run.dialog.notified = false, false
-	case !run.dialog.notified && !run.covered && run.clock.Now().Sub(run.dialog.since) >= permissionNoticeBound:
+	case !run.dialog.notified && !run.covered && run.clock.Now().Sub(run.dialog.since) >= DialogNoticeBound:
 		run.dialog.notified = run.notifyDialog()
 	}
 }
 
 // foldDialogAsks reads the events file from the latch's cursor.
 // It folds each ask that is not also an event into the latch.
-// The first ask while the latch is clear sets it, stamped with the signal's time or, when that is zero, the run clock's;
-// a further ask while it is set keeps the stamp.
+// An ask sets a clear latch.
+// Until the episode's notice is sent, each ask restamps the latch, so the bound counts from the newest ask;
+// after the notice the stamp is kept.
+// The stamp is the signal's time or, when that is zero, the run clock's.
 // A later turn end or turn start never clears the latch.
 // When an ask folds into an episode whose notice was sent, the run's record keeps how far the events were read,
 // so a reattach never rebuilds a latch from that episode's later asks.
@@ -115,11 +118,13 @@ func (run *Run) foldDialogAsks(parser SessionSignalParser) {
 		}
 		folded = true
 		if !run.dialog.set {
-			since := signal.At
-			if since.IsZero() {
-				since = run.clock.Now()
+			run.dialog.set, run.dialog.notified = true, false
+		}
+		if !run.dialog.notified {
+			run.dialog.since = signal.At
+			if run.dialog.since.IsZero() {
+				run.dialog.since = run.clock.Now()
 			}
-			run.dialog.set, run.dialog.since, run.dialog.notified = true, since, false
 		}
 	}
 	if !folded {

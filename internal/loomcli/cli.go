@@ -412,6 +412,7 @@ envelope carrying the current producer, state, error text, pause flag,
 interrupt policy for the current producer. While a pause covers the run,
 the envelope also carries "paused_since" (when the pause began, RFC 3339)
 and "paused_by" (the pause's scope); a run no pause covers carries neither.
+A running run that waits carries "waiting", what it waits on, such as an agent's dialog.
 
 With --watch, it performs the same read once as a pre-flight, then tails
 the file and never exits, printing a line only when the composed activity

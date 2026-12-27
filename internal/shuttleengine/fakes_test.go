@@ -2484,8 +2484,8 @@ var (
 	_ InputBoxClearer  = parserlessPasteEngine{}
 )
 
-// readEngine is a fakeEngine that parses session signals from lines of the form START@<time> or END@<time>.
-// Either form may be followed by |<session id>.
+// readEngine is a fakeEngine that parses session signals from lines of the form <kind>@<time>.
+// The kinds are START, END, SESSION, ASK and ASKEND, and a line may end in |<session id>.
 // It answers liveness, the interrupt marker and the transcript API-error marker from its fields.
 type readEngine struct {
 	*fakeEngine
@@ -2512,6 +2512,10 @@ func (e *readEngine) ParseSessionSignals(data []byte) ([]SessionSignal, int) {
 			signal.Kind = SessionSignalTurnEnd
 		case "SESSION":
 			signal.Kind = SessionSignalSessionStart
+		case "ASK":
+			signal.Kind = SessionSignalAsk
+		case "ASKEND":
+			signal.Kind = SessionSignalAskEnd
 		}
 		signals = append(signals, signal)
 	}
