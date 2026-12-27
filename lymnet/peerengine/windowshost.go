@@ -119,7 +119,9 @@ if($feed.ExitCode -ne 0){throw ('handing over the tailnet status failed with exi
 // Update-LocalNetwork hands a running distribution what the host heard since the last call.
 // It then announces the packet the distribution answers with.
 // The addresses are the private ones of the host, without that of the network WSL itself lies on.
-// The socket is opened once and never closed, since a process the script starts may hold its port past a close.
+// The socket is opened once and never closed, and a failed open is tried again at the next call.
+// New-LocalNetworkSocket keeps it from the processes the script starts.
+// One that inherited it would hold its port for as long as that process runs, also after the script has ended.
 // Each call joins the group anew at each address, which follows a change of networks.
 // The system keeps the packets that arrive between two calls.
 // Receive-LocalNetwork takes what has arrived, and answers each question with the packet last announced, if any.
@@ -152,11 +154,17 @@ Receive-LocalNetwork
 $heard=@($lan.heard)
 $lan.heard.Clear();$lan.counts=@{};$lan.size=0
 $heard}
+function New-LocalNetworkSocket{
+# The compiler is a process that would inherit the socket, so the type is compiled before the bind.
+if(-not ('LocalNetwork.Handles' -as [type])){Add-Type -Namespace LocalNetwork -Name Handles -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool SetHandleInformation(IntPtr handle,uint mask,uint flags);'}
+$socket=New-Object Net.Sockets.UdpClient({lanport})
+if(-not [LocalNetwork.Handles]::SetHandleInformation($socket.Client.Handle,1,0)){$socket.Close();throw 'Windows did not keep the socket from the processes this script starts'}
+$socket}
 function Open-LocalNetwork($addresses){
 if(-not $lan.allowed){
 if(-not (Get-NetFirewallRule -DisplayName '{lanrule}' -ea 0)){New-NetFirewallRule -DisplayName '{lanrule}' -Direction Inbound -Protocol UDP -LocalPort {lanport} -RemoteAddress LocalSubnet -Action Allow|Out-Null}
 $lan.allowed=$true}
-if(-not $lan.socket){$lan.socket=New-Object Net.Sockets.UdpClient({lanport})}
+if(-not $lan.socket){$lan.socket=New-LocalNetworkSocket}
 Invoke-EachAddress $addresses {param($address)
 $group=[Net.IPAddress]'{langroup}'
 $member=New-Object Net.Sockets.MulticastOption($group,[Net.IPAddress]$address)
