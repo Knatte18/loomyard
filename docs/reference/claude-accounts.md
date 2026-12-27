@@ -477,7 +477,8 @@ so a beam never launches its first orch on an account that refuses it.
 which carries the session's transcript into the new account's directory.
 A running task session keeps its account.
 It refuses a session of the task's own run:
-run it as the operator or an orch, for example with `env -C <worktree>`.
+run it as the operator or an orch in the anchored directory of the task's worktree,
+for example with `env -C <anchored directory>`.
 In the prime or a beam it moves the orch instead, as [The orch's account](#the-orchs-account) describes.
 
 No `CLAUDE_CONFIG_DIR` of the operator's own or of the `env` module reaches a Claude session lym starts:

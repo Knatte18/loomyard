@@ -27,7 +27,8 @@ func TestSetPlaceAccount_MovesTheOrchAndKeepsTheTasksAccount(t *testing.T) {
 	// The config write's commit starts a detached push, which a test binary refuses to fork.
 	t.Setenv("FABRIC_SKIP_PUSH", "1")
 
-	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	// A subfolder anchor tells the directory verbs run in from the worktree root; at "." the two are one.
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
 	prime := hub.Location
 	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(prime), hubgeom.EngineWorktree(prime))
 	if !ok {
@@ -79,7 +80,7 @@ func TestSetPlaceAccount_MovesTheOrchAndKeepsTheTasksAccount(t *testing.T) {
 	}
 
 	hubforge.AddPairWith(t, hub, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
-	beam, err := lymcwd.Resolve(hub.PairCodeWorktree("b"))
+	beam, err := lymcwd.NamedWorktree(hub.Path, "b")
 	if err != nil {
 		t.Fatalf("resolve the beam: %v", err)
 	}
@@ -87,7 +88,7 @@ func TestSetPlaceAccount_MovesTheOrchAndKeepsTheTasksAccount(t *testing.T) {
 	// so the beam's files hold no task account and its own account is set alone.
 	args := []string{"beam", "--set", "account=B"}
 	var out bytes.Buffer
-	if code := clihelp.ExecuteIn(configcli.Command(), beam.WorktreePath(), &out, args); code != 0 {
+	if code := clihelp.ExecuteIn(configcli.Command(), beam.AnchorPath(), &out, args); code != 0 {
 		t.Fatalf("lym config %v in the beam: %s", args, out.String())
 	}
 	beamKeeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(beam), hubgeom.EngineWorktree(beam))

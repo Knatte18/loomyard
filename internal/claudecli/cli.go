@@ -154,7 +154,7 @@ func refuseRunSession(strand string) error {
 		return nil
 	}
 	slug := name.Slug
-	return fmt.Errorf("account set refuses the session %s of the task %q, since a task's own sessions never move its account; way forward: the operator or the hub orch runs `lym claude account set <value>` in the task's worktree, for example with `env -C <worktree> lym claude account set <value>`",
+	return fmt.Errorf("account set refuses the session %s of the task %q, since a task's own sessions never move its account; way forward: the operator or the hub orch runs `lym claude account set <value>` in the anchored directory of the task's worktree, for example with `env -C <anchored directory> lym claude account set <value>`",
 		strand, slug)
 }
 
@@ -189,7 +189,7 @@ file holds a key set would write, which would win over that write.
 
 Example:
   lym claude account set B
-  env -C <worktree> lym claude account set auto`,
+  env -C <anchored directory of the task worktree> lym claude account set auto`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {

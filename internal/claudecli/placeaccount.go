@@ -50,7 +50,7 @@ func setPlaceAccount(location *lymcwd.Location, keeper shuttleengine.AccountKeep
 	}
 	args = append(args, "--set", beamsetting.AccountKey+"="+value)
 	var written bytes.Buffer
-	if code := clihelp.ExecuteIn(configcli.Command(), location.WorktreePath(), &written, args); code != 0 {
+	if code := clihelp.ExecuteIn(configcli.Command(), location.AnchorPath(), &written, args); code != 0 {
 		return "", fmt.Errorf("the config verb did not set %s: %s", orchAccountKeyName, strings.TrimSpace(written.String()))
 	}
 	if err := orchcli.StartAccountMove(location, os.Getpid()); err != nil {
@@ -59,7 +59,7 @@ func setPlaceAccount(location *lymcwd.Location, keeper shuttleengine.AccountKeep
 			wrote += fmt.Sprintf(" and %s to %s", configengine.KeyName(beamsetting.Module, beamsetting.TaskAccountKey), taskAccount)
 		}
 		return taskAccount, fmt.Errorf("%s, but the orch's relaunch did not start: %w; way forward: run `lym beam start` in %s, whose check relaunches the orch on its account",
-			wrote, err, location.WorktreePath())
+			wrote, err, location.AnchorPath())
 	}
 	return taskAccount, nil
 }
@@ -77,7 +77,7 @@ func refuseLocalAccount(location *lymcwd.Location, key string) error {
 		return nil
 	}
 	return fmt.Errorf("%s is set in %s, which wins over the beam.yaml account set writes; way forward: run `lym config %s --layer local --unset %s` in %s, then run account set again",
-		name, file, beamsetting.Module, key, location.WorktreePath())
+		name, file, beamsetting.Module, key, anchor)
 }
 
 // tasksAccountToKeep returns the account the tasks directly below the prime or beam at location resolve to now.
