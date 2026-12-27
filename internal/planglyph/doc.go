@@ -38,12 +38,20 @@
 //     glyph-rejected also covers an answer no policy understands.
 //     A target spelling the member an earlier card's Create handle names resolves for every card from that one on.
 //     A glyph-not-found member of a unit that exists lists the members declared beside it.
+//     A glyph-not-found member names the files that may declare it but that quarry could not read whole,
+//     also when its unit was not found.
+//     A namespace or module is no path.
+//     For a C# namespace, a file that yields no symbol at all counts as one that may,
+//     and so does a file with a namespace declaration naming the namespace's last dotted segment.
+//     For a Python module, a file that yields no symbol counts only when its path spells the module.
 //     A member whose declarations sit in files no single build environment selects together is one member,
 //     so a partitioned ambiguous answer resolves.
 //     Build constraints are read only when every candidate is Go source.
 //     A self glyph that two alphabets both match is ambiguous, and its detail names the way forward.
 //   - create-already-exists (blocking), create-new-unit (informational): the Create inversion over Create targets.
 //     A found, multipart or ambiguous Create target means a declaration already occupies the name.
+//   - create-unverified (informational): a Create target not found,
+//     while a file that may declare it could not be read whole.
 //   - delete-before-reference (blocking for a resolved reference, informational for a name-only method match):
 //     a card that deletes a symbol whose reference a later card's Edit or Extends code still holds.
 //   - resign-head-mismatch (blocking): an Edit re-sign arrow whose head quarry.Name cannot name,

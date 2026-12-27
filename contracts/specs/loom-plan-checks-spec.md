@@ -122,9 +122,16 @@ and leaves the refs of the other languages alone.
   A target spelling the member a `Create` handle names passes on the creating card and every card after it;
   on an earlier card its finding names the creating card.
   A missing member of a unit that exists says no card creates it and lists the members declared beside it.
+  When quarry could not read a file that may declare a missing member whole, the finding names the file,
+  also when the unit was not found:
+  the member may exist, and the way forward is then to name the file in its place.
+  A `_test.go` file the card changes goes under `Custom` on a card of its own, since `edit-test-file` refuses it under `Edit`;
+  `Uses` still takes it when the card only reads it.
   A member declared once per mutually exclusive build-constraint set resolves as one member.
 - `create-already-exists` *(planglyph)* — a `Create` target whose name a declaration already holds.
   `create-new-unit` is its informational partner for a target in a unit that does not exist yet.
+  `create-unverified`, informational too, is a target not found while quarry could not read a file that may declare it whole.
+  Way forward: search the text of the named file for the name before creating it.
 - `redundant-package-target` — a package self glyph beside another ref of that package in one card's targets:
   a member glyph, a file self glyph or a `plan:` handle.
   A handle a `Rename` pair claims as its `New` side belongs to the `Old` glyph's unit.

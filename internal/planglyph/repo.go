@@ -125,10 +125,19 @@ func Glyphs(worktreeRoot, target string) (quarry.GlyphsAnswer, error) {
 	return repo.Glyphs(target)
 }
 
+// unitListingPaths returns the paths that may hold the files of the unit at unitPath, unitPath itself first.
+// A Go external test unit adds its package's directory.
+func unitListingPaths(lang glyph.Language, unitPath string) []string {
+	if dir := planparser.GoPackageDir(unitPath); lang == glyph.Go && dir != unitPath {
+		return []string{unitPath, dir}
+	}
+	return []string{unitPath}
+}
+
 // siblingMembers returns the members declared beside g's member, each spelled as a glyph's member half, sorted.
 // They are the members of g's owner type, or the unit's members with no owner when g has none.
 // An owner that is no type lists none, and so does a unit whose alphabet does not spell it as a path.
-// A Go external test unit has no directory of its own, so it lists from its package's directory.
+// A Go external test unit's members may also sit in its package's directory, so that directory is listed too.
 // A failed query is wrapped in ErrQuarryUnavailable.
 func siblingMembers(repo *quarry.Repo, g glyph.Glyph) ([]string, error) {
 	var symbols []quarry.Symbol
@@ -148,16 +157,16 @@ func siblingMembers(repo *quarry.Repo, g glyph.Glyph) ([]string, error) {
 		if !ok {
 			return nil, nil
 		}
-		answer, err := repo.Glyphs(path)
-		// The path is tried as spelled first, so a real directory named with the _test suffix still lists.
-		if dir := planparser.GoPackageDir(path); err != nil && g.Lang == glyph.Go && dir != path {
-			path = dir
-			answer, err = repo.Glyphs(path)
+		for _, listed := range unitListingPaths(g.Lang, path) {
+			answer, err := repo.Glyphs(listed)
+			if errors.Is(err, quarry.ErrTargetNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("%w: glyphs %s: %v", ErrQuarryUnavailable, listed, err)
+			}
+			symbols = append(symbols, answer.Symbols...)
 		}
-		if err != nil {
-			return nil, fmt.Errorf("%w: glyphs %s: %v", ErrQuarryUnavailable, path, err)
-		}
-		symbols = answer.Symbols
 	}
 	var names []string
 	for _, s := range symbols {

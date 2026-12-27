@@ -135,6 +135,43 @@ func matchHandleResults(expected map[string]string, results []quarry.ResolveResu
 	return byHandle, nil
 }
 
+// unverifiedCreateFindings returns the informational create-unverified findings on plan's Create targets.
+// A target gets one when it was not found, while finder has incomplete files that may declare it.
+// index holds the resolve answers keyed by the ref as the card spells it.
+//
+// The finding never blocks:
+// the card cannot make the file readable, so a blocking one would stop every Create in that unit.
+func unverifiedCreateFindings(plan *planparser.Plan, index map[string]quarry.ResolveResult, finder *incompleteFinder) ([]Finding, error) {
+	var findings []Finding
+	for _, c := range plan.Cards {
+		for _, g := range c.TargetGroups {
+			if g.Type != planparser.CardTypeCreate {
+				continue
+			}
+			for _, t := range g.Refs {
+				r, ok := index[t]
+				if !ok || r.Status != quarry.StatusNotFound {
+					continue
+				}
+				files, err := finder.filesFor(r.Target)
+				if err != nil {
+					return nil, err
+				}
+				if len(files) == 0 {
+					continue
+				}
+				findings = append(findings, Finding{
+					Check:    "create-unverified",
+					Card:     c.ID(),
+					Detail:   fmt.Sprintf("Create target %q was not found, but quarry could not read %s whole, so it may already be declared there — search the text of the file for the name before creating it", t, incompleteFileList(files)),
+					Severity: SeverityInformational,
+				})
+			}
+		}
+	}
+	return findings, nil
+}
+
 // createFindings returns the findings on the targets of every Create group, glyph-shaped and handle-shaped alike,
 // where a target that already exists is a fault.
 // index holds the resolve answers keyed by the ref as the card spells it; a ref with no answer there is skipped.

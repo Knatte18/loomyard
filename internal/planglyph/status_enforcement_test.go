@@ -56,8 +56,11 @@ func statusConsumerKey(rel, fn string) string {
 // Every other value, the zero value included, goes through a default or else arm.
 // A new vocabulary read must fail closed, then be added here; until it is, the tripwire fails.
 var allowedStatusConsumers = []scankit.Entry{
-	{Key: "internal/planglyph/resolve.go:missingDetail", Why: "words a finding already decided as missing, never a verdict; any unit answer but found reads as a missing unit"},
-	{Key: "internal/planglyph/planglyph.go:missingMemberSiblings", Why: "decides only whether to list members for a finding's detail, never a verdict; any answer but not_found in a found unit lists nothing"},
+	{Key: "internal/planglyph/resolve.go:missingDetail", Why: "words a finding already decided as missing, never a verdict; any unit answer but found reads as a unit not found"},
+	{Key: "internal/planglyph/planglyph.go:missingMembers", Why: "decides only what a finding's detail tells, never a verdict; any answer but not_found tells nothing, and any unit answer but found lists no siblings"},
+	{Key: "internal/planglyph/create.go:unverifiedCreateFindings", Why: "adds only an informational finding, never a verdict; createFindings judges every other answer fail-closed"},
+	{Key: "internal/planglyph/incomplete.go:filesFor", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
+	{Key: "internal/planglyph/incomplete.go:namedUnitFiles", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/alphabet.go:pythonModuleHolds", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/repo.go:siblingMembers", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/resolve.go:resolveVerdict", Why: "fail-closed status reader: an unreadable answer is missing"},

@@ -276,6 +276,7 @@ func convertAll(errs []planparser.ValidationError) []Finding {
 // Such a target passes for every card at or after the earliest card creating that member,
 // and a forthcoming card creates before every pending card.
 // The finding for a member missing from a unit that exists lists the members beside it.
+// The finding for any missing member names the files that may declare it but could not be read whole.
 //
 // A ref plan.Ahead creates is kept out of the status check like a Create target.
 // A dependency the plan is written ahead of creates it.
@@ -382,12 +383,18 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 	}
 
 	created := createdHandleGlyphs(current, forthcomingCards)
-	members, err := missingMemberSiblings(repo, plan, nonCreateResults, created)
+	finder := newIncompleteFinder(repo, worktreeRoot, current)
+	missing, err := missingMembers(repo, plan, nonCreateResults, created, finder)
 	if err != nil {
 		return findings, err
 	}
-	findings = append(findings, statusFindings(current, worktreeRoot, nonCreateResults, created, members)...)
+	findings = append(findings, statusFindings(current, worktreeRoot, nonCreateResults, created, missing)...)
 	findings = append(findings, createFindings(current, worktreeRoot, createIndex)...)
+	unverified, err := unverifiedCreateFindings(current, createIndex, finder)
+	if err != nil {
+		return findings, err
+	}
+	findings = append(findings, unverified...)
 	if len(done) == 0 {
 		findings = append(findings, languageMismatchFindings(current, results)...)
 	}
@@ -395,14 +402,14 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 	return findings, nil
 }
 
-// missingMemberSiblings maps each target in results whose member is missing from a unit that exists
-// to the members declared beside it.
-// A target that created names a card creating is left out, since its finding lists no members.
+// missingMembers maps each not_found target in results to the incomplete files finder has for it.
+// A target whose unit exists also gets the members declared beside it.
+// A target that created names a card creating is left out, since its finding tells neither.
 // A plan that resolves cleanly costs no query.
-func missingMemberSiblings(repo *quarry.Repo, plan *planparser.Plan, results []quarry.ResolveResult, created map[string]int) (map[string][]string, error) {
-	members := make(map[string][]string)
+func missingMembers(repo *quarry.Repo, plan *planparser.Plan, results []quarry.ResolveResult, created map[string]int, finder *incompleteFinder) (map[string]missingMember, error) {
+	members := make(map[string]missingMember)
 	for _, r := range results {
-		if r.Status != quarry.StatusNotFound || r.Unit != quarry.StatusFound {
+		if r.Status != quarry.StatusNotFound {
 			continue
 		}
 		if _, isCreated := createdBy(created, r); isCreated {
@@ -412,11 +419,18 @@ func missingMemberSiblings(repo *quarry.Repo, plan *planparser.Plan, results []q
 		if err != nil {
 			return nil, fmt.Errorf("planglyph: parse missing target %q: %w", r.Target, err)
 		}
-		names, err := siblingMembers(repo, g)
+		var names []string
+		// A unit that was not found has nothing to list, and listing its path fails.
+		if r.Unit == quarry.StatusFound {
+			if names, err = siblingMembers(repo, g); err != nil {
+				return nil, err
+			}
+		}
+		files, err := finder.filesFor(r.Target)
 		if err != nil {
 			return nil, err
 		}
-		members[r.Target] = names
+		members[r.Target] = missingMember{siblings: names, incomplete: files}
 	}
 	return members, nil
 }

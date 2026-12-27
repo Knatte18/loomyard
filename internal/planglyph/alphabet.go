@@ -1,11 +1,16 @@
 // alphabet.go holds the registry of the code each glyph alphabet runs where planglyph differs by language:
-// naming owners, renaming, re-signing, rejected Create handle bodies, interface methods and unit containment.
+// naming owners, renaming, re-signing, rejected Create handle bodies and interface methods.
+// It holds unit containment and unread declarations too.
 
 package planglyph
 
 import (
 	"fmt"
+	"path"
+	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
@@ -39,6 +44,11 @@ type alphabetCode struct {
 	// selfGlyphHolds reports whether the self glyph target holds the member glyph member through their units alone.
 	// It serves a unit that is no path, which no file scope can cover.
 	selfGlyphHolds func(target, member glyph.Glyph) bool
+	// mayDeclareUnread reports whether file may declare unit although it lists no symbol of it.
+	// file is one that could not be read whole.
+	// hasSymbols tells that file lists symbols of other units, and source returns file's text.
+	// It serves a unit that is no path.
+	mayDeclareUnread func(unit, file string, hasSymbols bool, source func() ([]byte, error)) (bool, error)
 }
 
 // alphabetCodes maps each glyph alphabet the language table names to its code.
@@ -54,6 +64,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		nameFailureWay:      noNameFailureWay,
 		namesRejectedBodies: true,
 		selfGlyphHolds:      noUnitHold,
+		mayDeclareUnread:    noUnreadDeclaration,
 	},
 	glyph.CSharp: {
 		displayName:       "C#",
@@ -65,6 +76,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		nameFailureWay:    csharpNameFailureWay,
 		rejectedBodyWay:   "spell the handle plan:<namespace>#<owner.member> in the C# alphabet with canonical parameter types",
 		selfGlyphHolds:    noUnitHold,
+		mayDeclareUnread:  csharpMayDeclareUnread,
 	},
 	glyph.Python: {
 		displayName:       "Python",
@@ -76,6 +88,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		nameFailureWay:    noNameFailureWay,
 		rejectedBodyWay:   "spell the handle plan:<module>#<owner.member> in the Python alphabet, with no parameter list",
 		selfGlyphHolds:    pythonModuleHolds,
+		mayDeclareUnread:  pythonMayDeclareUnread,
 	},
 	glyph.TypeScript: {
 		displayName:       "TypeScript",
@@ -87,6 +100,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		nameFailureWay:    noNameFailureWay,
 		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the TypeScript alphabet, with no parameter list",
 		selfGlyphHolds:    noUnitHold,
+		mayDeclareUnread:  noUnreadDeclaration,
 	},
 	glyph.Rust: {
 		displayName:       "Rust",
@@ -98,6 +112,7 @@ var alphabetCodes = map[glyph.Language]alphabetCode{
 		nameFailureWay:    noNameFailureWay,
 		rejectedBodyWay:   "spell the handle plan:<file path>#<owner.member> in the Rust alphabet, with no parameter list",
 		selfGlyphHolds:    noUnitHold,
+		mayDeclareUnread:  noUnreadDeclaration,
 	},
 }
 
@@ -179,6 +194,49 @@ func pythonModuleHolds(target, member glyph.Glyph) bool {
 	}
 	cut := strings.LastIndex(member.Unit, ".")
 	return cut >= 0 && member.Unit[:cut] == target.Unit
+}
+
+// noUnreadDeclaration reports false: a Go, TypeScript or Rust unit is a path, which alone tells its files.
+func noUnreadDeclaration(string, string, bool, func() ([]byte, error)) (bool, error) {
+	return false, nil
+}
+
+// csharpNamespaceName matches the name a C# namespace declaration spells, and the whitespace around it.
+var csharpNamespaceName = regexp.MustCompile(`\bnamespace\s+([\p{L}\p{M}\p{N}\p{Pc}.@\s]+)`)
+
+// csharpMayDeclareUnread reports whether file may declare the namespace unit:
+// when it lists no symbol, or when a namespace declaration in its text names unit's last dotted segment.
+// No namespace line spells the global namespace, so no text shows it.
+func csharpMayDeclareUnread(unit, _ string, hasSymbols bool, source func() ([]byte, error)) (bool, error) {
+	if !hasSymbols {
+		return true, nil
+	}
+	if unit == "global" {
+		return false, nil
+	}
+	text, err := source()
+	if err != nil {
+		return false, err
+	}
+	segment := unit[strings.LastIndex(unit, ".")+1:]
+	for _, declaration := range csharpNamespaceName.FindAllSubmatch(text, -1) {
+		names := strings.FieldsFunc(string(declaration[1]), func(r rune) bool { return r == '.' || r == '@' || unicode.IsSpace(r) })
+		if slices.Contains(names, segment) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// pythonMayDeclareUnread reports whether file may declare the module unit:
+// when it lists no symbol and its path spells unit, under any source root.
+func pythonMayDeclareUnread(unit, file string, hasSymbols bool, _ func() ([]byte, error)) (bool, error) {
+	if hasSymbols {
+		return false, nil
+	}
+	stem := strings.TrimSuffix(strings.TrimSuffix(file, path.Ext(file)), "/__init__")
+	module := strings.ReplaceAll(stem, "/", ".")
+	return module == unit || strings.HasSuffix(module, "."+unit), nil
 }
 
 // noNameFailureWay adds nothing to a handle-name-failed finding: quarry's own error names the way.

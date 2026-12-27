@@ -4,6 +4,7 @@
 package planglyph
 
 import (
+	"cmp"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -411,14 +412,121 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 	const useExternalMissing = "**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `sub_test#Missing`\n\n**Intent:** use it\n"
 	const useMemberOfFunc = "**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `sub#Foo.X`\n\n**Intent:** use it\n"
 	const externalSource = "package sub_test\n\nfunc One() {}\n\nfunc Two() {}\n"
+	const useLostFunc = "**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `half#After`\n\n**Intent:** use it\n"
+	const createLostFunc = "**Create:**\n- `plan:half#After`\n\n**Intent:** add the function\n"
+	const useLostClass = "**Edit:**\n- `cs/Half.cs`\n\n**Uses:**\n- `Acme.Shop#Lost`\n\n**Intent:** use it\n"
+	const useLostTest = "**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `tst#After`\n\n**Intent:** use it\n"
+	const useLostExternal = "**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `ext_test#After`\n\n**Intent:** use it\n"
+	const useUnitUnderAFile = "**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `sub/a.go/x#Foo`\n\n**Intent:** use it\n"
+	const useLostModuleMember = "**Edit:**\n- `shop.py`\n\n**Uses:**\n- `shop#Lost`\n\n**Intent:** use it\n"
+	const useLostSecondNamespace = "**Edit:**\n- `cs/Half.cs`\n\n**Uses:**\n- `Acme.Depot#Lost`\n\n**Intent:** use it\n"
+	const useLostNamespace = "**Edit:**\n- `cs/Half.cs`\n\n**Uses:**\n- `Acme.Solo#Lost`\n\n**Intent:** use it\n"
+	const createInLostNamespace = "**Create:**\n- `plan:Acme.Solo#Lost`\n\n**Intent:** add the class\n"
+	const testFileWay = " (a _test.go file the card changes goes under Custom on a card of its own, since edit-test-file refuses it under Edit;" +
+		" Uses still takes it when the card only reads it)"
+	files := map[string]string{
+		"tst/a.go": "package tst\n\nfunc Foo() {}\n",
+		// The parser loses After behind the broken line, here and in ext.
+		"tst/a_test.go": "package tst\n\nfunc Before() {}\n\nfunc Half( {\n\nfunc After() {}\n",
+		"ext/a.go":      "package ext\n",
+		"ext/a_test.go": "package ext_test\n\nfunc Half( {\n\nfunc After() {}\n",
+		// No test file, so it declares nothing of ext_test.
+		"ext/z.go":           "package ext\n\nfunc Half( {\n",
+		"ext_test/b.go":      "package ext_test\n\nfunc Present() {}\n",
+		"shop.py":            "def before():\n    pass\n\ndef broken(:\n",
+		"scripts/run-all.py": "def run():\n    pass\n",
+		// Its readable symbols are all of another namespace, while a namespace line of its text spells Depot.
+		"cs/Two.cs": "namespace Acme.Pay;\n\n// namespace Acme.Depot\npublic class Two\n{\n    public void Broken( { }\n}\n",
+		// It only uses Depot.
+		"cs/User.cs":    "using Acme.Depot;\n\nnamespace Acme.Web;\n\npublic class User\n{\n    public void Broken( { }\n}\n",
+		"cs/Depot.cs":   "namespace Acme.Depot;\n\npublic class Store { }\n",
+		"sub/a.go":      source,
+		"sub/a_test.go": externalSource,
+		// The parser loses After behind the broken line.
+		"half/a.go":  "package half\n\nfunc Before() {}\n\nfunc Half( {\n\nfunc After() {}\n",
+		"half/b.py":  "def broken(:\n",
+		"cs/Half.cs": "namespace Acme.Shop;\n\npublic class Half\n{\n    public void Broken( { }\n}\n",
+		// Not valid UTF-8, so its namespace is unknown.
+		"cs/Latin.cs": "namespace Acme.Shop;\n\n// \xe9\npublic class Lost { }\n",
+		"cs/Other.cs": "namespace Acme.Other;\n\npublic class Other\n{\n    public void Broken( { }\n}\n",
+	}
 
 	tests := []struct {
-		name  string
-		cards []string
+		name string
+		// language is the plan's language, go when empty.
+		language string
+		cards    []string
 		// forthcoming is the number of a begun card whose work has not landed; 0 runs the whole-plan gate.
 		forthcoming int
-		want        []string
+		// want holds the details of the glyph-not-found and create-unverified findings.
+		want []string
 	}{
+		{
+			name:  "MemberLostInAnIncompleteFileNamesTheFile",
+			cards: []string{useLostFunc},
+			want: []string{`target "half#After"'s unit exists but the member was not found, and quarry could not read half/a.go whole, so the member may be declared there` +
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it; members beside it: Before, Half`},
+		},
+		{
+			name:  "CreateOfAMemberLostInAnIncompleteFileNamesTheFile",
+			cards: []string{createLostFunc},
+			want: []string{`Create target "plan:half#After" was not found, but quarry could not read half/a.go whole, so it may already be declared there` +
+				` — search the text of the file for the name before creating it`},
+		},
+		{
+			name:     "NamespaceNamesItsIncompleteFilesAndThoseOfNoKnownNamespace",
+			language: "csharp",
+			cards:    []string{useLostClass},
+			want: []string{`target "Acme.Shop#Lost"'s unit exists but the member was not found, and quarry could not read cs/Half.cs, cs/Latin.cs whole, so the member may be declared there` +
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it`},
+		},
+		{
+			name:     "NamespaceNamesAFileWhoseTextSpellsIt",
+			language: "csharp",
+			cards:    []string{useLostSecondNamespace},
+			want: []string{`target "Acme.Depot#Lost"'s unit exists but the member was not found, and quarry could not read cs/Latin.cs, cs/Two.cs whole, so the member may be declared there` +
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it`},
+		},
+		{
+			name:     "NamespaceDeclaredOnlyInAnUnreadFileNamesTheFile",
+			language: "csharp",
+			cards:    []string{useLostNamespace},
+			want: []string{`target "Acme.Solo#Lost"'s unit was not found, and quarry could not read cs/Latin.cs whole, so the member may be declared there` +
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled unit; no card of the plan creates it`},
+		},
+		{
+			name:     "CreateInANamespaceThatWasNotFoundNamesTheUnreadFile",
+			language: "csharp",
+			cards:    []string{createInLostNamespace},
+			want: []string{`Create target "plan:Acme.Solo#Lost" was not found, but quarry could not read cs/Latin.cs whole, so it may already be declared there` +
+				` — search the text of the file for the name before creating it`},
+		},
+		{
+			name:     "ModuleNamesOnlyTheFilesWhosePathSpellsIt",
+			language: "python",
+			cards:    []string{useLostModuleMember},
+			want: []string{`target "shop#Lost"'s unit exists but the member was not found, and quarry could not read shop.py whole, so the member may be declared there` +
+				` — if it is, name the file under Edit or Uses in place of the member; if not, check for a misspelled member; no card of the plan creates it`},
+		},
+		{
+			name:  "HalfReadTestFileNamesTheGroupThatTakesIt",
+			cards: []string{useLostTest},
+			want: []string{`target "tst#After"'s unit exists but the member was not found, and quarry could not read tst/a_test.go whole, so the member may be declared there` +
+				` — if it is, name the file under Edit or Uses in place of the member` + testFileWay +
+				`; if not, check for a misspelled member; no card of the plan creates it; members beside it: Before, Foo, Half`},
+		},
+		{
+			name:  "ExternalTestUnitSearchesThePackageDirectoryBesideItsOwn",
+			cards: []string{useLostExternal},
+			want: []string{`target "ext_test#After"'s unit exists but the member was not found, and quarry could not read ext/a_test.go whole, so the member may be declared there` +
+				` — if it is, name the file under Edit or Uses in place of the member` + testFileWay +
+				`; if not, check for a misspelled member; no card of the plan creates it; members beside it: Half, Present`},
+		},
+		{
+			name:  "UnitSpelledUnderAFileIsAMissingUnit",
+			cards: []string{useUnitUnderAFile},
+			want:  []string{`target "sub/a.go/x#Foo"'s unit does not exist — check for a misspelled unit`},
+		},
 		{name: "UseAfterCreateResolves", cards: []string{create, useFresh}},
 		{name: "CardCitingTheMemberItCreatesResolves", cards: []string{createAndEdit}},
 		{name: "ForthcomingCreatorPrecedesEveryPendingCard", cards: []string{useFresh, create}, forthcoming: 2},
@@ -455,8 +563,8 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			root := writeFixtureRepo(t, map[string]string{"sub/a.go": source, "sub/a_test.go": externalSource})
-			_, plan := writeLanguagePlan(t, "go", tt.cards)
+			root := writeFixtureRepo(t, files)
+			_, plan := writeLanguagePlan(t, cmp.Or(tt.language, "go"), tt.cards)
 
 			var findings []Finding
 			var err error
@@ -471,12 +579,12 @@ func TestValidateFormat_MissingMemberFindings(t *testing.T) {
 			}
 			var got []string
 			for _, f := range findings {
-				if f.Check == "glyph-not-found" {
+				if f.Check == "glyph-not-found" || f.Check == "create-unverified" {
 					got = append(got, f.Detail)
 				}
 			}
 			if !slices.Equal(got, tt.want) {
-				t.Errorf("glyph-not-found details = %q; want %q (all findings: %+v)", got, tt.want, findings)
+				t.Errorf("missing-member details = %q; want %q (all findings: %+v)", got, tt.want, findings)
 			}
 		})
 	}
