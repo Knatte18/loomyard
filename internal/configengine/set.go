@@ -42,8 +42,12 @@ func layerPath(dirs Dirs, spec Spec, layer Layer) (path, owner string, err error
 // A spec with JSONEntries writes a pair with an undotted key as one whole top-level entry on every layer,
 // and a pair with a dotted key as the one value below an entry that the key names;
 // an absent base layer is scaffolded from the template first.
-// Returns the sorted list of pre-existing keys not in the template that were preserved verbatim;
-// nil on any error.
+// A spec with an EntryType writes the same two kinds of pair, a whole entry being a YAML flow mapping.
+// It takes only keys the type holds.
+// There a dotted key into a missing entry starts from the one in the layers below or in the spec's FallbackEntries.
+// A document that newly fails the spec's CheckEntries is refused.
+// Returns the sorted list of pre-existing keys not in the template that were preserved verbatim.
+// The list is always nil for a spec with JSONEntries or an EntryType, and on any error.
 func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, error) {
 	path, owner, err := layerPath(dirs, spec, layer)
 	if err != nil {
@@ -70,7 +74,14 @@ func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, er
 	spec.Template = effective
 
 	if spec.JSONEntries {
-		return nil, setEntries(spec, layer, path, layer == BaseLayer(dirs, spec), pairs)
+		return nil, setEntries(spec, layer, path, layer == BaseLayer(dirs, spec), func(existing []byte) ([]byte, error) {
+			return yamlengine.SetEntries(existing, pairs)
+		})
+	}
+	if spec.EntryType != nil {
+		return nil, setEntries(spec, layer, path, layer == BaseLayer(dirs, spec), func(existing []byte) ([]byte, error) {
+			return mergeTypedEntries(dirs, spec, layer, path, existing, pairs)
+		})
 	}
 	if layer != BaseLayer(dirs, spec) || sparseBase(dirs, spec) {
 		return setSparse(dirs, spec, layer, path, pairs)
@@ -169,11 +180,69 @@ func keysLeftByUpgrade(existing, upgraded []byte, keys []string) []string {
 	})
 }
 
-// setEntries writes each pair into the layer file at path:
-// an undotted key as a whole top-level entry, a dotted key as the one value below an entry it names.
+// mergeTypedEntries returns existing, the document of the layer file at path, with pairs set in its typed entries.
+// It refuses a result that fails the spec's CheckEntries with a fault existing did not have.
+func mergeTypedEntries(dirs Dirs, spec Spec, layer Layer, path string, existing []byte, pairs []yamlengine.KV) ([]byte, error) {
+	below, err := entriesBelow(dirs, spec, layer)
+	if err != nil {
+		return nil, err
+	}
+	merged, err := yamlengine.SetTypedEntries(existing, below, pairs, yamlengine.ShapeOf(spec.EntryType))
+	if err != nil {
+		return nil, err
+	}
+	before := spec.CheckEntries(existing, path)
+	if after := spec.CheckEntries(merged, path); AddsFault(before, after) {
+		return nil, fmt.Errorf("the %s config would not load after this write: %w; way forward: correct what the error names, and give a new entry every key it needs in one call, each with its own --set <entry>.<key>=<value>", spec.Name, after)
+	}
+	return merged, nil
+}
+
+// AddsFault reports whether after names a fault that before does not.
+// Both are one check's error, before from ahead of a write and after from behind it.
+// Each line of an error's text is one fault, and a nil error names none.
+func AddsFault(before, after error) bool {
+	if after == nil {
+		return false
+	}
+	if before == nil {
+		return true
+	}
+	held := strings.Split(before.Error(), "\n")
+	return slices.ContainsFunc(strings.Split(after.Error(), "\n"), func(fault string) bool {
+		return !slices.Contains(held, fault)
+	})
+}
+
+// entriesBelow returns the present files of the layers below layer merged over the spec's FallbackEntries, unexpanded.
+func entriesBelow(dirs Dirs, spec Spec, layer Layer) ([]byte, error) {
+	below := spec.FallbackEntries
+	for _, lower := range []Layer{LayerDefault, LayerWorktree, LayerMachine} {
+		if lower == layer {
+			break
+		}
+		path, applies := LayerFile(dirs, spec, lower)
+		if !applies {
+			continue
+		}
+		document, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if below, err = yamlengine.Merge(below, document, spec.OpenMaps, spec.WholeEntries); err != nil {
+			return nil, MarkInvalid(fmt.Errorf("config file %s: %w", path, err))
+		}
+	}
+	return below, nil
+}
+
+// setEntries writes the document merge makes of the layer file at path back to it.
 // An absent base file starts from the template and any other absent file from nothing;
 // a write above the base is checked against its layer's rule first, and a refused write leaves the file as it was.
-func setEntries(spec Spec, layer Layer, path string, base bool, pairs []yamlengine.KV) error {
+func setEntries(spec Spec, layer Layer, path string, base bool, merge func(existing []byte) ([]byte, error)) error {
 	existing, err := os.ReadFile(path)
 	switch {
 	case os.IsNotExist(err) && base:
@@ -181,7 +250,7 @@ func setEntries(spec Spec, layer Layer, path string, base bool, pairs []yamlengi
 	case err != nil && !os.IsNotExist(err):
 		return err
 	}
-	merged, err := yamlengine.SetEntries(existing, pairs)
+	merged, err := merge(existing)
 	if err != nil {
 		return err
 	}

@@ -99,6 +99,10 @@ const (
 // WholeEntries makes each top-level key one unit, open to the local layer.
 // JSONEntries makes a set write a pair with an undotted key as one whole top-level entry from a JSON object,
 // and a pair with a dotted key as the one value below an entry, with no template key check.
+// EntryType, when not nil, is a value of the type every top-level entry decodes into, for a WholeEntries module;
+// a set then takes any entry name and only the keys that type holds.
+// CheckEntries, set beside EntryType, returns the error a load gives the document of the layer file at path.
+// FallbackEntries, set beside EntryType, is a YAML document of the entries a load takes for a name no layer file holds.
 // Categories classifies the template by dotted path: an entry covers its own path and every path under it.
 // RetiredKeys maps each dotted key the module has retired to the category it held as a template key;
 // they stay out of Categories and OpenMaps, and the local and machine layers admit or refuse them by that category.
@@ -132,6 +136,9 @@ type Spec struct {
 	HubWide           bool
 	WholeEntries      bool
 	JSONEntries       bool
+	EntryType         any
+	CheckEntries      func(document []byte, path string) error
+	FallbackEntries   []byte
 	Categories        map[string]Category
 	RetiredKeys       map[string]Category
 	KeptRetiredKeys   []string

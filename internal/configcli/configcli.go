@@ -410,10 +410,10 @@ func resultRefusal(module configreg.Module, dirs configengine.Dirs) error {
 	return nil
 }
 
-// newLoadFailure returns a refusal when the module's check, run after a write, fails with a new error.
-// The error is new when it differs from the one the check gave before the write.
+// newLoadFailure returns a refusal when the module's check, run after a write, fails with a new fault.
+// A fault is new when the check did not give it before the write.
 func newLoadFailure(module configreg.Module, before, after error) error {
-	if after == nil || (before != nil && before.Error() == after.Error()) {
+	if !configengine.AddsFault(before, after) {
 		return nil
 	}
 	return fmt.Errorf("the %s config would not load after this write: %w; way forward: --set the keys it leaves invalid to values the loader takes, or leave the key as it is", module.Name, after)
@@ -644,25 +644,25 @@ func buildConfigLong() string {
 		"modules and verbs; with a module\n" +
 		"name it edits that module; `lym config menu` is the interactive\n" +
 		"picker. The editor is $VISUAL, then $EDITOR, then `code --wait` when code is\n" +
-		"on PATH, then notepad on Windows or nano and vi elsewhere.\n\n" +
-		"--set key=value (repeatable) writes values with no editor, e.g.\n" +
+		"on PATH, then notepad on Windows or nano or vi elsewhere.\n\n" +
+		"--set key=value (repeatable) writes with no editor, e.g.\n" +
 		"  lym config board --set design_prefix=foo- --set readme=Home.md\n" +
 		"key=, key=\"\" and key='' set the empty string.\n" +
 		"A list key takes a YAML flow list, replaced whole, e.g.\n" +
 		"  lym config landing --set 'deploy_branches=[]'\n" +
-		"An open map's keys are the repo's own; --set adds or rewrites one entry\n" +
-		"or a key inside it, e.g.\n" +
+		"--set adds or rewrites an open map's entry or a key in it, e.g.\n" +
 		"  lym config gate --set tiers.tier0.env.LYM_TEST_TIER=0\n" +
-		"Keys the template lacks are preserved (JSON \"preserved\" field);\n" +
-		"\"lym config reconcile --apply\" removes them, with --layer default from the prime.\n\n" +
+		"models takes any alias: --set x.engine=claude --set x.model=opus\n" +
+		"Keys the template lacks are kept (JSON \"preserved\", not for models);\n" +
+		"\"lym config reconcile --apply\" removes them, --layer default from the prime.\n\n" +
 		"--unset key (repeatable) removes a key or a map entry, e.g.\n" +
 		"  lym config gate --unset gates.harden-live-copies\n\n" +
 		"--layer default|worktree|machine|local picks the file; default is committed from the prime,\n" +
 		"local is untracked.\n\n" +
 		configengine.KeyName("shuttle", string(shellguard.SwitchDenyPython)) + "=false allows Python, bar hubs of only non-python source languages, drops its notice; from prime:\n" +
 		"  lym config shuttle --layer default --set " + string(shellguard.SwitchDenyPython) + "=false\n\n" +
-		"--resolved <module> prints the merged result, each unit annotated with its\n" +
-		"layer: template, default, worktree, machine or local.\n\n" +
+		"--resolved <module> prints the merged result, each unit with its layer:\n" +
+		"template, default, worktree, machine or local.\n\n" +
 		"Known modules: " + strings.Join(configreg.Names(), ", ") + "."
 }
 

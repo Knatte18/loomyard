@@ -54,6 +54,14 @@ opus:
     effort: high
 ```
 
+An alias is added by hand, in the editor, or with `lym config models --set`:
+
+```
+lym config models --set 'opus48={engine: claude, model: claude-opus-4-8, defaults: {effort: high}}'
+lym config models --set opus48.defaults.effort=max
+lym config models --unset opus48
+```
+
 **Built-in fallback:** Go ships a built-in default set of aliases for the claude and codex engines,
 so everything works with **no file present**,
 and a hub whose operator-owned `models.yaml` predates an alias still resolves it.

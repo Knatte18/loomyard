@@ -490,25 +490,8 @@ func shapedOpenMapKey(key string, openMaps []string, shapes map[string]*Shape) (
 	if !shaped {
 		return nil, false, nil
 	}
-	walked := open
-	for segment := range strings.SplitSeq(rest, ".") {
-		switch {
-		case segment == "":
-			return nil, true, fmt.Errorf("config key %s holds an empty segment after %s", key, walked)
-		case shape.Fields != nil:
-			next, ok := shape.Fields[segment]
-			if !ok {
-				return nil, true, fmt.Errorf("unknown config key %s: %s holds no key %s; it holds %s", key, walked, segment, strings.Join(slices.Sorted(maps.Keys(shape.Fields)), ", "))
-			}
-			shape = next
-		case shape.Entries != nil:
-			shape = shape.Entries
-		default:
-			return nil, true, fmt.Errorf("unknown config key %s: %s holds one value, so no key lies under it", key, walked)
-		}
-		walked += "." + segment
-	}
-	return shape, true, nil
+	reached, err := shapeUnder(shape, open, rest, key)
+	return reached, true, err
 }
 
 // shapedKeyError returns the error for the first pair key that a shaped open map refuses, or nil when none is refused.

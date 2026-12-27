@@ -60,6 +60,10 @@
 // A map with a shape takes the form of each value from the shape.
 // Any other key must exist in the template; pre-existing keys the template lacks are preserved and reported.
 // A module that takes JSON entries takes a top-level name and a JSON object, or a dotted key below one.
+// The `models` module takes any alias: a name with a YAML flow mapping, or a dotted key inside an alias.
+// A layer replaces an alias whole.
+// Setting a key inside an alias that only a lower layer holds therefore copies that alias into the written file.
+// A set in `models` keeps the file's other aliases and does not report them as preserved.
 // A dot in a key always separates levels.
 //
 // `--unset key` (repeatable) removes a key, or one entry of a map, from the layer's file,

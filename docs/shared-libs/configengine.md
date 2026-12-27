@@ -283,6 +283,9 @@ It is the non-interactive path of the `lym config <module> --set key=value` CLI,
 1. Checks that the layer applies and that `_lym/` exists at the layer's owner directory.
    Then scaffolds the file from the template when it is an absent standalone or seed-only base layer.
 2. For a spec with `JSONEntries`, writes every layer through `yamlengine.SetEntries`, with no template key check.
+   For a spec with an `EntryType`, writes every layer through `yamlengine.SetTypedEntries`,
+   which takes any entry name and only the keys that type holds,
+   and refuses a document that newly fails the spec's `CheckEntries`.
    Otherwise writes a standalone or seed-only base through `yamlengine.SetValues`,
    which validates every requested pair's key against the keys the template knows.
    When all keys are known, it applies the pairs and marshals the merged result.
@@ -304,12 +307,18 @@ It is the non-interactive path of the `lym config <module> --set key=value` CLI,
 - **Layer does not apply:** an error saying the layer of the module's config does not apply here.
 - **Scaffold failure:** Propagates the underlying filesystem error.
 - **Unknown config key(s):** `unknown config key(s): <requested keys> (known: <template's known keys>)`.
+- **Key the entry type cannot hold:** `unknown config key <key>: <entry> holds no key <name>; it holds <keys>`,
+  `unknown config key <key>: <name> holds one value, so no key lies under it`,
+  or `config key "<key>" holds an empty segment: ...`.
+- **Document newly fails `CheckEntries`:** `the <module> config would not load after this write: ...`,
+  when a line of the check's error was not in its error before the write.
 - **Read/write failure:** Propagates the underlying filesystem error.
 
 **Returns:** On success, a nil error
 and the sorted list of pre-existing top-level config keys not in the spec's template, which were preserved verbatim
 (see `internal/yamlengine`'s `SetValues` documentation).
-The list is nil/empty when there is no such key.
+The list is nil/empty when there is no such key,
+and always nil for a spec with `JSONEntries` or an `EntryType`.
 On any error return, the returned `[]string` is always nil.
 
 ### `Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error`

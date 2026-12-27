@@ -698,6 +698,65 @@ func TestDispatchSet(t *testing.T) {
 			wantCode:   1,
 			wantErr:    "--print and --unset are mutually exclusive",
 		},
+		{
+			name:     "a whole new model alias lands beside the file's own, and a shipped alias the file dropped stays out",
+			module:   "models",
+			seed:     "mine: {engine: claude, model: opus}\n",
+			args:     []string{"models"},
+			setFlags: []string{"opus48={engine: claude, model: claude-opus-4-8, defaults: {effort: high}}"},
+			wantValues: map[string]any{
+				"mine":   map[string]any{"engine": "claude", "model": "opus"},
+				"opus48": map[string]any{"engine": "claude", "model": "claude-opus-4-8", "defaults": map[string]any{"effort": "high"}},
+				"sonnet": nil,
+			},
+		},
+		{
+			name:     "a key an alias cannot hold is refused with the ones it can",
+			module:   "models",
+			seed:     "mine: {engine: claude, model: opus}\n",
+			args:     []string{"models"},
+			setFlags: []string{"mine.weight=5"},
+			wantCode: 1,
+			wantErr:  "it holds defaults, engine, model",
+		},
+		{
+			name:       "unset removes a model alias the template lacks",
+			module:     "models",
+			seed:       "mine: {engine: claude, model: opus}\nopus48: {engine: claude, model: claude-opus-4-8}\n",
+			args:       []string{"models"},
+			unsetFlags: []string{"opus48"},
+			wantGone:   "opus48",
+			wantValues: map[string]any{"mine": map[string]any{"engine": "claude", "model": "opus"}},
+		},
+		{
+			name:     "a half-written model alias is refused beside an invalid one that sorts before it",
+			module:   "models",
+			seed:     "aaa: {engine: claude}\n",
+			args:     []string{"models"},
+			setFlags: []string{"zzz.engine=claude"},
+			wantCode: 1,
+			wantErr:  `alias "zzz" has no model`,
+		},
+		{
+			name:     "one of two broken model aliases is repaired while the other stays",
+			module:   "models",
+			seed:     "aaa: {engine: claude}\nzzz: {engine: claude}\n",
+			args:     []string{"models"},
+			setFlags: []string{"zzz.model=opus"},
+			wantValues: map[string]any{
+				"zzz": map[string]any{"engine": "claude", "model": "opus"},
+			},
+		},
+		{
+			name:     "a key set inside a shipped alias the file lacks starts from the built-in alias",
+			module:   "models",
+			seed:     "mine: {engine: claude, model: opus}\n",
+			args:     []string{"models"},
+			setFlags: []string{"sonnet.defaults.version=4.5"},
+			wantValues: map[string]any{
+				"sonnet": map[string]any{"engine": "claude", "model": "sonnet", "defaults": map[string]any{"version": "4.5"}},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -2156,6 +2215,29 @@ func TestDispatchLayers(t *testing.T) {
 				if err != nil || string(data) != "friction:\n    timeout_min: 60\n" {
 					t.Errorf("worktree loom.yaml = %q, %v; want the value written", data, err)
 				}
+			},
+		},
+		{
+			name: "default layer takes a new model alias set key by key", module: "models", layer: "default",
+			setFlags:  []string{"opus48.engine=claude", "opus48.model=claude-opus-4-8", "opus48.defaults.version=4.8"},
+			seedBoard: "mine:\n    engine: claude\n    model: opus # pinned\n", wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertFile(t, configengine.ConfigFile(fx.board, "models"), "mine:\n    engine: claude\n    model: opus # pinned\n"+
+					"opus48:\n    engine: claude\n    model: claude-opus-4-8\n    defaults:\n        version: \"4.8\"\n", false)
+			},
+		},
+		{
+			name: "default layer refuses a half-written model alias and leaves the board file as it was", module: "models", layer: "default",
+			setFlags: []string{"opus48.engine=claude"}, seedBoard: "mine: {engine: claude, model: opus}\n", wantCode: 1, wantErr: `alias "opus48" has no model`, wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertFile(t, configengine.ConfigFile(fx.board, "models"), "mine: {engine: claude, model: opus}\n", false)
+			},
+		},
+		{
+			name: "a local key inside a model alias of the board file keeps the alias's other keys", module: "models", layer: "local",
+			setFlags: []string{"mine.defaults.effort=high"}, seedBoard: "mine:\n    engine: claude\n    model: older\n",
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertFile(t, configengine.LocalFile(fx.worktree, "models"), "mine:\n    engine: claude\n    model: older\n    defaults:\n        effort: high\n", false)
 			},
 		},
 	}

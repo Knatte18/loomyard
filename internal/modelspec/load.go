@@ -9,6 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"gopkg.in/yaml.v3"
@@ -22,7 +25,11 @@ func ConfigSpec() configengine.Spec {
 		Name:         "models",
 		Template:     []byte(ConfigTemplate()),
 		WholeEntries: true,
-		SeedOnly:     true,
+		EntryType:    Entry{},
+		// A load resolves a name no file holds from the built-ins, not from the template.
+		FallbackEntries: fallbackEntries(),
+		CheckEntries:    checkEntries,
+		SeedOnly:        true,
 		Categories: map[string]configengine.Category{
 			"sonnet": configengine.CategoryNone,
 			"opus":   configengine.CategoryNone,
@@ -46,14 +53,8 @@ func LoadRegistry(dirs configengine.Dirs) (Registry, error) {
 		return nil, fmt.Errorf("modelspec: %w", err)
 	}
 	for _, layer := range stack.Layers {
-		entries, err := decodeEntries(layer.Bytes, layer.Path)
-		if err != nil {
+		if err := checkEntries(layer.Bytes, layer.Path); err != nil {
 			return nil, err
-		}
-		for alias, entry := range entries {
-			if err := validateAlias(alias, entry, layer.Path); err != nil {
-				return nil, err
-			}
 		}
 	}
 
@@ -70,9 +71,35 @@ func LoadRegistry(dirs configengine.Dirs) (Registry, error) {
 	return registry, nil
 }
 
+// fallbackEntries returns the built-in aliases as a models.yaml document.
+func fallbackEntries() []byte {
+	document, err := yaml.Marshal(builtins())
+	if err != nil {
+		panic(fmt.Sprintf("modelspec: marshal the built-in registry: %v", err))
+	}
+	return document
+}
+
+// checkEntries checks every alias of the models.yaml content data, read from path.
+// The error joins one fault per invalid alias, in sorted alias order, after any fault of a key or a value's type.
+func checkEntries(data []byte, path string) error {
+	entries, err := decodeEntries(data, path)
+	// A type error leaves the other entries decoded, so their aliases are still checked.
+	var typeError *yaml.TypeError
+	if err != nil && !errors.As(err, &typeError) {
+		return err
+	}
+	faults := []error{err}
+	for _, alias := range sortedKeys(entries) {
+		faults = append(faults, validateAlias(alias, entries[alias], path))
+	}
+	return errors.Join(faults...)
+}
+
 // decodeEntries strictly decodes models.yaml content into its alias entries.
 // An empty or comments-only document yields none.
 // source names the content in a parse error.
+// Beside an error that wraps a *yaml.TypeError, the entries hold what did decode.
 func decodeEntries(data []byte, source string) (map[string]Entry, error) {
 	var entries map[string]Entry
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
@@ -81,7 +108,7 @@ func decodeEntries(data []byte, source string) (map[string]Entry, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("modelspec: parse %s: %w", source, err)
+		return entries, fmt.Errorf("modelspec: parse %s: %w", source, err)
 	}
 	return entries, nil
 }
@@ -100,11 +127,11 @@ func validateAlias(alias string, entry Entry, path string) error {
 	if entry.Model == "" {
 		return fmt.Errorf("modelspec: %s: alias %q has no model", path, alias)
 	}
-	for key, value := range entry.Defaults {
+	for _, key := range slices.Sorted(maps.Keys(entry.Defaults)) {
 		if !knownParams[key] {
-			return fmt.Errorf("modelspec: %s: alias %q has unknown defaults key %q", path, alias, key)
+			return fmt.Errorf("modelspec: %s: alias %q has unknown defaults key %q; defaults holds %s", path, alias, key, strings.Join(slices.Sorted(maps.Keys(knownParams)), ", "))
 		}
-		if value == "" {
+		if entry.Defaults[key] == "" {
 			return fmt.Errorf("modelspec: %s: alias %q has empty defaults value for key %q", path, alias, key)
 		}
 	}

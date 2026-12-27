@@ -2,6 +2,7 @@
 // It keeps the template's comments and key order.
 //
 // The per-file operations are [Reconcile], [FillMissing], [MissingKeys], [SetValues], [SetEntries] and [FollowTemplate].
+// [SetTypedEntries] sets values in a document whose top-level keys are names the user owns, each entry of one [Shape].
 // The layer operations below work on the layer stack.
 // [MoveKeys] moves renamed keys to their new paths in one document, keeping their comments.
 // [AreaLeafMoves] expands an area to a table of leaf moves, which [MoveKeys] takes within one document.
