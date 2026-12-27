@@ -56,10 +56,19 @@ type listenerLeaser struct {
 	// relayAway returns why the peer is out of reach while the relays that lead to it are away, "" when none is.
 	// A nil relayAway names none.
 	relayAway func(peer string) string
+	// hubUnrecorded returns why the peer service knows nothing of the hub at hubPath, "" when it knows the hub.
+	// A nil hubUnrecorded names nothing.
+	hubUnrecorded func(hubPath string) string
 }
 
-// notConnected returns cause, why the peer's farm is not connected, with the relays that are away where that is why.
+// notConnected returns cause, why the peer's farm is not connected, with what keeps the connection from opening.
+// That is a hub the peer service does not know, or else the relays that are away.
 func (l listenerLeaser) notConnected(cause string) string {
+	if l.hubUnrecorded != nil {
+		if unrecorded := l.hubUnrecorded(l.location.HubPath); unrecorded != "" {
+			return cause + ", and " + unrecorded
+		}
+	}
 	if l.relayAway == nil {
 		return cause
 	}
@@ -103,7 +112,12 @@ func (l listenerLeaser) Farm() (farmView, error) {
 				return farmView{}, fmt.Errorf("%s: %w", l.notConnected(awaited), errFarmExpected)
 			}
 		}
-		return farmView{}, errors.New(l.notConnected("no farm is connected to the farm listener"))
+		return farmView{}, errors.New(l.notConnected("no farm is connected to the farm listener: " +
+			"this machine's peer service holds no farm connection for this hub; " +
+			"for a hub in this machine's record of hubs it opens one by itself " +
+			"while `lym peer list` shows an open link to the peer, " +
+			"so one only now asked for may still be opening, " +
+			"and when none comes to such a hub, `lym gate status` names what to check on the farm machine"))
 	case record.Farms[0].Peer == "" && l.peer != "":
 		return farmView{}, fmt.Errorf("the farm connected on %s names no peer, as one of an earlier build does; "+
 			"way forward: it takes runs once it runs this hub's build, which happens when %s",

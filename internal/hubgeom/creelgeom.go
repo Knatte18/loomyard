@@ -19,7 +19,7 @@ func CreelGeometry(hubPath, tempRoot string) (creelengine.Geometry, error) {
 	boltDir := fabriclayout.BoltDir(hubPath)
 	shortname, found := fabricengine.ReadShortname(boltDir)
 	if !found {
-		return creelengine.Geometry{}, fmt.Errorf("hub %q has no usable shortname record %s", hubPath, filepath.Join(boltDir, fabriclayout.ShortnameFileName))
+		return creelengine.Geometry{}, fmt.Errorf("hub %q has no usable shortname record %s, which `lym fabric shortname <shortname>` writes", hubPath, filepath.Join(boltDir, fabriclayout.ShortnameFileName))
 	}
 	stateDir := filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.CreelDirName)
 	return creelengine.Geometry{

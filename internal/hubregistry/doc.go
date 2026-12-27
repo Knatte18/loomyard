@@ -5,7 +5,7 @@
 //
 // The record lives in the hub directory under the per-user lym state directory.
 // That directory holds the record and its lock and nothing else.
-// A hub enters the machine record when its creel daemon starts.
+// A hub enters the machine record when its creel daemon starts, or before that at a gate call that may use a farm.
 // The record resolves a hub's shortname to its path.
 // The state directory is always passed in, so a test's records live in the test's own directory.
 //

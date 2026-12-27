@@ -51,6 +51,17 @@ func RepositoryName(hubPath string) (string, error) {
 	return owner + "/" + repo, nil
 }
 
+// RecordHub upserts entry into the machine record with the repository name of its hub in place of the entry's own.
+// A hub that names no GitHub repository is recorded with an empty one.
+func (r Records) RecordHub(entry Entry) error {
+	repository, err := RepositoryName(entry.HubPath)
+	if err != nil {
+		repository = ""
+	}
+	entry.Repository = repository
+	return r.Record(entry)
+}
+
 // HubName answers the name of the GitHub repository the hub at hubPath works on, without its owner.
 // A hub that names no GitHub repository gets the name of its directory, without the suffix every hub directory has.
 func HubName(hubPath string) string {

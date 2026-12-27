@@ -1,5 +1,5 @@
 // signal.go tells the running peer service, from any process of the user, what it would otherwise find on a timer:
-// that the host holds a new letter for a peer, or that a hub's farm listener has started.
+// that the host holds a new letter for a peer, or that the hubs are to be read anew and their farm listeners connected.
 
 package peerservice
 

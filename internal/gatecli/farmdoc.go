@@ -1,5 +1,6 @@
-// farmdoc.go holds the package documentation's Farm section:
-// the `lym gate farm` verbs, the farm's status, and how a tier run goes to the farm and falls back.
+// farmdoc.go holds the package documentation's farm sections.
+// They cover the `lym gate farm` verbs and the farm's status.
+// They also cover farm runs, their fallback and a gate call's handling of the farm machines.
 
 // # Farm
 //
@@ -165,4 +166,41 @@
 // the tier's language's, or another language's whose toolchain the listener gave the run.
 // A call whose farm attempts skipped tests ends with a line counting them,
 // including those that did not run on this machine, which the call's verdict does not cover.
+//
+// # Farm machines
+//
+// A gate call keeps one record per farm machine under the per-user lym state directory.
+// The record names every hub on this machine that reaches it, and `lym gate farm throttle` acts on it.
+// Nothing on this machine does a step on the farm machine that needs root: its own `lym peer start` prints those.
+// Nor does any key of this machine reach the farm machine's farm user.
+// A gate call chooses the hub's peer once.
+// With a chosen peer it enters the hub in this machine's record of hubs when that lists none for it.
+// The peer service opens farm connections for the hubs of that record alone,
+// so a hub that was never started gets one too.
+// A call weighs for its runs each connected live peer the hub may use.
+// A peer that keeps a language row off itself refuses the runs of the hub's tiers of that row, and takes the others.
+// While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.
+// A machine that has not joined, or may not send, has no chosen peer.
+// A peer that blocks this machine, or that said it runs no tier run for it, is never chosen.
+// The cause then names the step on that peer.
+//
+// When the machine lacks a package the hub names, `lym peer start` there prints the peer setup script that installs it.
+// A package the hub added later reaches the farm machine over the peer link.
+// The farm's slot count is its machine's pool,
+// so `lym peer slots` there changes it with no restart.
+//
+// The farm listener provisions the toolchain of each farm language of the hub, and none of one this machine cannot read.
+// It reads them in the hub's anchor worktree, where a hub with a Python tier may lack its `.venv`.
+// While one cannot be read, a run of its language stays on this machine unless the farm already holds the toolchain.
+// The tiers of the other languages still go.
+//
+// `lym gate farm throttle on` holds a farm machine at one slot and a parallel of 2 for every hub on this machine.
+// It is machine state in the farm machine's directory, and a run placed under it says so in its record and summary line.
+//
+// `lym gate farm replace-listener` brings the hub's farm listener onto the installed `lym` and the farm's config.
+// It replaces a live listener of another binary, token or list of live peers that records no active run.
+// One with an active run it leaves to drain, so no run in flight is cut.
+// It also replaces a listener that records a farm lacking only a release of this machine's own `lym`,
+// so the farm connects again and is offered that release.
+// Such a listener with an active run it leaves as it is, and that farm is offered the release at its next connection.
 package gatecli

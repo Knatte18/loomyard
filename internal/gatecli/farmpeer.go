@@ -1,5 +1,5 @@
 // farmpeer.go chooses the linked peer a hub's farm paths go to and words why a hub has none.
-// It also tells this machine's peer service that a hub's farm listener has started.
+// It also makes a hub and its farm listener known to this machine's peer service.
 
 package gatecli
 
@@ -7,9 +7,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/netstate"
 	"github.com/Knatte18/lymnet/farmcore"
@@ -55,15 +60,72 @@ func choosePeerFarm() farmcore.PeerChoice {
 	return choice
 }
 
-// signalListenerStarted has this machine's peer service connect the farms of a listener that has just started.
+// recordHubForPeers enters the hub of location in the machine record of hubs under stateDir, unless it is listed there.
+// This machine's peer service opens farm connections for the hubs of that record alone.
+// A farm listener that already runs in a hub entered so gets its farms connected at once.
+func recordHubForPeers(stateDir string, location *lymcwd.Location) error {
+	records, err := hubregistry.Open(stateDir)
+	if err != nil {
+		return err
+	}
+	if _, listed, err := records.Find(location.HubPath); err != nil || listed {
+		return err
+	}
+	tempRoot, err := lymtemp.ProcessRoot()
+	if err != nil {
+		return fmt.Errorf("open the temp root: %w", err)
+	}
+	creel, err := hubgeom.CreelGeometry(location.HubPath, tempRoot.Path())
+	if err != nil {
+		return err
+	}
+	err = records.RecordHub(hubregistry.Entry{
+		HubPath: creel.HubPath, Shortname: creel.Shortname, SocketPath: creel.SocketPath, RecordedAt: time.Now(),
+	})
+	if err != nil {
+		return err
+	}
+	_, live, err := readListener(farmPaths(location))
+	if err != nil {
+		logger.Warn("gate farm: the hub is recorded, but its farm listener's state does not read, "+
+			"so its farm connects when the peer service next reads the hubs", "err", err)
+		return nil
+	}
+	if live {
+		signalFarmListener()
+	}
+	return nil
+}
+
+// unrecordedHubCause returns why the peer service knows nothing of the hub at hubPath, or "" when it is recorded.
+func unrecordedHubCause(hubPath string) string {
+	dirs, err := netstate.PeerDirs()
+	if err != nil {
+		return ""
+	}
+	records, err := hubregistry.Open(dirs.State)
+	if err != nil {
+		return ""
+	}
+	_, listed, err := records.Find(hubPath)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("the peer service cannot learn of this hub, since this machine's record of hubs does not read: %v", err)
+	case !listed:
+		return "this machine's record of hubs does not list this hub, so the peer service opens no farm connection for it"
+	}
+	return ""
+}
+
+// signalFarmListener has this machine's peer service connect the farms of a listener that takes connections.
 // A failure is only logged.
-func signalListenerStarted() {
+func signalFarmListener() {
 	dirs, err := netstate.PeerDirs()
 	if err == nil {
 		err = peerservice.SignalFarmListener(dirs)
 	}
 	if err != nil {
-		logger.Warn("gate farm listen: the peer service is not told of this listener, so its farm connects when the service next tries", "err", err)
+		logger.Warn("gate farm: the peer service is not told of the hub's listener, so its farm connects when the service next tries", "err", err)
 	}
 }
 

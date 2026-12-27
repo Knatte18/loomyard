@@ -90,7 +90,8 @@ const PeerLinkSocketName = "link.sock"
 // Its content says nothing, and the running peer service watches it.
 const PeerMailSignalName = "mail.signal"
 
-// PeerFarmSignalName is the file in the peers directory that is written each time a hub's farm listener starts here.
+// PeerFarmSignalName is the file in the peers directory that is written each time the peer service is to act:
+// it then reads this machine's hubs anew and connects their farm listeners.
 // Its content says nothing, and the running peer service watches it.
 const PeerFarmSignalName = "farm.signal"
 

@@ -18,7 +18,10 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -32,6 +35,7 @@ import (
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
@@ -222,6 +226,8 @@ func TestListener(t *testing.T) {
 		// peer names the peer the leaser asks,
 		// and relayAway is why no relay leads to it.
 		peer, relayAway string
+		// hubUnrecorded is why the peer service does not know the hub.
+		hubUnrecorded string
 		// row is the language row the leaser asks for.
 		row string
 		// queue is the last queue report of the connected farm.
@@ -257,6 +263,8 @@ func TestListener(t *testing.T) {
 		{name: "ACallThatDoesNotAskForTheFarmFindsNoFarm", call: callFarm, wantErr: []string{"no farm is connected"}},
 		{name: "APeerBehindARelayThatIsAwayNamesTheRelay", call: callFarm, relayAway: "farm-b is reached only through mid",
 			wantErr: []string{"no farm is connected", "farm-b is reached only through mid"}},
+		{name: "AHubThePeerServiceDoesNotKnowIsNamed", call: callFarm, hubUnrecorded: "the record of hubs does not list this hub",
+			wantErr: []string{"no farm is connected", "the record of hubs does not list this hub"}},
 		{name: "AListenerPastItsFirstDialGraceAwaitsNoFarm", call: callFarm, asksForFarm: true,
 			readAfter: farmlisten.FirstDialGrace, wantErr: []string{"no farm is connected"}},
 		{name: "AListenerThatDrains", call: callFarm, draining: true, wantPending: true},
@@ -344,7 +352,8 @@ func TestListener(t *testing.T) {
 				readAt := time.Now().Add(tt.readAfter)
 
 				leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, peer: tt.peer, row: tt.row,
-					now: func() time.Time { return readAt }, relayAway: func(string) string { return tt.relayAway }}
+					now: func() time.Time { return readAt }, relayAway: func(string) string { return tt.relayAway },
+					hubUnrecorded: func(string) string { return tt.hubUnrecorded }}
 				_, err = leaser.Farm()
 
 				if err == nil {
@@ -823,5 +832,42 @@ func TestRecordFarmMachines(t *testing.T) {
 	recordFarmMachines(stateDir, hubA, live)
 	if data, err := os.ReadFile(recordPath); err != nil || string(data) != "not json" {
 		t.Errorf("an unreadable record = %q, %v; want it left as it was", data, err)
+	}
+
+	// A hub that was never started enters the record of hubs, and the peer service hears of its running listener.
+	userState, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signal := filepath.Join(userState, netdirs.PeersDirName, netdirs.PeerFarmSignalName)
+	if err := os.MkdirAll(filepath.Dir(signal), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := lymtemp.MkdirTemp("h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove the hub directory: %v", err)
+		}
+	})
+	location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
+	board := fabriclayout.BoltDir(location.HubPath)
+	if err := os.MkdirAll(board, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := fabricengine.WriteShortname(board, "zz"); err != nil {
+		t.Fatal(err)
+	}
+	farmkit.Listen(t, farmPaths(location))
+	var stderr bytes.Buffer
+	readyHubForFarm(location, nil, &stderr)
+	entry, listed, err := hubregistry.Records{StateDir: userState}.Find(location.HubPath)
+	if err != nil || !listed || entry.Shortname != "zz" || entry.SocketPath == "" {
+		t.Errorf("Find() after a new hub's call = %+v, %v, %v; want it listed as zz with its socket, stderr %q", entry, listed, err, stderr.String())
+	}
+	if _, err := os.Stat(signal); err != nil {
+		t.Errorf("stat of the peer service's farm signal = %v; want it written", err)
 	}
 }

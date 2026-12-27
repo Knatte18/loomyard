@@ -396,7 +396,7 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 		Register: func() error {
 			return runproc.Register(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.SelfRecord(runproc.RoleFarmListener))
 		},
-		Listening:    signalListenerStarted,
+		Listening:    signalFarmListener,
 		Timing:       farmwire.DefaultTiming(),
 		Draining:     draining,
 		DrainFiles:   append(gateslot.ConfigFiles(dirs), tokenPath),

@@ -92,8 +92,9 @@ func moveUnheldFarmMachineDir(from, to string) (held bool, err error) {
 	return false, errors.Join(err, slot.Release())
 }
 
-// readyHubForFarm makes the farm token of the hub of location when it holds none, and records the farm machines of live.
-// A token failure is only printed to stderr, and a record failure is only logged.
+// readyHubForFarm makes the farm token of the hub of location when it holds none.
+// It also enters the hub in this machine's record of hubs, and records the farm machines of live.
+// A failure of the token or of the hub's entry is only printed to stderr, and one of a farm machine's record only logged.
 func readyHubForFarm(location *lymcwd.Location, live []farmcore.PeerEntry, stderr io.Writer) {
 	if _, err := ensureFarmToken(farmTokenPath(location), rand.Reader); err != nil {
 		printLine(stderr, fmt.Sprintf("gate test: cannot make the hub's farm token, so no tier run goes to a farm: %v; "+
@@ -101,8 +102,12 @@ func readyHubForFarm(location *lymcwd.Location, live []farmcore.PeerEntry, stder
 	}
 	stateDir, err := standalonestate.UserStateDir()
 	if err != nil {
-		logger.Warn("gate test: the per-user lym state directory is unknown, so no farm machine is recorded", "cause", err)
+		logger.Warn("gate test: the per-user lym state directory is unknown, so neither the hub nor a farm machine is recorded", "cause", err)
 		return
+	}
+	if err := recordHubForPeers(stateDir, location); err != nil {
+		printLine(stderr, fmt.Sprintf("gate test: cannot make this hub known to the peer service, which then opens no farm connection for it: %v; "+
+			"way forward: fix what the error names, then re-run the same command", err))
 	}
 	recordFarmMachines(stateDir, location.HubPath, live)
 }

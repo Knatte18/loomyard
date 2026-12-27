@@ -106,12 +106,8 @@ func (d *hubDirectory) Record() error {
 	if d.registryErr != nil {
 		return d.unreadableRegistry()
 	}
-	repository, err := hubregistry.RepositoryName(d.own.HubPath)
-	if err != nil {
-		repository = ""
-	}
-	return d.records.Record(hubregistry.Entry{
-		HubPath: d.own.HubPath, Shortname: d.own.Shortname, SocketPath: d.own.SocketPath, Repository: repository, RecordedAt: seam.clock.Now(),
+	return d.records.RecordHub(hubregistry.Entry{
+		HubPath: d.own.HubPath, Shortname: d.own.Shortname, SocketPath: d.own.SocketPath, RecordedAt: seam.clock.Now(),
 	})
 }
 
