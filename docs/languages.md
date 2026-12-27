@@ -283,7 +283,7 @@ The `plan` group, each key absent for a language whose plans have none:
   The gate's pass carries over to the formatted tree.
   That step leaves a file of any language under a `testdata` directory as it is.
   The files a card gate's cold fixer leaves are formatted before the gate runs again, uncommitted ones in place.
-  `lym rewrite check` formats the source files of the block it checks, in place.
+  `lym rewrite check` formats the source files of the block it checks, in place, one block of the hub at a time.
   A hub turns all three off with `gate.format: false`, set by `lym config gate --set format=false`;
   they are on by default.
   lym ships no verb that formats any file on demand:

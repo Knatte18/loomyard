@@ -137,6 +137,12 @@ func ForeignWaitsFile(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.ForeignWaitsFileName)
 }
 
+// RewriteFormatLockPath returns the lock file whose holder alone formats a rewritten block in the hub.
+// It is `.lym/rewrite-format.lock` in the Bolt checkout.
+func RewriteFormatLockPath(hub string) string {
+	return filepath.Join(HubScratchDir(hub), lymdirs.RewriteFormatLockName)
+}
+
 // HubLogsDir returns the hub-level directory where the shared per-hub reed server writes its runtime log.
 // It is `logs` in the Bolt checkout's `.lym`.
 func HubLogsDir(hub string) string {
