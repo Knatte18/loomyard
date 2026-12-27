@@ -51,6 +51,7 @@ func ConfigSpec() configengine.Spec {
 			countKey: configengine.CategoryNone,
 			daysKey:  configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{countKey, daysKey}},
 	}
 }
 

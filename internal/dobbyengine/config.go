@@ -237,6 +237,22 @@ func ConfigSpec() configengine.Spec {
 			"test_map_every":  configengine.CategoryNone,
 			"test_map_batch":  configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{
+			Common: []string{MaxRunsKey, HubMaxRunsKey, GateHostKey, AccountKey, TaskAccountKey},
+			Writable: []string{
+				MaxRunsKey, HubMaxRunsKey, "board_tidy_every", "board_tidy_timeout_min", "task_headroom", LandNoticeKey,
+				RunWatchKey, WindowPlacementKey, PlanAheadKey, GateHostKey, AccountKey, TaskAccountKey, "adopt_fix_tries",
+				dobbyMemoryMaxKey, gateHoldFactorKey, gateHoldMinKey, haltChaseMinKey, IntakeIntervalMinKey, TriageWaitHKey,
+				beamsetting.OrchWakeBatchedKey, beamsetting.ReportBatchMinKey,
+				beamsetting.PiecerKey, beamsetting.PiecerTimeoutMinKey,
+				beamsetting.TriageAgentKey, beamsetting.TriageAgentTimeoutMinKey,
+				beamsetting.AnswererKey, beamsetting.AnswererTimeoutMinKey,
+				beamsetting.TriageCadenceKey, beamsetting.TriageTypesKey, beamsetting.TriageQuietMinKey,
+				beamsetting.TriageBatchMinKey, beamsetting.TriageBatchCountKey,
+			},
+			// The pull request setting decides whether a landing waits for the operator's approval.
+			Shown: []string{AutonomyKey, PullRequestKey},
+		},
 	}
 }
 

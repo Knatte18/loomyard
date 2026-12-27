@@ -58,6 +58,8 @@ func ConfigSpec() configengine.Spec {
 			openFilesKey:      configengine.CategoryNone,
 			renderMarkdownKey: configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{Writable: append(
+			configengine.KeysUnder(openFilesKey, "prime", "beam", "task"), renderMarkdownKey)},
 	}
 }
 

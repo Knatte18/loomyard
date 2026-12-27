@@ -110,6 +110,15 @@ func ConfigSpec() configengine.Spec {
 		Categories:        categories,
 		RetiredKeys:       retired,
 		RetiredWayForward: wayForward,
+		HubView: configengine.HubViewKeys{
+			Common: []string{"writer"},
+			Writable: []string{
+				"writer", "writer_timeout_min", "writer_timeout_notice_min", "verify_attempts", "verify_budget_min",
+				"gate_fixer", "report_dir", "dossier",
+			},
+			// False drops the check that halts a run which may change no file.
+			Shown: []string{"no_change"},
+		},
 	}
 }
 

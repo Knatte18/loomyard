@@ -269,6 +269,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 					t.Errorf("Categories entry %q of %s names no template path; drop it from the Categories map %s returns, or add its line to the %s template", entry, m.Name, specFunc, m.Name)
 				}
 			}
+			checkHubViewMarks(t, spec, units, specFunc)
 			if want := wantLocalKeys[m.Name]; m.HubWide && !slices.Equal(m.LocalKeys, want) {
 				t.Errorf("%s LocalKeys = %v; want %v; %s", m.Name, m.LocalKeys, want, keyListWayForward(fmt.Sprintf("wantLocalKeys[%q]", m.Name), m.LocalKeys, want))
 			}
@@ -304,6 +305,36 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 				t.Errorf("%s MachineKeys = %v; want %v, so no stray machine file is read by a registered loader; %s", m.Name, got, wantMachineKeys, keyListWayForward(fmt.Sprintf("the wantMachineKeys of %s", m.Name), got, wantMachineKeys))
 			}
 		})
+	}
+}
+
+// checkHubViewMarks checks that every one of units, the template's keys, is marked for the hub view.
+// It also checks that each mark names a template key and does what it says.
+// specFunc names the function that returns spec.
+func checkHubViewMarks(t *testing.T, spec configengine.Spec, units []string, specFunc string) {
+	t.Helper()
+	for _, unit := range units {
+		if _, marked := configengine.HubViewAccess(spec, unit); !marked {
+			t.Errorf("template key %q of %s has no hub view mark; add it to the HubView that %s returns: to Shown when its value widens what an agent may reach or decide or no run reads a written one, else to Writable", unit, spec.Name, specFunc)
+		}
+	}
+	for _, key := range spec.HubView.Writable {
+		if !slices.Contains(units, key) && !slices.Contains(spec.PerNameMaps, key) {
+			t.Errorf("Writable mark %q of %s is no single template key; name each key, since a mark on an area also opens a key added there later", key, spec.Name)
+		}
+		if writable, _ := configengine.HubViewAccess(spec, key); !writable {
+			t.Errorf("Writable mark %q of %s has no effect, since the key's category or a Shown mark closes it; drop the mark", key, spec.Name)
+		}
+	}
+	for _, key := range spec.HubView.Shown {
+		if !holdsPath(units, key) {
+			t.Errorf("Shown mark %q of %s names no template key; drop it from the HubView that %s returns", key, spec.Name, specFunc)
+		}
+	}
+	for _, key := range spec.HubView.Common {
+		if !slices.Contains(spec.HubView.Writable, key) {
+			t.Errorf("Common key %q of %s is not marked Writable; the common page is for keys the operator sets there", key, spec.Name)
+		}
 	}
 }
 

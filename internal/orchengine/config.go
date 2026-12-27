@@ -110,6 +110,15 @@ func ConfigSpec() configengine.Spec {
 			"remote_control":        configengine.CategoryNone,
 			"remote_control_name":   configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{
+			Common: []string{"model", "effort"},
+			Writable: []string{
+				"model", "effort", "cycle_mode", "soft_threshold_tokens", "soft_idle_s", "threshold_tokens", "idle_grace_s",
+				"handoff_timeout_s", "poll_interval_ms", "remote_control_name",
+			},
+			// One decides what the orch does without asking, the other who reaches its session from outside the machine.
+			Shown: []string{"permission_mode", "remote_control"},
+		},
 	}
 }
 

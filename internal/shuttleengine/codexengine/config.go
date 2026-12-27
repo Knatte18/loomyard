@@ -89,6 +89,15 @@ func ConfigSpec() configengine.Spec {
 			"plugin_hook_timeout":  configengine.CategoryNone,
 			batchingNudgeKey:       configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{
+			Writable: append(
+				configengine.KeysUnder(batchingNudgeKey, "enabled", "lookup_chain", "read_slice", "edit_chain",
+					"context_tokens", "lookup_run", "edit_run", "slice_lines", "max_nudges"),
+				"efforts", "max_subagent_threads", "plugin_hook_timeout",
+			),
+			// The sandbox mode bounds what a session writes, and the directories hold its login and its skills.
+			Shown: []string{homeKey, operatorHomeKey, "skill_roots", "sandbox_mode"},
+		},
 	}
 }
 

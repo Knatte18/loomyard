@@ -92,11 +92,14 @@ func ConfigTemplate() string {
 // A dotted key sets one value below an entry instead.
 // No entry is open to the local layer:
 // each template entry is cross-pair, since every pair naming it reads it.
+// The hub view only shows the entries, since a profile may hold any run setting, an approval skipped among them.
 func ConfigSpec() configengine.Spec {
 	entries := templateEntries()
 	categories := make(map[string]configengine.Category, len(entries))
+	var shown []string
 	for name := range entries {
 		categories[name] = configengine.CategoryCrossPair
+		shown = append(shown, name)
 	}
 	return configengine.Spec{
 		Name:         ModuleName,
@@ -106,6 +109,7 @@ func ConfigSpec() configengine.Spec {
 		JSONEntries:  true,
 		SeedOnly:     true,
 		Categories:   categories,
+		HubView:      configengine.HubViewKeys{Shown: shown},
 	}
 }
 

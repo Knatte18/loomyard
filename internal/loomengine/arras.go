@@ -187,6 +187,22 @@ func TapestryConfigSpec() configengine.Spec {
 			"plan.assist_reviewer_model": none,
 			"plan.assist_reviewer_fan":   none,
 		},
+		HubView: configengine.HubViewKeys{
+			Writable: []string{
+				"plan.model", "plan.timeout_min", "plan.lenses", "plan.gate_fixer",
+				"plan.reviewer_model", "plan.fixer_model", "plan.judge", "plan.seed",
+				"plan.assist_reviewer_model", "plan.assist_reviewer_fan", planSplitKey,
+				reviewbudget.HardKey(string(PerchPlan)),
+				partsDepthKey, partsMaxKey, partsModelKey, partsWriterKey, partsChairKey, partsChairTimeoutMinKey,
+				PlanAheadCheckModelKey, PlanAheadSnapshotWaitKey, PlanAheadRealignCapKey,
+			},
+			Shown: []string{
+				// A budget of 0 runs no review round.
+				reviewbudget.SoftKey(string(PerchPlan)),
+				// An empty model turns the guard pass off.
+				weaveGateFixerKey,
+			},
+		},
 	}
 	for _, key := range []string{planSplitKey, partsDepthKey, partsMaxKey, partsModelKey, partsWriterKey, partsChairKey, partsChairTimeoutMinKey, PlanAheadCheckModelKey, PlanAheadSnapshotWaitKey, PlanAheadRealignCapKey} {
 		spec.Categories[key] = none

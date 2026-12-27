@@ -13,7 +13,7 @@
 // Each takes openMaps except two.
 // [RemoveKeys] takes the keys to remove and the mappings whose emptied entries stay.
 // [DropTemplateEqualNames] takes the per-name maps alone.
-// [Merge], [Strip], [LeafPaths] and [AnnotateLeaves] also take a wholeEntries flag.
+// [Merge], [Strip], [LeafPaths], [Units] and [AnnotateLeaves] also take a wholeEntries flag.
 // The operations are:
 //
 //   - [Merge] lays an upper layer over a lower one key by key;
@@ -25,6 +25,7 @@
 //   - [DropTemplateEqualNames] removes from a sparse layer every per-name entry whose value equals the template's.
 //     It reports the removed P.<name> paths, adds nothing, and leaves an untouched layer byte for byte.
 //   - [LeafPaths] lists the sorted dotted paths of every unit of a document.
+//   - [Units] reads every unit of a document with its value's text and the comment that explains it.
 //   - [AnnotateLeaves] writes a note as the line comment of the unit at a path.
 //
 // A unit is a mapping key that is descended into.
@@ -52,6 +53,7 @@
 //     a value starting with [ is a YAML flow list of scalars or mappings of scalars, and any other value a string.
 //     A bracketed value must be such a list;
 //     it is never written as a string.
+//     A key of such a mapping may also hold a list or mapping when the template's own list has one under that key.
 //     A module declares a key that takes one value or a list, such as a per-round model list, this way.
 //   - SetValues and SetSparse set P itself when P holds a mapping.
 //     They replace it whole with the YAML flow mapping the value spells, {} included.

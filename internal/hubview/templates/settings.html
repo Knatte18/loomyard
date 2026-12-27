@@ -1,0 +1,81 @@
+{{- define "folded" -}}
+{{- if .Full}}<details class="folded"><summary>{{.Short}}</summary><span>{{.Full}}</span></details>
+{{- else}}{{.Short}}{{end -}}
+{{- end -}}
+{{- define "settings-link" -}}
+<a href="{{.Link.URL}}" hx-get="{{.Link.PanelURL}}" hx-target="closest .panel" hx-push-url="{{.Link.URL}}"{{if .Current}} class="current"{{end}}>{{.Label}}</a>
+{{- end -}}
+<div class="settings">
+<nav class="settings-menu">
+{{- range .Menu}}
+{{template "settings-link" .}}
+{{- end}}
+</nav>
+<div class="settings-keys">
+<div class="settings-bar">
+<form hx-get="{{.SearchURL}}" hx-target="body" hx-push-url="true"><input type="search" name="settings-search" value="{{.Search}}" placeholder="search every module" aria-label="search every module"> <button>search</button></form>
+<nav>
+{{- range .Filters}}
+{{template "settings-link" .}}
+{{- end}}
+</nav>
+</div>
+{{- with .Cause}}
+<p class="quiet">{{.}}</p>
+{{- end}}
+{{- range .Groups}}
+{{- $module := .Module}}
+<h4>{{.Module}}</h4>
+{{- with .Cause}}
+<p class="cause">{{.}}</p>
+{{- end}}
+<ul>
+{{- range .Rows}}
+<li{{if .Changed}} class="changed"{{end}}>
+<div><b>{{.Name}}</b> <span class="tag" title="the layer the value comes from">{{.Layer}}</span>
+{{- if .Changed}} <span class="tag differs">changed</span>{{end}}
+{{- if not .Writable}} <span class="tag">shown only</span>{{end}}</div>
+<div class="setting-value">
+{{- if and .Writable $.Writes}}
+<form hx-post="{{$.ActionURL}}/setting-set" hx-target="next .status" data-keep><input type="hidden" name="module" value="{{$module}}"><input type="hidden" name="key" value="{{.Path}}">
+{{- if .Boolean}}
+<select name="value" aria-label="{{.Name}}"{{if .Status.Running}} disabled{{end}}><option value="true"{{if eq .Field "true"}} selected{{end}}>true</option><option value="false"{{if ne .Field "true"}} selected{{end}}>false</option></select>
+{{- else if .Area}}
+<textarea name="value" rows="4" aria-label="{{.Name}}"{{if .Status.Running}} disabled{{end}}>
+{{.Field}}</textarea>
+{{- else}}
+<input type="text" name="value" value="{{.Field}}" aria-label="{{.Name}}"{{if .Status.Running}} disabled{{end}}>
+{{- end}}
+<button{{if .Status.Running}} disabled{{end}}>set</button></form>
+{{- if .Reset}}
+<form hx-post="{{$.ActionURL}}/setting-reset" hx-target="next .status"><input type="hidden" name="module" value="{{$module}}"><input type="hidden" name="key" value="{{.Path}}"><button{{if .Status.Running}} disabled{{end}}>{{.Reset}}</button></form>
+{{- end}}
+<span class="status">{{template "status" .Status}}</span>
+{{- else}}
+<code>{{template "folded" .Value}}</code>
+{{- end}}
+</div>
+{{- with .Expanded}}
+<div class="quiet">reads as <code>{{.}}</code></div>
+{{- end}}
+{{- if .Changed}}{{with .Shipped}}
+<div class="quiet">shipped: <code>{{template "folded" .}}</code></div>
+{{- end}}{{end}}
+{{- if .Overridden}}
+<div class="quiet">the prime's own local layer overrides this key, so this value does not count there</div>
+{{- end}}
+{{- if not .Writable}}
+<div class="quiet">set it in a shell in the hub's prime: <code>{{.Command}}</code></div>
+{{- end}}
+{{- if .About.Short}}
+<div class="quiet">{{template "folded" .About}}</div>
+{{- end}}
+</li>
+{{- end}}
+</ul>
+{{- range .Adds}}
+<p class="quiet">add a new entry in a shell in the hub's prime: <code>{{.}}</code></p>
+{{- end}}
+{{- end}}
+</div>
+</div>

@@ -652,9 +652,33 @@ func ConfigSpec() configengine.Spec {
 		RetiredWayForward: map[string]string{},
 		MovedKeys:         loomMovedKeys(),
 		MovedAway:         loomMovedAway(),
+		HubView: configengine.HubViewKeys{
+			Writable: []string{
+				"raddle.model", subagentModelKey, "driver", "step_idle_timeout_min", "notify_parent_on",
+				"review.reviewer_model", "review.fixer_model", "review.assist_reviewer_timeout_min", "review.judge", "review.seed",
+				"review.timeout_min", "review.circling_checkpoint", "review.stalemate_rounds",
+				reviewbudget.RunHardKey,
+				"code.reviewer_model", "code.fixer_model", "code.reviewer_fan", "code.assist_reviewer_model",
+				"code.assist_reviewer_fan", "code.judge", "code.seed", "code.review_parent_timeout_min",
+				"friction.model", "friction.timeout_min", frictionReflectEveryKey,
+			},
+			Shown: []string{
+				// The key files a proposal with no approval by the operator.
+				"raddle.auto_approve",
+				// A budget of 0 settles a review or an amendment with no review round.
+				reviewbudget.RunSoftKey, reviewbudget.RunAmendKey,
+				// The key decides whether the parent has a say in the code review.
+				"code.review_ask_parent",
+			},
+		},
 	}
 	for key, category := range reviewbudget.Categories(reviewPerchNames()) {
 		spec.Categories[key] = category
+	}
+	for _, perch := range reviewPerchNames() {
+		// A perch's budget of 0 runs no review round, while its hard cap only ends a review.
+		spec.HubView.Shown = append(spec.HubView.Shown, reviewbudget.SoftKey(perch))
+		spec.HubView.Writable = append(spec.HubView.Writable, reviewbudget.HardKey(perch))
 	}
 	for _, key := range shedOnlyKeys {
 		spec.RetiredKeys[key] = guard

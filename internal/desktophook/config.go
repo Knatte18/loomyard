@@ -63,6 +63,11 @@ func ConfigSpec() configengine.Spec {
 			WindowPlacementKey: configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{retiredTilingKey: configengine.CategoryMachine},
+		HubView: configengine.HubViewKeys{
+			Writable: []string{"window_wait_ms", WindowPlacementKey},
+			// Both hold commands lym runs.
+			Shown: []string{"window_command", "buttons"},
+		},
 	}
 }
 

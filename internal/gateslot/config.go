@@ -337,6 +337,10 @@ func ConfigSpec() configengine.Spec {
 			FarmStorageKey:             configengine.CategoryGuard,
 			FarmTierParallelKey:        configengine.CategoryMachine,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{
+			SlotsKey, "tier_parallel", "busy_quit_sec", "memory_quit_mb", "fixer_timeout_min", formatKey,
+			unusedImportsRemoveKey, unusedImportsLeavePathsKey, FarmTierParallelKey,
+		}},
 		RetiredKeys: map[string]configengine.Category{
 			"cli_wait_sec":          configengine.CategoryCrossPair,
 			"go_parallel":           configengine.CategoryMachine,

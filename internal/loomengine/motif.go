@@ -116,6 +116,23 @@ func MotifConfigSpec() configengine.Spec {
 			"discussion.review_ask_parent":         none,
 			"discussion.review_parent_timeout_min": none,
 		},
+		HubView: configengine.HubViewKeys{
+			Writable: []string{
+				"discussion.model", "discussion.timeout_min",
+				"discussion.gate_fixer", "discussion.reviewer_model", "discussion.fixer_model",
+				"discussion.assist_reviewer_model", "discussion.assist_reviewer_fan", "discussion.judge", "discussion.seed",
+				"discussion.review_parent_timeout_min",
+				reviewbudget.HardKey(string(PerchDiscussion)),
+			},
+			Shown: []string{
+				// The keys decide whether the operator is asked, or has the record to approve.
+				"discussion.interactive", "discussion.goal_interview",
+				// The key decides whether the parent has a say in the review.
+				"discussion.review_ask_parent",
+				// A budget of 0 runs no review round.
+				reviewbudget.SoftKey(string(PerchDiscussion)),
+			},
+		},
 	}
 	for key, category := range reviewbudget.Categories(discussionPerchNames) {
 		switch key {

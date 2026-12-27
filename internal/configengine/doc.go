@@ -65,6 +65,10 @@
 //
 // [Provenance] returns the resolved document of [Load], with strictness and refusals unchanged.
 //
+// [Settings] lists a module's keys as the layers below the local one leave them.
+// Each has its template's explanation, its value as its layer spells it, that layer and the shipped value.
+// A [Spec]'s `HubView` marks which of them the hub view writes, and [HubViewAccess] answers for one key.
+//
 // # The local rule
 //
 // The local layer holds only keys classified [CategoryNone], and the machine layer only [CategoryMachine].

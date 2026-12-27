@@ -121,6 +121,7 @@ const (
 // so its base stays full in a hub too.
 // Overlay is the module's optional template overlay, picked by a selector key in the base layer;
 // its zero value means none.
+// HubView marks which keys the hub view writes, and a key it does not mark is shown there only.
 type Spec struct {
 	Name              string
 	Template          []byte
@@ -142,6 +143,7 @@ type Spec struct {
 	MovedAway         map[string]string
 	SeedOnly          bool
 	Overlay           Overlay
+	HubView           HubViewKeys
 }
 
 // CrossMove is one entry of the table of keys that move into a module from another module.

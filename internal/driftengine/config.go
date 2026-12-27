@@ -186,6 +186,15 @@ func ConfigSpec() configengine.Spec {
 			"volatile_files": hubOnlyWayForward,
 			"volatile_keys":  hubOnlyWayForward,
 		},
+		HubView: configengine.HubViewKeys{
+			Writable: []string{expectModelKey, "judge_model", "judge_parent_timeout_min"},
+			Shown: []string{
+				// Either key can leave a run with no regression check and no judge.
+				"enabled", "scope",
+				// The keys decide whether the operator or the parent has a say in the judge's rulings.
+				"judge_interactive", "judge_ask_parent",
+			},
+		},
 	}
 }
 

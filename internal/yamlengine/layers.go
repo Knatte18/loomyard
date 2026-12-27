@@ -168,6 +168,7 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // A key at P itself, when P holds a scalar or a list, takes either form.
 // A value starting with [ is written as a flow list of scalars or mappings of scalars, and any other value as a string.
 // A bracketed value must be such a list.
+// A key of such a mapping may also hold a list or mapping when the template's own list has one under that key.
 // A key at P itself, when P holds a mapping, replaces P whole with the YAML flow mapping its value spells.
 // Unknown lists the requested keys that are not known.
 // Known is the sorted known set.
@@ -202,7 +203,7 @@ func SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shap
 	if err := yaml.Unmarshal(template, &templateNode); err != nil {
 		return SetResult{}, err
 	}
-	scalarOrListPaths := scalarOrListOpenMapPaths(&templateNode, openMaps)
+	scalarOrLists := scalarOrListOpenMaps(&templateNode, openMaps)
 	entryKinds := perNameEntryKinds(&templateNode, perNameMaps)
 	entryLeaves := perNameEntryLeaves(&templateNode, perNameMaps, entryKinds)
 	addShapedEntries(perNameMaps, shapes, entryKinds, entryLeaves)
@@ -232,8 +233,8 @@ func SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shap
 		existingDoc = &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{existingRoot}}
 	}
 	for _, pair := range pairs {
-		if slices.Contains(scalarOrListPaths, pair.Key) {
-			value, err := scalarOrListNode(pair)
+		if nestedKeys, found := scalarOrLists[pair.Key]; found {
+			value, err := scalarOrListNode(pair, nestedKeys)
 			if err != nil {
 				return SetResult{}, err
 			}

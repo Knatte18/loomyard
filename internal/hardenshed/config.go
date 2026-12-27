@@ -104,6 +104,18 @@ func ConfigSpec() configengine.Spec {
 		OpenMaps:          ConfigOpenMaps(),
 		Categories:        categories,
 		HubOnlyWayForward: wayForward,
+		HubView: configengine.HubViewKeys{
+			Writable: []string{
+				"packages", "llm_driving", "hard_max_bounces", "reviewer", "fixer", "judge", "seed",
+				"concurrency", "live_attempts", "verify_attempts", "substrate",
+			},
+			Shown: []string{
+				// The harness is a command a round runs.
+				"harness",
+				// A budget of 0 runs no review round.
+				"max_bounces",
+			},
+		},
 	}
 }
 

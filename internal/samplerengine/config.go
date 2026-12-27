@@ -50,6 +50,15 @@ func ConfigSpec() configengine.Spec {
 			"code_review": configengine.CategoryNone,
 			LandKey:       configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{
+			Writable: []string{"agent"},
+			Shown: []string{
+				// False runs no review round.
+				"code_review",
+				// No run reads a value written here.
+				LandKey,
+			},
+		},
 	}
 }
 

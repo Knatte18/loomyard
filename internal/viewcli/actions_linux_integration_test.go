@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/formkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -265,5 +266,49 @@ func checkInboxActions(t *testing.T, hub *hubforge.Hub, mine, held string) {
 	}
 	if want := "BLOCKING rename the flag|NIT drop the blank line"; strings.Join(findings, "|") != want {
 		t.Errorf("report findings = %q; want %q", findings, want)
+	}
+	checkSettingWrites(t, st)
+}
+
+// checkSettingWrites sets a config key through the form its page draws, and takes the value away again.
+// The server of st holds the hub of shortname halts, which has no value of its own for the key.
+func checkSettingWrites(t *testing.T, st hubview.State) {
+	t.Helper()
+
+	form := func(action string) (url.Values, bool) {
+		t.Helper()
+		status, body := postAction(t, st, "/h/halts/p/settings?l=settings&w=12&h=11&settings-module=slack", nil)
+		if status != http.StatusOK {
+			t.Fatalf("settings = %d, %s", status, body)
+		}
+		for _, form := range formkit.Parse(body) {
+			if form.Action == "/h/halts/a/"+action {
+				return form.Values, true
+			}
+		}
+		return nil, false
+	}
+	send := func(action string, values url.Values) {
+		t.Helper()
+		if status, body := postAction(t, st, "/h/halts/a/"+action, values); status != http.StatusOK {
+			t.Fatalf("%s %v = %d, %s; want 200", action, values, status, body)
+		}
+	}
+
+	drawn, _ := form("setting-set")
+	shipped := drawn.Get("value")
+	if _, found := form("setting-reset"); found || shipped == "" || shipped == "47" {
+		t.Fatalf("slack form = %v, reset offered %t; want the shipped minutes with no reset", drawn, found)
+	}
+	drawn.Set("value", "47")
+	send("setting-set", drawn)
+	drawn, _ = form("setting-set")
+	reset, found := form("setting-reset")
+	if drawn.Get("value") != "47" || !found {
+		t.Fatalf("slack form after the set = %v, reset offered %t; want 47 with a reset", drawn, found)
+	}
+	send("setting-reset", reset)
+	if drawn, _ = form("setting-set"); drawn.Get("value") != shipped {
+		t.Errorf("slack form after the reset = %v; want the shipped %s", drawn, shipped)
 	}
 }

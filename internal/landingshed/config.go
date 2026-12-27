@@ -227,6 +227,20 @@ func ConfigSpec() configengine.Spec {
 			// The restart window lets a joining run stop the gate another pair's leader runs on the parent.
 			batchRestartMinKey: configengine.CategoryCrossPair,
 		},
+		HubView: configengine.HubViewKeys{
+			Writable: []string{
+				"squash", "conflict", "conflict_timeout_min", "describe", "describe_timeout_min", forbiddenTermsKey,
+				describeReviewTimeoutMinKey, prReviewerKey,
+				"credit", "credit_heading", "credit_loomyard", creditEnginesKey,
+				"parent_lock_idle_release_min", "fixer", "fixer_timeout_min", batchMaxKey, batchWaitMinKey, batchRestartMinKey,
+			},
+			// The branches decide where a landing deploys, the caps what lands with no review,
+			// and an empty reviewer leaves the change description unreviewed.
+			Shown: []string{
+				"deploy_branches", "finalize_fix_attempts", "finalize_fix_max_lines", "finalize_fix_review_rounds",
+				describeReviewKey,
+			},
+		},
 		// Each retired key carries the category it held,
 		// which keeps every one here out of the local and machine layers.
 		// publish_verify belongs to the hub's publish gate.

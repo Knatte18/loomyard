@@ -41,6 +41,8 @@ func ConfigSpec() configengine.Spec {
 		Categories: map[string]configengine.Category{
 			LymOverrideKey: configengine.CategoryCrossPair,
 		},
+		// The override puts other text in place of the instructions lym ships to every agent.
+		HubView: configengine.HubViewKeys{Shown: []string{LymOverrideKey}},
 	}
 }
 

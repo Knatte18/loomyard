@@ -56,6 +56,17 @@ the review assistant's `assist_reviewer_fan` keys under `loom.code`, `motif.disc
 and `arras.plan.lenses`, the plan writer's own fan.
 `motif.discussion.lenses` stays closed.
 
+Each module also marks every template key for the hub view's settings page, in the `HubView` of its `ConfigSpec`:
+
+- **Shown**: the value widens what an agent may reach or decide, or no run reads a written one.
+  Examples: a command lym runs, a directory sessions take their prompts or logins from,
+  and a setting that decides whether the operator is asked.
+  A process that reads the view's token can write what the page writes, a run's agent included.
+- **Writable**: every other key.
+
+A Guard, Executable or Sourced file key is shown only by its category and takes no mark.
+A key with no mark is shown only too, and the same test fails on it.
+
 ### Keys the template lacks
 
 Only the operator removes a key the running template lacks from a hub base or worktree file,
@@ -68,13 +79,11 @@ every other reconcile, the hub walk, a clone and `lym fabric reconcile` included
 
 The exceptions:
 
-- A key a module's move table names: every reconcile moves or drops it, across modules too,
-  as `internal/hubreconcile`'s and `internal/configengine`'s package docs describe.
+- A key a module's move table names: every reconcile moves or drops it, across modules too.
   A machine file keeps a drop entry's key, so the module retires it as a machine key.
 - A local override file is pruned of every key the template lacks on any reconcile, since its load refuses one.
 - A seed-only board file's key that its `<module>.template-base` holds was dropped by the template:
   a reconcile removes it while the file holds the base's value.
-  A binary older than the base's writer does the same, and the newer binary's next walk adds the key back.
 
 A module that retires a key an older build on another machine still reads gives it no drop entry
 and lists it in its spec's `KeptRetiredKeys`.
@@ -92,8 +101,7 @@ The exceptions, each with a stance of its own:
 
 - `runprofile` reads through `StackLayers` with no template fill, and the template only when no layer file exists:
   a removed starting profile must stay removed.
-- `modelspec` reads through `StackLayers`, checking each layer strictly,
-  and lays the merged entries over its built-in registry, each replacing a whole built-in entry.
+- `modelspec` reads through `StackLayers`, checking each layer strictly, over its built-in registry.
 - The per-task lookup reads each place's own files through `configengine.TopLevelValue` with no template fill,
   and the template only when no file sets the key.
 - The account letter reads, of `claude.account_letters` and each place's `beam.account`, use `TopLevelValue` too.
@@ -116,8 +124,7 @@ Beyond it:
 - A beam, open or done, never reads its entry's values, and takes no `account` on its entry.
   The one exception is `end_pull_request`, which makes the beam's own landing read `beam.pull_request` as `review`;
   the beam's tasks never read it.
-- A slug the board lacks walks `hubgeom.ParentOf` over the worktrees on this machine, and a loop of links ends at P0.
-  A task moved to another project reads the new project's chain,
+- A task moved to another project reads the new project's chain,
   while `hubgeom.ParentOf` still lands it on its recorded parent.
 - A plain project's entry may carry `run_settings` holding only the per-task beam keys,
   the two account keys excepted, since its tasks' account is the `account` field; anything else is refused.
@@ -127,9 +134,7 @@ Beyond it:
   so it sets every worktree's default too.
 - `beam.task_account` is set only in the prime's or a beam's `beam.yaml`;
   a board entry's or a run profile's `run_settings` that carry it are refused.
-- A pin is the pin marker of the task worktree's row in the engine's machine-local account file.
-  Only `lym claude account set <letter>` run in a task worktree writes it, and `set auto` clears it.
-  A row without it, every row an older build wrote included, is read only for display.
+- Only `lym claude account set <letter>` run in a task worktree writes a pin, and `set auto` there clears it.
 - One place's own value is read through `hubgeom.OwnSettingDirs`, `hubgeom.BeamModes`
   or `dobbyengine.GateHostOverrides`.
 - The board files show the root's and each beam's value and its place through the same lookup,
@@ -154,8 +159,7 @@ A hub that holds a whole per-name entry, such as a gate key's tiers, pins values
 A reinterpretation may move such a value to the new default, reporting each move;
 a value the hub chose keeps its meaning or is flagged.
 
-Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile
-and the walk carries to the board's `run_settings`.
+Moving a key ships a move table on the module's `ConfigSpec`.
 A change of a file's shape that no move table can say ships an `Upgrade` there instead,
 so no hub stops before its files are rewritten.
 A name that comes back with another meaning needs a mark that tells its old uses from its new ones,

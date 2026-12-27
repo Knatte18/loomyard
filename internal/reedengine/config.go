@@ -83,6 +83,12 @@ func ConfigSpec() configengine.Spec {
 			"min_full_rows":  configengine.CategoryNone,
 			"selvage":        configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{Writable: append(
+			configengine.KeysUnder("segment_colors",
+				"coordinator", "discussion", "plan", "weaver", "review", "describe", "landing", "darn", "merge"),
+			"width", "height", "debug_log", "mouse", "watchdog", "operator_quiet_s", "window_share_max", "window_split",
+			PaneMemoryMaxKey,
+		)},
 	}
 }
 

@@ -183,6 +183,10 @@ func ConfigSpec() configengine.Spec {
 			OriginArchiveTagRetentionKey: configengine.CategoryCrossPair,
 			BoltSquashKey:                configengine.CategoryCrossPair,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{
+			"branch_prefix", "pathspec", ExcludeListKey, PushIntervalKey, PushCeilingKey, PushNoticeAfterKey, PushMaxAgeKey,
+			ArchiveTagRetentionKey, OriginArchiveTagRetentionKey, BoltSquashKey,
+		}},
 	}
 }
 

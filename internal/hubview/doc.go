@@ -42,6 +42,10 @@
 // Only a field changed since the form opened is sent.
 // Which form is open is part of the page's query, and a refresh of the panel waits while a form holds a draft.
 //
+// The Settings layout's settings panel shows the page hub's config one module at a time.
+// It writes a key through the action table.
+// A key whose module does not mark it as writable there is shown only.
+//
 // Every layout's page has a header with the hub's run counts, gate slots and farm, dobbies and orchs.
 // Each run count links to the run list filtered to its state.
 // It also shows the account windows and the inbox count.
@@ -49,7 +53,7 @@
 // A switch beside each sets the auto; the away is shown alone.
 // These switches are the one write the server makes by calling its Hub rather than the action table.
 //
-// The inbox's items, the selected run and the farm panel's switches offer actions from a fixed table.
+// The inbox's items, the selected run, the farm panel's switches and the settings offer actions from a fixed table.
 // Each action runs one lym verb as a child process, in the run's task worktree or the hub's prime.
 // Every argument is checked against the hub's records,
 // and every session variable is dropped from the child's environment.

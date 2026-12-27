@@ -32,6 +32,7 @@ func ConfigSpec() configengine.Spec {
 			"astra":  configengine.CategoryNone,
 			"luna":   configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{"sonnet", "opus", "haiku", "fable", "sol", "astra", "luna"}},
 	}
 }
 

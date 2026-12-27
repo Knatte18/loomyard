@@ -115,6 +115,7 @@ func ConfigSpec() configengine.Spec {
 		RetiredWayForward: map[string]string{
 			retiredActiveKey: activeInstead(),
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{profilesKey}},
 	}
 }
 

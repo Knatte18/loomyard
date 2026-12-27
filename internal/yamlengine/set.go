@@ -125,6 +125,7 @@ func shapeOfType(t reflect.Type) *Shape {
 // P must hold a mapping or null for such a pair: a list there is never converted.
 // A pair at P itself, when P holds a scalar or a list, replaces P whole with the shape the value spells:
 // a value starting with [ must be a YAML flow list of scalars or mappings of scalars, and any other value is a string.
+// A key of such a mapping may also hold a list or mapping when the template's own list has one under that key.
 // A pair at P itself, when P holds a mapping, replaces P whole with the YAML flow mapping the value spells, {} included;
 // that value must be one flow mapping.
 // Under a shape, that mapping holds only keys the shape reaches, and no mapping or list where the shape takes a string.
@@ -168,7 +169,7 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 	if err := yaml.Unmarshal(template, &pristine); err != nil {
 		return SetResult{}, err
 	}
-	scalarOrListPaths := scalarOrListOpenMapPaths(&templateNode, openMaps)
+	scalarOrLists := scalarOrListOpenMaps(&templateNode, openMaps)
 	entryKinds := perNameEntryKinds(&pristine, perNameMaps)
 	entryLeaves := perNameEntryLeaves(&pristine, perNameMaps, entryKinds)
 	addShapedEntries(perNameMaps, shapes, entryKinds, entryLeaves)
@@ -221,8 +222,8 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 	// the working tree always contains every template leaf.
 	// Apply pairs in order, so a repeated key's later value wins.
 	for _, pair := range pairs {
-		if slices.Contains(scalarOrListPaths, pair.Key) {
-			value, err := scalarOrListNode(pair)
+		if nestedKeys, found := scalarOrLists[pair.Key]; found {
+			value, err := scalarOrListNode(pair, nestedKeys)
 			if err != nil {
 				return SetResult{}, err
 			}
@@ -748,54 +749,74 @@ func stringNode(value string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: value}
 }
 
-// scalarOrListOpenMapPaths returns the open-map paths whose template value is a scalar or a list, not a mapping.
+// scalarOrListOpenMaps returns the open maps whose template value is a scalar or a list, not a mapping.
+// Each path maps to the keys under which an entry of the template's list holds a list or mapping.
 // template must be as declared: call this before the existing file's values are carried onto it,
 // since they replace those at the open maps.
 // A key at such a path takes whichever of the two shapes its set value spells.
-func scalarOrListOpenMapPaths(template *yaml.Node, openMaps []string) []string {
-	var paths []string
+func scalarOrListOpenMaps(template *yaml.Node, openMaps []string) map[string][]string {
+	nestedKeys := map[string][]string{}
 	for _, path := range openMaps {
-		if value := findValueNode(template, path); value != nil && value.Kind != yaml.MappingNode {
-			paths = append(paths, path)
+		value := findValueNode(template, path)
+		if value == nil || value.Kind == yaml.MappingNode {
+			continue
+		}
+		nestedKeys[path] = nil
+		for _, entry := range value.Content {
+			if entry.Kind == yaml.MappingNode {
+				nestedKeys[path] = append(nestedKeys[path], keysOfNestedValues(entry)...)
+			}
 		}
 	}
-	return paths
+	return nestedKeys
+}
+
+// keysOfNestedValues returns the keys of mapping whose value is a list or mapping.
+func keysOfNestedValues(mapping *yaml.Node) []string {
+	var keys []string
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i+1].Kind != yaml.ScalarNode {
+			keys = append(keys, mapping.Content[i].Value)
+		}
+	}
+	return keys
 }
 
 // scalarOrListNode returns the node pair.Value spells for a key that takes a scalar or a list:
 // a value whose first non-blank character is [ is a YAML flow list whose entries are scalars or mappings of scalars,
 // and any other value is a string scalar.
+// A mapping there may hold a list or mapping under one of nestedKeys.
 // A bracketed value must parse as such a list, with no text after the closing bracket;
 // it never falls back to a string.
-func scalarOrListNode(pair KV) (*yaml.Node, error) {
+func scalarOrListNode(pair KV, nestedKeys []string) (*yaml.Node, error) {
 	if !strings.HasPrefix(strings.TrimSpace(pair.Value), "[") {
 		return stringNode(pair.Value), nil
 	}
-	refusal := fmt.Errorf("value for %s is neither one value nor a YAML flow list of scalars or mappings of scalars, got %q: quote each entry that holds [ or ], e.g. [\"opus[medium]\", \"sonnet[high]\"]", pair.Key, pair.Value)
+	nesting := ""
+	if len(nestedKeys) > 0 {
+		named := strings.Join(slices.Compact(slices.Sorted(slices.Values(nestedKeys))), ", ")
+		nesting = fmt.Sprintf(" (a mapping may nest a list or mapping under these keys only: %s)", named)
+	}
+	refusal := fmt.Errorf("value for %s is neither one value nor a YAML flow list of scalars or mappings of scalars%s, got %q: quote each entry that holds [ or ], e.g. [\"opus[medium]\", \"sonnet[high]\"]", pair.Key, nesting, pair.Value)
 	sequence := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	if err := replaceSequence(sequence, pair); err != nil || !strings.HasSuffix(strings.TrimSpace(pair.Value), "]") {
 		return nil, refusal
 	}
 	for _, entry := range sequence.Content {
-		if !isScalarOrScalarMapping(entry) {
+		if !isScalarOrFlatMapping(entry, nestedKeys) {
 			return nil, refusal
 		}
 	}
 	return sequence, nil
 }
 
-// isScalarOrScalarMapping reports whether node is a scalar or a mapping whose values are all scalars.
-func isScalarOrScalarMapping(node *yaml.Node) bool {
+// isScalarOrFlatMapping reports whether node is a scalar, or a mapping whose values outside nestedKeys are all scalars.
+func isScalarOrFlatMapping(node *yaml.Node, nestedKeys []string) bool {
 	switch node.Kind {
 	case yaml.ScalarNode:
 		return true
 	case yaml.MappingNode:
-		for i := 1; i < len(node.Content); i += 2 {
-			if node.Content[i].Kind != yaml.ScalarNode {
-				return false
-			}
-		}
-		return true
+		return !slices.ContainsFunc(keysOfNestedValues(node), func(key string) bool { return !slices.Contains(nestedKeys, key) })
 	}
 	return false
 }

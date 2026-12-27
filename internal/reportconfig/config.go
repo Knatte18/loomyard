@@ -50,6 +50,7 @@ func ConfigSpec() configengine.Spec {
 			costMinRunsKey:        configengine.CategoryCrossPair,
 			eventRetentionDaysKey: configengine.CategoryCrossPair,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{costMinRunsKey, eventRetentionDaysKey}},
 	}
 }
 

@@ -78,6 +78,10 @@ func ConfigSpec() configengine.Spec {
 			"arbiter_timeout_min": configengine.CategoryNone,
 			"arbiter_max_spawns":  configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{
+			"open_window", "seed_ide", "open_ide", "close_window",
+			"tackler", "tackler_timeout_min", "tackler_max_spawns", "arbiter", "arbiter_timeout_min", "arbiter_max_spawns",
+		}},
 	}
 }
 

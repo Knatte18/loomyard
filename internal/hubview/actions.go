@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -45,6 +46,8 @@ const (
 	actionRunGoto          = "run-goto"
 	actionRunDecision      = "run-decision"
 	actionRunCancel        = "run-cancel"
+	actionSettingSet       = "setting-set"
+	actionSettingReset     = "setting-reset"
 )
 
 // worktreeAbsentRefusal refuses an action whose verb runs in a run's task worktree, which is not on this machine.
@@ -99,6 +102,9 @@ type actionSpec struct {
 	inPrime bool
 	// args takes the verb's arguments from the form, checked against the item.
 	args func(item InboxItem, form url.Values) (actionArgs, error)
+	// settingWords marks a write of the config key the form names, and is nil for every other action.
+	// It returns the words of the write of setting, a key of the module of spec.
+	settingWords func(spec configengine.Spec, setting configengine.Setting, form url.Values) ([]string, error)
 }
 
 // actionTable returns every action by its name.
@@ -143,6 +149,9 @@ func actionTable() map[string]actionSpec {
 		},
 		actionFarm:      {verb: []string{"config", "gate", "--set"}, inPrime: true, args: farmArgs},
 		actionPlacement: {verb: []string{"config", "beam", "--set"}, inPrime: true, args: placementArgs},
+
+		actionSettingSet:   {verb: []string{"config"}, inPrime: true, settingWords: setSettingWords},
+		actionSettingReset: {verb: []string{"config"}, inPrime: true, settingWords: resetSettingWords},
 	}
 }
 
@@ -295,6 +304,9 @@ func checkAction(name string, hub Hub, form url.Values) (actionRequest, error) {
 	}
 	if spec.onRun {
 		return checkRunAction(name, spec, hub, form)
+	}
+	if spec.settingWords != nil {
+		return checkSettingAction(name, spec, hub, form)
 	}
 	if spec.kind == "" {
 		args, err := spec.args(InboxItem{}, form)

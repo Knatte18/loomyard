@@ -66,6 +66,9 @@ func ConfigSpec() configengine.Spec {
 		// The webster keys are dropped, and nothing takes them over, since no implementer reads them.
 		CrossMoves: []configengine.CrossMove{{Module: "webster", Drop: true}},
 		OpenMaps:   ConfigOpenMaps(),
+		HubView: configengine.HubViewKeys{Writable: []string{
+			"ladder", "attempt_timeout_min", "fixer_timeout_min", batcher.ChoiceKey,
+		}},
 	}
 }
 

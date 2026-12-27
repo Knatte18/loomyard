@@ -720,6 +720,87 @@ button.current::before {
   padding-left: 16px;
 }
 
+/* The Settings panel: the menu of modules stays in sight beside the keys, which scroll with the panel. */
+.settings {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.settings-menu {
+  position: sticky;
+  top: 0;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: 112px;
+}
+
+.settings-keys {
+  flex: 1;
+  min-width: 0;
+  max-width: 960px;
+}
+
+.settings-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 32px;
+}
+
+.settings ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings li {
+  padding: 8px;
+  border-bottom: 1px solid #21262d;
+  overflow-wrap: anywhere;
+}
+
+.settings li.changed {
+  box-shadow: inset 2px 0 #f59e0b;
+}
+
+.settings .differs {
+  border-color: #f59e0b;
+  color: #f59e0b;
+}
+
+.setting-value,
+.setting-value > form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.setting-value {
+  margin: 4px 0;
+}
+
+.setting-value > form:has(textarea) {
+  flex: 1 1 100%;
+}
+
+.setting-value input {
+  width: 240px;
+}
+
+.setting-value textarea {
+  flex: 1;
+}
+
+.folded {
+  display: inline;
+}
+
+.folded > summary {
+  cursor: pointer;
+}
+
 .message {
   margin: 4px 0;
 }

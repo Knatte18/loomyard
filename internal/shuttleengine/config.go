@@ -164,6 +164,15 @@ func ConfigSpec() configengine.Spec {
 			"claude_prompt_cache_ttl_roles": configengine.CategoryNone,
 			"tenting":                       configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{
+			Writable: []string{
+				"poll_interval_ms", "liveness_every_n_polls", "run_timeout_min", "startup_timeout_s", "start_retries",
+				"keep_warm_max_reruns", "background_shell_wait_min", "send_ready_timeout_s", "submit_confirm_timeout_s",
+				"submit_settle_ms", "submit_redraw_settle_ms", "engine", "edit_loop_edits", "edit_loop_window_s",
+			},
+			// The directory holds the prompts and settings that sessions start with.
+			Shown: []string{"run_dir"},
+		},
 	}
 }
 

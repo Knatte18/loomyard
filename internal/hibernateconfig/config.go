@@ -42,6 +42,7 @@ func ConfigSpec() configengine.Spec {
 		Categories: map[string]configengine.Category{
 			resumeOnWakeKey: configengine.CategoryCrossPair,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{resumeOnWakeKey}},
 	}
 }
 

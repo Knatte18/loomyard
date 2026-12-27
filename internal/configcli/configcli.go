@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -440,7 +441,17 @@ func setLocal(dirs configDirs, out io.Writer, mod configreg.Module, path string,
 // A machine override is never committed and runs no fabric sync.
 // A key the machine layer refuses leaves the file as it was.
 // So does a value the module's loader refuses over the prime's worktree stack.
+// Concurrent calls for one file wait for one another, so none of them replaces what another wrote.
+// An editor save of the file does not wait with them.
 func setMachine(dirs configDirs, out io.Writer, mod configreg.Module, path string, write layerWrite) int {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return output.Err(out, fmt.Sprintf("create the directory of %s: %v", path, err))
+	}
+	held, err := lock.AcquireWriteLock(lock.TrackedFileLockPath(path, ".lock"))
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("lock %s: %v", path, err))
+	}
+	defer func() { _ = held.Release() }()
 	preserved, err := setChecked(dirs.engineDirs(), mod, dirs.layerEvents(mod.Name, configengine.LayerMachine), path, write)
 	if err != nil {
 		return output.Err(out, err.Error())

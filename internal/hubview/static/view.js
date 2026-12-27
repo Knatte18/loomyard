@@ -30,12 +30,12 @@ function holdsDraft(panel, sent) {
   );
 }
 
-// A refresh of a panel also waits while a message stays, a menu is open or a field has the focus.
+// A refresh of a panel also waits while a message stays, a menu or a folded text is open or a field has the focus.
 function holdsPanel(panel) {
   const focus = document.activeElement;
   return (
     holdsDraft(panel) ||
-    panel.querySelector("[data-hold], details.menu[open]") !== null ||
+    panel.querySelector("[data-hold], details.menu[open], details.folded[open]") !== null ||
     (panel.contains(focus) && focus.matches("input, textarea, select"))
   );
 }
@@ -124,11 +124,26 @@ document.addEventListener("input", (event) => {
   }
 });
 
+// Makes the values a form holds now the ones it was drawn with.
+function keepValues(form) {
+  form.querySelectorAll("input, textarea").forEach((field) => {
+    field.defaultValue = field.value;
+  });
+  form.querySelectorAll("option").forEach((option) => {
+    option.defaultSelected = option.selected;
+  });
+}
+
 // A form the server took is no draft any more; a refused one stays as typed.
+// One marked data-keep edits a value in place, so it goes on showing what was sent.
 document.addEventListener("htmx:afterRequest", (event) => {
   const form = event.detail.elt;
   if (form.matches("form") && event.detail.xhr.status === 200) {
-    form.reset();
+    if (form.matches("[data-keep]")) {
+      keepValues(form);
+    } else {
+      form.reset();
+    }
     form.querySelectorAll(".finding ~ .finding").forEach((row) => row.remove());
   }
 });

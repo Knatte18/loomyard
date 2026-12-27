@@ -64,6 +64,8 @@ func ConfigSpec() configengine.Spec {
 		Categories: map[string]configengine.Category{
 			varsKey: configengine.CategoryMachine,
 		},
+		// A variable reaches every process lym starts, and one such as LD_PRELOAD picks the code they run.
+		HubView: configengine.HubViewKeys{Shown: []string{varsKey}},
 	}
 }
 

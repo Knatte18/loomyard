@@ -70,6 +70,12 @@ A process that holds the token runs each of them as the operator's own unnamed s
 since a verb's child is started without the session variables,
 the strand name among them, which a run's agent may not set or read.
 
+Such a process can also write the hub's config through the [Settings panel](#settings),
+but only the keys their modules mark as writable there.
+A key whose value widens what an agent may reach or decide is shown only.
+Two such keys have a switch of their own: `beam.autonomy` in the [header](#levels-and-switches)
+and `gate.farm.enabled` in the [farm panel](#farm).
+
 ## URLs
 
 | URL | Answers |
@@ -150,7 +156,8 @@ The shipped `Now` layout says what of this hub needs the operator and what is go
 the inbox first, then the run list, then the gate runs and the farm.
 The shipped `Runs` layout tiles the run list over the selected run's rows, halts and records.
 The shipped `Board` layout tiles the board panel over the whole grid, and the shipped `Hubs` layout the hubs panel.
-A hub with a `view.yaml` of its own keeps its own list, so it adds a layout it lacks, such as `Hubs`, itself.
+The shipped `Settings` layout tiles the settings panel over the whole grid.
+A hub with a `view.yaml` of its own keeps its own list, so it adds a layout it lacks, such as `Settings`, itself.
 
 ## Header
 
@@ -214,6 +221,7 @@ and its filter is part of the page's URL.
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
 | `run-records` | 3×2 | the selected run's tracked records by kind, each opening as rendered markdown, and those a row of its recipe has yet to write, greyed with that row. A tile narrower than four columns shows one line per kind |
 | `board` | 6×4 | the page hub's board as [one table](#board): a heading row per open project in README order, with the root's own entries last, and one line per entry with the same columns; filters by state, where done entries are hidden by default, and by type. A tile of the full grid width grows with its rows, and a narrower one scrolls by itself; it also writes the board, see [Board writes](#board-writes) |
+| `settings` | 6×4 | the [settings](#settings) of the page's hub, by config module, with a search and a filter of the changed keys over every module; it also sets them |
 
 A run is read from this machine's records.
 A slug that has a seed left there and that no run holds is in neither the counts nor the run list.
@@ -472,7 +480,7 @@ Answers:
 A write runs between the server's begin and end of an action, so no restart, idle exit or stop cuts it.
 A closing server answers 409 and keeps the text in the form.
 
-A refresh of a panel waits while a form of it holds a draft, a message stays, a `⋯` menu is open
+A refresh of a panel waits while a form of it holds a draft, a message stays, a `⋯` menu or a folded text is open
 or a field has the focus.
 A draft is a field that differs from the value it was drawn with,
 and a form drawn from refused text always counts.
@@ -480,6 +488,45 @@ A link or filter that would replace the panel, or a page that holds it,
 asks to confirm while a form other than the one sent holds a draft.
 A message has a `dismiss` link.
 The slug of a new entry follows its title until it is edited by hand.
+
+### Settings
+
+The panel has a menu with one entry per config module and shows the keys of the chosen one.
+It opens on `Common`, the few keys of several modules an operator changes from day to day.
+Each module's `ConfigSpec` names its common keys.
+
+A key stands with its explanation from the module's template, its value and the layer the value comes from:
+`template` for the shipped value, `default` for the hub's own file, `machine` for this machine's override.
+Keys in a row with the same explanation show it once.
+The value is the hub's own, as its file spells it;
+one that holds an environment marker also shows what it reads as.
+The value of a beam or a task is neither shown nor set here,
+and a key the prime's own local layer overrides says so.
+A module whose config does not read shows why.
+
+A value that differs from the shipped one is marked `changed` and shows the shipped one.
+The button beside it takes the value away: `back to shipped`, or `drop this machine's value` for one of the machine layer,
+which leaves the hub's.
+An entry the operator named, such as a batch profile, has no shipped value, and its button is `remove`.
+
+The search takes words that a key's name or explanation must all hold.
+The search and the filter of the changed keys look through every module, and combine.
+Picking a module clears both.
+The parameters `settings-module`, `settings-search` and `settings-changed` hold them.
+
+A write is an [action](#actions) that runs `lym config` in the hub's prime, so every check and refusal of that verb holds.
+It writes the machine layer when the value comes from there, else the hub's file.
+A list is written as `[a, b]` and a mapping as `{a: b}`, each on one line.
+
+A key is writable here only when its module marks it so in its `ConfigSpec`;
+[Classifying a key](../pattern/PATTERN-config-layers.md#classifying-a-key) says which are.
+Every other key is marked `shown only` and names the command that sets it in a shell.
+Among these are every guard key and every key that names a command or a script,
+the review budgets, whose 0 runs no review round, the keys that skip a review round, the regression check, the guard pass, the no-change check,
+the goal approval or an ask to the run's parent,
+the reviewer of a change description,
+the trust between hubs and machines, the run profiles, and any model alias the operator added.
+A new entry of a map the operator names the entries of, such as a batch profile, is also added in a shell.
 
 ### Inbox
 
@@ -501,7 +548,8 @@ A panel does not refresh while one of its forms holds something typed or picked.
 ## Actions
 
 An inbox tile of at least 8×4 offers the actions above the `run-` ones on its items,
-and the `run-rows` panel the `run-` ones on its run.
+the `run-rows` panel the `run-` ones on its run,
+and the `settings` panel the `setting-` ones on its keys.
 Each runs one `lym` verb as a child process.
 
 | Action | Offered on | Verb | Runs in |
@@ -520,6 +568,8 @@ Each runs one `lym` verb as a child process.
 | `run-goto` | the selected run, with a row of its recipe | `lym loom goto --to <row>` | the run's task worktree |
 | `run-decision` | the selected run, with a title, decision and rationale | `lym loom decision add --by operator` | the run's task worktree |
 | `run-cancel` | the selected run, once confirmed | `lym batten cancel <slug>` | the hub's prime |
+| `setting-set` | a key that is writable here | `lym config <module> --set <key>=<value>` | the hub's prime |
+| `setting-reset` | such a key with a value to take away | `lym config <module> --unset <key>`, or `--set` with the shipped value in `models` | the hub's prime |
 
 `goto` leaves the run paused, so its item leaves the inbox;
 `lym loom resume` in the task worktree runs it on.

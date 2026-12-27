@@ -92,12 +92,12 @@ func TestStrip(t *testing.T) {
 	}
 }
 
-const sparseTemplate = "name: tmpl\nport: 80\nsquash: false\nnested:\n    deep: 1\nlabels: {}\nlist: [a]\nplan_max_bounces: ~\nrounds: \"\"\nnames:\n    a: default a\nlists:\n    l: [x]\nprofiles:\n    plain:\n        kind: identity\n    costed:\n        kind: cost\n        budget: 200\ntiers: {}\nspec:\n    vars: {}\n"
+const sparseTemplate = "name: tmpl\nport: 80\nsquash: false\nnested:\n    deep: 1\nlabels: {}\nlist: [a]\nplan_max_bounces: ~\nrounds: \"\"\nnames:\n    a: default a\nlists:\n    l: [x]\nprofiles:\n    plain:\n        kind: identity\n    costed:\n        kind: cost\n        budget: 200\ntiers: {}\nspec:\n    vars: {}\npages:\n    - name: a\n      tiles: [{panel: x}]\n"
 
 func TestSetSparse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	openMaps := []string{"labels", "rounds", "spec.vars", "tiers"}
+	openMaps := []string{"labels", "pages", "rounds", "spec.vars", "tiers"}
 	perNameMaps := []string{"lists", "names", "profiles"}
 	tests := []struct {
 		name        string
@@ -137,6 +137,8 @@ func TestSetSparse(t *testing.T) {
 		{name: "scalar-or-list key takes the empty list", pairs: []KV{{Key: "rounds", Value: "[]"}}, want: "rounds: []\n"},
 		{name: "scalar-or-list key refuses a nested list", pairs: []KV{{Key: "rounds", Value: "[[a], b]"}}, wantErr: true},
 		{name: "scalar-or-list key refuses text after the closing bracket", pairs: []KV{{Key: "rounds", Value: `["a"] trailing`}}, wantErr: true},
+		{name: "an entry of a list open map nests under the key the template nests under", pairs: []KV{{Key: "pages", Value: "[{name: b, tiles: [{panel: y}]}]"}}, want: "pages: [{name: b, tiles: [{panel: y}]}]\n"},
+		{name: "an entry of a list open map nests under no other key", pairs: []KV{{Key: "pages", Value: "[{name: [b]}]"}}, wantErr: true},
 		{name: "mapping open map holding a list refuses a scalar", existing: "labels: [a]\n", pairs: []KV{{Key: "labels", Value: "x"}}, wantErr: true},
 		{name: "new per-name scalar name is written alone", pairs: []KV{{Key: "names.x", Value: "[prose]"}}, want: "names:\n    x: '[prose]'\n"},
 		{name: "new per-name list name is written alone", existing: "name: x\n", pairs: []KV{{Key: "lists.m", Value: "[a, b]"}}, want: "name: x\nlists:\n    m: [a, b]\n"},

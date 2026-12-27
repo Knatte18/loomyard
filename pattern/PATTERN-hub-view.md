@@ -12,6 +12,10 @@ its actions run lym verbs as children from its action table, board writes in pro
   the action tests in `internal/hubview`, such as `TestCheckRunAction`.
 - Board writes run in process through `Board.Expecting` and the board's exported methods, under the server's action hold:
   `TestBoardWrites` in `internal/hubview`.
+- A setting is written by an action that runs `lym config` in the hub's prime,
+  and only when the key's module marks it writable in its `ConfigSpec`: `TestCheckSettingAction` in `internal/hubview`.
+  A list of keys in the view itself decides nothing.
+  The farm panel's two switches are actions of their own.
 - The one other write is `beam.autonomy` of the prime or of a local beam, written through the hub's own function.
   The operator's away is shown and never written.
   Review holds that no more writes are added.

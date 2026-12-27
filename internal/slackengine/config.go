@@ -41,6 +41,7 @@ func ConfigSpec() configengine.Spec {
 		Categories: map[string]configengine.Category{
 			remindAfterMinKey: configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{remindAfterMinKey}},
 	}
 }
 

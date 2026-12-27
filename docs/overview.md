@@ -730,7 +730,7 @@ User-facing modules each get one `lym <module>` namespace:
 - **view** — every hub of the machine on one page in the browser (`internal/viewcli` + `internal/hubview`).
   `lym view open`, run from a hub's worktree, starts the machine's server when none runs and opens that hub's page;
   `lym view serve` is that server.
-  Its page has the layouts Now, Runs, Board and Hubs.
+  Its page has the layouts Now, Runs, Board, Hubs and Settings, the last to set the hub's config.
   `lym board open` opens the Board layout of that page.
   See [the hub view](hub-view.md).
 - **config** — bare `lym config` lists modules and verbs.
@@ -754,7 +754,9 @@ User-facing modules each get one `lym <module>` namespace:
   A key that takes one value or a per-round list is written as a list when its value starts with `[`.
   `loom.review.reviewer_model` and `arras.plan.reviewer_model` are such keys.
   For example, `lym config arras --set 'plan.reviewer_model=["opus[medium]", "sonnet[high]"]'`.
-  A bracketed value that is not a list of scalars is refused.
+  A bracketed value is a list of scalars or of mappings,
+  and a mapping there nests a list or mapping only under a key where the template's own list does,
+  such as `tiles` in `view.layouts`.
   `lym config <module> --unset key` (repeatable) removes a key, or one entry of a map, from the layer's file the same way.
   For example, `lym config gate --unset gates.harden-live-copies` removes a retired gate key.
   A `--set` or `--unset` value the module's own loader refuses, such as a list given to the single-model `arras.plan.model`,

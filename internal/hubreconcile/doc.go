@@ -29,6 +29,8 @@
 // a local override file is pruned of every one.
 // Every non-seed-only base file stays sparse over the template (PATTERN-config-layers).
 // A seed-only file follows its template changes and keeps every value the operator set.
+// An older binary than a seed-only board file's template base removes a key of that base still at the base's value,
+// and the newer binary's next walk adds the key back.
 //
 // A failed step restores that step's config files to their prior bytes, so a retry rewrites them.
 // A worktree's step that fails after its reconcile returned restores only the files its own walk wrote.

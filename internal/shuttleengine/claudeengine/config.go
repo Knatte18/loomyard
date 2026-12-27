@@ -5,6 +5,7 @@ package claudeengine
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 
@@ -99,6 +100,20 @@ func ConfigSpec() configengine.Spec {
 			retiredPacingTargetKey:       configengine.CategoryMachine,
 		},
 		RetiredWayForward: map[string]string{retiredAgentDenyKey: retiredAgentDenyWayForward},
+		HubView: configengine.HubViewKeys{
+			Writable: slices.Concat(
+				[]string{
+					"prompt_cache_ttl", "prompt_cache_ttl_roles", "keep_warm_cap", "keep_warm_cap_roles",
+					accountLettersKey, accountNumbersKey,
+				},
+				configengine.KeysUnder(batchingNudgeKey, "enabled", "lookup_chain", "read_slice", "edit_chain",
+					"context_tokens", "lookup_run", "edit_run", "slice_lines", "max_nudges"),
+				configengine.KeysUnder(pacingKey, "enabled", "five_hour_target", "orch_reserve", "rate_span", "minimum_active_time",
+					"fallback_cap", "fallback_from", "horizon", "weights.weekly_spend", "weights.window_room"),
+			),
+			// The scope turns off plugins, skills and agent types a session could otherwise use.
+			Shown: []string{sessionScopeKey},
+		},
 	}
 }
 

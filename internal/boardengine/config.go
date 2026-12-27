@@ -209,6 +209,9 @@ func ConfigSpec() configengine.Spec {
 			"types":                configengine.CategoryCrossPair,
 			"labels":               configengine.CategoryCrossPair,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{
+			"readme", "design_prefix", DefaultRecipeKey, BundledFixesProjectKey, "types", "labels",
+		}},
 	}
 }
 

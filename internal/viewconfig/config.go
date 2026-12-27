@@ -71,6 +71,7 @@ func ConfigSpec() configengine.Spec {
 		Categories: map[string]configengine.Category{
 			LayoutsKey: configengine.CategoryCrossPair,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{LayoutsKey}},
 	}
 }
 

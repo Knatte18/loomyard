@@ -135,6 +135,7 @@ func ConfigSpec() configengine.Spec {
 			skillsKey:  configengine.CategoryGuard,
 			effortsKey: configengine.CategoryNone,
 		},
+		HubView: configengine.HubViewKeys{Writable: []string{effortsKey}},
 	}
 }
 
