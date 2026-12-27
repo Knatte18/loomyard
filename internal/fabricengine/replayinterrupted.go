@@ -1,5 +1,5 @@
-// replayinterrupted.go keeps the tip a by-entry board replay starts from under a local tag until the replay ended.
-// It also puts back the commits that a replay whose process died left under such a tag.
+// replayinterrupted.go keeps the tip a by-entry board replay starts from under a local tag while it is needed.
+// It also puts back the commits that a replay whose process died, or whose move failed, left under such a tag.
 
 package fabricengine
 

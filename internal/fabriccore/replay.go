@@ -333,7 +333,7 @@ func LiveEnded(facts ReplayFacts) map[string]string {
 // It then classifies the commits, tags those set aside and picks.
 // A board replay then applies each by-entry commit, restoring the starting tip when anything past the pick fails.
 // It keeps the starting tip under a tag from before the pick until it ended.
-// A failed move of the branch leaves that tag standing.
+// A failed move of the branch that may have left files of it in the checkout leaves that tag standing.
 func ReplayRule(snapshot Snapshot) Answer {
 	facts := snapshot.Replay
 	ask := func(field Field) Answer { return Answer{Phase: PhaseUnderLock, Read: []Field{field}} }
