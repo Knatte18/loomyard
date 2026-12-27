@@ -54,6 +54,11 @@ and leaves the rest of the report as it was.
   cause 1 is fixed, as the activity reading reads an API error that ends a run's first turn,
   and a run with no API-error re-sends re-sends a standing stall once and ends when that does not clear it (`step-loop-idle-stalled-unbounded`);
   such a run waits out a stall on the usage limit and sends the turn once more at the reset.
+- [run-fault-trial](run-fault-trial.md) — eight faults made on purpose in runs of the sandbox hub `lyt`, and which of them a run recovers from without a person.
+  Outcome: open; the runs recovered from an ended writer, driver, dobby and creel daemon,
+  a farm switched off had no effect on them,
+  a conflicting parent change ended in a stop on a farm fault, an alternating test became a question,
+  and nothing has yet acted on the three faults it lists.
 - [goal-driven-research](goal-driven-research.md) — what it takes for agents to work for hours towards one stated goal, from published experiments, papers and Claude Code's own features, what lym has of it, each gap with options and a size, and the smallest trial worth running.
   Outcome: open; gap 9 is acted on (`run-note-default-project`):
   a run agent's note that names no project now goes into the project of the run's entry,
