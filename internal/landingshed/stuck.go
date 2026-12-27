@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -71,6 +72,20 @@ func landingHalt(ctx context.Context, producer string, kind HaltKind, reason str
 		end.out.HaltKind = string(kind)
 	}
 	return end
+}
+
+// mergeInEnding ends Finalize's call on merge, a merge-in of the parent that is stuck.
+// A conflict handed back for a decision is a landing halt whose way forward is that decision,
+// and any other cause is a Stuck with the merge's own reason.
+func mergeInEnding(ctx context.Context, deps Deps, merge mergeresolve.Result) *ending {
+	if !merge.HandedBack {
+		return stuck(ctx, finalizeName, merge.Reason)
+	}
+	wayForward := "settle the conflict on the task branch, then `lym loom resume`"
+	if deps.EscalateJudgedFirst {
+		wayForward = "record which result holds with `lym loom decision add` in the task worktree, then `lym loom resume`, whose conflict session reads it in the decision record"
+	}
+	return landingHalt(ctx, finalizeName, HaltOpenConflict, LandingStopPrefix+merge.Reason+"; way forward: "+wayForward)
 }
 
 // lockEnding ends producer's call on the result of a step that takes the parent lock:

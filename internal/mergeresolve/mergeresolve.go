@@ -1,5 +1,5 @@
 // mergeresolve.go implements Resolve, which merges a source into the current pair.
-// It clears the conflicts the merge leaves.
+// The conflicts the merge leaves are resolved, or the merge is aborted.
 
 package mergeresolve
 
@@ -24,7 +24,8 @@ const maxConflictAttempts = 2
 
 // Resolve merges source into the current pair.
 // If the merge produces conflicts, it drives at most two conflict-resolution sessions to clear them.
-// A resolver that refuses conflicts aborts the merge instead.
+// A conflict a session hands back aborts the merge with no further session.
+// A resolver that refuses conflicts aborts the merge with no session.
 // A non-empty tip is the commit merged in place of source's own tip;
 // an empty tip merges source by name.
 //
@@ -93,6 +94,7 @@ func (r *Resolver) mergeInErrorResult(ctx context.Context, mergeErr error) (Resu
 // resolveConflicts runs at most a fixed number of conflict-resolution sessions over conflicts
 // and returns the merge's verdict.
 // A session's own claim of success is not trusted: the content of the conflicted files is verified.
+// A conflict the session hands back is trusted: the merge is aborted with no further session.
 func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Result, error) {
 	for attempt := 1; attempt <= maxConflictAttempts; attempt++ {
 		spec, err := buildConflictSpec(r.deps, conflicts, attempt)
@@ -115,33 +117,27 @@ func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Re
 			return r.abortAndStuck(ctx, fmt.Sprintf("conflict session outcome %q (attempt %d)", runResult.Outcome, attempt))
 		}
 
+		reportPath := spec.OutputFiles[0]
+		openConflict, handedBack, err := readOpenConflict(reportPath)
+		if err != nil {
+			return Result{}, fmt.Errorf("mergeresolve: conflict session report (attempt %d): %w", attempt, err)
+		}
+		if handedBack {
+			if openConflict == "" {
+				openConflict = "the session named neither side's wish"
+			}
+			res, err := r.abortAndStuck(ctx, fmt.Sprintf("the conflict session handed back a conflict that needs a decision: %s; report: %s", openConflict, reportPath))
+			res.HandedBack = err == nil
+			return res, err
+		}
+
 		unresolved, err := scanUnresolved(r.deps.WorktreeRoot, conflicts)
 		if err != nil {
 			return Result{}, fmt.Errorf("mergeresolve: scan conflict resolution (attempt %d): %w", attempt, err)
 		}
 
 		if len(unresolved) == 0 {
-			// A new file is never part of a merge commit.
-			// Untracked files the session left therefore halt the merge before anything is staged.
-			untracked, err := r.deps.Fabric.MergeUntrackedFiles()
-			if err != nil {
-				return Result{}, fmt.Errorf("mergeresolve: list untracked files (attempt %d): %w", attempt, err)
-			}
-			if len(untracked) > 0 {
-				return r.abortAndStuck(ctx, fmt.Sprintf("conflict session left untracked file(s) (attempt %d): %s", attempt, strings.Join(untracked, ", ")))
-			}
-
-			// The order of the calls below matters: it is the reason the staging verbs are separate.
-			if _, err := r.deps.Fabric.MergeStageResolved(conflicts); err != nil {
-				return Result{}, fmt.Errorf("mergeresolve: stage resolved conflict paths (attempt %d): %w", attempt, err)
-			}
-			if _, err := r.deps.Fabric.MergeStageTracked(); err != nil {
-				return Result{}, fmt.Errorf("mergeresolve: stage tracked edits (attempt %d): %w", attempt, err)
-			}
-			if _, err := r.deps.Fabric.MergeContinue(""); err != nil {
-				return Result{}, fmt.Errorf("mergeresolve: conclude resolved merge (attempt %d): %w", attempt, err)
-			}
-			return Result{Outcome: OutcomeResolved}, nil
+			return r.concludeResolved(ctx, conflicts, attempt)
 		}
 
 		if attempt == maxConflictAttempts {
@@ -153,6 +149,32 @@ func (r *Resolver) resolveConflicts(ctx context.Context, conflicts []string) (Re
 
 	// Unreachable: the final attempt always returns from inside the loop.
 	return Result{}, fmt.Errorf("mergeresolve: resolveConflicts: exhausted attempts without a terminal result")
+}
+
+// concludeResolved stages and concludes the merge whose conflicts the session numbered attempt resolved.
+// Untracked files in the worktree abort the merge instead.
+func (r *Resolver) concludeResolved(ctx context.Context, conflicts []string, attempt int) (Result, error) {
+	// A new file is never part of a merge commit.
+	// Untracked files the session left therefore halt the merge before anything is staged.
+	untracked, err := r.deps.Fabric.MergeUntrackedFiles()
+	if err != nil {
+		return Result{}, fmt.Errorf("mergeresolve: list untracked files (attempt %d): %w", attempt, err)
+	}
+	if len(untracked) > 0 {
+		return r.abortAndStuck(ctx, fmt.Sprintf("conflict session left untracked file(s) (attempt %d): %s", attempt, strings.Join(untracked, ", ")))
+	}
+
+	// The order of the calls below matters: it is the reason the staging verbs are separate.
+	if _, err := r.deps.Fabric.MergeStageResolved(conflicts); err != nil {
+		return Result{}, fmt.Errorf("mergeresolve: stage resolved conflict paths (attempt %d): %w", attempt, err)
+	}
+	if _, err := r.deps.Fabric.MergeStageTracked(); err != nil {
+		return Result{}, fmt.Errorf("mergeresolve: stage tracked edits (attempt %d): %w", attempt, err)
+	}
+	if _, err := r.deps.Fabric.MergeContinue(""); err != nil {
+		return Result{}, fmt.Errorf("mergeresolve: conclude resolved merge (attempt %d): %w", attempt, err)
+	}
+	return Result{Outcome: OutcomeResolved}, nil
 }
 
 // clearStaleReports removes every resolution report an earlier call left in the scratch directory.

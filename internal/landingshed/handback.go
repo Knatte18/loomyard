@@ -53,6 +53,8 @@ const (
 	HaltRemoteMoved HaltKind = "remote-moved"
 	// HaltEscalate is a pawl run's fixer escalate, which no arbiter judges first.
 	HaltEscalate HaltKind = "escalate"
+	// HaltOpenConflict is a merge of the parent whose two sides ask for different results, which needs a decision.
+	HaltOpenConflict HaltKind = "open-conflict"
 	// HaltAttemptRecord is a fixer attempt record that does not decode.
 	HaltAttemptRecord HaltKind = "attempt-record"
 	// HaltLockNotOwned is a parent lock record that no longer names the run just before the landing.

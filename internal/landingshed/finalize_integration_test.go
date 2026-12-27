@@ -31,7 +31,7 @@ import (
 
 // finalizeConflictStencilFixture is a minimal, valid conflict stencil.
 // The test's conflict-resolution session is a fake, so no model reads the stencil's prose.
-const finalizeConflictStencilFixture = "# Conflict\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nPaths:\n{{.conflicted_paths}}\n\nReport: {{.report_path}}\n"
+const finalizeConflictStencilFixture = "# Conflict\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nPaths:\n{{.conflicted_paths}}\n\nRecord: {{.decision_record_path}}\n\nReport: {{.report_path}}\n"
 
 // seedConflictStencil returns a new temporary stencils directory that holds the conflict stencil fixture.
 // The fixture is written to landing/landing-template-conflict.md under that directory.
@@ -97,6 +97,7 @@ func realHubDeps(t *testing.T, h *hubforge.Hub, slug string) landingshed.Deps {
 	deps.WorktreeRoot = taskCode
 	deps.TaskBranch, deps.Slug, deps.ParentBranch = slug, slug, "parent"
 	deps.StencilsDir = seedConflictStencil(t)
+	deps.DecisionRecordPath = filepath.Join(t.TempDir(), "decision-record.md")
 	deps.OpenFabric = func() (*fabricengine.Fabric, error) { return openFabricAtLanding(t, taskCode), nil }
 	deps.OpenParentFabric = func() (*fabricengine.Fabric, error) { return openFabricAtLanding(t, parentCode), nil }
 	deps.ReadParentTips = readParentTipsAt(t, taskCode)
@@ -273,7 +274,7 @@ func TestFinalize_OverRealHub(t *testing.T) {
 		name string
 		run  func(*testing.T, *hubforge.Hub)
 	}{
-		{"resolves a conflict and squash merges into the parent", stepSquashesAResolvedConflict},
+		{"halts on a conflict handed back, then resolves it and squash merges into the parent", stepSquashesAResolvedConflict},
 		{"an already landed parent is idempotent", stepLandsOnce},
 		{"a non-squash landing with pushes off keeps the history and marks the task done", stepLandsUnsquashedWithPushesOff},
 		{"a dirty parent, a failing gate and a gate that dirties the tree land nothing", stepRefusesDirtAndTheGate},
@@ -288,6 +289,7 @@ func TestFinalize_OverRealHub(t *testing.T) {
 }
 
 // stepSquashesAResolvedConflict lands a task whose code conflicts with the parent's.
+// The first call's session hands the conflict back, and the second call's resolves it.
 // The records side is no merge participant, so a file only the task's records hold must not reach the parent's.
 func stepSquashesAResolvedConflict(t *testing.T, h *hubforge.Hub) {
 	hubforge.AddPair(t, h, "task")
@@ -297,6 +299,24 @@ func stepSquashesAResolvedConflict(t *testing.T, h *hubforge.Hub) {
 	gitkit.CommitFile(t, h.PairRecordsSibling("task"), "task-note.txt", "task records note\n", "task: add task-note.txt")
 	parentRecordsBefore := gitkit.RevParse(t, parentRecords, "HEAD")
 	deps := realHubDeps(t, h, "task")
+	handingBack := &shedfake.MergeShuttle{RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
+		report := "## Open conflict\n\nThe task asks for task content, the parent for parent content.\n"
+		return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, os.WriteFile(spec.OutputFiles[0], []byte(report), 0o644)
+	}}
+	deps.Shuttle = handingBack
+	taskBefore := gitkit.RevParse(t, taskCode, "HEAD")
+	ptr := requireStuckAndParentUnmoved(t, h, deps, "The task asks for task content, the parent for parent content.",
+		"way forward: settle the conflict on the task branch, then `lym loom resume`")
+	if !landingshed.HandsBack("Finalize", ptr.Reason) || !ptr.Halt || ptr.HaltKind != string(landingshed.HaltOpenConflict) {
+		t.Errorf("pointer after a conflict handed back = %+v; want a landing halt for the run's parent", ptr)
+	}
+	if len(handingBack.Specs) != 1 || !strings.Contains(handingBack.Specs[0].Prompt, deps.DecisionRecordPath) {
+		t.Errorf("conflict sessions = %+v; want exactly one, told the decision record %s", handingBack.Specs, deps.DecisionRecordPath)
+	}
+	if got := gitkit.RevParse(t, taskCode, "HEAD"); got != taskBefore {
+		t.Errorf("task head = %s after a conflict handed back; want it unmoved at %s", got, taskBefore)
+	}
+
 	shuttle := resolutionShuttle(taskCode, "resolved content\n", "conflict.txt")
 	deps.Shuttle = shuttle
 

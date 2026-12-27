@@ -5,7 +5,9 @@
 // and a conflicting merge then aborts and reports stuck, with no session.
 //
 // A conflict counts as resolved only when no conflict marker remains in the conflicted paths;
-// the session's own verdict never decides.
+// the session's own claim of success never decides.
+// A session hands back a conflict whose sides ask for different results by naming both in its report.
+// `Resolve` then aborts the merge with no retry, and `Result.HandedBack` tells that stuck verdict from the others.
 // Staging and concluding a merge cannot be undone,
 // so every exit before the merge concludes aborts it and reports stuck.
 // A scan still dirty after the last retry aborts the merge and reports stuck instead of concluding it.

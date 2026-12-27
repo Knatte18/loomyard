@@ -204,7 +204,7 @@ func (fz *Finalize) flakySection() string {
 // Call runs one Finalize iteration: it merges the parent branch into the task worktree, gates the merged tree
 // and lands the task branch on the parent.
 // It returns Done once the run has landed, and otherwise Stuck or an error.
-// A merge conflict is resolved by the conflict session.
+// The conflict session resolves a merge conflict or hands it back for a decision.
 // It also removes the ignored files that a merge-in strands in a directory it deleted.
 // A failing gate runs the merge fixer in finalize mode.
 // Finalize never sends the run back to an earlier row.
@@ -1143,7 +1143,7 @@ func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, gate spentG
 
 // mergeParent merges the parent branch into the task worktree, and judges the merge.
 // A non-empty tip is the parent commit merged in place of the local parent branch's tip.
-// A parked merge-in is cleared first, and the conflict session resolves a conflict.
+// A parked merge-in is cleared first, and the conflict session resolves a conflict or hands it back.
 // The ignored leftovers of directories the merge-in deleted are removed,
 // also by the next pass when this one stops after the merge.
 //
@@ -1183,7 +1183,7 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: merge-in against parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
 	}
 	if merge.Outcome == mergeresolve.OutcomeStuck {
-		return stuck(ctx, finalizeName, merge.Reason)
+		return mergeInEnding(ctx, fz.deps, merge)
 	}
 	fz.mergedUpToDate, fz.mergeInBase = merge.AlreadyUpToDate, before.taskBase
 	if end := fz.removeLeftovers(ctx); end != nil {

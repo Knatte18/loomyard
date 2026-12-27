@@ -104,7 +104,7 @@ func (f *fakeMergeSurface) indexOf(name string) int {
 
 // conflictStencilFixture is a minimal, valid conflict stencil carrying exactly the markers
 // that a conflict spec fills.
-const conflictStencilFixture = "# Conflict\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nPaths:\n{{.conflicted_paths}}\n\nReport: {{.report_path}}\n"
+const conflictStencilFixture = "# Conflict\n\n{{.parent_directive}}\n{{.edit_directive}}\n\nPaths:\n{{.conflicted_paths}}\n\nRecord: {{.decision_record_path}}\nHeading: {{.open_conflict_heading}}\nReport: {{.report_path}}\n"
 
 // newTestDeps returns a Deps wired against fake, shuttle, and a fresh worktree/scratch/stencils
 // directory tree under t.TempDir(), with the conflict stencil fixture seeded.
@@ -125,14 +125,15 @@ func newTestDeps(t *testing.T, fake *fakeMergeSurface, shuttle *shedfake.MergeSh
 	}
 
 	return Deps{
-		Fabric:       fake,
-		Shuttle:      shuttle,
-		WorktreeRoot: worktreeRoot,
-		ScratchDir:   scratchDir,
-		StencilsDir:  filepath.Dir(stencilsDir),
-		ConflictSpec: "claude:sonnet",
-		Registry:     modelspec.Registry{},
-		Timeout:      time.Minute,
+		Fabric:             fake,
+		Shuttle:            shuttle,
+		WorktreeRoot:       worktreeRoot,
+		ScratchDir:         scratchDir,
+		StencilsDir:        filepath.Dir(stencilsDir),
+		DecisionRecordPath: filepath.Join(root, "decision-record.md"),
+		ConflictSpec:       "claude:sonnet",
+		Registry:           modelspec.Registry{},
+		Timeout:            time.Minute,
 	}
 }
 
@@ -245,43 +246,73 @@ func TestResolve_ConflictThenCleanScan_StagesThenConcludes(t *testing.T) {
 	}
 }
 
-func TestResolve_ConflictStillUnresolvedAfterSession_RetriesThenAborts(t *testing.T) {
+func TestResolve_SessionThatSettlesNoMerge_AbortsStuckWithoutStaging(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	paths := []string{"a.txt"}
-	fake := &fakeMergeSurface{mergeInResult: fabriclayout.MergeResult{Conflicts: paths}}
-	deps := newTestDeps(t, fake, nil)
-	writeConflictedFixture(t, deps, "a.txt", conflictedContent)
+	const handBack = "a.txt conflicts.\n\n## Open conflict\n\n- a.txt: the task asks for \"Welcome\",\n  the parent for \"Welcome back\".\n\n## b.txt\n\nNo merged text gives both.\n"
+	tests := []struct {
+		name string
+		// content is what the session leaves in the conflicted file, and report its report; an empty report writes none.
+		content      string
+		report       string
+		untracked    []string
+		wantSessions int
+		wantInReason []string
+	}{
+		{name: "markers left by both sessions", content: conflictedContent, wantSessions: 2, wantInReason: []string{"a.txt"}},
+		{name: "untracked files", content: resolvedContent, untracked: []string{"new/one.go", "two.go"}, wantSessions: 1, wantInReason: []string{"new/one.go", "two.go"}},
+		{name: "a conflict handed back", content: conflictedContent, report: handBack, wantSessions: 1, wantInReason: []string{`the task asks for "Welcome", the parent for "Welcome back". ## b.txt No merged text gives both.; report: `}},
+		{name: "a conflict handed back with the markers removed", content: resolvedContent, report: handBack, wantSessions: 1, wantInReason: []string{`"Welcome back"`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakeMergeSurface{
+				mergeInResult:  fabriclayout.MergeResult{Conflicts: []string{"a.txt"}},
+				untrackedFiles: tt.untracked,
+			}
+			deps := newTestDeps(t, fake, nil)
+			writeConflictedFixture(t, deps, "a.txt", conflictedContent)
+			shuttle := &shedfake.MergeShuttle{RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
+				writeConflictedFixture(t, deps, "a.txt", tt.content)
+				if tt.report != "" {
+					if err := os.WriteFile(spec.OutputFiles[0], []byte(tt.report), 0o644); err != nil {
+						return shuttleengine.Result{}, err
+					}
+				}
+				return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
+			}}
+			deps.Shuttle = shuttle
+			r, err := New(deps)
+			if err != nil {
+				t.Fatalf("New() error = %v", err)
+			}
 
-	shuttle := &shedfake.MergeShuttle{
-		Results: []shuttleengine.Result{
-			{Outcome: shuttleengine.OutcomeDone},
-			{Outcome: shuttleengine.OutcomeDone},
-		},
-		// Never removes the markers, so both attempts scan unresolved.
-	}
-	deps.Shuttle = shuttle
-	r, err := New(deps)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-
-	res, err := r.Resolve(context.Background(), "source", "")
-	if err != nil {
-		t.Fatalf("Resolve() error = %v; want nil", err)
-	}
-	if res.Outcome != OutcomeStuck {
-		t.Errorf("Resolve() outcome = %q; want %q", res.Outcome, OutcomeStuck)
-	}
-	if len(shuttle.Specs) != 2 {
-		t.Errorf("shuttle was called %d time(s); want exactly one retry (2 total)", len(shuttle.Specs))
-	}
-	if !fake.calledAny("MergeAbort") {
-		t.Error("MergeAbort was never called")
-	}
-	if fake.calledAny("MergeContinue") {
-		t.Error("MergeContinue was called; want it never reached")
+			res, err := r.Resolve(context.Background(), "source", "")
+			if err != nil {
+				t.Fatalf("Resolve() error = %v; want nil", err)
+			}
+			if res.Outcome != OutcomeStuck {
+				t.Errorf("Resolve() outcome = %q; want %q", res.Outcome, OutcomeStuck)
+			}
+			if len(shuttle.Specs) != tt.wantSessions {
+				t.Errorf("shuttle was called %d time(s); want %d", len(shuttle.Specs), tt.wantSessions)
+			}
+			for _, want := range tt.wantInReason {
+				if !strings.Contains(res.Reason, want) {
+					t.Errorf("Reason = %q; want it to contain %q", res.Reason, want)
+				}
+			}
+			if !fake.calledAny("MergeAbort") {
+				t.Error("MergeAbort was never called")
+			}
+			for _, verb := range []string{"MergeStageResolved", "MergeStageTracked", "MergeContinue"} {
+				if fake.calledAny(verb) {
+					t.Errorf("%s was called; want it never reached for a merge the session did not settle", verb)
+				}
+			}
+		})
 	}
 }
 
@@ -588,52 +619,6 @@ func TestResolve_SessionEditsTrackedFile_StagesTrackedBeforeConclude(t *testing.
 	continueIdx := fake.indexOf("MergeContinue")
 	if resolvedIdx == -1 || trackedIdx < resolvedIdx || continueIdx < trackedIdx {
 		t.Errorf("call order = %v; want MergeStageResolved, MergeStageTracked, MergeContinue in that order", fake.calls)
-	}
-}
-
-func TestResolve_SessionLeavesUntrackedFile_AbortsStuckNamingItWithoutStaging(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	paths := []string{"a.txt"}
-	fake := &fakeMergeSurface{
-		mergeInResult:  fabriclayout.MergeResult{Conflicts: paths},
-		untrackedFiles: []string{"new/one.go", "two.go"},
-	}
-	deps := newTestDeps(t, fake, nil)
-	writeConflictedFixture(t, deps, "a.txt", conflictedContent)
-
-	shuttle := &shedfake.MergeShuttle{
-		Results: []shuttleengine.Result{{Outcome: shuttleengine.OutcomeDone}},
-		DuringRun: func(callNumber int, spec shuttleengine.Spec) {
-			writeConflictedFixture(t, deps, "a.txt", resolvedContent)
-		},
-	}
-	deps.Shuttle = shuttle
-	r, err := New(deps)
-	if err != nil {
-		t.Fatalf("New() error = %v", err)
-	}
-
-	res, err := r.Resolve(context.Background(), "source", "")
-	if err != nil {
-		t.Fatalf("Resolve() error = %v; want nil", err)
-	}
-	if res.Outcome != OutcomeStuck {
-		t.Errorf("Resolve() outcome = %q; want %q", res.Outcome, OutcomeStuck)
-	}
-	for _, name := range fake.untrackedFiles {
-		if !strings.Contains(res.Reason, name) {
-			t.Errorf("Reason = %q; want it to name %q", res.Reason, name)
-		}
-	}
-	if !fake.calledAny("MergeAbort") {
-		t.Error("MergeAbort was never called")
-	}
-	for _, verb := range []string{"MergeStageResolved", "MergeStageTracked", "MergeContinue"} {
-		if fake.calledAny(verb) {
-			t.Errorf("%s was called; want it never reached once an untracked file halts the merge", verb)
-		}
 	}
 }
 

@@ -66,6 +66,8 @@ type Deps struct {
 	ScratchDir string
 	// StencilsDir is the absolute directory the conflict-resolution stencil is read from.
 	StencilsDir string
+	// DecisionRecordPath is the run's decision record, which the conflict session reads for what the task asks for.
+	DecisionRecordPath string
 	// ParentName is the name of the session the conflict session escalates to, rendered into its parent directive.
 	// Empty renders the no-parent variant.
 	ParentName string
@@ -104,6 +106,10 @@ type Result struct {
 	// This package neither writes nor logs it:
 	// that is left to the caller, which knows its own name and scratch path conventions.
 	Reason string
+	// HandedBack reports whether the session handed the conflict back for a decision.
+	// It does so when no merged text gives both sides what they asked for.
+	// Reason then holds what each side asked for.
+	HandedBack bool
 	// AlreadyUpToDate reports whether the merge was a no-op.
 	// That happens when the pair was already ahead of source.
 	AlreadyUpToDate bool

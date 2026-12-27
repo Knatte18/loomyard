@@ -400,7 +400,11 @@ func buildConflict(fx parityFixture, engine string) (shuttleengine.Spec, error) 
 	if err != nil {
 		return shuttleengine.Spec{}, err
 	}
-	prompt, err := mergeresolve.RenderConflictPrompt(mergeresolve.Deps{StencilsDir: env.StencilsDir, ParentName: env.ParentName},
+	prompt, err := mergeresolve.RenderConflictPrompt(mergeresolve.Deps{
+		StencilsDir:        env.StencilsDir,
+		DecisionRecordPath: standInPath(env, "decision-record.md"),
+		ParentName:         env.ParentName,
+	},
 		[]string{"conflicted.txt"}, standInPath(env, "conflict-report.md"), engine)
 	if err != nil {
 		return shuttleengine.Spec{}, err

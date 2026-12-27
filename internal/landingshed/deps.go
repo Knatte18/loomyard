@@ -24,7 +24,7 @@ import (
 // It is unexported so that the package's constructors stay the only way to obtain a resolver.
 type resolver interface {
 	// Resolve merges source into the current pair.
-	// If the merge produces conflicts, it drives a conflict-resolution session to clear them.
+	// If the merge produces conflicts, a conflict-resolution session resolves them or hands them back.
 	// A non-empty tip is the commit merged in place of source's own tip.
 	Resolve(ctx context.Context, source, tip string) (mergeresolve.Result, error)
 }
@@ -39,18 +39,19 @@ func newResolver(deps Deps, caller, rowName string, refuseConflicts bool) (resol
 		return nil, fmt.Errorf("landingshed: %s: open pair: %w", caller, err)
 	}
 	res, err := mergeresolve.New(mergeresolve.Deps{
-		RefuseConflicts: refuseConflicts,
-		Fabric:          fabricHandle,
-		Shuttle:         deps.Shuttle,
-		WorktreeRoot:    deps.WorktreeRoot,
-		ScratchDir:      deps.ScratchDir,
-		StencilsDir:     deps.StencilsDir,
-		ParentName:      deps.ParentName,
-		LanguageSkills:  deps.LanguageSkills,
-		RowName:         rowName,
-		ConflictSpec:    deps.Config.Conflict,
-		Registry:        deps.Registry,
-		Timeout:         time.Duration(deps.Config.ConflictTimeoutMin) * time.Minute,
+		RefuseConflicts:    refuseConflicts,
+		Fabric:             fabricHandle,
+		Shuttle:            deps.Shuttle,
+		WorktreeRoot:       deps.WorktreeRoot,
+		ScratchDir:         deps.ScratchDir,
+		StencilsDir:        deps.StencilsDir,
+		DecisionRecordPath: deps.DecisionRecordPath,
+		ParentName:         deps.ParentName,
+		LanguageSkills:     deps.LanguageSkills,
+		RowName:            rowName,
+		ConflictSpec:       deps.Config.Conflict,
+		Registry:           deps.Registry,
+		Timeout:            time.Duration(deps.Config.ConflictTimeoutMin) * time.Minute,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("landingshed: %s: build resolver: %w", caller, err)
@@ -101,7 +102,7 @@ type Deps struct {
 	// EscalateJudgedFirst is the told decision whether a merge fixer's escalate halts with `EscalateStopPrefix`,
 	// so the arbiter judges it before the orch, or with `LandingStopPrefix` as a hand-back.
 	// It is true where the arbiter has a decision verb to settle the escalation.
-	// It is false for a pawl run, whose arbiter has none.
+	// It also decides an open conflict's way forward: a recorded decision when set, else an edit of the task branch.
 	EscalateJudgedFirst bool
 
 	// OpenFabric opens the fabric over the task worktree's own pair.

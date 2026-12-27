@@ -2399,7 +2399,8 @@ User-facing modules each get one `lym <module>` namespace:
   The driver strand's mark reads `PR #<n>`.
   `Finalize` merges the parent's tip into the task in place with no parent lock held.
   It runs its owner checks before that merge, and again under the lock.
-  It resolves a conflict with the conflict session.
+  It resolves a conflict with the conflict session,
+  which hands back one whose two sides ask for different results.
   After each merge of the parent it halts a change that adds or changes a file an editor or direnv runs on open,
   as `internal/autorunfiles` lists them,
   until the operator approves those files as they stand with `lym loom autorun-approve` from a host shell.
@@ -2440,7 +2441,7 @@ User-facing modules each get one `lym <module>` namespace:
   The last review that does not approve halts for the operator.
   The operator's `lym loom circling accept` lands the change with the open findings in the change description.
   A halt at `Finalize` is handed back to the orch through every driver.
-  Its causes are a spent or failed fixer and fix reviews out of rounds.
+  Its causes are a spent or failed fixer, fix reviews out of rounds and a conflict handed back for a decision.
   The status marks the halt `hand_back`.
   On a loom run, tapestry, arras, darn, pawl or sampler, a fixer's escalate halts with `EscalateStopPrefix` instead.
   It is not marked `hand_back`, and it goes to the arbiter first, reaching the orch only as the arbiter's hand-on.

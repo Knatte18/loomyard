@@ -30,6 +30,8 @@
 //
 // A merge or test failure at Finalize ends in the merge fixer or a halt to the orch,
 // and Finalize never sends the run back to an earlier row.
+// A merge conflict whose two sides ask for different results halts to the orch with both named, and nothing is merged.
+// The resumed run merges again, and its conflict session reads the decision in the decision record.
 // The task worktree must be clean before and after each merge and after the verify,
 // so nothing uncommitted is merged over or reviewed.
 //
@@ -38,7 +40,7 @@
 // It takes the parent's upstream tip, never an owed local one.
 // It runs neither the landing gate nor the merge fixer, and it writes the merge record.
 // MergeParentIntoWork is the same step for a task branch holding work of its own:
-// it takes no ancestry check, and a conflict-resolution session clears its conflicts.
+// it takes no ancestry check, and a conflict-resolution session resolves its conflicts or hands them back.
 // MergeParentCleanIntoWork takes the same step but aborts a conflicting merge.
 // BranchPoint is the one rule a drift capture's branch point is read by:
 // the merge record's merged tip when it names one, and otherwise the merge base with the local parent branch.

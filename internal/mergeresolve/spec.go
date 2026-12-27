@@ -106,6 +106,8 @@ func RenderConflictPrompt(deps Deps, paths []string, reportPath, engine string) 
 	}
 	prompt, err := stencil.Fill(template, map[string]string{
 		"conflicted_paths":         renderConflictedPaths(paths),
+		"decision_record_path":     deps.DecisionRecordPath,
+		"open_conflict_heading":    openConflictHeading,
 		"report_path":              reportPath,
 		parentdirective.MarkerName: directive,
 		editdirective.MarkerName:   editDirective,

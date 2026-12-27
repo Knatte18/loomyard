@@ -6,7 +6,10 @@ commit: e7ac7029c
 by: run-fault-trial, darn writer on claude-sonnet-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; item 2 of the faults that need a fix, the merge in fault 7, is acted on (`conflict-merge-changes-task`):
+  the conflict session reads the decision record and hands back a conflict whose sides ask for different results,
+  which halts the landing.
+  Nothing has yet acted on item 1 or 3.
 ```
 
 The question: which faults does a run at `full` recover from by itself,
