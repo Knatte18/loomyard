@@ -21,6 +21,9 @@ Agents do only the work that needs judgment, such as writing a plan or reviewing
 - **Resumable runs.** The steps of a run are fixed and recorded, so a crashed run resumes where it stopped.
 - **Separate checkouts.** Each task works in its own git checkout.
   A task whose code overlaps a running one waits for it, through a dependency the orch sets on the board.
+- **A distributed gate farm.** A run's test tiers can go to your other machines,
+  and each usually goes where it is expected to finish first.
+- **Mail across machines.** The orchs on your machines can write to each other, over a peer link or through Slack.
 - **Tracked state.** `lym` keeps each run's state in git, and the board shows where each task stands.
 
 LoomYard is developed with LoomYard.
@@ -138,16 +141,42 @@ You can ask the orch for most things, and these are the commands for doing them 
 `lym help index` lists the operator commands,
 and `--audience role` lists the commands agents run, a few of which you may run too.
 
+## Across your machines
+
+Machines you opt in with `lym peer join` become [peers](docs/gate-farm.md#peers),
+linked on your tailnet, over your local network, over SSH or through another peer.
+They also pass on [signed releases](docs/gate-farm.md#releases-over-the-peer-links) of `lym`.
+
+### The gate farm
+
+A hub can spread its test runs over several machines.
+Each run of a test tier goes to this machine or to a peer that runs tests for it,
+usually the one expected to finish it first, and by default it stays here when no such peer is connected.
+`lym` sends the code, without its git history, and the language toolchains the peer lacks.
+
+Run `lym peer join --farm-for all` on each Linux or WSL2 machine that is to run tests,
+and `lym peer join --send` on the hub's machine.
+Then `lym config gate --set farm.enabled=true` lets one hub's code leave the machine; it is off by default.
+[`docs/gate-farm.md`](docs/gate-farm.md) has the whole setup.
+
+### Mail between machines
+
+An orch can write to the orchs of another machine in two ways:
+
+- **A peer link** needs no Slack.
+  The mail counts as untrusted data until the receiving machine names the sender with `lym peer join --trust-orch`.
+- **The Slack relay** needs no peer link. Each machine has its own Slack app,
+  and you [pair two machines](docs/slack-app.md#pairing-two-machines) by typing `lym approve` in a channel of each.
+  Mail from an approved machine's orch is trusted.
+
+With both in place the link goes first, and the relay takes what the link has not delivered after two minutes.
+
 ## Beyond the run
 
 - **Mechanical gates.** Tests run in tiers the project declares, and a pool of slots limits how many run at once.
   With the project's languages listed in `gate.languages`, most test runs cover only the code a change reaches.
   A project can add a regression check: a baseline is captured before the change,
   an agent writes down which values the task may change, and the result is checked against both.
-- **Linked machines.** Machines you opt in with `lym peer join` become [peers](docs/gate-farm.md#peers),
-  linked on your tailnet, over your local network, over SSH or through another peer.
-  They run each other's test tiers as a [gate farm](docs/gate-farm.md), carry mail between orchs
-  and pass on [signed releases](docs/gate-farm.md#releases-over-the-peer-links) of `lym`.
 - **The hub view.** A local web page shows every hub on the machine: what waits for you, the runs and the board.
   You can act from it, such as resume a run or release a task.
 - **Lens reviews in forks.** The discussion and plan writers, first-round reviewers and review fixers hand each lens,
@@ -214,6 +243,7 @@ which GitHub's branch and tag lists do not show.
 | orch | the Claude session you talk to, which runs the hub with you; one for the prime and one per self-driven beam |
 | creel | the hub's message service between sessions |
 | peer | another machine linked with this one |
+| gate farm | the peers that run a hub's test tiers |
 | lym | the one binary behind all of it |
 
 Command groups such as `lym batten` and `lym reed` take their names from weaving.
