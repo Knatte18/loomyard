@@ -187,8 +187,8 @@ func recordsCommitStatusSeamSteps(t *testing.T, hub *hubforge.Hub) {
 	})
 
 	// A records cherry-pick in a two-repository hub does not count.
-	// Fabric's own replay cherry-picks under the write lock the commit waits on.
-	// The real probe runs while the pick is in progress; the pick then ends, as the replay does, before the commit.
+	// One that an agent or the operator runs in the records checkout must not skip the transition commit.
+	// The real probe runs while the pick is in progress; the pick then ends before the commit.
 	// Relies on the step above leaving no merge in progress.
 	t.Run("RecordsCherryPickInProgressCommitsTheTransition", func(t *testing.T) {
 		changeStatus()
