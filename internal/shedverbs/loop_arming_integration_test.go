@@ -185,6 +185,9 @@ func (f *loomRunFixture) childLoopSpec() *shedverbs.Spec {
 				return shedrun.StepTraceCopy(loc, run, traceID), shedrun.StepStderr(loc, run, traceID)
 			},
 			TraceFiles: func(traceID string) ([]string, error) { return logger.TraceFilesFor(logger.TraceDir(), traceID) },
+			LiveTraceFiles: func(traceID string) ([]string, error) {
+				return logger.ProcessTraceFilesFor(logger.TraceDir(), traceID)
+			},
 			Executable: f.lym,
 		},
 	}

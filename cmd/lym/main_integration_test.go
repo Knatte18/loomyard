@@ -225,7 +225,7 @@ func (fx exitSweepFixture) run(t *testing.T, lymExe string, args ...string) (int
 	return code, out
 }
 
-// logNames lists the file names in the fixture's logs directory.
+// logNames lists the names of the trace files in the fixture's logs directory.
 func (fx exitSweepFixture) logNames(t *testing.T) map[string]bool {
 	t.Helper()
 	entries, err := os.ReadDir(fx.logs)
@@ -234,7 +234,9 @@ func (fx exitSweepFixture) logNames(t *testing.T) map[string]bool {
 	}
 	names := map[string]bool{}
 	for _, e := range entries {
-		names[e.Name()] = true
+		if traceFilenamePattern.MatchString(e.Name()) {
+			names[e.Name()] = true
+		}
 	}
 	return names
 }

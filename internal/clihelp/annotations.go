@@ -19,8 +19,21 @@ const RunProcessAnnotation = "lym.run-process"
 // Only the value "true" marks a command.
 const WaitingProcessAnnotation = "lym.waiting-process"
 
-// AnnotationEnabled is the one value that reads as "on" for every annotation key in this package.
+// AnnotationEnabled is the value that reads as "on" for every on-or-off annotation key in this package.
 const AnnotationEnabled = "true"
+
+// SharedTraceAnnotation is the cobra-annotation key a command sets when a daemon runs it again and again.
+// The invocations of such a command that succeed share one trace file a day, and one that fails keeps its own.
+// Its value says which invocations share: SharedTracePerCommand or SharedTracePerArgument.
+// A path to the command's own trace file in its output can be gone after success,
+// and its trace id then finds the lines in the shared file.
+const SharedTraceAnnotation = "lym.shared-trace"
+
+// SharedTracePerCommand makes all invocations of the command share one file.
+const SharedTracePerCommand = "command"
+
+// SharedTracePerArgument makes the invocations with the same first positional argument share one file.
+const SharedTracePerArgument = "argument"
 
 // AudienceAnnotation is the cobra-annotation key an invocable command carries to name who calls it.
 // Its value is one of the audience values,

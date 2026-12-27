@@ -192,7 +192,7 @@ Examples:
 	startCmd := &cobra.Command{
 		Use:         "start {leave_out?, named_waiting?}",
 		Short:       "start the intake agent over every open issue of the hub repository",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator, clihelp.SharedTraceAnnotation: clihelp.SharedTracePerCommand},
 		Long: `Start the intake agent in its own window over every open issue of the hub's repository that no entry records.
 
 Optional payload fields:

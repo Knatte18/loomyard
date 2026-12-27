@@ -232,12 +232,13 @@ func isLymWorktree(layout *lymcwd.Location) bool {
 
 // headerLine renders the durable sink's first-line header record as one plain-text line.
 // The line holds key=value pairs for command, argv, trace, pid and worktree_root, in that order.
+// A line break inside an argument is written as its escape.
 func headerLine() string {
 	var b strings.Builder
-	b.WriteString("command=")
+	b.WriteString(headerPrefix)
 	b.WriteString(header.Command)
 	b.WriteString(" argv=")
-	b.WriteString(strings.Join(header.Argv, " "))
+	b.WriteString(strings.NewReplacer("\n", `\n`, "\r", `\r`).Replace(strings.Join(header.Argv, " ")))
 	b.WriteString(" trace=")
 	b.WriteString(header.TraceID)
 	b.WriteString(" pid=")

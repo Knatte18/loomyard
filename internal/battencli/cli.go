@@ -312,15 +312,20 @@ Example:
   lym batten pause some-slug`,
 	},
 	Step: shedverbs.VerbText{
-		Use:      "step [<run-id>]",
-		Audience: clihelp.AudienceOperator,
-		Short:    "drive a task worktree's lifecycle one producer forward",
+		Use:         "step [<run-id>]",
+		Audience:    clihelp.AudienceOperator,
+		SharesTrace: true,
+		Short:       "drive a task worktree's lifecycle one producer forward",
 		Long: `step drives the pair's create/run/teardown lifecycle exactly one producer
 forward from its persisted current producer, seeding a fresh run first when
 none is persisted yet -- the single-producer primitive an external
 supervisor drives one call at a time.
 With --until-stop, step runs the step loop to the run's next stop, the entry
 "lym batten run" drives.
+
+After a step that succeeds, the printed trace_file may be gone. Its lines are
+then in trace-shared-<day>-batten-step-<slug>.log in the same directory, under
+the trace id in the old file's name.
 
 The run-id positional is required in practice, even though cobra accepts
 its absence: prime hosts many slug-addressed batten runs, so an omitted

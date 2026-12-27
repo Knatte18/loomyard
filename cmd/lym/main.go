@@ -122,7 +122,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	root.SetErr(stderr)
 	root.SetArgs(args)
 	code := clihelp.RunRoot(root, stdout)
-	notifyExitAndSweep(code)
+	notifyExitAndSweep(code, sharedTraceName(root, args))
 	return code
 }
 

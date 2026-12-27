@@ -2704,8 +2704,11 @@ User-facing modules each get one `lym <module>` namespace:
   The seed verb refuses fabric's own checkouts, the Board checkout and a pair's other side, where no run is ever driven.
   It also refuses a recipe's seed wherever that recipe's own verbs would refuse to drive it:
   a batten seed anywhere but the hub's prime worktree.
-  The generic `step` envelope printed on stdout names the durable `trace_file` the invocation wrote,
+  The generic `step` envelope printed on stdout names the `trace_file` the invocation wrote,
   and the `envelope_path` of the full envelope.
+  A batten step that succeeds then moves its trace into the file the day's steps of that run share,
+  `trace-shared-<day>-batten-step-<slug>.log` in the same directory, where its `trace_id` finds its lines;
+  see the `internal/logger` package documentation.
   The full envelope holds the run's `friction_dir` and `scratch_dir`,
   and the `friction` key when non-empty, which every loom step reports as `skipped`.
   `status` names `trace_dir`, and fabric writes every recorded mutation to that trace.

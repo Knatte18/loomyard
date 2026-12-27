@@ -60,8 +60,11 @@ type LoopSpec struct {
 	JobName string
 	// StopFiles names the two files a step keeps for the driver: the copy of the step's trace and the step's captured stderr.
 	StopFiles func(traceID string) (traceCopy, stderr string)
-	// TraceFiles lists the trace files of the child that ran under traceID, oldest first.
+	// TraceFiles lists the trace files of the child that ran under traceID, oldest first, shared ones last.
 	TraceFiles func(traceID string) ([]string, error)
+	// LiveTraceFiles lists the trace files that the processes of a still running child under traceID write.
+	// Their modification times are the child's activity, and nil gives none.
+	LiveTraceFiles func(traceID string) ([]string, error)
 	// LoopTraceFile names the loop process's own trace file, which holds a child start's failure
 	// and is the trace file of an interrupted stop whose child left no trace file and no stderr;
 	// nil names none.
@@ -408,15 +411,16 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 		traceCopy, stderrPath = loop.StopFiles(res.traceID)
 	}
 	obj.StderrPath = stderrPath
-	if copyTraceFiles(files, traceCopy) {
+	nameKeptTraceFile(res.full, files)
+	// The content holds the child's lines alone, where a shared trace file holds other commands' too.
+	content := traceContentOf(files, res.traceID)
+	if copyTraceFiles(files, content, traceCopy) {
 		obj.TraceCopy = traceCopy
 	}
-
-	detailFiles := files
 	if obj.State == string(shedengine.StateDone) || stop == LoopStopCondition || obj.State == string(shedengine.StatePaused) {
-		detailFiles = nil
+		content = nil
 	}
-	obj.Detail = stopDetail(errText, stopReason, transient, res.note, detailFiles)
+	obj.Detail = stopDetail(errText, stopReason, transient, res.note, content)
 
 	var buf bytes.Buffer
 	var code int
@@ -829,37 +833,6 @@ func unrecordedStopError(spec *Spec, stopText string, writeErr error) string {
 		spec.RunID, spec.StatusPath, writeErr, stopText, spec.Loop.LogPath, spec.RunID)
 }
 
-// traceFilesOf lists the trace files of the child under traceID, or none when they cannot be listed.
-func traceFilesOf(loop LoopSpec, traceID string) []string {
-	if loop.TraceFiles == nil {
-		return nil
-	}
-	files, err := loop.TraceFiles(traceID)
-	if err != nil {
-		logger.Warn("shed: loop could not list a child's trace files", "trace_id", traceID, "error", err.Error())
-		return nil
-	}
-	return files
-}
-
-// interruptedTraceFile returns the first trace file of the child under traceID,
-// or its captured stderr when it left no trace file and the capture is not empty,
-// or "" when it left neither.
-// A child that died before its logger wrote leaves no trace, and its stderr then holds what it said.
-func interruptedTraceFile(loop LoopSpec, traceID string) string {
-	if files := traceFilesOf(loop, traceID); len(files) > 0 {
-		return files[0]
-	}
-	if loop.StopFiles == nil {
-		return ""
-	}
-	_, stderrPath := loop.StopFiles(traceID)
-	if info, err := os.Stat(stderrPath); err != nil || info.Size() == 0 {
-		return ""
-	}
-	return stderrPath
-}
-
 // stderrExcerptLines caps the lines of a child's stderr an interrupted cause carries.
 const stderrExcerptLines = 3
 
@@ -895,31 +868,6 @@ func outputExcerpt(output []string) string {
 		}
 	}
 	return strings.Join(excerpt, " | ")
-}
-
-// copyTraceFiles concatenates files, in order, into dest, and reports whether a copy was written.
-func copyTraceFiles(files []string, dest string) bool {
-	if dest == "" || len(files) == 0 {
-		return false
-	}
-	var joined bytes.Buffer
-	for _, file := range files {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			logger.Warn("shed: loop could not read a trace file to copy", "path", file, "error", err.Error())
-			continue
-		}
-		joined.Write(data)
-	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		logger.Warn("shed: loop could not create the trace copy directory", "path", dest, "error", err.Error())
-		return false
-	}
-	if err := os.WriteFile(dest, joined.Bytes(), 0o644); err != nil {
-		logger.Warn("shed: loop could not write the trace copy", "path", dest, "error", err.Error())
-		return false
-	}
-	return true
 }
 
 // appendLoopLog appends data to the loop log at path; an empty path or empty data keeps nothing.

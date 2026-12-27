@@ -44,7 +44,9 @@ their mechanics are documented there per the [doc-lifecycle convention](../overv
   `LYM_TRACE_ID` exports it so a spawned child continues its parent's trace;
   whatever the stderr verbosity, every Info+ record also lands in a durable, `AnchorPath()`-anchored sink (`.lym/logs`);
   the sink is opened, appended to and closed per record, not held open,
-  and swept at exit by trace group and last activity;
+  and swept at exit at most once an hour per directory, each file by its own age and writing process,
+  with the files past that check kept for the newest traces up to a count;
+  a repeated command that succeeds moves its lines into a shared file;
   its bounds come from `logger.yaml`, with a per-file size cap;
   under `go test` the sink requires the `LYM_TRACE=1` opt-in;
   an operator verb at a terminal prints each warning as one short line,

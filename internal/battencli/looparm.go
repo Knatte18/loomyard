@@ -35,7 +35,10 @@ func battenLoopSpec(location *lymcwd.Location, slug string) shedverbs.LoopSpec {
 		StopFiles: func(traceID string) (string, string) {
 			return shedrun.StepTraceCopy(location, slug, traceID), shedrun.StepStderr(location, slug, traceID)
 		},
-		TraceFiles:    func(traceID string) ([]string, error) { return logger.TraceFilesFor(logger.TraceDir(), traceID) },
+		TraceFiles: func(traceID string) ([]string, error) { return logger.TraceFilesFor(logger.TraceDir(), traceID) },
+		LiveTraceFiles: func(traceID string) ([]string, error) {
+			return logger.ProcessTraceFilesFor(logger.TraceDir(), traceID)
+		},
 		LoopTraceFile: logger.TraceFile,
 		Executable:    executable,
 		// A pass a dobby runs in process shares the dobby's working directory, which is no worktree.

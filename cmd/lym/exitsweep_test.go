@@ -1,4 +1,4 @@
-// exitsweep_test.go covers notifyExitAndSweep's arm-gated sweep and exitSweepBounds' bounds choice.
+// exitsweep_test.go covers the exit hook: its arm-gated sweep, its trace sharing and its choice of bounds.
 // Every case uses t.TempDir() fixtures and a redirected sink, so nothing arms a cwd-anchored sink.
 // The logger's sink directory and output are process-global state, so no test here runs in parallel.
 
@@ -61,14 +61,14 @@ func writeLoggerYAML(t *testing.T, anchor, content string) {
 	}
 }
 
-// dirEntryCount returns the number of entries in dir.
-func dirEntryCount(t *testing.T, dir string) int {
+// countFiles returns the number of files in dir whose names match pattern.
+func countFiles(t *testing.T, dir, pattern string) int {
 	t.Helper()
-	entries, err := os.ReadDir(dir)
+	matches, err := filepath.Glob(filepath.Join(dir, pattern))
 	if err != nil {
-		t.Fatalf("ReadDir(%s) = %v", dir, err)
+		t.Fatalf("Glob(%s) = %v", pattern, err)
 	}
-	return len(entries)
+	return len(matches)
 }
 
 const invalidLoggerYAML = "trace_retention_count: 0\ntrace_retention_days: 14\n"
@@ -79,40 +79,77 @@ func TestNotifyExitAndSweep(t *testing.T) {
 		name       string
 		code       int
 		infoRecord bool
+		// justSwept makes a due sweep of the directory before the aged trace appears.
+		justSwept  bool
+		sharedName string
 		wantSwept  bool
-		wantArmed  bool
-		// wantEntries is the file count the dir must hold afterwards; negative skips the check.
-		wantEntries int
+		// wantOwn and wantShared count this process's own trace files and the shared ones left in the dir.
+		wantOwn, wantShared int
 	}{
-		{"zero code without a record does not sweep", 0, false, false, false, 1},
-		{"non-zero code arms and sweeps", 1, false, true, true, 1},
-		{"zero code after an info record sweeps", 0, true, true, false, -1},
+		{name: "zero code without a record does not sweep"},
+		{name: "non-zero code arms and sweeps", code: 1, wantSwept: true, wantOwn: 1},
+		{name: "zero code after an info record sweeps", infoRecord: true, wantSwept: true, wantOwn: 1},
+		{name: "a sweep within the hour is not repeated", code: 1, justSwept: true, wantOwn: 1},
+		{name: "a repeated command that succeeds shares its trace", infoRecord: true, sharedName: "batten-step-a", wantSwept: true, wantShared: 1},
+		{name: "a repeated command that fails keeps its own trace", code: 1, sharedName: "batten-step-a", wantSwept: true, wantOwn: 1},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir, _ := redirectSink(t)
+			if tt.justSwept {
+				if err := logger.SweepIfDue(dir, logger.DefaultRetentionBounds); err != nil {
+					t.Fatalf("SweepIfDue(%s) = %v", dir, err)
+				}
+			}
 			aged := seedAgedDeadTrace(t, dir)
 			if tt.infoRecord {
 				logger.Info("exit sweep test record")
 			}
 
-			notifyExitAndSweep(tt.code)
+			notifyExitAndSweep(tt.code, tt.sharedName)
 
 			_, err := os.Stat(aged)
 			if tt.wantSwept && !os.IsNotExist(err) {
 				t.Errorf("aged trace stat err = %v; want it deleted", err)
 			}
 			if !tt.wantSwept && err != nil {
-				t.Errorf("aged trace = %v; want it to survive a process whose sink never armed", err)
+				t.Errorf("aged trace = %v; want it to survive with no sweep due", err)
 			}
-			if tt.wantArmed && !logger.CurrentSinkArmState().Armed {
-				t.Errorf("sink not armed after a non-zero exit")
+			if got := countFiles(t, dir, fmt.Sprintf("trace-*-%d.log", os.Getpid())); got != tt.wantOwn {
+				t.Errorf("dir holds %d trace files of this process; want %d", got, tt.wantOwn)
 			}
-			if tt.wantEntries >= 0 {
-				if got := dirEntryCount(t, dir); got != tt.wantEntries {
-					t.Errorf("dir holds %d files; want %d", got, tt.wantEntries)
+			if got := countFiles(t, dir, "trace-shared-*.log"); got != tt.wantShared {
+				t.Errorf("dir holds %d shared trace files; want %d", got, tt.wantShared)
+			}
+		})
+	}
+}
+
+func TestSharedTraceName(t *testing.T) {
+	tiergate.Require(t, 0)
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"batten", "step", "--until-stop", "some-slug"}, "batten-step-some-slug"},
+		{[]string{"loom", "pusher", "--worktree", "/some/worktree"}, "loom-pusher"},
+		{[]string{"fabric", "remote-teardown", "--slug", "some-slug"}, "fabric-remote-teardown"},
+		{[]string{"board", "triage", "start", `{"notes":[]}`}, "board-triage-start"},
+		{[]string{"board", "intake", "start"}, "board-intake-start"},
+		{[]string{"loom", "step"}, ""},
+		{[]string{"no-such-command"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			root := newRoot()
+			if cmd, rest, err := root.Find(tt.args); err == nil {
+				if err := cmd.ParseFlags(rest); err != nil {
+					t.Fatalf("ParseFlags(%v) = %v", rest, err)
 				}
+			}
+			if got := sharedTraceName(root, tt.args); got != tt.want {
+				t.Errorf("sharedTraceName(%v) = %q; want %q", tt.args, got, tt.want)
 			}
 		})
 	}

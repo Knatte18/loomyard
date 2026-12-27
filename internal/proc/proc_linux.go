@@ -50,6 +50,29 @@ func StartTime(pid int) (string, bool) {
 	return fields[19], true
 }
 
+// CreationTime returns when the process identified by pid started, by the current clock.
+// Two reads of one process may differ by a fraction of a second, and by more when the clock was set between them.
+func CreationTime(pid int) (time.Time, bool) {
+	text, ok := StartTime(pid)
+	if !ok {
+		return time.Time{}, false
+	}
+	ticks, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	uptime, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return time.Time{}, false
+	}
+	first, _, _ := strings.Cut(string(uptime), " ")
+	sinceBoot, err := time.ParseDuration(first + "s")
+	if err != nil {
+		return time.Time{}, false
+	}
+	return time.Now().Add(time.Duration(ticks)*(time.Second/userHZ) - sinceBoot), true
+}
+
 // bootIDPath is the kernel's file holding the random id it draws at each boot.
 const bootIDPath = "/proc/sys/kernel/random/boot_id"
 
@@ -225,7 +248,7 @@ func TreeSample(root int) ([]ProcessSample, error) {
 		samples[pid] = ProcessSample{
 			PID:    pid,
 			Parent: parent,
-			CPU:    time.Duration(userTicks+systemTicks) * time.Second / userHZ,
+			CPU:    time.Duration(userTicks+systemTicks) * (time.Second / userHZ),
 			RSS:    residentPages * pageSize,
 		}
 	}

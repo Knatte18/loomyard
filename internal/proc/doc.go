@@ -31,8 +31,10 @@
 // IsAncestor works there.
 // SignalProcess only kills, SignalGroup returns ErrNoProcessGroup and QuitProcess returns errors.ErrUnsupported.
 // SignalProcess, SignalGroup and QuitProcess return the raw syscall error.
-// CreationTime is the exception: it reads a process's creation time by pid on Windows, where StartTime is unreadable.
-// Elsewhere it is always the zero time and false.
+//
+// StartTime is exact but in ticks since boot, and unreadable on Windows.
+// CreationTime gives a time of day on both systems, so a caller can compare it with a file's time.
+// On Linux it moves with the clock, so never compare two reads of it for equality there.
 //
 // BootID changes at a boot and not with the clock, so two reads equal tell that no boot lay between them.
 // It reports false on Windows.

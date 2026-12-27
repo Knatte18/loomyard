@@ -228,9 +228,10 @@ func newLoopFixture(t *testing.T, scripts ...childScript) *loopFixture {
 			StopFiles: func(traceID string) (string, string) {
 				return filepath.Join(fx.stepsDir, traceID+".trace.log"), filepath.Join(fx.stepsDir, traceID+".stderr.log")
 			},
-			TraceFiles: func(traceID string) ([]string, error) { return fx.traces[traceID], nil },
-			Runner:     fx.run,
-			Signals:    func() (<-chan os.Signal, func()) { return nil, func() {} },
+			TraceFiles:     func(traceID string) ([]string, error) { return fx.traces[traceID], nil },
+			LiveTraceFiles: func(traceID string) ([]string, error) { return fx.traces[traceID], nil },
+			Runner:         fx.run,
+			Signals:        func() (<-chan os.Signal, func()) { return nil, func() {} },
 		},
 	}
 	return fx

@@ -46,7 +46,7 @@ func teardownChildCmd() *cobra.Command {
 		Use:         fabriclayout.TeardownChildVerb,
 		Short:       "hold a pair's teardown lock and run the remote steps of its teardown",
 		Hidden:      true,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.SharedTraceAnnotation: clihelp.SharedTracePerCommand},
 		Long: `remote-teardown takes the named slug's teardown lock exclusive, answers held or busy on one line,
 reads the remote teardown job its parent writes to stdin and runs it, then releases the lock.
 lym fabric remove, a task-branch discard and lym fabric cleanup --apply start it from the hub's Bolt checkout;

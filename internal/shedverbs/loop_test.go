@@ -676,11 +676,13 @@ func TestLoop_StopDetailAndTraceCopy(t *testing.T) {
 				for i := range tt.lines {
 					fmt.Fprintf(&older, "time=t level=WARN msg=warn-%d %s\n", i, strings.Repeat("x", tt.width))
 				}
-				olderFile, newerFile = filepath.Join(dir, "older.log"), filepath.Join(dir, "newer.log")
+				olderFile, newerFile = filepath.Join(dir, "older.log"), filepath.Join(dir, "trace-shared-20261227-batten-step-a.log")
 				if err := os.WriteFile(olderFile, []byte(older.String()), 0o644); err != nil {
 					t.Fatalf("write older trace: %v", err)
 				}
-				if err := os.WriteFile(newerFile, []byte("time=t level=ERROR msg=last-error\n"), 0o644); err != nil {
+				shared := "command=lym argv=batten step a trace=ffffffffffffffff pid=1 worktree_root=/w\ntime=t level=ERROR msg=other-step\n" +
+					"command=lym argv=batten step a trace=" + traceID + " pid=2 worktree_root=/w\ntime=t level=ERROR msg=last-error\n"
+				if err := os.WriteFile(newerFile, []byte(shared), 0o644); err != nil {
 					t.Fatalf("write newer trace: %v", err)
 				}
 				fx.traces[traceID] = []string{olderFile, newerFile}
@@ -716,6 +718,9 @@ func TestLoop_StopDetailAndTraceCopy(t *testing.T) {
 			copied, err := os.ReadFile(copyPath)
 			if err != nil || !strings.Contains(string(copied), fmt.Sprintf("msg=warn-%d", tt.lines-1)) || !strings.Contains(string(copied), "last-error") {
 				t.Errorf("trace copy %q = %v, %v; want both trace files in order, surviving the removed original", copyPath, string(copied), err)
+			}
+			if strings.Contains(string(copied), "other-step") {
+				t.Errorf("trace copy %q = %s; want no line of another step from the shared file", copyPath, copied)
 			}
 		})
 	}

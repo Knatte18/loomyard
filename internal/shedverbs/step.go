@@ -312,11 +312,15 @@ func DetachedLoopID(cmd *cobra.Command) string {
 // stepCmd builds the generic `step` subcommand, the single-producer primitive.
 // Any run-lock probe, bootstrap or status-strand work a module needs belongs to its own PreStep hook.
 func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
+	annotations := map[string]string{clihelp.AudienceAnnotation: texts.Step.Audience, clihelp.RunProcessAnnotation: clihelp.AnnotationEnabled, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled}
+	if texts.Step.SharesTrace {
+		annotations[clihelp.SharedTraceAnnotation] = clihelp.SharedTracePerArgument
+	}
 	cmd := &cobra.Command{
 		Use:         texts.Step.Use,
 		Short:       texts.Step.Short,
 		Long:        texts.Step.Long,
-		Annotations: map[string]string{clihelp.AudienceAnnotation: texts.Step.Audience, clihelp.RunProcessAnnotation: clihelp.AnnotationEnabled, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
+		Annotations: annotations,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil

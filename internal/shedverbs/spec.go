@@ -137,6 +137,9 @@ type VerbText struct {
 	Long  string
 	// Audience is the clihelp audience the verb's command carries under this mount.
 	Audience string
+	// SharesTrace makes the step invocations of one run that succeed share a trace file a day.
+	// Only the step verb reads it.
+	SharesTrace bool
 }
 
 // Spec carries every resolution-dependent value the four generic verb bodies read, told rather

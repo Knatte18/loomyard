@@ -45,18 +45,25 @@
 // Once a write would cross the cap, one truncation-marker line is written.
 // Further writes to that file become silent no-ops.
 //
-// Sweep keeps the logs directory bounded, with no background task.
-// It runs once, at a process's exit, and only when that process opened its trace file.
+// A command that runs again and again moves its file into a shared one as it ends well, through ShareTraceFile.
+// So the number of files follows the number of shared names and days, not the number of runs of the command.
+// A shared file is named trace-shared-<UTC day>-<name>.log and has the same cap.
+// It holds each command as one block, the header line and then the records, so no two commands mix.
+// A process that fails, is killed or finds the shared file full leaves its own file.
+// TraceFilesFor finds a trace in both kinds of file, and TraceContent reads that trace alone.
+//
+// SweepIfDue keeps the logs directory bounded, with no background task.
+// It runs at a process's exit, only when that process opened its trace file, and at most once an hour per directory.
 // Opening a trace file alone never deletes a file.
 // The bounds come from `_lym/config/logger.yaml`.
 // The compiled-in defaults, from DefaultRetentionBounds, apply for a redirected sink or an unusable file.
-// Files are grouped by trace ID.
-// A group's activity time is the newest mtime among its files,
+// A file's age counts from its mtime,
 // so a long-running step that keeps writing stays recent, however long ago its file was named.
-// Groups whose activity is older than `MaxAge` are deleted whole.
-// Of the groups that remain, only the `Count` most recently active are kept.
-// A group with a file whose PID belongs to a running process, the sweeping process included, is never deleted.
-// Such a group never counts toward `Count`, whatever its age.
+// A file older than `MaxAge` is deleted, also when its trace is still active.
+// Only the process that wrote a file keeps it past that age:
+// a process that started after the file's last write is another one under a reused PID.
+// Of the traces with no running process, only the `Count` most recently active are kept.
+// A trace with a running process never counts toward `Count`, and neither does a shared file.
 //
 // # Activation outside the lym CLI
 //

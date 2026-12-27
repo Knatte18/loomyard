@@ -15,7 +15,7 @@ const LymDirName = "_lym"
 // an absent cache reads as empty.
 const DotLymDirName = ".lym"
 
-// LogsDirName is the directory under a worktree's `.lym` that holds the trace logs, one file per process.
+// LogsDirName is the directory under a worktree's `.lym` that holds the trace logs.
 const LogsDirName = "logs"
 
 // LoomDirName is the directory under a worktree's `_lym` and `.lym` that holds loom's own files.

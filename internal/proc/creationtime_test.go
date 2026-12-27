@@ -5,7 +5,6 @@ package proc
 
 import (
 	"os"
-	"runtime"
 	"testing"
 	"time"
 
@@ -17,19 +16,20 @@ func TestCreationTime(t *testing.T) {
 	t.Parallel()
 
 	created, ok := CreationTime(os.Getpid())
-	if runtime.GOOS != "windows" {
-		if ok || !created.IsZero() {
-			t.Errorf("CreationTime(self) = %v, %v; want zero time, false", created, ok)
-		}
-		return
-	}
 	if !ok {
 		t.Fatalf("CreationTime(self) = %v, false; want the creation time found", created)
 	}
-	if created.After(time.Now()) {
+	// The slack covers the rounding of the two clocks the time is computed from.
+	const slack = time.Second
+	if created.After(time.Now().Add(slack)) {
 		t.Errorf("CreationTime(self) = %v; is after now", created)
 	}
-	if got, ok := CreationTime(exitedChildPID(t)); ok {
-		t.Errorf("CreationTime(exited pid) = %v, true; want false", got)
+	parent, ok := CreationTime(os.Getppid())
+	if !ok || parent.After(created.Add(slack)) {
+		t.Errorf("CreationTime(parent) = %v, %v; want a time no later than this process's %v", parent, ok, created)
+	}
+	const unusedPID = 999999999
+	if got, ok := CreationTime(unusedPID); ok {
+		t.Errorf("CreationTime(unused pid) = %v, true; want false", got)
 	}
 }

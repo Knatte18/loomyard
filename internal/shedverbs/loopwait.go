@@ -890,8 +890,11 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, cause, det
 	if rec.hasChild() {
 		traceCopy, stderrPath := recordedStopFiles(spec.Loop, rec)
 		obj.StderrPath = stderrPath
-		if traceCopy != "" && copyTraceFiles(traceFilesOf(spec.Loop, rec.TraceID), traceCopy) {
-			obj.TraceCopy = traceCopy
+		if traceCopy != "" {
+			files := traceFilesOf(spec.Loop, rec.TraceID)
+			if copyTraceFiles(files, traceContentOf(files, rec.TraceID), traceCopy) {
+				obj.TraceCopy = traceCopy
+			}
 		}
 	}
 

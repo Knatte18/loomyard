@@ -74,7 +74,7 @@ The dobby of the worktree concludes the agent from the triage record start write
 	startCmd := &cobra.Command{
 		Use:         "start {notes, sweep?, level?}",
 		Short:       "start the triage agent over the notes of one triage line",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator, clihelp.SharedTraceAnnotation: clihelp.SharedTracePerCommand},
 		Long: `Start the triage agent in its own window over the notes of one triage line, in the worktree the verb runs in:
 the prime or a beam, whose dobby concludes the agent.
 

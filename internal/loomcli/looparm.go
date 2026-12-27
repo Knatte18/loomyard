@@ -50,7 +50,10 @@ func loopSpecFor(loc *lymcwd.Location, runID, executable string, idle time.Durat
 		StopFiles: func(traceID string) (string, string) {
 			return shedrun.StepTraceCopy(loc, runID, traceID), shedrun.StepStderr(loc, runID, traceID)
 		},
-		TraceFiles:    func(traceID string) ([]string, error) { return logger.TraceFilesFor(logger.TraceDir(), traceID) },
+		TraceFiles: func(traceID string) ([]string, error) { return logger.TraceFilesFor(logger.TraceDir(), traceID) },
+		LiveTraceFiles: func(traceID string) ([]string, error) {
+			return logger.ProcessTraceFilesFor(logger.TraceDir(), traceID)
+		},
 		LoopTraceFile: logger.TraceFile,
 		Executable:    executable,
 		IdleTimeout:   idle,

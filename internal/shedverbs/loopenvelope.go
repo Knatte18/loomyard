@@ -165,9 +165,9 @@ func stdoutErrEnvelope(stdout []byte) (map[string]any, bool) {
 }
 
 // stopDetail composes the detail of a stop: the step's error or reason, the transient class,
-// a note on how the stop came about, then the WARN and ERROR lines of the told trace files and their last lines.
+// a note on how the stop came about, then the WARN and ERROR lines of the told trace content and its last lines.
 // The detail is capped at a line budget and a byte budget.
-func stopDetail(stepErr, reason, transient, note string, traceFiles []string) string {
+func stopDetail(stepErr, reason, transient, note string, trace []byte) string {
 	var lines []string
 	if stepErr != "" {
 		lines = append(lines, "error: "+stepErr)
@@ -182,12 +182,8 @@ func stopDetail(stepErr, reason, transient, note string, traceFiles []string) st
 		lines = append(lines, note)
 	}
 	seen := map[string]bool{}
-	for _, file := range traceFiles {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-		traceLines := strings.Split(strings.TrimRight(string(data), "\r\n"), "\n")
+	if text := strings.TrimRight(string(trace), "\r\n"); text != "" {
+		traceLines := strings.Split(text, "\n")
 		for _, line := range traceLines {
 			if !seen[line] && (strings.Contains(line, "level=WARN") || strings.Contains(line, "level=ERROR")) {
 				seen[line] = true

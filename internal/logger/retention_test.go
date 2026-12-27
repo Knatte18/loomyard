@@ -172,15 +172,28 @@ func TestSweep_CountBoundKeepsNewestGroupsWhole(t *testing.T) {
 	}
 }
 
-func TestSweep_LiveGroupKeptRegardlessOfAgeAndBudget(t *testing.T) {
+func TestSweep_OnlyTheWritingProcessKeepsAFilePastTheBounds(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	dir := t.TempDir()
 	now := time.Now()
+	old := now.Add(-30 * 24 * time.Hour)
 
-	liveOld := writeTraceTestFile(t, dir, now.Add(-30*24*time.Hour), hexID(0), os.Getpid())
-	liveSibling := writeTraceTestFile(t, dir, now.Add(-30*24*time.Hour+time.Second), hexID(0), deadTestPID)
+	live := writeTraceTestFile(t, dir, now, hexID(0), os.Getpid())
+	youngSibling := writeTraceTestFile(t, dir, now.Add(-24*time.Hour), hexID(0), deadTestPID)
+	oldSibling := writeTraceTestFile(t, dir, old, hexID(0), deadTestPID)
+	// This test process started long after the file was last written, so its pid is a reused one there.
+	reusedPID := writeTraceTestFile(t, dir, old, hexID(100), os.Getpid())
+	oldShared := filepath.Join(dir, sharedFileName("batten-step-a", old))
+	youngShared := filepath.Join(dir, sharedFileName("batten-step-a", now))
+	for path, mtime := range map[string]time.Time{oldShared: old, youngShared: now.Add(-7 * 24 * time.Hour)} {
+		if err := os.WriteFile(path, []byte("test"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+		setMtime(t, path, mtime)
+	}
 
+	// These fill the count bound, so a live or shared file that counted would push one out.
 	var deadFiles []string
 	for i := 0; i < testBounds.Count; i++ {
 		ts := now.Add(-time.Duration(i+1) * time.Hour)
@@ -191,11 +204,20 @@ func TestSweep_LiveGroupKeptRegardlessOfAgeAndBudget(t *testing.T) {
 		t.Fatalf("Sweep(%s) = %v; want nil", dir, err)
 	}
 
-	assertExists(t, liveOld)
-	assertExists(t, liveSibling)
-	for _, path := range deadFiles {
+	for _, path := range append(deadFiles, live, youngSibling, youngShared) {
 		assertExists(t, path)
 	}
+	for _, path := range []string{oldSibling, reusedPID, oldShared} {
+		assertAbsent(t, path)
+	}
+
+	silent := writeTraceTestFile(t, dir, old, hexID(101), deadTestPID)
+	reads := currentReads()
+	reads.writerLives = func(pid int, _ time.Time) bool { return pid == deadTestPID }
+	if err := sweep(dir, testBounds, reads); err != nil {
+		t.Fatalf("sweep(%s) = %v; want nil", dir, err)
+	}
+	assertExists(t, silent)
 }
 
 func TestSweep_LongRunningStepSurvivesByMtime(t *testing.T) {
@@ -228,24 +250,6 @@ func TestSweep_LongRunningStepSurvivesByMtime(t *testing.T) {
 	}
 }
 
-func TestSweep_AgeBoundOverridesCountBudgetButNotLiveness(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	dir := t.TempDir()
-	old := time.Now().Add(-20 * 24 * time.Hour)
-
-	stale := writeTraceTestFile(t, dir, old, hexID(1), deadTestPID)
-	live := writeTraceTestFile(t, dir, old, hexID(2), os.Getpid())
-
-	bounds := RetentionBounds{Count: 100, MaxAge: 14 * 24 * time.Hour}
-	if err := Sweep(dir, bounds); err != nil {
-		t.Fatalf("Sweep(%s) = %v; want nil", dir, err)
-	}
-
-	assertAbsent(t, stale)
-	assertExists(t, live)
-}
-
 func TestSweep_StatFailureFallsBackToFilenameTimestamp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -264,7 +268,7 @@ func TestSweep_StatFailureFallsBackToFilenameTimestamp(t *testing.T) {
 		}
 		return os.Stat(path)
 	}
-	if err := sweep(dir, testBounds, now, stat); err != nil {
+	if err := sweep(dir, testBounds, sweepReads{now: now, stat: stat, writerLives: writerLives}); err != nil {
 		t.Fatalf("sweep(%s) = %v; want nil", dir, err)
 	}
 

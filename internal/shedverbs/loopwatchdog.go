@@ -214,7 +214,7 @@ func waitForChild(ctx context.Context, loop LoopSpec, child Child, started time.
 			TraceID:    traceID,
 			Started:    started,
 			Window:     window,
-			TraceFiles: func() []string { return traceFilesOf(loop, traceID) },
+			TraceFiles: func() []string { return listTraceFiles(loop.LiveTraceFiles, traceID) },
 			Activity:   loop.Activity,
 			Now:        now,
 			Sleep:      sleep,
