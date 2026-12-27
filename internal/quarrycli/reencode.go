@@ -44,7 +44,7 @@ file is a repository-relative path of any kind of text file. --from names the
 encoding the file is in now, by a name IANA registers, such as iso-8859-1,
 windows-1252, shift_jis, utf-16le or utf-16be. Nothing guesses it: find out what
 the file is in first, and read the result afterwards, since a wrong single-byte
-encoding can convert without an error.
+encoding or byte order can convert without an error.
 
 Nothing but the encoding changes: line endings, a byte order mark and the file's
 permissions stay. The answer's changed is false when the bytes are the same in
@@ -53,7 +53,11 @@ both encodings. A second hard-linked name of the file keeps the old bytes.
 The file is left as it was, and the call refused, when
   - a byte does not decode in that encoding, or the result does not encode back
     to the same bytes
-  - it holds UTF-8 text already, as after an earlier conversion
+  - it holds UTF-8 text already, as after an earlier conversion; an all-ASCII
+    file converts from UTF-16 only when most of its characters are not NUL and
+    have a high byte that is NUL or a control byte other than tab, LF and CR,
+    as in English, Russian or Thai text, so mostly Chinese or Devanagari text
+    is refused. No all-ASCII file converts from EBCDIC
   - --from is utf-16, which names no byte order: give utf-16le or utf-16be
   - it lies outside the worktree, or is one git or lym keeps
 

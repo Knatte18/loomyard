@@ -518,6 +518,32 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			wantExit:  1,
 		},
 		{
+			name:      "ReencodeOfUTF16WithASCIIBytesAlone",
+			source:    "i\x00t\x00\x19\x20s\x00\n\x00",
+			args:      []string{"reencode", "sub/a.go", "--from", "utf-16le"},
+			wantFiles: map[string]string{"sub/a.go": "it’s\n"},
+		},
+		{
+			name:      "ReencodeOfCyrillicUTF16WithASCIIBytesAlone",
+			source:    "?\x04@\x048\x042\x045\x04B\x04 \x00<\x048\x04@\x04\n\x00",
+			args:      []string{"reencode", "sub/a.go", "--from", "utf-16le"},
+			wantFiles: map[string]string{"sub/a.go": "привет мир\n"},
+		},
+		{
+			name:      "ReencodeOfASCIIWithNULFromUTF16Refused",
+			source:    "abc\x00",
+			args:      []string{"reencode", "sub/a.go", "--from", "utf-16le"},
+			wantFiles: map[string]string{"sub/a.go": "abc\x00"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeOfASCIIWithNULFromEBCDICRefused",
+			source:    "lorem\x00",
+			args:      []string{"reencode", "sub/a.go", "--from", "IBM037"},
+			wantFiles: map[string]string{"sub/a.go": "lorem\x00"},
+			wantExit:  1,
+		},
+		{
 			name:      "ReencodeOfUTF8Refused",
 			source:    "// café\n",
 			args:      []string{"reencode", "sub/a.go", "--from", "windows-1252"},

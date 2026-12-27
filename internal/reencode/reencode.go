@@ -18,18 +18,26 @@ import (
 // ToUTF8 returns content, a text in the encoding of the IANA-registered name encodingName, as UTF-8.
 // Every character is kept, line endings and a byte order mark included.
 // Content of ASCII bytes alone comes back unchanged from an encoding that extends ASCII.
+// From any other encoding it is converted only when that encoding writes ASCII with a NUL byte, as UTF-16 does.
+// Most characters must then differ from NUL and have a high byte that is NUL or a control byte, not tab, LF or CR.
 func ToUTF8(content []byte, encodingName string) ([]byte, error) {
 	source, err := sourceEncoding(encodingName)
 	if err != nil {
 		return nil, err
 	}
-	if holdsUTF8(content) || (isPlainASCII(content) && !extendsASCII(source)) {
+	if holdsUTF8(content) {
 		return nil, errors.New("the content is UTF-8 already, and converting it again would garble it")
 	}
 
 	text, err := source.NewDecoder().Bytes(content)
 	if err != nil {
 		return nil, fmt.Errorf("decode from %s: %w", encodingName, err)
+	}
+	if isASCII(content) && !extendsASCII(source) && !isMostlyControlPadded(source, text) {
+		return nil, fmt.Errorf("the content is all ASCII, so it reads as UTF-8 already, and converting it again would garble it; "+
+			"edit it as it is, or, if it was never converted from %s, first check that the encoding named is right, "+
+			"for UTF-16 also the byte order (utf-16le or utf-16be), and otherwise save it as UTF-8 in the program that wrote it",
+			encodingName)
 	}
 	restored, err := source.NewEncoder().Bytes(text)
 	if err != nil || !bytes.Equal(restored, content) {
@@ -62,10 +70,29 @@ func holdsUTF8(content []byte) bool {
 	return utf8.Valid(content) && bytes.ContainsFunc(content, isMultibyte)
 }
 
-// isPlainASCII reports whether content is not empty and every byte of it is an ASCII character other than NUL.
-func isPlainASCII(content []byte) bool {
-	isOther := func(b rune) bool { return b == 0 || b >= utf8.RuneSelf }
+// isASCII reports whether content is not empty and every byte of it is ASCII, NUL included.
+func isASCII(content []byte) bool {
+	isOther := func(b rune) bool { return b >= utf8.RuneSelf }
 	return len(content) > 0 && !bytes.ContainsFunc(content, isOther)
+}
+
+// isMostlyControlPadded reports whether more than half the characters of text, given in UTF-8, are padded ones.
+// A padded character is below U+2000, is not NUL, and its high byte is not tab, LF or CR.
+// It is false for a source that does not write an ASCII character with a NUL byte beside it, as UTF-16 does.
+func isMostlyControlPadded(source encoding.Encoding, text []byte) bool {
+	encoded, err := source.NewEncoder().Bytes([]byte("a"))
+	if err != nil || !bytes.Contains(encoded, []byte{0}) {
+		return false
+	}
+	padded := 0
+	for _, c := range string(text) {
+		// Below U+2000 the high byte is NUL or a control byte.
+		high := c >> 8
+		if c > 0 && c < 0x2000 && high != '\t' && high != '\n' && high != '\r' {
+			padded++
+		}
+	}
+	return 2*padded > utf8.RuneCount(text)
 }
 
 // extendsASCII reports whether source reads ASCII bytes as the same ASCII characters.

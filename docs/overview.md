@@ -1913,6 +1913,11 @@ User-facing modules each get one `lym <module>` namespace:
   so an agent whose edit tools refuse the file never writes it again from what it read.
   It refuses a file whose bytes the result does not encode back to, one that holds UTF-8 already,
   and one git or lym keeps.
+  An all-ASCII file reads as UTF-8 already,
+  so it converts from UTF-16 only when most of its characters are not NUL
+  and have a high byte that is NUL or a control byte other than tab, LF and CR,
+  as in English, Russian or Thai text, so mostly Chinese or Devanagari text is refused,
+  and it never converts from EBCDIC.
   It refuses `utf-16` as a name, since that gives no byte order.
   `delta` and `name` are absent:
   both are pipeline-internal,
