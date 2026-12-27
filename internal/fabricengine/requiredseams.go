@@ -46,7 +46,7 @@ type StatusCodec struct {
 	// Takeover returns the record's takeover entry.
 	// found is false when the record holds none, and bytes that do not parse return an error.
 	Takeover func(data []byte) (entry fabriclayout.TakeoverEntry, found bool, err error)
-	// Unfinished reports whether the record names a state other than done.
+	// Unfinished reports whether the record names a state other than done and cancelled.
 	Unfinished func(data []byte) (bool, error)
 	// Rows returns the record's current producer, state and history producers.
 	Rows func(data []byte) (fabriclayout.RunStatusRows, error)

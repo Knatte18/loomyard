@@ -136,8 +136,9 @@ type anchorDeps struct {
 	// UpstreamRunUnfinished reports whether the worktree's run status names an unfinished run.
 	// It reads the status from the tree at the fetched upstream tip of the worktree's weft.
 	UpstreamRunUnfinished func(location *lymcwd.Location) (bool, error)
-	// PrimeRunUnfinished reports whether the prime's batten status of the run called slug names an unfinished run.
-	PrimeRunUnfinished func(slug string) (bool, error)
+	// PrimeRun reports whether the prime's batten status of the run called slug reads cancelled or unfinished.
+	// Both are false when the prime holds no such status.
+	PrimeRun func(slug string) (cancelled, unfinished bool, err error)
 	// DobbyPID returns the pid of the live dobby of the worktree, and live false when it runs none.
 	DobbyPID func(worktree string) (pid int, live bool, err error)
 	// HubReedHeld lists the worktrees of the hub whose reed state holds a session or a strand.
@@ -284,10 +285,22 @@ func refuseForeignOwner(deps anchorDeps, location *lymcwd.Location, owner, targe
 // refuseUnfinishedRun refuses a worktree whose run status names an unfinished run.
 // The status is the worktree's own, read from the weft's fetched upstream tip when another machine owns the worktree.
 // That is because the checked-out copy cannot be refreshed past the marker change.
-// A pair's batten status in the prime counts too.
+// A pair's batten status in the prime counts too, and one that reads cancelled ends the run whatever the pair's own says.
 func refuseUnfinishedRun(deps anchorDeps, location *lymcwd.Location, owner, target string) error {
 	slug := location.WorktreeName
 	again := fmt.Sprintf("`lym fabric anchor %s --set %s`", slug, target)
+
+	var primeCancelled, primeUnfinished bool
+	if slug != deps.Prime {
+		var err error
+		if primeCancelled, primeUnfinished, err = deps.PrimeRun(slug); err != nil {
+			return err
+		}
+	}
+	// A kept pair's own status can still name the state its cancelled run stopped in, so it is not read.
+	if primeCancelled {
+		return nil
+	}
 
 	if owner != "" {
 		unfinished, err := deps.UpstreamRunUnfinished(location)
@@ -295,7 +308,7 @@ func refuseUnfinishedRun(deps anchorDeps, location *lymcwd.Location, owner, targ
 			return err
 		}
 		if unfinished {
-			return fmt.Errorf("the run of %s reads unfinished at the fetched upstream tip of its weft, and %s owns it; run `lym batten cancel %s` on %s, which accepts it, then, once the cancel's push has reached origin, run `lym fabric pull` in the worktree, which fetches before it stops and so moves the fetched tip, then run %s with the marker at that tip",
+			return fmt.Errorf("the run of %s reads unfinished at the fetched upstream tip of its weft, and %s owns it; run `lym batten cancel %s` on %s, which accepts it, then, once the cancel's push has reached origin, run `lym fabric pull` in the prime worktree, which brings the cancelled run's record here, then run %s again",
 				slug, owner, slug, owner, again)
 		}
 	} else {
@@ -307,14 +320,7 @@ func refuseUnfinishedRun(deps anchorDeps, location *lymcwd.Location, owner, targ
 			return fmt.Errorf("%s has an unfinished run; wait for it to finish, or run `lym batten cancel %s`, which an entry stopped only by this change lets through, then run %s again", slug, slug, again)
 		}
 	}
-	if slug == deps.Prime {
-		return nil
-	}
-	unfinished, err := deps.PrimeRunUnfinished(slug)
-	if err != nil {
-		return err
-	}
-	if unfinished {
+	if primeUnfinished {
 		return fmt.Errorf("the batten run of %s reads unfinished in the prime; wait for it to finish, or run `lym batten cancel %s`, then run %s again", slug, slug, again)
 	}
 	return nil

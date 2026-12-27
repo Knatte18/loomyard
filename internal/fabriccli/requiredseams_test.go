@@ -23,7 +23,7 @@ func TestInstallRequiredSeams(t *testing.T) {
 	for _, tt := range []struct {
 		state shedengine.State
 		want  bool
-	}{{shedengine.StateRunning, true}, {shedengine.StateDone, false}} {
+	}{{shedengine.StateRunning, true}, {shedengine.StateDone, false}, {shedengine.StateCancelled, false}} {
 		err := state.UpdateJSON(path, path+".lock", func(shedengine.Status, bool) (shedengine.Status, error) {
 			return shedengine.Status{State: tt.state}, nil
 		})

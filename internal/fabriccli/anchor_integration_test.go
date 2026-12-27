@@ -1,5 +1,6 @@
 // anchor_integration_test.go tests `lym fabric anchor`.
-// It covers the print and the move of a pair and the refusal of a verb from the moved pair's records sibling.
+// It covers the print and the move of a pair a cancel kept,
+// and the refusal of a verb from the moved pair's records sibling.
 // It also covers the integration of a prime's move on a second clone.
 
 package fabriccli_test
@@ -18,6 +19,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -55,6 +59,33 @@ func newAnchorPairHub(t *testing.T) *hubforge.Hub {
 	return h
 }
 
+// writeKeptCancel leaves the records of a cancelled run whose pair slug was kept:
+// the prime's record finished as cancelled, and the pair's own status, committed, still paused.
+func writeKeptCancel(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+
+	pair, err := lymcwd.NamedWorktree(h.Path, slug)
+	if err != nil {
+		t.Fatalf("NamedWorktree(%s): %v", slug, err)
+	}
+	for _, location := range []*lymcwd.Location{h.Location, pair} {
+		paused := shedengine.Status{State: shedengine.StatePaused}
+		if err := state.WriteJSON(shedrun.StatusFile(location, slug), shedrun.StatusLock(location, slug), paused); err != nil {
+			t.Fatalf("write the run status of %s in %s: %v", slug, location.WorktreeName, err)
+		}
+	}
+	rels := []string{shedrun.StatusRel(pair, slug)}
+	if _, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), pair, rels, "record the pair's run", fabricengine.SyncOptions{}); err != nil || !committed {
+		t.Fatalf("commit the pair's run status: committed = %v, error = %v", committed, err)
+	}
+	if _, err := shedrun.WriteCancelIntent(h.Location, slug, shedengine.CancelIntent{}); err != nil {
+		t.Fatalf("WriteCancelIntent(%s): %v", slug, err)
+	}
+	if _, err := shedrun.FinishCancel(h.Location, slug, shedengine.CancelFinish{}); err != nil {
+		t.Fatalf("FinishCancel(%s): %v", slug, err)
+	}
+}
+
 // requireAnchorOK runs the verb from cwd, requires exit 0 and returns the decoded envelope.
 func requireAnchorOK(t *testing.T, cwd string, args ...string) envelope.Envelope {
 	t.Helper()
@@ -70,7 +101,7 @@ func TestCommand_Anchor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("The verb prints the anchor and moves a pair to sub", func(t *testing.T) {
+	t.Run("The verb prints the anchor and moves a pair a cancel kept to sub", func(t *testing.T) {
 		t.Parallel()
 		const slug = hubforge.TemplatePairSlug
 		h := newAnchorPairHub(t)
@@ -86,6 +117,7 @@ func TestCommand_Anchor(t *testing.T) {
 
 		// A child forked before the move keeps its own anchor.
 		hubforge.AddPairWith(t, h, "child", fabricengine.AddOptions{Parent: slug})
+		writeKeptCancel(t, h, slug)
 
 		moved := requireAnchorOK(t, h.PrimeWorktree(), slug, "--set", "sub")
 

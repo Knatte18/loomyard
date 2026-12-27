@@ -35,19 +35,10 @@ func statusCodec() *fabricengine.StatusCodec {
 		LastMachine: shedengine.StatusLastMachine,
 		Recorded:    shedengine.StatusRecorded,
 		Takeover:    takeoverEntryOf,
-		Unfinished:  statusUnfinished,
+		Unfinished:  shedengine.StatusUnfinished,
 		Rows:        statusRows,
 		Rewind:      rewindStatus,
 	}
-}
-
-// statusUnfinished reports whether the status record in data names a state other than done.
-func statusUnfinished(data []byte) (bool, error) {
-	var status shedengine.Status
-	if err := json.Unmarshal(data, &status); err != nil {
-		return false, err
-	}
-	return status.State != shedengine.StateDone, nil
 }
 
 // statusRows returns the current producer, state and history producers of the status record in data.

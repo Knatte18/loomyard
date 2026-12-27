@@ -6,7 +6,7 @@
 // The recipe names a seed may hold are the closed vocabulary RecipeNames returns.
 //
 // "Seed" here names one thing only: the run-identity artefact this package reads and writes via ReadSeed and WriteSeed.
-// It is not the status file; this package does not touch a status file.
+// It is not the status file.
 //
 // The literal "self" is an alias for the worktree's own slug:
 // ResolveRunID turns it into that slug, and a run's directory is named by the slug.

@@ -113,6 +113,8 @@
 //
 // `lym fabric anchor [<slug>] [--set <dir>]` prints the anchor of the named worktree, the acting one when none is named.
 // With `--set` it moves the anchor.
+// An unfinished run refuses the move.
+// A run the prime's record names cancelled counts as ended, whatever the kept pair's own status says.
 //
 // A move ends the dobbies it must, sparing the push, sync and orch roles, and starts them again on every path out.
 // The move first waits while an owner it ends holds a live `view-action` record.

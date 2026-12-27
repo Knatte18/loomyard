@@ -38,7 +38,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 )
@@ -185,7 +184,8 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 			return hasProcessRole(records, runproc.RoleBatten), err
 		},
 		RunUnfinished: func(location *lymcwd.Location) (bool, error) {
-			return runStatusUnfinished(shedrun.StatusFile(location, shedrun.SelfRunID))
+			_, unfinished, err := shedrun.ReadRunEnd(location, shedrun.SelfRunID)
+			return unfinished, err
 		},
 		UpstreamRunUnfinished: func(location *lymcwd.Location) (bool, error) {
 			names, err := fabricengine.RepoWiredNames(location)
@@ -194,12 +194,12 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 			}
 			return fabricengine.UpstreamRunUnfinished(location, names)
 		},
-		PrimeRunUnfinished: func(slug string) (bool, error) {
+		PrimeRun: func(slug string) (bool, bool, error) {
 			primeLocation, err := prime()
 			if err != nil {
-				return false, err
+				return false, false, err
 			}
-			return runStatusUnfinished(shedrun.StatusFile(primeLocation, slug))
+			return shedrun.ReadRunEnd(primeLocation, slug)
 		},
 		DobbyPID: func(worktree string) (int, bool, error) {
 			records, err := runproc.List(runProcDir, dobbyOwner(worktree))
@@ -460,23 +460,6 @@ func lockHeld(path string) (bool, error) {
 // hasProcessRole reports whether any of records plays role.
 func hasProcessRole(records []runproc.Record, role string) bool {
 	return slices.ContainsFunc(records, func(record runproc.Record) bool { return record.Role == role })
-}
-
-// runStatusUnfinished reports whether the run status file at path names a state other than done.
-// An absent file names no state.
-func runStatusUnfinished(path string) (bool, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	var status shedengine.Status
-	if err := json.Unmarshal(data, &status); err != nil {
-		return false, fmt.Errorf("read the run status %s: %w", path, err)
-	}
-	return status.State != shedengine.StateDone, nil
 }
 
 // liveUnsparedChild returns the pid of a live child of one of parents, and reports whether there is one.

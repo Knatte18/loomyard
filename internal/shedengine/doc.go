@@ -116,7 +116,7 @@
 //
 // # The status codec
 //
-// StatusLastMachine and StatusRecorded read a status record from its bytes.
+// StatusLastMachine, StatusRecorded and StatusUnfinished read a status record from its bytes.
 // They supply the status codec.
 // The codec's takeover decoder takes its entry from the Takeover field of what ParseStatusTolerant returns.
 //

@@ -37,12 +37,14 @@ type anchorFake struct {
 	battenLive   bool
 	runOpen      bool
 	upstreamOpen bool
-	primeRunOpen bool
-	dobbyPIDs    map[string]int
-	hubReed      []string
-	hubBatten    []string
-	gates        []string
-	hibernating  bool
+	// primeCancelled and primeUnfinished are what the prime's batten status of the pair reads.
+	primeCancelled  bool
+	primeUnfinished bool
+	dobbyPIDs       map[string]int
+	hubReed         []string
+	hubBatten       []string
+	gates           []string
+	hibernating     bool
 
 	// passPolls is how many readings report a pass in flight before one reports none.
 	passPolls int
@@ -143,7 +145,7 @@ func (f *anchorFake) deps() anchorDeps {
 		BattenLive:            func(*lymcwd.Location) (bool, error) { return f.battenLive, nil },
 		RunUnfinished:         func(*lymcwd.Location) (bool, error) { return f.runOpen, nil },
 		UpstreamRunUnfinished: func(*lymcwd.Location) (bool, error) { return f.upstreamOpen, nil },
-		PrimeRunUnfinished:    func(string) (bool, error) { return f.primeRunOpen, nil },
+		PrimeRun:              func(string) (bool, bool, error) { return f.primeCancelled, f.primeUnfinished, nil },
 		DobbyPID: func(worktree string) (int, bool, error) {
 			pid, live := f.dobbyPIDs[worktree]
 			return pid, live, nil
@@ -227,7 +229,7 @@ func TestChangeAnchor(t *testing.T) {
 			{"TheDriverLockIsHeld", "pair1", func(f *anchorFake) { f.driverLocked = true }, "driver lock"},
 			{"ABattenRunIsLive", "pair1", func(f *anchorFake) { f.battenLive = true }, "batten run of pair1 is live"},
 			{"TheRunStatusIsUnfinished", "pair1", func(f *anchorFake) { f.runOpen = true }, "has an unfinished run"},
-			{"ThePrimesBattenStatusOfThePairIsUnfinished", "pair1", func(f *anchorFake) { f.primeRunOpen = true }, "unfinished in the prime"},
+			{"ThePrimesBattenStatusOfThePairIsUnfinished", "pair1", func(f *anchorFake) { f.primeUnfinished = true }, "unfinished in the prime"},
 			{
 				"ARunOfAForeignWorktreeReadsUnfinishedAtTheUpstreamTip", "pair1",
 				func(f *anchorFake) {
@@ -270,6 +272,9 @@ func TestChangeAnchor(t *testing.T) {
 			mutate func(f *anchorFake)
 		}{
 			{"TheUpstreamTipRecordsTheAnchorAndAFinishedRun", func(f *anchorFake) { f.upstream, f.runOpen = "sub", true }},
+			{"TheRunWasCancelledAndItsPairKept", func(f *anchorFake) {
+				f.upstream, f.upstreamOpen, f.primeCancelled = "sub", true, true
+			}},
 			{"AMoveRecordStands", func(f *anchorFake) { f.upstream, f.recordFound = "backend", true }},
 		}
 		for _, tt := range tests {

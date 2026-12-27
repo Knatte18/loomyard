@@ -42,6 +42,11 @@ func (s State) valid() bool {
 	}
 }
 
+// Ended reports whether s is a state a run ends in, done or cancelled.
+func (s State) Ended() bool {
+	return s == StateDone || s == StateCancelled
+}
+
 // Activity is the human-facing summary written on every persist.
 type Activity struct {
 	Now  string `json:"now"`
@@ -297,4 +302,14 @@ func StatusRecorded(data []byte) (bool, error) {
 		return false, fmt.Errorf("parse the status record: %w", err)
 	}
 	return true, nil
+}
+
+// StatusUnfinished reports whether the status record in data names a state no run ends in.
+// Unknown keys are ignored and no State value is checked.
+func StatusUnfinished(data []byte) (bool, error) {
+	st, err := ParseStatusTolerant(data)
+	if err != nil {
+		return false, fmt.Errorf("parse the status record: %w", err)
+	}
+	return !st.State.Ended(), nil
 }
