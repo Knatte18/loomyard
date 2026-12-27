@@ -1,6 +1,7 @@
 // fileretro_integration_test.go tests `lym retro` on a hub.
 // It covers the prime-only and missing-scripts refusals, the parsed window, and the filing and release of the task.
-// It also covers the duplicate-slug refusal, and the last retro read from both the board and the report directories.
+// It also covers the refusals of a reserved and a duplicate slug.
+// It covers the last retro read from both the board and the report directories.
 
 package retrocli_test
 
@@ -173,6 +174,11 @@ func TestRetro_FilesAndReleasesTheTaskOfALandedRun(t *testing.T) {
 
 	// A window of two days in the year 2000 holds no landing, and its refusal names both parsed ends.
 	requireRefused(prime, []string{"no run landed after 2000-01-01T00:00:00Z and up to 2000-01-02T00:00:00Z"}, "--since", "2000-01-01", "--until", "2000-01-02")
+
+	// A configured junction name may name no pair, so the board refuses a new task of that slug.
+	hubforge.SeedFabricConfig(t, h, "pathspec: "+retroSlug+"\n")
+	requireRefused(prime, []string{retroSlug, "reserved for lym hub geometry"}, slug)
+	hubforge.SeedFabricConfig(t, h, "pathspec: \"\"\n")
 
 	out, code := run(prime, slug)
 	filed := envelope.RequireOK(t, out)

@@ -20,10 +20,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/runprofile"
-	"github.com/Knatte18/loomyard/internal/sandboxhub"
+	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // entrySettingsChecks is what the check of an entry's run_settings, profile and account reads beyond the board.
@@ -257,7 +256,7 @@ func judgeRunSettingsCaller(facts callerFacts) (callerRead, error) {
 	if err != nil || name.Slug == "" {
 		return callerReadNothing, nil
 	}
-	if _, isTriage := triageStrandSlug(facts.strandName); isTriage {
+	if _, isTriage := triageagent.StrandSlug(facts.strandName); isTriage {
 		return callerReadNothing, nil
 	}
 	refusal := fmt.Errorf("a run_settings, profile or account change is refused from the session %s, which is no orch of the entry's beam; way forward: the operator, the hub orch or the orch of the entry's beam makes the change", facts.strandName)
@@ -361,15 +360,4 @@ func sameRunSettings(stored, requested map[string]any) (bool, error) {
 // strandNameFromEnv returns the calling session's strand name.
 func strandNameFromEnv() string {
 	return os.Getenv(agentname.StrandNameEnv)
-}
-
-// sessionOf returns the calling session's strand name,
-// and the check of whether that session is a run of another hub that owns the hub of location as a sandbox.
-// The check is nil for a nil location.
-func sessionOf(location *lymcwd.Location) (string, func() (bool, error)) {
-	strandName := strandNameFromEnv()
-	if location == nil {
-		return strandName, nil
-	}
-	return strandName, func() (bool, error) { return sandboxhub.RunMayWrite(strandName, location.HubPath) }
 }

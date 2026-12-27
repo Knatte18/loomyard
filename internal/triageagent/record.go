@@ -1,5 +1,6 @@
 // record.go holds the triage record, which names the triage agent's strand and the line it works.
 // It reads, writes, updates and removes the record, and gives the board's reading of it.
+// It also recognises a session of the agent's role by its strand name.
 
 package triageagent
 
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -127,6 +129,16 @@ func Remove(path string) error {
 		return fmt.Errorf("remove the triage record: %w", err)
 	}
 	return nil
+}
+
+// StrandSlug reports whether strandName is a session of the triage agent's role.
+// It returns the worktree slug that strandName carries, empty for the prime's.
+func StrandSlug(strandName string) (string, bool) {
+	name, err := agentname.Parse(strandName)
+	if err != nil || !agentname.MatchesRole(name.Role, Role) {
+		return "", false
+	}
+	return name.Slug, true
 }
 
 // BoardListing returns a reader of the strand, listing, release and ended state of the record at path,

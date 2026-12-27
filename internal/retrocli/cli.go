@@ -4,7 +4,9 @@
 // The verb files a task on the board that audits the runs landed since the last retro, or the runs named.
 // It then releases the task, so the hub's dobby starts it as a darn run.
 // It runs from the hub's prime worktree only, in a repository that holds the retro's scripts.
-// As on `lym board`, a run's agent, the intake agent and the triage agent can file no new task through it.
+// The board judges the new task's slug and the calling session as it does on `lym board`.
+// So a run's agent files no task through it, except a run of another hub that owns this hub as a sandbox.
+// The intake agent and the triage agent file none through it either.
 package retrocli
 
 import (
@@ -20,19 +22,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/intakeagent"
+	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reportcli"
 	"github.com/Knatte18/loomyard/internal/reportengine"
 	"github.com/Knatte18/loomyard/internal/retroengine"
-	"github.com/Knatte18/loomyard/internal/triageagent"
 )
 
 // dateLayout is the form --since and --until take.
@@ -242,32 +241,11 @@ func landedRuns(location *lymcwd.Location, since time.Time) ([]retroengine.Run, 
 	return runs, nil
 }
 
-// openBoard returns the hub's board under the caller's strand name,
-// so a new task is judged as it is on `lym board`.
-// For an intake or a triage agent's strand the board also carries that agent's listing,
-// so its writes are bounded as they are on `lym board`.
+// openBoard returns the board of location's hub, which judges a write as one of the calling session.
 func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
-	cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(location), "board")
+	cfg, err := hubboard.SessionConfig(location)
 	if err != nil {
 		return nil, err
-	}
-	cfg.Path = fabriclayout.BoardDir(location.HubPath)
-	cfg = boardengine.ApplySkipEnv(cfg)
-	cfg.StrandName = os.Getenv(agentname.StrandNameEnv)
-	cfg.HubShortname, _ = fabricengine.ReadShortname(fabriclayout.BoltDir(location.HubPath))
-	if intakeagent.IsStrand(cfg.StrandName) {
-		recordPath, err := hubgeom.IntakeRecordPath(location)
-		if err != nil {
-			return nil, err
-		}
-		cfg.IntakeListing = intakeagent.BoardListing(recordPath)
-	}
-	if name, err := agentname.Parse(cfg.StrandName); err == nil && agentname.MatchesRole(name.Role, agentname.RoleTriage) {
-		recordPath, err := hubgeom.TriageRecordPath(location, name.Slug)
-		if err != nil {
-			return nil, err
-		}
-		cfg.TriageListing = triageagent.BoardListing(recordPath)
 	}
 	return boardengine.New(cfg), nil
 }

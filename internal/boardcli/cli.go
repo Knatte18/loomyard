@@ -23,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubboard"
 	"github.com/Knatte18/loomyard/internal/hubissues"
-	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -148,7 +147,8 @@ requiring a git repo.
 
 		// The detached sync child passes --board-path, so it skips config and path resolution.
 		if *boardPathFlag != "" {
-			cfg = boardengine.Config{Path: *boardPathFlag}
+			cfg = boardengine.ApplySkipEnv(boardengine.Config{Path: *boardPathFlag})
+			hubboard.SetSessionSeams(&cfg, nil)
 		} else {
 			cwd, err := lymcwd.CwdFrom(ctx)
 			if err != nil {
@@ -165,7 +165,7 @@ requiring a git repo.
 			}
 			location = layout
 
-			cfg, err = hubboard.Config(layout)
+			cfg, err = hubboard.SessionConfig(layout)
 			if err != nil {
 				output.Err(cmd.OutOrStdout(), err.Error())
 				clihelp.Abort(ctx, 1)
@@ -173,19 +173,6 @@ requiring a git repo.
 			}
 		}
 
-		cfg = boardengine.ApplySkipEnv(cfg)
-		cfg.StrandName, cfg.SandboxOwnerRun = sessionOf(location)
-		if intakeagent.IsStrand(cfg.StrandName) {
-			cfg.IntakeListing = func() (boardengine.IntakeListing, bool, error) {
-				places, err := intakePlaces()
-				if err != nil {
-					return boardengine.IntakeListing{}, false, err
-				}
-				return intakeagent.BoardListing(places.recordPath)()
-			}
-		}
-		cfg.TriageListing = triageListing(cfg.StrandName, location)
-		cfg.RunPaths = hubboard.RunPathsReader(location)
 		config = cfg
 		b = boardengine.New(cfg)
 		return nil

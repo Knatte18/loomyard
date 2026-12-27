@@ -14,7 +14,7 @@ import (
 )
 
 // Config loads the hub's board config for layout, sets the layout and foreign-hub seams and applies the skip environment.
-// It sets no strand name: a caller that writes for a session sets it, and an empty one is the operator.
+// It names no session, so a write under it is the operator's.
 func Config(layout *lymcwd.Location) (boardengine.Config, error) {
 	cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(layout), "board")
 	if err != nil {
