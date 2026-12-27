@@ -44,8 +44,7 @@ type DownResult struct {
 	// Empty in an ordinary teardown.
 	AbandonedSession string
 	// EndedServer is true when Down ran the server teardown:
-	// no session was left, no server answered the session listing,
-	// or the listing failed while no process held the server's socket.
+	// the server was proven to host no session, or no server was running.
 	EndedServer bool
 }
 
@@ -95,8 +94,8 @@ type StatusResult struct {
 // Boot-loop tuning for bringing up the tmux server and session.
 // maxBootAttempts caps the attempt count against fast-failure spirals.
 // A fork can fail near-instantly under resource pressure, which otherwise spawns boots in a tight loop.
-// staleSocketGrace is the grace window before a socket with no session counts as stale.
-// A sibling worktree may be booting a fresh session in that window.
+// staleSocketGrace is how long a server that answers nothing, or lists no session, gets to settle before it is judged.
+// A sibling worktree may be booting in that time, or the server may be exiting by itself.
 const (
 	bootAttemptTimeout = 20 * time.Second
 	bootPoll           = 100 * time.Millisecond
@@ -278,15 +277,8 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	}
 	defer serverLock.Release()
 
-	// A recorded-session collision must be refused before anything is created:
-	// a refusal must not leave a bare session on the shared per-hub server as its residue.
-	// This check needs a tmux round trip, so it cannot join the pre-tmux checks above.
-	if err := e.refuseRecordedForeignSessionBeforeBootLocked(); err != nil {
-		return false, nil, err
-	}
-
 	session := e.SessionName()
-	up, usable, err := e.sessionSubstrateLocked()
+	up, usable, err := e.reachedSubstrateLocked()
 	if err != nil {
 		return false, nil, err
 	}
@@ -301,6 +293,9 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 		// Tmux reaps any pane absent from a select-layout string.
 		// Its replacement counts as booted, so that every stale binding is cleared, as on a server rebirth.
 		_ = e.tmux.run("kill-session", "-t", exactSessionTarget(session))
+		if _, err := e.readyServerForBootLocked(); err != nil {
+			return false, nil, err
+		}
 	}
 
 	// This worktree's recorded session is gone with the server:
@@ -308,20 +303,6 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// Nothing is created yet.
 	if !up && e.reviveDueLocked() {
 		return false, nil, errReviveFirst
-	}
-
-	// A stale socket-holder wedges a fresh boot.
-	// On Windows, psmux's internal "__warm__" helper can outlive a kill-server and sit on the -L socket
-	// without ever hosting a session, so a new-session spawned against it never materializes.
-	// A socket whose holder reports zero sessions across the grace window is stale.
-	// Such a holder is a stale helper, a dying server, or an unreachable zombie.
-	// It is never a healthy shared server: sibling worktrees' sessions would list.
-	// Force-reaping it before spawning is therefore safe.
-	if e.sessionlessSocketHolderPersists() {
-		if err := e.reapSocketProcesses(); err != nil {
-			logger.Warn("reed: failed to reap stale tmux socket-holder", "socket", e.Socket(), "err", err)
-			return false, nil, fmt.Errorf("stale tmux socket-holder: %w", err)
-		}
 	}
 
 	// The server's tmux-server-<pid>.log belongs in the hub's deterministic forensic location.
@@ -364,6 +345,7 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// it is an engine-injected-variable diagnostic.
 	// LYM_TRACE_ID is neither engine-injected nor meant to be recorded there.
 	clean = StripSpawnIdentity(clean)
+	var spawned reapTarget
 	spawnSession := func() error {
 		if e.toldTmux {
 			// A told tmux addresses its server itself, so it is handed the spawn's subcommands without the server flags.
@@ -384,6 +366,7 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 			logger.Warn("reed: failed to start tmux server", "socket", e.Socket(), "session", session, "err", err)
 			return fmt.Errorf("start tmux: %w", err)
 		}
+		spawned = stampReapTarget(cmd.Process.Pid)
 		proc.Reap(cmd)
 		logger.Info("reed: spawned tmux server", "socket", e.Socket(), "session", session, "pid", cmd.Process.Pid)
 		return nil
@@ -392,11 +375,10 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 	// Boot retries against an overall deadline, because "the session is not answering yet" hides two slow paths.
 	// (a) A slow boot on a loaded machine can outlast a whole attempt window,
 	// so one window passing does not mean the boot failed.
-	// (b) A zombie boot: tmux has a race under concurrent server startups.
-	// The spawned server process runs but never becomes reachable on its socket;
-	// list-sessions stays empty and has-session exits 1, forever, so no amount of waiting fixes it.
-	// kill-server cannot reach such a zombie, so it must be force-reaped by pid before a retry.
-	// A server whose socket lists sessions is healthy and shared, so it must never be reaped.
+	// (b) An unreachable boot: tmux has a race under concurrent server startups.
+	// The spawned server process runs but never becomes reachable on its socket,
+	// so no amount of waiting fixes it.
+	// It may host the session it was started for, so it is asked for a new socket and never killed unread.
 	identityBefore := ""
 	if runtime.GOOS != "windows" {
 		identityBefore = e.serverIdentityLocked()
@@ -430,14 +412,19 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 			break
 		}
 
-		if out, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...); err == nil && strings.TrimSpace(out) != "" {
+		state, err := e.readyServerForBootLocked()
+		if err != nil {
+			return false, nil, fmt.Errorf("tmux session %q did not start: %w", session, err)
+		}
+		if state == serverOccupied {
+			if up, err := e.tmux.hasSession(session); err == nil && up {
+				break
+			}
 			logger.Warn("reed: tmux server up but session did not materialize", "socket", e.Socket(), "session", session, "attempt", attempt)
 			return false, nil, fmt.Errorf("tmux server is up but session %q did not materialize within %s", session, bootAttemptTimeout)
 		}
-		logger.Warn("reed: zombie boot, reaping socket before retry", "socket", e.Socket(), "session", session, "attempt", attempt)
-		if err := e.reapSocketProcesses(); err != nil {
-			return false, nil, fmt.Errorf("reap zombie tmux boot: %w", err)
-		}
+		logger.Warn("reed: the boot left no tmux server, retrying", "socket", e.Socket(), "session", session, "attempt", attempt)
+		reapBy([]reapTarget{spawned}, time.Now())
 		if attempt >= maxBootAttempts {
 			logger.Warn("reed: boot gave up after fast-failure spiral guard", "socket", e.Socket(), "session", session, "attempts", attempt, "elapsed", time.Since(bootStart))
 			return false, nil, fmt.Errorf("tmux session did not start after %d attempts (fast-failure spiral guard; see maxBootAttempts)", attempt)
@@ -639,6 +626,7 @@ func (e *Engine) EnsureSession() (booted bool, err error) {
 
 // Down tears this worktree's session down and waits for the server and pane-child processes to release their resources.
 // It also ends the server, which every worktree of the hub shares, but only once no session is left on it.
+// It fails and keeps the state file when nothing answers the session kill and a server may still host the session.
 //
 // Down is never refused over a foreign session, and an unreadable state file never fails it.
 // That makes it the only way out of such a refusal for an operator who can run lym but not raw tmux.
@@ -657,7 +645,7 @@ func (e *Engine) Down() (DownResult, error) {
 		// The server's OS pid must be read while the session can still be queried.
 		// It is the only reliable death signal, because tmux's CLI cannot report "no server":
 		// list-sessions exits 0 with empty output, and kill-server exits 0 whether or not a server holds the socket.
-		serverPID := e.serverPIDLocked()
+		server := e.serverProcessLocked()
 
 		// Capture this session's pane process subtrees before kill-session, while the panes still exist to be listed.
 		// The whole subtree matters:
@@ -665,13 +653,13 @@ func (e *Engine) Down() (DownResult, error) {
 		// Reaping them keeps Down's "no stray state" guarantee at the pane level.
 		// A dead pane's recorded #{pane_pid} must never be a root, since it names a process that already exited.
 		// Expanding a recycled pid would make the reap wait on, and then SIGKILL, an unrelated process tree.
-		panePIDs := e.paneProcessTreePIDsLocked()
+		paneProcesses := e.paneProcessTreeLocked()
 
 		serverLock, err := e.acquireServerLock()
 		if err != nil {
 			return err
 		}
-		ended, serverErr := e.endSessionAndEmptyServerLocked(serverPID)
+		ended, serverErr := e.endSessionAndEmptyServerLocked(server)
 		serverLock.Release()
 		result.EndedServer = ended
 
@@ -679,7 +667,7 @@ func (e *Engine) Down() (DownResult, error) {
 		// a skipped reap leaks pane children that keep the worktree directory busy.
 		// The server does not keep it busy, since its own cwd is not this worktree.
 		// kill-session and kill-server terminate pane children asynchronously, so they can outlive the teardown.
-		reapPaneChildren(panePIDs, e.reapTimeout)
+		reapPaneChildren(paneProcesses, e.reapTimeout)
 
 		if serverErr != nil {
 			return serverErr
@@ -717,48 +705,22 @@ func (e *Engine) Down() (DownResult, error) {
 	return result, err
 }
 
-// sessionlessSocketHolderPersists reports whether a socket holder with no session outlives the stale-socket grace window.
-// The window protects a sibling worktree's just-spawned server.
-// A holder whose global user option @lym_test_server answers "on" is never stale.
-// That option is for test servers kept alive with no session, and reed's own boots must never set it.
-// Bound: an operator config that sets the option disables the stale reap for its own servers.
-func (e *Engine) sessionlessSocketHolderPersists() bool {
-	if out, err := e.tmux.output("show-options", "-gqv", "@lym_test_server"); err == nil && strings.TrimSpace(out) == "on" {
-		return false
-	}
-	deadline := time.Now().Add(staleSocketGrace)
-	for {
-		// A socket that lists sessions hosts a healthy shared server — never
-		// in scope for reaping, no matter what else is pending.
-		if out, err := e.tmux.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...); err == nil && strings.TrimSpace(out) != "" {
-			return false
-		}
-		if len(e.serverProcessesOnSocket()) == 0 {
-			return false
-		}
-		if time.Now().After(deadline) {
-			return true
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-}
-
-// serverPIDLocked returns the pid of the tmux server holding this engine's socket, or 0 when no server answers.
+// serverProcessLocked returns the tmux server holding this engine's socket, or the zero value when no server answers.
 // It must run before kill-session when the caller intends to wait on the server.
 //
-// The result is the server's pid, not this session's:
+// The result is the server's process, not this session's:
 // on a socket shared with a sibling worktree, it is returned even when this session is absent.
-// Wait on it only once the session list comes back empty.
-func (e *Engine) serverPIDLocked() int {
+// Wait on it only once the server is proven to host no session.
+func (e *Engine) serverProcessLocked() reapTarget {
 	out, err := e.tmux.output("display-message", "-p", "-t", exactSessionWindowTarget(e.SessionName()), "#{pid}")
 	if err != nil {
-		return 0
+		return reapTarget{}
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(out))
 	if err != nil {
-		return 0
+		return reapTarget{}
 	}
-	return pid
+	return stampReapTarget(pid)
 }
 
 // sessionReapRootsLocked returns the reap roots of this session:
@@ -774,145 +736,10 @@ func (e *Engine) sessionReapRootsLocked() []int {
 	return sessionReapRoots(live)
 }
 
-// paneProcessTreePIDsLocked returns this session's safe reap roots and their descendants.
+// paneProcessTreeLocked returns this session's safe reap roots and their descendants.
 // It must run before kill-session while panes exist.
-func (e *Engine) paneProcessTreePIDsLocked() []int {
-	return e.descendantClosurePIDs(e.sessionReapRootsLocked())
-}
-
-// forceKillExitGrace bounds how long to wait for force-kill to land
-// (TerminateProcess is asynchronous on Windows; generous for CPU saturation).
-const forceKillExitGrace = 5 * time.Second
-
-// reapExitTimeout is the production bound on pane-child and server reaps before force-killing.
-// Generous for CPU saturation.
-const reapExitTimeout = 15 * time.Second
-
-// processExitPoll is how often a pid's liveness is re-probed while waiting for it to exit.
-// It polls rather than blocking on the kernel, because every pid reed waits on belongs to another process's child tree.
-const processExitPoll = 50 * time.Millisecond
-
-// ensureServerGoneLocked guarantees no tmux process remains on this engine's socket after kill-server,
-// force-reaping any that outlives the asynchronous teardown.
-// Once no process remains, it removes that server's socket file.
-func (e *Engine) ensureServerGoneLocked(serverPID int) error {
-	_ = waitProcessExit(serverPID, e.reapTimeout)
-	if len(e.serverProcessesOnSocket()) == 0 {
-		e.removeSocketFile()
-		return nil
-	}
-	if err := e.reapSocketProcesses(); err != nil {
-		return err
-	}
-	e.removeSocketFile()
-	return nil
-}
-
-// removeSocketFile removes the socket file the just-killed server left behind.
-// A failure is logged and never fails the teardown.
-func (e *Engine) removeSocketFile() {
-	if err := removeStaleSocket(socketDirFromEnv(), e.Socket()); err != nil {
-		logger.Debug("reed: could not remove the torn-down server's socket file", "socket", e.Socket(), "err", err)
-	}
-}
-
-// reapPaneChildren waits up to timeout for pane child processes to exit, force-killing stragglers.
-// Pane-destroying ops must reap children to avoid worktree dir locks.
-// pids is the descendant closure snapshotted before the kill.
-// Every other process still in a session one of them led is reaped too, such as a command forked after the snapshot.
-func reapPaneChildren(pids []int, timeout time.Duration) {
-	deadline := time.Now().Add(timeout)
-	reapPIDsBy(pids, deadline)
-
-	snapshotted := make(map[int]bool, len(pids))
-	for _, pid := range pids {
-		snapshotted[pid] = true
-	}
-	var late []int
-	for _, pid := range sessionMemberPIDs(pids) {
-		if !snapshotted[pid] {
-			late = append(late, pid)
-		}
-	}
-	reapPIDsBy(late, deadline)
-}
-
-// reapPIDsBy waits until deadline for each of pids to exit, force-killing and confirming each one still up when it passes.
-func reapPIDsBy(pids []int, deadline time.Time) {
-	for _, pid := range pids {
-		if pid <= 0 {
-			continue
-		}
-		if err := waitProcessExit(pid, time.Until(deadline)); err == nil {
-			continue
-		}
-		// The graceful window elapsed with the process still up:
-		// a pane child that ignores or is out of reach of tmux's own SIGHUP cascade (a trapped SIGHUP, a detached session).
-		if err := proc.KillPID(pid); err != nil {
-			logger.Warn("reed: failed to force-kill straggling pane child", "pid", pid, "err", err)
-			continue
-		}
-		if err := waitProcessExit(pid, forceKillExitGrace); err != nil {
-			logger.Warn("reed: pane child survived force-kill", "pid", pid, "err", err)
-		}
-	}
-}
-
-// waitServerProcessesGone waits up to timeout until no tmux process names this socket,
-// the main server and any "__warm__" helper included.
-func (e *Engine) waitServerProcessesGone(timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for {
-		pids := e.serverProcessesOnSocket()
-		if len(pids) == 0 {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("tmux processes %v still on socket %s after %s", pids, e.Socket(), timeout)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// reapSocketProcesses force-terminates every tmux process on this engine's socket and confirms they're gone.
-// Zombie servers and helpers that ignore socket-routed kill-server need this.
-func (e *Engine) reapSocketProcesses() error {
-	_ = e.tmux.run("kill-server")
-	for _, pid := range e.serverProcessesOnSocket() {
-		// Best-effort per pid: a socket holder that exited between the scan and this kill is what the reap wants.
-		// waitServerProcessesGone decides the outcome.
-		if err := proc.KillPID(pid); err != nil {
-			logger.Debug("reed: best-effort kill of socket holder failed", "socket", e.Socket(), "pid", pid, "err", err)
-		}
-	}
-	return e.waitServerProcessesGone(e.reapTimeout)
-}
-
-// waitProcessExit blocks until the process named by pid is no longer running, or errors after timeout.
-// A pid of zero or less returns nil at once, and pid need not be a child of this process.
-//
-// A pid recycled after the caller's snapshot reads as running and burns the full timeout,
-// and a force-kill then hits an unrelated process.
-// Snapshot only live processes: a dead pane's #{pane_pid} is still reported after its process exits.
-//
-// A not-yet-reaped zombie reads as running for a short while.
-// A nil result is no proof that the process's resources are released; it shows only that the pid no longer answers.
-func waitProcessExit(pid int, timeout time.Duration) error {
-	if pid <= 0 {
-		return nil
-	}
-	// Do not replace this wait with os.Process.Wait: on a non-child it returns ECHILD at once,
-	// so the process would be reported as already exited.
-	deadline := time.Now().Add(timeout)
-	for {
-		if !proc.IsAlive(pid) {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("process %d still up %s after teardown", pid, timeout)
-		}
-		time.Sleep(processExitPoll)
-	}
+func (e *Engine) paneProcessTreeLocked() []reapTarget {
+	return e.reapTargetsBelow(e.sessionReapRootsLocked())
 }
 
 // noSessionMessage builds operator-facing text for an absent session,

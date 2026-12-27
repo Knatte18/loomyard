@@ -269,6 +269,7 @@ func engineOnSocket(base *Engine, key string) *Engine {
 // so a test that boots and tears down a real server does not wait out the production durations.
 // The reap bound stays generous enough for a pane child to exit after the hangup.
 func shortenWaits(e *Engine) {
+	e.serverGrace = 500 * time.Millisecond
 	e.reapTimeout = 3 * time.Second
 	e.bootPollInterval = 10 * time.Millisecond
 	e.socketGonePoll = 10 * time.Millisecond

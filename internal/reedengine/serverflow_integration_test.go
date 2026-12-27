@@ -333,6 +333,7 @@ const forceKillReapTimeout = 1500 * time.Millisecond
 // and blocks until it is gone.
 // The same holds for a late child that this survivor forks on the hangup and that ignores SIGHUP.
 // A pane shell forks such a child when down lands just after a strand's command was typed.
+// A process that took over the pid of a snapshotted one is left alone.
 func downForceKillsHangupImmuneChildren(t *testing.T) {
 	t.Parallel()
 	e := newColdScratchEngine(t)
@@ -373,12 +374,13 @@ func downForceKillsHangupImmuneChildren(t *testing.T) {
 		return err == nil && immunePID > 0
 	})
 
-	pids := e.paneProcessTreePIDsLocked()
-	if len(pids) == 0 {
+	reapPaneChildren([]reapTarget{{pid: immunePID, started: "1"}}, 0)
+	snapshot := e.paneProcessTreeLocked()
+	if len(snapshot) == 0 {
 		t.Fatalf("the session reported no pane process subtree")
 	}
 	if !proc.IsAlive(immunePID) {
-		t.Fatalf("hangup-immune shell pid %d not running before Down", immunePID)
+		t.Fatalf("hangup-immune shell pid %d not running before Down; want it spared by a reap of an earlier process of that pid", immunePID)
 	}
 	if _, err := os.Stat(lateFile); err == nil {
 		t.Fatalf("late child already forked before Down; want it forked on the hangup, after Down's snapshot")
@@ -390,9 +392,9 @@ func downForceKillsHangupImmuneChildren(t *testing.T) {
 	if proc.IsAlive(immunePID) {
 		t.Errorf("hangup-immune shell pid %d still running after Down returned; want it force-killed", immunePID)
 	}
-	for _, pid := range pids {
-		if proc.IsAlive(pid) {
-			t.Errorf("pane subtree pid %d still running after Down returned; want it force-killed", pid)
+	for _, process := range snapshot {
+		if proc.IsAlive(process.pid) {
+			t.Errorf("pane subtree pid %d still running after Down returned; want it force-killed", process.pid)
 		}
 	}
 	raw, err := os.ReadFile(lateFile)

@@ -5,6 +5,7 @@
 package reedengine
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -70,34 +71,49 @@ func tmuxProcessName(binary string) string {
 	return name
 }
 
-// serverProcessesOnSocket returns OS pids on this engine's socket.
-// Returns nil on query failure.
-func (e *Engine) serverProcessesOnSocket() []int {
-	pids, _ := e.socketProcesses()
-	return pids
+// warmHelperName is the session name psmux starts its standby server under.
+// A new session may claim that server, which keeps the name on its command line while it hosts the session.
+const warmHelperName = "__warm__"
+
+// askForNewSocket returns errors.ErrUnsupported: the multiplexer keeps no socket file on Windows.
+func askForNewSocket(socketServer) error {
+	return errors.ErrUnsupported
 }
 
-// socketProcesses returns OS pids on this engine's socket,
-// and an error when the query fails, so a caller can tell a failed query from a free socket.
-func (e *Engine) socketProcesses() ([]int, error) {
+// socketServers returns the processes on this engine's socket, each with the path this engine resolves the key to.
+// It returns an error when the query fails, so a caller can tell a failed query from no server.
+// A process is marked as hosting no session only when it is proven to be the unclaimed standby server.
+// Its command line holds warmHelperName, and it owns the listening TCP port that the standby port file of the key names.
+// No other port file of the key names that port.
+// A claim writes a port file for its session with the same port, and can leave the standby file behind.
+// A proof that cannot be read leaves the process unmarked.
+func (e *Engine) socketServers() ([]socketServer, error) {
 	// The Name filter must match the configured binary: any other name finds no server,
 	// so the probe reports the socket as clear and the server leaks.
 	script := fmt.Sprintf(
-		`(Get-CimInstance Win32_Process -Filter "Name='%s'" | Where-Object { $_.CommandLine -match [regex]::Escape('-L %s') }).ProcessId`,
+		`$standby=@()
+$dir=Join-Path $env:USERPROFILE '.psmux'
+$file=Join-Path $dir '%[2]s__%[3]s.port'
+if(Test-Path -LiteralPath $file){try{$port=(Get-Content -LiteralPath $file -Raw -ErrorAction Stop) -as [int]
+$claimed=@(Get-ChildItem -LiteralPath $dir -Filter '%[2]s__*.port' -ErrorAction Stop | Where-Object { $_.Name -ne '%[2]s__%[3]s.port' } | ForEach-Object { (Get-Content -LiteralPath $_.FullName -Raw -ErrorAction Stop) -as [int] })
+if($port -and $claimed -notcontains $port){$standby=@(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).OwningProcess}}catch{$standby=@()}}
+Get-CimInstance Win32_Process -Filter "Name='%[1]s'" | Where-Object { $_.CommandLine -match [regex]::Escape('-L %[2]s') } | ForEach-Object { "$($_.ProcessId) $([int]($_.CommandLine.Contains('%[3]s') -and $standby -contains $_.ProcessId))" }`,
 		tmuxProcessName(e.cfg.Tmux),
 		e.Socket(),
+		warmHelperName,
 	)
 	logger.Debug("reedengine: spawning process-tree probe", "shell", e.cfg.Shell, "socket", e.Socket())
 	out, err := exec.Command(e.cfg.Shell, "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
 		return nil, fmt.Errorf("query the process table for socket %s: %w", e.Socket(), err)
 	}
-	var pids []int
+	var servers []socketServer
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		pid, err := strconv.Atoi(strings.TrimSpace(line))
+		id, standby, _ := strings.Cut(strings.TrimSpace(line), " ")
+		pid, err := strconv.Atoi(id)
 		if err == nil && pid > 0 {
-			pids = append(pids, pid)
+			servers = append(servers, socketServer{PID: pid, SocketPath: resolvedSocketPath(e.Socket()), HostsNone: standby == "1"})
 		}
 	}
-	return pids, nil
+	return servers, nil
 }

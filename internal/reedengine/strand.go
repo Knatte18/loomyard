@@ -287,8 +287,8 @@ func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName
 	if err != nil {
 		return nil, err
 	}
-	reapPIDs, _, _ := e.killStrandPanes(st, paneIDs, false)
-	reapPaneChildren(reapPIDs, e.reapTimeout)
+	reapTargets, _, _ := e.killStrandPanes(st, paneIDs, false)
+	reapPaneChildren(reapTargets, e.reapTimeout)
 	logger.Info("reed: reclaimed a dead strand's name", "socket", e.Socket(), "session", e.SessionName(), "name", name, "guid", holder.GUID)
 	return removed.guids(), nil
 }
@@ -784,7 +784,7 @@ func sessionReapRoots(live []LivePane) []int {
 // A strand leaving a shared window that stays open ends no window and switches nothing.
 // leftWindows names the own windows that lose a pane but keep at least one, for the caller to lay out again.
 // The identity record of each strand in st bound to a killed pane loses its binding.
-func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bool) (reapPIDs []int, leftWindows []string, endedCurrent bool) {
+func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bool) (reapTargets []reapTarget, leftWindows []string, endedCurrent bool) {
 	var killPaneIDs []string
 	if len(paneIDs) > 0 {
 		windows, err := e.tmux.listWindowPanes(e.SessionName())
@@ -797,7 +797,7 @@ func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bo
 				live[i] = w.livePane()
 			}
 			killPaneIDs = paneIDsInSession(paneIDs, live)
-			reapPIDs = e.descendantClosurePIDs(alivePanePIDs(killPaneIDs, live))
+			reapTargets = e.reapTargetsBelow(alivePanePIDs(killPaneIDs, live))
 			var endingWindows []string
 			endingWindows, leftWindows = ownWindowsLosingPanes(windows, killPaneIDs)
 			if len(endingWindows) > 0 {
@@ -812,7 +812,7 @@ func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bo
 		_ = e.tmux.run("kill-pane", "-t", id)
 	}
 	e.clearIdentityBindingsLocked(strandGUIDsBoundTo(st.Strands, killPaneIDs))
-	return reapPIDs, leftWindows, endedCurrent
+	return reapTargets, leftWindows, endedCurrent
 }
 
 // MarkRetiring sets or clears guid's Retiring flag and persists the state.
@@ -861,7 +861,7 @@ func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 			return err
 		}
 
-		reapPIDs, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
+		reapTargets, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
 		removed.ConfigWarning = e.relayoutSharedWindowsLocked(leftWindows)
 
 		// Reap after the layout repair, so the surviving panes re-tile immediately;
@@ -870,7 +870,7 @@ func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 		// so their subtrees are dying either way.
 		// Skipping the reap on a transient apply error would leave a grandchild holding the worktree directory.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
-		reapPaneChildren(reapPIDs, e.reapTimeout)
+		reapPaneChildren(reapTargets, e.reapTimeout)
 		if applyErr != nil {
 			// applyErr alone cannot tell a removal that legitimately emptied the session from a genuine failure.
 			// So the session is re-probed directly.

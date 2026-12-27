@@ -3,6 +3,7 @@
 package reedengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // PaneProcessAge returns the elapsed time of the process pid.
@@ -103,15 +106,100 @@ func sessionMemberPIDs(sessions []int) []int {
 	return members
 }
 
-// serverProcessesOnSocket returns OS pids of processes on this engine's socket.
-// Returns nil on read failure.
-func (e *Engine) serverProcessesOnSocket() []int {
-	pids, _ := e.socketProcesses()
-	return pids
+// askForNewSocket sends server the signal on which tmux makes its socket file again.
+// It signals only while the process is still the one that was found.
+func askForNewSocket(server socketServer) error {
+	if started, ok := proc.StartTime(server.PID); !ok || started != server.StartTime {
+		return fmt.Errorf("tmux server %d is gone", server.PID)
+	}
+	return unix.Kill(server.PID, unix.SIGUSR1)
 }
 
-// socketProcesses returns OS pids of processes on this engine's socket,
-// and an error when /proc cannot be listed, so a caller can tell a failed scan from a free socket.
+// socketServers returns the live tmux servers of this engine's `-L` key, whatever directory their sockets lie in.
+// A server is a process that listens on a socket named for the key, so a client is none.
+// It returns an error when the process table cannot be read, so a caller can tell a failed scan from no server.
+// A process that exits mid-scan is skipped.
+// So is a process of another real user, since tmux keeps its sockets per user.
+func (e *Engine) socketServers() ([]socketServer, error) {
+	pids, err := e.socketProcesses()
+	if err != nil {
+		return nil, err
+	}
+	var servers []socketServer
+	for _, pid := range pids {
+		started, ok := proc.StartTime(pid)
+		if !ok {
+			continue
+		}
+		path, err := ownListeningSocketPath(pid, e.Socket())
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read the sockets of process %d: %w", pid, err)
+		}
+		if path != "" {
+			servers = append(servers, socketServer{PID: pid, StartTime: started, SocketPath: path})
+		}
+	}
+	return servers, nil
+}
+
+// ownListeningSocketPath returns the path of the socket named key that the process pid listens on.
+// The path is empty when there is no such socket or the process is another real user's.
+func ownListeningSocketPath(pid int, key string) (string, error) {
+	uid, err := realUserID(pid)
+	if err != nil || uid != os.Getuid() {
+		return "", err
+	}
+	return listeningSocketPath(pid, key)
+}
+
+// realUserID returns the real user id of the process pid.
+func realUserID(pid int) (int, error) {
+	// The owner of /proc/<pid> will not do: it is root for a process that is not dumpable.
+	status, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "status"))
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.Lines(string(status)) {
+		if value, found := strings.CutPrefix(line, "Uid:"); found {
+			if ids := strings.Fields(value); len(ids) > 0 {
+				return strconv.Atoi(ids[0])
+			}
+		}
+	}
+	return 0, errors.New("its status names no user id")
+}
+
+// listeningSocketPath returns the path of the socket named key that the process pid listens on, empty when there is none.
+func listeningSocketPath(pid int, key string) (string, error) {
+	dir := filepath.Join("/proc", strconv.Itoa(pid))
+	table, err := os.ReadFile(filepath.Join(dir, "net", "unix"))
+	if err != nil {
+		return "", err
+	}
+	listening := listeningSocketPaths(string(table))
+	descriptors, err := os.ReadDir(filepath.Join(dir, "fd"))
+	if err != nil {
+		return "", err
+	}
+	for _, descriptor := range descriptors {
+		target, err := os.Readlink(filepath.Join(dir, "fd", descriptor.Name()))
+		if err != nil {
+			// The descriptor was closed after the listing.
+			continue
+		}
+		inode, isSocket := strings.CutPrefix(target, "socket:[")
+		if path := listening[strings.TrimSuffix(inode, "]")]; isSocket && filepath.Base(path) == key {
+			return path, nil
+		}
+	}
+	return "", nil
+}
+
+// socketProcesses returns OS pids of the processes whose command line names this engine's `-L` key, clients included.
+// It returns an error when /proc cannot be listed.
 // A process that exits mid-scan is skipped.
 func (e *Engine) socketProcesses() ([]int, error) {
 	entries, err := os.ReadDir("/proc")
