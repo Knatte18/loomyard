@@ -113,6 +113,13 @@ func syncForceOrigin(t *testing.T, bare, branch, resetTo, rel, content string) s
 	return refAt(t, clone, "HEAD")
 }
 
+// commitFromOtherMachine commits the new file rel on branch of the bare repository bare, as another machine does.
+// It returns the branch's new tip.
+func commitFromOtherMachine(t *testing.T, bare, branch, rel string) string {
+	t.Helper()
+	return gitkit.CommitOnBare(t, bare, branch, rel, "other\n", "other machine")
+}
+
 // requireSyncTip fails the test unless ref names want in the repository at repo.
 func requireSyncTip(t *testing.T, repo, ref, want string) {
 	t.Helper()
@@ -462,7 +469,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 				t.Errorf("after a landing: failed pushes = %+v, %v and CodePushSkipped = %q; want none", listed, listErr, res.CodePushSkipped)
 			}
 
-			otherTip := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n", "other machine")
+			otherTip := commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md")
 			commitFile(t, p.records, "local.md", "local\n")
 			codeTip = commitFile(t, p.code, "code2.txt", "code two\n")
 			if _, err := syncPush(t, p); err != nil {
@@ -479,7 +486,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireStands(t, filepath.Join(p.records, "local.md"), true)
 		}},
 		{"AProcessKilledInAReplayLeavesEveryLocalCommitOnARef", func(t *testing.T, p syncPair) {
-			gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n", "other machine")
+			commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md")
 			local := []string{"first.md", "second.md", "third.md"}
 			for _, name := range local {
 				commitFile(t, p.records, name, name+"\n")
@@ -521,7 +528,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			requireSyncTip(t, p.code, "HEAD", codeTip)
 		}},
 		{"CodeBranchOriginMovedIsNotFastForwardWhileTheRecordsSideLands", func(t *testing.T, p syncPair) {
-			otherTip := gitkit.CommitOnBare(t, p.hub.CodeBare, p.codeBranch, "other.txt", "other\n", "other machine")
+			otherTip := commitFromOtherMachine(t, p.hub.CodeBare, p.codeBranch, "other.txt")
 			codeTip := commitFile(t, p.code, "code.txt", "code\n")
 			recordsTip := commitFile(t, p.records, "records.txt", "records\n")
 
@@ -744,7 +751,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)
 			commitFile(t, p.code, "code.txt", "code\n")
 			localTip := commitFile(t, p.records, "records.txt", "committed\n")
-			otherTip := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n", "other machine")
+			otherTip := commitFromOtherMachine(t, p.hub.RecordsBare, p.recordsBranch, "other.md")
 			syncWrite(t, filepath.Join(p.records, "records.txt"), "uncommitted\n")
 
 			_, err := syncPush(t, p)

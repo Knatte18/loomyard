@@ -129,6 +129,12 @@ func (f *replayedHub) runInOrder(t *testing.T, steps ...replayStep) {
 	}
 }
 
+// git runs git in the board checkout and returns its output.
+func (f *replayedHub) git(args ...string) string {
+	f.t.Helper()
+	return gitkit.Git(f.t, f.board, args...)
+}
+
 // commit writes each file of files in the board checkout and commits them together, returning the commit.
 func (f *replayedHub) commit(message string, files map[string]string) string {
 	f.t.Helper()
@@ -137,8 +143,8 @@ func (f *replayedHub) commit(message string, files map[string]string) string {
 			f.t.Fatalf("write %s: %v", rel, err)
 		}
 	}
-	gitkit.Git(f.t, f.board, "add", "--all")
-	gitkit.Git(f.t, f.board, "commit", "--message", message)
+	f.git("add", "--all")
+	f.git("commit", "--message", message)
 	return gitkit.RevParse(f.t, f.board, "HEAD")
 }
 
@@ -152,7 +158,7 @@ func (f *replayedHub) commitBoard(message string, entries ...boardengine.Task) s
 func (f *replayedHub) share(files map[string]string) {
 	f.t.Helper()
 	f.commit("base files", files)
-	gitkit.Git(f.t, f.board, "push", "origin", f.branch)
+	f.git("push", "origin", f.branch)
 }
 
 // shareBoard commits entries as the board file and pushes them, so both sides hold them as the merge base.
@@ -201,7 +207,7 @@ func (f *replayedHub) titles() map[string]string {
 // setAsideTags returns the set-aside tags the board holds.
 func (f *replayedHub) setAsideTags() []string {
 	f.t.Helper()
-	return strings.Fields(gitkit.Git(f.t, f.board, "tag", "--list", "set-aside/*"))
+	return strings.Fields(f.git("tag", "--list", "set-aside/*"))
 }
 
 // logLinesSince returns the log lines captured from byte offset from on that name this board.
@@ -230,7 +236,7 @@ func (f *replayedHub) killPullInAReplay() {
 	hubforge.RunVerbKilledAtMove(f.t, pullBoardVerb, f.board, f.branch)
 
 	for _, commit := range local {
-		if refs := gitkit.Git(f.t, f.board, "for-each-ref", "--contains", commit); refs == "" {
+		if refs := f.git("for-each-ref", "--contains", commit); refs == "" {
 			f.t.Errorf("no ref holds the local commit %s after the kill", commit)
 		}
 	}
@@ -415,10 +421,10 @@ func replacedBoardReplayerRows(t *testing.T) {
 			}
 			restore := fabricengine.RegisterBoltReplayer(scribbleThenFailReplay{boardDir: f.board})
 			_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
-			gitkit.Git(t, f.board, "checkout", "--", boardengine.BoardFileRel())
+			f.git("checkout", "--", boardengine.BoardFileRel())
 			_, pushErr := fabricengine.NewBolt(f.board).Push(fabricengine.SyncOptions{})
 			restore()
-			gitkit.Git(t, f.board, "checkout", "--", boardengine.BoardFileRel())
+			f.git("checkout", "--", boardengine.BoardFileRel())
 
 			for verb, err := range map[string]error{"Pull": pullErr, "Push": pushErr} {
 				if err == nil || !strings.Contains(err.Error(), "tag "+left[0]) {
