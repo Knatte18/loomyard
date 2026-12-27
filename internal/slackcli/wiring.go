@@ -40,6 +40,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // relayReexecLockWait is how long a relay that re-executed onto a replaced binary waits for the lock its old image released.
@@ -130,10 +131,8 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 		return slackengine.NewDialer(baseURL, appToken, &http.Client{}, slackengine.HelloTimeout)
 	}
 	c.liveHubs = liveHubGeometries
-	c.postNotice = func(receiver, body string) error {
-		_, err := newProgramMailbox(prime).Post(receiver, body)
-		return err
-	}
+	c.postNotice = NoticePoster(prime)
+	c.goalKeepsAway = func(orch string) (bool, error) { return goalKeepsAway(location.HubPath, orch) }
 	c.strandName = func() string { return os.Getenv(agentname.StrandNameEnv) }
 	c.getenv = os.Getenv
 	c.newStrandClient = func(strand string) (strandClient, error) {
@@ -149,6 +148,30 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 	c.stop = slackengine.StopRelay
 	c.awaitFirstRead = slackengine.AwaitFirstRead
 	c.paused = func() (bool, error) { return orchPaused(prime) }
+	return nil
+}
+
+// NoticePoster returns a function that mails an orch as the SLACK program of the hub whose prime is prime.
+func NoticePoster(prime *lymcwd.Location) func(receiver, body string) error {
+	return func(receiver, body string) error {
+		_, err := newProgramMailbox(prime).Post(receiver, body)
+		return err
+	}
+}
+
+// SetBeamAway applies setting to the orch of the beam slug, in the hub whose prime is prime.
+// It mails each orch whose state changes with it, and has the hub's status bars drawn again.
+func SetBeamAway(prime *lymcwd.Location, slug string, setting slackengine.AwaySetting) error {
+	record, orch, err := hubgeom.OrchAway(prime.HubPath, slug)
+	if err != nil {
+		return err
+	}
+	_, changes, err := record.Set(orch, setting, time.Now())
+	if err != nil {
+		return err
+	}
+	changes.TellOthers("", NoticePoster(prime))
+	reedengine.RequestBarRefresh(prime.HubPath)
 	return nil
 }
 
@@ -206,6 +229,35 @@ func worktreeOrch(location *lymcwd.Location, primeName string, prime *lymcwd.Loc
 		return "", nil
 	}
 	return agentname.Format(shortname, location.WorktreeName, agentname.RoleOrch)
+}
+
+// goalKeepsAway reports whether the beam of orch, in the hub at hubPath, keeps its away over a typed line.
+// Such a beam has auto on and a goal approved at full auto whose work goes on.
+// The hub's own orch never does.
+func goalKeepsAway(hubPath, orch string) (bool, error) {
+	slug := agentname.TaskSlug(orch)
+	if slug == "" {
+		return false, nil
+	}
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hubPath))
+	if err != nil {
+		return false, fmt.Errorf("slack: read the board for the goal of the beam %s: %w", slug, err)
+	}
+	inGoal := func(task boardengine.Task) bool {
+		return task.Slug == slug && task.ApprovedLevel().Away() && boardengine.GoalWorkGoes(task, time.Now())
+	}
+	if !slices.ContainsFunc(tasks, inGoal) {
+		return false, nil
+	}
+	beam, err := lymcwd.NamedWorktree(hubPath, slug)
+	if err != nil {
+		return false, fmt.Errorf("slack: locate the beam %s: %w", slug, err)
+	}
+	autonomy, refusal := hubgeom.ReadAutonomyState(beam, slug)
+	if !autonomy.Reading.Read {
+		return false, errors.Join(fmt.Errorf("slack: the autonomy level of the beam %s does not read", slug), refusal)
+	}
+	return stopclass.RunsModule(autonomy.Reading), nil
 }
 
 // orchProject names the board project the orch of the beam slug runs: its handle and its slug.

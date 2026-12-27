@@ -26,7 +26,7 @@ func orchPaths(location *lymcwd.Location) orchengine.Paths {
 	geometry, geometryErr := hubgeom.SlackGeometry(location.HubPath)
 	name, nameErr := orchroute.FixedStrandName(location)
 	if geometryErr == nil && nameErr == nil {
-		paths.AwayPath, paths.CreelName = geometry.AwayPath, name
+		paths.Away, paths.CreelName = geometry.Away, name
 	}
 	paths.Requests = func() map[orchengine.RoleRequest]bool {
 		return roleRequests(location)

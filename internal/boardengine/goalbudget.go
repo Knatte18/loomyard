@@ -181,11 +181,19 @@ func ReachedWayForward(slug string, reached []ReachedLimit) string {
 func LiftLimitsStep(slug string, reached []ReachedLimit) string {
 	if slices.ContainsFunc(reached, func(limit ReachedLimit) bool { return limit.Name == stalledLimitName }) {
 		return fmt.Sprintf("change the goal or its checks where they ask too much, then approve the goal afresh, which counts from zero: "+
-			"`lym board approve-goal %s --withdraw` and `lym board approve-goal %s` %s", slug, slug, operatorShell)
+			"`lym board approve-goal %s --withdraw` and %s, %s", slug, ApproveAtLevelStep(slug), operatorShell)
 	}
 	payload, _ := json.Marshal(map[string]string{"slug": slug})
 	return fmt.Sprintf("raise the limit: `lym board upsert '%s,\"%s\":{\"hours\":<n>,\"runs\":<n>,\"evaluations\":<n>}}'` %s",
 		strings.TrimSuffix(string(payload), "}"), budgetKey, operatorShell)
+}
+
+// ApproveAtLevelStep returns the command that approves the goal of the project slug at a chosen level.
+// The text also says which level an approval that names none takes.
+func ApproveAtLevelStep(slug string) string {
+	payload, _ := json.Marshal(map[string]string{"slug": slug})
+	return fmt.Sprintf("`lym board approve-goal '%s,\"level\":\"<level>\"}'`, naming the level again, since an approval that names none is full auto",
+		strings.TrimSuffix(string(payload), "}"))
 }
 
 // countGoalRun records the start of task's run on each project above it whose goal is approved, done or not.

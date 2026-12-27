@@ -19,6 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/vscode"
@@ -40,7 +42,8 @@ type goalRig struct {
 	approvedAt time.Time
 }
 
-func newGoalRig(t *testing.T, approve bool) goalRig {
+// newGoalRig returns a rig whose goals are approved at level, and not approved when level is empty.
+func newGoalRig(t *testing.T, level stopclass.BeamLevel) goalRig {
 	t.Helper()
 	h := hubforge.CopyRegistered(t, &goalHub)
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
@@ -62,10 +65,10 @@ func newGoalRig(t *testing.T, approve bool) goalRig {
 		if err != nil {
 			t.Fatalf("seed the project %s: %v", slug, err)
 		}
-		if !approve {
+		if level == "" {
 			continue
 		}
-		project, _, err := rig.board.ApproveGoal(slug)
+		project, _, err := rig.board.ApproveGoal(slug, level)
 		if err != nil {
 			t.Fatalf("approve the goal of %s: %v", slug, err)
 		}
@@ -116,6 +119,42 @@ func (r goalRig) statePath(t *testing.T) string {
 	return geometry.StatePath
 }
 
+// setAuto gives "group" the autonomy level as its own.
+func (r goalRig) setAuto(t *testing.T, autonomy stopclass.Level) {
+	t.Helper()
+	own := []yamlengine.KV{{Key: beamsetting.AutonomyKey, Value: string(autonomy)}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(r.pair(t)), dobbyengine.ConfigSpec(), configengine.LayerWorktree, own); err != nil {
+		t.Fatalf("set auto %s on group: %v", autonomy, err)
+	}
+}
+
+// setAway makes the operator away from the orch of slug or present at it, "" for the prime's orch.
+func (r goalRig) setAway(t *testing.T, slug string, setting slackengine.AwaySetting) {
+	t.Helper()
+	record, orch, err := hubgeom.OrchAway(r.hub.Location.HubPath, slug)
+	if err != nil {
+		t.Fatalf("OrchAway(%q) = %v; want nil", slug, err)
+	}
+	if _, _, err := record.Set(orch, setting, time.Now()); err != nil {
+		t.Fatalf("set away %s on %s: %v", setting, orch, err)
+	}
+}
+
+// requireLevel checks the auto and the away of the orch of location, whose slug is "" for the prime.
+func (r goalRig) requireLevel(t *testing.T, when string, location *lymcwd.Location, slug string, auto, away bool) {
+	t.Helper()
+	if state, err := hubgeom.ReadAutonomyState(location, location.WorktreeName); err != nil || stopclass.RunsModule(state.Reading) != auto {
+		t.Errorf("auto of %s %s = %+v, %v; want on %v", location.WorktreeName, when, state, err, auto)
+	}
+	record, orch, err := hubgeom.OrchAway(r.hub.Location.HubPath, slug)
+	if err != nil {
+		t.Fatalf("OrchAway(%q) = %v; want nil", slug, err)
+	}
+	if state, err := record.Read(orch); err != nil || state.On != away {
+		t.Errorf("away of %s %s = %+v, %v; want on %v", orch, when, state, err, away)
+	}
+}
+
 func TestStartGoal(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -123,29 +162,34 @@ func TestStartGoal(t *testing.T) {
 
 	const orch = "ly:orch"
 	selfDrivenAndUp := func(t *testing.T, r goalRig) { r.bringUp(t, false) }
-	// setOff brings "group" up self-driven with a level of its own with auto off.
+	// setOff brings "group" up self-driven with an auto of its own that is off.
 	setOff := func(t *testing.T, r goalRig) {
 		r.bringUp(t, false)
-		off := []yamlengine.KV{{Key: beamsetting.AutonomyKey, Value: string(dobbyengine.AutonomyOff)}}
-		if _, err := configengine.Set(fabricengine.ConfigDirs(r.pair(t)), dobbyengine.ConfigSpec(), configengine.LayerWorktree, off); err != nil {
-			t.Fatalf("set auto off on group: %v", err)
-		}
+		r.setAuto(t, stopclass.LevelOff)
+	}
+	type setting struct{ auto, away bool }
+	levels := map[stopclass.BeamLevel]setting{
+		stopclass.BeamManual:   {},
+		stopclass.BeamAuto:     {auto: true},
+		stopclass.BeamFullAuto: {auto: true, away: true},
 	}
 	tests := []struct {
 		name string
 		// slug is the project the verb runs on, "group" when empty.
 		slug        string
 		notApproved bool
+		// level is the level the goal is approved at, full auto when empty.
+		level stopclass.BeamLevel
 		// age is how long ago the goal was approved.
 		age    time.Duration
 		strand string
 		setup  func(t *testing.T, r goalRig)
-		// autoErr is what turning auto on fails with, and envelope what the first pass answers when it is not ok.
+		// autoErr is what setting auto fails with, and envelope what the first pass answers when it is not ok.
 		autoErr   error
 		envelope  map[string]any
 		wantErr   []string
 		wantCalls []string
-		// wantUp is whether the verb itself turned auto on and brought the beam up.
+		// wantUp is whether the verb itself set the level and brought the beam up.
 		wantUp bool
 	}{
 		{name: "AGoalNotApprovedIsRefused", notApproved: true, wantErr: []string{"lym board approve-goal group", "outside any lym session"}},
@@ -154,9 +198,30 @@ func TestStartGoal(t *testing.T) {
 		{name: "ARootDrivenBeamThatIsUpBecomesSelfDriven", strand: orch,
 			setup:     func(t *testing.T, r goalRig) { r.bringUp(t, true) },
 			wantCalls: []string{"owner", "account", "start", "auto", "up"}, wantUp: true},
-		{name: "ARerunOverABeamThatIsUpFinishesTheLastSteps", strand: orch, setup: selfDrivenAndUp,
+		// The beam inherits both values and its dobby has read the goal, which is no level that was set.
+		{name: "ARerunOverABeamThatIsUpFinishesTheLastSteps", strand: orch,
+			setup: func(t *testing.T, r goalRig) {
+				r.bringUp(t, false)
+				if err := dobbyengine.UpdateState(r.statePath(t), func(s *dobbyengine.State) error {
+					s.GoalWork, s.GoalOnlyRead = "going", true
+					return nil
+				}); err != nil {
+					t.Fatalf("UpdateState() = %v; want nil", err)
+				}
+			},
+			wantCalls: []string{"account", "start", "auto", "up"}, wantUp: true},
+		{name: "AGoalApprovedAtAutoHasTheOperatorPresent", level: stopclass.BeamAuto, strand: orch, setup: selfDrivenAndUp,
+			wantCalls: []string{"account", "start", "auto", "up"}, wantUp: true},
+		{name: "AGoalApprovedAtManualTurnsNothingOn", level: stopclass.BeamManual, strand: orch, setup: selfDrivenAndUp,
 			wantCalls: []string{"account", "start", "auto", "up"}, wantUp: true},
 		{name: "ASessionOverABeamWithAutoTurnedOffIsRefused", strand: orch, setup: setOff,
+			wantErr: []string{orch, "lym beam start-goal group", "outside any lym session"}},
+		{name: "ASessionOverABeamWithAwayTurnedOffIsRefused", strand: orch,
+			setup: func(t *testing.T, r goalRig) {
+				r.bringUp(t, false)
+				r.setAuto(t, stopclass.LevelOn)
+				r.setAway(t, "group", slackengine.AwayOff)
+			},
 			wantErr: []string{orch, "lym beam start-goal group", "outside any lym session"}},
 		{name: "ASessionOverABeamSetBackToInheritAfterTheWorkBeganIsRefused", strand: orch,
 			setup: func(t *testing.T, r goalRig) {
@@ -193,7 +258,11 @@ func TestStartGoal(t *testing.T) {
 			if slug == "" {
 				slug = "group"
 			}
-			rig := newGoalRig(t, !tt.notApproved)
+			level := tt.level
+			if level == "" && !tt.notApproved {
+				level = stopclass.BeamFullAuto
+			}
+			rig := newGoalRig(t, level)
 			if tt.setup != nil {
 				tt.setup(t, rig)
 			}
@@ -223,8 +292,11 @@ func TestStartGoal(t *testing.T) {
 				calls = append(calls, "account")
 				return nil
 			}
-			deps.TurnAutoOn = func(string) error {
+			deps.SetAuto = func(_ string, autonomy stopclass.Level) error {
 				calls = append(calls, "auto")
+				if tt.autoErr == nil {
+					rig.setAuto(t, autonomy)
+				}
 				return tt.autoErr
 			}
 			deps.BringUp = func(string) error {
@@ -258,8 +330,8 @@ func TestStartGoal(t *testing.T) {
 			if entry := owners.Entries[slug]; !entry.Beam || entry.RootDriven || entry.Owner != rig.identity.Machine {
 				t.Errorf("startGoal left the entry %+v; want a self-driven beam owned here", entry)
 			}
-			if got.AutoOn != tt.wantUp || got.BroughtUp != tt.wantUp || got.RootDriven || !got.EndPullRequest {
-				t.Errorf("startGoal envelope = %+v; want auto on and brought up %v, self-driven, with an end pull request", got, tt.wantUp)
+			if got.Level != level || got.LevelSet != tt.wantUp || got.BroughtUp != tt.wantUp || got.RootDriven || !got.EndPullRequest {
+				t.Errorf("startGoal envelope = %+v; want level %s, set and brought up %v, self-driven, with an end pull request", got, level, tt.wantUp)
 			}
 			if !strings.Contains(got.WayForward, "lym batten status "+slug) || strings.Contains(got.WayForward, "lym adopt") {
 				t.Errorf("startGoal way forward = %q; want `lym batten status %s` and no adopt", got.WayForward, slug)
@@ -267,10 +339,18 @@ func TestStartGoal(t *testing.T) {
 			if !tt.wantUp {
 				return
 			}
-			// An end of the work before the dobby's first tick still turns auto off.
+			// An end of the work before the dobby's first tick still turns auto and away off.
 			record, _, err := dobbyengine.ReadState(rig.statePath(t))
 			if err != nil || record.GoalWork != "going" {
-				t.Errorf("state record goal work = %q, %v after auto came on; want going", record.GoalWork, err)
+				t.Errorf("state record goal work = %q, %v after the level was set; want going", record.GoalWork, err)
+			}
+			want := levels[level]
+			rig.requireLevel(t, "after the start", rig.pair(t), slug, want.auto, want.away)
+			rig.requireLevel(t, "after the start", prime, "", false, false)
+			// The beam follows neither the operator's leaving of the prime nor their return to it.
+			for _, step := range []slackengine.AwaySetting{slackengine.AwayOn, slackengine.AwayOff} {
+				rig.setAway(t, "", step)
+				rig.requireLevel(t, "with the prime's away "+string(step), rig.pair(t), slug, want.auto, want.away)
 			}
 		})
 	}

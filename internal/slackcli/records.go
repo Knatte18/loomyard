@@ -38,24 +38,43 @@ func (c *slackCLI) awayOrch() (string, error) {
 	return orch, nil
 }
 
-// setAway records whether the operator is away from orch and mails that orch alone when that changed.
+// verbOfAwaySetting names the `lym slack` verb that makes each setting an operator can ask for again.
+var verbOfAwaySetting = map[slackengine.AwaySetting]string{
+	slackengine.AwayOn:      "away",
+	slackengine.AwayOff:     "back",
+	slackengine.AwayInherit: "inherit",
+}
+
+// setAway applies setting to orch and mails each orch the operator thereby went away from or came back to.
 // It returns the fields to report.
-func (c *slackCLI) setAway(orch string, on bool) (map[string]any, error) {
-	away, changed, err := slackengine.WriteAway(c.geom.AwayPath, orch, on, c.clock.Now())
+func (c *slackCLI) setAway(orch string, setting slackengine.AwaySetting) (map[string]any, error) {
+	away, changes, err := c.geom.Away.Set(orch, setting, c.clock.Now())
 	if err != nil {
 		return nil, err
 	}
+	notTold := changes.TellOthers(orch, c.postNotice)
+	changed := changes.Hold(orch)
 	if changed {
 		if err := c.postNotice(orch, away.Notice()); err != nil {
-			verb, undo := "back", "away"
-			if on {
-				verb, undo = undo, verb
+			wayForward := "the operator tells the orch in its pane that they are back"
+			if setting != slackengine.AwayEnded {
+				undo := "away"
+				if away.On {
+					undo = "back"
+				}
+				wayForward = fmt.Sprintf("from the operator's terminal, run `lym slack %s` and then `lym slack %s` once creel answers", undo, verbOfAwaySetting[setting])
 			}
-			return nil, fmt.Errorf("slack: the state is set, but %s was not told that the %s: %w; way forward: run `lym slack %s` and then `lym slack %s` once creel answers",
-				orch, away.Line(), err, undo, verb)
+			return nil, fmt.Errorf("slack: the state is set, but %s was not told that the %s: %w; way forward: %s", orch, away.Line(), err, wayForward)
 		}
 	}
-	return map[string]any{"orch": orch, "away": on, "changed": changed}, nil
+	fields := map[string]any{"orch": orch, "away": away.On, "changed": changed}
+	if len(notTold) > 0 {
+		fields["not_told"] = notTold
+	}
+	if away.Inherited {
+		fields["inherited"] = true
+	}
+	return fields, nil
 }
 
 // readRelay returns what is known of the hub's relay.

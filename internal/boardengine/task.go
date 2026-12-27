@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // Task is the canonical record stored in board.json.
@@ -109,6 +110,10 @@ type Task struct {
 	// It is zero, stored as no key, while no approval stands.
 	// Only ApproveGoal and WithdrawGoal write it, and a payload naming it is refused as an unknown field.
 	GoalApproved time.Time `json:"goal_approved,omitzero"`
+	// GoalLevel is the level the operator chose with the approval.
+	// It is empty while no approval stands, and for an approval older than the field; ApprovedLevel reads both.
+	// Only the writes that approve or withdraw a goal set it, and a payload naming it is refused as an unknown field.
+	GoalLevel stopclass.BeamLevel `json:"goal_level,omitempty"`
 	// GoalRuns are the starts of runs counted since the approval, oldest first.
 	// Only ClaimRunStart adds to it, and a payload naming it is refused as an unknown field.
 	GoalRuns []GoalRun `json:"goal_runs,omitempty"`

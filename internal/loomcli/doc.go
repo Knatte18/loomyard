@@ -266,11 +266,11 @@
 // With `motif.discussion.goal_interview` set, a run's Discussion is the interview a goal project starts with.
 // It is held for the project the run's task stands in.
 // A task in no project, and a project whose goal is approved already, refuse the Discussion.
-// Its record states the goal, the checks and the budget, and the discussion check reads their form.
+// Its record states the goal, the checks, the budget and the level, and the discussion check reads their form.
 // The operator approves the reviewed record in the pane of the Goal-Approval row's session.
 // `lym loom goal-propose` notes the record the session puts to them.
 // `lym loom goal-approve` takes only the phrase the operator typed after that, over the same record.
-// It writes the goal, the checks, the budget and the approval to the project.
+// It writes the goal, the checks, the budget and the approval at that level to the project.
 // The run's board entry holds the record only once that row is done.
 //
 // # Validate plan lens review

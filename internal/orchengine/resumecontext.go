@@ -14,7 +14,7 @@ import (
 // In the resuming phase with a pending pointer it returns that pointer.
 // In the compacting phase it returns the resume prompt, which names the cycle's note.
 // Otherwise it returns the reload prompt, which names the role alone.
-// When p.AwayPath is set, the returned text also says whether the operator is away or present at the time of the call;
+// When p.Away has a path, the returned text also says whether the operator is away or present at the time of the call;
 // the mark holds the pointer without that sentence.
 // Except when it returns a pending pointer, it also renders the role file,
 // so the file the pointer names is current when the session reads it.

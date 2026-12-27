@@ -8,6 +8,7 @@ package boardcli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -17,10 +18,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// approveGoalPayload accepts the optional why and exactly one of the keys slug, id or handle.
-var approveGoalPayload = withWhy(lookupPayload)
+// levelKey is the optional key of an approval that names the level the project is worked at.
+const levelKey = "level"
+
+// approveGoalPayload accepts the optional keys level and why, and exactly one of the keys slug, id or handle.
+var approveGoalPayload = payloadKeys{optional: []string{levelKey, whyKey}, exclusive: [][]string{entrySelector}}
 
 // acceptCheckPayload requires the keys check, reason and agreed_by and accepts the optional why.
 // It accepts exactly one of the keys slug, id or handle.
@@ -86,10 +91,11 @@ It is an error when the body states no goal in the form "lym board policy goal" 
 the check to run after writing one.
 For a task or a note it prints the approved goal the entry stands under, and is an error when there is none.
 
-Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "used", "reached", "accepted",
-"goal_reached", "standing", "can_wait"}.
+Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "level", "used", "reached",
+"accepted", "goal_reached", "standing", "can_wait"}.
 "end_pull_request" is whether the project's beam lands through a pull request the operator approves.
-"approved" is the time of the operator's approval, null while none stands. "used" and "reached" count
+"approved" is the time of the operator's approval and "level" the level they chose with it, "manual", "auto"
+or "full auto", which "lym board policy levels" explains; both are null while no approval stands. "used" and "reached" count
 from it: "used" holds the hours, runs and evaluations, and "reached" names each limit that is used up,
 with "evaluations_without_progress" once two evaluations in a row showed no progress.
 "accepted" lists the shoulds accepted as good enough, each with its reason and the agent that agreed.
@@ -142,7 +148,7 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 	}
 	envelope := map[string]any{
 		"project": project.Slug, "goal": goal.Text, "checks": goal.Checks, "budget": project.Budget,
-		"end_pull_request": project.EndPullRequest, "approved": nil, "used": boardengine.GoalUse{}, "reached": []string{}, "accepted": []boardengine.AcceptedCheck{},
+		"end_pull_request": project.EndPullRequest, "approved": nil, "level": nil, "used": boardengine.GoalUse{}, "reached": []string{}, "accepted": []boardengine.AcceptedCheck{},
 		"goal_reached": standing.Reached, "standing": standing.Checks, "can_wait": goals.WaitingNotes(project.Slug),
 	}
 	if !project.GoalApproved.IsZero() {
@@ -151,7 +157,8 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 		for _, limit := range boardengine.UsedUpLimits(project, now) {
 			reached = append(reached, limit.Name)
 		}
-		envelope["approved"], envelope["used"], envelope["reached"] = project.GoalApproved, boardengine.GoalUseAt(project, now), reached
+		envelope["approved"], envelope["level"] = project.GoalApproved, project.ApprovedLevel()
+		envelope["used"], envelope["reached"] = boardengine.GoalUseAt(project, now), reached
 	}
 	if len(project.GoalAccepted) > 0 {
 		envelope["accepted"] = project.GoalAccepted
@@ -159,12 +166,21 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 	return output.Ok(out, envelope)
 }
 
+// approvedLevel returns the level the payload fields name, and full auto when they name none.
+func approvedLevel(fields map[string]any) (stopclass.BeamLevel, error) {
+	value, given := fields[levelKey]
+	if !given {
+		return stopclass.BeamFullAuto, nil
+	}
+	return stopclass.ParseBeamLevel(fmt.Sprint(value))
+}
+
 // approveGoalCommand returns the `approve-goal` command.
 func approveGoalCommand(board func() *boardengine.Board) *cobra.Command {
 	var withdraw bool
 	cmd := &cobra.Command{
-		Use:         "approve-goal {slug|id|handle, why?}",
-		Short:       "record the operator's approval of a project's goal, checks and budget",
+		Use:         "approve-goal {slug|id|handle, level?, why?}",
+		Short:       "record the operator's approval of a project's goal, checks, budget and level",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Record the operator's approval of the goal, the checks and the budget of a project.
 Only the operator gives it, in a shell outside any lym session; every lym session is refused.
@@ -172,12 +188,15 @@ Only the operator gives it, in a shell outside any lym session; every lym sessio
 The project's body must state the goal in the form "lym board policy goal" gives, and its "budget" must be set.
 From the approval on, the budget counts, and only the operator changes the goal, its checks, the budget
 or "end_pull_request".
-While it stands, it is the operator's yes to each feature task and note in the project.
---withdraw takes the approval back. An approval after that counts the budget from zero.
+"level" is the level the project's beam is worked at, "manual", "auto" or "full auto", the default.
+"lym board policy levels" explains them.
+While the approval stands, it is the operator's yes to each feature task and note in the project.
+--withdraw takes the approval back, and its level with it. An approval after that counts the budget from zero.
 Prints {"task"}, the project.
 
 Examples:
   lym board approve-goal my-project
+  lym board approve-goal '{"slug":"my-project","level":"auto"}'
   lym board approve-goal my-project --withdraw`,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if len(args) == 0 {
@@ -191,11 +210,21 @@ Examples:
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			write := board().WithWhy(why).ApproveGoal
-			if withdraw {
-				write = board().WithWhy(why).WithdrawGoal
+			writer := board().WithWhy(why)
+			var project boardengine.Task
+			var warning string
+			_, levelGiven := fields[levelKey]
+			switch {
+			case withdraw && levelGiven:
+				err = errors.New(`an approval taken back has no level; way forward: leave out "level", or approve the goal at it after the withdrawal`)
+			case withdraw:
+				project, warning, err = writer.WithdrawGoal(selector)
+			default:
+				var level stopclass.BeamLevel
+				if level, err = approvedLevel(fields); err == nil {
+					project, warning, err = writer.ApproveGoal(selector, level)
+				}
 			}
-			project, warning, err := write(selector)
 			if err != nil {
 				return outputError(out, err.Error())
 			}

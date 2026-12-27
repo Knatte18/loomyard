@@ -44,5 +44,8 @@
 // OperatorReach answers the channel through which an instruction has the orch put an item to the operator at a reading:
 // the board and Slack at on, the orch's pane otherwise.
 //
+// A beam stands at one of three levels of its own, manual, auto and full auto.
+// BeamLevel gives the autonomy level and the operator's away each of them stands for.
+//
 // The package does no I/O.
 package stopclass

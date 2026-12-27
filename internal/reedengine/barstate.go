@@ -33,6 +33,7 @@ type BarState struct {
 type SessionBarState struct {
 	// Slack is the Slack state line, and empty for a session with no orch.
 	// It starts with SlackToggleLit or SlackToggleUnlit, and AwayToggleLit or AwayToggleUnlit follows.
+	// AwayInheritedWord may close it.
 	Slack string
 	// Autonomy is the autonomy state line of the session's orch, and empty for a session with no orch.
 	// It starts with AutonomyOffWord or AutonomyOnWord, and AutonomyBeamWord and AutonomyInheritedWord may follow.

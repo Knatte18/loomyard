@@ -1284,11 +1284,11 @@ func TestStart_ResumesTheRecordedSession(t *testing.T) {
 			h.starter.carried = c.carried
 			h.starter.runDir = "/runs/launched"
 			h.cli.cfg.PermissionMode = "bypass"
-			h.cli.paths.AwayPath, h.cli.paths.CreelName = filepath.Join(t.TempDir(), "away.json"), "ly:orch"
+			h.cli.paths.Away.Path, h.cli.paths.CreelName = filepath.Join(t.TempDir(), "away.json"), "ly:orch"
 			wantOperator := "The operator is present."
 			if c.away {
 				wantOperator = "The operator is away since 2026-01-02 03:04 +00:00: ask nothing you may settle yourself."
-				if _, _, err := slackengine.WriteAway(h.cli.paths.AwayPath, "ly:orch", true, time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
+				if _, _, err := h.cli.paths.Away.Set("ly:orch", slackengine.AwayOn, time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
 					t.Fatal(err)
 				}
 			}

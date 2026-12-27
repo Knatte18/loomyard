@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // The board.json keys of the fields a goal is worked under.
@@ -17,6 +19,7 @@ const (
 	endPullRequestKey  = "end_pull_request"
 	evaluationKey      = "evaluation"
 	goalApprovedKey    = "goal_approved"
+	goalLevelKey       = "goal_level"
 	goalRunsKey        = "goal_runs"
 	goalAcceptedKey    = "goal_accepted"
 	goalEvaluationsKey = "goal_evaluations"
@@ -40,6 +43,7 @@ type AcceptedCheck struct {
 // normalizeGoalFields puts the goal fields of t into their stored form, or refuses those that do not fit its kind.
 // Only a project carries a budget, whose limits are above zero, or an end pull request, and only a task is an evaluation.
 // An entry that is no project holds no approval, starts, evaluations or accepted checks.
+// A project with no approval holds no level.
 // An entry that is no note holds no goal mark.
 func normalizeGoalFields(t *Task) error {
 	if t.Kind != KindNote {
@@ -60,7 +64,7 @@ func normalizeGoalFields(t *Task) error {
 			return fmt.Errorf("%s %q has %s, and only a project's own landing reads it: drop the %s field, or set it on the entry's project",
 				t.Kind, t.Slug, endPullRequestKey, endPullRequestKey)
 		}
-		t.GoalApproved, t.GoalRuns, t.GoalAccepted, t.GoalEvaluations = time.Time{}, nil, nil, nil
+		t.GoalApproved, t.GoalLevel, t.GoalRuns, t.GoalAccepted, t.GoalEvaluations = time.Time{}, "", nil, nil, nil
 		return nil
 	}
 	if t.Budget != nil && min(t.Budget.Hours, t.Budget.Runs, t.Budget.Evaluations) <= 0 {
@@ -68,7 +72,19 @@ func normalizeGoalFields(t *Task) error {
 			t.Slug, budgetKey, budgetKey)
 	}
 	t.GoalApproved = entryTime(t.GoalApproved)
+	if t.GoalApproved.IsZero() {
+		t.GoalLevel = ""
+	}
 	return nil
+}
+
+// ApprovedLevel returns the level the operator chose with the standing approval of the project's goal.
+// It is empty while none stands, and auto for an approval that holds no level.
+func (t Task) ApprovedLevel() stopclass.BeamLevel {
+	if t.GoalLevel == "" && !t.GoalApproved.IsZero() {
+		return stopclass.BeamAuto
+	}
+	return t.GoalLevel
 }
 
 // cloneBudget returns a copy of budget, nil for nil.
@@ -81,10 +97,11 @@ func cloneBudget(budget *GoalBudget) *GoalBudget {
 }
 
 // ApproveGoal records the operator's approval of the goal, the checks and the budget of the project selector names.
+// level is the level the operator has the project worked at.
 // The hours, the run starts and the evaluations count from it, and no check is answered or accepted yet.
 // Only the operator's session, one with no strand name, may call it.
 // It returns the project and the warning of a render that failed after the save.
-func (b *Board) ApproveGoal(selector any) (Task, string, error) {
+func (b *Board) ApproveGoal(selector any, level stopclass.BeamLevel) (Task, string, error) {
 	return b.writeGoal(selector, "approve", func(project *Task) error {
 		if !project.GoalApproved.IsZero() {
 			return fmt.Errorf("the goal of project %q is approved already, since %s; way forward: change its body or its budget with `lym board upsert`, "+
@@ -101,7 +118,8 @@ func (b *Board) ApproveGoal(selector any) (Task, string, error) {
 			return fmt.Errorf("the goal of project %q cannot be approved without a budget; "+
 				"way forward: set %s to {\"hours\":<n>,\"runs\":<n>,\"evaluations\":<n>} with `lym board upsert`", project.Slug, budgetKey)
 		}
-		project.GoalApproved, project.GoalRuns, project.GoalAccepted, project.GoalEvaluations = entryTime(b.now()), nil, nil, nil
+		project.GoalApproved, project.GoalLevel = entryTime(b.now()), level
+		project.GoalRuns, project.GoalAccepted, project.GoalEvaluations = nil, nil, nil
 		return nil
 	})
 }
@@ -114,7 +132,7 @@ func (b *Board) WithdrawGoal(selector any) (Task, string, error) {
 		if project.GoalApproved.IsZero() {
 			return fmt.Errorf("the goal of project %q is not approved, so there is no approval to withdraw", project.Slug)
 		}
-		project.GoalApproved = time.Time{}
+		project.GoalApproved, project.GoalLevel = time.Time{}, ""
 		return nil
 	})
 }
@@ -197,6 +215,7 @@ func (b *Board) changeProject(selector any, change func(project *Task) error) (T
 }
 
 // keepGoalFacts gives each project of after the approval, starts, evaluations and accepted checks it had in loaded.
+// The level chosen with the approval stays with it.
 // An accepted check the write changed or took out of the goal is accepted no longer.
 func keepGoalFacts(loaded, after []Task) {
 	before := tasksBySlug(loaded)
@@ -205,7 +224,7 @@ func keepGoalFacts(loaded, after []Task) {
 		if !existed || after[i].Kind != KindProject || prior.Kind != KindProject {
 			continue
 		}
-		after[i].GoalApproved = prior.GoalApproved
+		after[i].GoalApproved, after[i].GoalLevel = prior.GoalApproved, prior.GoalLevel
 		after[i].GoalRuns = slices.Clone(prior.GoalRuns)
 		after[i].GoalEvaluations = slices.Clone(prior.GoalEvaluations)
 		after[i].GoalAccepted = slices.Clone(prior.GoalAccepted)
@@ -234,7 +253,7 @@ func dropStaleAcceptances(accepted []AcceptedCheck, body string, madeAgainst fun
 }
 
 // checkReplayedApproval refuses an approval that stands over other facts than those it was given over:
-// the goal, the budget and whether the end goes through a pull request.
+// the goal, the budget, the level and whether the end goes through a pull request.
 // incoming is the merge onto origin of the change from before to commit.
 // An approval that neither origin nor commit changed against before passes.
 func checkReplayedApproval(before, origin, commit, incoming Task) error {
@@ -250,16 +269,17 @@ func checkReplayedApproval(before, origin, commit, incoming Task) error {
 	default:
 		return nil
 	}
-	if reflect.DeepEqual(approving.Budget, incoming.Budget) && approving.EndPullRequest == incoming.EndPullRequest {
+	if reflect.DeepEqual(approving.Budget, incoming.Budget) && approving.EndPullRequest == incoming.EndPullRequest &&
+		approving.ApprovedLevel() == incoming.ApprovedLevel() {
 		approved, approvedErr := ParseGoal(approving.Body)
 		merged, mergedErr := ParseGoal(incoming.Body)
 		if approvedErr == nil && mergedErr == nil && reflect.DeepEqual(approved, merged) {
 			return nil
 		}
 	}
-	return fmt.Errorf("the goal, the budget or the %s of project %q is not the one its approval was given over; "+
-		"way forward: the operator reads it with `lym board goal %s` and approves it with `lym board approve-goal` %s, withdrawing a standing approval first",
-		endPullRequestKey, incoming.Slug, incoming.Slug, operatorShell)
+	return fmt.Errorf("the goal, the budget, the level or the %s of project %q is not the one its approval was given over; "+
+		"way forward: the operator reads it with `lym board goal %s` and approves it with %s, %s, withdrawing a standing approval first",
+		endPullRequestKey, incoming.Slug, incoming.Slug, ApproveAtLevelStep(incoming.Slug), operatorShell)
 }
 
 // checkGoalChanges refuses every session but the operator's a change to an approved goal, its checks or its budget.

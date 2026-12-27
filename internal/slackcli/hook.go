@@ -54,7 +54,9 @@ It reads the named engine's hook input on standard input. It acts only while the
 operator is away from that orch.
 
 On a prompt the operator typed into the orch's pane, it ends the away and prints
-the hook output that says so to the session. On any other prompt it prints the
+the hook output that says so to the session. An away the beam inherited ends for
+that beam alone, until away is next set above it. The away stays on in a beam
+that works towards an approved goal at full auto. On any other prompt it prints the
 hook output that says the operator is away: a slash command, a prompt the
 provider submits by itself, a line of the launch, and a line that opens [creel]
 or [lym. A message sent through the provider's remote control is such a prompt
@@ -135,7 +137,7 @@ type originReader func(promptID string) shuttleengine.PromptOrigin
 
 // promptLine returns the line that tells the orch where the operator is as the turn of input's prompt starts.
 // The line is empty while the operator is present, and for a prompt that already carries it.
-// A prompt the operator typed at the machine into the orch's pane ends their away.
+// A prompt the operator typed at the machine into the orch's pane ends their away, unless the beam's goal keeps it.
 // One whose origin is not recorded yet leaves the away on and stays undecided;
 // a call from the pane of the orch strand settles an earlier undecided prompt first.
 func (c *slackCLI) promptLine(input shuttleengine.HookInput, origin originReader) (string, error) {
@@ -144,7 +146,7 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, origin originReader
 	if err != nil {
 		return "", err
 	}
-	away, err := slackengine.ReadAway(c.geom.AwayPath, orch)
+	away, err := c.geom.Away.Read(orch)
 	if err != nil {
 		return "", warnHookFailure("reading the away state failed", strand, err)
 	}
@@ -153,7 +155,7 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, origin originReader
 	}
 	if away.Undecided != "" && c.runsInPane(strand) {
 		if origin(away.Undecided) != shuttleengine.PromptOriginRemote {
-			return c.endAway(strand, orch)
+			return c.endAway(strand, orch, away)
 		}
 		if err := c.markUndecided(strand, orch, ""); err != nil {
 			return "", err
@@ -175,7 +177,7 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, origin originReader
 	case shuttleengine.PromptOriginPending:
 		return away.Line(), c.markUndecided(strand, orch, input.PromptID)
 	}
-	return c.endAway(strand, orch)
+	return c.endAway(strand, orch, away)
 }
 
 // runsInPane reports whether the process sits in the pane of the strand it claims.
@@ -186,31 +188,57 @@ func (c *slackCLI) runsInPane(strand string) bool {
 	return pane == strand
 }
 
-// endAway records the operator as present at orch and returns the line that says so.
-func (c *slackCLI) endAway(strand, orch string) (string, error) {
-	present, _, err := slackengine.WriteAway(c.geom.AwayPath, orch, false, c.clock.Now())
+// endAway ends the operator's away from orch, whose state is away, and returns the line that says where they then are.
+// The away stands when the beam's goal keeps it.
+// Every other orch the end reaches is told by mail.
+func (c *slackCLI) endAway(strand, orch string, away slackengine.Away) (string, error) {
+	kept, err := c.awayKeptByGoal(strand, orch)
+	if err != nil {
+		return "", err
+	}
+	if kept {
+		return away.Line(), c.markUndecided(strand, orch, "")
+	}
+	present, changes, err := c.geom.Away.Set(orch, slackengine.AwayEnded, c.clock.Now())
 	if err != nil {
 		return "", warnHookFailure("ending the operator's away failed", strand, err)
 	}
+	changes.TellOthers(orch, c.postNotice)
 	return present.Line(), nil
+}
+
+// awayKeptByGoal reports whether the goal of orch's beam keeps the operator's away over a line they type.
+func (c *slackCLI) awayKeptByGoal(strand, orch string) (bool, error) {
+	kept, err := c.goalKeepsAway(orch)
+	if err != nil {
+		return false, warnHookFailure("reading whether the beam's goal keeps the operator's away failed", strand, err)
+	}
+	return kept, nil
 }
 
 // markUndecided records promptID as the prompt to orch whose origin is still to be read, or none when it is empty.
 func (c *slackCLI) markUndecided(strand, orch, promptID string) error {
-	if err := slackengine.MarkUndecided(c.geom.AwayPath, orch, promptID, c.clock.Now()); err != nil {
+	if err := c.geom.Away.MarkUndecided(orch, promptID, c.clock.Now()); err != nil {
 		return warnHookFailure("recording the prompt whose origin is unread failed", strand, err)
 	}
 	return nil
 }
 
 // settleAtTurnEnd decides whether the undecided prompt of a finished turn ends the away, and reports whether it did.
-// The away stays on for a prompt sent through remote control.
-// Any other prompt ends it, and the orch gets a mail that says so.
+// The away stays on for a prompt sent through remote control, and when the beam's goal keeps it.
+// Any other prompt ends it, and each orch that reaches gets a mail that says so.
 func (c *slackCLI) settleAtTurnEnd(strand, orch string, origin shuttleengine.PromptOrigin) (bool, error) {
-	if origin == shuttleengine.PromptOriginRemote {
+	kept := origin == shuttleengine.PromptOriginRemote
+	if !kept {
+		var err error
+		if kept, err = c.awayKeptByGoal(strand, orch); err != nil {
+			return false, err
+		}
+	}
+	if kept {
 		return false, c.markUndecided(strand, orch, "")
 	}
-	if _, err := c.setAway(orch, false); err != nil {
+	if _, err := c.setAway(orch, slackengine.AwayEnded); err != nil {
 		return false, warnHookFailure("ending the operator's away failed", strand, err)
 	}
 	return true, nil
@@ -234,7 +262,7 @@ func (c *slackCLI) replyHook(reply string, origin originReader) error {
 	if err != nil {
 		return err
 	}
-	away, err := slackengine.ReadAway(c.geom.AwayPath, orch)
+	away, err := c.geom.Away.Read(orch)
 	if err != nil {
 		return warnHookFailure("reading the away state failed", strand, err)
 	}
@@ -268,7 +296,7 @@ func (c *slackCLI) replyHook(reply string, origin originReader) error {
 	if unanswered == 0 {
 		return nil
 	}
-	if err := slackengine.MarkAnswered(c.geom.AwayPath, orch, unanswered); err != nil {
+	if err := c.geom.Away.MarkAnswered(orch, unanswered); err != nil {
 		return warnHookFailure("recording the Slack message this turn answers failed; no reply is posted", strand, err)
 	}
 	if reply == "" {

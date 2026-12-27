@@ -458,7 +458,7 @@ github.com/Knatte18/loomyard/
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, and the shortnames of the hubs of the machine this hub owns as sandboxes
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
 ├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep and the socket protocol, over a delivery seam
-├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `status` and the hidden `relay`, `hook`, `bar` and `toggle`), their pane check and hub wiring
+├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `inherit`, `status` and the hidden `relay`, `hook`, `bar` and `toggle`), their pane check and hub wiring
 ├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential file and the hub's setup, forwarding, away, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its relay commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
 ├── internal/output/              shared JSON output
 ├── internal/modelspec/           model-spec parser + models.yaml registry leaf
@@ -699,6 +699,8 @@ User-facing modules each get one `lym <module>` namespace:
   Its `end_pull_request` says whether the project's beam lands through a pull request the operator approves.
   The operator approves the goal with `lym board approve-goal`, or in the pane of the project's goal interview,
   and from then on alone changes any of these.
+  With the approval they choose the level the project is worked at, manual, auto or full auto, the default,
+  which the board keeps in `goal_level`.
   The README, the project's file, `lym board list --text` and the hub view mark such a project with `GOAL:`
   and where the goal stands: not approved yet, working towards it, reached, or stopped and by what.
   All but the list also show the goal itself and how many of its checks have passed,
@@ -1241,7 +1243,7 @@ User-facing modules each get one `lym <module>` namespace:
   of the nearest self-driven worktree above it drive, the prime's at the top.
   `lym adopt <slug>` makes it self-driven, with a dobby and orch of its own.
   `lym beam start-goal <slug>` makes a project whose goal the operator has approved a self-driven beam at once,
-  with auto on for that beam alone, and a second run finishes one that stopped halfway.
+  at the approved level for that beam alone, and a second run finishes one that stopped halfway.
   `lym beam root-drive <slug>` makes a self-driven beam root-driven again, on the machine that owns the beam:
   it takes the beam's orch and dobby down, clears its owner and sets its root-driven mark,
   and the dobby and orch of the nearest self-driven worktree above it then drive its tasks,
@@ -1276,7 +1278,7 @@ User-facing modules each get one `lym <module>` namespace:
   its Record-Write writes the project record from the project entry's body under `_lym/project/<slug>/`,
   and its Beam-Up sets `beam.pull_request: off` in the new beam's own `beam.yaml`, whatever its parent has set,
   removes the accounts and the `beam.autonomy` that file forked with, so the beam inherits them,
-  except that it sets `beam.autonomy: on` instead for a self-driven beam under an approved goal,
+  except that a self-driven beam under an approved goal gets auto and away of the approved level instead,
   and marks it.
   The create envelope names how the beam gets an orch of its own:
   for a root-driven beam `lym adopt <slug>` and then `lym beam start <slug>`,
@@ -1397,9 +1399,9 @@ User-facing modules each get one `lym <module>` namespace:
   its runs in flight go on and land, and a front task still starts.
   The orch gets one notice naming the limit, and the operator a user note,
   which lym closes once nothing holds the work back.
-  When the project is the dobby's own beam, the dobby also turns auto off for that beam,
+  When the project is the dobby's own beam, the dobby also turns auto and away off for that beam,
   and so it does once the goal is reached or the approval is withdrawn;
-  the operator's `lym beam start-goal` turns it on again.
+  the operator's `lym beam start-goal` sets the approved level again.
   A front task's `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`,
   from a closed action table and on the subject's owner machine only.
   See the `internal/beamcli` package documentation.
@@ -1624,12 +1626,12 @@ User-facing modules each get one `lym <module>` namespace:
   See the `internal/creelengine` and `internal/creelcli` package documentation.
 - **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs
   (`internal/slackcli` + `internal/slackengine`;
-  `lym slack login`, `setup`, `start`, `stop`, `away`, `back` and `status`,
+  `lym slack login`, `setup`, `start`, `stop`, `away`, `back`, `inherit` and `status`,
   and the hidden `lym slack relay`, `hook`, `bar` and `toggle`).
   `login` stores the app's bot token and app-level token in a machine credential file in one run
   and `setup` records the hub's one operator, each after Slack confirms it;
-  only the operator's terminal may run them,
-  and an orch's pane may run `start`, `stop`, `away` and `back`.
+  only the operator's terminal may run them, `away` and `inherit`,
+  and an orch's pane may run `start`, `stop` and `back`.
   The app's scopes and events are the manifest in `docs/slack-app.md`.
   Each orch with a status bar, the prime's and each beam's, has its own `slack` button there,
   kept in the hub's forwarding file;
@@ -1650,19 +1652,24 @@ User-facing modules each get one `lym <module>` namespace:
   The relay's files sit in the hub's `.lym/slack/` directory.
   Away is a state of each orch with a status bar, kept in the hub's `.lym/slack/` directory,
   and it works with no Slack setup:
-  the operator is away from an orch or present at it, and a change for one orch neither changes nor tells another.
+  the operator is away from an orch or present at it.
+  A beam's away is on, off or inherited, and a new beam inherits:
+  its orch then follows the nearest orch above it that has a value of its own, up to the prime's.
+  A change for one orch reaches those that follow it and no other, and each orch it changes gets one mail.
   The operator's message to an orch in Slack makes them away from it,
   and a line they type in its pane ends that, through the orch's prompt hook (`lym slack hook`),
   which tells those lines from the ones lym types.
+  In a beam that inherits its away, the line makes the operator present for that beam alone,
+  until away is next set above it.
+  In a beam with auto on whose goal is approved at full auto, a typed line does not end the away while the work goes on.
   A message sent through Remote Control does not end it, since its sender is not at the machine;
   the hook reads the message's origin from the session's transcript,
   at the turn's end when the transcript does not hold it before.
   A slash command typed in the pane does not end it,
   since the hook cannot tell the operator's from one typed by lym or by `lym creel inject`.
   A message written before they came back changes nothing.
-  A click on the `away` toggle, `lym slack away` and `back`,
-  and `lym away` and `lym back` in the orch's channel change it too,
-  and send that orch one mail saying so.
+  A click on the `away` toggle, `lym slack away`, `back` and `inherit`,
+  and `lym away` and `lym back` in the orch's channel change it too.
   While the operator is away,
   the prompt hook adds one line saying so to each turn that starts for another reason, such as mail,
   and wakes no idle orch.
@@ -1673,7 +1680,7 @@ User-facing modules each get one `lym <module>` namespace:
   reed's status bar shows the toggles `RC`, `slack`, `auto` and `away` in that order,
   the last three only in a prime's or a beam's session.
   A click on `slack` flips the session orch's button,
-  and one on `away` switches between away and present for that orch.
+  and one on `away` goes on to the next of off, on and, in a beam, inherited, which it shows as `[away]`.
   `auto` is lit red while the orch's `beam.autonomy` is `on` and unlit while it is `off`,
   and reads `[auto]` while a beam inherits the level.
   A click on it goes on to the next of off, on and, in a beam, inherit, through `lym config beam`.
@@ -1955,7 +1962,7 @@ User-facing modules each get one `lym <module>` namespace:
   That post is the parent's one item about the waiting proposal:
   `raddle-propose` posts its waiting notice only outside parent mode.
   `lym loom goal-propose` checks a goal interview's record and notes that it is put to the operator.
-  `lym loom goal-approve` writes the goal, checks, budget and approval to the project,
+  `lym loom goal-approve` writes the goal, checks, budget and approval at the record's level to the project,
   once the operator has typed `approve goal` in the Goal-Approval session over that same record.
   `internal/shedverbs` owns the generic `run`/`step`/`status`/`pause` verb bodies that `loomcli` arms;
   `internal/loomcli` hosts only `start` and the arming glue.
@@ -2558,7 +2565,7 @@ User-facing modules each get one `lym <module>` namespace:
   `motif.discussion.goal_interview`, set beside it in a task's `run_settings`,
   makes an interactive Discussion the interview a goal project starts with.
   The lead then reads the project and every dossier it names before its first question, asks what the operator pictures,
-  and writes a record that also states the goal's checks and budget.
+  and writes a record that also states the goal's checks and budget, and the level the project is worked at.
   Its review passes with what it leaves open filed in the record, and no escalation of it awaits the parent.
   The `Goal-Approval` row then runs one interactive session, on the Discussion's model and timeout,
   that settles what is open with the operator and has them approve the goal.
@@ -3026,16 +3033,17 @@ and asks the operator in chat about new directions, hub config, heddle and deplo
 With auto on the orch decides every action the table at the end of this section gives it,
 reporting afterwards where the table says so.
 Only the operator sets the level or an override, by hand, save for a self-driven beam under a goal the operator approved:
-`lym beam start-goal` or the beam's Beam-Up turns auto on for that beam,
-and its dobby turns auto off when the goal or a limit is reached, or the approval is withdrawn.
+`lym beam start-goal` or the beam's Beam-Up sets auto and away of the approved level on that beam,
+and its dobby turns both off when the goal or a limit is reached, or the approval is withdrawn.
 A message from the operator, on Slack or in the pane, never changes the level,
 lym changes it on its own in no other case, and the table gives the orch no level change.
 A level that does not read answers the `off` cell.
 A notice stamped `halts`, `true` or `false` reads as `off`, and `full` or `unattended` as `on`.
 A stored `halts` or `full` still reads as `off` or `on`, and the config reconcile rewrites it.
-"Full auto" names auto on while the operator is away, which no key stores.
+Auto and away together put each worktree with an orch at one of three levels, manual, auto and full auto,
+which `lym board policy levels` explains and no key stores.
 A beam that sets no level of its own inherits the nearest one set above it, up to the prime's,
-and a new beam starts that way, unless its Beam-Up turns auto on under an approved goal.
+and a new beam starts that way, unless its Beam-Up sets the level of an approved goal.
 Reed's status bar shows the level as the `auto` toggle, lit with auto on and in brackets while it is inherited.
 A click on it goes through off, on and inherit in a beam, and through off and on in the prime, at once;
 inherit removes the beam's own level, so a later change above reaches the beam.
@@ -3359,7 +3367,7 @@ and each of its rules that leaves a step to the operator names the table row by 
 | `project-or-wide` | make a project, or set profile `wide` | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `profile-or-project` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.autonomy | operator | operator | text: contracts/orchrole/orch-role.md |
 | `profile-triage-keys` | give an entry, when making it or later, a profile or a project, or take it out of a project, whose block or project chain sets beam.triage_cadence, beam.triage_types, beam.triage_quiet_min, beam.triage_batch_min or beam.triage_batch_count | operator | orch, reports | text: contracts/orchrole/orch-role.md |
-| `set-autonomy` | set or unset beam.autonomy in a worktree's beam.yaml or a task's `run_settings`, or beam.autonomy_cells in a beam's or the prime's beam.yaml; `lym beam start-goal` under a goal the operator approved turns auto on for that beam, and the approval is the operator's word for it | operator | operator | text: contracts/orchrole/orch-role.md |
+| `set-autonomy` | set or unset beam.autonomy in a worktree's beam.yaml or a task's `run_settings`, or beam.autonomy_cells in a beam's or the prime's beam.yaml; `lym beam start-goal` under a goal the operator approved sets the approved level on that beam, and the approval is the operator's word for it | operator | operator | text: contracts/orchrole/orch-role.md |
 | `set-triage-keys` | set beam.triage_cadence, beam.triage_types, beam.triage_quiet_min, beam.triage_batch_min or beam.triage_batch_count, in a worktree's beam.yaml or a task's `run_settings`, or beam.orch_wake_batched or beam.report_batch_min in a worktree's beam.yaml | operator | orch, reports | text: contracts/orchrole/orch-role.md |
 | `set-other-key` | set any other per-worktree config key or `run_settings` key | orch | orch | text: contracts/orchrole/orch-role.md |
 | `set-capacity` | set a capacity key, such as beam.max_runs or beam.gate_host | orch, reports | orch, reports | text: contracts/orchrole/orch-role.md |

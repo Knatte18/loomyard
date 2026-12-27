@@ -201,6 +201,10 @@ type harness struct {
 	// notices records the mails the notice seam was given, which it answers with noticeErr.
 	notices   []sentNotice
 	noticeErr error
+	// above maps each orch that stands below another to the one above it, nil for a hub whose orchs all stand alone.
+	above map[string]string
+	// goalKeepsAway is what the goal seam answers for every orch.
+	goalKeepsAway bool
 	// orch and orchErr are what the worktree-orch seam answers; the empty orch is a worktree that runs no orch with a button.
 	orch    string
 	orchErr error
@@ -264,7 +268,6 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 			ForwardingPath: filepath.Join(slackDir, slackengine.ForwardingFileName),
 			ChannelMapPath: filepath.Join(slackDir, slackengine.ChannelMapFileName),
 			SetupPath:      filepath.Join(slackDir, slackengine.SetupFileName),
-			AwayPath:       filepath.Join(slackDir, slackengine.AwayFileName),
 			OutboxPath:     filepath.Join(slackDir, slackengine.OutboxFileName),
 			RelayStatePath: filepath.Join(slackDir, slackengine.RelayStateFileName),
 			LockPath:       filepath.Join(slackDir, slackengine.RelayLockFileName),
@@ -281,6 +284,10 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 			ParentPID: noParent,
 			GOOS:      "linux",
 		},
+	}
+	h.geom.Away = slackengine.AwayRecord{
+		Path:  filepath.Join(slackDir, slackengine.AwayFileName),
+		Above: func() (map[string]string, error) { return h.above, nil },
 	}
 	h.cli = &slackCLI{
 		geom:         h.geom,
@@ -330,8 +337,9 @@ func newHarness(t *testing.T, answers map[string]string) *harness {
 			h.notices = append(h.notices, sentNotice{receiver: receiver, body: body})
 			return h.noticeErr
 		},
-		strandName: func() string { return h.strand },
-		getenv:     func(name string) string { return h.env[name] },
+		goalKeepsAway: func(string) (bool, error) { return h.goalKeepsAway, nil },
+		strandName:    func() string { return h.strand },
+		getenv:        func(name string) string { return h.env[name] },
 		newStrandClient: func(strand string) (strandClient, error) {
 			h.builtFor = append(h.builtFor, strand)
 			if h.clientErr != nil {
@@ -401,9 +409,15 @@ func (h *harness) configure() {
 // storeAway makes the operator away from each named orch in the hub's away file.
 func (h *harness) storeAway(orchs ...string) {
 	h.t.Helper()
+	h.storeSetting(slackengine.AwayOn, orchs...)
+}
+
+// storeSetting applies setting to each named orch in the hub's away file.
+func (h *harness) storeSetting(setting slackengine.AwaySetting, orchs ...string) {
+	h.t.Helper()
 	for _, orch := range orchs {
-		if _, _, err := slackengine.WriteAway(h.geom.AwayPath, orch, true, fixedClock{}.Now()); err != nil {
-			h.t.Fatalf("WriteAway = %v", err)
+		if _, _, err := h.geom.Away.Set(orch, setting, fixedClock{}.Now()); err != nil {
+			h.t.Fatalf("Set(%s, %s) = %v", orch, setting, err)
 		}
 	}
 }
@@ -444,7 +458,7 @@ func (h *harness) holdSocketLock() {
 // awayOrchs lists the orchs the operator is away from in the hub's away file.
 func (h *harness) awayOrchs() []string {
 	h.t.Helper()
-	orchs, err := slackengine.AwayOrchs(h.geom.AwayPath)
+	orchs, err := h.geom.Away.AwayOrchs()
 	if err != nil {
 		h.t.Fatalf("AwayOrchs = %v", err)
 	}
@@ -512,8 +526,8 @@ func fileExists(path string) bool {
 var setupArgs = []string{"setup", "--operator", "U1"}
 
 // paneCallers are the callers the pane check tells apart.
-// loginOK says whether login and setup, which no strand may run, let the caller through.
-// orchVerbOK says the same for start, stop, away and back, which an orch may run.
+// loginOK says whether login, setup and away, which no strand may run, let the caller through.
+// orchVerbOK says the same for start, stop and back, which an orch may run.
 var paneCallers = []struct {
 	name       string
 	caller     paneCaller
@@ -558,7 +572,7 @@ func TestSlackCLI(t *testing.T) {
 			if info, err := os.Stat(h.geom.TokenPath); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 				t.Errorf("token file mode = %v, %v; want 0600", info.Mode().Perm(), err)
 			}
-			if fileExists(h.geom.SetupPath) || fileExists(h.geom.AwayPath) {
+			if fileExists(h.geom.SetupPath) || fileExists(h.geom.Away.Path) {
 				t.Error("login wrote a setup or away file; want the token file alone")
 			}
 			wantRequests := []slackRequest{
@@ -854,14 +868,16 @@ func TestSlackCLI(t *testing.T) {
 			away      []string
 			wantCalls []string
 			wantAway  []string
+			// operatorOnly marks a verb an orch may not run either.
+			operatorOnly bool
 		}{
-			{"Start", []string{"start"}, []string{}, []string{"ensure"}, []string{}},
-			{"Stop", []string{"stop"}, []string{"hub:orch"}, []string{"stop"}, []string{"hub:orch"}},
-			{"Away", []string{"away"}, []string{}, []string{"ensure", "await"}, []string{"hub:orch"}},
-			{"Back", []string{"back"}, []string{"hub:orch"}, nil, []string{}},
+			{"Start", []string{"start"}, []string{}, []string{"ensure"}, []string{}, false},
+			{"Stop", []string{"stop"}, []string{"hub:orch"}, []string{"stop"}, []string{"hub:orch"}, false},
+			{"Away", []string{"away"}, []string{}, []string{"ensure", "await"}, []string{"hub:orch"}, true},
+			{"Back", []string{"back"}, []string{"hub:orch"}, nil, []string{}, false},
 		}
 		for _, verb := range verbs {
-			t.Run(verb.name+"RunsOnlyForAnOrchOrAProcessOutsideEveryKnownPane", func(t *testing.T) {
+			t.Run(verb.name+"RunsOnlyForThePanesItAdmitsOrAProcessOutsideEveryKnownPane", func(t *testing.T) {
 				t.Parallel()
 				for _, tc := range paneCallers {
 					h := newHarness(t, nil)
@@ -870,7 +886,7 @@ func TestSlackCLI(t *testing.T) {
 					h.storeAway(verb.away...)
 					h.caller = tc.caller
 					code, env := h.run("", verb.args...)
-					if tc.orchVerbOK {
+					if tc.loginOK || (tc.orchVerbOK && !verb.operatorOnly) {
 						wantOK(t, code, env)
 						h.wantCalls(verb.wantCalls...)
 						if diff := cmp.Diff(verb.wantAway, h.awayOrchs()); diff != "" {

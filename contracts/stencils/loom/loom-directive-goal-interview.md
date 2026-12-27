@@ -35,18 +35,21 @@ Never put a question to the operator that a dossier answers.
 - What would disappoint them, even in a result that meets every check.
 - What must hold before they call the goal reached, and what should hold but may fall short.
 - How much the project may spend: hours, runs and evaluations.
+- Which level it is worked at, manual, auto or full auto.
+  Read `lym board policy levels`, say in plain words what each means for them, and propose full auto, the default.
 
 Follow up an answer that two people could read in two ways.
 Where the operator has no answer, propose one and have them accept or change it.
 
 ### What the record also holds
 
-Read `lym board policy goal` before you write the record; it gives the form of a goal, its checks and its budget.
+Read `lym board policy goal` before you write the record; it gives the form of a goal, its checks, its budget and its level.
 
 - `## Goal` states the project's goal in that form, in the operator's own terms.
 - `## Checks` comes right after it and holds each check, a must or a should.
   Turn what the operator pictures into checks wherever someone can run or see it.
 - `## Budget` comes next and holds the three limits.
+- `## Level` comes after it and holds the level.
 - What they picture and no check can hold goes under `## Decisions`, with the examples they named.
 
 The operator approves the record later in the run, once it is reviewed, so never treat their answers here as that approval.

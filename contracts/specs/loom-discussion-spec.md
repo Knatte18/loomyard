@@ -13,17 +13,18 @@ It carries these H2 sections, in this exact order, and no others besides the opt
 1. `## Goal`
 2. `## Checks` (a goal interview's record only — see [A goal interview's record](#a-goal-interviews-record))
 3. `## Budget` (a goal interview's record only)
-4. `## Scope`
-5. `## Decisions`
-6. `## Constraints`
-7. `## Auto-mode assumptions`
-8. `## Open risks`
-9. `## Acceptance criteria`
-10. `## PATTERN changes` (optional — the PATTERN entries the task adds, changes or removes;
+4. `## Level` (a goal interview's record only)
+5. `## Scope`
+6. `## Decisions`
+7. `## Constraints`
+8. `## Auto-mode assumptions`
+9. `## Open risks`
+10. `## Acceptance criteria`
+11. `## PATTERN changes` (optional — the PATTERN entries the task adds, changes or removes;
     placed after `## Acceptance criteria` and before `## Notes for the plan writer`)
-11. `## Notes for the plan writer` (optional — design hints for the plan writer, never a completeness requirement;
+12. `## Notes for the plan writer` (optional — design hints for the plan writer, never a completeness requirement;
     a hint may name the symbol it is about)
-12. `## Rulings` (optional — the calls made on the run once its task's scope closed; written only by Go, last in the record)
+13. `## Rulings` (optional — the calls made on the run once its task's scope closed; written only by Go, last in the record)
 
 No frontmatter: no `format:` field, no `approved:` field.
 
@@ -160,8 +161,8 @@ lym judges the paths, so no one asks the parent.
 ### A goal interview's record
 
 A run with `motif.discussion.goal_interview` holds the interview a goal project starts with.
-Its record's `## Goal` is the goal of that project, and `## Checks` and `## Budget` hold the goal's checks and limits,
-all three in the form `lym board policy goal` gives.
+Its record's `## Goal` is the goal of that project, `## Checks` and `## Budget` hold the goal's checks and limits,
+and `## Level` holds the level the project is worked at, all four in the form `lym board policy goal` gives.
 The discussion check of a Discussion-Write record reads them, and reports what does not fit that form as a `goal-form` finding.
 The review approves no such record: it files what it leaves open under `## Open risks`,
 and the Goal-Approval session settles that with the operator, who approves the record there.

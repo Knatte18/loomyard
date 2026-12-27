@@ -50,7 +50,7 @@ func TestStatusFormatToggles_TogglesFollowTheFollowButton(t *testing.T) {
 		{"#{&&:#{@lym_strand_name},#{&&:#{@lym_rc_click_command},#{@lym_button_dir}}}", "rc", "#{@lym_rc}", green, "RC"},
 		{either(slackHolds("slack-on"), slackHolds("slack-off")), "slack", slackHolds("slack-on"), green, "slack"},
 		{either(autonomyHolds("autonomy-off"), autonomyHolds("autonomy-on")), "auto", autonomyHolds("autonomy-on"), red, "#{?" + autonomyHolds("autonomy-inherited") + ",[auto],auto}"},
-		{either(slackHolds("away-on"), slackHolds("away-off")), "away", slackHolds("away-on"), green, "away"},
+		{either(slackHolds("away-on"), slackHolds("away-off")), "away", slackHolds("away-on"), green, "#{?" + slackHolds("away-inherited") + ",[away],away}"},
 	} {
 		want += "#{?" + toggle.shownWhen + ",#[range=user|" + toggle.rangeName + " #{?" + toggle.litWhen + "," + toggle.litStyle +
 			",bg=colour236 fg=white}] " + toggle.label + " #[norange list=on default] ,}"

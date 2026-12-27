@@ -127,7 +127,7 @@ func goalProposeVerb(out io.Writer, deps goalVerbDeps) int {
 	}
 	return output.Ok(out, map[string]any{
 		"valid": true,
-		"note": fmt.Sprintf("the record passes its checks; show the operator its goal, checks and budget now, tell them that typing `%s` as a message of its own approves them, and end your turn",
+		"note": fmt.Sprintf("the record passes its checks; show the operator its goal, checks, budget and level now, tell them that typing `%s` as a message of its own approves them, and end your turn",
 			loomengine.GoalApprovalPhrase),
 	})
 }
@@ -146,7 +146,8 @@ func callingTurn(out io.Writer, verb string, deps goalVerbDeps) (shuttleengine.T
 	return turn, 0
 }
 
-// goalApproveVerb writes the goal, the checks and the budget of the record to the project, with the operator's approval.
+// goalApproveVerb writes the goal, the checks and the budget of the record to the project.
+// The operator's approval at the record's level goes with them.
 // It reports a JSON envelope and returns the exit code.
 // It takes only an approval the operator typed in the calling session after that same record was put to them.
 func goalApproveVerb(out io.Writer, deps goalVerbDeps) int {
@@ -154,7 +155,7 @@ func goalApproveVerb(out io.Writer, deps goalVerbDeps) int {
 	if code, refused := refuseAwayFrom(out, verb, deps.row); refused {
 		return code
 	}
-	proposeAgain := fmt.Sprintf("run lym loom goal-propose, show the operator the record's goal, checks and budget, and have them type `%s`", loomengine.GoalApprovalPhrase)
+	proposeAgain := fmt.Sprintf("run lym loom goal-propose, show the operator the record's goal, checks, budget and level, and have them type `%s`", loomengine.GoalApprovalPhrase)
 	var proposal goalProposalNote
 	proposed, err := readGoalNote(deps.proposalPath, &proposal)
 	if err != nil {
@@ -255,7 +256,7 @@ func (c *loomCLI) goalVerbCmd(use, short, long string, verb func(io.Writer, goal
 // goalProposeCmd builds the `goal-propose` subcommand.
 func (c *loomCLI) goalProposeCmd() *cobra.Command {
 	return c.goalVerbCmd("goal-propose", "check a goal interview's record and note that it is put to the operator", `goal-propose runs the discussion check over the decision record of a goal
-interview, the form of its goal, checks and budget included, and notes the
+interview, the form of its goal, checks, budget and level included, and notes the
 record as the one put to the operator. The Goal-Approval session runs it
 before it shows the operator the record, and again after each change.
 Findings come back in the envelope. It takes no arguments, and is refused
@@ -268,8 +269,8 @@ Example:
 // goalApproveCmd builds the `goal-approve` subcommand.
 func (c *loomCLI) goalApproveCmd() *cobra.Command {
 	return c.goalVerbCmd("goal-approve", "write the goal the operator approved to its project", `goal-approve writes the goal, the checks and the budget of the decision
-record to the project of the run's task, with the operator's approval. The
-Goal-Approval session runs it in the turn the operator starts by typing
+record to the project of the run's task, with the operator's approval at the level
+the record states. The Goal-Approval session runs it in the turn the operator starts by typing
 `+"`"+loomengine.GoalApprovalPhrase+"`"+` as a message of its own. It reads who started that turn, so
 it is refused on anyone else's word, on any other text, and when the record
 has changed since lym loom goal-propose. It takes no arguments.

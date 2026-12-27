@@ -2168,7 +2168,7 @@ func TestWatcher_HookDeliveredPointerIsSkippedAndAnythingElseIsTyped(t *testing.
 			// the boundary is read and the reload starts: the plugins queued
 			e.endTurn("a")
 			if tt.returns {
-				if _, _, err := slackengine.WriteAway(e.paths.AwayPath, e.paths.CreelName, false, time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)); err != nil {
+				if _, _, err := e.paths.Away.Set(e.paths.CreelName, slackengine.AwayOff, time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)); err != nil {
 					t.Fatal(err)
 				}
 				operatorLine = " The operator is present since 2026-01-02 03:05 +00:00."
@@ -2465,7 +2465,7 @@ func TestWatcher_ResumePointerSentAgainStatesTheCurrentAwayState(t *testing.T) {
 	if st := e.state(); st.Pending == nil || st.Pending.ID != 0 || e.s.count("send:") != 1 {
 		t.Fatalf("state = %+v calls = %v, want the pointer pending with no id", st, e.s.calls)
 	}
-	if _, _, err := slackengine.WriteAway(e.paths.AwayPath, e.paths.CreelName, false, time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)); err != nil {
+	if _, _, err := e.paths.Away.Set(e.paths.CreelName, slackengine.AwayOff, time.Date(2026, 1, 2, 3, 5, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	e.tick()
@@ -2476,7 +2476,7 @@ func TestWatcher_ResumePointerSentAgainStatesTheCurrentAwayState(t *testing.T) {
 	}
 
 	e.setOutcome(e.lastInjectID(), CreelOutcome{State: CreelExpired, Stall: "the input box holds a draft"})
-	if _, _, err := slackengine.WriteAway(e.paths.AwayPath, e.paths.CreelName, true, time.Date(2026, 1, 2, 3, 6, 0, 0, time.UTC)); err != nil {
+	if _, _, err := e.paths.Away.Set(e.paths.CreelName, slackengine.AwayOn, time.Date(2026, 1, 2, 3, 6, 0, 0, time.UTC)); err != nil {
 		t.Fatal(err)
 	}
 	e.tick()

@@ -212,6 +212,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: budgetKey, Get: func(t Task) any { return t.Budget }, Set: func(dst *Task, src Task) { dst.Budget = cloneBudget(src.Budget) }},
 		{Name: endPullRequestKey, Get: func(t Task) any { return t.EndPullRequest }, Set: func(dst *Task, src Task) { dst.EndPullRequest = src.EndPullRequest }},
 		{Name: goalApprovedKey, Get: func(t Task) any { return t.GoalApproved }, Set: func(dst *Task, src Task) { dst.GoalApproved = src.GoalApproved }},
+		{Name: goalLevelKey, Get: func(t Task) any { return t.GoalLevel }, Set: func(dst *Task, src Task) { dst.GoalLevel = src.GoalLevel }},
 		// Two machines may each count a start, and a start left out would let the project pass its budget.
 		{Name: goalRunsKey, Get: func(t Task) any { return orEmpty(t.GoalRuns) }, Set: func(dst *Task, src Task) { dst.GoalRuns = slices.Clone(src.GoalRuns) },
 			Join: func(dst *Task, src Task) { dst.GoalRuns = joinGoalRuns(dst.GoalRuns, src.GoalRuns) }},

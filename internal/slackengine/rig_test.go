@@ -941,7 +941,7 @@ func newGeometry(t *testing.T) slackengine.Geometry {
 		InboxDir:       filepath.Join(dir, slackengine.InboxDirName),
 		SocketLockPath: filepath.Join(credentials, slackengine.SocketLockFileName),
 		SetupPath:      filepath.Join(dir, slackengine.SetupFileName),
-		AwayPath:       filepath.Join(dir, slackengine.AwayFileName),
+		Away:           slackengine.AwayRecord{Path: filepath.Join(dir, slackengine.AwayFileName)},
 		PeersPath:      filepath.Join(credentials, slackengine.PeersFileName),
 		ForwardingPath: filepath.Join(dir, slackengine.ForwardingFileName),
 		OutboxPath:     filepath.Join(dir, slackengine.OutboxFileName),
@@ -1001,15 +1001,19 @@ func (h *harness) setButton(orch string, on bool) {
 // setAway records in the hub's away file whether the operator is away from orch.
 func (h *harness) setAway(orch string, on bool) {
 	h.t.Helper()
-	if _, _, err := slackengine.WriteAway(h.geom.AwayPath, orch, on, h.clock.Now()); err != nil {
-		h.t.Fatalf("WriteAway(%s, %v) = %v", orch, on, err)
+	setting := slackengine.AwayOff
+	if on {
+		setting = slackengine.AwayOn
+	}
+	if _, _, err := h.geom.Away.Set(orch, setting, h.clock.Now()); err != nil {
+		h.t.Fatalf("Set(%s, %s) = %v", orch, setting, err)
 	}
 }
 
 // wantAway fails the test unless the operator is away from exactly the orchs of want, given sorted.
 func (h *harness) wantAway(want ...string) {
 	h.t.Helper()
-	got, err := slackengine.AwayOrchs(h.geom.AwayPath)
+	got, err := h.geom.Away.AwayOrchs()
 	if err != nil {
 		h.t.Fatalf("AwayOrchs = %v", err)
 	}

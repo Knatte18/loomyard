@@ -1,5 +1,6 @@
 // goalinterview.go writes a goal the operator approved in an interview to its project.
-// It reads the budget a decision record states, and puts the record's goal and checks into the project's body.
+// It reads the budget and the level a decision record states.
+// It puts the record's goal and checks into the project's body.
 
 package boardengine
 
@@ -7,13 +8,24 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
-// BudgetHeading is the heading of a decision record that opens the budget of the goal the record states.
-const BudgetHeading = "## Budget"
+// The headings of a decision record that open what the operator approves beside the goal the record states.
+const (
+	// BudgetHeading opens the budget the goal is worked under.
+	BudgetHeading = "## Budget"
+	// LevelHeading opens the level the project is worked at.
+	LevelHeading = "## Level"
+)
+
+// levelLinePrefix opens the one line that names the level of a decision record.
+const levelLinePrefix = "- level: "
 
 // budgetLine is the line form of one limit of a budget.
 var budgetLine = regexp.MustCompile(`^- (hours|runs|evaluations): ([1-9][0-9]{0,8})$`)
@@ -47,11 +59,28 @@ func ParseGoalBudget(record string) (GoalBudget, error) {
 	return GoalBudget{Hours: limits["hours"], Runs: limits["runs"], Evaluations: limits["evaluations"]}, nil
 }
 
+// ParseGoalLevel reads the level a decision record states under its level heading.
+func ParseGoalLevel(record string) (stopclass.BeamLevel, error) {
+	lines, err := bodySection(record, LevelHeading)
+	if err != nil {
+		return "", err
+	}
+	stated := slices.DeleteFunc(lines, func(line string) bool { return line == "" })
+	if len(stated) != 1 || !strings.HasPrefix(stated[0], levelLinePrefix) {
+		return "", fmt.Errorf("%q holds no single line %q with the level after it; %s", LevelHeading, levelLinePrefix, goalFormatWayForward)
+	}
+	level, err := stopclass.ParseBeamLevel(strings.TrimPrefix(stated[0], levelLinePrefix))
+	if err != nil {
+		return "", fmt.Errorf("the line %q under %q: %w", stated[0], LevelHeading, err)
+	}
+	return level, nil
+}
+
 // ApproveInterviewedGoal writes the goal, the checks and the budget that record states to the project selector names.
-// It records the operator's approval of them in the same write, whatever session b writes for.
+// It records the operator's approval of them at the record's level in the same write, whatever session b writes for.
 // The caller must have made sure that the operator approved record as it stands.
 // The rest of the project's body stays as it is.
-// A project that holds the same goal and budget with an approval already is left unchanged.
+// A project that holds the same goal, budget and level with an approval already is left unchanged.
 // It returns the project and the warning of a render that failed after the save.
 func (b *Board) ApproveInterviewedGoal(selector any, record string) (Task, string, error) {
 	goal, err := ParseGoal(record)
@@ -62,11 +91,15 @@ func (b *Board) ApproveInterviewedGoal(selector any, record string) (Task, strin
 	if err != nil {
 		return Task{}, "", err
 	}
+	level, err := ParseGoalLevel(record)
+	if err != nil {
+		return Task{}, "", err
+	}
 	own := *b
 	own.strandName, own.intakeListing, own.triageListing = "", nil, nil
 	return own.changeProject(selector, func(project *Task) error {
 		if !project.GoalApproved.IsZero() {
-			if project.HoldsGoal(goal, budget) {
+			if project.HoldsGoal(goal, budget, level) {
 				return nil
 			}
 			return fmt.Errorf("project %q has another approved goal, since %s; way forward: the operator withdraws that approval with `lym board approve-goal --withdraw %s` %s",
@@ -80,16 +113,16 @@ func (b *Board) ApproveInterviewedGoal(selector any, record string) (Task, strin
 			return fmt.Errorf("the goal cannot be written to the body of project %q: %w", project.Slug, err)
 		}
 		project.Body, project.Budget = body, &budget
-		project.GoalApproved, project.GoalRuns, project.GoalAccepted = entryTime(b.now()), nil, nil
+		project.GoalApproved, project.GoalLevel, project.GoalRuns, project.GoalAccepted = entryTime(b.now()), level, nil, nil
 		return nil
 	})
 }
 
-// HoldsGoal reports whether the body states goal, with its checks, and the budget is budget.
+// HoldsGoal reports whether the body states goal, with its checks, the budget is budget and level was approved.
 // A body that states no goal holds none.
-func (t Task) HoldsGoal(goal Goal, budget GoalBudget) bool {
+func (t Task) HoldsGoal(goal Goal, budget GoalBudget, level stopclass.BeamLevel) bool {
 	standing, err := ParseGoal(t.Body)
-	return err == nil && reflect.DeepEqual(standing, goal) && t.Budget != nil && *t.Budget == budget
+	return err == nil && reflect.DeepEqual(standing, goal) && t.Budget != nil && *t.Budget == budget && t.ApprovedLevel() == level
 }
 
 // withGoalOf returns body with the goal and checks sections of record, which states goal, in place of its own.

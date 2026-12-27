@@ -134,9 +134,11 @@ func TestGoalApproveVerb_TakesOnlyWhatTheOperatorTypedOverTheProposedRecord(t *t
 func TestRecordGoalApproved(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// held states the goal, the checks and the budget that the "approved" project holds.
-	const held = "## Goal\n\nShip it.\n\n## Checks\n\n- C1 must\n  - run: true\n  - expect: exit 0\n\n## Budget\n\n- hours: 1\n- runs: 1\n- evaluations: 1\n"
+	// held states the goal, the checks, the budget and the level that the "approved" project holds.
+	// The project's approval names no level, which reads as auto.
+	const held = "## Goal\n\nShip it.\n\n## Checks\n\n- C1 must\n  - run: true\n  - expect: exit 0\n\n## Budget\n\n- hours: 1\n- runs: 1\n- evaluations: 1\n\n## Level\n\n- level: auto\n"
 	otherBudget := strings.Replace(held, "hours: 1", "hours: 2", 1)
+	otherLevel := strings.Replace(held, "level: auto", "level: full auto", 1)
 	note := func(record, project string) *goalApprovalNote {
 		return &goalApprovalNote{Hash: recordHash([]byte(record)), Project: project}
 	}
@@ -151,6 +153,7 @@ func TestRecordGoalApproved(t *testing.T) {
 		{"TheRecordAsApproved", "late", held, note(held, "approved"), true},
 		{"TheRecordChangedSince", "late", held, note(otherBudget, "approved"), false},
 		{"TheProjectHoldsAnotherBudget", "late", otherBudget, note(otherBudget, "approved"), false},
+		{"TheProjectHoldsAnotherLevel", "late", otherLevel, note(otherLevel, "approved"), false},
 		{"TheProjectHoldsNoApproval", "member", held, note(held, "inner"), false},
 		{"NoApprovalWasNoted", "late", held, nil, false},
 	}

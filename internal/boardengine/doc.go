@@ -425,8 +425,11 @@
 // The `end_pull_request` field makes a beam project land only once the operator approves its pull request.
 // ApproveGoal records the operator's approval as `goal_approved`, and WithdrawGoal takes it back.
 // Both take only a board with no strand name, the operator's.
+// The approval holds in `goal_level` the level the operator has the project worked at,
+// and an approval from before that field reads as auto.
 // ApproveInterviewedGoal is the one other way to an approval, open to every session.
-// It writes the goal, the checks and the budget of a decision record to the project and approves them in one write,
+// It writes the goal, the checks and the budget of a decision record to the project.
+// It approves them at the level the record states in the same write,
 // and its caller answers for the operator having approved that record.
 // While `goal_approved` is set,
 // the write critical section guards the goal, the checks, the budget and `end_pull_request`:

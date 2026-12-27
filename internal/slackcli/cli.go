@@ -90,6 +90,9 @@ type slackCLI struct {
 	worktreeOrch func() (string, error)
 	// postNotice leaves body as a message for receiver, signed as the hub's SLACK program.
 	postNotice func(receiver, body string) error
+	// goalKeepsAway reports whether orch's beam has auto on and a goal approved at full auto whose work goes on.
+	// No line the operator types ends their away there.
+	goalKeepsAway func(orch string) (bool, error)
 	// strandName returns the name of the strand whose pane the process runs in, empty when it names none.
 	strandName func() string
 	// getenv reads the environment `hook` runs in, which tells whether the session has remote control.
@@ -146,18 +149,21 @@ to that orch as creel mail from SLACK and posts the orchs' mail for SLACK to
 their channels, under the sender's name on this machine, such as
 laptop::ly:orch.
 
-Away is each orch's own, and needs no Slack setup: away and back set it for the
-orch of the worktree they run in, and so do the operator's own words: a message
+Away needs no Slack setup. The orch of a beam follows the orch above it until it
+has a value of its own: away and back set one for the orch of the worktree they
+run in, and inherit takes a beam's away. So do the operator's own words: a message
 in an orch's channel makes the operator away from that orch, and a line typed in
-its pane ends it. A slash command typed there does not, since the orch's prompt
-hook cannot tell the operator's from one lym or lym creel inject typed. An orch
+its pane ends it, bar in a beam that works towards an approved goal at full auto.
+A slash command typed there does not, since the orch's prompt hook cannot tell
+the operator's from one lym or lym creel inject typed. An orch
 the operator is away from asks nothing it may settle itself, and its answers to
 the operator's Slack messages go to its channel while its button is on. start
 and stop run the relay, and status shows both. reed's status bar shows the
-orch's button and its away state as the slack and away toggles.`,
+orch's button and its away state as the slack and away toggles, an inherited away
+in brackets.`,
 		RunE: clihelp.GroupRunE,
 	}
-	slack.AddCommand(c.loginCmd(), c.setupCmd(), c.startCmd(), c.stopCmd(), c.awayCmd(), c.backCmd(), c.statusCmd(), c.relayCmd(),
+	slack.AddCommand(c.loginCmd(), c.setupCmd(), c.startCmd(), c.stopCmd(), c.awayCmd(), c.backCmd(), c.inheritCmd(), c.statusCmd(), c.relayCmd(),
 		c.hookCmd(), c.toggleCmd())
 	// Slack reads no stencils, and the relay is a long-lived process that must never commit seed writes into the hub.
 	for _, cmd := range append([]*cobra.Command{slack}, slack.Commands()...) {
@@ -608,13 +614,13 @@ func (c *slackCLI) awayCmd() *cobra.Command {
 		Short:       "tell this worktree's orch that the operator is away",
 		Annotations: operatorAnnotations(),
 		Long: `away sets the operator away from the orch of this worktree, the prime's or a
-beam's, and mails that orch alone when that changed. It needs no Slack setup.
-When the orch's slack button is on, it then starts the hub's relay if it is down
-and waits for its first creel read. A relay that cannot read its mail fails the
-verb, naming why, with the operator away all the same; running it again repeats
-the relay steps and mails no second notice. The operator's terminal and an orch's
-pane may run it, and the Slack text lym away does the same for the orch of its
-channel; any other strand refuses.
+beam's, and so from each orch below it that has no away of its own. Each orch
+that changes gets a mail. It needs no Slack setup. When the orch's slack button
+is on, it then starts the hub's relay if it is down and waits for its first creel
+read. A relay that cannot read its mail fails the verb, naming why, with the
+operator away all the same; running it again repeats the relay steps and mails no
+second notice. Only the operator's terminal may run it, and every strand refuses.
+The Slack text lym away does the same for the orch of its channel.
 
 Example:
   lym slack away`,
@@ -626,22 +632,32 @@ Example:
 }
 
 // away sets the operator away from the worktree's orch.
-// When that orch's slack button is on, it then starts the relay and waits for it to read creel.
 func (c *slackCLI) away() (map[string]any, error) {
-	if err := paneRefusal(c.pane(), true, orchWayForward("away", "lym away")); err != nil {
+	return c.setAwayFromTerminal(slackengine.AwayOn, terminalWayForward("away")+", or send the Slack text `lym away`")
+}
+
+// inherit takes the away of the worktree's own beam, so its orch follows the one above it.
+func (c *slackCLI) inherit() (map[string]any, error) {
+	return c.setAwayFromTerminal(slackengine.AwayInherit, terminalWayForward("inherit"))
+}
+
+// setAwayFromTerminal applies setting to the worktree's orch, and refuses a strand with wayForward.
+// When the operator is then away from that orch and its slack button is on, the relay is started and has read creel.
+func (c *slackCLI) setAwayFromTerminal(setting slackengine.AwaySetting, wayForward string) (map[string]any, error) {
+	if err := paneRefusal(c.pane(), false, wayForward); err != nil {
 		return nil, err
 	}
 	orch, err := c.awayOrch()
 	if err != nil {
 		return nil, err
 	}
-	fields, err := c.setAway(orch, true)
-	if err != nil {
-		return nil, err
+	fields, err := c.setAway(orch, setting)
+	if err != nil || fields["away"] != true {
+		return fields, err
 	}
 	outcome, err := c.startRelayForOrch(orch)
 	if err != nil {
-		return nil, fmt.Errorf("slack: the operator is away from %s, but the relay is not reading its mail: %w; way forward: run `lym slack away` again", orch, err)
+		return nil, fmt.Errorf("slack: the operator is away from %s, but the relay is not reading its mail: %w; way forward: run `lym slack %s` again", orch, err, verbOfAwaySetting[setting])
 	}
 	if outcome != "" {
 		fields["relay"] = string(outcome)
@@ -674,13 +690,16 @@ func (c *slackCLI) backCmd() *cobra.Command {
 		Use:         "back",
 		Short:       "tell this worktree's orch that the operator is back",
 		Annotations: operatorAnnotations(),
-		Long: `back ends the operator's away from the orch of this worktree, mails that orch
-alone when that changed, and leaves the relay running. The operator's terminal
-and an orch's pane may run it; any other strand refuses. The Slack text lym back
-does the same for the orch of its channel, and a line the operator types in the
-orch's pane ends the away without a mail. A slash command typed there does not,
-since the orch's prompt hook cannot tell the operator's from one lym or lym creel
-inject typed.
+		Long: `back ends the operator's away from the orch of this worktree, and from each orch
+below it that has no away of its own. Each orch that changes gets a mail, and the
+relay is left running. In a beam it holds whatever is set above, until away or
+inherit is run there. The operator's terminal and an orch's pane may run it; any
+other strand refuses. The Slack text lym back does the same for the orch of its
+channel. A line the operator types in the orch's pane ends the away too, with no
+mail to that orch, until away is next set there or above; it does not in a beam
+that works towards an approved goal at full auto. A slash command typed there
+ends none, since the orch's prompt hook cannot tell the operator's from one lym
+or lym creel inject typed.
 
 Example:
   lym slack back`,
@@ -700,7 +719,28 @@ func (c *slackCLI) back() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.setAway(orch, false)
+	return c.setAway(orch, slackengine.AwayOff)
+}
+
+// inheritCmd returns the `slack inherit` verb.
+func (c *slackCLI) inheritCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:         verbOfAwaySetting[slackengine.AwayInherit],
+		Short:       "let this beam's orch follow the away state of the orch above it",
+		Annotations: operatorAnnotations(),
+		Long: `inherit takes the away state this beam set for itself, so its orch follows the
+orch above it again, as a new beam does. Each orch that changes gets a mail. When
+the operator is then away and the orch's slack button is on, it starts the hub's
+relay as away does. The prime has no orch above it and refuses. Only the
+operator's terminal may run it, and every strand refuses.
+
+Example:
+  lym slack inherit`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return c.runVerb(cmd, c.inherit)
+		},
+	}
 }
 
 // statusCmd returns the `slack status` verb.
@@ -709,8 +749,8 @@ func (c *slackCLI) statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "show the orchs the operator is away from, the relay and the hub's Slack setup",
 		Annotations: operatorAnnotations(),
-		Long: `status prints the hub's orchs the operator is away from, whether the hub's relay
-is live, whether a relay holds the machine's Slack connection, the hub's orchs
+		Long: `status prints the hub's orchs the operator is away from, by their own away or an
+inherited one, whether the hub's relay is live, whether a relay holds the machine's Slack connection, the hub's orchs
 whose slack button is on, whether a pause covers the prime orch, the operator the setup
 names, the hub's channels, one per orch with its name, id and whether it is
 archived, and when the relay was last healthy. Any process may run it.
@@ -745,7 +785,7 @@ func (c *slackCLI) status() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	away, err := slackengine.AwayOrchs(c.geom.AwayPath)
+	away, err := c.geom.Away.AwayOrchs()
 	if err != nil {
 		return nil, err
 	}

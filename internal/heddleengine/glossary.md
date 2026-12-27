@@ -46,7 +46,10 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **autonomy**: how far a worktree's or a task's orch and autonomy module act without the operator, at one of two levels, `off` and `on`; "auto" is fine. Never: autopilot.
 - **auto off**: autonomy's default level `beam.autonomy: off`, the auto button is off: the orch settles the stops of the runs it parents, bar giving a run up or taking one over, and the board's steps wait for the operator. Never: `halts`.
 - **auto on**: autonomy's level `beam.autonomy: on`, the auto button is on, which runs the autonomy module in the dobby. Never: `full autonomy`, `auto full`, full auto.
-- **full auto**: auto on while the operator is away, the most automatic mode; no stored value, it follows from the level and the away mark. Never: `full autonomy`, `auto full`, unattended mode, overnight mode, autopilot.
+- **level**: who drives a worktree with an orch, one of manual, auto and full auto, which follow from its auto and its away; `lym board policy levels` explains them. An autonomy level, off or on, is its auto alone. Never: mode.
+- **manual**: the level with auto off, away or not: the operator chooses. Never: manual mode.
+- **auto**: the level with auto on while the operator is present: important stops are taken with them.
+- **full auto**: the level with auto on while the operator is away: the orch asks nothing its table gives it. Never: `full autonomy`, `auto full`, unattended mode, overnight mode, autopilot.
 - **knock-off**: an item that waits for the operator's word, however long, holding only itself; one that needs a step at the machine is a user note instead; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.
 - **settlement table**: the one table in lym that decides, per step and autonomy level, whether the operator, the orch or the autonomy module takes it. Never: rule book, policy.
 - **cell override**: an operator's `beam.autonomy_cells` value that changes one cell of the settlement table, within the verdicts the code allows for that row. Never: rule override, policy.

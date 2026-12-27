@@ -8,9 +8,13 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/githubclient"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/slackengine"
@@ -81,7 +85,10 @@ func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
 		SocketLockPath: machinePaths.SocketLockPath,
 		SetupPath:      filepath.Join(hubDir, slackengine.SetupFileName),
 		PeersPath:      machinePaths.PeersPath,
-		AwayPath:       filepath.Join(hubDir, slackengine.AwayFileName),
+		Away: slackengine.AwayRecord{
+			Path:  filepath.Join(hubDir, slackengine.AwayFileName),
+			Above: func() (map[string]string, error) { return orchsAbove(hubPath, shortname) },
+		},
 		ForwardingPath: filepath.Join(hubDir, slackengine.ForwardingFileName),
 		OutboxPath:     filepath.Join(hubDir, slackengine.OutboxFileName),
 		RelayStatePath: filepath.Join(hubDir, slackengine.RelayStateFileName),
@@ -94,4 +101,125 @@ func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
 		BridgeNoticesPath: filepath.Join(hubDir, slackengine.BridgeNoticesFileName),
 		BridgePostsPath:   filepath.Join(hubDir, slackengine.BridgePostsFileName),
 	}, nil
+}
+
+// OrchAway returns the away record of the hub at hubPath, and the creel name of the orch of the beam slug.
+// An empty slug is the hub's own orch.
+func OrchAway(hubPath, slug string) (slackengine.AwayRecord, string, error) {
+	geometry, err := SlackGeometry(hubPath)
+	if err != nil {
+		return slackengine.AwayRecord{}, "", err
+	}
+	orch, err := agentname.Format(geometry.Shortname, slug, agentname.RoleOrch)
+	if err != nil {
+		return slackengine.AwayRecord{}, "", fmt.Errorf("hubgeom: form the orch name of the beam %q: %w", slug, err)
+	}
+	return geometry.Away, orch, nil
+}
+
+// orchsAbove maps the orch of each beam on this machine to the nearest orch above it, by creel name.
+// The hub at hubPath has shortname as its shortname, and its own orch stands above every other.
+// The beams follow the board's project links, and a beam the board lacks follows its recorded parents.
+// A beam in a loop of either stands right below the hub's own orch.
+// A pair whose origin record does not read is logged and left out.
+func orchsAbove(hubPath, shortname string) (map[string]string, error) {
+	prime, err := PrimeOfHub(hubPath)
+	if err != nil {
+		return nil, err
+	}
+	slugs, err := markedBeamSlugs(prime)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(hubPath))
+	if err != nil {
+		return nil, fmt.Errorf("hubgeom: read the board for the orchs above each beam's: %w", err)
+	}
+	projects := make(map[string]string, len(tasks))
+	for _, task := range tasks {
+		projects[task.Slug] = task.Project
+	}
+	orchs := make(map[string]string, len(slugs))
+	for _, slug := range slugs {
+		if orchs[slug], err = agentname.Format(shortname, slug, agentname.RoleOrch); err != nil {
+			return nil, fmt.Errorf("hubgeom: form the orch name of the beam %q: %w", slug, err)
+		}
+	}
+	hubOrch, err := agentname.Format(shortname, "", agentname.RoleOrch)
+	if err != nil {
+		return nil, fmt.Errorf("hubgeom: form the name of the hub's own orch: %w", err)
+	}
+	above := make(map[string]string, len(orchs))
+	for slug, orch := range orchs {
+		above[orch] = hubOrch
+		links := projects
+		if _, onBoard := projects[slug]; !onBoard {
+			links = recordedParents(prime, slug)
+		}
+		if higher := nearestLinkedAmong(orchs, links, slug); higher != "" {
+			above[orch] = orchs[higher]
+		}
+	}
+	return above, nil
+}
+
+// markedBeamSlugs lists the slugs of the pairs on this machine whose origin record carries the beam mark.
+// A pair whose record does not read is logged and left out.
+func markedBeamSlugs(prime *lymcwd.Location) ([]string, error) {
+	entries, err := fabricengine.List(prime.AnchorPath())
+	if err != nil {
+		return nil, err
+	}
+	var slugs []string
+	for _, entry := range entries {
+		if entry.Main || entry.Prunable {
+			continue
+		}
+		slug := filepath.Base(filepath.Clean(filepath.FromSlash(entry.Path)))
+		origin, found, err := fabricengine.ReadOriginFor(prime, slug)
+		if err != nil {
+			logger.Warn("hubgeom: a pair's origin record does not read, so its orch stands in no order", "slug", slug, "error", err)
+			continue
+		}
+		if found && origin.Beam {
+			slugs = append(slugs, slug)
+		}
+	}
+	return slugs, nil
+}
+
+// recordedParents maps slug, and each recorded parent above it, to its own parent.
+// A parent that does not read is logged and ends the chain.
+func recordedParents(prime *lymcwd.Location, slug string) map[string]string {
+	parents := map[string]string{}
+	for slug != "" {
+		if _, seen := parents[slug]; seen {
+			break
+		}
+		parent, err := ParentOf(prime, slug)
+		if err != nil {
+			logger.Warn("hubgeom: a parent does not read, so the orchs above it are not followed", "slug", slug, "error", err)
+			break
+		}
+		parents[slug] = parent
+		slug = parent
+	}
+	return parents
+}
+
+// nearestLinkedAmong returns the nearest entry above slug that is a key of among, empty when there is none.
+// links maps each entry to the one above it, and a loop above slug gives the empty string.
+func nearestLinkedAmong(among, links map[string]string, slug string) string {
+	nearest := ""
+	visited := map[string]bool{slug: true}
+	for higher := links[slug]; higher != ""; higher = links[higher] {
+		if visited[higher] {
+			return ""
+		}
+		visited[higher] = true
+		if _, held := among[higher]; held && nearest == "" {
+			nearest = higher
+		}
+	}
+	return nearest
 }

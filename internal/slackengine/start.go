@@ -192,7 +192,7 @@ func (s starter) ensure(geom Geometry, primeName string, whileAway bool) (StartO
 		return OutcomeForwardingOff, nil
 	}
 	if whileAway {
-		away, err := AwayOrchs(geom.AwayPath)
+		away, err := geom.Away.AwayOrchs()
 		if err != nil {
 			return "", err
 		}
@@ -285,7 +285,7 @@ func relayRunning(relayState RelayState) bool {
 // AwaitFirstRead waits until the relay the state names is running and has made its first creel read,
 // and returns an error once bound has passed.
 func AwaitFirstRead(geom Geometry, clock Clock, bound time.Duration) error {
-	const wayForward = "way forward: fix what it names, then run `lym slack away` again; the relay keeps its lock and retries"
+	const wayForward = "way forward: fix what it names; the relay keeps its lock and retries"
 	started := clock.Now()
 	for {
 		relayState, found, err := ReadRelayState(geom)

@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -555,7 +558,7 @@ func TestSlackGeometry(t *testing.T) {
 		SocketLockPath: filepath.Join(credentialRoot, "lym", slackengine.SocketLockFileName),
 		SetupPath:      filepath.Join(dir, slackengine.SetupFileName),
 		PeersPath:      filepath.Join(credentialRoot, "lym", slackengine.PeersFileName),
-		AwayPath:       filepath.Join(dir, slackengine.AwayFileName),
+		Away:           slackengine.AwayRecord{Path: filepath.Join(dir, slackengine.AwayFileName)},
 		ForwardingPath: filepath.Join(dir, slackengine.ForwardingFileName),
 		OutboxPath:     filepath.Join(dir, slackengine.OutboxFileName),
 		RelayStatePath: filepath.Join(dir, slackengine.RelayStateFileName),
@@ -568,8 +571,8 @@ func TestSlackGeometry(t *testing.T) {
 		BridgeNoticesPath: filepath.Join(dir, slackengine.BridgeNoticesFileName),
 		BridgePostsPath:   filepath.Join(dir, slackengine.BridgePostsFileName),
 	}
-	if got != want {
-		t.Errorf("SlackGeometry(%q) = %+v; want %+v", hub, got, want)
+	if diff := cmp.Diff(want, got, cmpopts.IgnoreFields(slackengine.AwayRecord{}, "Above")); diff != "" {
+		t.Errorf("SlackGeometry(%q) mismatch (-want +got):\n%s", hub, diff)
 	}
 
 	bare := newHub("b-LYMHUB", "")

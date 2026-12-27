@@ -36,9 +36,15 @@ func TestBarLine(t *testing.T) {
 		orchErr         error
 		onOrch          string
 		awayOrch        string
-		corruptAway     bool
-		want            string
+		// follows puts the orch of the beam b below the hub's own.
+		follows     bool
+		corruptAway bool
+		want        string
 	}{
+		{name: "ABeamThatFollowsThePrimeDrawsItsAwayAsInherited", dir: "/wt", orch: "hub:b:orch", onOrch: "hub:b:orch", awayOrch: "hub:orch", follows: true,
+			want: slackOn + " " + awayOn + " " + reedengine.AwayInheritedWord},
+		{name: "ABeamThatFollowsAPresentPrimeDrawsItsAwayAsInherited", dir: "/wt", orch: "hub:b:orch", follows: true,
+			want: slackOff + " " + awayOff + " " + reedengine.AwayInheritedWord},
 		{name: "BothLitForAnAwayOrchWhoseButtonIsOn", dir: "/wt", orch: "hub:orch", onOrch: "hub:orch", awayOrch: "hub:orch",
 			want: slackOn + " " + awayOn},
 		{name: "OnlyAwayLitForAnAwayOrchWhoseButtonIsOff", dir: "/wt", orch: "hub:orch", onOrch: "hub:b:orch", awayOrch: "hub:orch",
@@ -60,6 +66,9 @@ func TestBarLine(t *testing.T) {
 			h := newHarness(t, nil)
 			h.locationOK = !tt.locationUnknown
 			h.orch, h.orchErr, h.wireErr = tt.orch, tt.orchErr, tt.wireErr
+			if tt.follows {
+				h.above = map[string]string{"hub:b:orch": "hub:orch"}
+			}
 			if tt.onOrch != "" {
 				h.storeForwarding(tt.onOrch)
 			}
@@ -67,7 +76,7 @@ func TestBarLine(t *testing.T) {
 				h.storeAway(tt.awayOrch)
 			}
 			if tt.corruptAway {
-				if err := os.WriteFile(h.geom.AwayPath, []byte("{"), 0o600); err != nil {
+				if err := os.WriteFile(h.geom.Away.Path, []byte("{"), 0o600); err != nil {
 					t.Fatalf("WriteFile = %v", err)
 				}
 			}
@@ -103,9 +112,13 @@ func TestToggle(t *testing.T) {
 		toggle string
 		orch   string
 		// noSetup leaves the hub without tokens and an operator.
-		noSetup     bool
-		on          []string
-		away        []string
+		noSetup bool
+		on      []string
+		away    []string
+		// present holds the orchs whose own value is off.
+		present []string
+		// follows puts the orch of the beam b below the hub's own.
+		follows     bool
 		wantCalls   []string
 		wantOn      []string
 		wantAway    []string
@@ -136,6 +149,18 @@ func TestToggle(t *testing.T) {
 			wantCalls: []string{"ensure", "await"}, wantOn: []string{"hub:b:orch"}, wantAway: []string{"hub:b:orch", "hub:orch"},
 			wantNotices: []sentNotice{{"hub:b:orch", awayNotice}},
 			wantFields:  map[string]any{"orch": "hub:b:orch", "away": true, "changed": true, "relay": started}},
+		{name: "AwayOfThePrimeTellsTheBeamThatFollowsIt", toggle: toggleAway, orch: "hub:orch", noSetup: true, follows: true,
+			wantAway: []string{"hub:b:orch", "hub:orch"}, wantNotices: []sentNotice{{"hub:b:orch", awayNotice}, {"hub:orch", awayNotice}},
+			wantFields: map[string]any{"orch": "hub:orch", "away": true, "changed": true}},
+		{name: "AnInheritedAwayStepsToOff", toggle: toggleAway, orch: "hub:b:orch", noSetup: true, follows: true, away: []string{"hub:orch"},
+			wantAway: []string{"hub:orch"}, wantNotices: []sentNotice{{"hub:b:orch", presentNotice}},
+			wantFields: map[string]any{"orch": "hub:b:orch", "away": false, "changed": true}},
+		{name: "ABeamsOwnOffStepsToOn", toggle: toggleAway, orch: "hub:b:orch", noSetup: true, follows: true, present: []string{"hub:b:orch"},
+			wantAway: []string{"hub:b:orch"}, wantNotices: []sentNotice{{"hub:b:orch", awayNotice}},
+			wantFields: map[string]any{"orch": "hub:b:orch", "away": true, "changed": true}},
+		{name: "ABeamsOwnAwayStepsToInherited", toggle: toggleAway, orch: "hub:b:orch", noSetup: true, follows: true, away: []string{"hub:b:orch"},
+			wantNotices: []sentNotice{{"hub:b:orch", "[slack relay] operator is present"}},
+			wantFields:  map[string]any{"orch": "hub:b:orch", "away": false, "changed": true, "inherited": true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -146,7 +171,11 @@ func TestToggle(t *testing.T) {
 			}
 			h.endedPerStop = 1
 			h.orch = tt.orch
+			if tt.follows {
+				h.above = map[string]string{"hub:b:orch": "hub:orch"}
+			}
 			h.storeAway(tt.away...)
+			h.storeSetting(slackengine.AwayOff, tt.present...)
 			h.storeForwarding(tt.on...)
 
 			code, env := h.run("", toggleArgs(tt.toggle)...)

@@ -79,8 +79,8 @@ type Geometry struct {
 	SocketLockPath string
 	// SetupPath is the hub's operator record.
 	SetupPath string
-	// AwayPath is the hub's record of whether the operator is away from each orch.
-	AwayPath string
+	// Away is the hub's record of whether the operator is away from each orch.
+	Away AwayRecord
 	// PeersPath is the machine's record of the approved machines, which every hub of the machine shares.
 	PeersPath string
 	// BridgeMapPath is the hub's record of the bridge channel of each pair of orchs.

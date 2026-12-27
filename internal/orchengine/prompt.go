@@ -21,22 +21,21 @@ import (
 	"github.com/Knatte18/loomyard/contracts/orchrole"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
 // WithPresence returns pointer with a sentence appended that says whether the operator is away from the orch or present.
-// p.AwayPath names the away record and p.CreelName the orch's entry in it, and an orch with no entry reads as present.
+// p.Away is the away record and p.CreelName the orch it is asked about.
 // The sentence joins the pointer's own line, so a one-line pointer stays one line.
-// An empty path and a record that cannot be read leave the pointer as it is; a failed read is logged.
+// A record with no path and one that cannot be read leave the pointer as it is; a failed read is logged.
 func WithPresence(p Paths, pointer string) string {
-	if p.AwayPath == "" {
+	if p.Away.Path == "" {
 		return pointer
 	}
-	away, err := slackengine.ReadAway(p.AwayPath, p.CreelName)
+	away, err := p.Away.Read(p.CreelName)
 	if err != nil {
-		logger.Warn("orch: the away record could not be read; the pointer does not say where the operator is", "path", p.AwayPath, "error", err)
+		logger.Warn("orch: the away record could not be read; the pointer does not say where the operator is", "path", p.Away.Path, "error", err)
 		return pointer
 	}
 	return pointer + " The " + away.Line() + "."

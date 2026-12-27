@@ -22,13 +22,13 @@ const (
 // The file makes the operator away from another orch of the hub, and from p's own orch when away is true.
 func setOperatorAway(t *testing.T, p *Paths, away bool) string {
 	t.Helper()
-	p.AwayPath, p.CreelName = filepath.Join(t.TempDir(), "away.json"), "ly:payments:orch"
+	p.Away.Path, p.CreelName = filepath.Join(t.TempDir(), "away.json"), "ly:payments:orch"
 	orchs, line := []string{"ly:orch"}, presentLine
 	if away {
 		orchs, line = append(orchs, p.CreelName), awayLine
 	}
 	for _, orch := range orchs {
-		if _, _, err := slackengine.WriteAway(p.AwayPath, orch, true, time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
+		if _, _, err := p.Away.Set(orch, slackengine.AwayOn, time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
 	}

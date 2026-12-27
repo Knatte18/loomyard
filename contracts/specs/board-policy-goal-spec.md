@@ -65,6 +65,19 @@ A front task is the exception: it still starts and is not counted, since a runni
 A done project's budget still holds the tasks left in it.
 The orch and the operator are told which limit it was.
 
+## The level
+
+The operator chooses with the approval which level the project is worked at.
+`lym board policy levels` says what each level means.
+
+The decision record of a goal interview names it on one line, under a heading after the budget's:
+
+```markdown
+## Level
+
+- level: full auto
+```
+
 ## The evaluations
 
 lym files and releases a task that evaluates the goal, and nobody writes or edits one.
@@ -146,15 +159,12 @@ and close the note once they have answered.
 - Only the operator approves a goal, in one of two ways:
   with `lym board approve-goal <slug>` in a shell outside any lym session,
   or by typing `approve goal` in the pane of a goal interview's Goal-Approval session,
-  which also writes the interview's goal, checks and budget to the project.
+  which also writes the interview's goal, checks, budget and level to the project.
 - While the approval stands, it is the operator's yes to each `feature` task and note in the project,
   and the `feature-note` row of `lym beam autonomy` gives those to the orch.
   It says nothing about an entry outside the project.
-- After it, `lym beam start-goal <slug>` makes the project a beam that runs by itself:
-  its own dobby and orch, with auto on for that beam alone.
-  The approval is the operator's yes to that, and nothing else lets an agent turn auto on.
-- The beam's dobby turns auto off when the goal is reached, a limit is reached or the approval is withdrawn.
-  Only the operator turns it on again, with the same command once the work may go on.
+- After the approval, `lym beam start-goal <slug>` makes the project a self-driven beam;
+  `lym board policy levels` says at which level, what the approval lets an agent set and when the work's end turns it off.
 - After the approval, only the operator changes the goal, a check, the budget or `end_pull_request`.
   Propose such a change to them; the rest of the body stays open to edits.
 - Once the project's beam has its project record,

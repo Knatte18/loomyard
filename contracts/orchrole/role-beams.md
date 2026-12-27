@@ -31,13 +31,13 @@ so set it in the task's own `run_settings` before the task starts.
 For a project whose goal the operator has approved, run `lym beam start-goal <slug>` in place of `lym beam create`,
 from the same worktree and with the same `--anchor`.
 The approval is the operator's yes to it.
-The beam then runs its own dobby and orch from the start, with auto on for that beam alone.
+The beam then runs its own dobby and orch from the start, at the level of the approval for that beam alone;
+`lym board policy levels` says what each level means and when the work's end turns it off.
 Run it again when it stopped halfway: it goes on from there.
 It refuses a goal that is not approved or is reached, and a budget at its limit.
-The beam's dobby turns auto off when the goal or a limit is reached.
-You never turn it on again yourself, not with this verb either,
-which refuses you a beam with auto turned off, also one the operator set back to inherit,
-and one that reads off after its dobby has read the approved goal:
+You never turn auto or away on again yourself, not with this verb either,
+which refuses you a beam whose auto or away was changed from the approved level,
+also one the operator set back to inherit after the level was set:
 once the operator has let the work go on, they run the verb.
 
 A release never makes a beam.

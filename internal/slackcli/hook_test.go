@@ -16,7 +16,6 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
-	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/testkit/promptrec"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -90,6 +89,8 @@ func TestHook(t *testing.T) {
 		// undecided is the prompt an earlier hook left for later.
 		transcript string
 		undecided  string
+		// goal makes the orch's beam work towards an approved goal at full auto.
+		goal bool
 		// wantLine is the line handed to the session, empty for no output.
 		wantLine      string
 		wantRefusal   []string
@@ -131,6 +132,12 @@ func TestHook(t *testing.T) {
 		{name: "PromptTypedWhilePresentCarriesNothing", stdin: promptInput("hello"), present: true},
 		{name: "PromptOutsideAnOrchIsRefused", stdin: promptInput("hello"), strand: "hub:impl", wantRefusal: []string{"no orch's pane", "hub:impl"}},
 		{name: "PromptTypedByTheOperatorEndsTheAway", stdin: promptInput("hello"), wantLine: presentLine, wantBack: true},
+		{name: "PromptTypedAtABeamWithoutAGoalEndsTheAway", stdin: promptInput("hello"), strand: "hub:b:orch", wantLine: presentLine, wantBack: true},
+		{name: "PromptTypedInAGoalProjectAtFullAutoKeepsTheAway", stdin: promptInput("hello"), strand: "hub:b:orch", goal: true, wantLine: awayLine},
+		{name: "PromptAfterAnUndecidedTypedLineInAGoalProjectKeepsTheAway", stdin: transcribed(promptInput("[creel] mail"), "p3"), strand: "hub:b:orch",
+			goal: true, transcript: typed.Line, undecided: typed.PromptID, wantLine: awayLine},
+		{name: "StopOfATypedLinesTurnInAGoalProjectKeepsTheAway", stdin: transcribed(stopInput("done"), ""), strand: "hub:b:orch",
+			goal: true, transcript: typed.Line, undecided: typed.PromptID},
 		{name: "PromptFromOutsideTheOrchsPaneIsRefused", stdin: promptInput("hello"), outsidePane: true,
 			wantRefusal: []string{"outside the pane", "hub:orch"}},
 		{name: "StopForwardsTheTrimmedAnswerToTheOperatorsMessageMarked", stdin: stopInput(" done "),
@@ -172,6 +179,7 @@ func TestHook(t *testing.T) {
 			if tt.strand != "" {
 				h.strand = tt.strand
 			}
+			h.goalKeepsAway = tt.goal
 			wantAway := []string{otherOrch}
 			if !tt.present {
 				h.storeAway(h.strand)
@@ -181,12 +189,12 @@ func TestHook(t *testing.T) {
 			}
 			h.storeAway(otherOrch)
 			if tt.answered != 0 {
-				if err := slackengine.MarkAnswered(h.geom.AwayPath, h.strand, tt.answered); err != nil {
+				if err := h.geom.Away.MarkAnswered(h.strand, tt.answered); err != nil {
 					t.Fatalf("MarkAnswered = %v", err)
 				}
 			}
 			if tt.undecided != "" {
-				if err := slackengine.MarkUndecided(h.geom.AwayPath, h.strand, tt.undecided, fixedClock{}.Now()); err != nil {
+				if err := h.geom.Away.MarkUndecided(h.strand, tt.undecided, fixedClock{}.Now()); err != nil {
 					t.Fatalf("MarkUndecided = %v", err)
 				}
 			}
@@ -238,7 +246,7 @@ func TestHook(t *testing.T) {
 			if diff := cmp.Diff(wantAway, h.awayOrchs()); diff != "" {
 				t.Errorf("orchs the operator is away from mismatch (-want +got):\n%s", diff)
 			}
-			away, err := slackengine.ReadAway(h.geom.AwayPath, h.strand)
+			away, err := h.geom.Away.Read(h.strand)
 			if err != nil || away.Answered != tt.wantAnswered || away.Undecided != tt.wantUndecided {
 				t.Errorf("answered message and undecided prompt = %d, %q, %v; want %d, %q",
 					away.Answered, away.Undecided, err, tt.wantAnswered, tt.wantUndecided)

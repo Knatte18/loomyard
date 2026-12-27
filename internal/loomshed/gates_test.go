@@ -101,7 +101,7 @@ func TestNewDiscussionGate(t *testing.T) {
 	dupIDRecord := strings.Replace(strings.Replace(validDecisionRecord, "Decisions text.", "### D1 — a\n\nDecision: a.\n\n### D1 — b\n\nDecision: b.", 1), "Criteria text.", "- D1 holds.", 1)
 	historyError := errors.New("history unavailable")
 	const goalChecks = "## Goal\n\nGoal text.\n\n## Checks\n\n- M1 must\n  - run: make check\n  - expect: exit code 0\n\n"
-	interviewedRecord := strings.Replace(validDecisionRecord, "## Goal\n\nGoal text.\n\n", goalChecks+"## Budget\n\n- hours: 24\n- runs: 30\n- evaluations: 5\n\n", 1)
+	interviewedRecord := strings.Replace(validDecisionRecord, "## Goal\n\nGoal text.\n\n", goalChecks+"## Budget\n\n- hours: 24\n- runs: 30\n- evaluations: 5\n\n## Level\n\n- level: full auto\n\n", 1)
 
 	tests := []struct {
 		name          string

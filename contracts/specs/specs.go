@@ -116,6 +116,10 @@ var (
 	//
 	//go:embed board-policy-goal-spec.md
 	BoardPolicyGoalSpec []byte
+	// BoardPolicyLevelsSpec is what the levels manual, auto and full auto of a beam mean, and how a goal takes one.
+	//
+	//go:embed board-policy-levels-spec.md
+	BoardPolicyLevelsSpec []byte
 	// BoardPolicyEvaluationSpec is the instruction of the run that evaluates a project's approved goal.
 	//
 	//go:embed board-policy-evaluation-spec.md
@@ -138,6 +142,8 @@ const (
 	BoardPolicyOperatorWordSpecName = "board-policy-operator-word-spec"
 	// BoardPolicyGoalSpecName is the registered name of the board policy's goal topic.
 	BoardPolicyGoalSpecName = "board-policy-goal-spec"
+	// BoardPolicyLevelsSpecName is the registered name of the board policy's levels topic.
+	BoardPolicyLevelsSpecName = "board-policy-levels-spec"
 	// BoardPolicyEvaluationSpecName is the registered name of the board policy's evaluation topic.
 	BoardPolicyEvaluationSpecName = "board-policy-evaluation-spec"
 	// BoardPolicySessionSpecName is the registered name of the board policy's session topic.
@@ -209,6 +215,7 @@ var entries = []registryEntry{
 	{BoardPolicyBenchesSpecName, &BoardPolicyBenchesSpec},
 	{BoardPolicyOperatorWordSpecName, &BoardPolicyOperatorWordSpec},
 	{BoardPolicyGoalSpecName, &BoardPolicyGoalSpec},
+	{BoardPolicyLevelsSpecName, &BoardPolicyLevelsSpec},
 	{BoardPolicyEvaluationSpecName, &BoardPolicyEvaluationSpec},
 	{BoardPolicySessionSpecName, &BoardPolicySessionSpec},
 	{BoardIntakeSpecName, &BoardIntakeSpec},

@@ -549,7 +549,7 @@ func TestInboundRead(t *testing.T) {
 		h := newHarness(t)
 		h.startAt("100.000000")
 		h.say("101.000001", "hello")
-		if err := os.MkdirAll(h.geom.AwayPath, 0o700); err != nil {
+		if err := os.MkdirAll(h.geom.Away.Path, 0o700); err != nil {
 			t.Fatalf("MkdirAll = %v", err)
 		}
 		h.mustReadC1()
@@ -707,7 +707,7 @@ func TestInboundRead(t *testing.T) {
 		h := newHarness(t)
 		h.startAt("100.000000")
 		h.say("101.000001", "lym away")
-		if err := os.MkdirAll(h.geom.AwayPath, 0o700); err != nil {
+		if err := os.MkdirAll(h.geom.Away.Path, 0o700); err != nil {
 			t.Fatalf("MkdirAll = %v", err)
 		}
 		if _, err := h.readC1(); err == nil {
@@ -715,7 +715,7 @@ func TestInboundRead(t *testing.T) {
 		}
 		h.wantAnswers()
 		h.wantCursorTS("100.000000")
-		if err := os.Remove(h.geom.AwayPath); err != nil {
+		if err := os.Remove(h.geom.Away.Path); err != nil {
 			t.Fatalf("Remove = %v", err)
 		}
 		if !h.retry() {
@@ -741,7 +741,7 @@ func TestInboundRead(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
 		h.startAt("100.000000")
-		if err := os.WriteFile(h.geom.AwayPath, []byte("{"), 0o600); err != nil {
+		if err := os.WriteFile(h.geom.Away.Path, []byte("{"), 0o600); err != nil {
 			t.Fatalf("WriteFile = %v", err)
 		}
 		h.say("101.000001", "lym status")
@@ -753,8 +753,8 @@ func TestInboundRead(t *testing.T) {
 		h.clock.Advance(5 * time.Minute)
 		h.retry()
 		answers := h.slack.texts()
-		if len(answers) != 1 || !strings.Contains(answers[0], h.geom.AwayPath) {
-			t.Errorf("answers = %q; want one quoting the error that names %s", answers, h.geom.AwayPath)
+		if len(answers) != 1 || !strings.Contains(answers[0], h.geom.Away.Path) {
+			t.Errorf("answers = %q; want one quoting the error that names %s", answers, h.geom.Away.Path)
 		}
 		h.wantCursorTS("101.000001")
 	})

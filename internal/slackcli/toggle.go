@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -31,7 +32,7 @@ const (
 
 // BarLine returns the status bar's Slack state line for the session whose orch runs in the worktree at dir.
 // It holds the slack word, lit while the orch's slack button is on.
-// It also holds the away word, lit while the operator is away from that orch.
+// It also holds the away word, lit while the operator is away from that orch, and says when that state is inherited.
 // An empty dir or a directory that runs no orch with these toggles gives the empty line.
 // A state that cannot be read reads as off.
 func BarLine(dir string) string {
@@ -59,8 +60,12 @@ func (c *slackCLI) barLine(dir string) string {
 	if on, err := slackengine.ForwardingOn(c.geom.ForwardingPath, orch); err == nil && on {
 		slackWord = reedengine.SlackToggleLit
 	}
-	if away, err := slackengine.ReadAway(c.geom.AwayPath, orch); err == nil && away.On {
+	away, err := c.geom.Away.Read(orch)
+	if err == nil && away.On {
 		awayWord = reedengine.AwayToggleLit
+	}
+	if err == nil && away.Inherited {
+		awayWord += " " + reedengine.AwayInheritedWord
 	}
 	return slackWord + " " + awayWord
 }
@@ -82,8 +87,10 @@ channel in place and ends the hub's relay once no orch of the hub has its
 button on. A worktree whose orch has no button, a pair's, refuses. It never
 changes the away state.
 
-toggle away does what back does while the operator is away from that same orch,
-and otherwise what away does. It needs no Slack setup.
+toggle away steps that same orch's away on by one value: from inherited to off,
+from off to on, and from on to inherited in a beam and to off in the prime. Off
+is what back does, on what away does, and inherited what inherit does. It needs
+no Slack setup.
 
 It then asks reed's watchdog to push the new state into the bars at once,
 and redraws the clicking client's status bar on the server at --socket.
@@ -129,7 +136,7 @@ func (c *slackCLI) reportToggle(cmd *cobra.Command, toggle string, err error) {
 	c.showToggle(tmuxPath, socketPath, client, message)
 }
 
-// toggle flips the named toggle of the worktree's orch: slack its slack button, and away its away state.
+// toggle flips the slack button of the worktree's orch, or steps its away on by one value, as name says.
 func (c *slackCLI) toggle(name string) (map[string]any, error) {
 	switch name {
 	case toggleSlack:
@@ -139,11 +146,15 @@ func (c *slackCLI) toggle(name string) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		away, err := slackengine.ReadAway(c.geom.AwayPath, orch)
+		away, err := c.geom.Away.Read(orch)
 		if err != nil {
 			return nil, err
 		}
-		if away.On {
+		inBeam := agentname.TaskSlug(orch) != ""
+		switch {
+		case away.On && !away.Inherited && inBeam:
+			return c.inherit()
+		case away.On || away.Inherited:
 			return c.back()
 		}
 		return c.away()

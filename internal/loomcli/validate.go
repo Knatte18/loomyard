@@ -68,7 +68,7 @@ On a run whose record Discussion-Write writes, it also runs the citation check,
 which refuses a path or symbol the decision record cites that does not exist in
 the worktree, unless marked (new) or (removed), and the relevant list check when
 relevant.md exists. With motif.discussion.goal_interview set, it also checks the
-form of the goal, the checks and the budget the record states.
+form of the goal, the checks, the budget and the level the record states.
 
 Example:
   lym loom validate-discussion`,

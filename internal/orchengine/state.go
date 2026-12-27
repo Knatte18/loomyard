@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -35,10 +36,10 @@ type Paths struct {
 	NoteTemplatePath string // Note template file rendered before every note request.
 	PrimeRoot        string // The prime's worktree root, which a relative note path resolves against.
 
-	// AwayPath is the hub's record of the orchs the operator is away from.
-	// An empty path leaves the pointers without the line that says where the operator is.
-	AwayPath string
-	// CreelName is the orch's creel name, the key of its entry in AwayPath.
+	// Away is the hub's record of the orchs the operator is away from.
+	// A record with no path leaves the pointers without the line that says where the operator is.
+	Away slackengine.AwayRecord
+	// CreelName is the orch's creel name, by which Away knows it.
 	CreelName string
 
 	// Requests answers, per request mail, whether it can reach the orch:

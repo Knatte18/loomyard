@@ -1651,8 +1651,8 @@ func TestRelayWaits(t *testing.T) {
 				extra, wantNamed := tt.extra(geom)
 				writeRelayStateJSON(t, geom, liveRelayJSON(t, extra))
 				err := slackengine.AwaitFirstRead(geom, clock, slackengine.FirstReadBound)
-				if err == nil || !strings.Contains(err.Error(), wantNamed) || !strings.Contains(err.Error(), "lym slack away") {
-					t.Errorf("AwaitFirstRead = %v; want a refusal naming %q and lym slack away", err, wantNamed)
+				if err == nil || !strings.Contains(err.Error(), wantNamed) {
+					t.Errorf("AwaitFirstRead = %v; want a refusal naming %q", err, wantNamed)
 				}
 			})
 		}

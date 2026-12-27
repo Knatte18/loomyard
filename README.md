@@ -79,6 +79,8 @@ The `beam.autonomy` setting says how far it goes without you.
 With auto off, the default, it settles halts and run-level calls itself, and with auto on lym also turns notes into tasks.
 What a level does not hand over, such as a run that keeps stopping at the same step, still comes to you.
 `lym beam autonomy` prints what each level allows, and `beam.autonomy_cells` overrides single entries.
+Auto and whether you are away put each beam at one of three levels, manual, auto or full auto,
+which `lym board policy levels` explains.
 
 Each dobby also tells its orch of new notes to triage.
 With auto off the orch proposes tasks from them to you.

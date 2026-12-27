@@ -96,7 +96,7 @@ type DiscussionCheck struct {
 	History func() ([][]byte, error)
 	// Citations selects the citation and relevant-list checks, which a run whose record a person's discussion wrote takes.
 	Citations bool
-	// GoalInterview reports whether the record is a goal interview's, which also states the goal's checks and budget.
+	// GoalInterview reports whether the record is a goal interview's, which also states the goal's checks, budget and level.
 	// It is read only when Citations is set, and nil answers false.
 	GoalInterview func() (bool, error)
 }
@@ -131,7 +131,7 @@ func NewDiscussionGate(check DiscussionCheck) shuttleengine.Gate {
 // ValidateDiscussion checks the discussion artifacts of one loom record and returns the defects it finds.
 // It checks the sections of the record and support log, the record's decision ids and acceptance, and its history.
 // With check.Citations set, it also checks the record's citations and the relevant list.
-// A goal interview's record is then checked for the form of its goal, its checks and its budget too.
+// A goal interview's record is then checked for the form of its goal, its checks, its budget and its level too.
 // The history check runs only when the section check is clean.
 // A missing or section-less record has no history worth comparing yet.
 // The history check refuses a record that dropped an `Added after Discussion` entry.
@@ -186,7 +186,7 @@ func ValidateDiscussion(check DiscussionCheck) ([]discussionparser.Finding, erro
 	return append(findings, relevantFindings...), nil
 }
 
-// goalFormFindings returns what keeps record from stating a goal, its checks and its budget in their form.
+// goalFormFindings returns what keeps record from stating a goal, its checks, its budget and its level in their form.
 // It returns none unless goalInterview answers true.
 func goalFormFindings(record []byte, goalInterview func() (bool, error)) ([]discussionparser.Finding, error) {
 	if goalInterview == nil {
@@ -198,7 +198,8 @@ func goalFormFindings(record []byte, goalInterview func() (bool, error)) ([]disc
 	var findings []discussionparser.Finding
 	_, goalErr := boardengine.ParseGoal(string(record))
 	_, budgetErr := boardengine.ParseGoalBudget(string(record))
-	for _, err := range []error{goalErr, budgetErr} {
+	_, levelErr := boardengine.ParseGoalLevel(string(record))
+	for _, err := range []error{goalErr, budgetErr, levelErr} {
 		if err != nil {
 			findings = append(findings, discussionparser.Finding{Check: "goal-form", Detail: err.Error()})
 		}

@@ -46,7 +46,7 @@ func goalApprovalEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsD
 }
 
 // recordGoalApproved reports whether the operator has approved the decision record at location as it stands,
-// and the project still holds an approval of the same goal, checks and budget.
+// and the project still holds an approval of the same goal, checks, budget and level.
 func recordGoalApproved(location *lymcwd.Location) (bool, error) {
 	var approval goalApprovalNote
 	found, err := readGoalNote(loomengine.GoalApproval(location), &approval)
@@ -72,7 +72,11 @@ func recordGoalApproved(location *lymcwd.Location) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return project.HoldsGoal(goal, budget), nil
+	level, err := boardengine.ParseGoalLevel(string(record))
+	if err != nil {
+		return false, err
+	}
+	return project.HoldsGoal(goal, budget, level), nil
 }
 
 // storeBeforeApprovalRefusal returns the refusal of a manual store of the record, with the way forward.

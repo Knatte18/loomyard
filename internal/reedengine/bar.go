@@ -20,12 +20,14 @@ package reedengine
 // SlackToggleLit draws the slack toggle lit and SlackToggleUnlit draws it unlit.
 // A line with neither draws no slack toggle.
 // AwayToggleLit and AwayToggleUnlit do the same for the away toggle.
+// AwayInheritedWord says the away state in force is inherited, and draws that toggle's name in brackets.
 // The state line is pushed into @lym_slack_state.
 const (
-	SlackToggleLit   = "slack-on"
-	SlackToggleUnlit = "slack-off"
-	AwayToggleLit    = "away-on"
-	AwayToggleUnlit  = "away-off"
+	SlackToggleLit    = "slack-on"
+	SlackToggleUnlit  = "slack-off"
+	AwayToggleLit     = "away-on"
+	AwayToggleUnlit   = "away-off"
+	AwayInheritedWord = "away-inherited"
 )
 
 // The values a click on the auto toggle goes through, in this order.
@@ -213,9 +215,12 @@ const (
 	// the session is the prime's or a beam's, whose orch the operator can be away from.
 	awayToggleShownCondition = "#{||:#{m:*" + AwayToggleLit + "*," + slackState + "},#{m:*" + AwayToggleUnlit + "*," + slackState + "}}"
 
+	// awayLabelFormat is the text drawn on the away toggle, in brackets while the away state is inherited.
+	awayLabelFormat = "#{?#{m:*" + AwayInheritedWord + "*," + slackState + "},[" + awayToggleRange + "]," + awayToggleRange + "}"
+
 	// awayButtonFormat is the drawn away toggle: a user range labelled away.
 	// It is lit green while the state line holds AwayToggleLit.
-	awayButtonFormat = "#[range=user|" + awayToggleRange + " #{?#{m:*" + AwayToggleLit + "*," + slackState + "},bg=green fg=black bold," + unlitButtonStyle + "}] " + awayToggleRange + " #[norange list=on default] "
+	awayButtonFormat = "#[range=user|" + awayToggleRange + " #{?#{m:*" + AwayToggleLit + "*," + slackState + "},bg=green fg=black bold," + unlitButtonStyle + "}] " + awayLabelFormat + " #[norange list=on default] "
 
 	// awayToggleFormat is the away toggle of the session's orch.
 	// It is drawn only while the state line holds AwayToggleLit or AwayToggleUnlit.

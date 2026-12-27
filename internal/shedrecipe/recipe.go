@@ -266,7 +266,7 @@ type Env struct {
 	// It selects the citation checks that a DiscussionWrite record takes.
 	RecordEngine string
 	// GoalInterview reports whether the run's Discussion is a goal project's interview.
-	// The "discussion" gate then also checks the goal, the checks and the budget a DiscussionWrite record states.
+	// The "discussion" gate then also checks the goal, the checks, the budget and the level a DiscussionWrite record states.
 	// Nil answers false.
 	GoalInterview func() (bool, error)
 	// DescribeTable is the injected shedadapters.TableSource the Describe entry evaluates once per Call.

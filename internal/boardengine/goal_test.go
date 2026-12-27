@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -102,7 +103,8 @@ func TestParseGoal(t *testing.T) {
 
 // newGoalBoard returns a board written by strandName, with its clock at 2026-10-01T08:00:00Z.
 // The project game holds goalBody and a budget of 10 hours, 2 runs and 1 evaluation.
-// It is approved at approvedAt, "" for never, and its check S1 is accepted while it is approved.
+// It is approved at approvedAt, "" for never.
+// While it is approved, its level is manual and its check S1 is accepted.
 // The project levels lies under game, and holds the released task deep.
 // The released tasks one, two and judge, an evaluation, and the front task fix belong to game.
 // The released task loose belongs to no project.
@@ -120,7 +122,7 @@ func newGoalBoard(t *testing.T, strandName, approvedAt string) *boardengine.Boar
 	}
 	approval := ""
 	if approvedAt != "" {
-		approval = `,"goal_approved":"` + approvedAt + `","goal_accepted":[{"check":"S1","reason":"close","agreed_by":"judge","at":"` + approvedAt + `"}]`
+		approval = `,"goal_approved":"` + approvedAt + `","goal_level":"manual","goal_accepted":[{"check":"S1","reason":"close","agreed_by":"judge","at":"` + approvedAt + `"}]`
 	}
 	seedBoardJSON(t, boardPath,
 		`{"id":0,"slug":"game","title":"Game","kind":"project","labels":["bug"],"body":`+string(body)+
@@ -153,7 +155,7 @@ func TestGoalGuards(t *testing.T) {
 		}
 	}
 	approve := func(b *boardengine.Board) error {
-		_, _, err := b.ApproveGoal("game")
+		_, _, err := b.ApproveGoal("game", stopclass.BeamFullAuto)
 		return err
 	}
 	accept := func(check, agreedBy string) func(b *boardengine.Board) error {
@@ -167,7 +169,7 @@ func TestGoalGuards(t *testing.T) {
 
 	const (
 		interviewedSections = "## Goal\n\nWin every level.\n\n## Checks\n\n- W1 must\n  - run: make win\n  - expect: exit code 0\n"
-		interviewedRecord   = interviewedSections + "\n## Budget\n\n- hours: 24\n- runs: 30\n- evaluations: 5\n\n## Scope\n\nThe levels.\n"
+		interviewedRecord   = interviewedSections + "\n## Budget\n\n- hours: 24\n- runs: 30\n- evaluations: 5\n\n## Level\n\n- level: auto\n\n## Scope\n\nThe levels.\n"
 	)
 	// interview approves record for the project slug and checks that the project's body is then wantBody.
 	interview := func(slug, record, wantBody string) func(b *boardengine.Board) error {
@@ -195,24 +197,31 @@ func TestGoalGuards(t *testing.T) {
 		refusal []string
 		// wantApproved is the approval game holds after a write that passes, "" for none.
 		wantApproved string
+		// wantLevel is the level game holds after a write that passes, "" for the one the board was seeded with.
+		wantLevel stopclass.BeamLevel
 		// wantAccepted are the checks accepted after a write that passes.
 		wantAccepted []string
 	}{
-		{name: "TheOperatorApproves", act: approve, wantApproved: "2026-10-01T08:00:00Z"},
+		{name: "TheOperatorApproves", act: approve, wantApproved: "2026-10-01T08:00:00Z", wantLevel: stopclass.BeamFullAuto},
 		{name: "TheOrchApproves", strandName: orch, act: approve, refusal: []string{orch, "ask the operator", "lym board approve-goal"}},
 		{name: "ApprovalOfAProjectWithNoGoal", refusal: []string{"## Goal"},
-			act: func(b *boardengine.Board) error { _, _, err := b.ApproveGoal("levels"); return err }},
+			act: func(b *boardengine.Board) error {
+				_, _, err := b.ApproveGoal("levels", stopclass.BeamFullAuto)
+				return err
+			}},
 		{name: "ApprovalWithNoBudget", refusal: []string{"budget"},
 			act: func(b *boardengine.Board) error {
 				return errors.Join(upsert(map[string]any{"slug": "game", "budget": nil})(b), approve(b))
 			}},
-		{name: "AnInterviewReplacesTheGoalAndKeepsTheRest", strandName: runAgent, act: interviewGame, wantApproved: "2026-10-01T08:00:00Z"},
+		{name: "AnInterviewReplacesTheGoalAndKeepsTheRest", strandName: runAgent, act: interviewGame, wantApproved: "2026-10-01T08:00:00Z", wantLevel: stopclass.BeamAuto},
 		{name: "AnInterviewGivesAProjectItsFirstGoal", strandName: runAgent, act: interview("levels", interviewedRecord, interviewedSections)},
-		{name: "AnInterviewRepeatsItsApproval", strandName: runAgent, wantApproved: "2026-10-01T08:00:00Z",
+		{name: "AnInterviewRepeatsItsApproval", strandName: runAgent, wantApproved: "2026-10-01T08:00:00Z", wantLevel: stopclass.BeamAuto,
 			act: func(b *boardengine.Board) error { return errors.Join(interviewGame(b), interviewGame(b)) }},
 		{name: "AnInterviewOverAnotherApprovedGoal", strandName: runAgent, approvedAt: earlier, act: interviewGame, refusal: []string{"another approved goal", "--withdraw game"}},
 		{name: "AnInterviewWithALimitMissing", strandName: runAgent, refusal: []string{"## Budget", "runs"},
 			act: interview("game", strings.Replace(interviewedRecord, "- runs: 30\n", "", 1), "")},
+		{name: "AnInterviewWithNoLevelOfThatName", strandName: runAgent, refusal: []string{"## Level", "half", "way forward"},
+			act: interview("game", strings.Replace(interviewedRecord, "level: auto", "level: half", 1), "")},
 		{name: "TheOrchWithdraws", strandName: orch, approvedAt: earlier, refusal: []string{orch},
 			act: func(b *boardengine.Board) error { _, _, err := b.WithdrawGoal("game"); return err }},
 		{name: "TheOrchWritesAGoalBeforeTheApproval", strandName: orch, act: upsert(map[string]any{"slug": "game", "body": looserCheck})},
@@ -276,6 +285,13 @@ func TestGoalGuards(t *testing.T) {
 			if approved != tt.wantApproved || !slices.Equal(accepted, tt.wantAccepted) {
 				t.Errorf("approved %q, accepted %v; want %q, %v", approved, accepted, tt.wantApproved, tt.wantAccepted)
 			}
+			wantLevel := tt.wantLevel
+			if wantLevel == "" && tt.approvedAt != "" {
+				wantLevel = stopclass.BeamManual
+			}
+			if game.GoalLevel != wantLevel {
+				t.Errorf("level %q; want %q", game.GoalLevel, wantLevel)
+			}
 		})
 	}
 }
@@ -287,7 +303,7 @@ func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
 	// approveLevels gives the project under game an approved goal of its own, with room for more runs than game.
 	approveLevels := func(b *boardengine.Board) error {
 		_, upsertErr := b.UpsertTask(map[string]any{"slug": "levels", "body": goalBody, "budget": map[string]any{"hours": 10, "runs": 5, "evaluations": 1}})
-		_, _, approveErr := b.ApproveGoal("levels")
+		_, _, approveErr := b.ApproveGoal("levels", stopclass.BeamFullAuto)
 		return errors.Join(upsertErr, approveErr)
 	}
 	finishGame := func(b *boardengine.Board) error {

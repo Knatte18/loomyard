@@ -24,7 +24,8 @@ After the approval they leave and the project runs without them, so nothing they
 
 - The record, `{{.decision_record_path}}`, and the log of the interview, `{{.support_log_path}}`, each whole.
 - The project: `lym board get '{"slug":"{{.project}}"}'`.
-- The form of a goal, its checks and its budget: `lym board policy goal`.
+- The form of a goal, its checks, its budget and its level: `lym board policy goal`.
+- What each level means: `lym board policy levels`.
 - The form of the record: `{{.specs_dir}}/loom/loom-discussion-spec.md`.
 
 ## Step 2 — Settle what the review left open
@@ -37,7 +38,7 @@ Settle yourself what the record or the interview already answers, and say so whe
 
 Write each answer into the record:
 
-- Change the goal, the check, the limit or the decision it concerns.
+- Change the goal, the check, the limit, the level or the decision it concerns.
 - Say which finding it settles in the decision that settles it, by the finding's key.
 - Leave the `lym:carry-over` blocks as they are: only lym writes them.
 
@@ -47,8 +48,9 @@ Run `lym loom goal-propose` once the record says what the operator wants, and fi
 Then, in the same turn, show them:
 
 - the goal, every check with its must or should, and the three limits, word for word as the record states them;
+- the level, and in plain words what it means for when they are asked;
 - the main decisions, and what the project leaves out;
-- what their approval means: the project then runs without them, and from then on only they change the goal, a check or the budget.
+- what their approval means: the project then runs at that level, and from then on only they change the goal, a check or the budget.
 
 Tell them that they approve by typing `{{.approval_phrase}}` as a message of its own, and that anything else they write is a question or a change.
 End your turn there.
@@ -60,7 +62,7 @@ and have them type the phrase again.
 
 When the operator's message is `{{.approval_phrase}}`, run `lym loom goal-approve` before anything else in that turn, and edit nothing first.
 It checks that the operator typed the phrase after the last `lym loom goal-propose`, and that the record is unchanged since.
-It then writes the goal, the checks, the budget and the approval to the project.
+It then writes the goal, the checks, the budget, the level and the approval to the project.
 Follow the way forward a refusal names.
 Once it succeeds, end your turn: the session is done.
 

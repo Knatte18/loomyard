@@ -107,7 +107,7 @@
 //     no other machine owns it, no refusal awaits every start of its slug, no pause covers the hub or the slug,
 //     and neither a park, its own or a project's, nor a reached budget of an approved goal above it holds it.
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
-//   - A beam's dobby turns auto off once when its goal's work ends: goal reached, limit, approval withdrawn, project done.
+//   - A beam's dobby turns auto and away off once at goal end: goal reached, limit, approval withdrawn, project done.
 //   - The start step has the board file each evaluation an approved goal is due, and tells the orch each result once.
 //   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
 //     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.

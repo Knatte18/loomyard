@@ -315,8 +315,12 @@ func TestHubDobbyDeps_TickFlow(t *testing.T) {
 
 	setAway := func(t *testing.T, orch string, away bool) {
 		t.Helper()
-		if _, _, err := slackengine.WriteAway(slack.AwayPath, orch, away, time.Now()); err != nil {
-			t.Fatalf("WriteAway(%s, %v) = %v", orch, away, err)
+		setting := slackengine.AwayOff
+		if away {
+			setting = slackengine.AwayOn
+		}
+		if _, _, err := slack.Away.Set(orch, setting, time.Now()); err != nil {
+			t.Fatalf("Set(%s, %s) = %v", orch, setting, err)
 		}
 	}
 	requireAway := func(t *testing.T, wantPrime, wantBeam bool) {

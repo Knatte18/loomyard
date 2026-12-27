@@ -90,8 +90,11 @@ type State struct {
 	// EvaluationsTold is the answers the orch was last told of for each project's goal, keyed by the project's slug.
 	// A value is the evaluation's slug and the time it gave the answers.
 	EvaluationsTold map[string]string `json:"evaluations_told,omitempty"`
-	// GoalWork is where the work under the goal of the dobby's own beam stood, so auto goes off once per end.
+	// GoalWork is where the work under the goal of the dobby's own beam stood, so auto and away go off once per end.
 	GoalWork GoalWork `json:"goal_work,omitempty"`
+	// GoalOnlyRead reports that the dobby recorded the work as going by reading the goal, with no level given to its beam.
+	// A record without the key decodes as false, so its beam counts as given its level.
+	GoalOnlyRead bool `json:"goal_only_read,omitempty"`
 	// Triage is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.
 	Triage TriageState `json:"triage,omitzero"`
 	// TriageAgent is a triage agent an older build kept here, nil when none is.

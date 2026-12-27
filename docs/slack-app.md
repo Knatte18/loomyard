@@ -82,7 +82,8 @@ Every relay command opens with `lym`.
 and `lym status` shows which, with the machine's app id.
 `lym approve` and `lym revoke` pair machines.
 The relay answers each in the channel and forwards none to the orch;
-a `lym away` or `lym back` that changes the state sends the orch a notice.
+a `lym away` or `lym back` sends a notice to each orch whose state it changes,
+the channel's own and those of the beams below it that inherit their away.
 Every other message goes to the orch as written, a bare `status` or `approve it` included.
 While the orch's slack button is off, the relay instead answers such a message in the channel and does not forward it.
 The relay commands need no change to the manifest above.

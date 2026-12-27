@@ -6,7 +6,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/slackengine"
 )
 
 // orchAway reports whether the operator is away from the orch of the beam slug, the hub's own for an empty slug.
@@ -19,6 +18,6 @@ func orchAway(prime *lymcwd.Location, slug string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	away, err := slackengine.ReadAway(geometry.AwayPath, orch)
+	away, err := geometry.Away.Read(orch)
 	return away.On, err
 }

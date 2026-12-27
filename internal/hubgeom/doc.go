@@ -30,6 +30,7 @@
 // TaskSettingChain and TaskSettingChainFromBoard build the chain a per-task setting is looked up through.
 // BeamModes, BoardSettingKeys and ReadAccountOverview serve the settings and accounts the board shows.
 // HubConfigChecks holds the checks of a hub-wide config write.
+// OrchAway returns the hub's away record and the name of a beam's orch in it.
 // EngineWorktree tells an engine its worktree, with its kind and account.
 //
 // The package serves hub mode only: a standalone CLI has no Location to convert.

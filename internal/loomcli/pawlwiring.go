@@ -29,6 +29,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/slackcli"
+	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -100,13 +103,16 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			if err != nil {
 				return err
 			}
+			tellMoved := watchAwayOfOtherOrchs(hub, slug)
 			if err := writeNewBeamSettings(hub, location, slug); err != nil {
 				return err
 			}
 			if _, err := fabricengine.MarkBeam(fabricengine.NewMutations(""), hub, slug); err != nil {
 				return err
 			}
-			return turnOnMissedAuto(hub, location, slug)
+			// The pair is marked, so those below it follow it already, and a later call would see no change.
+			defer tellMoved()
+			return setMissedLevel(hub, location, slug)
 		},
 		SpawnPush: func() error { return fabricengine.SpawnPairPush(location) },
 		RegenerateWorkspace: func() error {
@@ -272,7 +278,8 @@ func landingDobbyStartCommand(prime *lymcwd.Location, slug string) string {
 // writeNewBeamSettings gives a new beam's tracked beam.yaml the settings a beam starts with, and commits the file.
 // It sets beam.pull_request to off, whatever value the file forked with.
 // It removes the beam.account, beam.task_account and beam.autonomy the file forked with.
-// It sets beam.autonomy to on for a self-driven beam whose project's work under an approved goal goes on.
+// It removes the away an earlier beam of the same slug left, so the new beam inherits it.
+// A self-driven beam whose project's work under an approved goal goes on gets auto and away of the approved level.
 // It acts on the beam slug at location only while the pair has an origin record and is not yet marked a beam.
 // A value set in the unmarked pair is replaced as well.
 // A key the worktree's local file holds is left, and wins over the tracked file.
@@ -283,6 +290,13 @@ func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
 	}
 	if !found || origin.Beam {
 		return nil
+	}
+	away, orch, err := hubgeom.OrchAway(hub.HubPath, slug)
+	if err != nil {
+		return err
+	}
+	if err := away.Drop(orch); err != nil {
+		return fmt.Errorf("drop the away an earlier beam %s left: %w", slug, err)
 	}
 	anchor := location.AnchorPath()
 	worktreeFile := configengine.ConfigFile(anchor, beamsetting.Module)
@@ -301,24 +315,63 @@ func writeNewBeamSettings(hub, location *lymcwd.Location, slug string) error {
 			return fmt.Errorf("drop the accounts and autonomy level the beam %s forked with: %w", slug, err)
 		}
 	}
-	goalRuns, err := selfDrivenGoalRuns(hub, slug)
+	level, err := selfDrivenGoalLevel(hub, slug)
 	if err != nil {
 		return fmt.Errorf("read whether the beam %s works under an approved goal: %w", slug, err)
 	}
 	settings := []yamlengine.KV{{Key: beamsetting.PullRequestKey, Value: beamsetting.PullRequestOff}}
-	return writeStartSettings(hub, location, slug, settings, goalRuns)
+	return writeStartSettings(hub, location, slug, settings, level)
 }
 
-// turnOnMissedAuto turns auto on for the beam slug at location.
+// watchAwayOfOtherOrchs returns a function that mails the orchs of hub the operator has since left or gone away from.
+// The comparison is with the state at the time of this call, and the orch of the beam slug gets no mail.
+// A read that fails is logged, and nobody is then mailed.
+func watchAwayOfOtherOrchs(hub *lymcwd.Location, slug string) (tell func()) {
+	warn := func(err error) {
+		logger.Warn("loom: the orchs that follow the new beam are not told whether the operator is away", "slug", slug, "error", err)
+	}
+	record, own, err := hubgeom.OrchAway(hub.HubPath, slug)
+	if err != nil {
+		warn(err)
+		return func() {}
+	}
+	before, err := record.AwayOrchs()
+	if err != nil {
+		warn(err)
+		return func() {}
+	}
+	return func() {
+		after, err := record.AwayOrchs()
+		if err != nil {
+			warn(err)
+			return
+		}
+		var changes slackengine.AwayChanges
+		for _, orch := range slices.Concat(before, after) {
+			if slices.Contains(before, orch) == slices.Contains(after, orch) {
+				continue
+			}
+			away, err := record.Read(orch)
+			if err != nil {
+				warn(err)
+				return
+			}
+			changes = append(changes, slackengine.AwayChange{Orch: orch, Away: away})
+		}
+		changes.TellOthers(own, slackcli.NoticePoster(hub))
+	}
+}
+
+// setMissedLevel gives the beam slug at location auto and away of the level its goal was approved at.
 // It does so only while the board of hub reads the work under an approved goal as going on.
-// A beam whose files set a level, or whose work under the goal is recorded, is left as it is.
+// A beam whose files set auto, or whose work under the goal is recorded, is left as it is.
 // It covers a board write that came after the beam's start settings were written.
-func turnOnMissedAuto(hub, location *lymcwd.Location, slug string) error {
-	goalRuns, err := selfDrivenGoalRuns(hub, slug)
+func setMissedLevel(hub, location *lymcwd.Location, slug string) error {
+	level, err := selfDrivenGoalLevel(hub, slug)
 	if err != nil {
 		return fmt.Errorf("read whether the beam %s works under an approved goal: %w", slug, err)
 	}
-	if !goalRuns {
+	if level == "" {
 		return nil
 	}
 	file, err := dobbyengine.OwnSettingFile(configengine.Dirs{Anchor: location.AnchorPath()}, beamsetting.AutonomyKey)
@@ -328,7 +381,7 @@ func turnOnMissedAuto(hub, location *lymcwd.Location, slug string) error {
 	if file != "" {
 		return nil
 	}
-	// A recorded state means auto came on or the dobby read the goal, so an off since then is the operator's.
+	// A recorded state means the level was set or the dobby read the goal, so a change since then is the operator's.
 	geometry, err := hubgeom.DobbyGeometry(hub, slug)
 	if err != nil {
 		return err
@@ -340,14 +393,19 @@ func turnOnMissedAuto(hub, location *lymcwd.Location, slug string) error {
 	if record.GoalWork != "" {
 		return nil
 	}
-	return writeStartSettings(hub, location, slug, nil, true)
+	return writeStartSettings(hub, location, slug, nil, level)
 }
 
 // writeStartSettings sets settings in the tracked beam.yaml of the beam slug at location, and commits the file.
-// With autoOn it also sets beam.autonomy to on, and records that the work under the beam's goal goes on.
-func writeStartSettings(hub, location *lymcwd.Location, slug string, settings []yamlengine.KV, autoOn bool) error {
-	if autoOn {
-		settings = append(settings, yamlengine.KV{Key: beamsetting.AutonomyKey, Value: string(dobbyengine.AutonomyOn)})
+// level is the level the beam's goal was approved at, empty for a beam with no work under a goal.
+// With a level it also gives the beam auto and away of that level, and records that the work under the goal goes on.
+func writeStartSettings(hub, location *lymcwd.Location, slug string, settings []yamlengine.KV, level stopclass.BeamLevel) error {
+	if level != "" {
+		// Away goes first, since a beam whose file sets auto counts as one that has its level.
+		if err := setStartAway(hub, slug, level); err != nil {
+			return fmt.Errorf("set away of the beam %s for the level %s: %w", slug, level, err)
+		}
+		settings = append(settings, yamlengine.KV{Key: beamsetting.AutonomyKey, Value: string(level.Autonomy())})
 	}
 	if _, err := configengine.Set(fabricengine.ConfigDirs(location), dobbyengine.ConfigSpec(), configengine.LayerWorktree, settings); err != nil {
 		return fmt.Errorf("write the start settings of the beam %s: %w", slug, err)
@@ -358,7 +416,7 @@ func writeStartSettings(hub, location *lymcwd.Location, slug string, settings []
 		[]string{configengine.ConfigFileRel(beamsetting.Module)}, subject, fabricengine.SyncOptions{}); err != nil {
 		return fmt.Errorf("commit the start settings of the beam %s: %w", slug, err)
 	}
-	if !autoOn {
+	if level == "" {
 		return nil
 	}
 	geometry, err := hubgeom.DobbyGeometry(hub, slug)
@@ -371,11 +429,26 @@ func writeStartSettings(hub, location *lymcwd.Location, slug string, settings []
 	return nil
 }
 
-// selfDrivenGoalRuns reports whether the board of hub marks slug self-driven with work that goes on under its own goal:
-// the operator's approval of the goal stands, the goal is not reached, and no limit of its budget is.
-func selfDrivenGoalRuns(hub *lymcwd.Location, slug string) (bool, error) {
+// setStartAway gives the beam slug of hub a value of its own of whether the operator is away, as level has it.
+// It mails no one, since the beam's orch is not up yet.
+func setStartAway(hub *lymcwd.Location, slug string, level stopclass.BeamLevel) error {
+	record, orch, err := hubgeom.OrchAway(hub.HubPath, slug)
+	if err != nil {
+		return err
+	}
+	_, _, err = record.Set(orch, slackengine.AwaySettingOf(level.Away()), time.Now())
+	return err
+}
+
+// selfDrivenGoalLevel returns the level the operator approved the goal of the beam slug at, read from the board of hub.
+// It is empty for a root-driven beam, and for one with no work that goes on under a goal of its own:
+// the approval does not stand, the goal is reached, or a limit of its budget is.
+func selfDrivenGoalLevel(hub *lymcwd.Location, slug string) (stopclass.BeamLevel, error) {
 	project, err := boardEntry(hub, slug)
-	return !project.RootDriven && boardengine.GoalWorkGoes(project, time.Now()), err
+	if err != nil || project.RootDriven || !boardengine.GoalWorkGoes(project, time.Now()) {
+		return "", err
+	}
+	return project.ApprovedLevel(), nil
 }
 
 // goalWorkGoes reports whether the board of hub holds an approved goal of the project slug that work still goes towards:

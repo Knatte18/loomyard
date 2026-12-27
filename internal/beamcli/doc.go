@@ -65,7 +65,7 @@
 // The verb makes, marks and pushes no pair itself: the run does.
 // A new beam starts with `beam.pull_request: off` in its own beam.yaml, whatever its parent has set.
 // It starts with no `beam.autonomy` of its own, so it inherits the level above it.
-// A self-driven beam under an approved goal is the exception: it starts with auto on.
+// A self-driven beam under an approved goal is the exception: it starts with auto and away of the approved level.
 // Both are written once, so a value set on the beam later stays.
 // `--anchor <dir>` is recorded in the run's seed on the first pass only, and a resume keeps it.
 // Dobby never starts a beam project; only this verb, `start-goal` or a hand pass starts or resumes its run.
@@ -76,12 +76,14 @@
 // It refuses a project with no approval, with a reached goal, or with a budget that has reached a limit.
 // A dev build refuses it in a hub that is not its sandbox.
 // The beam is self-driven and owned by this machine, and a root-driven beam becomes so.
-// The beam's run turns auto on for that beam alone and starts its dobby and orch when it brings the beam up.
-// For a beam that is up already, the verb turns auto on and brings the two up itself.
-// The beam's dobby turns auto off once when the goal or a limit of the budget is reached,
+// When the beam's run brings the beam up, it sets auto and away of the approved level on that beam alone.
+// It then starts the beam's dobby and orch.
+// For a beam that is up already, the verb sets the two values and brings the two up itself.
+// The beam's dobby turns auto and away off once when the goal or a limit of the budget is reached,
 // or the approval is withdrawn.
-// From a lym session it refuses a beam whose own level has auto off.
-// It refuses one too that inherits an off after work under the goal was recorded, so no agent undoes an off.
+// From a lym session it refuses a beam whose own auto or away is another than the approved level has.
+// It refuses one too that inherits another value after the level was set on it,
+// so no agent undoes a choice of the operator.
 // The verb flags nothing ready: the beam lands only on the operator's word.
 //
 // # ready

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -61,7 +62,7 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 			t.Fatalf("seed %v: %v", seed["slug"], err)
 		}
 	}
-	if _, _, err := seeder.ApproveGoal("wanted"); err != nil {
+	if _, _, err := seeder.ApproveGoal("wanted", stopclass.BeamFullAuto); err != nil {
 		t.Fatalf("approve the goal of wanted: %v", err)
 	}
 

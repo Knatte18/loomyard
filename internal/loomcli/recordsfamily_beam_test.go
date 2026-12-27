@@ -5,6 +5,7 @@ package loomcli
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -19,6 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
+	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -64,9 +67,21 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		if err != nil {
 			t.Fatalf("pawlDeps(%s) error = %v; want nil", recordsMarkedPair, err)
 		}
+		// An away an earlier beam of the same slug left.
+		away, orch, err := hubgeom.OrchAway(h.Location.HubPath, recordsMarkedPair)
+		if err != nil {
+			t.Fatalf("OrchAway(%s) = %v; want nil", recordsMarkedPair, err)
+		}
+		if _, _, err := away.Set(orch, slackengine.AwayOn, time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatalf("set away on %s: %v", orch, err)
+		}
 
 		if err := deps.MarkBeam(); err != nil {
 			t.Fatalf("MarkBeam() error = %v; want nil", err)
+		}
+
+		if got, err := away.Read(orch); err != nil || !got.Inherited || got.On {
+			t.Errorf("away of %s = %+v, %v after the first mark; want it inherited from a present operator", orch, got, err)
 		}
 
 		for _, key := range []string{beamsetting.AccountKey, beamsetting.TaskAccountKey, beamsetting.AutonomyKey} {
@@ -99,8 +114,9 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		requirePullRequest("a second call on the marked beam", "review")
 	})
 
-	// The approval of the goal turns auto on for the beam alone, over the off its parent's beam.yaml set.
-	t.Run("MarkBeamTurnsAutoOnUnderAnApprovedGoal", func(t *testing.T) {
+	// The approval of the goal at full auto turns auto and away on for the beam alone.
+	// Its parent's beam.yaml sets auto off, and the operator is present at the prime.
+	t.Run("MarkBeamSetsTheApprovedLevelOnTheBeam", func(t *testing.T) {
 		boardkit.InstallReplay(t)
 		cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
 		if err != nil {
@@ -115,7 +131,7 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("seed the project %s: %v", recordsGoalPair, err)
 		}
-		if _, _, err := board.ApproveGoal(recordsGoalPair); err != nil {
+		if _, _, err := board.ApproveGoal(recordsGoalPair, stopclass.BeamFullAuto); err != nil {
 			t.Fatalf("approve the goal of %s: %v", recordsGoalPair, err)
 		}
 		machine, err := machinename.Name()
@@ -140,6 +156,15 @@ func TestRecordsFamily_BeamPairClosuresWriteTheirRecords(t *testing.T) {
 			value, _, set, err := configengine.TopLevelValue(configengine.Dirs{Anchor: beam.AnchorPath()}, dobbyengine.ConfigSpec(), key)
 			if err != nil || !set || value != want {
 				t.Errorf("TopLevelValue(%s, %s) = %v, set %v, %v after the mark; want %s", recordsGoalPair, key, value, set, err, want)
+			}
+		}
+		for slug, want := range map[string]bool{recordsGoalPair: true, "": false} {
+			record, orch, err := hubgeom.OrchAway(h.Location.HubPath, slug)
+			if err != nil {
+				t.Fatalf("OrchAway(%q) = %v; want nil", slug, err)
+			}
+			if away, err := record.Read(orch); err != nil || away.On != want || away.Inherited {
+				t.Errorf("away of %s = %+v, %v after the mark; want its own, on %v", orch, away, err, want)
 			}
 		}
 		geometry, err := hubgeom.DobbyGeometry(h.Location, recordsGoalPair)

@@ -87,8 +87,10 @@ Treat every other item as this role and the autonomy table give it.
 one row per kind of decision, one column each for auto off and auto on.
 Run it when a session starts, and again before a step this role leaves to the operator,
 since the operator changes the level by hand at any time.
+With the operator's away, auto puts your worktree at one of three levels, manual, auto or full auto:
+`lym board policy levels` says what each means.
 Only the operator sets or unsets the level: never set or unset `beam.autonomy` or `beam.autonomy_cells` yourself.
-The one exception is `lym beam start-goal` under a goal the operator approved, which turns auto on for that beam:
+The one exception is `lym beam start-goal` under a goal the operator approved, which sets the approved level on that beam:
 the approval is the operator's word for it.
 
 A rule of this role that leaves a step to the operator names the table row of that step, never a level.
@@ -115,10 +117,12 @@ A run's stops are no row of the table: Settling a run's stops gives them to you 
 
 The operator is away from you or present, whatever your level is, and lym tells you which:
 the pointer you read after a start, a restart, a compaction or a reload states it,
-a `[slack relay]` mail tells a change they made with the toggle or a verb,
+a `[slack relay]` mail tells a change they made with the toggle or a verb, at you or, in a beam that follows it, at the orch above,
 and a turn that starts for another reason while they are away carries a line saying so.
-A message of theirs from Slack also means they are away, and a line they type in your pane at the machine means they are back.
-Two things do not end their away: a message they send you through Remote Control, and a slash command they type in the pane.
+A message of theirs from Slack also means they are away, and a line they type in your pane at the machine means they are back,
+save in a beam that works towards an approved goal at full auto: there they stay away, and you answer the line and go on.
+Two things never end their away: a message they send you through Remote Control, and a slash command they type in the pane.
+Never set or end their away yourself.
 
 While they are present, you may ask in your pane about a step or a choice the table gives you.
 While they are away:

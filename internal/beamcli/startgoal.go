@@ -1,5 +1,5 @@
 // startgoal.go implements `lym beam start-goal`, which makes a project with an approved goal ready to run by itself.
-// The project becomes a self-driven beam with a dobby, an orch and auto on for that beam alone.
+// The project becomes a self-driven beam with a dobby, an orch and the approved level, set on that beam alone.
 // Each step is skipped when its result stands, so a run that stopped halfway is finished by the next one.
 
 package beamcli
@@ -25,6 +25,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/sandboxhub"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/slackcli"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -39,8 +41,9 @@ const (
 // Strand is the calling session's strand name, empty for the operator's shell.
 // Project reads the board entry of a slug.
 // Marked reports whether the slug's pair is on this machine and was brought up as a beam.
-// SetOff reports whether a marked beam has auto off by its own level, or by an inherited one once its goal was worked.
-// TurnAutoOn gives a marked beam auto on as its own level.
+// MovedOff reports whether a marked beam was moved off level: its own auto or away is another than level has.
+// An inherited one that is another counts too, once the level was set on the beam.
+// SetAuto and SetAway give a marked beam a value of its own.
 // RecordGoalWork records that the work under the goal of a marked beam goes on.
 // BringUp starts the dobby and the orch of a marked beam, and leaves those that are live.
 type startGoalDeps struct {
@@ -49,23 +52,26 @@ type startGoalDeps struct {
 	Now            func() time.Time
 	Project        func(slug string) (boardengine.Task, error)
 	Marked         func(slug string) (bool, error)
-	SetOff         func(slug string) (bool, error)
-	TurnAutoOn     func(slug string) error
+	MovedOff       func(slug string, level stopclass.BeamLevel) (bool, error)
+	SetAuto        func(slug string, autonomy stopclass.Level) error
+	SetAway        func(slug string, setting slackengine.AwaySetting) error
 	RecordGoalWork func(slug string) error
 	BringUp        func(slug string) error
 }
 
-// startGoalResult is the verb's envelope: what the create steps did, and whether auto is on with the dobby and orch up.
+// startGoalResult is the verb's envelope: what the create steps did, and whether the beam is up at its level.
 type startGoalResult struct {
 	createResult
 	// EndPullRequest reports that the beam lands through a pull request the operator approves.
 	EndPullRequest bool `json:"end_pull_request"`
-	// AutoOn and BroughtUp are false while the beam's run has yet to bring the beam up, which does both.
-	AutoOn    bool `json:"auto_on"`
+	// Level is the level the operator chose with the approval of the goal.
+	Level stopclass.BeamLevel `json:"level"`
+	// LevelSet and BroughtUp are false while the beam's run has yet to bring the beam up, which does both.
+	LevelSet  bool `json:"level_set"`
 	BroughtUp bool `json:"brought_up"`
 }
 
-// startGoal makes the project slug, whose goal the operator has approved, a self-driven beam with auto on.
+// startGoal makes the project slug, whose goal the operator has approved, a self-driven beam at the approved level.
 // A non-empty anchor is the directory the beam's pair takes as its anchor, and an empty one keeps its parent's.
 // A refusal of the project or of its goal changes nothing.
 func startGoal(deps startGoalDeps, slug, anchor string) (startGoalResult, error) {
@@ -81,10 +87,10 @@ func startGoal(deps startGoalDeps, slug, anchor string) (startGoalResult, error)
 	if err := judgeGoal(project, deps.Now()); err != nil {
 		return result, err
 	}
-	if err := refuseAgentOverSetOff(deps, slug); err != nil {
+	result.EndPullRequest, result.Level = project.EndPullRequest, project.ApprovedLevel()
+	if err := refuseAgentOverMovedBeam(deps, slug, result.Level); err != nil {
 		return result, err
 	}
-	result.EndPullRequest = project.EndPullRequest
 
 	if err := createSteps(deps.Create, owners, here, slug, anchor, &result.createResult); err != nil {
 		return result, err
@@ -102,10 +108,13 @@ func startGoal(deps startGoalDeps, slug, anchor string) (startGoalResult, error)
 		}
 		return result, nil
 	}
-	if err := deps.TurnAutoOn(slug); err != nil {
-		return result, fmt.Errorf("%s: turn auto on for %s: %w; %s", startGoalVerb, slug, err, rerun)
+	if err := deps.SetAuto(slug, result.Level.Autonomy()); err != nil {
+		return result, fmt.Errorf("%s: set auto of %s for the level %s: %w; %s", startGoalVerb, slug, result.Level, err, rerun)
 	}
-	result.AutoOn = true
+	if err := deps.SetAway(slug, slackengine.AwaySettingOf(result.Level.Away())); err != nil {
+		return result, fmt.Errorf("%s: set away of %s for the level %s: %w; %s", startGoalVerb, slug, result.Level, err, rerun)
+	}
+	result.LevelSet = true
 	if err := deps.RecordGoalWork(slug); err != nil {
 		return result, fmt.Errorf("%s: record that the work under the goal of %s goes on: %w; %s", startGoalVerb, slug, err, rerun)
 	}
@@ -127,10 +136,10 @@ func unmarkedNextStep(deps startGoalDeps, slug string, runLive bool) (string, er
 		}
 		if state != shedengine.StateRunning {
 			return fmt.Sprintf("the run of %s stands in state %s and brings nothing up until it goes on: run `lym batten status %s` "+
-				"and follow the way forward it gives; the run's Beam-Up row then turns auto on and starts the beam's dobby and orch", slug, state, slug), nil
+				"and follow the way forward it gives; the run's Beam-Up row then sets the approved level and starts the beam's dobby and orch", slug, state, slug), nil
 		}
 	}
-	return followRun(slug) + ", which turns auto on and starts the beam's dobby and orch at its Beam-Up row", nil
+	return followRun(slug) + ", which sets the approved level and starts the beam's dobby and orch at its Beam-Up row", nil
 }
 
 // judgeGoal refuses project unless the operator has approved its goal.
@@ -147,8 +156,8 @@ func judgeGoal(project boardengine.Task, now time.Time) error {
 	}
 	if standing.Reached {
 		return fmt.Errorf("%s: the goal of %s is reached, so there is nothing to run; way forward: where more is asked, the operator changes the goal "+
-			"or its checks, or approves the goal afresh with `lym board approve-goal %s --withdraw` and `lym board approve-goal %s` "+
-			"in a shell outside any lym session, then run `%s %s` again", startGoalVerb, project.Slug, project.Slug, project.Slug, startGoalVerb, project.Slug)
+			"or its checks, or approves the goal afresh with `lym board approve-goal %s --withdraw` and %s, "+
+			"in a shell outside any lym session, then run `%s %s` again", startGoalVerb, project.Slug, project.Slug, boardengine.ApproveAtLevelStep(project.Slug), startGoalVerb, project.Slug)
 	}
 	if reached := boardengine.ReachedLimits(project, now); len(reached) > 0 {
 		return fmt.Errorf("%s: the budget of %s has reached its limit: %s; %s; then run `%s %s` again",
@@ -157,9 +166,9 @@ func judgeGoal(project boardengine.Task, now time.Time) error {
 	return nil
 }
 
-// refuseAgentOverSetOff refuses a lym session over a beam that had auto turned off.
-// The operator or the end of the work turned it off, so only the operator's shell turns auto on over that.
-func refuseAgentOverSetOff(deps startGoalDeps, slug string) error {
+// refuseAgentOverMovedBeam refuses a lym session over a beam that was moved off level.
+// The operator or the end of the work moved it, so only the operator's shell sets the level again.
+func refuseAgentOverMovedBeam(deps startGoalDeps, slug string, level stopclass.BeamLevel) error {
 	if deps.Strand == "" {
 		return nil
 	}
@@ -170,13 +179,14 @@ func refuseAgentOverSetOff(deps startGoalDeps, slug string) error {
 	if !marked {
 		return nil
 	}
-	off, err := deps.SetOff(slug)
+	moved, err := deps.MovedOff(slug, level)
 	if err != nil {
-		return fmt.Errorf("%s: read the autonomy level of %s: %w; way forward: fix the cause it names, then run `%s %s` again", startGoalVerb, slug, err, startGoalVerb, slug)
+		return fmt.Errorf("%s: read auto and away of %s: %w; way forward: fix the cause it names, then run `%s %s` again", startGoalVerb, slug, err, startGoalVerb, slug)
 	}
-	if off {
-		return fmt.Errorf("%s: auto is off for the beam %s, and the session %s cannot turn it on again, since only the operator does; "+
-			"way forward: ask the operator to run `%s %s` in a shell outside any lym session", startGoalVerb, slug, deps.Strand, startGoalVerb, slug)
+	if moved {
+		return fmt.Errorf("%s: auto or away of the beam %s was changed from the approved level %s, "+
+			"and the session %s cannot set it back, since only the operator does; "+
+			"way forward: ask the operator to run `%s %s` in a shell outside any lym session", startGoalVerb, slug, level, deps.Strand, startGoalVerb, slug)
 	}
 	return nil
 }
@@ -214,35 +224,22 @@ func hubStartGoalDeps(prime *lymcwd.Location, acting string) (startGoalDeps, err
 			origin, found, err := fabricengine.ReadOriginFor(prime, slug)
 			return found && origin.Beam, err
 		},
-		SetOff: func(slug string) (bool, error) {
+		MovedOff: func(slug string, level stopclass.BeamLevel) (bool, error) {
 			beam, err := beamOf(slug)
 			if err != nil {
 				return false, err
 			}
-			state, refusal := hubgeom.ReadAutonomyState(beam, slug)
-			switch {
-			case !state.Reading.Read && refusal != nil:
-				return false, refusal
-			case !state.Reading.Read:
-				return false, fmt.Errorf("the autonomy level of the beam %s does not read; the lym log of %s names the cause", slug, beam.AnchorPath())
-			case stopclass.RunsModule(state.Reading):
-				return false, nil
-			case !state.Inherited():
-				return true, nil
-			}
-			geometry, err := hubgeom.DobbyGeometry(prime, slug)
-			if err != nil {
-				return false, err
-			}
-			record, _, err := dobbyengine.ReadState(geometry.StatePath)
-			return record.GoalWork != "", err
+			return beamMovedOff(prime, beam, slug, level)
 		},
-		TurnAutoOn: func(slug string) error {
+		SetAuto: func(slug string, autonomy stopclass.Level) error {
 			beam, err := beamOf(slug)
 			if err != nil {
 				return err
 			}
-			return setBeamLevel(beam, dobbyengine.AutonomyOn, startGoalWhy)
+			return setBeamAuto(beam, autonomy, startGoalWhy)
+		},
+		SetAway: func(slug string, setting slackengine.AwaySetting) error {
+			return slackcli.SetBeamAway(prime, slug, setting)
 		},
 		RecordGoalWork: func(slug string) error {
 			geometry, err := hubgeom.DobbyGeometry(prime, slug)
@@ -255,8 +252,41 @@ func hubStartGoalDeps(prime *lymcwd.Location, acting string) (startGoalDeps, err
 	}, nil
 }
 
-// setBeamLevel gives the beam at location the autonomy level as its own, recording why, and refreshes the hub's bar.
-func setBeamLevel(location *lymcwd.Location, level dobbyengine.AutonomyLevel, why string) error {
+// beamMovedOff reports whether the beam slug at beam sets auto or away to another value than level has.
+// Once the level was set on the beam, a value it inherits counts as well.
+func beamMovedOff(prime, beam *lymcwd.Location, slug string, level stopclass.BeamLevel) (bool, error) {
+	auto, refusal := hubgeom.ReadAutonomyState(beam, slug)
+	if !auto.Reading.Read {
+		if refusal != nil {
+			return false, refusal
+		}
+		return false, fmt.Errorf("the autonomy level of the beam %s does not read; the lym log of %s names the cause", slug, beam.AnchorPath())
+	}
+	record, orch, err := hubgeom.OrchAway(prime.HubPath, slug)
+	if err != nil {
+		return false, err
+	}
+	away, err := record.Read(orch)
+	if err != nil {
+		return false, err
+	}
+	otherAuto, otherAway := !level.MatchesAuto(auto.Reading), away.On != level.Away()
+	switch {
+	case !otherAuto && !otherAway:
+		return false, nil
+	case otherAuto && !auto.Inherited(), otherAway && !away.Inherited:
+		return true, nil
+	}
+	geometry, err := hubgeom.DobbyGeometry(prime, slug)
+	if err != nil {
+		return false, err
+	}
+	state, _, err := dobbyengine.ReadState(geometry.StatePath)
+	return state.GoalWork != "" && !state.GoalOnlyRead, err
+}
+
+// setBeamAuto gives the beam at location the autonomy level as its own, recording why, and refreshes the hub's bar.
+func setBeamAuto(location *lymcwd.Location, level dobbyengine.AutonomyLevel, why string) error {
 	if err := hubgeom.SetAutonomy(location, level, why, selfexec.LymBinary, nil, nil); err != nil {
 		return err
 	}
@@ -264,9 +294,14 @@ func setBeamLevel(location *lymcwd.Location, level dobbyengine.AutonomyLevel, wh
 	return nil
 }
 
-// beamAutoOff returns the seam that gives the beam at worktree a level of its own with auto off.
-func beamAutoOff(worktree *lymcwd.Location) func(why string) error {
-	return func(why string) error { return setBeamLevel(worktree, dobbyengine.AutonomyOff, why) }
+// beamAutoAndAwayOff returns the seam that turns auto and away off for the beam slug at worktree, as its own values.
+func beamAutoAndAwayOff(prime, worktree *lymcwd.Location, slug string) func(why string) error {
+	return func(why string) error {
+		if err := setBeamAuto(worktree, dobbyengine.AutonomyOff, why); err != nil {
+			return err
+		}
+		return slackcli.SetBeamAway(prime, slug, slackengine.AwayOff)
+	}
 }
 
 // startGoalCmd returns the `beam start-goal` verb.
@@ -274,14 +309,16 @@ func startGoalCmd() *cobra.Command {
 	var anchor string
 	cmd := &cobra.Command{
 		Use:         "start-goal <slug>",
-		Short:       "make a project with an approved goal ready to run by itself: its own beam, dobby and orch, with auto on",
+		Short:       "make a project with an approved goal ready to run by itself: its own beam, dobby and orch, at the approved level",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Makes the project <slug>, whose goal the operator has approved, a self-driven beam
-with a dobby, an orch and auto on for that beam alone, whatever the hub has set.
+with a dobby and an orch, at the level the operator approved the goal at: manual, auto
+or full auto. It sets auto and away of that level on the beam itself, so the beam
+follows no change above it. "lym board policy levels" explains the levels.
 
 It runs from the beam's parent worktree, as "lym beam create" does, and takes the
 same steps, but the beam is self-driven from the start, and a root-driven beam is
-made self-driven. The beam's run then turns auto on and starts the dobby and orch
+made self-driven. The beam's run then sets the level and starts the dobby and orch
 at its Beam-Up row. For a beam already brought up, the verb does both itself. A
 step whose result stands is skipped, so run it again after a stop halfway.
 
@@ -290,13 +327,13 @@ It refuses, each naming its way forward, what "lym beam create" refuses, and:
   - a project whose goal the operator has not approved with "lym board approve-goal"
   - a project whose goal is reached
   - a project whose budget has reached a limit
-  - from a lym session, a beam that had auto turned off, by its own level or by
-    inheriting one after work under the goal began: only the operator's shell
-    turns it on again
+  - from a lym session, a beam whose auto or away was changed from the approved
+    level, on the beam itself or by inheriting another value after the level was
+    set: only the operator's shell sets the level again
 
-The beam's dobby turns auto off when the goal is reached, when a limit of the budget
-is reached, and when the approval is withdrawn. Once the work may go on, run the
-verb again.
+The beam's dobby turns auto and away off when the goal is reached, when a limit of the
+budget is reached, and when the approval is withdrawn. Once the work may go on, run
+the verb again.
 
 "end_pull_request" on the project says whether the beam lands through a pull request
 the operator approves. With it or without, the beam lands only on the operator's

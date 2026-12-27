@@ -524,7 +524,7 @@ func (in *inbound) clearOwed(read owedRead) {
 // awayChanged reports whether the orchs the operator is away from differ from those of the previous call.
 // An away file that cannot be read reports no change.
 func (in *inbound) awayChanged() bool {
-	away, err := AwayOrchs(in.geom.AwayPath)
+	away, err := in.geom.Away.AwayOrchs()
 	if err != nil {
 		return false
 	}
@@ -771,10 +771,11 @@ func (in *inbound) handle(ctx context.Context, setup Setup, orch, channel string
 // the operator writing in Slack shows they are away.
 // A message written before the operator came back says nothing about where they are now, and changes nothing.
 // So does one written before a prompt that still waits for its origin.
-// The orch is told nothing, since the message itself shows it.
+// The orch is told nothing, since the message itself shows it, and an orch that follows it is mailed its change.
 // A failed read or write is logged once per episode and holds no message.
 func (in *inbound) awayOnOperatorMessage(orch, ts string) {
-	away, err := ReadAway(in.geom.AwayPath, orch)
+	var changes AwayChanges
+	away, err := in.geom.Away.Read(orch)
 	if err == nil {
 		if !away.On && !away.Since.IsZero() && compareTS(ts, slackTimestamp(away.Since)) < 0 {
 			return
@@ -782,7 +783,7 @@ func (in *inbound) awayOnOperatorMessage(orch, ts string) {
 		if away.Undecided != "" && compareTS(ts, slackTimestamp(away.UndecidedAt)) < 0 {
 			return
 		}
-		_, _, err = WriteAway(in.geom.AwayPath, orch, true, in.clock.Now())
+		_, changes, err = in.geom.Away.Set(orch, AwayShown, in.clock.Now())
 	}
 	if err != nil {
 		in.episodes.Fail("away", "slackengine: an operator's message could not set the operator away", "orch", orch, "error", err)
@@ -790,28 +791,36 @@ func (in *inbound) awayOnOperatorMessage(orch, ts string) {
 	}
 	in.episodes.Recover("away", "slackengine: the away file is written again")
 	in.awayChanged()
+	changes.TellOthers(orch, in.mailNotice)
+}
+
+// mailNotice leaves body as a message for receiver.
+func (in *inbound) mailNotice(receiver, body string) error {
+	_, err := in.mailbox.Post(receiver, body)
+	return err
 }
 
 // setAway sets the operator away from orch, or back, for a `lym away` or `lym back` command.
-// A change is mailed to that orch, and the command is answered in the channel with the resulting state.
+// A change is mailed to each orch it reaches, and the command is answered in the channel with the resulting state.
 // A state that was not written is retried.
 // A mail that was not posted is not: the answer says so.
 // A return is dated when the command was written, so a later message read with it still sets the operator away.
 // It reports whether the message is done with.
 func (in *inbound) setAway(ctx context.Context, orch, channel string, message Message, on bool) (bool, error) {
-	at := in.clock.Now()
+	at, setting := in.clock.Now(), AwayOn
 	if !on {
-		at = slackMessageTime(message.TS).In(at.Location())
+		at, setting = slackMessageTime(message.TS).In(at.Location()), AwayOff
 	}
-	away, changed, err := WriteAway(in.geom.AwayPath, orch, on, at)
+	away, changes, err := in.geom.Away.Set(orch, setting, at)
 	if err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "whether you are away was not set", err)
 	}
 	in.awayChanged()
 	in.settle()
 	answer := awayAnswer(orch, on)
-	if changed {
-		if _, err := in.mailbox.Post(orch, away.Notice()); err != nil {
+	changes.TellOthers(orch, in.mailNotice)
+	if changes.Hold(orch) {
+		if err := in.mailNotice(orch, away.Notice()); err != nil {
 			answer += fmt.Sprintf(", but the orch was not told: %v", err)
 		}
 	}
@@ -832,7 +841,7 @@ func awayAnswer(orch string, away bool) string {
 // The operator compares the app id with the other machine's before approving it.
 // It reports whether the message is done with.
 func (in *inbound) status(ctx context.Context, orch, channel string, message Message) (bool, error) {
-	away, err := ReadAway(in.geom.AwayPath, orch)
+	away, err := in.geom.Away.Read(orch)
 	if err != nil {
 		return in.retryOrGiveUp(ctx, channel, message, "whether you are away could not be read", err)
 	}

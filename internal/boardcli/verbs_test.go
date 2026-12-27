@@ -674,8 +674,8 @@ func stepProjectGoal(t *testing.T, f *cliFixture) {
 	runJSON(t, 0, "accept-check", `{"slug":"game","check":"S1","reason":"close","agreed_by":"judge"}`)
 	got := runJSON(t, 0, "goal", "game")
 	accepted, _ := got["accepted"].([]any)
-	if checks, _ := got["checks"].([]any); got["approved"] == nil || len(checks) != 2 || len(accepted) != 1 {
-		t.Errorf("goal after the approval = %v; want it approved, with two checks and one accepted", got)
+	if checks, _ := got["checks"].([]any); got["approved"] == nil || got["level"] != "full auto" || len(checks) != 2 || len(accepted) != 1 {
+		t.Errorf("goal after the approval = %v; want it approved at full auto, with two checks and one accepted", got)
 	}
 
 	mustUpsertBatch(t, `{"slug":"wish","title":"Wish","labels":["bug"],"project":"game","goal_need":"can_wait"}`, `{"slug":"loose","title":"Loose","labels":["bug"]}`)
@@ -691,8 +691,15 @@ func stepProjectGoal(t *testing.T, f *cliFixture) {
 	}
 
 	runJSON(t, 0, "approve-goal", "game", "--withdraw")
-	if got := runJSON(t, 0, "goal", "game"); got["approved"] != nil {
-		t.Errorf("goal after the withdrawal: approved = %v; want null", got["approved"])
+	runJSON(t, 1, "approve-goal", `{"slug":"game","level":"half"}`)
+	runJSON(t, 0, "approve-goal", `{"slug":"game","level":"auto"}`)
+	if got := runJSON(t, 0, "goal", "game"); got["level"] != "auto" {
+		t.Errorf("goal after an approval at auto: level = %v; want auto", got["level"])
+	}
+	runJSON(t, 1, "approve-goal", `{"slug":"game","level":"auto"}`, "--withdraw")
+	runJSON(t, 0, "approve-goal", "game", "--withdraw")
+	if got := runJSON(t, 0, "goal", "game"); got["approved"] != nil || got["level"] != nil {
+		t.Errorf("goal after the withdrawal: approved, level = %v, %v; want null for both", got["approved"], got["level"])
 	}
 }
 

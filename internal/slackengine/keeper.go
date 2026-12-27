@@ -485,7 +485,7 @@ func (k *channelKeeper) retire(ctx context.Context, beams []string, retryRefused
 		}
 		err = errors.Join(err, k.retireBridges(ctx, bridgeMap, bridged))
 		if err == nil {
-			err = errors.Join(dropAway(k.geom.AwayPath, orch), dropForwarding(k.geom.ForwardingPath, orch))
+			err = errors.Join(k.geom.Away.Drop(orch), dropForwarding(k.geom.ForwardingPath, orch))
 		}
 		k.mu.Lock()
 		if err != nil {

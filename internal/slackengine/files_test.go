@@ -5,6 +5,8 @@ package slackengine_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -132,74 +134,135 @@ func TestConnected(t *testing.T) {
 	})
 }
 
-func TestAwayIsEachOrchsOwn(t *testing.T) {
+func TestAwayFollowsTheOrchAboveUnlessSetAtTheOrch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "slack", slackengine.AwayFileName)
-	noon := time.Date(2026, 11, 5, 12, 0, 0, 0, time.FixedZone("CET", 3600))
-	const (
-		never    = "operator is present"
-		awayNoon = "operator is away since 2026-11-05 12:00 +01:00: ask nothing you may settle yourself"
-	)
+	// Both beams stand below the prime.
+	const otherOrch = "ly:other:orch"
+	record := slackengine.AwayRecord{
+		Path: filepath.Join(t.TempDir(), "slack", slackengine.AwayFileName),
+		Above: func() (map[string]string, error) {
+			return map[string]string{paymentsOrch: primeOrch, otherOrch: primeOrch}, nil
+		},
+	}
+	hour := func(n int) time.Time { return time.Date(2026, 11, 5, n, 0, 0, 0, time.FixedZone("CET", 3600)) }
+	away := func(n int) string {
+		return fmt.Sprintf("operator is away since 2026-11-05 %02d:00 +01:00: ask nothing you may settle yourself", n)
+	}
+	present := func(n int) string { return fmt.Sprintf("operator is present since 2026-11-05 %02d:00 +01:00", n) }
+	const never = "operator is present"
+	all, none := []string{primeOrch, otherOrch, paymentsOrch}, []string{}
+	// Step n is made at hour n.
 	steps := []struct {
-		orch         string
-		on           bool
-		at           time.Time
-		wantChanged  bool
-		wantAway     []string
-		wantPrime    string
-		wantPayments string
+		orch        string
+		setting     slackengine.AwaySetting
+		wantChanged []string
+		wantAway    []string
+		// wantLines are the state lines of the prime, other and payments.
+		wantLines [3]string
 	}{
-		{primeOrch, false, noon, false, []string{}, never, never},
-		{primeOrch, true, noon, true, []string{primeOrch}, awayNoon, never},
-		{primeOrch, true, noon.Add(time.Hour), false, []string{primeOrch}, awayNoon, never},
-		{paymentsOrch, true, noon, true, []string{primeOrch, paymentsOrch}, awayNoon, awayNoon},
-		{primeOrch, false, noon.Add(time.Hour), true, []string{paymentsOrch}, "operator is present since 2026-11-05 13:00 +01:00", awayNoon},
+		{primeOrch, slackengine.AwayOff, none, none, [3]string{never, never, never}},
+		{primeOrch, slackengine.AwayOn, all, all, [3]string{away(2), away(2), away(2)}},
+		{primeOrch, slackengine.AwayOn, none, all, [3]string{away(2), away(2), away(2)}},
+		// A typed line ends an inherited away for that beam alone, until away is set above it again.
+		{paymentsOrch, slackengine.AwayEnded, []string{paymentsOrch}, []string{primeOrch, otherOrch}, [3]string{away(2), away(2), present(4)}},
+		{primeOrch, slackengine.AwayOn, []string{paymentsOrch}, all, [3]string{away(2), away(2), away(5)}},
+		// A value of its own stands against every change above it.
+		{otherOrch, slackengine.AwayOff, []string{otherOrch}, []string{primeOrch, paymentsOrch}, [3]string{away(2), present(6), away(5)}},
+		{primeOrch, slackengine.AwayOff, []string{primeOrch, paymentsOrch}, none, [3]string{present(7), present(6), present(7)}},
+		{primeOrch, slackengine.AwayOn, []string{primeOrch, paymentsOrch}, []string{primeOrch, paymentsOrch}, [3]string{away(8), present(6), away(8)}},
+		{otherOrch, slackengine.AwayOn, []string{otherOrch}, all, [3]string{away(8), away(9), away(8)}},
+		{primeOrch, slackengine.AwayEnded, []string{primeOrch, paymentsOrch}, []string{otherOrch}, [3]string{present(10), away(9), present(10)}},
+		{otherOrch, slackengine.AwayInherit, []string{otherOrch}, none, [3]string{present(10), present(10), present(10)}},
+		{primeOrch, slackengine.AwayShown, all, all, [3]string{away(12), away(12), away(12)}},
+		// A Slack message to a beam that is away already leaves it following.
+		{paymentsOrch, slackengine.AwayShown, none, all, [3]string{away(12), away(12), away(12)}},
+		{primeOrch, slackengine.AwayOff, all, none, [3]string{present(14), present(14), present(14)}},
+		{paymentsOrch, slackengine.AwayOn, []string{paymentsOrch}, []string{paymentsOrch}, [3]string{present(14), present(14), away(15)}},
+		// A Slack message to an orch the operator is away from leaves an away that a typed line ended below it ended.
+		{primeOrch, slackengine.AwayOn, []string{primeOrch, otherOrch}, all, [3]string{away(16), away(16), away(15)}},
+		{paymentsOrch, slackengine.AwayEnded, []string{paymentsOrch}, []string{primeOrch, otherOrch}, [3]string{away(16), away(16), present(17)}},
+		{primeOrch, slackengine.AwayShown, none, []string{primeOrch, otherOrch}, [3]string{away(16), away(16), present(17)}},
+		{paymentsOrch, slackengine.AwayOn, []string{paymentsOrch}, all, [3]string{away(16), away(16), away(19)}},
 	}
 	for i, step := range steps {
-		if _, changed, err := slackengine.WriteAway(path, step.orch, step.on, step.at); err != nil || changed != step.wantChanged {
-			t.Fatalf("WriteAway #%d (%s, %v) = changed %v, %v; want changed %v", i+1, step.orch, step.on, changed, err, step.wantChanged)
-		}
-		if err := slackengine.MarkAnswered(path, step.orch, 7); err != nil {
-			t.Fatalf("MarkAnswered #%d = %v", i+1, err)
-		}
-		orchs, err := slackengine.AwayOrchs(path)
+		n := i + 1
+		_, changes, err := record.Set(step.orch, step.setting, hour(n))
 		if err != nil {
-			t.Fatalf("AwayOrchs after write #%d = %v", i+1, err)
+			t.Fatalf("Set #%d (%s, %s) = %v", n, step.orch, step.setting, err)
+		}
+		changed := []string{}
+		for _, change := range changes {
+			changed = append(changed, change.Orch)
+		}
+		if diff := cmp.Diff(step.wantChanged, changed); diff != "" {
+			t.Errorf("orchs changed by step #%d mismatch (-want +got):\n%s", n, diff)
+		}
+		if err := record.MarkAnswered(step.orch, 7); err != nil {
+			t.Fatalf("MarkAnswered #%d = %v", n, err)
+		}
+		orchs, err := record.AwayOrchs()
+		if err != nil {
+			t.Fatalf("AwayOrchs after step #%d = %v", n, err)
 		}
 		if diff := cmp.Diff(step.wantAway, orchs); diff != "" {
-			t.Errorf("AwayOrchs after write #%d mismatch (-want +got):\n%s", i+1, diff)
+			t.Errorf("AwayOrchs after step #%d mismatch (-want +got):\n%s", n, diff)
 		}
-		for orch, want := range map[string]string{primeOrch: step.wantPrime, paymentsOrch: step.wantPayments} {
-			if away, err := slackengine.ReadAway(path, orch); err != nil || away.Line() != want {
-				t.Errorf("ReadAway(%s) after write #%d reads %q, %v; want %q", orch, i+1, away.Line(), err, want)
+		for j, orch := range all {
+			if got, err := record.Read(orch); err != nil || got.Line() != step.wantLines[j] {
+				t.Errorf("Read(%s) after step #%d reads %q, %v; want %q", orch, n, got.Line(), err, step.wantLines[j])
 			}
 		}
 	}
-	if away, err := slackengine.ReadAway(path, primeOrch); err != nil || away.Answered != 7 {
-		t.Errorf("ReadAway(%s).Answered = %d, %v; want 7", primeOrch, away.Answered, err)
+	if got, err := record.Read(primeOrch); err != nil || got.Answered != 7 {
+		t.Errorf("Read(%s).Answered = %d, %v; want 7", primeOrch, got.Answered, err)
 	}
 
 	// A repeat of the away drops a prompt still waiting for its origin and keeps the time.
-	if err := slackengine.MarkUndecided(path, paymentsOrch, "prompt", noon); err != nil {
+	if err := record.MarkUndecided(paymentsOrch, "prompt", hour(20)); err != nil {
 		t.Fatalf("MarkUndecided = %v", err)
 	}
-	repeated, changed, err := slackengine.WriteAway(path, paymentsOrch, true, noon.Add(2*time.Hour))
-	if err != nil || changed || repeated.Undecided != "" || !repeated.Since.Equal(noon) {
-		t.Errorf("WriteAway of a repeat = %+v, changed %v, %v; want no undecided prompt, since %s", repeated, changed, err, noon)
+	repeated, changes, err := record.Set(paymentsOrch, slackengine.AwayOn, hour(21))
+	if err != nil || len(changes) != 0 || repeated.Undecided != "" || !repeated.Since.Equal(hour(19)) {
+		t.Errorf("Set of a repeat = %+v, changes %v, %v; want no undecided prompt, since %s", repeated, changes, err, hour(19))
 	}
-	if stored, err := slackengine.ReadAway(path, paymentsOrch); err != nil || stored.Undecided != "" {
-		t.Errorf("ReadAway after the repeat = %+v, %v; want no undecided prompt", stored, err)
+	if stored, err := record.Read(paymentsOrch); err != nil || stored.Undecided != "" {
+		t.Errorf("Read after the repeat = %+v, %v; want no undecided prompt", stored, err)
 	}
 
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+	if _, _, err := record.Set(primeOrch, slackengine.AwayInherit, hour(18)); err == nil || !strings.Contains(err.Error(), "way forward") {
+		t.Errorf("Set(%s, inherit) = %v; want a refusal with a way forward", primeOrch, err)
+	}
+	// A Slack message to the prime drops the prompt that waits for its origin at a beam that follows it.
+	if _, _, err := record.Set(paymentsOrch, slackengine.AwayInherit, hour(18)); err != nil {
+		t.Fatalf("Set(%s, inherit) = %v", paymentsOrch, err)
+	}
+	if err := record.MarkUndecided(paymentsOrch, "prompt", hour(18)); err != nil {
+		t.Fatalf("MarkUndecided = %v", err)
+	}
+	if _, _, err := record.Set(primeOrch, slackengine.AwayShown, hour(19)); err != nil {
+		t.Fatalf("Set(%s, shown) = %v", primeOrch, err)
+	}
+	if got, err := record.Read(paymentsOrch); err != nil || !got.On || got.Undecided != "" {
+		t.Errorf("Read(%s) after the message to the prime = %+v, %v; want away with no undecided prompt", paymentsOrch, got, err)
+	}
+	// An order of the orchs that does not read keeps nobody from ending their away at the prime.
+	unordered := record
+	unordered.Above = func() (map[string]string, error) { return nil, errors.New("a pair record does not read") }
+	if got, _, err := unordered.Set(primeOrch, slackengine.AwayOff, hour(22)); err != nil || got.On {
+		t.Errorf("Set(%s, off) with no order = %+v, %v; want the operator present", primeOrch, got, err)
+	}
+	if got, err := unordered.Read(primeOrch); err != nil || got.On {
+		t.Errorf("Read(%s) with no order = %+v, %v; want the operator present", primeOrch, got, err)
+	}
+	if err := os.WriteFile(record.Path, []byte("{"), 0o600); err != nil {
 		t.Fatalf("WriteFile = %v", err)
 	}
-	if away, err := slackengine.ReadAway(path, primeOrch); err == nil || !strings.Contains(err.Error(), path) {
-		t.Errorf("ReadAway({) = %+v, %v; want an error naming %s", away, err, path)
+	if got, err := record.Read(primeOrch); err == nil || !strings.Contains(err.Error(), record.Path) {
+		t.Errorf("Read({) = %+v, %v; want an error naming %s", got, err, record.Path)
 	}
-	if _, changed, err := slackengine.WriteAway(path, primeOrch, true, noon); err == nil || changed {
-		t.Errorf("WriteAway over { = %v, %v; want an error and no change", changed, err)
+	if _, changes, err := record.Set(primeOrch, slackengine.AwayOn, hour(19)); err == nil || len(changes) != 0 {
+		t.Errorf("Set over { = %v, %v; want an error and no change", changes, err)
 	}
 }
 

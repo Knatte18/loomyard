@@ -1266,12 +1266,12 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 		t.Errorf("once the limits are raised: %d notes closed, starts %+v; want 2 closed and level started", len(closed), h.fake.spawned)
 	}
 
-	// The dobby of the project's own beam turns auto off once at each end of the work, and never on.
+	// The dobby of the project's own beam turns auto and away off once at each end of the work.
 	own := newPassHarness(t)
 	own.d.geom.Slug, own.d.geom.WorktreeName = "game", "game"
 	var turnedOff int
 	var offErr error
-	own.d.deps.TurnAutoOff = func(string) error {
+	own.d.deps.TurnAutoAndAwayOff = func(string) error {
 		if offErr == nil {
 			turnedOff++
 		}
@@ -1284,9 +1284,11 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 		reached     []boardengine.ReachedLimit
 		offErr      error
 		want        int
+		// wantOnlyRead is whether the record says that the dobby only read the goal.
+		wantOnlyRead bool
 	}{
-		{name: "the goal is approved", stands: true, want: 0},
-		{name: "a limit is reached and the write fails", stands: true, reached: []boardengine.ReachedLimit{runs}, offErr: errors.New("the records are locked"), want: 0},
+		{name: "the goal is approved", stands: true, want: 0, wantOnlyRead: true},
+		{name: "a limit is reached and the write fails", stands: true, reached: []boardengine.ReachedLimit{runs}, offErr: errors.New("the records are locked"), want: 0, wantOnlyRead: true},
 		{name: "the write goes through", stands: true, reached: []boardengine.ReachedLimit{runs}, want: 1},
 		{name: "the limit still stands", stands: true, reached: []boardengine.ReachedLimit{runs}, want: 1},
 		{name: "the limit is raised", stands: true, want: 1},
@@ -1302,7 +1304,10 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 			Round: boardengine.GoalRound{Reached: step.goalReached}}}
 		own.tick(true)
 		if turnedOff != step.want {
-			t.Errorf("once %s: auto turned off %d times; want %d", step.name, turnedOff, step.want)
+			t.Errorf("once %s: auto and away turned off %d times; want %d", step.name, turnedOff, step.want)
+		}
+		if record, _, err := ReadState(own.d.geom.StatePath); err != nil || record.GoalOnlyRead != step.wantOnlyRead {
+			t.Errorf("once %s: the record reads GoalOnlyRead %v, %v; want %v", step.name, record.GoalOnlyRead, err, step.wantOnlyRead)
 		}
 	}
 	if len(own.fake.notices) != 1 || !strings.Contains(own.fake.notices[0], "lym beam start-goal game") {

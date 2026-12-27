@@ -30,10 +30,16 @@
 // Relay commands are answered in Slack and forwarded to no orch.
 // Every other message of the operator, a bare `status` included, goes to the orch as written.
 // Each such message first sets the operator away from that orch, unless it was written before the operator came back.
-// A `lym away` or `lym back` that changes the state mails that orch one `[slack relay]` notice.
+// A `lym away` or `lym back` mails each orch whose state it changes one `[slack relay]` notice.
 // A message in the channel of an orch whose button is off is answered in Slack and forwarded to no orch.
 // A thread reply under a knock-off post or dobby reminder reaches the orch with that post's first line quoted first.
-// `Away` records, per orch, whether the operator is away from it, and a change for one orch leaves the others'.
+//
+// `AwayRecord` records, per orch, whether the operator is away from it: on, off, or no value of its own.
+// An orch with no value of its own follows the nearest orch above it that has one, so a change there reaches it.
+// A value of its own stands against such a change, and no change reaches an orch beside or above the one it is made for.
+// A line the operator types to an orch leaves it with no value of its own,
+// and the operator then reads as present there until away is next set, at the orch or above it.
+//
 // A post whose first line opens `[operator] knock-off <slug>` mentions the configured operator,
 // except a repeat of the same slug and stop key within `slack.remind_after_min`.
 // The relay posts each message of its mailbox to the channel of its sender's orch,

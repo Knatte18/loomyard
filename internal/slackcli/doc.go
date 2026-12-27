@@ -7,7 +7,9 @@
 // Each stores what it was given after Slack confirms it.
 // `start` and `stop` bring the relay up and down, and `status` prints what is known of the hub's Slack state.
 // `away` and `back` say whether the operator is away from the orch of the worktree they run in.
-// They need no Slack setup, change no other orch's state, and mail a change to that orch alone.
+// `inherit` takes that value from a beam's orch, which then follows the orch above it, as a new beam's does.
+// They need no Slack setup, reach only that orch and those that follow it, and mail each orch they change.
+// Only the operator's terminal makes the operator away, since no agent may: every strand is refused `away` and `inherit`.
 // The slack button is each orch's too: `start` starts no relay while no orch of the hub has its button on,
 // and `away` starts none while its own orch's is off.
 // `stop` keeps the relay down until a start by the operator, changes no away state and archives no channel:
@@ -16,6 +18,8 @@
 // `relay`, `hook` and `toggle` are hidden.
 // `hook` is for an orch session's prompt and turn-end hooks, and it acts only while the operator is away.
 // On a prompt the operator typed it ends the away, and it tells that line from what lym puts in the pane itself.
+// An away the beam inherited ends for that beam alone, until away is next set above it.
+// In a beam with auto on whose goal is approved at full auto, no typed line ends it while the work goes on.
 // A message sent through the provider's remote control does not end it, since its sender is not at the machine.
 // A prompt whose origin the provider has not recorded yet is settled at the turn's end or at the next prompt.
 // Only a hook call from the orch's pane settles it.
@@ -33,13 +37,14 @@
 // the slack button and the away state of the orch whose worktree it is told.
 // It is empty for a worktree whose orch has neither.
 // `toggle` is for a click on the bar's slack or away toggle.
+// The away toggle steps through off, on and, in a beam, inherited.
 // Switched on, the slack toggle starts this hub's relay, which makes the orch's channel;
 // switched off, it leaves the channel and ends this hub's relay once no orch of the hub has its button on.
 //
 // `login` reads the bot token and the app-level token in one run.
 // On a terminal it reads each with echo off; any other input it reads to its end and splits at white space.
 //
-// A strand must not store the operator's credentials or say whether the operator is away.
+// A strand must not store the operator's credentials or say that the operator is away.
 // The guard on this goes by the pane a process runs in,
 // so it holds a strand that does not go out of its way to leave its pane, not one that does.
 // `hook` acts only as an orch strand.

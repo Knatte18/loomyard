@@ -31,5 +31,6 @@ Add a settled term it lacks to `internal/heddleengine/glossary.md` in lym's repo
   Never: autopilot.
 - **auto off**: `beam.autonomy: off`, the auto button is off. Never: `halts`.
 - **auto on**: `beam.autonomy: on`, the auto button is on, which runs the autonomy module. Never: `full autonomy`, `auto full`, full auto.
-- **full auto**: auto on while the operator is away, the most automatic mode; not stored. Never: unattended mode, overnight mode.
+- **manual**, **auto**: the levels of a worktree with auto off, and with auto on while the operator is present.
+- **full auto**: the level with auto on while the operator is away; `lym board policy levels` explains the three. Never: unattended mode, overnight mode.
 - **knock-off**: an item that waits for the operator's word, however long, holding only itself; one that needs a step at the machine is a user note instead; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.
