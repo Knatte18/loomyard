@@ -84,6 +84,11 @@ func TestSkipStencilSeed_HonoursTheAnnotation(t *testing.T) {
 			cmd:  reedSubcommand(t, "button"),
 			want: true,
 		},
+		{
+			name: "reed copy carries the annotation",
+			cmd:  reedSubcommand(t, "copy"),
+			want: true,
+		},
 	}
 	creel := creelcli.Command()
 	for _, cmd := range append([]*cobra.Command{creel}, creel.Commands()...) {

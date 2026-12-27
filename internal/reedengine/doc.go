@@ -185,6 +185,26 @@
 // They take Alt+Up, Alt+Down, Alt+Left, Alt+Right and the left status click from every pane on the server.
 // An older build never re-pins over a newer one's stamp in @lym_bindings_build.
 //
+// # Copying
+//
+// tmux takes a mouse marking itself, so the marking keeps to its pane.
+// A pane program that takes the mouse gets the drag instead, and does its own marking and copying.
+// Newer tmux releases also hand the drag to a program on the alternate screen.
+// The bindings pin the drag-end keys in the root and copy-mode tables.
+// When a marking is let go, in its pane or outside it, they pipe the text to `lym reed copy`.
+// That call names the client that marked it.
+// They take the marking from the active pane of the client's current window.
+// The press that began the drag selected that pane.
+// The keyboard and double and triple clicks pipe the text through tmux's `copy-command` instead.
+// That line names no client, so CopyToClipboard then takes the most recently active one.
+// CopyToClipboard has tmux send the text to that client's terminal as a clipboard sequence (OSC 52).
+// The sequence also reaches the operator's own machine over SSH.
+// The sequence tmux sends by itself for a marking is often lost.
+// Some terminals ignore the sequence, so CopyToClipboard also writes the clipboard of the desktop the client runs on.
+// It takes the tools and display from that client's own environment, never from the tmux server's.
+// A client that came in over SSH gets the sequence only: its operator does not use this machine's clipboard.
+// Neither line is pinned on Windows.
+//
 // # Daemon
 //
 // The hub watchdog daemon runs a name-repair tick (namerepair.go), gated by the `reed.watchdog` key.

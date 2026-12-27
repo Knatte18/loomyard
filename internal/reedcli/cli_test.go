@@ -164,6 +164,8 @@ func TestCommand_Button_RefusesBadFlagsAndNeedsNoRepository(t *testing.T) {
 		{name: "button confirmed without hash", args: []string{"button", "--socket", "/tmp/s", "--tmux", "tmux", "--session", "s", "--range", "lymbtn0", "--client", "c", "--confirmed"}, wantErr: "--hash"},
 		{name: "button answered without hash", args: []string{"button", "--socket", "/tmp/s", "--tmux", "tmux", "--session", "s", "--range", "lymbtn0", "--client", "c", "--answered"}, wantErr: "--hash"},
 		{name: "button with every flag needs no repository", args: []string{"button", "--socket", "/nonexistent/lym-socket", "--tmux", "/nonexistent/lym-tmux", "--session", "s", "--range", "lymbtn0", "--client", "c"}, wantOK: true},
+		{name: "copy missing socket", args: []string{"copy", "--tmux", "tmux"}, wantErr: "--socket"},
+		{name: "copy missing tmux", args: []string{"copy", "--socket", "/tmp/s"}, wantErr: "--tmux"},
 	}
 	// t.Chdir is process-global state, so neither this test nor its subtests run in parallel.
 	for _, tt := range tests {

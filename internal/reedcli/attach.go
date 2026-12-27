@@ -43,6 +43,17 @@ own size, chained onto the attach; when no terminal size is readable (a
 piped stdout, no controlling terminal), the attach proceeds exactly as
 before, with no chained layout.
 
+With reed.mouse on, text marked with the mouse in a pane whose program does
+not take the mouse itself is in the system's clipboard once the button is let
+go. A program that takes the mouse, such as an agent in fullscreen mode, does
+its own marking and copying, and newer tmux releases hand the drag to any
+full-screen program. The text gets there through the terminal's
+clipboard sequence (OSC 52), and on a local Linux desktop also through
+wl-copy, xclip or xsel. On Windows lym pins no copy line. Where the terminal
+ignores the sequence and no such tool applies, as over SSH, or where the
+program gets the drag, press Ctrl+B, then Z, to zoom the pane, hold Shift
+while marking, and press Ctrl+Shift+C.
+
 Example:
   lym reed attach`,
 		// A stray word, such as a misplaced `help`, must not boot a session and hand the terminal over.

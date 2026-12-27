@@ -50,6 +50,10 @@
 //   - the `#{T:}`, `#{E:}`, `#{e|…}`, `#{>:}`, `#{&&:}`, `#{||:}` and `#{m:}` format modifiers
 //   - user ranges (`range=user|`)
 //   - `confirm-before -p`
+//   - the `copy-command` option
+//   - `load-buffer -w`
+//   - format expansion in the command of `copy-pipe-and-cancel`
+//   - `run-shell -C` (3.2)
 //
 // All are at or below the floor, tmux 3.4 being the release that added user ranges.
 //

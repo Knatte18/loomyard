@@ -196,9 +196,9 @@ func testAttachArgvPreflight(t *testing.T) {
 	// @strand, @lym_strand_name and @strand_color.
 	// They also include the status interval.
 	// They also unset the Slack toggle pin, the RC pin and the auto toggle's pin.
-	// The farm field's pin is unset too.
+	// The farm field's pin is unset too, and so are the two copy lines'.
 	// The console marker goes on the recorded Selvage pane.
-	wantSetOptionCalls := 22 + wantShellPins
+	wantSetOptionCalls := 24 + wantShellPins
 	if setOptions := fake.ArgvFor("set-option"); len(setOptions) != wantSetOptionCalls {
 		t.Fatalf("AttachArgv() issued %d set-option calls, want %d: %v", len(setOptions), wantSetOptionCalls, setOptions)
 	}

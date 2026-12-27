@@ -7,6 +7,7 @@ package reedengine
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -542,6 +543,8 @@ type bindingsFixture struct {
 	selvagePane               string
 	strandWindow, otherWindow string
 	recordPath                string
+	// clipboardPath is the file the client's xclip stand-in writes the clipboard to.
+	clipboardPath string
 	// lastClick is when the fixture last sent a click, so the next one can wait out tmux's double-click window.
 	lastClick time.Time
 }
@@ -549,11 +552,12 @@ type bindingsFixture struct {
 // recorderScript returns the shell script the fixture's executable runs.
 // It records nothing for a `slack`, `orch`, `fabric` or `beam` verb.
 // Otherwise it records one per line: its working directory, whether the strand name variables are set, and its arguments.
+// A `reed copy` call also records its standard input, after its arguments.
 // A `reed button` call then exits 3, so a click on a button shows whether a failing verb opens view mode.
 func recorderScript(recordPath string) string {
 	return "#!/bin/sh\n" +
 		"case \"$1\" in slack|orch|fabric|beam) exit 0;; esac\n" +
-		"{ pwd; echo \"strand=${LYM_STRAND_NAME+set}\"; echo \"parent=${LYM_PARENT+set}\"; printf '%s\\n' \"$@\"; } > " + recordPath + ".tmp\n" +
+		"{ pwd; echo \"strand=${LYM_STRAND_NAME+set}\"; echo \"parent=${LYM_PARENT+set}\"; printf '%s\\n' \"$@\"; if [ \"$2\" = copy ]; then cat; fi; } > " + recordPath + ".tmp\n" +
 		"mv " + recordPath + ".tmp " + recordPath + "\n" +
 		"if [ \"$2\" = button ]; then exit 3; fi\n"
 }
@@ -602,7 +606,16 @@ func newBindingsFixture(t *testing.T) *bindingsFixture {
 		t.Fatalf("unset the console marker: %v", err)
 	}
 
-	argv := append([]string{e.cfg.Tmux}, e.AttachArgv(bindingsClientCols, bindingsClientRows)...)
+	toolDir := t.TempDir()
+	clipboardPath := filepath.Join(toolDir, "clipboard")
+	if err := os.WriteFile(filepath.Join(toolDir, "xclip"), []byte("#!/bin/sh\ncat > "+clipboardPath+"\n"), 0o755); err != nil {
+		t.Fatalf("write the xclip stand-in: %v", err)
+	}
+	// The client runs on a desktop of its own, whatever display or SSH login the test itself runs under.
+	argv := append([]string{
+		"env", "-u", "WAYLAND_DISPLAY", "-u", "SSH_CONNECTION", "-u", "SSH_TTY", "DISPLAY=:0",
+		"PATH=" + toolDir + string(filepath.ListSeparator) + os.Getenv("PATH"), e.cfg.Tmux,
+	}, e.AttachArgv(bindingsClientCols, bindingsClientRows)...)
 	pty := startInPTY(t, argv, bindingsClientCols, bindingsClientRows)
 	waitForClientAttached(t, e, 15*time.Second)
 	strandWindow, err := e.strandWindowTargetFor(st)
@@ -612,7 +625,7 @@ func newBindingsFixture(t *testing.T) *bindingsFixture {
 	f := &bindingsFixture{
 		e: e, pty: pty, alpha: alpha, beta: beta, selvagePane: st.SelvagePaneID,
 		strandWindow: strandWindow, otherWindow: exactSessionWindowTarget(e.SessionName()) + "extra",
-		recordPath: recordPath,
+		recordPath: recordPath, clipboardPath: clipboardPath,
 	}
 	f.client = strings.TrimSpace(mustTmuxOutput(t, e, "list-clients", "-F", "#{client_name}"))
 	return f
@@ -733,16 +746,22 @@ func (f *bindingsFixture) click(t *testing.T, row int, label string) {
 	if wait := doubleClickGap - time.Since(f.lastClick); wait > 0 {
 		time.Sleep(wait)
 	}
+	x, y := f.barCell(t, row, label)
+	f.send(t, "\x1b[<0;"+strconv.Itoa(x)+";"+strconv.Itoa(y)+"M\x1b[<0;"+strconv.Itoa(x)+";"+strconv.Itoa(y)+"m")
+	f.lastClick = time.Now()
+}
+
+// barCell returns the client's cell at the start of label on the bar's line row, 0 being its top line.
+// The cell's column and row are both counted from 1.
+func (f *bindingsFixture) barCell(t *testing.T, row int, label string) (column, clientRow int) {
+	t.Helper()
 	line := strings.TrimSpace(mustTmuxOutput(t, f.e, "display-message", "-c", f.client, "-p", "#{T:status-format["+strconv.Itoa(row)+"]}"))
 	text := styleDirective.ReplaceAllString(line, "")
 	at := strings.Index(text, label)
 	if at < 0 {
 		t.Fatalf("status line %d reads %q, want it to contain %q", row, text, label)
 	}
-	x := len([]rune(text[:at])) + 2
-	y := bindingsClientRows - (len(statusFormats) - 1) + row
-	f.send(t, "\x1b[<0;"+strconv.Itoa(x)+";"+strconv.Itoa(y)+"M\x1b[<0;"+strconv.Itoa(x)+";"+strconv.Itoa(y)+"m")
-	f.lastClick = time.Now()
+	return len([]rune(text[:at])) + 2, bindingsClientRows - (len(statusFormats) - 1) + row
 }
 
 // addHiddenWindow adds a detached window after the session's last one and marks it @lym_hidden.
@@ -795,6 +814,9 @@ func (f *bindingsFixture) useButtonRow(t *testing.T, dir string) {
 // and the told arguments.
 // A click on a session button switches the client and leaves both sessions' follow state alone.
 // A click in a session whose name holds a space, a quote and a hash hands the name over as one argument.
+// Text marked with the mouse goes to the copy line, which is told the marking client.
+// A copy reaches the client's terminal as a clipboard sequence, and the desktop clipboard of a local client only.
+// A named client gets the copy also when another client was active last.
 func bindingsActThroughARealClient(t *testing.T) {
 	t.Parallel()
 	// One rig serves every key and click step, since booting a server and a client costs more than any step.
@@ -945,6 +967,113 @@ func bindingsActThroughARealClient(t *testing.T) {
 	f.waitForFollow(t, oddSession, "on", "the unlit follow button")
 	jumped := f.awaitRecording(t, "the unlit follow button")
 	f.assertArgsEndInTmuxPath(t, jumped.args, []string{"reed", "follow", "--socket", socketPath, "--session", oddSession, "--tmux"})
+
+	// Text marked with the mouse is copied when the button is let go, with no key pressed.
+	// That holds also when it is let go outside the marked pane.
+	const marked = "marked words"
+	pane := strings.TrimSpace(mustTmuxOutput(t, f.e, "new-window", "-t", "="+oddSession+":", "-P", "-F", "#{pane_id}", "echo '"+marked+"'; exec sleep 300"))
+	neighbour := strings.TrimSpace(mustTmuxOutput(t, f.e, "split-window", "-h", "-d", "-t", pane, "-P", "-F", "#{pane_id}", "exec sleep 300"))
+	waitUntil(t, 10*time.Second, "the text to mark never showed", func() bool {
+		return strings.Contains(mustTmuxOutput(t, f.e, "capture-pane", "-p", "-t", pane), marked)
+	})
+	neighbourLeft, err := strconv.Atoi(f.display(t, neighbour, "#{pane_left}"))
+	if err != nil {
+		t.Fatalf("read the position of pane %s: %v", neighbour, err)
+	}
+	wantCopyTail := []string{"--client", f.client, marked}
+	otherColumn, otherRow := f.barCell(t, 1, " other ")
+	for _, release := range []struct {
+		step        string
+		column, row int
+	}{
+		{"a mouse marking let go in its pane", 31, 1},
+		{"a mouse marking let go over the neighbouring pane", neighbourLeft + 2, 1},
+		{"a mouse marking let go on the status bar", 31, bindingsClientRows},
+		{"a mouse marking let go on another session's button", otherColumn, otherRow},
+	} {
+		f.removeRecord(t)
+		f.markFirstLine(t, pane, release.column, release.row)
+		copied := f.awaitRecording(t, release.step)
+		if head := len(copied.args) - len(wantCopyTail); head < 0 || !slices.Equal(copied.args[head:], wantCopyTail) {
+			t.Errorf("%s: the copy line got %q, want it to end in %q", release.step, copied.args, wantCopyTail)
+		} else {
+			f.assertArgsEndInTmuxPath(t, copied.args[:head], []string{"reed", "copy", "--socket", socketPath, "--tmux"})
+		}
+	}
+
+	const desktopWords = "desktop words"
+	f.pty.forget()
+	if err := CopyToClipboard(f.e.cfg.Tmux, socketPath, f.client, []byte(desktopWords)); err != nil {
+		t.Fatalf("CopyToClipboard for the desktop's client: %v", err)
+	}
+	// The terminal gets the text in base64.
+	waitUntil(t, 5*time.Second, "the terminal never got the clipboard sequence", func() bool {
+		return f.pty.drew("\x1b]52;") && f.pty.drew("ZGVza3RvcCB3b3Jkcw==")
+	})
+	if got, err := os.ReadFile(f.clipboardPath); err != nil || string(got) != desktopWords {
+		t.Errorf("the desktop clipboard = %q, %v; want %q", got, err, desktopWords)
+	}
+
+	remoteArgv := []string{
+		"env", "SSH_CONNECTION=10.0.0.2 50000 10.0.0.1 22", "DISPLAY=:0", "PATH=" + filepath.Dir(f.clipboardPath),
+		mustLookPath(t, f.e.cfg.Tmux), "-S", socketPath, "attach-session", "-t", "=other",
+	}
+	remote := startInPTY(t, remoteArgv, bindingsClientCols, bindingsClientRows)
+	waitUntil(t, 15*time.Second, "the SSH client never became the most recently active one", func() bool {
+		if _, err := remote.master.WriteString("x"); err != nil {
+			t.Fatalf("write to the SSH client: %v", err)
+		}
+		pid, _, ok := copyingClient(mustTmuxOutput(t, f.e, "list-clients", "-F", clientActivityFormat), "")
+		return ok && pid == remote.cmd.Process.Pid
+	})
+	remote.forget()
+	if err := CopyToClipboard(f.e.cfg.Tmux, socketPath, "", []byte("from the SSH client")); err != nil {
+		t.Fatalf("CopyToClipboard for the SSH client: %v", err)
+	}
+	waitUntil(t, 5*time.Second, "the SSH terminal never got the clipboard sequence", func() bool {
+		return remote.drew("\x1b]52;") && remote.drew("ZnJvbSB0aGUgU1NIIGNsaWVudA==")
+	})
+	if got, err := os.ReadFile(f.clipboardPath); err != nil || string(got) != desktopWords {
+		t.Errorf("the desktop clipboard after a copy over SSH = %q, %v; want %q unchanged", got, err, desktopWords)
+	}
+	const namedWords = "named client words"
+	if err := CopyToClipboard(f.e.cfg.Tmux, socketPath, f.client, []byte(namedWords)); err != nil {
+		t.Fatalf("CopyToClipboard for a named client: %v", err)
+	}
+	if got, err := os.ReadFile(f.clipboardPath); err != nil || string(got) != namedWords {
+		t.Errorf("the desktop clipboard after a copy naming the local client = %q, %v; want %q", got, err, namedWords)
+	}
+}
+
+// markFirstLine marks pane's top line with the left mouse button, dragging past the line's text.
+// It lets the button go on the client's cell at column and row, both counted from 1.
+func (f *bindingsFixture) markFirstLine(t *testing.T, pane string, column, row int) {
+	t.Helper()
+	const dragCells = 30
+	if wait := doubleClickGap - time.Since(f.lastClick); wait > 0 {
+		time.Sleep(wait)
+	}
+	var left, top int
+	if _, err := fmt.Sscan(f.display(t, pane, "#{pane_left} #{pane_top}"), &left, &top); err != nil {
+		t.Fatalf("read the position of pane %s: %v", pane, err)
+	}
+	// Mouse reports count cells from 1.
+	x, y := left+1, top+1
+	f.send(t, fmt.Sprintf("\x1b[<0;%d;%dM", x, y))
+	f.send(t, fmt.Sprintf("\x1b[<32;%d;%dM", x+1, y))
+	f.send(t, fmt.Sprintf("\x1b[<32;%d;%dM", x+dragCells, y))
+	f.send(t, fmt.Sprintf("\x1b[<0;%d;%dm", column, row))
+	f.lastClick = time.Now()
+}
+
+// mustLookPath returns the path of the executable name on PATH, failing the test when there is none.
+func mustLookPath(t *testing.T, name string) string {
+	t.Helper()
+	path, err := exec.LookPath(name)
+	if err != nil {
+		t.Fatalf("look up %s: %v", name, err)
+	}
+	return path
 }
 
 // runButtonStrandNamesTheClickingClientsOwnPane pins which pane {strand} reads.

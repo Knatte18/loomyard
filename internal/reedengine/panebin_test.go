@@ -517,6 +517,22 @@ func testComposeSwitchCommand(t *testing.T) {
 			},
 			`cd #{@lym_button_dir} >/dev/null 2>&1 || exit 0; '/opt/it'\''s##here/lym' gate farm throttle #{?#{m:*throttled*,#{@lym_farm_status}},off,on} --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name} >/dev/null 2>&1; exit 0`,
 		},
+		{
+			"copy/posix",
+			shell.Posix(),
+			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
+				return composeCopyCommand(sh, executablePath, socketPath, tmuxPath)
+			},
+			`'/opt/it'\''s#here/lym' reed copy --socket '/tmp/tmux-1000/it'\''s#socket' --tmux '/usr/local/it'\''s#bin/tmux'`,
+		},
+		{
+			"marking copy/posix",
+			shell.Posix(),
+			func(sh shell.Shell, executablePath func() (string, error)) (string, bool) {
+				return composeMarkingCopyCommand(sh, executablePath, socketPath, tmuxPath)
+			},
+			`'/opt/it'\''s##here/lym' reed copy --socket '/tmp/tmux-1000/it'\''s##socket' --tmux '/usr/local/it'\''s##bin/tmux' --client #{q:client_name}`,
+		},
 	}
 	for _, tt := range slackTests {
 		t.Run(tt.name, func(t *testing.T) {

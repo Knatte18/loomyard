@@ -168,12 +168,12 @@ rather than booting substrate it cannot reach.`,
 			// arm-window and place-window are told their hub on a flag and resolve their worktrees from it.
 			// The watchdog daemon is told its hub path on its own flags, and it must never use c.eng.
 			// Running the normal pre-run would make it refuse to start outside a worktree and hold a geometry it must not use.
-			// switch, follow and button are told their inputs on flags and resolve no location from the cwd.
-			// They load no config, so a reed.yaml that fails to load cannot abort a click.
+			// switch, follow, button and copy are told their inputs on flags and resolve no location from the cwd.
+			// They load no config, so a reed.yaml that fails to load cannot abort a click or a copy.
 			// window is told a worktree directory that may lie outside the hub's worktrees, so a location lookup would refuse it.
 			// retile resolves its own location and moves windows only, so a reed.yaml that fails to load cannot stop it.
 			// detach is told a worktree directory and resolves its own location from it.
-			if cmd.Name() == "reed" || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName {
+			if cmd.Name() == "reed" || cmd.Name() == "watchdog" || cmd.Name() == "switch" || cmd.Name() == "follow" || cmd.Name() == "button" || cmd.Name() == "copy" || cmd.Name() == "window" || cmd.Name() == "detach" || cmd.Name() == kwinplace.ArmVerbName || cmd.Name() == kwinplace.ChildVerbName || cmd.Name() == retileVerbName {
 				return nil
 			}
 
@@ -215,7 +215,7 @@ rather than booting substrate it cannot reach.`,
 		},
 	}
 
-	parent.AddCommand(c.upCmd(), c.downCmd(), c.addCmd(), c.removeCmd(), c.statusCmd(), c.resumeCmd(), c.attachCmd(), c.windowCmd(), c.detachCmd(), c.watchdogCmd(), c.listCmd(), c.switchCmd(), c.followCmd(), c.buttonCmd(), c.armWindowCmd(), c.placeWindowCmd(), c.retileCmd())
+	parent.AddCommand(c.upCmd(), c.downCmd(), c.addCmd(), c.removeCmd(), c.statusCmd(), c.resumeCmd(), c.attachCmd(), c.windowCmd(), c.detachCmd(), c.watchdogCmd(), c.listCmd(), c.switchCmd(), c.followCmd(), c.buttonCmd(), c.copyCmd(), c.armWindowCmd(), c.placeWindowCmd(), c.retileCmd())
 
 	return parent
 }

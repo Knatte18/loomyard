@@ -1,4 +1,5 @@
 // bar.go declares the tmux format strings of reed's status bar, one per line.
+// It also declares the format that finds the pane of a mouse marking, since every session loop stands here.
 // The strings follow the default status-format shape of tmux 3.6:
 // list mode, the #{W:}, #{P:} and #{S:} loops, and the < and > markers.
 // They never read through the current window.
@@ -301,3 +302,8 @@ const (
 	// Each redraw moves the clock, the wait marks' minutes and the check mark's seconds on.
 	statusIntervalSeconds = "5"
 )
+
+// markedPaneID expands to the id of the marked pane: the client's active one, when it has a selection.
+// Otherwise it expands to nothing.
+// The session is the client's own: a release on another session's button makes that session the one under the mouse.
+const markedPaneID = "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}"

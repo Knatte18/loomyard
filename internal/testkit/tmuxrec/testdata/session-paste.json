@@ -83,7 +83,7 @@
         "#{pid} #{start_time}"
       ],
       "capture": true,
-      "out": "{pid:1} 1798363505\n"
+      "out": "{pid:1} 1798374701\n"
     },
     {
       "kind": "tmux",
@@ -147,7 +147,7 @@
         "#{pid} #{start_time}"
       ],
       "capture": true,
-      "out": "{pid:1} 1798363505\n"
+      "out": "{pid:1} 1798374701\n"
     },
     {
       "kind": "tmux",
@@ -405,6 +405,22 @@
       "args": [
         "set-option",
         "-gu",
+        "copy-command"
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "set-option",
+        "-gu",
+        "@lym_marking_command"
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "set-option",
+        "-gu",
         "@lym_bindings_build"
       ]
     },
@@ -478,6 +494,241 @@
     {
       "kind": "tmux",
       "args": [
+        "bind-key",
+        "-T",
+        "root",
+        "MouseDragEnd1Pane",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\"",
+        "send-keys -M"
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "root",
+        "MouseDragEnd1Border",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "root",
+        "MouseDragEnd1Status",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "root",
+        "MouseDragEnd1StatusLeft",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "root",
+        "MouseDragEnd1StatusRight",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "root",
+        "MouseDragEnd1StatusDefault",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode",
+        "MouseDragEnd1Pane",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode",
+        "MouseDragEnd1Border",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode",
+        "MouseDragEnd1Status",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode",
+        "MouseDragEnd1StatusLeft",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode",
+        "MouseDragEnd1StatusRight",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode",
+        "MouseDragEnd1StatusDefault",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode-vi",
+        "MouseDragEnd1Pane",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode-vi",
+        "MouseDragEnd1Border",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode-vi",
+        "MouseDragEnd1Status",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode-vi",
+        "MouseDragEnd1StatusLeft",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode-vi",
+        "MouseDragEnd1StatusRight",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
+        "bind-key",
+        "-T",
+        "copy-mode-vi",
+        "MouseDragEnd1StatusDefault",
+        "if-shell",
+        "-F",
+        "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}",
+        "run-shell -C \"send-keys -t #{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}} -X copy-pipe-and-cancel\""
+      ]
+    },
+    {
+      "kind": "tmux",
+      "args": [
         "set-hook",
         "-t",
         "={session}:",
@@ -495,7 +746,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -699,7 +950,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1007,7 +1258,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1050,7 +1301,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 130,
+      "age_ms": 140,
       "known": true
     },
     {
@@ -1071,7 +1322,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1131,12 +1382,12 @@
         "#{session_name}\t#{session_id} #{pid} #{session_created} #{window_id} #{window_active} #{?#{@lym_strands},1,0} #{?#{@lym_own},1,0} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
       ],
       "capture": true,
-      "out": "{session}\t$0 {pid:1} 1798363505 @1 1 0 1 %2 0 {pid:4} tr:pr-reviewer\tsleep\t{shell}\n{session}\t$0 {pid:1} 1798363505 @0 0 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
+      "out": "{session}\t$0 {pid:1} 1798374701 @1 1 0 1 %2 0 {pid:4} tr:pr-reviewer\tsleep\t{shell}\n{session}\t$0 {pid:1} 1798374701 @0 0 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
     },
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 150,
+      "age_ms": 160,
       "known": true
     },
     {
@@ -1157,7 +1408,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1200,7 +1451,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 169,
+      "age_ms": 170,
       "known": true
     },
     {
@@ -1221,7 +1472,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1293,7 +1544,7 @@
         "#{session_name}\t#{session_id} #{pid} #{session_created} #{window_id} #{window_active} #{?#{@lym_strands},1,0} #{?#{@lym_own},1,0} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
       ],
       "capture": true,
-      "out": "{session}\t$0 {pid:1} 1798363505 @1 1 0 1 %2 0 {pid:4} tr:pr-reviewer\tsleep\t{shell}\n{session}\t$0 {pid:1} 1798363505 @0 0 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
+      "out": "{session}\t$0 {pid:1} 1798374701 @1 1 0 1 %2 0 {pid:4} tr:pr-reviewer\tsleep\t{shell}\n{session}\t$0 {pid:1} 1798374701 @0 0 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
     },
     {
       "kind": "pane-age",
@@ -1319,7 +1570,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1383,7 +1634,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1447,7 +1698,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1554,12 +1805,12 @@
         "#{session_name}\t#{session_id} #{pid} #{session_created} #{window_id} #{window_active} #{?#{@lym_strands},1,0} #{?#{@lym_own},1,0} #{pane_id} #{pane_dead} #{pane_pid} #{pane_title}\t#{pane_current_command}\t#{pane_start_command}"
       ],
       "capture": true,
-      "out": "{session}\t$0 {pid:1} 1798363505 @0 1 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
+      "out": "{session}\t$0 {pid:1} 1798374701 @0 1 1 0 %1 0 {pid:3} {host}\tbash\tbash\n"
     },
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 250,
+      "age_ms": 260,
       "known": true
     },
     {
@@ -1580,7 +1831,7 @@
         "#{session_id}|#{pid}|#{session_created}"
       ],
       "capture": true,
-      "out": "$0|{pid:1}|1798363505\n"
+      "out": "$0|{pid:1}|1798374701\n"
     },
     {
       "kind": "tmux",
@@ -1623,7 +1874,7 @@
     {
       "kind": "pane-age",
       "pid": "{pid:3}",
-      "age_ms": 260,
+      "age_ms": 270,
       "known": true
     }
   ],

@@ -24,10 +24,14 @@
 //
 // `detach` takes a worktree directory and detaches every client of that worktree's reed session, ending nothing.
 //
-// `window`, `follow` and `button` are for launchers and tmux bindings, not for running by hand.
+// `window`, `follow`, `button` and `copy` are for launchers and tmux, not for running by hand.
 // The hidden `arm-window` and `place-window`, run before and after a window's launch, put the window on its desktop.
-// `follow` and `button` read no working directory, config or state and skip the root pre-run's stencil-seed pass.
+// `follow`, `button` and `copy` read no working directory, config or state.
+// They also skip the root pre-run's stencil-seed pass.
 // A failed `button` exits 0 and shows its message on the clicking client.
+// `copy` puts text marked in a pane into the clipboard of the client that marked it.
+// The text goes through that client's terminal and, for a local client, its desktop.
+// Text copied by keyboard or by a double or triple click goes to the most recently active client.
 //
 // `retile`, run by hand, puts the hub's open terminal windows back into free tiles of their home desktops.
 // A window whose placement mode is off or cannot be read stays where it is.

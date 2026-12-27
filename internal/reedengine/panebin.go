@@ -318,6 +318,46 @@ func composeFarmClickCommand(sh shell.Shell, executablePath func() (string, erro
 	return sh.Chain(changeDir, sh.DiscardOutput(strings.Join(words, " ")), sh.ExitSuccess()), true
 }
 
+// composeCopyCommand returns the shell line tmux pipes copied text to, on sh's dialect.
+// The line runs `reed copy` on the absolute path of this binary, with the told socket and tmux paths.
+// No # is doubled, since tmux expands no format in the option that holds the line.
+// It returns false when the executable path does not resolve or names the running test binary.
+func composeCopyCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
+	exe, err := selfexec.ResolveLymBinary(executablePath)
+	if err != nil {
+		logger.Warn("reed: could not resolve this binary, pinning no copy line", "err", err)
+		return "", false
+	}
+	words := []string{
+		sh.Invoke(exe), "reed", "copy",
+		"--socket", sh.Quote(socketPath),
+		"--tmux", sh.Quote(tmuxPath),
+	}
+	return strings.Join(words, " "), true
+}
+
+// composeMarkingCopyCommand returns the shell line the end of a mouse drag pipes the marked text to, on sh's dialect.
+// The line runs `reed copy` on the absolute path of this binary,
+// with the told socket and tmux paths and the marking client.
+// Every pinned token is quoted once and then has each # doubled, since the key press format-expands the line.
+// #{q:client_name} is left for that expansion as its own word.
+// It returns false when the executable path does not resolve or names the running test binary.
+func composeMarkingCopyCommand(sh shell.Shell, executablePath func() (string, error), socketPath, tmuxPath string) (string, bool) {
+	exe, err := selfexec.ResolveLymBinary(executablePath)
+	if err != nil {
+		logger.Warn("reed: could not resolve this binary, pinning no copy line for a mouse marking", "err", err)
+		return "", false
+	}
+	pinned := func(token string) string { return strings.ReplaceAll(token, "#", "##") }
+	words := []string{
+		pinned(sh.Invoke(exe)), "reed", "copy",
+		"--socket", pinned(sh.Quote(socketPath)),
+		"--tmux", pinned(sh.Quote(tmuxPath)),
+		"--client", "#{q:client_name}",
+	}
+	return strings.Join(words, " "), true
+}
+
 // The flags a button's prompt re-enters the click verb with.
 // buttonStageAnswered is passed after the ask prompt, and buttonStageConfirmed after a yes to the confirm prompt.
 const (

@@ -1,6 +1,6 @@
-// bindings.go declares the server-wide key and mouse bindings of reed's navigation:
-// the four Alt keys and the left click on the status bar.
-// It pins them on a running server, and re-pins what another build pinned.
+// bindings.go declares reed's server-wide key and mouse bindings:
+// the four Alt keys, the left click on the status bar and the end of a mouse drag.
+// It pins them on a running server, with the lines tmux pipes copied text to, and re-pins what another build pinned.
 
 package reedengine
 
@@ -176,6 +176,43 @@ func bindingArgvs(switchPrev, switchNext string, followJump, buttonClick, slackC
 	return append(argvs, click)
 }
 
+// markingCopyCommandOption is the server-global user option holding the shell line a mouse marking is piped to.
+const markingCopyCommandOption = "@lym_marking_command"
+
+// dragEndKeys are the keys a mouse drag ends with, one for each place the button can be let go.
+var dragEndKeys = []string{
+	"MouseDragEnd1Pane",
+	"MouseDragEnd1Border",
+	"MouseDragEnd1Status",
+	"MouseDragEnd1StatusLeft",
+	"MouseDragEnd1StatusRight",
+	"MouseDragEnd1StatusDefault",
+}
+
+// markingEndArgvs returns the `bind-key` argvs of the end of a mouse drag in the root table and the two copy-mode tables.
+// Each copies the marking of the active pane in the client's current window, wherever the button is let go.
+// The text is piped to the shell line a server option holds for a mouse marking when pipeToLine holds.
+// Without pipeToLine it goes to tmux's `copy-command`.
+// With no marking, a release over a pane outside copy mode goes on to that pane's program.
+func markingEndArgvs(pipeToLine bool) [][]string {
+	copyMarking := "send-keys -t " + markedPaneID + " -X copy-pipe-and-cancel"
+	if pipeToLine {
+		// The doubled # leaves the option to be expanded by the copy itself, which knows the marking client.
+		copyMarking += " '##{E:" + markingCopyCommandOption + "}'"
+	}
+	var argvs [][]string
+	for _, table := range []string{"root", "copy-mode", "copy-mode-vi"} {
+		for _, key := range dragEndKeys {
+			argv := []string{"bind-key", "-T", table, key, "if-shell", "-F", markedPaneID, `run-shell -C "` + copyMarking + `"`}
+			if table == "root" && key == "MouseDragEnd1Pane" {
+				argv = append(argv, "send-keys -M")
+			}
+			argvs = append(argvs, argv)
+		}
+	}
+	return argvs
+}
+
 // pinGlobalLineLocked sets the server-global option to line, or unsets it when line is empty,
 // so a stale line never outlives the binary that pinned it.
 // A failure is only logged, and the log names what the line is for.
@@ -195,8 +232,11 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 // pinBindingsLocked pins the navigation bindings on the server, on every OS,
 // although psmux may refuse some or all of them.
 // It also sets the server options holding the shell lines of the follow jump and of the clicks on a button range,
-// a Slack toggle, the RC button, the auto toggle and the farm field.
+// a Slack toggle, the RC button, the auto toggle and the farm field, and the lines tmux pipes copied text to.
 // A line that cannot be built is unset, so a stale line never outlives the binary that pinned it.
+// Off Windows it also binds the end of a mouse drag.
+// The bindings pipe the marked text to a line naming the marking client.
+// They pipe it to tmux's `copy-command` when that line cannot be built.
 // The RC button is not drawn while its click line is unset.
 // It stamps the server with this binary's build, and unsets the stamp for a binary with no VCS stamp.
 // A failure is only logged.
@@ -209,6 +249,8 @@ func (e *Engine) pinBindingsLocked() {
 	e.pinGlobalLineLocked(remoteControlClickCommandOption, lines.remoteControlClick, "the RC click line")
 	e.pinGlobalLineLocked(autonomyClickCommandOption, lines.autonomyClick, "the autonomy click line")
 	e.pinGlobalLineLocked(farmClickCommandOption, lines.farmClick, "the farm field's click line")
+	e.pinGlobalLineLocked(copyCommandOption, lines.clipboard, "the copy line")
+	e.pinGlobalLineLocked(markingCopyCommandOption, lines.markingCopy, "the copy line of a mouse marking")
 	if stamp := bindingsBuildStamp(e.build); stamp != "" {
 		if err := e.tmux.run("set-option", "-g", bindingsBuildOption, stamp); err != nil {
 			logger.Warn("reed: failed to stamp the bindings' build", "socket", e.Socket(), "session", e.SessionName(), "err", err)
@@ -219,6 +261,14 @@ func (e *Engine) pinBindingsLocked() {
 	for _, argv := range bindingArgvs(lines.switchPrev, lines.switchNext, lines.follow != "", lines.button != "", lines.slackToggle != "", lines.remoteControlClick != "", lines.autonomyClick != "", lines.farmClick != "") {
 		if err := e.tmux.run(argv...); err != nil {
 			logger.Warn("reed: failed to pin a key binding", "socket", e.Socket(), "session", e.SessionName(), "binding", argv[2], "err", err)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	for _, argv := range markingEndArgvs(lines.markingCopy != "") {
+		if err := e.tmux.run(argv...); err != nil {
+			logger.Warn("reed: failed to pin the end of a mouse marking", "socket", e.Socket(), "session", e.SessionName(), "table", argv[2], "key", argv[3], "err", err)
 		}
 	}
 }
@@ -278,7 +328,7 @@ func (e *Engine) repinSessionLineCountsLocked() {
 	}
 }
 
-// bindingLines holds the shell lines the bindings run; an empty one is not pinned.
+// bindingLines holds the shell lines the bindings and tmux's `copy-command` run; an empty one is not pinned.
 type bindingLines struct {
 	// switchPrev and switchNext are the lines of M-Left and M-Right, and follow the follow button's jump.
 	switchPrev, switchNext, follow string
@@ -292,9 +342,14 @@ type bindingLines struct {
 	autonomyClick string
 	// farmClick is the line of a click on the farm field.
 	farmClick string
+	// clipboard is the line that gets copied text on standard input; it is empty on Windows.
+	clipboard string
+	// markingCopy is the line that gets the text of a mouse marking and names the marking client;
+	// it is empty on Windows.
+	markingCopy string
 }
 
-// bindingLinesLocked returns the shell lines of the bindings.
+// bindingLinesLocked returns the shell lines of the bindings and of `copy-command`.
 // A line that cannot be built is empty, and the switch, follow and button lines are empty together.
 func (e *Engine) bindingLinesLocked() bindingLines {
 	socketPath, err := e.tmux.output("display-message", "-p", "#{socket_path}")
@@ -324,6 +379,14 @@ func (e *Engine) bindingLinesLocked() bindingLines {
 	}
 	if farmClick, ok := composeFarmClickCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
 		lines.farmClick = farmClick
+	}
+	if runtime.GOOS != "windows" {
+		if clipboard, ok := composeCopyCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
+			lines.clipboard = clipboard
+		}
+		if markingCopy, ok := composeMarkingCopyCommand(sh, e.executablePath, socketPath, tmuxPath); ok {
+			lines.markingCopy = markingCopy
+		}
 	}
 	prev, prevOK := composeSwitchCommand(sh, e.executablePath, false, socketPath, tmuxPath)
 	next, nextOK := composeSwitchCommand(sh, e.executablePath, true, socketPath, tmuxPath)

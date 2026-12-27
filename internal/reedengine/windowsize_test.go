@@ -4,6 +4,7 @@
 package reedengine
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -65,6 +66,9 @@ func bindKeyArgvCount() int {
 		if argv[0] == "bind-key" {
 			count++
 		}
+	}
+	if runtime.GOOS != "windows" {
+		count += len(markingEndArgvs(false))
 	}
 	return count
 }

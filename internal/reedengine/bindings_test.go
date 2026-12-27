@@ -241,6 +241,8 @@ func testPinGlobalLineLocked(t *testing.T) {
 // A resolved socket, tmux binary and executable pin each toggle's lines and bind its branch.
 // Any one failing to resolve unsets every toggle line and binds no toggle branch.
 // An executable that resolves to this test binary unsets them too and pins no button line.
+// Off Windows it also pins the copy line, set when everything resolves and unset otherwise.
+// There it binds the end of a mouse drag too: to the line naming the client, or to tmux's default.
 func testPinBindingsLockedToggleLines(t *testing.T) {
 	const exe, socketPath = "/opt/lym/bin/lym", "/tmp/tmux-1000/sock"
 	tests := []struct {
@@ -281,6 +283,10 @@ func testPinBindingsLockedToggleLines(t *testing.T) {
 				{autonomyClickCommandOption, wantAutonomyClick},
 				{farmClickCommandOption, wantFarmClick},
 			}
+			if runtime.GOOS != "windows" {
+				wantCopy, _ := composeCopyCommand(sh, tt.executable, socketPath, tmuxPath)
+				lines = append(lines, struct{ option, line string }{"copy-command", wantCopy})
+			}
 			var wantCalls [][]string
 			for _, line := range lines {
 				if tt.wantResolved {
@@ -306,6 +312,29 @@ func testPinBindingsLockedToggleLines(t *testing.T) {
 			})
 			if followPinned != tt.wantResolved {
 				t.Errorf("pinBindingsLocked set-option calls = %q; follow line pinned = %v, want %v", setOptions, followPinned, tt.wantResolved)
+			}
+			if runtime.GOOS != "windows" {
+				wantMarking, _ := composeMarkingCopyCommand(sh, tt.executable, socketPath, tmuxPath)
+				wantLineSet := []string{"set-option", "-gu", "@lym_marking_command"}
+				const marked = "#{S:#{?#{==:#{session_name},#{client_session}},#{W:,#{P:,#{?selection_present,#{pane_id},}}},}}"
+				wantCopy := `run-shell -C "send-keys -t ` + marked + ` -X copy-pipe-and-cancel"`
+				if tt.wantResolved {
+					wantLineSet = []string{"set-option", "-g", "@lym_marking_command", wantMarking}
+					wantCopy = `run-shell -C "send-keys -t ` + marked + ` -X copy-pipe-and-cancel '##{E:@lym_marking_command}'"`
+				}
+				if !slices.ContainsFunc(setOptions, func(call []string) bool { return slices.Equal(call, wantLineSet) }) {
+					t.Errorf("pinBindingsLocked set-option calls = %q; want %q among them", setOptions, wantLineSet)
+				}
+				for _, want := range [][]string{
+					{"bind-key", "-T", "root", "MouseDragEnd1Pane", "if-shell", "-F", marked, wantCopy, "send-keys -M"},
+					{"bind-key", "-T", "root", "MouseDragEnd1Border", "if-shell", "-F", marked, wantCopy},
+					{"bind-key", "-T", "copy-mode", "MouseDragEnd1Pane", "if-shell", "-F", marked, wantCopy},
+					{"bind-key", "-T", "copy-mode-vi", "MouseDragEnd1StatusDefault", "if-shell", "-F", marked, wantCopy},
+				} {
+					if got := fake.ArgvFor("bind-key"); !slices.ContainsFunc(got, func(call []string) bool { return slices.Equal(call, want) }) {
+						t.Errorf("pinBindingsLocked bind-key calls = %q; want %q among them", got, want)
+					}
+				}
 			}
 			var boundKeys []string
 			for _, argv := range fake.ArgvFor("bind-key") {
