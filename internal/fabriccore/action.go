@@ -436,6 +436,9 @@ type Produced struct {
 	Attempt string
 	// Dropped are the picks an ActionReplayPick dropped because they became empty.
 	Dropped []string
+	// MoveFailed reports that git failed to move the branch of an ActionReplayPick.
+	// Files of the move may then lie in the checkout.
+	MoveFailed bool
 	// Applied is what each replayer answered an ActionByEntryApply, in the order they ran;
 	// a failed apply holds the answers of the replayers that ran before the failure.
 	Applied []ReplayApplied

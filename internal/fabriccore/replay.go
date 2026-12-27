@@ -36,7 +36,7 @@ const (
 	// ActionReplayPick picks Commits, oldest first, on top of SHA, the upstream.
 	// It then moves the branch of the checkout at Path there from its tip Before, in one move.
 	// It refuses a tracked change on any of Paths: Store, Path, SHA, Before, Commits and Paths.
-	// It produces Dropped, and the paths a pick conflicted on in Paths.
+	// It produces Dropped, the paths a pick conflicted on in Paths, and MoveFailed.
 	ActionReplayPick ActionKind = "replay_pick"
 	// ActionByEntryApply applies the commit SHA by entry to the checkout at Path through the replayers that claim its Paths.
 	// Each file is read at Base, Before and SHA: Store, Path, SHA, Paths, Base and Before.
@@ -333,6 +333,7 @@ func LiveEnded(facts ReplayFacts) map[string]string {
 // It then classifies the commits, tags those set aside and picks.
 // A board replay then applies each by-entry commit, restoring the starting tip when anything past the pick fails.
 // It keeps the starting tip under a tag from before the pick until it ended.
+// A failed move of the branch leaves that tag standing.
 func ReplayRule(snapshot Snapshot) Answer {
 	facts := snapshot.Replay
 	ask := func(field Field) Answer { return Answer{Phase: PhaseUnderLock, Read: []Field{field}} }
@@ -377,6 +378,10 @@ func ReplayRule(snapshot Snapshot) Answer {
 		})}
 	}
 	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) || hasRun(snapshot, ActionReplayRestore, facts.Start) {
+		// A failed move may have left its files in the checkout, and the tag is what refuses a commit of them.
+		if pick, _ := ranKind(snapshot, ActionReplayPick); pick.Produced.MoveFailed {
+			return Answer{}
+		}
 		return releaseStart(snapshot, true)
 	}
 	if facts.Store == StoreRecords || hasRun(snapshot, ActionReplayRelease, facts.Start) {

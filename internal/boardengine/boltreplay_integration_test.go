@@ -558,6 +558,44 @@ func boltReplayByEntryRows(t *testing.T) {
 				f.pull()
 				f.requirePutBack()
 			}},
+
+			replayStep{"ABranchMoveThatGitFailsKeepsTheTagUntilItsFilesAreRestored", func(t *testing.T) {
+				f.shareBoard(pulledEntry("a", titled("A3")), pulledEntry("b", titled("B3")))
+				local := f.commitBoard("retitle b again", pulledEntry("a", titled("A3")), pulledEntry("b", titled("B4")))
+				f.boardOnOrigin("retitle a again", pulledEntry("a", titled("A4")), pulledEntry("b", titled("B3")))
+				// A leftover lock of the branch's ref fails the move after git wrote its files.
+				commonDir := strings.TrimSpace(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+				refLock := filepath.Join(commonDir, "refs", "heads", f.branch+".lock")
+				if err := os.WriteFile(refLock, nil, 0o644); err != nil {
+					t.Fatalf("leave a lock on the board's ref: %v", err)
+				}
+
+				_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+				_, _, commitErr := fabricengine.NewBolt(f.board).Commit("board sync", fabricengine.SyncOptions{})
+
+				tags := strings.Fields(f.git("tag", "--list", "set-aside/interrupted-replay/*"))
+				if len(tags) != 1 {
+					t.Fatalf("Pull() error = %v and tags = %v; want the tag of the starting tip kept", pullErr, tags)
+				}
+				if commitErr == nil || !strings.Contains(commitErr.Error(), tags[0]) || !strings.Contains(commitErr.Error(), boardengine.BoardFileRel()) {
+					t.Errorf("Commit() error = %v; want one naming the tag %s and the half-moved board file", commitErr, tags[0])
+				}
+				if got := strings.TrimSpace(f.git("rev-parse", "HEAD")); got != local {
+					t.Errorf("HEAD = %s; want nothing committed on the local tip %s", got, local)
+				}
+				if err := os.Remove(refLock); err != nil {
+					t.Fatalf("remove the lock on the board's ref: %v", err)
+				}
+				f.git("restore", "--staged", "--worktree", "--", ".")
+				f.pull()
+				if got := f.titles(); got["a"] != "A4" || got["b"] != "B4" {
+					t.Errorf("board titles = %v; want a=A4 and b=B4", got)
+				}
+				if got := f.setAsideTags(); len(got) != 0 {
+					t.Errorf("set-aside tags = %v; want none", got)
+				}
+				f.requireClean()
+			}},
 		)
 	})
 

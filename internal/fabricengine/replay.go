@@ -39,6 +39,9 @@ var ErrReplayConflict error = errors.New("records replay stopped on a conflict")
 // The change lies on a path the replay would touch, and the branch is unmoved.
 var ErrReplayDirty error = errors.New("records replay refused over an uncommitted change")
 
+// errReplayMoveFailed marks a failed move of a replayed branch that was no refusal over a local change.
+var errReplayMoveFailed = errors.New("git failed to move the branch and may have left files of the move in the checkout")
+
 // replayConflict is the error for a pick that does not apply cleanly; errors.Is reports it as ErrReplayConflict.
 type replayConflict struct {
 	commit string

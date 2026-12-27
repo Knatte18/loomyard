@@ -41,7 +41,7 @@
 // only the reflog holds it if the process ends before that check.
 // Its picks are written as objects first, and the branch then moves once, onto the last of them.
 // A by-entry commit of the board is made on the moved branch, so a tag `set-aside/interrupted-replay/` keeps the old tip.
-// The replay drops the tag as it ends.
+// The replay drops the tag as it ends, except when git failed the move onto the picks.
 // A board pull, push or reconcile that finds such a tag under the board's locks puts the commits back.
 // When it cannot, it stops with an error naming the tag.
 // A board commit refuses too while the branch stands on such a tag's tip with files another may have half moved there.

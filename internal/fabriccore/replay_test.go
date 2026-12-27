@@ -165,6 +165,8 @@ func TestReplayFlow(t *testing.T) {
 	byEntryPick := pick(fabriccore.StoreBolt, nil, fabriclayout.StencilsSubtreeRel()+"/a.md", "board.json")
 	ended := with(baseline, func(f *fabriccore.ReplayFacts) { f.EndRead, f.End = true, "end" })
 	restored := slices.Concat(ranActions(true, keep, boltPick, apply), ranActions(false, restore))
+	moveFailed := ranActions(true, keep, boltPick)
+	moveFailed[1].Produced.MoveFailed = true
 	// taggedAs returns the done outcome of the set-aside tag action, which made tag.
 	taggedAs := func(action fabriccore.Action, tag string) fabriccore.Outcome {
 		return fabriccore.Outcome{Action: action, Class: fabriccore.OutcomeDone, Produced: fabriccore.Produced{Tag: tag}}
@@ -195,6 +197,7 @@ func TestReplayFlow(t *testing.T) {
 			f.Commits = slices.Concat(f.Commits, []fabriccore.ReplayCommit{{SHA: "p1", Paths: []string{"notes/y"}}})
 		})), list(pick(fabriccore.StoreBolt, nil, fabriclayout.StencilsSubtreeRel()+"/a.md", "board.json", "notes/y"))},
 		{"AFailedPickReleasesTheKeptStartGuarded", replaySnapshot(byEntry, ranActions(true, keep, boltPick)...), list(release(true))},
+		{"AFailedMoveKeepsTheTagOfTheStart", replaySnapshot(byEntry, moveFailed...), fabriccore.Answer{}},
 		{"ARestoreReleasesTheKeptStartGuarded", replaySnapshot(baseline, restored...), list(release(true))},
 		{"AnEndedByEntryReplayReleasesTheKeptStart", replaySnapshot(ended, appliedWith()...), list(release(false))},
 		{"AReleaseEndsTheFlow", replaySnapshot(ended, slices.Concat(appliedWith(), ranActions(true, release(false)))...), fabriccore.Answer{}},

@@ -2201,7 +2201,7 @@ func cherryPickOnto(rec *Mutations, reader *snapshotReader, req pathRequest, rep
 
 // moveReplayedBranch moves repo's branch from startTip to endTip with `reset --keep`.
 // A branch that stands on another commit than startTip is left on that commit, and the error names it.
-// A local change in the way returns ErrReplayDirty with nothing changed.
+// A local change in the way returns ErrReplayDirty with nothing changed, and any other failed move errReplayMoveFailed.
 // A commit made while the branch moves is put back by a check after the move;
 // only the reflog holds it if the process ends before that check.
 func moveReplayedBranch(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, startTip, endTip string) error {
@@ -2219,7 +2219,7 @@ func moveReplayedBranch(rec *Mutations, reader *snapshotReader, repo *gitrepo.Re
 		if gitrepo.IsLocalChangeRefusal(err) {
 			return fmt.Errorf("%w: %w", ErrReplayDirty, err)
 		}
-		return fmt.Errorf("move the branch to the replayed tip %s: %w", endTip, err)
+		return fmt.Errorf("move the branch to the replayed tip %s: %w: %w", endTip, errReplayMoveFailed, err)
 	}
 	restored, err := restoreCommitMovedOff(rec, reader, repo, startTip)
 	if err != nil {
@@ -2446,7 +2446,7 @@ func runParentReset(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 
 // runReplayPick picks Commits on top of SHA and moves the checkout at Path there from Before, through the gate.
 // The gate refuses a tracked change on any of Paths.
-// It produces the picks that became empty and the paths a pick conflicted on.
+// It produces the picks that became empty, the paths a pick conflicted on and whether git failed the move.
 func runReplayPick(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	ownership := ownedWarpCheckout(action.Path)
 	if action.Store == fabriccore.StoreBolt {
@@ -2455,7 +2455,7 @@ func runReplayPick(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 	repo := env.reader.repo(action.Path)
 	req := replayRequest(repo, action.Path, ownership, slices.Clone(action.Paths))
 	dropped, err := cherryPickOnto(env.rec, env.reader, req, repo, action.Before, action.SHA, action.Commits)
-	produced := fabriccore.Produced{Dropped: dropped}
+	produced := fabriccore.Produced{Dropped: dropped, MoveFailed: errors.Is(err, errReplayMoveFailed)}
 	var conflict *replayConflict
 	if errors.As(err, &conflict) {
 		produced.Paths = conflict.paths
