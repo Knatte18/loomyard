@@ -490,6 +490,8 @@ and leaves the rest of the report as it was.
 
 ## quarry — code search
 
+- [quarry-glyph-evaluation](quarry/quarry-glyph-evaluation.md) — whether quarry's glyphs are right in Go, C#, Python, TypeScript and Rust, what the plan checks catch, how agents use quarry, what it costs, and the faults found.
+  Outcome: open; nothing has yet acted on the study.
 - [tsa-quarry-2026-10-24](quarry/tsa-quarry-2026-10-24/report.md) — ideas from tree-sitter-analyzer for quarry.
   Outcome: declined; the plan check already finds missed callers, and a monthly job reads the docs against changed code; the list of changed symbols in review prompts, tested by `changed-symbols-review-check`, is declined too, so nothing of the report is left open.
 
