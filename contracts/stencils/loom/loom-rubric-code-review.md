@@ -62,13 +62,14 @@ Give the call no package, no `--gate` and no `--tier`:
 it then computes its scope from the diff, with the packages that depend on the changed ones,
 while a list you pick hides each failure outside it.
 Apart from the guard tests, the call runs tier0 alone,
-so a green call says nothing about a higher tier's tests in the dependent packages.
+so a green call says nothing about a higher tier's other tests in any package.
 When it answers `done: false`, run the same command again in a turn that does nothing else.
 
 - Raise each failing test, and each build failure, as a BLOCKING finding, one finding per cause, naming every test that cause fails.
   Its `location` is the site the fix changes, and an incremental round locates it on the changed line that causes it.
-  In an incremental round, a failure no changed line causes, such as a flaky test, is no new finding:
-  say in the review's prose which test failed and why no changed line causes it.
+  In an incremental round, a failure that no line changed since the round before causes, such as a flaky test,
+  is no new finding:
+  say in the review's prose which test failed and what causes it, and say so when the cause lies in the review range.
   A failure that an open prior finding already names is carried as that finding.
 - A call that ran no test because the hub declares no such tier, or that failed for a reason outside the tree, such as a farm fault, is no finding:
   say in the review's prose that the tests were not run, and why.
