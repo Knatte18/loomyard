@@ -841,8 +841,8 @@ func ageCell(t Task, now time.Time) string {
 	return age + cellBreak + revised
 }
 
-// entryCell returns the bold title, led by a `draft` code span for a draft task
-// and a `parked` one when a park holds t.
+// entryCell returns the bold title of t.
+// A `draft` code span leads it when t is a draft, and then a `parked` one when a park holds t.
 // The park t stands under follows as one bullet when one holds it, and the brief as one bullet when there is one.
 // A chore's recurrence follows as one bullet.
 // Then come one code-span bullet per run field the entry sets and one per run setting.

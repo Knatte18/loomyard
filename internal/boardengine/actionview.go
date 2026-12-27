@@ -49,9 +49,6 @@ func (b boardView) actionsSection() []string {
 		if twl.Kind != KindAction || isDone(twl.Task) {
 			continue
 		}
-		// The Status column says what the entry cell's draft mark would.
-		unmarked := twl.Task
-		unmarked.Status = nil
 		status := cellText(ActionStatusText(twl.Status))
 		if settled := actionSettledText(twl.Task); settled != "" {
 			status += cellBreak + cellText(settled)
@@ -62,7 +59,7 @@ func (b boardView) actionsSection() []string {
 			waitingNames[i] += heldMark(twl.Task, slug)
 		}
 		rows = append(rows, tableRow([]string{
-			cellText(twl.Handle), b.entryCell(unmarked), slugColumnCell(twl.Task, b.out.DesignPrefix), codeSpan(cellText(twl.Script)),
+			cellText(twl.Handle), b.entryCell(twl.Task), slugColumnCell(twl.Task, b.out.DesignPrefix), codeSpan(cellText(twl.Script)),
 			b.afterCell(twl.Task), strings.Join(waitingNames, cellBreak), status,
 		}))
 	}

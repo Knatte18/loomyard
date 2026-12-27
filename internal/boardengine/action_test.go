@@ -351,12 +351,14 @@ func actionRunRows() []actionRow {
 	return rows
 }
 
-// checkActionRender requires a released action in the Actions section of README.md and of the page's data.
+// checkActionRender requires a released action in the Actions section of README.md and of the page's data,
+// and a parked draft one whose title leads with both marks.
 // It also requires the layers of the action and of the tasks that wait on it or are held by it.
 func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
 	b, boardPath := newActionBoard(t, "",
 		actionEntry(`"draft"`, `,"depends_on":["first"],"holds":["held"]`), taskEntry("first", "null", `,"handle":"T1"`),
-		taskEntry("next", "null", `,"handle":"T2","depends_on":["a"]`), taskEntry("held", "null", `,"handle":"T3"`))
+		taskEntry("next", "null", `,"handle":"T2","depends_on":["a"]`), taskEntry("held", "null", `,"handle":"T3"`),
+		otherActionEntry(`"draft"`, `,"parked":"later"`))
 	if err := b.SetStatus("a", nil); err != nil {
 		t.Fatalf("SetStatus(a, nil) error = %v; want nil", err)
 	}
@@ -364,7 +366,7 @@ func checkActionRender(t *testing.T, _ *boardengine.Board, _ string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"## Actions (1)", "| A1 | **Ship it** | `a` | `deploy` | T1 | T3 (held)<br>T2 | released |", "entries under no project](project-root.md) (3)"} {
+	for _, want := range []string{"## Actions (2)", "| A1 | **Ship it** | `a` | `deploy` | T1 | T3 (held)<br>T2 | released |", "| A2 | `draft` `parked` **Ship it**", "entries under no project](project-root.md) (3)"} {
 		if !strings.Contains(string(readme), want) {
 			t.Errorf("Home.md lacks %q:\n%s", want, readme)
 		}

@@ -192,7 +192,7 @@ var (
 		{"Age", true, ageCell}, {"Revised", false, revisedCell},
 	}
 	actionColumns = []boardColumn{
-		{"Handle", false, handleCell}, {"Action", false, actionTitleCell}, {"Slug", false, slugCell}, {"Script", false, scriptCell},
+		{"Handle", false, handleCell}, {"Action", false, titleCell}, {"Slug", false, slugCell}, {"Script", false, scriptCell},
 		{"After", false, afterCell}, {"Waited on by", false, waitedOnByCell}, {"Status", false, actionStatusCell},
 		{"Age", true, ageCell}, {"Revised", false, revisedCell},
 	}
@@ -495,12 +495,6 @@ func titleCell(c boardContext, e boardengine.ViewEntry) boardCell {
 		cell.Brief = e.Brief
 	}
 	return cell
-}
-
-// actionTitleCell shows an action's title and park, and leaves its draft status to the status cell.
-func actionTitleCell(c boardContext, e boardengine.ViewEntry) boardCell {
-	e.Status = ""
-	return titleCell(c, e)
 }
 
 // scriptCell shows the entry's script.
