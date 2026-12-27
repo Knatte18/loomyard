@@ -20,16 +20,16 @@ import (
 // Cancelling or landing a run therefore never deletes it or closes the pull request.
 // When the branch is gone, push it back from the pull request's head, which GitHub keeps:
 //
-//	git fetch https://github.com/Knatte18/lym-test.git refs/pull/6/head
-//	git push https://github.com/Knatte18/lym-test.git FETCH_HEAD:refs/heads/fixture/prreview
+//	git fetch https://github.com/Knatte18/lym-sandbox.git refs/pull/2/head
+//	git push https://github.com/Knatte18/lym-sandbox.git FETCH_HEAD:refs/heads/fixture/prreview
 //
-// Then reopen the pull request with `gh pr reopen 6 --repo Knatte18/lym-test`.
+// Then reopen the pull request with `gh pr reopen 2 --repo Knatte18/lym-sandbox`.
 // When it cannot be reopened, open a new one from the branch into main.
 // Then set realNumber to its number, and write that number into the commands above for the next restore.
 const (
 	realOwner  = "Knatte18"
-	realRepo   = "lym-test"
-	realNumber = 6
+	realRepo   = "lym-sandbox"
+	realNumber = 2
 	realBranch = "fixture/prreview"
 )
 

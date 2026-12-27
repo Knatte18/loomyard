@@ -23,11 +23,11 @@ import (
 // The public repository on real GitHub, which holds pull requests and open issues.
 const (
 	realOwner    = "Knatte18"
-	realRepoName = "lym-test"
+	realRepoName = "lym-sandbox"
 	// realOpenPull is an open pull request.
 	realOpenPull = 2
 	// realClosedPull is a closed pull request with comments.
-	realClosedPull = 3
+	realClosedPull = 1
 )
 
 // openRealRepo returns the repository the constants name, and whether it reads with a token.

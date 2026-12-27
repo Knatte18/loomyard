@@ -15,3 +15,7 @@ gh api repos/<owner>/<repo>/pulls/<number> \
 | `pull-fork.json` | `octocat/Hello-World` 11923 |
 | `pull-merged-repository-gone.json` | `cli/cli` 9844 |
 | `pull-closed.json` | `Knatte18/lym-test` 4 |
+
+`Knatte18/lym-test` is no longer in use.
+To record its two answers again, read `Knatte18/lym-sandbox` 2 for `pull-open.json` and 1 for `pull-closed.json`,
+and set the expected heads in `TestHeadOf` to match.
