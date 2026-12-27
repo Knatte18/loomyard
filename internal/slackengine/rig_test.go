@@ -132,7 +132,8 @@ type fakeMailbox struct {
 	// an empty script reads as no mail.
 	readAllSteps  []readStep
 	readWaitSteps []readStep
-	// blockReadWait, when set, makes ReadWait block until it is closed, as a long poll with no mail does.
+	// blockReadWait, when set, makes ReadWait block until it is closed.
+	// ReadWait then answers its step, as a long poll does once mail arrives.
 	blockReadWait chan struct{}
 	// onReadWait, when set, runs at the start of every ReadWait call, as the time a poll takes passes.
 	onReadWait func()
@@ -324,7 +325,6 @@ func (m *fakeMailbox) ReadWait(_ time.Duration, handle func([]creelengine.Messag
 	m.mu.Unlock()
 	if block != nil {
 		<-block
-		return creelengine.ErrWaitTimeout
 	}
 	if step.err != nil {
 		return step.err

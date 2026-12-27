@@ -33,12 +33,16 @@ type bridgeRound struct {
 // run makes one round and reports whether it posted or delivered something new.
 // The look for bridge channels is due at the first round and when resyncWanted is set.
 // It is also due once the longest wait between rounds has passed since the previous look.
+// It starts no further step once ctx has ended, and then reports false.
 func (b *bridgeRound) run(ctx context.Context) bool {
 	posted, err := b.sender.send(ctx)
 	if err != nil {
 		b.log.fail("bridge-send", err)
-	} else {
+	} else if ctx.Err() == nil {
 		b.log.recovered("bridge-send")
+	}
+	if ctx.Err() != nil {
+		return false
 	}
 	now := b.clock.Now()
 	if b.resyncWanted.Swap(false) || now.Sub(b.lastResync) >= bridgePollCeiling {
@@ -48,6 +52,9 @@ func (b *bridgeRound) run(ctx context.Context) bool {
 		} else {
 			b.log.recovered("bridge-resync")
 		}
+	}
+	if ctx.Err() != nil {
+		return false
 	}
 	delivered, err := b.reader.read(ctx)
 	if err != nil {

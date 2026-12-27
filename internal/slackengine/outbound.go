@@ -13,6 +13,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -92,6 +93,7 @@ func newOutbound(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock,
 // Until then the outbox record keeps each handled message, so a redelivered read posts nothing twice.
 // A post Slack accepted counts as done whatever fails after it.
 // An outbox record the file does not hold is kept in memory in its place until the file takes it.
+// When ctx ends during the wait for mail, it returns at once, and mail that arrives later stays unread.
 func (out *outbound) read(ctx context.Context) (time.Duration, error) {
 	setup, found, err := ReadSetup(out.geom.SetupPath)
 	if err != nil {
@@ -104,7 +106,7 @@ func (out *outbound) read(ctx context.Context) (time.Duration, error) {
 	out.saveFault = nil
 	handlerRan := false
 	pollStarted := out.clock.Now()
-	err = out.mailbox.ReadWait(outboundReadTimeout, func(messages []creelengine.Message) error {
+	err = out.readWait(ctx, func(messages []creelengine.Message) error {
 		handlerRan = true
 		return out.post(ctx, messages)
 	})
@@ -125,6 +127,35 @@ func (out *outbound) read(ctx context.Context) (time.Duration, error) {
 		return out.wait.afterActivity(), err
 	}
 	return out.wait.afterIdle(), err
+}
+
+// readWait waits for unread mail, hands it to handle and acknowledges it when handle returns nil.
+// It returns ctx's error when ctx ends first, after any handle call in progress has returned.
+// Once it has returned, handle is not called, and mail that arrives stays unread.
+func (out *outbound) readWait(ctx context.Context, handle func([]creelengine.Message) error) error {
+	var mu sync.Mutex
+	abandoned := false
+	answered := make(chan error, 1)
+	// The mailbox's wait takes no context, so waiting for it would hold the caller for up to the read's whole timeout.
+	go func() {
+		answered <- out.mailbox.ReadWait(outboundReadTimeout, func(messages []creelengine.Message) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if abandoned {
+				return ctx.Err()
+			}
+			return handle(messages)
+		})
+	}()
+	select {
+	case err := <-answered:
+		return err
+	case <-ctx.Done():
+		mu.Lock()
+		defer mu.Unlock()
+		abandoned = true
+		return ctx.Err()
+	}
 }
 
 // post is the read's handler.

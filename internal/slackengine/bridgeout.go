@@ -124,8 +124,12 @@ func (s *bridgeSender) settleDelivered(posts *bridgePosts, id int64, ts string) 
 // A message to a machine that an open link carries mail to is skipped until it is two minutes old.
 // The refusal counts of messages no longer held are dropped.
 // A send with no failure also clears the notice marks of holds that no taken message meets any more.
+// Once ctx has ended, it takes up no further message and clears no notice mark, and the end of ctx alone is no failure.
 func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 	settleErr := s.settleAccepted()
+	if ctx.Err() != nil {
+		return false, settleErr
+	}
 	messages, err := s.mailbox.TakeMachine()
 	if err != nil {
 		return false, errors.Join(settleErr, fmt.Errorf("slack: take the machine mail: %w", err))
@@ -143,6 +147,9 @@ func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 	carried := s.linkCarriedMachines()
 	posted := false
 	for _, message := range messages {
+		if ctx.Err() != nil {
+			break
+		}
 		if _, accepted := posts.Accepted[message.ID]; accepted {
 			continue
 		}
@@ -159,7 +166,8 @@ func (s *bridgeSender) send(ctx context.Context) (bool, error) {
 			break
 		}
 	}
-	if len(failures) == 0 {
+	// An ended context can leave messages unvisited, whose holds must keep their marks.
+	if len(failures) == 0 && ctx.Err() == nil {
 		failures = append(failures, s.clearEndedNotices())
 	}
 	return posted, errors.Join(failures...)

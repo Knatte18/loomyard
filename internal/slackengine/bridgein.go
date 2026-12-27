@@ -475,6 +475,7 @@ func slackMessageTime(ts string) time.Time {
 
 // handleOperator handles the operator's top-level text in a bridge channel, once.
 // Only a message after the operator cursor is handled, and the cursor then moves to it.
+// A message whose answer the end of ctx cut off keeps the cursor before it, so it is handled again.
 // It reports whether the delivery cursor moves past the message and whether the message was delivered.
 func (r *bridgeReader) handleOperator(ctx context.Context, channelID string, entry BridgeEntry, message Message) (bool, bool, error) {
 	if compareTS(message.TS, entry.OperatorCursor) <= 0 {
@@ -494,7 +495,7 @@ func (r *bridgeReader) handleOperator(ctx context.Context, channelID string, ent
 // A `lym approve` or `lym revoke` naming the channel's peer machine is carried out and answered.
 // One naming this machine, by its current or a former name, is left to the other machine's relay.
 // Any other text is answered once as not delivered, by the relay of the end that sorts first in the channel's name.
-// It returns the error of a command that could not be carried out.
+// It returns the error of a command that could not be carried out, or ctx's error when its end cut the answer off.
 func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, entry BridgeEntry, message Message) error {
 	text := inboundText(message.Text)
 	peer, err := agentname.ParseMachineAddress(entry.Peer, nil, machinename.CheckName)
@@ -514,8 +515,7 @@ func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, e
 			if err != nil {
 				return err
 			}
-			r.answerIn(ctx, channelID, thread, line)
-			return nil
+			return r.answerIn(ctx, channelID, thread, line)
 		}
 	}
 	local, err := localBridgeAddress(r.geom.Machine, entry.LocalOrch)
@@ -531,10 +531,9 @@ func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, e
 			own = orchEntry.Name
 		}
 	}
-	r.answerIn(ctx, channelID, thread, fmt.Sprintf(
+	return r.answerIn(ctx, channelID, thread, fmt.Sprintf(
 		"a bridge channel carries mail between orchs and nothing typed here reaches %s, so this was not delivered; write in %s instead",
 		entry.LocalOrch, own))
-	return nil
 }
 
 // pastMachineRetention reports whether a message posted at posted is too old at now to be delivered to this machine.
@@ -545,6 +544,7 @@ func pastMachineRetention(posted, now time.Time) bool {
 // givenUp reports whether a failing operator message is given up on.
 // The message's first failure is recorded.
 // Once that failure is as old as the retry window, the failure is answered where the command was written.
+// A message whose failure answer the end of ctx cut off is not given up on.
 // When the message is given up on, the caller must move the cursor that holds it past it.
 func (r *bridgeReader) givenUp(ctx context.Context, channelID, thread string, message Message, err error) bool {
 	now := r.clock.Now()
@@ -555,13 +555,14 @@ func (r *bridgeReader) givenUp(ctx context.Context, channelID, thread string, me
 		logger.Debug("slackengine: an operator command in a bridge channel could not be carried out and is retried", "key", key, "error", err)
 		return false
 	}
-	r.answerIn(ctx, channelID, thread, fmt.Sprintf("this command could not be carried out: %v", err))
-	return true
+	return r.answerIn(ctx, channelID, thread, fmt.Sprintf("this command could not be carried out: %v", err)) == nil
 }
 
 // answerIn posts text, escaped, in the channel, or in thread when thread is set.
-// An answer Slack refuses is logged and never holds the message it answers.
-func (r *bridgeReader) answerIn(ctx context.Context, channelID, thread, text string) {
+// A failed post is logged.
+// It returns ctx's error when the post failed and ctx has ended.
+// An answer Slack refuses while ctx is live returns nil, so it never holds the message it answers.
+func (r *bridgeReader) answerIn(ctx context.Context, channelID, thread, text string) error {
 	escaped := slackEscape.Replace(text)
 	var err error
 	if thread == "" {
@@ -570,13 +571,16 @@ func (r *bridgeReader) answerIn(ctx context.Context, channelID, thread, text str
 		err = r.slack.PostThreadReply(ctx, channelID, thread, escaped)
 	}
 	if err != nil {
-		logger.Debug("slackengine: Slack refused an answer in a bridge channel", "channel", channelID, "error", err)
+		logger.Debug("slackengine: an answer in a bridge channel was not posted", "channel", channelID, "error", err)
+		return ctx.Err()
 	}
+	return nil
 }
 
 // readThreads handles the operator's replies in the threads of the last 24 hours that have a reply past their cursor.
 // It reports whether any reply was handled.
-// Every other reply is skipped, and a thread's cursor moves past each reply read.
+// Every other reply is skipped.
+// A thread's cursor moves past each reply read, up to the first whose answer the end of ctx cut off.
 func (r *bridgeReader) readThreads(ctx context.Context, channelID string) (bool, error) {
 	entry, open, err := r.prunedEntry(channelID)
 	if err != nil || !open {
@@ -628,6 +632,7 @@ func (r *bridgeReader) prunedEntry(channelID string) (BridgeEntry, bool, error) 
 
 // readThread handles the replies of the thread after its cursor, oldest first, and reports whether any was handled.
 // It skips the thread's own first message and every `thread_broadcast`, which the channel's read handles.
+// A reply whose answer the end of ctx cut off keeps the thread's cursor before it.
 func (r *bridgeReader) readThread(ctx context.Context, channelID string, entry BridgeEntry, thread string) (bool, error) {
 	cursors := ChannelEntry{Threads: entry.Threads, ThreadFloor: entry.ThreadFloor}
 	replies, err := r.slack.Replies(ctx, channelID, thread, cursors.ThreadStart(thread))

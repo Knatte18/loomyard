@@ -168,6 +168,7 @@ func waitFor(ctx context.Context, clock Clock, d time.Duration) bool {
 // A creel refusal of the program claim from a strand's pane returns ErrRelayInStrandPane with the lock released.
 // Any other first-read refusal is retried while the lock is held.
 // A relay that cannot re-exec retakes its lock and its socket holder, or exits when another relay holds the lock.
+// Once it has returned, it posts nothing more and writes no more of the hub's Slack records.
 func RunRelay(ctx context.Context, geom Geometry, deps RelayDeps) error {
 	if err := deps.ReapInherited(); err != nil {
 		logger.Warn("slackengine: could not wait on the children the replaced image started", "error", err)
@@ -253,8 +254,14 @@ func RunRelay(ctx context.Context, geom Geometry, deps RelayDeps) error {
 		log:          log,
 		resyncWanted: &bridgeResyncWanted,
 	}
-	go poll.run(loopCtx, round.run)
-	go runOutbound(loopCtx, newOutbound(geom, deps.Mailbox, deps.Slack, deps.Clock, floor, keeper, deps.Hub), deps.Clock, log, afterRead)
+	out := newOutbound(geom, deps.Mailbox, deps.Slack, deps.Clock, floor, keeper, deps.Hub)
+	var loops sync.WaitGroup
+	defer func() {
+		stopLoops()
+		loops.Wait()
+	}()
+	loops.Go(func() { poll.run(loopCtx, round.run) })
+	loops.Go(func() { runOutbound(loopCtx, out, deps.Clock, log, afterRead) })
 	return wake.run(loopCtx)
 }
 
@@ -480,10 +487,17 @@ func (r *holderRun) stop() {
 }
 
 // runOutbound reads the relay's mailbox until ctx ends, waiting between reads as each read asks.
-// It calls afterRead after each read, whatever the read found, before the wait.
+// It calls afterRead after each read that ended before ctx did, whatever the read found, before the wait.
 func runOutbound(ctx context.Context, out *outbound, clock Clock, log *relayLog, afterRead func(ctx context.Context)) {
 	for ctx.Err() == nil {
 		wait, err := out.read(ctx)
+		if ctx.Err() != nil {
+			// The record a failed write left in memory is lost with the process, so the failure is still logged.
+			if out.saveFault != nil {
+				log.fail("outbound", out.saveFault)
+			}
+			return
+		}
 		if err != nil {
 			log.fail("outbound", err)
 		} else {

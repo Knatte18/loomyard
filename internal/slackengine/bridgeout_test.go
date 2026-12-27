@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -767,6 +768,18 @@ func TestBridgeSend(t *testing.T) {
 		fresh := creelengine.MachineOutbound{ID: 10, From: primeOrch, To: peerOrch, ReceivingMachine: "osl", Body: "new", Posted: r.harness.clock.Now()}
 		carried := creelengine.MachineOutbound{ID: 8, From: primeOrch, To: "kiel::ly:orch", ReceivingMachine: "kiel", Body: "linked", Posted: r.clock.Now()}
 		r.mailbox.setPending(carried, accepted, fresh)
+		roundHeld, roundFreed := make(chan struct{}), make(chan struct{})
+		holdRound := sync.OnceFunc(func() { close(roundHeld); <-roundFreed })
+		freeRound := sync.OnceFunc(func() { close(roundFreed) })
+		t.Cleanup(freeRound)
+		r.slack.onMethod = func(method string) {
+			if method == "MemberChannels" {
+				holdRound()
+			}
+		}
+		mailArrives := make(chan struct{})
+		r.mailbox.blockReadWait, r.mailbox.readWaitEntered = mailArrives, make(chan struct{})
+		r.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{{ID: 5, From: primeOrch, Body: "late", Posted: r.clock.Now()}}})
 		r.start()
 		eventually(t, "the relay to post the fresh message", func() bool { return len(r.slack.logged("PostTimestamped")) == 1 })
 		eventually(t, "both messages to be settled", func() bool { return len(r.mailbox.machineLog("SettleDelivered")) == 2 })
@@ -780,5 +793,54 @@ func TestBridgeSend(t *testing.T) {
 		if reports := r.mailbox.machineLog("Report"); len(reports) != 0 {
 			t.Errorf("reports = %+v; want the message the peer link carries left alone", reports)
 		}
+
+		awaitClosed(t, roundHeld)
+		awaitClosed(t, r.mailbox.readWaitEntered)
+		ended := make(chan struct{})
+		go func() {
+			defer close(ended)
+			r.end()
+		}()
+		select {
+		case <-ended:
+			t.Errorf("the relay returned while its bridge round still ran")
+		case <-time.After(100 * time.Millisecond):
+		}
+		freeRound()
+		awaitClosed(t, ended)
+		close(mailArrives)
+		eventually(t, "the open mailbox read to end", func() bool {
+			r.mailbox.mu.Lock()
+			defer r.mailbox.mu.Unlock()
+			return r.mailbox.releases+len(r.mailbox.acks) == 1
+		})
+		if acks, posts := r.mailbox.acknowledged(), r.slack.logged("PostAs"); len(acks) != 0 || len(posts) != 0 {
+			t.Errorf("after the relay returned: acknowledged %v, posts %+v; want mail that arrives then left unread and unposted", acks, posts)
+		}
+
+		r.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{{ID: 6, From: primeOrch, Body: "held", Posted: r.clock.Now()}}})
+		postHeld, postFreed := make(chan struct{}), make(chan struct{})
+		holdPost := sync.OnceFunc(func() { close(postHeld); <-postFreed })
+		freePost := sync.OnceFunc(func() { close(postFreed) })
+		t.Cleanup(freePost)
+		r.slack.onMethod = func(method string) {
+			if method == "PostAs" {
+				holdPost()
+			}
+		}
+		r.start()
+		awaitClosed(t, postHeld)
+		endedAgain := make(chan struct{})
+		go func() {
+			defer close(endedAgain)
+			r.end()
+		}()
+		select {
+		case <-endedAgain:
+			t.Errorf("the relay returned while its outbound read still posted")
+		case <-time.After(100 * time.Millisecond):
+		}
+		freePost()
+		awaitClosed(t, endedAgain)
 	})
 }
