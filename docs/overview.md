@@ -1290,6 +1290,8 @@ User-facing modules each get one `lym <module>` namespace:
   That run's Worktree-Create makes the pair, forked from the parent beam of a nested beam,
   its Record-Write writes the project record from the project entry's body under `_lym/project/<slug>/`,
   and its Beam-Up sets `beam.pull_request: off` in the new beam's own `beam.yaml`, whatever its parent has set,
+  which `lym config beam --set pull_request=<value>` in the beam's worktree changes
+  for the beam's own landing and for the tasks started after that,
   removes the accounts and the `beam.autonomy` that file forked with, so the beam inherits them,
   except that a self-driven beam under an approved goal gets auto and away of the approved level instead,
   and marks it.
@@ -2383,8 +2385,9 @@ User-facing modules each get one `lym <module>` namespace:
   It sets the pull request's title and body from the change description, records it and waits on it.
   When the resolver does not say so, the row passes.
   The wait takes no parent lock.
-  `beam.pull_request: review` waits for the operator;
-  `trail` passes, and `Finalize` opens the pull request and merges it at once.
+  `beam.pull_request: review`, the default, waits for the operator;
+  `off` opens none unless GitHub's rules for the parent branch require one;
+  `trail` passes, and `Finalize` opens the pull request and squash-merges it at once.
   Under `review` the row keeps one interactive PR-Review session in the task's window, whatever the run's autonomy,
   on `landing.pr_reviewer`'s model and under the publish shell guard.
   The operator works the pull request with its agent, which answers comments and commits fixes.
@@ -3099,13 +3102,16 @@ the key is closed to a task worktree's file, the local layer and `run_settings`.
 These per-task settings, read up a note's board chain as `beam.autonomy` is,
 decide when a beam's dobby sends its orch the notes it triages:
 
-- `beam.triage_cadence` is `immediate`, `batch` or `off`:
+- `beam.triage_cadence` is `immediate`, `batch`, the default, or `off`:
   a covered note is listed at once, with the other fresh notes, or never.
-- `beam.triage_types` holds the type labels triage covers, comma-separated, such as `bug,enhancement`.
-- `beam.triage_quiet_min` is the minutes with no fresh covered note filed after which a `batch` line goes.
+- `beam.triage_types` holds the type labels triage covers, comma-separated, such as `bug,enhancement`;
+  the default is `bug`.
+- `beam.triage_quiet_min` is the minutes with no fresh covered note filed after which a `batch` line goes,
+  5 by default.
 - `beam.triage_batch_min` is the most minutes a covered note waits from its creation before a `batch` line lists it,
-  or for the agent that filed it.
-- `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line at once; 0 sets none.
+  or for the agent that filed it, 240 by default.
+- `beam.triage_batch_count` is the count of fresh covered notes that sends a `batch` line at once,
+  10 by default; 0 sets none.
 
 The board stamps a note that an agent of one of the hub's own runs files with the run's slug, as `filed_by`.
 When the write names no `project`, the note goes into the project of the run's task, or into the beam on the beam's own run,
