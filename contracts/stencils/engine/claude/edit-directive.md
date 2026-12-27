@@ -14,6 +14,7 @@ Never end an Edit's `old_string` or `new_string` on a space: Edit can drop it an
 A rename across many files is one Edit with `replace_all` per file, every file's Edit in one message.
 Move a declaration or a span of lines to another file, or within one, with `lym quarry move <source> <destination>`, never by retyping it;
 `lym quarry move --help` names the forms of both arguments.
+When Edit or Write refuses a file because it is not UTF-8, convert it with `lym quarry reencode <file> --from <encoding>`, never by writing it again from what you read.
 Read a file with Read and search files with grep.
 A shell guard refuses a shell edit: never `sed -i`, never `perl -i`, never `ruby -i`, never a heredoc, redirect or tee into a source file, and never a Python, Perl, Ruby, Node or PHP script given inline or by heredoc that writes files.
 Never start a background or detached process from the shell: such a process outlives your command and runs outside every memory cap lym sets.

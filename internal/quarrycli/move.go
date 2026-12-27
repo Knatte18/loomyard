@@ -30,8 +30,8 @@ const moveLineSeparator = ":"
 // moveSpanSeparator parts the first line of a source span from its last.
 const moveSpanSeparator = "-"
 
-// moveTemporarySuffix names the sibling a file's new content is written to before it is renamed onto the file.
-const moveTemporarySuffix = ".lymmove-tmp"
+// replaceTemporarySuffix names the sibling a file's new content is written to before it is renamed onto the file.
+const replaceTemporarySuffix = ".lymquarry-tmp"
 
 // newMoveCmd returns the "move" subcommand.
 // It reads the resolved repository root and the path of its scratch link through root and scratchLink at call time.
@@ -254,7 +254,7 @@ func replaceFile(dir *os.Root, name string, content []byte) error {
 		}
 	}
 
-	temporary := name + moveTemporarySuffix
+	temporary := name + replaceTemporarySuffix
 	file, err := dir.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err

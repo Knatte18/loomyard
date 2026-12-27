@@ -102,6 +102,10 @@ Builds the `Location` of the worktree that holds `cwd`, or whose records sibling
 It accepts every directory `ResolveWithin` does, and every other directory of the worktree, above or beside the anchor.
 It serves a verb that only reads lym's records and takes no path from its caller, such as `lym loom output-paths`.
 
+### `IsRecordsSibling(hubPath, name string) bool`
+
+Reports whether the worktree called `name` in the hub at `hubPath` is the records sibling of another worktree there.
+
 ### `Location` struct
 
 ```go
