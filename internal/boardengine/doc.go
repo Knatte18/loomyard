@@ -143,7 +143,8 @@
 // A note carries exactly one type label, and a task carries one or more.
 // The sketch type label (SketchType) is built in, since lym itself writes it.
 // So is the dossier type label (DossierType).
-// So is the user type label (UserType), handle letter U, of an operator step: one step only the operator can take.
+// So is the user type label (UserType), handle letter U, of an operator step:
+// a step only the operator can take, or the decisions that wait for the operator's word.
 // An operator step never runs and stays a note, so a write that makes it a task or a project is refused.
 // Unlike a dependency on any other note, one on an operator step is met once it is closed done.
 // The chore type label (ChoreType), handle letter C, is built in too, and "Chores" below says which notes carry it.

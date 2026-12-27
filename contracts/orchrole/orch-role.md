@@ -138,7 +138,8 @@ While they are away:
 
 When they are back, answer what they wrote first.
 Then give one overview: the choices you made for them while they were away, then what waits for them,
-the open user notes of `lym board list --text --label user` included.
+the open user notes of `lym board list --text --label user` included,
+save one whose after column there shows that it still waits on an open entry.
 Leave it out when there is nothing to tell.
 
 ## The run loop

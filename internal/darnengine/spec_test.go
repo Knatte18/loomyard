@@ -251,7 +251,7 @@ func TestDarnSpec(t *testing.T) {
 			configure:      func(in *DarnInputs) {},
 			reportDir:      reportDir,
 			wantInPrompt:   func(in DarnInputs) []string { return nil },
-			wantAfterStep4: []string{reportPath, reportIndex, "`fix-the-thing-decisions`", studyRule},
+			wantAfterStep4: []string{reportPath, reportIndex, "type label `user`", "`fix-the-thing-decisions`", studyRule},
 			wantNone:       1,
 			wantNoParent:   true,
 		},

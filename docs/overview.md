@@ -3121,9 +3121,10 @@ which names a step an orch takes before the tasks that wait on it can start.
 The dobby tells its orch of each open setup step of an approved goal on its first tick,
 and the board refuses every session but the operator's a task made of one.
 A darn run whose profile sets `darn.report_dir`, such as profile `research`,
-files one follow-up note of type `feature` for a task labelled `research`,
-naming its report and the findings that ask for a decision, and makes the note wait on the task until it lands,
-so its result reaches the operator instead of drowning among the run lines.
+files one follow-up note of type `user` for a task labelled `research` whose report has findings that ask for a decision.
+The note names the report and those findings, and waits on the task until it lands,
+so the result reaches the operator instead of drowning among the run lines.
+A finding that names work and needs no decision gets a note of its own, under the type of that work.
 
 The worktree-wide `beam.triage_wait_h` is the age at which a dobby lists a covered note still a note due,
 and past which a sweep line takes it.

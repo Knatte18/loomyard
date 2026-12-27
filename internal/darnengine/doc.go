@@ -26,11 +26,13 @@
 // A pause or machine sleep that moves the deadline out by more than the lead has both warnings given again.
 // With `darn.report_dir` set, the writer commits the task's report under it.
 // When that directory's `README.md` defines a report preamble, the report opens with it.
-// With the key set, the writer of a task labelled `research` also files one follow-up `feature` note.
+// With the key set, the writer of a task labelled `research` also files one follow-up `user` note.
+// It files none when no finding of the report asks for a decision, and closes one an earlier session filed.
 // Its slug is the task's slug then `-decisions`.
 // Where that passes the board's slug length, the task's slug is cut short,
 // and a hash of the full task slug goes before `-decisions`.
-// The note names the report and its findings that ask for a decision, and waits on the task until it lands.
+// The note names the report and those findings, and waits on the task until it lands.
+// A finding that names work and needs no decision gets a note of its own, under the type of that work.
 // With `darn.dossier` on, the writer commits nothing and writes its report as a second output file.
 // The run's board entry takes that report as its body, and `darn.report_dir` is not used.
 // With either key set, the writer runs each trial program as the task's body says: by whom and from where.

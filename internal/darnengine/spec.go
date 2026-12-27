@@ -312,8 +312,8 @@ func conditionValue(on bool) string {
 // With cfg.Dossier on, the report goes to in.DossierPath.
 // Otherwise it is committed under cfg.ReportDir, at `<report dir>/<slug>.md` when the task names no path.
 // When `<report dir>/README.md` defines a report preamble, a committed report opens with it, with an open status.
-// A committed report's passage names the slug of a research task's follow-up note,
-// which stays within the maximum slug length whatever the task slug's length.
+// A committed report's passage names the type label and the slug of a research task's follow-up note.
+// That slug stays within the maximum slug length whatever the task slug's length.
 // It returns "" when cfg asks for no report.
 func reportPassage(in DarnInputs, engine string, cfg Config) (string, error) {
 	var name string
@@ -329,6 +329,7 @@ func reportPassage(in DarnInputs, engine string, cfg Config) (string, error) {
 			"report_path":   path.Join(cfg.ReportDir, in.Slug+".md"),
 			"report_index":  path.Join(cfg.ReportDir, reportIndexName),
 			"followup_slug": followupNoteSlug(in.Slug),
+			"followup_type": boardengine.UserType,
 		}
 	default:
 		return "", nil

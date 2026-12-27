@@ -1,4 +1,4 @@
-// userstep.go holds the operator step: the built-in user note type, one step only the operator can take.
+// userstep.go holds the operator step: the built-in user note type, a step or decision only the operator can take.
 
 package boardengine
 
@@ -8,14 +8,15 @@ import (
 )
 
 // UserType is the built-in type label of an operator step:
-// a note naming one step only the operator can take, such as joining a machine as a peer or running a trial by hand.
+// a note naming a step only the operator can take, such as joining a machine as a peer or running a trial by hand,
+// or the decisions that wait for the operator's word.
 // It never runs and is never made a task;
 // an entry waits on it through depends_on, and closing it done ends the wait.
 // Every board's vocabulary carries it, and its handle letter is U.
 const UserType = "user"
 
 // userTypeDescription is the description of the built-in user type label.
-const userTypeDescription = "a step only the operator can take, such as joining a machine as a peer or running a trial by hand; closing it done ends every wait on it"
+const userTypeDescription = "a step only the operator can take, such as joining a machine as a peer or running a trial by hand, or a decision that waits for their word; closing it done ends every wait on it"
 
 // isUserStep reports whether entry is an operator step: a note carrying the user type label.
 func isUserStep(entry Task) bool {
@@ -28,5 +29,5 @@ func checkUserLabel(t Task) error {
 	if t.Kind == KindNote || !slices.Contains(t.Labels, UserType) {
 		return nil
 	}
-	return fmt.Errorf("%s %q carries the %s type label, and an operator step never runs, so it stays a note: drop the label, or close the note done with `lym board set-status` once the step is taken", t.Kind, t.Slug, UserType)
+	return fmt.Errorf("%s %q carries the %s type label, and an operator step never runs, so it stays a note: drop the label, or close the note done with `lym board set-status` once the step is taken; for an approved decision, first make a new task of the work, as `lym board entry-types` says", t.Kind, t.Slug, UserType)
 }
