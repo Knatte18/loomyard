@@ -4,34 +4,28 @@ package gatecli
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 func TestCallRefusals(t *testing.T) {
-	// The top-level test is not parallel, since a capped row sets process env.
 	tiergate.Require(t, 0)
+	t.Parallel()
 
 	const wantRefusal = "gate test: a run agent's call of tier2, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier 2 <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it"
 	languages := langtable.Shipped()
-	goHub := gateslot.Config{Scoper: "go", Languages: languages, Tiers: map[string]gateslot.Tier{"tier2": {Command: "go test {test_targets} {args}"}}}
-	goHubWholeTier := gateslot.Config{Scoper: "go", Languages: languages, Tiers: map[string]gateslot.Tier{"tier2": {Command: "make tmux-tests {args}"}}}
-	dotnetHub := gateslot.Config{Scoper: "dotnet", Languages: languages, Tiers: map[string]gateslot.Tier{"tier2": {Command: "dotnet test {targets} {filter} {args}"}}}
+	goHubWith := func(tier string, tmux bool) gateslot.Config {
+		return gateslot.Config{Scoper: "go", Languages: languages, Tiers: map[string]gateslot.Tier{tier: {Command: "go test {test_targets} {args}", Tmux: tmux}}}
+	}
+	goHub := goHubWith("tier2", true)
 
 	tier3Hub := func(command, counter string, unbilled bool) gateslot.Config {
 		return gateslot.Config{Scoper: "none", Languages: languages, Tiers: map[string]gateslot.Tier{"tier3": {Command: command, Counter: counter, Unbilled: unbilled}}}
@@ -54,14 +48,6 @@ func TestCallRefusals(t *testing.T) {
 		return testRequest{runAgent: true, tiers: []int{3}, targets: targets, args: args}
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := lymcwd.WithCwd(context.Background(), cwd)
-	seams := detachSeams{keepWarm: func(configengine.Dirs, string) shuttleengines.KeepWarmAnswer {
-		return shuttleengines.KeepWarmAnswer{Cap: time.Minute}
-	}}
 	missingDir := filepath.Join(t.TempDir(), "absent")
 
 	tests := []struct {
@@ -70,10 +56,9 @@ func TestCallRefusals(t *testing.T) {
 		request testRequest
 		words   []string
 		args    []string
-		capped  bool
 		// want is the refusal of a request, or the substring of a command's refusal.
 		want string
-		// yes is what a words row or a capped row answers.
+		// yes is what a words row answers.
 		yes bool
 	}{
 		{name: "tier_flag_with_no_target_and_no_filter", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{2}}, want: wantRefusal},
@@ -89,9 +74,8 @@ func TestCallRefusals(t *testing.T) {
 		{name: "tier_below_the_tmux_tier", cfg: goHub, request: testRequest{runAgent: true, tiers: []int{1}}},
 		{name: "upto_below_the_tmux_tier", cfg: goHub, request: testRequest{runAgent: true, upto: 1, uptoGiven: true}},
 		{name: "default_tier", cfg: goHub, request: testRequest{runAgent: true}},
-		{name: "tier_whose_command_takes_no_targets", cfg: goHubWholeTier, request: testRequest{runAgent: true, tiers: []int{2}}},
-		{name: "dotnet_hub_filter_alone", cfg: dotnetHub, request: testRequest{runAgent: true, tiers: []int{2}, args: []string{"--filter", "FullyQualifiedName~HookloadDetection"}}},
-		{name: "dotnet_hub_upto_reaching_the_tier", cfg: dotnetHub, request: testRequest{runAgent: true, upto: 2, uptoGiven: true}},
+		{name: "go_tier2_of_a_hub_that_names_no_tmux_tier", cfg: goHubWith("tier2", false), request: testRequest{runAgent: true, tiers: []int{2}}},
+		{name: "tmux_tier_of_another_number", cfg: goHubWith("tier4", true), request: testRequest{runAgent: true, tiers: []int{4}}, want: strings.ReplaceAll(wantRefusal, "2", "4")},
 
 		{name: "unbilled_tier3_one_full_name", cfg: slowHub, request: tier3Call(nil, "--filter", "FullyQualifiedName=Rig.Scores.Holds")},
 		{name: "unbilled_tier3_one_full_name_with_escaped_arguments", cfg: slowHub, request: tier3Call(nil, `--filter=FullyQualifiedName=Rig.Scores.Holds\(1\)`, "--logger", "console;verbosity=detailed")},
@@ -122,12 +106,6 @@ func TestCallRefusals(t *testing.T) {
 		{name: "package_target_beside_equals_form", words: []string{"--tier=2", "./internal/reedengine"}},
 		{name: "tier_word_that_is_no_number", words: []string{"--tier", "N"}},
 
-		// A run agent's call of the tmux tier that names no package is never capped,
-		// since only the in-process run can refuse it.
-		{name: "tmux_tier_naming_no_package", capped: true, request: testRequest{runAgent: true, tiers: []int{2}}},
-		// A call naming a package is capped, so the row above cannot pass for want of a cap.
-		{name: "tmux_tier_naming_a_package", capped: true, request: testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}}, yes: true},
-
 		{name: "--tags names --tier", args: []string{"test", "--tags", "integration", "./pkg"}, want: "--tier"},
 		{name: "-C with --all names explicit targets", args: []string{"test", "-C", "sub", "--all"}, want: "explicit targets"},
 		{name: "-C with a computed scope names explicit targets", args: []string{"test", "-C", "sub"}, want: "explicit targets"},
@@ -151,15 +129,6 @@ func TestCallRefusals(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.capped {
-				// A capped call needs a strand name, and it inherits no slot of the enclosing gate.
-				t.Setenv(agentname.StrandNameEnv, "lym:implementer")
-				t.Setenv(gateslot.InheritEnv, "")
-				if _, got := cappedCall(ctx, tt.request, false, seams); got != tt.yes {
-					t.Errorf("cappedCall() capped = %v; want %v", got, tt.yes)
-				}
-				return
-			}
 			t.Parallel()
 			switch {
 			case tt.words != nil:

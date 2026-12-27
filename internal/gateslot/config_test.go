@@ -742,6 +742,14 @@ inert_paths: ["*.md", "docs/*"]
 		{"billed on another tier than tier3", baseKeys + `tiers: {tier0: {command: "x {args}", billed: false, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.billed": set; want it on tier3 alone, the one tier that may drive a billed LLM session` + fixIt},
 		{"billed false on a command with no {args}", baseKeys + `tiers: {tier3: {command: x, billed: false, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier3.billed": false, but the command holds no {args}; want {args} in the command, where a call puts the words that select one test` + fixIt},
 		{"billed false on a pytest command with no {targets}", baseKeys + `tiers: {tier3: {command: "pytest {args}", billed: false, timeout_min: 5, counter: pytest, results: junit}}`, Config{}, `config key "gate.tiers.tier3.billed": false, but the counter "pytest" names one test only through a target, and the command holds no {targets}; want {targets} in the command` + fixIt},
+		{
+			"tmux true loads on a tier of any number", baseKeys + `tiers: {tier0: {command: x, timeout_min: 5, counter: vstest}, tier4: {command: "x {targets}", all_targets: ./..., tmux: true, timeout_min: 5, counter: vstest}}`,
+			hubWith(func(c *Config) {
+				c.Tiers["tier0"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1}
+				c.Tiers["tier4"] = Tier{Command: "x {targets}", AllTargets: "./...", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1, Tmux: true}
+			}), "",
+		},
+		{"tmux true on a command that takes no targets", baseKeys + `tiers: {tier2: {command: "x {args}", tmux: true, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier2.tmux": true, but the command takes no targets; want {targets} or {test_targets} in the command, where a call names the package it runs` + fixIt},
 		{"a malformed watch_paths pattern", baseKeys + `tiers: {tier0: {command: x, watch_paths: ["lymnet/["], timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.watch_paths": "lymnet/[" is malformed: syntax error in pattern; want path.Match patterns` + fixIt},
 		{"a malformed input_paths pattern", baseKeys + `tiers: {tier0: {command: x, watch_paths: ["*.sum"], input_paths: ["api/["], timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.input_paths": "api/[" is malformed: syntax error in pattern; want path.Match patterns` + fixIt},
 		{"filter on a command with no {filter}", baseKeys + `tiers: {tier0: {command: x, filter: "A", timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.tier0.filter": set, but the command holds no {filter}; want {filter} in the command or no filter` + fixIt},

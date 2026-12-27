@@ -550,6 +550,49 @@ func FlagRustCratesNarrowing(existing []byte, _ []configengine.HubWorktree) (rew
 	return existing, nil, flagged, nil
 }
 
+// TmuxTierNamedReinterpretationID names the change that let a hub say itself which tier runs tmux tests.
+const TmuxTierNamedReinterpretationID = "gate-hub-names-its-tmux-tier"
+
+// formerTmuxTier is the key of the tier that every hub's Go tests once had as their tmux tier.
+const formerTmuxTier = "tier2"
+
+// FlagUnnamedTmuxTier flags a tier2 of a hub gate.yaml that was a tmux tier by its number alone.
+// That is a tier of Go tests whose command takes targets and that does not set gate.tiers.<tier>.tmux.
+// A run's agent used to be refused a call of it that names no package, and now is not.
+// The file is never rewritten, since only the hub knows whether the tier runs tmux tests.
+// The flagged line names the set that brings the refusal back.
+// A file with no such tier is returned unchanged with nothing flagged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func FlagUnnamedTmuxTier(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	root, languages, err := listedGate(existing)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if root == nil {
+		return existing, nil, nil, nil
+	}
+	tiers := mappingValue(root, tiersKey)
+	if tiers == nil || tiers.Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	var tier struct {
+		Scoper  string    `yaml:"scoper"`
+		Command string    `yaml:"command"`
+		Counter string    `yaml:"counter"`
+		Tmux    yaml.Node `yaml:"tmux"`
+	}
+	node := mappingValue(tiers, formerTmuxTier)
+	if node == nil || node.Decode(&tier) != nil || tier.Tmux.Kind != 0 || !HoldsTargets(tier.Command) ||
+		!languages.TakesGoExtras(Tier{Scoper: tier.Scoper, Counter: tier.Counter}) {
+		return existing, nil, nil, nil
+	}
+	path := tiersKey + "." + formerTmuxTier + "." + tierTmuxLeaf
+	return existing, nil, []string{fmt.Sprintf(
+		"%s is not set, so the tier is now an ordinary one, where its number alone used to refuse a run's agent a call of it that names no package; "+
+			"way forward: when the tier runs tmux tests, run `lym config %s --set %s=true` from the prime",
+		keyName(path), configModule, path)}, nil
+}
+
 // holdsItems reports whether node is a sequence with at least one item.
 func holdsItems(node *yaml.Node) bool {
 	return node != nil && node.Kind == yaml.SequenceNode && len(node.Content) > 0

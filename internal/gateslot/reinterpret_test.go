@@ -235,7 +235,7 @@ func TestFlagFarmKeys(t *testing.T) {
 	}
 }
 
-func TestFlagDiffOnlyNarrowing(t *testing.T) {
+func TestFlagTierRules(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const lowLine = "gate.risk.low_paths now also makes gate.gates.finalize run every tier over the diff"
@@ -246,7 +246,9 @@ func TestFlagDiffOnlyNarrowing(t *testing.T) {
 	const dropLow = "drop each pattern whose change should run the landing tiers whole"
 	const unsetTier1 = "`lym config gate --unset tiers.tier1.diff_only` from the prime"
 	const twoLanguages = "languages: {go: {}, python: {}}\n"
-	first, every := gateslot.FlagDiffOnlyNarrowing, gateslot.FlagEveryLanguageNarrowing
+	const tmuxLine = "gate.tiers.tier2.tmux is not set, so the tier is now an ordinary one"
+	const setTmux = "`lym config gate --set tiers.tier2.tmux=true` from the prime"
+	first, every, tmux := gateslot.FlagDiffOnlyNarrowing, gateslot.FlagEveryLanguageNarrowing, gateslot.FlagUnnamedTmuxTier
 	tests := []struct {
 		name        string
 		flag        func(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error)
@@ -273,6 +275,9 @@ func TestFlagDiffOnlyNarrowing(t *testing.T) {
 		{"ADiffOnlyTierThatRunsWholeIsUnflagged", every, "languages: {go: {}, none: {}}\ntiers:\n  tier1: {command: x, scoper: none, diff_only: true}\n", nil, ""},
 		{"HighPathsOfSeveralLanguagesAreUnflagged", every, twoLanguages + "risk:\n  high_paths: [\"go.mod\"]\n", nil, ""},
 		{"AHubOfOneLanguageIsUnflagged", every, "languages: {go: {}}\nrisk:\n  low_paths: [\"docs/*\"]\ntiers:\n  tier1: {command: x, diff_only: true}\n", nil, ""},
+		{"AGoTier2ThatSaysNothingOfTmuxIsFlagged", tmux, "languages: {go: {}}\ntiers:\n  tier2: {command: \"go test {targets}\", counter: go-json}\n", []string{tmuxLine}, setTmux},
+		{"AGoTier2ThatSetsTmuxIsUnflagged", tmux, "languages: {go: {}}\ntiers:\n  tier2: {command: \"go test {targets}\", counter: go-json, tmux: false}\n", nil, ""},
+		{"ATier2OfAnotherLanguageIsUnflagged", tmux, "languages: {go: {}, dotnet: {}}\ntiers:\n  tier2: {command: \"dotnet test {targets}\", counter: vstest, scoper: dotnet}\n", nil, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
