@@ -69,6 +69,7 @@ Review holds what `rawgitmutation_test.go`, `boardguard_test.go` and `destructiv
 - A rolled-back `Add` also deletes the warp branch it created, locally only, since `Add` pushes nothing.
 - `Cleanup`'s remote flag also takes a weft branch only origin holds, leased on the tip it listed,
   but never one a run may need, a review pair's author owns or whose runs cannot be read (`CleanupBranchFacts`).
+  A branch moved off that tip gets neither tag nor delete.
 - `Add` leaves the new branches committed locally;
   its callers push them through the detached `SpawnPairPush`, never a synchronous push.
 - `Add` replaces a leftover remote weft branch only when an `archive/<slug>/*` tag covers its tip.
@@ -118,11 +119,8 @@ Each meets a guard of its own, named in its doc comment, one of:
 - git's own refusal to lose a tracked change, or to prune a registration whose directory exists;
 - a lock its caller holds.
 
-No sequence moves a branch off a commit only the process's memory names:
-it moves the branch once, or first tags the old tip,
-and the next verb moving the branch puts back a tag a dead process left, or names it in an error.
-Kill rows in `TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection` and `TestPushReplayFlow`
-end a process mid-replay; review holds any other sequence.
+No sequence moves a branch off a commit only memory names: it moves it once or tags the old tip,
+and the next verb moving it restores a dead run's tag or names it.
 
 `fabricengine` writes the hub workspace file only through an `os.Root` opened on the hub.
 
@@ -136,12 +134,14 @@ or expires the records store's archive tags on origin, past `fabric.origin_archi
 `PATTERN-pair-remote` says which.
 
 - The keys bind the operator too: a manual `git gc` works, and `git maintenance start` is outside lym's control.
+- `Topology.Remove` compacts only after a successful teardown; a failure there never fails the caller.
 - No object is pruned while another pair has a live reed session or the in-flight probe fails.
 - Gc deletes only unreachable loose objects older than a day, and never a worktree's admin entry.
   A realign drops at once only the board's reflog entries that their ref's own tip no longer reaches,
   and for HEAD those no ref reaches; any other entry goes only past git's default expiry.
 - The gc threshold is git's default `gc.auto`, not operator configuration.
-- A tag delete checks no path, so it lives apart from `destroy.go`.
+- A tag delete checks no path, so it lives apart from `destroy.go`;
+  it names the commit it read, so git refuses a tag that moved.
 
 ## Fabric isolation
 
