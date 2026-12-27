@@ -246,14 +246,15 @@ func ownerPushError(err error, claim bool) error {
 }
 
 // afterOwnerPush judges the attempt-th push of a board write that returned with no error.
-// ahead reports whether the board is still ahead of origin, such as after a held lock deferred the push.
+// owed reports whether origin still lacks the write's commit, such as after a held lock deferred the push.
 // retry reports whether to push once more.
-// startPusher reports whether a claim still ahead after its retry stands committed and is handed to the background pusher.
-// Any other write still ahead is pushed again, up to ownerPushAttempts pushes in all;
-// after the last of them it returns an error wrapping ErrPushDeferred, which names the way forward.
-func afterOwnerPush(attempt int, ahead, claim bool) (retry, startPusher bool, err error) {
+// startPusher reports whether the commit is handed to the background pusher.
+// A claim still owed after its retry is handed over and stands committed.
+// Any other write still owed is pushed again, up to ownerPushAttempts pushes in all;
+// after the last of them it is handed over with an error wrapping ErrPushDeferred, which names the way forward.
+func afterOwnerPush(attempt int, owed, claim bool) (retry, startPusher bool, err error) {
 	switch {
-	case !ahead:
+	case !owed:
 		return false, false, nil
 	case attempt < 2:
 		return true, false, nil
@@ -262,7 +263,7 @@ func afterOwnerPush(attempt int, ahead, claim bool) (retry, startPusher bool, er
 	case attempt < ownerPushAttempts:
 		return true, false, nil
 	default:
-		return false, false, fmt.Errorf("%w: run `lym board sync`, then re-run the verb", ErrPushDeferred)
+		return false, true, fmt.Errorf("%w: run `lym board sync`, then re-run the verb", ErrPushDeferred)
 	}
 }
 

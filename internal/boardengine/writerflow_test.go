@@ -5,6 +5,7 @@
 package boardengine_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -97,6 +98,12 @@ func otherMachineEdits(t *testing.T, dir string, mutate func(board map[string]an
 	gitkit.Git(t, dir, "push", "origin", "HEAD")
 }
 
+// pullClone pulls origin's commits into the clone at dir.
+func pullClone(t *testing.T, dir string) {
+	t.Helper()
+	gitkit.Git(t, dir, "pull", "-q")
+}
+
 // requireHoldRefusal returns err as the *boardengine.HoldRefusal it must be.
 func requireHoldRefusal(t *testing.T, err error) *boardengine.HoldRefusal {
 	t.Helper()
@@ -130,8 +137,8 @@ func TestConcurrentWriterFlow(t *testing.T) {
 		return func(d time.Duration) { t.Errorf("SetOwners slept %v; want no wait", d) }
 	}
 
-	// setUp returns one row's board, its second clone of the same origin and the reads of origin.
-	setUp := func(t *testing.T) (board, other string, originHead func() string, originOwners func() boardengine.Owners) {
+	// setUpAtOrigin returns one row's board, its second clone of the same origin, origin's repository and the reads of it.
+	setUpAtOrigin := func(t *testing.T) (board, other, origin string, originHead func() string, originOwners func() boardengine.Owners) {
 		t.Helper()
 		h := hubforge.CopyRegistered(t, &writerHub)
 		boardkit.InstallReplay(t)
@@ -148,6 +155,12 @@ func TestConcurrentWriterFlow(t *testing.T) {
 			}
 			return owners
 		}
+		return board, other, h.RecordsBare, originHead, originOwners
+	}
+	// setUp is setUpAtOrigin for a row that reaches origin through its reads alone.
+	setUp := func(t *testing.T) (board, other string, originHead func() string, originOwners func() boardengine.Owners) {
+		t.Helper()
+		board, other, _, originHead, originOwners = setUpAtOrigin(t)
 		return board, other, originHead, originOwners
 	}
 	// wantOriginHolder fails the row unless the one hold in owners is machine's.
@@ -267,7 +280,7 @@ func TestConcurrentWriterFlow(t *testing.T) {
 			if origin.Entries["beamer"].Owner != "neve" || len(origin.Holds) != 1 {
 				t.Errorf("origin beamer owner %q, holds %+v; want neve and the one hold", origin.Entries["beamer"].Owner, origin.Holds)
 			}
-			gitkit.Git(t, other, "pull", "-q")
+			pullClone(t, other)
 			if content, err := os.ReadFile(filepath.Join(other, boardengine.BoardFileRel())); err != nil || !strings.Contains(string(content), "changed elsewhere") {
 				t.Errorf("origin's board lost the other clone's change (read error %v)", err)
 			}
@@ -396,7 +409,7 @@ func TestConcurrentWriterFlow(t *testing.T) {
 				t.Errorf("origin head subject = %q; want %q", subject, want)
 			}
 		}},
-		{"ARepeatRegistrationPushesNothingAndAClashingNameIsRefused", func(t *testing.T) {
+		{"ARepeatRegistrationWaitsForNoPushAndAClashingNameIsRefused", func(t *testing.T) {
 			board, other, originHead, originOwners := setUp(t)
 			reg := boardengine.Registration{Identity: machinename.Identity{ID: "id-a", Name: "osl46", Former: []string{"neve"}}}
 
@@ -408,6 +421,8 @@ func TestConcurrentWriterFlow(t *testing.T) {
 				t.Errorf("origin registry = %v; want %v", got, want)
 			}
 			head := originHead()
+			// Another write's commit is still unpushed, and a repeat must not push it before it returns.
+			gitkit.CommitFile(t, board, "notes/y.md", "two\n", "another write")
 			if wrote, err := boardengine.RegisterMachine(board, reg); err != nil || wrote {
 				t.Fatalf("RegisterMachine() again = %t, %v; want false, nil", wrote, err)
 			}
@@ -537,6 +552,10 @@ func TestConcurrentWriterFlow(t *testing.T) {
 		// claim makes the write a claim,
 		// which stays committed for a later push when the push is still deferred after its retry.
 		claim bool
+		// pushedMeanwhile makes another process push the write's commit and commit a write of its own before the first push.
+		pushedMeanwhile bool
+		// newerDuringPush makes another write commit to the board while origin receives the replayed commit.
+		newerDuringPush bool
 		// wantWaits is the count of retry waits the write makes.
 		wantWaits int
 	}{
@@ -544,13 +563,24 @@ func TestConcurrentWriterFlow(t *testing.T) {
 		{name: "OwnerPushHeldPastItsRetryLandsThroughABoardSync", releaseOnWait: 2, wantWaits: 2},
 		{name: "OwnerSyncWhoseLockStaysHeldIsRetried", releaseOnWait: 3, wantWaits: 3},
 		{name: "ClaimPushStillAheadIsKeptForTheBoardPusher", claim: true, wantWaits: 1},
+		{name: "ACommitAnotherProcessPushedCountsAsPushedBehindANewerWrite", releaseOnWait: 1, pushedMeanwhile: true},
+		{name: "AReplayedCommitCountsAsPushedBehindANewerWrite", releaseOnWait: 1, newerDuringPush: true, wantWaits: 1},
 	}
 	for _, tt := range deferrals {
 		rows = append(rows, struct {
 			name string
 			run  func(t *testing.T)
 		}{"ADeferredPush_" + tt.name, func(t *testing.T) {
-			board, other, _, originOwners := setUp(t)
+			board, other, origin, _, originOwners := setUpAtOrigin(t)
+			// commitOnReceive gives origin a hook that commits to the board while it receives a push.
+			commitOnReceive := func() {
+				hook := filepath.Join(origin, "hooks", "pre-receive")
+				script := "#!/bin/sh\nunset $(git rev-parse --local-env-vars) GIT_QUARANTINE_PATH\n" +
+					"git -C '" + filepath.ToSlash(board) + "' commit -q --allow-empty -m 'another write'\n"
+				if err := os.WriteFile(hook, []byte(script), 0o755); err != nil {
+					t.Fatalf("write the pre-receive hook: %v", err)
+				}
+			}
 
 			var held *lock.FileLock
 			// release releases the board lock in held, if there is one.
@@ -565,7 +595,17 @@ func TestConcurrentWriterFlow(t *testing.T) {
 			req := boardengine.OwnerRequest{
 				Machine: "neve", Slugs: []string{"beamer"},
 				BeforePush: func() {
+					if tt.pushedMeanwhile {
+						if err := boardengine.Sync(context.Background(), board, false, false); err != nil {
+							t.Fatalf("Sync() error = %v; want nil", err)
+						}
+						gitkit.CommitFile(t, board, "notes/y.md", "two\n", "another write")
+						pullClone(t, other)
+					}
 					otherMachineEdits(t, other, changeBeta)
+					if tt.newerDuringPush {
+						commitOnReceive()
+					}
 					boardLockPath, err := fabricengine.BoltLockPath(board, fabriclayout.BoardWriteLockFile)
 					if err != nil {
 						t.Fatalf("locate the board write lock: %v", err)
@@ -606,7 +646,7 @@ func TestConcurrentWriterFlow(t *testing.T) {
 				return
 			}
 			// The claim stands committed in the local board, and origin holds none until a later push carries it.
-			gitkit.Git(t, other, "pull", "-q")
+			pullClone(t, other)
 			for _, side := range []struct{ name, board, want string }{
 				{"local", gitkit.Git(t, board, "show", "HEAD:"+boardengine.BoardFileRel()), claim},
 				{"origin", gitkit.Git(t, other, "show", "HEAD:"+boardengine.BoardFileRel()), ""},

@@ -31,8 +31,11 @@ const (
 // A non-empty Skipped means no write ran, and SkipDetail names the way forward.
 type BoltWriteResult struct {
 	MutationRecord
-	SHAs       []string
-	Committed  bool
+	SHAs      []string
+	Committed bool
+	// Head is Bolt's newest commit once every write ran, whether or not one committed.
+	// It is empty when a write was skipped or failed, and when Bolt holds no commit.
+	Head       string
 	Skipped    BoltSkip
 	SkipDetail string
 }

@@ -202,6 +202,8 @@
 // Each record is written only by its own setter, which pushes synchronously.
 // Registry.ReadsAsHere is the one comparison of a recorded machine name with this machine.
 // RegisterMachine pulls the board level with its upstream and runs Registry.Check before it writes and pushes one commit.
+// A registration that already stands commits nothing and waits for no push, so it waits for no other write's push.
+// It starts the board's pusher when the board is ahead of origin.
 // Check refuses with a *RegistrationError naming the clashing machine and the way forward.
 // EnsureIdentity is the one write of the machine id into the machine file, beside `lym machine name`.
 //
@@ -821,12 +823,16 @@
 // and the write returns without waiting for it.
 // A pull of the board commits first each board file a write left uncommitted, as one that ended before its commit does.
 // Those exceptions each pull the Bolt first, commit and wait for their push.
+// The wait ends once origin holds the write's own commit, whichever process pushed it.
+// Commits other writers add meanwhile do not prolong it.
+// The exception is a commit that another process's replay, or a board sync of a later attempt, wrote anew.
 // The one exception to that wait is a run claim whose push is still deferred after its retry:
 // the claim stands committed, and the board's pusher carries it.
 // Any other of them whose push stays deferred after its retry keeps trying,
 // so a burst of other writes holding the lock is waited out.
 // Only a push still deferred once a bounded number of attempts ran out returns an error wrapping ErrPushDeferred.
-// A board sync and a re-run of the write clear it.
+// The board's pusher then carries the commit, and a re-run of the write goes through once origin holds it.
+// The exception is a machine registration, whose re-run waits for no push.
 // Read methods (Get/List) do not take the board's write lock and persist nothing.
 //
 // Board.Expecting returns a copy of the board that expects one entry's revision, which Board.View gave a viewer.

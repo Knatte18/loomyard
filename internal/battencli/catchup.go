@@ -322,6 +322,7 @@ func pullBoltForCatchUp(ctx context.Context, prime *lymcwd.Location) error {
 // registerThisMachine registers this machine in the hub's registry.
 // It writes the machine's id into the machine file first when the file has none.
 // The registration's pull and push go through the network gate ctx carries.
+// A registration whose push a held board lock deferred counts as made.
 func registerThisMachine(ctx context.Context, prime *lymcwd.Location) error {
 	stands, err := boltStands(prime)
 	if err != nil || !stands {
@@ -331,13 +332,23 @@ func registerThisMachine(ctx context.Context, prime *lymcwd.Location) error {
 	if err != nil {
 		return err
 	}
-	if _, err := boardengine.RegisterMachine(fabriclayout.BoardDir(prime.HubPath), boardengine.Registration{Identity: identity, Context: ctx}); err != nil {
-		if errors.Is(err, boardengine.ErrOwnerOriginUnreachable) {
-			return fmt.Errorf("%w: %v", dobbyengine.ErrOriginUnreachable, err)
-		}
+	_, err = boardengine.RegisterMachine(fabriclayout.BoardDir(prime.HubPath), boardengine.Registration{Identity: identity, Context: ctx})
+	return registrationFailure(err)
+}
+
+// registrationFailure returns how a machine registration that ended with err fails its catch-up, nil when it does not.
+// A registration whose push a held board lock deferred stands committed for the board's next push, so it fails nothing.
+// An unreachable origin wraps dobbyengine.ErrOriginUnreachable, and any other error is returned as is.
+func registrationFailure(err error) error {
+	switch {
+	case errors.Is(err, boardengine.ErrPushDeferred):
+		logger.Info("battencli: the machine registration is committed and its push waits for a held board lock", "cause", err)
+		return nil
+	case errors.Is(err, boardengine.ErrOwnerOriginUnreachable):
+		return fmt.Errorf("%w: %v", dobbyengine.ErrOriginUnreachable, err)
+	default:
 		return err
 	}
-	return nil
 }
 
 // catchUpPair returns the location of the pair of slug and whether it stands here.

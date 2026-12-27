@@ -20,10 +20,10 @@ const (
 	// PassExitDriverLive is the exit code of a `lym batten run` pass that a live batten driver of the run refused.
 	// That driver settles the run, so dobby counts the refusal as no failing pass.
 	PassExitDriverLive = 82
-	// PassExitBoardPushDeferred is the exit code of a `lym batten run` pass whose catch-up wrote to the board,
+	// PassExitBoardPushDeferred is the exit code of a `lym batten run` pass that wrote to the board before its first step,
 	// and a held board lock deferred that write's push past every retry.
-	// The pass acted on no run, and dobby counts it as no failing pass.
-	// Dobby answers a first pass that exits with it with a board sync and one more start of the task.
+	// The pass acted on no run, and dobby counts it as no failing pass and no refused start.
+	// Dobby answers a first pass that exits with it with a board sync and a new start of the task.
 	PassExitBoardPushDeferred = 83
 	// PassExitPanicked is the exit code of an in-process `lym batten run` pass that a panic ended.
 	// The panic may come on the pass's own goroutine or on one the pass started.

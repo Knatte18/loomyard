@@ -133,7 +133,7 @@ func (c *battenCLI) driveRun(cmd *cobra.Command) error {
 // A run another machine owns gets the owned-elsewhere code, and a run a pause covers gets the covered code.
 // A continue pass of a run dobby may not continue gets the continue-refused code.
 // A pass whose catch-up could not reach origin gets the origin-wait code.
-// A pass whose catch-up's board write a held board lock left unpushed gets the board-push-deferred code.
+// A pass with a board write a held board lock left unpushed gets the board-push-deferred code.
 // A pass whose catch-up failed otherwise or was refused gets the refused-catch-up code.
 // Any other refusal gets 1.
 func passExitCode(err error) int {
@@ -150,7 +150,7 @@ func passExitCode(err error) int {
 		return dobbyengine.PassExitContinueRefused
 	case errors.As(err, &catchUpRefused) && errors.Is(err, dobbyengine.ErrOriginUnreachable):
 		return dobbyengine.PassExitOriginWait
-	case errors.As(err, &catchUpRefused) && errors.Is(err, boardengine.ErrPushDeferred):
+	case errors.Is(err, boardengine.ErrPushDeferred):
 		return dobbyengine.PassExitBoardPushDeferred
 	case errors.As(err, &catchUpRefused):
 		return dobbyengine.PassExitCatchUpRefused

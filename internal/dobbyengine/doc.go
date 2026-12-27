@@ -145,7 +145,8 @@
 //     It is a refused start when the dobby has no catch-up,
 //     or when a catch-up has succeeded since an earlier such exit of the same entry.
 //     With Deps.SyncBoard set, the dobby answers a PassExitBoardPushDeferred first pass with a board sync and a new start.
-//     It is a refused start instead when the entry's previous first-pass exit was the same.
+//     When the entry's previous first-pass exit was the same, the new start first waits out a backoff of at most idleCeiling.
+//     A held lock is so waited out with no refused start and no notice.
 //     Any other first pass that exits non-zero and leaves no status file is a refused start:
 //     it gets one notice per refusal text and a retry backoff that doubles up to an hour.
 //   - A front task is a task entry whose `front` is true, filed ahead of the worktree's other starts.
@@ -979,13 +980,6 @@
 //   - It leaves every draft's Actor empty, and Deps.RecordEvents names the dobby as actor.
 //   - A halt is recorded once: RunState.HaltEvent keeps its key, so a restart writes nothing; What carries the settle stamp.
 //   - The package records no event for the config rewrites of its carries and renames.
-//
-// The desktop launcher, which a dev build never adds, retitles or removes:
-//
-//   - Each start of the dobby adds the hub's desktop launcher when Deps.Owner reads the worktree owned by this machine.
-//   - That start also gives the standing launchers of the machine's other live hubs their current titles.
-//   - Every catch-up removes it once OwnsAnything reads that this machine owns nothing in the hub.
-//   - A machine with no desktop keeps no launcher; any other failure is logged at Warn and stops nothing.
 //
 // The view:
 //

@@ -146,6 +146,12 @@ func (f *replayedHub) commit(message string, files map[string]string) string {
 	}
 	f.git("add", "--all")
 	f.git("commit", "--message", message)
+	return f.head()
+}
+
+// head returns the commit the board checkout stands on.
+func (f *replayedHub) head() string {
+	f.t.Helper()
 	return gitkit.RevParse(f.t, f.board, "HEAD")
 }
 
@@ -368,7 +374,7 @@ func replacedBoardReplayerRows(t *testing.T) {
 			if got := gitkit.RevParse(t, f.board, wantTag+"^{commit}"); got != tip {
 				t.Errorf("tag %s names %s; want the starting tip %s", wantTag, got, tip)
 			}
-			if got := gitkit.RevParse(t, f.board, "HEAD"); got != upstream {
+			if got := f.head(); got != upstream {
 				t.Errorf("HEAD = %s; want upstream %s the refused restore left it on", got, upstream)
 			}
 		}},
@@ -415,7 +421,7 @@ func replacedBoardReplayerRows(t *testing.T) {
 			if got := f.titles(); got["a"] != "origin" {
 				t.Errorf("board titles = %v; want origin's title", got)
 			}
-			if got := gitkit.RevParse(t, f.board, "HEAD"); got != upstream {
+			if got := f.head(); got != upstream {
 				t.Errorf("HEAD = %s; want upstream %s, since nothing of the commit survived", got, upstream)
 			}
 			for _, want := range []string{"entry=a", "field=title", `\"local\"`, wantTag} {
@@ -551,7 +557,7 @@ func boltReplayByEntryRows(t *testing.T) {
 				if got := f.titles(); got["a"] != "A" {
 					t.Errorf("board titles = %v; want the half-moved board file left as it was", got)
 				}
-				if got := gitkit.RevParse(t, f.board, "HEAD"); got != tip {
+				if got := f.head(); got != tip {
 					t.Errorf("HEAD = %s; want nothing committed on the tip %s", got, tip)
 				}
 				f.git("restore", "--staged", "--worktree", "--", ".")
@@ -675,7 +681,7 @@ func boltReplayByEntryRows(t *testing.T) {
 			t.Fatalf("Bolt.Push() = %v; want the replayed append pushed", err)
 		}
 
-		if got, want := gitkit.RevParse(t, f.hub.RecordsBare, "refs/heads/"+f.branch), gitkit.RevParse(t, f.board, "HEAD"); got != want {
+		if got, want := gitkit.RevParse(t, f.hub.RecordsBare, "refs/heads/"+f.branch), f.head(); got != want {
 			t.Errorf("origin tip = %s; want the replayed local HEAD %s", got, want)
 		}
 		span, err := hubevents.ReadSpan(f.board, time.Time{})
@@ -710,7 +716,7 @@ func boltReplayByEntryRows(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "by entry") {
 			t.Fatalf("Pull() error = %v; want the by-entry apply error", err)
 		}
-		if got := gitkit.RevParse(t, f.board, "HEAD"); got != tip {
+		if got := f.head(); got != tip {
 			t.Errorf("HEAD = %s; want the starting tip %s", got, tip)
 		}
 		if got := gitkit.RevParse(t, f.board, "set-aside/neve/"+neve[:12]+"^{commit}"); got != neve {

@@ -3,8 +3,12 @@
 package battencli
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -52,7 +56,7 @@ func TestBeamAndCatchUpRules(t *testing.T) {
 		}
 	})
 
-	t.Run("fetchEnd", func(t *testing.T) {
+	t.Run("AFailedFetchOrRegistration", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name        string
@@ -67,6 +71,23 @@ func TestBeamAndCatchUpRules(t *testing.T) {
 		for _, tt := range tests {
 			if got := fetchEnd(tt.kind); got != tt.unreachable {
 				t.Errorf("%s: fetchEnd() = %t; want %t", tt.name, got, tt.unreachable)
+			}
+		}
+
+		clash := &boardengine.RegistrationError{Reason: "the name is taken"}
+		registrations := []struct {
+			name string
+			err  error
+			want error
+		}{
+			{"Registered", nil, nil},
+			{"PushDeferredByAHeldLock", fmt.Errorf("register: %w", boardengine.ErrPushDeferred), nil},
+			{"OriginUnreachable", fmt.Errorf("register: %w", boardengine.ErrOwnerOriginUnreachable), dobbyengine.ErrOriginUnreachable},
+			{"Refused", clash, clash},
+		}
+		for _, tt := range registrations {
+			if got := registrationFailure(tt.err); !errors.Is(got, tt.want) {
+				t.Errorf("%s: registrationFailure() = %v; want %v", tt.name, got, tt.want)
 			}
 		}
 	})

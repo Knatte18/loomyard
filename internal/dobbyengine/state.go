@@ -211,7 +211,7 @@ type StartState struct {
 	// AccountWait is the wait for account room that holds the task's start, nil while no account refuses it.
 	AccountWait *AccountWait `json:"account_wait,omitempty"`
 	// BoardSynced reports whether the dobby synced the board for a start of the entry whose board push a held lock deferred.
-	// It holds until a first pass of the entry exits any other way, and another such exit while it holds is a refused start.
+	// It holds until a first pass of the entry exits any other way, and another such exit while it holds backs the start off.
 	BoardSynced bool `json:"board_synced,omitempty"`
 }
 

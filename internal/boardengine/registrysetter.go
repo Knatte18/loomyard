@@ -4,6 +4,7 @@ package boardengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
 
@@ -119,16 +121,21 @@ func (r Registry) apply(reg Registration) (Registry, bool) {
 	return next, changed
 }
 
+// errRegistered ends a registration the registry already holds, before anything is committed or pushed.
+var errRegistered = errors.New("board: the registry already holds the registration")
+
 // RegisterMachine registers reg in the board at boardDir, and reports whether it wrote.
-// A registration the registry already holds writes and pushes nothing.
+// A registration the registry already holds writes nothing and waits for no push.
+// It starts the board's background pusher when the board is ahead of origin and no skip setting leaves pushes out.
 // Otherwise it commits the change and pushes it before it returns.
+// A push a held board lock kept deferring returns an error that wraps ErrPushDeferred,
+// and the registration then stands committed locally.
 // A refusal is a *RegistrationError and writes nothing.
 // An unreachable origin returns an error that wraps ErrOwnerOriginUnreachable with its detail.
 // Skip settings in the environment leave out steps:
 // `BOARD_SKIP_GIT` writes the board file with no pull, commit or push,
 // and `BOARD_SKIP_PUSH` commits with no pull or push.
 func RegisterMachine(boardDir string, reg Registration) (bool, error) {
-	wrote := false
 	write := func() ([]string, error) {
 		store := NewStore(boardDir)
 		if err := store.Load(); err != nil {
@@ -139,24 +146,34 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 		}
 		next, changed := store.machines.apply(reg)
 		if !changed {
-			return nil, nil
+			return nil, errRegistered
 		}
 		store.machines = next
-		if err := store.Save(); err != nil {
-			return nil, fmt.Errorf("save store: %w", err)
-		}
-		rendered, err := renderOwnerWrite(boardDir, store)
-		if err != nil {
-			return nil, err
-		}
-		wrote = true
-		return append([]string{boardFile}, rendered...), nil
+		return saveAndRenderOwnerWrite(boardDir, store)
 	}
 	message := fmt.Sprintf("board: register machine %s", reg.Identity.Name)
-	if err := commitBoardWriteAndPush(networkContext(reg.Context), boardDir, message, write, nil); err != nil {
-		return false, err
+	err := commitBoardWriteAndPush(networkContext(reg.Context), boardDir, message, write, nil)
+	if errors.Is(err, errRegistered) {
+		startPusherIfUnpushed(boardDir)
+		return false, nil
 	}
-	return wrote, nil
+	return err == nil, err
+}
+
+// startPusherIfUnpushed starts the background pusher of the board at boardDir when the board is ahead of origin.
+// Under a skip setting that leaves pushes out it starts none, and a failure is only logged.
+func startPusherIfUnpushed(boardDir string) {
+	if skip := ApplySkipEnv(Config{}); skip.SkipGit || skip.SkipPush {
+		return
+	}
+	unpushed, err := fabricengine.NewBolt(boardDir).HasUnpushed()
+	if err != nil {
+		logger.Warn("boardengine: whether the board is ahead of origin did not read, so no board pusher is started", "path", boardDir, "error", err)
+		return
+	}
+	if unpushed {
+		startBoardPusher(boardDir)
+	}
 }
 
 // commitBoardWriteAndPush commits the change write makes to the board at boardDir with message,
@@ -186,5 +203,5 @@ func commitBoardWriteAndPush(ctx context.Context, boardDir, message string, writ
 	if beforePush != nil {
 		beforePush()
 	}
-	return pushOwnerCommit(boardDir, bolt, opts, rec, time.Sleep, false)
+	return pushOwnerCommit(boardDir, bolt, result.Head, opts, rec, time.Sleep, false)
 }

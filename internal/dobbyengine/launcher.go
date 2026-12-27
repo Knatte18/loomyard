@@ -1,6 +1,6 @@
-// launcher.go keeps the hub's desktop launcher on this machine.
-// A dobby start adds it for a worktree this machine owns.
-// A catch-up removes it once this machine owns nothing in the hub.
+// launcher.go keeps the hub's desktop launcher on this machine:
+// a dobby start adds it for a worktree this machine owns,
+// and a catch-up removes it once this machine owns nothing in the hub.
 
 package dobbyengine
 
@@ -40,6 +40,7 @@ func OwnsAnything(owners boardengine.Owners, here machinename.Identity) bool {
 
 // addLauncher adds the hub's desktop launcher, running the dobby's lym binary.
 // It adds one only when this dobby's worktree reads owned by this machine.
+// It also gives the standing launchers of the machine's other live hubs their current titles.
 // A Launcher with no shortname adds none.
 // A dev build and a machine with no desktop add none; any other failure is logged at Warn, and the dobby goes on.
 func (d *daemon) addLauncher() {

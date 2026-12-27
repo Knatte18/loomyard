@@ -791,8 +791,8 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 // the start backs off until that driver writes the run's status and so claims the task.
 // A pass whose catch-up could not reach origin is no refusal either while the dobby's catch-up can answer it:
 // it owes that catch-up, which retries on its own delay and lets the task start once it succeeds.
-// Nor is a pass whose catch-up's board push a held lock deferred, unless the entry's previous exit was the same:
-// the dobby syncs the board and starts the task again on its next tick.
+// Nor is a pass whose board push a held lock deferred, however often that repeats:
+// the dobby syncs the board and starts the task again, on its next tick or after a short backoff.
 // Nor is a pass whose task the board reads as held by a goal once it exits:
 // its start record is cleared with no notice, since that hold is told on its own.
 // Any other exit that left no status file is a refused start.
@@ -826,7 +826,7 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 				*s = StartState{}
 			}
 			*s = nextStartTry(*s, now, d.probe)
-			s.EntryFingerprint = f.fingerprint
+			s.EntryFingerprint, s.Refusal = f.fingerprint, ""
 		})
 		if err != nil {
 			logger.Warn("dobbyengine: the start's backoff behind a live batten driver could not be recorded", "slug", slug, "error", err)
@@ -886,32 +886,29 @@ func (d *daemon) oweCatchUpForStart(slug, fingerprint string) bool {
 	return true
 }
 
-// syncBoardForStart answers a first pass of slug whose catch-up's board push a held board lock deferred.
-// It starts the board sync and records it in the start record with no backoff,
-// so the next tick starts the task again and no notice goes out.
-// It reports false, syncing nothing, when it cannot answer the exit:
-// the dobby has no SyncBoard, or it synced already for the entry's previous exit, another such one.
+// syncBoardForStart answers a first pass of slug whose board push a held board lock deferred.
+// It starts the board sync and records it in the start record, and no notice goes out.
+// The next tick starts the task again.
+// When the entry's previous exit was another such one, the start instead backs off, by at most idleCeiling.
+// It reports false when it cannot answer the exit: the dobby has no SyncBoard, or the sync did not start.
 func (d *daemon) syncBoardForStart(slug, fingerprint string, now time.Time) bool {
 	if d.deps.SyncBoard == nil {
-		return false
-	}
-	current, _, err := ReadState(d.geom.StatePath)
-	if err != nil {
-		logger.Warn("dobbyengine: the start record is unreadable, so the deferred board push is a refused start", "slug", slug, "error", err)
-		return false
-	}
-	if attempt := current.Starts[slug]; attempt.BoardSynced && attempt.EntryFingerprint == fingerprint {
 		return false
 	}
 	if err := d.deps.SyncBoard(); err != nil {
 		logger.Warn("dobbyengine: the board sync for a deferred board push did not start", "slug", slug, "error", err)
 		return false
 	}
-	err = d.updateStart(slug, func(s *StartState) {
+	err := d.updateStart(slug, func(s *StartState) {
 		if s.EntryFingerprint != fingerprint {
 			*s = StartState{}
 		}
-		s.EntryFingerprint, s.BoardSynced, s.NextTry = fingerprint, true, time.Time{}
+		s.NextTry, s.Refusal = time.Time{}, ""
+		if s.BoardSynced {
+			s.Interval = min(nextStartTry(*s, now, d.probe).Interval, idleCeiling)
+			s.NextTry = now.Add(s.Interval)
+		}
+		s.EntryFingerprint, s.BoardSynced = fingerprint, true
 	})
 	if err != nil {
 		logger.Warn("dobbyengine: the board sync for a deferred board push could not be recorded", "slug", slug, "error", err)

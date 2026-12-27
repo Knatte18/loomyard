@@ -223,7 +223,7 @@
 // Each released task the dobby has not started shows what it waits on.
 // That can be its open dependencies, unless it may start ahead of them.
 // It can also be another machine's ownership, a pause or a reached budget of an approved goal above it.
-// A start batten refuses, or a refused start and its retry, shows too.
+// A start batten refuses, or a refused start and its retry, shows too, as does any other backoff before a start.
 // It may also wait on `beam.max_runs`, or on runs ahead of their dependencies at that cap or `beam.hub_max_runs`.
 // A ready task shows its last refused start when one is recorded.
 // A task starting ahead of its dependencies shows them on its ready line.

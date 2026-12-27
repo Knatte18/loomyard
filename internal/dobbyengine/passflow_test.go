@@ -99,7 +99,7 @@ func TestPassFlow_PlansStartsNoticesAndReminds(t *testing.T) {
 		}
 	})
 
-	t.Run("ADeferredBoardPushSyncsTheBoardOnce", func(t *testing.T) {
+	t.Run("ADeferredBoardPushSyncsTheBoardAndIsNeverNoticed", func(t *testing.T) {
 		t.Parallel()
 		r := newRig(t, nil)
 		r.fake.tasks = []TaskView{readyTask("a")}
@@ -112,8 +112,8 @@ func TestPassFlow_PlansStartsNoticesAndReminds(t *testing.T) {
 			r.tick(true)
 		}
 
-		if syncs != 1 || len(r.fake.spawned) != 2 || len(r.fake.notices) != 1 {
-			t.Errorf("syncs, passes, notices = %d, %d, %q; want 1, 2 and one for the second deferred push", syncs, len(r.fake.spawned), r.fake.notices)
+		if syncs != 2 || len(r.fake.spawned) != 2 || len(r.fake.notices) != 0 {
+			t.Errorf("syncs, passes, notices = %d, %d, %q; want 2, 2 and none", syncs, len(r.fake.spawned), r.fake.notices)
 		}
 		if got := r.stateRecord().Starts["a"]; !got.NextTry.After(r.clock.now()) {
 			t.Errorf("start record = %+v; want a backoff", got)

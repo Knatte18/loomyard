@@ -89,7 +89,7 @@ type WaitingTask struct {
 	StartRefusal string `json:"start_refusal,omitempty"`
 	// Refusal is the text of the last refused start of the entry, if that start was for the entry as it now reads.
 	Refusal string `json:"refusal,omitempty"`
-	// NextTry is when the refused start's backoff runs out; zero once it has.
+	// NextTry is when the backoff of the entry's last start runs out; zero once it has.
 	NextTry time.Time `json:"next_try,omitzero"`
 	// AtMaxRuns reports whether the runs in flight fill beam.max_runs before this task's turn.
 	AtMaxRuns bool `json:"at_max_runs,omitempty"`

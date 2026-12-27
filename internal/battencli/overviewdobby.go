@@ -180,7 +180,11 @@ func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, n
 		reasons = append(reasons, "a start batten refuses: "+firstLine(task.StartRefusal))
 	}
 	if !task.NextTry.IsZero() {
-		reasons = append(reasons, fmt.Sprintf("a refused start (%s), retry in %s", firstLine(task.Refusal), durfmt.FormatMinutes(task.NextTry.Sub(now))))
+		backoff := "a backoff before the next start"
+		if task.Refusal != "" {
+			backoff = fmt.Sprintf("a refused start (%s)", firstLine(task.Refusal))
+		}
+		reasons = append(reasons, fmt.Sprintf("%s, retry in %s", backoff, durfmt.FormatMinutes(task.NextTry.Sub(now))))
 	}
 	if task.AtMaxRuns {
 		reasons = append(reasons, fmt.Sprintf("%s %d", maxRunsName(), maxRuns))

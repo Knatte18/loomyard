@@ -541,7 +541,7 @@ func (b *Board) writePushed(ctx context.Context, message, what string, mutate fu
 	default:
 		return fmt.Errorf("board: the %s write was refused, since the board could not be brought up to date: %s", what, result.SkipDetail)
 	}
-	return pushOwnerCommit(b.boardPath, bolt, opts, rec, time.Sleep, false)
+	return pushOwnerCommit(b.boardPath, bolt, result.Head, opts, rec, time.Sleep, false)
 }
 
 // SetRunStatus sets status on the entry slug under the write lock.

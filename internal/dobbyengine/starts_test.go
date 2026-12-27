@@ -385,12 +385,11 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		}
 	})
 
-	t.Run("a first pass whose board push a held lock deferred syncs the board and starts again unnoticed, and a second such exit in a row is a refused start", func(t *testing.T) {
+	t.Run("a first pass whose board push a held lock deferred syncs the board and starts again unnoticed, and a second such exit in a row backs off unnoticed", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t)
 		h.fake.tasks = []TaskView{readyTask("a")}
-		const text = "batten run: the catch-up failed: board: a held board lock deferred the push of the commit"
-		deferred := PassExit{Code: PassExitBoardPushDeferred, Error: text}
+		deferred := PassExit{Code: PassExitBoardPushDeferred, Error: "a held board lock deferred the push of the commit"}
 		h.fake.exits = []PassExit{deferred, {Code: PassExitCovered}, deferred, deferred}
 		syncs := 0
 		h.d.deps.SyncBoard = func() error { syncs++; return nil }
@@ -409,12 +408,11 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		}
 
 		h.tick(true)
-		want := []string{"a: dobby could not start the task: " + text}
-		if syncs != 2 || len(h.fake.spawned) != 4 || !slices.Equal(h.fake.notices, want) {
-			t.Errorf("syncs, passes, notices after the retry's deferred push = %d, %d, %q; want 2 syncs, 4 passes and %q", syncs, len(h.fake.spawned), h.fake.notices, want)
+		if syncs != 3 || len(h.fake.spawned) != 4 || len(h.fake.notices) != 0 {
+			t.Errorf("syncs, passes, notices after the retry's deferred push = %d, %d, %q; want 3 syncs, 4 passes and no notice", syncs, len(h.fake.spawned), h.fake.notices)
 		}
-		if got := h.stateRecord().Starts["a"]; !got.NextTry.After(h.clock.now()) {
-			t.Errorf("start record = %+v; want a backoff that has not run out", got)
+		if got := h.stateRecord().Starts["a"]; !got.NextTry.After(h.clock.now()) || got.NextTry.After(h.clock.now().Add(idleCeiling)) || got.Refusal != "" {
+			t.Errorf("start record = %+v; want no refusal and a backoff of at most %v that has not run out", got, idleCeiling)
 		}
 	})
 

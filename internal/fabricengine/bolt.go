@@ -172,11 +172,12 @@ func (b *Bolt) Push(opts SyncOptions) ([]ReplayLoss, error) {
 // PushRecorded pushes any unpushed commits in the Bolt's repo rebase-free and records what a replay of them does in rec.
 // The local changes that any replay lost or refused are recorded in rec, whether or not the push fails.
 // The TakeReplayLosses method of rec hands them out.
-// A held board write lock defers the push to the next one and returns nil,
+// A board write lock still held after opts.WriteLockWait defers the push to the next one and returns nil,
 // but a fetch that keeps failing during a replay is a failed push even while that lock is held.
 // A failed push is recorded and returned as a *PushFailedError.
 // A push honoring SkipGit or SkipPush does nothing.
 // It first puts back the commits a dead process's replay left under a tag, and fails naming the tag when it cannot.
+// With such a tag, a board write lock held at that point defers the push at once.
 // Before it pushes, it passes the pause gate opts.Context carries, else the process's.
 // It stays admitted until it returns.
 // The end of the carried gate's context ends a wait there, with nothing pushed.
@@ -193,7 +194,9 @@ func (b *Bolt) PushRecorded(opts SyncOptions, rec *Mutations) error {
 	if deferred, err := b.putBackBeforePush(opts.callContext(), rec); deferred || err != nil {
 		return b.heldBackPush(rec, opts, err)
 	}
-	retry := func(reader *snapshotReader, path string) (bool, error) { return retryBoltPush(rec, reader, path) }
+	retry := func(reader *snapshotReader, path string) (bool, error) {
+		return retryBoltPush(rec, reader, path, opts.WriteLockWait)
+	}
 	return pushClassified(rec, filepath.Dir(b.path), fabriclayout.RepoBolt, b.path, opts, retry)
 }
 
@@ -221,6 +224,64 @@ func (b *Bolt) HasUnpushed() (bool, error) {
 		return err == nil, err
 	}
 	return repo.HasUnpushed()
+}
+
+// OwedCommit returns the commit origin must still take before it holds what commit brought to the Bolt.
+// It returns "" once the upstream, as last fetched or pushed, holds commit, whichever process pushed it.
+// Newer commits origin lacks do not count, unless a replay or a realign wrote commit anew under another name:
+// the Bolt's head then stands for it, since the head holds whatever is left of it.
+// A caller that knows the tip such a replay ended on passes that tip as commit.
+// An empty commit is owed nothing, and a branch with no upstream owes commit itself.
+// The end of ctx ends a wait for the board write lock.
+func (b *Bolt) OwedCommit(ctx context.Context, commit string) (string, error) {
+	if commit == "" {
+		return "", nil
+	}
+	repo := newSnapshotReader("", nil).repo(b.path)
+	owed, onBranch, err := owedOnBranch(repo, commit)
+	if err != nil || onBranch {
+		return owed, err
+	}
+
+	lockPath, err := BoltLockPath(b.path, fabriclayout.BoardWriteLockFile)
+	if err != nil {
+		return "", err
+	}
+	// A replay under way parks the branch on origin's tip, so its head holds the local commits only once the lock is free.
+	l, err := lock.AcquireWriteLockContext(ctx, lockPath)
+	if err != nil {
+		return "", fmt.Errorf("fabricengine: acquire board write lock: %w", err)
+	}
+	defer func() { _ = l.Release() }()
+	head, err := repo.CurrentSHA()
+	if err != nil {
+		return "", fmt.Errorf("fabricengine: read the board's head in %s: %w", b.path, err)
+	}
+	owed, _, err = owedOnBranch(repo, head)
+	return owed, err
+}
+
+// owedOnBranch returns commit when the checked-out branch holds it and its upstream does not, and "" otherwise.
+// onBranch is false when neither the branch nor its upstream holds commit.
+func owedOnBranch(repo *gitrepo.Repo, commit string) (owed string, onBranch bool, err error) {
+	upstream, err := repo.UpstreamSHA()
+	switch {
+	case errors.Is(err, gitrepo.ErrNoUpstream):
+	case err != nil:
+		return "", false, fmt.Errorf("fabricengine: read the board's upstream: %w", err)
+	default:
+		if held, err := repo.IsAncestor(commit, upstream); err != nil || held {
+			return "", held, err
+		}
+	}
+	head, err := repo.CurrentSHA()
+	if err != nil {
+		return "", false, fmt.Errorf("fabricengine: read the board's head: %w", err)
+	}
+	if held, err := repo.IsAncestor(commit, head); err != nil || !held {
+		return "", false, err
+	}
+	return commit, true, nil
 }
 
 // HasUncommitted reports whether the Bolt's worktree holds a file with an uncommitted change, read from local state.
@@ -300,7 +361,15 @@ func (b *Bolt) PullThenCommitWritten(ctx context.Context, writes []BoltWrite, re
 	if skip != "" {
 		return fabriclayout.BoltWriteResult{Skipped: skip, SkipDetail: detail}, nil
 	}
-	return b.commitWrites(reader.repo(b.path), writes, rec)
+	repo := reader.repo(b.path)
+	if res, err = b.commitWrites(repo, writes, rec); err != nil {
+		return res, err
+	}
+	res.Head, err = repo.CurrentSHA()
+	if err != nil && !errors.Is(err, gitrepo.ErrNoCommits) {
+		return res, fmt.Errorf("fabricengine: read the board's head in %s: %w", b.path, err)
+	}
+	return res, nil
 }
 
 // commitWrites runs each write in order and commits its paths in repo as its own commit.

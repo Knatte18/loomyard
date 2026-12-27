@@ -4,6 +4,7 @@ package fabricengine
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -14,9 +15,10 @@ import (
 // It takes the push lock and the board write lock itself, and no board write waits on the fetch or the push.
 // It stays admitted by the pause gate the reader's context carries, else the process's, until both locks are released.
 // The end of that context ends the fetch, the push and the wait for the push lock.
-// A held write lock or an uncommitted change on a replayed path reports a deferral, with nothing changed.
+// A write lock still held after writeLockWait reports a deferral with nothing changed.
+// So does an uncommitted change on a replayed path.
 // A replay that stops returns ErrReplayConflict, and a second rejection returns gitrepo.ErrPushRejected.
-func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string) (deferred bool, err error) {
+func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string, writeLockWait time.Duration) (deferred bool, err error) {
 	writeLockPath, err := BoltLockPath(boardDir, fabriclayout.BoardWriteLockFile)
 	if err != nil {
 		return false, err
@@ -39,11 +41,11 @@ func retryBoltPush(rec *Mutations, reader *snapshotReader, boardDir string) (def
 		return false, fmt.Errorf("fabricengine: acquire push lock: %w", err)
 	}
 	defer func() { _ = pushLock.Release() }()
-	writeLock, held, err := lock.TryAcquireWriteLock(writeLockPath)
+	writeLock, acquired, err := lock.AcquireWriteLockWithin(writeLockPath, writeLockWait)
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: acquire board write lock: %w", err)
 	}
-	if !held {
+	if !acquired {
 		return true, nil
 	}
 	deferred, err = realignOrReplayBoltOntoUpstream(rec, repo, boardDir)

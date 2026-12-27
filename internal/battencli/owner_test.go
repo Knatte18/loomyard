@@ -248,8 +248,8 @@ func TestPassExitCode(t *testing.T) {
 		{"CatchUpOriginUnreachable", func() error {
 			return fmt.Errorf("outer: %w", &catchUpRefusal{text: "origin is unreachable", err: fmt.Errorf("pull: %w", dobbyengine.ErrOriginUnreachable)})
 		}, dobbyengine.PassExitOriginWait},
-		{"CatchUpBoardPushDeferred", func() error {
-			return fmt.Errorf("outer: %w", &catchUpRefusal{text: "the catch-up failed", err: fmt.Errorf("register: %w", boardengine.ErrPushDeferred)})
+		{"PrimeClaimPushDeferred", func() error {
+			return (&battenCLI{slug: slug}).startRefusal(fmt.Errorf("record this machine as the prime owner: %w", boardengine.ErrPushDeferred))
 		}, dobbyengine.PassExitBoardPushDeferred},
 		{"CatchUpFailedOtherwise", func() error {
 			return fmt.Errorf("outer: %w", &catchUpRefusal{text: "the catch-up failed", err: errors.New("push refused")})

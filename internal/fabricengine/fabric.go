@@ -88,6 +88,9 @@ type SyncOptions struct {
 	// SingleAttempt makes a push that cannot reach origin fail after one transport attempt, with no backoff.
 	// A rejection is still retried over the push backoff.
 	SingleAttempt bool
+	// WriteLockWait is how long a rejected board push waits for the board write lock before it is deferred.
+	// Zero tries once.
+	WriteLockWait time.Duration
 	// Context carries the network gate a pull's or push's pause admission goes through, ahead of the installed gate.
 	// The remote calls of a pull and of a push go through it too.
 	// A wait there that the carried gate's context ends fails that call with the context's error.

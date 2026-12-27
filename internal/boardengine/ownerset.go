@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -23,7 +24,7 @@ import (
 const OwnerWritePrime = "prime"
 
 // ownerPushRetryWait is how long a board write waits between pushes while a held lock defers them.
-// Each board sync attempt also waits this long for a lock.
+// Each board sync attempt also waits this long for a lock, and so does a rejected push for the board write lock.
 const ownerPushRetryWait = time.Second
 
 // ownerPushAttempts bounds the pushes of a board write other than a claim while a held lock keeps deferring them.
@@ -40,10 +41,11 @@ var ErrOwnerOriginUnreachable = errors.New("board: origin is unreachable, so the
 var ErrClaimPushRefused = errors.New("board: the claim was committed and its push was refused")
 
 // ErrPushDeferred means a held board lock deferred the push of a board write past every retry.
-// The commit stays local, so a board sync pushes it.
-// A re-run of the write then goes through.
+// The commit stays local, and the board's background pusher is started to carry it.
+// A re-run of a write that waits for its push goes through once origin holds the commit;
+// a machine registration's re-run waits for no push.
 // An owner write other than a claim returns it wrapped, so check it with `errors.Is`.
-var ErrPushDeferred = errors.New("board: a held board lock deferred the push of the commit, and the board is still ahead of origin")
+var ErrPushDeferred = errors.New("board: a held board lock deferred the push of the commit, and origin does not hold it yet")
 
 // PullBolt brings the Bolt at boardDir level with its upstream.
 // It returns nil without pulling when BOARD_SKIP_GIT or BOARD_SKIP_PUSH is set to 1.
@@ -211,7 +213,7 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 		if sleep == nil {
 			sleep = time.Sleep
 		}
-		if err := pushOwnerCommit(boardDir, bolt, opts, rec, sleep, req.Claim != ""); err != nil {
+		if err := pushOwnerCommit(boardDir, bolt, result.Head, opts, rec, sleep, req.Claim != ""); err != nil {
 			return OwnerWrite{}, err
 		}
 	}
@@ -287,45 +289,70 @@ func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 }
 
 // pushOwnerCommit pushes the committed board write of the Bolt at boardDir, an owner, a claim or a status.
+// commit is the board's head once the write ran.
+// The write has landed once origin holds commit, whichever process pushed it and whatever was committed after it.
 // A claim's commit may be left for a later push of the board,
-// and so may one whose context ends during the push.
+// and so may one whose context ends before origin is seen to hold it.
 // Each local change the push loses or refuses is recorded in the hub's event record, whether or not the push fails.
 // A push that leaves the board level with origin removes the board's entry from the hub's push ledger.
 // Check its errors with errors.Is against ErrOwnerOriginUnreachable, and for a claim against ErrClaimPushRefused.
-func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
-	startBoardPusher := func() {
-		if err := SpawnSync(boardDir); err != nil {
-			logger.Warn("boardengine: the board pusher did not start, so the commit stays for the board's next push", "path", boardDir, "error", err)
+func pushOwnerCommit(boardDir string, bolt *fabricengine.Bolt, commit string, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
+	opts.WriteLockWait = ownerPushRetryWait
+	startPusherIfContextEnded := func(err error) {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			logger.Info("boardengine: the context of the write's push ended, so the board pusher is started", "path", boardDir)
+			startBoardPusher(boardDir)
 		}
 	}
 	for attempt := 1; ; attempt++ {
-		if err := pushOwnerAttempt(boardDir, bolt, opts, rec, attempt); err != nil {
+		recorded := rec.Len()
+		err := pushOwnerAttempt(boardDir, bolt, opts, rec, attempt)
+		if err != nil {
 			AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				logger.Info("boardengine: the context of the push ended, so the board pusher is started", "path", boardDir)
-				startBoardPusher()
-			}
+			startPusherIfContextEnded(err)
 			return ownerPushError(err, claim)
 		}
-		ahead, err := bolt.HasUnpushed()
-		// The read must come before the append, since the append's own commit leaves the board ahead.
+		// A replay of this attempt wrote the commit anew, and the tip it ended on holds no later writer's commit.
+		if tip := newestAdvance(rec.Entries()[recorded:]); tip != "" {
+			commit = tip
+		}
+		commit, err = bolt.OwedCommit(networkContext(opts.Context), commit)
+		// The read must come before the append, since the append's own commit would then count as owed.
 		AppendReplayLosses(boardDir, "", rec.TakeReplayLosses())
 		if err != nil {
+			startPusherIfContextEnded(err)
 			return fmt.Errorf("board: read whether the owner commit was pushed: %w", err)
 		}
-		if !ahead {
+		if commit == "" {
 			SettleOwedPush(boardDir)
 		}
-		retry, startPusher, err := afterOwnerPush(attempt, ahead, claim)
+		retry, startPusher, err := afterOwnerPush(attempt, commit != "", claim)
 		if startPusher {
-			logger.Info("boardengine: the claim's push stays deferred after its retry, so the board pusher is started", "path", boardDir)
-			startBoardPusher()
+			logger.Info("boardengine: the write's push stays deferred after its retries, so the board pusher is started", "path", boardDir)
+			startBoardPusher(boardDir)
 		}
 		if !retry {
 			return err
 		}
 		sleep(ownerPushRetryWait)
 	}
+}
+
+// startBoardPusher starts the background pusher of the board at boardDir, and only logs a failure to start it.
+func startBoardPusher(boardDir string) {
+	if err := SpawnSync(boardDir); err != nil {
+		logger.Warn("boardengine: the board pusher did not start, so the commit stays for the board's next push", "path", boardDir, "error", err)
+	}
+}
+
+// newestAdvance returns the tip the newest branch advance among entries moved to, and "" when they hold none.
+func newestAdvance(entries []fabriclayout.Mutation) string {
+	for _, entry := range slices.Backward(entries) {
+		if entry.Kind == fabriclayout.KindRepoAdvanced {
+			return entry.Detail
+		}
+	}
+	return ""
 }
 
 // `pushOwnerAttempt` makes the attempt-th push of a board write's commit.
@@ -335,7 +362,8 @@ func pushOwnerAttempt(boardDir string, bolt *fabricengine.Bolt, opts fabricengin
 	if attempt <= 2 {
 		return bolt.PushRecorded(opts, rec)
 	}
-	err := syncBoard(boardDir, opts.SkipGit, opts.SkipPush, ownerPushRetryWait, fabricengine.SyncOptions{BackoffSleep: opts.BackoffSleep, Context: opts.Context})
+	push := fabricengine.SyncOptions{BackoffSleep: opts.BackoffSleep, WriteLockWait: opts.WriteLockWait, Context: opts.Context}
+	err := syncBoard(boardDir, opts.SkipGit, opts.SkipPush, ownerPushRetryWait, push)
 	if errors.Is(err, fabricengine.ErrPushLockBusy) {
 		return nil
 	}
