@@ -115,6 +115,7 @@
 // A tier run that is barred from the farm, such as one whose dependencies cannot be sent,
 // runs on this machine's slots;
 // it prints why only when the call asks for the farm or the worktree resolves no toolchain of the tier's farm language.
+// A call whose host is `farm` also names each run this machine ran, and why, in a closing line.
 // A granted run that cannot be sent to any farm, such as one whose request is over the frame cap,
 // runs here and prints the cause.
 // A .NET run names the packages of the projects its commands reach through the solution and project files they name.

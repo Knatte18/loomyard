@@ -69,8 +69,9 @@ type hubDependencies interface {
 	// Nil commands stand for any run, and a kind whose files name one set for the whole worktree does not read them.
 	// toolchain returns the worktree's toolchain, which a kind that reads it calls.
 	worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error)
-	// localCause returns why the worktree at root names dependencies no farm run can be sent, or "" when none.
-	localCause(root string, toolchain ToolchainReader) string
+	// localCause returns why no farm run can be sent the dependencies the worktree at root names for commands.
+	// It returns "" when there is no cause.
+	localCause(root string, commands []RunCommand, toolchain ToolchainReader) string
 	// archive returns the stream of the dependency files of missing that source's machine holds or can fetch.
 	archive(ctx context.Context, source DependencySource, missing []farmwire.Dependency) (*DependencyArchive, error)
 }
@@ -390,7 +391,7 @@ func (noDependencies) worktreeDependencies(string, []RunCommand, ToolchainReader
 }
 
 // localCause implements hubDependencies: none.
-func (noDependencies) localCause(string, ToolchainReader) string {
+func (noDependencies) localCause(string, []RunCommand, ToolchainReader) string {
 	return ""
 }
 
@@ -408,7 +409,7 @@ func (goSumDependencies) worktreeDependencies(root string, _ []RunCommand, _ Too
 }
 
 // localCause implements hubDependencies: `go mod download` fetches any module, so none keeps a run here.
-func (goSumDependencies) localCause(string, ToolchainReader) string {
+func (goSumDependencies) localCause(string, []RunCommand, ToolchainReader) string {
 	return ""
 }
 
@@ -426,7 +427,7 @@ func (nugetLockDependencies) worktreeDependencies(root string, commands []RunCom
 }
 
 // localCause implements hubDependencies: a package this machine lacks refuses the run once the farm asks for it.
-func (nugetLockDependencies) localCause(string, ToolchainReader) string {
+func (nugetLockDependencies) localCause(string, []RunCommand, ToolchainReader) string {
 	return ""
 }
 

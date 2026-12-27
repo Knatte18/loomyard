@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -33,9 +34,10 @@ type languageReads struct {
 	toolchainOnce sync.Once
 	toolchain     farmwire.Toolchain
 	toolchainErr  error
-	// dependencyOnce guards the one read of why the worktree's dependencies cannot be sent, which dependencyBar keeps.
-	dependencyOnce sync.Once
-	dependencyBar  string
+	// dependencyMu guards dependencyBars, which holds why the worktree's dependencies cannot be sent, "" when they can.
+	// Its key is the directories of the commands the dependencies are for.
+	dependencyMu   sync.Mutex
+	dependencyBars map[string]string
 	// restoreErr is why a restore of the call's projects failed, nil while none has.
 	restoreErr error
 }
@@ -112,6 +114,54 @@ func (e *execution) farmCommands(run tierRun) []farmcaller.RunCommand {
 	return commands
 }
 
+// dependencyCommands returns the commands that tell which dependencies of the farm language language run needs.
+// For the language of run's own tier they are the commands a farm run of run starts.
+// For another they name the directories the hub's tiers of that language and their builds run in, and no words.
+// Run's own commands do not tell what its tests need of another language.
+// A tier of another language whose dependencies cannot be sent is left out with a warning,
+// so it takes none from the other tiers;
+// when that holds for every tier of the language, all of them are named.
+// It returns none for a language no tier is of.
+func (e *execution) dependencyCommands(run tierRun, language farmwire.Language) []farmcaller.RunCommand {
+	own := farmLanguage(e.cfg, run.tier)
+	if language == own {
+		return e.farmCommands(run)
+	}
+	keys := slices.DeleteFunc(slices.Sorted(maps.Keys(e.cfg.Tiers)), func(key string) bool {
+		return farmLanguage(e.cfg, e.cfg.Tiers[key]) != language
+	})
+	var all []farmcaller.RunCommand
+	byTier := make([][]farmcaller.RunCommand, len(keys))
+	for i, key := range keys {
+		tier := e.cfg.Tiers[key]
+		byTier[i] = []farmcaller.RunCommand{{Dir: resolveRunDir(e.request.root, tier.Dir)}}
+		if build := e.cfg.BuildOf(tier); build.Command != "" {
+			byTier[i] = append(byTier[i], farmcaller.RunCommand{Dir: resolveRunDir(e.request.root, build.Dir)})
+		}
+		all = append(all, byTier[i]...)
+	}
+	cause := func(commands []farmcaller.RunCommand) string {
+		return farmcaller.LocalCause(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, commands, e.dependencyToolchain(own, language))
+	}
+	// A tier with no lock file has a cause on its own and none beside a tier that has one, so ask for all first.
+	if cause(all) == "" {
+		return all
+	}
+	var sendable []farmcaller.RunCommand
+	for i, key := range keys {
+		if why := cause(byTier[i]); why != "" {
+			logger.Warn("gate test: the farm run gets no dependency of a tier of a language besides its own", "tier", key, "language", language, "cause", why)
+			continue
+		}
+		sendable = append(sendable, byTier[i]...)
+	}
+	// No commands would stand for the lock at the worktree root.
+	if len(sendable) == 0 {
+		return all
+	}
+	return sendable
+}
+
 // commandWords returns the words of command, split at spaces, without its placeholders.
 func commandWords(command string) []string {
 	return slices.DeleteFunc(strings.Fields(command), func(word string) bool {
@@ -133,7 +183,7 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 	own := farmLanguage(e.cfg, run.tier)
 	facts := gateslot.FarmFacts(e.cfg.Languages)
 	ownToolchain := e.dependencyToolchain(own, own)
-	commands := e.farmCommands(run)
+	commands := e.dependencyCommands(run, own)
 	dependencies, err := farmcaller.WorktreeDependencies(facts, own, e.request.root, commands, ownToolchain)
 	var unrestored *farmcaller.UnrestoredError
 	if errors.As(err, &unrestored) {
@@ -161,8 +211,7 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 		}
 	}
 	for _, extra := range slices.Concat(listed, unlisted) {
-		// The run's commands are of its own language, so they do not tell what its tests need of another.
-		found, err := farmcaller.WorktreeDependencies(facts, extra, e.request.root, nil, e.dependencyToolchain(own, extra))
+		found, err := farmcaller.WorktreeDependencies(facts, extra, e.request.root, e.dependencyCommands(run, extra), e.dependencyToolchain(own, extra))
 		if err != nil {
 			logger.Warn("gate test: the farm run gets no dependency of a language besides its tier's", "tier", runLabel(run), "language", extra, "cause", err)
 			continue
@@ -242,12 +291,26 @@ func unversionedToolchain(language farmwire.Language) farmcaller.ToolchainReader
 	return func() (farmwire.Toolchain, error) { return farmwire.Toolchain{Language: language}, nil }
 }
 
-// dependencyCause returns why the worktree's dependencies of the farm language language cannot be sent to a farm.
-// It returns "" when they can, and the call reads it once.
-func (e *execution) dependencyCause(language farmwire.Language) string {
+// dependencyCause returns why the dependencies run needs of its tier's farm language cannot be sent to a farm.
+// It returns "" when they can, and the call reads it once for the runs whose commands run in the same directories.
+func (e *execution) dependencyCause(run tierRun) string {
+	language := farmLanguage(e.cfg, run.tier)
+	commands := e.dependencyCommands(run, language)
+	dirs := make([]string, len(commands))
+	for i, command := range commands {
+		dirs[i] = command.Dir
+	}
+	key := strings.Join(dirs, "\n")
 	reads := e.farmReads.of(language)
-	reads.dependencyOnce.Do(func() {
-		reads.dependencyBar = farmcaller.LocalCause(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, e.dependencyToolchain(language, language))
-	})
-	return reads.dependencyBar
+	reads.dependencyMu.Lock()
+	defer reads.dependencyMu.Unlock()
+	cause, read := reads.dependencyBars[key]
+	if !read {
+		cause = farmcaller.LocalCause(gateslot.FarmFacts(e.cfg.Languages), language, e.request.root, commands, e.dependencyToolchain(language, language))
+		if reads.dependencyBars == nil {
+			reads.dependencyBars = map[string]string{}
+		}
+		reads.dependencyBars[key] = cause
+	}
+	return cause
 }

@@ -102,7 +102,7 @@ For a machine that runs tier runs the script registers no task, and:
   in a distribution that has not joined it refuses, and `lym peer join` there does the step.
 
 Before that last step it prints `Ready` when every step succeeded,
-and otherwise `Setup failed`, below the messages of the failed step.
+and otherwise `Setup failed at` with the name of each step that failed, below the messages of those steps.
 It writes no SSH key, no sshd setting and no package:
 the peer setup script, run inside the distribution, installs the packages and opens the login.
 
@@ -984,18 +984,21 @@ The packages of a project's `DotNetCliToolReference` items are sent too,
 with those the tool's own restore resolved on the hub's machine, for a reference that writes out its version.
 A tool whose package the hub's folder lacks after a restore newer than the file naming it is left out.
 
-A Python run sends the wheels of the registry packages an install from the worktree's `uv.lock` reaches on the farm.
+A run's `uv.lock`, `package-lock.json` or `Cargo.lock` is the one of the folder its tier or build runs in,
+or else the nearest above that folder in the worktree.
+
+A Python run sends the wheels of the registry packages an install from its `uv.lock` reaches on the farm.
 This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-256.
 It keeps them in `.lym/farm/fetched/uv-lock`, the `uv-lock` dependency kind's directory of the hub's fetch root.
 The farm keeps them in `deps/uv-lock` among the peer's caches, the kind's directory of its dependency root.
 The farm holds a package's wheels per CPython, so a farm whose CPython changes is sent them again.
-A Python tier stays on the hub's machine, naming why, for a worktree with no readable `uv.lock`.
+A Python tier with no readable `uv.lock` stays on the hub's machine, naming why.
 So does one whose `uv.lock` is of another version than 1.
 So does a worktree whose install reaches a package from git or a URL.
 So does one whose install reaches a package with no wheel for the farm's CPython and architecture.
 The farm machine's glibc must be at least as new as the `manylinux` level of every wheel a run installs.
 
-A TypeScript run sends the registry tarballs of the worktree's `package-lock.json`, of `lockfileVersion` 2 or 3,
+A TypeScript run sends the registry tarballs of its `package-lock.json`, of `lockfileVersion` 2 or 3,
 that an install on the farm takes.
 Those are the entries installed below a `node_modules` directory at any depth, bar links, bundled packages,
 and packages whose `os`, `cpu` or `libc` excludes Linux with glibc on the hub's architecture.
@@ -1007,8 +1010,8 @@ Each run gets its own npm cache in its temp directory, named by `npm_config_cach
 whose content directory links to the farm's.
 An offline `npm ci` there reads the tarballs by the integrity the lock names
 and writes nothing into the shared directory.
-A TypeScript tier stays on the hub's machine, naming why,
-for a worktree with no readable `package-lock.json` or one of version 1.
+A TypeScript tier with no readable `package-lock.json`, or one of version 1,
+stays on the hub's machine, naming why.
 So does a lock entry from git, a file or any other source than an `https` registry URL,
 and one with no SHA-512 integrity.
 So does a registry that refuses a tarball's fetch as unauthorized or forbidden,
@@ -1016,13 +1019,13 @@ since the gate call fetches with no credentials;
 the line names the lock entry and the registry's host.
 The farm's `npm ci` reads no registry, since the run's npm cache holds the tarballs and `npm_config_offline` is true.
 
-A Rust run sends the crates.io crates of the worktree's `Cargo.lock`, from its git or sparse index alike.
+A Rust run sends the crates.io crates of its `Cargo.lock`, from crates.io's git or sparse index alike.
 This machine's gate call fetches each from crates.io's download URL, checks it against the lock's SHA-256 checksum,
 and unpacks it in `.lym/farm/fetched/cargo-lock`,
 the `cargo-lock` dependency kind's directory of the hub's fetch root.
 The farm keeps the unpacked crates in `deps/cargo-lock`,
 each with a `.cargo-checksum.json` that names the lock's checksum.
-A Rust tier stays on the hub's machine, naming why, for a worktree with no readable `Cargo.lock`.
+A Rust tier with no readable `Cargo.lock` stays on the hub's machine, naming why.
 So does a lock package from git or any registry other than crates.io, and a crates.io package with no checksum.
 A workspace member or path dependency travels with the tree.
 
@@ -1085,8 +1088,9 @@ The peer setup script installs them once the hub is accepted.
 
 A run's PATH holds its tier's toolchain first and then those of the hub's other languages,
 with those languages' settings and libraries.
-A run also sends the farm the dependencies of those languages which the worktree's lock files name,
-from this machine's cache.
+A run also sends the farm the dependencies of those languages from this machine's cache,
+those the lock files of each tier of such a language name.
+A tier whose dependencies cannot be sent is left out with a warning, so the other tiers' still go.
 When they would take the run's lease request over the farm's cap,
 those of a language that only another tier names are left out.
 
@@ -1133,7 +1137,9 @@ A call placed by `--host farm` or `beam.gate_host: farm` waits on peers alone an
 A run a bar keeps on the hub's machine still runs there, on a hub with the farm off or no peer too.
 So does a run that cannot be sent to any farm,
 except a .NET run whose restore failed, and a run that meets an unreadable .NET lock or assets file or Go `go.sum`.
-So do the skipped tests of a passing farm run and the tests the farm is expected to skip.
+For a run the hub's machine takes for either reason, the exit code is that of the run there,
+and a closing line that opens with `gate test: not on the farm:` names each tier run there and why.
+The skipped tests of a passing farm run and the tests the farm is expected to skip run on the hub's machine too.
 The rerun of a failed farm attempt of a call placed by `--host farm` or `beam.gate_host: farm`,
 or of a finalize call that prefers the farm, goes to another peer than the one that failed it while one is up.
 A run whose lease a draining listener withdrew waits for the new listener, or goes to another peer.

@@ -165,6 +165,44 @@ func checkHostStartsNoWSLUnasked(t *testing.T, windows, script, install, distro,
 	}
 }
 
+// checkOnlyRealFailuresFailTheSetup fails the test when a step of the Windows script can fail over an error it hides.
+// It also fails when a step that fails goes unnamed at the script's end.
+// powershell -Command exits 1 over a hidden error of its last command, such as a lookup that found nothing.
+func checkOnlyRealFailuresFailTheSetup(t *testing.T, windows string) {
+	t.Helper()
+	hiding := 0
+	lines := strings.Split(windows, "\r\n")
+	for i, line := range lines {
+		// A line that goes on with " && (" runs only on a condition, so it names its failure itself.
+		step := strings.HasPrefix(line, "powershell ") || strings.HasPrefix(line, "powercfg ") || strings.HasPrefix(line, "wsl -d ")
+		if step && strings.Contains(line, " && (") {
+			if !strings.Contains(line, ` || set "failed=%failed% [`) {
+				t.Errorf("the conditional step %q names no failure of its own; want it named", line)
+			}
+		} else if step && !strings.HasPrefix(lines[i+1], "if %errorlevel% neq 0 ") {
+			t.Errorf("the step %q is followed by no errorlevel line; want its failure named", line)
+		}
+		if strings.HasPrefix(line, "powershell ") && strings.Contains(line, "-ErrorAction SilentlyContinue") {
+			hiding++
+			if !strings.Contains(line, `-Command "$ErrorActionPreference='Stop'; `) || !strings.HasSuffix(line, `; exit 0"`) {
+				t.Errorf("the step %q hides errors; want it to stop at any other error and end on exit 0", line)
+			}
+		}
+		if strings.HasPrefix(line, "if %errorlevel% neq 0 ") && !regexp.MustCompile(`set "failed=%failed% \[[^\]()"]+\]"$`).MatchString(line) {
+			t.Errorf("the line %q does not add the step's name to those that failed", line)
+		}
+		if strings.Contains(line, "windows-setup.json") && !strings.HasSuffix(line, `" || set "failed= [record this run]"`) {
+			t.Errorf("the line that writes the setup record is %q; want its failure named", line)
+		}
+	}
+	if hiding == 0 {
+		t.Error("no step of the Windows script hides errors, so the check of those steps proves nothing")
+	}
+	if want := "if defined failed (echo Setup failed at%failed%;"; !strings.Contains(windows, want) {
+		t.Errorf("the Windows script lacks %q, which names the steps that failed", want)
+	}
+}
+
 func TestSeveralSendersShareTheMachinesOnePool(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
@@ -341,6 +379,7 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		}
 		script, install := decodeHostScript(t, windows)
 		checkHostStartsNoWSLUnasked(t, windows, script, install, distro, operator)
+		checkOnlyRealFailuresFailTheSetup(t, windows)
 		if strings.Contains(windows+script+install, "Register-ScheduledTask ") {
 			t.Error("the script of a farm registers a scheduled task; want none")
 		}
@@ -447,6 +486,7 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 
 		script, install := decodeHostScript(t, windows)
 		checkHostStartsNoWSLUnasked(t, windows, script, install, distro, operator)
+		checkOnlyRealFailuresFailTheSetup(t, windows)
 		if want := "Register-ScheduledTask -TaskName 'lym tailnet feed' -Action $action -Trigger $minutely "; !strings.Contains(install, want) ||
 			!strings.Contains(install, "-LogonType Interactive -RunLevel Highest") {
 			t.Errorf("the command that puts the feed's script in place = %q; want the elevated task by %q", install, want)

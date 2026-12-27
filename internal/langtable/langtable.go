@@ -139,13 +139,13 @@ const (
 	// and those of their command-line tool references.
 	// A farm keeps them in a global packages folder.
 	DependenciesNuGetLock
-	// DependenciesUVLock names the registry packages of the worktree's uv.lock that an install on a farm reaches.
+	// DependenciesUVLock names the registry packages of the uv.lock of a run's folder that an install on a farm reaches.
 	// A farm keeps their wheels in a flat wheel directory.
 	DependenciesUVLock
-	// DependenciesNPMLock names the registry tarballs of the worktree's package-lock.json that an install on a farm takes.
+	// DependenciesNPMLock names the tarballs of the package-lock.json of a run's folder that an install on a farm takes.
 	// A farm keeps them by digest in an npm cache's content directory, which each run's own npm cache links to.
 	DependenciesNPMLock
-	// DependenciesCargoLock names the crates.io crates of the worktree's Cargo.lock.
+	// DependenciesCargoLock names the crates.io crates of the Cargo.lock of a run's folder.
 	// A farm keeps them unpacked as a cargo directory source, which each run's cargo reads in place of crates.io.
 	DependenciesCargoLock
 )

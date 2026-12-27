@@ -63,11 +63,12 @@ var projectFileSuffixes = []string{".csproj", ".fsproj", ".vbproj"}
 // globalPackagesPrefix opens the line `dotnet nuget locals global-packages --list` prints.
 const globalPackagesPrefix = "global-packages:"
 
-// RunCommand is one shell command of a run, as far as it tells which projects the run builds.
+// RunCommand is one shell command of a run, as far as it tells which projects the run builds and which lock files hold.
 type RunCommand struct {
 	// Dir is the absolute directory the command runs in.
 	Dir string
 	// Words are the command's words, split at spaces, with no placeholder among them.
+	// Nil stands for any command run in Dir.
 	Words []string
 }
 
@@ -91,11 +92,14 @@ type RunCommand struct {
 // One whose package this machine's global packages folder lacks after a restore newer than the reference does not.
 // It names each package once, ordered by id and version.
 // Projects with neither a lock file nor a current restore result give an *UnrestoredError.
-// A Python worktree names the registry packages of its uv.lock that an install on the farm reaches.
+// A Python worktree names the registry packages of the uv.lock files of commands that an install on the farm reaches.
 // That install runs on Linux, on this machine's architecture, with the CPython of the worktree's toolchain.
 // toolchain returns that toolchain, and one with no version names no package.
-// A TypeScript worktree names the registry tarballs of its package-lock.json that an install on the farm takes.
+// A TypeScript worktree names the tarballs of the package-lock.json files of commands that an install on the farm takes.
 // That install runs on Linux with glibc, on this machine's architecture.
+// A Rust worktree names the crates.io crates of the Cargo.lock files of commands.
+// The uv.lock, package-lock.json or Cargo.lock of a command is the nearest in its directory or one above it, up to root.
+// A command with none adds nothing while another has one, and nil commands take the one at root.
 func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
@@ -107,16 +111,17 @@ func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, 
 // LocalCause returns why the dependencies of language that the worktree at root names cannot be sent to a farm.
 // It returns "" when they can, and when a failed read of them shows only once the farm asks for them.
 // language is a farm language of languages, and toolchain returns the worktree's toolchain.
-// A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
+// commands are those of the run that needs the dependencies, whose directories name the lock files that hold for it.
+// A Python run's cannot be sent when a uv.lock of it cannot be read or is of another version than 1.
 // Nor can they when an install on the farm reaches a package from git or a URL, or one with no wheel that fits the farm.
-// A TypeScript worktree's cannot be sent when its package-lock.json cannot be read or is of another version than 2 or 3.
+// A TypeScript run's cannot be sent when a package-lock.json of it cannot be read or is of another version than 2 or 3.
 // Nor can they when an install on the farm takes an entry with no https source or no SHA-512 integrity.
-func LocalCause(languages farmlang.Table, language farmwire.Language, root string, toolchain ToolchainReader) string {
+func LocalCause(languages farmlang.Table, language farmwire.Language, root string, commands []RunCommand, toolchain ToolchainReader) string {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
 		return ""
 	}
-	return row.dependencies.localCause(root, toolchain)
+	return row.dependencies.localCause(root, commands, toolchain)
 }
 
 // worktreeModules returns the module versions that the go.sum of each module of the worktree at root names.
@@ -436,6 +441,9 @@ type DependencySource struct {
 	Program string
 	// Dir is the worktree the program runs in.
 	Dir string
+	// Commands are those of the run the dependencies are for, whose directories name the lock files that hold for it;
+	// nil means the lock file at Dir.
+	Commands []RunCommand
 	// Env is the program's environment;
 	// nil means this process's.
 	Env []string

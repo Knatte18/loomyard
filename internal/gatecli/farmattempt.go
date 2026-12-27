@@ -97,6 +97,9 @@ type worktreeTree struct {
 	// toolchains returns the reader of the worktree's toolchain of the language given.
 	// Nil reads that of the run's own language at each call and gives any other no version.
 	toolchains func(language farmwire.Language) farmcaller.ToolchainReader
+	// commands returns the commands whose directories name the lock files of the language given that hold for the run.
+	// Nil takes those at root.
+	commands func(language farmwire.Language) []farmcaller.RunCommand
 	// listener names the farm listener's state record, whose toolchains decide whether the worktree's may go to the farm.
 	listener farmlisten.Paths
 	// fetchRoot is this machine's fetch root, which keeps the dependencies fetched for the farm.
@@ -204,6 +207,9 @@ func (t worktreeTree) Dependencies(ctx context.Context, language farmwire.Langua
 	source := farmcaller.DependencySource{
 		Language: language, Languages: facts, Program: program, Dir: t.root, Env: t.env, Toolchain: toolchain, FetchRoot: t.fetchRoot,
 		Client: dependencyFetchClient,
+	}
+	if t.commands != nil {
+		source.Commands = t.commands(language)
 	}
 	return source.Archive(ctx, missing)
 }

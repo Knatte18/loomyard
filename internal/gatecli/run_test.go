@@ -72,8 +72,18 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 		wantCode    int
 		wantFirst   string
 		wantClosing string
+		// wantStayed is the closing line naming the runs that stayed off a farm the call asked for.
+		wantStayed string
 	}{
 		{name: "PassingRunsNameNothing", steps: []step{{tierRun{number: 0}, runEnd{ran: true}}}},
+		{
+			name: "APassingRunThatStayedOffTheFarmIsNamedWithItsCause",
+			steps: []step{
+				{tierRun{number: 0}, runEnd{ran: true}},
+				{tierRun{number: 1}, runEnd{ran: true, stayedHere: "gate.farm.enabled is false"}},
+			},
+			wantStayed: "gate test: not on the farm: the call asked for the farm, and this machine ran tier1 (gate.farm.enabled is false)",
+		},
 		{
 			name:       "TwoFailingTiersExitWithTheFirstOnesCode",
 			steps:      []step{{tierRun{number: 0}, runEnd{code: 7, ran: true}}, {tierRun{number: 6}, runEnd{code: 9, ran: true}}},
@@ -170,6 +180,9 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 			}
 			if got := failed.unjudged.closingLine(); got != tt.wantClosing {
 				t.Errorf("closingLine() = %q; want %q", got, tt.wantClosing)
+			}
+			if got := failed.stayedHereLine(); got != tt.wantStayed {
+				t.Errorf("stayedHereLine() = %q; want %q", got, tt.wantStayed)
 			}
 		})
 	}

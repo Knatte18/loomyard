@@ -35,8 +35,8 @@ const hostFlag = "host"
 // A run the farm's placement rules allow still stays when the worktree resolves no toolchain of that farm language.
 // That cause names the way forward, such as the language's build step that makes a .venv.
 // That cause is printed on a call whose host is auto or farm, which printed reports.
-// A run stays too when no farm run can be sent the dependencies its worktree names.
-// A Python worktree's cannot be sent when its uv.lock cannot be read or is of another version than 1.
+// A run stays too when no farm run can be sent the dependencies its worktree names for it.
+// A Python run's cannot be sent when the uv.lock of its folder cannot be read or is of another version than 1.
 // Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
 // A hub whose call chose no peer stays here naming the peer's cause.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, printed bool) {
@@ -78,7 +78,7 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 			build := languageBuildLine(cfg, row, e.location.AnchorRel, ".")
 			return farmcaller.UnreadToolchainCause(gateslot.FarmFacts(cfg.Languages), language, "the worktree "+e.request.root, build, err), true
 		}
-		return e.dependencyCause(language), false
+		return e.dependencyCause(run), false
 	case farmcore.BarFarmOff:
 		return keyName(gateslot.FarmEnabledKey) + " is false", false
 	case farmcore.BarNoPeer:
@@ -364,6 +364,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	tree := worktreeTree{
 		root: e.request.root, language: language, languages: e.cfg.Languages, goBinary: e.request.goBinary, env: e.env,
 		toolchains: func(read farmwire.Language) farmcaller.ToolchainReader { return e.dependencyToolchain(language, read) },
+		commands:   func(read farmwire.Language) []farmcaller.RunCommand { return e.dependencyCommands(run, read) },
 		listener:   farmPaths(e.location), fetchRoot: farmFetchRoot(e.location),
 		build: languageBuildLine(e.cfg, e.cfg.LanguageOf(run.tier).Name, e.location.AnchorRel, "."),
 	}

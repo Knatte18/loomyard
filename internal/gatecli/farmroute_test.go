@@ -178,14 +178,17 @@ func checkFarmRunsBeside(t *testing.T, hub string) {
 	toolchainOf := func(language farmwire.Language) farmwire.Toolchain {
 		return farmwire.Toolchain{Language: language, Version: "1.2.3"}
 	}
+	root := t.TempDir()
+	writeFixtureFile(t, root, "uv.lock", "version = 1\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\nsource = { virtual = \".\" }\n")
+	writeFixtureFile(t, root, "package-lock.json", `{"lockfileVersion":3}`)
+	writeFixtureFile(t, root, "Cargo.lock", "version = 4\n")
 	for _, broken := range cfg.Languages.Names() {
 		exe := &execution{cfg: cfg, pool: &gateslot.Pool{}, ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."}, paired: true,
-			keptOff: []string{broken}, request: testRequest{root: t.TempDir()}}
-		// Each language's reads are settled here, so no check starts a toolchain program or needs a lock file.
+			keptOff: []string{broken}, request: testRequest{root: root}}
+		// Each language's toolchain read is settled here, so no check starts a toolchain program.
 		for _, name := range cfg.Languages.Names() {
 			language := languageOf(name)
 			reads := exe.farmReads.of(language)
-			reads.dependencyOnce.Do(func() {})
 			reads.toolchainOnce.Do(func() {
 				if language == languageOf(broken) {
 					reads.toolchainErr = errors.New("no program on PATH")

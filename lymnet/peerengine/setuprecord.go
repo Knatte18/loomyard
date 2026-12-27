@@ -18,7 +18,8 @@ const (
 	// It rises only when the script itself changes, never for a link, a block, a keep-off or a role.
 	PeerSetupRevision = 5
 	// WindowsSetupRevision is the revision the Windows script carries.
-	// It rises only when the script itself changes, never for a link, a block, a keep-off or a role.
+	// It rises only when the script changes so that a machine it has set up must run it again.
+	// It never rises for a link, a block, a keep-off or a role.
 	WindowsSetupRevision = 12
 	// statusFeedRevision is the Windows script revision at which the script first sets up the status feed.
 	statusFeedRevision = 4

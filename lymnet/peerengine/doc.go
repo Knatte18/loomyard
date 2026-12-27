@@ -168,7 +168,9 @@
 // The Windows script's record holds its revision and the SSH port it set.
 // For a farm it also holds that the script set one up, and the size of the RAM root it mounted.
 // FeedsStatus reports whether that record is of a script that sets up the status feed.
+// The Windows script writes its record only when no step failed, and otherwise names the steps that did.
 // PeerSetupRevision and WindowsSetupRevision name the revisions, which rise only when a script itself changes.
+// The Windows script's stays when a machine the script has set up need not run it again.
 //
 // Start is a machine's start step.
 // On a first run, one whose record holds no mode, it records the serving mode.
