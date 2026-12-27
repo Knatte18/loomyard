@@ -688,7 +688,7 @@ func editHubWide(dirs configDirs, out io.Writer, module configreg.Module, edit c
 // copyStagedToHub writes the staged bytes to the hub file when it still holds the bytes the staging copy came from.
 // It validates the written file strictly and restores the previous file on failure.
 // It then loads the board file alone through the module's own loader and checks its command dirs against the prime.
-// When that check fails with an error other than the one the file already had, it restores the previous file.
+// When that check names a fault the file did not already have, it restores the previous file.
 // The returned error wraps errHubFileLoad and the check's error.
 func copyStagedToHub(path, staging string, base []byte, template string, dirs configDirs, module configreg.Module) error {
 	snap, err := snapshotFile(path)
@@ -719,7 +719,7 @@ func copyStagedToHub(path, staging string, base []byte, template string, dirs co
 	if err := validateHubFile(dirs.board, module); err != nil {
 		return rollBack(path, snap, err)
 	}
-	if after := checkHubModule(dirs, module); after != nil && (before == nil || before.Error() != after.Error()) {
+	if after := checkHubModule(dirs, module); configengine.AddsFault(before, after) {
 		return rollBack(path, snap, fmt.Errorf("%w: %w", errHubFileLoad, after))
 	}
 	return nil

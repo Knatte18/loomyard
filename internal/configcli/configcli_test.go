@@ -876,6 +876,10 @@ func TestDispatchHubWideBoard(t *testing.T) {
 	loomRival := configengine.SparseBaseHeader + "review:\n  max_bounces: 3\n"
 
 	darnSeeded := darnWithTreeScope("\n  tools: ./tools/...")
+	darnOneWrongType := strings.Replace(darnengine.ConfigTemplate(), "writer_timeout_min: 180", "writer_timeout_min: soon", 1)
+	darnTwoWrongTypes := strings.Replace(darnOneWrongType, "verify_attempts: 3", "verify_attempts: few", 1)
+	gateOneWrongType := strings.Replace(gateslot.ConfigTemplate(), "slots: 2", "slots: few", 1)
+	gateTwoWrongTypes := strings.Replace(gateOneWrongType, "fixer_timeout_min: 30", "fixer_timeout_min: soon", 1)
 
 	rows := []struct {
 		name string
@@ -1378,6 +1382,33 @@ func TestDispatchHubWideBoard(t *testing.T) {
 			wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
 				assertDarnSaveWritten(t, fx, hubFile, strings.Replace(darnWithTreeScope("\n  ./tools: x"), "writer: opus[medium]", "writer: sonnet[high]", 1))
+			},
+		},
+		{
+			name:   "darn editor save fixing one of two wrong types is written",
+			module: "darn",
+			seed:   darnTwoWrongTypes,
+			editor: func(fx hubFixture) configengine.EditorFunc {
+				return fakeEditor(darnOneWrongType, nil)
+			},
+			wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
+				assertDarnSaveWritten(t, fx, hubFile, darnOneWrongType)
+			},
+		},
+		{
+			// The gate loader writes its way forward after the decode error's last entry.
+			name:   "gate editor save fixing the last-listed of two wrong types is written",
+			module: "gate",
+			seed:   gateTwoWrongTypes,
+			editor: func(fx hubFixture) configengine.EditorFunc {
+				return fakeEditor(gateOneWrongType, nil)
+			},
+			wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
+				if hubFile != gateOneWrongType {
+					t.Errorf("hub file = %q; want the saved bytes %q", hubFile, gateOneWrongType)
+				}
 			},
 		},
 	}

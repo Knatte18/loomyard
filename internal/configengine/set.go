@@ -4,11 +4,14 @@
 package configengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -201,6 +204,7 @@ func mergeTypedEntries(dirs Dirs, spec Spec, layer Layer, path string, existing 
 // AddsFault reports whether after names a fault that before does not.
 // Both are one check's error, before from ahead of a write and after from behind it.
 // Each line of an error's text is one fault, and a nil error names none.
+// When both errors hold a YAML decode error inside the same surrounding text, the faults are that error's entries.
 func AddsFault(before, after error) bool {
 	if after == nil {
 		return false
@@ -208,9 +212,23 @@ func AddsFault(before, after error) bool {
 	if before == nil {
 		return true
 	}
-	held := strings.Split(before.Error(), "\n")
-	return slices.ContainsFunc(strings.Split(after.Error(), "\n"), func(fault string) bool {
-		return !slices.Contains(held, fault)
+	var decodeBefore, decodeAfter *yaml.TypeError
+	if errors.As(before, &decodeBefore) && errors.As(after, &decodeAfter) &&
+		textAround(before, decodeBefore) == textAround(after, decodeAfter) {
+		return holdsNew(decodeBefore.Errors, decodeAfter.Errors)
+	}
+	return holdsNew(strings.Split(before.Error(), "\n"), strings.Split(after.Error(), "\n"))
+}
+
+// textAround returns the text of err with the text of the decode error it holds removed.
+func textAround(err error, decode *yaml.TypeError) string {
+	return strings.Replace(err.Error(), decode.Error(), "", 1)
+}
+
+// holdsNew reports whether after has a fault that before lacks.
+func holdsNew(before, after []string) bool {
+	return slices.ContainsFunc(after, func(fault string) bool {
+		return !slices.Contains(before, fault)
 	})
 }
 
