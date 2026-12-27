@@ -27,8 +27,9 @@
 // They show its row strip, its rows on a time axis with its actions, its halts and its tracked records.
 // A written record opens as a page of its own, rendered from its markdown with no raw HTML let through.
 //
-// The Board layout's board panel shows the page hub's open projects and their entries, one table per occupied section.
-// Which projects are folded and which entries are expanded is part of the page's query, so a refresh keeps them.
+// The Board layout's board panel is one table of the page hub's open projects and their entries.
+// Every entry is one line with the same columns, filtered by state and type, and done entries show only when asked for.
+// The filters, the folded projects and the expanded entries are part of the page's query, so a refresh keeps them.
 // A design file or decision record the board's view lists opens as a page of its own, rendered from its markdown.
 //
 // The board panel also writes the board, in the server's own process beside the action table.

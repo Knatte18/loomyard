@@ -202,7 +202,7 @@ and its filter is part of the page's URL.
 | `run-rows` | 6×3 | the selected run's actions, its row strip, and one line per row it reached on a time axis from its start to now; the rows it has not reached. A tile smaller than 8×4 drops the time axis, folds all but the last four rows and folds the actions into a menu |
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
 | `run-records` | 3×2 | the selected run's tracked records by kind, each opening as rendered markdown, and those a row of its recipe has yet to write, greyed with that row. A tile narrower than four columns shows one line per kind |
-| `board` | 6×4 | the page hub's actions in one table, then its open projects in README order, each under the project it stands in and the root's own entries last; a heading with the handle and title, the count of open members, the design file link, a beam mark, a goal mark, lane, age, owner and park, and the goal with its progress and the brief under it; one table per occupied section with that section's columns. A tile narrower than the grid or lower than six rows leaves out labels, recipe, owner, account, age and briefs; it also writes the board, see [Board writes](#board-writes) |
+| `board` | 6×4 | the page hub's board as [one table](#board): a heading row per open project in README order, with the root's own entries last, and one line per entry with the same columns; filters by state, where done entries are hidden by default, and by type. A tile of the full grid width grows with its rows, and a narrower one scrolls by itself; it also writes the board, see [Board writes](#board-writes) |
 
 A run is read from this machine's records.
 A slug that has a seed left there and that no run holds is in neither the counts nor the run list.
@@ -328,37 +328,61 @@ or its recipe rows do not read.
 ### Board
 
 The panel reads the hub's board as a write would see it, and shows why when it does not read.
-An open project's heading has the handle and title, the count of its open members, the link to its design file,
-a beam mark, its lane, age, owner and park, and its brief under it.
-A goal project's heading also has a mark that says where its goal stands.
-Under the heading stand the goal, the count of the checks passed, each check with its latest answer
-and what is used of the budget, or what is wrong with a goal form that cannot be read.
-A folded project keeps the mark alone, and a done one has it after its title.
-Below that stands one table for each section that holds an entry, with the columns of that section:
+The whole board is one table, whose column heads stay visible while the page scrolls.
+In a tile narrower than the grid, they stay visible while the tile scrolls.
+Every entry takes one line of it, and a cell too long for its column is cut and shown whole on hover:
 
-| Section | Columns |
+| Column | Shows |
 |---|---|
-| Running | handle, task, labels, slug, recipe and profile, at, owner, account, age and revised |
-| Ready, Layer, Independent, Draft | handle, task, labels, slug, recipe and profile, after, queue, age and revised |
-| note sections | handle, priority, note, labels, slug, after, age and revised |
-| Chores, the last note section | handle, priority, note, when it files, labels, slug, after, age and revised |
-| Done | handle, entry, slug, age and revised |
-| Actions | handle, action, slug, script, after, waited on by, status, age and revised |
+| Handle | the entry's handle |
+| Type | its first type label; `action` for an action and `project` for a done project |
+| Title | its title |
+| State | one word, and for a task a run holds also the recipe row it is at, which links to the run on the `Runs` layout when the hub has that layout |
+| Waits on | the handles of what it still waits on |
+| Recipe | a task's recipe, with its profile |
+| Revised | how long ago it was revised |
+| Actions | its next step and the `⋯` menu, see [Board writes](#board-writes) |
 
-The Actions table stands above the projects and outside them all, and holds every action, done ones included.
-Its status is one plain word: `draft`, `released`, `running`, `failed` or `done`.
-Under the word stands how the last run of the script ended: the commit it ran at, when it settled and why it failed.
-Its `waited on by` cell marks each task whose landing the action holds, as in `T4 (held)`.
-A done project is a row of the Done section of the project it stands under.
-A title leads with `draft` or `parked` as tags,
-and a parked entry is greyed with its reason or the parking project under the title.
-A note's brief is a bullet under its title, and its priority the letter `H` or `L`.
-The slug links to the design file, and `Sketch` to the decision record, which open at `/h/<shortname>/b/<file>`.
-A running task's `at` cell links to its run on the `Runs` layout when the hub has that layout.
+The state is the first of these that fits:
 
-The `board-fold` parameter holds the slugs of the folded projects
-and `board-open` those of the expanded entries, comma-separated.
-An expanded entry shows its brief, facts, file links and body.
+| State | Entry |
+|---|---|
+| `done` | a done one |
+| the run's state, such as `running` or `halted` | a task a run holds, or an action whose script runs |
+| `parked` | a parked one, greyed, with the park reason on hover |
+| the stored status, such as `draft` or `failed` | one with any other status |
+| when it files next | a chore; the filter names it `scheduled` |
+| `waiting` | one that waits on another |
+| `ready` | every other one |
+
+A project is a heading row that a click folds, with its handle and title, the count of its open members,
+a beam mark, its lane, a park mark and, for a goal project, where its goal stands.
+The rows under it stand in the order of the README's sections, with the done ones last.
+The root's own entries come last on the board, the actions first among them.
+A done project is a row of the project it stands under, with its goal mark after its title.
+
+A click on a row opens the entry's detail under it:
+its brief, slug, labels, priority, status, park reason, owner, account, age and other facts,
+its place in the release queue with the buttons that move it, its body,
+and the links to its design file and decision record, which open at `/h/<shortname>/b/<file>`.
+An action's detail also has its script, what waits on it, with each task whose landing it holds marked as in `T4 (held)`,
+and how the last run of the script ended: the commit it ran at, when it settled and why it failed.
+The `details` link of a project's heading opens its brief, facts and design file link.
+For a goal project that detail also holds the goal, the count of the checks passed, each check with its latest answer
+and what is used of the budget, or what is wrong with a goal form that cannot be read.
+
+Above the table, the state filter offers the states the board holds,
+and the type filter the types of the entries the state filter shows.
+An entry matches each of its type labels.
+With none picked, the table shows every entry that is not done and every open project.
+The state `all` adds the done entries.
+One state or one type shows only the entries that match and the projects that hold any.
+An entry whose form is open, or that a write just changed, shows whatever the filter.
+
+The parameters `board-state` and `board-type` hold the filters;
+`board-state` takes a state or `all`.
+`board-fold` holds the slugs of the folded projects
+and `board-open` those of the expanded entries and projects, comma-separated.
 The links swap the panel alone and push the page's URL, so the scroll place and the state stay.
 
 #### Board writes
@@ -406,8 +430,8 @@ and a `⋯` menu with the other forms and steps and `Copy slug`.
 A task a run holds offers `Edit…`, `Labels…` and `Copy slug`, and a done entry `Copy slug` alone.
 An action offers `Unpark`, `Release` or `Draft`, `Edit…`, `After…`, `Park…` with a reason, `Remove` and `Copy slug`;
 one whose script runs offers `Edit…` and `Copy slug`.
-A released task that is no front task has the buttons `first`, `up`, `down` and `last` in its queue cell,
-and `Queue before…`.
+A released task that is no front task has the buttons `first`, `up`, `down` and `last` in its detail,
+and `Queue before…` in its menu.
 A [dev-mode](#dev-mode) panel draws no write control.
 
 Answers:

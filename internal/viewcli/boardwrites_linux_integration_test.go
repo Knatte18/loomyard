@@ -57,7 +57,7 @@ func TestViewBoard_AppliesEachWriteKind(t *testing.T) {
 	}
 	button := func(op, slug, place string) formkit.Form {
 		t.Helper()
-		return formkit.Find(t, panel(""), func(form formkit.Form) bool {
+		return formkit.Find(t, panel("board-open="+slug), func(form formkit.Form) bool {
 			return strings.Contains(form.Action, "/board/"+op+"?") && form.Values.Get("slug") == slug &&
 				form.Values.Get("place") == place && !form.Values.Has("board-form")
 		})

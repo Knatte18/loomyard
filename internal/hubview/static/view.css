@@ -1,4 +1,5 @@
-/* The dark frame of the hub view: a header over a grid of 12 columns and rows of 100 px, and the panels' marks. */
+/* The dark frame of the hub view: a header over a grid of 12 columns and rows of 100 px, and the panels' marks.
+   The rows grow on a page whose board fills the width. */
 
 body {
   margin: 0;
@@ -398,16 +399,6 @@ button.current::before {
   color: #6e7681;
 }
 
-.board-project h3 {
-  margin: 12px 0 4px;
-}
-
-.board-project .count,
-.board .parked,
-.board-project.parked {
-  color: #8b949e;
-}
-
 .tag {
   margin-right: 4px;
   padding: 0 4px;
@@ -428,44 +419,236 @@ button.current::before {
   border-left: 2px solid #58a6ff;
 }
 
+/* A board that fills the width grows with its rows and the page alone scrolls, so the table's heads stick to the window.
+   A panel that scrolled by itself would hold the heads inside it.
+   A narrower board scrolls by itself, so it covers no neighbour. */
+.grid:has(.board:not(.narrow)) {
+  grid-auto-rows: minmax(100px, auto);
+}
+
+.panel:has(.board:not(.narrow)) {
+  overflow: visible;
+}
+
+/* The rows grow for the board alone, so another panel adds no height to them and scrolls by itself. */
+.grid:has(.board:not(.narrow)) > .panel:not(:has(.board)) {
+  contain: size;
+}
+
+.board-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 32px;
+  margin-bottom: 8px;
+}
+
+.board-bar nav {
+  gap: 4px 12px;
+}
+
+/* Every column but the title has a fixed width, so the columns line up through the whole table. */
 .board {
   width: 100%;
-  margin: 4px 0 8px;
+  min-width: 720px;
+  table-layout: fixed;
   border-collapse: collapse;
 }
 
-.board caption {
-  text-align: left;
-  color: #8b949e;
+.board .col-handle {
+  width: 56px;
+}
+
+.board .col-type {
+  width: 104px;
+}
+
+.board .col-state {
+  width: 216px;
+}
+
+.board .col-waits {
+  width: 160px;
+}
+
+.board .col-recipe {
+  width: 144px;
+}
+
+.board .col-revised {
+  width: 72px;
+}
+
+.board .col-actions {
+  width: 136px;
+}
+
+@media (max-width: 1200px) {
+  .board .col-type {
+    width: 100px;
+  }
+
+  .board .col-state {
+    width: 136px;
+  }
+
+  .board .col-waits {
+    width: 72px;
+  }
+
+  .board .col-recipe {
+    width: 100px;
+  }
+
+  .board .col-revised {
+    width: 64px;
+  }
+
+  .board .col-actions {
+    width: 120px;
+  }
+}
+
+/* A tile narrower than the grid takes the column widths of a narrow window,
+   and a minimum width that leaves the title room, which the tile scrolls to. */
+.board.narrow {
+  min-width: 848px;
+}
+
+.board.narrow .col-type {
+  width: 100px;
+}
+
+.board.narrow .col-state {
+  width: 136px;
+}
+
+.board.narrow .col-waits {
+  width: 72px;
+}
+
+.board.narrow .col-recipe {
+  width: 100px;
+}
+
+.board.narrow .col-revised {
+  width: 64px;
+}
+
+.board.narrow .col-actions {
+  width: 120px;
 }
 
 .board th,
 .board td {
-  padding: 2px 8px;
+  padding: 0 8px;
   text-align: left;
-  vertical-align: top;
 }
 
-.board .brief {
-  margin: 0;
-  padding-left: 16px;
+.board > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 28px;
+  background: #161b22;
+  box-shadow: inset 0 -1px #30363d;
+  color: #8b949e;
 }
 
-.board .detail td {
-  border-left: 2px solid #30363d;
-}
-
-/* The Board panel's write controls: the row's actions, its menu, its forms and its messages. */
-.board .actions {
+.board .entry > td {
+  height: 28px;
+  border-bottom: 1px solid #21262d;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.board .actions form,
+.board tr[data-row] {
+  cursor: pointer;
+}
+
+.board .entry:hover > td,
+.board .entry.expanded > td {
+  background: #1f2937;
+}
+
+.board .project > th {
+  height: 32px;
+  background: #21262d;
+  border-bottom: 1px solid #30363d;
+}
+
+.board .project-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.board .project-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board .project-line .tag {
+  margin-right: 0;
+}
+
+.board .count,
+.board .parked {
+  color: #8b949e;
+}
+
+.board .count {
+  font-weight: 400;
+}
+
+.board .detail > td {
+  padding: 8px 16px;
+  box-shadow: inset 2px 0 #58a6ff;
+  overflow-wrap: anywhere;
+}
+
+.board .detail p {
+  margin: 4px 0;
+}
+
+.board .facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board .markdown {
+  margin: 8px 0;
+  padding: 0;
+}
+
+.board .state-running {
+  color: #58a6ff;
+}
+
+.board .state-ready {
+  color: #3fb950;
+}
+
+.board .state-paused {
+  color: #f59e0b;
+}
+
+/* The Board panel's write controls: the row's actions, its menu, its forms and its messages. */
+.board .entry > .actions {
+  overflow: visible;
+  cursor: default;
+}
+
 .board td form.write {
   display: inline;
 }
 
-.board tr[data-written] td {
+.board .entry[data-written] > td {
   background: #14261a;
 }
 
@@ -474,8 +657,23 @@ button.current::before {
   position: relative;
 }
 
-.board .menu > :not(summary) {
-  display: block;
+.board .menu > summary {
+  padding: 2px 8px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.board .menu > div {
+  position: absolute;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #161b22;
+  border: 1px solid #30363d;
 }
 
 .board-form {

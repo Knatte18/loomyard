@@ -2,6 +2,7 @@
 // so a page whose server ended says so.
 // Adds the finding rows of an answer form, and holds a panel's refresh while a form of it holds a draft.
 // Carries the Board panel's forms: its draft hold, its confirm, the slug that follows the title and the slug copy.
+// Makes a click anywhere on a Board row its link's click, and closes a row's menu on a click outside it.
 
 // A field holds a draft when it differs from the value, selection or check the form was drawn with.
 function fieldHoldsDraft(field) {
@@ -89,6 +90,22 @@ document.addEventListener("click", (event) => {
   if (copy) {
     navigator.clipboard.writeText(copy.dataset.copy);
   }
+});
+
+// A click that ends a text selection, or that lands on a control of the row, is not the row's own.
+document.addEventListener("click", (event) => {
+  const row = event.target.closest("tr[data-row]");
+  if (row && !event.target.closest("a, button, .actions") && window.getSelection().isCollapsed) {
+    row.querySelector("a.row-link").click();
+  }
+});
+
+document.addEventListener("click", (event) => {
+  document.querySelectorAll("details.menu[open]").forEach((menu) => {
+    if (!menu.contains(event.target)) {
+      menu.open = false;
+    }
+  });
 });
 
 // The slug of a new entry follows its title, in lower case with a dash for each run of other characters,

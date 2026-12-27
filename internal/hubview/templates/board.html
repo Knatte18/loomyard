@@ -1,6 +1,9 @@
 {{- define "toggle" -}}
 <a href="{{.URL}}" hx-get="{{.PanelURL}}" hx-target="closest .panel" hx-push-url="{{.URL}}">
 {{- end -}}
+{{- define "row-link" -}}
+<a class="row-link" href="{{.URL}}" hx-get="{{.PanelURL}}" hx-target="closest .panel" hx-push-url="{{.URL}}">
+{{- end -}}
 {{- define "write" -}}
 <form class="write" hx-post="{{.URL}}" hx-target="closest .panel" data-page-query>
 {{- range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end -}}
@@ -10,30 +13,24 @@
 {{- if .Open}}{{template "toggle" .Open}}{{.Label}}</a>
 {{- else}}{{template "write" .}}{{end -}}
 {{- end -}}
-{{- define "cell" -}}
-<td>
-{{- range .Tags}}<span class="tag {{.}}">{{.}}</span> {{end -}}
-{{- if .Toggle}}{{template "toggle" .Toggle}}{{.Text}}</a>
-{{- else if .URL}}<a href="{{.URL}}"{{if .External}} target="_blank" rel="noopener"{{end}}>{{.Text}}</a>
-{{- else}}{{.Text}}{{end -}}
-{{- with .Sketch}} <a href="{{.}}" target="_blank" rel="noopener">Sketch</a>{{end -}}
-{{- with .Note}}<div class="muted">{{.}}</div>{{end -}}
-{{- with .Brief}}<ul class="brief"><li>{{.}}</li></ul>{{end -}}
-{{- range .Buttons}} {{template "write" .}}{{end -}}
+{{- define "clipped" -}}
+<td{{if .}} title="{{.}}"{{end}}>{{.}}</td>
+{{- end -}}
+{{- define "state" -}}
+<td{{with .Tip}} title="{{.}}"{{end}}><span class="state-{{.Word}}">{{.Text}}</span>
+{{- if .Row}} {{if .URL}}<a href="{{.URL}}">{{.Row}}</a>{{else}}{{.Row}}{{end}}{{end -}}
 </td>
 {{- end -}}
 {{- define "actions" -}}
 <td class="actions">
-{{- with .Next}}{{template "action" .}}{{end -}}
-{{- if .Menu}}
-<details class="menu"><summary>⋯</summary>
+{{- with .}}
+{{- with .Next}}{{template "action" .}}{{end}}
+<details class="menu" name="board-menu"><summary aria-label="more actions">⋯</summary><div>
 {{- range .Menu}}
 {{template "action" .}}
 {{- end}}
 <button type="button" data-copy="{{.Slug}}">Copy slug</button>
-</details>
-{{- else}}
-<button type="button" data-copy="{{.Slug}}">Copy slug</button>
+</div></details>
 {{- end}}
 </td>
 {{- end -}}
@@ -94,31 +91,62 @@
 {{template "toggle" .Cancel}}{{.CancelText}}</a>
 </form>
 {{- end -}}
-{{- define "section" -}}
-{{- $section := . -}}
-<table class="board">
-<caption>{{.Name}}</caption>
-<tr>{{range .Heads}}<th>{{.}}</th>{{end}}</tr>
-{{- range .Rows}}
-<tr{{if .Parked}} class="parked"{{end}}{{if .Written}} data-written{{end}}>{{range .Cells}}{{template "cell" .}}{{end}}{{with .Actions}}{{template "actions" .}}{{end}}</tr>
+{{- define "facts" -}}
+<ul class="facts">{{range .}}<li>{{.}}</li>{{end}}</ul>
+{{- end -}}
+{{- define "project-detail" -}}
+{{- with .Brief}}<p>{{.}}</p>{{end}}
+{{- with .Goal}}
+<div class="goal-text"><b>Goal</b>
+{{- with .Fault}}
+<p class="cause">{{.}}</p>
+{{- else}}
+{{$.GoalText}}
+<p>{{.Progress}}</p>
+<ul>{{range .Checks}}<li>{{.}}</li>{{end}}</ul>
+<p>{{.Used}}</p>
+{{- end}}
+</div>
+{{- end}}
+{{- with .Facts}}{{template "facts" .}}{{end}}
+{{- with .DesignURL}}<p><a href="{{.}}" target="_blank" rel="noopener">design</a></p>{{end}}
+{{- end -}}
+{{- define "entry-detail" -}}
+{{- with .Brief}}<p>{{.}}</p>{{end}}
+{{- with .Facts}}{{template "facts" .}}{{end}}
+{{- with .Queue}}<div>queue place: {{.}}{{range $.Moves}} {{template "write" .}}{{end}}</div>{{end}}
+{{- with .Files}}<p>{{range .}}<a href="{{.URL}}" target="_blank" rel="noopener">{{.Name}}</a> {{end}}</p>{{end}}
+{{- with .Body}}<div class="markdown">{{.}}</div>{{end}}
+{{- end -}}
+{{- define "project" -}}
+<tr class="project{{if .Parked}} parked{{end}}" data-row><th colspan="8" scope="rowgroup"><div class="project-line">
+{{- template "row-link" .Fold}}{{if .Folded}}▸{{else}}▾{{end}} {{.Handle}}</a> <span class="project-title" title="{{.Title}}">{{.Title}}</span>
+<span class="count">{{.Open}} open</span>
+{{- if .Beam}} <span class="tag">beam</span>{{end}}
+{{- with .GoalMark}} <span class="tag goal">{{.}}</span>{{end}}
+{{- with .Lane}} <span class="tag">{{.}}</span>{{end}}
+{{- with .Parked}} <span class="tag" title="{{.}}">parked</span>{{end}}
+{{- with .Expand}} {{template "toggle" .}}details</a>{{end}}</div></th></tr>
+{{- with .Detail}}
+<tr class="detail"><td colspan="8">{{template "project-detail" .}}</td></tr>
+{{- end}}
+{{- end -}}
+{{- define "row" -}}
+<tr class="entry{{if .State.Parked}} parked{{end}}{{if .Detail}} expanded{{end}}"{{if .Written}} data-written{{end}} data-row><td>{{template "row-link" .Expand}}{{.Handle}}</a></td>
+{{- template "clipped" .Type}}{{template "clipped" .Title}}{{template "state" .State}}{{template "clipped" .Waits}}{{template "clipped" .Recipe -}}
+<td title="{{.RevisedAt}}">{{.Revised}}</td>
+{{- template "actions" .Actions}}</tr>
 {{- with .Hold}}
-<tr class="hold"><td colspan="{{$section.Span}}">{{template "message" .}}</td></tr>
+<tr class="hold"><td colspan="8">{{template "message" .}}</td></tr>
 {{- end}}
 {{- with .Form}}
-<tr class="form"><td colspan="{{$section.Span}}">
+<tr class="form"><td colspan="8">
 {{template "form" .}}
 </td></tr>
 {{- end}}
 {{- with .Detail}}
-<tr class="detail"><td colspan="{{$section.Span}}">
-{{- with .Brief}}<p>{{.}}</p>{{end}}
-{{- with .Facts}}<ul class="facts">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
-{{- with .Files}}<p>{{range .}}{{template "cell" .}} {{end}}</p>{{end}}
-{{- with .Body}}<div class="markdown">{{.}}</div>{{end}}
-</td></tr>
+<tr class="detail"><td colspan="8">{{template "entry-detail" .}}</td></tr>
 {{- end}}
-{{- end}}
-</table>
 {{- end -}}
 {{- with .Warning}}
 <p class="message">{{template "message" .}}</p>
@@ -126,15 +154,19 @@
 {{- with .Hold}}
 <p class="message">{{template "message" .}}</p>
 {{- end}}
-{{- with .Cause}}
-<p class="cause">{{.}}</p>
+{{- if .Cause}}
+<p class="cause">{{.Cause}}</p>
 {{- else}}
-{{- if not (or .Projects .ActionTable.Rows)}}
-<p class="quiet">No open project to show.</p>
+<div class="board-bar">
+{{- with .NewLink}}{{template "toggle" .}}+ New</a>{{end}}
+{{- range .Filters}}
+<nav><span class="muted">{{.Label}}</span>
+{{- range .Choices}}
+<a href="{{.Link.URL}}" hx-get="{{.Link.PanelURL}}" hx-target="closest .panel" hx-push-url="{{.Link.URL}}"{{if .Current}} class="current"{{end}}>{{.Label}}</a>
 {{- end}}
-{{- with .NewLink}}
-<p>{{template "toggle" .}}+ New</a></p>
+</nav>
 {{- end}}
+</div>
 {{- end}}
 {{- with .Draft}}
 {{template "form" .}}
@@ -142,39 +174,19 @@
 {{- with .Loose}}
 {{template "form" .}}
 {{- end}}
-{{- if .ActionTable.Rows}}
-<section class="board-project">
-{{template "section" .ActionTable}}
-</section>
-{{- end}}
+{{- if .Projects}}
+<table class="board{{if .Narrow}} narrow{{end}}">
+<colgroup><col class="col-handle"><col class="col-type"><col><col class="col-state"><col class="col-waits"><col class="col-recipe"><col class="col-revised"><col class="col-actions"></colgroup>
+<thead><tr><th>Handle</th><th>Type</th><th>Title</th><th>State</th><th>Waits on</th><th>Recipe</th><th>Revised</th><th>Actions</th></tr></thead>
 {{- range .Projects}}
-<section class="board-project{{if .Parked}} parked{{end}}">
-<h3>{{template "toggle" .Fold}}{{if .Folded}}▸{{else}}▾{{end}} {{.Handle}}</a> {{.Title}}
-<span class="count">{{.Open}} open</span>
-{{- if .Beam}} <span class="tag">beam</span>{{end}}
-{{- with .Goal}} <span class="tag goal">{{.Mark}}</span>{{end}}
-{{- with .Lane}} <span class="tag">{{.}}</span>{{end}}
-{{- with .DesignURL}} <a href="{{.}}" target="_blank" rel="noopener">design</a>{{end}}
-{{- with .Owner}} <span class="muted">{{.}}</span>{{end}}
-{{- with .Age}} <span class="muted">{{.}}</span>{{end}}
-{{- with .Parked}} <span class="muted">parked: {{.}}</span>{{end}}</h3>
-{{- if and .Goal (not .Folded)}}
-<div class="goal-text"><b>Goal</b>
-{{- with .Goal.Fault}}
-<p class="cause">{{.}}</p>
-{{- else}}
-{{.GoalText}}
-<p>{{.Goal.Progress}}</p>
-<ul>{{range .Goal.Checks}}<li>{{.}}</li>{{end}}</ul>
-<p>{{.Goal.Used}}</p>
+<tbody>
+{{template "project" .}}
+{{- range .Rows}}
+{{template "row" .}}
 {{- end}}
-</div>
+</tbody>
 {{- end}}
-{{- with .Brief}}
-<p class="muted">{{.}}</p>
-{{- end}}
-{{- range .Sections}}
-{{template "section" .}}
-{{- end}}
-</section>
+</table>
+{{- else if not .Cause}}
+<p class="quiet">No entry to show.</p>
 {{- end}}

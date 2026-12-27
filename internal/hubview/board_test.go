@@ -78,12 +78,11 @@ func TestBoardPanel(t *testing.T) {
 	t.Parallel()
 
 	hub := boardTestHub(t)
-	full := Size{Width: gridColumns, Height: 11}
-	render := func(t *testing.T, hub Hub, size Size, query url.Values) string {
+	render := func(t *testing.T, hub Hub, query url.Values) string {
 		t.Helper()
 		var page strings.Builder
 		err := boardPanel{}.Render(&page, PanelRequest{
-			Hub: hub, Hubs: []Hub{hub}, Layout: boardPanelName, Size: size, Query: query, Now: inboxTestNow,
+			Hub: hub, Hubs: []Hub{hub}, Layout: boardPanelName, Size: Size{Width: gridColumns, Height: 11}, Query: query, Now: inboxTestNow,
 		})
 		if err != nil {
 			t.Fatalf("Render() error = %v", err)
@@ -107,69 +106,81 @@ func TestBoardPanel(t *testing.T) {
 		}
 	}
 
-	t.Run("ProjectsComeInReadmeOrderWithTheRootLastAndDoneOnesAsRows", func(t *testing.T) {
+	t.Run("EveryEntryIsARowOfOneTableUnderItsProjectWithTheRootAndDoneOnesLast", func(t *testing.T) {
 		t.Parallel()
-		page := render(t, hub, full, nil)
+		page := render(t, hub, url.Values{boardStateParam: {boardAllStates}})
 		previous := -1
-		for _, heading := range []string{"<caption>Actions</caption>", "<td>Ship it</td><td>ship</td><td>deploy</td><td>T2</td><td>T7</td><td>released</td>", "P1</a> Alpha", "P2</a> Beta", "P4</a> Hold", "P0</a> Root: entries under no project"} {
-			at := strings.Index(page, heading)
+		for _, handle := range []string{"▾ P1", "T1", "▾ P2", "T7", "▾ P4", "▾ P0", "A1", "T2", "T3", "T4", "B1", "P3"} {
+			at := strings.Index(page, ">"+handle+"</a>")
 			if at < 0 || at < previous {
-				t.Errorf("Render() = %s; want %q after the headings before it", page, heading)
+				t.Errorf("Render() = %s; want %q after the rows before it", page, handle)
 			}
 			previous = at
 		}
-		wantLacks(t, page, "P3</a> Gamma")
-		wantHolds(t, page, "<td>gamma</td>", "parked: waits on review", "Alpha brief.", `<span class="tag">beam</span>`,
-			`<td>done<div class="muted">commit 1a2b3c4d5e · settled 2029-12-30 10:20 UTC</div></td>`,
-			`<span class="tag goal">GOAL: working towards it</span>`, "Win <strong>big</strong>.", "No check has been tried yet",
-			"<li>M1, a must: not answered yet · make</li>", "of 900 hours, 0 of 9 runs and 0 of 3 evaluations.")
+		if got := strings.Count(page, "<table"); got != 1 {
+			t.Errorf("Render() holds %d tables; want 1", got)
+		}
+		wantHolds(t, page,
+			"<tr><th>Handle</th><th>Type</th><th>Title</th><th>State</th><th>Waits on</th><th>Recipe</th><th>Revised</th><th>Actions</th></tr>",
+			`<span class="tag">beam</span>`, `<span class="tag" title="waits on review">parked</span>`,
+			`<span class="tag goal">GOAL: working towards it</span>`)
 		if got := strings.Count(page, "GOAL: "); got != 1 {
 			t.Errorf("Render() holds %d goal marks; want the one of the project with a goal", got)
 		}
 	})
 
-	t.Run("EachSectionHasItsOwnColumns", func(t *testing.T) {
+	t.Run("RowShowsTypeTitleStateAndWaits", func(t *testing.T) {
 		t.Parallel()
-		wantHolds(t, render(t, hub, full, nil),
-			"<tr><th>Handle</th><th>Task</th><th>Labels</th><th>Slug</th><th>Recipe</th><th>At</th><th>Owner</th><th>Account</th><th>Age</th><th>Revised</th></tr>",
-			"<tr><th>Handle</th><th>Task</th><th>Labels</th><th>Slug</th><th>Recipe</th><th>After</th><th>Queue</th><th>Age</th><th>Revised</th></tr>",
-			"<tr><th>Handle</th><th>Priority</th><th>Note</th><th>Labels</th><th>Slug</th><th>After</th><th>Age</th><th>Revised</th></tr>",
-			"<tr><th>Handle</th><th>Priority</th><th>Note</th><th>Files</th><th>Labels</th><th>Slug</th><th>After</th><th>Age</th><th>Revised</th></tr>",
-			"<td>weekly, last 2026w51, next ",
-			"<tr><th>Handle</th><th>Entry</th><th>Slug</th><th>Age</th><th>Revised</th></tr>",
-			"<tr><th>Handle</th><th>Action</th><th>Slug</th><th>Script</th><th>After</th><th>Waited on by</th><th>Status</th><th>Age</th><th>Revised</th></tr>",
-		)
+		page := render(t, hub, url.Values{boardStateParam: {boardAllStates}})
+		for _, tt := range []struct{ handle, holds string }{
+			{"T1", `<td title="bug">bug</td><td title="Running thing">Running thing</td><td title="loom"><span class="state-running">running</span> ` +
+				`<a href="/h/aa/l/runs?run=wip">loom</a></td><td></td><td title="darn (fast)">darn (fast)</td>`},
+			{"T2", `<td><span class="state-ready">ready</span></td><td></td>`},
+			{"T3", `<td><span class="state-waiting">waiting</span></td><td title="T2">T2</td>`},
+			{"T4", `<span class="state-draft">draft</span>`},
+			{"T5", `<td title="needs a decision"><span class="state-parked">parked</span></td>`},
+			{"T6", `<span class="state-done">done</span>`},
+			{"A1", `<td title="action">action</td><td title="Ship it">Ship it</td><td><span class="state-waiting">waiting</span></td><td title="T2">T2</td>`},
+			{"A2", `<td title="commit 1a2b3c4d5e · settled 2029-12-30 10:20 UTC"><span class="state-done">done</span></td>`},
+			{"A3", `<td title="after the review"><span class="state-parked">parked</span></td>`},
+			{"C1", `<td title="weekly, last 2026w51, next `},
+			{"C1", `<span class="state-scheduled">20`},
+		} {
+			_, rest, _ := strings.Cut(page, ">"+tt.handle+"</a>")
+			row, _, _ := strings.Cut(rest, "</tr>")
+			if !strings.Contains(row, tt.holds) {
+				t.Errorf("row of %s = %s; want it to hold %q", tt.handle, row, tt.holds)
+			}
+		}
 	})
 
-	t.Run("TagsParkReasonPriorityAndAgeShow", func(t *testing.T) {
+	t.Run("FiltersPickEntriesByStateAndTypeAndHideDoneOnesByDefault", func(t *testing.T) {
 		t.Parallel()
-		wantHolds(t, render(t, hub, full, nil),
-			`<span class="tag draft">draft</span> Drafty</td>`,
-			`<span class="tag parked">parked</span> Parked task<div class="muted">needs a decision</div></td>`,
-			`<span class="tag draft">draft</span> <span class="tag parked">parked</span> Ship later<div class="muted">after the review</div></td>`,
-			`<tr class="parked">`,
-			"<td>H</td>",
-			`<ul class="brief"><li>A bug.</li></ul>`,
-			"<td>3d</td>",
-			`<a href="/h/aa/b/design-ready1.md" target="_blank" rel="noopener">ready1</a> <a href="/h/aa/b/decision-ready1.md" target="_blank" rel="noopener">Sketch</a>`,
-		)
-	})
-
-	t.Run("RunningTaskLinksToItsRun", func(t *testing.T) {
-		t.Parallel()
-		wantHolds(t, render(t, hub, full, nil), `<a href="/h/aa/l/runs?run=wip">loom</a>`)
-	})
-
-	t.Run("CompactTileDropsLabelsRecipeOwnerAccountAgeAndBriefs", func(t *testing.T) {
-		t.Parallel()
-		page := render(t, hub, Size{Width: 8, Height: 4}, nil)
-		wantHolds(t, page, "<th>Handle</th>", "<th>Revised</th>", "<th>At</th>")
-		wantLacks(t, page, "<th>Labels</th>", "<th>Recipe</th>", "<th>Owner</th>", "<th>Account</th>", "<th>Age</th>", "A bug.", "Alpha brief.")
+		page := render(t, hub, nil)
+		wantHolds(t, page, `href="/h/aa/l/board?board-state=done"`, `href="/h/aa/l/board?board-type=action"`)
+		for _, tt := range []struct {
+			query  url.Values
+			holds  []string
+			hidden []string
+		}{
+			{nil, []string{"T1", "T2", "A1", "▾ P4"}, []string{"T6", "A2", "P3"}},
+			{url.Values{boardStateParam: {"done"}}, []string{"T6", "A2", "P3"}, []string{"T1", "T2", "▾ P1"}},
+			{url.Values{boardStateParam: {"parked"}, boardTypeParam: {"action"}}, []string{"A3"}, []string{"A1", "T5"}},
+			{url.Values{boardStateParam: {"ready"}, boardFormParam: {"edit:drafty"}}, []string{"T2", "T4"}, []string{"T5"}},
+		} {
+			page := render(t, hub, tt.query)
+			for _, handle := range tt.holds {
+				wantHolds(t, page, ">"+handle+"</a>")
+			}
+			for _, handle := range tt.hidden {
+				wantLacks(t, page, ">"+handle+"</a>")
+			}
+		}
 	})
 
 	t.Run("FoldAndExpansionComeFromTheQueryAndLinkThePanelAlone", func(t *testing.T) {
 		t.Parallel()
-		page := render(t, hub, full, nil)
+		page := render(t, hub, nil)
 		wantHolds(t, page,
 			`href="/h/aa/l/board?board-fold=alpha"`,
 			`hx-get="/h/aa/p/board?h=11&l=board&w=12&board-fold=alpha"`,
@@ -179,13 +190,21 @@ func TestBoardPanel(t *testing.T) {
 		)
 		wantLacks(t, page, `<tr class="detail">`)
 
-		folded := render(t, hub, full, url.Values{boardFoldParam: {"alpha"}})
-		wantHolds(t, folded, "P1</a> Alpha", `href="/h/aa/l/board"`)
+		folded := render(t, hub, url.Values{boardFoldParam: {"alpha"}})
+		wantHolds(t, folded, "▸ P1</a>", `href="/h/aa/l/board"`)
 		wantLacks(t, folded, "Running thing")
 
-		expanded := render(t, hub, full, url.Values{boardOpenParam: {"ready1"}})
+		wantHolds(t, render(t, hub, url.Values{boardOpenParam: {"beta,bugnote,alpha,ship"}}),
+			"Win <strong>big</strong>.", "No check has been tried yet", "<li>M1, a must: not answered yet · make</li>",
+			"of 900 hours, 0 of 9 runs and 0 of 3 evaluations.", "<p>Alpha brief.</p>", "<li>priority: high</li>",
+			"<li>script: deploy</li>", "<li>waited on by: T7</li>", "<li>status: released</li>")
+
+		expanded := render(t, hub, url.Values{boardOpenParam: {"ready1"}})
 		wantHolds(t, expanded,
-			`<tr class="detail">`, "<p>Ready brief.</p>", "<li>created: 2029-12-29T12:00:00Z</li>", "<h1>Ready body</h1>",
+			`<tr class="detail">`, "<p>Ready brief.</p>", "<li>slug: ready1</li>", "<li>age: 3d</li>",
+			"<li>created: 2029-12-29T12:00:00Z</li>", "<h1>Ready body</h1>", "queue place: ",
+			`<a href="/h/aa/b/design-ready1.md" target="_blank" rel="noopener">`,
+			`<a href="/h/aa/b/decision-ready1.md" target="_blank" rel="noopener">`,
 			`href="/h/aa/l/board"`,
 		)
 		wantLacks(t, expanded, "<script>", "alert(1)")
@@ -196,7 +215,7 @@ func TestBoardPanel(t *testing.T) {
 
 	t.Run("BoardThatIsNotReadShowsWhy", func(t *testing.T) {
 		t.Parallel()
-		page := render(t, Hub{Shortname: "aa"}, full, nil)
+		page := render(t, Hub{Shortname: "aa"}, nil)
 		wantHolds(t, page, `<p class="cause">the board of this hub cannot be read: this hub's board is not read here</p>`)
 	})
 

@@ -196,9 +196,17 @@ It has no filter, search or sort; a project heading folds and unfolds the projec
 
 Where the built view differs from the sketch:
 
+- The board is one table with the same columns for every entry, not one table per section,
+  since the columns of separate tables never lined up.
+  [The hub view](../../hub-view.md#board) lists the columns, the states and the filters by state and type.
+- An entry takes one line.
+  Its slug, labels, brief, owner, account, priority, park reason and queue buttons stand in its detail,
+  and a project's brief and facts in the project's.
+- A tile of the full grid width grows with its rows, so the page scrolls and the column heads stay in view;
+  a narrower tile keeps its configured height and scrolls by itself.
 - One form is open at a time; opening another closes the first.
 - `Release` covers a draft and an entry whose status was set by hand.
-- A click on the handle, not the title, expands and folds an entry, and the title is not bold.
+- A click anywhere on a row expands and folds an entry, and the title is not bold.
 - The `⋯` menu also holds `Queue before…`,
   and its `Type…`, `Project…` and `Priority…` each open a form of their own,
   so priority is no field of the edit form.
@@ -243,7 +251,7 @@ A session shows its time from start to end in place of its active time, since a 
 | run-rows | 6×3, without the time axis; earlier rows fold, actions fold into `⋯` | 8×4, 6×3 |
 | run-halts | 4×2, its only size | 4×2 |
 | run-records | 3×2, without part and round counts | 4×2, 3×2 |
-| board | 6×4, without labels, recipe, owner, account, age and briefs | 12×11, 6×4 |
+| board | 6×4, with every column | 12×11, 6×4 |
 | cost-daily | 4×2, without totals over the bars and the legend | 8×3, 4×2 |
 | cost-live | 3×2, without the unknown-cost list | 4×3, 3×2 |
 | cost-landed | 5×2, without recipe and lines | 7×3, 5×2 |

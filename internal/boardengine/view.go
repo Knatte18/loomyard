@@ -135,6 +135,8 @@ type ViewEntry struct {
 	Settled string `json:"settled"`
 	// Recurrence is the text of a chore's Recurrence, empty for every other entry.
 	Recurrence string `json:"recurrence"`
+	// NextFiling is the NextText of a chore's Recurrence, empty for every other entry.
+	NextFiling string `json:"next_filing"`
 	// Chore is the slug of the chore that filed the task, empty for every other entry.
 	Chore string `json:"chore"`
 }
@@ -250,6 +252,7 @@ func (b boardView) viewProjects() []ViewProject {
 // viewEntry projects one task, note or action.
 // storedEntry is the entry as stored, which its revision covers.
 func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
+	recurrence := recurrenceOf(twl.Task, b.parks, b.goals, b.now)
 	entry := ViewEntry{
 		Handle:     twl.Handle,
 		Slug:       twl.Slug,
@@ -276,7 +279,8 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 		Script:     twl.Script,
 		WaitedOnBy: []string{},
 		Settled:    actionSettledText(twl.Task),
-		Recurrence: recurrenceOf(twl.Task, b.parks, b.goals, b.now).Text,
+		Recurrence: recurrence.Text,
+		NextFiling: recurrence.NextText,
 		Chore:      twl.Chore,
 	}
 	if entry.Section == runningHeading && twl.Status != nil {

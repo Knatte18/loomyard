@@ -220,6 +220,9 @@ type Recurrence struct {
 	// Text is the chore's line, with its period, its filing time, its last filing and its next.
 	// An example is `weekly on Monday 06:00, last 2026-12-26, next 2026-12-28 06:00`.
 	Text string
+	// NextText is the part of Text after `next`: a date, none and why, or unknown.
+	// The date has a clock time for a chore that names one.
+	NextText string
 	// Next is when it files its next task.
 	// It is zero while something keeps it from filing, and for a recur or filing time this build cannot read.
 	Next time.Time
@@ -251,18 +254,18 @@ func recurrenceOf(chore Task, parks Parks, goals Goals, now time.Time) Recurrenc
 	default:
 		text += ", never filed"
 	}
+	var next time.Time
+	nextText := "unknown"
 	if held := recurHeld(chore, parks, goals); held != "" {
-		return Recurrence{Text: text + ", next none " + held}
+		nextText = "none " + held
+	} else if next = nextRecurFiling(chore, now); !next.IsZero() {
+		layout := recurDateLayout
+		if chore.RecurAt != "" {
+			layout += " " + recurClockLayout
+		}
+		nextText = next.Format(layout)
 	}
-	next := nextRecurFiling(chore, now)
-	if next.IsZero() {
-		return Recurrence{Text: text + ", next unknown"}
-	}
-	layout := recurDateLayout
-	if chore.RecurAt != "" {
-		layout += " " + recurClockLayout
-	}
-	return Recurrence{Text: text + ", next " + next.Format(layout), Next: next}
+	return Recurrence{Text: text + ", next " + nextText, NextText: nextText, Next: next}
 }
 
 // Recurrence returns when the chore slug files its tasks, as of now.

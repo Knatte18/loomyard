@@ -234,6 +234,9 @@ func TestRenderBoardData(t *testing.T) {
 		if got := entries["upkeep"].Recurrence; got != wantRecurrence || !strings.Contains(files["README.md"], wantRecurrence) {
 			t.Errorf("upkeep recurrence = %q; want %q there and in README.md", got, wantRecurrence)
 		}
+		if got := entries["upkeep"].NextFiling; got != "2026-10-19" {
+			t.Errorf("upkeep next filing = %q; want 2026-10-19", got)
+		}
 		if got := entries["held"].Chore; got != "upkeep" || !strings.Contains(files["project-hold.md"], "chore: upkeep") {
 			t.Errorf("held chore = %q; want upkeep there and in project-hold.md", got)
 		}

@@ -584,7 +584,8 @@ User-facing modules each get one `lym <module>` namespace:
   An older lym does not know the type: it refuses a change to a chore and files none of its tasks,
   so update lym on every machine of the hub together.
   An action names one script of `action.scripts` in its `script` field and waits on other entries through `depends_on`.
-  It stands outside every project, in the Actions section of the README, the hub view and the board page.
+  It stands outside every project, in the Actions section of the README and the board page
+  and among the root's own entries in the hub view.
   Only the operator and an orch write one, and it is released as a task is.
   The prime's dobby starts a released action once what it waits on is done, one at a time and in release order,
   on the machine that owns the prime.
