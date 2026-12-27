@@ -1,7 +1,10 @@
 # LoomYard
 
-LoomYard is a multi-agent orchestration system for software development.
+LoomYard is a multi-agent orchestration system for projects kept in git, software or text.
 It takes a task from a written request to a reviewed change merged into the project.
+It works on code in any language, and on text with no code at all.
+Go, .NET, Python, TypeScript and Rust [get more checks](docs/languages.md#another-language-or-no-code),
+such as a plan's symbols looked up in the code.
 You talk to one agent, the orch, which oversees many others.
 Each task's run brings in agents of its own to discuss, plan, implement and review the change,
 and many runs go at once.
@@ -260,9 +263,11 @@ The [Cobra](https://github.com/spf13/cobra) command tree of `lym` lists itself t
 - [`docs/research/`](docs/research/README.md): studies of LoomYard's own runs and of other projects, indexed by topic.
 - [`PATTERN.md`](PATTERN.md): the structural rules of the code, most of them enforced by tests.
 - [`contracts/`](contracts/): the recipes, the on-disk format specs and the prompts every agent reads.
-- [`docs/languages.md`](docs/languages.md): what `lym` supports for each language.
-  Setting up a hub: [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md),
-  [TypeScript](docs/typescript-hub.md), [Rust](docs/rust-hub.md).
+- [`docs/languages.md`](docs/languages.md): what `lym` adds for Go, .NET, Python, TypeScript and Rust,
+  and [what a project in another language or with no code gets](docs/languages.md#another-language-or-no-code).
+  Four of the five have a guide of their own to setting up a hub:
+  [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md),
+  [TypeScript](docs/typescript-hub.md) and [Rust](docs/rust-hub.md).
 - [`plugins/ly/skills/`](plugins/ly/skills/INDEX.md): the Claude Code plugin's skills, such as the one for the board.
 - [scribe](https://github.com/Knatte18/scribe): the plugin with the shared writing and code conventions the agents follow.
 - Each package's `doc.go`: the durable detail of that package.

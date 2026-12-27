@@ -29,6 +29,44 @@ A `gate.yaml` from an earlier lym names one language in `gate.scoper` and holds 
 lym reads such a file as the list, and the next reconcile rewrites it,
 so each tier keeps its language, its build and its tests.
 
+## Another language, or no code
+
+lym works on a repository in a language the table has no row for, such as C++, and on one that holds only text.
+Its tasks are discussed, planned, written, reviewed and landed as in any other hub.
+
+Such a project goes without these:
+
+- **The check of a plan's symbols against the code.**
+  Its plan cards name files by path, and lym checks that those files exist.
+- **The narrowing of tests to what a change reaches.**
+  A tier runs whole on any change that is not of `gate.inert_paths` files alone.
+- **The check that a bug fix's new test fails on the base.**
+  The gate passes such a test unjudged, as it also does for Rust.
+- **The formatting of the files a run changed.**
+  A file of a language in the table, such as a Python script, is formatted as in any other hub.
+
+A new hub lists no language, so it needs no language setup.
+What is left to decide is its tests and, for a task with a plan, the plan's language:
+
+- **Tests a counter reads.**
+  Declare `tier0` with `lym config gate` from the prime.
+  Its `counter` may be any kind in the [kinds table](#kinds), whatever language the code is in:
+  a C++ project whose tests run through pytest takes `pytest`.
+- **Tests no counter reads.**
+  The hub can have no tier for them, so its gates run none of them.
+  Run them outside lym, such as in the project's CI, before you approve a pull request.
+- **No code.**
+  Declare no tier. The gates then run their lints alone.
+- **The plan's language.**
+  A plan with no `language:` is a `go` plan, in this hub too.
+  While the hub has no tier, the planner is told to leave the key out unless the task is explicitly in another language.
+  A card that names files by path passes as `go` too, but the glyph checks stay on,
+  and one of them refuses a path with a slash and no file extension, such as `docs/figures` or `src/Makefile`.
+  Another can refuse a plan that names a file of another language in the table, such as a Python script, and no Go file,
+  and asks for that language.
+  To turn them off, say in the task that its plan is to have `language: none`.
+  Once the hub has a tier, the planner is told to write `none` itself.
+
 ## What a change runs in each language
 
 A computed, `--base` or `--card` gate call derives one scope per language of the tiers it lists,

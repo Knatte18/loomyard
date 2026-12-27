@@ -1,6 +1,6 @@
 # Overview: Loomyard
 
-Loomyard is a multi-agent orchestration system for software development.
+Loomyard is a multi-agent orchestration system for projects kept in git, software or text.
 It takes a task from a written request to a reviewed change merged into the project.
 Its core is **`lym`**, one Go binary that decides what happens next,
 keeps the state, runs git and checks each agent's output files.
