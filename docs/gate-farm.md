@@ -639,6 +639,12 @@ While the farm does not run, the view names the step that is missing:
 the join, the farm role or the setup script to run.
 When the view fails, the window shows the cause and tries again, and it holds WSL up all the while.
 Ctrl-C in it only draws the view anew.
+Neither a click nor Ctrl-S stops it from drawing:
+the window opens with QuickEdit off, for itself alone.
+Where its title bar has an Edit menu, text can still be selected through it,
+and the window then stands still until that selection ends.
+A farm set up by an earlier `lym` needs its Windows script run again for this,
+and a window that is open then keeps its QuickEdit until the farm is turned off and on.
 After the window was closed, the desktop shortcut `Farm on-off` opens it again.
 The window runs `peers/farm-window.sh` under the per-user lym state directory,
 which `lym peer start` writes, with the operator's `lym`.

@@ -24,6 +24,11 @@ kill -INT "$PPID"
 [ "$(wc -l <"$WAITS")" -lt 6 ] || kill -KILL "$PPID"
 `
 
+// recordingStty is an `stty` that appends the arguments of each call as one line to the file $MODES names.
+const recordingStty = `#!/bin/sh
+echo "$*" >>"$MODES"
+`
+
 func TestTheRootStepsShellScriptsParseAndTheFarmWindowOutlivesAFailingWatch(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -47,10 +52,14 @@ func TestTheRootStepsShellScriptsParseAndTheFarmWindowOutlivesAFailingWatch(t *t
 	if err := os.WriteFile(filepath.Join(bin, "sleep"), []byte(countingSleep), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	modes := filepath.Join(t.TempDir(), "modes")
+	if err := os.WriteFile(filepath.Join(bin, "stty"), []byte(recordingStty), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	window := exec.CommandContext(ctx, "sh", dirs.FarmWindowScriptPath())
-	window.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "WAITS="+waits)
+	window.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "WAITS="+waits, "MODES="+modes)
 	// The script ends only by the kill, so its error says nothing.
 	shown, _ := window.CombinedOutput()
 	waited, err := os.ReadFile(waits)
@@ -63,5 +72,13 @@ func TestTheRootStepsShellScriptsParseAndTheFarmWindowOutlivesAFailingWatch(t *t
 	const opening = "\x1b[H\x1b[2JThe farm's state is not shown yet. Keep this window open: closing it stops the farm.\n"
 	if got := strings.Count(string(shown), opening); got != 6 {
 		t.Errorf("the farm window opened %d tries with %q; want all 6\n%s", got, opening, shown)
+	}
+	// Ctrl-S would otherwise hold the window's output between two views.
+	set, err := os.ReadFile(modes)
+	if err != nil {
+		t.Fatalf("the farm window's script set no terminal mode: %v\n%s", err, shown)
+	}
+	if string(set) != "-ixon\n" {
+		t.Errorf("the farm window's terminal modes = %q; want %q once", set, "-ixon\n")
 	}
 }

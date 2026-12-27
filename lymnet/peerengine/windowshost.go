@@ -53,8 +53,9 @@ const (
 // With `feed` it hands WSL the tailnet status each minute for as long as the farm window is open.
 // It then keeps the discovery port pointed too, and stands in for WSL on the local network.
 // It also keeps gaming mode and holds the farm to its thread count.
-const farmHostScript = `param([ValidateSet('switch','on','feed')][string]$Mode='switch')
-` + hostFunctions + localNetworkFunctions + farmFunctions + farmGamingFunctions + farmFeedMode + farmOffMode + farmOnMode
+// With `window` it runs the farm window's script in the console it was started in.
+const farmHostScript = `param([ValidateSet('switch','on','feed','window')][string]$Mode='switch')
+` + hostFunctions + localNetworkFunctions + farmFunctions + farmGamingFunctions + farmFeedMode + farmWindowMode + farmOffMode + farmOnMode
 
 // feedHostScript is the script of a distribution that is no farm.
 // It ends once the distribution is stopped, and after ten rounds a minute apart.
@@ -409,6 +410,23 @@ if($gaming.linux){Invoke-Logged 'Give Linux every CPU back' {Set-LinuxCpus 0}}
 exit 0}
 `
 
+// farmWindowMode runs the farm window's script, in a console whose QuickEdit is off.
+// With QuickEdit on, a click starts a text selection, and Windows holds the console's output until that ends.
+// The mode belongs to this console alone, so the operator's default stays.
+// A failure to set it is logged, and the script runs all the same, since it holds WSL up.
+// Of the console's mode flags, 0x40 is QuickEdit, and 0x80 has Windows heed that flag.
+const farmWindowMode = `if($Mode -eq 'window'){
+try{
+Add-Type -Namespace FarmWindow -Name Console -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int which);[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr console,out uint mode);[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr console,uint mode);'
+$console=[FarmWindow.Console]::GetStdHandle(-10)
+$flags=[uint32]0
+if(-not [FarmWindow.Console]::GetConsoleMode($console,[ref]$flags)){throw 'Windows did not tell the mode of the console'}
+if(-not [FarmWindow.Console]::SetConsoleMode($console,[uint32](($flags -bor 0xC0) -bxor 0x40))){throw 'Windows did not set the mode of the console'}
+}catch{Write-Fault 'Turn QuickEdit off in the farm window' $_}
+wsl.exe -d {distro} -u {user} -e sh '{windowscript}'
+exit $LASTEXITCODE}
+`
+
 // farmOffMode turns off a farm whose window is open, once the operator agrees.
 // It ends the feed first, which could otherwise start WSL again.
 const farmOffMode = `if($Mode -eq 'switch' -and (Get-Window)){
@@ -441,7 +459,7 @@ $tail=Wait-Address 'tailscale' {Get-TailnetAddress}
 Set-DiscoveryPort $tail $global:ip}
 if($ready){
 Invoke-Step 'Open the farm window' {
-if(-not (Get-Window)){Start-Process cmd.exe -ArgumentList '/c title {window} & wsl.exe -d {distro} -u {user} -e sh "{windowscript}"'}
+if(-not (Get-Window)){Start-Process cmd.exe -ArgumentList ('/c title {window} & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "'+$PSCommandPath+'" window')}
 $null=Wait-Address 'WSL' {Get-Address}}
 Invoke-Step 'Start handing WSL the tailnet status' {
 Stop-Feeder

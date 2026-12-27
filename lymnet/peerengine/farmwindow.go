@@ -39,11 +39,13 @@ func MissingFarmStep(dirs Dirs, farmUser bool, distro string) (string, error) {
 
 // farmWindowScript is the shell script of the farm window.
 // It shows the farm's state and never ends by itself, whatever becomes of the program that draws the state.
-// Ctrl-C draws the window anew.
+// Ctrl-C draws the window anew, and Ctrl-S does not stop its output.
 // {opening} and {lym} stand for shell words to fill in.
 const farmWindowScript = `# Farm window script written by ` + "`lym peer start`" + `; turning the farm on opens the window that runs it.
 # This shell is what holds WSL up, so it never ends by itself.
 trap : INT QUIT
+# Ctrl-S would stop the window's output until Ctrl-Q.
+stty -ixon 2>/dev/null
 delay=5
 while :; do
   printf '\033[H\033[2J%s\n' {opening}

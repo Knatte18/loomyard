@@ -159,6 +159,8 @@
 // The farm window runs a script of its own, which WriteRootSteps writes beside a farm's Windows script.
 // That script holds WSL up for as long as the window is open, and draws the farm's state in it with the operator's lym.
 // A failure to draw the state is tried again and never ends the hold.
+// Neither a click in the window nor Ctrl-S stops it from drawing:
+// its console opens with QuickEdit off, for that window alone, and its terminal does not heed Ctrl-S.
 // MissingFarmStep words the step a machine whose farm does not run lacks: the join, the farm role or a root step.
 // A script's last step writes its setup record under netdirs.FarmSetupRecordDir.
 // The peer setup record holds the script's revision and the SSH port it set.

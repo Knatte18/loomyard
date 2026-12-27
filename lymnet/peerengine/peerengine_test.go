@@ -396,7 +396,12 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			"if(-not $lan.socket){$lan.socket=New-LocalNetworkSocket}",
 			// A question on the local network is answered between the minutely rounds.
 			`.Contains('"lym-peer-lan-ask-1"')`, "\r\nInvoke-Logged 'Answer on the local network' {Receive-LocalNetwork}\r\n",
-			"'/c title lym farm - keep open & wsl.exe -d " + distro + " -u " + operator + ` -e sh "` + dirs.FarmWindowScriptPath() + `"'`,
+			`('/c title lym farm - keep open & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "'+$PSCommandPath+'" window')`,
+			// A click in the farm window starts no selection, which would hold its output.
+			// The window's script runs also when that setting failed, since it holds WSL up.
+			"SetConsoleMode($console,[uint32](($flags -bor 0xC0) -bxor 0x40))",
+			"}catch{Write-Fault 'Turn QuickEdit off in the farm window' $_}\r\nwsl.exe -d " + distro + " -u " + operator +
+				" -e sh '" + dirs.FarmWindowScriptPath() + "'\r\n",
 		} {
 			if !strings.Contains(script, want) {
 				t.Errorf("the farm's host script lacks %q", want)
@@ -409,7 +414,7 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 		for _, step := range []string{
 			"AddSeconds(30)", "Wait-Address 'WSL' {Get-Address}", "listenport=2222 listenaddress=0.0.0.0 connectport=2222",
 			"$ready=-not $global:failed", "Wait-Address 'tailscale' {Get-TailnetAddress}", "Set-DiscoveryPort $tail $global:ip",
-			"if($ready){", "Start-Process cmd.exe -ArgumentList '/c title lym farm - keep open",
+			"if($ready){", "Start-Process cmd.exe -ArgumentList ('/c title lym farm - keep open",
 		} {
 			at := strings.Index(script[from:], step)
 			if at < 0 {
