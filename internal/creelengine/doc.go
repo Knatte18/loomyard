@@ -122,7 +122,8 @@
 // A reply to an EXTERNAL sender goes to the `post --wait-reply` that waits on the original.
 // It is journaled undelivered when none waits.
 // `post --expect-reply` marks a message that expects a reply, and `post --wait-reply` implies it.
-// The holder's reply clears the mark, and retention keeps the mark while the message is unread.
+// The holder's reply clears the mark.
+// While the message is unread, retention keeps the mark and whether the message was answered or settled unanswered.
 // awaits-reply answers whether a strand awaits the reply to a question it asked:
 // a strand holds its marked message, unanswered and not settled unanswered, or it holds an unread reply to one.
 // Only the Go client sends it, and it changes nothing.

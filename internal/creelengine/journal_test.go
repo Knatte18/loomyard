@@ -846,6 +846,11 @@ func TestJournal_Retention(t *testing.T) {
 			{Event: eventChased, ID: 1, To: beta, Chase: 1},
 			{Event: eventPosted, ID: 3, From: "ly:CREEL", To: "ly:BATTEN", Body: "sender notice"},
 			{Event: eventRead, By: "ly:WEAVER"},
+			// Messages 5 and 7 stay unread: beta answers one without reading it, and the asker of the other goes.
+			{Event: eventPosted, ID: 5, From: alpha, To: beta, Body: "answered unread", ExpectReply: true},
+			{Event: eventPosted, Kind: kindReply, ID: 6, From: beta, To: alpha, Body: "answer", ReplyTo: 5},
+			{Event: eventPosted, ID: 7, From: gamma, To: beta, Body: "settled unread", ExpectReply: true},
+			{Event: eventUnanswered, ID: 7, To: beta, Reason: UnansweredAskerGone},
 		} {
 			if err := chaseWriter.append(rec); err != nil {
 				t.Fatalf("append %s: %v", rec.Event, err)
@@ -853,7 +858,7 @@ func TestJournal_Retention(t *testing.T) {
 		}
 		// Day eleven puts day one past seven days.
 		chaseClock.now = journalEpoch.AddDate(0, 0, 10)
-		if err := chaseWriter.append(record{Event: eventPosted, ID: 4, From: alpha, To: beta, Body: "new"}); err != nil {
+		if err := chaseWriter.append(record{Event: eventPosted, ID: 8, From: alpha, To: beta, Body: "new"}); err != nil {
 			t.Fatalf("append: %v", err)
 		}
 		refolded, err := foldJournal(chaseDir)
@@ -873,6 +878,12 @@ func TestJournal_Retention(t *testing.T) {
 			}
 			if notice := p.messages[3]; notice == nil || notice.Holder != "ly:BATTEN" || notice.Status != StatusUnread {
 				t.Errorf("%s: sender notice = %+v; want it carried unread with ly:BATTEN", label, notice)
+			}
+			if answered := p.messages[5]; answered == nil || answered.Status != StatusUnread || !answered.Replied || isOpenQuestion(answered) {
+				t.Errorf("%s: message 5 = %+v; want it carried unread, replied and no open question", label, answered)
+			}
+			if settled := p.messages[7]; settled == nil || settled.Status != StatusUnread || settled.Unanswered != UnansweredAskerGone || isOpenQuestion(settled) {
+				t.Errorf("%s: message 7 = %+v; want it carried unread, settled %s and no open question", label, settled, UnansweredAskerGone)
 			}
 			if _, read := p.readers["ly:WEAVER"]; !read || !p.programs["ly:WEAVER"] {
 				t.Errorf("%s: readers = %v and programs = %v; want the program whose only read is past retention still in both", label, p.readers, p.programs)

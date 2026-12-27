@@ -116,6 +116,10 @@ type record struct {
 	Path     []string    `json:"path,omitempty"`
 	// ExpectReply marks a posted record, or a carried snapshot of one, whose message expects a reply.
 	ExpectReply bool `json:"expect_reply,omitempty"`
+	// Replied says a carried snapshot's message was answered.
+	// Unanswered is the reason such a message was settled unanswered, empty while none.
+	Replied    bool   `json:"replied,omitempty"`
+	Unanswered string `json:"unanswered,omitempty"`
 	// Chase is the chase number of a chase's posted record and of a chased record.
 	// On a carried snapshot it is the chase count of the message.
 	Chase int `json:"chase,omitempty"`
