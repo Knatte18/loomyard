@@ -40,36 +40,45 @@ func acquireServerLockIn(dir string) (*lock.FileLock, error) {
 
 // noReedSessionLeftLocked reports whether the server that probe reads holds no session that counts as reed's,
 // so that ending it strands no worktree's session.
+// It also returns the reading that says so.
 // A server that may still host one is left up, with a warning.
 // The caller holds the server lock across the call and the kill-server it decides.
-func noReedSessionLeftLocked(probe serverProbe, socketKey, sessionName string) bool {
+func noReedSessionLeftLocked(probe serverProbe, socketKey, sessionName string) (reading serverReading, none bool) {
 	// A server that exits by itself after its last session fails the listing for a moment.
-	reading := probe.await(probe.grace, serverUnproven)
+	reading = probe.await(probe.grace, serverUnproven)
 	switch reading.state {
 	case serverGone, serverEmpty:
-		return true
+		return reading, true
 	case serverUnproven:
 		logger.Warn("reed: the tmux server may still host sessions, leaving it up",
 			"socket", socketKey, "session", sessionName, "servers", reading.servers, "err", reading.err)
 	}
-	return false
+	return reading, false
 }
 
 // endSessionAndEmptyServerLocked kills this worktree's session, then ends the server when no session is left on it.
-// It reports whether it ended the server, and the error of a server that did not confirm gone.
+// It reports whether it ended the server.
+// It returns an error when the server did not confirm gone.
+// It also returns one when nothing answered the session kill and a server may still run the session.
 // server is the server's process, read before the session was killed.
 // The caller holds the server lock across the call.
 func (e *Engine) endSessionAndEmptyServerLocked(server reapTarget) (ended bool, err error) {
-	// Ignore the error: the session may already be gone, and Down must stay idempotent either way.
-	// The exact-match target is load-bearing on this ignored-error path:
+	// A failed kill is no error by itself: the session may already be gone, and Down must stay idempotent.
+	// The exact-match target is load-bearing on this tolerated-error path:
 	// a bare -t name prefix-matches once this session is gone,
 	// so a second down would kill a sibling worktree's session whose name shares its prefix.
-	// The discard is logged at Debug, so it is observable at the step-trace level without raising teardown to a Warn.
-	if err := e.tmux.run("kill-session", "-t", exactSessionTarget(e.SessionName())); err != nil {
-		logger.Debug("reed: best-effort kill-session failed (session may already be gone)", "socket", e.Socket(), "session", e.SessionName(), "err", err)
+	// The failure is logged at Debug, so it is observable at the step-trace level without raising teardown to a Warn.
+	killErr := e.tmux.run("kill-session", "-t", exactSessionTarget(e.SessionName()))
+	if killErr != nil {
+		logger.Debug("reed: best-effort kill-session failed (session may already be gone)", "socket", e.Socket(), "session", e.SessionName(), "err", killErr)
 	}
 
-	if !noReedSessionLeftLocked(e.serverProbe(), e.Socket(), e.SessionName()) {
+	probe := e.serverProbe()
+	reading, none := noReedSessionLeftLocked(probe, e.Socket(), e.SessionName())
+	if !none {
+		if IsNoServer(killErr) && reading.state == serverUnproven {
+			return false, unreachableServerError(reading, probe.socketPath)
+		}
 		return false, nil
 	}
 

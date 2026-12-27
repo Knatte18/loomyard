@@ -94,8 +94,8 @@ type StatusResult struct {
 // Boot-loop tuning for bringing up the tmux server and session.
 // maxBootAttempts caps the attempt count against fast-failure spirals.
 // A fork can fail near-instantly under resource pressure, which otherwise spawns boots in a tight loop.
-// staleSocketGrace is the grace window before a socket with no session counts as stale.
-// A sibling worktree may be booting a fresh session in that window.
+// staleSocketGrace is how long a server that answers nothing, or lists no session, gets to settle before it is judged.
+// A sibling worktree may be booting in that time, or the server may be exiting by itself.
 const (
 	bootAttemptTimeout = 20 * time.Second
 	bootPoll           = 100 * time.Millisecond
@@ -293,7 +293,7 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 		// Tmux reaps any pane absent from a select-layout string.
 		// Its replacement counts as booted, so that every stale binding is cleared, as on a server rebirth.
 		_ = e.tmux.run("kill-session", "-t", exactSessionTarget(session))
-		if _, _, err := e.readyServerForBootLocked(); err != nil {
+		if _, err := e.readyServerForBootLocked(); err != nil {
 			return false, nil, err
 		}
 	}
@@ -412,7 +412,7 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 			break
 		}
 
-		state, _, err := e.readyServerForBootLocked()
+		state, err := e.readyServerForBootLocked()
 		if err != nil {
 			return false, nil, fmt.Errorf("tmux session %q did not start: %w", session, err)
 		}
@@ -626,6 +626,7 @@ func (e *Engine) EnsureSession() (booted bool, err error) {
 
 // Down tears this worktree's session down and waits for the server and pane-child processes to release their resources.
 // It also ends the server, which every worktree of the hub shares, but only once no session is left on it.
+// It fails and keeps the state file when nothing answers the session kill and a server may still host the session.
 //
 // Down is never refused over a foreign session, and an unreadable state file never fails it.
 // That makes it the only way out of such a refusal for an operator who can run lym but not raw tmux.

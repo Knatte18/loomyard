@@ -32,6 +32,7 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 // and only when it tears the server down.
 // It does so on a session listing that is empty or that fails with no server left.
 // It never does so on one that fails while a server lives or the process scan fails, whatever the listing's error says.
+// It fails and keeps the state when neither the session kill nor the listing reaches a server that lives.
 // A write failure or an unconfirmed server death never hides the stop or swallows the error.
 // Down holds the hub-wide server lock across its kill-session, its session listing and its kill-server.
 // A Down over a corrupt reed.json that leaves a sibling live lists the session's panes in every window to reap them,
@@ -39,9 +40,11 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 // It is not parallel: logcapture redirects the process-global logger.
 func testDownWritesDiscoverStop(t *testing.T) {
 	notGone := errors.New("server still holds the socket")
+	noServer := errors.New("no server running on /tmp/tmux-1000/lym-hub")
 	tests := []struct {
 		name            string
 		siblingLive     bool
+		killErr         error
 		listingErr      error
 		servers         []socketServer
 		socketScanErr   error
@@ -58,6 +61,7 @@ func testDownWritesDiscoverStop(t *testing.T) {
 		{name: "SiblingLive", siblingLive: true, corruptState: true},
 		{name: "NoServerAnswersTheListing", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), wantEnded: true, wantMarker: true},
 		{name: "NoServerAnswersTheListingWhileOneLives", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), servers: []socketServer{{PID: 5151}}},
+		{name: "NoServerAnswersTheKillWhileOneLives", killErr: noServer, listingErr: noServer, servers: []socketServer{{PID: 5151}}, wantErr: noServer},
 		{name: "ListingEmptyWhileAServerLivesElsewhere", servers: []socketServer{{PID: 5151, SocketPath: "/elsewhere/tmux-1000/lym-hub"}}},
 		{name: "ListingFailsWithAServerOnTheSocket", listingErr: errors.New("lost server"), servers: []socketServer{{PID: 5151}}},
 		{name: "ServerExitsDuringTheListing", listingErr: errors.New("exit status 1: server exited unexpectedly"), wantEnded: true, wantMarker: true},
@@ -83,6 +87,9 @@ func testDownWritesDiscoverStop(t *testing.T) {
 					if verb == "list-sessions" {
 						return listing, tt.listingErr
 					}
+					if verb == "kill-session" {
+						return "", tt.killErr
+					}
 					return "", nil
 				})
 			}
@@ -104,7 +111,7 @@ func testDownWritesDiscoverStop(t *testing.T) {
 				e.ensureServerGone = func(reapTarget) error { return tt.goneErr }
 			}
 			statePath := filepath.Join(e.stateDir(), reedStateFileName)
-			if tt.corruptState {
+			if tt.corruptState || tt.killErr != nil {
 				if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -130,6 +137,11 @@ func testDownWritesDiscoverStop(t *testing.T) {
 			}
 			if len(unlocked) != 0 {
 				t.Errorf("tmux calls Down made without the server lock = %v; want none", unlocked)
+			}
+			if tt.killErr != nil {
+				if _, err := os.Stat(statePath); err != nil {
+					t.Errorf("stat %s error = %v; want the state file kept", statePath, err)
+				}
 			}
 			if tt.corruptState {
 				if got, want := fake.Sequence(sessionListVerb, "kill-session"), []string{sessionListVerb, "kill-session"}; !slices.Equal(got, want) {

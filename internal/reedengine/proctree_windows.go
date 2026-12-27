@@ -71,7 +71,8 @@ func tmuxProcessName(binary string) string {
 	return name
 }
 
-// warmHelperName is the session name psmux starts its idle helper under, which never hosts a session of a caller's.
+// warmHelperName is the session name psmux starts its standby server under.
+// A new session may claim that server, which keeps the name on its command line while it hosts the session.
 const warmHelperName = "__warm__"
 
 // askForNewSocket returns errors.ErrUnsupported: the multiplexer keeps no socket file on Windows.
@@ -81,13 +82,22 @@ func askForNewSocket(socketServer) error {
 
 // socketServers returns the processes on this engine's socket, each with the path this engine resolves the key to.
 // It returns an error when the query fails, so a caller can tell a failed query from no server.
+// A process is marked as hosting no session only when it is proven to be the unclaimed standby server:
+// its command line holds warmHelperName, the standby port file of the key exists,
+// and the process owns the listening TCP port that the file names.
+// A claim removes that file.
+// A proof that cannot be read leaves the process unmarked.
 func (e *Engine) socketServers() ([]socketServer, error) {
 	// The Name filter must match the configured binary: any other name finds no server,
 	// so the probe reports the socket as clear and the server leaks.
 	script := fmt.Sprintf(
-		`Get-CimInstance Win32_Process -Filter "Name='%s'" | Where-Object { $_.CommandLine -match [regex]::Escape('-L %s') } | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }`,
+		`$standby=@()
+$file=Join-Path $env:USERPROFILE '.psmux\%[2]s__%[3]s.port'
+if(Test-Path -LiteralPath $file){$port=(Get-Content -LiteralPath $file -Raw) -as [int];if($port){$standby=@(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).OwningProcess}}
+Get-CimInstance Win32_Process -Filter "Name='%[1]s'" | Where-Object { $_.CommandLine -match [regex]::Escape('-L %[2]s') } | ForEach-Object { "$($_.ProcessId) $([int]($_.CommandLine.Contains('%[3]s') -and $standby -contains $_.ProcessId))" }`,
 		tmuxProcessName(e.cfg.Tmux),
 		e.Socket(),
+		warmHelperName,
 	)
 	logger.Debug("reedengine: spawning process-tree probe", "shell", e.cfg.Shell, "socket", e.Socket())
 	out, err := exec.Command(e.cfg.Shell, "-NoProfile", "-NonInteractive", "-Command", script).Output()
@@ -96,10 +106,10 @@ func (e *Engine) socketServers() ([]socketServer, error) {
 	}
 	var servers []socketServer
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		id, commandLine, _ := strings.Cut(strings.TrimSpace(line), " ")
+		id, standby, _ := strings.Cut(strings.TrimSpace(line), " ")
 		pid, err := strconv.Atoi(id)
 		if err == nil && pid > 0 {
-			servers = append(servers, socketServer{PID: pid, SocketPath: resolvedSocketPath(e.Socket()), HostsNone: strings.Contains(commandLine, warmHelperName)})
+			servers = append(servers, socketServer{PID: pid, SocketPath: resolvedSocketPath(e.Socket()), HostsNone: standby == "1"})
 		}
 	}
 	return servers, nil

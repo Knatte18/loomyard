@@ -102,7 +102,7 @@ func (p serverProbe) await(grace time.Duration, unsettled ...serverState) server
 	}
 }
 
-// reachedSubstrateLocked reads this worktree's session as sessionSubstrateLocked does.
+// reachedSubstrateLocked reports whether this worktree's session exists (up) and also holds a pane (usable).
 // When the session does not answer, it first readies the server for a boot, which may bring the session back in reach.
 // It refuses a recorded session that lives under another name.
 func (e *Engine) reachedSubstrateLocked() (up, usable bool, err error) {
@@ -118,8 +118,9 @@ func (e *Engine) reachedSubstrateLocked() (up, usable bool, err error) {
 	if err != nil || up {
 		return up, usable, err
 	}
-	_, remade, err := e.readyServerForBootLocked()
-	if err != nil || !remade {
+	// A server that answers now may hold the session the first reading missed.
+	state, err := e.readyServerForBootLocked()
+	if err != nil || state != serverOccupied {
 		return false, false, err
 	}
 	return read()
@@ -127,35 +128,35 @@ func (e *Engine) reachedSubstrateLocked() (up, usable bool, err error) {
 
 // readyServerForBootLocked makes the socket fit for a new session, and ends no server that may host one.
 // It ends a server proven empty past the grace window, which would wedge a boot.
-// It asks a live server whose socket is gone to make the socket again, and reports remade when that server answers.
+// It asks a live server whose socket is gone to make the socket again.
 // It refuses when a server lives that it cannot reach.
 // The state it returns is serverOccupied, or serverGone when no server is left.
 // A server whose global user option @lym_test_server answers "on" counts as occupied.
 // That option is for test servers kept alive with no session, and reed's own boots must never set it.
 // Bound: an operator config that sets the option keeps its own servers from being ended here.
-func (e *Engine) readyServerForBootLocked() (state serverState, remade bool, err error) {
+func (e *Engine) readyServerForBootLocked() (serverState, error) {
 	if out, err := e.tmux.output("show-options", "-gqv", "@lym_test_server"); err == nil && strings.TrimSpace(out) == "on" {
-		return serverOccupied, false, nil
+		return serverOccupied, nil
 	}
 	probe := e.serverProbe()
 	reading := probe.await(probe.grace, serverEmpty, serverUnproven)
 	if reading.state == serverUnproven {
+		var err error
 		reading, err = e.remakeSocketLocked(probe, reading)
 		if err != nil {
-			logger.Warn("reed: boot refused, a tmux server lives that does not answer", "socket", e.Socket(), "servers", reading.servers, "err", reading.err)
-			return serverUnproven, false, err
+			logger.Warn("reed: boot refused, a tmux server may live that was not reached", "socket", e.Socket(), "servers", reading.servers, "err", reading.err)
+			return serverUnproven, err
 		}
-		remade = true
 	}
 	if reading.state == serverEmpty {
 		logger.Info("reed: ending a tmux server that hosts no session", "socket", e.Socket(), "servers", reading.servers)
 		if err := e.reapSocketServers(); err != nil {
 			logger.Warn("reed: failed to reap stale tmux socket-holder", "socket", e.Socket(), "err", err)
-			return serverUnproven, remade, fmt.Errorf("stale tmux socket-holder: %w", err)
+			return serverUnproven, fmt.Errorf("stale tmux socket-holder: %w", err)
 		}
-		return serverGone, remade, nil
+		return serverGone, nil
 	}
-	return reading.state, remade, nil
+	return reading.state, nil
 }
 
 // remakeSocketLocked asks the one live server of an unproven reading to make its socket again.
@@ -169,15 +170,18 @@ func (e *Engine) remakeSocketLocked(probe serverProbe, reading serverReading) (s
 		logger.Info("reed: asked the tmux server to make its socket again", "socket", e.Socket(), "pid", server.PID, "path", server.SocketPath, "err", err)
 		if err == nil {
 			reading = probe.await(socketRemakeWait, serverUnproven)
-			if reading.state != serverUnproven {
-				return reading, nil
-			}
+		} else {
+			// The server may have exited since the reading.
+			reading = probe.read()
+		}
+		if reading.state != serverUnproven {
+			return reading, nil
 		}
 	}
 	return reading, unreachableServerError(reading, probe.socketPath)
 }
 
-// unreachableServerError returns the refusal of a boot whose server may live but was not reached at socketPath.
+// unreachableServerError returns the refusal for a server that may host sessions but was not judged at socketPath.
 func unreachableServerError(reading serverReading, socketPath string) error {
 	if len(reading.servers) == 0 {
 		return fmt.Errorf("reed: cannot tell whether a tmux server of this hub is running, so none is started or ended; run the command again once the process table can be read: %w", reading.err)
@@ -192,18 +196,37 @@ func unreachableServerError(reading serverReading, socketPath string) error {
 			server = candidate
 		}
 	}
-	base := filepath.Dir(filepath.Dir(server.SocketPath))
+	var problem string
+	switch {
+	case len(reading.servers) > 1:
+		problem = "more than one tmux server of this hub is running"
+	case reading.err == nil:
+		problem = "a tmux server of this hub is running and is not proven to host no session"
+	case IsNoServer(reading.err):
+		problem = "a tmux server of this hub is running but does not answer"
+	default:
+		problem = "a tmux server of this hub is running and listing its sessions failed"
+	}
 	var wayForward string
 	switch {
+	case runtime.GOOS != "windows" && server.SocketPath != socketPath:
+		base := filepath.Dir(filepath.Dir(server.SocketPath))
+		wayForward = fmt.Sprintf("run the command again with TMUX_TMPDIR=%s, or end process %d first if none of its sessions is needed", base, server.PID)
+	case len(reading.servers) > 1:
+		wayForward = "end by pid the servers whose sessions are not needed, then run the command again"
 	case runtime.GOOS == "windows":
 		wayForward = fmt.Sprintf("end process %d once none of its sessions is needed, then run the command again", server.PID)
-	case server.SocketPath != socketPath:
-		wayForward = fmt.Sprintf("run the command again with TMUX_TMPDIR=%s, or end process %d first if none of its sessions is needed", base, server.PID)
-	default:
+	case IsNoServer(reading.err):
 		wayForward = fmt.Sprintf("make sure the directory %s exists, run `kill -USR1 %d` so that the server makes its socket again, then run the command again", filepath.Dir(server.SocketPath), server.PID)
+	default:
+		wayForward = fmt.Sprintf("clear the listing's own error, given at the end of this message, or end process %d once none of its sessions is needed, then run the command again", server.PID)
 	}
-	return fmt.Errorf("reed: a tmux server of this hub is running but does not answer at %s, so none is started or ended: found %s; way forward: %s",
-		socketPath, strings.Join(found, ", "), wayForward)
+	message := fmt.Sprintf("reed: %s, so none is started or ended: looked for its socket at %s, found %s; way forward: %s",
+		problem, socketPath, strings.Join(found, ", "), wayForward)
+	if reading.err == nil {
+		return errors.New(message)
+	}
+	return fmt.Errorf("%s: %w", message, reading.err)
 }
 
 // serversOnSocket returns the server processes whose socket lies where this engine looks for it.

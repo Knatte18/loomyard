@@ -136,7 +136,7 @@ func (e *Engine) guardBootSessionLocked(identityBefore, confPath string) error {
 // A failure is only logged.
 // The caller holds the server lock across the call.
 func (e *Engine) endServerWithoutReedSessionLocked() {
-	if !noReedSessionLeftLocked(e.serverProbe(), e.Socket(), e.SessionName()) {
+	if _, none := noReedSessionLeftLocked(e.serverProbe(), e.Socket(), e.SessionName()); !none {
 		return
 	}
 	serverPID := 0

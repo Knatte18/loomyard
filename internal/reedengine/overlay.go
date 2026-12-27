@@ -185,10 +185,12 @@ func ListSessions(tmuxPath, socketKey string) ([]string, error) {
 	return listSessionsVia(NewTmuxCmd(tmuxPath, socketKey))
 }
 
-// IsNoServer reports whether err is a tmux error for a socket with no server behind it.
+// IsNoServer reports whether err is a tmux error saying that nothing answers at the socket path.
 // That covers `no server running on`, which a socket file that refuses connections reports.
 // It also covers `error connecting to` followed by `(No such file or directory)`, which means the socket is absent.
-// An absent socket occurs after a reboot, or on a hub whose server never started.
+// The error does not prove that no server runs.
+// An absent socket occurs after a reboot or on a hub whose server never started.
+// It also occurs when a live server's socket file was removed or lies under another TMUX_TMPDIR.
 func IsNoServer(err error) bool {
 	if err == nil {
 		return false
@@ -320,7 +322,7 @@ func endSessionByNameVia(probe serverProbe, shellPath, socketKey, sessionName, s
 	targets, killErr := killSessionForReap(cmd, shellPath, socketKey, sessionName)
 
 	// kill-server leaves the socket file behind, so it is removed once the server stops answering.
-	if noReedSessionLeftLocked(probe, socketKey, sessionName) {
+	if _, none := noReedSessionLeftLocked(probe, socketKey, sessionName); none {
 		logger.Info("reed: tearing down tmux server after ending session by name", "socket", socketKey, "session", sessionName)
 		if err := cmd.run("kill-server"); err != nil {
 			logger.Debug("reed: best-effort kill-server failed", "socket", socketKey, "err", err)

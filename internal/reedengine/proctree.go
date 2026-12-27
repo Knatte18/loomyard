@@ -25,7 +25,8 @@ type socketServer struct {
 	StartTime string
 	// SocketPath is the path of the socket the process listens on, whether or not the file still exists.
 	SocketPath string
-	// HostsNone is true for a process that never hosts a session, such as a multiplexer's idle helper.
+	// HostsNone is true only for a process proven to host no session when it was found.
+	// A multiplexer's unclaimed standby server is such a process.
 	HostsNone bool
 }
 
