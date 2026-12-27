@@ -5,7 +5,8 @@ and runs them with cargo-nextest, on this machine or on a gate farm.
 lym's side of a Rust hub is the language table's `rust` row in `internal/langtable/languages.yaml`.
 The hub's side is its `gate.yaml`, `language.yaml` and `lenses.yaml`.
 The operator sets them from the prime, and lym writes them only when asked, through the preset below.
-lym supports one setup: a Cargo workspace or package with a `Cargo.lock` at the worktree root, tested by cargo-nextest.
+lym supports one setup: a Cargo workspace or package tested by cargo-nextest,
+with a `Cargo.lock` at the worktree root or in the folder the tier and its build name as `dir`.
 The machine needs `cargo` and `cargo-nextest` on PATH, and `rustfmt` for the format step.
 
 ## The preset
@@ -222,13 +223,14 @@ The farm machine needs `gcc` and `libc6-dev`, since rustc links a test binary wi
 The peer link carries them into the peer setup script that `lym peer start` prints, which installs them,
 and the farm's lacking-package line names `lym peer start`.
 
-A run sends the crates.io crates of the worktree's `Cargo.lock`.
+A run sends the crates.io crates of the `Cargo.lock` of the folder the tier or its build runs in,
+or else of the nearest above it in the worktree.
 This machine's gate call fetches each crate the farm lacks from crates.io, checks it against the lock's checksum,
 and unpacks it in `.lym/farm/fetched/cargo-lock`.
 On the farm each run's cargo home replaces crates.io with a directory source of those crates,
 and `CARGO_NET_OFFLINE` is true,
 so the build step and the tiers read no registry there.
-A tier stays on this machine, naming why, for a worktree with no readable `Cargo.lock`,
+A tier stays on this machine, naming why, when there is no readable `Cargo.lock` in its folder or above it,
 for a lock package from git or another registry than crates.io, and for a crates.io package with no checksum.
 Bound: a worktree's own `.cargo/config.toml` outranks the farm's cargo home,
 so one that replaces crates.io itself wins there.

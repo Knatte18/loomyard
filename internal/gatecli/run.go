@@ -588,6 +588,8 @@ type execution struct {
 	host string
 	// placement is how the tier run under way was placed, which its records keep; nil outside a placed run.
 	placement *gateslot.PlacementRecord
+	// builtHere is whether the tier run under way ran its build step on this machine.
+	builtHere bool
 	// farmReads holds what the call has read of the worktree for the farm, by the farm language of a tier.
 	farmReads farmReads
 	// throttleWarning guards the one warning of a farm machine's throttle that cannot be read.
@@ -668,7 +670,7 @@ func (e *execution) runGuard(planned tierRun) runEnd {
 // A pass in which a test skipped for a program or host capability its host lacks is not recorded.
 // Nor is one whose budget re-run neither machine could run, so a later call measures its packages again.
 func (e *execution) runGreenAware(run tierRun) runEnd {
-	defer func() { e.placement = nil }()
+	defer func() { e.placement, e.builtHere = nil, false }()
 	var plan greenPlan
 	if e.green != nil && !run.buildOnly {
 		plan = e.green.subtract(e.ctx, run, e.env)
@@ -845,6 +847,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		prebuiltLost: result.prebuiltLost && record.ExitCode != 0,
 		farmFault:    faultedOnFarm(result) && e.ctx.Err() == nil,
 		restoreError: nugetRestoreError(result.log),
+		stayedHere:   e.stayedHereCause(record),
 		budget:       budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
 		budgetUnconfirmed: len(record.CostUnconfirmed) > 0 || slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
 			return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded

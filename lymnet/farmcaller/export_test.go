@@ -4,7 +4,11 @@
 
 package farmcaller
 
-import "github.com/Knatte18/lymnet/farmwire"
+import (
+	"path/filepath"
+
+	"github.com/Knatte18/lymnet/farmwire"
+)
 
 // RustupKeepsDistributionEntry reports whether a rustup toolchain directory's entry, a slash path, travels to a farm.
 func RustupKeepsDistributionEntry(name string) bool {
@@ -14,7 +18,7 @@ func RustupKeepsDistributionEntry(name string) bool {
 // NPMLockTarballs returns the tarballs, as `name@version`, that an install on a farm of the architecture arch takes.
 // arch is named as Node's process.arch names it, and the tarballs are those of the package-lock.json at root.
 func NPMLockTarballs(root, arch string) ([]string, error) {
-	tarballs, err := readLockedTarballs(root, arch)
+	tarballs, err := readLockedTarballs(root, nil, arch)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +44,7 @@ var (
 // The packages are those of the uv.lock at the worktree root's root, keyed `name==version`.
 // The target is a Linux machine of the architecture machine, with the CPython of the toolchain version toolchain.
 func ReachedWheels(root, toolchain, machine string) (map[string][]string, error) {
-	lock, err := readUVLock(root)
+	lock, err := readUVLock(root, filepath.Join(root, uvLockName))
 	if err != nil {
 		return nil, err
 	}

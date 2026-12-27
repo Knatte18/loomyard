@@ -1,6 +1,6 @@
 // closing.go holds the rules that close a `lym gate test` call: which runs failed, the exit code they leave,
 // and the closing lines, which name the failed runs, a halt, a --stop-on-fail stop, an unjudged failure,
-// the tiers a card pass did not run, and count the tests the farm skipped.
+// the tiers a card pass did not run and the runs that stayed off the farm, and count the tests the farm skipped.
 
 package gatecli
 
@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/output"
 )
@@ -24,6 +25,7 @@ func refuseScope(out io.Writer, err error) int {
 // callFailures collects the failed runs of one call, in the order the call reached them.
 // It holds the labels the closing line names, the exit code of the first failure and whether any failure judged the code.
 // It also counts the tests the call's farm attempts skipped.
+// It names the runs that stayed off a farm the call asked for.
 type callFailures struct {
 	// labels are the failed runs' labels, each failed build's before the first tier it blocked.
 	labels []string
@@ -36,6 +38,8 @@ type callFailures struct {
 	buildsNamed []string
 	unjudged    unjudgedRuns
 	farmSkips   farmSkipTally
+	// stayedHere are the runs this machine ran though the call asked for the farm, each with its cause.
+	stayedHere []string
 }
 
 // farmSkipTally counts the tests farm attempts skipped for a program or host capability the farm lacks.
@@ -45,8 +49,11 @@ type farmSkipTally struct {
 }
 
 // addRun records the run of the plan that ended as end, when it failed or its build blocked it.
-// It counts the run's farm skips whatever its outcome.
+// It counts the run's farm skips, and notes a run that stayed off the farm, whatever its outcome.
 func (c *callFailures) addRun(run tierRun, end runEnd) {
+	if end.stayedHere != "" {
+		c.stayedHere = append(c.stayedHere, fmt.Sprintf("%s (%s)", runLabel(run), end.stayedHere))
+	}
 	c.farmSkips.skipped += end.farmSkips.skipped
 	c.farmSkips.unrun += end.farmSkips.unrun
 	if end.blockedBy != "" {
@@ -156,13 +163,38 @@ func printFailedRuns(stderr io.Writer, failures []string, firstFailed string, ha
 	printLine(stderr, fmt.Sprintf("%s%s; the exit code is %s's%s", gateslot.FailedRunsPrefix, strings.Join(failures, ", "), firstFailed, suffix))
 }
 
-// printClosing writes the closing line naming every failed run, then the line counting the farm's skips, to stderr.
+// printClosing writes the call's closing lines to stderr.
+// They name every failed run, count the farm's skips and name the runs that stayed off a farm the call asked for.
 // halted says a run halted the call.
 func (c callFailures) printClosing(stderr io.Writer, halted bool) {
 	printFailedRuns(stderr, c.labels, c.firstFailed, halted)
-	if line := c.farmSkips.line(); line != "" {
-		printLine(stderr, line)
+	for _, line := range []string{c.farmSkips.line(), c.stayedHereLine()} {
+		if line != "" {
+			printLine(stderr, line)
+		}
 	}
+}
+
+// stayedHereLine returns the closing line naming the runs this machine ran though the call asked for the farm.
+// It returns "" when there is none.
+// Such a call's exit code would otherwise read as the farm's verdict.
+func (c callFailures) stayedHereLine() string {
+	if len(c.stayedHere) == 0 {
+		return ""
+	}
+	return "gate test: not on the farm: the call asked for the farm, and this machine ran " + strings.Join(c.stayedHere, ", ")
+}
+
+// stayedHereCause returns why this machine ran the run of record though the call's host is farm.
+// It returns "" for a run on the farm and one of a call that did not ask for the farm.
+// It also returns "" for a run that started neither a command nor a build.
+func (e *execution) stayedHereCause(record gateslot.RunRecord) string {
+	asked := e.request.host == beamsetting.GateHostFarm || e.farmPinned()
+	startedNothing := record.Command == "" && !e.builtHere
+	if !asked || record.Carried || startedNothing || e.placement == nil || e.placement.Machine != gateslot.MachineLocal.String() {
+		return ""
+	}
+	return e.placement.Cause
 }
 
 // line returns the closing line counting the tests the farm skipped and those of them that did not run on this machine,
@@ -266,6 +298,8 @@ type runEnd struct {
 	log string
 	// fallback is why a farm run ran nothing, so the tier still has to run on this machine.
 	fallback string
+	// stayedHere is why this machine ran the run though the call asked for the farm; empty otherwise.
+	stayedHere string
 	// localOnly is set with fallback when the run cannot be sent to any farm, so no other peer would take it either.
 	localOnly bool
 	// budget names the packages the run's budget and cost findings name; empty when it has none.

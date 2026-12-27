@@ -72,7 +72,7 @@ func TestCargoLockDependencies(t *testing.T) {
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("WorktreeDependencies() = %+v, %v; want %+v", got, err, want)
 	}
-	if cause := farmcaller.LocalCause(netkit.ShippedFarmLanguages(), rust, root, nil); cause != "" {
+	if cause := farmcaller.LocalCause(netkit.ShippedFarmLanguages(), rust, root, nil, nil); cause != "" {
 		t.Errorf("LocalCause() = %q; want none", cause)
 	}
 }
@@ -112,7 +112,7 @@ func TestCargoLockLocalCause(t *testing.T) {
 				root = worktreeWithCargoLock(t, *tt.lock)
 			}
 
-			cause := farmcaller.LocalCause(netkit.ShippedFarmLanguages(), rust, root, nil)
+			cause := farmcaller.LocalCause(netkit.ShippedFarmLanguages(), rust, root, nil, nil)
 			_, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), rust, root, nil, nil)
 
 			if tt.contains && !strings.Contains(cause, tt.want) || !tt.contains && cause != tt.want {
@@ -229,11 +229,15 @@ func streamFiles(t *testing.T, archive *farmcaller.DependencyArchive) ([]crateFi
 	}
 }
 
-// serdeSource returns the source that archives crates of a worktree whose lock names serde 1.0.0 with checksum.
+// serdeSource returns the source that archives crates for a run in a folder of a worktree.
+// The folder's lock names serde 1.0.0 with checksum, and the worktree's root holds no lock.
 func serdeSource(t *testing.T, checksum, fetchRoot string, client *http.Client) farmcaller.DependencySource {
 	t.Helper()
-	root := worktreeWithCargoLock(t, "version = 4\n\n"+lockPackage("serde", "1.0.0", sparseCratesIndex, checksum))
-	return farmcaller.DependencySource{Language: "rust", Languages: netkit.ShippedFarmLanguages(), Dir: root, FetchRoot: fetchRoot, Client: client}
+	folder := worktreeWithCargoLock(t, "version = 4\n\n"+lockPackage("serde", "1.0.0", sparseCratesIndex, checksum))
+	return farmcaller.DependencySource{
+		Language: "rust", Languages: netkit.ShippedFarmLanguages(), Dir: filepath.Dir(folder), Commands: []farmcaller.RunCommand{{Dir: folder}},
+		FetchRoot: fetchRoot, Client: client,
+	}
 }
 
 var serdeDependency = farmwire.Dependency{Name: "serde", Version: "1.0.0"}

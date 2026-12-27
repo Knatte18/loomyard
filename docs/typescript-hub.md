@@ -5,7 +5,8 @@ red-first judges a `bug` run on the base's code, and the farm can take the tier 
 lym's side of a TypeScript hub is the language table's `typescript` row in `internal/langtable/languages.yaml`.
 The hub's side is its `gate.yaml`, `language.yaml`, `lenses.yaml` and `shuttle.yaml`.
 The operator sets them from the prime, and lym writes them only when asked, through the preset below.
-lym supports one setup: an npm project locked by a `package-lock.json` at the worktree root and tested by vitest.
+lym supports one setup: an npm project tested by vitest,
+with a `package-lock.json` at the worktree root or in the folder the tier and its build name as `dir`.
 Another package manager or test runner is outside this setup.
 
 ## The preset
@@ -290,8 +291,10 @@ The farm is sent `node` and npm's package alone.
 `npm` and `npx` are written there as scripts that run npm's own files with that `node`.
 The farm machine shares the hub's architecture.
 
-A run's dependencies are the registry tarballs of the worktree's `package-lock.json`, of `lockfileVersion` 2 or 3,
+A run's dependencies are the registry tarballs of its `package-lock.json`, of `lockfileVersion` 2 or 3,
 that an install on the farm takes.
+That is the `package-lock.json` of the folder the tier or its build runs in,
+or else the nearest above it in the worktree.
 These are the entries installed below a `node_modules` directory at any depth,
 bar links, bundled packages,
 and packages whose `os`, `cpu` or `libc` excludes Linux with glibc on the hub's architecture.
@@ -311,7 +314,7 @@ So a package that needs an install script does not work, such as one that builds
 
 These keep a TypeScript tier run on this machine, naming the reason on stderr:
 
-- a worktree with no readable `package-lock.json`, or one of `lockfileVersion` 1;
+- no readable `package-lock.json` in the tier's folder or above it, or one of `lockfileVersion` 1;
 - a lock entry from git, a file or any source other than an `https` registry URL, or one with no SHA-512 integrity;
 - a registry that refuses a tarball's fetch as unauthorized or forbidden,
   since the gate call fetches with no credentials;

@@ -39,11 +39,11 @@ const (
 	// DependenciesNuGetLock names the NuGet packages of the lock and assets files of the projects a run reaches,
 	// and those of their command-line tool references.
 	DependenciesNuGetLock DependencyKind = "nuget-lock"
-	// DependenciesUVLock names the registry packages of a worktree's uv.lock.
+	// DependenciesUVLock names the registry packages of a run's uv.lock.
 	DependenciesUVLock DependencyKind = "uv-lock"
-	// DependenciesNPMLock names the registry tarballs of a worktree's package-lock.json.
+	// DependenciesNPMLock names the registry tarballs of a run's package-lock.json.
 	DependenciesNPMLock DependencyKind = "npm-lock"
-	// DependenciesCargoLock names the crates.io crates of a worktree's Cargo.lock.
+	// DependenciesCargoLock names the crates.io crates of a run's Cargo.lock.
 	DependenciesCargoLock DependencyKind = "cargo-lock"
 )
 

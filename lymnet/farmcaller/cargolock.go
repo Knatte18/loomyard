@@ -1,5 +1,5 @@
-// cargolock.go holds the hub's cargo-lock dependency kind: the crates.io crates a worktree's Cargo.lock names,
-// sent to a farm unpacked, as a cargo directory source keeps a crate.
+// cargolock.go holds the hub's cargo-lock dependency kind: the crates.io crates of a run's Cargo.lock files.
+// They are sent to a farm unpacked, as a cargo directory source keeps a crate.
 
 package farmcaller
 
@@ -43,12 +43,12 @@ const unpackedCratesDirName = "crates"
 // sha256HexPattern is the form of a SHA-256 digest in lower-case hex, as a Cargo.lock's checksum spells it.
 var sha256HexPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// cargoLockDependencies is the dependency kind of the crates.io crates a worktree's Cargo.lock names.
+// cargoLockDependencies is the dependency kind of the crates.io crates the Cargo.lock files of a run name.
 type cargoLockDependencies struct{}
 
-// worktreeDependencies implements hubDependencies: the lock's crates.io crates.
-func (cargoLockDependencies) worktreeDependencies(root string, _ []RunCommand, _ ToolchainReader) ([]farmwire.Dependency, error) {
-	crates, err := readLockedCrates(root)
+// worktreeDependencies implements hubDependencies: the crates.io crates of the locks of commands.
+func (cargoLockDependencies) worktreeDependencies(root string, commands []RunCommand, _ ToolchainReader) ([]farmwire.Dependency, error) {
+	crates, err := readLockedCrates(root, commands)
 	if err != nil {
 		return nil, err
 	}
@@ -59,9 +59,9 @@ func (cargoLockDependencies) worktreeDependencies(root string, _ []RunCommand, _
 	return dependencies, nil
 }
 
-// localCause implements hubDependencies: why the worktree's lock cannot be sent.
-func (cargoLockDependencies) localCause(root string, _ ToolchainReader) string {
-	if _, err := readLockedCrates(root); err != nil {
+// localCause implements hubDependencies: why the locks of commands cannot be sent.
+func (cargoLockDependencies) localCause(root string, commands []RunCommand, _ ToolchainReader) string {
+	if _, err := readLockedCrates(root, commands); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -75,7 +75,7 @@ func (cargoLockDependencies) archive(ctx context.Context, source DependencySourc
 	if source.FetchRoot == "" {
 		return nil, errors.New("farmlisten: no fetch root on this machine is named, so no crate can be sent")
 	}
-	crates, err := readLockedCrates(source.Dir)
+	crates, err := readLockedCrates(source.Dir, source.Commands)
 	if err != nil {
 		return nil, err
 	}
@@ -144,16 +144,25 @@ func (c lockedCrate) url() string {
 	return fmt.Sprintf(crateDownloadURL, c.name, c.version)
 }
 
-// readLockedCrates returns the crates.io crates of root's Cargo.lock, ordered by name and version, each once.
+// readLockedCrates returns the crates.io crates of the Cargo.lock files of commands in the worktree at root, each once.
+func readLockedCrates(root string, commands []RunCommand) ([]lockedCrate, error) {
+	return readEachLock(runLockFiles(root, commands, cargoLockName), func(file string) ([]lockedCrate, error) {
+		return readCargoLock(root, file)
+	}, lockedCrate.dependency)
+}
+
+// readCargoLock returns the crates.io crates of the Cargo.lock at the path file in the worktree at root.
+// They are ordered by name and version, each once.
 // A package with no source, a workspace member or a path dependency, names none.
-func readLockedCrates(root string) ([]lockedCrate, error) {
-	data, err := os.ReadFile(filepath.Join(root, cargoLockName))
+func readCargoLock(root, file string) ([]lockedCrate, error) {
+	path := lockPathInWorktree(root, file)
+	data, err := os.ReadFile(file)
 	if err != nil {
-		return nil, fmt.Errorf("the worktree holds no readable %s (%v), so the crates its runs need are unknown", cargoLockName, err)
+		return nil, fmt.Errorf("the worktree holds no readable %s (%v), so the crates its runs need are unknown", path, err)
 	}
 	var lock cargoLock
 	if _, err := toml.Decode(string(data), &lock); err != nil {
-		return nil, fmt.Errorf("the worktree's %s does not parse: %v", cargoLockName, err)
+		return nil, fmt.Errorf("the worktree's %s does not parse: %v", path, err)
 	}
 	seen := map[farmwire.Dependency]bool{}
 	var crates []lockedCrate
@@ -163,16 +172,16 @@ func readLockedCrates(root string) ([]lockedCrate, error) {
 		}
 		if !slices.Contains(cratesIOSources, pkg.Source) {
 			return nil, fmt.Errorf("the worktree's %s takes %s %s from %s, which is no crates.io crate a farm can be sent",
-				cargoLockName, pkg.Name, pkg.Version, pkg.Source)
+				path, pkg.Name, pkg.Version, pkg.Source)
 		}
 		if !sha256HexPattern.MatchString(pkg.Checksum) {
 			return nil, fmt.Errorf("the worktree's %s names no SHA-256 checksum of %s %s; "+
-				"way forward: let cargo rewrite the lock, as `cargo update --workspace` does", cargoLockName, pkg.Name, pkg.Version)
+				"way forward: let cargo rewrite the lock, as `cargo update --workspace` does", path, pkg.Name, pkg.Version)
 		}
 		crate := lockedCrate{name: pkg.Name, version: pkg.Version, checksum: pkg.Checksum}
 		if _, ok := farmlang.CrateDir(crate.dependency()); !ok {
 			return nil, fmt.Errorf("the worktree's %s names the crate %q of version %q, which a cargo directory source cannot hold",
-				cargoLockName, pkg.Name, pkg.Version)
+				path, pkg.Name, pkg.Version)
 		}
 		if dep := crate.dependency(); !seen[dep] {
 			seen[dep] = true

@@ -3,6 +3,7 @@
 package farmcaller_test
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,22 @@ import (
 	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
+
+// uvLockNaming returns the text of a uv.lock whose project needs version 1.0 of the package name.
+// The package's one wheel fits every CPython and architecture.
+func uvLockNaming(name string) string {
+	return "version = 1\n\n" +
+		"[[package]]\nname = \"app\"\nversion = \"0.1.0\"\nsource = { virtual = \".\" }\ndependencies = [{ name = \"" + name + "\" }]\n\n" +
+		"[[package]]\nname = \"" + name + "\"\nversion = \"1.0\"\nsource = { registry = \"https://pypi.example/simple\" }\n" +
+		"wheels = [{ url = \"https://files.example/" + name + "-1.0-py3-none-any.whl\", hash = \"sha256:" + lockChecksum + "\" }]\n"
+}
+
+// npmLockNaming returns the text of a package-lock.json that installs version 1.0.0 of the package name.
+// Its integrity is a SHA-512 of zero bytes alone.
+func npmLockNaming(name string) string {
+	return `{"lockfileVersion":3,"packages":{"":{},"node_modules/` + name + `":{"version":"1.0.0",` +
+		`"resolved":"https://registry.example/` + name + `-1.0.0.tgz","integrity":"sha512-` + base64.StdEncoding.EncodeToString(make([]byte, 64)) + `"}}}`
+}
 
 func TestWorktreeDependencies(t *testing.T) {
 	tiercheck.Require(t, 0)
@@ -91,7 +108,7 @@ func TestWorktreeDependencies(t *testing.T) {
 		// toolchainVersion is the version of the worktree's toolchain this machine reads;
 		// empty names no version.
 		toolchainVersion string
-		// command is the run's one command, in the worktree's root;
+		// command is the run's one command, opened by `<folder>$ ` when it runs below the worktree's root;
 		// empty names none.
 		command string
 	}{
@@ -188,6 +205,18 @@ func TestWorktreeDependencies(t *testing.T) {
 			nil, "run `dotnet restore` in the worktree", "", ""},
 		{"PythonBesideAnotherHubsLanguageNamesNone", farmwire.Language("python"), map[string]string{"uv.lock": string(uvLock)}, nil, "", "", ""},
 		{"APythonHubWithNoUVLockIsRefused", farmwire.Language("python"), nil, nil, "the worktree holds no readable uv.lock", "3.12.7+uv0.13.9", ""},
+		{"PythonReadsTheLockOfTheFolderTheCommandRunsIn", farmwire.Language("python"), map[string]string{
+			"work/api/uv.lock": uvLockNaming("idna"),
+			"work/web/uv.lock": uvLockNaming("attrs"),
+		}, []farmwire.Dependency{{Name: "idna", Version: "1.0/cp312"}}, "", "3.12.7+uv0.13.9", "work/api$ pytest"},
+		{"TypeScriptReadsTheLockOfTheFolderTheCommandRunsIn", farmwire.Language("typescript"), map[string]string{
+			"work/api/package-lock.json": npmLockNaming("lodash"),
+			"work/web/package-lock.json": npmLockNaming("react"),
+		}, []farmwire.Dependency{{Name: "lodash", Version: "1.0.0/" + strings.Repeat("00", 64)}}, "", "", "work/api$ npx vitest run"},
+		{"RustReadsTheNearestLockAboveTheFolderTheCommandRunsIn", farmwire.Language("rust"), map[string]string{
+			"Cargo.lock":           lockPackage("anyhow", "1.0.0", sparseCratesIndex, lockChecksum),
+			"work/rust/Cargo.lock": lockPackage("serde", "1.0.0", sparseCratesIndex, lockChecksum),
+		}, []farmwire.Dependency{{Name: "serde", Version: "1.0.0"}}, "", "", "work/rust/crates/core$ cargo nextest run"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -206,7 +235,11 @@ func TestWorktreeDependencies(t *testing.T) {
 			}
 			var commands []farmcaller.RunCommand
 			if tt.command != "" {
-				commands = []farmcaller.RunCommand{{Dir: root, Words: strings.Fields(tt.command)}}
+				folder, words, found := strings.Cut(tt.command, "$ ")
+				if !found {
+					folder, words = "", tt.command
+				}
+				commands = []farmcaller.RunCommand{{Dir: filepath.Join(root, filepath.FromSlash(folder)), Words: strings.Fields(words)}}
 			}
 
 			// A toolchain with no version is what a language the farm runs beside the hub's own reads as.

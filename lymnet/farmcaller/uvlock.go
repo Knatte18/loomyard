@@ -1,5 +1,5 @@
 // uvlock.go holds the hub's uv-lock dependency kind:
-// the registry packages of a worktree's uv.lock that an install on a farm reaches, and their wheels that fit the farm,
+// the registry packages of a run's uv.lock files that an install on a farm reaches, and their wheels that fit the farm,
 // fetched from the URLs the lock names and sent from this machine's wheel root, the kind's directory of the fetch root.
 
 package farmcaller
@@ -35,13 +35,13 @@ const uvLockVersion = 1
 // sha256Prefix opens a wheel's hash as a uv.lock spells it.
 const sha256Prefix = "sha256:"
 
-// uvLockDependencies is the dependency kind of the Python packages a worktree's uv.lock names.
+// uvLockDependencies is the dependency kind of the Python packages the uv.lock files of a run name.
 type uvLockDependencies struct{}
 
-// worktreeDependencies returns the registry packages of the worktree's uv.lock that an install on a farm reaches.
+// worktreeDependencies returns the registry packages of the uv.lock files of commands that an install on a farm reaches.
 // A toolchain with no version names none.
-func (uvLockDependencies) worktreeDependencies(root string, _ []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
-	packages, err := readLockedPackages(root, toolchain)
+func (uvLockDependencies) worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
+	packages, err := readLockedPackages(root, commands, toolchain)
 	if err != nil {
 		return nil, err
 	}
@@ -52,9 +52,9 @@ func (uvLockDependencies) worktreeDependencies(root string, _ []RunCommand, tool
 	return dependencies, nil
 }
 
-// localCause returns why the worktree's uv.lock cannot be sent, and "" when there is no cause.
-func (uvLockDependencies) localCause(root string, toolchain ToolchainReader) string {
-	if _, err := readLockedPackages(root, toolchain); err != nil {
+// localCause returns why the uv.lock files of commands cannot be sent, and "" when there is no cause.
+func (uvLockDependencies) localCause(root string, commands []RunCommand, toolchain ToolchainReader) string {
+	if _, err := readLockedPackages(root, commands, toolchain); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -68,14 +68,13 @@ func (uvLockDependencies) archive(ctx context.Context, source DependencySource, 
 		return nil, errors.New("farmlisten: no fetch root or toolchain on this machine is named, so no Python package can be sent")
 	}
 	wheelRoot := filepath.Join(source.FetchRoot, string(farmlang.DependenciesUVLock))
-	packages, err := readLockedPackages(source.Dir, source.Toolchain)
+	packages, err := readLockedPackages(source.Dir, source.Commands, source.Toolchain)
 	if err != nil {
 		return nil, err
 	}
 	byDependency := map[farmwire.Dependency]lockedPackage{}
 	for _, pkg := range packages {
-		dep := pkg.dependency()
-		byDependency[farmwire.Dependency{Name: farmlang.NormalizePythonName(dep.Name), Version: dep.Version}] = pkg
+		byDependency[pkg.key()] = pkg
 	}
 	archive := &DependencyArchive{base: wheelRoot}
 	var markers []string
@@ -100,6 +99,8 @@ func (uvLockDependencies) archive(ctx context.Context, source DependencySource, 
 
 // uvLock is the part of a uv.lock that names packages.
 type uvLock struct {
+	// path is the lock's slash path in the worktree, which names it in a cause.
+	path     string
 	Version  int         `toml:"version"`
 	Packages []uvPackage `toml:"package"`
 }
@@ -173,16 +174,24 @@ func (p lockedPackage) dependency() farmwire.Dependency {
 	return farmwire.Dependency{Name: p.name, Version: farmlang.WheelVersion(p.version, p.pythonTag)}
 }
 
+// key returns the package's dependency under its normalized name, which every spelling of the name shares.
+func (p lockedPackage) key() farmwire.Dependency {
+	dep := p.dependency()
+	dep.Name = farmlang.NormalizePythonName(dep.Name)
+	return dep
+}
+
 // lockedWheel is one wheel of a locked package: its file name, the URL it is fetched from and its SHA-256 in hex.
 type lockedWheel struct {
 	name, url, sha256 string
 }
 
-// readLockedPackages returns the registry packages of the worktree root's uv.lock that an install on the farm reaches.
+// readLockedPackages returns the registry packages of the uv.lock files of commands that an install on the farm reaches.
+// Each is named once.
 // The farm is a Linux machine of this machine's architecture, running the CPython of the worktree's toolchain.
 // A toolchain with no version names no package.
-// An error names why the worktree's runs stay on this machine.
-func readLockedPackages(root string, toolchain ToolchainReader) ([]lockedPackage, error) {
+// An error names why the runs of commands stay on this machine.
+func readLockedPackages(root string, commands []RunCommand, toolchain ToolchainReader) ([]lockedPackage, error) {
 	own, err := toolchain()
 	if err != nil {
 		return nil, fmt.Errorf("this machine's toolchain for the worktree is unknown: %v", err)
@@ -190,29 +199,31 @@ func readLockedPackages(root string, toolchain ToolchainReader) ([]lockedPackage
 	if own.Version == "" {
 		return nil, nil
 	}
-	lock, err := readUVLock(root)
-	if err != nil {
-		return nil, err
-	}
 	target, err := farmTargetOf(own.Version, hubMachine())
 	if err != nil {
 		return nil, err
 	}
-	return reachedPackages(lock, target)
+	return readEachLock(runLockFiles(root, commands, uvLockName), func(file string) ([]lockedPackage, error) {
+		lock, err := readUVLock(root, file)
+		if err != nil {
+			return nil, err
+		}
+		return reachedPackages(lock, target)
+	}, lockedPackage.key)
 }
 
-// readUVLock returns the uv.lock of the worktree at root.
-func readUVLock(root string) (uvLock, error) {
-	data, err := os.ReadFile(filepath.Join(root, uvLockName))
+// readUVLock returns the uv.lock at the path file in the worktree at root.
+func readUVLock(root, file string) (uvLock, error) {
+	lock := uvLock{path: lockPathInWorktree(root, file)}
+	data, err := os.ReadFile(file)
 	if err != nil {
-		return uvLock{}, fmt.Errorf("the worktree holds no readable %s (%v), so the Python packages its runs need are unknown", uvLockName, err)
+		return uvLock{}, fmt.Errorf("the worktree holds no readable %s (%v), so the Python packages its runs need are unknown", lock.path, err)
 	}
-	var lock uvLock
 	if _, err := toml.Decode(string(data), &lock); err != nil {
-		return uvLock{}, fmt.Errorf("the worktree's %s does not parse: %v", uvLockName, err)
+		return uvLock{}, fmt.Errorf("the worktree's %s does not parse: %v", lock.path, err)
 	}
 	if lock.Version != uvLockVersion {
-		return uvLock{}, fmt.Errorf("the worktree's %s is of version %d, and lym reads version %d alone", uvLockName, lock.Version, uvLockVersion)
+		return uvLock{}, fmt.Errorf("the worktree's %s is of version %d, and lym reads version %d alone", lock.path, lock.Version, uvLockVersion)
 	}
 	return lock, nil
 }
@@ -279,7 +290,7 @@ func reachedPackages(lock uvLock, target farmTarget) ([]lockedPackage, error) {
 		}
 	}
 	if len(queue) == 0 {
-		return nil, fmt.Errorf("the worktree's %s names no project of its own, so no install starts from it", uvLockName)
+		return nil, fmt.Errorf("the worktree's %s names no project of its own, so no install starts from it", lock.path)
 	}
 	reached := map[int]bool{}
 	visited := map[visit]bool{}
@@ -313,7 +324,7 @@ func reachedPackages(lock uvLock, target farmTarget) ([]lockedPackage, error) {
 			if edge.Marker != "" {
 				holds, err := evalMarker(edge.Marker, target)
 				if err != nil {
-					return nil, fmt.Errorf("the worktree's %s holds the marker %q of %s, which lym cannot read: %v", uvLockName, edge.Marker, edge.Name, err)
+					return nil, fmt.Errorf("the worktree's %s holds the marker %q of %s, which lym cannot read: %v", lock.path, edge.Marker, edge.Name, err)
 				}
 				if !holds {
 					continue
@@ -342,7 +353,7 @@ func reachedPackages(lock uvLock, target farmTarget) ([]lockedPackage, error) {
 			continue
 		case pkg.Source.remote() != "":
 			return nil, fmt.Errorf("the worktree's %s takes %s %s from %s, which an offline install on the farm cannot reach",
-				uvLockName, pkg.Name, pkg.Version, pkg.Source.remote())
+				lock.path, pkg.Name, pkg.Version, pkg.Source.remote())
 		}
 		locked := lockedPackage{name: pkg.Name, version: pkg.Version, pythonTag: target.pythonTag()}
 		for _, wheel := range pkg.Wheels {
@@ -353,7 +364,7 @@ func reachedPackages(lock uvLock, target farmTarget) ([]lockedPackage, error) {
 		}
 		if len(locked.wheels) == 0 {
 			return nil, fmt.Errorf("the worktree's %s locks %s %s with no wheel for CPython %s on Linux %s, which the farm cannot build offline",
-				uvLockName, pkg.Name, pkg.Version, target.python, target.machine)
+				lock.path, pkg.Name, pkg.Version, target.python, target.machine)
 		}
 		packages = append(packages, locked)
 	}

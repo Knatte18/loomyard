@@ -251,7 +251,8 @@ A farm run sets:
 - `UV_CACHE_DIR` in the run's temp directory;
 - `UV_FIND_LINKS` at the `uv-lock` dependency kind's wheel directory, below `deps/uv-lock` among the caches the run sees.
 
-A run's dependencies are the registry packages of the worktree's root `uv.lock` that an install on the farm reaches.
+A run's dependencies are the registry packages of its `uv.lock` that an install on the farm reaches.
+That is the `uv.lock` of the folder the tier or its build runs in, or else the nearest above it in the worktree.
 The install starts from the project and follows each dependency edge whose marker holds on Linux,
 on this machine's architecture, for the toolchain's CPython.
 The edges of every extra and development group of the project are included.
@@ -274,7 +275,7 @@ A larger one leaves the farm attempt with no verdict, and the tier runs again as
 
 These keep a Python tier run on this machine, naming the reason on stderr:
 
-- a worktree with no readable `uv.lock`, or one of another `version` than 1;
+- no readable `uv.lock` in the tier's folder or above it, or one of another `version` than 1;
 - a reached package from a git source or a URL, or one with no wheel that fits the farm, such as an sdist-only package;
 - a worktree whose toolchain cannot be read, as one with no `.venv` or whose interpreter is no uv-managed CPython;
   the line names the build command that makes the `.venv`, and it prints on an `auto` call as on a `farm` one;

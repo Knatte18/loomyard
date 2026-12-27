@@ -1732,7 +1732,8 @@ User-facing modules each get one `lym <module>` namespace:
   a failure report lists every failure with its package, test and first lines,
   the files the change touches and each failed run's log;
   a closing line names every failed run,
-  and the call exits with the first failing run's code.
+  and the call exits with the first failing run's code;
+  another names each run that stayed on this machine though the call asked for the farm.
   A call from an agent strand without `--wait` runs in a detached runner it starts or joins.
   When the caller's keep-warm cap passes before the run ended, it answers `done: false` and exits 75,
   which is no failure,
@@ -1817,7 +1818,7 @@ User-facing modules each get one `lym <module>` namespace:
   but a python entry sends its CPython alone, with no wheels.
   A run sends the Go modules or NuGet packages the farm lacks from this machine's own cache, so the farm reaches no feed.
   A Python hub's farm gets the uv-managed CPython of the anchor worktree's `.venv` with this machine's `uv`.
-  A Python run gets the wheels the worktree's `uv.lock` reaches, which this machine fetches from the lock's URLs.
+  A Python run gets the wheels the run's `uv.lock` reaches, which this machine fetches from the lock's URLs.
   `docs/python-hub.md` sets such a hub up.
   An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.
   The listener drains once the anchor worktree's toolchain changes.

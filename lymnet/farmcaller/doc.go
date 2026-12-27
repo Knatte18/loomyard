@@ -57,19 +57,23 @@
 // UnrestoredError names the projects with no lock file and no current restore result.
 // DependencySource's RestoreProjects restores them.
 // Its ErrRestoreElsewhere marks a restore whose result is not beside its project.
-// A Python worktree names the registry packages of its uv.lock, of version 1, that an install on the farm reaches.
+// A run's uv.lock, package-lock.json or Cargo.lock is the nearest one in the directory of each command or above it.
+// The search ends at the worktree's root.
+// So a worktree may hold several of one language, and each run names the dependencies of its own.
+// The toolchain a uv.lock is read for is the one that resolves at the worktree's root, wherever the lock lies.
+// A Python run names the registry packages of its uv.lock files, of version 1, that an install on the farm reaches.
 // The install starts from the lock's projects and follows each dependency edge whose marker holds on the farm.
 // It follows every extra's and development group's edges of a lock's own project.
 // Of any other package it follows the edges of the extras a followed edge asks for.
 // A package's wheels travel under a marker per CPython.
 // A farm that holds a package for one CPython is sent it again for another.
 // A marker is judged for Linux, this machine's architecture and the worktree toolchain's CPython.
-// A TypeScript worktree names the registry tarballs of its package-lock.json, of lockfileVersion 2 or 3.
+// A TypeScript run names the registry tarballs of its package-lock.json files, of lockfileVersion 2 or 3.
 // Those are the entries of its packages map installed below a node_modules directory, at any depth.
 // The root, the workspace packages, the links and the bundled packages are no such tarball.
 // Nor is an entry whose os, cpu or libc excludes the farm: Linux with glibc, on this machine's architecture.
 // An npm dependency's version carries its tarball's SHA-512, by which the farm's npm cache keeps it.
-// A Rust worktree names the crates.io crates of its Cargo.lock, whose source is crates.io's git or sparse index.
+// A Rust run names the crates.io crates of its Cargo.lock files, whose source is crates.io's git or sparse index.
 // A package with no source, a workspace member or a path dependency, is none.
 // LocalCause names why a worktree's dependencies cannot be sent to a farm, and the call keeps the run on its own machine.
 // DependencySource writes the files of the dependencies a grant names as missing, from this machine's dependency cache.

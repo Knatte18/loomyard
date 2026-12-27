@@ -504,6 +504,15 @@ func TestPlacement(t *testing.T) {
 	refused := scriptedLeaser{farm: refusing}
 	const keptHereLine = "gate test: tier1 runs on this machine, not the farm: the machine choice expects it to finish here in 0s and on the farm septim in 10m0s, " +
 		"from a run of 0s after a wait of 0s here and a run of 0s after a wait of 10m0s there\n"
+	// endsStayingHere checks that the run then reported on this machine ends naming cause as why it stayed off the farm.
+	endsStayingHere := func(cause string) func(*testing.T, *execution, placement, string) {
+		return func(t *testing.T, e *execution, _ placement, _ string) {
+			end := e.report(tierRun{number: 6}, tierResult{record: gateslot.RunRecord{Tier: 6, Command: "go test ./a"}}, slotWait{})
+			if end.stayedHere != cause {
+				t.Errorf("report() stayed here for %q; want %q", end.stayedHere, cause)
+			}
+		}
+	}
 
 	tests := []struct {
 		name string
@@ -675,10 +684,11 @@ func TestPlacement(t *testing.T) {
 			wantCause: "gate.tiers.tier6.farm is false", wantLine: "runs on this machine, not the farm: gate.tiers.tier6.farm is false"},
 		{name: "AHostFarmCallWithTheFarmDisabledSaysWhy", call: callPlaceRun,
 			arrange: barredFromTheFarm(true, "", beamsetting.GateHostFarm), tier: 6,
-			wantCause: "gate.farm.enabled is false", wantLine: "runs on this machine, not the farm: gate.farm.enabled is false"},
+			wantCause: "gate.farm.enabled is false", wantLine: "runs on this machine, not the farm: gate.farm.enabled is false",
+			also: endsStayingHere("gate.farm.enabled is false")},
 		{name: "ATierKeptOffTheFarmUnderAnAutoHostStaysSilent", call: callPlaceRun,
 			arrange: barredFromTheFarm(false, beamsetting.GateHostAuto, ""), tier: 6, keptOffFarm: true,
-			wantCause: "gate.tiers.tier6.farm is false", wantSilent: true},
+			wantCause: "gate.tiers.tier6.farm is false", wantSilent: true, also: endsStayingHere("")},
 		{name: "AWeighingThatPickedThisMachineWithTheFarmUpHasNoCause", call: callPlaced, picked: "local", farmUp: true},
 		{name: "AWeighingThatPickedTheFarmGivesTheFarmGoingDownAsTheCause", call: callPlaced, picked: "farm", farmUp: true,
 			wantCause: "the farm is no longer up"},
@@ -810,9 +820,13 @@ source = { registry = "https://pypi.example/simple" }
 wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sha256:` + strings.Repeat("a", 64) + `" }]
 `
 	pythonTier := map[string]gateslot.Tier{"tier1": {Scoper: "python"}}
+	pythonFolders := map[string]gateslot.Tier{"tier1": {Scoper: "python", Dir: "work/api"}, "tier2": {Scoper: "python", Dir: "work/web"}}
+	folderLocks := map[string]string{"work/api/uv.lock": uvLock, "work/web/uv.lock": strings.ReplaceAll(uvLock, "idna", "attrs")}
 	tests := []struct {
 		name   string
 		scoper string
+		// dir is the directory the run's command runs in, relative to the worktree's root.
+		dir string
 		// tierScoper is the language row the run's tier names, empty for the hub's own, and tiers are the hub's.
 		tierScoper string
 		tiers      map[string]gateslot.Tier
@@ -845,6 +859,10 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 			lockName: "uv.lock", lock: uvLock, wantOwn: 3, wantOthers: 1},
 		{name: "AnotherTiersLanguagePastTheFrameCapIsLeftOut", scoper: "go", tierScoper: "python", tiers: pythonTier, moduleLines: 4000,
 			lockName: "uv.lock", lock: uvLock, wantOwn: 1},
+		{name: "APythonTierInAFolderSendsTheWheelsOfItsOwnLockAlone", scoper: "go", tierScoper: "python", tiers: pythonFolders, dir: "work/api",
+			files: folderLocks, wantOwn: 1},
+		{name: "AGoTierBesidePythonOnesInFoldersSendsTheWheelsOfEachLock", scoper: "go", tiers: pythonFolders, moduleLines: 3,
+			files: folderLocks, wantOwn: 3, wantOthers: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -872,8 +890,12 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 			python := e.farmReads.of("python")
 			python.toolchainOnce.Do(func() { python.toolchain = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"} })
 
-			dependencies, err := e.farmDependencies(tierRun{number: 1, tier: gateslot.Tier{Scoper: tt.tierScoper, Command: tt.command}, invocations: make([]invocation, 1)})
+			run := tierRun{number: 1, tier: gateslot.Tier{Scoper: tt.tierScoper, Command: tt.command}, invocations: []invocation{{dir: tt.dir}}}
+			dependencies, err := e.farmDependencies(run)
 
+			if bar := e.dependencyCause(run); bar != "" {
+				t.Errorf("dependencyCause() = %q; want none", bar)
+			}
 			cause := ""
 			if err != nil {
 				cause = err.Error()

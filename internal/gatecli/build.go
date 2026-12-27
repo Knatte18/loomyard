@@ -87,6 +87,7 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 		e.builds = map[gateslot.BuildID]buildOutcome{}
 	}
 	e.builds[step.ID()] = built
+	e.builtHere = true
 	return tierResult{buildFailed: built.exit != 0}, built.exit == 0
 }
 
