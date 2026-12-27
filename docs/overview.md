@@ -92,6 +92,7 @@ The package-naming rule is in [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.m
 - `ResolveInside(cwd)` — accepts a cwd anywhere in the worktree, above a subdirectory anchor too,
   or in the records sibling.
   It serves a verb that only reads lym's records and takes no path from its caller.
+- `IsRecordsSibling(hubPath, name)` — reports whether that worktree of the hub is another one's records sibling.
 - `NamedWorktree(hubPath, name)` → `*Location` — the coordinates of another worktree of the hub,
   at that worktree's own anchor.
 - `NamedWorktreeForWrite(hubPath, name)` — the same for a caller that places files under the anchor;
@@ -1888,8 +1889,8 @@ User-facing modules each get one `lym <module>` namespace:
   [dotnet-hub.md](dotnet-hub.md) sets a .NET hub up.
   See the `internal/gatecli` package documentation.
 - **quarry** — the planner's only source of glyph spellings:
-  read-only repository queries over the current worktree's own glyph alphabet, plus one verb that writes
-  (`internal/quarrycli`; `lym quarry toc|glyphs|resolve|expand|move`).
+  read-only repository queries over the current worktree's own glyph alphabet, plus two verbs that write
+  (`internal/quarrycli`; `lym quarry toc|glyphs|resolve|expand|move|reencode`).
   Each query delegates to a `planglyph` wrapper and emits quarry's own rendering verbatim,
   with no repository-path flag on any of them.
   The internal `lym quarry probe` checks that the binary parses a source file it carries and prints the build's commit;
@@ -1906,11 +1907,16 @@ User-facing modules each get one `lym <module>` namespace:
   or a `path:start-end` line span to another file or within one, byte for byte,
   so an agent whose shell edits are refused never retypes a block to move it.
   The destination may lie under the worktree's `.scratch` link, which takes a block out of the code.
+  `lym quarry reencode` converts one file of the worktree to UTF-8 from the encoding its `--from` names,
+  so an agent whose edit tools refuse the file never writes it again from what it read.
+  It refuses a file whose bytes the result does not encode back to, one that holds UTF-8 already,
+  and one git or lym keeps.
+  It refuses `utf-16` as a name, since that gives no byte order.
   `delta` and `name` are absent:
   both are pipeline-internal,
   and `name` in an agent's hands is a glyph-spelling machine, the one thing the copied-verbatim rule exists to prevent.
   `quarrycli` is a named CLI/Cobra Invariant package-naming deviation:
-  it imports `internal/planglyph` and `internal/linemove`, not a `quarryengine`.
+  it imports `internal/planglyph`, `internal/linemove` and `internal/reencode`, not a `quarryengine`.
 - **discussionparser** (`internal/discussionparser`) — the sole reader of `_lym/discussion/`'s on-disk format;
   it reads the decision record's required sections, the support log's existence and the relevant list's format.
   This stdlib-only leaf takes told absolute paths and declares no location of its own.

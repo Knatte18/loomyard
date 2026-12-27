@@ -1,0 +1,173 @@
+// reencode.go declares the "reencode" subcommand, which converts one file of the worktree to UTF-8 without loss.
+
+package quarrycli
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/heddleengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/reencode"
+	"github.com/Knatte18/loomyard/internal/vscode"
+)
+
+// reencodeFromFlag names the flag that takes the file's present encoding.
+const reencodeFromFlag = "from"
+
+// gitEntryName is the name of git's own directory, or of the file that stands for it in a linked worktree.
+const gitEntryName = ".git"
+
+// newReencodeCmd returns the "reencode" subcommand.
+// It reads the resolved repository root and location through root and location at call time;
+// the location is nil outside a hub.
+func newReencodeCmd(root func() string, location func() *lymcwd.Location) *cobra.Command {
+	var from string
+	cmd := &cobra.Command{
+		Use:         "reencode <file> --from <encoding>",
+		Short:       "convert a file to UTF-8 from the encoding you name, without loss",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
+		Long: `reencode rewrites one file of the worktree as UTF-8, so a file the edit tools
+refuse for its encoding can be edited. It reads the bytes itself: never retype
+such a file or write it again from what you read.
+
+file is a repository-relative path of any kind of text file. --from names the
+encoding the file is in now, by a name IANA registers, such as iso-8859-1,
+windows-1252, shift_jis, utf-16le or utf-16be. Nothing guesses it: find out what
+the file is in first, and read the result afterwards, since a wrong single-byte
+encoding can convert without an error.
+
+Nothing but the encoding changes: line endings, a byte order mark and the file's
+permissions stay. The answer's changed is false when the bytes are the same in
+both encodings. A second hard-linked name of the file keeps the old bytes.
+
+The file is left as it was, and the call refused, when
+  - a byte does not decode in that encoding, or the result does not encode back
+    to the same bytes
+  - it holds UTF-8 text already, as after an earlier conversion
+  - --from is utf-16, which names no byte order: give utf-16le or utf-16be
+  - it lies outside the worktree, or is one git or lym keeps
+
+Example:
+  lym quarry reencode docs/history.md --from windows-1252`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			out := cmd.OutOrStdout()
+
+			changed, err := reencodeFile(root(), location(), args[0], from)
+			if err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("%s: %v", args[0], err)))
+				return nil
+			}
+			output.Ok(out, map[string]any{"file": args[0], "from": from, "changed": changed})
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&from, reencodeFromFlag, "", "encoding the file is in now, by its IANA name")
+	_ = cmd.MarkFlagRequired(reencodeFromFlag)
+	return cmd
+}
+
+// reencodeFile rewrites file, a path from repoRoot, from the encoding named from to UTF-8.
+// It reports whether the file's bytes changed.
+// location is the hub worktree at repoRoot, or nil outside a hub.
+func reencodeFile(repoRoot string, location *lymcwd.Location, file, from string) (bool, error) {
+	name, err := pathInside(repoRoot, file)
+	if err != nil {
+		return false, err
+	}
+	if err := checkUnmanaged(location, name); err != nil {
+		return false, err
+	}
+
+	repo, err := os.OpenRoot(repoRoot)
+	if err != nil {
+		return false, err
+	}
+	defer repo.Close()
+
+	content, err := repo.ReadFile(name)
+	if err != nil {
+		return false, err
+	}
+	converted, err := reencode.ToUTF8(content, from)
+	if err != nil {
+		return false, err
+	}
+	if bytes.Equal(converted, content) {
+		return false, nil
+	}
+	return true, replaceFile(repo, name, converted)
+}
+
+// pathInside returns the path from repoRoot of the file that file names, with every link followed.
+// The file exists, and one outside repoRoot is refused.
+func pathInside(repoRoot, file string) (string, error) {
+	root, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(filepath.Join(repoRoot, file))
+	if err != nil {
+		return "", err
+	}
+	name, err := filepath.Rel(root, resolved)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsLocal(name) {
+		return "", fmt.Errorf("it lies outside the worktree %s; only a file of your own worktree is converted", repoRoot)
+	}
+	return name, nil
+}
+
+// checkUnmanaged returns an error when name, a link-free path from the worktree's root, is a file git or lym keeps.
+// location is the hub worktree the path lies in, or nil outside a hub.
+func checkUnmanaged(location *lymcwd.Location, name string) error {
+	if slices.Contains(strings.Split(filepath.ToSlash(name), "/"), gitEntryName) {
+		return fmt.Errorf("it lies in git's own %s, which only git writes", gitEntryName)
+	}
+
+	anchorRel := "."
+	if location != nil {
+		if location.WorktreeName == lymcwd.BoltDirName || lymcwd.IsRecordsSibling(location.HubPath, location.WorktreeName) {
+			return fmt.Errorf("the worktree %s holds lym's own records, which only lym writes", location.WorktreePath())
+		}
+		anchorRel = location.AnchorRel
+	}
+
+	fromAnchor, err := filepath.Rel(anchorRel, name)
+	if err != nil {
+		return err
+	}
+	fromAnchor = filepath.ToSlash(fromAnchor)
+	for _, managed := range managedPaths() {
+		if fromAnchor == managed || strings.HasPrefix(fromAnchor, managed+"/") {
+			return fmt.Errorf("lym keeps %s, and only lym writes it", managed)
+		}
+	}
+	return nil
+}
+
+// managedPaths returns the slash-separated paths from a worktree's anchor of the files and directories lym keeps there.
+func managedPaths() []string {
+	paths := append(fabriclayout.StructuralCommittedDirs(), fabriclayout.StructuralNeverCommittedDirs()...)
+	for _, target := range heddleengine.TargetNames() {
+		paths = append(paths, heddleengine.TargetFiles(target)...)
+	}
+	return append(paths,
+		vscode.ConfigDirName+"/"+vscode.SettingsFileName,
+		vscode.ConfigDirName+"/"+vscode.TasksFileName)
+}

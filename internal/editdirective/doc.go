@@ -10,6 +10,7 @@
 // It reads a file with Read, searches files with grep, and changes a file with Edit.
 // All of one file's edits go in one message.
 // It moves a declaration or a span of lines to another file, or within one, with `lym quarry move`, never by retyping it.
+// It converts a file that is not UTF-8 with `lym quarry reencode`, never by writing it again.
 // It writes a whole file with Write, and it never edits by shell, which the shell guard refuses.
 // It states that in lym sessions it overrides any harness text that permits changing files by shell.
 // Scratch files go under `.scratch/`, and those with a source extension are written with Write.

@@ -1,12 +1,14 @@
-// verbs_test.go covers the four queries' answer paths and move's file rewrites in a fixture repository under t.TempDir().
+// verbs_test.go covers the four queries' answer paths and the file rewrites of move and reencode.
+// Each test works in a fixture repository under t.TempDir().
 // Its golden tests check glyphs' JSON and --text output byte for byte against the facade's own rendering.
-// The queries read files, move writes only under that directory and nothing here spawns a process, so it is tier 0.
+// The queries read files, the rewrites stay under that directory and nothing here spawns a process, so it is tier 0.
 
 package quarrycli
 
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,8 @@ import (
 	"github.com/Knatte18/quarry/quarry"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -294,24 +298,43 @@ func TestCommand_GlyphsText_TestFileFilter(t *testing.T) {
 	}
 }
 
-func TestCommand_Move_RewritesFiles(t *testing.T) {
+// hubFiles returns the files that make the fixture a hub, with a checkout called name holding a legacy file.
+// The hub also holds the worktree w and the records of its Bolt checkout.
+func hubFiles(name string) map[string]string {
+	return map[string]string{
+		"w/.keep":                          "",
+		lymcwd.BoltDirName + "/_lym/.keep": "",
+		name + "/.git/HEAD":                "ref: refs/heads/main\n",
+		name + "/.git/objects/.keep":       "",
+		name + "/.git/refs/.keep":          "",
+		name + "/notes.md":                 "caf\xe9",
+	}
+}
+
+func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const twoFuncs = "package sub\n\n// Foo does.\nfunc Foo() {}\n\nfunc Bar() {}\n"
 	const oneFunc = "package sub\n\nfunc Baz() {}\n"
 	const grouped = "package sub\n\nconst (\n\tA = 1\n\tB = 2\n)\n\nvar x, y = 1, 2\n\ntype R interface {\n\tRead()\n}\n"
+	// The records sibling of the worktree w, as a path from the fixture's root.
+	sibling := fabricengine.RecordsWorktreePath(&lymcwd.Location{}, "w")
 
 	tests := []struct {
 		name string
 		// source replaces sub/a.go's content when set.
 		source string
+		// files are further files of the fixture, keyed by path from its root.
+		files map[string]string
 		// link, when set, is a symbolic link made in the fixture and the file beside it that it names.
 		link [2]string
 		// hard makes link a hard link to the named file instead.
 		hard bool
 		// scratch makes .scratch a link to a directory outside the fixture.
-		scratch   bool
+		scratch bool
+		// dir is the directory the command runs in, from the fixture's root.
+		dir       string
 		args      []string
 		wantFiles map[string]string
 		wantExit  int
@@ -447,6 +470,98 @@ func TestCommand_Move_RewritesFiles(t *testing.T) {
 			wantFiles: map[string]string{"sub/a.go": twoFuncs, "sub/c.go": oneFunc},
 			wantExit:  1,
 		},
+		{
+			name:      "ReencodeKeepsMixedLineEndings",
+			source:    "// caf\xe9\r\n// na\xefve\n\n// end",
+			args:      []string{"reencode", "sub/a.go", "--from", "ISO-8859-1"},
+			wantFiles: map[string]string{"sub/a.go": "// café\r\n// naïve\n\n// end", "sub/c.go": oneFunc},
+		},
+		{
+			name:      "ReencodeKeepsByteOrderMark",
+			source:    "\xff\xfea\x00\xe9\x00\r\x00\n\x00",
+			args:      []string{"reencode", "sub/a.go", "--from", "utf-16le"},
+			wantFiles: map[string]string{"sub/a.go": "\ufeffaé\r\n"},
+		},
+		{
+			name:      "ReencodeUndefinedByteRefused",
+			source:    "caf\xe9 \x81",
+			args:      []string{"reencode", "sub/a.go", "--from", "windows-1252"},
+			wantFiles: map[string]string{"sub/a.go": "caf\xe9 \x81"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeCutMultibyteCharacterRefused",
+			source:    "\x82\xa0\x82",
+			args:      []string{"reencode", "sub/a.go", "--from", "shift_jis"},
+			wantFiles: map[string]string{"sub/a.go": "\x82\xa0\x82"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeThatDoesNotEncodeBackRefused",
+			source:    "\x1b(Babc",
+			args:      []string{"reencode", "sub/a.go", "--from", "iso-2022-jp"},
+			wantFiles: map[string]string{"sub/a.go": "\x1b(Babc"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeFromUTF16OfNoByteOrderRefused",
+			source:    "\xfe\xff\x00a",
+			args:      []string{"reencode", "sub/a.go", "--from", "utf-16"},
+			wantFiles: map[string]string{"sub/a.go": "\xfe\xff\x00a"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeOfASCIIFromUTF16Refused",
+			source:    "a\n",
+			args:      []string{"reencode", "sub/a.go", "--from", "utf-16le"},
+			wantFiles: map[string]string{"sub/a.go": "a\n"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeOfUTF8Refused",
+			source:    "// café\n",
+			args:      []string{"reencode", "sub/a.go", "--from", "windows-1252"},
+			wantFiles: map[string]string{"sub/a.go": "// café\n"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeOutsideRepositoryRefused",
+			files:     map[string]string{"../outside.md": "caf\xe9"},
+			args:      []string{"reencode", "../outside.md", "--from", "iso-8859-1"},
+			wantFiles: map[string]string{"../outside.md": "caf\xe9"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeThroughLinkToManagedFileRefused",
+			files:     map[string]string{"_lym/notes.md": "caf\xe9"},
+			link:      [2]string{"sub/link.md", "../_lym/notes.md"},
+			args:      []string{"reencode", "sub/link.md", "--from", "iso-8859-1"},
+			wantFiles: map[string]string{"_lym/notes.md": "caf\xe9"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeOfRenderedInstructionsRefused",
+			files:     map[string]string{"CLAUDE.local.md": "caf\xe9"},
+			args:      []string{"reencode", "CLAUDE.local.md", "--from", "iso-8859-1"},
+			wantFiles: map[string]string{"CLAUDE.local.md": "caf\xe9"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeInRecordsSiblingRefused",
+			files:     hubFiles(sibling),
+			dir:       sibling,
+			args:      []string{"reencode", "notes.md", "--from", "iso-8859-1"},
+			wantFiles: map[string]string{sibling + "/notes.md": "caf\xe9"},
+			wantExit:  1,
+		},
+		{
+			name:      "ReencodeInBoltCheckoutRefused",
+			files:     hubFiles(lymcwd.BoltDirName),
+			dir:       lymcwd.BoltDirName,
+			args:      []string{"reencode", "notes.md", "--from", "iso-8859-1"},
+			wantFiles: map[string]string{lymcwd.BoltDirName + "/notes.md": "caf\xe9"},
+			wantExit:  1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -456,7 +571,9 @@ func TestCommand_Move_RewritesFiles(t *testing.T) {
 			if source == "" {
 				source = twoFuncs
 			}
-			root := writeFixtureRepo(t, map[string]string{"sub/a.go": source, "sub/c.go": oneFunc})
+			files := map[string]string{"sub/a.go": source, "sub/c.go": oneFunc}
+			maps.Copy(files, tt.files)
+			root := writeFixtureRepo(t, files)
 			if tt.scratch {
 				if err := os.Symlink(t.TempDir(), filepath.Join(root, ".scratch")); err != nil {
 					t.Fatalf("linking .scratch failed: %v", err)
@@ -476,7 +593,7 @@ func TestCommand_Move_RewritesFiles(t *testing.T) {
 			}
 
 			var out bytes.Buffer
-			if exitCode := clihelp.ExecuteIn(Command(), root, &out, tt.args); exitCode != tt.wantExit {
+			if exitCode := clihelp.ExecuteIn(Command(), filepath.Join(root, tt.dir), &out, tt.args); exitCode != tt.wantExit {
 				t.Fatalf("ExecuteIn(%v) = %d; want %d; output: %s", tt.args, exitCode, tt.wantExit, out.String())
 			}
 			var payload map[string]any

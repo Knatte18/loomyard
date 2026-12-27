@@ -33,7 +33,7 @@ func TestCommand_ExactChildSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	cmd := Command()
 
-	want := map[string]bool{"toc": true, "glyphs": true, "resolve": true, "expand": true, "move": true, "probe": true}
+	want := map[string]bool{"toc": true, "glyphs": true, "resolve": true, "expand": true, "move": true, "reencode": true, "probe": true}
 	got := map[string]bool{}
 	for _, child := range cmd.Commands() {
 		got[child.Name()] = true

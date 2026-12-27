@@ -208,6 +208,12 @@ func resolveTolerant(cwd string, withinAnchor bool) (*Location, error) {
 	return buildLocation(cwd, ownerRoot, hubPath, anchorRel, false)
 }
 
+// IsRecordsSibling reports whether name, a worktree in the hub at hubPath, is another one's records sibling.
+func IsRecordsSibling(hubPath, name string) bool {
+	_, is := ownerOfRecordsSibling(hubPath, name)
+	return is
+}
+
 // ownerOfRecordsSibling returns the name of the worktree whose records sibling is the worktree called name in hubPath.
 // It also reports whether name is such a records sibling.
 // A name that ends in the records-sibling suffix with no worktree of the trimmed name beside it is not a records sibling.

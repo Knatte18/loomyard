@@ -1,4 +1,4 @@
-// cli.go builds the cobra command tree for the quarry module: toc, glyphs, resolve, expand, move and probe.
+// cli.go builds the cobra command tree for the quarry module: toc, glyphs, resolve, expand, move, reencode and probe.
 // A bare "lym quarry" listing and the probe need no git repository.
 //
 // quarrycli is a named deviation from the CLI/Cobra Invariant's package-naming rule (PATTERN-cli-cobra):
@@ -22,6 +22,8 @@ import (
 // Command returns the cobra command tree for the quarry module.
 func Command() *cobra.Command {
 	var root, scratchLink string
+	// location stays nil outside a hub.
+	var location *lymcwd.Location
 
 	cmd := &cobra.Command{
 		Use:   lymrelease.ProbeGroup,
@@ -35,6 +37,9 @@ always from the tree the plan validator resolves against.
 move is no query: it moves a declaration or a span of lines to another file, or
 within one, byte for byte, so a block is never retyped to move it.
 
+reencode is no query: it converts a file to UTF-8 from the encoding you name, so
+a file the edit tools refuse for its encoding is never retyped.
+
 The internal verb probe is no query: it checks the binary and answers with a JSON
 envelope.
 
@@ -43,7 +48,8 @@ Examples:
   lym quarry resolve internal/planglyph#Validate
   lym quarry toc internal/planglyph
   lym quarry expand internal/planglyph#Repo
-  lym quarry move internal/planglyph#Validate internal/planglyph/validate.go`,
+  lym quarry move internal/planglyph#Validate internal/planglyph/validate.go
+  lym quarry reencode docs/history.md --from windows-1252`,
 		RunE: clihelp.GroupRunE,
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Name() == lymrelease.ProbeGroup || cmd.Name() == lymrelease.ProbeVerb {
@@ -69,6 +75,7 @@ Examples:
 			// loc is nil in standalone mode, so it is read only on the hub branch.
 			anchor := cwd
 			if mode == preflight.ModeHub {
+				location = loc
 				root = loc.WorktreePath()
 				anchor = loc.AnchorPath()
 			} else {
@@ -81,7 +88,9 @@ Examples:
 
 	rootFn := func() string { return root }
 	scratchLinkFn := func() string { return scratchLink }
+	locationFn := func() *lymcwd.Location { return location }
 
-	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn), newMoveCmd(rootFn, scratchLinkFn), newProbeCmd())
+	cmd.AddCommand(newTOCCmd(rootFn), newGlyphsCmd(rootFn), newResolveCmd(rootFn), newExpandCmd(rootFn),
+		newMoveCmd(rootFn, scratchLinkFn), newReencodeCmd(rootFn, locationFn), newProbeCmd())
 	return cmd
 }

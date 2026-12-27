@@ -68,6 +68,7 @@
 // The edit rule, reading a file with Read and changing it with Edit or Write, is stated likewise:
 // once in the system prompt, in the shell-edit row's notice;
 // and in full in the steers of the shell-edit and python rows.
+// It also names lym quarry reencode for a file that is not UTF-8, which the edit tools refuse.
 // The python row's notice names a version check as refused.
 // Agents otherwise probe for Python before choosing how to edit.
 // Its steer and notice both give the reason: Python differs from machine to machine and is often slow.
