@@ -192,13 +192,15 @@ func TestWait_DialogNotice(t *testing.T) {
 			var gotHold int
 			if !tt.noNotifier {
 				wantName := cmp.Or(tt.strand, "strand-1")
+				const runningLym = "/opt/lym-dev/lym"
+				fx.Runner.lymBinary = func() (string, error) { return runningLym, nil }
 				fx.Runner.SetNotifier(func(line string) error {
 					if !strings.Contains(line, "permission or input dialog") {
 						gotHold++
 						return nil
 					}
-					if line != dialogNotice(wantName) || !strings.HasPrefix(line, "Shuttle notice:") || strings.ContainsAny(line, "\n\r") {
-						t.Errorf("dialog notice = %q, want the single line %q", line, dialogNotice(wantName))
+					if !strings.HasPrefix(line, "Shuttle notice: Agent "+wantName+" ") || !strings.Contains(line, runningLym+"' reed attach`") || strings.ContainsAny(line, "\n\r") {
+						t.Errorf("dialog notice = %q, want a single line naming the agent %s and an attach with the running binary %s", line, wantName, runningLym)
 					}
 					state, _, err := loadRunState(run.runDir)
 					if err != nil {

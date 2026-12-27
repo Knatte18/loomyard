@@ -426,7 +426,7 @@ github.com/Knatte18/loomyard/
 ├── internal/buildvcs/            the running binary's VCS identity, a stdlib-only leaf
 ├── internal/standalonestate/     target-path-to-hash8-and-state-directory derivation, also resolving the per-user config directory, a stdlib-only leaf
 ├── internal/segmentcolor/        the loom segments, lym's color palette and its tmux colors, a stdlib-only leaf
-├── internal/selfexec/            the self-re-exec helper a long-lived pane process calls on a changed binary, and `LymBinary`, the one lookup of the running lym binary for a pinned or spawned command, which refuses a test binary; a leaf over the standard library and `internal/logger`
+├── internal/selfexec/            the self-re-exec helper a long-lived pane process calls on a changed binary, and `LymBinary`, the one lookup of the running lym binary for a pinned or spawned command, which refuses a test binary; `EnvWithLymFirst` puts that binary's directory first on a shell command's PATH; a leaf over the standard library and `internal/logger`
 ├── internal/gopanic/             starts a goroutine whose panic goes to the catcher its context carries, so a panic in a pass a dobby runs in process halts that run and does not crash the dobby, or, for a group of goroutines, to the one that waits for them; a stdlib-only leaf
 ├── internal/runproc/             the owner record of a run's detached and long-lived processes, one file per process under the run's slug or the hub scope, and the one sequence that ends them, a leaf over the standard library, `internal/proc`, `internal/state` and `internal/logger`
 ├── internal/fswatch/             the one file-change event source over fsnotify, a leaf
@@ -1921,6 +1921,9 @@ User-facing modules each get one `lym <module>` namespace:
   A board copy moves forward only, by the build ancestry or commit time recorded in its banner (the writer keys).
   It moves only from a clean, stamped production binary;
   an unstamped build, or a dev build in its sandbox, seeds an absent file and warns instead of refreshing.
+  Every build with a revision records itself in the banner of what it writes,
+  and a dev build's `sync` records it in every untouched copy,
+  so a production build leaves the copies of a newer dev build as they stand.
   A due write pulls Bolt first and writes nothing when Bolt cannot be brought up to date.
   Each seed commit is labelled `lym: seed <subtree> (<revision> <channel> <executable>)`.
   A seed commit that conflicts at push is dropped and regenerated.

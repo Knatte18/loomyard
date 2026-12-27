@@ -7,6 +7,7 @@
 // and this one logs through internal/logger.
 // RunTied runs a command like Run for a caller that records the shell's process group.
 // That caller wants the shell to die with the calling process.
+// Under both, a bare `lym` in the command is the calling process's own binary, whichever lym the PATH names.
 package verifyrun
 
 import (
@@ -23,6 +24,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
 // waitDelay bounds Wait's read after the shell exits or its context is cancelled,
@@ -34,6 +36,7 @@ const waitDelay = 10 * time.Second
 // With out equal to io.Discard, no lingering child can hold an output pipe open.
 //
 // A nil env runs the shell with the parent's environment; a non-nil env is the shell's whole environment.
+// Either way the running lym binary's directory comes first on the shell's PATH.
 //
 // A zero exit returns (0, nil), and a non-zero exit returns (exitCode, nil).
 // A cancelled ctx returns (-1, err) with err wrapping ctx.Err().
@@ -50,7 +53,7 @@ func Run(ctx context.Context, command, dir string, env []string, out io.Writer) 
 // started is called with the shell's pid, process-group id and start time once the shell runs and before the wait;
 // so the caller can record the group.
 func RunTied(ctx context.Context, command, dir string, env []string, out io.Writer, started func(proc.TreeRecord)) (int, error) {
-	return runTied(ctx, command, dir, env, out, waitDelay, started)
+	return runTied(ctx, command, dir, env, out, waitDelay, selfexec.LymBinary, started)
 }
 
 // ErrPercentUnderCmd is returned by QuoteArg for a Windows value holding a percent sign:
@@ -82,7 +85,7 @@ func QuoteArg(goos, value string) (string, error) {
 
 // run runs command through the platform shell with delay as the wait delay.
 func run(ctx context.Context, command, dir string, env []string, out io.Writer, delay time.Duration) (int, error) {
-	return runTied(ctx, command, dir, env, out, delay, nil)
+	return runTied(ctx, command, dir, env, out, delay, selfexec.LymBinary, nil)
 }
 
 // startAndWaitTied starts cmd and waits for it.
@@ -107,14 +110,16 @@ func startAndWaitTied(cmd *exec.Cmd, started func(proc.TreeRecord)) error {
 }
 
 // runTied runs command through the platform shell with delay as the wait delay.
+// A bare `lym` in command runs the binary lymBinary resolves.
 // A non-nil started ties the shell to the calling process and is called with its record before the wait.
 // A nil started leaves the shell untied.
-func runTied(ctx context.Context, command, dir string, env []string, out io.Writer, delay time.Duration, started func(proc.TreeRecord)) (int, error) {
+func runTied(ctx context.Context, command, dir string, env []string, out io.Writer, delay time.Duration, lymBinary func() (string, error), started func(proc.TreeRecord)) (int, error) {
 	shellName, flag := ShellFor(runtime.GOOS)
 
 	cmd := exec.CommandContext(ctx, shellName, flag, command)
 	cmd.Dir = dir
 	cmd.Env = env
+	cmd.Env = selfexec.EnvWithLymFirst(cmd.Environ(), lymBinary)
 	cmd.WaitDelay = delay
 	awaitGone := proc.ConfigureGroupTerminate(cmd, delay, func(pid int, sig os.Signal, groupErr error) {
 		switch {

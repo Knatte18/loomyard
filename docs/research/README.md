@@ -60,6 +60,8 @@ and leaves the rest of the report as it was.
   and the sampler's prompt follows that rule; the study's other gaps stand as written.
 - [snake-goal-trial](snake-goal-trial.md) — the first goal project, the game Snake in the sandbox hub `lyt`, from the interview on, and every place a person had to step in.
   Outcome: open; the goal was reached, and the asking state that outlived its dialog is fixed (`77686dfc4`, `ask-state-outlives-dialog`).
+  Also fixed are the installed build writing over a dev build's stencils, the driver's gate resolving to the installed binary
+  and the notice naming a plain `lym` (`installed-lym-reseeds-dev-hub`).
 
 ## board — the rendered board and the policy for keeping it
 

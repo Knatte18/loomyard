@@ -42,11 +42,11 @@ type Runner struct {
 	// clock is the time source of the runs this Runner starts or attaches.
 	// A test controls an attached run's reconstructed deadline only through this field.
 	clock Clock
-	// notifier receives the notice line of each held turn end of an autonomous run.
-	// It also receives the notice of a start held at its skill-load turn.
-	// It receives one more when a start prompt stays held busy past its retries.
+	// notifier receives each notice line an autonomous run or a held start owes its parent.
 	// Nil, the default, holds silently.
 	notifier func(line string) error
+	// lymBinary resolves the lym binary a notice's attach command names; nil, the default, means the running one.
+	lymBinary func() (string, error)
 	// sessionEnd receives the report of each ended session; nil, the default, calls nothing.
 	sessionEnd func(SessionEnd)
 	// launchEstimate tells how long a fresh launch's session is expected to run; nil, the default, tells nothing.

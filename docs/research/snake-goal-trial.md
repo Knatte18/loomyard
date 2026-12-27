@@ -7,6 +7,8 @@ by: snake-goal-trial, darn writer on claude-sonnet-5-6
 status: open
 outcome: >-
   open; the asking state that outlived its dialog is fixed (77686dfc4, ask-state-outlives-dialog).
+  Also fixed are the installed build writing over a dev build's stencils, the driver's gate resolving to the installed binary
+  and the notice naming a plain `lym` (installed-lym-reseeds-dev-hub).
 ```
 
 The question: does a project go from the operator's interview to a reached goal by itself, and where does a person step in?

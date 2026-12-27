@@ -10,6 +10,7 @@
 // and a tmux job that suite pins runs it again in every session it starts, without end.
 // ResolveLymBinary applies the same refusal to an injectable lookup, so a test's stand-in path still passes.
 // For a lookup that only reads the binary, such as a build identity or a commit label, use os.Executable.
+// A shell command that names a bare `lym` cannot carry the path, so EnvWithLymFirst puts the binary first on its PATH.
 //
 // A Watcher keeps the executable path that New resolved.
 // Never re-resolve it, because on Linux a replaced binary's /proc/self/exe names a deleted file.

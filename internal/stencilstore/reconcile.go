@@ -66,7 +66,7 @@ const (
 // Source names the worktree a seed pass compares the board copies against, and the binary running it.
 // Dir is the worktree's stencil source tree; empty names none and keeps the drift warning silent.
 // Build reports the worktree's BuildAncestry; nil means unknown.
-// Writer is the running binary, recorded into the banner of every ModeProduction write.
+// Writer is the running binary, recorded into the banner of every write.
 // Older orders a recorded writer against the running binary; nil answers OrderingUnknown.
 // The store runs no git itself, so the caller supplies Build and Older.
 type Source struct {
@@ -218,12 +218,12 @@ type decision struct {
 	notice  refreshNotice
 }
 
-// writerFor returns the writer a write records: the running binary under ModeProduction, and none under any other mode.
-func writerFor(mode Mode, source Source) Writer {
-	if mode == ModeProduction {
-		return source.Writer
-	}
-	return Writer{}
+// claimsCopy reports whether a forced pass records the running binary as the writer of onDisk.
+// onDisk is an untouched copy whose body already equals the shipped default.
+// Only a build that is not a production build claims a copy,
+// so a production sync does not rewrite the banner of every copy it leaves as it stands.
+func claimsCopy(onDisk []byte, mode Mode, source Source) bool {
+	return mode != ModeProduction && source.Writer.Revision != "" && ParseWriter(onDisk).Revision != source.Writer.Revision
 }
 
 // decide works out what one classified registry name needs, without touching disk or the log.
@@ -235,6 +235,9 @@ func decide(name string, state State, onDisk, shipped []byte, mode Mode, source 
 
 	case StateUntouched:
 		if BodyHash(shipped) == BodyHash(onDisk) {
+			if force && claimsCopy(onDisk, mode, source) {
+				return decision{kind: actionRestamp, restamp: ApplyWriter(onDisk, source.Writer)}
+			}
 			return decision{}
 		}
 		if force {
@@ -261,7 +264,7 @@ func decide(name string, state State, onDisk, shipped []byte, mode Mode, source 
 		}
 
 	case StateReconciled:
-		restamped := ApplyWriter(ApplyStamp(onDisk, BodyHash(onDisk)), writerFor(mode, source))
+		restamped := ApplyWriter(ApplyStamp(onDisk, BodyHash(onDisk)), source.Writer)
 		if string(restamped) == string(onDisk) {
 			return decision{}
 		}
@@ -290,7 +293,7 @@ func reconcileOne(path, name string, state State, onDisk, shipped []byte, mode M
 
 	switch d.kind {
 	case actionWrite:
-		if err := writeStamped(path, shipped, BodyHash(shipped), writerFor(mode, source)); err != nil {
+		if err := writeStamped(path, shipped, BodyHash(shipped), source.Writer); err != nil {
 			return false, d.notice, err
 		}
 		return true, d.notice, nil
@@ -483,9 +486,9 @@ func warnPortBackDrift(baseDir string, registry Registry, source Source) {
 
 // ForceRefresh refreshes an untouched stencil in every mode, whatever the recorded writer's ordering.
 // It is the entry point for an explicit `lym stencil sync`, which refreshes even from a -dev-stamped binary.
-// mode only decides whether the running binary is recorded as the writer.
-// ModeProduction records it;
-// any other mode leaves no recorded revision.
+// An untouched stencil whose body is already the shipped default keeps its body.
+// Under any mode but ModeProduction such a stencil gets the running binary recorded as its writer,
+// so an older production binary leaves the whole synced set alone.
 func ForceRefresh(baseDir string, registry Registry, mode Mode, source Source) ([]string, error) {
 	return reconcileAll(baseDir, registry, mode, source, true)
 }

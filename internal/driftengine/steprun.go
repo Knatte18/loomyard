@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -127,7 +128,7 @@ func runStep(ctx context.Context, run stepRun) (stepOutcome, error) {
 	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
 	cmd := exec.Command(shellName, shellFlag, command)
 	cmd.Dir = dir
-	cmd.Env = environ
+	cmd.Env = selfexec.EnvWithLymFirst(environ, selfexec.LymBinary)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
 
 	logger.Info("drift: spawning a command", "site", run.Site, "dir", cmd.Dir, "command", command, "log", run.LogPath)

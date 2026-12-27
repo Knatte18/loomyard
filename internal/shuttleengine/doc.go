@@ -66,6 +66,7 @@
 // Runner.SetNotifier gives a Runner an optional one-line notifier; nil, the default, holds silently.
 // An autonomous run (Spec.Interactive false) sends the parent a notice per held turn end;
 // a second for a permission or input dialog lym cannot answer, and a third for an edit loop.
+// The last two name the attach command with the path of the lym binary that runs the session.
 // HeldNoticeAgent reads the held agent's strand name back from a held turn end's notice.
 // A start whose prompt is still held busy after its last send notices the parent once, naming the strand.
 // An interactive run, a runner with no notifier and Spec.QuietHold hold the turn end silently.

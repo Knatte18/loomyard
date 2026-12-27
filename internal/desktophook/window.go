@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
@@ -95,6 +96,7 @@ func runWindowCommand(ctx context.Context, command, dir string, ownGroup bool, t
 	shellName, flag := verifyrun.ShellFor(runtime.GOOS)
 	cmd := exec.CommandContext(runCtx, shellName, flag, command)
 	cmd.Dir = dir
+	cmd.Env = selfexec.EnvWithLymFirst(cmd.Environ(), selfexec.LymBinary)
 	cmd.WaitDelay = t.commandWaitDelay
 	proc.HideWindow(cmd)
 	awaitGone := func() {}

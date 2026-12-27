@@ -264,20 +264,22 @@ func TestForceRefresh_PerformsRefreshRowFromDevSkippedFile(t *testing.T) {
 	t.Parallel()
 
 	running := Writer{Revision: "running-rev", Time: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)}
+	older := Writer{Revision: "older-rev", Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	for _, tt := range []struct {
-		name       string
-		mode       Mode
-		wantWriter string
+		name string
+		mode Mode
+		// wantWritten lists the stencils the forced pass writes; the shipped default of family-two never changes before it.
+		wantWritten []string
 	}{
-		{"ProductionMode", ModeProduction, running.Revision},
-		{"DevMode", ModeDev, ""},
-		{"UnstampedMode", ModeUnstamped, ""},
+		{"ProductionMode", ModeProduction, []string{RelPath("family-one")}},
+		{"DevMode", ModeDev, []string{RelPath("family-one"), RelPath("family-two")}},
+		{"UnstampedMode", ModeUnstamped, []string{RelPath("family-one"), RelPath("family-two")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			original := []byte("original shipped body\n")
-			registry := newFakeRegistry(map[string][]byte{"family-one": original})
+			registry := newFakeRegistry(map[string][]byte{"family-one": original, "family-two": []byte("body two\n")})
 			baseDir := seedBoard(t, registry)
 
 			updated := []byte("updated shipped body\n")
@@ -294,16 +296,28 @@ func TestForceRefresh_PerformsRefreshRowFromDevSkippedFile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ForceRefresh(...) returned error: %v", err)
 			}
-			if len(written) != 1 {
-				t.Errorf("ForceRefresh(...) written = %v; want one entry", written)
+			if !slices.Equal(written, tt.wantWritten) {
+				t.Errorf("ForceRefresh(...) written = %v; want %v", written, tt.wantWritten)
 			}
 
 			refreshed := readAll(t, baseDir, "family-one")
 			if BodyHash(refreshed) != BodyHash(updated) {
 				t.Errorf("ForceRefresh(...) did not refresh: BodyHash(refreshed) = %q; want %q", BodyHash(refreshed), BodyHash(updated))
 			}
-			if got := ParseWriter(refreshed).Revision; got != tt.wantWriter {
-				t.Errorf("recorded writer revision = %q; want %q", got, tt.wantWriter)
+
+			registry.defaults["family-one"] = []byte("older shipped body\n")
+			registry.defaults["family-two"] = []byte("older body two\n")
+			notOlder := func(Writer) Ordering { return RecordedNotOlder }
+			if _, err := Reconcile(baseDir, registry, ModeProduction, Source{Writer: older, Older: notOlder}); err != nil {
+				t.Fatalf("Reconcile(older production build) returned error: %v", err)
+			}
+			for _, name := range registry.Names() {
+				if !slices.Contains(tt.wantWritten, RelPath(name)) {
+					continue
+				}
+				if got := ParseWriter(readAll(t, baseDir, name)).Revision; got != running.Revision {
+					t.Errorf("writer of %s after an older production build's pass = %q; want the forced pass's %q", name, got, running.Revision)
+				}
 			}
 		})
 	}

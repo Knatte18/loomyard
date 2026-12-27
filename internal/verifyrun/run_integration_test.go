@@ -47,9 +47,18 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	installedDir, runningDir := t.TempDir(), t.TempDir()
+	for _, dir := range []string{installedDir, runningDir} {
+		if err := os.WriteFile(filepath.Join(dir, "lym"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	tests := []struct {
 		name    string
 		command string
+		// runningLym, when set, stands in for the running lym binary.
+		runningLym string
 		// wantExact, when set, expects the whole output to equal it.
 		wantExact string
 		// posixOnly marks a row whose command needs a POSIX utility, so Windows generates no subtest for it.
@@ -81,6 +90,14 @@ func TestRun(t *testing.T) {
 			wantExact:  quotedValue + "|",
 			posixOnly:  true,
 		},
+		{
+			name:       "a bare lym is the running binary and not another one on PATH",
+			command:    "command -v lym",
+			runningLym: filepath.Join(runningDir, "lym"),
+			env:        append(os.Environ(), "PATH="+installedDir+string(os.PathListSeparator)+os.Getenv("PATH")),
+			wantExact:  filepath.Join(runningDir, "lym") + "\n",
+			posixOnly:  true,
+		},
 		{name: "non-zero exit into a buffer", command: "exit 3", wantCode: 3},
 		{name: "non-zero exit with output discarded", command: "exit 3", discard: true, wantCode: 3},
 		{
@@ -106,7 +123,13 @@ func TestRun(t *testing.T) {
 				sink = io.Discard
 			}
 
-			code, err := Run(context.Background(), tt.command, dir, tt.env, sink)
+			var code int
+			if tt.runningLym == "" {
+				code, err = Run(context.Background(), tt.command, dir, tt.env, sink)
+			} else {
+				lymBinary := func() (string, error) { return tt.runningLym, nil }
+				code, err = runTied(context.Background(), tt.command, dir, tt.env, sink, waitDelay, lymBinary, nil)
+			}
 
 			if err != nil || code != tt.wantCode {
 				t.Fatalf("Run = (%d, %v); want (%d, nil)", code, err, tt.wantCode)

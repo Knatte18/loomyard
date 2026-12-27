@@ -36,7 +36,7 @@ type NewerBoardCopyError struct {
 
 // Error names the stencil, the writer's revision, the running revision, and the way forward.
 func (e *NewerBoardCopyError) Error() string {
-	return fmt.Sprintf("stencilstore: stencil %q was written by lym build %s, which is newer than the running build %s, and this process may not render it; way forward: restart the run's driver on the current lym binary, and update that binary first if it is older than the board", e.Stencil, e.WrittenBy, e.Running)
+	return fmt.Sprintf("stencilstore: stencil %q was written by lym build %s, which is newer than the running build %s, and this process may not render it; way forward: restart the run's driver on the current lym binary, and update that binary first if it is older than the board; if a dev build that the hub no longer runs wrote the board, the operator runs `lym stencil sync` with the installed lym, which overwrites that build's untouched copies", e.Stencil, e.WrittenBy, e.Running)
 }
 
 // RegisterShipped names the registry of the stencils embedded in the running binary.

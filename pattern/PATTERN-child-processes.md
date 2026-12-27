@@ -18,6 +18,10 @@ The level is `Info` for a lifecycle spawn and `Debug` for a spawn inside a polli
   A command that names this lym binary for a pane, a tmux job or binding, a hook or a lym child or detached process
   resolves it through `selfexec.LymBinary`, or `selfexec.ResolveLymBinary` over an injectable lookup,
   which refuses the running test binary.
+  A shell command from a plan or the hub's config may name a bare `lym`,
+  so its environment goes through `selfexec.EnvWithLymFirst`, as `verifyrun` does,
+  and the command runs the same binary as the process that starts it.
+  A tier's own command is exempt: it inherits its environment from the gate call that runs it.
   `os.Executable` is called directly only by a read of the binary itself, such as a build identity or a commit label,
   and by three kinds of site:
   the drive wiring in `internal/loomcli` and the wire in `internal/battencli`, which each resolve the path once;

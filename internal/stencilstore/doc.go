@@ -7,8 +7,8 @@
 // it records no writer, or the caller's Older ordering reports the recorded writer older than the running binary.
 // ModeDev and ModeUnstamped (the zero Mode) seed absent files but warn instead of refreshing,
 // and a forced refresh (ForceRefresh) overrides every mode.
-// Only under ModeProduction does a write record the running binary as the writer,
-// so a write from any other mode lets the next production binary refresh the copy once.
+// Every write records the running binary as the writer when it has a revision, whatever the mode,
+// so a production binary does not refresh a copy that a newer dev build wrote.
 // WritesDue reports whether a pass would write any file, without writing or logging.
 // The caller tells the drift warning its build-ancestry input through Source, because stencilstore runs no git.
 //

@@ -287,10 +287,12 @@ func decodeStoredAnswer(stored string) string {
 // A process that ran and exited non-zero is no error; an error means it could not be started, with exit code -1.
 // It sets no caller identity.
 // The process inherits the tmux server's environment, which holds no strand name variables.
+// Its PATH starts with the directory of the running lym binary.
 func runButtonScript(shellPath, flag, script, dir string) (output string, exitCode int, err error) {
 	logger.Info("reed: running a status-bar button", "shell", shellPath, "dir", dir, "script", script)
 	command := exec.Command(shellPath, flag, script)
 	command.Dir = dir
+	command.Env = selfexec.EnvWithLymFirst(command.Environ(), selfexec.LymBinary)
 	combined, runErr := command.CombinedOutput()
 	exitCode = 0
 	var exitErr *exec.ExitError

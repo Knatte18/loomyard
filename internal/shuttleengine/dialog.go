@@ -1,5 +1,6 @@
 // dialog.go holds the pending-dialog latch of an autonomous run's wait loop.
-// It also holds the notice sent to the parent once a dialog has stood for a bound.
+// It also holds the notice sent to the parent once a dialog has stood for a bound,
+// and the attach command a notice names.
 
 package shuttleengine
 
@@ -8,6 +9,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shell"
 )
 
 // permissionNoticeBound is how long a permission or input dialog stands on a run's pane before its parent is notified.
@@ -31,10 +34,26 @@ type dialogLatch struct {
 
 // dialogNotice builds the single-line notice for a dialog on the pane of the agent named strandName.
 // It names the strand and says the pane shows a permission or input dialog lym cannot answer.
-// It tells the operator to answer the dialog in the pane, reached with `lym reed attach` in the run's worktree.
-func dialogNotice(strandName string) string {
+// It tells the operator to answer the dialog in the pane, reached with the command attach in the run's worktree.
+func dialogNotice(strandName, attach string) string {
 	return fmt.Sprintf("Shuttle notice: Agent %s has a permission or input dialog on its pane that lym cannot answer. "+
-		"To answer it, attach to the pane with `lym reed attach` in the run's worktree.", strandName)
+		"To answer it, attach to the pane with `%s` in the run's worktree.", strandName, attach)
+}
+
+// attachCommand returns the shell command that attaches to a worktree's panes with the runner's own lym binary.
+// That binary may be another build than the `lym` on the operator's PATH.
+// It names a bare `lym` when that binary does not resolve.
+func (r *Runner) attachCommand() string {
+	resolve := r.lymBinary
+	if resolve == nil {
+		resolve = selfexec.LymBinary
+	}
+	binary, err := resolve()
+	if err != nil {
+		logger.Debug("shuttle: could not resolve this binary; the notice names a bare lym", "error", err)
+		return "lym reed attach"
+	}
+	return shell.ForGOOS().Invoke(binary) + " reed attach"
 }
 
 // watchDialog advances the dialog latch one tick.
@@ -127,7 +146,7 @@ func (run *Run) notifyDialog() bool {
 	if strandName == "" {
 		strandName = run.state.StrandGUID
 	}
-	if err := run.runner.notifier(dialogNotice(strandName)); err != nil {
+	if err := run.runner.notifier(dialogNotice(strandName, run.runner.attachCommand())); err != nil {
 		logger.Warn("shuttle: dialog notice failed", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "error", err)
 	}
 	return true
