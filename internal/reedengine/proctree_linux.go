@@ -119,6 +119,7 @@ func askForNewSocket(server socketServer) error {
 // A server is a process that listens on a socket named for the key, so a client is none.
 // It returns an error when the process table cannot be read, so a caller can tell a failed scan from no server.
 // A process that exits mid-scan is skipped.
+// So is a process of another real user, since tmux keeps its sockets per user.
 func (e *Engine) socketServers() ([]socketServer, error) {
 	pids, err := e.socketProcesses()
 	if err != nil {
@@ -130,7 +131,7 @@ func (e *Engine) socketServers() ([]socketServer, error) {
 		if !ok {
 			continue
 		}
-		path, err := listeningSocketPath(pid, e.Socket())
+		path, err := ownListeningSocketPath(pid, e.Socket())
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
 			continue
 		}
@@ -142,6 +143,33 @@ func (e *Engine) socketServers() ([]socketServer, error) {
 		}
 	}
 	return servers, nil
+}
+
+// ownListeningSocketPath returns the path of the socket named key that the process pid listens on.
+// The path is empty when there is no such socket or the process is another real user's.
+func ownListeningSocketPath(pid int, key string) (string, error) {
+	uid, err := realUserID(pid)
+	if err != nil || uid != os.Getuid() {
+		return "", err
+	}
+	return listeningSocketPath(pid, key)
+}
+
+// realUserID returns the real user id of the process pid.
+func realUserID(pid int) (int, error) {
+	// The owner of /proc/<pid> will not do: it is root for a process that is not dumpable.
+	status, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "status"))
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.Lines(string(status)) {
+		if value, found := strings.CutPrefix(line, "Uid:"); found {
+			if ids := strings.Fields(value); len(ids) > 0 {
+				return strconv.Atoi(ids[0])
+			}
+		}
+	}
+	return 0, errors.New("its status names no user id")
 }
 
 // listeningSocketPath returns the path of the socket named key that the process pid listens on, empty when there is none.
