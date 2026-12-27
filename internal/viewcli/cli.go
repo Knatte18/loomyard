@@ -167,7 +167,6 @@ func runningRefusal(paths hubview.StatePaths) error {
 // The server is in dev mode on devDir when it is set.
 // A process that a server replaced itself with keeps that server's token and listening socket,
 // and the variables that say so are unset, so that no child of this process inherits them.
-// A cost read of the server's hubs stands across the panels and the refreshes that ask for it.
 func serveOptions(stateDir, devDir string, idleBound, lockWait, actionWait time.Duration) hubview.Options {
 	keepIdentity := os.Getenv(hubview.ReexecEnv) != ""
 	var inherited net.Listener
@@ -181,7 +180,6 @@ func serveOptions(stateDir, devDir string, idleBound, lockWait, actionWait time.
 	_ = os.Unsetenv(hubview.ReexecEnv)
 	_ = os.Unsetenv(hubview.ListenerEnv)
 	watcher := selfexec.New()
-	costs := newCostCache()
 	return hubview.Options{
 		Paths:         hubview.Paths(stateDir),
 		LockWait:      lockWait,
@@ -191,7 +189,7 @@ func serveOptions(stateDir, devDir string, idleBound, lockWait, actionWait time.
 		Inherited:     inherited,
 		DevDir:        devDir,
 		CheckHub:      checkHandedHub,
-		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed, costs) },
+		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed) },
 		CheckBinary:   watcher.CheckWith,
 		Replaced:      watcher.Replaced,
 		LymBinary:     selfexec.LymBinary,

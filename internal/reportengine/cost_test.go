@@ -5,12 +5,10 @@
 package reportengine
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"path"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -123,7 +121,6 @@ func TestComputeCost(t *testing.T) {
 		build        func(w *world)
 		want         []CostCell
 		wantFindings []string
-		live         []string
 		// check, when set, replaces the cells and findings assertions.
 		check func(t *testing.T, got CostReport)
 	}{
@@ -246,14 +243,6 @@ func TestComputeCost(t *testing.T) {
 			want: []CostCell{{Recipe: "motif", Profile: "p", Runs: 1, MeanUSD: figure(2), MeanHours: figure(1)}},
 		},
 		{name: "SpendSplitsByRoleAndModel", minRuns: 1, build: buildRoleAndModelSpend, check: checkRoleAndModelSpend},
-		{
-			name: "SpendByDayAndModel", since: at(24), minRuns: 1, live: []string{"live1", "ghost"},
-			build: buildSpendByDay, check: checkSpendByDay,
-		},
-		{
-			name: "RowsPerRunOfLandedAndLiveRuns", minRuns: 1, live: []string{"ghost", "p2", "lv1"},
-			build: buildRunRows, check: checkRunRows,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -265,7 +254,7 @@ func TestComputeCost(t *testing.T) {
 				since = at(0)
 			}
 
-			got, err := ComputeCost(w.sources(), CostOptions{Since: since, MinRuns: tt.minRuns, Live: tt.live})
+			got, err := ComputeCost(w.sources(), CostOptions{Since: since, MinRuns: tt.minRuns})
 
 			if err != nil {
 				t.Fatalf("ComputeCost() error = %v; want nil", err)
@@ -382,173 +371,6 @@ func checkRoleAndModelSpend(t *testing.T, got CostReport) {
 				t.Errorf("%s[%d] = %+v (share %s); want %+v (share %s)", split.name, i, share, deref(share.Share), want, deref(want.Share))
 			}
 		}
-	}
-}
-
-// sessionRecordText returns the JSON text of record.
-func sessionRecordText(t *testing.T, record shedrun.SessionUsageRecord) string {
-	t.Helper()
-	data, err := json.Marshal(record)
-	if err != nil {
-		t.Fatalf("encode session record %s: %v", record.SessionID, err)
-	}
-	return string(data)
-}
-
-// stampAt returns the usage stamp of the time hours, and empty for hour zero.
-func stampAt(hours int) string {
-	if hours == 0 {
-		return ""
-	}
-	return at(hours).Format(time.RFC3339)
-}
-
-// buildSpendByDay builds every kind of run whose usage reads: landed runs, a cancelled run and a live branch.
-// The branch repeats one session id.
-// The sessions include one of unknown cost, one dated before the window and one with no stamp.
-func buildSpendByDay(w *world) {
-	record := func(id, model string, cost *float64, started, ended int) shedrun.SessionUsageRecord {
-		return shedrun.SessionUsageRecord{
-			SessionID: id, Row: "r", Role: "writer", Model: model, Engine: "claude",
-			CostUSD: cost, Started: stampAt(started), Ended: stampAt(ended),
-		}
-	}
-	files := func(recipe string, records ...shedrun.SessionUsageRecord) map[string]string {
-		sessions := map[string]string{}
-		for _, session := range records {
-			sessions[session.SessionID] = sessionRecordText(w.t, session)
-		}
-		return usageFiles(sessions, runText(recipe, "p", false), "")
-	}
-	repeated := record("a", "opus", figure(2), 0, 30)
-	motifRun(w, "l1", 60, files("motif",
-		repeated,
-		func() shedrun.SessionUsageRecord {
-			session := record("b", "opus", figure(1.5), 0, 52)
-			session.Models = []shedrun.ModelUsage{{Model: "opus", CostUSD: figure(1)}, {Model: "sonnet", CostUSD: figure(0.5)}}
-			return session
-		}(),
-	))
-	motifRun(w, "l2", 61, files("motif",
-		record("c", "sonnet", figure(3), 0, 53),
-		record("d", "opus", nil, 0, 31),
-		record("e", "opus", figure(9), 0, 5),
-		record("f", "opus", figure(4), 0, 0),
-	))
-	cancelled := statusJSON(w.t, shedengine.Status{State: shedengine.StateFailed, History: historyOf("Plan-Write")})
-	w.tagWith("x1", "sha-x1", at(62), seedText("tapestry"), cancelled, files("tapestry", record("g", "opus", figure(1), 55, 0)))
-	w.pairBranch("live1", "pb-live1", at(63), "", "", files("tapestry", repeated, record("h", "sonnet", figure(0.25), 0, 70)))
-}
-
-// checkSpendByDay checks the spend per day and model, the unpriced session and the undated count.
-func checkSpendByDay(t *testing.T, got CostReport) {
-	wantDays := []CostDay{
-		{Date: "2026-01-06", CostUSD: 2, Models: []CostDayModel{{Model: "opus", CostUSD: 2}}, UnpricedSessions: 1},
-		{Date: "2026-01-07", CostUSD: 5.75, Models: []CostDayModel{{Model: "sonnet", CostUSD: 3.75}, {Model: "opus", CostUSD: 2}}},
-	}
-	if !reflect.DeepEqual(got.Days, wantDays) {
-		t.Errorf("ComputeCost() days = %+v; want %+v", got.Days, wantDays)
-	}
-	if len(got.Unpriced) != 1 {
-		t.Fatalf("ComputeCost() unpriced = %+v; want the one session of unknown cost", got.Unpriced)
-	}
-	unpriced := got.Unpriced[0]
-	if unpriced.Slug != "l2" || unpriced.Day != "2026-01-06" || unpriced.Session.SessionID != "d" ||
-		unpriced.Session.Engine != "claude" || unpriced.Session.Model != "opus" {
-		t.Errorf("ComputeCost() unpriced[0] = %+v; want slug l2, day 2026-01-06, session d on claude and opus", unpriced)
-	}
-	if got.Undated != 1 {
-		t.Errorf("ComputeCost() undated = %d; want 1", got.Undated)
-	}
-}
-
-// countOf returns a pointer to the token count n.
-func countOf(n int64) *int64 { return &n }
-
-// buildRunRows builds two landed runs and a live run with a branch.
-// The landed runs hold a session of unknown cost and one with no row or no start.
-func buildRunRows(w *world) {
-	usage := func(recipeText, landed string, records ...shedrun.SessionUsageRecord) map[string]string {
-		sessions := map[string]string{}
-		for _, session := range records {
-			sessions[session.SessionID] = sessionRecordText(w.t, session)
-		}
-		return usageFiles(sessions, recipeText, landed)
-	}
-	finalizedAfter := func(startHour int, hours int) []shedengine.HistoryEntry {
-		return []shedengine.HistoryEntry{entryAt(loomshed.NameFinalize, at(startHour).Add(time.Duration(hours)*time.Hour))}
-	}
-
-	first := usage(runText("tapestry", "p", false), landedText(120, 30),
-		shedrun.SessionUsageRecord{SessionID: "a", Row: "Code-Write", Started: stampAt(12), InputTokens: countOf(7)},
-		shedrun.SessionUsageRecord{SessionID: "b", Row: "Plan-Write", Started: stampAt(11), CostUSD: figure(1.5),
-			InputTokens: countOf(100), CacheWriteTokens: countOf(10), CacheReadTokens: countOf(20), OutputTokens: countOf(5)},
-		shedrun.SessionUsageRecord{SessionID: "c", Row: "Plan-Write", Started: stampAt(10), CostUSD: figure(0.5),
-			InputTokens: countOf(50), OutputTokens: countOf(15)},
-	)
-	w.taggedRun("p1", "sha-p1", 15, seedStartedAt(at(10)), finalizedAfter(10, 2), first)
-	second := usage(runText("tapestry", "p", false), landedText(10, 5),
-		shedrun.SessionUsageRecord{SessionID: "d", Row: "Finalize", Started: stampAt(20), CostUSD: figure(3), InputTokens: countOf(1)},
-		shedrun.SessionUsageRecord{SessionID: "e", CostUSD: figure(1)},
-	)
-	w.taggedRun("p2", "sha-p2", 25, seedStartedAt(at(20)), finalizedAfter(20, 1), second)
-	w.pairBranch("lv1", "pb-lv1", at(63), "", "", usage(runText("tapestry", "q", false), "",
-		shedrun.SessionUsageRecord{SessionID: "f", Row: "Plan-Write", Started: stampAt(60), CostUSD: figure(0.25), OutputTokens: countOf(9)}))
-}
-
-// checkRunRows checks the per-run rows: the latest landed run first, rows ordered by their first session start,
-// and the live runs, which leave out a slug equal to a landed run's and keep one with no branch.
-func checkRunRows(t *testing.T, got CostReport) {
-	wantRuns := []RunCost{
-		{
-			Slug: "p2", Tag: fabriclayout.ArchiveTagPrefix + "p2/sha-p2", Recipe: "tapestry", Profile: "p",
-			CostUSD: figure(4), KnownUSD: 4, Hours: figure(1), Sized: true, LinesAdded: 10, LinesDeleted: 5,
-			Rows: []RunCostRow{
-				{Row: "Finalize", KnownUSD: 3, InputTokens: 1, Sessions: []shedrun.SessionUsageRecord{
-					{SessionID: "d", Row: "Finalize", Started: stampAt(20), CostUSD: figure(3), InputTokens: countOf(1)}}},
-				{Row: "", KnownUSD: 1, Sessions: []shedrun.SessionUsageRecord{{SessionID: "e", CostUSD: figure(1)}}},
-			},
-		},
-		{
-			Slug: "p1", Tag: fabriclayout.ArchiveTagPrefix + "p1/sha-p1", Recipe: "tapestry", Profile: "p",
-			KnownUSD: 2, UnpricedSessions: 1, Hours: figure(2), Sized: true, LinesAdded: 120, LinesDeleted: 30,
-			Rows: []RunCostRow{
-				{Row: "Plan-Write", KnownUSD: 2, InputTokens: 150, CacheWriteTokens: 10, CacheReadTokens: 20, OutputTokens: 20,
-					Sessions: []shedrun.SessionUsageRecord{
-						{SessionID: "c", Row: "Plan-Write", Started: stampAt(10), CostUSD: figure(0.5), InputTokens: countOf(50), OutputTokens: countOf(15)},
-						{SessionID: "b", Row: "Plan-Write", Started: stampAt(11), CostUSD: figure(1.5), InputTokens: countOf(100),
-							CacheWriteTokens: countOf(10), CacheReadTokens: countOf(20), OutputTokens: countOf(5)},
-					}},
-				{Row: "Code-Write", UnpricedSessions: 1, InputTokens: 7, Sessions: []shedrun.SessionUsageRecord{
-					{SessionID: "a", Row: "Code-Write", Started: stampAt(12), InputTokens: countOf(7)}}},
-			},
-		},
-	}
-	wantLanded := []time.Time{at(25), at(15)}
-	if len(got.Runs) != len(wantRuns) {
-		t.Fatalf("ComputeCost() runs = %+v; want %d runs", got.Runs, len(wantRuns))
-	}
-	for i, want := range wantRuns {
-		run := got.Runs[i]
-		if !run.Landed.Equal(wantLanded[i]) {
-			t.Errorf("runs[%d].Landed = %v; want %v", i, run.Landed, wantLanded[i])
-		}
-		run.Landed = time.Time{}
-		if !reflect.DeepEqual(run, want) {
-			t.Errorf("runs[%d] = %+v; want %+v", i, run, want)
-		}
-	}
-
-	wantLive := []RunCost{
-		{
-			Slug: "lv1", Recipe: "tapestry", Profile: "q", CostUSD: figure(0.25), KnownUSD: 0.25,
-			Rows: []RunCostRow{{Row: "Plan-Write", KnownUSD: 0.25, OutputTokens: 9, Sessions: []shedrun.SessionUsageRecord{
-				{SessionID: "f", Row: "Plan-Write", Started: stampAt(60), CostUSD: figure(0.25), OutputTokens: countOf(9)}}}},
-		},
-		{Slug: "ghost", Rows: []RunCostRow{}},
-	}
-	if !reflect.DeepEqual(got.Live, wantLive) {
-		t.Errorf("ComputeCost() live = %+v; want %+v", got.Live, wantLive)
 	}
 }
 

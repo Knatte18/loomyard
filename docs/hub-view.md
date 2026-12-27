@@ -132,7 +132,8 @@ The next `lym view open` from that hub lists it again.
 
 The layouts are the hub-wide `view.layouts` config, changed with `lym config view` from the prime.
 A hub with no file of its own gets the shipped layout.
-The top bar of a page has its layout tabs and one link per hub.
+The top bar of a page has its layout tabs and the hub's name;
+the `Hubs` layout links to the other hubs.
 
 A layout has a `name` and `tiles`.
 Its name, lower-cased, is its URL segment, of `a-z`, `0-9` and `-`, and differs from every earlier layout's.
@@ -142,14 +143,14 @@ A layout whose name gives no segment of its own has no tab,
 and the page of a layout that opens says why.
 A layout is refused when it is opened if a tile has another key, names an unknown panel,
 lies outside the grid or is smaller than its panel.
+A tile that names a panel the view no longer has is refused with a text that says the panel is gone.
 The other layouts still open.
 
-The shipped `Now` layout tiles the inbox, the hubs, the gate runs and the farm.
+The shipped `Now` layout says what of this hub needs the operator and what is going on:
+the inbox first, then the run list, then the gate runs and the farm.
 The shipped `Runs` layout tiles the run list over the selected run's rows, halts and records.
-The shipped `Board` layout tiles the board panel over the whole grid.
-The shipped `Cost` layout tiles the daily cost chart beside the costs of the runs in flight,
-over the landed runs beside the breakdown of the one selected.
-A hub with a `view.yaml` of its own keeps its own list, so it adds `Board` and `Cost` itself.
+The shipped `Board` layout tiles the board panel over the whole grid, and the shipped `Hubs` layout the hubs panel.
+A hub with a `view.yaml` of its own keeps its own list, so it adds a layout it lacks, such as `Hubs`, itself.
 
 ## Header
 
@@ -172,6 +173,9 @@ When the facts of the prime cannot be read, the header shows why in place of the
 
 ### Switches
 
+Every button of the view has one dark style.
+The chosen button of a switch, the farm's included, is filled blue and leads with a check mark.
+
 The autonomy switch shows the prime's `beam.autonomy`, `off` or `on`.
 It writes the level as the `auto` toggle of reed's bar does, under the same lock,
 so a click on the level already set writes nothing.
@@ -190,8 +194,8 @@ and its filter is part of the page's URL.
 
 | Panel | Smallest tile | Shows |
 |---|---|---|
-| `hubs` | 4×2 | every hub of the machine with its path, its run counts by state, one line per run in flight with halted runs in red, and the count of inbox items the operator settles, linked to the hub's `Now` layout; why a hub cannot be read; filters to the unreadable ones. A tile of two rows keeps one line per hub with its counts, drops the run lines and shows the path only on hover |
-| `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, and up to ten that ended in the last two hours, failed and blocked ones first and then the latest, with their progress; on every hub's page, one group of the runs this machine runs for its peers; filters by state. A tile of two rows shows only the runs in flight |
+| `hubs` | 4×2 | every hub of the machine as one row: its name, linked to its page and with its path on hover, its runs in flight, the halted ones among them, the count of inbox items the operator settles, linked to the hub's `Now` layout, and the autonomy level of its prime; why a hub or its runs cannot be read, in place of the figures; filters to the unreadable ones |
+| `gate-runs` | 4×2 | the tier runs of the page's hub, waiting or running here or on the farm, with their progress, and the gate failures that still stand; on every hub's page, one group of the runs this machine runs for its peers; filters by state, where `ended` lists every run that ended, newest first. A tile of two rows shows only the runs in flight |
 | `inbox` | 4×2 | the attention inbox of the page's hub, grouped by kind, oldest first; filters by kind. A tile smaller than 8×4 shows one line per item, which filters the tile to its kind |
 | `farm` | 4×2 | the farm of the page's hub: up, idle or down, its switches, its queue, and every farm machine of this machine, with its throttle when paired with the hub and how to pair it when not; the connected farm's slots and holders; below them this machine's peers. A tile of two rows shows the state, the farm switch, one line per machine and one line per peer |
 | `runs` | 6×2 | the runs of the page's hub: state, name, title, recipe, beam, row strip, current row, time at that row and owner machine; filters by state, in flight by default, by recipe and by beam, and sorts by a column, time at row by default. A tile narrower than the grid or of two rows drops title, beam and machine and folds the state filter into a picker |
@@ -199,12 +203,9 @@ and its filter is part of the page's URL.
 | `run-halts` | 4×2 | the selected run's halts, newest first, with class, settler and how each ended |
 | `run-records` | 3×2 | the selected run's tracked records by kind, each opening as rendered markdown, and those a row of its recipe has yet to write, greyed with that row. A tile narrower than four columns shows one line per kind |
 | `board` | 6×4 | the page hub's actions in one table, then its open projects in README order, each under the project it stands in and the root's own entries last; a heading with the handle and title, the count of open members, the design file link, a beam mark, a goal mark, lane, age, owner and park, and the goal with its progress and the brief under it; one table per occupied section with that section's columns. A tile narrower than the grid or lower than six rows leaves out labels, recipe, owner, account, age and briefs; it also writes the board, see [Board writes](#board-writes) |
-| `cost-daily` | 4×2 | one stacked bar per UTC day of the window, a model to each segment, a day with no session left empty; each bar's tooltip gives the date, the total and the split, and links to the page with the day selected; today's bar is faded and outlined; chips pick the window; the subtitle gives the sum and says costs are API list prices; the legend names the models, the sessions of unknown cost and the sessions with no day. A tile narrower than eight columns or lower than three rows leaves out the totals over the bars and the legend |
-| `cost-live` | 3×2 | one line per run in flight, longest bar first, with its known cost so far and a dot while a session of the run lives; below them the window's sessions of unknown cost by engine and model, with their count and reason, each opening its sessions by run, row, role and day. A tile narrower than four columns or lower than three rows shows those sessions as their count alone |
-| `cost-landed` | 5×2 | the window's landed runs, newest first: run, recipe and profile, landing time, cost, active hours, changed lines and dollars per 100 changed lines; a head sorts the table, a picker keeps one recipe, and the selected day keeps the runs landed on it, with a link that clears it; the subtitle gives the count and the sum of the known costs; a run costing more than 1.5 times the window's median per 100 lines is bold orange. A cost with a session of unknown cost shows its known sum with a `+`, and one with no known session a dash. A tile narrower than seven columns or lower than three rows leaves out recipe and lines and the picker |
-| `cost-run` | 4×2 | the run the page selects: its slug, linked to the run on a hub with a `Runs` layout, known cost, sessions, active hours, changed lines and sessions of unknown cost; one line per row with a bar split into input, output, cache write and cache read tokens, each part's tooltip giving its count, the bar's length the row's share of the run's dearest row; a row opens its sessions by role, model, the four counts, cost and time. A tile narrower than five columns or lower than three rows leaves out the split and the sessions |
 
 A run is read from this machine's records.
+A slug that has a seed left there and that no run holds is in neither the counts nor the run list.
 A run another machine owns is read from its pushed records, as this machine last fetched them,
 whether or not its task worktree stands here.
 When those do not read or hold no child run, this machine's copy shows.
@@ -212,7 +213,7 @@ Its inbox line shows the owner and how long ago the records were pushed.
 Its actions are disabled, with a tooltip that names the owner and `lym adopt`, which takes the run over to this machine.
 Its parent asks, pull request, dobby notices and asking sessions are not read, so its halt is its one inbox item.
 
-The `hubs` and `runs` panels show a running run with an asking session as `waits on a dialog`,
+The `runs` panel shows a running run with an asking session as `waits on a dialog`,
 and so does the current row of the run's row table;
 the counts, the filters and the sort still take it as `running`.
 
@@ -227,6 +228,19 @@ A run whose wait moves between this machine and the farm shows once, as the farm
 A run that ended is read from the hub's tier-run records;
 a carried tier and the build step ran no tier and are left out,
 and a tier a failed build blocked shows as blocked.
+
+With no filter, the panel shows of the ended runs only the failures that still stand, however old.
+A failure stands while the latest gate call of its worktree, tier and gate key failed that tier.
+A later pass of the three clears it, a carried one included,
+and so does the removal of the worktree.
+A call with no `--gate` is no run of a gate, and neither is one whose words after `--` pick the tests,
+one whose targets name a pytest test by its node id or a vitest test by its file and line,
+or one that runs `--copies` over targets:
+its failure never stands, and its pass clears none.
+Without `--copies`, a call over whole packages named by hand as targets counts as a run of its gate key.
+A record from before `lym` marked such calls counts by its gate key alone.
+A cancelled run and one with no verdict change nothing.
+The `ended` filter lists every ended run on record, those included, in pages the `gate-page` parameter counts from 1.
 
 A running tier run shows its elapsed time against its expected time, as a bar and as `elapsed / expected`.
 A farm run's expected time is the one its caller sent the farm;
@@ -280,6 +294,7 @@ While its verb runs, it is disabled and offers the end action.
 ### Runs
 
 The run panels show the run the page's `run` parameter names, which a click on a line of the run list sets.
+On a layout with none of them, such as `Now`, the click opens the run on the `Runs` layout when the hub has one.
 The run list's filters and sort are the parameters `runs-state`, `runs-recipe`, `runs-beam` and `runs-sort`;
 `runs-state` takes `in-flight`, `all` or one run state.
 `in-flight` leaves out queued, parked, landed and cancelled runs.
@@ -421,45 +436,6 @@ asks to confirm while a form other than the one sent holds a draft.
 A message has a `dismiss` link.
 The slug of a new entry follows its title until it is edited by hand.
 
-### Costs
-
-The cost panels read the cost report of the hub's prime, as `lym report cost` does, over a window of whole UTC days.
-The page's `cost-days` picks the window, 7, 14, 30 or 90 days, 14 for any other value.
-The window ends with today and opens at midnight UTC, so a window of 7 days is today and the six days before it.
-A session falls on the UTC day it ended, or started when its record has no end,
-and a session with neither has no day.
-The panels count every session of every run, landed or not, and each run in flight by its sessions so far.
-A run another machine owns is not counted live.
-A run that has its archive tag is not shown as live, so a landing run shows no bar in `cost-live`.
-
-A cost is the API list price of the session's messages.
-A session whose engine prices no message, or whose model is not in the engine's price table, is of unknown cost.
-It is counted with its reason and never drawn,
-and a run's dollars are then only what is known.
-A dot in `cost-live` marks a run with a session that still lives, whose cost is not yet recorded.
-
-The report asks origin for archive tags, may fetch and walks the window's history, so the server keeps each answer.
-A figure can be up to two minutes old, per hub and window;
-a failed read is kept for 15 seconds.
-The panels of one page wait for one read,
-and while it runs an open page keeps what it shows.
-When the costs do not read, each panel shows the cause with no chart.
-`lym report cost` from the prime shows the same cause.
-
-The page's `cost-day` selects a day,
-and a click on the selected day clears it.
-The page's `cost-unknown` opens the sessions of unknown cost of one engine and model, written `<engine>/<model>`.
-The page's `cost-sort` picks the column the landed runs sort by, `landed` by default,
-and `cost-recipe` keeps one recipe's runs.
-The page's `cost-day` also keeps the landed runs of that day.
-The page's `cost-run` selects a landed run by its archive tag, since a slug can land more than once,
-and `cost-row` opens the sessions of one of its rows.
-A tag outside the window shows a notice naming the window chips.
-
-A session record holds a start and an end and no active time,
-so a session's time is its span from start to end,
-and a session with either missing shows a dash.
-
 ### Inbox
 
 A landed, cancelled or queued run gives no item.
@@ -473,7 +449,7 @@ A landed, cancelled or queued run gives no item.
 | Sessions asking | sessions of a run or of the hub's prime that ask a question no one has answered; a session idle at its prompt asks nothing |
 | Halts others settle | halted runs the orch or lym settles, in muted type, with `beam.halt_chase_min`; an awaiting run whose halt records no class shows as `waits`, with no chase time |
 
-The count beside a hub in the `hubs` panel counts every item but the halts others settle.
+The inbox count of a hub in the `hubs` panel counts every item but the halts others settle.
 A run is named in plain text, but on a dobby notice or a session asking, where it links to the run on the `Runs` layout.
 A panel does not refresh while one of its forms holds something typed or picked.
 

@@ -1,4 +1,5 @@
-// hubspanel.go implements the panel that lists every live hub of the machine with its runs and inbox count.
+// hubspanel.go implements the panel that lists every live hub of the machine as one table, a row per hub.
+// It also counts a hub's runs and inbox items, which the header of the hub's own pages shows too.
 
 package hubview
 
@@ -8,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 const (
@@ -21,7 +23,7 @@ const (
 	nowLayoutSegment = "now"
 )
 
-// countedStates lists the run states the panel counts, in the order it shows them.
+// countedStates lists the run states a hub's counts tell apart, in the order they show.
 var countedStates = []runfsm.State{
 	runfsm.Halted, runfsm.Running, runfsm.Landing, runfsm.Paused, runfsm.Parked, runfsm.Starting, runfsm.Cancelling,
 	runfsm.Queued, runfsm.Landed, runfsm.Cancelled,
@@ -41,11 +43,13 @@ type hubsFilterLink struct {
 	URL   string
 }
 
-// hubBlock is one hub as the panel shows it.
+// hubBlock is what a page shows of one hub's runs.
 type hubBlock struct {
 	Hub    Hub
 	Counts []stateCount
-	Lines  []runLine
+	// InFlight is the count of the hub's runs in flight, and Halted that of the halted ones among them.
+	InFlight int
+	Halted   int
 	// Inbox is the count of the hub's inbox items the operator settles, and InboxURL the hub's Now layout.
 	Inbox    int
 	InboxURL string
@@ -61,14 +65,13 @@ type stateCount struct {
 	URL string
 }
 
-// runLine is one run in flight as the panel shows it.
-type runLine struct {
-	Name  string
-	Title string
-	Row   string
-	// State is the text that shows the run's state.
-	State  string
-	Halted bool
+// hubLine is one row of the panel's table.
+type hubLine struct {
+	hubBlock
+	// URL is the hub's page, empty for a hub that cannot be read.
+	URL string
+	// Level is the autonomy level of the hub's prime, empty when it is not read.
+	Level stopclass.Level
 }
 
 // Smallest implements Panel.
@@ -77,35 +80,39 @@ func (hubsPanel) Smallest() Size {
 }
 
 // Render implements Panel.
-// A tile of two rows keeps one line per hub with its counts and drops the run lines.
 func (hubsPanel) Render(w io.Writer, request PanelRequest) error {
 	listed := request.Hubs
 	if request.Query.Get(hubsFilterParam) == hubsFilterUnreadable {
 		listed = slices.DeleteFunc(slices.Clone(listed), func(hub Hub) bool { return hub.Cause == "" })
 	}
-	blocks := make([]hubBlock, 0, len(listed))
+	lines := make([]hubLine, 0, len(listed))
 	for _, hub := range listed {
-		blocks = append(blocks, readHubBlock(hub))
+		line := hubLine{hubBlock: readHubBlock(hub)}
+		if hub.Cause == "" {
+			line.URL = hubURL(hub.Shortname)
+		}
+		if hub.ReadAutonomy != nil {
+			line.Level = hub.ReadAutonomy()
+		}
+		lines = append(lines, line)
 	}
 	markup, err := request.template("hubs.html", hubsTemplate())
 	if err != nil {
 		return err
 	}
 	return markup.Execute(w, struct {
-		Filters  []hubsFilterLink
-		Hubs     []hubBlock
-		RunLines bool
+		Filters []hubsFilterLink
+		Hubs    []hubLine
 	}{
 		Filters: []hubsFilterLink{
 			{Label: "All hubs", URL: filterURL(request, map[string]string{hubsFilterParam: ""})},
 			{Label: "Unreadable hubs", URL: filterURL(request, map[string]string{hubsFilterParam: hubsFilterUnreadable})},
 		},
-		Hubs:     blocks,
-		RunLines: request.Size.Height > 2,
+		Hubs: lines,
 	})
 }
 
-// readHubBlock returns hub as the panel shows it, with its run counts by state, its runs in flight and its inbox count.
+// readHubBlock returns the counts of hub's runs, by state and in flight, and of its inbox.
 func readHubBlock(hub Hub) hubBlock {
 	block := hubBlock{Hub: hub}
 	if hub.Cause != "" || hub.Shortname == "" {
@@ -120,11 +127,10 @@ func readHubBlock(hub Hub) hubBlock {
 	for _, run := range runs {
 		byState[run.State]++
 		if run.InFlight() {
-			block.Lines = append(block.Lines, runLine{
-				Name: run.Name(), Title: run.Title, Row: run.Row, State: run.StateLabel(), Halted: run.State == runfsm.Halted,
-			})
+			block.InFlight++
 		}
 	}
+	block.Halted = byState[runfsm.Halted]
 	for _, state := range countedStates {
 		if byState[state] > 0 {
 			block.Counts = append(block.Counts, stateCount{

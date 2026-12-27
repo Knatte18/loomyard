@@ -41,6 +41,7 @@ func runsOf(prime *lymcwd.Location) func() ([]hubview.HubRun, error) {
 }
 
 // readRuns reads every batten run the prime records, at now.
+// A slug whose records hold no run any more, such as one that ended with only its seed left, is left out.
 // A run this machine owns also carries why its state refuses a resume, a pause, a goto or a decision.
 // Its recipe's rows are read where its task worktree stands here.
 // A run another machine owns is read from its pushed records, with the time of their last push.
@@ -83,6 +84,9 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 			records = pushedRecords(listing, slug, records)
 		}
 		reading, _ := runfsm.Judge(records, inputs, runfsm.Aside{})
+		if reading.State == runfsm.NoRun {
+			continue
+		}
 		entry := entries[slug]
 		run := hubview.HubRun{
 			Slug: slug, Handle: entry.Handle, Title: entry.Title, State: reading.State,
@@ -121,11 +125,11 @@ func readRuns(prime *lymcwd.Location, now time.Time) ([]hubview.HubRun, error) {
 			run.Recipe, run.Rows = readRecipe(pair, slug)
 			run.Asks = readAsks(pair, slug)
 			run.PullRequest = readPullRequest(pair, slug, status)
-			run.Asking, run.LiveSession = readAsking(pair, now)
+			run.Asking = readAsking(pair, now)
 		}
 		runs = append(runs, run)
 	}
-	if asking, _ := readAsking(prime, now); len(asking) > 0 {
+	if asking := readAsking(prime, now); len(asking) > 0 {
 		runs = append(runs, hubview.HubRun{Asking: asking})
 	}
 	return runs, nil
@@ -319,39 +323,35 @@ func readPullRequest(pair *lymcwd.Location, slug string, child shedengine.Status
 }
 
 // readAsking returns the sessions of worktree that ask a question, read at now.
-// It also reports whether any session's state is neither dead nor unknown, which is a session that still lives.
-func readAsking(worktree *lymcwd.Location, now time.Time) (asking []hubview.AskingSession, live bool) {
+func readAsking(worktree *lymcwd.Location, now time.Time) []hubview.AskingSession {
 	path := worktree.AnchorPath()
 	dirs := fabricengine.ConfigDirs(worktree)
 	cfg, err := shuttleengine.LoadConfig(dirs, shuttleModule)
 	if err != nil {
 		logger.Warn("view: a worktree's shuttle config does not read, so its sessions are not read", "worktree", path, "error", err)
-		return nil, false
+		return nil
 	}
 	engines, err := shuttleengines.New(cfg, dirs)
 	if err != nil {
 		logger.Warn("view: a worktree's session engines do not build, so its sessions are not read", "worktree", path, "error", err)
-		return nil, false
+		return nil
 	}
 	states, err := shuttleengine.ReadSessionStates(cfg, path, engines, now)
 	if err != nil {
 		logger.Warn("view: a worktree's sessions do not read", "worktree", path, "error", err)
-		return nil, false
+		return nil
 	}
 	return askingSessions(states)
 }
 
 // askingSessions returns the sessions of states that ask a question.
-// It also reports whether any session's state is neither dead nor unknown.
 // A session idle at its prompt after a turn that wrote no output asks nothing, so it is left out.
-func askingSessions(states []shuttleengine.RunSessionState) (asking []hubview.AskingSession, live bool) {
+func askingSessions(states []shuttleengine.RunSessionState) []hubview.AskingSession {
+	var asking []hubview.AskingSession
 	for _, session := range states {
 		if session.State.OnDialog() {
 			asking = append(asking, hubview.AskingSession{Strand: session.StrandName, Since: session.State.Since})
 		}
-		if session.State.Name != shuttleengine.SessionDead && session.State.Name != shuttleengine.SessionUnknown {
-			live = true
-		}
 	}
-	return asking, live
+	return asking
 }

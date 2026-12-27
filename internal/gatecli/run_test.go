@@ -26,7 +26,7 @@ func TestWriteRecord_TwoCallsOfOneProcessKeepEachRunsRecordAndLog(t *testing.T) 
 	t.Parallel()
 
 	dir := t.TempDir()
-	first := &execution{ctx: context.Background(), runLogDir: dir}
+	first := &execution{ctx: context.Background(), runLogDir: dir, request: testRequest{args: []string{"-run", "X"}}}
 	second := &execution{ctx: context.Background(), runLogDir: dir}
 	firstLog := first.writeRecord(gateslot.RunRecord{Tier: 1}, []byte("first\n"), "tier1")
 	secondLog := second.writeRecord(gateslot.RunRecord{Tier: 1}, []byte("second\n"), "tier1")
@@ -37,6 +37,19 @@ func TestWriteRecord_TwoCallsOfOneProcessKeepEachRunsRecordAndLog(t *testing.T) 
 		if data, err := os.ReadFile(log); err != nil || string(data) != want {
 			t.Errorf("log %s = (%q, %v); want %q", log, data, err, want)
 		}
+	}
+	records, err := gateslot.ReadRunRecords(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var handPicked int
+	for _, record := range records {
+		if record.HandPicked {
+			handPicked++
+		}
+	}
+	if len(records) != 2 || handPicked != 1 {
+		t.Errorf("records = %+v; want two, and only the one of the call that named its tests hand-picked", records)
 	}
 }
 

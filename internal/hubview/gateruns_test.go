@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -95,7 +94,7 @@ func TestGateRunsPanel_GroupsTheRunsForPeersByMachineAndHub(t *testing.T) {
 	}
 }
 
-func TestGateRows_ShowTheHubsRunsInFlightAndItsLatestEnded(t *testing.T) {
+func TestGateRows_ShowTheHubsRunsInFlightAndTheFailuresThatStand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -153,29 +152,37 @@ func TestGateRows_ShowTheHubsRunsInFlightAndItsLatestEnded(t *testing.T) {
 
 	base := time.Now()
 	runLog := gateslot.RunLogDir(gateDir)
+	// The records of each worktree, oldest first; those of one call share its id.
 	records := []gateslot.RunRecord{
-		{Worktree: worktree("landed"), Slug: "landed", Tier: 1, GateKey: "card", Command: "go test", Outcome: "passed",
-			Start: base.Add(-65 * time.Minute), End: base.Add(-time.Hour), WallSec: 300},
-		{Worktree: worktree("old"), Slug: "old", Tier: 1, Command: "go test", Outcome: "passed",
-			Start: base.Add(-31 * time.Hour), End: base.Add(-30 * time.Hour), WallSec: 3600},
-		{Worktree: worktree("stale"), Slug: "stale", Tier: 0, Command: "go test", Outcome: "passed",
-			Start: base.Add(-181 * time.Minute), End: base.Add(-3 * time.Hour), WallSec: 60},
-		{Worktree: worktree("carried"), Slug: "carried", Tier: 0, Carried: true, Outcome: "passed",
-			Start: base.Add(-2 * time.Hour), End: base.Add(-2 * time.Hour)},
-		{Worktree: worktree("broken"), Slug: "broken", Tier: 0, Command: "go test", Outcome: "failed",
-			Start: base.Add(-101 * time.Minute), End: base.Add(-100 * time.Minute), WallSec: 60},
+		{Slug: "broken", CallID: "1", GateKey: "finalize", Outcome: "failed"},
+		{Slug: "gone", CallID: "2", GateKey: "finalize", Outcome: "failed"},
+		{Slug: "mended", CallID: "3", GateKey: "finalize", Outcome: "failed"},
+		{Slug: "mended", CallID: "4", GateKey: "finalize", Outcome: "passed"},
+		{Slug: "carried", CallID: "5", GateKey: "finalize", Outcome: "failed"},
+		{Slug: "carried", CallID: "6", GateKey: "finalize", Outcome: "passed", Carried: true},
+		{Slug: "picked", CallID: "7", GateKey: "finalize", Outcome: "failed", HandPicked: true},
+		{Slug: "flags", CallID: "8", Outcome: "failed"},
+		{Slug: "guarded", CallID: "9", GateKey: "finalize", Outcome: "failed"},
+		{Slug: "guarded", CallID: "9", GateKey: "finalize", Outcome: "passed", GuardStep: true},
+		{Slug: "rerun", CallID: "10", GateKey: "finalize", Outcome: "failed", RunnerCrash: "SIGABRT"},
+		{Slug: "rerun", CallID: "10", GateKey: "finalize", Outcome: "passed", Rerun: true},
+		{Slug: "cancelled", CallID: "11", GateKey: "finalize", Outcome: "passed"},
+		{Slug: "cancelled", CallID: "12", GateKey: "finalize", Outcome: "failed", Abandoned: true},
+		{Slug: "blocked", CallID: "13", GateKey: "finalize", Outcome: "failed", BlockedBy: "build.log"},
+		{Slug: "landed", CallID: "14", Tier: 1, GateKey: "card", Outcome: "passed"},
 	}
-	// Ten passed runs newer than the failed one fill the cap together with it.
-	var wantEnded []string
-	for i := range 10 {
-		slug := "recent-" + strconv.Itoa(i)
-		end := base.Add(-time.Duration(10+i) * time.Minute)
-		records = append(records, gateslot.RunRecord{Worktree: worktree(slug), Slug: slug, Tier: 0, Command: "go test",
-			Outcome: "passed", Start: end.Add(-time.Minute), End: end, WallSec: 60})
-		wantEnded = append(wantEnded, slug)
-	}
-	wantEnded = append([]string{"broken"}, wantEnded[:9]...)
-	for _, record := range records {
+	wantStanding := []string{"blocked", "guarded", "broken"}
+	wantEnded := []string{"landed", "blocked", "cancelled", "cancelled", "rerun", "rerun", "guarded", "guarded", "flags", "picked",
+		"carried", "mended", "mended", "gone", "broken"}
+	for index, record := range records {
+		record.Worktree, record.Command = worktree(record.Slug), "go test"
+		record.Start = base.Add(-time.Duration(len(records)-index) * 2 * time.Hour)
+		record.End, record.WallSec = record.Start.Add(5*time.Minute), 300
+		if record.Slug != "gone" {
+			if err := os.MkdirAll(record.Worktree, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
 		// A record's file is named by its write time, tier and process, so each is written at its own end.
 		if _, err := gateslot.WriteRunRecord(runLog, record, []byte("log\n"), record.End); err != nil {
 			t.Fatal(err)
@@ -199,24 +206,33 @@ func TestGateRows_ShowTheHubsRunsInFlightAndItsLatestEnded(t *testing.T) {
 	}}
 
 	rows := map[string]gateRow{}
-	endedRows := map[string]gateRow{}
-	var ended []string
-	for _, row := range gateRows(gate, "here", now) {
+	failures := map[string]gateRow{}
+	var standing, ended []string
+	for _, row := range gateRows(gate, "here", now, "") {
 		if row.InFlight {
 			rows[row.Name] = row
 		} else {
-			endedRows[row.Name] = row
-			ended = append(ended, row.Name)
+			failures[row.Name] = row
+			standing = append(standing, row.Name)
 		}
 	}
-	if row := endedRows["broken"]; row.Tier != "tier0" || row.Host != "here" || row.State != gateFailed || row.InFlight {
-		t.Errorf("ended row broken = %+v; want tier tier0, host here, state %s, not in flight", row, gateFailed)
+	for _, row := range endedGateRows(gate, "here") {
+		ended = append(ended, row.Name)
+	}
+	if row := failures["broken"]; row.Tier != "tier0" || row.Host != "here" || row.State != gateFailed {
+		t.Errorf("row broken = %+v; want tier tier0, host here, state %s", row, gateFailed)
+	}
+	if row := failures["blocked"]; row.State != gateBlocked {
+		t.Errorf("row blocked = %+v; want state %s", row, gateBlocked)
+	}
+	if !slices.Equal(standing, wantStanding) {
+		t.Errorf("gateRows() failures = %v; want %v, those no later run of their gate cleared", standing, wantStanding)
 	}
 	if len(rows) != 3 {
 		t.Errorf("gateRows() in flight = %+v; want the rows held, waiting and onfarm alone", rows)
 	}
 	if !slices.Equal(ended, wantEnded) {
-		t.Errorf("gateRows() ended = %v; want %v, the failed run first and the cap's newest after it", ended, wantEnded)
+		t.Errorf("endedGateRows() = %v; want %v, every run but the carried one, newest first", ended, wantEnded)
 	}
 	want := map[string]struct {
 		tier, host, state string
@@ -255,5 +271,11 @@ func TestGateRows_ShowTheHubsRunsInFlightAndItsLatestEnded(t *testing.T) {
 	}
 	if !strings.Contains(page.String(), "<td>broken</td>") || strings.Contains(page.String(), "theirs") {
 		t.Errorf("Render() = %s; want this hub's broken run and none of the other hub's", page.String())
+	}
+
+	request.Query = url.Values{gateStatusParam: {gateEnded}, gatePageParam: {"2"}}
+	shown, links := endedPage(request, make([]gateRow, gateEndedPageSize+1))
+	if want := []hubsFilterLink{{Label: "newer", URL: "/h/aa/l/now?gate-page=1&gate-status=ended"}}; len(shown) != 1 || !slices.Equal(links, want) {
+		t.Errorf("endedPage() of the second page = %d rows, links %v; want the 1 row past the first page and %v", len(shown), links, want)
 	}
 }

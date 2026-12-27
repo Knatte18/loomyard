@@ -57,6 +57,10 @@ func validateLayout(cfg viewconfig.Config, index int) error {
 			return layoutRefusal(layout, "tile %d (panel %q) holds the unknown keys %s; its keys are panel, col, row, width and height",
 				tileIndex, tile.Panel, strings.Join(slices.Sorted(maps.Keys(tile.Unknown)), ", "))
 		}
+		if slices.Contains(removedPanels, tile.Panel) {
+			return layoutRefusal(layout, "tile %d (panel %q) names a panel that is gone from the hub view; "+
+				"take the tile out, or the whole layout when it holds no other tile", tileIndex, tile.Panel)
+		}
 		panel, known := registry[tile.Panel]
 		if !known {
 			return layoutRefusal(layout, "tile %d (panel %q) needs a known panel, one of: %s",

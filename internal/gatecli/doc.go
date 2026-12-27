@@ -67,6 +67,7 @@
 // A key of scope `marked` runs only the tests marked for it, as the Held tests section says.
 // Explicit `<targets>` beside `--gate` replace the key's scope, bar a key of scope `marked`, whose call they narrow.
 // Each run record carries the key as `gate_key`.
+// A record of a call that picks its tests by hand or runs copies is marked `hand_picked`.
 // `--gate` opens no flag combination the manual flags lack, except the key's lint steps.
 //
 // `--copies N` runs N copies of one tier side by side, each the tier's own command over the same explicit targets.

@@ -3,29 +3,15 @@
 <a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true">{{.Label}}</a>
 {{- end}}
 </nav>
-{{- $lines := .RunLines}}
+<table class="hubs">
+<tr><th>Hub</th><th>In flight</th><th>Halted</th><th>Inbox</th><th>Level</th></tr>
 {{- range .Hubs}}
-<article>
-{{- if .Hub.Shortname}}
-<h3{{if not $lines}} title="{{.Hub.Path}}"{{end}}>{{.Hub.Shortname}}{{if .InboxURL}} <a class="inbox-count{{if .Inbox}} due{{end}}" href="{{.InboxURL}}">inbox {{.Inbox}}</a>{{end}}
-{{- if not $lines}}{{range .Counts}} <span class="state-{{.State}}">{{.State}} {{.Count}}</span>{{end}}{{end}}</h3>
-{{- if $lines}}
-<p>{{.Hub.Path}}</p>
-{{- with .Counts}}
-<p class="counts">
-{{- range .}} <span class="state-{{.State}}">{{.State}} {{.Count}}</span>{{end}}
-</p>
+<tr><td>{{if .URL}}<a href="{{.URL}}" title="{{.Hub.Path}}">{{.Hub.Shortname}}</a>{{else}}<span title="{{.Hub.Path}}">{{.Hub.Shortname}}</span>{{end}}</td>
+{{- if .Hub.Cause}}<td class="cause" colspan="4">{{.Hub.Cause}}</td>
+{{- else}}
+{{- if .RunsCause}}<td class="cause" colspan="3">{{.RunsCause}}</td>
+{{- else}}<td>{{.InFlight}}</td><td{{if .Halted}} class="state-halted"{{end}}>{{.Halted}}</td><td><a class="inbox-count{{if .Inbox}} due{{end}}" href="{{.InboxURL}}">{{.Inbox}}</a></td>
+{{- end}}<td>{{.Level}}</td>
+{{- end}}</tr>
 {{- end}}
-{{- range .Lines}}
-<p class="run{{if .Halted}} halted{{end}}"><b>{{.Name}}</b> {{.Title}} · {{.Row}} · {{.State}}</p>
-{{- end}}
-{{- end}}
-{{- end}}
-{{- with .Hub.Cause}}
-<p class="cause">{{.}}</p>
-{{- end}}
-{{- with .RunsCause}}
-<p class="cause">{{.}}</p>
-{{- end}}
-</article>
-{{- end}}
+</table>

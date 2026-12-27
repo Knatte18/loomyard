@@ -37,7 +37,7 @@
 {{- range .Heads}}<th>{{if .URL}}<a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{if .Current}} class="current"{{end}}>{{.Label}}</a>{{else}}{{.Label}}{{end}}</th>{{end -}}
 </tr>
 {{- range .Lines}}
-<tr{{if .Selected}} class="selected"{{end}}><td class="state-{{.State}}">{{.StateLabel}}</td><td><a href="{{.URL}}" hx-get="{{.URL}}" hx-target="body" hx-push-url="true">{{.Name}}</a></td>
+<tr{{if .Selected}} class="selected"{{end}}><td class="state-{{.State}}">{{.StateLabel}}</td><td><a href="{{.URL}}"{{if not $.OpensRuns}} hx-get="{{.URL}}" hx-target="body" hx-push-url="true"{{end}}>{{.Name}}</a></td>
 {{- if not $.Compact}}<td>{{.Title}}</td>{{end}}<td>{{.Recipe}}</td>
 {{- if not $.Compact}}<td>{{.Beam}}</td>{{end}}<td>{{template "strip" .Strip}}</td><td>{{.Row}}</td><td>{{.Time}}</td>
 {{- if not $.Compact}}<td>{{.Machine}}</td>{{end}}</tr>

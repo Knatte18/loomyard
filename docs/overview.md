@@ -729,7 +729,7 @@ User-facing modules each get one `lym <module>` namespace:
 - **view** — every hub of the machine on one page in the browser (`internal/viewcli` + `internal/hubview`).
   `lym view open`, run from a hub's worktree, starts the machine's server when none runs and opens that hub's page;
   `lym view serve` is that server.
-  Its page has four layouts: Now, Runs, Board and Cost.
+  Its page has the layouts Now, Runs, Board and Hubs.
   `lym board open` opens the Board layout of that page.
   See [the hub view](hub-view.md).
 - **config** — bare `lym config` lists modules and verbs.

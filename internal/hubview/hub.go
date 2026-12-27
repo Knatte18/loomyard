@@ -5,7 +5,6 @@ package hubview
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -37,6 +36,9 @@ type Hub struct {
 	// ReadHeader reads what the header shows of the hub's prime.
 	// A hub that reads has one.
 	ReadHeader func() (HeaderFacts, error)
+	// ReadAutonomy reads the autonomy level of the hub's prime alone.
+	// It is nil for a hub whose level is not read, such as one that cannot be read.
+	ReadAutonomy func() stopclass.Level
 	// SetAutonomy writes the autonomy level of the hub's prime through a child process with env as its environment.
 	// It calls started with the child's process id once it runs, and returns once the child ended.
 	// A hub that reads has one.
@@ -54,9 +56,6 @@ type Hub struct {
 	// OpenBoard opens the hub's board with no strand name, so every write is the operator's.
 	// It is nil for a hub whose board is not read.
 	OpenBoard func() (*boardengine.Board, error)
-	// ReadCosts reads the hub's costs from the UTC instant since on, with the runs of live counted by their sessions so far.
-	// It is nil for a hub whose costs are not read.
-	ReadCosts func(since time.Time, live []string) (CostFacts, error)
 }
 
 // board opens the hub's board and reads its view.

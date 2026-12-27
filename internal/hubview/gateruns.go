@@ -1,5 +1,5 @@
-// gateruns.go implements the panel that lists the tier runs of the page's hub:
-// those waiting for or holding a slot here or on the farm, and the latest that ended, with their progress.
+// gateruns.go implements the panel that lists the tier runs of the page's hub, with their progress:
+// those waiting for or holding a slot here or on the farm, beside the ended ones the panel's filter asks for.
 
 package hubview
 
@@ -25,10 +25,6 @@ const (
 	gateRunsPanelName = "gate-runs"
 	// gateStatusParam is the page's query parameter that holds the panel's status filter.
 	gateStatusParam = "gate-status"
-	// gateRunsWindow is how long after its end a tier run stays listed.
-	gateRunsWindow = 2 * time.Hour
-	// gateEndedCap is how many ended tier runs the panel lists at most.
-	gateEndedCap = 10
 )
 
 // The states of a tier run in flight, and the status filter of the runs that ended;
@@ -124,14 +120,14 @@ func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
 	compact := request.Size.Height <= 2
 	status := request.Query.Get(gateStatusParam)
 	var rows []gateRow
-	for _, row := range gateRows(gate, localHost, request.Now) {
-		if compact && !row.InFlight {
-			continue
-		}
-		if !compact && !gateRowMatches(row, status) {
-			continue
-		}
-		rows = append(rows, row)
+	var pages []hubsFilterLink
+	switch {
+	case compact:
+		rows = inFlightGateRows(gate, localHost, request.Now)
+	case status == gateEnded:
+		rows, pages = endedPage(request, endedGateRows(gate, localHost))
+	default:
+		rows = gateRows(gate, localHost, request.Now, status)
 	}
 	var peerRows []gateRow
 	if request.Hub.ReadPeerRuns != nil {
@@ -152,12 +148,14 @@ func (gateRunsPanel) Render(w io.Writer, request PanelRequest) error {
 	return markup.Execute(w, struct {
 		Compact  bool
 		Filters  []hubsFilterLink
+		Pages    []hubsFilterLink
 		Rows     []gateRow
 		PeerRows []gateRow
 		Causes   []string
 	}{
 		Compact:  compact,
 		Filters:  gateFilters(request),
+		Pages:    pages,
 		Rows:     rows,
 		PeerRows: peerRows,
 		Causes:   causes,
@@ -182,25 +180,32 @@ func peerGateRows(runs []farmserve.PeerRun, localHost string, now time.Time) []g
 	return rows
 }
 
-// gateFilters returns the panel's filter links, one per status.
+// gateFilters returns the panel's filter links: the current runs, then one per status.
+// Each opens the first page of its runs.
 func gateFilters(request PanelRequest) []hubsFilterLink {
-	filters := []hubsFilterLink{{Label: "All runs", URL: filterURL(request, map[string]string{gateStatusParam: ""})}}
+	link := func(label, status string) hubsFilterLink {
+		return hubsFilterLink{Label: label, URL: filterURL(request, map[string]string{gateStatusParam: status, gatePageParam: ""})}
+	}
+	filters := []hubsFilterLink{link("current", "")}
 	for _, status := range []string{gateWaiting, gateRunning, gateEnded} {
-		filters = append(filters, hubsFilterLink{Label: status, URL: filterURL(request, map[string]string{gateStatusParam: status})})
+		filters = append(filters, link(status, status))
 	}
 	return filters
 }
 
-// gateRowMatches reports whether row passes the status filter, empty for none.
+// gateRowMatches reports whether row, a run in flight, passes the status filter, empty for none.
 func gateRowMatches(row gateRow, status string) bool {
-	switch status {
-	case "":
-		return true
-	case gateEnded:
-		return !row.InFlight
-	default:
-		return row.InFlight && row.State == status
+	return status == "" || row.State == status
+}
+
+// gateRows returns the rows of gate at now that pass the status filter of the runs in flight.
+// With no filter, the failures that still stand follow the runs in flight.
+func gateRows(gate hubGate, localHost string, now time.Time, status string) []gateRow {
+	rows := slices.DeleteFunc(inFlightGateRows(gate, localHost, now), func(row gateRow) bool { return !gateRowMatches(row, status) })
+	if status == "" {
+		rows = append(rows, standingFailures(gate, localHost)...)
 	}
+	return rows
 }
 
 // readHubGate reads the gate of hub: its pool's held slots and queue tickets,
@@ -249,15 +254,13 @@ func readFarmQueue(hub Hub) (*farmQueue, error) {
 	return queue, nil
 }
 
-// gateRows returns the rows of gate at now: the runs in flight by their start, then the runs that ended.
-// The ended runs are only those that ended within the listing window, and at most a fixed number of them.
-// Failed and blocked runs come first, and newest first within each.
+// inFlightGateRows returns the rows of gate's runs in flight at now, by their start.
 // A local holder or waiter of the same worktree root and tier as one of the farm's shows once, as the farm's.
 // A run moving between the two shows in both until the request it leaves is cancelled.
 // A farm entry whose worktree is not the hub's belongs to another hub and is left out.
 // localHost is this machine's name, which a local run and a record that names no host ran on.
-func gateRows(gate hubGate, localHost string, now time.Time) []gateRow {
-	var inFlight, ended []gateRow
+func inFlightGateRows(gate hubGate, localHost string, now time.Time) []gateRow {
+	var inFlight []gateRow
 	hub := gate.hub
 	history := gateslot.RecentRunHistory(gate.records, localHost, now)
 	type runKey struct{ root, tier string }
@@ -314,41 +317,8 @@ func gateRows(gate hubGate, localHost string, now time.Time) []gateRow {
 			State: gateWaiting, InFlight: true, Start: waiter.Started, Progress: waitProgress(now.Sub(waiter.Started)),
 		})
 	}
-	for _, record := range gate.records {
-		if record.Carried || record.Build || record.End.Before(now.Add(-gateRunsWindow)) {
-			continue
-		}
-		name := record.Slug
-		if name == "" {
-			root, _ := worktreeRoot(hub.Path, record.Worktree)
-			name = filepath.Base(root)
-		}
-		outcome := record.Outcome
-		if record.BlockedBy != "" {
-			outcome = gateBlocked
-		}
-		ended = append(ended, gateRow{
-			Name: name, Tier: record.TierKey(), Host: record.HostOr(localHost),
-			State: outcome, Start: record.Start,
-			Progress: progress{Text: formatSpan(time.Duration(record.WallSec * float64(time.Second)))},
-		})
-	}
 	slices.SortStableFunc(inFlight, func(a, b gateRow) int { return a.Start.Compare(b.Start) })
-	slices.SortStableFunc(ended, func(a, b gateRow) int {
-		if order := cmp.Compare(endedRank(a), endedRank(b)); order != 0 {
-			return order
-		}
-		return cmp.Compare(b.Start.UnixNano(), a.Start.UnixNano())
-	})
-	return append(inFlight, ended[:min(len(ended), gateEndedCap)]...)
-}
-
-// endedRank returns the place of an ended run's outcome in the panel's order: a failed or blocked run before any other.
-func endedRank(row gateRow) int {
-	if row.State == gateFailed || row.State == gateBlocked {
-		return 0
-	}
-	return 1
+	return inFlight
 }
 
 // worktreeRoot returns the root of the worktree of hubPath that path lies in, and whether it lies in one.

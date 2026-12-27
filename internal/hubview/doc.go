@@ -9,9 +9,10 @@
 // Its filter and sort are read from the page's query.
 //
 // A run's records are found from the hub's prime.
-// The hubs panel counts each hub's runs by state and lists those in flight.
+// The hubs panel is one table of every hub: its runs in flight, its halted runs, its inbox count and its autonomy level.
 // InboxItems builds a hub's attention inbox from its runs, and OperatorCount counts the items the operator settles.
-// The gate-runs panel lists the page hub's tier runs in flight and the latest that ended, failed and blocked ones first.
+// The gate-runs panel lists the page hub's tier runs in flight and the gate failures no later run has cleared.
+// Its filter lists every run that ended, newest first.
 // On every hub's page it adds one group of the runs this machine's farm server runs for its peers.
 // Those belong to no hub here, so each is labelled with the sending machine and hub.
 // The farm panel shows the page hub's farm: up, idle while no listener runs, or down, and its queue.
@@ -20,7 +21,8 @@
 // and the pool of run slots they share.
 // The panel's switches throttle a machine, turn the farm on or off and pick where tier runs go.
 //
-// The Runs layout's run list lists the page hub's runs, filtered by state, recipe and beam and sorted by a column.
+// The run list lists the page hub's runs, filtered by state, recipe and beam and sorted by a column.
+// On a layout with no run panel, a line of the list opens its run on the Runs layout.
 // The run panels show the run the page's run parameter selects.
 // They show its row strip, its rows on a time axis with its actions, its halts and its tracked records.
 // A written record opens as a page of its own, rendered from its markdown with no raw HTML let through.
@@ -35,16 +37,6 @@
 // A write that landed answers the panel drawn anew.
 // Only a field changed since the form opened is sent.
 // Which form is open is part of the page's query, and a refresh of the panel waits while a form holds a draft.
-//
-// The Cost layout's daily panel draws the window's cost per UTC day as stacked bars, a model to each segment,
-// and its live panel draws the cost so far of each run in flight beside the sessions of unknown cost.
-// Costs are API list prices, and a session of unknown cost is counted and never drawn.
-// The window and the selected day are part of the page's query.
-//
-// Its landed panel lists the window's landed runs with their cost,
-// and its run panel breaks the selected run's cost down by row.
-// A run is selected by its archive tag, and the sort, recipe and opened row are part of the page's query.
-// A session's time is its span from start to end, as its record holds no active time.
 //
 // Every layout's page has a header with the hub's run counts, gate slots and farm, dobbies and orchs.
 // Each run count links to the run list filtered to its state.

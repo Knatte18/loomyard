@@ -59,8 +59,13 @@ func readHeader(prime *lymcwd.Location) (hubview.HeaderFacts, error) {
 		}
 	}
 
-	facts.Autonomy = hubgeom.AutonomyQuietly(prime, prime.WorktreeName).Reading.Level
+	facts.Autonomy = autonomyOf(prime)()
 	return facts, nil
+}
+
+// autonomyOf returns the reader of the autonomy level of the hub whose prime is prime.
+func autonomyOf(prime *lymcwd.Location) func() stopclass.Level {
+	return func() stopclass.Level { return hubgeom.AutonomyQuietly(prime, prime.WorktreeName).Reading.Level }
 }
 
 // readDaemon reads whether the dobby and the orch of the worktree named worktree run.

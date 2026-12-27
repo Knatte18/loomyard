@@ -135,7 +135,7 @@ func TestListHubs(t *testing.T) {
 		Token:         "secret",
 		Port:          4321,
 		Handed:        []string{hubC, noHub},
-		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed, nil) },
+		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed) },
 		CheckHub:      checkHandedHub,
 		HandedChanged: func([]string) error { return nil },
 	})
@@ -165,7 +165,7 @@ func TestListHubs(t *testing.T) {
 		}
 	}
 
-	panel := get("/h/two/p/hubs?l=now&w=12&h=3", http.StatusOK)
+	panel := get("/h/two/p/hubs?l=hubs&w=12&h=11", http.StatusOK)
 	wantPaths("the hubs panel", panel, []string{hubA, hubB, hubC, hubD}, []string{stale, noHub})
 	cause := "no worktree of the hub " + noPrime + " with a records sibling names a prime inside it, so its prime is unknown; " +
 		"way forward: check that " + noPrime + " is a hub and that `git worktree list` succeeds in its prime worktree, " +
@@ -174,10 +174,9 @@ func TestListHubs(t *testing.T) {
 		t.Errorf("the hubs panel = %s; want it to hold the cause %q", panel, cause)
 	}
 	for _, want := range []string{
-		`<a class="inbox-count due" href="/h/two/l/now">inbox 2</a>`,
-		`<span class="state-halted">halted 1</span>`,
-		`<p class="run halted"><b>` + haltedName + `</b> Halted run · Code-Review · halted</p>`,
-		`<a class="inbox-count" href="/h/one/l/now">inbox 0</a>`,
+		`<a href="/h/two" title="` + hubB + `">two</a></td><td>2</td><td class="state-halted">1</td>` +
+			`<td><a class="inbox-count due" href="/h/two/l/now">2</a></td><td>off</td>`,
+		`<a class="inbox-count" href="/h/one/l/now">0</a>`,
 	} {
 		if !strings.Contains(panel, want) {
 			t.Errorf("the hubs panel = %s; want it to hold %q", panel, want)
@@ -197,7 +196,6 @@ func TestListHubs(t *testing.T) {
 		t.Errorf("the inbox panel = %s; want the halted run's item and none for a pull request whose review ended", inbox)
 	}
 
-	wantPaths("the picker", get("/h/two/l/now", http.StatusOK), []string{hubA, hubD}, nil)
 	wantPaths("/h/one", get("/h/one", http.StatusConflict), []string{hubA, hubD}, []string{hubB, hubC})
 
 	const refusal = "oslo owns this run; act on it there, or run lym adopt root here to take it over"

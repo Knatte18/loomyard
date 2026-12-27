@@ -80,7 +80,7 @@ and leaves the rest of the report as it was.
   Outcome: the Bolt README got the `## Settings` section, and a `lym config` write that may change a shown value re-renders the board (`62f846495`, `board-readme-views`).
 - [gui-contents-research](gui-contents-research.md) — what an interactive HTML view of a hub should show and let the operator do, by view, where lym holds each item's data, a must, should or later list, and the items the Go-template and htmx stack makes hard.
   Outcome: `lym view` and `docs/hub-view.md` are built on the study (`hub-view-frame` to `hub-view-runs`, `hub-view-board-cost`);
-  the Now, Runs, Board and Cost layouts are built.
+  the Now, Runs, Board and Hubs layouts stand, and the Cost layout was built and later taken out.
 
 ## bug-hunt — code read for faults no test caught
 

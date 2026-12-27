@@ -100,6 +100,10 @@ type RunRecord struct {
 	// Nor does one that read a damaged file of the farm's build cache or crashed a Go toolchain program.
 	Outcome   string `json:"outcome"`
 	GuardStep bool   `json:"guard_step"`
+	// HandPicked is set on a record of a call whose words after `--` or whose targets pick the tests,
+	// or that runs copies over its targets, so its outcome judges no whole gate.
+	// A record written before the field existed lacks it whatever its call picked.
+	HandPicked bool `json:"hand_picked,omitempty"`
 	// Host is the machine name the tier ran on, empty for a record that names none.
 	Host string `json:"host,omitempty"`
 	// FarmCPUs are the CPUs the farm named for a farm attempt, by which its CPU time is judged.

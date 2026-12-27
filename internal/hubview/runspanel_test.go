@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -149,6 +150,19 @@ func TestRunsPanels(t *testing.T) {
 				t.Errorf("Render() = %s; want no %q, which is not in flight", page, absent)
 			}
 		}
+	})
+
+	t.Run("ALineOpensTheRunsLayoutFromOneWithNoRunPanels", func(t *testing.T) {
+		t.Parallel()
+		asking := Hub{Shortname: "aa", ConfigDirs: configengine.Dirs{Board: t.TempDir()}, ReadRuns: func() ([]HubRun, error) {
+			return []HubRun{{Slug: "india", State: runfsm.Running, Row: "Weave", Asking: []AskingSession{{Strand: "ly:india:weaver"}}}}, nil
+		}}
+		var page strings.Builder
+		request := PanelRequest{Hub: asking, Layout: nowLayoutSegment, Size: Size{Width: 12, Height: 3}, Now: inboxTestNow}
+		if err := (runsPanel{}).Render(&page, request); err != nil {
+			t.Fatalf("Render() error = %v", err)
+		}
+		wantHolds(t, page.String(), `<td class="state-running">waits on a dialog</td><td><a href="/h/aa/l/runs?run=india">india</a></td>`)
 	})
 
 	t.Run("FiltersAndSortComeFromTheQuery", func(t *testing.T) {

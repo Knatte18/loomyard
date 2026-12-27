@@ -4,6 +4,7 @@ package hubview
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -271,35 +272,33 @@ func TestHubsPanelShowsRuns(t *testing.T) {
 	t.Parallel()
 
 	onDialog := HubRun{Slug: "india", Title: "India", State: runfsm.Running, Row: "Weave", Asking: []AskingSession{{Strand: "ly:india:weaver"}}}
-	hub := Hub{Shortname: "aa", Path: "/hubs/aa", ReadRuns: func() ([]HubRun, error) { return append(inboxTestRuns(), onDialog), nil }}
-	failing := Hub{Shortname: "bb", Path: "/hubs/bb", ReadRuns: func() ([]HubRun, error) { return nil, errors.New("the board is gone") }}
-	render := func(t *testing.T, size Size) string {
-		t.Helper()
-		var page strings.Builder
-		if err := (hubsPanel{}).Render(&page, PanelRequest{Hub: hub, Hubs: []Hub{hub, failing}, Layout: "now", Size: size, Now: inboxTestNow}); err != nil {
-			t.Fatalf("Render() error = %v", err)
+	level := func() stopclass.Level { return stopclass.LevelOn }
+	hub := Hub{Shortname: "aa", Path: "/hubs/aa", ReadAutonomy: level,
+		ReadRuns: func() ([]HubRun, error) { return append(inboxTestRuns(), onDialog), nil }}
+	failing := Hub{Shortname: "bb", Path: "/hubs/bb", ReadAutonomy: level,
+		ReadRuns: func() ([]HubRun, error) { return nil, errors.New("the board is gone") }}
+
+	var page strings.Builder
+	request := PanelRequest{Hub: hub, Hubs: []Hub{hub, failing}, Layout: "hubs", Size: Size{Width: 12, Height: 11}, Now: inboxTestNow}
+	if err := (hubsPanel{}).Render(&page, request); err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+	for _, want := range []string{
+		`<tr><td><a href="/h/aa" title="/hubs/aa">aa</a></td><td>7</td><td class="state-halted">5</td>` +
+			`<td><a class="inbox-count due" href="/h/aa/l/now">7</a></td><td>on</td></tr>`,
+		`<tr><td><a href="/h/bb" title="/hubs/bb">bb</a></td>` +
+			`<td class="cause" colspan="3">its runs cannot be read: the board is gone</td><td>on</td></tr>`,
+	} {
+		if !strings.Contains(page.String(), want) {
+			t.Errorf("Render() = %s; want it to hold %q", page.String(), want)
 		}
-		return page.String()
 	}
 
-	page := render(t, Size{Width: 4, Height: 4})
-	for _, want := range []string{
-		`<a class="inbox-count due" href="/h/aa/l/now">inbox 7</a>`,
-		`<span class="state-halted">halted 5</span> <span class="state-running">running 1</span> <span class="state-landing">landing 1</span> <span class="state-queued">queued 1</span>`,
-		`<p class="run"><b>india</b> India · Weave · waits on a dialog</p>`,
-		`<p class="run halted"><b>T1</b> Alpha · Code-Review · halted</p>`,
-		`<p class="run"><b>delta</b> Delta · PR-Review · landing</p>`,
-		"its runs cannot be read: the board is gone",
-	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("Render(4x4) = %s; want it to hold %q", page, want)
-		}
+	var counts []string
+	for _, count := range readHubBlock(hub).Counts {
+		counts = append(counts, fmt.Sprintf("%s %d", count.State, count.Count))
 	}
-	if strings.Contains(page, "foxtrot") {
-		t.Errorf("Render(4x4) = %s; want no line for the queued run", page)
-	}
-	small := render(t, Size{Width: 4, Height: 2})
-	if strings.Contains(small, `class="run`) || strings.Contains(small, "/hubs/aa</p>") || !strings.Contains(small, "halted 5") {
-		t.Errorf("Render(4x2) = %s; want the counts and no path or run lines", small)
+	if want := []string{"halted 5", "running 1", "landing 1", "queued 1", "cancelled 1"}; !slices.Equal(counts, want) {
+		t.Errorf("readHubBlock() counts = %q; want %q", counts, want)
 	}
 }

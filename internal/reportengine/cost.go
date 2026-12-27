@@ -32,10 +32,6 @@ type CostOptions struct {
 
 	// MinRuns is the number of runs a cell needs before it shows its figures.
 	MinRuns int
-
-	// Live lists the slugs of the runs in flight, whose sessions so far enter the by-day aggregate.
-	// A nil list adds no run.
-	Live []string
 }
 
 // CostSelection records what a cost report was computed over.
@@ -78,23 +74,14 @@ type CostCell struct {
 // CostReport is the cost of the runs in a time window, with the landed runs' spend split by session role, by model and by both.
 // ByRole, ByModel and ByRoleModel each list their highest cost first.
 // Warnings holds one line per model of ByModel with sessions of unknown cost, in ByModel's order, and is never nil.
-// Days is the cost of every session of every run read, landed or not, by UTC day and model, oldest day first.
-// Unpriced lists the sessions of unknown cost that Days counts, and Undated counts the sessions with no day.
-// Runs is the cost of each landed run, the latest landed first.
-// Live is the cost of each run in flight that the caller names and that has no archive tag in the window, the highest known cost first.
 type CostReport struct {
-	Selection   CostSelection     `json:"selection"`
-	Cells       []CostCell        `json:"cells"`
-	ByRole      []CostShare       `json:"by_role"`
-	ByModel     []CostShare       `json:"by_model"`
-	ByRoleModel []CostShare       `json:"by_role_model"`
-	Warnings    []string          `json:"warnings"`
-	Findings    []Finding         `json:"findings"`
-	Days        []CostDay         `json:"days"`
-	Unpriced    []UnpricedSession `json:"unpriced"`
-	Undated     int               `json:"undated"`
-	Runs        []RunCost         `json:"runs"`
-	Live        []RunCost         `json:"live"`
+	Selection   CostSelection `json:"selection"`
+	Cells       []CostCell    `json:"cells"`
+	ByRole      []CostShare   `json:"by_role"`
+	ByModel     []CostShare   `json:"by_model"`
+	ByRoleModel []CostShare   `json:"by_role_model"`
+	Warnings    []string      `json:"warnings"`
+	Findings    []Finding     `json:"findings"`
 }
 
 // costCellKey is what groups runs into a cell.
@@ -129,17 +116,12 @@ type costRun struct {
 // A session's record that lists forks counts each fork under the fork's own role and the rest under the session's role;
 // a session with no forks counts wholly under its role.
 // A session that ran on several models counts each model's cost under that model.
-// Days counts every run whose usage reads, landed or not:
-// each archive tag in the window, and each run in flight that opts.Live names.
-// A session with no end or start stamp is no finding and counts in Undated.
-// Each landed run gets a row in Runs, and each run in flight with no archive tag in the window a row in Live.
 func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 	since := opts.Since.UTC()
 	report := CostReport{
 		Selection: CostSelection{RecordsBranch: src.RecordsBranch, RecordsTip: src.RecordsTip, Since: since, MinRuns: opts.MinRuns, SnapshotAt: src.SnapshotAt},
 		Cells:     []CostCell{},
 		Findings:  []Finding{},
-		Runs:      []RunCost{},
 	}
 
 	timing, err := ComputeTiming(src, TimingOptions{Since: since, By: BucketWeek})
@@ -155,8 +137,6 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 
 	groups := map[costCellKey][]costRun{}
 	split := newCostSplit()
-	days := newCostDays(since)
-	tagged := map[string]bool{}
 	for _, tag := range src.Tags {
 		if tag.Committed.UTC().Before(since) {
 			continue
@@ -166,7 +146,6 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 			report.Findings = append(report.Findings, Finding{Tag: tag.Name, Error: "the tag names no run: expected a slug and a commit segment after the archive prefix"})
 			continue
 		}
-		tagged[slug] = true
 		usage, finding, err := readRunUsage(src.Records, tag)
 		if err != nil {
 			return CostReport{}, err
@@ -175,7 +154,6 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 			report.Findings = append(report.Findings, *finding)
 			continue
 		}
-		report.Undated += days.addRun(slug, usage.Sessions)
 		landed := usage.LandedFound
 		if !landed && !slices.Contains(runRecipes, usage.Run.Recipe) {
 			var statusFinding *Finding
@@ -191,25 +169,9 @@ func ComputeCost(src Sources, opts CostOptions) (CostReport, error) {
 		}
 
 		key := costCellKey{recipe: costCellRecipe(usage.Run), profile: usage.Run.Profile, storedRecord: usage.Run.StoredRecord}
-		figures := priceRun(usage, activeSeconds, tag.Name)
-		groups[key] = append(groups[key], figures)
+		groups[key] = append(groups[key], priceRun(usage, activeSeconds, tag.Name))
 		split.addRun(usage.Sessions)
-		run := runCostOf(slug, tag.Name, usage, figures)
-		run.Landed = tag.Committed.UTC()
-		report.Runs = append(report.Runs, run)
 	}
-	newestFirst(report.Runs)
-	live, liveFindings, err := liveRuns(src, opts.Live)
-	if err != nil {
-		return CostReport{}, err
-	}
-	report.Findings = append(report.Findings, liveFindings...)
-	for _, run := range live {
-		report.Undated += days.addRun(run.slug, run.usage.Sessions)
-	}
-	report.Live = liveRunCosts(live, tagged)
-	report.Days = days.days()
-	report.Unpriced = days.unpriced
 	report.ByRole = split.shares(split.byRole)
 	report.ByModel = split.shares(split.byModel)
 	report.ByRoleModel = split.shares(split.byRoleModel)

@@ -24,6 +24,8 @@ type oneTest struct {
 	named func(takesTargets bool, targets, args []string) bool
 	// readsBareWords says a word that opens with no dash counts as a test's name, an option's separate value included.
 	readsBareWords bool
+	// namesTest reports whether a target names a test inside a file; it is nil for a runner whose targets never do.
+	namesTest func(target string) bool
 }
 
 // runAgentRefusal returns the refusal for a call that a run's agent may not make, or "" for any other call.
@@ -177,7 +179,11 @@ var pytestOneTest = oneTest{
 		return sole && pytestNodeID.MatchString(node)
 	},
 	readsBareWords: true,
+	namesTest:      func(target string) bool { return strings.Contains(target, "::") },
 }
+
+// vitestFileLine matches a target that names a vitest test by its file and line.
+var vitestFileLine = regexp.MustCompile(`:\d+$`)
 
 // vitestOneTest names a vitest test by its file and an anchored literal of its full name.
 var vitestOneTest = oneTest{
@@ -195,6 +201,7 @@ var vitestOneTest = oneTest{
 		return sole && isFileName && len(names) == 1 && anchoredLiteral.MatchString(names[0])
 	},
 	readsBareWords: true,
+	namesTest:      vitestFileLine.MatchString,
 }
 
 // nextestFullName matches a filterset that is one crate and one test of it, each by an exact name.
@@ -209,6 +216,20 @@ var nextestOneTest = oneTest{
 		return len(filters) == 1 && nextestFullName.MatchString(filters[0]) && !nextestHoldsFilterset(rest) && len(positionalWords(rest)) == 0
 	},
 	readsBareWords: true,
+}
+
+// picksTests reports whether request picks by hand which tests of tier run, or how often they run.
+// It does so by its words after `--`, by a target that names a test, or by asking for copies.
+// Any word after `--` counts for a test runner that also reads a test's name from a word with no dash.
+func picksTests(tier gateslot.Tier, request testRequest) bool {
+	one := counterKindOf(tier).oneTest
+	if request.copies > 0 || one.namesTest != nil && slices.ContainsFunc(request.targets, one.namesTest) {
+		return true
+	}
+	if one.readsBareWords {
+		return len(request.args) > 0
+	}
+	return slices.ContainsFunc(request.args, isFilterFlag) || holdsCallerFilter(request.args)
 }
 
 // targetWord returns target and a space for a command that takes targets, and "" for one that takes none.

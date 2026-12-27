@@ -856,6 +856,7 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 const recordNotWritten = "(not written)"
 
 // writeRecord adds the call's worktree, slug, tier list, gate key and call id to record, and the run's placement.
+// It marks the record hand-picked when the call picks its tests by hand or runs copies.
 // It marks the record abandoned when the call's context is cancelled.
 // It writes the record with log under a stamp later than the previous record's.
 // It returns the log's path, or recordNotWritten when the write failed.
@@ -865,6 +866,7 @@ func (e *execution) writeRecord(record gateslot.RunRecord, log []byte, run strin
 	record.Slug = e.slug
 	record.TierList = e.tierList
 	record.GateKey = e.request.gate
+	record.HandPicked = picksTests(e.cfg.Tiers[tierName(record.Tier)], e.request)
 	record.CallID = e.callID
 	record.Placement = e.placement
 	record.Abandoned = e.ctx.Err() != nil

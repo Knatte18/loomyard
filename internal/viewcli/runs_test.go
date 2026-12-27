@@ -27,7 +27,6 @@ func TestAskingSessions(t *testing.T) {
 		name       string
 		states     []shuttleengine.RunSessionState
 		wantAsking []hubview.AskingSession
-		wantLive   bool
 	}{
 		{
 			"AQuestionAsksAndAnIdlePromptDoesNot",
@@ -36,21 +35,18 @@ func TestAskingSessions(t *testing.T) {
 				session("ly:task:weaver", shuttleengine.SessionAsking, shuttleengine.SessionCauseAsk),
 			},
 			[]hubview.AskingSession{{Strand: "ly:task:weaver", Since: at}},
-			true,
 		},
 		{
-			"DeadSessionsAskNothingAndNoneLives",
+			"DeadSessionsAskNothing",
 			[]shuttleengine.RunSessionState{session("ly:orch", shuttleengine.SessionDead, "")},
 			nil,
-			false,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			asking, live := askingSessions(tt.states)
-			if !slices.Equal(asking, tt.wantAsking) || live != tt.wantLive {
-				t.Errorf("askingSessions() = %+v, %v; want %+v, %v", asking, live, tt.wantAsking, tt.wantLive)
+			if asking := askingSessions(tt.states); !slices.Equal(asking, tt.wantAsking) {
+				t.Errorf("askingSessions() = %+v; want %+v", asking, tt.wantAsking)
 			}
 		})
 	}

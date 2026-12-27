@@ -1,4 +1,4 @@
-// runspanel.go implements the run list of the Runs layout.
+// runspanel.go implements the run list.
 // It also holds what every run panel shares.
 // That is the run the page's query selects, the facts of each row a run reached and the strip of a run's recipe rows.
 
@@ -166,6 +166,7 @@ func (runsPanel) Render(w io.Writer, request PanelRequest) error {
 		heads = append(heads, head)
 	}
 	selected := query.Get(runParam)
+	opensRuns := opensRunsLayout(request)
 	lines := make([]runListLine, 0, len(listed))
 	for _, run := range listed {
 		line := runListLine{
@@ -174,6 +175,9 @@ func (runsPanel) Render(w io.Writer, request PanelRequest) error {
 			Machine: run.Owner, Selected: run.Slug == selected,
 			URL:   filterURL(request, map[string]string{runParam: run.Slug}),
 			Strip: runStrip(run, reachedRows(run, request.Now)),
+		}
+		if opensRuns {
+			line.URL = runsPageURL(request.Hub.Shortname, runParam, run.Slug)
 		}
 		if !run.RowSince.IsZero() {
 			line.Time = formatSpan(request.Now.Sub(run.RowSince))
@@ -197,6 +201,7 @@ func (runsPanel) Render(w io.Writer, request PanelRequest) error {
 		Beam      string
 		Beams     []runsLink
 		Heads     []runsLink
+		OpensRuns bool
 		Lines     []runListLine
 	}{
 		Compact:   compact,
@@ -208,6 +213,7 @@ func (runsPanel) Render(w io.Writer, request PanelRequest) error {
 		Beam:      cmp.Or(beam, runsAll),
 		Beams:     pickerLinks(request, runsBeamParam, beam, inState, func(run HubRun) string { return run.Beam }),
 		Heads:     heads,
+		OpensRuns: opensRuns,
 		Lines:     lines,
 	})
 }
@@ -277,15 +283,39 @@ func runsPageURL(shortname, param, value string) string {
 	return layoutPageURL(shortname, runsLayoutSegment) + "?" + url.Values{param: {value}}.Encode()
 }
 
-// hasRunsLayout reports whether the layouts that serve hub's pages hold the Runs layout, which a run's links open.
-// Those are the layouts of dev's directory in dev mode; layouts that do not read hold none.
-func hasRunsLayout(dev *devFiles, hub Hub) bool {
+// servedLayouts returns the layouts that serve hub's pages, those of dev's directory in dev mode.
+// Layouts that do not read are none.
+func servedLayouts(dev *devFiles, hub Hub) viewconfig.Config {
 	load := func() (viewconfig.Config, error) { return viewconfig.LoadConfig(hub.ConfigDirs) }
 	if dev != nil {
 		load = dev.layouts
 	}
 	cfg, err := load()
-	return err == nil && findLayout(cfg, runsLayoutSegment) >= 0
+	if err != nil {
+		return viewconfig.Config{}
+	}
+	return cfg
+}
+
+// hasRunsLayout reports whether the layouts that serve hub's pages hold the Runs layout, which a run's links open.
+func hasRunsLayout(dev *devFiles, hub Hub) bool {
+	return findLayout(servedLayouts(dev, hub), runsLayoutSegment) >= 0
+}
+
+// opensRunsLayout reports whether a line of the run list opens its run on the Runs layout.
+// It does on a layout with no panel that shows the selected run, where the hub has a Runs layout.
+func opensRunsLayout(request PanelRequest) bool {
+	if request.Layout == runsLayoutSegment {
+		return false
+	}
+	cfg := servedLayouts(request.dev, request.Hub)
+	current := findLayout(cfg, request.Layout)
+	if current < 0 || findLayout(cfg, runsLayoutSegment) < 0 {
+		return false
+	}
+	return !slices.ContainsFunc(cfg.Layouts[current].Tiles, func(tile viewconfig.Tile) bool {
+		return slices.Contains([]string{runRowsPanelName, runHaltsPanelName, runRecordsPanelName}, tile.Panel)
+	})
 }
 
 // selectedRun returns the run of the page's hub that the page's query selects.

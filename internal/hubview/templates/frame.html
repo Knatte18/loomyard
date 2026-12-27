@@ -19,14 +19,7 @@
 <a href="{{.URL}}"{{if .Current}} class="current"{{end}}>{{.Label}}</a>
 {{- end}}
 </nav>
-<details class="picker">
-<summary>{{.Hub}}</summary>
-<ul>
-{{- range .Hubs}}
-<li><a href="{{.URL}}"{{if .Current}} class="current"{{end}}>{{.Label}}</a>{{with .Path}} <span>{{.}}</span>{{end}}</li>
-{{- end}}
-</ul>
-</details>
+<span>{{.Hub}}</span>
 </header>
 <p id="gone" hidden>The server does not answer. Run <code>lym view open</code> for a fresh page.</p>
 {{- range .Refused}}

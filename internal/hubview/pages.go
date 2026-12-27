@@ -61,7 +61,6 @@ type framePage struct {
 	// HeaderURL loads the hub's header.
 	HeaderURL string
 	Tabs      []pageLink
-	Hubs      []pageLink
 	// Refused holds one line for each layout of the hub that has no tab because its name is refused.
 	Refused []string
 	Tiles   []frameTile
@@ -69,12 +68,10 @@ type framePage struct {
 	DevEvery int
 }
 
-// pageLink is one link of the header, to a layout of the page's hub or to another hub.
+// pageLink is one link of a page, to a layout of its hub or, on a refusal, to another hub.
 type pageLink struct {
-	Label string
-	URL   string
-	// Path tells apart two hubs of one label, and is empty otherwise.
-	Path    string
+	Label   string
+	URL     string
 	Current bool
 }
 
@@ -304,7 +301,6 @@ func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
 		Layout:     layout.Name,
 		Stylesheet: hubURL(hub.Shortname) + "/s/" + segment + ".css",
 		Trigger:    fmt.Sprintf("load, every %ds", int(panelRefresh/time.Second)),
-		Hubs:       hubLinks(hubs, hub),
 		HeaderURL:  hubURL(hub.Shortname) + "/header",
 	}
 	for other, tab := range cfg.Layouts {
@@ -327,26 +323,6 @@ func (s *Server) serveLayout(w http.ResponseWriter, r *http.Request) {
 		page.DevEvery = devEvery
 	}
 	writePage(w, s.dev, http.StatusOK, "frame.html", page)
-}
-
-// hubLinks returns the hub picker's links: every hub with a shortname, two of one shortname each with its path.
-func hubLinks(hubs []Hub, current Hub) []pageLink {
-	shared := map[string]int{}
-	for _, hub := range hubs {
-		shared[hub.Shortname]++
-	}
-	var links []pageLink
-	for _, hub := range hubs {
-		if hub.Shortname == "" {
-			continue
-		}
-		link := pageLink{Label: hub.Shortname, URL: hubURL(hub.Shortname), Current: hub.Path == current.Path}
-		if shared[hub.Shortname] > 1 {
-			link.Path = hub.Path
-		}
-		links = append(links, link)
-	}
-	return links
 }
 
 // otherHubLinks returns one link for each shortname of hubs other than refused.

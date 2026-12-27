@@ -67,11 +67,8 @@ func panels() map[string]Panel {
 		runHaltsPanelName:   runHaltsPanel{},
 		runRecordsPanelName: runRecordsPanel{},
 		boardPanelName:      boardPanel{},
-
-		costDailyPanelName: costDailyPanel{},
-		costLivePanelName:  costLivePanel{},
-
-		costLandedPanelName: costLandedPanel{},
-		costRunPanelName:    costRunPanel{},
 	}
 }
+
+// removedPanels names the panels the view once had, which a hub's own layouts may still name.
+var removedPanels = []string{"cost-daily", "cost-live", "cost-landed", "cost-run"}

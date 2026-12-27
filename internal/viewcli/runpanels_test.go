@@ -1,4 +1,4 @@
-// runpanels_test.go covers the Runs layout's run panels and the cost layout's panels over a hub's own run records.
+// runpanels_test.go covers the Runs layout's run panels over a hub's own run records.
 
 package viewcli
 
@@ -6,16 +6,13 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubview"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -42,47 +39,16 @@ func TestRunPanels_ShowARunsRowsAndRecords(t *testing.T) {
 	if err := os.WriteFile(record, []byte("# The decision\n\n<script>alert(1)</script>\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// The session with no CostUSD is one of unknown cost.
-	recordsWorktree := fabricengine.RecordsWorktreePath(forged.Location, "rows-run")
-	usage := filepath.Join(recordsWorktree, shedrun.UsageDirRel())
-	if err := os.MkdirAll(usage, 0o755); err != nil {
+	// This slug has a seed left and no run holds it.
+	if err := shedrun.WriteSeed(forged.Location, "seed-left", shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatal(err)
 	}
-	if err := shedrun.WriteRunUsage(usage, shedrun.RunUsageRecord{Recipe: shedrun.RecipeBatten, Profile: "default"}); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC()
-	spend := 2.5
-	for _, session := range []shedrun.SessionUsageRecord{
-		{
-			SessionID: "priced", Row: "Weave", Role: "implementer", Engine: "claude", Model: "opus-x", CostUSD: &spend,
-			Started: now.Add(-time.Hour).Format(time.RFC3339), Ended: now.Add(-30 * time.Minute).Format(time.RFC3339),
-		},
-		{
-			SessionID: "unpriced", Row: "Weave", Role: "reviewer", Engine: "unregistered", Model: "mystery",
-			Started: now.Add(-time.Hour).Format(time.RFC3339), Ended: now.Add(-30 * time.Minute).Format(time.RFC3339),
-		},
-	} {
-		if err := shedrun.WriteSessionUsage(usage, session); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := shedrun.WriteLandedSize(usage, shedrun.LandedSizeRecord{LinesAdded: 30, LinesDeleted: 10, FilesChanged: 2}); err != nil {
-		t.Fatal(err)
-	}
-	gitkit.MustRun(t, recordsWorktree, "git", "add", "-A")
-	gitkit.MustRun(t, recordsWorktree, "git", "commit", "-m", "usage")
-	// The tag lands the run before the first read of a cost panel, since the cache keeps the first answer.
-	tip := gitkit.Git(t, recordsWorktree, "rev-parse", "HEAD")
-	archiveTag := fabriclayout.ArchiveTagName("rows-run", tip)
-	gitkit.Git(t, recordsWorktree, "tag", archiveTag, tip)
 	stateDir := t.TempDir()
-	costs := newCostCache()
 	server := hubview.NewServer(hubview.ServerConfig{
 		Token:         "secret",
 		Port:          4321,
 		Handed:        []string{forged.Path},
-		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed, costs) },
+		ListHubs:      func(handed []string) []hubview.Hub { return listHubs(stateDir, handed) },
 		CheckHub:      checkHandedHub,
 		HandedChanged: func([]string) error { return nil },
 	})
@@ -96,6 +62,10 @@ func TestRunPanels_ShowARunsRowsAndRecords(t *testing.T) {
 			t.Fatalf("GET %s = %d; want 200, body %s", target, recorder.Code, recorder.Body.String())
 		}
 		return recorder.Body.String()
+	}
+
+	if list := get("/h/rows/p/runs?l=runs&w=12&h=3&runs-state=all"); !strings.Contains(list, ">all 1<") || strings.Contains(list, "seed-left") {
+		t.Errorf("the run list = %s; want rows-run alone", list)
 	}
 
 	rows := html.UnescapeString(get("/h/rows/p/run-rows?l=runs&w=8&h=4&run=rows-run"))
@@ -115,32 +85,6 @@ func TestRunPanels_ShowARunsRowsAndRecords(t *testing.T) {
 	} {
 		if !strings.Contains(records, want) {
 			t.Errorf("the run-records panel = %s; want it to hold %q", records, want)
-		}
-	}
-
-	// The run holds its archive tag, so it is landed and has no bar among the live runs.
-	liveCosts := html.UnescapeString(get("/h/rows/p/cost-live?l=cost&w=4&h=3"))
-	for _, want := range []string{"No run is live.", "unregistered mystery", "no pricer"} {
-		if !strings.Contains(liveCosts, want) {
-			t.Errorf("the cost-live panel = %s; want it to hold %q", liveCosts, want)
-		}
-	}
-	landedCosts := html.UnescapeString(get("/h/rows/p/cost-landed?l=cost&w=7&h=3"))
-	for _, want := range []string{">rows-run</a>", `<td class="usd">$2.50+</td>`, "<td>40</td>"} {
-		if !strings.Contains(landedCosts, want) {
-			t.Errorf("the cost-landed panel = %s; want it to hold %q", landedCosts, want)
-		}
-	}
-	runCosts := html.UnescapeString(get("/h/rows/p/cost-run?l=cost&w=5&h=3&cost-run=" + url.QueryEscape(archiveTag)))
-	for _, want := range []string{`<a href="/h/rows/l/runs?run=rows-run">rows-run</a>`, ">Weave</a>", `<span class="usd">$2.50</span>`} {
-		if !strings.Contains(runCosts, want) {
-			t.Errorf("the cost-run panel = %s; want it to hold %q", runCosts, want)
-		}
-	}
-	dailyCosts := html.UnescapeString(get("/h/rows/p/cost-daily?l=cost&w=8&h=3"))
-	for _, want := range []string{"$2.50 over 14 days", "1 session of unknown cost, not drawn"} {
-		if !strings.Contains(dailyCosts, want) {
-			t.Errorf("the cost-daily panel = %s; want it to hold %q", dailyCosts, want)
 		}
 	}
 

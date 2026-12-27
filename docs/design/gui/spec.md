@@ -206,6 +206,8 @@ Where the built view differs from the sketch:
 
 ## Cost
 
+The built view has no Cost page and none of its panels: the operator did not want them.
+
 Every dollar figure is priced at API list prices, which the daily chart's subtitle says;
 what runs out on the hub is the account windows in the header.
 The landed-runs panel selects a run into the URL, and the breakdown panel reads it from there.
@@ -233,7 +235,7 @@ A session shows its time from start to end in place of its active time, since a 
 
 | Panel | Smallest tile | Sketched at |
 |---|---|---|
-| hubs | 4×2, without the run lines | not sketched |
+| hubs | 4×2, its only form | not sketched |
 | gate-runs | 4×2, with the runs in flight alone | not sketched |
 | inbox | 4×2 | 8×4, 4×2 |
 | farm | 4×2 | 8×3, 4×2 |

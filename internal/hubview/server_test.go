@@ -235,9 +235,12 @@ func TestServer(t *testing.T) {
 				t.Errorf("body = %s; want it to hold %q", body, want)
 			}
 		}
+		if strings.Contains(body, `href="/h/names`) {
+			t.Errorf("body = %s; want no link to another hub", body)
+		}
 
 		tile := regexp.MustCompile(`class="panel tile-0" hx-get="([^"]*)"`).FindStringSubmatch(body)
-		want := "/h/aa/p/inbox?l=now&w=8&h=4&hubs=unreadable"
+		want := "/h/aa/p/inbox?l=now&w=12&h=4&hubs=unreadable"
 		if tile == nil || html.UnescapeString(tile[1]) != want {
 			t.Errorf("tile = %q; want its hx-get %q, body %s", tile, want, body)
 		}
