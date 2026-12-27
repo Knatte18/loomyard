@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -70,9 +69,9 @@ func TestFinalize_LockRecheckAndLanding(t *testing.T) {
 		// at is the parent-records commit at which loseLock runs, and loseLock what makes the re-check fail.
 		at       int
 		loseLock func(fx *finalizeGateFixture)
-		// merges scripts the parent-side merges, one success when nil,
+		// moves scripts the parent's moves, all made when nil,
 		// and wantMerges is how many run before the halt.
-		merges     []mergeCallResult
+		moves      []moveResult
 		wantMerges int
 		wantReason []string
 		// resumes calls the row again after the halt, which then lands under a fresh lock.
@@ -80,9 +79,9 @@ func TestFinalize_LockRecheckAndLanding(t *testing.T) {
 	}{
 		{name: "a released record halts the landing, and the resume lands under a fresh lock",
 			at: 1, loseLock: releaseOwn, wantReason: []string{"no longer names this run"}, resumes: true},
-		{name: "a release during the retry after a merge-in-required error halts before the retry's landing",
+		{name: "a release during the retry after the parent moved halts before the retry's landing",
 			at: 2, loseLock: releaseOwn, wantReason: []string{"no longer names this run"}, wantMerges: 1,
-			merges: []mergeCallResult{{err: &fabricengine.ErrMergeInRequired{Source: "task-branch"}}, {result: fabriclayout.MergeResult{Committed: true}}}},
+			moves: []moveResult{{moved: false}, {moved: true}}},
 		{name: "an unreadable record halts naming the release verb",
 			at: 1, loseLock: garbleRecord, wantReason: []string{"is unreadable before the landing", `"lym batten lock release main"`}},
 	}
@@ -90,9 +89,7 @@ func TestFinalize_LockRecheckAndLanding(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fx := newFixture(t, tt.at, tt.loseLock)
-			if tt.merges != nil {
-				fx.merger.results = tt.merges
-			}
+			fx.merger.results = tt.moves
 
 			outcome, ptr := fx.call(t)
 

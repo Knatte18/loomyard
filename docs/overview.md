@@ -2463,6 +2463,9 @@ User-facing modules each get one `lym <module>` namespace:
   then runs the `finalize` gate key and the merge fixer in finalize mode.
   When a gate fails and the parent has moved since the gated merge,
   it merges the parent and gates again before a fixer turn.
+  After a passing gate it fetches the parent again,
+  and when the parent or the task branch has moved since, it merges the parent and gates once more;
+  a second move stops the run.
   It lands on the parent with the credit block and releases the lock on every exit.
   It frees the lock while its fixer or fix review works.
   It then runs both passes again and retakes the lock at the front of the queue.

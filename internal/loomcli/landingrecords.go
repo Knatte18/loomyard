@@ -15,17 +15,15 @@ import (
 
 // settleBaselines returns the seam that folds what l's gate measured on the landed tree into the hub's cost baselines.
 // Each baseline it sets or lowers names the landing commit.
-// With no commit, or one whose tree does not read, it only drops what the gate measured and ends the landed rises.
+// With a commit whose tree does not read, it only drops what the gate measured and ends the landed rises.
 func settleBaselines(l *lymcwd.Location) func(commit string, landed []string) error {
 	return func(commit string, landed []string) error {
 		landing := gateslot.Landing{Commit: commit}
-		if commit != "" {
-			tree, err := fabricengine.CommitTreeAt(l.WorktreePath(), commit)
-			if err != nil {
-				logger.Warn("loom: could not read the landed tree, so the landing sets no cost baseline", "commit", commit, "cause", err)
-			}
-			landing.Tree = tree
+		tree, err := fabricengine.CommitTreeAt(l.WorktreePath(), commit)
+		if err != nil {
+			logger.Warn("loom: could not read the landed tree, so the landing sets no cost baseline", "commit", commit, "cause", err)
 		}
+		landing.Tree = tree
 		return gateslot.SettleMeasurement(gateslot.BaselinesPath(hubgeom.GateDir(l)), l.WorktreeName, landing, landed, time.Now())
 	}
 }

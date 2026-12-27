@@ -57,6 +57,7 @@ func (c *commitRecorder) commit() error {
 // Its PullRequest.CommitRecord is a recording fake that succeeds.
 // Its parent lock seams are a temporary store and tip reads that match a written merge record,
 // so a landing that takes the lock finds the parent unmoved.
+// Its landing commit is "landing-commit".
 // A test that needs a different variant mutates the returned value.
 func newTestDeps(t *testing.T) Deps {
 	t.Helper()
@@ -101,9 +102,30 @@ func newTestDeps(t *testing.T) Deps {
 			return fabriclayout.ParentTips{Local: testParentTip, Upstream: testParentTip, Relation: fabriclayout.ParentEqual}, nil
 		},
 		TaskHead:        func() (string, error) { return "task-head", nil },
+		BuildChain:      chainLandingAt("landing-commit"),
 		MergeRecordPath: recordPath,
 		PullRequest:     PullRequestDeps{CommitRecord: (&commitRecorder{}).commit},
 	}
+}
+
+// chainLandingAt returns a BuildChain seam that lands each link at commit.
+func chainLandingAt(commit string) func(string, []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
+	return func(_ string, links []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
+		var result fabricengine.ChainResult
+		for _, link := range links {
+			result.Commits = append(result.Commits, fabricengine.ChainCommit{Slug: link.Slug, Commit: commit})
+		}
+		return result, nil
+	}
+}
+
+// heldChain is a BuildChain seam over a base that holds the work of every link.
+func heldChain(_ string, links []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
+	var result fabricengine.ChainResult
+	for _, link := range links {
+		result.Held = append(result.Held, link.Slug)
+	}
+	return result, nil
 }
 
 // testParentTip is the parent branch tip that the test Deps' merge record names and its tip reads report.
@@ -156,18 +178,21 @@ func (r *tipRecordingResolver) Resolve(_ context.Context, _, tip string) (merger
 }
 
 // recordingParentMerger is a fake parent merger.
-// Each `Merge` call records its source and options.
-// It returns the scripted result and error for its turn, and the last entry once the script runs out,
+// Each `MoveCodeTo` call records its base and tip.
+// It returns the scripted result for its turn, and the last entry once the script runs out,
 // so a test can script a first-attempt failure followed by a second-attempt success.
+// With no script, every call moves the parent.
 type recordingParentMerger struct {
-	calls   []mergeCall
-	results []mergeCallResult
+	calls   []moveCall
+	results []moveResult
 	// headSHA and headErr script HeadSHA's return.
 	headSHA string
 	headErr error
-	// preMergeHeadSHA, when non-nil, is the parent head `HeadSHA` returns before any merge.
+	// branchErr, when set, is CurrentBranch's error; otherwise the checkout is on "main".
+	branchErr error
+	// preMergeHeadSHA, when non-nil, is the parent head `HeadSHA` returns before any move.
 	preMergeHeadSHA *string
-	// order, when non-nil, receives "merge" and "fast-forward" as those calls happen,
+	// order, when non-nil, receives "move" and "fast-forward" as those calls happen,
 	// so a test can assert their order against other seams that append to the same slice.
 	order *[]string
 	// midMerge is what MidMerge returns.
@@ -179,31 +204,30 @@ type recordingParentMerger struct {
 	onFastForward func()
 }
 
-// mergeCall is the source and options of one `Merge` call.
-type mergeCall struct {
-	source string
-	opts   fabriclayout.MergeOptions
+// moveCall is the base and tip of one `MoveCodeTo` call.
+type moveCall struct {
+	base, tip string
 }
 
-// mergeCallResult is the result and error scripted for one `Merge` call.
-type mergeCallResult struct {
-	result fabriclayout.MergeResult
-	err    error
+// moveResult is the answer scripted for one `MoveCodeTo` call.
+// The zero value is a parent whose head is not the call's base.
+type moveResult struct {
+	moved bool
+	err   error
 }
 
-func (m *recordingParentMerger) Merge(source string, opts fabriclayout.MergeOptions) (fabriclayout.MergeResult, error) {
+// MoveCodeTo records the call and returns the answer scripted for it.
+func (m *recordingParentMerger) MoveCodeTo(base, tip string) (bool, error) {
 	idx := len(m.calls)
-	m.calls = append(m.calls, mergeCall{source: source, opts: opts})
+	m.calls = append(m.calls, moveCall{base: base, tip: tip})
 	if m.order != nil {
-		*m.order = append(*m.order, "merge")
+		*m.order = append(*m.order, "move")
 	}
-	if idx >= len(m.results) {
-		idx = len(m.results) - 1
+	if len(m.results) == 0 {
+		return true, nil
 	}
-	if idx < 0 {
-		return fabriclayout.MergeResult{}, nil
-	}
-	return m.results[idx].result, m.results[idx].err
+	result := m.results[min(idx, len(m.results)-1)]
+	return result.moved, result.err
 }
 
 func (m *recordingParentMerger) HeadSHA() (string, error) {
@@ -213,8 +237,7 @@ func (m *recordingParentMerger) HeadSHA() (string, error) {
 	return m.headSHA, m.headErr
 }
 
-// stringPointer returns a pointer to s.
-func stringPointer(s string) *string { return &s }
+func (m *recordingParentMerger) CurrentBranch() (string, error) { return "main", m.branchErr }
 
 func (m *recordingParentMerger) MidMerge() (fabriclayout.MidMergeState, error) {
 	return m.midMerge, nil
@@ -230,14 +253,6 @@ func (m *recordingParentMerger) FastForwardPair(fabricengine.SyncOptions) (fabri
 		m.onFastForward()
 	}
 	return m.ffResult, m.ffErr
-}
-
-// MoveCodeTo appends "move" to a non-nil order and reports true.
-func (m *recordingParentMerger) MoveCodeTo(base, tip string) (bool, error) {
-	if m.order != nil {
-		*m.order = append(*m.order, "move")
-	}
-	return true, nil
 }
 
 // requireFinalizeReason returns the stuck reason carried on ptr, failing the test when it is empty.
@@ -278,7 +293,7 @@ type finalizeGateFixture struct {
 }
 
 // newFinalizeGateFixture returns a fixture with a passing gate, a configured fixer, task head "t2", row entry 1
-// and a parent merger whose merge commits.
+// and a parent pair that every landing moves.
 // Each passed or failed verify writes a log whose tier line reports one failure.
 func newFinalizeGateFixture(t *testing.T) *finalizeGateFixture {
 	t.Helper()
@@ -287,7 +302,7 @@ func newFinalizeGateFixture(t *testing.T) *finalizeGateFixture {
 	fx := &finalizeGateFixture{
 		gate:   newGateFixture(t, "finalize", "go test ./...", nil),
 		seats:  &fakeFixerSeats{},
-		merger: &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}},
+		merger: &recordingParentMerger{},
 		head:   "t2",
 		entry:  1,
 	}

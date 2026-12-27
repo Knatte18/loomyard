@@ -14,7 +14,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -36,7 +35,7 @@ type landingRecordRun struct {
 	found    fabricengine.LandingSearch
 }
 
-// newLandingRecordRun returns a run of slug "me" whose parent-side merge commits and whose parent holds no commit.
+// newLandingRecordRun returns a run of slug "me" that lands at commit "land111" and whose parent holds no commit.
 func newLandingRecordRun(t *testing.T) *landingRecordRun {
 	t.Helper()
 	run := &landingRecordRun{
@@ -44,8 +43,9 @@ func newLandingRecordRun(t *testing.T) *landingRecordRun {
 		deps:     newTestDeps(t),
 		held:     map[string]bool{},
 		resolver: &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeResolved}},
-		merger:   &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}, headSHA: "land111"},
+		merger:   &recordingParentMerger{headSHA: "parent-head"},
 	}
+	run.deps.BuildChain = chainLandingAt("land111")
 	run.deps.Slug = "me"
 	run.deps.KeptDir = t.TempDir()
 	run.deps.IsAncestor = func(sha, _ string) (bool, error) { return run.held[sha], nil }
@@ -71,10 +71,8 @@ func (r *landingRecordRun) requireDone() {
 	shedfake.RequireOutcome(r.t, r.finalize(), shedengine.Done)
 }
 
-// upToDate makes every later parent-side merge report that it was up to date.
-func (r *landingRecordRun) upToDate() {
-	r.merger = &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{AlreadyUpToDate: true}}}, headSHA: "parent-head"}
-}
+// upToDate makes every later landing find the parent holding the run's work.
+func (r *landingRecordRun) upToDate() { r.deps.BuildChain = heldChain }
 
 // rowPath returns the path of the index row file.
 func (r *landingRecordRun) rowPath() string { return filepath.Join(r.deps.KeptDir, "index-row.json") }
@@ -237,7 +235,7 @@ func TestFinalize_LandingRecordAndIndexRow(t *testing.T) {
 			newest, want string
 			wantOwn      bool
 		}{
-			{"earlier555", "land111", false},
+			{"earlier555", "parent-head", false},
 			{"own666", "own666", true},
 		} {
 			run.deps.NewestLanding = func() (string, bool, error) { return tt.newest, true, nil }

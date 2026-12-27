@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -110,7 +109,7 @@ func TestFinalize_AutorunFiles(t *testing.T) {
 			if tt.mergedUnderLock != nil {
 				resolver.underLock = func() { head = "merged-head" }
 			}
-			merger := &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}, headSHA: "landed1", preMergeHeadSHA: stringPointer("parent0")}
+			merger := &recordingParentMerger{headSHA: "parent0"}
 			fz := &Finalize{deps: deps, resolver: resolver, guard: newParentGuard(deps), parentOpener: func() (parentMerger, error) { return merger, nil }}
 
 			ptr := shedfake.RequireOutcome(t, fz, tt.want)
@@ -180,7 +179,7 @@ func TestFinalize_LymDirsOutsideTheAnchor(t *testing.T) {
 			deps.RecordsHead = func() (string, error) { return "records-head", nil }
 			deps.Queue = &landingqueue.Store{Dir: t.TempDir(), Branch: "main", Alive: func(int, string) bool { return true }}
 			resolver := &lockedMergeResolver{recordingResolver: recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeResolved}}}
-			merger := &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}, headSHA: "landed1", preMergeHeadSHA: stringPointer("parent0")}
+			merger := &recordingParentMerger{headSHA: "parent0"}
 			fz := &Finalize{deps: deps, resolver: resolver, guard: newParentGuard(deps), parentOpener: func() (parentMerger, error) { return merger, nil }}
 
 			ptr := shedfake.RequireOutcome(t, fz, tt.want)

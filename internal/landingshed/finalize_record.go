@@ -21,25 +21,12 @@ type landedBatch struct {
 // and records the landed diff's size.
 // base is the commit the landed diff is read from, empty when none is known.
 // It also settles the cost baselines of the run and of batch, with the batch's tip, or commit for a run alone.
-// A non-nil headErr is the failed read of commit:
-// then no landing or size is recorded, and the baselines are settled with "" for the commit.
 // A failure is only logged and leaves the verdict unchanged.
-func (fz *Finalize) recordLanding(commit, base string, headErr error, batch landedBatch) {
+func (fz *Finalize) recordLanding(commit, base string, batch landedBatch) {
 	if fz.deps.SettleBaselines != nil {
-		settled := cmp.Or(batch.tip, commit)
-		if headErr != nil {
-			settled = ""
-		}
-		if err := fz.deps.SettleBaselines(settled, batch.slugs); err != nil {
+		if err := fz.deps.SettleBaselines(cmp.Or(batch.tip, commit), batch.slugs); err != nil {
 			logger.Warn("landingshed: settle the test packages' cost baselines failed", "producer", finalizeName, "cause", err)
 		}
-	}
-	if fz.deps.RecordLanding == nil && fz.deps.RecordLandedSize == nil {
-		return
-	}
-	if headErr != nil {
-		logger.Warn("landingshed: read the landing commit failed", "producer", finalizeName, "cause", headErr)
-		return
 	}
 	if fz.deps.RecordLanding != nil {
 		if err := fz.deps.RecordLanding(commit, fz.landedDiffEmpty(base, commit)); err != nil {

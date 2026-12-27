@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -24,7 +23,7 @@ func TestFinalizeVerify_DirtyTreeHalts(t *testing.T) {
 		// check is the zero-based clean-tree check that finds the tree dirty.
 		// The merge made with no lock has two checks and each gated pass three.
 		check int
-		// retried makes the first parent-side merge ask for another merge of the parent.
+		// retried makes the first landing find the parent moved.
 		retried   bool
 		wantPoint string
 		// wantMerges, wantVerifies and wantLandings count what ran before the halt.
@@ -41,7 +40,7 @@ func TestFinalizeVerify_DirtyTreeHalts(t *testing.T) {
 			resolver := &countingResolver{}
 			fx.fz.resolver = resolver
 			if tt.retried {
-				fx.merger.results = []mergeCallResult{{err: &fabricengine.ErrMergeInRequired{}}}
+				fx.merger.results = []moveResult{{moved: false}}
 			}
 			fx.gate.fake.dirtyAt(tt.check, "stray.txt")
 

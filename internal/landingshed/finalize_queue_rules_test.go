@@ -91,13 +91,11 @@ type basePinnedParent struct {
 	moves [][2]string
 }
 
-// Merge returns an empty merge result.
-func (p *basePinnedParent) Merge(string, fabriclayout.MergeOptions) (fabriclayout.MergeResult, error) {
-	return fabriclayout.MergeResult{}, nil
-}
-
 // HeadSHA returns the scripted head.
 func (p *basePinnedParent) HeadSHA() (string, error) { return p.head, nil }
+
+// CurrentBranch returns "main".
+func (p *basePinnedParent) CurrentBranch() (string, error) { return "main", nil }
 
 // MidMerge returns an empty mid-merge state.
 func (p *basePinnedParent) MidMerge() (fabriclayout.MidMergeState, error) {

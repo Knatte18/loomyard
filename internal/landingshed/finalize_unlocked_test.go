@@ -34,8 +34,8 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 		// wantParentCalls is what the parent pair was asked to do, in order.
 		wantParentCalls []string
 	}{
-		{name: "a parent behind its upstream is merged at the upstream tip and fast-forwarded", behind: true, wantTips: []string{"u1", ""}, wantMerged: "u1", wantParentCalls: []string{"fast-forward", "merge"}},
-		{name: "a parent ahead by owed landing tips is merged at its local head", owedAhead: true, wantTips: []string{"p1", ""}, wantMerged: "p1", wantParentCalls: []string{"merge"}},
+		{name: "a parent behind its upstream is merged at the upstream tip and fast-forwarded", behind: true, wantTips: []string{"u1", ""}, wantMerged: "u1", wantParentCalls: []string{"fast-forward", "move"}},
+		{name: "a parent ahead by owed landing tips is merged at its local head", owedAhead: true, wantTips: []string{"p1", ""}, wantMerged: "p1", wantParentCalls: []string{"move"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,7 +48,11 @@ func TestFinalize_MergesWithNoLockAndGatesUnderTheLock(t *testing.T) {
 			}
 			fx.fz.deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
 				if tt.behind {
-					return fabriclayout.ParentTips{Local: parent, Upstream: "u1", Relation: fabriclayout.ParentBehind}, nil
+					relation := fabriclayout.ParentBehind
+					if parent == "u1" {
+						relation = fabriclayout.ParentEqual
+					}
+					return fabriclayout.ParentTips{Local: parent, Upstream: "u1", Relation: relation}, nil
 				}
 				return fabriclayout.ParentTips{Local: parent, Upstream: "u0", Relation: fabriclayout.ParentAhead}, nil
 			}

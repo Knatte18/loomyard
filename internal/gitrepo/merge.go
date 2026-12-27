@@ -48,14 +48,6 @@ func (r *Repo) MergeStart(ref string, squash bool) (MergeOutcome, error) {
 	return r.mergeWithoutCommit(ref, "--ff", "--no-commit")
 }
 
-// MergeStartNoFastForward merges ref into the repo without committing and never fast-forwards,
-// so a ref that descends from HEAD still stages a merge to conclude with a message of the caller's.
-// It returns the state `git merge --no-ff --no-commit <ref>` leaves the repo in.
-// It returns ErrInvalidSHA for a ref with a leading '-'.
-func (r *Repo) MergeStartNoFastForward(ref string) (MergeOutcome, error) {
-	return r.mergeWithoutCommit(ref, "--no-ff", "--no-commit")
-}
-
 // mergeWithoutCommit runs `git merge <flags> <ref>`, flags being ones that commit nothing, and classifies the state.
 func (r *Repo) mergeWithoutCommit(ref string, flags ...string) (MergeOutcome, error) {
 	if strings.HasPrefix(ref, "-") {

@@ -29,7 +29,7 @@ type ownerRun struct {
 // newOwnerRun returns an ownerRun for the run "me", with its seams as configure leaves them.
 func newOwnerRun(t *testing.T, configure func(*ownerRun, *Deps)) *ownerRun {
 	t.Helper()
-	run := &ownerRun{merger: &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}}}
+	run := &ownerRun{merger: &recordingParentMerger{}}
 	deps := newTestDeps(t)
 	deps.Slug = "me"
 	deps.AdoptSubject = func() (string, error) { return "beam", nil }

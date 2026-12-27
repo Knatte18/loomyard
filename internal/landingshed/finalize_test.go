@@ -26,19 +26,19 @@ func TestFinalize_HeadReadFailureFailsAWiredLanding(t *testing.T) {
 	var landed []string
 	deps := newTestDeps(t)
 	deps.LandLocally = func(tip string) error { landed = append(landed, tip); return nil }
-	merger := &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}, headSHA: "landed1", headErr: headFailure, preMergeHeadSHA: stringPointer("parent0")}
+	merger := &recordingParentMerger{headErr: headFailure}
 	fz := &Finalize{deps: deps, resolver: &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeResolved}}, guard: newParentGuard(deps), parentOpener: func() (parentMerger, error) { return merger, nil }}
 
 	if _, _, err := fz.Call(context.Background()); !errors.Is(err, headFailure) {
 		t.Errorf("Call() error = %v; want it to wrap %v", err, headFailure)
 	}
-	if len(landed) != 0 {
-		t.Errorf("LandLocally tips = %q; want no call", landed)
+	if len(landed) != 0 || len(merger.calls) != 0 {
+		t.Errorf("LandLocally tips = %q, moves of the parent = %v; want neither", landed, merger.calls)
 	}
 }
 
 // TestFinalize_StuckReasons pins the ways a landing stops Stuck.
-// Nothing is retried, and no landing is recorded or marked done.
+// Nothing but a parent that moved is retried, and no landing is recorded or marked done.
 // Only a run whose work the parent lacks is told how to remove its pair.
 func TestFinalize_StuckReasons(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -53,6 +53,10 @@ func TestFinalize_StuckReasons(t *testing.T) {
 		name     string
 		resolved mergeresolve.Result
 		mergeErr error
+		// parentMoves makes the parent move during every gate.
+		parentMoves bool
+		// branchErr fails the read of the parent's branch, as for a checkout on no branch.
+		branchErr error
 		// report is what the run-scope reconcile returns; nil wires none.
 		report      *fabriclayout.OriginReport
 		parentHolds bool
@@ -90,6 +94,19 @@ func TestFinalize_StuckReasons(t *testing.T) {
 			mergeErr:     errors.New("some unrecognized failure"),
 			wantMerges:   1,
 			wantInReason: []string{"some unrecognized failure"},
+		},
+		{
+			name:         "a parent that moves during the second gate too lands nothing",
+			resolved:     resolved(false),
+			parentMoves:  true,
+			wantMerges:   2,
+			wantInReason: []string{`the parent branch "main" moved`, "`lym loom resume`"},
+		},
+		{
+			name:         "a parent that is on no branch lands nothing",
+			resolved:     resolved(false),
+			branchErr:    errors.New("HEAD is detached"),
+			wantInReason: []string{`not on parent branch "main"`, "`lym loom resume`"},
 		},
 		{
 			name:         "a merge-in the resolver gave up on never reaches the parent",
@@ -132,7 +149,7 @@ func TestFinalize_StuckReasons(t *testing.T) {
 			if tt.reapErr != nil {
 				deps.Reap = func() error { return tt.reapErr }
 			}
-			merger := &recordingParentMerger{results: []mergeCallResult{{err: tt.mergeErr}}}
+			merger := &recordingParentMerger{branchErr: tt.branchErr, results: []moveResult{{moved: !tt.parentMoves && tt.mergeErr == nil, err: tt.mergeErr}}}
 			fz := &Finalize{deps: deps, resolver: &recordingResolver{result: tt.resolved}, parentOpener: func() (parentMerger, error) { return merger, tt.openerErr }}
 
 			got := requireFinalizeReason(t, shedfake.RequireOutcome(t, fz, shedengine.Stuck))

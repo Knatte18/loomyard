@@ -115,7 +115,13 @@
 // A test that reads another package's source files is one example.
 //
 // Finalize holds the lock until every way out of its locked pass.
-// Finalize merges the parent branch into the task worktree first and then merges the task branch into the parent pair.
+// Finalize merges the parent branch into the task worktree first and then lands the task branch on the parent pair.
+// A run landing alone lands only the parent commit and the task commit its gate passed on together.
+// It fetches the parent again after the gate and writes one landing commit on the gated parent commit.
+// It moves the parent onto the landing commit only from that gated commit.
+// When either branch has moved, it merges the parent and gates again, once each time it holds the parent lock.
+// Bound: a push to the parent between that fetch and the move is met only when the landing is pushed.
+// Bound: a merge on GitHub cannot name the parent commit it expects, so a push right before it is not gated.
 // It lands on a parent ahead of its upstream by landing tips whose push is still owed, and on no other ahead parent.
 // It never rewrites a parent.
 // It pushes nothing: it records the landing, and the parent branch's pusher pushes it and marks the board entry done.

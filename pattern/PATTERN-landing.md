@@ -14,6 +14,15 @@ only in a run's Finalize, under `internal/parentlock`'s lock for that parent.
 - A beam whose work the parent's upstream already holds, as `landingshed`'s doc defines it,
   lands by a fast-forward of the local parent under the lock, with no merge-in and no gate.
 
+## Gated pair
+
+Rule: A run landing alone puts on the parent only the parent commit and the task commit its gate passed on together:
+a move of either sends it to merge and gate again, and never lands.
+
+- The parent moves by one guarded fast-forward from the gated parent commit, as it does for a batch.
+- A merge on GitHub is made only after the parent is fetched again and both commits are compared.
+- Bound: GitHub takes no expected parent commit, so a push between that fetch and the merge is not gated.
+
 ## Held landings
 
 Rule: No landing lands a task that an action not yet done names in its `holds`.

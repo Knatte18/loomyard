@@ -127,8 +127,7 @@ const (
 	ActionMergeRecordWrite ActionKind = "merge_record_write"
 	// ActionMergeRecordDelete removes the merge record and reads no field.
 	ActionMergeRecordDelete ActionKind = "merge_record_delete"
-	// ActionMergeStart starts the merge of the record's code source, squashing as the record says:
-	// Record and NoFastForward.
+	// ActionMergeStart starts the merge of the record's code source, squashing as the record says: Record.
 	// It produces Attempt.
 	ActionMergeStart ActionKind = "merge_start"
 	// ActionMergeConclude commits the started merge on the code side: Record, and Message, empty for git's own.
@@ -164,8 +163,6 @@ type Action struct {
 	// CommitUncommitted asks an archive to take a worktree's uncommitted files too.
 	CommitUncommitted bool
 	Record            *MergeRecord
-	// NoFastForward asks a merge start for a merge commit where a fast-forward would do.
-	NoFastForward bool
 	// AllowEmpty asks a weft commit for an empty commit when nothing is staged.
 	AllowEmpty bool
 	RecordsSHA string
