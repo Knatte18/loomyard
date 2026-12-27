@@ -3,6 +3,9 @@
 package gatecli
 
 import (
+	"archive/zip"
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -69,10 +72,16 @@ public static class Greeter
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-` + dotnetPackageReferences + `  </ItemGroup>
+` + dotnetPackageReferences + `    <DotNetCliToolReference Include="Fixture.Tool" Version="1.0.0" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Library\Library.csproj" />
   </ItemGroup>
+</Project>
+`,
+		// No machine can restore this project, and no test needs it.
+		"Outside/Outside.csproj": `<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(MSBuildThisFileDirectory)absent.targets" />
 </Project>
 `,
 		"Library.Tests/GreeterTests.cs": `using NUnit.Framework;
@@ -97,6 +106,8 @@ public class GreeterTests
 var farmDotnetPackages = []string{
 	"fixture.greeting@1.0.0",
 	"fixture.numbers@1.0.0",
+	"fixture.tool@1.0.0",
+	"fixture.toolkit@1.0.0",
 	"fixture.words@1.0.0",
 	"microsoft.applicationinsights@2.22.0",
 	"microsoft.codecoverage@17.14.1",
@@ -113,9 +124,48 @@ var farmDotnetPackages = []string{
 	"nunit@4.3.2",
 }
 
+// writeToolFeed writes a NuGet folder feed and returns its directory.
+// It holds Fixture.Tool 1.0.0, a command-line tool, and Fixture.Toolkit 1.0.0, which that tool alone depends on.
+func writeToolFeed(t *testing.T) string {
+	t.Helper()
+	feed := t.TempDir()
+	for id, extra := range map[string]string{
+		"Fixture.Tool": `<packageTypes><packageType name="DotnetCliTool" /></packageTypes>` +
+			`<dependencies><dependency id="Fixture.Toolkit" version="1.0.0" /></dependencies>`,
+		"Fixture.Toolkit": "",
+	} {
+		var content bytes.Buffer
+		archive := zip.NewWriter(&content)
+		for name, text := range map[string]string{
+			id + ".nuspec": `<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"><metadata>` +
+				`<id>` + id + `</id><version>1.0.0</version><authors>fixture</authors><description>A test fixture package.</description>` + extra +
+				`</metadata></package>`,
+			"[Content_Types].xml": `<?xml version="1.0" encoding="utf-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="nuspec" ContentType="application/octet" /></Types>`,
+		} {
+			entry, err := archive.Create(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(entry, text); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := archive.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(feed, id+".1.0.0.nupkg"), content.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return feed
+}
+
 // cachedPackages returns the packages the NuGet global packages folder at dir holds,
 // each as a lower-case `<id>@<version>`, sorted.
 // dir holds one directory per package id, and one directory per version inside it.
+// Its dot directories, such as that of the tools' restore results, hold no package.
 func cachedPackages(t *testing.T, dir string) []string {
 	t.Helper()
 	ids, err := os.ReadDir(dir)
@@ -124,6 +174,9 @@ func cachedPackages(t *testing.T, dir string) []string {
 	}
 	var packages []string
 	for _, id := range ids {
+		if strings.HasPrefix(id.Name(), ".") {
+			continue
+		}
 		versions, err := os.ReadDir(filepath.Join(dir, id.Name()))
 		if err != nil {
 			t.Fatal(err)

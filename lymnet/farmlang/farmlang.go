@@ -36,7 +36,8 @@ const (
 	DependenciesNone DependencyKind = "none"
 	// DependenciesGoSum names the module versions of the go.sum files of a worktree.
 	DependenciesGoSum DependencyKind = "go-sum"
-	// DependenciesNuGetLock names the NuGet packages of a worktree's lock and assets files.
+	// DependenciesNuGetLock names the NuGet packages of the lock and assets files of the projects a run reaches,
+	// and those of their command-line tool references.
 	DependenciesNuGetLock DependencyKind = "nuget-lock"
 	// DependenciesUVLock names the registry packages of a worktree's uv.lock.
 	DependenciesUVLock DependencyKind = "uv-lock"

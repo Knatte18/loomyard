@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -55,23 +56,61 @@ func TestWorktreeDependencies(t *testing.T) {
 			{"name":"NoBounds.Pack","version":"[, ]"}]}}}}`
 	uvLock, err := os.ReadFile(recordedLock)
 	mustDo(t, err)
+	lockOf := func(name string) string {
+		return `{"version":1,"dependencies":{"net8.0":{"` + name + `":{"type":"Direct","resolved":"1.0.0"}}}}`
+	}
+	// The solution reaches Tests and, through it, Lib.
+	// Outside was never restored, and Old holds a restore result that names a package.
+	withOutsiders := func(files map[string]string) map[string]string {
+		for name, content := range map[string]string{
+			"src/Tests/packages.lock.json": lockOf("Tests.Pkg"),
+			"Lib/Lib.csproj":               "<Project />",
+			"Lib/packages.lock.json":       lockOf("Lib.Pkg"),
+			"Outside/Outside.csproj":       "<Project />",
+			"Old/Old.csproj":               "<Project />",
+			"Old/obj/project.assets.json":  `{"libraries":{"Old.Pkg/1.0.0":{"type":"package"}}}`,
+		} {
+			files[name] = content
+		}
+		return files
+	}
+	testsProject := `<Project><ItemGroup><ProjectReference Include="..\..\Lib\Lib.csproj" /></ItemGroup></Project>`
+	// The reference to Lib stands in a shared build file that the nearer one imports.
+	outerProps := `<Project><ItemGroup><ProjectReference Include="$(MSBuildThisFileDirectory)..\Lib\Lib.csproj" /></ItemGroup></Project>`
+	innerProps := `<Project><Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" /></Project>`
+	reachedPackages := []farmwire.Dependency{{Name: "Lib.Pkg", Version: "1.0.0"}, {Name: "Tests.Pkg", Version: "1.0.0"}}
 	tests := []struct {
 		name     string
 		language farmwire.Language
-		files    map[string]string
-		want     []farmwire.Dependency
+		// files are the worktree's files, in which {root} stands for its path.
+		files map[string]string
+		want  []farmwire.Dependency
 		// wantErr is what the error holds;
 		// empty means the read succeeds.
 		wantErr string
 		// toolchainVersion is the version of the worktree's toolchain this machine reads;
 		// empty names no version.
 		toolchainVersion string
+		// command is the run's one command, in the worktree's root;
+		// empty names none.
+		command string
 	}{
 		{"GoNamesEachModuleVersionOnceInTheFilesOrder", farmwire.LanguageGo, map[string]string{"go.sum": goSum}, []farmwire.Dependency{
 			{Name: "a.com/x", Version: "v1.0.0"},
 			{Name: "b.com/y", Version: "v2.0.0", MetadataOnly: true},
 			{Name: "c.com/z", Version: "v3.0.0"},
-		}, "", ""},
+		}, "", "", ""},
+		{"GoNamesTheVersionsOfSiblingModulesWithNoModuleAtTheRoot", farmwire.LanguageGo, map[string]string{
+			"services/api/go.mod":     "module example.com/api\n",
+			"services/api/go.sum":     "api.com/a v1.0.0 h1:zip\n",
+			"snake/game/go.mod":       "module example.com/game\n",
+			"snake/game/go.sum":       "game.com/g v2.0.0 h1:zip\n",
+			"snake/testdata/x/go.mod": "module example.com/fixture\n",
+			"snake/testdata/x/go.sum": "fixture.com/f v1.0.0 h1:zip\n",
+		}, []farmwire.Dependency{
+			{Name: "api.com/a", Version: "v1.0.0"},
+			{Name: "game.com/g", Version: "v2.0.0"},
+		}, "", "", ""},
 		{"GoNamesTheVersionsOfAReplacedNestedModuleToo", farmwire.LanguageGo, map[string]string{
 			"go.mod": "module app\n\nrequire example.com/net v0.0.0\n\nreplace example.com/net => ./net\n",
 			"go.sum": "a.com/x v1.0.0 h1:zip\n" +
@@ -86,8 +125,8 @@ func TestWorktreeDependencies(t *testing.T) {
 			{Name: "both.com/b", Version: "v1.0.0"},
 			{Name: "m.com/m", Version: "v1.0.0"},
 			{Name: "n.com/n", Version: "v1.0.0"},
-		}, "", ""},
-		{"GoWithNoGoSumNamesNone", farmwire.LanguageGo, map[string]string{"main.go": "package main"}, nil, "", ""},
+		}, "", "", ""},
+		{"GoWithNoGoSumNamesNone", farmwire.LanguageGo, map[string]string{"main.go": "package main"}, nil, "", "", ""},
 		{"DotnetReadsLockAndAssetsFilesAndSkipsBinAndTestdata", farmwire.Language("dotnet"), map[string]string{
 			"packages.lock.json":              rootLock,
 			"src/Other/packages.lock.json":    otherLock,
@@ -108,19 +147,47 @@ func TestWorktreeDependencies(t *testing.T) {
 			{Name: "Serilog", Version: "2.0.0"},
 			{Name: "Serilog", Version: "3.1.1"},
 			{Name: "System.Memory", Version: "4.5.5"},
-		}, "", ""},
-		{"DotnetWithNoProjectNamesNone", farmwire.Language("dotnet"), map[string]string{"README.md": "text"}, nil, "", ""},
+		}, "", "", ""},
+		{"DotnetWithNoProjectNamesNone", farmwire.Language("dotnet"), map[string]string{"README.md": "text"}, nil, "", "", ""},
+		{"DotnetACommandOnASolutionNamesThePackagesOfTheProjectsItReaches", farmwire.Language("dotnet"), withOutsiders(map[string]string{
+			"src/Tests.sln":                   `Project("{FAE04EC0}") = "Tests", "Tests\Tests.csproj", "{11111111}"` + "\r\nEndProject\r\n",
+			"src/Tests/Tests.csproj":          "<Project />",
+			"src/Tests/Directory.Build.props": innerProps,
+			"src/Directory.Build.props":       outerProps,
+		}), reachedPackages, "", "", `dotnet test src/Tests.sln --logger "trx;LogFileName=tests.trx"`},
+		{"DotnetACommandOnAnXMLSolutionNamesThePackagesOfTheProjectsItReaches", farmwire.Language("dotnet"), withOutsiders(map[string]string{
+			"src/Tests.slnx":         `<Solution><Folder Name="/t/"><Project Path="Tests/Tests.csproj" /></Folder></Solution>`,
+			"src/Tests/Tests.csproj": testsProject,
+		}), reachedPackages, "", "", "dotnet test src/Tests.slnx"},
+		{"DotnetAReferenceOnlyMSBuildCanReadTakesEveryProject", farmwire.Language("dotnet"), withOutsiders(map[string]string{
+			"src/Tests/Tests.csproj": `<Project><ItemGroup><ProjectReference Include="$(LibDir)Lib.csproj" /></ItemGroup></Project>`,
+		}), nil, "Outside.csproj", "", "dotnet test src/Tests/Tests.csproj"},
+		{"DotnetAToolReferenceNamesThePackagesOfTheToolsOwnRestore", farmwire.Language("dotnet"), map[string]string{
+			"App.csproj": `<Project><ItemGroup><DotNetCliToolReference Include="Dotnet-Tool" Version="2.3" />` +
+				`<DotNetCliToolReference Include="Dropped.Tool" Version="1.0.0" /></ItemGroup></Project>`,
+			"packages.lock.json":                      lockOf("App.Pkg"),
+			"obj/project.assets.json":                 `{"project":{"restore":{"packagesPath":"{root}/cache/"}}}`,
+			"cache/dotnet-tool/2.3.0/.nupkg.metadata": "{}",
+			"cache/.tools/dotnet-tool/2.3.0/netcoreapp2.2/project.assets.json": `{
+				"libraries":{"Dotnet-Tool/2.3.0":{"type":"package"},"Tool.Dep/1.1.0":{"type":"package"}},
+				"targets":{"net":{"Dotnet-Tool/2.3.0":{"type":"package","dependencies":{"Tool.Dep":"1.0.0"}}}}}`,
+		}, []farmwire.Dependency{
+			{Name: "App.Pkg", Version: "1.0.0"},
+			{Name: "Dotnet-Tool", Version: "2.3.0"},
+			{Name: "Tool.Dep", Version: "1.0.0"},
+			{Name: "Tool.Dep", Version: "1.1.0"},
+		}, "", "", ""},
 		{"DotnetAProjectWithALockFileBesideItIsNamedByIt", farmwire.Language("dotnet"), map[string]string{
 			"App.csproj": "<Project />", "packages.lock.json": otherLock,
 			"obj/project.assets.json": `{"targets":{"net8.0":{"Serilog/2.0.0":{"dependencies":{"Unlocked.Bound":"1.0.0"}}}}}`,
 		}, []farmwire.Dependency{
 			{Name: "newtonsoft.json", Version: "13.0.3"},
 			{Name: "Serilog", Version: "2.0.0"},
-		}, "", ""},
+		}, "", "", ""},
 		{"DotnetAProjectNeverRestoredIsRefused", farmwire.Language("dotnet"), map[string]string{"src/App/App.csproj": "<Project />"},
-			nil, "run `dotnet restore` in the worktree", ""},
-		{"PythonBesideAnotherHubsLanguageNamesNone", farmwire.Language("python"), map[string]string{"uv.lock": string(uvLock)}, nil, "", ""},
-		{"APythonHubWithNoUVLockIsRefused", farmwire.Language("python"), nil, nil, "the worktree holds no readable uv.lock", "3.12.7+uv0.13.9"},
+			nil, "run `dotnet restore` in the worktree", "", ""},
+		{"PythonBesideAnotherHubsLanguageNamesNone", farmwire.Language("python"), map[string]string{"uv.lock": string(uvLock)}, nil, "", "", ""},
+		{"APythonHubWithNoUVLockIsRefused", farmwire.Language("python"), nil, nil, "the worktree holds no readable uv.lock", "3.12.7+uv0.13.9", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -129,14 +196,24 @@ func TestWorktreeDependencies(t *testing.T) {
 			for name, content := range tt.files {
 				file := filepath.Join(root, filepath.FromSlash(name))
 				mustDo(t, os.MkdirAll(filepath.Dir(file), 0o755))
+				content = strings.ReplaceAll(content, "{root}", filepath.ToSlash(root))
 				mustDo(t, os.WriteFile(file, []byte(content), 0o644))
+				// A restore is newer than the files it read.
+				if !strings.Contains(name, "obj/") {
+					written := time.Unix(1_000_000_000, 0)
+					mustDo(t, os.Chtimes(file, written, written))
+				}
+			}
+			var commands []farmcaller.RunCommand
+			if tt.command != "" {
+				commands = []farmcaller.RunCommand{{Dir: root, Words: strings.Fields(tt.command)}}
 			}
 
 			// A toolchain with no version is what a language the farm runs beside the hub's own reads as.
 			toolchain := func() (farmwire.Toolchain, error) {
 				return farmwire.Toolchain{Language: tt.language, Version: tt.toolchainVersion}, nil
 			}
-			got, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), tt.language, root, toolchain)
+			got, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), tt.language, root, commands, toolchain)
 
 			if (tt.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Fatalf("WorktreeDependencies(%q) error = %v; want one holding %q", tt.language, err, tt.wantErr)

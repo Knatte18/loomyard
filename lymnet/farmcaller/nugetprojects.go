@@ -1,0 +1,530 @@
+// nugetprojects.go reads the solution and project files of a .NET worktree:
+// which projects a run's commands reach, and which packages a project's tool references need.
+
+package farmcaller
+
+import (
+	"bytes"
+	"encoding/xml"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/Knatte18/lymnet/farmlang"
+	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/netlog"
+)
+
+// dotnetProgram is the program whose commands name solution and project files.
+const dotnetProgram = "dotnet"
+
+// The solution file formats: the classic line format, the XML one and the filter that picks projects of a solution.
+const (
+	classicSolutionSuffix = ".sln"
+	xmlSolutionSuffix     = ".slnx"
+	solutionFilterSuffix  = ".slnf"
+)
+
+// The elements of a project file that name another project, a command-line tool's package and a file read into it.
+const (
+	projectReferenceElement = "ProjectReference"
+	toolReferenceElement    = "DotNetCliToolReference"
+	importElement           = "Import"
+)
+
+// toolRestoresDirName is the directory of a global packages folder that holds the restore results of tool references.
+// It lies beside the packages, with a directory per tool, version and target framework.
+const toolRestoresDirName = ".tools"
+
+// sharedBuildFiles are the files MSBuild reads into each project at or below their directory, the nearest of each name.
+var sharedBuildFiles = []string{"Directory.Build.props", "Directory.Build.targets"}
+
+// unreadFileSuffixes end the names of the files a dotnet command takes whose projects this package does not read.
+var unreadFileSuffixes = []string{".proj"}
+
+// valuelessOptions are the options of a dotnet command that take no value, so a word after one is not theirs.
+var valuelessOptions = []string{
+	"--no-restore", "--no-build", "--nologo", "--no-incremental", "--no-dependencies", "--force", "--blame", "--list-tests",
+}
+
+// solutionProjectLine matches the line of a classic solution file that names a project, with its path.
+var solutionProjectLine = regexp.MustCompile(`(?m)^\s*Project\("[^"]*"\)\s*=\s*"[^"]*",\s*"([^"]+)"`)
+
+// fileAboveImport matches the path of an import that names the nearest file above the importing one.
+// It captures that file's name.
+var fileAboveImport = regexp.MustCompile(
+	`^\$\(\[MSBuild\]::GetPathOfFileAbove\(\s*'([^'$]+)'\s*,\s*'\$\(MSBuildThisFileDirectory\)\.\.[/\\]'\s*\)\)$`)
+
+// projectItem is one project or tool reference of a project.
+type projectItem struct {
+	element string
+	include string
+	version string
+	// file is the file that holds the item.
+	file string
+}
+
+// isProjectFile reports whether name is the name of a .NET project file.
+func isProjectFile(name string) bool {
+	return hasSuffixFold(name, projectFileSuffixes...)
+}
+
+// hasSuffixFold reports whether name ends with one of the lower-case suffixes, whatever the case of its letters.
+func hasSuffixFold(name string, suffixes ...string) bool {
+	lower := strings.ToLower(name)
+	return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(lower, suffix) })
+}
+
+// reachedProjects returns the paths of the project files that commands build, with every project those reference.
+// It reports false when the files do not tell, as for no command, a script or a reference MSBuild must evaluate.
+func reachedProjects(commands []RunCommand) (map[string]bool, bool) {
+	var pending []string
+	for _, command := range commands {
+		named, known := namedProjects(command)
+		if !known {
+			return nil, false
+		}
+		pending = append(pending, named...)
+	}
+	if len(pending) == 0 {
+		return nil, false
+	}
+	reached := map[string]bool{}
+	for len(pending) > 0 {
+		project := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if reached[project] || !isRegularFile(project) {
+			continue
+		}
+		reached[project] = true
+		referenced, known := referencedProjects(project)
+		if !known {
+			return nil, false
+		}
+		pending = append(pending, referenced...)
+	}
+	return reached, true
+}
+
+// namedProjects returns the project files command names, itself or through a solution file.
+// A command that names no file takes the one of its directory.
+// A command of a built assembly names none.
+// It reports false for a command whose projects its words do not tell.
+// A directory word that may be an option's value is one such case.
+func namedProjects(command RunCommand) ([]string, bool) {
+	program := slices.IndexFunc(command.Words, func(word string) bool { return !strings.Contains(word, "=") })
+	if program < 0 || command.Words[program] != dotnetProgram {
+		return nil, false
+	}
+	var projects []string
+	namesFile, namesAssembly := false, false
+	for index, word := range command.Words[program+1:] {
+		if joinsCommands(word) {
+			return nil, false
+		}
+		word = strings.Trim(word, `"'`)
+		// The first word is the verb, which may share its name with a directory.
+		if index == 0 || word == "" || strings.HasPrefix(word, "-") || strings.Contains(word, "=") {
+			continue
+		}
+		file := worktreePath(command.Dir, word)
+		switch {
+		case strings.Contains(word, "$"):
+			return nil, false
+		case hasSuffixFold(word, unreadFileSuffixes...):
+			return nil, false
+		case hasSuffixFold(word, ".dll", ".exe"):
+			namesAssembly = true
+			continue
+		case hasSuffixFold(word, classicSolutionSuffix, xmlSolutionSuffix, solutionFilterSuffix), isProjectFile(word):
+		default:
+			held := buildFilesOf(file)
+			if len(held) == 0 {
+				continue
+			}
+			// The word before may be an option that takes this one as its value.
+			previous := strings.Trim(command.Words[program+index], `"'`)
+			mayBeValue := strings.HasPrefix(previous, "-") && !strings.ContainsAny(previous, "=:") &&
+				!slices.Contains(valuelessOptions, previous)
+			if mayBeValue || len(held) > 1 {
+				return nil, false
+			}
+			file = held[0]
+		}
+		found, known := projectsOfFile(file)
+		if !known {
+			return nil, false
+		}
+		namesFile = true
+		projects = append(projects, found...)
+	}
+	if namesFile || namesAssembly {
+		return projects, true
+	}
+	held := buildFilesOf(command.Dir)
+	if len(held) != 1 {
+		return nil, false
+	}
+	return projectsOfFile(held[0])
+}
+
+// joinsCommands reports whether word, a word of a shell command, starts or ends another command.
+// A semicolon in a word with a quotation mark is part of an argument.
+func joinsCommands(word string) bool {
+	return slices.Contains([]string{"&&", "||", "|", "&"}, word) ||
+		strings.Contains(word, "`") || strings.Contains(word, "$(") ||
+		strings.Contains(word, ";") && !strings.ContainsAny(word, `"'`)
+}
+
+// buildFilesOf returns the solution and project files that lie in the directory dir.
+// It returns none for a dir that is no readable directory.
+func buildFilesOf(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, entry := range entries {
+		if !entry.IsDir() && (isProjectFile(entry.Name()) || hasSuffixFold(entry.Name(), classicSolutionSuffix, xmlSolutionSuffix)) {
+			files = append(files, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return files
+}
+
+// projectsOfFile returns the project files that file, a solution, solution filter or project file, stands for.
+// It reports false for a file that cannot be read.
+func projectsOfFile(file string) ([]string, bool) {
+	if isProjectFile(file) {
+		return []string{file}, isRegularFile(file)
+	}
+	if hasSuffixFold(file, solutionFilterSuffix) {
+		return projectsOfFilter(file)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, false
+	}
+	var named []string
+	if hasSuffixFold(file, xmlSolutionSuffix) {
+		err = eachElement(data, func(decoder *xml.Decoder, start xml.StartElement) error {
+			if start.Name.Local != "Project" {
+				return nil
+			}
+			for _, attribute := range start.Attr {
+				if attribute.Name.Local == "Path" {
+					named = append(named, attribute.Value)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, false
+		}
+	} else {
+		for _, match := range solutionProjectLine.FindAllStringSubmatch(string(data), -1) {
+			named = append(named, match[1])
+		}
+	}
+	return projectPaths(filepath.Dir(file), named), true
+}
+
+// projectsOfFilter returns the project files the solution filter at file picks.
+// It reports false for a file that cannot be read.
+func projectsOfFilter(file string) ([]string, bool) {
+	var filter struct {
+		Solution struct {
+			Path     string   `json:"path"`
+			Projects []string `json:"projects"`
+		} `json:"solution"`
+	}
+	if err := readJSON(file, &filter); err != nil {
+		netlog.Debug("farmlisten: the projects of a solution filter are not read", "filter", file, "err", err)
+		return nil, false
+	}
+	solution := worktreePath(filepath.Dir(file), filter.Solution.Path)
+	return projectPaths(filepath.Dir(solution), filter.Solution.Projects), true
+}
+
+// projectPaths returns the paths of those of names that name a project file, each read in the directory dir.
+func projectPaths(dir string, names []string) []string {
+	var projects []string
+	for _, name := range names {
+		if isProjectFile(name) {
+			projects = append(projects, worktreePath(dir, name))
+		}
+	}
+	return projects
+}
+
+// referencedProjects returns the project files the project file at project references.
+// It reports false when a file it is read from cannot be parsed, or a reference is one MSBuild must evaluate.
+func referencedProjects(project string) ([]string, bool) {
+	items, err := projectItems(project)
+	if err != nil {
+		netlog.Debug("farmlisten: the references of a project are not read", "project", project, "err", err)
+		return nil, false
+	}
+	projectDir := filepath.Dir(project)
+	var referenced []string
+	for _, item := range items {
+		if item.element != projectReferenceElement {
+			continue
+		}
+		for include := range strings.SplitSeq(expandDirectoryProperties(item.include, filepath.Dir(item.file), projectDir), ";") {
+			include = strings.TrimSpace(include)
+			if include == "" {
+				continue
+			}
+			if strings.ContainsAny(include, "$@%*?") {
+				return nil, false
+			}
+			referenced = append(referenced, worktreePath(projectDir, include))
+		}
+	}
+	return referenced, true
+}
+
+// expandDirectoryProperties returns value with the properties that name a directory written out:
+// fileDir, that of the file holding value, and projectDir, that of the project.
+func expandDirectoryProperties(value, fileDir, projectDir string) string {
+	return strings.NewReplacer(
+		"$(MSBuildThisFileDirectory)", fileDir+"/", "$(MSBuildProjectDirectory)", projectDir,
+	).Replace(value)
+}
+
+// projectItems returns the project and tool references of the project file at project.
+// They are those of the file itself and of the nearest shared build files at or above its directory.
+// Those of the files these import count too, as far as an import's path can be told without evaluating it.
+func projectItems(project string) ([]projectItem, error) {
+	projectDir := filepath.Dir(project)
+	pending := []string{project}
+	for _, name := range sharedBuildFiles {
+		if file, found := nearestFile(projectDir, name); found {
+			pending = append(pending, file)
+		}
+	}
+	var items []projectItem
+	read := map[string]bool{}
+	for len(pending) > 0 {
+		file := pending[0]
+		pending = pending[1:]
+		if read[file] {
+			continue
+		}
+		read[file] = true
+		held, imported, err := readBuildFile(file, projectDir)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, held...)
+		pending = append(pending, imported...)
+	}
+	return items, nil
+}
+
+// nearestFile returns the path of the file name in the directory dir or the nearest one above it that holds one.
+func nearestFile(dir, name string) (string, bool) {
+	for {
+		if file := filepath.Join(dir, name); isRegularFile(file) {
+			return file, true
+		}
+		if dir == filepath.Dir(dir) {
+			return "", false
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// readBuildFile returns what file, read for the project in the directory projectDir, holds:
+// its project and tool references, and the files it imports.
+func readBuildFile(file, projectDir string) (items []projectItem, imported []string, err error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	fileDir := filepath.Dir(file)
+	err = eachElement(data, func(decoder *xml.Decoder, start xml.StartElement) error {
+		switch start.Name.Local {
+		case importElement:
+			if path, found := importedFile(start, fileDir, projectDir); found {
+				imported = append(imported, path)
+			}
+		case projectReferenceElement, toolReferenceElement:
+			var reference struct {
+				Include        string `xml:"Include,attr"`
+				Version        string `xml:"Version,attr"`
+				VersionElement string `xml:"Version"`
+			}
+			if err := decoder.DecodeElement(&reference, &start); err != nil {
+				return err
+			}
+			version := reference.Version
+			if version == "" {
+				version = reference.VersionElement
+			}
+			items = append(items, projectItem{
+				element: start.Name.Local, include: reference.Include, version: strings.TrimSpace(version), file: file,
+			})
+		}
+		return nil
+	})
+	return items, imported, err
+}
+
+// importedFile returns the file that the import element start, of a file in the directory fileDir, reads.
+// It reports false for an import of an SDK's file, of a path only MSBuild can tell and of a file that does not exist.
+func importedFile(start xml.StartElement, fileDir, projectDir string) (string, bool) {
+	var path string
+	for _, attribute := range start.Attr {
+		switch attribute.Name.Local {
+		case "Sdk":
+			return "", false
+		case "Project":
+			path = strings.TrimSpace(attribute.Value)
+		}
+	}
+	if above := fileAboveImport.FindStringSubmatch(path); above != nil {
+		if fileDir == filepath.Dir(fileDir) {
+			return "", false
+		}
+		return nearestFile(filepath.Dir(fileDir), above[1])
+	}
+	path = expandDirectoryProperties(path, fileDir, projectDir)
+	if path == "" || strings.ContainsAny(path, "$*?") {
+		return "", false
+	}
+	file := worktreePath(fileDir, path)
+	return file, isRegularFile(file)
+}
+
+// eachElement calls visit with each start element of the XML document data, in order.
+// visit may read the element from the decoder it is given.
+func eachElement(data []byte, visit func(decoder *xml.Decoder, start xml.StartElement) error) error {
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if start, ok := token.(xml.StartElement); ok {
+			if err := visit(decoder, start); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// worktreePath returns the path that name, written with either slash, has when it is read in the directory dir.
+func worktreePath(dir, name string) string {
+	name = filepath.FromSlash(strings.ReplaceAll(name, `\`, "/"))
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	return filepath.Join(dir, name)
+}
+
+// addTools adds the packages that a restore of the project file at project reads for its tool references.
+// They are each tool's own and those its restore result in the global packages folder names.
+// A tool whose version is not written out is left out.
+// So is one whose package that folder lacks after a restore that is newer than the file naming the tool.
+func (s packageSet) addTools(project string) error {
+	items, err := projectItems(project)
+	if err != nil {
+		netlog.Debug("farmlisten: the tool references of a project are not read", "project", project, "err", err)
+		return nil
+	}
+	for _, item := range items {
+		if item.element != toolReferenceElement {
+			continue
+		}
+		version, _ := minimumVersion(item.version)
+		tool := farmwire.Dependency{Name: strings.TrimSpace(item.include), Version: normalizedVersion(version)}
+		dir, ok := farmlang.NuGetPackageDir(tool)
+		if !ok {
+			netlog.Debug("farmlisten: a tool reference names no one package version", "project", project, "tool", item.include, "version", item.version)
+			continue
+		}
+		folder := packagesFolder(project)
+		// The text of a reference tells neither a condition nor a removal, so a restore may never fetch its package.
+		lacking := lackingDependencies(farmlang.LayoutOf(farmlang.DependenciesNuGetLock), folder, []farmwire.Dependency{tool})
+		if len(lacking) > 0 && restoredSince(project, item.file) {
+			netlog.Debug("farmlisten: a tool's package is not in the packages folder", "project", project, "tool", tool.Name, "version", tool.Version)
+			continue
+		}
+		s.add(tool.Name, tool.Version)
+		restores := filepath.Join(folder, toolRestoresDirName, filepath.FromSlash(dir))
+		frameworks, err := os.ReadDir(restores)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		for _, framework := range frameworks {
+			result := filepath.Join(restores, framework.Name(), assetsFileName)
+			if !isRegularFile(result) {
+				continue
+			}
+			if err := s.addAssets(result, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// restoredSince reports whether the restore result of the project file at project is not older than the file at file.
+func restoredSince(project, file string) bool {
+	written, err := os.Stat(file)
+	if err != nil {
+		return false
+	}
+	restored, err := os.Stat(filepath.Join(filepath.Dir(project), objDirName, assetsFileName))
+	return err == nil && !restored.ModTime().Before(written.ModTime())
+}
+
+// packagesFolder returns the global packages folder a restore of the project file at project uses.
+// It is the one its restore result names, or else NuGet's default for this process.
+func packagesFolder(project string) string {
+	var assets projectAssets
+	err := readJSON(filepath.Join(filepath.Dir(project), objDirName, assetsFileName), &assets)
+	if folder := assets.Project.Restore.PackagesPath; err == nil && folder != "" {
+		return folder
+	}
+	if folder := os.Getenv("NUGET_PACKAGES"); folder != "" {
+		return folder
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		netlog.Debug("farmlisten: this user's home is unknown, so no default NuGet packages folder is read", "err", err)
+	}
+	return filepath.Join(home, ".nuget", "packages")
+}
+
+// normalizedVersion returns version as NuGet names a package's directory:
+// with at least three numbers, and with a fourth only when it is not zero.
+func normalizedVersion(version string) string {
+	numbers, label := version, ""
+	if at := strings.IndexAny(version, "-+"); at >= 0 {
+		numbers, label = version[:at], version[at:]
+	}
+	if numbers == "" {
+		return version
+	}
+	parts := strings.Split(numbers, ".")
+	for len(parts) < 3 {
+		parts = append(parts, "0")
+	}
+	if len(parts) == 4 && parts[3] == "0" {
+		parts = parts[:3]
+	}
+	// Build metadata after a plus sign is no part of the directory's name.
+	label, _, _ = strings.Cut(label, "+")
+	return strings.Join(parts, ".") + label
+}

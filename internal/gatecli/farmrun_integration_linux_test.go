@@ -460,6 +460,7 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{dotnet: {}}")
 	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
 		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
+	toolFeed := writeToolFeed(t)
 	hubCache := t.TempDir()
 	dotnetCallEnv := append(dotnetEnv(), "NUGET_PACKAGES="+hubCache)
 	for _, off := range proc.BuildServerOffEnv {
@@ -470,7 +471,7 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 		hubCache: hubCache,
 		restore: func(t *testing.T) {
 			t.Helper()
-			cmd := execkit.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", machinePackages)
+			cmd := execkit.Command(dotnet, "restore", farmDotnetTestProject, "--source", feed, "--source", toolFeed, "--source", machinePackages)
 			cmd.Dir, cmd.Env = filepath.Join(rig.prime, farmDotnetDir), append(os.Environ(), dotnetCallEnv...)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("dotnet restore of the fixture: %v\n%s", err, out)

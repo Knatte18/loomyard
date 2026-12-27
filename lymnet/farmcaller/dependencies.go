@@ -63,16 +63,32 @@ var projectFileSuffixes = []string{".csproj", ".fsproj", ".vbproj"}
 // globalPackagesPrefix opens the line `dotnet nuget locals global-packages --list` prints.
 const globalPackagesPrefix = "global-packages:"
 
+// RunCommand is one shell command of a run, as far as it tells which projects the run builds.
+type RunCommand struct {
+	// Dir is the absolute directory the command runs in.
+	Dir string
+	// Words are the command's words, split at spaces, with no placeholder among them.
+	Words []string
+}
+
 // WorktreeDependencies returns the dependencies of language that the worktree at root names.
 // language is a farm language of languages.
+// commands are those of the run that needs the dependencies, and nil stands for any run of the worktree.
 // A Go worktree names the module versions of the go.sum of each module of the worktree:
-// its root, then each nested module the root's go.mod replaces.
+// its root, then every other module by its directory.
+// One under a testdata, vendor, node_modules or dot directory counts only as a target of a replace in the root's go.mod.
 // Each version is named once, in the order first read.
 // One whose every line in every file names its go.mod alone is MetadataOnly, and a module with no go.sum names none.
-// A .NET worktree names the packages in its lock files and assets files.
-// Those are every packages.lock.json in it and every project.assets.json in an obj directory.
+// A .NET worktree names the packages in the lock files and assets files of the projects that commands reach.
+// Those are the projects their solution and project files name, and every project one of these references.
+// When commands do not tell, every project of the worktree counts.
+// A project's lock file is the packages.lock.json beside it.
+// Its assets file is the project.assets.json in its obj directory.
 // An assets file of a project with no lock file beside it also names the lowest version each package dependency admits.
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.
+// The packages of a project's command-line tool references are named too.
+// A reference counts only when it writes out its version.
+// One whose package this machine's global packages folder lacks after a restore newer than the reference does not.
 // It names each package once, ordered by id and version.
 // Projects with neither a lock file nor a current restore result give an *UnrestoredError.
 // A Python worktree names the registry packages of its uv.lock that an install on the farm reaches.
@@ -80,12 +96,12 @@ const globalPackagesPrefix = "global-packages:"
 // toolchain returns that toolchain, and one with no version names no package.
 // A TypeScript worktree names the registry tarballs of its package-lock.json that an install on the farm takes.
 // That install runs on Linux with glibc, on this machine's architecture.
-func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, root string, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
+func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	row, err := hubLanguageOf(languages, language)
 	if err != nil {
 		return nil, err
 	}
-	return row.dependencies.worktreeDependencies(root, toolchain)
+	return row.dependencies.worktreeDependencies(root, commands, toolchain)
 }
 
 // LocalCause returns why the dependencies of language that the worktree at root names cannot be sent to a farm.
@@ -105,13 +121,13 @@ func LocalCause(languages farmlang.Table, language farmwire.Language, root strin
 
 // worktreeModules returns the module versions that the go.sum of each module of the worktree at root names.
 func worktreeModules(root string) ([]farmwire.Dependency, error) {
-	nested, err := nestedModules(root)
+	dirs, err := worktreeModuleDirs(root)
 	if err != nil {
-		return nil, fmt.Errorf("farmlisten: read the worktree's nested modules: %w", err)
+		return nil, fmt.Errorf("farmlisten: find the worktree's Go modules: %w", err)
 	}
 	var modules []farmwire.Dependency
 	at := map[[2]string]int{}
-	for _, dir := range append([]string{"."}, nested...) {
+	for _, dir := range dirs {
 		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(dir), goSumName))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -166,6 +182,10 @@ type projectAssets struct {
 		Dependencies map[string]string `json:"dependencies"`
 	} `json:"targets"`
 	Project struct {
+		Restore struct {
+			// PackagesPath is the global packages folder the restore used.
+			PackagesPath string `json:"packagesPath"`
+		} `json:"restore"`
 		Frameworks map[string]struct {
 			DownloadDependencies []struct {
 				Name string `json:"name"`
@@ -176,31 +196,98 @@ type projectAssets struct {
 	} `json:"project"`
 }
 
-// worktreePackages returns the NuGet packages the lock and assets files of the worktree at root name.
-// An assets file names its package libraries.
-// With no lock file beside its project, it also names the lowest version each package range of its targets admits.
+// packageSet holds NuGet packages by their id and version in lower case.
 // Two names of one package that differ in case only are one package.
-// A directory it may not read is left out.
-// Projects whose packages no such file names give an *UnrestoredError.
-func worktreePackages(root string) ([]farmwire.Dependency, error) {
-	found := map[[2]string]farmwire.Dependency{}
-	add := func(name, version string) {
-		if name == "" || version == "" {
-			return
-		}
-		key := [2]string{strings.ToLower(name), strings.ToLower(version)}
-		if _, seen := found[key]; !seen {
-			found[key] = farmwire.Dependency{Name: name, Version: version}
+type packageSet map[[2]string]farmwire.Dependency
+
+// add adds the package name at version, and nothing when either is empty.
+func (s packageSet) add(name, version string) {
+	if name == "" || version == "" {
+		return
+	}
+	key := [2]string{strings.ToLower(name), strings.ToLower(version)}
+	if _, seen := s[key]; !seen {
+		s[key] = farmwire.Dependency{Name: name, Version: version}
+	}
+}
+
+// addLock adds the packages that the lock file at file names.
+func (s packageSet) addLock(file string) error {
+	var lock packagesLock
+	if err := readJSON(file, &lock); err != nil {
+		return err
+	}
+	for _, framework := range lock.Dependencies {
+		for name, dep := range framework {
+			if dep.Type != "Project" {
+				s.add(name, dep.Resolved)
+			}
 		}
 	}
+	return nil
+}
+
+// addAssets adds the package libraries and the download dependencies that the assets file at file names.
+// With lowerBounds it also adds the lowest version each package range of its targets admits.
+func (s packageSet) addAssets(file string, lowerBounds bool) error {
+	var assets projectAssets
+	if err := readJSON(file, &assets); err != nil {
+		return err
+	}
+	for key, library := range assets.Libraries {
+		if name, version, ok := strings.Cut(key, "/"); ok && library.Type == "package" {
+			s.add(name, version)
+		}
+	}
+	for _, framework := range assets.Project.Frameworks {
+		for _, download := range framework.DownloadDependencies {
+			if version, ok := exactVersion(download.Version); ok {
+				s.add(download.Name, version)
+			}
+		}
+	}
+	if !lowerBounds {
+		return nil
+	}
+	for _, target := range assets.Targets {
+		// A dependency on a referenced project is written as a bare version, like one on a package.
+		// One id may be a project in one target and a package in another.
+		referenced := map[string]bool{}
+		for key, library := range target {
+			if library.Type == "project" {
+				name, _, _ := strings.Cut(key, "/")
+				referenced[strings.ToLower(name)] = true
+			}
+		}
+		for _, library := range target {
+			for name, versionRange := range library.Dependencies {
+				if referenced[strings.ToLower(name)] {
+					continue
+				}
+				if version, ok := minimumVersion(versionRange); ok {
+					s.add(name, version)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// worktreePackages returns the NuGet packages that the projects commands reach in the worktree at root name.
+// Those are every project of the worktree when commands do not tell.
+// A directory it may not read is left out.
+// Projects whose packages no lock file and no assets file names give an *UnrestoredError.
+func worktreePackages(root string, commands []RunCommand) ([]farmwire.Dependency, error) {
+	reached, known := reachedProjects(commands)
+	reachedDirs := map[string]bool{}
+	for project := range reached {
+		reachedDirs[filepath.Dir(project)] = true
+	}
+	found := packageSet{}
 	var projects []string
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			if file != root && entry != nil && entry.IsDir() && errors.Is(err, fs.ErrPermission) {
-				netlog.Debug("farmlisten: a directory of the worktree is not read for NuGet packages", "dir", file, "err", err)
-				return filepath.SkipDir
-			}
-			return err
+			return skipUnreadableDir(root, file, entry, err)
 		}
 		if entry.IsDir() {
 			if file != root && slices.Contains(skippedDirNames, entry.Name()) {
@@ -208,64 +295,20 @@ func worktreePackages(root string) ([]farmwire.Dependency, error) {
 			}
 			return nil
 		}
-		if slices.ContainsFunc(projectFileSuffixes, func(suffix string) bool { return strings.HasSuffix(entry.Name(), suffix) }) {
-			projects = append(projects, file)
-		}
+		dir := filepath.Dir(file)
 		switch {
+		case isProjectFile(entry.Name()):
+			if !known || reached[file] {
+				projects = append(projects, file)
+			}
 		case entry.Name() == packagesLockName:
-			var lock packagesLock
-			if err := readJSON(file, &lock); err != nil {
-				return err
+			if !known || reachedDirs[dir] {
+				return found.addLock(file)
 			}
-			for _, framework := range lock.Dependencies {
-				for name, dep := range framework {
-					if dep.Type != "Project" {
-						add(name, dep.Resolved)
-					}
-				}
-			}
-		case entry.Name() == assetsFileName && filepath.Base(filepath.Dir(file)) == objDirName:
-			var assets projectAssets
-			if err := readJSON(file, &assets); err != nil {
-				return err
-			}
-			for key, library := range assets.Libraries {
-				if name, version, ok := strings.Cut(key, "/"); ok && library.Type == "package" {
-					add(name, version)
-				}
-			}
-			// A restore from a lock file takes the locked versions, so the cache may never have held a lower bound.
-			targets := assets.Targets
-			if isRegularFile(filepath.Join(filepath.Dir(filepath.Dir(file)), packagesLockName)) {
-				targets = nil
-			}
-			for _, target := range targets {
-				// A dependency on a referenced project is written as a bare version, like one on a package.
-				// One id may be a project in one target and a package in another.
-				referenced := map[string]bool{}
-				for key, library := range target {
-					if library.Type == "project" {
-						name, _, _ := strings.Cut(key, "/")
-						referenced[strings.ToLower(name)] = true
-					}
-				}
-				for _, library := range target {
-					for name, versionRange := range library.Dependencies {
-						if referenced[strings.ToLower(name)] {
-							continue
-						}
-						if version, ok := minimumVersion(versionRange); ok {
-							add(name, version)
-						}
-					}
-				}
-			}
-			for _, framework := range assets.Project.Frameworks {
-				for _, download := range framework.DownloadDependencies {
-					if version, ok := exactVersion(download.Version); ok {
-						add(download.Name, version)
-					}
-				}
+		case entry.Name() == assetsFileName && filepath.Base(dir) == objDirName:
+			if projectDir := filepath.Dir(dir); !known || reachedDirs[projectDir] {
+				// A restore from a lock file takes the locked versions, so the cache may never have held a lower bound.
+				return found.addAssets(file, !isRegularFile(filepath.Join(projectDir, packagesLockName)))
 			}
 		}
 		return nil
@@ -273,14 +316,29 @@ func worktreePackages(root string) ([]farmwire.Dependency, error) {
 	if err != nil {
 		return nil, fmt.Errorf("farmlisten: read the worktree's NuGet packages: %w", err)
 	}
-	if unrestored := slices.DeleteFunc(projects, hasCurrentRestore); len(unrestored) > 0 {
+	if unrestored := slices.DeleteFunc(slices.Clone(projects), hasCurrentRestore); len(unrestored) > 0 {
 		return nil, &UnrestoredError{Projects: unrestored}
+	}
+	for _, project := range projects {
+		if err := found.addTools(project); err != nil {
+			return nil, fmt.Errorf("farmlisten: read the NuGet packages of the tools of %s: %w", project, err)
+		}
 	}
 	packages := slices.SortedFunc(maps.Values(found), func(a, b farmwire.Dependency) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
 			cmp.Compare(strings.ToLower(a.Version), strings.ToLower(b.Version)))
 	})
 	return packages, nil
+}
+
+// skipUnreadableDir returns what a walk of root answers to err, which it met at file.
+// A directory below root that it may not read is skipped, and any other error ends the walk.
+func skipUnreadableDir(root, file string, entry fs.DirEntry, err error) error {
+	if file != root && entry != nil && entry.IsDir() && errors.Is(err, fs.ErrPermission) {
+		netlog.Debug("farmlisten: a directory of the worktree is not read for dependencies", "dir", file, "err", err)
+		return filepath.SkipDir
+	}
+	return err
 }
 
 // hasCurrentRestore reports whether the packages of the .NET project file at project are named:

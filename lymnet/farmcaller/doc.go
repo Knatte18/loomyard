@@ -44,8 +44,13 @@
 // Each worktree names its dependencies in the files of its language.
 // WorktreeDependencies reads them, and a lease request carries them.
 // A Go worktree names the module versions of the go.sum of each module of the worktree.
-// A .NET worktree names the NuGet packages of its projects' packages.lock.json files.
+// The root needs no go.mod for that, and no module needs to refer to another.
+// A .NET worktree names the NuGet packages of the projects a run's commands reach.
+// Those are all its projects when the commands do not tell.
+// It names the packages of the projects' packages.lock.json files.
 // It also names those of the project.assets.json files a restore wrote into their obj directories.
+// The packages of a project's DotNetCliToolReference items are among them, with those each tool's own restore resolved.
+// A tool whose package this machine's folder lacks after a restore newer than its reference is left out.
 // A targeting pack an assets file names for download is among them.
 // So is the lowest version each package dependency of an assets file admits, if no lock file is beside its project.
 // A restore with no lock file reads that version while it resolves, even when a higher one wins.

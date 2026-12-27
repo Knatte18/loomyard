@@ -320,6 +320,7 @@
 // A record names the machine a farm run ran on, and a record that names none reads as the caller's machine.
 // A farm attempt that judged no code has the outcome OutcomeNoVerdict.
 // One in which a Go toolchain program crashed also carries `toolchain_crash`, beside the farm machine it names.
+// One that failed since the farm lacks a dependency lists it under `farm_lacks`.
 // A record holds its run's budget findings and notices, and the launches of its budget re-run apart from Launches.
 // It also holds each package's measured cost and the packages that rose past their cost baseline.
 // ReadRunRecords skips a file that does not decode.

@@ -58,10 +58,12 @@ and leaves the rest of the report as it was.
   Outcome: open; the runs recovered from an ended writer, driver, dobby and creel daemon,
   a farm switched off had no effect on them,
   a conflicting parent change ended in a stop on a farm fault, an alternating test became a question,
-  and of the three faults that need a fix, item 2, the merge in fault 7, is acted on:
-  the conflict session reads the decision record and hands back a conflict whose sides ask for different results,
+  and of the three faults that need a fix, items 1 and 2, both from fault 7, are acted on.
+  For item 1, the farm is sent the modules of every `go.sum` in the worktree,
+  and a run that fails there for a dependency the farm lacks is run again on the hub's machine.
+  For item 2, the conflict session reads the decision record and hands back a conflict whose sides ask for different results,
   which halts the landing.
-  Nothing has yet acted on item 1 or 3.
+  Nothing has yet acted on item 3.
 - [goal-driven-research](goal-driven-research.md) — what it takes for agents to work for hours towards one stated goal, from published experiments, papers and Claude Code's own features, what lym has of it, each gap with options and a size, and the smallest trial worth running.
   Outcome: open; gap 9 is acted on (`run-note-default-project`):
   a run agent's note that names no project now goes into the project of the run's entry,

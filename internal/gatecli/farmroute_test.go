@@ -335,10 +335,36 @@ func TestFarmRerunCauseAndFault(t *testing.T) {
 		},
 		{"a failing run holding a shortage marker is rerun", tierResult{record: failed(1), log: []byte("fork: Resource temporarily unavailable\n")}, false, "resource shortage", "", false, false},
 		{
-			"a failing run holding a NuGet restore error with a shortage marker's words stands",
-			tierResult{record: failed(1), log: []byte("error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.\n  Resource temporarily unavailable (api.nuget.org:443)\n")},
+			"a failing run holding a NuGet restore error with a shortage marker's words is rerun for the package the farm lacks",
+			tierResult{record: onFarm, log: []byte("/w/A.csproj : error NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json. [/w/A.sln]\n  Resource temporarily unavailable (api.nuget.org:443)\n")},
+			false, "lacks dependencies of the run (NU1301: Unable to load the service index for source https://api.nuget.org/v3/index.json.)", "", false, true,
+		},
+		{
+			"a failing run whose build could not read modules on the farm is rerun",
+			tierResult{record: onFarm, log: []byte("main.go:7:2: example.com/two@v1.0.0: reading file:///srv/lf/gomodcache/cache/download/example.com/two/@v/v1.0.0.zip: no such file or directory\n" +
+				"main.go:8:2: golang.org/x/image@v0.45.0: reading file:///srv/lf/gomodcache/cache/download/golang.org/x/image/@v/v0.45.0.zip: no such file or directory\n" +
+				"FAIL\texample.com/game [setup failed]\n")},
+			false, "lacks dependencies of the run (example.com/two@v1.0.0, golang.org/x/image@v0.45.0)", "", false, true,
+		},
+		{
+			"a failing run with a failing test and a module the farm lacks stands",
+			tierResult{record: gateslot.RunRecord{ExitCode: 1, Failed: 1, Host: "septim"}, log: []byte("example.com/two@v1.0.0: reading file:///c/v1.0.0.zip: no such file or directory\n")},
 			false, "", "", false, false,
 		},
+		{
+			"a failing run with a compile error beside a module the farm lacks stands",
+			tierResult{
+				record: onFarm,
+				log: []byte("main.go:7:2: example.com/two@v1.0.0: reading file:///c/v1.0.0.zip: no such file or directory\n" +
+					"./a.go:3:9: undefined: x\n"),
+				failures: []runFailure{
+					{pkg: "example.com/game", lines: []string{"main.go:7:2: example.com/two@v1.0.0: reading file:///c/v1.0.0.zip: no such file or directory"}, build: true},
+					{pkg: "example.com/p", lines: []string{"./a.go:3:9: undefined: x"}, build: true},
+				},
+			},
+			false, "", "", false, false,
+		},
+		{"a failing run with a compile error stands", tierResult{record: onFarm, log: []byte("./a.go:3:9: undefined: x\nFAIL\texample.com/p [build failed]\n")}, false, "", "", false, false},
 		{"a timed-out run holding a shortage marker stands", tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: []byte("cannot fork\n")}, false, "", "", false, false},
 		{"a 134 exit with no failing test is rerun as a crash", tierResult{record: failed(134)}, false, "crashed its test runner", "SIGABRT", false, false},
 		{"a 134 exit with a failing test stands", tierResult{record: gateslot.RunRecord{ExitCode: 134, Failed: 1}}, false, "", "", false, false},

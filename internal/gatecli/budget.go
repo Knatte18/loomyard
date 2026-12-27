@@ -257,7 +257,7 @@ type budgetRerunner func(run tierRun) (tierResult, string)
 // It runs the touched packages past either once more through rerunner, both kinds in one run.
 // A result that judged no code, a vet run and a run that measured no package are left as they are.
 func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetRerunner) tierResult {
-	if run.vetStep || result.packageTimes == nil || result.refusal != "" || result.buildFailed || result.noVerdict != "" ||
+	if run.vetStep || result.packageTimes == nil || result.refusal != "" || result.buildFailed || result.noVerdict != "" || len(result.record.FarmLacks) > 0 ||
 		result.shortage != "" || result.crash != "" || result.pressureStop || e.ctx.Err() != nil {
 		return result
 	}
@@ -406,6 +406,8 @@ func budgetRerunVoid(e *execution, again tierResult) string {
 		return "it could not run: " + again.refusal
 	case again.noVerdict != "":
 		return "it had no verdict"
+	case len(again.record.FarmLacks) > 0:
+		return "the farm lacked a dependency of it"
 	case again.record.TimedOut:
 		return "it outlived the tier's timeout"
 	case again.processCapped:

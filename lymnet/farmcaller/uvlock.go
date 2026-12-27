@@ -40,7 +40,7 @@ type uvLockDependencies struct{}
 
 // worktreeDependencies returns the registry packages of the worktree's uv.lock that an install on a farm reaches.
 // A toolchain with no version names none.
-func (uvLockDependencies) worktreeDependencies(root string, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
+func (uvLockDependencies) worktreeDependencies(root string, _ []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error) {
 	packages, err := readLockedPackages(root, toolchain)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,92 @@
+// farmlacks.go reads from the output of a failed farm attempt which dependencies the farm lacked.
+
+package gatecli
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+)
+
+// farmLacksShown caps the lacked dependencies a line of the call names.
+const farmLacksShown = 3
+
+// unreadModule matches the error of a go command whose module proxy on the file system lacks a module version's file.
+// The farm's module cache is such a proxy.
+var unreadModule = regexp.MustCompile(`(\S+@\S+): reading file://\S+: no such file or directory`)
+
+// restoreErrorProject matches the project file that closes an error line of a restore.
+var restoreErrorProject = regexp.MustCompile(`\s*\[[^\[\]]*\]$`)
+
+// farmLacks returns what the farm lacked of the dependencies of result, a farm attempt.
+// The attempt must have failed with no failing test and no build failure of the code itself.
+// A build failure is the code's own when its lines name no lacked dependency.
+// A Go module version reads as `<path>@<version>`, and a NuGet package as the restore error that states it.
+// It returns none for any other result.
+// Such an error of a run with a failing test, a timeout or a stop does not explain that run's failure.
+func farmLacks(result tierResult) []string {
+	record := result.record
+	if result.refusal != "" || result.buildFailed || record.ExitCode == 0 || record.TimedOut ||
+		record.Failed > 0 || len(record.Failures) > 0 || result.processCapped || result.memoryStopped ||
+		slices.ContainsFunc(result.failures, failedBesideLack) {
+		return nil
+	}
+	return lackedDependencies(string(result.log))
+}
+
+// failedBesideLack reports whether a lacked dependency leaves failure unexplained:
+// it is a failed build that printed lines, and none of them names a lacked dependency.
+// A failure with no line says nothing, since its error may be printed under another package.
+func failedBesideLack(failure runFailure) bool {
+	return failure.build && len(failure.lines) > 0 && len(lackedDependencies(strings.Join(failure.lines, "\n"))) == 0
+}
+
+// lackedDependencies returns the dependencies that output names as lacked, each once, in the order first named.
+func lackedDependencies(output string) []string {
+	var lacks []string
+	note := func(lacked string) {
+		if !slices.Contains(lacks, lacked) {
+			lacks = append(lacks, lacked)
+		}
+	}
+	for line := range strings.Lines(output) {
+		if match := unreadModule.FindStringSubmatch(line); match != nil {
+			note(match[1])
+		}
+		for _, code := range nugetRestoreErrors {
+			if at := strings.Index(line, code); at >= 0 {
+				stated := strings.TrimSpace(strings.TrimPrefix(line[at:], "error "))
+				note(restoreErrorProject.ReplaceAllString(stated, ""))
+			}
+		}
+	}
+	return lacks
+}
+
+// describeFarmLacks returns lacks, which must not be empty, as one phrase that names the first few.
+func describeFarmLacks(lacks []string) string {
+	shown := strings.Join(lacks[:min(len(lacks), farmLacksShown)], ", ")
+	if more := len(lacks) - farmLacksShown; more > 0 {
+		shown += fmt.Sprintf(" and %d more", more)
+	}
+	return shown
+}
+
+// markFarmLacks records in result, a farm attempt of the run labelled label, what the farm lacked for it.
+// Such a result judged no code, and a line among its causes says so.
+// It leaves any other result as it is.
+func markFarmLacks(result *tierResult, label string) {
+	lacks := farmLacks(*result)
+	if len(lacks) == 0 {
+		return
+	}
+	result.record.FarmLacks = lacks
+	if result.noVerdict != "" {
+		return
+	}
+	result.record.Outcome = gateslot.OutcomeNoVerdict
+	result.causes = append(result.causes, fmt.Sprintf("gate test: %s failed on the farm, which lacks dependencies of the run: %s", label, describeFarmLacks(lacks)))
+}

@@ -30,6 +30,7 @@ var literalExemptions = []scankit.Entry{
 	{Key: "internal/gatecli/only.go", Why: "the //lym:only markers of the go gate extras kind"},
 	{Key: "lymnet/farmcaller/dependencies.go", Why: "the go-sum and nuget-lock dependency kinds"},
 	{Key: "lymnet/farmcaller/modules.go", Why: "the go.mod read of the go-sum dependency kind"},
+	{Key: "lymnet/farmcaller/nugetprojects.go", Why: "the solution and project file reads of the nuget-lock dependency kind"},
 	{Key: "lymnet/farmcaller/npmlock.go", Why: "the npm-lock dependency kind"},
 	{Key: "lymnet/farmcaller/cargolock.go", Why: "the cargo-lock dependency kind"},
 	{Key: "lymnet/farmlang/layout.go", Why: "the dependency kind registry"},

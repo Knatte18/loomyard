@@ -820,6 +820,9 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 		moduleLines int
 		// lockName names the lock file of another language the worktree holds, with the content lock; empty writes none.
 		lockName, lock string
+		// files are further files of the worktree, and command is the command of the run's tier.
+		files   map[string]string
+		command string
 		// wantOwn counts the dependencies of the run's own language, and wantOthers those that name another.
 		wantOwn, wantOthers int
 		// wantCause is what the cause holds; empty means the run may go to the farm.
@@ -830,6 +833,12 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 			wantCause: "over the farm's cap of " + strconv.Itoa(farmwire.MaxFrameBytes) + " bytes"},
 		{name: "ADotnetHubSendsTheNuGetPackagesOfItsLockFile", scoper: "dotnet", lockName: "packages.lock.json",
 			lock: `{"version":1,"dependencies":{"net8.0":{"Serilog":{"type":"Direct","resolved":"2.0.0"}}}}`, wantOwn: 1},
+		{name: "AnUnrestoredProjectOutsideTheSolutionOfTheCommandIsLeftOut", scoper: "dotnet", command: "dotnet test src/Tests.sln {args}", files: map[string]string{
+			"src/Tests.sln":                `Project("{FAE04EC0}") = "Tests", "Tests\Tests.csproj", "{11111111}"` + "\nEndProject\n",
+			"src/Tests/Tests.csproj":       "<Project />",
+			"src/Tests/packages.lock.json": `{"version":1,"dependencies":{"net8.0":{"Serilog":{"type":"Direct","resolved":"2.0.0"}}}}`,
+			"Outside/Outside.csproj":       "<Project />",
+		}, wantOwn: 1},
 		{name: "APythonTierOfAGoHubSendsItsWheelsAsItsOwn", scoper: "go", tierScoper: "python", tiers: pythonTier, moduleLines: 3,
 			lockName: "uv.lock", lock: uvLock, wantOwn: 1, wantOthers: 3},
 		{name: "AGoTierBesideAPythonOneSendsTheWheelsToo", scoper: "go", tiers: pythonTier, moduleLines: 3,
@@ -855,12 +864,15 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 					t.Fatal(err)
 				}
 			}
-			e := &execution{request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper, Languages: langtable.Shipped(), Tiers: tt.tiers}}
+			for name, content := range tt.files {
+				writeFixtureFile(t, root, name, content)
+			}
+			e := &execution{ctx: t.Context(), request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper, Languages: langtable.Shipped(), Tiers: tt.tiers}}
 			// The call's one read of the Python toolchain is settled here, so no row starts a toolchain program.
 			python := e.farmReads.of("python")
 			python.toolchainOnce.Do(func() { python.toolchain = farmwire.Toolchain{Language: "python", Version: "3.12.7+uv0.13.9"} })
 
-			dependencies, err := e.farmDependencies(tierRun{number: 1, tier: gateslot.Tier{Scoper: tt.tierScoper}})
+			dependencies, err := e.farmDependencies(tierRun{number: 1, tier: gateslot.Tier{Scoper: tt.tierScoper, Command: tt.command}, invocations: make([]invocation, 1)})
 
 			cause := ""
 			if err != nil {

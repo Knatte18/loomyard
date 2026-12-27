@@ -52,7 +52,7 @@ const (
 type npmLockDependencies struct{}
 
 // worktreeDependencies returns the lock's registry tarballs an install on a farm takes.
-func (npmLockDependencies) worktreeDependencies(root string, _ ToolchainReader) ([]farmwire.Dependency, error) {
+func (npmLockDependencies) worktreeDependencies(root string, _ []RunCommand, _ ToolchainReader) ([]farmwire.Dependency, error) {
 	tarballs, err := readLockedTarballs(root, hubNodeArch())
 	if err != nil {
 		return nil, err

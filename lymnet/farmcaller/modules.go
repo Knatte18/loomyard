@@ -1,4 +1,4 @@
-// modules.go finds the nested modules of a Go worktree, whose go.sum files name dependencies of their own.
+// modules.go finds the modules of a Go worktree, whose go.sum files name dependencies of their own.
 
 package farmcaller
 
@@ -9,12 +9,54 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"golang.org/x/mod/modfile"
 )
 
 // goModName is the base name of the file that declares a Go module.
 const goModName = "go.mod"
+
+// skippedModuleDirNames are the directories a search for a worktree's modules does not enter.
+// They hold fixtures and copies of other code, whose go.sum files no build of the worktree reads.
+var skippedModuleDirNames = []string{"node_modules", "testdata", "vendor"}
+
+// worktreeModuleDirs returns the directories of the Go modules of the worktree at root, each once.
+// They are slash paths relative to root: root itself, with or without a go.mod, and then the others, sorted.
+// A directory it may not read is left out.
+func worktreeModuleDirs(root string) ([]string, error) {
+	// A module the root's go.mod replaces another with is built wherever it lies.
+	nested, err := nestedModules(root)
+	if err != nil {
+		return nil, err
+	}
+	err = filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return skipUnreadableDir(root, file, entry, err)
+		}
+		if entry.IsDir() {
+			if file != root && (strings.HasPrefix(entry.Name(), ".") || slices.Contains(skippedModuleDirNames, entry.Name())) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		dir := filepath.Dir(file)
+		if entry.Name() != goModName || dir == filepath.Clean(root) {
+			return nil
+		}
+		relative, err := filepath.Rel(root, dir)
+		if err != nil {
+			return err
+		}
+		nested = append(nested, filepath.ToSlash(relative))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(nested)
+	return append([]string{"."}, slices.Compact(nested)...), nil
+}
 
 // nestedModules returns the directories inside moduleDir that its go.mod replaces a module with and that hold a go.mod.
 // They are sorted slash paths relative to moduleDir.

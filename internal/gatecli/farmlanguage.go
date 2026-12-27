@@ -96,9 +96,32 @@ func (e *execution) leaseRequestBytes(run tierRun, dependencies []farmwire.Depen
 	return len(encoded)
 }
 
+// farmCommands returns the commands a farm run of run starts: its tier's build when it runs one, then one per invocation.
+func (e *execution) farmCommands(run tierRun) []farmcaller.RunCommand {
+	var commands []farmcaller.RunCommand
+	if build := e.farmBuild(run).step; build.Command != "" {
+		commands = append(commands, farmcaller.RunCommand{Dir: resolveRunDir(e.request.root, build.Dir), Words: commandWords(build.Command)})
+	}
+	for _, call := range run.invocations {
+		words := commandWords(run.tier.Command)
+		if gateslot.HoldsTargets(run.tier.Command) {
+			words = append(words, call.targets...)
+		}
+		commands = append(commands, farmcaller.RunCommand{Dir: resolveRunDir(e.request.root, call.dir), Words: append(words, run.args...)})
+	}
+	return commands
+}
+
+// commandWords returns the words of command, split at spaces, without its placeholders.
+func commandWords(command string) []string {
+	return slices.DeleteFunc(strings.Fields(command), func(word string) bool {
+		return strings.HasPrefix(word, "{") && strings.HasSuffix(word, "}")
+	})
+}
+
 // farmDependencies returns the dependencies a farm request for run carries.
-// They are those of its tier's language that the worktree names.
-// It first restores the projects of the worktree whose dependencies no file names yet.
+// They are those of its tier's language that the worktree names for the commands of run.
+// It first restores the projects those commands reach whose dependencies no file names yet.
 // It adds the dependencies of each other farm language of the hub, each naming its language.
 // An error says why the run cannot go to the farm.
 // It holds a *farmcaller.UnrestoredError when the worktree still lacks a restore.
@@ -110,7 +133,8 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 	own := farmLanguage(e.cfg, run.tier)
 	facts := gateslot.FarmFacts(e.cfg.Languages)
 	ownToolchain := e.dependencyToolchain(own, own)
-	dependencies, err := farmcaller.WorktreeDependencies(facts, own, e.request.root, ownToolchain)
+	commands := e.farmCommands(run)
+	dependencies, err := farmcaller.WorktreeDependencies(facts, own, e.request.root, commands, ownToolchain)
 	var unrestored *farmcaller.UnrestoredError
 	if errors.As(err, &unrestored) {
 		if restoreErr := e.restoreProjects(run, unrestored.Projects); restoreErr != nil {
@@ -120,7 +144,7 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 			}
 			return nil, fmt.Errorf("%w, and fix what stops it: %w", unrestored, restoreErr)
 		}
-		dependencies, err = farmcaller.WorktreeDependencies(facts, own, e.request.root, ownToolchain)
+		dependencies, err = farmcaller.WorktreeDependencies(facts, own, e.request.root, commands, ownToolchain)
 	}
 	if err != nil {
 		return nil, err
@@ -137,7 +161,8 @@ func (e *execution) farmDependencies(run tierRun) ([]farmwire.Dependency, error)
 		}
 	}
 	for _, extra := range slices.Concat(listed, unlisted) {
-		found, err := farmcaller.WorktreeDependencies(facts, extra, e.request.root, e.dependencyToolchain(own, extra))
+		// The run's commands are of its own language, so they do not tell what its tests need of another.
+		found, err := farmcaller.WorktreeDependencies(facts, extra, e.request.root, nil, e.dependencyToolchain(own, extra))
 		if err != nil {
 			logger.Warn("gate test: the farm run gets no dependency of a language besides its tier's", "tier", runLabel(run), "language", extra, "cause", err)
 			continue

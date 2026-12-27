@@ -316,6 +316,8 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // Its localOnly is set when the run cannot be sent to any farm, which no other peer would take either.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
+// So is one that failed since the farm lacks a dependency, which its record names.
+// Such a run had no failing test and no build failure of the code.
 // For a row this machine keeps off the rerun goes to a connected peer instead, placed as the first attempt was.
 // So does the rerun of a call pinned to the farm, unless skipped tests are its only cause.
 // So does that of a finalize call that prefers the farm, and it runs here once no peer takes it.
@@ -376,6 +378,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 	if result.refusal != "" {
 		return after.carryFarmSkips(e.report(run, result, wait))
 	}
+	markFarmLacks(&result, runLabel(run))
 	result.farmSkips = result.toolSkips
 
 	if result.noVerdict == "" {
@@ -648,6 +651,9 @@ func farmRerunCause(result tierResult, toolSkipsStand bool) (cause, signal strin
 	}
 	if stoppedOnSlicePressure(result) {
 		return "had a test binary killed on the farm by the memory guard for a memory limit other load filled, which judges no code", "", true
+	}
+	if lacks := farmLacks(result); len(lacks) > 0 {
+		return "failed on the farm, which lacks dependencies of the run (" + describeFarmLacks(lacks) + ") and so judged no code", "", false
 	}
 	if !toolSkipsStand && len(result.toolSkips) > 0 && result.record.ExitCode == 0 && !result.record.TimedOut {
 		return "skipped " + describeToolSkips(result.toolSkips) + " on the farm", "", false

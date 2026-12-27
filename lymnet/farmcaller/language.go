@@ -65,9 +65,10 @@ var hubToolchains = map[farmlang.ToolchainKind]hubToolchain{
 
 // hubDependencies is what the hub reads and sends of one dependency kind.
 type hubDependencies interface {
-	// worktreeDependencies returns the dependencies the worktree at root names.
+	// worktreeDependencies returns the dependencies the worktree at root names for a run of commands.
+	// Nil commands stand for any run, and a kind whose files name one set for the whole worktree does not read them.
 	// toolchain returns the worktree's toolchain, which a kind that reads it calls.
-	worktreeDependencies(root string, toolchain ToolchainReader) ([]farmwire.Dependency, error)
+	worktreeDependencies(root string, commands []RunCommand, toolchain ToolchainReader) ([]farmwire.Dependency, error)
 	// localCause returns why the worktree at root names dependencies no farm run can be sent, or "" when none.
 	localCause(root string, toolchain ToolchainReader) string
 	// archive returns the stream of the dependency files of missing that source's machine holds or can fetch.
@@ -384,7 +385,7 @@ func (uvPythonToolchain) wayForward(worktree, build string) string {
 type noDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: none.
-func (noDependencies) worktreeDependencies(string, ToolchainReader) ([]farmwire.Dependency, error) {
+func (noDependencies) worktreeDependencies(string, []RunCommand, ToolchainReader) ([]farmwire.Dependency, error) {
 	return nil, nil
 }
 
@@ -402,7 +403,7 @@ func (noDependencies) archive(_ context.Context, source DependencySource, missin
 type goSumDependencies struct{}
 
 // worktreeDependencies implements hubDependencies: the module versions of the go.sum of each module of the worktree.
-func (goSumDependencies) worktreeDependencies(root string, _ ToolchainReader) ([]farmwire.Dependency, error) {
+func (goSumDependencies) worktreeDependencies(root string, _ []RunCommand, _ ToolchainReader) ([]farmwire.Dependency, error) {
 	return worktreeModules(root)
 }
 
@@ -416,12 +417,12 @@ func (goSumDependencies) archive(ctx context.Context, source DependencySource, m
 	return source.moduleArchive(ctx, missing)
 }
 
-// nugetLockDependencies is the dependency kind of the NuGet packages a worktree's lock and assets files name.
+// nugetLockDependencies is the dependency kind of the NuGet packages of the projects a run reaches.
 type nugetLockDependencies struct{}
 
-// worktreeDependencies implements hubDependencies: the NuGet packages of the worktree's lock and assets files.
-func (nugetLockDependencies) worktreeDependencies(root string, _ ToolchainReader) ([]farmwire.Dependency, error) {
-	return worktreePackages(root)
+// worktreeDependencies implements hubDependencies: the NuGet packages of the projects commands reach.
+func (nugetLockDependencies) worktreeDependencies(root string, commands []RunCommand, _ ToolchainReader) ([]farmwire.Dependency, error) {
+	return worktreePackages(root, commands)
 }
 
 // localCause implements hubDependencies: a package this machine lacks refuses the run once the farm asks for it.

@@ -16,7 +16,8 @@ import (
 
 // faultedOnFarm reports whether result, the end of a run's rerun, failed for the farm's own state and judged no code.
 // The farm then gave no verdict, or the run there was a slice-pressure stop,
-// or it hit a resource shortage there with no failed test and no failed build the shortage leaves unexplained.
+// or it hit a resource shortage there with no failed test and no failed build the shortage leaves unexplained,
+// or the farm lacked a dependency of the run, no test failed and no build failed of the code itself.
 // A command that failed of its own on the farm and sent back no whole results file judged the code.
 func faultedOnFarm(result tierResult) bool {
 	if result.failedWithoutResults {
@@ -29,7 +30,7 @@ func faultedOnFarm(result tierResult) bool {
 		return false
 	}
 	shortageAlone := result.shortage != "" && result.record.Failed == 0 && !slices.ContainsFunc(result.failures, failedBesideShortage)
-	return shortageAlone || stoppedOnSlicePressure(result)
+	return shortageAlone || stoppedOnSlicePressure(result) || len(farmLacks(result)) > 0
 }
 
 // failedBesideShortage reports whether a resource shortage leaves failure unexplained:

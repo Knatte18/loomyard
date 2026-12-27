@@ -68,7 +68,7 @@ func TestCargoLockDependencies(t *testing.T) {
 	want := []farmwire.Dependency{{Name: "anyhow", Version: "1.0.0"}, {Name: "serde", Version: "0.9.0"}, {Name: "serde", Version: "1.0.0"}}
 
 	root := worktreeWithCargoLock(t, lock)
-	got, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), rust, root, nil)
+	got, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), rust, root, nil, nil)
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("WorktreeDependencies() = %+v, %v; want %+v", got, err, want)
 	}
@@ -113,7 +113,7 @@ func TestCargoLockLocalCause(t *testing.T) {
 			}
 
 			cause := farmcaller.LocalCause(netkit.ShippedFarmLanguages(), rust, root, nil)
-			_, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), rust, root, nil)
+			_, err := farmcaller.WorktreeDependencies(netkit.ShippedFarmLanguages(), rust, root, nil, nil)
 
 			if tt.contains && !strings.Contains(cause, tt.want) || !tt.contains && cause != tt.want {
 				t.Errorf("LocalCause() = %q; want %q", cause, tt.want)

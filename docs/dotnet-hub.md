@@ -297,7 +297,7 @@ On a hub with a farm, choose `beam.gate_host` by the size of the solution:
   A tier the farm does not take still runs on the caller's machine; `## Tiers` above names two such cases.
   So does every run while no linked peer runs tiers for the caller's machine.
   Any other run fails when no farm can take it,
-  and is refused when its packages cannot be restored on the caller's machine.
+  and is refused when the packages of a project it reaches cannot be restored on the caller's machine.
 
 Set it from the prime worktree, such as `lym config beam --set gate_host=farm`.
 Under `auto` the Finalize gate prefers a farm with a free slot.

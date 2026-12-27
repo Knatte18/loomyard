@@ -116,7 +116,9 @@
 // it prints why only when the call asks for the farm or the worktree resolves no toolchain of the tier's farm language.
 // A granted run that cannot be sent to any farm, such as one whose request is over the frame cap,
 // runs here and prints the cause.
-// A .NET run first restores each project that has no lock file and no current restore result.
+// A .NET run names the packages of the projects its commands reach through the solution and project files they name.
+// It names those of every project of the worktree when the commands do not tell.
+// It first restores each of these projects that has no lock file and no current restore result.
 // It does so on this machine and in no slot.
 // When the restore fails, a call that waits on peers alone is refused, and any other run goes here and prints the cause.
 // A .NET run whose global packages folder lacks a package the farm needs is refused.
@@ -142,6 +144,10 @@
 // Its record carries `toolchain_crash`, and a line names the machine and its toolchain.
 // A crash that the rerun repeats on another machine is a failure of the code.
 // A build step that read a damaged file of the farm's build cache judges no code.
+// Nor does a run that failed, with no failing test, since the farm lacks a Go module or a NuGet package.
+// A run in which a build also failed of the code itself is no such run.
+// It is rerun as one with no verdict is, its record lists what the farm lacked under `farm_lacks`, and a line names it.
+// The rerun on this machine stands, so a dependency this machine lacks too is a failed run.
 //
 // A passing farm run whose tests skipped for a capability the farm host lacks,
 // such as Landlock or the user bus, stands for its other tests.

@@ -958,6 +958,24 @@ A run sends the dependencies the farm lacks from the hub machine's own cache:
 Go modules from its module cache, and NuGet packages from its global packages folder,
 those the projects' `packages.lock.json` or `obj/project.assets.json` files name.
 
+A Go run sends the module versions of the `go.sum` of every Go module in the worktree,
+with or without a `go.mod` at its root.
+A module under a `testdata`, `vendor`, `node_modules` or dot directory is left out,
+unless the root's `go.mod` replaces a module with it.
+
+A .NET run sends the packages of the projects its commands reach:
+those of the solution or project file the tier's command, its build or its targets name,
+and every project these reference.
+A project outside them is neither restored nor read, so one this machine cannot restore keeps no run from the farm.
+Every project of the worktree counts instead when the files do not tell:
+for a command that is no plain `dotnet` call,
+for one that names no file in a directory with several,
+for a directory that may be an option's value,
+and for a project reference that holds a wildcard or an MSBuild property other than the file's or project's own directory.
+The packages of a project's `DotNetCliToolReference` items are sent too,
+with those the tool's own restore resolved on the hub's machine, for a reference that writes out its version.
+A tool whose package the hub's folder lacks after a restore newer than the file naming it is left out.
+
 A Python run sends the wheels of the registry packages an install from the worktree's `uv.lock` reaches on the farm.
 This machine's gate call fetches them from the URLs the lock names and checks them against the lock's SHA-256.
 It keeps them in `.lym/farm/fetched/uv-lock`, the `uv-lock` dependency kind's directory of the hub's fetch root.
@@ -1040,7 +1058,7 @@ A package the farm needs and the hub's folder lacks fails the gate call with a r
 until `dotnet restore` fetches it there.
 For a package that restore does not fetch, remove the `obj` directory whose assets file still names it,
 then restore again.
-A .NET project with neither a lock file nor a successful restore result as new as its project file
+A .NET project the run reaches with neither a lock file nor a successful restore result as new as its project file
 is first restored in the worktree, which also fetches a package the hub's folder lacks.
 When that restore fails, some calls are refused with the restore's errors:
 a call whose host is `farm` and a run of a language this machine is kept off.
@@ -1120,6 +1138,17 @@ The repeat goes to another host, or to the same farm machine when no other peer 
 and the call keeps off the hub's machine or is a `--gate finalize` call that prefers the farm.
 A crash repeated on that same machine is a farm fault, after which such a finalize call runs on the hub's machine.
 A crash that a second farm machine repeats counts as a failed run.
+
+A run that fails on the farm, with no failing test, because the farm lacks a Go module or a NuGet package judges no code either.
+A run in which a build also fails of the code itself counts as a failed run.
+The output names what the farm lacks, and the run's record lists it in `farm_lacks`.
+The run is repeated as one with no verdict is, on the hub's machine unless the call keeps off it.
+A dependency the hub's machine lacks too fails a repeat there, which counts as a failed run.
+A farm that lacks it in the repeat as well is a farm fault.
+A call that keeps off the hub's machine cannot tell a NuGet package the hub's machine lacks too
+from one only the farm lacks, so both end as a farm fault.
+For a NuGet package, `farm_lacks` holds the restore error,
+which names the package, or for `NU1301` the package source.
 
 A run the farm gave no verdict, in its attempt and its one rerun, is a farm fault and no test failure,
 unless the call then runs it on the hub's machine.
