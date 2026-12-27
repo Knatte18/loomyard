@@ -258,9 +258,9 @@ func TestTeardown_CallSequence(t *testing.T) {
 			wantAwait: &awaitCall{},
 		},
 		{
-			name:      "AnOwnedElsewhereVerdictSkipsTheWait",
-			request:   Request{Verdict: fabriclayout.EntryOwnedElsewhere},
-			wantCalls: "awaitOrPass," + ended + removed,
+			name:      "AnOwnedElsewhereVerdictSkipsTheWaitAndLeavesThePullRequestOpen",
+			request:   Request{Local: true, Verdict: fabriclayout.EntryOwnedElsewhere},
+			wantCalls: "awaitOrPass," + ended + ",archive,clearSandbox,remove",
 			wantAwait: &awaitCall{},
 		},
 		{

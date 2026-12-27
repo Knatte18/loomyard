@@ -64,6 +64,7 @@
 //
 // A pair torn down unlanded leaves no open pull request that looks like pending work.
 // RemovePair and EndForCancel close the run's recorded pull request.
+// RemovePair leaves it open under an owned_elsewhere Request.Verdict, since the run goes on at its owner machine.
 // A merged or closed pull request is left as it is.
 // A task worktree already gone has no record to read, so a Warn says a pull request may stay open.
 // A failure logs a Warn and never stops the teardown.

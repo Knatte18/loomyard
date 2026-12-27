@@ -81,6 +81,7 @@ type Request struct {
 	AfterSnapshot func() error
 	// Verdict is the caller's origin reconcile verdict for the slug, empty when it ran none.
 	// An ended or owned_elsewhere verdict skips the driver checks.
+	// An owned_elsewhere verdict also leaves the run's pull request open.
 	Verdict fabriclayout.EntryState
 	// Rerun is the caller's command that retries the removal.
 	// A held teardown lock's refusal and the pending-teardown record name it; empty names `lym fabric remove <slug>`.
@@ -424,6 +425,7 @@ func (t *Teardown) endOwnedBeforeSession(res *SessionResult, req Request, gone b
 
 // RemovePair closes the run's open pull request, archives the pair's logs, and removes the pair.
 // It then settles the pair's board claim.
+// With an owned_elsewhere req.Verdict the pull request stays open, since the run goes on at its owner machine.
 // Call it only after EndSession succeeded for the same request.
 // A failure to close the pull request or to archive the logs never stops the teardown.
 // A hardener sandbox root in the worktree is cleared before the removal,
@@ -477,7 +479,9 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 		}
 	}
 
-	t.closePR(req.Slug)
+	if req.Verdict != fabriclayout.EntryOwnedElsewhere {
+		t.closePR(req.Slug)
+	}
 
 	settles := !req.Local && !req.LeaveClaim
 	landed, landedKnown := req.Landed, settles
