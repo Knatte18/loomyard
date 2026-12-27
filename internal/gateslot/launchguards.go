@@ -17,8 +17,8 @@ import (
 type LaunchGuards struct {
 	// RefuseRaw lists the command prefixes the shell guard refuses to run raw.
 	RefuseRaw []string
-	// Languages are the rows of the hub's languages, the one of gate.scoper first.
-	// It is empty for an absent hub file, and holds the zero row for a scoper that names no row.
+	// Languages are the rows of the hub's languages, in the order of the language table.
+	// It is empty for an absent hub file, and holds the zero row for a name that is no row.
 	Languages []langtable.Row
 }
 
@@ -41,7 +41,7 @@ func LoadLaunchGuards(dirs configengine.Dirs) (LaunchGuards, error) {
 	}
 	var file struct {
 		RefuseRaw []string  `yaml:"refuse_raw"`
-		Scoper    string    `yaml:"scoper"`
+		Languages yaml.Node `yaml:"languages"`
 		Tiers     yaml.Node `yaml:"tiers"`
 	}
 	if err := yaml.Unmarshal(resolved, &file); err != nil {
@@ -50,10 +50,9 @@ func LoadLaunchGuards(dirs configengine.Dirs) (LaunchGuards, error) {
 	if err := decodeRefuseRaw(file.RefuseRaw); err != nil {
 		return LaunchGuards{}, withConfigWayForward(err, ConfigFiles(dirs), "")
 	}
-	logger.Warn("gate config: the config does not load, so the launch reads its "+keyName("refuse_raw")+" list, "+keyName(ScoperKey)+
+	logger.Warn("gate config: the config does not load, so the launch reads its "+keyName("refuse_raw")+" list, the names under "+keyName(LanguagesKey)+
 		" and each tier's scoper alone; every gate call refuses until it is fixed", "error", loadErr)
-	languages := Config{Languages: langtable.Shipped(), Scoper: file.Scoper, Tiers: tierScopers(file.Tiers)}
-	return LaunchGuards{RefuseRaw: file.RefuseRaw, Languages: languages.HubLanguageRows()}, nil
+	return LaunchGuards{RefuseRaw: file.RefuseRaw, Languages: namedLanguages(file.Languages, file.Tiers).HubLanguageRows()}, nil
 }
 
 // tierScopers returns the tiers of a gate config's tiers mapping with nothing but the scoper each names.

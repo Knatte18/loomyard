@@ -202,8 +202,8 @@ func TestKeyNames_DetectorReportsOnlyBareNames(t *testing.T) {
 		text string
 		want []string
 	}{
-		{"OneWordKeyInBackticks", "the `scoper` key", []string{"scoper"}},
-		{"OneWordPlain", "the scoper key", nil},
+		{"OneWordKeyInBackticks", "the `languages` key", []string{"languages"}},
+		{"OneWordPlain", "the languages key", nil},
 		{"DottedPath", "set code.max_bounces now", []string{"code.max_bounces"}},
 		{"AfterFileName", "gate.yaml's refuse_raw", []string{"refuse_raw"}},
 		{"FullName", "loom.code.max_bounces", nil},

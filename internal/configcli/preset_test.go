@@ -213,17 +213,49 @@ func checkPresetBesideHandSetTiers(t *testing.T) {
 	}
 }
 
-// checkPresetBesideUnnamedTier writes the rust preset into a rust hub with a pytest tier that names no scoper.
-// The preset must then be added beside Python, keeping the hub's own list entries.
+// checkPresetBesideUnnamedTier adds presets to rust hubs with pytest tiers that name no scoper.
+// The typescript preset must keep the hub's own list entries and the build such a tier ran, markers unexpanded.
+// The python preset must name the tier that covers the one it takes over, which keeps its build too.
 func checkPresetBesideUnnamedTier(t *testing.T) {
 	t.Helper()
+	const tiers = "scoper: rust\ntiers:\n  tier0: {command: \"first {args}\", timeout_min: 5, counter: nextest, results: junit}\n" +
+		"  tier1: {command: \"second {args}\", timeout_min: 5, counter: pytest, results: junit"
+	const marker = "${env:LYM_PRESET_TEST_UNSET:-fallback}"
+	const build = "build: {command: first build, timeout_min: 1, env: {SEEN: \"" + marker + "\", VERSION: 8.0}}\n"
 	h := presetHub{t: t, fx: newHubFixture(t)}
-	h.write("gate", "scoper: rust\ntiers:\n  tier0: {command: \"first {args}\", timeout_min: 5, counter: nextest, results: junit}\n"+
-		"  tier1: {command: \"second {args}\", timeout_min: 5, counter: pytest, results: junit}\n")
+	h.write("gate", tiers+", shared_build: true}\n"+build)
 	h.write("language", "skills: [first-skill]\n")
 
-	if got := h.apply("rust"); !slices.Contains(got.skills, "first-skill") {
-		t.Errorf("the rust preset into a hub with an unnamed pytest tier left the skills %q; want first-skill among them", got.skills)
+	got := h.apply("typescript")
+
+	if !slices.Contains(got.skills, "first-skill") {
+		t.Errorf("the typescript preset into a hub with an unnamed pytest tier left the skills %q; want first-skill among them", got.skills)
+	}
+	if build := got.gate.BuildOf(got.gate.Tiers["tier1"]).Command; build != "first build" {
+		t.Errorf("the typescript preset left the unnamed pytest tier the build %q; want the one it ran, %q", build, "first build")
+	}
+	if version := got.gate.BuildOf(got.gate.Tiers["tier1"]).Env["VERSION"]; version != "8.0" {
+		t.Errorf("the typescript preset left the build of the unnamed pytest tier VERSION %q; want 8.0", version)
+	}
+
+	written, err := os.ReadFile(configengine.ConfigFile(h.fx.board, "gate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One for the hub's own language, and one for the language the unnamed tier is listed under.
+	if count := strings.Count(string(written), marker); count != 2 {
+		t.Errorf("the gate file holds the env marker %d times; want 2: %s", count, written)
+	}
+
+	covering := presetHub{t: t, fx: newHubFixture(t)}
+	covering.write("gate", tiers+"}\n  tier2: {command: \"third {args}\", timeout_min: 5, counter: pytest, results: junit, covers: [1]}\n"+build)
+
+	added := covering.apply("python").gate
+	if scoper := added.Tiers["tier2"].Scoper; scoper != "python" {
+		t.Errorf("the python preset named the tier that covers its own %q; want python", scoper)
+	}
+	if ran := added.BuildOf(added.Tiers["tier2"]).Command; ran != "first build" {
+		t.Errorf("the python preset left the tier that covers its own the build %q; want the one it ran, %q", ran, "first build")
 	}
 }
 
@@ -281,6 +313,7 @@ func (h presetHub) load() hubLanguageConfig {
 
 // checkPresetsBeside adds every other row's preset to a hub of the row named hub.
 // The hub has two tiers and settings of its own, which must stay.
+// Each tier of the hub then names the hub's row, which it left out before.
 // Each added language must have a tier with the scoper and build of its preset.
 // A preset written again, the hub's own row's included, must change no other language's tier and add none.
 // newHubs holds, by language, the config of a new hub with that language's preset alone.
@@ -302,16 +335,21 @@ func checkPresetsBeside(t *testing.T, hub string, newHubs map[string]hubLanguage
 	first := h.load()
 	withPreset := presetLanguages(langtable.Shipped())
 	addedLanguages := slices.DeleteFunc(slices.Clone(withPreset), func(language string) bool { return language == hub })
-	wantLanguages, wantSkills := append([]string{hub}, addedLanguages...), []string{"first-skill"}
+	wantLanguages := slices.DeleteFunc(langtable.Shipped().Names(), func(language string) bool {
+		return language != hub && !slices.Contains(addedLanguages, language)
+	})
+	wantSkills := []string{"first-skill"}
 	got := h.apply(addedLanguages...)
 	if names := got.gate.HubLanguages(); !slices.Equal(names, wantLanguages) {
 		t.Fatalf("a %s hub with every preset added has the languages %q; want %q", hub, names, wantLanguages)
 	}
-	if !reflect.DeepEqual(got.gate.Build, first.gate.Build) || !slices.Equal(got.gate.InertPaths, first.gate.InertPaths) {
+	ofHub := gateslot.Tier{Scoper: hub}
+	if build, own := got.gate.BuildOf(ofHub), first.gate.BuildOf(ofHub); own.Command != "first build" || !reflect.DeepEqual(build, own) || !slices.Equal(got.gate.InertPaths, first.gate.InertPaths) {
 		t.Errorf("a %s hub with every preset added has the build %+v and inert paths %q; want its own, %+v and %q",
-			hub, got.gate.Build, got.gate.InertPaths, first.gate.Build, first.gate.InertPaths)
+			hub, build, got.gate.InertPaths, own, first.gate.InertPaths)
 	}
 	for name, own := range first.gate.Tiers {
+		own.Scoper = hub
 		if !reflect.DeepEqual(got.gate.Tiers[name], own) {
 			t.Errorf("a %s hub with every preset added has %s = %+v; want its own, %+v", hub, name, got.gate.Tiers[name], own)
 		}
@@ -347,7 +385,7 @@ func checkPresetsBeside(t *testing.T, hub string, newHubs map[string]hubLanguage
 			}
 			build := alone.gate.BuildOf(fresh).Command
 			if number == gateslot.BilledTier || added.Scoper != language || added.Command != fresh.Command ||
-				added.Build.Command != build || !slices.Contains(finalize, number) {
+				got.gate.BuildOf(added).Command != build || !slices.Contains(finalize, number) {
 				t.Errorf("tier%d of a %s hub = %+v, with %v under %s; want the %s preset's tier with its build %q, under that key too",
 					number, hub, added, finalize, gateslot.FinalizeGateKey, language, build)
 			}

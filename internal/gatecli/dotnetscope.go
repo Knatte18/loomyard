@@ -237,7 +237,7 @@ func lowestTierReaching(cfg gateslot.Config, projectPath string) (number int, ho
 	for _, candidate := range numbers {
 		tier := cfg.Tiers[tierName(candidate)]
 		switch {
-		case tier.Manual || !cfg.OfHubLanguage(tier):
+		case tier.Manual || !cfg.OfViewedLanguage(tier):
 		case gateslot.HoldsTargets(tier.Command):
 			return candidate, true, true
 		case namesProject(strings.Fields(tier.Command), projectPath):

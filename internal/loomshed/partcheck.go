@@ -25,11 +25,10 @@ const partExportMissingCheck = "part-export-missing"
 
 // NewPartsGate returns the Parts-Write row's `parts` gate closure.
 // The gate checks the parts file under anchorPath.
-// language is the plan language the parts' plans name, empty for the absent one.
 // It maps no finding to a pass and findings to a failed gate carrying one `check[/part]: detail` line each.
-func NewPartsGate(anchorPath, worktreeRoot, recordPath string, max int, language string) shuttleengine.Gate {
+func NewPartsGate(anchorPath, worktreeRoot, recordPath string, max int) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
-		findings, err := partsparser.Validate(anchorPath, worktreeRoot, recordPath, max, language)
+		findings, err := partsparser.Validate(anchorPath, worktreeRoot, recordPath, max)
 		if err != nil {
 			return shuttleengine.GateResult{}, err
 		}

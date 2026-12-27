@@ -157,7 +157,7 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 		},
 		{
 			name: "ABuildThatFailsInTheWorktreeExitsOneNamingItsExit", fixture: failing, uninstalled: true, build: "exit 3",
-			wantExit: 1, wantContains: []string{"gate.build exited 3 in the worktree"},
+			wantExit: 1, wantContains: []string{"gate.languages.typescript.build exited 3 in the worktree"},
 		},
 		{
 			name: "ATiersOwnBuildRunsInPlaceOfTheHubs", fixture: failing, uninstalled: true, build: makesPackages, ownBuild: "exit 4",
@@ -210,7 +210,7 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 			}
 			cfg := gateslot.Config{Scoper: "typescript", Languages: langtable.Shipped(), Tiers: map[string]gateslot.Tier{tierName(0): tier}}
 			if tt.build != "" {
-				cfg.Build = gateslot.BuildStep{Command: tt.build, Dir: ".", TimeoutMin: 1}
+				cfg.Build = gateslot.BuildStep{Command: tt.build, Dir: ".", TimeoutMin: 1, Language: "typescript"}
 			}
 			wantTargets := tt.wantTargets
 			if wantTargets == nil {

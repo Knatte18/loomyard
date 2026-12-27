@@ -1140,14 +1140,14 @@ func TestDispatchHubWideBoard(t *testing.T) {
 			name:        "gate set of a build dir missing in the prime is refused naming the resolved path",
 			module:      "gate",
 			seed:        gateslot.ConfigTemplate(),
-			setFlags:    []string{`build={command: make, dir: gone, timeout_min: 1}`},
+			setFlags:    []string{`languages.go.build={command: make, dir: gone, timeout_min: 1}`},
 			wantCode:    1,
 			wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
 				if hubFile != gateslot.ConfigTemplate() {
 					t.Errorf("hub file changed on a refused set; got %q", hubFile)
 				}
-				assertJSONErrContains(t, out, `key "gate.build.dir"`)
+				assertJSONErrContains(t, out, `key "gate.languages.go.build.dir"`)
 				assertJSONErrContains(t, out, filepath.Join(fx.layout.WorktreePath(), "gone"))
 			},
 		},

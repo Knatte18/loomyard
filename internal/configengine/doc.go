@@ -98,6 +98,12 @@
 // [MovedAwayName] answers that name.
 // [ValidateLocal] and [Set] refuse such a key.
 //
+// A [Spec]'s `Upgrade` rewrites a document whose older shape no move table can express.
+// Every load reads a default or worktree file through it, so a file nothing has rewritten loads in the new shape.
+// A reconcile and a [Set] write the rewritten file.
+// An [Unset] of a key that only the rewritten file holds writes it too.
+// An [Unset] removes each mapping it leaves empty, except an entry of a mapping the spec's `ListMaps` names.
+//
 // # Open maps
 //
 // A [Spec] carries `OpenMaps`: the dotted paths of mappings whose keys the user owns.

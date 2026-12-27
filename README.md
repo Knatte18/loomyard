@@ -161,7 +161,7 @@ and `lym help index` lists the operator commands;
 ## Beyond the run
 
 - **Mechanical gates.** Tests run in tiers the project declares, and a pool of slots limits how many run at once.
-  With `gate.scoper` set, most test runs cover only the code a change reaches.
+  With the project's languages listed in `gate.languages`, most test runs cover only the code a change reaches.
   A [gate farm](docs/gate-farm.md) can run tiers on a second machine over SSH.
   A project can add a regression check: a baseline is captured before the change,
   an agent writes down which values the task may change, and the result is checked against both.

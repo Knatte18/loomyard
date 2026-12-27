@@ -171,21 +171,23 @@ func pythonHubBuildCommand(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const opening = "```yaml\nbuild:\n"
-	_, block, found := strings.Cut(string(data), opening)
+	const first = "languages:\n"
+	_, block, found := strings.Cut(string(data), "```yaml\n"+first)
 	block, _, closed := strings.Cut(block, "```")
 	if !found || !closed {
-		t.Fatalf("%s holds no fenced yaml block that opens with build:", pythonHubDoc)
+		t.Fatalf("%s holds no fenced yaml block that opens with languages:", pythonHubDoc)
 	}
 	var doc struct {
-		Build struct {
-			Command string `yaml:"command"`
-		} `yaml:"build"`
+		Languages map[string]struct {
+			Build struct {
+				Command string `yaml:"command"`
+			} `yaml:"build"`
+		} `yaml:"languages"`
 	}
-	if err := yaml.Unmarshal([]byte("build:\n"+block), &doc); err != nil || doc.Build.Command == "" {
-		t.Fatalf("the build block of %s names no command: %v", pythonHubDoc, err)
+	if err := yaml.Unmarshal([]byte(first+block), &doc); err != nil || doc.Languages["python"].Build.Command == "" {
+		t.Fatalf("the languages block of %s names no build command of python: %v", pythonHubDoc, err)
 	}
-	return doc.Build.Command
+	return doc.Languages["python"].Build.Command
 }
 
 // requireManagedPython returns the interpreter of a uv-managed CPython that meets farmPythonRequirement.
@@ -240,8 +242,7 @@ func TestFarmRunOfAPythonFixtureReadsTheJUnitFileTheFarmReturns(t *testing.T) {
 	runUV(rig.hub.Location.AnchorPath(), "venv", "--relocatable", "--allow-existing", ".venv")
 	// The listener is told where this machine's uv keeps its CPython installs.
 	rig.listenerEnv = append(slices.Clone(uvEnv), "UV_PYTHON_INSTALL_DIR="+runUV(rig.prime, "python", "dir"))
-	setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "python")
-	setGateKey(t, rig.hub, configengine.LayerDefault, "build", `{command: "`+pythonHubBuildCommand(t)+`", timeout_min: 10}`)
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, `{python: {build: {command: "`+pythonHubBuildCommand(t)+`", timeout_min: 10}}}`)
 	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
 		`{command: ".venv/bin/python -m pytest {targets} {args}", all_targets: tests, counter: pytest, results: junit, shared_build: true, timeout_min: 5}`)
 	gate := func(t *testing.T, args ...string) (string, gateslot.RunRecord) {

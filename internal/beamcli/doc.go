@@ -279,7 +279,7 @@
 //
 // The dobby's working directory is the hub root and never a worktree.
 // Only the prime's dobby carries the hub's hibernate request and Slack relay.
-// It alone also trims the build cache of the scoper the hub's gate config names.
+// It alone also trims the build cache of each language the hub's gate config lists.
 // It alone keeps the hub's account logins:
 // it tells the orch of an account near its re-login.
 // It alone also reads where the hub's terminal windows stand, at most every few minutes.

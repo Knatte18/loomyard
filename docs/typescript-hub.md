@@ -11,7 +11,7 @@ Another package manager or test runner is outside this setup.
 ## The preset
 
 `lym config preset typescript`, run from the hub's prime, writes this guide's setup into the hub's config:
-`gate.scoper`, the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
+`gate.languages` with the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
 `gate.refuse_raw`, `lenses.lens_set` and `language.skills`.
 The other gate keys keep the template's tiers and scopes,
 which are the ones [below](#inert-paths-and-gate-keys) recommends.
@@ -24,7 +24,8 @@ as [languages.md](languages.md#setting-up-a-hub-of-several-languages) says.
 
 ## The typescript scoper
 
-`gate.scoper: typescript` makes a computed, `--base` or `--card` scope the vitest test files a change can reach.
+A computed, `--base` or `--card` scope of a tier of the `typescript` row is the vitest test files a change can reach.
+A tier is of that row when `gate.languages` lists `typescript` alone or the tier's `scoper` names it.
 `internal/typescriptimpact` reads TypeScript's imports, and `internal/importimpact` derives the test files from them,
 from TypeScript source alone.
 It runs no compiler and no vitest, and reads no vitest configuration.
@@ -61,15 +62,17 @@ The landing gates run the whole suite, which catches what the closure misses.
 
 ## The install and the build step
 
-Each worktree keeps one `node_modules`, made by `gate.build` with npm from `package-lock.json`.
+Each worktree keeps one `node_modules`, made by `gate.languages.typescript.build` with npm from `package-lock.json`.
 Every vitest tier reaches it through `gate.tiers.<tier>.shared_build` set to true.
 The build installs the lock and then type checks:
 
 ```yaml
-build:
-  about: install the lock into node_modules when it changed, then type check
-  command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit"
-  timeout_min: 10
+languages:
+  typescript:
+    build:
+      about: install the lock into node_modules when it changed, then type check
+      command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit"
+      timeout_min: 10
 ```
 
 Gate calls of one worktree with different words run side by side,
@@ -180,7 +183,7 @@ When neither the worktree root nor a tier's `dir` holds a `node_modules`,
 as in a fresh worktree of a hub whose vitest tiers run on the farm,
 the check first runs each distinct build step of the key's tiers that run the tests,
 once in the worktree, on this machine, and then links.
-A tier's step is its own `gate.tiers.<tier>.build`, or else `gate.build`.
+A tier's step is its own `gate.tiers.<tier>.build`, or else `gate.languages.typescript.build`.
 When some of those directories hold a `node_modules`, it runs only the own build of each such tier
 that has a changed test file under its `dir`, while neither that `dir` nor the worktree root holds one.
 A build that fails, or builds that leave no directory with a `node_modules`,
@@ -272,8 +275,8 @@ A hub that wants one lists it there with the command that runs it, as [python-hu
 
 A TypeScript hub's tiers run on a gate farm set up as [gate-farm.md](gate-farm.md) describes,
 with the farm user `lymfarm`.
-A TypeScript tier of a hub whose `gate.scoper` is another language goes to the farm the same way.
-A hub with no TypeScript tier may name `typescript` in `gate.farm.toolchains`.
+A TypeScript tier of a hub of several languages goes to the farm the same way.
+A hub that does not list `typescript` in `gate.languages` may name it in `gate.farm.toolchains`.
 Either hub's other runs get Node and npm too, with the tarballs of the worktree's lock.
 
 The farm's toolchain is an official Node.js Linux distribution, the `node-dist` kind.
@@ -298,7 +301,7 @@ The farm never reaches a registry.
 Each run gets its own npm cache, named by `npm_config_cache`, whose content directory links to the farm's tarballs.
 
 The farm runs no install step of its own.
-A tier with `shared_build` set to true runs `gate.build` in the farm run's tree,
+A tier with `shared_build` set to true runs its build step in the farm run's tree,
 and its `npm ci` installs offline from the run's npm cache.
 `npm_config_offline` is true in every farm run.
 The farm keeps the tree a passing build left, so the call's later runs there skip the build.

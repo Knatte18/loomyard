@@ -30,7 +30,7 @@ const (
 // hubPreset is a row's preset as one hub takes it.
 type hubPreset struct {
 	langtable.Preset
-	// beside names the hub's other languages; empty for a hub that has none, which takes the row's preset as it stands.
+	// beside names the hub's other languages; empty for a hub that has none.
 	beside []string
 	// tiers names the hub's tiers the preset writes, in order; nil when beside is empty.
 	tiers []string
@@ -40,29 +40,33 @@ type hubPreset struct {
 }
 
 // presetForHub returns the preset of row as the hub whose board dir is board takes it.
-// A hub with no other language takes the preset unchanged.
-// Otherwise the language gets tiers of its own, each with its scoper and build.
+// A hub with no other language takes the whole preset, with the language as the only one listed.
+// Otherwise the language joins the listed ones with its build, and gets tiers of its own that name it.
 // The gate keys that run the hub's lowest tier, itself or through a tier that covers it, list them too.
-// The other languages keep their tiers and builds; a list both have holds the entries of both.
+// The other languages keep their tests and builds; a list both have holds the entries of both.
 func presetForHub(board string, row langtable.Row) (hubPreset, error) {
 	dirs := configengine.Dirs{Board: board}
 	gate, err := gateslot.LoadConfig(dirs)
 	if errors.Is(err, gateslot.ErrConfigAbsent) {
-		return hubPreset{Preset: row.Preset}, nil
+		return hubPreset{Preset: presetAlone(row)}, nil
 	}
 	if err != nil {
 		return hubPreset{}, err
 	}
 	fitted := hubPreset{beside: languagesBeside(gate, row.Name)}
 	if len(fitted.beside) == 0 {
-		return hubPreset{Preset: row.Preset}, nil
+		return hubPreset{Preset: presetAlone(row)}, nil
 	}
 	for _, part := range row.Preset {
 		module, _ := configreg.Lookup(part.Module)
 		spec := module.Spec()
 		settings := slices.Clone(part.Settings)
 		if spec.Name == gateslot.ConfigSpec().Name {
-			settings, fitted.tiers = gateSettingsBeside(gate, row.Name, settings)
+			build, err := declaredBuild(dirs, spec, gate.Scoper)
+			if err != nil {
+				return hubPreset{}, err
+			}
+			settings, fitted.tiers = gateSettingsBeside(gate, row.Name, settings, build)
 		}
 		for i, setting := range settings {
 			list := takesList(spec, setting)
@@ -80,6 +84,23 @@ func presetForHub(board string, row langtable.Row) (hubPreset, error) {
 		fitted.Preset = append(fitted.Preset, langtable.PresetModule{Module: part.Module, Settings: settings})
 	}
 	return fitted, nil
+}
+
+// presetAlone returns the preset of row for a hub of that language alone.
+// Its build setting becomes one of the whole gate.languages, so no language the hub listed before stays on it.
+func presetAlone(row langtable.Row) langtable.Preset {
+	preset := slices.Clone(row.Preset)
+	for i, part := range preset {
+		preset[i].Settings = slices.Clone(part.Settings)
+		for j, setting := range part.Settings {
+			if setting.Key == gateslot.LanguagesKey+"."+row.Name+"."+gateslot.BuildKey {
+				preset[i].Settings[j] = langtable.PresetSetting{
+					Key: gateslot.LanguagesKey, Value: "{" + row.Name + ": {" + gateslot.BuildKey + ": " + setting.Value + "}}",
+				}
+			}
+		}
+	}
+	return preset
 }
 
 // languagesBeside returns the names of the languages of gate's hub other than language.
@@ -111,28 +132,23 @@ func languagesBeside(gate gateslot.Config, language string) []string {
 // gateSettingsBeside returns the gate settings of the preset of language for a hub that has other languages,
 // and the names of the hub's tiers they write.
 // The settings that act on every tier are left out.
-// A hub whose gate.scoper names language keeps the gate.scoper and gate.build of the preset.
-func gateSettingsBeside(gate gateslot.Config, language string, settings []langtable.PresetSetting) ([]langtable.PresetSetting, []string) {
-	ownsHub := gate.Scoper == language
-	var kept, perTier []langtable.PresetSetting
+// build is the build the hub declares for its one language, as one line of YAML.
+func gateSettingsBeside(gate gateslot.Config, language string, settings []langtable.PresetSetting, build string) ([]langtable.PresetSetting, []string) {
 	var presetTiers []string
 	for _, setting := range settings {
-		number, _, isTier := cutTierKey(setting.Key)
-		switch {
-		case isTier && !slices.Contains(presetTiers, number):
+		if number, _, isTier := cutTierKey(setting.Key); isTier && !slices.Contains(presetTiers, number) {
 			presetTiers = append(presetTiers, number)
-		case !ownsHub && (setting.Key == gateslot.ScoperKey || setting.Key == gateslot.BuildKey):
-			perTier = append(perTier, setting)
 		}
 	}
 	numbers, added := tierNumbersFor(gate, language, len(presetTiers))
+	var kept []langtable.PresetSetting
 	for _, setting := range settings {
 		number, leaf, isTier := cutTierKey(setting.Key)
 		switch {
 		case isTier:
 			setting.Key = presetTierPrefix + strconv.Itoa(numbers[slices.Index(presetTiers, number)]) + leaf
 			kept = append(kept, setting)
-		case ownsHub && (setting.Key == gateslot.ScoperKey || setting.Key == gateslot.BuildKey),
+		case strings.HasPrefix(setting.Key, gateslot.LanguagesKey+"."),
 			takesList(gateslot.ConfigSpec(), setting) && setting.Key != inertPathsKey:
 			kept = append(kept, setting)
 		}
@@ -140,11 +156,106 @@ func gateSettingsBeside(gate gateslot.Config, language string, settings []langta
 	tiers := make([]string, len(numbers))
 	for i, number := range numbers {
 		tiers[i] = "tier" + strconv.Itoa(number)
-		for _, setting := range perTier {
-			kept = append(kept, langtable.PresetSetting{Key: presetTierPrefix + strconv.Itoa(number) + "." + setting.Key, Value: setting.Value})
+		kept = append(kept, scoperSetting(number, language))
+	}
+	return slices.Concat(kept, namedTierSettings(gate, language, numbers, build), gateKeysWith(gate, added)), tiers
+}
+
+// scoperSetting returns the setting that makes the tier numbered number one of language.
+func scoperSetting(number int, language string) langtable.PresetSetting {
+	return langtable.PresetSetting{Key: presetTierPrefix + strconv.Itoa(number) + "." + gateslot.ScoperKey, Value: language}
+}
+
+// namedTierSettings returns the settings that name the language of each tier of gate's hub that names none.
+// Every tier names its language once the hub lists several, and each language they name is listed too.
+// Such a tier that ran the hub's build keeps it: a language not listed yet takes that build,
+// and a tier of the language added, which gets the preset's own, declares it itself.
+// The tiers numbered taken, which get the language added, are left out.
+// build is the hub's build, as one line of YAML.
+func namedTierSettings(gate gateslot.Config, added string, taken []int, build string) []langtable.PresetSetting {
+	var settings []langtable.PresetSetting
+	named := gate.UnnamedTierLanguages(added, taken)
+	var languages []string
+	ranBuild := map[string]bool{}
+	for _, number := range gate.TierNumbers() {
+		key := "tier" + strconv.Itoa(number)
+		language, unnamed := named[key]
+		if !unnamed {
+			continue
+		}
+		settings = append(settings, scoperSetting(number, language))
+		if !slices.Contains(languages, language) {
+			languages = append(languages, language)
+		}
+		switch tier := gate.Tiers[key]; {
+		case tier.Build.Command != "" || gate.BuildOf(tier).Command == "":
+		case language == added && added != gate.Scoper:
+			own := presetTierPrefix + strconv.Itoa(number) + "." + gateslot.BuildKey
+			settings = append(settings, langtable.PresetSetting{Key: own, Value: build})
+		default:
+			ranBuild[language] = true
 		}
 	}
-	return append(kept, gateKeysWith(gate, added)...), tiers
+	for _, language := range languages {
+		// A language with a build is listed already, and an entry written here would replace that build.
+		if language == added || gate.BuildOf(gateslot.Tier{Scoper: language}).Command != "" {
+			continue
+		}
+		key := gateslot.LanguagesKey + "." + language
+		if !ranBuild[language] {
+			settings = append(settings, langtable.PresetSetting{Key: key, Value: "{}"})
+			continue
+		}
+		settings = append(settings, langtable.PresetSetting{Key: key + "." + gateslot.BuildKey, Value: build})
+	}
+	return settings
+}
+
+// copiedBuild is a language's build step as a file declares it, kept to be written again.
+// Env is text, so an unquoted value such as 8.0 keeps its spelling.
+type copiedBuild struct {
+	About      string            `yaml:"about,omitempty"`
+	Command    string            `yaml:"command,omitempty"`
+	Dir        string            `yaml:"dir,omitempty"`
+	Env        map[string]string `yaml:"env,omitempty"`
+	TimeoutMin any               `yaml:"timeout_min,omitempty"`
+}
+
+// declaredBuild returns the build the hub's own files declare for language, as one line of YAML, and "" for none.
+// Its env values and markers stay as the files spell them.
+func declaredBuild(dirs configengine.Dirs, spec configengine.Spec, language string) (string, error) {
+	layers, err := configengine.Layers(dirs, spec)
+	if err != nil {
+		return "", err
+	}
+	for i := len(layers) - 1; i >= 0; i-- {
+		var document map[string]yaml.Node
+		if err := yaml.Unmarshal(layers[i].Bytes, &document); err != nil {
+			return "", err
+		}
+		held, set := document[gateslot.LanguagesKey]
+		if !set {
+			continue
+		}
+		var languages map[string]struct {
+			Build *copiedBuild `yaml:"build"`
+		}
+		if err := held.Decode(&languages); err != nil {
+			return "", err
+		}
+		build := languages[language].Build
+		if build == nil {
+			return "", nil
+		}
+		var node yaml.Node
+		if err := node.Encode(build); err != nil {
+			return "", err
+		}
+		node.Style = yaml.FlowStyle
+		rendered, err := yaml.Marshal(&node)
+		return strings.TrimSpace(string(rendered)), err
+	}
+	return "", nil
 }
 
 // cutTierKey splits a gate key of a tier into the tier's number and the rest of the key, such as ".dir" or "".

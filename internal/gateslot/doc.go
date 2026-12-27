@@ -71,7 +71,7 @@
 //
 // FarmFacts builds the farm's language facts from the language table.
 // Config.FarmLanguages derives the languages whose toolchains the hub's farm runs need.
-// They are the farm languages of the rows its tiers name, then those `gate.farm.toolchains` adds.
+// They are the farm languages of the rows `gate.languages` lists, then those `gate.farm.toolchains` adds.
 // Config.OfferPackages adds the system packages of each to `gate.farm.packages`.
 //
 // # Farm throttle
@@ -171,25 +171,33 @@
 // and the removal is committed once each build step Config.LanguageBuilds gives for those files' languages passes.
 // `gate.unused_imports.leave_paths` lists the files it leaves alone.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.
-// LoadLaunchGuards needs `gate.refuse_raw` and the rows `gate.scoper` and the tiers' scopers name alone,
+// LoadLaunchGuards needs `gate.refuse_raw` and the rows `gate.languages` and the tiers' scopers name alone,
 // so a failure in any other key is only logged as a warning.
 //
-// `gate.tiers` and `gate.build` are executable keys.
+// `gate.tiers` and `gate.languages` are executable keys.
 // A tier or build command runs any shell command in a task worktree.
-// `gate.gates`, `gate.scoper`, `gate.refuse_raw`, `gate.inert_paths` and the `gate.risk` keys are guard keys.
+// `gate.gates`, `gate.refuse_raw`, `gate.inert_paths` and the `gate.risk` keys are guard keys.
 // All of them are hub-file only.
+// `gate.languages` is an open map from a language row's name to a LanguageEntry, and it lists the hub's languages.
+// None of them is the main one, and their order means nothing: Config.HubLanguages gives them in the table's order.
+// A language may be listed before any tier is of it, and an empty list is a hub of the `none` row.
+// A LanguageEntry's `build` is the build step of each of the language's tiers that declares none of its own.
 // `gate.tiers` is an open map keyed `tier0`, `tier1`, and so on, each a Tier.
-// A Tier's `gate.tiers.<tier>.scoper` names the language row its tests are of, `gate.scoper` when it names none.
-// Config.HubLanguages derives the hub's languages from them, so no key lists them.
-// Config.ViewOf returns the config as a hub of one of those languages would hold it,
-// so code that serves one language reads the view's own row and tiers.
+// A Tier's `gate.tiers.<tier>.scoper` names the language its tests are of, one `gate.languages` lists.
+// Only a tier of a hub of one language may leave it out, and it is then of that language.
+// Config.Scoper names the one language a config is read as, and is empty for a hub of several.
+// Config.ViewOf returns the config read as one of the hub's languages.
+// Code that serves one language reads the view's own row and tiers.
 // Config.CountsAnotherLanguage reports a tier that names no scoper, but whose counter belongs to another row.
 // Such a tier belongs to no language's tiers.
 // A tier covers only tiers that run the same language's tests as it does.
 // A run of one language's tests stands in for no other's.
-// A Tier's `gate.tiers.<tier>.build` is a build step of its own, in place of `gate.build`.
+// A Tier's `gate.tiers.<tier>.build` is a build step of its own, in place of its language's.
 // It needs no `shared_build` beside it.
-// Like `gate.build`, it also builds a red-first checkout and checks a removal of unused imports.
+// Like a language's, it also builds a red-first checkout and checks a removal of unused imports.
+// `gate.scoper`, which named one language as the hub's own, and `gate.build` are retired.
+// ListLanguages rewrites a file that holds one, or whose tiers name languages no list holds.
+// Every load reads the file through it, and every reconcile writes what it returns.
 // Two steps with an equal BuildID are one build, so they must agree on `env` and `timeout_min` too.
 // `gate.gates` is a per-name map from a gate key to a GateKey,
 // so a hub file that sets one key keeps the template's value for every other.
@@ -205,7 +213,7 @@
 // It ignores a key the GateKey does not hold, such as the `reports` list of an older template.
 // A Tier's `manual: true` keeps it out of a `lym gate test --upto` range.
 // A Tier's `gate.tiers.<tier>.diff_only: true` makes a gate key of scope all run it over the tests its change reaches.
-// That holds for a tier of the row `gate.scoper` names; a tier of another row runs whole at such a key.
+// Each tier narrows through its own language's row, and one whose row narrows nothing runs whole.
 // A tier may not set it beside `gate.tiers.<tier>.carry: false`.
 // A Tier's `gate.tiers.<tier>.watch_paths` lists the paths whose change runs it at a key of scope card, diff or own.
 // A Tier's `gate.tiers.<tier>.input_paths` lists the files its tests read with no import that shows it,

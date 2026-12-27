@@ -1,5 +1,5 @@
 // scopekind_test.go covers the gate's kind registries and a language row the gate learns from a table it is handed.
-// It covers each shipped row as the hub's own beside a tier of every other one.
+// It covers hubs that hold a tier of every shipped row, with each row in turn as the language of tier0.
 // That covers planning, scope derivation and farm runs.
 // It also covers the words the vitest and nextest counter kinds open an invocation's {args} with.
 
@@ -48,7 +48,7 @@ func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 	}
 }
 
-// checkRedFirstBeside splits a red-first call of the row named hub beside tiers of every other row.
+// checkRedFirstBeside splits a red-first call of a hub of every row whose tier0 is of the row named hub.
 // It checks that a changed test of each row is that row's alone, and that the row's own tier runs it.
 // A file no source extension fits is a test of every row that lists none.
 // A row whose red-first kind runs nothing must leave its tests unjudged.
@@ -56,7 +56,7 @@ func TestKindRegistries_CoverEveryDeclaredKind(t *testing.T) {
 // Another row's build configuration is no test of a row that lists no source extension.
 func checkRedFirstBeside(t *testing.T, hub string) {
 	t.Helper()
-	cfg, _, _ := hubBesideEveryRow(hub)
+	cfg, _ := hubBesideEveryRow(hub)
 	languages := redFirstLanguages(cfg, "rf", cfg.TierNumbers())
 	holders := func(languages []redFirstLanguage, changed string) []string {
 		var names []string
@@ -79,10 +79,7 @@ func checkRedFirstBeside(t *testing.T, hub string) {
 			if !language.mayHoldChangedTest([]string{changed}) {
 				continue
 			}
-			ownTier := slices.ContainsFunc(language.tiers, func(number int) bool {
-				scoper := cfg.Tiers[tierName(number)].Scoper
-				return scoper == language.name || scoper == "" && language.name == hub
-			})
+			ownTier := slices.ContainsFunc(language.tiers, func(number int) bool { return cfg.Tiers[tierName(number)].Scoper == language.name })
 			if runs := redFirstKinds[language.cfg.Language().Gate.RedFirst] != nil; !ownTier || runs != (language.unjudged == "") {
 				t.Errorf("a red-first call of a %s hub runs the %s tests on tiers %v, unjudged %q; want its own tier, and the tests judged: %t",
 					hub, language.name, language.tiers, language.unjudged, runs)
@@ -142,17 +139,17 @@ func changedTestOf(row langtable.Row) string {
 	return dir + "/" + prefix + "x" + suffix
 }
 
-// checkSymbolCardKeepsTiersWhole derives a --card scope for the row named hub beside tiers of every other row.
+// checkSymbolCardKeepsTiersWhole derives a --card scope for the row named hub in a hub of every row.
 // The row named hub lists no source extension.
-// It checks that a card on a Go symbol leaves the hub's own tiers whole.
+// It checks that a card on a Go symbol leaves the row's own tiers whole.
 func checkSymbolCardKeepsTiersWhole(t *testing.T, hub string) {
 	t.Helper()
-	cfg, named, unnamed := hubBesideEveryRow(hub)
+	cfg, others := hubBesideEveryRow(hub)
 	cfg.InertPaths = []string{"*.md"}
 	call := scopeCall{
-		cfg:     cfg,
+		cfg:     cfg.ViewOf(hub),
 		root:    t.TempDir(),
-		request: testRequest{tiers: slices.Concat([]int{0}, named, unnamed), stderr: io.Discard},
+		request: testRequest{tiers: append([]int{0}, others...), stderr: io.Discard},
 		plan:    &planparser.Plan{Language: "go"},
 		cards: []planparser.Card{{Number: 1, TargetGroups: []planparser.TargetGroup{
 			{Type: planparser.CardTypeEdit, Refs: []string{"internal/x#Run"}},
@@ -160,52 +157,64 @@ func checkSymbolCardKeepsTiersWhole(t *testing.T, hub string) {
 		form: scopeCard,
 	}
 	want := scope{form: scopeCard, whole: true}
-	if got, err := scopeKindOf(cfg).derive(t.Context(), call); err != nil || !reflect.DeepEqual(got, want) {
+	if got, err := scopeKindOf(call.cfg).derive(t.Context(), call); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("derive(a %s hub, a card on a Go symbol) = %+v, %v; want %+v", hub, got, err, want)
 	}
 }
 
-// hubBesideEveryRow returns a hub's config whose scoper is the row named hub, and the numbers of its further tiers.
-// tier0 is of the hub's own row, and named holds one tier of every other row, which names its scoper and a build.
-// unnamed holds one tier per other row with counters, which names no scoper and has that row's counter.
-func hubBesideEveryRow(hub string) (cfg gateslot.Config, named, unnamed []int) {
-	tierOf := func(row langtable.Row) gateslot.Tier {
-		counter := langtable.CounterGoJSON
-		if len(row.Gate.Counters) > 0 {
-			counter = row.Gate.Counters[0]
-		}
-		return gateslot.Tier{Command: "run {targets} {args}", Dir: ".", AllTargets: "all", TimeoutMin: 1, Counter: counter.String(), Slots: 1, SharedBuild: true}
+// tierOfRow returns a tier that names no language and is read by the first counter of row.
+func tierOfRow(row langtable.Row) gateslot.Tier {
+	counter := langtable.CounterGoJSON
+	if len(row.Gate.Counters) > 0 {
+		counter = row.Gate.Counters[0]
 	}
-	cfg = gateslot.Config{
-		Scoper: hub, Languages: langtable.Shipped(), Build: gateslot.BuildStep{Command: "build " + hub},
-		Tiers: map[string]gateslot.Tier{},
-	}
-	cfg.Tiers["tier0"] = tierOf(cfg.Language())
-	for _, row := range langtable.Shipped().Rows() {
-		if row.Name == hub {
-			continue
-		}
-		number := len(cfg.Tiers)
-		tier := tierOf(row)
-		if len(row.Gate.Counters) > 0 {
-			cfg.Tiers[tierName(number)] = tier
-			unnamed = append(unnamed, number)
-			number++
-		}
-		tier.Scoper, tier.Build = row.Name, gateslot.BuildStep{Command: "build " + row.Name, Tier: tierName(number)}
-		cfg.Tiers[tierName(number)] = tier
-		named = append(named, number)
-	}
-	return cfg, named, unnamed
+	return gateslot.Tier{Command: "run {targets} {args}", Dir: ".", AllTargets: "all", TimeoutMin: 1, Counter: counter.String(), Slots: 1, SharedBuild: true}
 }
 
-// checkOtherLanguagesBeside plans calls of a hub whose scoper is the row named hub.
-// The hub declares one further tier of every other row.
-// It checks that a share narrowed for the hub's own tier, or left empty for its missing code, reaches that tier alone.
+// hubBesideEveryRow returns the config of a hub that lists every shipped row, and the numbers of its further tiers.
+// tier0 is of the row named hub, whose build the language declares.
+// others holds one tier of every other row, which declares a build of its own.
+func hubBesideEveryRow(hub string) (cfg gateslot.Config, others []int) {
+	cfg = gateslot.Config{Languages: langtable.Shipped(), LanguageEntries: map[string]gateslot.LanguageEntry{}, Tiers: map[string]gateslot.Tier{}}
+	for _, row := range langtable.Shipped().Rows() {
+		tier := tierOfRow(row)
+		tier.Scoper = row.Name
+		if row.Name == hub {
+			cfg.LanguageEntries[row.Name] = gateslot.LanguageEntry{Build: gateslot.BuildStep{Command: "build " + hub, Language: hub}}
+			cfg.Tiers[tierName(0)] = tier
+			continue
+		}
+		cfg.LanguageEntries[row.Name] = gateslot.LanguageEntry{}
+		number := len(others) + 1
+		tier.Build = gateslot.BuildStep{Command: "build " + row.Name, Tier: tierName(number)}
+		cfg.Tiers[tierName(number)] = tier
+		others = append(others, number)
+	}
+	return cfg, others
+}
+
+// hubCountingEveryRow returns the config of a hub of the row named hub alone, and the numbers of its further tiers.
+// Those are one tier per other row with counters, which names no language and has that row's counter.
+func hubCountingEveryRow(hub string) (cfg gateslot.Config, others []int) {
+	cfg = gateslot.Config{Scoper: hub, Languages: langtable.Shipped(), Tiers: map[string]gateslot.Tier{}}
+	cfg.Tiers[tierName(0)] = tierOfRow(cfg.Language())
+	for _, row := range langtable.Shipped().Rows() {
+		if row.Name == hub || len(row.Gate.Counters) == 0 {
+			continue
+		}
+		number := len(others) + 1
+		cfg.Tiers[tierName(number)] = tierOfRow(row)
+		others = append(others, number)
+	}
+	return cfg, others
+}
+
+// checkOtherLanguagesBeside plans calls of a hub of every row whose tier0 is of the row named hub.
+// It checks that a share narrowed for tier0, or left empty for its row's missing code, reaches that tier alone.
 // It checks that every other tier runs with its own build.
 func checkOtherLanguagesBeside(t *testing.T, hub string) {
 	t.Helper()
-	cfg, others, _ := hubBesideEveryRow(hub)
+	cfg, others := hubBesideEveryRow(hub)
 	var wantOthers []string
 	for _, number := range others {
 		wantOthers = append(wantOthers, fmt.Sprintf("tier%d computed dir=. all", number))
@@ -229,7 +238,8 @@ func checkOtherLanguagesBeside(t *testing.T, hub string) {
 		if err != nil {
 			t.Fatalf("planTierRuns(scoper %s) error = %v; want nil", hub, err)
 		}
-		exe := &execution{cfg: cfg, callID: "call", builds: map[gateslot.BuildID]buildOutcome{cfg.Build.ID(): {name: "build", failureLog: "/log", exit: 1}}}
+		failed := cfg.BuildOf(cfg.Tiers[tierName(0)])
+		exe := &execution{cfg: cfg, callID: "call", builds: map[gateslot.BuildID]buildOutcome{failed.ID(): {name: failed.Name(), failureLog: "/log", exit: 1}}}
 		var got []string
 		farmKeys := map[string]bool{}
 		for _, run := range runs {

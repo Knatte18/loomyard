@@ -11,7 +11,7 @@ The machine needs `cargo` and `cargo-nextest` on PATH, and `rustfmt` for the for
 ## The preset
 
 `lym config preset rust`, run from the hub's prime, writes this guide's setup into the hub's config:
-`gate.scoper`, the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
+`gate.languages` with the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`, `gate.inert_paths`,
 `gate.refuse_raw`, `lenses.lens_set` and `language.skills`.
 The other gate keys keep the template's tiers and scopes,
 which are the ones [below](#inert-paths-and-gate-keys) recommends.
@@ -21,8 +21,9 @@ as [languages.md](languages.md#setting-up-a-hub-of-several-languages) says.
 
 ## The rust scoper
 
-`gate.scoper: rust` names the `rust-crates` scope kind,
-which narrows a computed, `--base` or `--card` scope to the workspace crates a change reaches.
+The `rust` row names the `rust-crates` scope kind,
+which narrows a computed, `--base` or `--card` scope of a tier of the row to the workspace crates a change reaches.
+A tier is of that row when `gate.languages` lists `rust` alone or the tier's `scoper` names it.
 The gate reads the workspace from `cargo metadata --no-deps`, run in the tier's directory, `gate.tiers.<tier>.dir`.
 It runs a tier over the members that own a changed file and every member that depends on one of them,
 through a path dependency of any kind, dev and build dependencies included.
@@ -43,10 +44,9 @@ the base commit is missing or no ancestor of `HEAD`;
 or a git read or `cargo metadata` fails.
 A diff of only inert paths and files under the root's `target` directory runs nothing.
 In a hub of several languages, a changed source file of another one that no member owns is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
-A key of scope `all` narrows a tier that sets `gate.tiers.<tier>.diff_only` the same way when `gate.scoper` is `rust`
-and the tier is of that row,
+A key of scope `all` narrows a tier of the row that sets `gate.tiers.<tier>.diff_only` the same way,
 bar that a source file of another language that no member owns runs the tier whole.
-For a change `gate.risk` ranks low, `gate.gates.finalize` narrows every tier of the row `gate.scoper` names that way.
+For a change `gate.risk` ranks low, `gate.gates.finalize` narrows every tier of the row that way.
 The scope `own` runs as scope `diff`.
 A tier whose command holds no `{targets}` runs whole under every scope.
 
@@ -66,10 +66,12 @@ and every tier reaches it through `gate.tiers.<tier>.shared_build` set to true.
 The build step compiles the workspace's test binaries from the lock:
 
 ```yaml
-build:
-  about: build the workspace's test binaries from Cargo.lock
-  command: cargo test --workspace --locked --no-run
-  timeout_min: 20
+languages:
+  rust:
+    build:
+      about: build the workspace's test binaries from Cargo.lock
+      command: cargo test --workspace --locked --no-run
+      timeout_min: 20
 ```
 
 `--locked` refuses a build that would change `Cargo.lock`, so a dependency change lands with its lock.

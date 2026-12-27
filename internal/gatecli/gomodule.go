@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testreach"
 )
 
-// errNoGoModule is the cause of goModuleOf's error when the hub declares no tier of its own language.
+// errNoGoModule is the cause of goModuleOf's error when the hub declares no tier whose row takes Go's extras.
 // It is so too when the tier's dir inside the worktree holds no go.mod.
 var errNoGoModule = errors.New("no Go module is known")
 
@@ -148,10 +148,9 @@ func (m goModule) relativePackage(importPath string) string {
 // goModuleOf returns the Go module of the worktree at root:
 // the dir of the lowest tier cfg declares of the language that takes Go's extras, whose go.mod names the import path.
 func goModuleOf(cfg gateslot.Config, root string) (goModule, error) {
-	extras := cfg.ExtrasView()
-	tier, found := lowestHubTier(extras)
+	tier, found := lowestHubTier(cfg.ExtrasView())
 	if !found {
-		return goModule{}, fmt.Errorf("the hub declares no tier of the %s row, so %w", extras.Scoper, errNoGoModule)
+		return goModule{}, fmt.Errorf("the hub declares no tier of the go row, so %w", errNoGoModule)
 	}
 	dir := resolveRunDir(root, tier.Dir)
 	rel, err := filepath.Rel(root, dir)

@@ -69,21 +69,22 @@ type Config struct {
 	Tiers map[string]Tier `yaml:"tiers"`
 	// Gates maps a gate key to the tiers and scope that site runs.
 	Gates map[string]GateKey `yaml:"gates"`
-	// Scoper names the hub's own row of the language table, which each tier that names no other row takes.
+	// Scoper names the one row of the language table the config is read as: the hub's only language, or a view's.
+	// It is empty for a hub of several languages, where every tier names its own.
 	// The row decides every choice of the gate that differs by language.
 	// One such choice is how a computed, base or card scope maps to targets.
-	Scoper string `yaml:"scoper"`
-	// Languages is the language table the load checked every scoper against.
+	Scoper string `yaml:"-"`
+	// Build is the build step of the language Scoper names, for each of its tiers that declares none of its own.
+	// Its zero value declares none, and a declared step has a non-empty Command.
+	Build BuildStep `yaml:"-"`
+	// LanguageEntries holds what a hub of several languages declares for each, by row name; a hub of one leaves it nil.
+	LanguageEntries map[string]LanguageEntry `yaml:"languages"`
+	// Languages is the language table the load checked every named language against.
 	Languages langtable.Table `yaml:"-"`
-	// viewedFrom is the scoper of the config this one is a language view of; empty for a config that is no view.
-	viewedFrom string
 	// RefuseRaw lists the command prefixes the shell guard refuses.
 	RefuseRaw []string `yaml:"refuse_raw"`
 	// TierParallel holds this machine's parallel for each declared tier it overrides.
 	TierParallel map[string]int `yaml:"tier_parallel"`
-	// Build is the build step of every tier that declares none of its own.
-	// Its zero value declares none, and a declared step has a non-empty Command.
-	Build BuildStep `yaml:"build"`
 	// InertPaths are the path patterns of files no test reads, matched by Inert.
 	InertPaths []string `yaml:"inert_paths"`
 	// Risk ranks a task's change by the paths it touches, through RiskOf.
@@ -205,9 +206,11 @@ const (
 
 // BuildStep is a build a gate call runs once for all the tiers it belongs to that set shared_build.
 type BuildStep struct {
-	// Tier is the tier that declares the step as its own, empty for the hub's gate.build.
+	// Tier is the tier that declares the step as its own, empty for a language's step.
 	// It says where the step is declared and not what it runs, so the step's JSON leaves it out.
 	Tier string `json:"-"`
+	// Language is the language row whose entry declares the step, empty for a tier's own; the JSON leaves it out too.
+	Language string `json:"-"`
 	// About is one line saying what the build produces.
 	About string
 	// Command is the shell command the build runs.
@@ -233,26 +236,25 @@ type buildFile struct {
 // A gate.tier_parallel entry is a node because a scalar --set writes it as a string.
 // A gate.gates entry is a node so that an error on a bad entry can name the key it sits under.
 type configFile struct {
-	Slots              int                   `yaml:"slots"`
-	BusyQuitSec        int                   `yaml:"busy_quit_sec"`
-	MemoryQuitMB       int                   `yaml:"memory_quit_mb"`
-	FixerTimeoutMin    int                   `yaml:"fixer_timeout_min"`
-	PlanTier0BudgetSec int                   `yaml:"plan_tier0_budget_sec"`
-	PackageBudgetSec   int                   `yaml:"package_budget_sec"`
-	PackageBudget      []budgetExemptionFile `yaml:"package_budget_exempt"`
-	PackageCountMargin float64               `yaml:"package_count_margin"`
-	PackageCPUFactor   float64               `yaml:"package_cpu_factor"`
-	Format             bool                  `yaml:"format"`
-	UnusedImports      UnusedImportsConfig   `yaml:"unused_imports"`
-	Tiers              map[string]tierFile   `yaml:"tiers"`
-	Gates              map[string]yaml.Node  `yaml:"gates"`
-	Scoper             string                `yaml:"scoper"`
-	RefuseRaw          []string              `yaml:"refuse_raw"`
-	TierParallel       map[string]yaml.Node  `yaml:"tier_parallel"`
-	Build              buildFile             `yaml:"build"`
-	InertPaths         []string              `yaml:"inert_paths"`
-	Risk               RiskConfig            `yaml:"risk"`
-	Farm               farmFile              `yaml:"farm"`
+	Slots              int                     `yaml:"slots"`
+	BusyQuitSec        int                     `yaml:"busy_quit_sec"`
+	MemoryQuitMB       int                     `yaml:"memory_quit_mb"`
+	FixerTimeoutMin    int                     `yaml:"fixer_timeout_min"`
+	PlanTier0BudgetSec int                     `yaml:"plan_tier0_budget_sec"`
+	PackageBudgetSec   int                     `yaml:"package_budget_sec"`
+	PackageBudget      []budgetExemptionFile   `yaml:"package_budget_exempt"`
+	PackageCountMargin float64                 `yaml:"package_count_margin"`
+	PackageCPUFactor   float64                 `yaml:"package_cpu_factor"`
+	Format             bool                    `yaml:"format"`
+	UnusedImports      UnusedImportsConfig     `yaml:"unused_imports"`
+	Tiers              map[string]tierFile     `yaml:"tiers"`
+	Gates              map[string]yaml.Node    `yaml:"gates"`
+	Languages          map[string]languageFile `yaml:"languages"`
+	RefuseRaw          []string                `yaml:"refuse_raw"`
+	TierParallel       map[string]yaml.Node    `yaml:"tier_parallel"`
+	InertPaths         []string                `yaml:"inert_paths"`
+	Risk               RiskConfig              `yaml:"risk"`
+	Farm               farmFile                `yaml:"farm"`
 }
 
 // ErrConfigAbsent is LoadConfig's error for a layer stack whose hub gate.yaml is missing.
@@ -263,7 +265,7 @@ var ErrConfigAbsent = errors.New("gate config absent")
 // ConfigOpenMaps returns the gate.yaml keys whose entries the operator owns.
 // Those entries are carried whole through reconcile and the layer stack.
 func ConfigOpenMaps() []string {
-	return []string{"tiers", "tier_parallel", "build", FarmTierParallelKey}
+	return []string{"tiers", "tier_parallel", LanguagesKey, FarmTierParallelKey}
 }
 
 // ConfigPerNameMaps returns the gate.yaml keys whose entries are named by the operator and merged name by name:
@@ -282,8 +284,9 @@ func ConfigPerNameMaps() []string {
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
 // a gate key's `fixer` sits inside `gate.gates`, a guard key.
 // `gate.format` and the `gate.unused_imports` keys are cross-pair too, since their commits land with the change.
-// `gate.tiers` and `gate.build` run any shell command in a task worktree, so they are executable.
-// The gate lists, the scoper, the refused commands and the inert paths switch off or hollow a guard.
+// `gate.tiers` and `gate.languages` run any shell command in a task worktree, so they are executable.
+// The gate lists, the refused commands and the inert paths switch off or hollow a guard.
+// `gate.scoper` and `gate.build` are retired: a file that holds one is read and rewritten with `gate.languages`.
 // `cli_wait_sec`, `go_parallel`, `guard_tier` and `test_map_max_age_days` are retired.
 // `gate.farm.slots` is retired as a machine key, which a machine file may still hold;
 // it is dropped from every other file.
@@ -291,7 +294,7 @@ func ConfigPerNameMaps() []string {
 // and every file keeps them for a machine on an older build.
 // `gate.gates.webster` is renamed to `gate.gates.weave`, so a hub keeps the tiers it set there.
 // `gate.gates.webster-fix` is dropped.
-// `--set` reaches one key inside a tier or the build step, such as `tiers.tier0.env.LYM_TEST_TIER`.
+// `--set` reaches one key inside a tier or a language's build step, such as `tiers.tier0.env.LYM_TEST_TIER`.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:     "gate",
@@ -299,10 +302,11 @@ func ConfigSpec() configengine.Spec {
 		OpenMaps: ConfigOpenMaps(),
 		OpenMapShapes: map[string]*yamlengine.Shape{
 			"tiers":             yamlengine.ShapeOf(map[string]tierFile{}),
-			"build":             yamlengine.ShapeOf(buildFile{}),
+			LanguagesKey:        yamlengine.ShapeOf(map[string]languageFile{}),
 			FarmTierParallelKey: yamlengine.ShapeOf(map[string]map[string]yaml.Node{}),
 		},
 		PerNameMaps: ConfigPerNameMaps(),
+		ListMaps:    []string{LanguagesKey},
 		HubWide:     true,
 		Categories: map[string]configengine.Category{
 			SlotsKey:                   configengine.CategoryMachine,
@@ -320,9 +324,8 @@ func ConfigSpec() configengine.Spec {
 			PackageCPUFactorKey:        configengine.CategoryGuard,
 			"tiers":                    configengine.CategoryExecutable,
 			GatesKey:                   configengine.CategoryGuard,
-			ScoperKey:                  configengine.CategoryGuard,
+			LanguagesKey:               configengine.CategoryExecutable,
 			"refuse_raw":               configengine.CategoryGuard,
-			BuildKey:                   configengine.CategoryExecutable,
 			"inert_paths":              configengine.CategoryGuard,
 			RiskHighPathsKey:           configengine.CategoryGuard,
 			RiskLowPathsKey:            configengine.CategoryGuard,
@@ -339,6 +342,8 @@ func ConfigSpec() configengine.Spec {
 			"go_parallel":           configengine.CategoryMachine,
 			"guard_tier":            configengine.CategoryGuard,
 			"test_map_max_age_days": configengine.CategoryCrossPair,
+			ScoperKey:               configengine.CategoryGuard,
+			BuildKey:                configengine.CategoryExecutable,
 			retiredFarmSlotsKey:     configengine.CategoryMachine,
 			retiredFarmListenKey:    configengine.CategoryMachine,
 			retiredFarmSSHKey:       configengine.CategoryMachine,
@@ -351,6 +356,7 @@ func ConfigSpec() configengine.Spec {
 			{Module: configModule, Key: retiredFarmSlotsKey, Drop: true},
 			{Module: configModule, Key: GatesKey + ".webster-fix", Drop: true},
 		},
+		Upgrade: ListLanguages,
 	}
 }
 
@@ -502,7 +508,7 @@ func withConfigWayForward(err error, files []string, local string) error {
 // decodeConfig decodes and validates a stacked gate document.
 // machineLayerApplies tells whether the load stacked a machine layer;
 // it decides the steps the dropped-gate.tier_parallel warning names.
-// The hub's scoper and each tier's must name a row of languages, which the config carries.
+// Each language the document lists must be a row of languages, which the config carries, and each tier must fit the list.
 // Cross-references between gate lists and tiers are never checked here.
 func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Table) (Config, error) {
 	var file configFile
@@ -545,14 +551,12 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 	if err != nil {
 		return Config{}, err
 	}
-	if _, known := languages.Lookup(file.Scoper); !known {
-		return Config{}, fmt.Errorf("config key %q: %q; want %s", keyName(ScoperKey), file.Scoper, englishList(languages.Names()))
-	}
-	build, err := decodeBuild("", file.Build)
+	listed, err := decodeLanguages(file.Languages, languages)
 	if err != nil {
 		return Config{}, err
 	}
-	if err := checkTiersTogether(Config{Tiers: tiers, Scoper: file.Scoper, Languages: languages, Build: build}); err != nil {
+	listed.Tiers = tiers
+	if err := checkTiersTogether(listed); err != nil {
 		return Config{}, err
 	}
 	if err := decodeRefuseRaw(file.RefuseRaw); err != nil {
@@ -593,11 +597,12 @@ func decodeConfig(data []byte, machineLayerApplies bool, languages langtable.Tab
 		UnusedImports:       file.UnusedImports,
 		Tiers:               tiers,
 		Gates:               gates,
-		Scoper:              file.Scoper,
+		Scoper:              listed.Scoper,
+		Build:               listed.Build,
+		LanguageEntries:     listed.LanguageEntries,
 		Languages:           languages,
 		RefuseRaw:           file.RefuseRaw,
 		TierParallel:        tierParallel,
-		Build:               build,
 		InertPaths:          file.InertPaths,
 		Risk:                file.Risk,
 	}, nil
@@ -667,13 +672,14 @@ func decodeFarmTierParallel(entries map[string]yaml.Node, tiers map[string]Tier,
 	return counts, nil
 }
 
-// decodeBuild validates the build step that tier declares, or the hub's when tier is empty, and fills its defaults;
+// decodeBuild validates the build step of the tier or language that declared names, and fills its defaults;
 // a build with no key set is no step and decodes to the zero BuildStep.
-func decodeBuild(tier string, file buildFile) (BuildStep, error) {
+func decodeBuild(declared BuildStep, file buildFile) (BuildStep, error) {
 	if file.About == "" && file.Command == "" && file.Dir == "" && len(file.Env) == 0 && file.TimeoutMin == nil {
 		return BuildStep{}, nil
 	}
-	step := BuildStep{Tier: tier, About: file.About, Command: file.Command, Dir: file.Dir, Env: file.Env}
+	step := declared
+	step.About, step.Command, step.Dir, step.Env = file.About, file.Command, file.Dir, file.Env
 	refuse := func(field, want string) error {
 		return fmt.Errorf("config key %q: %s", step.KeyName()+"."+field, want)
 	}

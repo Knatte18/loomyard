@@ -25,7 +25,7 @@ import (
 // tagTiers returns the numbers, ascending, of the tiers cfg declares
 // whose build tag `tierN` alone adds a `.go` file to a package.
 // The package directories lie under root.
-// A tier of another language than the hub's is left out.
+// A tier of another language than cfg's own is left out.
 // Matching uses the host's GOOS and GOARCH.
 func tagTiers(cfg gateslot.Config, root string, modules []moduleTargets) []int {
 	var dirs []string
@@ -37,7 +37,7 @@ func tagTiers(cfg gateslot.Config, root string, modules []moduleTargets) []int {
 	var numbers []int
 	for key, tier := range cfg.Tiers {
 		number, err := strconv.Atoi(strings.TrimPrefix(key, "tier"))
-		if err != nil || !cfg.OfHubLanguage(tier) {
+		if err != nil || !cfg.OfViewedLanguage(tier) {
 			continue
 		}
 		tagged := build.Default
@@ -98,7 +98,7 @@ func withEditedTiers(cfg gateslot.Config, request testRequest, root string, sc s
 	}
 	listed := runTiers(cfg, keptTiers(cfg, request))
 	tier, declared := cfg.Tiers[tierName(editedTier)]
-	eligible := declared && cfg.OfHubLanguage(tier) && !slices.Contains(listed, editedTier) && !tier.Manual && !tier.NoCarry && !request.noCarry &&
+	eligible := declared && cfg.OfViewedLanguage(tier) && !slices.Contains(listed, editedTier) && !tier.Manual && !tier.NoCarry && !request.noCarry &&
 		gateslot.HoldsTargets(tier.Command) && (len(request.args) == 0 || strings.Contains(tier.Command, "{args}"))
 	if !eligible {
 		return sc
@@ -176,7 +176,7 @@ func unrunEditedTestLines(cfg gateslot.Config, root string, sc scope, plan []tie
 			continue
 		}
 		for number, names := range testFunctionTiers(filepath.Join(root, filepath.FromSlash(changed))) {
-			if tier, declared := cfg.Tiers[tierName(number)]; !declared || tier.Manual || !cfg.OfHubLanguage(tier) {
+			if tier, declared := cfg.Tiers[tierName(number)]; !declared || tier.Manual || !cfg.OfViewedLanguage(tier) {
 				continue
 			}
 			for _, name := range names {

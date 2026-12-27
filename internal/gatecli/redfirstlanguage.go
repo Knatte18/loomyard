@@ -133,8 +133,8 @@ func redFirstLanguages(cfg gateslot.Config, gate string, numbers []int) []redFir
 		case !runsRedFirst(cfg, name):
 			language.unjudged = cannotRunOnBase([]string{name})
 		case len(own[name]) == 0 && len(miscounted[name]) > 0:
-			language.unjudged = fmt.Sprintf("%s counts tests of the %s row but names no scoper; set %s to %s to have them judged",
-				tierNames(miscounted[name]), name, tierKeyName(tierName(miscounted[name][0]), scoperKey), name)
+			language.unjudged = fmt.Sprintf("%s counts tests of the %s row but names no scoper; list %s in %s and set %s to %s to have them judged",
+				tierNames(miscounted[name]), name, name, gateslot.LanguagesKeyName(), tierKeyName(tierName(miscounted[name][0]), scoperKey), name)
 		case len(own[name]) == 0:
 			language.unjudged = fmt.Sprintf("no tier of --gate %q is of the %s row", gate, name)
 		}

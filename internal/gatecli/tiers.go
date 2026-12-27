@@ -222,7 +222,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		if noGoExtras {
 			share, held = withoutGoExtras(share), nil
 		}
-		if !cfg.OfHubLanguage(tier) {
+		if !tierScopeKind(cfg, tier).namesUnrunNestedModules {
 			share.unrunNested = nil
 		}
 		share.noCode = share.noCode && gateslot.HoldsTargets(tier.Command)
@@ -314,10 +314,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		return withOtherTiers(cfg, runs), nil
 	}
 	if !cfg.GoExtras() {
-		if !scopeKindOf(cfg).guardsRefusalIsConfig {
-			return nil, errors.New("gate test: --guards needs a tier of the go row to find the guard tests, but " + keyName(scoperKey) + " is \"" + cfg.Scoper + "\" and no tier is of that row; way forward: drop --guards, or set gate.tiers.<tier>.scoper to go on a tier of Go tests, then re-run the same command")
-		}
-		return nil, configRefusal("--guards needs a tier of the go row to find the guard tests, but no tier is of that row and %s is %q; drop --guards, or set gate.tiers.<tier>.scoper to go on a tier of Go tests", keyName(scoperKey), cfg.Scoper)
+		return nil, noGuardLanguageRefusal(cfg)
 	}
 
 	groupTiers := make([]int, 0, len(sc.guards))
@@ -364,6 +361,25 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 	printRunWholeNotices(request, wholeTiers)
 	printLines(request.stderr, unrunLines)
 	return withOtherTiers(cfg, runs), nil
+}
+
+// noGuardLanguageRefusal returns the refusal of --guards in a hub none of whose languages takes Go's extras.
+// It is one of the hub's config when no language of the hub derives targets of its own.
+func noGuardLanguageRefusal(cfg gateslot.Config) error {
+	needs := fmt.Sprintf("--guards needs a tier of the go row to find the guard tests, but no tier is of that row and the hub's languages in %s are %q",
+		gateslot.LanguagesKeyName(), languageNames(cfg))
+	wayForward := fmt.Sprintf("drop --guards, or list go in %s and set %s to go on a tier of Go tests", gateslot.LanguagesKeyName(), tierKeyName("<tier>", scoperKey))
+	for _, name := range cfg.HubLanguages() {
+		if !scopeKindOf(cfg.ViewOf(name)).guardsRefusalIsConfig {
+			return errors.New("gate test: " + needs + "; way forward: " + wayForward + ", then re-run the same command")
+		}
+	}
+	return configRefusal("%s; %s", needs, wayForward)
+}
+
+// languageNames returns the names of the hub's languages, joined by commas.
+func languageNames(cfg gateslot.Config) string {
+	return strings.Join(cfg.HubLanguages(), ", ")
 }
 
 // withOtherTiers returns runs, each holding in otherTiers the same declared tiers of cfg.

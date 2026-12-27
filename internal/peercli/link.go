@@ -30,7 +30,7 @@ type linkedHub struct {
 	Prime *lymcwd.Location
 	// Enabled is gate.farm.enabled.
 	Enabled bool
-	// Languages are the hub's language rows, the one gate.scoper names first.
+	// Languages are the hub's language rows, in the order of the language table.
 	Languages []linkedLanguage
 	// Paired says the hub holds a farm token.
 	Paired bool

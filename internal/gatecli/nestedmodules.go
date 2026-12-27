@@ -24,20 +24,13 @@ const nestedAllTargets = "./..."
 // A dir with none has no entry, and so does one whose go.mod cannot be read or parsed.
 // In a hub that takes Go's extras it reads the tiers they act on, nested holds the directories and unrun is empty.
 // There, a dir whose go.mod cannot be read or parsed also gets a line on stderr.
-// In a hub whose own scope kind names unrun nested modules, it reads the hub's own tiers.
+// In any other hub it reads the tiers whose scope kind names unrun nested modules.
 // unrun then holds the directories and nested is empty, so a run that reaches one can say it stays untested.
-// In any other hub, both are empty.
 func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) (nested, unrun map[string][]string) {
 	nested, unrun = map[string][]string{}, map[string][]string{}
-	var found map[string][]string
-	reads := cfg.OfHubLanguage
-	switch {
-	case cfg.GoExtras():
+	found, reads := unrun, func(tier gateslot.Tier) bool { return tierScopeKind(cfg, tier).namesUnrunNestedModules }
+	if cfg.GoExtras() {
 		found, reads = nested, cfg.TakesGoExtras
-	case scopeKindOf(cfg).namesUnrunNestedModules:
-		found = unrun
-	default:
-		return nested, unrun
 	}
 	read := map[string]bool{}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Tiers)) {
@@ -81,8 +74,8 @@ func unrunNestedLine(cfg gateslot.Config, number int, tier gateslot.Tier, reques
 	if len(reached) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("gate test: %s runs none of the Go modules nested in %s that its targets reach, so they stay untested: %s; set %s to go to run them, since it is %q",
-		tierName(number), tier.Dir, strings.Join(reached, ", "), keyName(scoperKey), cfg.Scoper)
+	return fmt.Sprintf("gate test: %s runs none of the Go modules nested in %s that its targets reach, so they stay untested: %s; list go in %s and set %s to go to run them, since the tier is of the %s row",
+		tierName(number), tier.Dir, strings.Join(reached, ", "), gateslot.LanguagesKeyName(), tierKeyName(tierName(number), scoperKey), cfg.LanguageOf(tier).Name)
 }
 
 // splitNestedTargets divides the explicit targets of a tier that runs in tierDir by the module that holds each.

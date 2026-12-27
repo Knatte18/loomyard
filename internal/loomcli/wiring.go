@@ -818,7 +818,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		RenameTools:        language.RenameTools,
 		RefuseRaw:          refuseRaw,
 		TierTags:           tierTags,
-		HubLanguage:        gateCfg.Language().Name,
 		StatusPath:         statusPath,
 		StatusLockPath:     statusLockPath,
 		DecisionRecordPath: record.path,

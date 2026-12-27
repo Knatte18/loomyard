@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
@@ -32,6 +33,7 @@ func layerPath(dirs Dirs, spec Spec, layer Layer) (path, owner string, err error
 // an overlay module's base scaffold holds empty per-name maps.
 // A hub's base layer and every layer above the base are sparse:
 // only the keys set are written, and nothing is scaffolded.
+// A default or worktree file of an older shape is written in the present one, as the spec's Upgrade rewrites it.
 // A local-layer write is checked against the local rule, and a machine-layer write against the machine rule.
 // A worktree-layer write above a hub's default file is checked against the worktree rule.
 // A refused write writes nothing, and a freshly scaffolded file is removed when the write fails.
@@ -85,6 +87,9 @@ func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, er
 	}
 
 	existingBytes, err := os.ReadFile(path)
+	if err == nil && spec.Upgrade != nil {
+		existingBytes, _, err = spec.Upgrade(existingBytes)
+	}
 	if err != nil {
 		removeIfScaffolded()
 		return nil, err
@@ -114,7 +119,9 @@ func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, er
 // It removes a key the template lacks as it removes any other.
 // That includes a retired key and an old name of the spec's MovedKeys.
 // A mapping the removal leaves empty is removed with its key.
+// An entry of one of the spec's ListMaps is the exception: it stays as an empty mapping.
 // A file left with no key holds a comment line, never zero bytes.
+// A default or worktree file of an older shape is written in the present one when a key exists only there.
 func Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error {
 	path, owner, err := layerPath(dirs, spec, layer)
 	if err != nil {
@@ -130,7 +137,16 @@ func Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error {
 	if err != nil {
 		return err
 	}
-	removed, err := yamlengine.RemoveKeys(existing, keys)
+	removed, err := yamlengine.RemoveKeys(existing, keys, spec.ListMaps)
+	if err != nil && spec.Upgrade != nil && (layer == LayerDefault || layer == LayerWorktree) {
+		upgraded, _, upgradeErr := spec.Upgrade(existing)
+		if upgradeErr != nil {
+			return upgradeErr
+		}
+		if fromUpgraded, retryErr := yamlengine.RemoveKeys(upgraded, keysLeftByUpgrade(existing, upgraded, keys), spec.ListMaps); retryErr == nil {
+			removed, err = fromUpgraded, nil
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("%s: %w; way forward: \"lym config %s --resolved\" names the layer holding each value", path, err, spec.Name)
 	}
@@ -142,6 +158,15 @@ func Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error {
 		}
 	}
 	return fsx.AtomicWriteBytes(path, removed)
+}
+
+// keysLeftByUpgrade returns keys without those that existing holds and upgraded no longer does.
+func keysLeftByUpgrade(existing, upgraded []byte, keys []string) []string {
+	return slices.DeleteFunc(slices.Clone(keys), func(key string) bool {
+		_, notInExisting := yamlengine.RemoveKeys(existing, []string{key}, nil)
+		_, notInUpgraded := yamlengine.RemoveKeys(upgraded, []string{key}, nil)
+		return notInExisting == nil && notInUpgraded != nil
+	})
 }
 
 // setEntries writes each pair into the layer file at path:
@@ -222,6 +247,11 @@ func setSparse(dirs Dirs, spec Spec, layer Layer, path string, pairs []yamlengin
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
+	}
+	if spec.Upgrade != nil && (layer == LayerDefault || layer == LayerWorktree) {
+		if existing, _, err = spec.Upgrade(existing); err != nil {
+			return nil, err
+		}
 	}
 
 	result, err := yamlengine.SetSparse(spec.Template, existing, pairs, spec.PerNameMaps, spec.OpenMapShapes, spec.OpenMaps...)

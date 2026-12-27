@@ -302,11 +302,11 @@
 // A lease is refused at once with the cause and way forward when the machine has no farm role.
 // So is one of a peer the role does not cover, and one whose pairing's origin is not among the peer's hubs.
 // It is refused too when the machine keeps off the language row the request names, the row of the run's tier.
-// A request that names none, as one of an earlier build does, is judged by the hub's own row.
+// A request that names none, as one of an earlier build does, is judged by the pairing's first row.
 // The pairing names that row beside its origin.
 // The kept-off rows are those of the policy file on a farm-user machine and of the peer record in own-user mode.
 // While any row is kept off, a pairing that names no row is refused, as one of an earlier build does.
-// The pairing also names the further rows the hub's tiers name.
+// The pairing also names the hub's further language rows.
 // When every row of the hub is refused, its Provision is answered down with that refusal.
 // No toolchain is taken for it.
 // Otherwise the hub is served, and its queue report names the refusal of each refused row.

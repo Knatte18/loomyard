@@ -2,13 +2,32 @@
 
 lym learns everything that differs by language from its language table, which holds one row per language.
 The table is `internal/langtable/languages.yaml`, embedded in the lym binary.
-A hub names its own row in `gate.scoper`,
-and a tier whose tests are of another language names that row in `gate.tiers.<tier>.scoper`.
-The hub's languages are those rows: the one of `gate.scoper` first, then each other one a tier names, in tier order.
+A hub lists its languages in `gate.languages`, each a row's name mapped to what the hub declares for that language:
+
+```yaml
+languages:
+  go: {}
+  python:
+    build:
+      command: uv sync --frozen
+      timeout_min: 10
+```
+
+None of them is the main one, and their order means nothing.
+A language may stand on the list before any tier is of it.
+A hub that lists none is a hub of the `none` row alone.
 A hub neither overrides a row nor adds one: only a lym release changes the table.
 
-Any tier may declare a build step of its own in `gate.tiers.<tier>.build`, in place of `gate.build`.
+A tier names its language in `gate.tiers.<tier>.scoper`, one the list holds.
+It may leave the name out only while the list holds one language.
+In a hub of several, a config with a tier that names none, or one that is not listed, does not load.
+A tier's build step is its language's `gate.languages.<language>.build`,
+or one of its own in `gate.tiers.<tier>.build`.
 `covers` joins only tiers of one language.
+
+A `gate.yaml` from an earlier lym names one language in `gate.scoper` and holds one `gate.build`.
+lym reads such a file as the list, and the next reconcile rewrites it,
+so each tier keeps its language, its build and its tests.
 
 ## What a change runs in each language
 
@@ -47,17 +66,16 @@ tiers:
 
 A gate key of scope `all`, such as the landing gates, runs its tiers whole and so catches what the rules miss,
 bar a tier it narrows, such as one that sets `gate.tiers.<tier>.diff_only`.
-Such a key narrows only tiers of the row `gate.scoper` names, and runs every tier of another row whole.
+Such a key narrows each tier through its own language's row, and runs a tier whole whose row narrows nothing.
 In a narrowed tier's diff rule 4 does not apply:
 a source file of another language that the row cannot place runs the tier whole.
 
-Name the scoper of every tier of another language.
-A tier that names none, but whose counter belongs to another row than `gate.scoper`'s, such as `pytest` in a Go hub,
-runs whole on any change that is not inert, and the call names the scoper to set.
+A tier's counter may belong to another row than the one language its hub lists, such as `pytest` in a hub of Go alone.
+Such a tier runs whole on any change that is not inert, and the call names the language to list and the scoper to set.
 
 What else differs between the hub's languages:
 
-- The gate steps a row adds, such as Go's guard tests, act on the tiers of that row alone, whatever `gate.scoper` names.
+- The gate steps a row adds, such as Go's guard tests, act on the tiers of that row alone.
 - A repository that holds no code of one language yet gives only the tiers of that language nothing to run.
 - `lym gate red-first` runs once per language of the changed tests, through the gate key's tiers of that language.
   A language no changed file may hold a test of is left out.
@@ -69,22 +87,21 @@ What else differs between the hub's languages:
   For a row that lists no source extension, any changed file counts
   that is neither inert nor another language's code or build configuration.
 
-Below, the hub's row is the one `gate.scoper` names.
-
 ## Setting up a hub of several languages
 
-The steps are the same for two languages or more, and any of them may be the one `gate.scoper` names.
+The steps are the same for two languages or more, and any of them may come first.
 Run each command from the hub's prime.
 
 1. Set the first language up by its hub doc, such as [python-hub.md](python-hub.md),
    with its `lym config preset` when it has one.
-   A language with no preset needs its `gate.scoper` and tiers set before step 2,
-   since a preset takes `gate.scoper` for itself in a hub that has no language yet.
+   A language with no preset needs its `gate.languages` entry and tiers set before step 2,
+   since a preset makes its language the only one of a hub that has none yet.
 2. Run `lym config preset <language>` for each further language.
-   The language gets a tier with its own `scoper` and `build`, and the call prints the tier's name.
+   The language joins `gate.languages` with its build and gets a tier that names it, and the call prints the tier's name.
    Each gate key that runs the hub's lowest tier, itself or through a tier that covers it,
    then lists the new tier too, bar `upkeep` and `harden-live`.
-   The first language's scoper, build, tiers and gate scopes stay as they are.
+   The other languages' builds, tiers and gate scopes stay as they are,
+   bar that a tier that left its language out now names it.
    `gate.refuse_raw`, `lenses.lens_set`, `language.skills` and the rename lists gain the language's entries.
    A preset's single-value keys of other modules, such as `shuttle.deny_python`, act on the whole hub.
 3. Point the new tier at the language's tests, as below.
@@ -97,9 +114,14 @@ A preset run again writes the same tier anew, so set the keys of steps 3 and 5 a
 A tier made manual since is left as it is, and the run adds another.
 
 A further language with no preset, such as `dotnet`, is set by hand after its hub doc:
-a tier with `scoper` and `build`, its number in the `tiers` of the gate keys,
+its entry in `gate.languages` with its build, a tier with its `scoper`, that tier's number in the `tiers` of the gate keys,
 and its entries in `lenses.lens_set`, `language.skills` and `gate.refuse_raw`.
 Take no `tier3` for it, which is kept for a billed tier.
+The second language on the list makes every tier name its own, so set both in one call:
+
+```
+lym config gate --layer default --set 'languages.dotnet={}' --set tiers.tier0.scoper=go
+```
 
 ### In separate folders
 
@@ -108,12 +130,12 @@ The tier's `all_targets` are then relative to that folder.
 For a Python project in `tools` whose tier is `tier1`:
 
 ```
-lym config gate --layer default --set tiers.tier1.dir=tools --set tiers.tier1.build.dir=tools --set tiers.tier1.all_targets=tests
+lym config gate --layer default --set tiers.tier1.dir=tools --set languages.python.build.dir=tools --set tiers.tier1.all_targets=tests
 ```
 
 The build makes what the language installs, such as a `.venv` or a `node_modules`, inside that folder,
 and `lym gate red-first` finds it there.
-When the first language has a folder of its own too, set the `dir` of its tiers and of `gate.build` the same way.
+When the first language has a folder of its own too, set the `dir` of its tiers and of its build the same way.
 
 ### Mixed in one folder
 
@@ -180,7 +202,7 @@ The `gate` group:
 
 A row chooses no test command, counter or result format for a hub:
 those stay the hub's `gate.tiers.<tier>.command`, `.counter` and `.results`.
-A tier names one counter kind, whatever row the hub names.
+A tier names one counter kind, whatever its language.
 `internal/langtable/counters.go` declares the counter kinds, and the kinds table lists them.
 
 ## The plan group
@@ -237,7 +259,7 @@ The `plan` group, each key absent for a language whose plans have none:
 
 `session.settings` are the `NAME=value` environment entries every agent session of a hub exports
 when the row is one of the hub's languages, each name once.
-Of two languages that set one name, the earlier in the hub's order wins.
+Of two languages that set one name, the one whose row comes first in the table wins.
 A value that opens with `~/` is exported as a path under the user's home directory.
 A strand pane exports them ahead of its launch command, under the hub's `env.vars`,
 so a hub value of the same name wins.
@@ -307,7 +329,7 @@ A row that owns a `farm` block is a farm language: a gate farm takes its tier ru
 A row with `farm_from` runs on the farm as the row it names, with that row's block, as `none` names `go`.
 `farm_from` must name a row that owns a block.
 A row with neither keeps its tier runs on this machine.
-The farm gets the toolchain and system packages of each farm language a hub's tiers name,
+The farm gets the toolchain and system packages of each farm language the hub lists,
 and `gate.farm.toolchains` names the further farm languages its tests need.
 
 The `farm` block:
@@ -394,7 +416,7 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
 
 A language a farm runs also needs a `farm` block,
 and its facts in `ShippedFarmLanguages` in `lymnet/testkit/netkit/languages.go`.
-The hub then names the row in `gate.scoper`, or in the `gate.tiers.<tier>.scoper` of each tier of the language.
+The hub then lists the row in `gate.languages`, and each tier of the language names it in `gate.tiers.<tier>.scoper`.
 The row works beside every other with no further code: the gate's tests judge a change in a hub of each row of the table
 that holds a tier of every row.
 

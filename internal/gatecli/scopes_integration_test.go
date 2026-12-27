@@ -380,6 +380,53 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1", "--card", "1"), scopesCircleTestsArgs, scopesGuardInvocation)
 	})
 
+	f.step(t, "a hub of three languages selects, carries and reports the same before its gate.yaml lists them and in either order of the list", func(t *testing.T) {
+		f.writeInert(t, "go", func(cfg map[string]any) {
+			tiers := cfg["tiers"].(map[string]any)
+			tier1, tier6 := tiers["tier1"].(map[string]any), tiers["tier6"].(map[string]any)
+			delete(tier1, "covers")
+			tier1["scoper"], tier1["command"] = "dotnet", "'"+os.Args[0]+"' {targets} {filter}"
+			tier6["scoper"], tier6["all_targets"] = "python", "./..."
+		})
+		old, err := os.ReadFile(f.configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, _, err := gateslot.ListLanguages(old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The python tier needs code of its own on the merge base, or it has nothing to run at all.
+		f.commitOnPrime(t, "py/calc.py", "calc = 1\n", "seed python code")
+		f.commitChange(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
+		f.commitChange(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
+		configs := [][]byte{old, listed, withLanguagesReversed(t, listed)}
+		write := func(config []byte) {
+			t.Helper()
+			if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tiers := []string{"--tier", "0", "--tier", "1", "--tier", "6"}
+		for _, config := range configs {
+			f.removeGreen(t)
+			write(config)
+			g := f.gate(t, f.pair, nil, tiers...)
+			f.wantArgs(t, g, []string{"./lib", "./user"}, scopesCircleTestsArgs, scopesGuardInvocation)
+			if want := "the scope is empty, so tier6 runs no command"; !strings.Contains(g.stdout.String(), want) {
+				t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+			}
+		}
+
+		// The passes recorded under the first config carry over to the others, whose tiers are the same.
+		f.removeGreen(t)
+		wants := [][][]string{{{"./..."}, {"./..."}, {"./..."}}, nil, nil}
+		for i, config := range configs {
+			write(config)
+			f.wantArgs(t, f.real(t, append(slices.Clone(tiers), "--all")...), wants[i]...)
+		}
+	})
+
 	f.step(t, "a pytest tier that names no scoper runs whole beside the narrowed tier of a go and of a dotnet hub", func(t *testing.T) {
 		unnamed := func(cfg map[string]any) {
 			tier1 := cfg["tiers"].(map[string]any)["tier1"].(map[string]any)
@@ -453,7 +500,7 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		}
 	})
 
-	f.step(t, "in a go hub a key of scope all narrows the diff_only go tier alone, and runs it whole over a source file of another language", func(t *testing.T) {
+	f.step(t, "in a hub of go and dotnet a key of scope all narrows each diff_only tier through its own language, and runs it whole over a source file of the other", func(t *testing.T) {
 		f.writeInert(t, "go", func(cfg map[string]any) {
 			tiers := cfg["tiers"].(map[string]any)
 			tier1 := tiers["tier1"].(map[string]any)
@@ -465,12 +512,12 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
 		})
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
-		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."}, []string{"./..."})
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "finalize"), []string{"./..."}, scopesCircleTestsArgs)
 
 		// The pass above is on this tree, so the next call needs a record of its own to run.
 		f.removeGreen(t)
 		based := f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", f.mergeBase)
-		f.wantArgs(t, based, []string{"./..."}, []string{"./..."})
+		f.wantArgs(t, based, []string{"./..."}, scopesCircleTestsArgs)
 
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { }\n")
 		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")

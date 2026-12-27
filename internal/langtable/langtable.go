@@ -294,7 +294,7 @@ func kindsOf[K ~int](names []string) []K {
 
 // Row is one language: the facts lym reads about its files and its gate, and the adapter kinds behind them.
 type Row struct {
-	// Name is the row's name, the value of gate.scoper that picks it.
+	// Name is the row's name, the key of gate.languages that lists it.
 	Name string
 	// Files are the facts about the language's files.
 	Files Files

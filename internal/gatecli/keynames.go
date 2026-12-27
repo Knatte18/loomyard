@@ -17,11 +17,10 @@ const (
 	memoryQuitMBKey = gaterun.MemoryQuitMBKey
 	inertPathsKey   = "inert_paths"
 	refuseRawKey    = "refuse_raw"
-	scoperKey       = gateslot.ScoperKey
 	gatesKey        = gateslot.GatesKey
 	tiersKey        = gaterun.TiersKey
-	buildKey        = gateslot.BuildKey
 	// The keys of one tier's mapping that texts cite.
+	scoperKey          = gateslot.ScoperKey
 	tierDirLeaf        = "dir"
 	tierMemoryMBLeaf   = gaterun.TierMemoryMBLeaf
 	tierTimeoutMinLeaf = "timeout_min"

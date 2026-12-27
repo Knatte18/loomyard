@@ -241,39 +241,54 @@ func TestFlagDiffOnlyNarrowing(t *testing.T) {
 	const lowLine = "gate.risk.low_paths now also makes gate.gates.finalize run every tier over the diff"
 	const highLine = "gate.risk.high_paths now also runs a tier that sets gate.tiers.<tier>.diff_only whole, and keeps the landing from narrowing"
 	const dotnetLine = "gate.tiers.tier1.diff_only is true, and under the dotnet scoper a gate key of scope all now runs the tier over the tests"
+	const everyLowLine = "gate.risk.low_paths now makes gate.gates.finalize narrow the tiers of every language gate.languages lists"
+	const everyTierLine = "gate.tiers.tier1.diff_only is true, and a gate key of scope all now runs such a tier of any language over what the diff"
+	const dropLow = "drop each pattern whose change should run the landing tiers whole"
+	const unsetTier1 = "`lym config gate --unset tiers.tier1.diff_only` from the prime"
+	const twoLanguages = "languages: {go: {}, python: {}}\n"
+	first, every := gateslot.FlagDiffOnlyNarrowing, gateslot.FlagEveryLanguageNarrowing
 	tests := []struct {
 		name        string
+		flag        func(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error)
 		input       string
 		wantFlagged []string
 		wayForward  string
 	}{
-		{"LowPathsAreFlagged", "scoper: dotnet\nrisk:\n  low_paths: [\"docs/*\"]\n", []string{lowLine}, "drop each pattern whose change should run the landing tiers whole"},
-		{"HighPathsAreFlagged", "scoper: go\nrisk:\n  high_paths: [\"go.mod\"]\n", []string{highLine}, "drop each pattern whose change may be judged over its diff"},
-		{"EmptyPathsAreUnflagged", "scoper: dotnet\nrisk:\n  low_paths: []\n  high_paths: []\n", nil, ""},
-		{"RiskPathsUnderTheNoneScoperAreUnflagged", "scoper: none\nrisk:\n  low_paths: [\"docs/*\"]\n  high_paths: [\"go.mod\"]\n", nil, ""},
+		{"LowPathsAreFlagged", first, "scoper: dotnet\nrisk:\n  low_paths: [\"docs/*\"]\n", []string{lowLine}, dropLow},
+		{"HighPathsAreFlagged", first, "scoper: go\nrisk:\n  high_paths: [\"go.mod\"]\n", []string{highLine}, "drop each pattern whose change may be judged over its diff"},
+		{"EmptyPathsAreUnflagged", first, "scoper: dotnet\nrisk:\n  low_paths: []\n  high_paths: []\n", nil, ""},
+		{"RiskPathsUnderTheNoneScoperAreUnflagged", first, "scoper: none\nrisk:\n  low_paths: [\"docs/*\"]\n  high_paths: [\"go.mod\"]\n", nil, ""},
 		{
-			"ADotnetDiffOnlyTierIsFlagged", "scoper: dotnet\ntiers:\n  tier0: {command: x}\n  tier1: {command: x, diff_only: true}\n",
-			[]string{dotnetLine}, "`lym config gate --unset tiers.tier1.diff_only` from the prime",
+			"ADotnetDiffOnlyTierIsFlagged", first, "scoper: dotnet\ntiers:\n  tier0: {command: x}\n  tier1: {command: x, diff_only: true}\n",
+			[]string{dotnetLine}, unsetTier1,
 		},
-		{"AGoDiffOnlyTierIsUnflagged", "scoper: go\ntiers:\n  tier1: {command: x, diff_only: true}\n", nil, ""},
-		{"ADotnetTierWithoutDiffOnlyIsUnflagged", "scoper: dotnet\ntiers:\n  tier1: {command: x, diff_only: false}\n", nil, ""},
-		{"NothingToFlag", "slots: 2\n", nil, ""},
+		{"AGoDiffOnlyTierIsUnflagged", first, "scoper: go\ntiers:\n  tier1: {command: x, diff_only: true}\n", nil, ""},
+		{"ADotnetTierWithoutDiffOnlyIsUnflagged", first, "scoper: dotnet\ntiers:\n  tier1: {command: x, diff_only: false}\n", nil, ""},
+		{"NothingToFlag", first, "slots: 2\n", nil, ""},
+		{"LowPathsOfSeveralLanguagesAreFlagged", every, twoLanguages + "risk:\n  low_paths: [\"docs/*\"]\n", []string{everyLowLine}, dropLow},
+		{
+			"ADiffOnlyTierOfAFileNotYetRewrittenIsFlagged", every,
+			"scoper: go\ntiers:\n  tier0: {command: x}\n  tier1: {command: x, scoper: python, diff_only: true}\n", []string{everyTierLine}, unsetTier1,
+		},
+		{"ADiffOnlyTierThatRunsWholeIsUnflagged", every, "languages: {go: {}, none: {}}\ntiers:\n  tier1: {command: x, scoper: none, diff_only: true}\n", nil, ""},
+		{"HighPathsOfSeveralLanguagesAreUnflagged", every, twoLanguages + "risk:\n  high_paths: [\"go.mod\"]\n", nil, ""},
+		{"AHubOfOneLanguageIsUnflagged", every, "languages: {go: {}}\nrisk:\n  low_paths: [\"docs/*\"]\ntiers:\n  tier1: {command: x, diff_only: true}\n", nil, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, rewrote, flagged, err := gateslot.FlagDiffOnlyNarrowing([]byte(tt.input), nil)
+			got, rewrote, flagged, err := tt.flag([]byte(tt.input), nil)
 			if err != nil {
-				t.Fatalf("FlagDiffOnlyNarrowing() error = %v; want nil", err)
+				t.Fatalf("flag error = %v; want nil", err)
 			}
 			if string(got) != tt.input {
-				t.Errorf("FlagDiffOnlyNarrowing() rewrote the file to %q; want it unchanged", got)
+				t.Errorf("flag rewrote the file to %q; want it unchanged", got)
 			}
 			if len(rewrote) != 0 {
-				t.Errorf("FlagDiffOnlyNarrowing() rewrote %q; want none", rewrote)
+				t.Errorf("flag rewrote %q; want none", rewrote)
 			}
 			if len(flagged) != len(tt.wantFlagged) {
-				t.Fatalf("FlagDiffOnlyNarrowing() flagged %d lines; want %d: %v", len(flagged), len(tt.wantFlagged), flagged)
+				t.Fatalf("flagged %d lines; want %d: %v", len(flagged), len(tt.wantFlagged), flagged)
 			}
 			for i, want := range tt.wantFlagged {
 				if !strings.Contains(flagged[i], want) || !strings.Contains(flagged[i], tt.wayForward) {

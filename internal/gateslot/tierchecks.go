@@ -1,4 +1,4 @@
-// tierchecks.go checks the tiers of a gate config against each other, the hub's build step and the language table.
+// tierchecks.go checks the tiers of a gate config against each other, their build steps and the hub's languages.
 
 package gateslot
 
@@ -7,11 +7,11 @@ import (
 	"maps"
 )
 
-// checkTiersTogether refuses a config whose tiers do not fit each other, its build step or its language table.
-// A tier's scoper must name a row of the table.
+// checkTiersTogether refuses a config whose tiers do not fit each other, their build steps or the hub's languages.
+// A tier's scoper must name a language the hub lists, and only a tier of a hub of one language may name none.
 // A tier may cover only declared tiers that run the same language's tests as it does;
 // a covered tier the config does not declare passes here.
-// A tier that sets shared_build needs a build step, its own or the hub's.
+// A tier that sets shared_build needs a build step, its own or its language's.
 // Build steps with one command and dir must agree on env and timeout_min.
 func checkTiersTogether(cfg Config) error {
 	for _, number := range cfg.TierNumbers() {
@@ -20,8 +20,18 @@ func checkTiersTogether(cfg Config) error {
 		refuse := func(field, format string, args ...any) error {
 			return fmt.Errorf("config key %q: %s", tierKeyName(key)+"."+field, fmt.Sprintf(format, args...))
 		}
-		if _, known := cfg.Languages.Lookup(cfg.scoperOf(tier)); !known {
-			return refuse(ScoperKey, "%q; want %s, or no scoper for the hub's own", tier.Scoper, englishList(cfg.Languages.Names()))
+		language := cfg.scoperOf(tier)
+		_, known := cfg.Languages.Lookup(language)
+		switch {
+		case language == "":
+			return refuse(ScoperKey, "missing; want %s, since %s lists several languages",
+				englishList(sortedKeys(cfg.LanguageEntries)), keyName(LanguagesKey))
+		case !known:
+			return refuse(ScoperKey, "%q; want a language %s lists, which may be %s",
+				language, keyName(LanguagesKey), englishList(cfg.Languages.Names()))
+		case !cfg.lists(language):
+			return refuse(ScoperKey, "%q, which %s does not list; want a language it lists, or %s set to {} beside each other language the hub has",
+				language, keyName(LanguagesKey), keyName(LanguagesKey+"."+language))
 		}
 		for _, covered := range tier.Covers {
 			lower, declared := cfg.Tiers[tierKey(covered)]
@@ -31,7 +41,8 @@ func checkTiersTogether(cfg Config) error {
 			}
 		}
 		if tier.SharedBuild && cfg.BuildOf(tier).Command == "" {
-			return refuse("shared_build", "true, but the hub declares no build step; want a build step or shared_build false")
+			return refuse("shared_build", "true, but neither the tier nor its language declares a build step; want %s, %s or shared_build false",
+				BuildStep{Tier: key}.KeyName(), LanguageBuildKeyName(language))
 		}
 	}
 	return checkBuildsAgree(cfg.declaredBuilds())

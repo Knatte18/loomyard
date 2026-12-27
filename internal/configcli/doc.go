@@ -112,7 +112,7 @@
 // # Presets
 //
 // `lym config preset <language>` writes the preset of the language table's row of that name into the hub's default layer.
-// The preset is the hub config a new hub of the language starts from, such as the scoper, the shared build and a tier.
+// The preset is the hub config a new hub of the language starts from, such as its shared build and a tier.
 // Each module of the preset is one write to its hub file, in the preset's order.
 // The write is checked by the module's loader and committed as a `--set` at that layer is.
 // A key's value replaces the one the hub file held, and a module the preset does not name is left as it was.
@@ -120,13 +120,16 @@
 // Running it again writes every key anew.
 // A dev build writes it only in a hub that is its sandbox.
 //
-// A hub that has another language gets the preset's language beside it, whichever row `gate.scoper` names.
-// A row of `gate.scoper` that lists no source extension and that no tier is of, as in a new hub, is no such language.
-// Each tier of the preset becomes a tier with its own `scoper` and `build`:
+// In a hub with no other language, `gate.languages` then lists the preset's language alone.
+// A hub that has another language gets the preset's language beside it in `gate.languages`, with its build.
+// A listed row that names no source extension and that no tier is of is no such language.
+// Each tier of the preset becomes a tier that names the language in its `scoper`:
 // a tier the hub has of the language, or a new number above every declared one, never `gateslot.BilledTier`.
 // A manual tier and the tier of that number are never reused, and stay untouched.
 // `gate.inert_paths` and the scopes of the gate keys stay as they are.
-// So do `gate.scoper` and `gate.build` unless `gate.scoper` names the preset's language.
+// So do the entries of the other languages, and each of their tiers that named no `scoper` names the one it had.
+// Such a tier that ran the hub's build keeps it: a newly listed language takes that build,
+// and a tier that names the preset's language declares it itself.
 // A gate key that runs the hub's lowest tier, itself or through a tier that covers it, lists a new tier too,
 // and a reused one that no gate key lists.
 // Left out are a key of scope `marked` and the hardener's live key, whose copies run one tier.

@@ -16,7 +16,7 @@ A project that must be built or installed to be imported, such as one with C ext
 
 `lym config preset python`, run from the hub's prime, writes this guide's setup into the hub's config:
 
-- `gate.scoper`, the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`;
+- `gate.languages` with the build step, the `tier0` tier, `gate.gates.weave` at scope `diff`;
 - `gate.inert_paths` and `gate.refuse_raw`;
 - `lenses.lens_set`;
 - `language.skills`, `language.rename_tools` and `language.rename_checks`;
@@ -32,7 +32,8 @@ as [languages.md](languages.md#setting-up-a-hub-of-several-languages) says.
 
 ## The python scoper
 
-`gate.scoper: python` makes a computed, `--base` or `--card` scope the pytest test files a change can reach.
+A computed, `--base` or `--card` scope of a tier of the `python` row is the pytest test files a change can reach.
+A tier is of that row when `gate.languages` lists `python` alone or the tier's `scoper` names it.
 `internal/pythonimpact` reads Python's imports, and `internal/importimpact` derives the test files from them,
 from Python source alone.
 It runs no interpreter and reads no pytest configuration.
@@ -70,7 +71,7 @@ The landing gates run the whole suite, which catches what the closure misses.
 
 ## The virtual environment and the build step
 
-Each worktree keeps one `.venv`, made by `gate.build` with uv,
+Each worktree keeps one `.venv`, made by `gate.languages.python.build` with uv,
 and every tier reaches it through `gate.tiers.<tier>.shared_build` set to true.
 The `.venv` holds the lock's third-party packages and never the project itself,
 so the project's modules import from the tree a run runs in.
@@ -84,10 +85,12 @@ pythonpath = ["src"]
 The build step makes a movable `.venv` and installs the lock's export without the project:
 
 ```yaml
-build:
-  about: make the worktree's .venv from uv.lock, without the project
-  command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
-  timeout_min: 10
+languages:
+  python:
+    build:
+      about: make the worktree's .venv from uv.lock, without the project
+      command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
+      timeout_min: 10
 ```
 
 `--frozen` reads the lock as it stands, with no resolution.
@@ -143,13 +146,13 @@ The checkout keeps the head's text of:
 
 A test-side directory is one whose name ends in `tests`, with every directory below it.
 Every other changed file keeps the base's text.
-The worktree's `.venv` is linked into the checkout, so red-first runs no `gate.build` there.
+The worktree's `.venv` is linked into the checkout, so red-first runs no build step there.
 The tier needs `{targets}` in its command and `gate.tiers.<tier>.results` junit.
 When neither the worktree root nor a tier's `dir` holds a `.venv`,
 as in a fresh worktree whose tiers ran only on the farm,
 the check first runs each distinct build step of the key's tiers that run the tests,
 once in the worktree, on this machine, and then links.
-A tier's step is its own `gate.tiers.<tier>.build`, or else `gate.build`.
+A tier's step is its own `gate.tiers.<tier>.build`, or else `gate.languages.python.build`.
 When some of those directories hold a `.venv`, it runs only the own build of each such tier
 whose `dir` holds none while the worktree root holds none either.
 It fails with exit 1 when a build fails, or when no directory holds a `.venv` after the builds.
@@ -226,15 +229,15 @@ The gate's own pytest runs are no agent shell command, so the setting never reac
 ## The farm
 
 A Python hub's tiers run on a gate farm set up as [gate-farm.md](gate-farm.md) describes, with the farm user `lymfarm`.
-A Python tier of a hub whose `gate.scoper` is another language goes to the farm the same way,
+A Python tier of a hub of several languages goes to the farm the same way,
 with its CPython and its wheels, and needs no `gate.farm.toolchains` entry.
-A hub with no Python tier may name `python` in `gate.farm.toolchains`;
+A hub that does not list `python` in `gate.languages` may name it in `gate.farm.toolchains`;
 its runs get the CPython alone, with no wheels.
 
 The farm's toolchain is a uv-managed CPython.
 The farm listener resolves it once, as it starts, in the hub's anchor worktree:
 the interpreter `uv python find` prints there, followed through its links to the install below `uv python dir`.
-So the anchor worktree must hold the `.venv` that `gate.build` makes.
+So the anchor worktree must hold the `.venv` that the build step makes.
 It must be made from a CPython that `uv python install` installed.
 A system Python is no toolchain a farm can be sent, and the listener then provisions none.
 The listener sends the farm that install with this machine's `uv` in its `bin`.
@@ -274,20 +277,20 @@ These keep a Python tier run on this machine, naming the reason on stderr:
 - a worktree with no readable `uv.lock`, or one of another `version` than 1;
 - a reached package from a git source or a URL, or one with no wheel that fits the farm, such as an sdist-only package;
 - a worktree whose toolchain cannot be read, as one with no `.venv` or whose interpreter is no uv-managed CPython;
-  the line names the `gate.build` command that makes the `.venv`, and it prints on an `auto` call as on a `farm` one;
+  the line names the build command that makes the `.venv`, and it prints on an `auto` call as on a `farm` one;
 - a worktree whose toolchain is neither the one the listener provisions nor one the farm holds,
   such as a `.venv` made from another CPython patch or uv version than the anchor's;
   the line names both versions, and the way forward is to remake the worktree's `.venv` as the anchor's,
   or, to move the hub to the worktree's, to rebuild the anchor's;
 - an anchor worktree whose toolchain the listener could not read, as one with no `.venv`;
-  the line names that and the `gate.build` command that makes the `.venv`.
+  the line names that and the build command that makes the `.venv`.
 
 The listener drains once the anchor's toolchain resolves to another version than the one it provisions,
 so the next gate call starts a listener that provisions the rebuilt one.
 
 A uv-managed CPython is self-contained.
 No uv document states that one runs from a directory other than its install's, as the farm's toolchain directory is.
-When it does not, or a `.venv` does not run from a kept build's copy, the farm's `gate.build` or tier command fails.
+When it does not, or a `.venv` does not run from a kept build's copy, the farm's build or tier command fails.
 It fails with the interpreter's error and no test run, and the gate reads that as a failed tier.
 `beam.gate_host: local` keeps every call's runs on this machine,
 as does `gate.tiers.<tier>.farm` false on each Python tier.

@@ -74,7 +74,7 @@ func TestStepRun(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// buildCommand is the hub's gate.build command, empty for a hub that declares no build.
+		// buildCommand is the command of the dotnet build, empty for a hub that declares none.
 		buildCommand string
 		// tierBuild is the command of a dotnet tier's own build, empty for a hub with no such tier.
 		tierBuild string
@@ -87,9 +87,9 @@ func TestStepRun(t *testing.T) {
 		wantNote string
 	}{
 		{name: "ARemovalThatBuilds_IsCommittedAndCarriesThePass", buildCommand: touchOld, wantBuilds: 1, wantNew: removed, wantCommit: true},
-		{name: "ARemovalThatDoesNotBuild_IsPutBackWithANote", buildCommand: touchOld + "; exit 1", wantBuilds: 1, wantNew: unchanged, wantNote: "Lib/New.cs were put back, since the worktree was not built without them: gate.build exited 1"},
+		{name: "ARemovalThatDoesNotBuild_IsPutBackWithANote", buildCommand: touchOld + "; exit 1", wantBuilds: 1, wantNew: unchanged, wantNote: "Lib/New.cs were put back, since the worktree was not built without them: gate.languages.dotnet.build exited 1"},
 		{name: "ARemovalATiersOwnBuildRefuses_IsPutBackWithANoteNamingIt", buildCommand: touchOld, tierBuild: "exit 1", wantBuilds: 2, wantNew: unchanged, wantNote: "gate.tiers.tier1.build exited 1"},
-		{name: "AHubWithNoBuild_RemovesNothing", wantNew: unchanged, wantNote: "the hub declares no gate.build"},
+		{name: "AHubWithNoBuild_RemovesNothing", wantNew: unchanged, wantNote: "the hub declares no gate.languages.dotnet.build"},
 		{name: "ADirtyWorktree_IsLeftAlone", buildCommand: touchOld, edit: true, wantNew: unchanged},
 	}
 	for _, tt := range tests {
@@ -103,7 +103,7 @@ func TestStepRun(t *testing.T) {
 			}
 			status := gitkit.GitStatusPorcelain(t, root)
 			builds := 0
-			cfg := gateslot.Config{Slots: 1, Scoper: "dotnet", Build: gateslot.BuildStep{Command: tt.buildCommand, TimeoutMin: 1}}
+			cfg := gateslot.Config{Slots: 1, Scoper: "dotnet", Build: gateslot.BuildStep{Command: tt.buildCommand, TimeoutMin: 1, Language: "dotnet"}}
 			if tt.tierBuild != "" {
 				cfg.Tiers = map[string]gateslot.Tier{"tier1": {Build: gateslot.BuildStep{Command: tt.tierBuild, TimeoutMin: 1, Tier: "tier1"}}}
 			}

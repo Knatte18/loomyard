@@ -33,7 +33,7 @@ A second hub on the same machine needs step 3 alone.
 
 A gate call may be unable to read the worktree's toolchain of the hub's farm language.
 It then names what the worktree lacks and the way forward:
-a program on `PATH`, or, for a Python hub's `.venv`, the `gate.build` command that makes it.
+a program on `PATH`, or, for a Python hub's `.venv`, the build command that makes it.
 It does so on an `auto` call as on a `farm` one.
 
 ### A WSL farm
@@ -479,8 +479,9 @@ It covers this machine's own hubs and its peers' alike, tier by tier:
 a hub sends the runs of its tiers of that row to its live peers alone,
 and this machine's farm server takes no lease of a peer for a tier of the row.
 The tiers of the hub's other rows run as before, here and there.
-A caller of an earlier lym names no tier's row, so its hub is judged by its `gate.scoper` alone,
+A caller of an earlier lym names no tier's row, so its hub is judged by the first row its pairing names,
 and so is a hub whose farm server is of an earlier lym.
+For a hub that lists its languages in `gate.languages` that is the one the language table holds first.
 Such runs have no fallback here:
 they wait for a connected peer and fail, naming each peer's cause and the way forward, when none can take them.
 A tier a bar keeps here, `beam.gate_host: local`, and a hub with the farm off or no peer still run here,
@@ -890,9 +891,9 @@ travel over the peer link into the peer setup script, which `lym peer start` pri
 A farm that lacks one of those packages serves without it, and names it in its log;
 a git or tmux below lym's floor keeps the farm from taking the hub's runs until it is upgraded on the farm machine.
 
-A tier run goes to the farm in the language of its tier,
-the row `gate.tiers.<tier>.scoper` names or else `gate.scoper`, whatever the hub's other languages are.
-The farm installs its own toolchain of each language the hub's tiers name,
+A tier run goes to the farm in the language of its tier, whatever the hub's other languages are:
+the row `gate.tiers.<tier>.scoper` names, or the only one `gate.languages` lists.
+The farm installs its own toolchain of each language the hub lists,
 which the hub's listener sends when the farm lacks the version a run needs:
 
 - for go, the Go distribution of the hub's `go env GOVERSION`;
@@ -1012,7 +1013,7 @@ Bound: a worktree's own `.cargo/config.toml` outranks the cargo home's,
 so one that replaces crates.io itself wins on the farm.
 
 The farm runs no install step of its own for any language.
-For a TypeScript hub the install is the hub's `gate.build`:
+For a TypeScript hub the install is `gate.languages.typescript.build`:
 a tier with `gate.tiers.<tier>.shared_build` set to true runs it in the farm run's tree,
 and `npm ci --ignore-scripts` there installs from the run's npm cache.
 A package that needs an install script does not work there, as it does not locally.

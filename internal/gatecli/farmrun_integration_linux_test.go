@@ -457,7 +457,7 @@ func newDotnetFarmRig(t *testing.T) *dotnetFarmRig {
 	for name, content := range farmDotnetFixture(framework, filepath.Join(t.TempDir(), "absent")) {
 		rig.write(t, farmDotnetDir+"/"+name, content)
 	}
-	setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "dotnet")
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{dotnet: {}}")
 	setGateKey(t, rig.hub, configengine.LayerDefault, "tiers.tier0",
 		`{command: "dotnet test {targets}", all_targets: `+farmDotnetTestProject+`, dir: `+farmDotnetDir+`, counter: vstest, timeout_min: 5}`)
 	hubCache := t.TempDir()
@@ -1186,7 +1186,7 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T) {
 func (r *farmRig) declareTiersOfOneBuild(t *testing.T) {
 	t.Helper()
 	r.write(t, "built/.gitignore", "*\n!.gitignore\n")
-	setGateKey(t, r.hub, configengine.LayerDefault, "build", `{command: "echo build-$((40+2))-ran; : > built/output", timeout_min: 1}`)
+	setGateKey(t, r.hub, configengine.LayerDefault, gateslot.LanguagesKey, `{none: {build: {command: "echo build-$((40+2))-ran; : > built/output", timeout_min: 1}}}`)
 	for _, name := range []string{"tier8", "tier9"} {
 		r.declareTier(t, name, `command: "test -f built/output && true {targets}", all_targets: ./pkg, shared_build: true`)
 	}

@@ -477,7 +477,7 @@ github.com/Knatte18/loomyard/
 ├── internal/testcover/          the per-test coverage engine of `cmd/testtiming -redundancy`: runs each test of a package alone under a coverage binary and judges contained and removable tests
 ├── internal/testreach/          the tests a diff adds or changes, and each package's count of tests and subtests, found from the file contents of both sides; runs no git
 ├── internal/dotnetimpact/       the `dotnet` scoper's derivation: the test projects and test classes a C# diff or a card's targets reach, by type-name closure over the source, or a fallback reason to run the tier whole
-├── internal/importimpact/       the import closure every import-reading scope kind shares: a diff's or seeds' test files by the hub's row and a language's import reader, the drops of tool output and the whole fallbacks
+├── internal/importimpact/       the import closure every import-reading scope kind shares: a diff's or seeds' test files by a language's row and import reader, the drops of tool output and the whole fallbacks
 ├── internal/pythonimpact/       the `python` scoper's import reader over `internal/importimpact`: the modules a Python file imports, read with its own lexer, and the pytest test functions a diff changes
 ├── internal/typescriptimpact/   the `typescript` scoper's import reader over `internal/importimpact`: the specifiers a TypeScript file imports, read with its own lexer, resolved as TypeScript's bundler resolution does through the tier's tsconfig paths, and the tree settings that run a derivation whole
 ├── internal/rustimpact/         the `rust` scoper's derivation: the Cargo workspace members a Rust diff or a card's files touch and the members depending on them, read from `cargo metadata`, or a fallback reason to run the tier whole
@@ -735,8 +735,9 @@ User-facing modules each get one `lym <module>` namespace:
 - **config** — bare `lym config` lists modules and verbs.
   `lym config menu` picks a module to edit interactively, and `lym config <module>` edits that module's config.
   `lym config preset <language>`, run from the prime, writes the language row's preset into the hub's default layer.
-  The preset is the hub config a new hub of the language starts from, such as its scoper, build step, tier and lens set.
-  In a hub that has another language, it adds the language as a tier of its own and leaves the other's tiers and builds.
+  The preset is the hub config a new hub of the language starts from, such as its language with a build step, its tier and its lens set.
+  In a hub that has another language, it lists the language beside it with a tier of its own,
+  and leaves the other's tests and builds.
   `lym config reconcile` reconciles all module config files against their live templates.
   It is a dry run by default, and `--apply` writes atomically.
   Seed-only modules, such as `models`, are the exception:
@@ -1842,12 +1843,11 @@ User-facing modules each get one `lym <module>` namespace:
   A memory guard kills a Go test binary whose process tree holds more than `gate.memory_quit_mb`,
   or the largest one once the memory limit lym sits under runs short, and names its package;
   a tier's `memory_mb` runs its whole command under a kernel memory cap.
-  Each `gate.scoper` value names a row of lym's language table in `internal/langtable`,
-  which every choice that differs by the hub's language reads;
-  a tier of another language names its own row in `gate.tiers.<tier>.scoper`,
-  so one hub may hold tiers of any number of languages,
-  each language's tiers narrowed through its own row and skipping a changed source file of another language,
-  bar under a gate key of scope `all`, which narrows the tiers of `gate.scoper`'s row alone and skips no such file,
+  `gate.languages` lists the hub's languages, in any order and none of them the main one.
+  Each is a row of lym's language table in `internal/langtable`, which every choice that differs by language reads.
+  A tier names its own in `gate.tiers.<tier>.scoper`, which a hub of one language may leave out,
+  and each language's tiers are narrowed through its own row and skip a changed source file of another language,
+  bar under a gate key of scope `all`, which skips no such file,
   and `gate.tiers.<tier>.input_paths` names further files whose change runs a tier whole;
   `docs/languages.md` says what a row holds and how a language is added.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes
@@ -1860,7 +1860,7 @@ User-facing modules each get one `lym <module>` namespace:
   a `--card` scope starting from the files the cards name (`internal/typescriptimpact` over `internal/importimpact`),
   and the `rust` scoper narrows them to the Cargo workspace crates the change touches and the crates depending on them,
   read from `cargo metadata` (`internal/rustimpact`).
-  A tier's build step is its own `gate.tiers.<tier>.build`, or else the hub's `gate.build`.
+  A tier's build step is its own `gate.tiers.<tier>.build`, or else its language's `gate.languages.<language>.build`.
   Each distinct step, told by its command and directory,
   runs once per call inside the slots of the first tier with it that sets `shared_build`,
   with its own summary line and run record,
@@ -1876,7 +1876,7 @@ User-facing modules each get one `lym <module>` namespace:
   a high-risk change widens the scope-`own` keys to the packages that depend on it,
   a low-risk change narrows the scope-`diff` keys to the changed packages alone,
   with each package whose tests name a variable a `//go:embed` directive fills from a changed file,
-  on the `finalize` key a low-risk change runs every tier of `gate.scoper`'s row over its diff,
+  on the `finalize` key a low-risk change runs every tier over its diff through its own language's row,
   as `gate.tiers.<tier>.diff_only` does,
   a high-risk change runs a `gate.tiers.<tier>.diff_only` tier whole and keeps Finalize from narrowing its gate call,
   and each level may name the run profile whose Code-Review settings, every `loom.code` key of its block, the run takes.

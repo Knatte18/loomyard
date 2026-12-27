@@ -79,13 +79,13 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 		}
 	}
 	writeConfigFile(t, boardConfigFile(loc.HubPath, "gate"), strings.NewReplacer(
-		"scoper: none", "scoper: go",
+		"\nlanguages: {}", "\nlanguages: {go: {}}",
 		"high_paths: []", `high_paths: ["internal/risky/*"]`,
 	).Replace(gateConfigWithTwoTiers()))
 
 	for path, want := range map[string]bool{"internal/a/a.go": true, "internal/a/template.yaml": false, "internal/risky/r.go": false} {
 		if got, err := deps.GateNarrowingTrusted([]string{path}); err != nil || got != want {
-			t.Errorf("GateNarrowingTrusted([%s]) under scoper go = (%t, %v), want (%t, nil)", path, got, err, want)
+			t.Errorf("GateNarrowingTrusted([%s]) in a Go hub =(%t, %v), want (%t, nil)", path, got, err, want)
 		}
 	}
 

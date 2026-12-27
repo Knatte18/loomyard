@@ -1,4 +1,4 @@
-# languages.yaml is lym's language table: one row per language a hub names through gate.scoper or gate.tiers.<tier>.scoper.
+# languages.yaml is lym's language table: one row per language a hub may list in gate.languages.
 # docs/languages.md says what a row holds and how to add one.
 # A row's preset is the hub config a new hub of the language starts from, module by module,
 # each dotted key and value as `lym config <module> --set` takes it; `lym config preset <language>` writes it.
@@ -220,8 +220,7 @@ languages:
     # and Python let through the shell guard.
     preset:
       gate:
-        scoper: python
-        build:
+        languages.python.build:
           about: make the worktree's .venv from uv.lock, without the project
           command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
           timeout_min: 10
@@ -321,8 +320,7 @@ languages:
     # and the TypeScript skills.
     preset:
       gate:
-        scoper: typescript
-        build:
+        languages.typescript.build:
           about: install the lock into node_modules when it changed, then type check
           command: "{ [ -f node_modules/.package-lock.json ] && [ ! package-lock.json -nt node_modules/.package-lock.json ] && [ ! package.json -nt node_modules/.package-lock.json ]; } || npm ci --ignore-scripts && npx tsc --noEmit"
           timeout_min: 10
@@ -410,8 +408,7 @@ languages:
     # over the crates a change reaches or, run whole, the workspace, and the Rust skills.
     preset:
       gate:
-        scoper: rust
-        build:
+        languages.rust.build:
           about: build the workspace's test binaries from Cargo.lock
           command: cargo test --workspace --locked --no-run
           timeout_min: 20

@@ -188,13 +188,10 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 	t.Run("GoDriverDepsCarryTheNetworkWaitAndTheHandBacks", func(t *testing.T) {
 		writeConfigFile(t, configengine.ConfigFile(hub.BoardDir(), "fabric"),
 			strings.Replace(fabricengine.ConfigTemplate(), "push_ceiling_s: 300", "push_ceiling_s: 77", 1))
-		writeConfigFile(t, boardConfigFile(hub.Path, "gate"), strings.Replace(gateConfigWithTwoTiers(), "scoper: none", "scoper: python", 1))
+		writeConfigFile(t, boardConfigFile(hub.Path, "gate"), gateConfigWithTwoTiers())
 		c := &loomCLI{runID: shedrun.SelfRunID, recipe: shedrun.RecipeTapestry}
 		if err := c.wire(location, location.AnchorPath()); err != nil {
 			t.Fatalf("wire() = %v; want nil", err)
-		}
-		if c.env.HubLanguage != "python" {
-			t.Errorf("wire() Env.HubLanguage = %q; want %q, the hub's gate.yaml scoper", c.env.HubLanguage, "python")
 		}
 
 		deps, err := c.goDriverDepsFor(func() error { return nil })

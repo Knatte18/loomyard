@@ -23,7 +23,7 @@ import (
 )
 
 // gateLookupsOver returns the scope lookup and the narrowing trust lookup over a real gate config.
-// The config's `finalize` key has scope, and its scoper is go.
+// The config's `finalize` key has scope, and its one language is go.
 // An empty scope writes no config, so every lookup fails.
 func gateLookupsOver(t *testing.T, scope string) (runsWhole func(string) (bool, error), trusted func([]string) (bool, error)) {
 	t.Helper()
@@ -35,7 +35,7 @@ func gateLookupsOver(t *testing.T, scope string) (runsWhole func(string) (bool, 
 	if scope != "" {
 		keys := []yamlengine.KV{
 			{Key: "gates.finalize", Value: "{tiers: [0], scope: " + scope + "}"},
-			{Key: "scoper", Value: "go"},
+			{Key: gateslot.LanguagesKey, Value: "{go: {}}"},
 		}
 		if _, err := configengine.Set(dirs, gateslot.ConfigSpec(), configengine.LayerDefault, keys); err != nil {
 			t.Fatalf("configengine.Set() error = %v", err)

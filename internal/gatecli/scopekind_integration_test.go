@@ -1,5 +1,5 @@
 // scopekind_integration_test.go derives the scope of hubs that hold a tier of every shipped row.
-// Each shipped row is the hub's own in turn.
+// Each shipped row is in turn the language of tier0, and the only language of a hub whose tiers count every row's tests.
 // It is a Tier 1 test: it makes git repositories and spawns git and go.
 
 package gatecli
@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -55,25 +56,27 @@ func TestComputeScope_JudgesAChangePerLanguageInAHubOfEveryRow(t *testing.T) {
 		plankit.WriteTree(t, root, map[string]string{change.path: "package code\n"})
 		checks.Go(func() {
 			for _, hub := range langtable.Shipped().Names() {
-				checkChangePerLanguage(t, hub, root, base, change)
+				listed, others := hubBesideEveryRow(hub)
+				checkChangePerLanguage(t, hub, listed, others, root, base, change)
+				alone, counting := hubCountingEveryRow(hub)
+				checkChangePerLanguage(t, hub, alone, counting, root, base, change)
 			}
 		})
 	}
 }
 
-// checkChangePerLanguage checks the shares change gives the tiers of a hub of every row whose own row is hub.
+// checkChangePerLanguage checks the shares change gives tier0, of the row named hub, and the tiers others of cfg.
 // The worktree at root holds the change since base.
 // It may run on any goroutine of the test.
-func checkChangePerLanguage(t *testing.T, hub, root, base string, change languageChange) {
+func checkChangePerLanguage(t *testing.T, hub string, cfg gateslot.Config, others []int, root, base string, change languageChange) {
 	t.Helper()
-	cfg, named, unnamed := hubBesideEveryRow(hub)
 	cfg.InertPaths = []string{"*.md"}
 	for key, tier := range cfg.Tiers {
 		tier.InputPaths = []string{"inputs/" + cfg.LanguageOf(tier).Name + "/*"}
 		cfg.Tiers[key] = tier
 	}
 	var stderr bytes.Buffer
-	request := testRequest{tiers: slices.Concat([]int{0}, named, unnamed), base: base, stderr: &stderr}
+	request := testRequest{tiers: append([]int{0}, others...), base: base, stderr: &stderr}
 	sc, err := computeScope(t.Context(), cfg, nil, root, request, nil)
 	if err != nil {
 		t.Errorf("computeScope(a %s hub, %s) error = %v; want nil", hub, change.path, err)
@@ -92,6 +95,8 @@ func checkChangePerLanguage(t *testing.T, hub, root, base string, change languag
 			if !share.whole {
 				t.Errorf("a %s hub's %s of the %s row with counter %s gets %+v for %s; want it whole", hub, tierName(number), row.Name, tier.Counter, share, change.path)
 			}
+		case !slices.Contains(cfg.HubLanguages(), change.owner):
+			// Each row places a file of a language the hub does not list by its own rules.
 		case change.owner != row.Name:
 			if !runsNothing {
 				t.Errorf("a %s hub's %s of the %s row gets %+v for %s; want nothing to run for a %s file", hub, tierName(number), row.Name, share, change.path, change.owner)

@@ -143,7 +143,7 @@ Writing a hub base file, from any package: only the units the hub tuned, never a
 
 ## Config reinterpretation
 
-Changing a hub config value's meaning: the binary carries a `configreg.Reinterpretation` on its module
+Changing a hub config value's meaning: its module carries a `configreg.Reinterpretation`
 that rewrites the value to its old meaning or flags it with a way forward.
 Only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch.
 A board with no module's config file has no earlier value to carry:
@@ -156,11 +156,10 @@ a value the hub chose keeps its meaning or is flagged.
 
 Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile
 and the walk carries to the board's `run_settings`.
+A change of a file's shape that no move table can say ships an `Upgrade` there instead,
+so no hub stops before its files are rewritten.
 A name that comes back with another meaning needs a mark that tells its old uses from its new ones,
 as the current `beam.autonomy` level `off` does for `beam.autonomy_cells` entries.
-
-A newer build's reconcile can write a value an older build still running on the machine does not know.
-That refusal is a build skew, not a config at fault: `configengine.RefusalOfNewerBuild` marks it,
-and its way forward is the current binary.
+A refusal over a newer build's value is a build skew, marked by `configengine.RefusalOfNewerBuild`: use the current binary.
 
 Beyond the two tests named above, review holds this file's rules.

@@ -463,9 +463,11 @@ func Prune(template, existing []byte, perNameMaps []string, openMaps ...string) 
 
 // RemoveKeys removes the value at each dotted key from existing, whatever the template holds, and returns the result.
 // A mapping the removal leaves empty is removed with its key, and an existing left with nothing returns empty bytes.
+// A direct entry of a mapping at one of the dotted listMaps paths is the exception:
+// emptied by the removal of a key below it, it stays as an empty mapping.
 // existing must hold every key.
 // A key named more than once is removed once.
-func RemoveKeys(existing []byte, keys []string) ([]byte, error) {
+func RemoveKeys(existing []byte, keys, listMaps []string) ([]byte, error) {
 	doc, root, err := parseMappingRoot(existing, "existing")
 	if err != nil {
 		return nil, err
@@ -477,7 +479,7 @@ func RemoveKeys(existing []byte, keys []string) ([]byte, error) {
 			continue
 		}
 		seen[key] = true
-		if root == nil || !removeKey(root, strings.Split(key, ".")) {
+		if root == nil || !removeKey(root, strings.Split(key, "."), "", listMaps) {
 			missing = append(missing, key)
 		}
 	}
@@ -495,18 +497,18 @@ func RemoveKeys(existing []byte, keys []string) ([]byte, error) {
 }
 
 // removeKey removes the entry at the path of segments under mapping and reports whether the mapping held it.
-// A mapping on the path left empty is removed with its key.
-func removeKey(mapping *yaml.Node, segments []string) bool {
+// A mapping on the path left empty is removed with its key, unless mapping, at the dotted path, is one of listMaps.
+func removeKey(mapping *yaml.Node, segments []string, path string, listMaps []string) bool {
 	at := mappingIndex(mapping, segments[0])
 	if at < 0 {
 		return false
 	}
 	if len(segments) > 1 {
 		child := mapping.Content[at+1]
-		if child.Kind != yaml.MappingNode || !removeKey(child, segments[1:]) {
+		if child.Kind != yaml.MappingNode || !removeKey(child, segments[1:], joinKeyPath(path, segments[0]), listMaps) {
 			return false
 		}
-		if len(child.Content) > 0 {
+		if len(child.Content) > 0 || slices.Contains(listMaps, path) {
 			return true
 		}
 	}

@@ -12,7 +12,7 @@ Scalar-only frontmatter:
 format: 5
 approved: false
 root: <optional worktree-relative dir>
-language: <the hub's plan language>
+language: <the language of the cards' files>
 ```
 
 `root:` is optional shorthand for a plan whose cards repeat one directory prefix: when set, every card path resolves as `<root>/<path>` — unless the path starts with `//`, which is always worktree-root-relative (root set or not).
@@ -20,8 +20,8 @@ Omit `root:` when there is no shared prefix.
 Card paths are always worktree-relative and clean: never absolute, never containing `..`.
 
 `language:` names a language row, by the row's name or by its glyph alphabet's name.
-Write the hub's own: the `language` line of the hub's tiers and gate lists, rendered with the card format, names it.
-It defaults to `"go"`, so a Go hub may omit the key; when those lists hold no `language` line, leave the key out unless the task is explicitly in another language.
+Write the one your cards' files are of, as the hub's tiers and gate lists, rendered with the card format, spell it: their first line names the hub's language or languages.
+It defaults to `"go"`, so a plan of Go files may omit the key; when those lists name no language, leave the key out unless the task is explicitly in another language.
 When `{{.specs_dir}}/loom/` holds a `loom-plan-<language>-spec.md` named for that language, its rules apply to the plan too.
 A plan may change code of several languages under any one of them; never write `none` for that.
 A card that changes a member of another language than the plan's also names a source file of that language, under `**Uses:**` when the card does not change the file, and that language's spec applies to the member.

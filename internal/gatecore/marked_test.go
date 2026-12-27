@@ -81,7 +81,7 @@ func TestPartitionOnlyTests(t *testing.T) {
 	}
 }
 
-func TestMarkedScoperRefusal(t *testing.T) {
+func TestMarkedLanguageRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
@@ -89,18 +89,18 @@ func TestMarkedScoperRefusal(t *testing.T) {
 		goExtras bool
 		want     string
 	}{
-		{"AScoperWithGoExtrasIsNotRefused", true, ""},
+		{"AHubWithGoExtrasIsNotRefused", true, ""},
 		{
-			"AScoperWithoutGoExtrasIsRefused", false,
-			`--gate "upkeep" has scope marked, which needs a tier of the go row to find the //lym:only tests, but no tier is of that row and gate.scoper is "none"; ` +
-				"set the key's scope to diff or all, or set gate.tiers.<tier>.scoper to go on a tier of Go tests",
+			"AHubWithoutGoExtrasIsRefused", false,
+			`--gate "upkeep" has scope marked, which needs a tier of the go row to find the //lym:only tests, but no tier is of that row and the hub's languages in gate.languages are "dotnet, python"; ` +
+				"set the key's scope to diff or all, or list go in gate.languages and set gate.tiers.<tier>.scoper to go on a tier of Go tests",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := gatecore.MarkedScoperRefusal(tt.goExtras, "upkeep", "gate.scoper", "none"); got != tt.want {
-				t.Errorf("MarkedScoperRefusal() = %q; want %q", got, tt.want)
+			if got := gatecore.MarkedLanguageRefusal(tt.goExtras, "upkeep", "gate.languages", "dotnet, python"); got != tt.want {
+				t.Errorf("MarkedLanguageRefusal() = %q; want %q", got, tt.want)
 			}
 		})
 	}

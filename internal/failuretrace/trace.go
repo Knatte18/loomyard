@@ -342,7 +342,7 @@ func NewTracer(worktreeRoot, anchorPath string, gateConfig func() (gateslot.Conf
 			Head: head,
 			Placement: Placement{
 				WorktreeRoot: worktreeRoot,
-				ModulePath:   impactset.HubModulePath(cfg.Language(), worktreeRoot),
+				ModulePath:   impactset.HubModulePath(cfg.ExtrasView().Language(), worktreeRoot),
 				ExistsAtHead: func(rel string) bool {
 					_, statErr := os.Stat(filepath.Join(worktreeRoot, filepath.FromSlash(rel)))
 					return statErr == nil

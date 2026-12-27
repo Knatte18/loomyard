@@ -26,6 +26,8 @@ func TestSet(t *testing.T) {
 		template string
 		pairs    []yamlengine.KV
 		openMaps []string
+		// listMaps is the spec's list maps.
+		listMaps []string
 		// perNameMaps is the spec's per-name maps.
 		perNameMaps []string
 		// wantErr is a substring of the refusal; empty means Set must succeed.
@@ -65,7 +67,30 @@ func TestSet(t *testing.T) {
 		movedKeys map[string]string
 		// unset makes the call an Unset of these keys in place of the Set of pairs.
 		unset []string
+		// upgrade is the spec's Upgrade.
+		upgrade func([]byte) ([]byte, []string, error)
 	}{
+		{
+			name:     "an unset of a key only the upgraded file holds removes it there, beside a key the upgrade drops",
+			state:    baseWithFile,
+			existing: "old: x\nname: n\n",
+			template: areaTemplate,
+			upgrade: func(document []byte) ([]byte, []string, error) {
+				return []byte(strings.Replace(string(document), "old: x", "area: {key: x}", 1)), nil, nil
+			},
+			unset:     []string{"old", "area.key"},
+			wantExact: "name: n\n",
+		},
+		{
+			name:      "an unset that empties an entry of a list map keeps the entry",
+			state:     baseWithFile,
+			existing:  "area: {go: {build: {command: b}}}\n",
+			template:  "area: {}\n",
+			openMaps:  []string{"area"},
+			listMaps:  []string{"area"},
+			unset:     []string{"area.go.build"},
+			wantExact: "area: {go: {}}\n",
+		},
 		{
 			name:      "a set of a moved key is refused naming the set of the new path and writes nothing",
 			state:     baseWithFile,
@@ -501,7 +526,7 @@ func TestSet(t *testing.T) {
 					}
 				}
 			}
-			spec := configengine.Spec{Name: "testmod", Template: []byte(tt.template), OpenMaps: tt.openMaps, PerNameMaps: tt.perNameMaps, Categories: tt.categories, HubWide: tt.hubWide, JSONEntries: tt.jsonEntries, SeedOnly: tt.seedOnly, MovedKeys: tt.movedKeys}
+			spec := configengine.Spec{Name: "testmod", Template: []byte(tt.template), OpenMaps: tt.openMaps, ListMaps: tt.listMaps, PerNameMaps: tt.perNameMaps, Categories: tt.categories, HubWide: tt.hubWide, JSONEntries: tt.jsonEntries, SeedOnly: tt.seedOnly, MovedKeys: tt.movedKeys, Upgrade: tt.upgrade}
 			if tt.overlay {
 				spec = overlaySpec()
 				spec.Name = "testmod"

@@ -116,7 +116,7 @@ func (c *connection) livePolicy() peerengine.Policy {
 }
 
 // admitLease returns why request may not be granted now, with its way forward, or "" when it may.
-// A request that names no language row is one of the pairing's own row.
+// A request that names no language row, as an earlier build's does, is one of the pairing's Row.
 func (c *connection) admitLease(request farmwire.LeaseRequest) string {
 	_, refusal := c.admitRow(c.livePolicy(), cmp.Or(request.Row, c.served.current().Row))
 	return refusal
@@ -125,9 +125,9 @@ func (c *connection) admitLease(request farmwire.LeaseRequest) string {
 // admitHub decides whether this connection's pairing may take a lease of any of its language rows now.
 // It returns the verdict, and a refusal naming the cause and its way forward, empty when a row is admitted.
 // A caller can tell a refusal for a kept-off row from any other by the verdict.
-// When no row is admitted, both are those of the hub's own row.
+// When no row is admitted, both are those of the hub's first row.
 // rowRefusals holds the refusal of each refused row while another is admitted.
-// It also holds that of each row when none is admitted and the hub's own is kept off.
+// It also holds that of each row when none is admitted and the first is kept off.
 func (c *connection) admitHub() (admission farmcore.Admission, refusal string, rowRefusals map[string]string) {
 	policy := c.livePolicy()
 	rows := c.served.current().Rows()
@@ -180,7 +180,7 @@ func (c *connection) admitRow(policy peerengine.Policy, row string) (farmcore.Ad
 			machine, pairing.Origin, pairing.Peer, unnamedHubWayForward(machine, pairing.Peer))
 	case farmcore.AdmitRowUnnamed:
 		return admission, fmt.Sprintf("%s keeps language rows off itself and the pairing of hub %s from peer %s "+
-			"names no row; way forward: set gate.scoper of that hub on %s, "+
+			"names no row; way forward: list that hub's languages in its gate.languages on %s, "+
 			"or the operator runs `lym peer keep-off --remove <entry>` on %s for each of %s "+
 			"from a shell outside any lym session",
 			machine, pairing.Origin, pairing.Peer, pairing.Peer, machine, strings.Join(policy.KeptOff, ", "))

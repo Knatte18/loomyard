@@ -104,7 +104,7 @@ func MoveKeys(existing []byte, prefix []string, moves map[string]string) ([]byte
 		case findValueNode(under, change.New) != nil:
 			change.Outcome = MoveDroppedNewSet
 		}
-		removeKey(under, strings.Split(old, "."))
+		removeKey(under, strings.Split(old, "."), "", nil)
 		done = append(done, change)
 		if change.Outcome != MoveDone {
 			continue
@@ -248,7 +248,7 @@ func MoveBetween(from, to []byte, moves map[string]string) (movedFrom, movedTo [
 		case findValueNode(toRoot, change.New) != nil:
 			change.Outcome = MoveDroppedNewSet
 		}
-		removeKey(fromRoot, strings.Split(old, "."))
+		removeKey(fromRoot, strings.Split(old, "."), "", nil)
 		changes = append(changes, change)
 		if change.Outcome != MoveDone {
 			continue
@@ -285,13 +285,20 @@ func MoveBetween(from, to []byte, moves map[string]string) (movedFrom, movedTo [
 	return movedFrom, movedTo, changes, nil
 }
 
+// InlineStrandedAliases replaces every alias under document whose anchor is not written before it.
+// Each one becomes a copy of the anchored value.
+// A replaced alias keeps its own comments.
+func InlineStrandedAliases(document *yaml.Node) {
+	inlineStrandedAliases(document, map[string]*yaml.Node{})
+}
+
 // `inlineStrandedAliases` replaces, in document order under node, every alias whose anchored node is not yet written.
 // anchors maps each anchor name written so far to the node it names.
 // A replaced alias keeps its own comments and holds a copy of the anchored value.
 func inlineStrandedAliases(node *yaml.Node, anchors map[string]*yaml.Node) {
 	if node.Kind == yaml.AliasNode {
 		if anchors[node.Value] != node.Alias {
-			copied := copyWithoutAnchors(node.Alias)
+			copied := CopyWithoutAnchors(node.Alias)
 			copied.HeadComment, copied.LineComment, copied.FootComment = node.HeadComment, node.LineComment, node.FootComment
 			*node = *copied
 		}
@@ -305,16 +312,16 @@ func inlineStrandedAliases(node *yaml.Node, anchors map[string]*yaml.Node) {
 	}
 }
 
-// `copyWithoutAnchors` returns a deep copy of node that declares no anchor and holds no alias.
-func copyWithoutAnchors(node *yaml.Node) *yaml.Node {
+// CopyWithoutAnchors returns a deep copy of node that declares no anchor and holds no alias.
+func CopyWithoutAnchors(node *yaml.Node) *yaml.Node {
 	if node.Kind == yaml.AliasNode {
-		return copyWithoutAnchors(node.Alias)
+		return CopyWithoutAnchors(node.Alias)
 	}
 	copied := *node
 	copied.Anchor = ""
 	copied.Content = nil
 	for _, child := range node.Content {
-		copied.Content = append(copied.Content, copyWithoutAnchors(child))
+		copied.Content = append(copied.Content, CopyWithoutAnchors(child))
 	}
 	return &copied
 }

@@ -649,7 +649,7 @@ func TestPlanTierRuns(t *testing.T) {
 			mutate:     func(cfg *gateslot.Config) { cfg.Scoper = "none" },
 			scope:      scope{form: scopeAll, whole: true, unrunNested: nestedUnderRoot},
 			want:       []string{"tier0 all dir=. ./..."},
-			wantStderr: `gate test: tier0 runs none of the Go modules nested in . that its targets reach, so they stay untested: nested; set gate.scoper to go to run them, since it is "none"`,
+			wantStderr: `gate test: tier0 runs none of the Go modules nested in . that its targets reach, so they stay untested: nested; list go in gate.languages and set gate.tiers.tier0.scoper to go to run them, since the tier is of the none row`,
 		},
 		{
 			name:       "an explicit target in a nested module the scoper does not run names that module",
@@ -657,7 +657,7 @@ func TestPlanTierRuns(t *testing.T) {
 			request:    testRequest{targets: []string{"./a", "./nested/b"}},
 			scope:      scope{form: scopeTargets, unrunNested: nestedUnderRoot},
 			want:       []string{"tier0 targets dir=. ./a ./nested/b"},
-			wantStderr: `gate test: tier0 runs none of the Go modules nested in . that its targets reach, so they stay untested: nested; set gate.scoper to go to run them, since it is "none"`,
+			wantStderr: `gate test: tier0 runs none of the Go modules nested in . that its targets reach, so they stay untested: nested; list go in gate.languages and set gate.tiers.tier0.scoper to go to run them, since the tier is of the none row`,
 		},
 		{
 			name:    "a tier in another dir takes no nested module of the root's",
@@ -848,13 +848,13 @@ func TestPlanTierRuns(t *testing.T) {
 			name:    "--guards under the none scoper",
 			mutate:  func(cfg *gateslot.Config) { cfg.Scoper = "none" },
 			request: testRequest{guards: true},
-			want:    `scoper is "none"`,
+			want:    `the hub's languages in gate.languages are "none"`,
 		},
 		{
 			name:    "--guards under the dotnet scoper",
 			mutate:  func(cfg *gateslot.Config) { cfg.Scoper = "dotnet" },
 			request: testRequest{guards: true},
-			exact:   `gate test: --guards needs a tier of the go row to find the guard tests, but gate.scoper is "dotnet" and no tier is of that row; way forward: drop --guards, or set gate.tiers.<tier>.scoper to go on a tier of Go tests, then re-run the same command`,
+			exact:   `gate test: --guards needs a tier of the go row to find the guard tests, but no tier is of that row and the hub's languages in gate.languages are "dotnet"; way forward: drop --guards, or list go in gate.languages and set gate.tiers.<tier>.scoper to go on a tier of Go tests, then re-run the same command`,
 		},
 		{
 			name: "words after -- that set the results directory of a tier with results trx",

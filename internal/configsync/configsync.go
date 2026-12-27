@@ -258,18 +258,29 @@ func ReconcileAll(baseDir, boardDir string, opts Options) ([]Result, error) {
 }
 
 // moveOldKeys moves the old keys the module's move table names in document, the content of the config file at file.
+// It rewrites a document of an older shape too, as the module's Upgrade does.
 // It returns the moved bytes and one line per change.
-// A module with no table gets document back unchanged and no line.
+// A module with neither gets document back unchanged and no line.
 func moveOldKeys(m configreg.Module, file string, document []byte) ([]byte, []string, error) {
-	moves := m.Spec().MovedKeys
-	if len(moves) == 0 {
-		return document, nil, nil
+	spec := m.Spec()
+	var lines []string
+	if spec.Upgrade != nil {
+		upgraded, changes, err := spec.Upgrade(document)
+		if err != nil {
+			return nil, nil, &FileError{Module: m.Name, Path: file, Err: fmt.Errorf("upgrade the shape of %s: %w", m.Name, err)}
+		}
+		document = upgraded
+		for _, change := range changes {
+			lines = append(lines, file+" "+change)
+		}
 	}
-	moved, changes, err := yamlengine.MoveKeys(document, nil, moves)
+	if len(spec.MovedKeys) == 0 {
+		return document, lines, nil
+	}
+	moved, changes, err := yamlengine.MoveKeys(document, nil, spec.MovedKeys)
 	if err != nil {
 		return nil, nil, &FileError{Module: m.Name, Path: file, Err: fmt.Errorf("move the old keys of %s: %w", m.Name, err)}
 	}
-	var lines []string
 	for _, change := range changes {
 		oldName, newName := configengine.KeyName(m.Name, change.Old), configengine.KeyName(m.Name, change.New)
 		switch change.Outcome {

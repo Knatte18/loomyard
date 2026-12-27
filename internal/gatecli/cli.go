@@ -95,7 +95,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 --gate K runs the tiers and the scope that key K of ` + keyName(gatesKey) + ` names.
 Scope card needs --card <id> per card, all runs every tier whole bar --diff, --tier0-base, ` + tierKeyName("<tier>", tierDiffOnlyLeaf) + ` and, on ` + gateslot.FinalizeGateKey + `, a change inside ` + gateslot.RiskLowPathsKeyName() + `, diff the diff scope, own the changed packages and the readers of a changed embed.
 Scope marked runs only the key's //lym:only tests.
-While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
+A --gate call skips other keys' //lym:only tests of its Go tiers.
 <targets> beside --gate replace the scope, or narrow scope marked.
 Each tier takes the gate slots it asks for, bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
 Without --wait, an agent strand's call runs in a detached runner it starts or joins and answers done false with exit 75 once its keep-warm cap passes:
@@ -108,7 +108,7 @@ Arguments after "--" fill each tier's {args}.
 A --filter among them replaces the tier's filter where the command holds {filter}.
 A tier that takes no targets selects tests by a filter there.
 vstest shows a passing test's output only with --logger "console;verbosity=detailed" there.
---guards, and a narrower scope while ` + keyName(scoperKey) + ` is go, also run the //lym:guard tests outside the scope;
+--guards, and a narrower scope of a Go tier, also run the //lym:guard tests outside the scope;
 a --gate card call without --guards runs only those of the tiers it lists or they cover.
 
 Examples:

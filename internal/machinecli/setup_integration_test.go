@@ -21,17 +21,18 @@ func TestHubSetupNeeds_NamesEveryLanguageOfTheHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// The hub's own row is the first of the table, and one tier names each other row.
+	// The hub lists every row of the table, and one tier names each row but the last.
 	names := langtable.Shipped().Names()
-	tiers := []string{"tier0: {command: x, timeout_min: 5, counter: vstest}"}
-	for i, name := range names[1:] {
-		tiers = append(tiers, fmt.Sprintf(
-			"tier%d: {command: x, timeout_min: 5, counter: vstest, scoper: %s, build: {command: x, timeout_min: 1}}", i+1, name))
+	var languages, tiers []string
+	for i, name := range names {
+		languages = append(languages, name+": {build: {command: x, timeout_min: 1}}")
+		if i < len(names)-1 {
+			tiers = append(tiers, fmt.Sprintf("tier%d: {command: x, timeout_min: 5, counter: vstest, scoper: %s}", i, name))
+		}
 	}
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	pairs := []yamlengine.KV{
-		{Key: "scoper", Value: names[0]},
-		{Key: "build", Value: "{command: x, timeout_min: 1}"},
+		{Key: gateslot.LanguagesKey, Value: "{" + strings.Join(languages, ", ") + "}"},
 		{Key: "tiers", Value: "{" + strings.Join(tiers, ", ") + "}"},
 	}
 	if _, err := configengine.Set(fabricengine.ConfigDirs(h.Location), gateslot.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {

@@ -759,7 +759,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		output := failing.stdout.String()
 		buildLog := summaryLogPathOf(t, output, 0, summaryBuild)
 		for _, tier := range []string{"tier0", "tier6"} {
-			if want := "gate test: " + tier + " did not run, since the build failed; see " + buildLog; !strings.Contains(output, want+"\n") {
+			if want := "gate test: " + tier + " did not run, since the build of go failed; see " + buildLog; !strings.Contains(output, want+"\n") {
 				t.Errorf("stdout = %q; want the line %q", output, want)
 			}
 		}
@@ -780,17 +780,17 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		if !slices.Equal(blocked, []int{0, 6}) {
 			t.Errorf("run records blocked by %s = tiers %v; want [0 6]", buildLog, blocked)
 		}
-		want := "gate test: failed runs: build (exit 3), tier0 (blocked by the build), tier6 (blocked by the build); the exit code is build's"
+		want := "gate test: failed runs: build of go (exit 3), tier0 (blocked by the build of go), tier6 (blocked by the build of go); the exit code is build of go's"
 		if !strings.Contains(output, want+"\n") {
 			t.Errorf("stdout = %q; want the closing line %q", output, want)
 		}
-		wantReport := "build (exit 3), log " + buildLog + ":\n  its output:\n    " + helperBuildFailureLine + "\n"
+		wantReport := "build of go (exit 3), log " + buildLog + ":\n  its output:\n    " + helperBuildFailureLine + "\n"
 		report, closing := strings.Index(output, failureReportHeader), strings.Index(output, want)
 		if at := strings.Index(output, wantReport); report < 0 || at < report || closing < at {
 			t.Errorf("stdout = %q; want the failure report listing %q between its header and the closing line", output, wantReport)
 		}
 
-		// tier6 is of another language and declares a build of its own: the hub's command in the hub's dir, then in another.
+		// tier6 is of another language and declares a build of its own: Go's command in the dir of Go's build, then in another.
 		for dir, wantDirs := range map[string][]string{"sub": {f.buildDir}, ".": {f.buildDir, f.prime}} {
 			f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
 				withSharedBuild("sub")(cfg)
@@ -820,7 +820,7 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 		for _, record := range buildRecords(t, g) {
 			t.Cleanup(func() { _ = (&os.Process{Pid: record.Grandchild}).Kill() })
 		}
-		if tier, ok := gateslot.FindTierTimeout(g.stdout.String()); code != 1 || !ok || tier != "build" {
+		if tier, ok := gateslot.FindTierTimeout(g.stdout.String()); code != 1 || !ok || tier != "build of go" {
 			t.Errorf("gate = exit %d, FindTierTimeout = (%q, %v), stdout %q; want exit 1 and the build timeout line", code, tier, ok, g.stdout.String())
 		}
 		if build, log := buildRunRecordOf(t, g.stdout.String(), 0); !build.TimedOut || build.ExitCode != 1 || !strings.Contains(log, "build timeout") {
@@ -2010,14 +2010,14 @@ func TestGateTest_LiveFlowsOverOneHub(t *testing.T) {
 
 	t.Run("BuildWorktree answers whether the worktree as it stands builds", func(t *testing.T) {
 		cfg := gateslot.Config{Slots: 1, Build: gateslot.BuildStep{
-			Command: "cat source.txt && grep -q \"$WANTED\" source.txt", Env: map[string]string{"WANTED": "builds"}, TimeoutMin: 1,
+			Language: "go", Command: "cat source.txt && grep -q \"$WANTED\" source.txt", Env: map[string]string{"WANTED": "builds"}, TimeoutMin: 1,
 		}}
 		for _, tt := range []struct {
 			source  string
 			wantErr string
 		}{
 			{"builds\n", ""},
-			{"broken\n", "gate.build exited 1"},
+			{"broken\n", "gate.languages.go.build exited 1"},
 		} {
 			// The file stays uncommitted on purpose: the worktree is built as it stands.
 			plankit.WriteTree(t, f.prime, map[string]string{"source.txt": tt.source})

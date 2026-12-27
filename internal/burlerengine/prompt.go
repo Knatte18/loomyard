@@ -422,7 +422,7 @@ func fixScopeRules(p *Profile, guardsAccepted bool) string {
 func greenCallRule(guardsAccepted bool) string {
 	if !guardsAccepted {
 		return "Green means a `lym gate test` call with no target passes, so the call takes the scope its diff computes. " +
-			"The hub's scoper refuses `--guards`, so the call never names it. "
+			"The hub's gate refuses `--guards`, so the call never names it. "
 	}
 	return "Green means a `lym gate test --guards` call passes, " +
 		"naming as targets the Go packages the fix changed, or no target when it changed no Go package, " +

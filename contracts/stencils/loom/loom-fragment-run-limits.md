@@ -32,7 +32,7 @@ A step, decision, card or fix that crosses one is refused, and the one who acts 
   A hub so listed takes the write from the run in that hub's prime worktree, but still refuses the run a write of its `creel` config.
   The hub orch or the operator applies a refused write from the prime worktree, never the run.
 - **A whole run of the tmux tier.**
-  On a hub under the `go` scoper, `lym gate test` refuses a run agent's `--tier` or `--upto` call of the tier that holds the tmux tests
+  On a hub that lists `go` in `gate.languages`, `lym gate test` refuses a run agent's `--tier` or `--upto` call of the tier that holds the tmux tests
   when the call names no package, on the farm too.
   Proof from that tier is a run of one named package or of one test;
   a run of the whole tier is the operator's to ask for, never the run's.

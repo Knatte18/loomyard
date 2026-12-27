@@ -227,12 +227,9 @@ func (e *execution) buildPlan(run tierRun) gatecore.BuildPlan {
 }
 
 // farmBuildKey returns the name the farm keeps the call's build of step under.
-// It is the call's id for the hub's own step, and the id with a digest of the step for any other.
+// It is the call's id with a digest of the step.
 func (e *execution) farmBuildKey(step gateslot.BuildStep) string {
 	id := step.ID()
-	if id == e.cfg.Build.ID() {
-		return e.callID
-	}
 	sum := sha256.Sum256([]byte(id.Command + "\x00" + id.Dir))
 	return e.callID + "-" + hex.EncodeToString(sum[:8])
 }

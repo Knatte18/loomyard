@@ -164,7 +164,7 @@ func recordedHub(t *testing.T, stateDir, origin string, farmEnabled bool) {
 	t.Helper()
 	hub := hubforge.NewHub(t, ".")
 	gitkit.Git(t, hub.PrimeWorktree(), "remote", "set-url", "origin", origin)
-	pairs := []yamlengine.KV{{Key: "scoper", Value: "go"}, {Key: gateslot.FarmEnabledKey, Value: fmt.Sprint(farmEnabled)}}
+	pairs := []yamlengine.KV{{Key: gateslot.LanguagesKey, Value: "{go: {}}"}, {Key: gateslot.FarmEnabledKey, Value: fmt.Sprint(farmEnabled)}}
 	if _, err := configengine.Set(fabricengine.ConfigDirs(hub.Location), gateslot.ConfigSpec(), configengine.LayerDefault, pairs); err != nil {
 		t.Fatal(err)
 	}

@@ -150,9 +150,9 @@ func TestUses(t *testing.T) {
 	})
 
 	t.Run("TheModulesOfAReplacedNestedModuleAreSentToo", func(t *testing.T) {
-		// A whole run reaches a nested module only under the go scoper.
-		setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "go")
-		t.Cleanup(func() { setGateKey(t, rig.hub, configengine.LayerDefault, "scoper", "none") })
+		// A whole run reaches a nested module only in a tier of the go row.
+		setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{go: {}}")
+		t.Cleanup(func() { setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.LanguagesKey, "{}") })
 		rig.write(t, "go.mod", farmFixtureModule+
 			"\nrequire (\n\texample.com/net v0.0.0\n\texample.com/one "+proxyVersion+"\n)\n"+
 			"\nreplace example.com/net => ./net\n")

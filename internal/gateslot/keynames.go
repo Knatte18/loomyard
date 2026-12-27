@@ -2,7 +2,11 @@
 
 package gateslot
 
-import "github.com/Knatte18/loomyard/internal/configengine"
+import (
+	"cmp"
+
+	"github.com/Knatte18/loomyard/internal/configengine"
+)
 
 // configModule is the config module whose file is gate.yaml.
 const configModule = "gate"
@@ -22,7 +26,12 @@ const (
 	unusedImportsLeavePathsKey = "unused_imports.leave_paths"
 )
 
-// BuildKey is the gate.yaml key that holds the hub's build step, and the key of one tier's mapping that holds its own.
+// LanguagesKey is the gate.yaml key that lists the hub's languages.
+// It maps the name of each language's row to what the hub declares for that language.
+const LanguagesKey = "languages"
+
+// BuildKey is the key of one language's or one tier's mapping that holds its build step.
+// It is also a retired top-level gate.yaml key, which held the build step of every tier with none of its own.
 const BuildKey = "build"
 
 // tiersKey is the gate.yaml key that holds the tiers.
@@ -49,7 +58,8 @@ const tierAllTargetsLeaf = "all_targets"
 // GatesKey is the gate.yaml key that holds the gate keys.
 const GatesKey = "gates"
 
-// ScoperKey is the gate.yaml key that names the hub's language row, and the key of one tier's mapping that names its own.
+// ScoperKey is the key of one tier's mapping that names the tier's language.
+// It is also a retired top-level gate.yaml key, which named the hub's main language.
 const ScoperKey = "scoper"
 
 // FarmKey is the gate.yaml mapping that holds the farm's keys.
@@ -105,9 +115,20 @@ func keyName(path string) string {
 	return configengine.KeyName(configModule, path)
 }
 
-// BuildKeyName returns the full name of the gate.yaml key that holds the hub's build step.
-func BuildKeyName() string {
-	return keyName(BuildKey)
+// LanguagesKeyName returns the full name of the gate.yaml key that lists the hub's languages.
+func LanguagesKeyName() string {
+	return keyName(LanguagesKey)
+}
+
+// LanguageBuildKeyName returns the full name of the gate.yaml key that holds the build step of the row named language.
+// With no name it is the form the key has for any language.
+func LanguageBuildKeyName(language string) string {
+	return keyName(languageBuildPath(language))
+}
+
+// languageBuildPath returns the path inside gate.yaml of the build step of the row named language, or of any for no name.
+func languageBuildPath(language string) string {
+	return LanguagesKey + "." + cmp.Or(language, "<language>") + "." + BuildKey
 }
 
 // RiskProfileKeyName returns the full name of the gate.yaml key that names level's run profile, empty for RiskNone.
@@ -154,10 +175,8 @@ func tierKeyName(tier string) string {
 // TimeoutKeyName returns the full name of the gate.yaml key bounding the run named run: a tier or a build step's name.
 func TimeoutKeyName(run string) string {
 	mapping := tierKeyName(run)
-	if tier, own := ownBuildTier(run); own {
-		mapping = BuildStep{Tier: tier}.KeyName()
-	} else if run == buildTierName {
-		mapping = BuildKeyName()
+	if build, named := buildNamed(run); named {
+		mapping = build.KeyName()
 	}
 	return mapping + ".timeout_min"
 }

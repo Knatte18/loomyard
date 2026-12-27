@@ -138,27 +138,26 @@ func TestNewPartsGate(t *testing.T) {
 		t.Parallel()
 		anchorPath := t.TempDir()
 		writeSplit(t, anchorPath, splitPartsFile("plan:internal/x#NewThing"))
-		result, err := NewPartsGate(anchorPath, t.TempDir(), recordPath, 6, "")()
+		result, err := NewPartsGate(anchorPath, t.TempDir(), recordPath, 6)()
 		if err != nil || !result.Passed {
 			t.Errorf("gate() = %+v, %v; want a pass", result, err)
 		}
 	})
 
-	t.Run("a Go file unit passes only under a hub language with no glyph alphabet", func(t *testing.T) {
+	t.Run("a file unit is judged by the language of its own file", func(t *testing.T) {
 		t.Parallel()
 		for _, tt := range []struct {
-			hubLanguage string
-			wantPassed  bool
+			export     string
+			wantPassed bool
 		}{
-			{"none", true},
-			{"python", false},
-			{"", false},
+			{"plan:internal/x/x.go#Thing", false},
+			{"plan:internal/x/x.ts#Thing", true},
 		} {
 			anchorPath := t.TempDir()
-			writeSplit(t, anchorPath, splitPartsFile("plan:internal/x#NewThing", "plan:internal/x/x.go#Thing"))
-			result, err := NewPartsGate(anchorPath, t.TempDir(), recordPath, 6, tt.hubLanguage)()
+			writeSplit(t, anchorPath, splitPartsFile("plan:internal/x#NewThing", tt.export))
+			result, err := NewPartsGate(anchorPath, t.TempDir(), recordPath, 6)()
 			if err != nil || result.Passed != tt.wantPassed {
-				t.Errorf("gate() under hub language %q = %+v, %v; want Passed %v", tt.hubLanguage, result, err, tt.wantPassed)
+				t.Errorf("gate() over the export %q = %+v, %v; want Passed %v", tt.export, result, err, tt.wantPassed)
 			}
 		}
 	})
@@ -167,7 +166,7 @@ func TestNewPartsGate(t *testing.T) {
 		t.Parallel()
 		anchorPath := t.TempDir()
 		writeSplit(t, anchorPath, splitPartsFile("plan:internal/x#NewThing"))
-		result, err := NewPartsGate(anchorPath, t.TempDir(), recordPath, 1, "")()
+		result, err := NewPartsGate(anchorPath, t.TempDir(), recordPath, 1)()
 		if err != nil || result.Passed {
 			t.Fatalf("gate() = %+v, %v; want a failed gate", result, err)
 		}
@@ -180,7 +179,7 @@ func TestNewPartsGate(t *testing.T) {
 		t.Parallel()
 		anchorPath := t.TempDir()
 		writeSplit(t, anchorPath, splitPartsFile())
-		if _, err := NewPartsGate(anchorPath, t.TempDir(), filepath.Join(t.TempDir(), "absent.md"), 6, "")(); err == nil {
+		if _, err := NewPartsGate(anchorPath, t.TempDir(), filepath.Join(t.TempDir(), "absent.md"), 6)(); err == nil {
 			t.Errorf("gate() error = nil; want the record's read error")
 		}
 	})

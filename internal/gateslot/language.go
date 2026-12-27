@@ -1,39 +1,112 @@
-// language.go reads the language rows a gate config names: the hub's own and each tier's.
+// language.go reads the languages a gate config lists and the language each tier is of.
+// A view reads the config as one of those languages.
 
 package gateslot
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"path"
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
-// Language returns the row of the language table that the config's scoper names.
-// A loaded config always names a row; a config built in code naming none gets the zero row, which narrows nothing.
+// LanguageEntry is what a hub declares for one language it lists.
+type LanguageEntry struct {
+	// Build is the build step of each tier of the language that declares none of its own; its zero value declares none.
+	Build BuildStep `yaml:"build"`
+}
+
+// unlistedLanguage is the row a hub that lists no language is of.
+const unlistedLanguage = "none"
+
+// languageFile is one language's entry as gate.yaml spells it, before defaults and validation.
+type languageFile struct {
+	Build buildFile `yaml:"build"`
+}
+
+// decodeLanguages returns a config that holds what files, the entries of gate.languages by name, declares, and table.
+// Each name must be a row of table.
+// The one entry of a hub of one language becomes the language the config is read as.
+// A hub that lists none is of the row unlistedLanguage names.
+func decodeLanguages(files map[string]languageFile, table langtable.Table) (Config, error) {
+	entries := make(map[string]LanguageEntry, len(files))
+	for _, name := range sortedKeys(files) {
+		if _, known := table.Lookup(name); !known {
+			return Config{}, fmt.Errorf("config key %q: no language lym knows; want %s", keyName(LanguagesKey+"."+name), englishList(table.Names()))
+		}
+		build, err := decodeBuild(BuildStep{Language: name}, files[name].Build)
+		if err != nil {
+			return Config{}, err
+		}
+		entries[name] = LanguageEntry{Build: build}
+	}
+	return configOfLanguages(entries, table), nil
+}
+
+// configOfLanguages returns a config that holds nothing but the hub's language entries and table.
+func configOfLanguages(entries map[string]LanguageEntry, table langtable.Table) Config {
+	if len(entries) > 1 {
+		return Config{LanguageEntries: entries, Languages: table}
+	}
+	cfg := Config{Scoper: unlistedLanguage, Languages: table}
+	for name, entry := range entries {
+		cfg.Scoper, cfg.Build = name, entry.Build
+	}
+	return cfg
+}
+
+// namedLanguages returns a config that holds only the names of a hub's languages and each tier's scoper.
+// languages and tiers are the gate.yaml mappings of those names.
+// An entry that does not decode names none.
+func namedLanguages(languages, tiers yaml.Node) Config {
+	var names map[string]yaml.Node
+	// The decoder keeps the entries it could read beside its error, and the load reports the broken one.
+	_ = languages.Decode(&names)
+	entries := make(map[string]LanguageEntry, len(names))
+	for name := range names {
+		entries[name] = LanguageEntry{}
+	}
+	cfg := configOfLanguages(entries, langtable.Shipped())
+	cfg.Tiers = tierScopers(tiers)
+	return cfg
+}
+
+// lists reports whether the row named name is one of the languages the hub lists.
+func (c Config) lists(name string) bool {
+	_, listed := c.LanguageEntries[name]
+	return listed || name == c.Scoper
+}
+
+// Language returns the row of the one language the config is read as.
+// A config of several languages that is no view of one gives the zero row, which narrows nothing.
 func (c Config) Language() langtable.Row {
 	row, _ := c.Languages.Lookup(c.Scoper)
 	return row
 }
 
-// LanguageOf returns the row of the language table that tier's scoper names, or the hub's own row when it names none.
+// LanguageOf returns the row of the language table that tier is of:
+// the one its scoper names, or the hub's only language when it names none.
 func (c Config) LanguageOf(tier Tier) langtable.Row {
 	row, _ := c.Languages.Lookup(c.scoperOf(tier))
 	return row
 }
 
-// OfHubLanguage reports whether tier is of the language the config's own scoper names.
+// OfViewedLanguage reports whether tier is of the one language the config is read as.
 // A tier that names no scoper is, unless it counts another language's tests.
-func (c Config) OfHubLanguage(tier Tier) bool {
+func (c Config) OfViewedLanguage(tier Tier) bool {
 	return c.scoperOf(tier) == c.Scoper && !c.CountsAnotherLanguage(tier)
 }
 
 // CountsAnotherLanguage reports whether tier names no scoper, but its counter reads another language's test runner.
-// Targets of the hub's language would select none of such a tier's tests.
-// A hub whose own row narrows nothing hands out no targets, so it has no such tier.
+// Targets of the hub's only language would select none of such a tier's tests.
+// A hub whose language narrows nothing hands out no targets, so it has no such tier.
+// Neither has a hub of several languages, where every tier names its scoper.
 func (c Config) CountsAnotherLanguage(tier Tier) bool {
 	kind, declared := tier.CounterKind()
 	if tier.Scoper != "" || !declared || c.Language().Gate.Scope == langtable.ScopeWhole {
@@ -54,27 +127,27 @@ func (c Config) TestedLanguage(tier Tier) string {
 	return c.LanguageOf(tier).Name
 }
 
-// ViewOf returns the config as a hub whose own language is the row named language would hold it.
-// Every tier and the hub keep their languages, so the tiers of the view's own language are those of that row.
-// A tier of the view with no build step of its own still reads the hub's.
+// ViewOf returns the config read as the row named language.
+// Every tier keeps its language and its build, and the view still lists every language of the hub.
 func (c Config) ViewOf(language string) Config {
 	if language == c.Scoper {
 		return c
 	}
 	view := c
-	view.viewedFrom = cmp.Or(c.viewedFrom, c.Scoper)
+	view.LanguageEntries = maps.Clone(c.LanguageEntries)
+	if view.LanguageEntries == nil {
+		view.LanguageEntries = map[string]LanguageEntry{}
+	}
+	if c.Scoper != "" {
+		view.LanguageEntries[c.Scoper] = LanguageEntry{Build: c.Build}
+	}
 	view.Tiers = maps.Clone(c.Tiers)
 	for key, tier := range view.Tiers {
 		tier.Scoper = c.scoperOf(tier)
 		view.Tiers[key] = tier
 	}
-	view.Scoper = language
+	view.Scoper, view.Build = language, c.LanguageEntries[language].Build
 	return view
-}
-
-// IsView reports whether the config is a view of another language than the hub's own.
-func (c Config) IsView() bool {
-	return c.viewedFrom != "" && c.viewedFrom != c.Scoper
 }
 
 // OtherLanguageFile reports whether rel, a worktree-relative slash path, is another language's to the row named language.
@@ -85,26 +158,33 @@ func (c Config) OtherLanguageFile(language, rel string) bool {
 	if len(own.Files.SourceExtensions) == 0 || own.IsCodeFile(rel) {
 		return false
 	}
-	return slices.ContainsFunc(c.HubLanguages(), func(name string) bool {
-		other, _ := c.Languages.Lookup(name)
-		return other.IsCodeFile(rel)
-	})
+	return slices.ContainsFunc(c.HubLanguageRows(), func(other langtable.Row) bool { return other.IsCodeFile(rel) })
 }
 
-// HubLanguages returns the names of the hub's language rows, each once.
-// The one the config's own scoper names comes first, then each other one a tier names, in tier order.
-// A view names the hub's own row second.
+// HubLanguages returns the names of the hub's languages, each once, in the order of the language table.
+// They are the listed ones, the one the config is read as and each one a tier names.
+// A name that is no row of the table comes after the rows, in name order.
 func (c Config) HubLanguages() []string {
-	names := []string{c.Scoper}
-	if c.viewedFrom != "" && c.viewedFrom != c.Scoper {
-		names = append(names, c.viewedFrom)
+	held := map[string]bool{}
+	for name := range c.LanguageEntries {
+		held[name] = true
 	}
-	for _, number := range c.TierNumbers() {
-		if name := c.scoperOf(c.Tiers[tierKey(number)]); !slices.Contains(names, name) {
-			names = append(names, name)
+	if c.Scoper != "" {
+		held[c.Scoper] = true
+	}
+	for _, tier := range c.Tiers {
+		if name := c.scoperOf(tier); name != "" {
+			held[name] = true
 		}
 	}
-	return names
+	var names []string
+	for _, name := range c.Languages.Names() {
+		if held[name] {
+			names = append(names, name)
+			delete(held, name)
+		}
+	}
+	return append(names, slices.Sorted(maps.Keys(held))...)
 }
 
 // HubLanguageRows returns the hub's language rows, in the order of their names in HubLanguages.
@@ -118,7 +198,7 @@ func (c Config) HubLanguageRows() []langtable.Row {
 	return rows
 }
 
-// scoperOf returns the name of tier's language row: the one it names itself, or the hub's.
+// scoperOf returns the name of tier's language: the one it names itself, or the one the config is read as.
 func (c Config) scoperOf(tier Tier) string {
 	return cmp.Or(tier.Scoper, c.Scoper)
 }
@@ -129,7 +209,7 @@ func (c Config) planSpelling(name string) string {
 	return cmp.Or(row.Plan.GlyphAlphabet, name)
 }
 
-// RedFirstMode returns the red-first kind of the config's language row.
+// RedFirstMode returns the red-first kind of the one language the config is read as.
 // The kind decides how `lym gate red-first` runs the changed tests on the diff's base.
 func (c Config) RedFirstMode() langtable.RedFirstKind {
 	return c.Language().Gate.RedFirst
@@ -179,27 +259,25 @@ func (c Config) CommentLintExtensions() []string {
 // docsDir is the worktree-relative directory of prose that no test reads.
 const docsDir = "docs/"
 
-// NarrowingTrusted reports whether a gate narrowed to the scope of the config's language may judge a change of paths.
+// NarrowingTrusted reports whether a gate narrowed to the scopes of the hub's languages may judge a change of paths.
 // The paths are worktree-relative with forward slashes.
-// It holds when every path lies under docs/ or is a narrowing source file.
-// A narrowing source file has the extension the row's narrowing names and lies outside its fixture directory.
-// Any other file may be read by a test the scope does not reach from the change.
+// It holds when every path lies under docs/ or is a narrowing source file of one of those languages.
+// A narrowing source file has the extension its row's narrowing names and lies outside that row's fixture directory.
+// Any other file may be read by a test no scope reaches from the change.
 // Such a file is a template, a skill, a config file or a module file, and a narrowed gate could miss it.
-// A row with no narrowing source is never trusted.
+// A hub none of whose rows has a narrowing source is never trusted.
 func (c Config) NarrowingTrusted(paths []string) bool {
-	source := c.Language().Gate.Narrowing
-	if source == nil {
+	rows := slices.DeleteFunc(c.HubLanguageRows(), func(row langtable.Row) bool { return row.Gate.Narrowing == nil })
+	if len(rows) == 0 {
 		return false
 	}
-	for _, changed := range paths {
-		if strings.HasPrefix(changed, docsDir) {
-			continue
-		}
-		if path.Ext(changed) != source.Extension || slices.Contains(strings.Split(path.Dir(changed), "/"), source.FixtureDir) {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(paths, func(changed string) bool {
+		narrows := slices.ContainsFunc(rows, func(row langtable.Row) bool {
+			source := row.Gate.Narrowing
+			return path.Ext(changed) == source.Extension && !slices.Contains(strings.Split(path.Dir(changed), "/"), source.FixtureDir)
+		})
+		return !narrows && !strings.HasPrefix(changed, docsDir)
+	})
 }
 
 // englishList joins names as one English list, such as "go, none or dotnet".

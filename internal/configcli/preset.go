@@ -30,15 +30,16 @@ func presetCommand() *cobra.Command {
 		ValidArgs:   languages,
 		Long: "preset writes the hub config a new hub of one language starts from,\n" +
 			"or adds the language to a hub that has others:\n" +
-			"the preset of the language's row in the language table, such as the scoper,\n" +
-			"the shared build, a test tier, the inert paths, the refused raw test runs and\n" +
-			"the review lens set. Each module's keys are written into the hub's default\n" +
+			"the preset of the language's row in the language table, such as its entry in\n" +
+			"gate.languages with the shared build, a test tier, the inert paths, the refused\n" +
+			"raw test runs and the review lens set. Each module's keys are written into the hub's default\n" +
 			"layer as `lym config <module> --layer default --set` writes them, replacing\n" +
 			"the value a key held, and committed in " + fabriclayout.BoltDirName + ".\n" +
-			"In a hub that has tiers of another language, the language gets a tier of its\n" +
-			"own instead, with its scoper and build, which each gate key that runs the\n" +
+			"In a hub that has another language, the language joins gate.languages with its\n" +
+			"build and gets a tier of its own, which each gate key that runs the\n" +
 			"lowest tier, itself or through a tier that covers it, then lists too. The\n" +
-			"other languages' tiers and builds stay as they are, as do the inert paths,\n" +
+			"other languages' tiers run as before, and one that named no language gets the\n" +
+			"scoper it had. Their builds and the inert paths stay as they are,\n" +
 			"and the lists both have, such as the lens set and the skills, hold both. A\n" +
 			"preset's single-value keys of other modules, such as shuttle.deny_python,\n" +
 			"act on the whole hub. Running it again adds no second tier, unless the\n" +
@@ -149,7 +150,7 @@ func applyPreset(dirs configDirs, out io.Writer, languages langtable.Table, lang
 	}
 	if len(preset.beside) > 0 {
 		envelope["beside"], envelope["tiers"] = preset.beside, preset.tiers
-		message := fmt.Sprintf("%s beside %s, with its tests in %s; the tiers and builds of %s are unchanged",
+		message := fmt.Sprintf("%s beside %s, with its tests in %s; the tests and builds of %s are unchanged",
 			envelope["message"], strings.Join(preset.beside, ", "), strings.Join(preset.tiers, ", "), strings.Join(preset.beside, ", "))
 		if len(preset.wholeHub) > 0 {
 			message += "; set for the whole hub: " + strings.Join(preset.wholeHub, ", ")

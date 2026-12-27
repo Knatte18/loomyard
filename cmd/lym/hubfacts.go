@@ -61,12 +61,13 @@ func (r hubFactsReader) Hubs() ([]peerservice.Hub, error) {
 			continue
 		}
 		listener := farmlisten.NewPaths(fabriclayout.HubScratchDir(entry.HubPath))
+		languages := config.HubLanguages()
 		hubs = append(hubs, peerservice.Hub{
 			Origin:    peerengine.StripOriginCredentials(origin),
 			Packages:  config.OfferPackages(),
 			Name:      entry.Shortname,
-			Row:       config.Scoper,
-			OtherRows: config.HubLanguages()[1:],
+			Row:       languages[0],
+			OtherRows: languages[1:],
 			Token:     gatecli.FarmToken(prime),
 			Listener:  listener.Farms,
 			HoldRuns:  func(ctx context.Context) (func(), error) { return farmlisten.HoldRuns(ctx, listener) },

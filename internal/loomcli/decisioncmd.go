@@ -62,7 +62,7 @@ runs or before a recipe's Record-Write or Record-Seed row has committed the
 record.
 
 Record no call, and rule no finding in scope, that asks the run's agents for a
-whole run of the tmux tier on a hub under the go scoper: "lym gate test"
+whole run of the tmux tier on a hub where it is a Go tier: "lym gate test"
 refuses it, on the farm too. Ask the operator for it, or name one package or
 test as the proof; with auto on, always name one.
 The same holds for several tier3 tests on a hub that sets

@@ -26,8 +26,8 @@ import (
 
 // hubSettings are the gate settings a contract hub gets besides its origin and farm switch.
 type hubSettings struct {
-	// scoper is the hub's language row.
-	scoper string
+	// language is the hub's one language row.
+	language string
 	// packages are the hub's gate.farm.packages.
 	packages []string
 }
@@ -39,8 +39,8 @@ func TestHubFacts_TheStandInAnswersAsTheReaderDoes(t *testing.T) {
 	// The dotnet row names libunwind8 and libicu-dev as its system packages, which the reader adds to the hub's own.
 	settings := map[string][]hubSettings{
 		"none": nil,
-		"one":  {{scoper: "dotnet", packages: []string{"git", "libssl-dev"}}},
-		"two":  {{scoper: "go", packages: []string{"git"}}, {scoper: "go", packages: []string{"jq"}}},
+		"one":  {{language: "dotnet", packages: []string{"git", "libssl-dev"}}},
+		"two":  {{language: "go", packages: []string{"git"}}, {language: "go", packages: []string{"jq"}}},
 	}
 	// One hub with the farm off is recorded in every row's records: the reader must leave it out of each.
 	farmOff := hubforge.NewHub(t, ".")
@@ -70,7 +70,7 @@ func TestHubFacts_TheStandInAnswersAsTheReaderDoes(t *testing.T) {
 
 			for i, hub := range want {
 				h := hubforge.NewHub(t, ".")
-				setKey(h, "scoper", settings[name][i].scoper)
+				setKey(h, gateslot.LanguagesKey, "{"+settings[name][i].language+": {}}")
 				setKey(h, gateslot.FarmEnabledKey, "true")
 				if packages := settings[name][i].packages; len(packages) > 0 {
 					setKey(h, gateslot.FarmPackagesKey, "["+strings.Join(packages, ", ")+"]")

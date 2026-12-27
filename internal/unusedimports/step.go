@@ -145,7 +145,7 @@ func (s Step) checkableGroups(groups []*languageFiles) (checkable []*languageFil
 	for _, group := range groups {
 		group.builds = s.Builds(group.row.Name)
 		if len(group.builds) == 0 {
-			notes = append(notes, fmt.Sprintf("%s: no unused import was removed, since the hub declares no %s to check the removal with", group.row.Name, gateslot.BuildKeyName()))
+			notes = append(notes, fmt.Sprintf("%s: no unused import was removed, since the hub declares no %s to check the removal with", group.row.Name, gateslot.LanguageBuildKeyName(group.row.Name)))
 			continue
 		}
 		checkable = append(checkable, group)

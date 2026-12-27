@@ -162,13 +162,13 @@ func TestFarmBar(t *testing.T) {
 	}
 }
 
-// checkFarmRunsBeside judges the farm runs of a hub whose scoper is the row named hub, beside a tier of every other row.
+// checkFarmRunsBeside judges the farm runs of a hub of every row whose tier0 is of the row named hub.
 // Every row of the shipped table in turn has an unreadable toolchain and is kept off this machine.
 // Only the tiers of that row's language are held back, and each lease request is of its own tier's row.
 // The dependencies of every tier's language are picked by the worktree's toolchain of it.
 func checkFarmRunsBeside(t *testing.T, hub string) {
 	t.Helper()
-	cfg, others, _ := hubBesideEveryRow(hub)
+	cfg, others := hubBesideEveryRow(hub)
 	cfg.Farm.Enabled = true
 	languageOf := func(name string) farmwire.Language {
 		row, _ := cfg.Languages.Lookup(name)
@@ -197,9 +197,6 @@ func checkFarmRunsBeside(t *testing.T, hub string) {
 		for _, number := range append([]int{0}, others...) {
 			run := tierRun{number: number, tier: cfg.Tiers[tierName(number)], invocations: make([]invocation, 1)}
 			name := run.tier.Scoper
-			if number == 0 {
-				name = hub
-			}
 			language, wantBar := languageOf(name), ""
 			switch language {
 			case "":

@@ -352,31 +352,61 @@ const DiffOnlyNarrowingReinterpretationID = "gate-diff-only-narrows-by-risk-and-
 // a change inside it now also runs every tier of the finalize key over the diff from the merge base.
 // A non-empty gate.risk.high_paths now also runs a gate.tiers.<tier>.diff_only tier whole for a change it ranks high.
 // It also keeps the landing from narrowing its gate call for such a change.
-// Neither risk key is flagged under a scoper that derives no share of a diff.
+// Neither risk key is flagged in a hub none of whose languages derives a share of a diff.
 // A gate.tiers.<tier>.diff_only tier used to narrow only under the go scoper.
 // It now narrows under every scoper that derives the tests a diff reaches.
+// Each tier is judged by its own language.
 // The file is never rewritten, since each value is a valid choice under the new meaning.
 // Each flagged line names the way forward.
 // A file with no such value is returned unchanged with nothing flagged.
 // The worktrees argument is unused, as the rewrite judges the file alone.
 func FlagDiffOnlyNarrowing(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	root, languages, err := listedGate(existing)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return existing, nil, diffOnlyNarrowingLines(root, languages, func(langtable.Row) bool { return true }), nil
+}
+
+// listedGate returns the mapping of a hub gate.yaml with its languages listed.
+// The config beside it names those languages and each tier's.
+// The mapping is nil for a file that holds none.
+func listedGate(existing []byte) (*yaml.Node, Config, error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
+		return nil, Config{}, fmt.Errorf("parse the gate config: %w", err)
 	}
 	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
-		return existing, nil, nil, nil
+		return nil, Config{}, nil
 	}
-	root := document.Content[0]
+	listed, _, err := ListLanguages(existing)
+	if err != nil {
+		return nil, Config{}, err
+	}
+	var upgraded yaml.Node
+	if err := yaml.Unmarshal(listed, &upgraded); err != nil {
+		return nil, Config{}, fmt.Errorf("parse the gate config: %w", err)
+	}
+	root := upgraded.Content[0]
+	var languages, tiers yaml.Node
+	if node := mappingValue(root, LanguagesKey); node != nil {
+		languages = *node
+	}
+	if node := mappingValue(root, tiersKey); node != nil {
+		tiers = *node
+	}
+	return root, namedLanguages(languages, tiers), nil
+}
+
+// diffOnlyNarrowingLines returns the lines FlagDiffOnlyNarrowing flags for the languages whose row judged holds for.
+// root is the mapping of a gate.yaml that lists its languages, nil for none, and languages names them and each tier's.
+func diffOnlyNarrowingLines(root *yaml.Node, languages Config, judged func(langtable.Row) bool) []string {
+	narrows := func(row langtable.Row) bool { return judged(row) && row.Gate.Scope != langtable.ScopeWhole }
+	if root == nil || !slices.ContainsFunc(languages.HubLanguageRows(), narrows) {
+		return nil
+	}
+	var flagged []string
 	diffOnlyKey := keyName(tiersKey + ".<tier>." + TierDiffOnlyLeaf)
-	scoper := mappingValue(root, ScoperKey)
-	if scoper == nil {
-		return existing, nil, nil, nil
-	}
-	row, known := langtable.Shipped().Lookup(scoper.Value)
-	if !known || row.Gate.Scope == langtable.ScopeWhole {
-		return existing, nil, nil, nil
-	}
 	if risk := mappingValue(root, RiskKey); risk != nil && risk.Kind == yaml.MappingNode {
 		if holdsItems(mappingValue(risk, strings.TrimPrefix(RiskLowPathsKey, RiskKey+"."))) {
 			flagged = append(flagged, fmt.Sprintf(
@@ -392,24 +422,80 @@ func FlagDiffOnlyNarrowing(existing []byte, _ []configengine.HubWorktree) (rewri
 		}
 	}
 	tiers := mappingValue(root, tiersKey)
-	if tiers == nil || tiers.Kind != yaml.MappingNode || row.Gate.Scope == langtable.ScopeGoPackages {
-		return existing, nil, flagged, nil
-	}
-	reached := "tests"
-	if row.Gate.Scope == langtable.ScopeRustCrates {
-		reached = "crates"
+	if tiers == nil || tiers.Kind != yaml.MappingNode {
+		return flagged
 	}
 	for i := 0; i+1 < len(tiers.Content); i += 2 {
 		name, tier := tiers.Content[i].Value, tiers.Content[i+1]
-		var diffOnly bool
-		if tier.Kind != yaml.MappingNode || mappingValue(tier, TierDiffOnlyLeaf) == nil || mappingValue(tier, TierDiffOnlyLeaf).Decode(&diffOnly) != nil || !diffOnly {
+		row := languages.LanguageOf(languages.Tiers[name])
+		if !narrows(row) || row.Gate.Scope == langtable.ScopeGoPackages || !setsDiffOnly(tier) {
 			continue
+		}
+		reached := "tests"
+		if row.Gate.Scope == langtable.ScopeRustCrates {
+			reached = "crates"
 		}
 		path := tiersKey + "." + name + "." + TierDiffOnlyLeaf
 		flagged = append(flagged, fmt.Sprintf(
 			"%s is true, and under the %s scoper a gate key of scope all now runs the tier over the %s the diff from the merge base reaches, no longer whole; "+
 				"way forward: when the tier should run whole, unset it with `lym config gate --unset %s` from the prime",
 			keyName(path), row.Name, reached, path))
+	}
+	return flagged
+}
+
+// setsDiffOnly reports whether tier, the node of one tier's mapping, sets its diff_only key true.
+func setsDiffOnly(tier *yaml.Node) bool {
+	if tier.Kind != yaml.MappingNode {
+		return false
+	}
+	value := mappingValue(tier, TierDiffOnlyLeaf)
+	var diffOnly bool
+	return value != nil && value.Decode(&diffOnly) == nil && diffOnly
+}
+
+// EveryLanguageNarrowingReinterpretationID names the change that let scope all narrow the tiers of every language.
+const EveryLanguageNarrowingReinterpretationID = "gate-narrowing-acts-on-every-language"
+
+// FlagEveryLanguageNarrowing flags the values of a hub gate.yaml whose meaning grew to every language the hub lists.
+// They are a non-empty gate.risk.low_paths and each diff_only tier whose language derives a share of a diff.
+// Both used to narrow only tiers of the hub's main language, and every other tier ran whole.
+// The file is never rewritten, since each value is a valid choice under the new meaning.
+// Each flagged line names the way forward.
+// A file of one language is returned unchanged with nothing flagged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func FlagEveryLanguageNarrowing(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	root, languages, err := listedGate(existing)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	narrows := func(row langtable.Row) bool { return row.Gate.Scope != langtable.ScopeWhole }
+	if root == nil || len(languages.HubLanguages()) < 2 || !slices.ContainsFunc(languages.HubLanguageRows(), narrows) {
+		return existing, nil, nil, nil
+	}
+	if risk := mappingValue(root, RiskKey); risk != nil && risk.Kind == yaml.MappingNode &&
+		holdsItems(mappingValue(risk, strings.TrimPrefix(RiskLowPathsKey, RiskKey+"."))) {
+		flagged = append(flagged, fmt.Sprintf(
+			"%s now makes %s narrow the tiers of every language %s lists for a change inside it, where only those of the hub's main language narrowed; "+
+				"way forward: drop each pattern whose change should run the landing tiers whole with `lym config gate` from the prime",
+			RiskLowPathsKeyName(), keyName(GatesKey+"."+FinalizeGateKey), LanguagesKeyName()))
+	}
+	tiers := mappingValue(root, tiersKey)
+	if tiers == nil || tiers.Kind != yaml.MappingNode {
+		return existing, nil, flagged, nil
+	}
+	for i := 0; i+1 < len(tiers.Content); i += 2 {
+		name := tiers.Content[i].Value
+		row := languages.LanguageOf(languages.Tiers[name])
+		if !narrows(row) || !setsDiffOnly(tiers.Content[i+1]) {
+			continue
+		}
+		path := tiersKey + "." + name + "." + TierDiffOnlyLeaf
+		flagged = append(flagged, fmt.Sprintf(
+			"%s is true, and a gate key of scope all now runs such a tier of any language over what the diff from the merge base reaches, "+
+				"where one of another language than the hub's main one ran whole; "+
+				"way forward: when the %s tier should run whole, unset it with `lym config gate --unset %s` from the prime",
+			keyName(path), row.Name, path))
 	}
 	return existing, nil, flagged, nil
 }
@@ -418,35 +504,25 @@ func FlagDiffOnlyNarrowing(existing []byte, _ []configengine.HubWorktree) (rewri
 const RustCratesNarrowingReinterpretationID = "gate-rust-scoper-narrows-to-crates"
 
 // FlagRustCratesNarrowing flags the values of a hub gate.yaml whose meaning changed when its scoper began to narrow.
-// It acts under the rust scoper, which used to run every tier whole.
+// It acts on the tiers of the rust scoper, which used to run every tier whole.
 // That scoper now narrows a computed, --base or --card call to the crates the change reaches;
 // a tier whose command takes no targets still runs whole.
 // It flags each tier with a command: a tier that takes targets as now narrowed, any other as still whole.
 // It also flags the risk paths and the gate.tiers.<tier>.diff_only tiers.
 // Their narrowing of a gate key of scope all now reaches the scoper's tiers too.
 // The file is never rewritten, since each value is a valid choice under the new meaning.
-// A file under any other scoper is returned unchanged with nothing flagged.
+// A file of a hub without that language is returned unchanged with nothing flagged.
 // The worktrees argument is unused, as the rewrite judges the file alone.
-func FlagRustCratesNarrowing(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
-	var document yaml.Node
-	if err := yaml.Unmarshal(existing, &document); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
-	}
-	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
-		return existing, nil, nil, nil
-	}
-	root := document.Content[0]
-	scoper := mappingValue(root, ScoperKey)
-	if scoper == nil {
-		return existing, nil, nil, nil
-	}
-	row, known := langtable.Shipped().Lookup(scoper.Value)
-	if !known || row.Gate.Scope != langtable.ScopeRustCrates {
-		return existing, nil, nil, nil
-	}
-	if _, _, flagged, err = FlagDiffOnlyNarrowing(existing, worktrees); err != nil {
+func FlagRustCratesNarrowing(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	root, languages, err := listedGate(existing)
+	if err != nil {
 		return nil, nil, nil, err
 	}
+	narrowsToCrates := func(row langtable.Row) bool { return row.Gate.Scope == langtable.ScopeRustCrates }
+	if root == nil || !slices.ContainsFunc(languages.HubLanguageRows(), narrowsToCrates) {
+		return existing, nil, nil, nil
+	}
+	flagged = diffOnlyNarrowingLines(root, languages, narrowsToCrates)
 	tiers := mappingValue(root, tiersKey)
 	if tiers == nil || tiers.Kind != yaml.MappingNode {
 		return existing, nil, flagged, nil
@@ -454,7 +530,8 @@ func FlagRustCratesNarrowing(existing []byte, worktrees []configengine.HubWorktr
 	for i := 0; i+1 < len(tiers.Content); i += 2 {
 		name, tier := tiers.Content[i].Value, tiers.Content[i+1]
 		var command string
-		if tier.Kind != yaml.MappingNode || mappingValue(tier, tierCommandLeaf) == nil || mappingValue(tier, tierCommandLeaf).Decode(&command) != nil {
+		row := languages.LanguageOf(languages.Tiers[name])
+		if !narrowsToCrates(row) || tier.Kind != yaml.MappingNode || mappingValue(tier, tierCommandLeaf) == nil || mappingValue(tier, tierCommandLeaf).Decode(&command) != nil {
 			continue
 		}
 		commandKey := keyName(tiersKey + "." + name + "." + tierCommandLeaf)

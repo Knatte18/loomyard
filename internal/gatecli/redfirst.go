@@ -91,7 +91,7 @@ Under the go scoper a Go build overlay puts the base's production files and the 
 Under the dotnet, python and typescript scopers it runs them in a checkout of the base,
 where the changed test-side files keep their working-tree text.
 A Python or TypeScript checkout links in the worktree's ` + pythonimpact.VenvDirName + ` or ` + typescriptimpact.NodeModulesDirName + `;
-when the worktree holds none, each build of those tiers, ` + keyName(buildKey) + ` by default, runs once there first, on this machine.
+when the worktree holds none, each build of those tiers, ` + gateslot.LanguageBuildKeyName("") + ` by default, runs once there first, on this machine.
 A test that does not build or import on the base counts as failing there,
 except a TypeScript test file that vitest records neither as a test case nor as a failing suite, which reads unjudged.
 It exits 0 when a changed test failed on the base, and prints the red tests.

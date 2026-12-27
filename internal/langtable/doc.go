@@ -17,6 +17,6 @@
 // The code behind each kind is outside this package.
 // This package is the table file's sole parser.
 // A hub neither overrides a row nor adds one.
-// It names its own row through gate.scoper, and that of a tier of another language through gate.tiers.<tier>.scoper.
+// It lists its rows in gate.languages, and a tier of a hub of several names its own through gate.tiers.<tier>.scoper.
 // It imports the standard library and the YAML library only.
 package langtable

@@ -105,7 +105,8 @@
 // A darn tree-scoped call keeps its targets, which that narrowing does not touch.
 // The narrowing does not apply to a beam's landing on its parent, or when no merge base was read before the merge.
 // Nor does it apply when the diff from that merge base to the task head touches an untrusted file.
-// A trusted file is a source file of the scoper outside a fixture directory, or a file under `docs/`.
+// A trusted file is a file under `docs/`,
+// or a source file of one of the hub's languages that narrows, outside a fixture directory.
 // A template, a skill, a config file or testdata may be read by a test the import graph does not reach.
 // Nor does it apply when that diff touches a `gate.risk.high_paths` path.
 // Bound: no such landing runs a test the import graph cannot reach from the change in tier0.

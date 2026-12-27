@@ -78,7 +78,7 @@ func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest
 // The key's listed tiers limit only the marked tests of a manual tier:
 // every other marked test runs whatever the key lists, so a hub never sets them to reach a higher tier.
 func markedScope(cfg gateslot.Config, request testRequest) (scope, error) {
-	if refusal := gatecore.MarkedScoperRefusal(cfg.GoExtras(), request.gate, keyName(scoperKey), cfg.Scoper); refusal != "" {
+	if refusal := gatecore.MarkedLanguageRefusal(cfg.GoExtras(), request.gate, gateslot.LanguagesKeyName(), languageNames(cfg)); refusal != "" {
 		return scope{}, configRefusal("%s", refusal)
 	}
 	dir, err := guardScanDir(cfg, request, scope{})

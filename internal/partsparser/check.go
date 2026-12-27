@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 )
@@ -53,11 +55,10 @@ type decisionHolder struct {
 
 // Check judges parts against the record's decision ids and the most parts max allows.
 // It returns one Finding per violation.
-// language is the plan language the parts' plans name, which a `plan:` handle export's name checks run under;
-// empty is the plan format's absent language.
+// A `plan:` handle export's name checks run under the languages of its own part's or shared spot's files.
 // exists reports whether a repository-relative path names a file or directory in the worktree,
 // so an export of an existing file is refused.
-func Check(parts *Parts, decisionIDs []string, max int, language string, exists func(path string) bool) []Finding {
+func Check(parts *Parts, decisionIDs []string, max int, exists func(path string) bool) []Finding {
 	var findings []Finding
 	add := func(check, part, detail string) {
 		findings = append(findings, Finding{Check: check, Part: part, Detail: detail})
@@ -157,10 +158,10 @@ func Check(parts *Parts, decisionIDs []string, max int, language string, exists 
 	}
 
 	for _, part := range parts.Parts {
-		findings = append(findings, checkExports(fmt.Sprintf("part %q", part.Name), part.Name, part.Exports, language, exists)...)
+		findings = append(findings, checkExports(fmt.Sprintf("part %q", part.Name), part.Name, part.Exports, part.Area, exists)...)
 	}
 	for _, spot := range parts.Spots {
-		findings = append(findings, checkExports(fmt.Sprintf("shared spot %q", spot.Path), spot.Path, spot.Exports, language, exists)...)
+		findings = append(findings, checkExports(fmt.Sprintf("shared spot %q", spot.Path), spot.Path, spot.Exports, []string{spot.Path}, exists)...)
 	}
 
 	named := map[string]bool{}
@@ -194,12 +195,18 @@ func Check(parts *Parts, decisionIDs []string, max int, language string, exists 
 // checkExports returns the findings on the exports of one part or shared spot.
 // owner names it in a Finding's Detail, and label fills its Part.
 // An export is what the cards create, so one that is no `plan:` handle must be a file path that does not exist yet.
-// A `plan:` handle must pass the name checks its declaring card will face under language.
-func checkExports(owner, label string, exports []string, language string, exists func(string) bool) []Finding {
+// A `plan:` handle must pass the name checks its declaring card will face.
+// They run under each language of the owner's files, which are its exports and touched, the other refs it works on.
+func checkExports(owner, label string, exports, touched []string, exists func(string) bool) []Finding {
 	var findings []Finding
+	fileLanguages := languagesOf(slices.Concat(exports, touched))
 	for _, export := range exports {
 		if planparser.IsHandleRef(export) {
-			for _, finding := range planparser.CheckExportName(language, export) {
+			languages := languagesOf([]string{export})
+			if len(languages) == 0 {
+				languages = fileLanguages
+			}
+			for _, finding := range exportNameFindings(export, languages) {
 				findings = append(findings, Finding{Check: finding.Check, Part: label, Detail: owner + ": " + finding.Detail})
 			}
 			continue
@@ -216,12 +223,48 @@ func checkExports(owner, label string, exports []string, language string, exists
 	return findings
 }
 
+// languagesOf returns the names of the language rows whose source files refs name, in the order of the language table.
+// A ref names a file as itself or as the unit of a member or a `plan:` handle.
+func languagesOf(refs []string) []string {
+	var names []string
+	for _, row := range langtable.Shipped().Rows() {
+		if slices.ContainsFunc(refs, func(ref string) bool {
+			body, isHandle := planparser.HandleBody(ref)
+			if !isHandle {
+				body = ref
+			}
+			file, _, _ := strings.Cut(body, "#")
+			return slices.Contains(row.Files.SourceExtensions, path.Ext(file))
+		}) {
+			names = append(names, row.Name)
+		}
+	}
+	return names
+}
+
+// exportNameFindings returns what the plan's name checks find on handle under each of languages, each finding once.
+// With no language they run under the plan format's absent one.
+func exportNameFindings(handle string, languages []string) []planparser.ValidationError {
+	if len(languages) == 0 {
+		return planparser.CheckExportName("", handle)
+	}
+	var findings []planparser.ValidationError
+	for _, language := range languages {
+		for _, finding := range planparser.CheckExportName(language, handle) {
+			if !slices.ContainsFunc(findings, func(held planparser.ValidationError) bool { return held.Check == finding.Check }) {
+				findings = append(findings, finding)
+			}
+		}
+	}
+	return findings
+}
+
 // Validate checks the parts file under anchorPath against the decision ids of the record at recordPath,
 // the most parts max allows, and the files under worktreeRoot.
-// It judges each `plan:` handle export under language, the plan language the parts' plans name.
+// It judges each part and shared spot by the languages of its own files.
 // It returns one Finding per violation.
 // An absent parts file is a parts-missing finding, and a malformed one is a parts-malformed finding.
-func Validate(anchorPath, worktreeRoot, recordPath string, max int, language string) ([]Finding, error) {
+func Validate(anchorPath, worktreeRoot, recordPath string, max int) ([]Finding, error) {
 	record, err := os.ReadFile(recordPath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -244,5 +287,5 @@ func Validate(anchorPath, worktreeRoot, recordPath string, max int, language str
 		_, err := os.Stat(filepath.Join(worktreeRoot, filepath.FromSlash(path)))
 		return err == nil
 	}
-	return Check(parts, discussionparser.DecisionIDs(record), max, language, exists), nil
+	return Check(parts, discussionparser.DecisionIDs(record), max, exists), nil
 }

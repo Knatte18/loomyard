@@ -33,13 +33,13 @@ func hubTiersAmong(cfg gateslot.Config, numbers []int) []int {
 // isOtherLanguageTier reports whether cfg declares the tier numbered number in another language than its own.
 func isOtherLanguageTier(cfg gateslot.Config, number int) bool {
 	tier, err := cfg.Tier(number)
-	return err == nil && !cfg.OfHubLanguage(tier)
+	return err == nil && !cfg.OfViewedLanguage(tier)
 }
 
 // lowestHubTier returns the lowest declared tier of cfg's own language, and whether there is one.
 func lowestHubTier(cfg gateslot.Config) (gateslot.Tier, bool) {
 	for _, number := range cfg.TierNumbers() {
-		if tier, err := cfg.Tier(number); err == nil && cfg.OfHubLanguage(tier) {
+		if tier, err := cfg.Tier(number); err == nil && cfg.OfViewedLanguage(tier) {
 			return tier, true
 		}
 	}
@@ -124,14 +124,14 @@ func deriveTierShares(ctx context.Context, call scopeCall) (scope, error) {
 }
 
 // miscountedScope returns the scope of numbers, tiers that name no scoper and count another language's tests.
-// Targets of the hub's own language would select none of their tests, so each runs whole and is named on stderr.
+// Targets of the hub's one language would select none of their tests, so each runs whole and is named on stderr.
 // A tier whose computed or --base diff changes only inert files runs nothing.
 func miscountedScope(ctx context.Context, call scopeCall, numbers []int) scope {
 	for _, number := range numbers {
 		tier := call.cfg.Tiers[tierName(number)]
 		language := call.cfg.TestedLanguage(tier)
-		printLine(call.request.stderr, fmt.Sprintf("gate test: %s takes no targets of the %s row, since its counter %s reads tests of the %s row; way forward: set %s to %s, so its scope is derived too",
-			tierName(number), call.cfg.Scoper, tier.Counter, language, tierKeyName(tierName(number), scoperKey), language))
+		printLine(call.request.stderr, fmt.Sprintf("gate test: %s takes no targets of the %s row, since its counter %s reads tests of the %s row; way forward: list %s in %s and set %s to %s, so its scope is derived too",
+			tierName(number), call.cfg.Scoper, tier.Counter, language, language, gateslot.LanguagesKeyName(), tierKeyName(tierName(number), scoperKey), language))
 	}
 	if call.form == scopeCard {
 		return scope{form: call.form, whole: true}

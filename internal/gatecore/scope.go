@@ -235,7 +235,7 @@ func DecideAllScope(facts AllScopeFacts) AllScopeDecision {
 }
 
 // Tier0BaseApplies reports whether a --tier0-base call of a gate key of scope all narrows tier0.
-// The scoper must narrow the all form, and the kept tiers must hold tier0.
+// The scoper of tier0 must narrow the all form, and the kept tiers must hold tier0.
 func Tier0BaseApplies(narrowsAllForm bool, keptTiers []int) bool {
 	return narrowsAllForm && slices.Contains(keptTiers, 0)
 }

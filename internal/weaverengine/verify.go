@@ -397,7 +397,7 @@ func cardHint(deps RunDeps, st *State, failures []runplan.VerifyFailure) ([]stri
 	}
 	modulePath := ""
 	if gateCfg, err := deps.Geom.GateConfig(); err == nil {
-		modulePath = impactset.HubModulePath(gateCfg.Language(), deps.Geom.WorktreeRoot)
+		modulePath = impactset.HubModulePath(gateCfg.ExtrasView().Language(), deps.Geom.WorktreeRoot)
 	}
 	return runplan.CardHint(modulePath, failures, shas, labels, changedPaths)
 }

@@ -557,7 +557,7 @@ Example:
 gates never run on this machine, for its own hubs and its peers' alike. The row
 is a name of the language table; all covers every row. A server refuses a lease
 for a tier of a kept-off row and takes the hub's other tiers; a hub whose caller
-runs an earlier lym is judged by its gate.scoper alone. --remove lets the named
+runs an earlier lym may be judged by one of its rows. --remove lets the named
 row run here again. keep-off never moves a hub's runs of that row off this
 machine when the hub's farm is off or no linked peer runs tier runs for this
 machine, and never moves a beam whose beam.gate_host is local: lym peer list

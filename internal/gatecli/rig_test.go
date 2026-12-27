@@ -236,6 +236,7 @@ func setGateKey(t *testing.T, h *hubforge.Hub, layer configengine.Layer, key, va
 // tier1 holds every slot; tier2 holds no placeholder; tier3 prebuilds lym;
 // tier5 runs a real go test; tier6 runs the stand-in over targets and args;
 // tier7 replaces its shell with the stand-in.
+// The file has the older shape, whose scoper and build keys a load reads as the list of the hub's languages.
 func scenarioConfig(t *testing.T, mutate func(cfg map[string]any)) []byte {
 	t.Helper()
 
@@ -268,6 +269,31 @@ func scenarioConfig(t *testing.T, mutate func(cfg map[string]any)) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// withLanguagesReversed returns gateYAML, which lists its languages, with that list in the opposite order.
+func withLanguagesReversed(t *testing.T, gateYAML []byte) []byte {
+	t.Helper()
+	var document yaml.Node
+	if err := yaml.Unmarshal(gateYAML, &document); err != nil {
+		t.Fatal(err)
+	}
+	root := document.Content[0]
+	at := slices.IndexFunc(root.Content, func(node *yaml.Node) bool { return node.Value == gateslot.LanguagesKey })
+	if at < 0 {
+		t.Fatalf("the gate config lists no languages:\n%s", gateYAML)
+	}
+	list := root.Content[at+1]
+	// Reversing the nodes puts each value before its key, so each pair is then turned back.
+	slices.Reverse(list.Content)
+	for i := 0; i+1 < len(list.Content); i += 2 {
+		list.Content[i], list.Content[i+1] = list.Content[i+1], list.Content[i]
+	}
+	reversed, err := yaml.Marshal(&document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reversed
 }
 
 // standaloneWorktree returns a git worktree outside every hub, holding gate.yaml when withConfig is set.
@@ -1114,9 +1140,10 @@ func dotnetFixtureFiles(t *testing.T, dotnet string) (files map[string]string, p
 		t.Fatalf("quote %s for the shell: %v", packages, err)
 	}
 	gateYAML, err := yaml.Marshal(map[string]any{
-		"slots":  1,
-		"scoper": "dotnet",
-		"build":  map[string]any{"command": "dotnet build Fixture.sln -m --source " + quotedPackages, "timeout_min": 5},
+		"slots": 1,
+		"languages": map[string]any{
+			"dotnet": map[string]any{"build": map[string]any{"command": "dotnet build Fixture.sln -m --source " + quotedPackages, "timeout_min": 5}},
+		},
 		"tiers": map[string]any{
 			"tier0": map[string]any{
 				"command":      "dotnet test {targets} --no-build {filter}",

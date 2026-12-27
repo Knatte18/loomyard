@@ -157,7 +157,7 @@ type EntryFacts struct {
 	RanAllTargets bool
 	// InTierModule is set when the invocation's module is one the tier covers.
 	InTierModule bool
-	// ScoperGo is set when the hub's scoper takes Go's extras, so an entry may carry packages.
+	// ScoperGo is set when the tier's scoper takes Go's extras, so an entry may carry packages.
 	ScoperGo bool
 }
 

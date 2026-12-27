@@ -44,7 +44,7 @@
 // `--diff` beside a key of scope `all` runs the computed form instead.
 // `--diff` with no `--gate`, or beside a key of another scope, is refused.
 // `--tier0-base <rev>` beside a key of scope `all` runs tier0 over the impacted set of the diff from `<rev>`,
-// and the key's other tiers whole, when `gate.scoper` is `go` and tier0 is of that row; else every tier runs whole.
+// and the key's other tiers whole, when tier0 is of the `go` row; else every tier runs whole.
 // A landing gate takes it when its merge-in brought parent commits.
 // The revision it names is the task's merge base with the parent before that merge.
 // A call that narrows any tier records scope form `base` for every listed tier, the tiers that run whole included.
@@ -55,8 +55,8 @@
 // It runs over the scoper's share of the diff from the merge base with the parent branch.
 // On `gateslot.FinalizeGateKey`, a change inside `gate.risk.low_paths` narrows every tier of the key so.
 // On every key of scope `all`, one touching `gate.risk.high_paths` narrows none.
-// Such a key narrows only tiers of the row `gate.scoper` names, and every tier of another row runs whole.
-// A source file of another language that the row cannot place runs a narrowed tier whole.
+// Such a key narrows the tiers of each language of the hub, each through its own scoper.
+// A source file of another language that a tier's row cannot place runs a narrowed tier whole.
 // A change of inert files alone leaves every tier of the key that carries nothing to run, this one included.
 // It runs whole with no parent branch, when the share falls back, under `--no-carry` and when it takes no targets.
 // A key of scope `card`, `diff` or `own` runs a `gate.tiers.<tier>.watch_paths` tier only for a change it watches.
@@ -209,7 +209,8 @@
 //
 // # Scoper
 //
-// A tier's scoper is its `gate.tiers.<tier>.scoper`, or else `gate.scoper`.
+// The hub's languages are the ones `gate.languages` lists, in any order, and none of them is the main one.
+// A tier's scoper is its `gate.tiers.<tier>.scoper`, or else the one language that list holds.
 // It decides what the computed, `--base` and `--card` forms mean for the tier.
 // Each language of the listed tiers derives one scope, and a tier gets its own language's targets alone.
 // Each changed file counts for the tiers of one language by the first of these rules that fits it:
@@ -226,9 +227,9 @@
 // Under `--card` a tier of the `go` row runs the packages that hold the cards' targets instead of these rules,
 // so a target in a directory with no Go source gives it none.
 // Bound: a test that starts a program of another language, or reads its source, is missed without `input_paths`.
-// A tier that names no scoper, but whose counter belongs to another row than `gate.scoper`, takes no targets.
+// A tier that names no scoper, but whose counter belongs to another row than the hub's one language, takes no targets.
 // It runs whole, and a stderr line names the scoper to set.
-// Go's extras, such as nested modules and guard, held and watched tests, act on Go tiers under any `gate.scoper`.
+// Go's extras, such as nested modules and guard, held and watched tests, act on Go tiers beside any other language.
 // Guard tests under the number of a tier of another language are named on stderr as left unrun.
 // The go.mod and the guard tests of a call are read in tier0's directory, or the lowest Go tier's when tier0 is none.
 // The computed form takes its base per listed tier.
@@ -248,7 +249,8 @@
 // Under the `none` scoper each scoped form is whole, so a tier takes its `all_targets`, and no guard step is planned.
 // A tier there runs none of the nested modules that the `go` scoper's paragraph below defines.
 // When a whole run or an explicit target reaches one, the call names it on stderr.
-// The line names the `gate.scoper` value that runs it.
+// The line names the `gate.tiers.<tier>.scoper` value that runs it.
+// A hub that lists `go` gets no such line.
 // Under the `go` scoper a computed or `--base` scope is the packages the base-to-working-tree diff impacts.
 // A derivation that falls back gives a whole scope and names the reason on stderr.
 // A `--gate` key of scope `own` takes the changed packages alone instead.
@@ -331,7 +333,7 @@
 // and the call prints why.
 // A tier whose filter may select any of them runs every selected class.
 // The scope plans no guard step and no vet step,
-// and a hub none of whose languages takes Go's extras refuses `--guards`, naming the scoper.
+// and a hub none of whose languages takes Go's extras refuses `--guards`, naming its languages.
 // A narrowed project invocation is partial and writes no green entry.
 // The class closure misses only references that never spell a changed type's name;
 // the `finalize` gate, which runs whole, catches those.
@@ -391,7 +393,7 @@
 // so a repository whose only code stands there passes such a tier.
 // Bound: a file under a directory named like one of the row's fixture or tool directories is no code file.
 // Code only there, such as `src/coverage` under `typescript` or `crates/target` under `rust`, passes such a tier.
-// A tier that names no scoper, but whose counter belongs to another row than `gate.scoper`, still runs.
+// A tier that names no scoper, but whose counter belongs to another row than the hub's one language, still runs.
 // Bound: only a `go` card scope names packages here.
 // Under another scoper a `--card` call can pass when the source its card names was not written.
 // Bound: with no parent branch, a removal that is already committed is not seen.
@@ -421,7 +423,7 @@
 // # Build step
 //
 // A build step declares a shell command that `shared_build: true` tiers depend on.
-// A tier's step is its own `gate.tiers.<tier>.build`, or else the hub's `gate.build`.
+// A tier's step is its own `gate.tiers.<tier>.build`, or else its language's `gate.languages.<language>.build`.
 // Steps with one command and one directory are one build, which runs once per call here, whichever tiers declare it.
 // The first such tier in plan order whose run takes slots runs its build inside its slots, before its own command.
 // A call whose opted-in tiers are all carried or empty runs no build; a `carry: false` tier runs it before its command.
@@ -435,15 +437,15 @@
 // A failed build is a failed run counted before its tier, and every tier that opts into it from there on runs no command:
 // its record has outcome failed, the build's exit code and `blocked_by` the build's log.
 // Tiers that do not opt in, and tiers with another build, still run.
-// Messages name the hub's build `build`, and one a tier declares `build of tier<N>`.
+// Messages name a language's build `build of <language>`, and one a tier declares `build of tier<N>`.
 // A build whose shell could not start ran no build, so the next opted-in tier runs it before its command.
 // That holds after a budget re-run on this machine that such a refusal left unmeasured.
 // `lym gate report` totals build records apart, in `build_runs` and `build_seconds`.
 // Bound: a `shared_build` tier whose command lacks `--no-build` builds again inside its own run; lym does not read it.
 //
 // A `shared_build` tier run sent to the farm runs the build there as its first command.
-// The run names the call's id as the build's key, and the farm keeps the tree as a passing build left it under that key.
-// A build other than the hub's `gate.build` adds a digest of its command and directory to the key.
+// The run names the call's id with a digest of the build's command and directory as the build's key.
+// The farm keeps the tree as a passing build left it under that key.
 // A later farm run of the call with that build, a budget re-run included, starts from that tree and skips the build,
 // so the farm runs each build once per call, and that run's log says it reused the build.
 // A kept build is a cache item of the farm, so once a trim drops it the call's next farm run builds again.

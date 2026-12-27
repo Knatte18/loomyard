@@ -17,9 +17,9 @@ type Hub struct {
 	Packages []string
 	// Name is the hub's short name.
 	Name string
-	// Row is the hub's language row.
+	// Row is the first of the hub's language rows.
 	Row string
-	// OtherRows are the further language rows the hub's tiers name.
+	// OtherRows are the hub's further language rows.
 	OtherRows []string
 	// Token is the hub's farm token in hex, empty while the hub has none.
 	// A hub without one gets no farm connection.

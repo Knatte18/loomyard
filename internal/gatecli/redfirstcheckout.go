@@ -250,19 +250,14 @@ func (c checkoutRedFirstCall) packageDirs(tiers []int) []string {
 // Such a tier's dir and the worktree root both hold none.
 // The builds run once each, up to the first that does not pass.
 // It returns "" when nothing is refused, and otherwise a refusal to print.
-// In a hub of several languages a refusal that no build is declared names a tier's own build,
-// so that the hub's build stays the other languages'.
-// So does the way forward when a run of the hub's build made no packages for a language other than the hub's own.
+// A refusal that no build is declared names the language's build.
 func (c checkoutRedFirstCall) ensurePackages(ctx context.Context, stderr io.Writer, tiers []int, dirs []string, language checkoutLanguage) string {
 	held := c.holdsPackages(dirs, language)
 	var builds []gateslot.BuildStep
 	if held {
 		builds = c.ownBuildsLackingPackages(tiers, language)
 	} else if builds = c.cfg.BuildsOf(tiers); len(builds) == 0 {
-		missing := keyName(buildKey)
-		if len(c.cfg.HubLanguages()) > 1 {
-			missing = tierKeyName(tierName(tiers[0]), buildKey)
-		}
+		missing := gateslot.LanguageBuildKeyName(c.cfg.Language().Name)
 		return fmt.Sprintf("the worktree holds no %s %s to link into the base's checkout, and the hub declares no %s to make one; way forward: %s, then re-run the same command",
 			language.packagesAbout, language.packagesDir, missing, language.buildWayForward(missing))
 	}
@@ -280,12 +275,8 @@ func (c checkoutRedFirstCall) ensurePackages(ctx context.Context, stderr io.Writ
 	}
 	if !held && !c.holdsPackages(dirs, language) {
 		ran := strings.Join(names, " and ")
-		change := ran
-		if c.cfg.IsView() && slices.ContainsFunc(builds, func(build gateslot.BuildStep) bool { return build.Tier == "" }) {
-			change = tierKeyName(tierName(tiers[0]), buildKey)
-		}
 		return fmt.Sprintf("%s passed in the worktree but made no %s %s there to link into the base's checkout; way forward: %s, then re-run the same command",
-			ran, language.packagesAbout, language.packagesDir, language.buildWayForward(change))
+			ran, language.packagesAbout, language.packagesDir, language.buildWayForward(ran))
 	}
 	return ""
 }

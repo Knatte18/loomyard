@@ -15,7 +15,7 @@ const (
 	BarNoPeer
 	// BarUnpaired says the hub holds no farm token.
 	BarUnpaired
-	// BarNoFarmLanguage says the hub's scoper names no language the farm runs.
+	// BarNoFarmLanguage says the tier's language is none the farm runs.
 	BarNoFarmLanguage
 	// BarHostLocal says the call's host is this machine.
 	BarHostLocal
@@ -54,7 +54,7 @@ type RunFacts struct {
 	Peer PeerBar
 	// Paired says the hub holds a farm token.
 	Paired bool
-	// FarmLanguage says the hub's scoper names a language the farm runs.
+	// FarmLanguage says the tier's language is one the farm runs.
 	FarmLanguage bool
 	// HostLocal says the call's host, its own or its worktree's setting, is this machine.
 	HostLocal bool

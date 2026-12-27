@@ -68,7 +68,8 @@
 // Red-first runs never go to the farm, because their files exist on this machine alone.
 // A `shared_build` run of the build alone stays here.
 //
-// A farm run goes in the language of its tier: that of the row `gate.tiers.<tier>.scoper` names, or else `gate.scoper`.
+// A farm run goes in the language of its tier.
+// That is the row `gate.tiers.<tier>.scoper` names, or else the one language `gate.languages` lists.
 // It gets the dependencies its worktree names in that language that the farm lacks; this machine fetches and sends them.
 // A tier whose toolchain or dependencies this machine cannot read stays here, and the tiers of other languages still go.
 // The other languages the hub's tiers name, and those in `gate.farm.toolchains`, are sent beside the run's own.

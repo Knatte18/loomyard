@@ -9,8 +9,9 @@ Project names below are examples, so use the hub's own.
 
 ## The dotnet scoper
 
-Under `gate.scoper: dotnet`, a computed, `--base` or `--card` scope
+A computed, `--base` or `--card` scope of a tier of the `dotnet` row
 is the test projects and test classes a change can reach.
+A tier is of that row when `gate.languages` lists `dotnet` alone or the tier's `scoper` names it.
 `internal/dotnetimpact` derives them from C# source alone.
 It starts from the changed `.cs` files and the types they declare.
 It closes that set over every file whose identifiers name a type already in it.
@@ -79,7 +80,7 @@ and a crashed test host's cause reaches the gate log.
 A call whose own words hold a results directory or a `trx` logger is refused, since the gate owns them.
 A tier without `results` keeps counting the console summary and logs no crash cause.
 
-`shared_build: true` makes the tier depend on the hub's `gate.build` step, so the tier's command carries `--no-build`.
+`shared_build: true` makes the tier depend on [the build step](#the-build-step), so the tier's command carries `--no-build`.
 lym runs that step once per call on this machine, before the tier.
 On the farm it runs once per call, as the first command of the call's first such run sent there.
 A command without `--no-build` builds again inside its own run, since lym does not read the command.
@@ -88,7 +89,7 @@ It runs once more after the tier rerun's delay, and the rerun's result is the bu
 
 A selected class that the tier's `filter` excludes entirely runs no test and passes.
 So does a project the tier does not run as a test project.
-A gate key of scope `all` may narrow a tier of the row `gate.scoper` names,
+A gate key of scope `all` may narrow a tier,
 by `gate.tiers.<tier>.diff_only` or a low-risk change.
 When the tier's command holds `{filter}`, its filter is then read against the selected classes' source:
 the call's own `--filter`, else the tier's `filter`.
@@ -101,14 +102,17 @@ or set `TESTINGPLATFORM_EXITCODE_IGNORE: "8"` in the tier's `env`.
 
 ## The build step
 
-`gate.build` is the build step of every tier with `shared_build` that declares no `gate.tiers.<tier>.build` of its own.
+`gate.languages.dotnet.build` is the build step of every .NET tier with `shared_build`
+that declares no `gate.tiers.<tier>.build` of its own.
 A call runs each distinct step once, inside the slots of the first such tier of that step whose run takes slots:
 
 ```yaml
-build:
-  about: build the solution with the gated and baseline projects
-  command: dotnet build Models.sln -m -p:RunSlowTests=true -p:RunBaseline=true
-  timeout_min: 30
+languages:
+  dotnet:
+    build:
+      about: build the solution with the gated and baseline projects
+      command: dotnet build Models.sln -m -p:RunSlowTests=true -p:RunBaseline=true
+      timeout_min: 30
 ```
 
 It builds the whole solution whatever the tiers' scopes,
@@ -119,7 +123,7 @@ The properties on the command make the gated and baseline projects test projects
 so the tiers' `--no-build` runs find them built.
 lym adds no switch to the command, and the words after `--` never reach it.
 Its output passes into the call's output and its own log.
-The step has its own `gate.build.timeout_min`, counted from the slot hold,
+The step has its own `timeout_min`, counted from the slot hold,
 and the tier's `gate.tiers.<tier>.timeout_min` starts after the build.
 
 A scope whose changes no test class names still runs the build inside the first `shared_build` tier's slots.
@@ -140,7 +144,7 @@ That build ran under that run's own directory, so output that records the tree's
 A kept build counts toward the farm's cache bound, and once a trim drops it the call's next run there builds again.
 On the farm the build runs in its `dir`.
 It gets the call's own value of each variable the tier's `env` sets and of `GOFLAGS`, then its own `env`.
-Its `gate.build.timeout_min` adds to the tier's bound.
+Its own `timeout_min` adds to the tier's bound.
 The `wall` of the run that built holds the build, and a build's timeout or crash reads as the tier's.
 A build that fails there fails that tier run alone.
 A scope that runs only the build keeps it on this machine.
@@ -182,12 +186,12 @@ under `--severity info` the command exits 0 and removes nothing,
 unless the repository's `.editorconfig` raises `IDE0005`.
 
 Removing an import can break code in ways formatting cannot,
-so each distinct build step of the .NET tiers, `gate.build` by default, runs once after a removal, with no test:
+so each distinct build step of the .NET tiers, `gate.languages.dotnet.build` by default, runs once after a removal, with no test:
 
 - When it passes, the removal is committed and the gate's pass carries over to it.
 - When it fails, the files are put back and the run's parent gets a note.
   No agent is needed.
-- A hub with no `gate.build` removes nothing, and the run's parent gets a note.
+- A hub with no .NET build step removes nothing, and the run's parent gets a note.
 
 A tier of the `dotnet` row with a build step of its own, `gate.tiers.<tier>.build`, has that step run once too,
 and the removal stands only when every one passes.
@@ -236,7 +240,7 @@ Hand that file to the analyzers in the `Directory.Build.props` beside it, creati
 MSBuild imports only the nearest `Directory.Build.props` above a project,
 so a project with a nearer one does not read the root's file unless that one imports it.
 
-- **Severity:** with `error` a violation fails `gate.build`, so a run fixes it like any other build error.
+- **Severity:** with `error` a violation fails the build step, so a run fixes it like any other build error.
   With `warning` the build and the gate pass and no agent is asked to act on it,
   unless the repository treats warnings as errors.
 - **Older targets:** code analysis is on by default only for projects that target .NET 5 or later.
@@ -244,7 +248,7 @@ so a project with a nearer one does not read the root's file unless that one imp
 - **First threshold:** take the highest value already in the repository, and lower it later.
   To find it, first turn the analyzers on for older targets,
   then set the severity to `warning` and a low threshold such as `CA1502: 10`,
-  and run the `gate.build` command once with `--no-incremental` added;
+  and run the build step's command once with `--no-incremental` added;
   add `-p:TreatWarningsAsErrors=false` when the repository treats warnings as errors.
   Read the highest complexity the CA1502 warnings name, then set that value and severity `error`.
   When no warning comes, any threshold from 10 up passes.

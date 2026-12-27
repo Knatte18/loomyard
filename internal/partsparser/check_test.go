@@ -33,15 +33,13 @@ func TestCheck(t *testing.T) {
 
 	side := fabricvocab.SideTokens()[0]
 	tests := []struct {
-		name   string
-		mutate func(*Parts)
-		ids    []string
-		max    int
-		// language is the plan language the exports are judged under; empty is the absent plan language.
-		language string
-		want     []string
-		wantIn   string
-		wantFor  string
+		name    string
+		mutate  func(*Parts)
+		ids     []string
+		max     int
+		want    []string
+		wantIn  string
+		wantFor string
 	}{
 		{name: "a valid file passes, a spot inside an area's package and a spot using the first needer's export included", ids: validDecisionIDs, max: 6},
 		{name: "parts-none", mutate: func(p *Parts) { p.Parts, p.Spots = nil, nil }, ids: validDecisionIDs, max: 6, want: []string{"parts-none", "decision-unnamed", "decision-unnamed", "decision-unnamed"}, wantIn: "single part covering the whole task"},
@@ -66,7 +64,10 @@ func TestCheck(t *testing.T) {
 		{name: "export-existing, a member glyph", mutate: func(p *Parts) { p.Parts[0].Exports = append(p.Parts[0].Exports, "internal/x#Existing") }, ids: validDecisionIDs, max: 6, want: []string{"export-existing"}, wantIn: "drop an existing member or file", wantFor: "core"},
 		{name: "export-existing, a file the worktree holds", mutate: func(p *Parts) { p.Spots[0].Exports = append(p.Spots[0].Exports, existingFile) }, ids: validDecisionIDs, max: 6, want: []string{"export-existing"}, wantFor: "internal/reg/reg.go"},
 		{name: "a handle export's name check", mutate: func(p *Parts) { p.Parts[0].Exports = append(p.Parts[0].Exports, "plan:internal/x#"+side+"Thing") }, ids: validDecisionIDs, max: 6, want: []string{"fabric-vocabulary-name"}, wantIn: `part "core": `, wantFor: "core"},
-		{name: "a Go file unit passes under a language with no glyph alphabet", mutate: func(p *Parts) { p.Parts[0].Exports = append(p.Parts[0].Exports, "plan:internal/x/x.go#Thing") }, ids: validDecisionIDs, max: 6, language: "none"},
+		{name: "a Go file unit is refused", mutate: func(p *Parts) { p.Parts[0].Exports = append(p.Parts[0].Exports, "plan:internal/x/x.go#Thing") }, ids: validDecisionIDs, max: 6, want: []string{"handle-malformed"}, wantIn: `part "core": `, wantFor: "core"},
+		{name: "file units of other languages pass beside a part's Go files", mutate: func(p *Parts) {
+			p.Parts[0].Exports = append(p.Parts[0].Exports, "plan:web/x.ts#Thing", "plan:tools/x.py#Thing")
+		}, ids: validDecisionIDs, max: 6},
 		{name: "decision-unnamed", ids: append([]string{"D4"}, validDecisionIDs...), max: 6, want: []string{"decision-unnamed"}, wantIn: "D4"},
 		{name: "decision-unknown", mutate: func(p *Parts) { p.Parts[0].Decisions = []string{"D1", "D9"} }, ids: validDecisionIDs, max: 6, want: []string{"decision-unknown"}, wantIn: "drop or correct the id", wantFor: "core"},
 	}
@@ -77,7 +78,7 @@ func TestCheck(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(parts)
 			}
-			got := Check(parts, tt.ids, tt.max, tt.language, func(path string) bool { return path == existingFile })
+			got := Check(parts, tt.ids, tt.max, func(path string) bool { return path == existingFile })
 			if names := checkNames(got); !slices.Equal(names, tt.want) {
 				t.Fatalf("Check() findings = %v; want %v", names, tt.want)
 			}
@@ -154,7 +155,7 @@ func TestValidate(t *testing.T) {
 					t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 				}
 			}
-			got, err := Validate(anchor, worktree, recordPath, 6, "")
+			got, err := Validate(anchor, worktree, recordPath, 6)
 			if err != nil {
 				t.Fatalf("Validate() = _, %v; want nil error", err)
 			}
@@ -167,7 +168,7 @@ func TestValidate(t *testing.T) {
 	t.Run("an absent record is an error naming validate-discussion", func(t *testing.T) {
 		t.Parallel()
 		anchor, recordPath := seed(t, "", validParts)
-		findings, err := Validate(anchor, t.TempDir(), recordPath, 6, "")
+		findings, err := Validate(anchor, t.TempDir(), recordPath, 6)
 		if err == nil || !strings.Contains(err.Error(), "lym loom validate-discussion") {
 			t.Errorf("Validate() = %v, %v; want an error naming lym loom validate-discussion", findings, err)
 		}

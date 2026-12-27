@@ -92,14 +92,16 @@ func PartitionOnlyTests(facts OnlyFacts) OnlyPartition {
 	return partition
 }
 
-// MarkedScoperRefusal returns the config refusal text for a key of scope marked in a hub without Go's extras.
+// MarkedLanguageRefusal returns the config refusal text for a key of scope marked in a hub without Go's extras.
+// languagesKey is the full name of the config key that lists the hub's languages, and languages are their names.
 // It returns the empty string when the hub has them.
-func MarkedScoperRefusal(goExtras bool, gate, scoperKey, scoper string) string {
+func MarkedLanguageRefusal(goExtras bool, gate, languagesKey, languages string) string {
 	if goExtras {
 		return ""
 	}
-	return "--gate " + strconv.Quote(gate) + " has scope marked, which needs a tier of the go row to find the //lym:only tests, but no tier is of that row and " +
-		scoperKey + " is " + strconv.Quote(scoper) + "; set the key's scope to diff or all, or set gate.tiers.<tier>.scoper to go on a tier of Go tests"
+	return "--gate " + strconv.Quote(gate) + " has scope marked, which needs a tier of the go row to find the //lym:only tests, " +
+		"but no tier is of that row and the hub's languages in " + languagesKey + " are " + strconv.Quote(languages) +
+		"; set the key's scope to diff or all, or list go in " + languagesKey + " and set gate.tiers.<tier>.scoper to go on a tier of Go tests"
 }
 
 // MarkedTier is what a tier's config says about running marked tests.

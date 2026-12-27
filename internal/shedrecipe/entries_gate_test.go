@@ -123,30 +123,27 @@ func gateEnvCases() []gateSpecCase {
 		})
 	}
 
-	// The parts gate passes a Go file unit under a hub language with no glyph alphabet,
-	// so a site passing no hub language fails here.
+	// The parts gate judges each part by the language of its own files, and refuses a member of a Go file.
 	const record = "# Decision record\n\n## Goal\n\nGoal.\n\n## Scope\n\nScope.\n\n## Decisions\n\n### D1 — first\n\nText.\n\n" +
 		"## Constraints\n\nConstraints.\n\n## Auto-mode assumptions\n\nAssumptions.\n\n## Open risks\n\nRisks.\n\n## Acceptance criteria\n\nCriteria.\n"
 	const parts = "# Parts: Add widget\n\n## Split note\n\nThe task splits in two.\n\n" +
-		"## Part: core\n\n- Decisions: D1\n- Takes in: the request\n- Delivers: the type\n- Exports:\n  - `plan:internal/x/x.go#Thing`\n- Area:\n  - `internal/x`\n\n" +
+		"## Part: core\n\n- Decisions: D1\n- Takes in: the request\n- Delivers: the type\n- Exports:\n  - `plan:internal/x/x.ts#Thing`\n- Area:\n  - `internal/x`\n\n" +
 		"## Part: wiring\n\n- Decisions: D1\n- Takes in: the type\n- Delivers: the wiring\n- Depends on: core\n- Area:\n  - `internal/y`\n"
 	for _, tt := range []struct {
-		name        string
-		hubLanguage string
-		wantPassed  bool
+		unit       string
+		wantPassed bool
 	}{
-		{"none", "none", true},
-		{"absent", "", false},
+		{"x.ts", true},
+		{"x.go", false},
 	} {
 		cases = append(cases, gateSpecCase{
-			name: "parts under hub language " + tt.name,
+			name: "parts exporting a member of " + tt.unit,
 			cfg:  gatesCfg("parts", 4),
 			env:  reworkTestEnv,
 			edit: func(t *testing.T, env *Env) {
 				env.Setting = partsMaxSetting(6)
-				env.HubLanguage = tt.hubLanguage
 				writeGateInput(t, env.DecisionRecordPath, record)
-				writeGateInput(t, partsparser.File(env.AnchorPath), parts)
+				writeGateInput(t, partsparser.File(env.AnchorPath), strings.Replace(parts, "x.ts", tt.unit, 1))
 			},
 			check: func(t *testing.T, _ Env, spec shuttleengine.GateSpec) {
 				if result := gateSpecResult(t, spec); result.Passed != tt.wantPassed {

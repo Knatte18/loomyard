@@ -1460,6 +1460,26 @@ func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
 		},
 		{
 			crossMoveRow: crossMoveRow{
+				name:  "TheMainLanguageOfAGateFileBecomesTheListAndAnUnnamedTierNamesIt",
+				apply: true,
+				wantDocs: map[string]map[string]any{"gate": {
+					"languages": map[string]any{"go": map[string]any{"build": map[string]any{"command": "make", "timeout_min": 1}}, "python": map[string]any{}},
+					"tiers": map[string]any{
+						"tier0": map[string]any{"command": "x", "timeout_min": 1, "counter": "go-json", "scoper": "go"},
+						"tier1": map[string]any{"command": "y", "timeout_min": 1, "counter": "pytest", "results": "junit", "scoper": "python", "build": map[string]any{"command": "z", "timeout_min": 1}},
+					},
+				}},
+				wantMoved: []string{
+					"gate.yaml moved gate.scoper to gate.languages, which lists go, python",
+					"gate.yaml moved gate.build to gate.languages.go.build",
+					"gate.yaml set gate.tiers.tier0.scoper to go",
+				},
+			},
+			files: map[string]string{"gate": "scoper: go\nbuild: {command: make, timeout_min: 1}\ntiers:\n  tier0: {command: x, timeout_min: 1, counter: go-json}\n" +
+				"  tier1: {command: y, timeout_min: 1, counter: pytest, results: junit, scoper: python, build: {command: z, timeout_min: 1}}\n"},
+		},
+		{
+			crossMoveRow: crossMoveRow{
 				name:  "ARemovedImplementersKeysGoAndItsVerifyGateKeepsTheHubsTiersUnderTheNewName",
 				apply: true,
 				wantDocs: map[string]map[string]any{

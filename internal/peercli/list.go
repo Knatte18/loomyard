@@ -302,8 +302,8 @@ func noFarmCause(hub linkedHub, language linkedLanguage, choice farmcore.PeerCho
 	case !hub.Paired:
 		return "the hub holds no farm token, which its next gate call with the farm on makes"
 	case !language.Farms:
-		return "the row " + language.Row + " names no farm language; way forward: set gate.scoper of the hub, " +
-			"or gate.tiers.<tier>.scoper of each tier of that row, to a row that names one"
+		return "the row " + language.Row + " names no farm language; way forward: list a row that names one in " + gateslot.LanguagesKeyName() +
+			" of the hub, and set gate.tiers.<tier>.scoper of each tier of that row to it"
 	}
 	switch choice.Bar {
 	case farmcore.PeerNotJoined:

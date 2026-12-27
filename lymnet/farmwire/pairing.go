@@ -70,13 +70,14 @@ type Pairing struct {
 	Farm string `json:"farm,omitempty"`
 	// Origin is the hub's origin repository.
 	Origin string `json:"origin,omitempty"`
-	// Row is the hub's language row, its gate.scoper, which a farm that keeps rows off holds against its own list.
+	// Row is the first of the hub's language rows, which a farm that keeps rows off holds against its own list.
+	// It stands apart from the others for a peer of an earlier build, which reads one row.
 	Row string `json:"row,omitempty"`
-	// OtherRows are the further language rows the hub's tiers name, empty for a hub of one row and from an earlier build.
+	// OtherRows are the hub's further language rows, empty for a hub of one row and from an earlier build.
 	OtherRows []string `json:"other_rows,omitempty"`
 }
 
-// Rows returns every language row of the hub, its own first.
+// Rows returns every language row of the hub.
 func (p Pairing) Rows() []string {
 	return append([]string{p.Row}, p.OtherRows...)
 }

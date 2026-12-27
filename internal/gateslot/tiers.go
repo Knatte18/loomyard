@@ -5,6 +5,7 @@ package gateslot
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -23,7 +24,8 @@ import (
 type Tier struct {
 	// About is one line saying what the tier tests.
 	About string
-	// Scoper names the row of the language table the tier's tests are of, empty for the hub's own.
+	// Scoper names the row of the language table the tier's tests are of.
+	// It may be empty in a hub of one language alone, whose tier it then is.
 	Scoper string
 	// Command is the shell command run.
 	// Its placeholders are {targets}, {test_targets}, {parallel}, {args}, {filter} and {test_timeout}.
@@ -61,7 +63,7 @@ type Tier struct {
 	// Filter is the tier's own test-filter expression, which a run renders into the command's {filter} placeholder.
 	// A `--filter` among a call's words after `--` replaces it.
 	Filter string
-	// Build is the tier's own build step, in place of the hub's; its zero value leaves the tier with the hub's.
+	// Build is the tier's own build step, in place of its language's; its zero value leaves the tier with that one.
 	Build BuildStep
 	// SharedBuild makes the tier run after its build step.
 	// The first such tier of a call runs the step once for every tier with the same one.
@@ -329,7 +331,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	refuse := func(field, want string) error {
 		return fmt.Errorf("config key %q: %s", keyName("tiers."+key+"."+field), want)
 	}
-	build, err := decodeBuild(key, file.Build)
+	build, err := decodeBuild(BuildStep{Tier: key}, file.Build)
 	if err != nil {
 		return Tier{}, err
 	}
@@ -579,6 +581,10 @@ func (c Config) WithDefaultDir(dir string) Config {
 	}
 	c.Tiers = tiers
 	c.Build = c.Build.withDefaultDir(dir)
+	c.LanguageEntries = maps.Clone(c.LanguageEntries)
+	for name, entry := range c.LanguageEntries {
+		c.LanguageEntries[name] = LanguageEntry{Build: entry.Build.withDefaultDir(dir)}
+	}
 	return c
 }
 
@@ -850,32 +856,34 @@ func (c Config) renderGateCall(key string, wait bool, cards []string) (string, e
 }
 
 // TiersValue renders the value prompts take for the hub's tiers.
-// When gate.scoper is set it opens with the hub's language: `- language: <plan language>, ...`.
+// It opens with the hub's language: `- language: <plan language>, ...`.
+// A hub of several languages opens with a line that lists them all instead.
 // A language is spelled as a plan's overview writes it: the row's glyph alphabet, or else its name.
-// A hub whose tiers are of several languages lists them all in a line of its own.
 // It holds one line per declared tier in number order: `- tier<N>: <about> (language: <plan language>)`.
 // The language is left out when neither the tier nor the hub names one.
 // Then it holds one line per Go-read gate key the config lists: `- gate <key>: [<n>, ...] <scope>`.
 // A set plan tier0 budget ends it with one line naming the seconds a plan's tier0 tests may add.
-// With no tier declared it is the language line alone, or `none` when gate.scoper is unset or `none`.
+// With no tier declared it is the language line alone, or `none` for a hub that lists no language but `none`.
 func (c Config) TiersValue() string {
-	if len(c.Tiers) == 0 && (c.Scoper == "" || c.Scoper == "none") {
+	languages := c.HubLanguages()
+	if len(c.Tiers) == 0 && (len(languages) == 0 || slices.Equal(languages, []string{unlistedLanguage})) {
 		return "none"
 	}
 	numbers := c.TierNumbers()
 	lines := make([]string, 0, len(numbers)+len(goReadGates)+2)
-	if c.Scoper != "" {
-		lines = append(lines, fmt.Sprintf("- language: %s, which a plan of the hub's %s row writes in its overview", c.planSpelling(c.Scoper), c.Scoper))
+	switch len(languages) {
+	case 0:
+	case 1:
+		lines = append(lines, fmt.Sprintf("- language: %s, which a plan of the hub's %s row writes in its overview", c.planSpelling(languages[0]), languages[0]))
+	default:
+		spellings := make([]string, len(languages))
+		for i, name := range languages {
+			spellings[i] = c.planSpelling(name)
+		}
+		lines = append(lines, fmt.Sprintf("- the hub's languages: %s; a plan writes the one its cards' files are of as the language in its overview, and each tier below tests the one its line names", strings.Join(spellings, ", ")))
 	}
 	if len(c.Tiers) == 0 {
 		return strings.Join(lines, "\n")
-	}
-	if names := c.HubLanguages(); len(names) > 1 {
-		spellings := make([]string, len(names))
-		for i, name := range names {
-			spellings[i] = c.planSpelling(name)
-		}
-		lines = append(lines, fmt.Sprintf("- the hub's languages: %s; each tier below tests the one its line names", strings.Join(spellings, ", ")))
 	}
 	for _, number := range numbers {
 		tier := c.Tiers[tierKey(number)]

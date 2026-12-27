@@ -347,10 +347,10 @@ func blockRows() []promptRow {
 		scopeRow("fix scope overlay runs no git", FixScopeOverlay, []string{"no git"}, nil),
 		toolRow("tool use drives the substrate", true, "Drive the real substrate", "Read-only analysis"),
 		toolRow("no tool use is read-only", false, "Read-only analysis", "Drive the real substrate"),
-		conditionsRow("a scoper that refuses --guards and a round that routes nothing", fixConditions{},
+		conditionsRow("a gate that refuses --guards and a round that routes nothing", fixConditions{},
 			[]string{"Green means a `lym gate test` call with no target passes"}, []string{"`lym gate test --guards` call", handoff}),
-		conditionsRow("a scoper that takes --guards", fixConditions{guardsAccepted: true},
-			[]string{"Green means a `lym gate test --guards` call passes, naming as targets the Go packages the fix changed"}, []string{"The hub's scoper refuses `--guards`"}),
+		conditionsRow("a gate that takes --guards", fixConditions{guardsAccepted: true},
+			[]string{"Green means a `lym gate test --guards` call passes, naming as targets the Go packages the fix changed"}, []string{"The hub's gate refuses `--guards`"}),
 		conditionsRow("a round that routes findings to the parent", fixConditions{decisionsRouted: true},
 			[]string{handoff, "A `design`-class finding that no fix round can build goes to your parent instead of being deferred"}, nil),
 		{"a friction directive reaches the fix step alone", func(t *testing.T, stencilsDir string, p *Profile) filled {

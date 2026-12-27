@@ -59,8 +59,8 @@ func TestRunVerify_OverARealHub(t *testing.T) {
 	}
 
 	// The gate runs in this process over the prime, on a hub that declares no tier.
-	// The comments lint reads Go files only on a hub whose scoper is go, which the template's is not.
-	gateConfig := strings.Replace(gateslot.ConfigTemplate(), "\nscoper: none", "\nscoper: go", 1)
+	// The comments lint reads Go files only on a hub that lists Go, which the template does not.
+	gateConfig := strings.Replace(gateslot.ConfigTemplate(), "\nlanguages: {}", "\nlanguages: {go: {}}", 1)
 	hubforge.SeedBoltConfig(t, h, map[string]string{"gate": gateConfig})
 	prime := h.PrimeWorktree()
 	plankit.WriteTree(t, prime, map[string]string{"wrapped.go": "package wrapped\n\n// This comment breaks in the\n// middle of its sentence.\nfunc wrapped() {}\n"})

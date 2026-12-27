@@ -11,7 +11,7 @@
 //
 // These operations work on raw unexpanded YAML bytes for the layer stack.
 // Each takes openMaps except two.
-// [RemoveKeys] takes only the keys to remove.
+// [RemoveKeys] takes the keys to remove and the mappings whose emptied entries stay.
 // [DropTemplateEqualNames] takes the per-name maps alone.
 // [Merge], [Strip], [LeafPaths] and [AnnotateLeaves] also take a wholeEntries flag.
 // The operations are:

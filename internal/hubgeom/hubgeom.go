@@ -237,7 +237,7 @@ func expandHome(settings map[string]string) map[string]string {
 // Shortname is the hub's recorded shortname, and Slug is the worktree name unless the worktree is the prime,
 // so the names formed from them match the strand names.
 // GuardsAccepted reports whether the gate takes `--guards`.
-// Only a scoper whose gate takes Go's extras does.
+// Only a hub with a language that takes Go's extras does.
 func BurlerGeometry(l *lymcwd.Location) (burlerengine.Geometry, error) {
 	prime, err := isPrimeWorktree(l.WorktreePath())
 	if err != nil {
@@ -269,7 +269,7 @@ func burlerGeometry(l *lymcwd.Location, prime bool) burlerengine.Geometry {
 // guardsAccepted reports whether the gate of l's hub takes `--guards`.
 // Only a hub with a language that takes Go's extras does.
 // A hub whose gate config is not yet written, or fails to load, reports false:
-// a call without the flag runs under every scoper.
+// a call without the flag runs in every hub.
 func guardsAccepted(l *lymcwd.Location) bool {
 	gate, err := gateslot.LoadConfig(fabricengine.ConfigDirs(l))
 	if err != nil {

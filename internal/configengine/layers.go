@@ -93,6 +93,8 @@ const (
 // PerNameMaps are the dotted paths of the module's per-name maps:
 // mappings of names the operator owns, such as a lens's prose or a batcher profile;
 // a layer adds to or overrides each entry by name.
+// ListMaps are the dotted paths of the mappings whose entries mean something by being there,
+// so an entry an unset empties stays as an empty mapping.
 // HubWide marks a module whose file lives at the hub only;
 // WholeEntries makes each top-level key one unit, open to the local layer.
 // JSONEntries makes a set write a pair with an undotted key as one whole top-level entry from a JSON object,
@@ -111,6 +113,8 @@ const (
 // the local rule, the loads and a set refuse an old name.
 // CrossMoves is the table of keys other modules hand to this one, each entry naming the old module, key and new path;
 // a Drop entry instead names a key, of this module or another, that every reconcile removes.
+// Upgrade rewrites a base or worktree document of an older shape that no move table can express, one line per change;
+// it returns a document of the present shape as it is, and nil means the module has no such shape.
 // MovedAway maps each old dotted key that another module's table moved out of this module to its full new name;
 // the local rule and a set refuse such a key, naming the new full name.
 // SeedOnly marks the module whose file is the operator's registry: it is seeded whole and never pruned to the template,
@@ -123,6 +127,7 @@ type Spec struct {
 	OpenMaps          []string
 	OpenMapShapes     map[string]*yamlengine.Shape
 	PerNameMaps       []string
+	ListMaps          []string
 	HubWide           bool
 	WholeEntries      bool
 	JSONEntries       bool
@@ -133,6 +138,7 @@ type Spec struct {
 	HubOnlyWayForward map[string]string
 	MovedKeys         map[string]string
 	CrossMoves        []CrossMove
+	Upgrade           func(document []byte) (upgraded []byte, lines []string, err error)
 	MovedAway         map[string]string
 	SeedOnly          bool
 	Overlay           Overlay
@@ -614,7 +620,7 @@ func nodeAt(doc *yaml.Node, path string) *yaml.Node {
 	return node
 }
 
-// LayerDoc is one present layer file: its layer, its path and its raw bytes.
+// LayerDoc is one present layer file: its layer, its path and its bytes, in the module's present shape.
 type LayerDoc struct {
 	Layer Layer
 	Path  string
@@ -624,6 +630,7 @@ type LayerDoc struct {
 // Layers returns the present file layers in stack order, base first:
 // default, worktree, machine, local.
 // Each file is parsed.
+// A default or worktree file of an older shape is read as the spec's Upgrade rewrites it.
 // A worktree file above a default file is checked by [ValidateWorktree].
 // The machine file is checked by [ValidateMachine] and the local one by [ValidateLocal];
 // a failure is marked [ErrInvalid] and names the file.
@@ -653,6 +660,11 @@ func readLayers(dirs Dirs, spec Spec, anchorLayers bool) ([]LayerDoc, error) {
 		}
 		if err != nil {
 			return nil, fmt.Errorf("read config file %s: %w", path, err)
+		}
+		if spec.Upgrade != nil && (layer == LayerDefault || layer == LayerWorktree) {
+			if data, _, err = spec.Upgrade(data); err != nil {
+				return nil, MarkInvalid(fmt.Errorf("config file %s: %w", path, err))
+			}
 		}
 		units, err := yamlengine.LeafPaths(data, spec.OpenMaps, spec.WholeEntries)
 		if err != nil {
