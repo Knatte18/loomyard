@@ -15,12 +15,12 @@ and checks each agent's output files against fixed rules.
 Agents do only the work that needs judgment, such as writing a plan or reviewing a diff, and each gets a narrow job.
 
 - **Written plans.** A plan is a list of small cards that later steps read.
-  `lym` rejects a card that names a function the code does not have, without saying it creates it.
+  In the languages `lym` can index, it rejects a card that names a function the code does not have,
+  without saying it creates it.
 - **Fresh reviewers.** Reviews run in fresh sessions, never in the session that wrote the work.
 - **Resumable runs.** The steps of a run are fixed and recorded, so a crashed run resumes where it stopped.
 - **Separate checkouts.** Each task works in its own git checkout.
-  A task whose code overlaps a running one waits for it, through a dependency the orch sets on the board,
-  and one that needs no discussion can write its plan while it waits.
+  A task whose code overlaps a running one waits for it, through a dependency the orch sets on the board.
 - **Tracked state.** `lym` keeps each run's state in git, and the board shows where each task stands.
 
 LoomYard is developed with LoomYard,
@@ -37,20 +37,22 @@ A released run works on its own until it lands, halts or waits for your approval
 when you release it, dobby starts a run.
 The run goes through discussion, plan, implementation, code review, landing and cleanup,
 with lym checking the output between steps.
+On GitHub, landing goes by default through a pull request you approve.
 The decision record, the plan and the diff each pass review rounds:
 a fresh reviewer, a fresh fixer, then a judge who decides whether another round is needed;
 a spent budget lets the run go on, grants one more round or halts it for the orch to decide.](docs/loomyard-run.svg)
 
-The `tapestry` recipe, for a task big enough to need a discussion and a plan:
+The `tapestry` recipe shows every step in one run.
+The orch files most work under shorter [recipes](#recipes).
 
 | Step | What happens |
 |---|---|
 | Start | Dobby makes the task's **worktree pair**: a git checkout of the project, and beside it a checkout of the **records repository** that holds LoomYard's files. |
-| Discussion | An agent turns the board entry into a **decision record**, also called a sketch: scope, decisions taken, what is left out. An entry that already has an approved record skips this step. |
-| Plan | An agent writes cards that name the code they touch by symbol. `lym` looks each symbol up in a syntax index of the real tree, so a plan naming a function that does not exist fails before any code is written. |
+| Discussion | An agent turns the board entry into a **decision record**: scope, decisions taken, what is left out. An entry that already has an approved record skips this step. |
+| Plan | An agent writes cards that name the code they touch by symbol. `lym` looks each symbol up in a syntax index of the real tree, so a wrong name fails before any code is written. |
 | Implementation | `lym` groups the cards into batches and gives each to a fresh agent, which moves to a stronger model when an attempt fails. `lym` runs each batch's tests, records its commits and tests the whole plan after the last one. |
-| Code review | The run merges the parent branch into the task, so the review sees the change as it will land. A project with a regression check takes a baseline before implementation and checks the change against it. |
-| Landing | An agent writes the change description, which becomes the landing commit's message. The task goes through a GitHub pull request or straight into its parent branch. Runs landing on one branch queue for its lock, and several can be tested together. |
+| Code review | The task's diff is reviewed. A project with a regression check takes a baseline before implementation and checks the change against it. |
+| Landing | An agent writes the change description, which becomes the landing commit's message. The parent branch is merged in and the result tested. The task goes through a GitHub pull request or straight into its parent branch, and runs landing on one branch queue for its lock. |
 | Cleanup | The worktree pair is torn down. The run's notes on what was hard or broken in LoomYard's own tooling go to dobby, which reflects over several runs' notes at once and files issues against LoomYard. |
 
 The decision record, the plan and the final diff each pass **review rounds** before the run moves on.
@@ -63,58 +65,36 @@ By default all three are Claude sessions like the writer, so a review can share 
 In the reviews of the decision record and of the code,
 a finding that calls for a design decision goes to the run's orch,
 and the run waits for its ruling.
-Either review can also be set to ask the orch for findings of its own, with a deadline.
 The task's run profile sets each review's budget of rounds.
-By default a `tapestry` task gets 2 for the decision record, 2 for the plan and 1 for the code.
 When the budget is spent, the judge's tags on the open findings decide whether the run goes on,
 takes one more round or halts.
-A code review by default goes on with its open findings unless one of them is blocking.
 
 At the end of each writing turn, `lym` checks the files the agent handed back.
-A failed check goes back to be fixed, and the run does not move on until it passes.
-After a set number of failed attempts the run halts.
+A failed check goes back to be fixed, and after a set number of failed attempts the run halts.
+
+### How much it does without you
 
 A halt goes to the orch, which settles what it can and brings you the rest.
-The `beam.autonomy` setting says how far it goes without you.
-With auto off, the default, it settles halts and run-level calls itself, and with auto on lym also turns notes into tasks.
-What a level does not hand over, such as a run that keeps stopping at the same step, still comes to you.
-`lym beam autonomy` prints what each level allows, and `beam.autonomy_cells` overrides single entries.
-Auto and whether you are away put each beam at one of three levels, manual, auto or full auto,
-which `lym board policy levels` explains.
-
-Each dobby also tells its orch of new notes to triage.
-With auto off the orch proposes tasks from them to you.
-With auto on a triage agent makes tasks from them and releases them where the autonomy table and its rules allow;
-a `feature` task stays yours.
-With auto on each group of notes on one package becomes one task as soon as a triage line lists it,
-a lone note included,
-and with auto off one proposal.
-The triage agent leaves only a note that waits on another note out of these groups,
-and a note waiting on a task becomes a task that carries that wait.
-These settings decide which notes and when:
-
-- `beam.triage_cadence` is `immediate`, `batch` (the default) or `off`.
-- `beam.triage_types` names the type labels triage covers, `bug` by default, with enhancement added with auto on.
-- `beam.triage_quiet_min` is the minutes with no new note after which a batch goes.
-- `beam.triage_batch_min` is the most minutes a note waits before a batch lists it.
-- `beam.triage_batch_count` is how many fresh notes send a batch at once.
-
-Under every cadence but `off`, a note a run of profile `driver` files
-waits until that run lands, halts, pauses or is cancelled,
-and a note the intake agent files waits until that agent concludes.
-`beam.triage_batch_min` bounds both waits, and the filer's notes then reach triage together, at once.
-With auto on, a later sweep also takes up notes these settings left out, so park a note to keep it unbuilt.
-A feature note waits for you at every level.
+With the `beam.autonomy` setting off, the default, it settles halts and run-level calls itself,
+and with it on, `lym` also turns notes into tasks.
+What a level does not hand over, such as ending a pull request's review or a step only you can take, still comes to you.
+`lym beam autonomy` prints what each level allows,
+and [Autonomy](docs/overview.md#autonomy) tells how to change it and which notes are triaged when.
+A feature note waits for you, unless it belongs to a project whose goal you have approved.
 
 By default a landing on a GitHub repository goes through a pull request,
 and the run waits until you approve or merge it, whatever the autonomy.
 An agent session in the task's window answers your comments meanwhile.
-The `beam.pull_request` setting can instead be `off`,
-with no pull request unless GitHub's branch rules require one,
-or `trail`, which squash-merges one at once with no review.
-A new beam starts with `off` in its own `beam.yaml`, whatever its parent has set.
-`lym config beam --set pull_request=<value>` in the beam's worktree changes it
-for the beam's own landing and for the tasks started after that.
+The `beam.pull_request` setting changes this, and a new beam starts with it off.
+
+A project can also state a **goal**, with checks that tell when it is reached and a budget of work.
+Once you approve it with `lym board approve-goal`,
+`lym beam start-goal` lets the project work by itself towards the goal, at the level you chose.
+`lym board policy goal` prints the rules.
+
+An **action** is a board entry that runs a script of the hub's, such as a deploy,
+once the entries it waits on are done.
+A script can require your release first, and `lym action stop` ends a running one.
 
 ### Recipes
 
@@ -141,7 +121,7 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym a` | Attach to this worktree's agent sessions. |
 | `lym beam stop` | Take down a dobby and its orch; `--all` stops the whole hub on this machine. |
 | `lym machine start` | After a reboot, bring back what this machine owns in its hubs. |
-| `lym board open` | Open the board as a page in your browser. |
+| `lym view open` | Open the [hub view](docs/hub-view.md) in your browser; `lym board open` opens it on the board. |
 | `lym board list`, `upsert`, `set-status` | Read the board, file or change an entry, and release a task. |
 | `lym beam status` | Show each dobby, the runs it drives and its orch. |
 | `lym loom status`, `resume` | See where a task's run stands, and wake a halted one. |
@@ -151,20 +131,26 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym review` | Review a branch or a pull request with an agent, in a worktree and a session of its own. |
 | `lym rewrite new` | File a draft task that rewrites the repository's comments and docs with you. |
 | `lym p`, `lym r` | Pause the hub's agent and network work, and resume it. |
+| `lym peer join` | Opt this machine in to share work with your other machines, or link it with one. |
 | `lym config` | Show and change settings. |
 | `lym report` | Report on landed runs, such as their `cost`, `timing` and gate `fixers`. |
 
-[`docs/getting-started.md`](docs/getting-started.md) walks through the first task,
-and `lym help index` lists the operator commands;
-`--audience role` lists those you share with agents, such as `lym loom pr-continue`.
+[`docs/getting-started.md`](docs/getting-started.md) walks through the first task.
+`lym help index` lists the operator commands,
+and `--audience role` lists the commands agents run, a few of which you may run too.
 
 ## Beyond the run
 
 - **Mechanical gates.** Tests run in tiers the project declares, and a pool of slots limits how many run at once.
   With the project's languages listed in `gate.languages`, most test runs cover only the code a change reaches.
-  A [gate farm](docs/gate-farm.md) can run tiers on a second machine over SSH.
   A project can add a regression check: a baseline is captured before the change,
   an agent writes down which values the task may change, and the result is checked against both.
+- **Linked machines.** Machines you opt in with `lym peer join` become [peers](docs/gate-farm.md#peers),
+  linked on your tailnet, over your local network, over SSH or through another peer.
+  They run each other's test tiers as a [gate farm](docs/gate-farm.md), carry mail between orchs
+  and pass on [signed releases](docs/gate-farm.md#releases-over-the-peer-links) of `lym`.
+- **The hub view.** A local web page shows every hub on the machine: what waits for you, the runs and the board.
+  You can act from it, such as resume a run or release a task.
 - **Lens reviews in forks.** The discussion and plan writers, first-round reviewers and review fixers hand each lens,
   a focus such as missing tests, to a forked subagent.
   A fork inherits its parent's context and prompt cache, so it starts without re-reading what the parent read,
@@ -177,9 +163,7 @@ and `lym help index` lists the operator commands;
   A run's state is pushed with the records repository.
   Each board entry has one owner machine,
   and `lym adopt` takes a beam, or the prime's work, and its runs over from another of your machines.
-  A task's `account` field picks the Claude account its sessions run under:
-  `auto`, or a letter that each machine maps to one of its registered accounts.
-  A task without one inherits the setting up its project chain.
+  A task can also pick the Claude account its sessions run under.
 - **Interactive sessions.** Every agent runs in an interactive terminal session,
   in [Claude Code](https://claude.ai/code) or Codex.
   Attach with `lym reed attach`, or open a worktree with `lym ide`.
@@ -195,11 +179,12 @@ Every Claude Code session `lym` starts runs with bypass permissions.
 A Codex session asks for no approval either,
 and its writes are bounded only where Codex's own sandbox can start.
 `lym` belongs on a machine you will hand to its agents.
+The [threat model](docs/security.md) says what it defends against and what it does not.
 
 On a Linux that restricts user namespaces through AppArmor,
 boot a hub from a Konsole window, not a VS Code terminal,
 whose AppArmor label grants agents user namespaces.
-Codex's sandbox then cannot start there.
+Codex's sandbox then cannot start there, and by default its sessions run without one.
 
 ## Open data
 
@@ -232,8 +217,8 @@ which GitHub's branch and tag lists do not show.
 | worktree pair | a worktree and its sibling in the records repository |
 | board | the hub's list of tasks, notes, projects and actions |
 | recipe | the list of steps a task's run walks |
-| run | one task's walk from its board entry to a landed commit |
-| decision record | what a task is to do: scope, decisions taken, what is left out; also called a sketch |
+| run | one task's walk from its board entry to its end, usually a landed commit |
+| decision record | what a task is to do: scope, decisions taken, what is left out |
 | plan cards | the units of a plan, each naming the code it touches |
 | review round | a fresh reviewer and a fresh fixer on a written artifact, then the judge |
 | judge | the session that decides whether another review round is needed |
@@ -242,6 +227,7 @@ which GitHub's branch and tag lists do not show.
 | dobby | the background program that starts and drives runs; one for the prime and one per self-driven beam |
 | orch | the Claude session you talk to, which runs the hub with you; one for the prime and one per self-driven beam |
 | creel | the hub's message service between sessions |
+| peer | another machine linked with this one |
 | lym | the one binary behind all of it |
 
 Command groups such as `lym batten` and `lym reed` take their names from weaving.
@@ -252,11 +238,14 @@ The [Cobra](https://github.com/spf13/cobra) command tree of `lym` lists itself t
 - [`docs/getting-started.md`](docs/getting-started.md): build `lym`, make a hub and start working.
 - [`docs/overview.md`](docs/overview.md): the architecture, the full vocabulary,
   hub and worktree geometry, the board and the package map.
+- [`docs/hub-view.md`](docs/hub-view.md), [`docs/gate-farm.md`](docs/gate-farm.md)
+  and [`docs/security.md`](docs/security.md): the hub view, linked machines and the threat model.
 - [`docs/benchmarks/`](docs/benchmarks/): measurements of LoomYard's test suite, daemons and models.
 - [`docs/research/`](docs/research/README.md): studies of LoomYard's own runs and of other projects, indexed by topic.
 - [`PATTERN.md`](PATTERN.md): the structural rules of the code, most of them enforced by tests.
 - [`contracts/`](contracts/): the recipes, the on-disk format specs and the prompts every agent reads.
-- Setting up a hub by language: [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md),
+- [`docs/languages.md`](docs/languages.md): what `lym` supports for each language.
+  Setting up a hub: [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md),
   [TypeScript](docs/typescript-hub.md), [Rust](docs/rust-hub.md).
 - [`plugins/ly/skills/`](plugins/ly/skills/INDEX.md): the Claude Code plugin's skills, such as the one for the board.
 - [scribe](https://github.com/Knatte18/scribe): the plugin with the shared writing and code conventions the agents follow.
