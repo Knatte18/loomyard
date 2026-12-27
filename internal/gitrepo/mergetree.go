@@ -37,10 +37,28 @@ type MergeTreeResult struct {
 // MergeTreeStages merges the commits ours and theirs without touching the index or the worktree.
 // A conflicted merge is not an error: the result then holds the conflicted paths' entries.
 func (r *Repo) MergeTreeStages(ours, theirs string) (MergeTreeResult, error) {
+	return r.mergeTreeStages(ours, theirs)
+}
+
+// MergeTreeFrom merges the commits ours and theirs as if base were their one merge base.
+// With theirs' parent as base, that applies theirs' own change onto ours.
+// It touches neither the index nor the worktree.
+// A conflicted merge is not an error: the result then holds the conflicted paths' entries.
+func (r *Repo) MergeTreeFrom(base, ours, theirs string) (MergeTreeResult, error) {
+	if !validSHA(base) {
+		return MergeTreeResult{}, ErrInvalidSHA
+	}
+	return r.mergeTreeStages(ours, theirs, "--merge-base="+base)
+}
+
+// mergeTreeStages merges the commits ours and theirs under the extra merge-tree options.
+// A conflicted merge is not an error: the result then holds the conflicted paths' entries.
+func (r *Repo) mergeTreeStages(ours, theirs string, options ...string) (MergeTreeResult, error) {
 	if !validSHA(ours) || !validSHA(theirs) {
 		return MergeTreeResult{}, ErrInvalidSHA
 	}
-	stdout, err := r.runChecked("merge-tree", "--write-tree", "-z", "--no-messages", ours, theirs)
+	args := append([]string{"merge-tree", "--write-tree", "-z", "--no-messages"}, options...)
+	stdout, err := r.runChecked(append(args, ours, theirs)...)
 	var gitErr *gitexec.GitError
 	if err != nil && !(errors.As(err, &gitErr) && gitErr.ExitCode == 1) {
 		return MergeTreeResult{}, fmt.Errorf("gitrepo: merge-tree %s %s in %s: %w", ours, theirs, r.path, err)

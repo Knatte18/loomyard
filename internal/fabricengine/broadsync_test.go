@@ -328,6 +328,22 @@ func (endedLedger) CommitRuns(before, after []byte, _ []string) ([]string, error
 	return changed, nil
 }
 
+// pushPairVerb names the child verb that pushes the pair of a code worktree.
+const pushPairVerb = "push-pair"
+
+// init registers the child verb that pushes the pair of a code worktree.
+func init() {
+	hubforge.RegisterKilledVerb(pushPairVerb, func(worktree string) error {
+		fabricengine.RegisterBoltReplayer(endedLedger{})
+		location, err := lymcwd.ResolveWorktree(worktree)
+		if err != nil {
+			return err
+		}
+		_, err = fabricengine.PushPairAnchored(location, syncPushOptions(), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
+		return err
+	})
+}
+
 func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -461,6 +477,28 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 			}
 			requireStands(t, filepath.Join(p.records, "other.md"), true)
 			requireStands(t, filepath.Join(p.records, "local.md"), true)
+		}},
+		{"AProcessKilledInAReplayLeavesEveryLocalCommitOnARef", func(t *testing.T, p syncPair) {
+			gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "other.md", "other\n", "other machine")
+			local := []string{"first.md", "second.md", "third.md"}
+			for _, name := range local {
+				commitFile(t, p.records, name, name+"\n")
+			}
+
+			hubforge.RunVerbKilledAtMove(t, pushPairVerb, p.code, p.recordsBranch)
+
+			for _, name := range local {
+				if got := syncGit(t, p.records, "log", "--all", "--format=%s", "--", name); got != "commit "+name {
+					t.Errorf("commits of %s on a ref after the kill = %q; want the local commit", name, got)
+				}
+			}
+			if _, err := syncPush(t, p); err != nil {
+				t.Fatalf("PushPairAnchored() after the kill error = %v", err)
+			}
+			requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, refAt(t, p.records, "HEAD"))
+			for _, name := range append(local, "other.md") {
+				requireStands(t, filepath.Join(p.records, name), true)
+			}
 		}},
 		{"ReplayConflictIsNotFastForwardAndWithholdsTheCodeSide", func(t *testing.T, p syncPair) {
 			codeBefore := refAt(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch)

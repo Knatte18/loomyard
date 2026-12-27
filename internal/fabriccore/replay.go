@@ -33,8 +33,9 @@ const (
 )
 
 const (
-	// ActionReplayPick resets the checkout at Path onto SHA, the upstream, and cherry-picks Commits, oldest first.
-	// It refuses a tracked change on any of Paths: Store, Path, SHA, Commits and Paths.
+	// ActionReplayPick picks Commits, oldest first, on top of SHA, the upstream.
+	// It then moves the branch of the checkout at Path there from its tip Before, in one move.
+	// It refuses a tracked change on any of Paths: Store, Path, SHA, Before, Commits and Paths.
 	// It produces Dropped, and the paths a pick conflicted on in Paths.
 	ActionReplayPick ActionKind = "replay_pick"
 	// ActionByEntryApply applies the commit SHA by entry to the checkout at Path through the replayers that claim its Paths.
@@ -355,7 +356,8 @@ func ReplayRule(snapshot Snapshot) Answer {
 			touched = append(touched, commit.Paths...)
 		}
 		return Answer{Actions: append(actions, Action{
-			Kind: ActionReplayPick, Store: facts.Store, Path: facts.Dir, SHA: facts.UpstreamSHA, Commits: classes.Picks, Paths: touched,
+			Kind: ActionReplayPick, Store: facts.Store, Path: facts.Dir, SHA: facts.UpstreamSHA, Before: facts.Start,
+			Commits: classes.Picks, Paths: touched,
 		})}
 	}
 	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) || facts.Store == StoreRecords {

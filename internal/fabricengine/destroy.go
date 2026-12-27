@@ -2215,14 +2215,14 @@ func resetKeepOrTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, 
 	return fmt.Errorf("%w; the starting tip is tagged %s, restore it with `git reset --keep %s`", resetErr, tag, tag)
 }
 
-// cherryPickOnto runs the gate against req and resets repo to onto, keeping uncommitted changes.
-// It then cherry-picks commits, oldest first.
+// cherryPickOnto runs the gate against req and picks commits, oldest first, on top of onto.
+// It then moves repo's branch there from startTip, keeping uncommitted changes.
+// The branch moves once, when every pick is written, so a process that ends at any moment leaves each commit on a ref.
 // A commit that changes no path, or whose change onto already carries, is dropped and returned in dropped.
-// A dirtiness refusal, or a reset git refuses over a local change, returns ErrReplayDirty with nothing changed.
-// A conflicting pick aborts and restores the starting tip, and returns a *replayConflict naming the paths,
-// so the repo is never left mid-replay.
+// A dirtiness refusal, or a move git refuses over a local change, returns ErrReplayDirty with nothing changed.
+// A conflicting pick returns a *replayConflict naming the paths, with nothing changed.
 // It appends KindRepoAdvanced, with the new tip as detail, once HEAD moved, and nothing on a refusal or failure.
-func cherryPickOnto(rec *Mutations, reader *snapshotReader, req pathRequest, repo *gitrepo.Repo, onto string, commits []string) (dropped []string, err error) {
+func cherryPickOnto(rec *Mutations, reader *snapshotReader, req pathRequest, repo *gitrepo.Repo, startTip, onto string, commits []string) (dropped []string, err error) {
 	if err := checkPathRequest(req); err != nil {
 		var refusal *destructiveRefusal
 		if errors.As(err, &refusal) && refusal.Check == CheckDirtiness {
@@ -2230,69 +2230,56 @@ func cherryPickOnto(rec *Mutations, reader *snapshotReader, req pathRequest, rep
 		}
 		return nil, err
 	}
-	startTip, err := repo.CurrentSHA()
+	ontoTip, err := repo.ResolveSHA(onto + "^{commit}")
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s to replay onto: %w", onto, err)
+	}
+	endTip, dropped, err := writePicks(repo, ontoTip, commits)
 	if err != nil {
 		return nil, err
 	}
-	// A missing onto is not a dirty stop, so it is checked before the reset.
-	if _, err := repo.ResolveSHA(onto + "^{commit}"); err != nil {
-		return nil, fmt.Errorf("resolve %s to replay onto: %w", onto, err)
+	if endTip == startTip {
+		return dropped, nil
 	}
-	if err := repo.ResetKeep(onto); err != nil {
+	if err := moveReplayedBranch(rec, reader, repo, startTip, endTip); err != nil {
+		return nil, err
+	}
+	rec.Append(fabriclayout.KindRepoAdvanced, req.target, endTip)
+	return dropped, nil
+}
+
+// moveReplayedBranch moves repo's branch from startTip to endTip with `reset --keep`.
+// A branch that stands on another commit than startTip is left on that commit, and the error names it.
+// A local change in the way returns ErrReplayDirty with nothing changed.
+func moveReplayedBranch(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, startTip, endTip string) error {
+	moved := func(tip string) error {
+		return fmt.Errorf("the branch moved from %s to %s while its commits were replayed, so it stays there; run the verb again", startTip, tip)
+	}
+	head, err := repo.CurrentSHA()
+	if err != nil {
+		return err
+	}
+	if head != startTip {
+		return moved(head)
+	}
+	if err := repo.ResetKeep(endTip); err != nil {
 		if gitrepo.IsLocalChangeRefusal(err) {
-			return nil, fmt.Errorf("%w: %w", ErrReplayDirty, err)
+			return fmt.Errorf("%w: %w", ErrReplayDirty, err)
 		}
-		return nil, fmt.Errorf("reset to %s to replay onto it: %w", onto, err)
+		return fmt.Errorf("move the branch to the replayed tip %s: %w", endTip, err)
 	}
-	resetBack := func(abortPick bool) error {
-		var abortErr error
-		if abortPick {
-			abortErr = repo.CherryPickAbort()
-		}
-		if err := errors.Join(abortErr, resetKeepOrTag(rec, reader, repo, startTip)); err != nil {
-			return fmt.Errorf("restore %s after a failed replay: %w", startTip, err)
-		}
+	// A session commits under no lock, so a commit can land between the read of the tip and the reset.
+	previous, err := repo.ResolveSHA("ORIG_HEAD")
+	if err != nil {
+		return fmt.Errorf("read the commit the replay moved the branch off: %w", err)
+	}
+	if previous == startTip {
 		return nil
 	}
-	for _, commit := range commits {
-		detail, err := repo.CommitDetail(commit)
-		if err != nil {
-			return nil, errors.Join(err, resetBack(false))
-		}
-		if len(detail.Paths) == 0 {
-			dropped = append(dropped, commit)
-			continue
-		}
-		before, err := repo.CurrentSHA()
-		if err != nil {
-			return nil, errors.Join(err, resetBack(false))
-		}
-		if pickErr := repo.CherryPick(commit); pickErr != nil {
-			conflicting, listErr := repo.ConflictedFiles()
-			if restoreErr := resetBack(true); restoreErr != nil {
-				return nil, errors.Join(pickErr, restoreErr)
-			}
-			if listErr != nil {
-				conflicting = nil
-			}
-			return nil, &replayConflict{commit: commit, paths: conflicting, cause: pickErr}
-		}
-		after, err := repo.CurrentSHA()
-		if err != nil {
-			return nil, errors.Join(err, resetBack(false))
-		}
-		if after == before {
-			dropped = append(dropped, commit)
-		}
+	if err := resetKeepOrTag(rec, reader, repo, previous); err != nil {
+		return fmt.Errorf("restore %s, committed during the replay: %w", previous, err)
 	}
-	endTip, err := repo.CurrentSHA()
-	if err != nil {
-		return nil, errors.Join(err, resetBack(false))
-	}
-	if endTip != startTip {
-		rec.Append(fabriclayout.KindRepoAdvanced, req.target, endTip)
-	}
-	return dropped, nil
+	return moved(previous)
 }
 
 // dropTakeoverEntryAndReplayOnto runs the gate against req and resets repo to base, keeping uncommitted changes.
@@ -2306,7 +2293,7 @@ func dropTakeoverEntryAndReplayOnto(rec *Mutations, reader *snapshotReader, req 
 	if err := repo.ResetKeep(base); err != nil {
 		return fmt.Errorf("drop the takeover entry commit: reset %s to %s: %w", req.target, base, err)
 	}
-	_, err := cherryPickOnto(rec, reader, req, repo, onto, commits)
+	_, err := cherryPickOnto(rec, reader, req, repo, base, onto, commits)
 	return err
 }
 
@@ -2469,7 +2456,7 @@ func runParentReset(env *runEnv, action fabriccore.Action) (fabriccore.Produced,
 	return fabriccore.Produced{}, nil
 }
 
-// runReplayPick resets the checkout at the action's Path onto SHA and cherry-picks Commits through the gate.
+// runReplayPick picks Commits on top of SHA and moves the checkout at Path there from Before, through the gate.
 // The gate refuses a tracked change on any of Paths.
 // It produces the picks that became empty and the paths a pick conflicted on.
 func runReplayPick(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
@@ -2479,7 +2466,7 @@ func runReplayPick(env *runEnv, action fabriccore.Action) (fabriccore.Produced, 
 	}
 	repo := env.reader.repo(action.Path)
 	req := replayRequest(repo, action.Path, ownership, slices.Clone(action.Paths))
-	dropped, err := cherryPickOnto(env.rec, env.reader, req, repo, action.SHA, action.Commits)
+	dropped, err := cherryPickOnto(env.rec, env.reader, req, repo, action.Before, action.SHA, action.Commits)
 	produced := fabriccore.Produced{Dropped: dropped}
 	var conflict *replayConflict
 	if errors.As(err, &conflict) {

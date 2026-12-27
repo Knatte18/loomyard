@@ -123,7 +123,7 @@ func TestReplayFlow(t *testing.T) {
 	tag := fabriccore.Action{Kind: fabriccore.ActionTag, Local: true, Store: fabriccore.StoreRecords, Path: "dir", Slug: "a", SHA: "c1"}
 	// pick returns the pick of commits onto the upstream, refusing a change on any of paths.
 	pick := func(store fabriccore.Store, commits []string, paths ...string) fabriccore.Action {
-		return fabriccore.Action{Kind: fabriccore.ActionReplayPick, Store: store, Path: "dir", SHA: "up", Commits: commits, Paths: paths}
+		return fabriccore.Action{Kind: fabriccore.ActionReplayPick, Store: store, Path: "dir", SHA: "up", Before: "start", Commits: commits, Paths: paths}
 	}
 	weftPick := pick(fabriccore.StoreRecords, []string{"c2"}, "runs/a/x", "notes/y")
 

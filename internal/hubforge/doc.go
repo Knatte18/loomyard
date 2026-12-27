@@ -32,6 +32,9 @@
 // A write to a shared template poisons it, and the test that notices fails naming the fixture;
 // the blame may land on a parallel sharer.
 //
+// RunVerbKilledAtMove runs a verb in a child of the test binary and kills it as git moves a branch.
+// It serves a test of what a dead process leaves behind.
+//
 // Teardown contract: every junction under the hub root is unwired before Go's os.RemoveAll walks into it.
 //
 // No package inside internal/fabriccli's dependency set may import hubforge:

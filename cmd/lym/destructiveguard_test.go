@@ -68,7 +68,7 @@ var destructiveGuardScanPackages = []string{
 }
 
 // destructiveGuardBannedTokens are the raw substrings a non-test .go file in the scanned packages may not contain.
-// They name the destructive calls and the reset, replay and remote-branch primitives.
+// They name the destructive calls and the reset and remote-branch primitives.
 // They also name the literals that construct the gate's tokens.
 // The token literals are banned because this guard, not the type system, keeps the tokens unforgeable.
 // A file on destructiveGuardAllowlist is exempt from every token except destructiveGuardAlwaysScannedTokens.
@@ -85,7 +85,6 @@ var destructiveGuardBannedTokens = []string{
 	".DeleteRemoteBranch(",
 	".UpdateRemoteBranchLeased(",
 	".UpdateRemoteBranchLeasedUnderHeldLocks(",
-	".CherryPick(",
 	".ResetKeep(",
 	".DeleteRemoteTagsLeased(",
 }

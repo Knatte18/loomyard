@@ -36,6 +36,9 @@
 // The push moves origin's board branch only while origin still holds the tip the verb read.
 // Its one `UpdateRemoteBranchLeased` call is exempt from the destructive guard for that reason.
 //
+// A replay of local commits never leaves one on no ref, whenever its process ends.
+// Its picks are written as objects first, and the branch then moves once, onto the last of them.
+//
 // # Locks
 //
 // The engine takes and holds every lock a verb needs.
