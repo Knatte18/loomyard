@@ -82,18 +82,21 @@ func askForNewSocket(socketServer) error {
 
 // socketServers returns the processes on this engine's socket, each with the path this engine resolves the key to.
 // It returns an error when the query fails, so a caller can tell a failed query from no server.
-// A process is marked as hosting no session only when it is proven to be the unclaimed standby server:
-// its command line holds warmHelperName, the standby port file of the key exists,
-// and the process owns the listening TCP port that the file names.
-// A claim removes that file.
+// A process is marked as hosting no session only when it is proven to be the unclaimed standby server.
+// Its command line holds warmHelperName, and it owns the listening TCP port that the standby port file of the key names.
+// No other port file of the key names that port.
+// A claim writes a port file for its session with the same port, and can leave the standby file behind.
 // A proof that cannot be read leaves the process unmarked.
 func (e *Engine) socketServers() ([]socketServer, error) {
 	// The Name filter must match the configured binary: any other name finds no server,
 	// so the probe reports the socket as clear and the server leaks.
 	script := fmt.Sprintf(
 		`$standby=@()
-$file=Join-Path $env:USERPROFILE '.psmux\%[2]s__%[3]s.port'
-if(Test-Path -LiteralPath $file){$port=(Get-Content -LiteralPath $file -Raw) -as [int];if($port){$standby=@(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).OwningProcess}}
+$dir=Join-Path $env:USERPROFILE '.psmux'
+$file=Join-Path $dir '%[2]s__%[3]s.port'
+if(Test-Path -LiteralPath $file){try{$port=(Get-Content -LiteralPath $file -Raw -ErrorAction Stop) -as [int]
+$claimed=@(Get-ChildItem -LiteralPath $dir -Filter '%[2]s__*.port' -ErrorAction Stop | Where-Object { $_.Name -ne '%[2]s__%[3]s.port' } | ForEach-Object { (Get-Content -LiteralPath $_.FullName -Raw -ErrorAction Stop) -as [int] })
+if($port -and $claimed -notcontains $port){$standby=@(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).OwningProcess}}catch{$standby=@()}}
 Get-CimInstance Win32_Process -Filter "Name='%[1]s'" | Where-Object { $_.CommandLine -match [regex]::Escape('-L %[2]s') } | ForEach-Object { "$($_.ProcessId) $([int]($_.CommandLine.Contains('%[3]s') -and $standby -contains $_.ProcessId))" }`,
 		tmuxProcessName(e.cfg.Tmux),
 		e.Socket(),
