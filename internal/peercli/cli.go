@@ -280,7 +280,8 @@ Example:
 		Long: `ram-root shows the size of the RAM root of this machine's farm server, with the
 memory, run slots and set size it follows. The root holds the files of the hubs
 whose gate.farm.storage is ram, and of every hub while the machine allows no
-disk. The size is the machine's memory less what the slots' test processes and
+disk. It also holds the temporary files of runs on disk while it has room for
+them. The size is the machine's memory less what the slots' test processes and
 the machine's own processes take, and never under the least size; the slots are
 this machine's pool of run slots, or two per 16 hardware threads while none is
 set.
@@ -325,7 +326,8 @@ Example:
 		Long: `disk-root shows whether this machine's farm server may keep files on disk and
 the bound set for them. A hub whose gate.farm.storage is disk has its caches,
 stores and run files there, within the bound, and what no run has used for a
-day goes.
+day goes. A run's temporary files lie in the RAM root instead while that has
+room.
 
 off keeps every hub in RAM and empties the disk root once its runs end, and on
 allows disk again. A number of MB sets the bound, and auto drops it, so the

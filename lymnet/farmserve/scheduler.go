@@ -167,6 +167,14 @@ func (s *scheduler) use(root *rootState) (oldest, ended time.Time) {
 	return oldest, root.ended
 }
 
+// activeInRAM returns how many runs hold slots on the RAM root.
+func (s *scheduler) activeInRAM() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active, _ := s.holdersLocked(s.ram)
+	return active
+}
+
 // request queues caller's request and grants it once it is first in the queue and enough slots are free.
 // A slot count of 0, or above the pool, asks for the whole pool, and every request asks for at least one slot.
 // answer is called once, with the grant or the refusal, unless the request is cancelled while it waits.

@@ -148,6 +148,7 @@
 // It is where every farm keeps the hub's caches, tree stores, kept builds and run files.
 // Each lease request carries it.
 // Under `ram` nothing of the hub reaches a farm's disk.
+// Under `disk` a farm keeps a run's temporary files in its RAM while it has room there.
 // Under `disk` a farm whose machine allows no disk keeps the hub in RAM.
 // `gate.farm.tier_parallel` maps a farm machine's name, as its Hello names it, to that farm's parallel per tier:
 // `gate.farm.tier_parallel.<farm machine>.<tier>`, a count of at least 1.

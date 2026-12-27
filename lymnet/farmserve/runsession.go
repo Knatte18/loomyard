@@ -155,7 +155,7 @@ type runSession struct {
 	dependencies []farmwire.Dependency
 	// stores holds the caches of the run's peer, which keep the dependencies a run sends.
 	stores string
-	// freeMB yields the free space of the directory the run works in.
+	// freeMB yields the free space of the directories the run works in, the lowest where they lie in two roots.
 	freeMB func() (int64, error)
 	// after waits as time.After does between two readings of the free space.
 	after func(time.Duration) <-chan time.Time
@@ -221,7 +221,7 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 		s.keepBuild(request.BuildKey)
 	}
 	if ok && request.AsksForJUnitFile() && s.sendResults != nil {
-		chunks, err := resultsFileChunks(s.dir.path, farmwire.MaxResultsFileBytes)
+		chunks, err := resultsFileChunks(s.dir.resultsParent(), farmwire.MaxResultsFileBytes)
 		if err != nil {
 			netlog.Warn("farmserve: a run's results file is not sent", "dir", s.dir.path, "err", err)
 		} else {

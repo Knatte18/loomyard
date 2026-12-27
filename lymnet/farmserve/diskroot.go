@@ -185,9 +185,9 @@ func (p *peerRoot) keptBytes() int64 {
 	var total int64
 	err := p.as.act(func() error {
 		for _, name := range keptDirNames() {
-			total += bytesBelow(filepath.Join(p.stores, name))
+			total += bytesBelow(filepath.Join(p.stores, name), 1)
 			if p.dir != p.stores {
-				total += bytesBelow(filepath.Join(p.dir, name))
+				total += bytesBelow(filepath.Join(p.dir, name), 1)
 			}
 		}
 		return nil
@@ -227,7 +227,7 @@ func (r *diskRoot) runBytes() int64 {
 		err = p.as.act(func() error {
 			for _, name := range names {
 				if !slices.Contains(keptDirNames(), name) {
-					total += bytesBelow(filepath.Join(p.dir, name))
+					total += bytesBelow(filepath.Join(p.dir, name), 1)
 				}
 			}
 			return nil
@@ -240,14 +240,15 @@ func (r *diskRoot) runBytes() int64 {
 }
 
 // bytesBelow returns the size of the regular files below dir, less those removed meanwhile or not readable.
-func bytesBelow(dir string) int64 {
+// Each file's size is rounded up to a whole number of units of unit bytes, a number above zero.
+func bytesBelow(dir string, unit int64) int64 {
 	var total int64
 	_ = filepath.WalkDir(dir, func(_ string, entry fs.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() {
 			return nil
 		}
 		if info, err := entry.Info(); err == nil {
-			total += info.Size()
+			total += (info.Size() + unit - 1) / unit * unit
 		}
 		return nil
 	})

@@ -124,11 +124,17 @@ func leaseOn(t *testing.T, farm farmkit.Farm[*exec.Cmd]) *farmlisten.FarmLease {
 // leaseThrough returns a lease of one slot through the listener of paths, released with the test.
 func leaseThrough(t *testing.T, paths farmlisten.Paths) *farmlisten.FarmLease {
 	t.Helper()
+	return leaseIn(t, paths, "")
+}
+
+// leaseIn returns a lease of one slot that names storage, through the listener of paths, released with the test.
+func leaseIn(t *testing.T, paths farmlisten.Paths, storage farmwire.Storage) *farmlisten.FarmLease {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
 	defer cancel()
-	lease, err := farmlisten.RequestFarmLease(ctx, paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
+	lease, err := farmlisten.RequestFarmLease(ctx, paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1", Storage: storage})
 	if err != nil {
-		t.Fatalf("RequestFarmLease() error = %v", err)
+		t.Fatalf("RequestFarmLease(%q) error = %v", storage, err)
 	}
 	t.Cleanup(func() { _ = lease.Release() })
 	return lease

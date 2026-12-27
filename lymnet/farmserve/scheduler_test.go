@@ -132,6 +132,8 @@ func TestScheduler(t *testing.T) {
 		{"EachActiveRunRaisesTheFloor", pressureFacts{freeMB: 6000, sizeMB: 32768, active: 2}, true,
 			rootPressure{hold: "the RAM root has 6000 MB free of 32768 MB, under its floor of 6144 MB", pastMark: true, shortMB: 144}},
 		{"ActiveRunsRaiseTheFloorToHalfTheRootAtMost", pressureFacts{freeMB: 5000, sizeMB: 10000, active: 9}, false, rootPressure{}},
+		{"WhatRunsOnDiskMayStillWriteRaisesTheFloor", pressureFacts{freeMB: 6000, sizeMB: 32768, promisedMB: 2000}, true,
+			rootPressure{hold: "the RAM root has 6000 MB free of 32768 MB, under its floor of 6096 MB", pastMark: true, shortMB: 96}},
 		{"CachesOverTheirBoundHold", pressureFacts{freeMB: 4096, heldMB: 101, boundMB: 100}, false,
 			rootPressure{hold: "the caches hold 101 MB, over their bound of 100 MB", pastMark: true}},
 		{"ADiskRootOverItsBoundHolds", pressureFacts{disk: true, freeMB: 90000, sizeMB: 100000, heldMB: 101, boundMB: 100}, false,
@@ -153,6 +155,22 @@ func TestScheduler(t *testing.T) {
 				t.Errorf("pressure of %+v = %+v; want %+v", tt.facts, got, tt.want)
 			}
 		})
+	}
+
+	for _, tt := range []struct {
+		facts tempFacts
+		want  bool
+	}{
+		{tempFacts{freeMB: 5632, sizeMB: 16384}, true},
+		{tempFacts{freeMB: 5631, sizeMB: 16384}, false},
+		{tempFacts{freeMB: 7000, sizeMB: 16384, promisedMB: 1536}, false},
+		{tempFacts{freeMB: 6000, sizeMB: 16384, active: 1}, false},
+		// A root smaller than its floor never takes any.
+		{tempFacts{freeMB: 64, sizeMB: 64}, false},
+	} {
+		if got := tempFits(tt.facts); got != tt.want {
+			t.Errorf("tempFits(%+v) = %v; want %v", tt.facts, got, tt.want)
+		}
 	}
 
 	held := measurement{pressure: rootPressure{hold: "full"}}

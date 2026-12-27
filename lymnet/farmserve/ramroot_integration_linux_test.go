@@ -1,6 +1,6 @@
 // ramroot_integration_linux_test.go covers the RAM root of an installed farm server:
 // a restart over it in a namespace of its own, the log in it, the status record, and the trim of its caches.
-// It also covers that the RAM root and the disk root share no hub's file.
+// It also covers which files of a hub lie in the RAM root and which in the disk root.
 
 package farmserve
 
@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -303,7 +304,7 @@ func filesNamed(t *testing.T, root, name string) []string {
 	return found
 }
 
-func TestAHubsFilesLieInTheRootOfItsStorageAlone(t *testing.T) {
+func TestOnlyTheTemporaryFilesOfARunOnDiskLieInRAMAndNoneOfARAMHubsOnDisk(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 	server := farmstart.Install(t)
@@ -318,36 +319,42 @@ func TestAHubsFilesLieInTheRootOfItsStorageAlone(t *testing.T) {
 	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
 	ram := filepath.Join("/proc", strconv.Itoa(farm.Server.Process.Pid), "root", farm.TestRoot, "ram", netdirs.FarmPeersDirName)
 
-	// runOn runs a build under storage that leaves a file named after it in the tree, the build cache and the temp directory.
-	// It calls during while the run is under way.
-	runOn := func(storage farmwire.Storage, during func()) {
+	// start starts a build under storage that leaves a file named name in the tree, the build cache and the temp directory.
+	// It returns once the run waits for a file at release, with the run's lease and its outcome to come.
+	start := func(storage farmwire.Storage, name string) (lease *farmlisten.FarmLease, release string, ran <-chan error) {
 		t.Helper()
-		lease, err := farmlisten.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1", Storage: storage})
-		if err != nil {
-			t.Fatalf("RequestFarmLease(%s) error = %v", storage, err)
-		}
-		t.Cleanup(func() { _ = lease.Release() })
+		lease = leaseIn(t, farm.Paths, storage)
 		if got := lease.Answer().Storage; got != storage {
 			t.Errorf("lease answer names the storage %q; want %q", got, storage)
 		}
-		name := string(storage)
 		started, release := filepath.Join(marks, name+"-started"), filepath.Join(marks, name+"-release")
-		build := `mkdir -p "$GOCACHE" && echo code | tee "$GOCACHE/` + name + `" "$TMPDIR/` + name + `" > ` + name
+		build := `mkdir -p "$GOCACHE" && echo code | tee "$GOCACHE/` + name + `" "$TMPDIR/` + name + `" "$` + farmwire.JUnitFileEnv + `" > ` + name
 		wait := `echo up > '` + started + `'; while [ ! -e '` + release + `' ]; do sleep 0.1; done`
 		tree := lease.Answer().Tree
 		request := farmwire.RunRequest{
 			Tier: "tier1", Commands: []farmwire.TierCommand{{Line: build, Dir: tree}, {Line: wait, Dir: tree}}, BuildKey: name,
-			PipeWaitDelay: 100 * time.Millisecond, TimeoutSeconds: 60, GraceSeconds: 60,
+			PipeWaitDelay: 100 * time.Millisecond, TimeoutSeconds: 60, GraceSeconds: 60, ResultsFormat: farmwire.ResultsJUnit,
 		}
-		ran := make(chan error, 1)
+		ended := make(chan error, 1)
 		go func() {
-			result, ok, err := lease.Run(ctx, request, func(io.Writer) error { return nil }, io.Discard)
-			if err == nil && (!ok || result.ExitCode != 0) {
+			output := &resultsOutput{}
+			result, ok, err := lease.Run(ctx, request, func(io.Writer) error { return nil }, output)
+			switch {
+			case err != nil:
+			case !ok || result.ExitCode != 0:
 				err = errors.New("the run gave no passing result")
+			case len(output.chunks) != 1 || string(output.chunks[0].Data) != "code\n":
+				err = fmt.Errorf("the run sent back the results file %+v; want the one it wrote", output.chunks)
 			}
-			ran <- err
+			ended <- err
 		}()
 		awaitPath(t, started)
+		return lease, release, ended
+	}
+	// runOn runs such a build, named after storage, to its end, and calls during while it is under way.
+	runOn := func(storage farmwire.Storage, during func()) {
+		t.Helper()
+		lease, release, ran := start(storage, string(storage))
 		during()
 		mustDo(t, os.WriteFile(release, nil, 0o644))
 		if err := <-ran; err != nil {
@@ -375,13 +382,35 @@ func TestAHubsFilesLieInTheRootOfItsStorageAlone(t *testing.T) {
 	requireNone(disk, "")
 	requireKept(ram, farmwire.StorageRAM)
 
-	runOn(farmwire.StorageDisk, func() { requireNone(ram, string(farmwire.StorageDisk)) })
+	// Of a run on disk, the temporary files alone lie in RAM, and only while it runs.
+	requireTempInRAM := func(name string) {
+		t.Helper()
+		inTemp := func(path string) bool {
+			// Below the peers' directory a path goes on with the peer, the run and the run's own directory.
+			_, below, _ := strings.Cut(path, "/"+netdirs.FarmPeersDirName+"/")
+			parts := strings.Split(below, "/")
+			return len(parts) > 3 && parts[2] == netdirs.FarmRunTmpName
+		}
+		if found := filesNamed(t, ram, name); len(found) != 1 || !inTemp(found[0]) {
+			t.Errorf("files of the run on disk in the RAM root = %q; want its temporary file alone", found)
+		}
+		if found := filesNamed(t, disk, name); slices.ContainsFunc(found, inTemp) {
+			t.Errorf("files of the run on disk in the disk root = %q; want no temporary file", found)
+		}
+	}
+	runOn(farmwire.StorageDisk, func() { requireTempInRAM(string(farmwire.StorageDisk)) })
 	requireNone(ram, string(farmwire.StorageDisk))
 	requireNone(disk, string(farmwire.StorageRAM))
 	requireKept(disk, farmwire.StorageDisk)
+
+	const killed = "killed"
+	lease, _, _ := start(farmwire.StorageDisk, killed)
+	requireTempInRAM(killed)
+	mustDo(t, lease.Release())
+	waitUntil(t, "the killed run's temporary files to leave the RAM root", func() bool { return len(filesNamed(t, ram, killed)) == 0 })
 }
 
-func TestServerAnswersBusyWhenATrimLeavesItShortOfFreeSpace(t *testing.T) {
+func TestAShortRAMRootRefusesItsOwnRunsAsBusyAndHoldsUpNoRunOnDisk(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 	// A RAM root of 64 MB is always under the free-space floor, which no trim can lift.
@@ -394,5 +423,10 @@ func TestServerAnswersBusyWhenATrimLeavesItShortOfFreeSpace(t *testing.T) {
 	var refusal *farmlisten.FarmRefusal
 	if !errors.As(err, &refusal) || !strings.HasPrefix(refusal.Reason, "busy: ") || !strings.Contains(refusal.Reason, "after a trim") {
 		t.Errorf("RequestFarmLease() error = %v; want a busy refusal after a trim", err)
+	}
+	onDisk := leaseIn(t, farm.Paths, farmwire.StorageDisk)
+	ran := outcomeOf(t, runLease(onDisk, `echo x > "$TMPDIR/made"`, noTree, io.Discard))
+	if ran.err != nil || !ran.ok || ran.result.ExitCode != 0 || ran.result.LowFreeSpace {
+		t.Errorf("run on disk beside a full RAM root = %+v; want a passing result", ran)
 	}
 }

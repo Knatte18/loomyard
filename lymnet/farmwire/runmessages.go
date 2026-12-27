@@ -125,6 +125,7 @@ type LeaseAnswer struct {
 	// CPUs are the CPUs the farm's runs may use as the lease is granted, by which the caller sizes a run's parallelism.
 	CPUs CPUs `json:"cpus,omitzero"`
 	// Storage is where the run's files lie: in RAM for a request for disk on a machine that allows none.
+	// The temporary files of a run on disk may lie in RAM all the same.
 	// It is empty in a refusal, and from a farm of an earlier build, which knows RAM alone.
 	Storage Storage `json:"storage,omitempty"`
 }

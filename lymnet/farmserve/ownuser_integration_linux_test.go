@@ -129,8 +129,10 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 		t.Fatalf("ReadPeerStatus() = %+v, %v; want the record of the live server", status, err)
 	}
 
-	lease := leaseThrough(t, listener.Paths)
+	lease := leaseIn(t, listener.Paths, farmwire.StorageDisk)
 	script := []string{
+		// The temporary files of a run on disk lie in the RAM root, on another device than its tree.
+		`if touch "$TMPDIR/made" && [ "$(stat -c %d "$TMPDIR")" != "$(stat -c %d .)" ]; then echo temp=in-ram; fi`,
 		`echo "ids=$(id -u):$(id -g):$(id -G)"`,
 		`if cat '` + filepath.Join(statusDir, netdirs.FarmStatusRecordName) + `' >/dev/null 2>&1; then echo status-record=read; else echo status-record=refused; fi`,
 		// An emptied home lists as empty, where a home that its mode alone closes refuses to be listed.
@@ -153,7 +155,7 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 	}
 	want := map[string]string{
 		"ids":           fmt.Sprintf("%d:%d:%d", identity.uid, identity.gid, identity.gid),
-		"status-record": "refused", "account-home": "[]", "secrets": "0",
+		"status-record": "refused", "account-home": "[]", "secrets": "0", "temp": "in-ram",
 	}
 	for key, value := range want {
 		if found, ok := got[key]; !ok || found != value {

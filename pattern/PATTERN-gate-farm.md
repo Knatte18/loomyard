@@ -6,7 +6,7 @@ Rule: Peer tier runs: only `farmlisten` to `farmserve` over `farmwire`,
 carried by the two peer services inside Tailscale or SSH;
 each machine enforces its own role;
 only the caller's tree, excludes, builds, toolchain, deps, settings travel;
-files on disk or in RAM as the hub sets, a `ram` hub's never on disk;
+files on disk or in RAM as the hub sets, a `disk` hub's temporary files in either, a `ram` hub's never on disk;
 loopback only, no `/run`, no vsock, no root;
 forced-command logins; home masked; own-user: subuids. (test)
 
@@ -18,10 +18,11 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
 - `/run` masked: `TestFarmRunRoute` also holds the runner's default mount steps to it.
 - Vsock refused, and a run's caches and environment kept in the run: `TestRunnerMode`, in `tier1`.
 - Loopback only: `TestRunnerNamespacesAndMounts`.
-- No other run or peer: a runner sees of the farm's roots its own run's directory and its peer's caches alone
+- No other run or peer: a runner sees of the farm's roots its own run's files and its peer's caches alone
   (`TestRunnerNamespacesAndMounts`).
-- The RAM root and the disk root share no hub's file, so nothing of a `ram` hub, compiled code included, reaches the disk:
-  `TestAHubsFilesLieInTheRootOfItsStorageAlone`.
+- Nothing of a `ram` hub, compiled code included, reaches the disk root,
+  and of a `disk` hub the RAM root holds the temporary files of its runs alone, each gone once its run ends:
+  `TestOnlyTheTemporaryFilesOfARunOnDiskLieInRAMAndNoneOfARAMHubsOnDisk`.
 - The status record names every peer's runs, so every runner masks its directory:
   `TestServerLogsToItsRAMRoot` under a farm user, `TestOwnUserServerConfinesAPeersRun` in own-user mode.
 - Own-user mode runs no peer's command as the operator's user:
@@ -30,7 +31,8 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
   A machine that cannot start a runner so serves no peer (`TestOwnUserModeRefusesAMachineThatLacksItsNeeds`).
 - In own-user mode the server reads, fills and trims a peer's caches through `runIdentity.act` alone,
   since the peer's runs write them and could plant a link; held by review alone.
-  They lie in the same root as the peer's runs.
+  The temporary files of a run on disk, which may lie in the RAM root, are measured so too.
+  The caches lie in the same root as the runs that use them.
 - Never root: root in the farm's WSL distribution reaches the Windows host's files,
   so the server runs as the farm user or the operator's own,
   and a start probe in `lymnet/farmserve` refuses root, which that package's tests hold.

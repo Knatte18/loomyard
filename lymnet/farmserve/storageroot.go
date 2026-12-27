@@ -1,5 +1,6 @@
 // storageroot.go holds a root of the server, in memory or on disk, with a directory per peer.
-// A server has one of each, and neither holds a file of a hub that keeps its files in the other.
+// A server has one of each.
+// The disk root holds no file of a hub in RAM, and the RAM root only the temporary files of runs of a hub on disk.
 
 package farmserve
 
@@ -43,6 +44,8 @@ type storageRoot struct {
 	// wantMB returns the size in MB the root is to have;
 	// nil keeps the size it has.
 	wantMB func() (int64, error)
+	// temps are the temporary directories the root holds of runs on disk, none in the disk root.
+	temps ramTemps
 
 	// mu guards ready, unfitWarned and unfitMB.
 	mu sync.Mutex

@@ -173,11 +173,13 @@
 // The server logs that with the peer and the hub, since such a caller cannot say it.
 // So does one that wants disk while the machine allows none.
 // A request that wants the RAM root never gets the disk root.
-// Both are laid out alike, each with directories of its own per peer, and share no file:
-// a run's directory, its peer's caches and its hub's tree store and kept builds all lie in the root of its grant.
+// Both are laid out alike, each with directories of its own per peer.
+// A run's directory, its peer's caches and its hub's tree store and kept builds all lie in the root of its grant.
+// The temporary files of a run on disk are the one exception, see Temporary files of a run on disk below.
 // Toolchains, which hold no hub's code, are the machine's and lie outside both.
 // A runner sees its files at the RAM root's path whichever root holds them, so the socket paths in a run stay short.
-// The slots and the queue are one for both, and a grant weighs only the root it goes to.
+// The slots and the queue are one for both, and a grant is held or refused by the root it goes to alone.
+// A run on disk also has the RAM root weighed for its temporary files.
 // The head of the queue holds back every request behind it, also one that goes to the other root.
 //
 // # RAM root
@@ -195,7 +197,7 @@
 // So no two peers share a cache, and a trim's bound covers the caches of all of them.
 // A tmpfs takes memory only for the files in it.
 // So on a machine that allows disk the server removes every cache there an hour after the last run in the RAM root.
-// The memory is then the machine's until a hub's run needs the RAM root again.
+// Only the temporary files of runs on disk then take memory there, until a hub's run needs the RAM root again.
 // A start removes everything in either root but each peer's stores and caches.
 // It also removes from both the directory of each peer the policy no longer covers.
 // A policy that is missing or cannot be read removes nothing.
@@ -234,6 +236,27 @@
 // A running server can get an order to empty the root.
 // Its first clean-up with no run on disk beside it then also takes what was used after the order.
 //
+// # Temporary files of a run on disk
+//
+// The temporary directory of a run on disk lies in the RAM root while that has room for it.
+// So what a run writes there and deletes again never waits for the disk.
+// The run sees the directory at the path it has in any run.
+// TMPDIR is then on another file system than the run's tree and home,
+// so a rename or hard link from one to the other fails there, and a program must copy instead.
+// What the server itself writes for the run, such as the tree it is sent, stays in the run's directory on disk.
+// The lease's grant weighs the RAM root.
+// It counts a share of 1536 MB for the run, and what earlier such runs have not yet written of their shares.
+// Beside those shares the floor that the root keeps free for its own runs must stay free.
+// Without that room, or when no directory can be made there, the temporary files lie on disk and the log says so.
+// The grant neither waits nor is refused for it.
+// What such runs may still write of their shares raises the floor a grant in the RAM root is weighed against.
+// The files are removed with the rest of the run's, a cancelled run's too, and a start removes what a killed server left.
+// Bound: a share is no limit, so a run that writes far more can fill the RAM root.
+// Its result then says that the free space fell too low, as for any root.
+// A run whose files hold more than its share then has the server keep that hub's temporary files on disk until it ends,
+// so the caller's repeat of the run has them there.
+// A run within its share leaves its hub as it was, and the RAM root is weighed anew for its repeat.
+//
 // # Farm user
 //
 // Outside own-user mode the server runs as the farm machine's unprivileged farm user.
@@ -241,7 +264,7 @@
 // The farm machine's setup creates the user, its install directory, its toolchain parent and its RAM root.
 // The install directory is the farm user's alone.
 // Each runner masks the install directory, which holds the server's binary and release and the disk root.
-// It sees of either root its own run's directory and its peer's caches alone.
+// It sees of the two roots its own run's files and its peer's caches alone.
 // So no run's command reaches the server's own files, another run or another peer's directory.
 //
 // # Own-user mode
@@ -357,6 +380,7 @@
 // The hold lasts until a live trim brings them under the bound, or until no run holds slots in that root.
 // So does a grant that finds the root's free space under its floor.
 // The floor is higher for each run that holds slots, since the files of those runs may still grow.
+// The RAM root's floor is also higher by what runs on disk may still write of their shares.
 // Such a hold also ends when a run's end frees enough space, and either trim then frees what the floor lacks as well.
 // The queue report names the hold meanwhile.
 // Once no run holds slots in the root, a trim removes their least recently used items.
@@ -522,7 +546,8 @@
 // A result that names files the commands wrote in the tree sends them back in written chunks.
 // The farm reads them as the run's identity and sends at most farmwire.MaxWrittenBytes of them.
 // A file that is missing, linked, of another kind than a regular file or past that bound sends nothing.
-// A run during which the root's free space fell too low has that in its result, since its build may have been cut short.
+// A run during which a root it writes in ran short of free space has that in its result.
+// Its build may have been cut short.
 // Every Go build cache entry written since its start is then dropped, and its build is not kept.
 // A failed run whose output has a build step's parse error inside a file only the go command writes has it in its result.
 // Such a file is one cgo generates or an object of the Go build cache.
@@ -548,6 +573,7 @@
 // They mount a fresh /proc and an empty tmpfs over each masked path, the server's own files among them.
 // They lay an empty tmpfs over the RAM root too and bind there the run's directory and each of its peer's caches.
 // A run so finds its directory directly below the RAM root, which keeps the unix socket paths in it short.
+// A temporary directory that lies in the other root is bound at its place in the run's directory.
 // They cover the directory of the files ssh's system config includes with a tmpfs of copies that the run's user owns.
 // In the runner's user namespace a root-owned file reads as owned by the overflow uid.
 // ssh refuses an included file of an owner other than root or its own user.

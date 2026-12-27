@@ -821,7 +821,7 @@ The way forward is then a user manager that holds the controller, or turning swa
 The farm's memory can then not be paged out, so a full RAM root presses on the machine's other programs.
 `lym peer ram-root 16384` lowers the root to its least size, and it goes no lower,
 so a laptop with little more memory than that is a poor farm for a hub on `ram`.
-The root takes memory only for the files in it, so one that serves hubs on disk alone stays near empty.
+The root takes memory only for the files in it, so one that serves hubs on disk alone holds little more than the temporary files of the runs under way.
 A laptop that hibernates writes the RAM root to disk with the rest of its memory.
 
 ## Moving machines an earlier build linked
@@ -1302,9 +1302,9 @@ No hub's config names a count.
 
 `gate.farm.storage` in a hub's gate config says where a farm keeps that hub's files, `disk` or `ram`.
 `disk` is the default.
-The files are the caches, the tree stores, the kept builds, and the run directories with their temporary files.
+The files are the caches, the tree stores, the kept builds and the run directories.
 
-A farm machine has a root for each, and the two share no file:
+A farm machine has a root for each:
 
 - the disk root is `disk` below the farm server's install directory, so `/var/lib/lymfarm/disk` under a farm user;
 - the RAM root is the tmpfs at `/srv/lf`, see RAM root size below.
@@ -1312,6 +1312,20 @@ A farm machine has a root for each, and the two share no file:
 Nothing of a hub on `ram`, compiled code included, reaches the farm's disk.
 The toolchains hold no hub's code and stay on disk for both.
 A run sees its files below `/srv/lf` in either case.
+
+The temporary files of a run of a hub on `disk`, all it writes below `TMPDIR`, lie in the RAM root while that has room.
+A test suite that makes and deletes many small files then does not wait for the disk,
+and the files are gone from RAM once the run ends.
+The farm counts 1536 MB for each such run, beside the free space it keeps for hubs on `ram`.
+When the RAM root lacks that room, the run has its temporary files on disk;
+it neither waits nor fails for it, and the farm server's log says so.
+Nothing limits a run to its 1536 MB.
+One that fills the RAM root is repeated as any run that ran short of free space.
+When such a run's temporary files then hold more than its 1536 MB,
+its hub's runs keep their temporary files on disk from then on, until the farm server starts anew.
+
+`TMPDIR` in the RAM root is on another file system than the run's tree and home,
+so a rename or hard link from one to the other fails there, and a program must copy instead.
 
 The farm drops from its disk what no run has used for a day, at the server's start and while it runs.
 It keeps what a run under way may use.
@@ -1353,8 +1367,8 @@ so set a bound that the Windows disk has room for.
 
 A tmpfs takes memory only for the files in it.
 So a machine that allows disk needs no other size for its RAM root:
-an hour after the last run in the RAM root the server removes the caches there,
-and the memory is free for other programs until a hub on `ram` runs again.
+an hour after the last run of a hub on `ram` the server removes the caches there.
+Only the temporary files of runs on disk then take memory there, until a hub on `ram` runs again.
 
 A farm or a hub of an earlier build knows no such setting, and its runs use the RAM root.
 A gate call of a hub on `disk` says so when the farm put the run in RAM.
@@ -1401,6 +1415,7 @@ A hold or busy refusal for low free space names the root's size beside its free 
 The farm grants a run only while the RAM root has 4096 MB free,
 and 1024 MB more for each run that already holds slots.
 The share for running runs never raises that past half the root's size.
+What runs on disk may still write of their 1536 MB for temporary files comes on top of that, with no such cap.
 Short of that it removes the least recently used cache items and lets new runs wait until the space is there.
 
 ## Throttling a farm machine for a while

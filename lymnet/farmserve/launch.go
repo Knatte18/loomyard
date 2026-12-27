@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/Knatte18/lymnet/farmwire"
@@ -55,13 +56,13 @@ type RunView struct {
 	// Root is the directory the view covers;
 	// empty covers none.
 	Root string
-	// Binds are the directories the view holds.
+	// Binds are the directories the view holds, one below another after it.
 	Binds []ViewBind
 }
 
 // ViewBind is one directory of a RunView, which its runner may write.
 type ViewBind struct {
-	// Name is the directory's name in the view's root.
+	// Name is the directory's path below the view's root: a plain name, or a directory that an earlier bind's source holds.
 	Name string
 	// Source is the directory bound there, named as it was before the view covered its root.
 	Source string
@@ -124,7 +125,7 @@ func ParseRunnerArgs(args []string) (InitOptions, error) {
 	flags.StringVar(&opts.Steps.View.Root, runnerFlagView, "", "")
 	flags.Func(runnerFlagBind, "", func(bind string) error {
 		name, source, found := strings.Cut(bind, "=")
-		if !found || !isPlainName(name) {
+		if !found || !filepath.IsLocal(name) || filepath.Clean(name) == "." {
 			return fmt.Errorf("the bind %q names no directory of the view", bind)
 		}
 		opts.Steps.View.Binds = append(opts.Steps.View.Binds, ViewBind{Name: name, Source: source})

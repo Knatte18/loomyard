@@ -590,6 +590,7 @@ const FarmRunBuildIncomingName = netdirs.FarmRunBuildIncomingName
 
 // FarmDiskRootDirName is the directory under the farm server's install directory that is the farm's disk root.
 // It is laid out as the RAM root is and holds the files of the hubs whose storage is disk.
+// The temporary files of their runs may lie in the RAM root instead.
 const FarmDiskRootDirName = netdirs.FarmDiskRootDirName
 
 // FarmPeersDirName is the directory under each of the farm's roots that holds one directory per peer.

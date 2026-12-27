@@ -126,7 +126,8 @@ func (r *storageRoot) pressure(active int) (rootPressure, error) {
 	if err != nil {
 		return rootPressure{}, err
 	}
-	if pressure, under := floorPressure(pressureFacts{freeMB: free, sizeMB: size, active: active}); under {
+	facts := pressureFacts{freeMB: free, sizeMB: size, promisedMB: r.temps.promisedMB(), active: active}
+	if pressure, under := floorPressure(facts); under {
 		return pressure, nil
 	}
 	items, err := r.cacheItems(nil)

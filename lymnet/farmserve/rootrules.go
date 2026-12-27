@@ -16,6 +16,9 @@ const (
 	minFreeMB = 4096
 	// runGrowthMB is the free space in MB kept for each run that holds slots, whose files may still grow.
 	runGrowthMB = 1024
+	// tempShareMB is the space in MB of the RAM root counted for the temporary files of one run on disk.
+	// It is about what a run of a large test suite takes there.
+	tempShareMB = 1536
 )
 
 // rootName returns what a refusal or hold calls the disk root, or else the RAM root.
@@ -32,18 +35,35 @@ func floorMB(sizeMB int64, active int) int64 {
 	return max(minFreeMB, min(minFreeMB+int64(active)*runGrowthMB, sizeMB/2))
 }
 
+// tempFacts is what was read of the RAM root before a run on disk gets its temporary files there.
+type tempFacts struct {
+	freeMB, sizeMB int64
+	// promisedMB is what earlier such runs may still write of their shares.
+	promisedMB int64
+	// active is how many runs hold slots on the RAM root.
+	active int
+}
+
+// tempFits reports whether the RAM root has room for the temporary files of one more run on disk.
+// Its floor stays free beside every share, so such files alone never keep a run off the root.
+func tempFits(f tempFacts) bool {
+	return f.freeMB-f.promisedMB-tempShareMB >= floorMB(f.sizeMB, f.active)
+}
+
 // pressureFacts is what was read of a root's free space, size and caches, and how many runs hold slots on it.
 type pressureFacts struct {
 	// disk says the root is the disk root, whose heldMB counts the files of its runs beside the caches.
 	disk                            bool
 	freeMB, sizeMB, heldMB, boundMB int64
-	active                          int
+	// promisedMB is what runs on disk may still write of their shares of the RAM root, which raises its floor.
+	promisedMB int64
+	active     int
 }
 
 // floorPressure returns how free space under its floor weighs on a grant: it holds the grant and marks a live trim due.
 // It reports false for free space at or over the floor, which decides nothing by itself.
 func floorPressure(f pressureFacts) (rootPressure, bool) {
-	floor := floorMB(f.sizeMB, f.active)
+	floor := floorMB(f.sizeMB, f.active) + f.promisedMB
 	if f.freeMB >= floor {
 		return rootPressure{}, false
 	}

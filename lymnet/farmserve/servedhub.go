@@ -11,6 +11,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netlog"
@@ -35,6 +36,9 @@ type servedHub struct {
 	// disk is nil when it has no disk root, and so is diskRoot, the root disk lies in.
 	ram, disk *hubStores
 	diskRoot  *diskRoot
+	// tempsOnDisk is set once the RAM root ran short during a run of the hub whose files there held more than its share.
+	// The temporary files of the hub's runs lie on disk from then on, until the server ends.
+	tempsOnDisk atomic.Bool
 
 	// serving is held while a connection is served, and guards connections and proofWarned.
 	serving sync.Mutex
@@ -93,6 +97,20 @@ func (h *servedHub) storesIn(storage farmwire.Storage) *hubStores {
 		return h.disk
 	}
 	return h.ram
+}
+
+// makeTemp makes room in the RAM root for the temporary files of a run on disk of the peer named peer.
+// It returns nil when they are to lie on disk.
+func (h *servedHub) makeTemp(peer string) *ramTemp {
+	if h.ram == nil || h.tempsOnDisk.Load() {
+		return nil
+	}
+	return h.ram.root.makeTemp(peer, h.sched.activeInRAM(), func() {
+		if !h.tempsOnDisk.Swap(true) {
+			netlog.Warn("farmserve: the RAM root ran short during a run past its share, "+
+				"so the hub's temporary files lie on disk from now on", "hub", h.key)
+		}
+	})
 }
 
 // hubOf returns what the server keeps of pairing's hub, made at the hub's first connection.

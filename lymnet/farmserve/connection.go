@@ -646,14 +646,16 @@ func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, 
 
 // newRun creates a run directory among those of this connection's peer in the root of stores.
 // It notes in the disk root whether the hub's files lie there now.
+// A run on disk has its temporary files in the RAM root when that has room for them.
 func (c *connection) newRun(stores *hubStores) (runDir, error) {
 	pairing := c.served.current()
 	peer, err := stores.root.peer(pairing.Peer)
 	if err != nil {
 		return runDir{}, err
 	}
+	onDisk := false
 	if disk := c.served.diskRoot; disk != nil {
-		if stores == c.served.disk {
+		if onDisk = stores == c.served.disk; onDisk {
 			if err := disk.holdHub(pairing.Peer, pairing.Hub); err != nil {
 				return runDir{}, err
 			}
@@ -661,7 +663,11 @@ func (c *connection) newRun(stores *hubStores) (runDir, error) {
 			disk.leaveHub(pairing.Peer, pairing.Hub)
 		}
 	}
-	return peer.newRun()
+	run, err := peer.newRun()
+	if err == nil && onDisk {
+		run.temp = c.served.makeTemp(pairing.Peer)
+	}
+	return run, err
 }
 
 // startRun starts a session of the granted lease runID, whose tree the run's data frames then carry.
@@ -693,8 +699,9 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	tree := newSpool(filepath.Join(run.dir.path, netdirs.FarmRunTmpName, spoolName))
 	// Registered before the next frame is read, so the run's first data frame finds its receiver.
 	c.mux.Register(runID, tree.receive)
+	dir, root := run.dir, run.stores.root
 	session := &runSession{
-		dir: run.dir,
+		dir: dir,
 		launch: launch{
 			binary: c.served.opts.RunnerBinary, toolchains: c.served.opts.ToolchainParent,
 			standIns: c.served.opts.StandIns, steps: c.served.opts.Steps, log: run.stores.root.log, as: run.dir.peer.as,
@@ -702,7 +709,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		output:       farmwire.NewRunWriter(c.conn, runID),
 		dependencies: run.dependencies,
 		stores:       run.dir.peer.stores,
-		freeMB:       run.stores.root.freeMB,
+		freeMB:       func() (int64, error) { return dir.freeMB(root) },
 		after:        c.served.opts.After,
 		cpus:         c.served.opts.CPUs,
 		trees:        run.stores.trees,

@@ -146,7 +146,8 @@ func mountRunView(view RunView, sources []int) error {
 	}
 	for i, bind := range view.Binds {
 		target := filepath.Join(view.Root, bind.Name)
-		if err := os.Mkdir(target, 0o755); err != nil {
+		// A bind below an earlier one lands on a directory of that one's source.
+		if err := os.Mkdir(target, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("farmserve: make %s in the run's view: %w", bind.Name, err)
 		}
 		if err := syscall.Mount(fmt.Sprintf("/proc/self/fd/%d", sources[i]), target, "", syscall.MS_BIND, ""); err != nil {

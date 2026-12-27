@@ -63,6 +63,10 @@ type runDir struct {
 	path, view string
 	// peer is the peer whose run it is.
 	peer *peerRoot
+	// temp is where the run has its temporary files in the RAM root;
+	// nil for a run whose temporary files lie in the directory itself.
+	// The server's own temporary files of the run lie in the directory itself either way.
+	temp *ramTemp
 }
 
 // newRun creates a run directory under a name no other run of the peer holds, with the directories a run works in.
@@ -93,12 +97,36 @@ func (p *peerRoot) newRun() (runDir, error) {
 }
 
 // runView returns what the runner of the run sees at the view: the run's own directory and its peer's caches alone.
+// Temporary files in the RAM root are seen in the run's directory, where those of any other run lie.
 func (d runDir) runView() RunView {
-	view := RunView{Root: d.peer.view, Binds: []ViewBind{{Name: filepath.Base(d.view), Source: d.path}}}
+	name := filepath.Base(d.view)
+	view := RunView{Root: d.peer.view, Binds: []ViewBind{{Name: name, Source: d.path}}}
+	if d.temp != nil {
+		view.Binds = append(view.Binds, ViewBind{Name: filepath.Join(name, netdirs.FarmRunTmpName), Source: d.temp.tempDir()})
+	}
 	for _, name := range sharedDirNames() {
 		view.Binds = append(view.Binds, ViewBind{Name: name, Source: filepath.Join(d.peer.stores, name)})
 	}
 	return view
+}
+
+// resultsParent returns the directory whose temporary directory holds what the run's commands wrote there.
+func (d runDir) resultsParent() string {
+	if d.temp != nil {
+		return d.temp.dir.path
+	}
+	return d.path
+}
+
+// freeMB returns the free space in MB the run has: that of root, which holds the run directory,
+// or that of the root of its temporary files when it is the lower.
+func (d runDir) freeMB(root *storageRoot) (int64, error) {
+	free, err := root.freeMB()
+	if err != nil || d.temp == nil {
+		return free, err
+	}
+	tempFree, err := d.temp.freeMB()
+	return min(free, tempFree), err
 }
 
 // makeWorkDirs creates the directories a run works in inside the run directory.
@@ -141,9 +169,15 @@ func (d runDir) handOver() error {
 // so a follow-up run of the lease starts as a run in a new directory does.
 // A run's own identity is its peer's, so another run of the peer may hold a handle on the directory.
 // Under such an identity the directory itself is therefore made anew.
+// Its temporary files in the RAM root go too, and their share of that root stays the lease's.
 func (d runDir) empty() error {
+	if d.temp != nil {
+		if err := d.temp.dir.empty(); err != nil {
+			return err
+		}
+	}
 	if d.peer.as.separate() {
-		if err := d.remove(); err != nil {
+		if err := d.removeFiles(); err != nil {
 			return err
 		}
 		if err := os.Mkdir(d.path, 0o700); err != nil {
@@ -155,8 +189,16 @@ func (d runDir) empty() error {
 	return d.makeWorkDirs()
 }
 
-// remove deletes the run directory and everything in it.
+// remove deletes the run directory and everything in it, and the run's temporary files in the RAM root.
 func (d runDir) remove() error {
+	if d.temp == nil {
+		return d.removeFiles()
+	}
+	return errors.Join(d.removeFiles(), d.temp.remove())
+}
+
+// removeFiles deletes the run directory and everything in it, and leaves temporary files in the RAM root.
+func (d runDir) removeFiles() error {
 	// Only without an identity of its own: a change of mode by path could follow a link another run of the peer plants.
 	if !d.peer.as.separate() {
 		return removeTree(d.path)
