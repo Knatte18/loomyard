@@ -147,7 +147,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 
 	// (1) a first bootstrap leaves exactly one strand under the driver name, live.
 	// A start refuses a provider that never becomes ready, so each exit code check catches a readiness regression.
-	firstOut, firstExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, 30*time.Second, "loom", "start")
+	firstOut, firstExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, loomStartTimeout, "loom", "start")
 	if err != nil {
 		t.Fatalf("first loom start: %v; output: %s", err, firstOut)
 	}
@@ -182,7 +182,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	// $TMUX naming reed's own server is the case that would switch the caller's client.
 	// The smoke run has no TTY, so a start that still attached would exit non-zero.
 	secondEnv := append(append([]string{}, startEnv...), "TMUX="+strings.TrimSpace(string(tmuxEnv)))
-	secondOut, secondExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, secondEnv, 30*time.Second, "loom", "start")
+	secondOut, secondExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, secondEnv, loomStartTimeout, "loom", "start")
 	if err != nil {
 		t.Fatalf("second loom start: %v; output: %s", err, secondOut)
 	}
@@ -222,7 +222,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	// It runs promptly after the pane's kill on purpose, to relaunch within one second of the corpse's removal:
 	// the random suffix in driverReportPath exists for that case,
 	// since two report paths composed in the same clock second would otherwise collide.
-	thirdOut, thirdExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, 30*time.Second, "loom", "start")
+	thirdOut, thirdExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, loomStartTimeout, "loom", "start")
 	if err != nil {
 		t.Fatalf("third loom start: %v; output: %s", err, thirdOut)
 	}

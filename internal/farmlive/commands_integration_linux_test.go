@@ -268,10 +268,10 @@ func TestTheCommandsModeRunsTheGatesOwnAttempt(t *testing.T) {
 			{
 				name: "ACPUWatchdogQuit",
 				// The spinner keeps a thread busy on each processor Go may use.
-				// On a loaded machine a single busy thread can stay under the watchdog's share of a core in every sample.
 				program: "busyspin",
 				line:    "./busyspin.test",
-				// One sample then covers the whole busy window, so any one in which the spinner held a core quits it.
+				// A sample in which the spinner held a core covers the whole busy window.
+				// On a loaded machine the CPU time of several samples adds up to it.
 				samplePeriod: time.Second,
 				guard:        func(r *farmwire.RunRequest) { r.Watching, r.BusyQuitSeconds = true, 1 },
 				quits:        "busyspin.test",

@@ -1,6 +1,6 @@
 // reflect_test.go pins dobby's friction reflection step over a fake shuttle and a temp hub friction directory.
 // It covers the run threshold, the one reflection per directory, the report and deadline settles and the backoff.
-// It also covers the model switch and the clearing of a record whose starter is gone or stale.
+// It also covers the model and agent-issues switches and the clearing of a record whose starter is gone or stale.
 
 package dobbyengine
 
@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -163,7 +164,7 @@ func TestFrictionReflectStep(t *testing.T) {
 		}
 	})
 
-	t.Run("AnEmptyModelStartsNothingAndStillSettlesOneInFlight", func(t *testing.T) {
+	t.Run("AnEmptyModelOrIssuesOffStartsNothingAndStillSettlesOneInFlight", func(t *testing.T) {
 		t.Parallel()
 		h := newReflectHarness(t)
 		prime := h.dobby("prime")
@@ -174,9 +175,17 @@ func TestFrictionReflectStep(t *testing.T) {
 		if len(h.shuttle.started) != 0 {
 			t.Fatalf("agents started with no model = %d; want none", len(h.shuttle.started))
 		}
-		h.cfg.Model = "sonnet"
+		h.cfg.Model, h.cfg.AgentIssues = "sonnet", selfreportconfig.ModeOff
 		h.step(prime)
-		h.cfg.Model = ""
+		if len(h.shuttle.started) != 0 {
+			t.Fatalf("agents started with agent issues off = %d; want none", len(h.shuttle.started))
+		}
+		h.cfg.AgentIssues = selfreportconfig.ModeAsk
+		h.step(prime)
+		if len(h.shuttle.started) != 1 || !strings.Contains(h.shuttle.started[0].Prompt, "invoke `lym selfreport propose` yourself") {
+			t.Fatalf("agents started under ask = %d; want one told to propose its issues", len(h.shuttle.started))
+		}
+		h.cfg.Model, h.cfg.AgentIssues = "", selfreportconfig.ModeOff
 		h.writeReport(prime)
 		h.step(prime)
 		if !slices.Equal(h.shuttle.stopped, []string{"strand-1"}) || h.record(prime).Starter != "" {

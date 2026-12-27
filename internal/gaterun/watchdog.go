@@ -1,5 +1,6 @@
 // watchdog.go samples the process tree of a running go test.
 // It sends one SIGQUIT to a test binary that keeps a CPU core busy for the configured window.
+// It also finds a spinning binary that other load leaves less than a core.
 
 package gaterun
 
@@ -26,7 +27,7 @@ const EnclosingGateEnv = "LYM_GATE_TEST_PID"
 // DefaultSamplePeriod is how often the watchdog samples the child tree.
 const DefaultSamplePeriod = 5 * time.Second
 
-// busyCoreFraction is the share of one core a sample must use to count as busy.
+// busyCoreFraction is the share of one core a sample must use to count as busy for its whole length.
 const busyCoreFraction = 0.9
 
 // testBinarySuffix ends the path of every binary go test builds for a package.
@@ -38,6 +39,8 @@ type watchdog struct {
 	period time.Duration
 	// sample returns the process tree under root.
 	sample func(root int) ([]proc.ProcessSample, error)
+	// runnable reports whether a thread of pid runs or waits for a CPU.
+	runnable func(pid int) bool
 	// signal sends SIGQUIT to pid.
 	signal func(pid int) error
 	now    func() time.Time
@@ -49,13 +52,14 @@ type watchdog struct {
 // newWatchdog returns the production watchdog: the real process sampler, SIGQUIT and clock, printing to out.
 func newWatchdog(window, period time.Duration, out io.Writer) watchdog {
 	return watchdog{
-		window: window,
-		period: period,
-		sample: proc.TreeSample,
-		signal: sendQuit,
-		now:    time.Now,
-		after:  time.After,
-		out:    out,
+		window:   window,
+		period:   period,
+		sample:   proc.TreeSample,
+		runnable: proc.HasRunnableThread,
+		signal:   sendQuit,
+		now:      time.Now,
+		after:    time.After,
+		out:      out,
 	}
 }
 
@@ -77,8 +81,10 @@ type busyTrack struct {
 }
 
 // run samples the tree under root once per period until ctx ends.
-// A test binary whose CPU use stays at or above 90 percent of one core for window gets one SIGQUIT,
-// and a watchdog line is printed for it.
+// A test binary whose busy time reaches window gets one SIGQUIT, and a watchdog line is printed for it.
+// A sample at or above 90 percent of one core counts whole.
+// One below it counts the CPU time the binary got if a thread of it is runnable at the moment of the sample.
+// Any other sample restarts the window.
 // A platform that cannot sample ends run after one log line.
 func (w watchdog) run(ctx context.Context, root int) {
 	logger.Info("gate test: CPU watchdog started", "window", w.window, "period", w.period)
@@ -116,10 +122,14 @@ func (w watchdog) account(tracks map[int]*busyTrack, tree []proc.ProcessSample) 
 			tracks[sampled.PID] = &busyTrack{at: now, cpu: sampled.CPU}
 			continue
 		}
-		elapsed := now.Sub(track.at)
-		if float64(sampled.CPU-track.cpu) >= busyCoreFraction*float64(elapsed) {
+		elapsed, used := now.Sub(track.at), sampled.CPU-track.cpu
+		switch {
+		case float64(used) >= busyCoreFraction*float64(elapsed):
 			track.busy += elapsed
-		} else {
+		case w.runnable(sampled.PID):
+			// The time spent waiting for a CPU must not count, since load and not the binary decides it.
+			track.busy += used
+		default:
 			track.busy = 0
 		}
 		track.at, track.cpu = now, sampled.CPU

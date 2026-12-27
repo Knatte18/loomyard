@@ -66,6 +66,32 @@ in any other hub, this one included, a dev build starts no beam and leaves the c
 - A bare `git push` in the records store pushes every local tag into the namespace.
 - `--single-repo` over the code repository of an existing two-repository hub starts a separate hub.
 
+## Choose what is reported to LoomYard
+
+Agents that meet a bug in `lym` can report it to LoomYard's public GitHub repository, `Knatte18/loomyard`.
+A new hub sends nothing.
+The hub-wide setting `selfreport.agent_issues` takes one of three values:
+
+- `off`, the default: no agent files an issue, and no agent is started to look for bugs in the notes of finished runs.
+- `ask`: each report becomes a `user` note on the hub's own board,
+  with the exact title and text and the command that files it.
+  The note is pushed to your records repository with the rest of the board.
+  In a one-repository hub, that is the project's own repository.
+  Nothing goes to LoomYard before you run the command, from a shell of your own.
+- `send`: agents file the issues at once, with the GitHub token above and without asking you.
+  Each issue is public and stands under that token's account.
+  It holds a title, a text and a label.
+  The text can name your runs and quote `lym`'s output,
+  and only the agent's instructions keep your code, paths and secrets out of it.
+
+```bash
+lym config selfreport --set agent_issues=ask   # from the hub's prime worktree
+```
+
+The setting binds agents' sessions only: you can always file an issue yourself with `lym selfreport create`.
+`loom.friction.model` chooses the model of the agent that reads the notes of finished runs, not whether anything is sent.
+An empty value starts no such agent.
+
 ## Work
 
 ```bash

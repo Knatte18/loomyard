@@ -447,9 +447,9 @@ func checkJSONHelpSchema(t *testing.T) {
 			absentFlags:      []string{"--board-path"},
 		},
 		{
-			name:         "selfreport names its subcommand",
+			name:         "selfreport names its subcommands",
 			args:         []string{"selfreport", "--json"},
-			wantCommands: []string{"create"},
+			wantCommands: []string{"create", "propose"},
 		},
 		{
 			name:           "leaf verb lists its flags and no commands",

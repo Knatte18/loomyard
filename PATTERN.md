@@ -35,7 +35,7 @@
 - `PATTERN-pair-remote` — Record pushes, pair teardown, tag deletion: one background pusher per target, records before code, records on a hub milestone or max age, in shared push rounds; teardown only by locked `pairteardown`; archive tags expire only in housekeeping. (test) — [background](pattern/PATTERN-pair-remote.md)
 - `PATTERN-owner-machine` — Starting, resuming, pushing or landing a run, or picking a pair's parent: only on the entry's owner machine, read via hubgeom's `ParentOf`; after absence, a catch-up from origin first. (test) — [background](pattern/PATTERN-owner-machine.md)
 - `PATTERN-landing` — Landing or deciding a pull request: only in Finalize under `internal/parentlock`'s lock, never a task an open action holds, decided by landingshed's one resolver; a PR review ends only on the operator's word. — [background](pattern/PATTERN-landing.md)
-- `PATTERN-github-auth` — Calling GitHub: auth and gh only via internal/githubclient; issues only via lym selfreport create; pull requests only in the callers the background names; no beam verb merges. (test) — [background](pattern/PATTERN-github-auth.md)
+- `PATTERN-github-auth` — Calling GitHub: auth and gh only via internal/githubclient; issues only via lym selfreport create, from an agent only as selfreport.agent_issues allows; pull requests only in the callers the background names; no beam verb merges. (test) — [background](pattern/PATTERN-github-auth.md)
 
 ## Shed and loom
 

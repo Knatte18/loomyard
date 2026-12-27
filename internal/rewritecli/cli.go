@@ -3,6 +3,7 @@
 // Package rewritecli provides `lym rewrite`, the tools of a rewrite of a repository's comments and doc files.
 // `new` files the draft task whose agent coordinates the rewrite.
 // In that task's worktree, `divide` divides a round among agents and `check` checks a finished block.
+// `check` also formats the block's source files, and only one `check` of the hub formats at a time.
 package rewritecli
 
 import (
@@ -30,6 +31,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -359,7 +362,9 @@ Layout fails no block: check formats each source file of the block in which only
 comments and docstrings changed, with its language's formatter, unless the hub
 has formatting turned off. A note in notes names what was left unformatted: a
 file, or the language when its formatter is missing or failed. A language the
-repository declares no formatter for gets no note.
+repository declares no formatter for gets no note. One check of the hub formats
+at a time and the others wait; a note says when the wait ended too early or the
+lock could not be taken, and that no file was formatted.
 
 The peak of a block that passes is stored in the worktree, in place of the
 block's earlier one, and divide takes its rate from the stored peaks.
@@ -397,7 +402,7 @@ func check(ctx context.Context, name string) (rewriteengine.Verdict, error) {
 		return rewriteengine.Verdict{}, err
 	}
 	dirs := fabricengine.ConfigDirs(location)
-	format, err := formatterOf(ctx, dirs, location.WorktreePath())
+	format, err := formatterOf(ctx, dirs, location)
 	if err != nil {
 		return rewriteengine.Verdict{}, err
 	}
@@ -415,10 +420,12 @@ func check(ctx context.Context, name string) (rewriteengine.Verdict, error) {
 	return verdict, rewriteengine.StorePeak(location.AnchorPath(), plan, block, verdict.PeakContext)
 }
 
-// formatterOf returns the function that formats files of the worktree at root in place and notes what it left.
+// formatterOf returns the function that formats files of location's worktree in place and notes what it left.
 // A fixture under a `testdata` directory gets a note of its own.
+// The function waits while another process of the hub formats a block.
+// When it gets no turn, it formats nothing and a note says why.
 // It does nothing on a hub whose gate config turns formatting off.
-func formatterOf(ctx context.Context, dirs configengine.Dirs, root string) (func(files []string) []string, error) {
+func formatterOf(ctx context.Context, dirs configengine.Dirs, location *lymcwd.Location) (func(files []string) []string, error) {
 	config, err := gateslot.LoadConfig(dirs)
 	absent := errors.Is(err, gateslot.ErrConfigAbsent)
 	if err != nil && !absent {
@@ -428,7 +435,20 @@ func formatterOf(ctx context.Context, dirs configengine.Dirs, root string) (func
 		return func([]string) []string { return nil }, nil
 	}
 	return func(files []string) []string {
-		notes := sourceformat.Format(ctx, sourceformat.Request{Root: root, Files: files, Languages: langtable.Shipped()}).Notes
+		turn, err := waitForFormatTurn(ctx, dirs, location.HubPath)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return []string{fmt.Sprintf("no file was formatted, so run this check again: the wait for the other blocks' formatting ended: %v", err)}
+		}
+		if err != nil {
+			return []string{fmt.Sprintf("no file was formatted: the lock of the block formatting could not be taken: %v", err)}
+		}
+		defer func() {
+			if err := turn.Release(); err != nil {
+				logger.Warn("rewrite check: could not release the lock of the block formatting", "cause", err)
+			}
+		}()
+		request := sourceformat.Request{Root: location.WorktreePath(), Files: files, Languages: langtable.Shipped()}
+		notes := sourceformat.Format(ctx, request).Notes
 		for _, file := range files {
 			if sourceformat.UnderTestdata(file) {
 				notes = append(notes, file+" is a fixture no formatter rewrites, so set right by hand only the lines the rewrite changed")
@@ -436,6 +456,26 @@ func formatterOf(ctx context.Context, dirs configengine.Dirs, root string) (func
 		}
 		return notes
 	}, nil
+}
+
+// waitForFormatTurn returns the held lock that lets this process alone format a block in the hub at hubPath.
+// It waits at most the keep-warm cap of the calling agent's role; the caller releases the lock.
+func waitForFormatTurn(ctx context.Context, dirs configengine.Dirs, hubPath string) (*lock.FileLock, error) {
+	path := fabriclayout.RewriteFormatLockPath(hubPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	// A cap of zero means the engine keeps no session warm, so nothing bounds the wait.
+	keepWarm := shuttleengines.KeepWarm(dirs, os.Getenv(agentname.StrandNameEnv))
+	if keepWarm.Fallback != nil {
+		logger.Debug("rewrite check: the wait for the formatting takes the fallback keep-warm cap", "cap", keepWarm.Cap, "cause", keepWarm.Fallback)
+	}
+	if keepWarm.Cap > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, keepWarm.Cap)
+		defer cancel()
+	}
+	return lock.AcquireWriteLockContext(ctx, path)
 }
 
 // locate resolves the worktree that ctx's directory lies in.

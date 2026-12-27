@@ -23,7 +23,7 @@ func battenKeyName(path string) string {
 	return configengine.KeyName("batten", path)
 }
 
-// frictionModelName returns the full name of the loom key whose set value turns the friction reflection on.
+// frictionModelName returns the full name of the loom key that names the friction reflection's model.
 func frictionModelName() string {
 	return configengine.KeyName("loom", "friction.model")
 }

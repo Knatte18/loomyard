@@ -298,6 +298,10 @@ func seedLLMDriver(t *testing.T, loc *lymcwd.Location) {
 // lymVerbTimeout is a time limit for one lym verb run as a subprocess.
 const lymVerbTimeout = 60 * time.Second
 
+// loomStartTimeout ends a "loom start" that hangs.
+// A first start runs many processes one after another, so a full CPU slows it many times over.
+const loomStartTimeout = 3 * time.Minute
+
 // runLymVerb runs the built lym at exe in worktree with args.
 func runLymVerb(t *testing.T, exe, worktree string, args ...string) (string, int) {
 	t.Helper()
