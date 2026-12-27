@@ -41,11 +41,17 @@ func NewBolt(repoPath string) *Bolt {
 func (b *Bolt) Commit(message string, opts SyncOptions) (sha string, committed bool, err error) {
 	repo := newSnapshotReader("", nil).repo(b.path)
 	if !opts.SkipGit {
-		if err := refuseHalfMovedBoard(repo, b.path); err != nil {
+		if err := refuseHalfMovedBoard(repo, b.path, nil); err != nil {
 			return "", false, err
 		}
 	}
 	return commitWeftAt(repo, b.path, message, opts)
+}
+
+// RefuseHalfMove returns an error while the files of an interrupted replay's unfinished move may still be uncommitted.
+// A caller that holds the board write lock calls it before it rewrites a file of the board.
+func (b *Bolt) RefuseHalfMove() error {
+	return refuseHalfMovedBoard(newSnapshotReader("", nil).repo(b.path), b.path, nil)
 }
 
 // CommitWritten runs write and commits exactly the repo-relative paths write returns,
@@ -65,7 +71,7 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 	repo := newSnapshotReader("", nil).repo(b.path)
 	// The write would read and rewrite the half-moved files, so the check runs before it.
 	if !opts.SkipGit {
-		if err := refuseHalfMovedBoard(repo, b.path); err != nil {
+		if err := refuseHalfMovedBoard(repo, b.path, nil); err != nil {
 			return "", false, err
 		}
 	}
@@ -92,11 +98,11 @@ func commitBoardPaths(repo *gitrepo.Repo, message string, paths []string) (sha s
 // It takes no lock of its own, so it never waits on its caller's hold, and unrelated dirty files stay for the next sync.
 // A path that no longer exists stages its deletion, and one HEAD does not hold either is left out;
 // with nothing left to stage it commits nothing.
-// It refuses while the files of an interrupted replay's unfinished move may still be uncommitted.
+// It refuses while a file outside paths may still be uncommitted from an interrupted replay's unfinished move.
 // It never pushes.
 func (b *Bolt) CommitPathsHeld(message string, paths []string) (sha string, committed bool, err error) {
 	repo := newSnapshotReader("", nil).repo(b.path)
-	if err := refuseHalfMovedBoard(repo, b.path); err != nil {
+	if err := refuseHalfMovedBoard(repo, b.path, paths); err != nil {
 		return "", false, err
 	}
 	verdict, err := judgeWrittenPaths(repo, b.path, paths)

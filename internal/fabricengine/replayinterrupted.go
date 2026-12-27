@@ -172,12 +172,13 @@ func (b *Bolt) putBackBeforePush(ctx context.Context, rec *Mutations) (deferred 
 	return false, b.putBackHeld(repo, rec)
 }
 
-// refuseHalfMovedBoard refuses a board on an interrupted replay's starting tip that holds a claimed uncommitted file.
-// The board is the checkout at path, and a claimed file is one a registered replayer claims.
+// refuseHalfMovedBoard refuses a board on an interrupted replay's starting tip that holds an uncommitted file.
+// The board is the checkout at path.
 // Git writes the files of a move before it moves the branch.
 // A commit of such a file, which may be half of a move, would revert the local commits.
+// own are the files the caller wrote itself, relative to path, and they alone never refuse.
 // repo is the handle on path.
-func refuseHalfMovedBoard(repo *gitrepo.Repo, path string) error {
+func refuseHalfMovedBoard(repo *gitrepo.Repo, path string, own []string) error {
 	interrupted, err := interruptedReplays(repo)
 	if err != nil || len(interrupted) == 0 {
 		return err
@@ -190,28 +191,32 @@ func refuseHalfMovedBoard(repo *gitrepo.Repo, path string) error {
 	if index < 0 {
 		return nil
 	}
-	claimed, err := claimedUncommitted(repo)
-	if err != nil || len(claimed) == 0 {
-		return err
+	changed, err := repo.WorktreeChangedFiles()
+	if err != nil {
+		return fmt.Errorf("read the uncommitted files of the board checkout: %w", err)
 	}
-	files := strings.Join(claimed, " ")
+	changed = slices.DeleteFunc(changed, func(file string) bool { return slices.Contains(own, file) })
+	if len(changed) == 0 {
+		return nil
+	}
+	slices.Sort(changed)
 	return fmt.Errorf("a board replay in %s ended early, and the branch stands on its starting tip, kept under the tag %s, with uncommitted files: %s; "+
-		"way forward: check them, then restore them with `git -C %s restore --staged --worktree -- %s` when they hold a half-made move, "+
-		"or commit them with git when they are a write of their own, and run the verb again",
-		path, interrupted[index].tag, files, path, files)
+		"way forward: check each, restore those that hold a half-made move with `git -C %s restore --staged --worktree -- <files>`, "+
+		"commit those that are a write of their own with git, then run the verb again",
+		path, interrupted[index].tag, strings.Join(changed, " "), path)
 }
 
 // putBackHeld puts back the commits of every interrupted replay.
 // Its caller holds the board's push and write locks.
 // It first commits the uncommitted files a registered replayer claims, which the dead process may have half applied.
-// With such a file on a replay's starting tip it commits and puts back nothing, and returns an error.
+// With any uncommitted file on a replay's starting tip it commits and puts back nothing, and returns an error.
 // An error names the tag that still keeps the commits.
 func (b *Bolt) putBackHeld(repo *gitrepo.Repo, rec *Mutations) error {
 	interrupted, err := interruptedReplays(repo)
 	if err != nil || len(interrupted) == 0 {
 		return err
 	}
-	if err := refuseHalfMovedBoard(repo, b.path); err != nil {
+	if err := refuseHalfMovedBoard(repo, b.path, nil); err != nil {
 		return err
 	}
 	leftover, err := claimedUncommitted(repo)

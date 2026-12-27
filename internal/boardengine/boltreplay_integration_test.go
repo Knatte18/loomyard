@@ -517,6 +517,18 @@ func boltReplayByEntryRows(t *testing.T) {
 					t.Fatalf("set-aside tags the killed pull left = %v; want the one of its starting tip", tags)
 				}
 				tip := gitkit.RevParse(t, f.board, tags[0]+"^{commit}")
+				// The tip with a clean tree, as a death before the move leaves it, where a later write still commits.
+				f.git("reset", "--hard", tip)
+				record := hubevents.FilePath(f.board)
+				if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+					t.Fatalf("make the event record's directory: %v", err)
+				}
+				if err := os.WriteFile(record, []byte("{}\n"), 0o644); err != nil {
+					t.Fatalf("write the event record: %v", err)
+				}
+				if _, committed, err := fabricengine.NewBolt(f.board).CommitPathsHeld("board event", []string{hubevents.FileRel}); err != nil || !committed {
+					t.Errorf("CommitPathsHeld() on the clean tip = %v, %v; want the write committed", committed, err)
+				}
 				// Level with origin, as after a replay whose commits were all applied by entry.
 				f.git("reset", "--hard", "@{upstream}")
 				if unpushed, err := fabricengine.NewBolt(f.board).HasUnpushed(); err != nil || !unpushed {
@@ -527,11 +539,17 @@ func boltReplayByEntryRows(t *testing.T) {
 
 				_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
 				_, _, commitErr := fabricengine.NewBolt(f.board).Commit("board sync", fabricengine.SyncOptions{})
+				board := newProjectBoard(t, func(cfg *boardengine.Config) { cfg.Path, cfg.SkipGit, cfg.SkipPush = f.board, false, true })
+				writeErr := board.SetStatus("a", nil)
 
-				for verb, err := range map[string]error{"Pull": pullErr, "Commit": commitErr} {
-					if err == nil || !strings.Contains(err.Error(), tags[0]) || !strings.Contains(err.Error(), boardengine.BoardFileRel()) {
-						t.Errorf("%s() error = %v; want one naming the tag %s and the board file", verb, err, tags[0])
+				for verb, err := range map[string]error{"Pull": pullErr, "Commit": commitErr, "SetStatus": writeErr} {
+					if err == nil || !strings.Contains(err.Error(), tags[0]) || !strings.Contains(err.Error(), boardengine.BoardFileRel()) ||
+						!strings.Contains(err.Error(), lineFile) {
+						t.Errorf("%s() error = %v; want one naming the tag %s and both half-moved files", verb, err, tags[0])
 					}
+				}
+				if got := f.titles(); got["a"] != "A" {
+					t.Errorf("board titles = %v; want the half-moved board file left as it was", got)
 				}
 				if got := gitkit.RevParse(t, f.board, "HEAD"); got != tip {
 					t.Errorf("HEAD = %s; want nothing committed on the tip %s", got, tip)

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/actionconfig"
@@ -369,6 +368,12 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 
+	// A save over a half-moved board file would build on it, so the check runs before the save.
+	if !b.skipGit {
+		if err := fabricengine.NewBolt(b.boardPath).RefuseHalfMove(); err != nil {
+			return nil, "", err
+		}
+	}
 	// Save before the derived .md view (JSON is authoritative).
 	if err := store.Save(); err != nil {
 		return nil, "", fmt.Errorf("save store: %w", err)
@@ -418,27 +423,6 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	}
 
 	return result, renderWarning, recordErr
-}
-
-// boardWriteCommitMessage is the message of the commit a board write makes of the board's files.
-const boardWriteCommitMessage = "board write"
-
-// commitBoardFiles commits every file of the board that holds an uncommitted change.
-// Those are the files the write saved, moved, removed or rendered, and any an earlier write left uncommitted.
-// The caller must hold the board write lock.
-// A failed commit is logged and fails no write, since board.json already holds it;
-// the next board write or sync commits the files.
-func (b *Board) commitBoardFiles() {
-	bolt := fabricengine.NewBolt(b.boardPath)
-	changed, err := bolt.UncommittedFiles()
-	if err == nil {
-		owned := slices.DeleteFunc(changed, func(path string) bool { return !(FabricReplay{}).Claims(path) })
-		_, _, err = bolt.CommitPathsHeld(boardWriteCommitMessage, owned)
-	}
-	if err != nil {
-		logger.Warn("boardengine: the board write is saved, but committing its files failed; the next board write or sync commits them",
-			"path", b.boardPath, "cause", err)
-	}
 }
 
 // checkRenders refuses entries the board cannot render into files in its directory:

@@ -119,8 +119,8 @@ Each meets a guard of its own, named in its doc comment, one of:
 - git's own refusal to lose a tracked change, or to prune a registration whose directory exists;
 - a lock its caller holds.
 
-No sequence moves a branch off a commit only memory names: it moves it once or tags the old tip,
-and the next verb moving it restores a dead run's tag or names it.
+No sequence moves a branch off a commit only memory names: it moves once or tags the old tip,
+and the next verb moving it puts back or names a dead process's tag.
 
 `fabricengine` writes the hub workspace file only through an `os.Root` opened on the hub.
 
