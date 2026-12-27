@@ -141,7 +141,7 @@ const PushLedgerDirName = "push-ledger"
 const IgnoreCheckDirName = "ignore-check"
 
 // OrphanDirName is the directory under the hub's board-level `.lym` that holds the dobby's record of orphan pairs.
-// The record keeps when each orphan was first noticed, so a dobby restart neither resets nor skips its grace.
+// The record keeps when each orphan was first seen, noticed and last seen with a live process.
 const OrphanDirName = "orphan"
 
 // LandingQueueDirName is the directory under the hub's board-level `.lym` that holds the landing queue.

@@ -1,8 +1,7 @@
 // Package dobbyengine is the engine of dobby, the daemon that drives the batten runs of one beam worktree.
 // It runs behind the hidden `lym beam dobby` verb, one process per beam worktree on its owning machine.
 //
-// The prime is the root beam:
-// its dobby has an empty slug in Geometry, and the dobby of any other beam carries that beam's slug.
+// The prime is the root beam: its dobby's slug in Geometry is empty, and any other beam's dobby carries its beam's slug.
 //
 // "The nearest live orch" names where the dobby's run relay sends the dobby's lines.
 // That is the orch of the dobby's own worktree while its strand stands, even when it reads as down.
@@ -124,8 +123,7 @@
 //     Its dobby is the one whose beam starts its member tasks, the tasks whose project is that project itself.
 //     While such a project has no run going, its ready tasks go ahead of the release queue, in queue order;
 //     once one of them starts, the project's other tasks keep their places in the queue.
-//     A run going is a listed run of a member task that is neither done nor cancelled and whose entry has not ended,
-//     or a pass in flight.
+//     A run going is a member task's listed run, neither done nor cancelled and its entry not ended, or a pass in flight.
 //     The lane changes only the order: every cap and hold still applies, and an open front task still goes first.
 //   - A fast-lane project runs dry when each of its released tasks waits on a dependency, or it has none.
 //     A run of it going does not hold the notice back, so the orch can propose the next task while the last one runs.
@@ -230,8 +228,11 @@
 //   - An orphan pair is one that no board entry or batten record names.
 //     A worktree Claude Code made for a subagent, under a `.claude/worktrees/` directory, is no pair and never an orphan.
 //     Only the prime's dobby reads them.
-//     It is left over once OrphanGrace has passed since its first sight and last commit, with no process of its slug alive.
-//     The first-sight record keeps the grace across a restart.
+//     It is idle since the latest of first sight, last commit and last reading that found a process of its slug alive.
+//     Once idle for half of OrphanGrace it is noticed, all pairs due at one reading sharing one notice, a line for each.
+//     It is left over once it has stood idle for the whole of OrphanGrace and half of it has passed since its notice.
+//     A failed notice is posted again at the next probe tick, and no pair is left over before a notice of it.
+//     The record of orphan pairs keeps these times across a restart.
 //   - Each tick hands every leftover pair whose wait ran out to one call of Deps.TearDownLeftovers,
 //     with a retry wait that doubles up to an hour after each failure.
 //     A pair the teardown keeps on purpose, reported by a PairKeptError with its reason, waits as a failed one does.
@@ -988,8 +989,7 @@
 //
 // The view:
 //
-//   - BuildView carries `beam.max_runs`, `beam.hub_max_runs` when it is given the hub's slots,
-//     and the tasks waiting with the reason each waits.
+//   - BuildView carries `beam.max_runs`, `beam.hub_max_runs` given the hub's slots, and each waiting task with its reason.
 //     When the hub's slots did not read, each task awaiting a turn waits on that.
 //     A task starting ahead of its dependencies shows them with PlanAhead, ready or held on the plan-ahead bound.
 //     It also carries the kept pairs of cancelled runs and the listed runs neither done nor cancelled,

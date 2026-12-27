@@ -206,10 +206,10 @@ func IsReservedHubName(name string, junctionNames []string) bool {
 	return false
 }
 
-// orphanFirstSightFileName is the file under the hub's orphan directory that holds each orphan's first-sight time.
+// orphanFirstSightFileName is the file under the hub's orphan directory that holds the record of orphan pairs.
 const orphanFirstSightFileName = "first-sight.json"
 
-// OrphanFirstSightPath returns the machine-local record of when the dobby first noticed each orphan pair of the hub:
+// OrphanFirstSightPath returns the machine-local record of when the dobby saw and noticed each orphan pair of the hub:
 // <HubScratchDir(hubPath)>/<lymdirs.OrphanDirName>/first-sight.json.
 // A pair removal does not take it, since it sits under the hub's `.lym` and never in a pair.
 func OrphanFirstSightPath(hubPath string) string {

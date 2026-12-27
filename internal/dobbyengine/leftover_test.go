@@ -1,11 +1,12 @@
 // leftover_test.go pins which pairs dobby counts as left over and the teardown it starts, reads and retries.
-// It also pins the notice of the kept pairs and the orphan pairs dobby notices and tears down after their grace.
+// It also pins the notice of the kept pairs and the idle orphan pairs dobby notices together and then tears down.
 
 package dobbyengine
 
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,7 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// ReadOrphanSights reads the first-sight record at path;
+// ReadOrphanSights reads the record of orphan pairs at path;
 // an absent record reads empty.
 func ReadOrphanSights(path string) (OrphanSights, error) {
 	sights, _, err := state.ReadJSON[OrphanSights](path, lockPath(path))
@@ -331,77 +332,107 @@ func TestOrphans(t *testing.T) {
 		h := newPassHarness(t)
 		h.d.deps.Orphans = func() ([]OrphanView, error) { return slices.Clone(*listing), nil }
 		h.d.deps.OrphanRecord = record
-		fake := &teardownFake{results: slices.Repeat([]map[string]error{{"o": nil}}, 4)}
+		fake := &teardownFake{results: slices.Repeat([]map[string]error{{"o": nil, "p": nil}}, 4)}
 		h.d.deps.TearDownLeftovers = fake.tearDown
 		return h, fake
 	}
 
-	t.Run("an idle orphan is noticed once and torn down no earlier than the grace after the notice", func(t *testing.T) {
+	t.Run("idle orphans share one notice at half the grace and go at its end, and pairs in use cause none", func(t *testing.T) {
 		t.Parallel()
 		record := filepath.Join(t.TempDir(), "orphan", "first-sight.json")
-		listing := []OrphanView{{Slug: "o"}}
+		listing := []OrphanView{{Slug: "o"}, {Slug: "p"}, {Slug: "live", ProcessLive: true}, {Slug: "committing"}}
 		h, fake := orphanHarness(t, record, &listing)
-		first := h.clock.now().Add(10 * time.Second)
-
-		h.tick(true)
-		h.advance(OrphanGrace - 20*time.Second)
-		h.tick(true)
-		callsInGrace := len(fake.calls)
-		h.advance(10 * time.Second)
-		h.tick(true)
-
-		if len(h.fake.notices) != 1 || !strings.Contains(h.fake.notices[0], "o: orphan pair") ||
-			!strings.Contains(h.fake.notices[0], first.Add(OrphanGrace).Format(time.RFC3339)) {
-			t.Errorf("notices = %q; want one orphan notice naming %s", h.fake.notices, first.Add(OrphanGrace).Format(time.RFC3339))
+		probe := func() {
+			listing[3].LastCommit = h.clock.now()
+			h.tick(true)
 		}
-		if want := [][]LeftoverPair{{{Slug: "o", Kind: LeftoverOrphan}}}; callsInGrace != 0 || !slices.EqualFunc(fake.calls, want, slices.Equal[[]LeftoverPair]) {
+
+		probe()
+		goes := h.clock.now().Add(OrphanGrace).Format(time.RFC3339)
+		h.advance(OrphanGrace/2 - 20*time.Second)
+		probe()
+		noticesBeforeHalf := len(h.fake.notices)
+		probe()
+		h.advance(OrphanGrace/2 - 20*time.Second)
+		probe()
+		callsInGrace := len(fake.calls)
+		probe()
+
+		if noticesBeforeHalf != 0 || len(h.fake.notices) != 1 {
+			t.Fatalf("notices before half the grace, in all = %d, %q; want 0 and one", noticesBeforeHalf, h.fake.notices)
+		}
+		_, pairs, _ := strings.Cut(h.fake.notices[0], "\n")
+		if want := "o: " + goes + "\np: " + goes; pairs != want {
+			t.Errorf("the notice's pair lines = %q; want %q", pairs, want)
+		}
+		want := [][]LeftoverPair{{{Slug: "o", Kind: LeftoverOrphan}, {Slug: "p", Kind: LeftoverOrphan}}}
+		if callsInGrace != 0 || !slices.EqualFunc(fake.calls, want, slices.Equal[[]LeftoverPair]) {
 			t.Errorf("teardown calls inside the grace, after = %d, %v; want 0, %v", callsInGrace, fake.calls, want)
 		}
 	})
 
-	t.Run("an orphan with a commit inside the grace or a live process stays", func(t *testing.T) {
+	t.Run("an orphan used after its notice stays until it has been idle for the whole grace", func(t *testing.T) {
 		t.Parallel()
-		for _, orphan := range []func(now time.Time) OrphanView{
-			func(now time.Time) OrphanView { return OrphanView{Slug: "o", LastCommit: now.Add(-time.Hour)} },
+		for _, use := range []func(now time.Time) OrphanView{
+			func(now time.Time) OrphanView { return OrphanView{Slug: "o", LastCommit: now} },
 			func(time.Time) OrphanView { return OrphanView{Slug: "o", ProcessLive: true} },
 		} {
 			record := filepath.Join(t.TempDir(), "orphan", "first-sight.json")
-			var listing []OrphanView
+			listing := []OrphanView{{Slug: "o"}}
 			h, fake := orphanHarness(t, record, &listing)
-			listing = []OrphanView{orphan(h.clock.now())}
-
 			h.tick(true)
-			h.advance(OrphanGrace + time.Minute)
-			listing = []OrphanView{orphan(h.clock.now())}
+			h.advance(OrphanGrace / 2)
+			h.tick(true)
+			h.advance(time.Hour)
+
+			used := use(h.clock.now().Add(10 * time.Second))
+			listing = []OrphanView{used}
+			h.tick(true)
+			listing = []OrphanView{{Slug: "o", LastCommit: used.LastCommit}}
+			h.advance(OrphanGrace - 20*time.Second)
+			h.tick(true)
+			callsInGrace := len(fake.calls)
 			h.tick(true)
 
-			if len(fake.calls) != 0 {
-				t.Errorf("teardown calls = %v; want none for %+v", fake.calls, listing[0])
+			if callsInGrace != 0 || len(fake.calls) != 1 || len(h.fake.notices) != 1 {
+				t.Errorf("teardown calls inside the grace, after, notices = %d, %d, %d; want 0, 1, 1 for %+v",
+					callsInGrace, len(fake.calls), len(h.fake.notices), used)
 			}
 		}
 	})
 
-	t.Run("a restarted dobby keeps the first sight and posts no second notice", func(t *testing.T) {
+	t.Run("a restarted dobby keeps both times, and a record with first sights alone counts them as notices", func(t *testing.T) {
 		t.Parallel()
-		record := filepath.Join(t.TempDir(), "orphan", "first-sight.json")
-		listing := []OrphanView{{Slug: "o"}}
-		h, fake := orphanHarness(t, record, &listing)
-		h.tick(true)
-		first := h.clock.now()
-		h.advance(OrphanGrace)
+		for _, firstSightsAlone := range []bool{false, true} {
+			record := filepath.Join(t.TempDir(), "orphan", "first-sight.json")
+			listing := []OrphanView{{Slug: "o"}}
+			h, fake := orphanHarness(t, record, &listing)
+			h.tick(true)
+			first := h.clock.now()
+			h.advance(OrphanGrace / 2)
+			h.tick(true)
+			noticed := h.clock.now()
+			if firstSightsAlone {
+				noticed = first
+				if err := os.WriteFile(record, []byte(`{"seen":{"o":"`+first.Format(time.RFC3339Nano)+`"}}`), 0o644); err != nil {
+					t.Fatalf("write the record: %v", err)
+				}
+			}
+			h.advance(OrphanGrace / 2)
 
-		restarted, restartedFake := orphanHarness(t, record, &listing)
-		restarted.clock = h.clock
-		restarted.d.deps.Now, restarted.d.deps.Awake, restarted.d.deps.Sleep = h.clock.now, h.clock.awake, h.clock.sleep
-		restarted.tick(true)
+			restarted, restartedFake := orphanHarness(t, record, &listing)
+			restarted.clock = h.clock
+			restarted.d.deps.Now, restarted.d.deps.Awake, restarted.d.deps.Sleep = h.clock.now, h.clock.awake, h.clock.sleep
+			restarted.tick(true)
 
-		sights, err := ReadOrphanSights(record)
-		if err != nil || !sights.Seen["o"].Equal(first) {
-			t.Errorf("ReadOrphanSights() = %v, %v; want o first seen at %v", sights, err, first)
-		}
-		if len(restarted.fake.notices) != 0 || len(fake.calls) != 0 || len(restartedFake.calls) != 1 {
-			t.Errorf("restarted notices, first and restarted teardowns = %q, %d, %d; want none, 0, 1",
-				restarted.fake.notices, len(fake.calls), len(restartedFake.calls))
+			sights, err := ReadOrphanSights(record)
+			if err != nil || !sights.Seen["o"].Equal(first) || !sights.Noticed["o"].Equal(noticed) {
+				t.Errorf("ReadOrphanSights() = %v, %v; want o first seen at %v and noticed at %v", sights, err, first, noticed)
+			}
+			if len(restarted.fake.notices) != 0 || len(fake.calls) != 0 || len(restartedFake.calls) != 1 {
+				t.Errorf("restarted notices, first and restarted teardowns = %q, %d, %d; want none, 0, 1",
+					restarted.fake.notices, len(fake.calls), len(restartedFake.calls))
+			}
 		}
 	})
 
@@ -411,18 +442,20 @@ func TestOrphans(t *testing.T) {
 		listing := []OrphanView{{Slug: "o"}, {Slug: "p", ProcessLive: true}}
 		h, _ := orphanHarness(t, record, &listing)
 		h.tick(true)
-		h.advance(OrphanGrace)
+		h.advance(OrphanGrace / 2)
+		h.tick(true)
+		h.advance(OrphanGrace / 2)
 		listing = []OrphanView{{Slug: "o"}}
 		h.tick(true)
 		h.tick(false)
 
 		sights, err := ReadOrphanSights(record)
-		if err != nil || len(sights.Seen) != 0 {
+		if err != nil || len(sights.Seen)+len(sights.Noticed)+len(sights.LastLive) != 0 {
 			t.Errorf("ReadOrphanSights() = %v, %v; want an empty record", sights, err)
 		}
 	})
 
-	t.Run("an orphan whose notice fails is not recorded and is noticed again before any teardown", func(t *testing.T) {
+	t.Run("an orphan whose notice fails is noticed again and stands half the grace after that", func(t *testing.T) {
 		t.Parallel()
 		record := filepath.Join(t.TempDir(), "orphan", "first-sight.json")
 		listing := []OrphanView{{Slug: "o"}}
@@ -437,21 +470,24 @@ func TestOrphans(t *testing.T) {
 		}
 
 		h.tick(true)
-		afterFailure, err := ReadOrphanSights(record)
-		if err != nil || len(afterFailure.Seen) != 0 {
-			t.Errorf("ReadOrphanSights() after the failed notice = %v, %v; want an empty record", afterFailure, err)
-		}
-		h.advance(OrphanGrace)
+		h.advance(OrphanGrace / 2)
 		h.tick(true)
-		callsAtRetry := len(fake.calls)
-		h.advance(OrphanGrace)
+		afterFailure, err := ReadOrphanSights(record)
+		if err != nil || len(afterFailure.Seen) != 1 || len(afterFailure.Noticed) != 0 {
+			t.Errorf("ReadOrphanSights() after the failed notice = %v, %v; want o seen and not noticed", afterFailure, err)
+		}
+		h.advance(OrphanGrace / 2)
+		h.tick(true)
+		h.advance(OrphanGrace/2 - 20*time.Second)
+		h.tick(true)
+		callsInHalf := len(fake.calls)
 		h.tick(true)
 
 		if posts != 2 {
 			t.Errorf("notice posts = %d; want 2, the failed one and its retry", posts)
 		}
-		if want := [][]LeftoverPair{{{Slug: "o", Kind: LeftoverOrphan}}}; callsAtRetry != 0 || !slices.EqualFunc(fake.calls, want, slices.Equal[[]LeftoverPair]) {
-			t.Errorf("teardown calls at the retry, after the grace from it = %d, %v; want 0, %v", callsAtRetry, fake.calls, want)
+		if want := [][]LeftoverPair{{{Slug: "o", Kind: LeftoverOrphan}}}; callsInHalf != 0 || !slices.EqualFunc(fake.calls, want, slices.Equal[[]LeftoverPair]) {
+			t.Errorf("teardown calls inside half the grace from the retry, after = %d, %v; want 0, %v", callsInHalf, fake.calls, want)
 		}
 	})
 
@@ -471,7 +507,9 @@ func TestOrphans(t *testing.T) {
 		}
 
 		h.tick(true)
-		h.advance(OrphanGrace)
+		h.advance(OrphanGrace / 2)
+		h.tick(true)
+		h.advance(OrphanGrace / 2)
 		h.tick(true)
 		if !slices.Equal(h.d.orphansDue, []string{"o"}) {
 			t.Fatalf("due orphans after the good reading = %v; want [o]", h.d.orphansDue)

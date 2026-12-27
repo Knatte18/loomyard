@@ -179,7 +179,7 @@ func (d *daemon) tearDownLeftovers(ctx context.Context, now time.Time) error {
 }
 
 // readLeftoverTeardown logs each pair of a teardown that ended by its entry in results and sets the pair's next wait.
-// A removed orphan pair leaves the first-sight record.
+// A removed orphan pair leaves the record of orphan pairs.
 // A slug results leaves out, as a closed channel's nil map does, failed as unreported.
 func (d *daemon) readLeftoverTeardown(now time.Time, pairs []LeftoverPair, results map[string]error) {
 	if d.leftoverRetries == nil {

@@ -174,9 +174,9 @@ type Deps struct {
 	// It is set on the prime's dobby alone.
 	// A nil Orphans or an empty OrphanRecord notices no orphan.
 	Orphans func() ([]OrphanView, error)
-	// OrphanRecord is the path of the machine-local first-sight record of the orphan pairs.
+	// OrphanRecord is the path of the machine-local record of the orphan pairs' sights and notices.
 	OrphanRecord string
-	// Notice carries one line for the nearest live orch.
+	// Notice carries one notice, mostly a single line, for the nearest live orch.
 	Notice func(ctx context.Context, line string) error
 	// TurnAutoAndAwayOff turns auto and the operator's away off for the dobby's own beam, as values of its own.
 	// It records why, and is nil on the prime's dobby.
@@ -661,7 +661,7 @@ type daemon struct {
 	// orphansRead reports whether a probe tick of this process read the orphan pairs, and orphansDue the due ones it found.
 	orphansRead bool
 	orphansDue  []string
-	// orphanFailures is the failure episode of the orphan read and of its first-sight record.
+	// orphanFailures is the failure episode of the orphan read, the orphan notice and the record of orphan pairs.
 	orphanFailures logger.Episode
 	// pushSummaryFailures is the failure episode of the push summary's reads and posts.
 	pushSummaryFailures logger.Episode
