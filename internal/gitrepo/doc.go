@@ -51,6 +51,13 @@
 //
 //   - Fetch refreshes remote-tracking refs without merging, so it never moves the local branch.
 //     It prunes the tracking ref of every branch the remote deleted, and never a local tag.
+//   - No fetch or pull brings a tag its caller did not name, so a deleted local tag stays deleted.
+//     A plain fetch leaves out the configured refspecs that write local tags.
+//   - A fetch or pull that fails while refs name objects the repository lacks fetches those objects from origin
+//     and runs once more.
+//     Refs are never moved or deleted for it, and an object origin does not advertise stays missing.
+//     MissingRefTips lists such refs.
+//     Bound: only the object a ref names is looked for, not one deeper in its history.
 //   - HoldRemoteRefs takes the remote-refs lock, a file in the common git dir that every worktree shares.
 //     Fetch, FetchWithArgs, Pull, DropRemoteTracking and DeleteRemoteTrackingRef run under it and wait while it is held.
 //     Push methods transfer outside the lock and take it only to write the tracking ref or upstream afterwards.
@@ -61,6 +68,10 @@
 //     The end of that handle's context ends its wait for the lock.
 //     It waits out the machine's host wait on origin before either,
 //     and a remote call made while the lock is held sleeps no host wait, so none is slept while others queue on the lock.
+//     WithFetchesHeldOff takes the same lock around local work, such as a gc that prunes, and waits for no host.
+//     CreateTag and CreateAnnotatedTag take it too, and wait for no pause and no host,
+//     so a tag lands before a pruning gc reads the refs, or fails after the prune.
+//     Bound: a branch written to an old unreachable commit takes no lock.
 //   - A push goes out in the repository's push round.
 //     That covers a plain push, as PushBranch, PushCommit and PushRebaseFree make,
 //     a tag push, a remote-branch delete, and a leased update or delete.

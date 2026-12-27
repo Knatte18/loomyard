@@ -822,16 +822,16 @@ func residualHubError(cause error, hubPath string) error {
 func initRecordsStore(store *gitrepo.Repo, url, dir string, fetch bool) error {
 	ns := oneRepositoryNamespace()
 	remoteKey := "remote." + originRemoteName
+	branches := "+" + ns.Heads + "*:refs/remotes/" + originRemoteName + "/*"
+	tags := "+" + ns.Tags + "*:" + tagRefPrefix + "*"
 	steps := []struct {
 		command string
 		run     func() error
 	}{
 		{"init", func() error { return store.Init(dir, gitrepo.InitQuery{}) }},
 		{"remote", func() error { return store.AddRemoteWithoutTags(originRemoteName, filepath.ToSlash(url)) }},
-		{"config", func() error {
-			return store.SetConfig(remoteKey+".fetch", "+"+ns.Heads+"*:refs/remotes/"+originRemoteName+"/*")
-		}},
-		{"config", func() error { return store.AddConfig(remoteKey+".fetch", "+"+ns.Tags+"*:refs/tags/*") }},
+		{"config", func() error { return store.SetConfig(remoteKey+".fetch", branches) }},
+		{"config", func() error { return store.AddConfig(remoteKey+".fetch", tags) }},
 		{"config", func() error { return store.SetConfig(remoteKey+".push", "refs/heads/*:"+ns.Heads+"*") }},
 		{"config", func() error { return store.AddConfig(remoteKey+".push", "refs/tags/*:"+ns.Tags+"*") }},
 	}
@@ -847,7 +847,7 @@ func initRecordsStore(store *gitrepo.Repo, url, dir string, fetch bool) error {
 	if !fetch {
 		return nil
 	}
-	if err := store.Fetch(); err != nil {
+	if _, err := store.FetchWithArgs(originRemoteName, branches, tags); err != nil {
 		return fmt.Errorf("fetch the records of %s into %s: %w", url, dir, err)
 	}
 	return nil

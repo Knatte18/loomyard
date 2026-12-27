@@ -26,7 +26,9 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"StageAllAndCommit",
 	"Pull",
 	"Fetch",
-	"FetchWithArgs",
+	"fetchChecked",
+	"MissingRefTips",
+	"fetchObjectsInto",
 	"IsAncestor",
 	"AheadBehind",
 	"ResetHard",
@@ -126,7 +128,6 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"CreateBranchAt",
 	"CreateTrackingBranch",
 	"SwitchToNewBranch",
-	"FetchUnderHeldRemoteRefs",
 	"WriteBlob",
 	"WriteFileBlob",
 	"WriteTree",
@@ -220,7 +221,7 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 var gitrepoRunners = []string{"run", "runChecked", "runCheckedStdin", "runCheckedEnv", "runCheckedWithin"}
 
 // gitexecEntryPoints names the internal/gitexec functions that spawn git.
-var gitexecEntryPoints = []string{"Run", "RunContext", "RunGit", "RunGitContext", "RunStdin", "RunWithEnv", "RunWithin", "RunWithinContext"}
+var gitexecEntryPoints = []string{"Run", "RunContext", "RunGit", "RunGitContext", "RunStdin", "RunWithEnv", "RunWithEnvContext", "RunWithin", "RunWithinContext"}
 
 // countGitexecCalls counts the *ast.CallExpr nodes under n whose callee is one of gitexecEntryPoints.
 func countGitexecCalls(n ast.Node) int {

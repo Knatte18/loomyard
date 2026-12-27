@@ -5,8 +5,13 @@ package gitrepo
 import "fmt"
 
 // CreateTag creates the lightweight tag name on sha.
+// It waits while a fetch, a pull or a pruning gc holds the repository's remote-refs lock.
 func (r *Repo) CreateTag(name, sha string) error {
-	if _, err := r.runChecked("tag", name, sha); err != nil {
+	err := r.withTagWriteLocked(func() error {
+		_, err := r.runChecked("tag", name, sha)
+		return err
+	})
+	if err != nil {
 		return fmt.Errorf("gitrepo: create tag %s at %s in %s: %w", name, sha, r.path, err)
 	}
 	return nil

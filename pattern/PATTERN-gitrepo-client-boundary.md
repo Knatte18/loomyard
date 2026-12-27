@@ -84,7 +84,8 @@ the pause gate, writes that take none and judges that hold it per the background
 
 `internal/gitrepo`'s package doc states how the lock is waited for, host wait included.
 
-- The taker passes the pause gate before it takes the lock, and until the release every call through that gate passes.
+- Every taker but a tag write passes the pause gate before it takes the lock,
+  and until the release every call through that gate passes.
   A paused process therefore never holds the lock,
   and no other process, an exempt cancel included, waits on a pause through it.
 - A push's transfer, retries included, runs outside the lock, since a push to the push URL writes no tracking ref.
@@ -97,7 +98,16 @@ the pause gate, writes that take none and judges that hold it per the background
 - A judge of origin against tracking refs holds the lock from reading origin to its verdict,
   so no tracking-ref write lands between the read and the verdict.
   A push transfer that lands meanwhile is judged against the origin read before it.
+- A gc that prunes holds the lock, through `WithFetchesHeldOff`,
+  since a fetch beside it could write a ref to an old object the gc is about to prune.
+- A tag write through `gitrepo` holds the lock for the same reason, and waits for no pause and no host.
+  Bound, left to review: a branch written to an old unreachable commit takes no lock.
+- A fetch or pull through `gitrepo` brings no tag its caller did not name,
+  so it never brings back an archive tag the retention dropped.
+- A fetch or pull that fails while a ref's object is missing restores the object from origin and runs once more.
+  The restore fetches from a throwaway repository into the shared object store with maintenance off,
+  since maintenance there would prune the store by the throwaway's few refs.
 
-`TestRemoteRefsLock` in `internal/gitrepo` holds that fetch, pull and push wait for the lock,
+`TestRemoteRefsLock` in `internal/gitrepo` holds that fetch, pull, push and a tag write wait for the lock,
 and `TestRemoteRefsLock_FabricengineFetchesWritingTrackingRefsGoThroughGitrepo` in `internal/fabricengine`
 catches a fetch there that skips it; review holds the rest.

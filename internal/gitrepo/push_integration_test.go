@@ -614,11 +614,50 @@ func (c *pushClone) fetchAndPull(t *testing.T) {
 
 	git("tag", "local-only")
 	git("config", "--add", "remote.origin.fetch", "+refs/lym/tags/*:refs/tags/*")
-	gitkit.Git(t, c.dir, "push", c.origin, "moved:refs/lym/tags/archived", ":removed-later")
+	gitkit.Git(t, c.dir, "push", c.origin, "moved:refs/lym/tags/archived", "moved:refs/tags/followed", ":removed-later")
 	fetch("with a refspec that writes local tags")
 	requireRef("refs/remotes/origin/removed-later", "")
 	requireRef("refs/tags/local-only", moved)
+	if err := repo.Pull(); err != nil {
+		t.Fatalf("Pull() with a refspec that writes local tags error = %v; want nil", err)
+	}
+	if _, err := repo.FetchWithArgs("origin", moved); err != nil {
+		t.Fatalf("FetchWithArgs(origin, %s) error = %v; want nil", moved, err)
+	}
+	requireRef("refs/tags/archived", "")
+	requireRef("refs/tags/followed", "")
+	if _, err := repo.FetchWithArgs("origin", "refs/lym/tags/archived:refs/tags/archived"); err != nil {
+		t.Fatalf("FetchWithArgs() of a named tag error = %v; want nil", err)
+	}
 	requireRef("refs/tags/archived", moved)
+
+	// The tags' commits never reached this clone, as after a gc that pruned them under a fetch.
+	for name, fetchAgain := range map[string]func() error{
+		"Fetch()":         repo.Fetch,
+		"Pull()":          repo.Pull,
+		"FetchWithArgs()": func() error { _, err := repo.FetchWithArgs("origin"); return err },
+	} {
+		tag := "lost-to-" + strings.ToLower(strings.TrimSuffix(name, "()"))
+		lost := newBranch(t, c.dir, tag)
+		gitkit.Git(t, c.dir, "push", c.origin, lost+":refs/lym/tags/"+tag)
+		writeFile(t, dir, ".git/refs/tags/"+tag, lost+"\n")
+		if err := fetchAgain(); err != nil {
+			t.Fatalf("%s with a tag whose object is missing error = %v; want the object restored from origin", name, err)
+		}
+		git("cat-file", "-e", "refs/tags/"+tag+"^{tree}")
+	}
+	git("fsck", "--connectivity-only", "--no-dangling")
+
+	const lostEverywhere = "1234567890123456789012345678901234567890"
+	writeFile(t, dir, ".git/refs/tags/lost-everywhere", lostEverywhere+"\n")
+	if err := repo.Fetch(); err == nil {
+		t.Error("Fetch() with a tag whose object origin lacks too error = nil; want a failure")
+	}
+	missing, err := repo.MissingRefTips()
+	requireList(t, "MissingRefTips()", missing, err, gitrepo.RefTip{Name: "refs/tags/lost-everywhere", Object: lostEverywhere})
+	if err := os.Remove(filepath.Join(dir, ".git", "refs", "tags", "lost-everywhere")); err != nil {
+		t.Fatalf("remove the tag whose object nobody holds: %v", err)
+	}
 
 	gitkit.Git(t, c.dir, "checkout", "-q", "moved")
 	diverged := newBranch(t, c.dir, "moved-again")

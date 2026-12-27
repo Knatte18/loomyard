@@ -36,8 +36,9 @@ though Finalize's join watch (`internal/landingshed/finalize_join.go`), which sp
     it learns of a choice from one follower process it keeps, and its looks every five seconds spawn nothing.
 - **One event source.** `internal/fswatch` is the one file-event source, and `lymnet/internal/watch` that of `lymnet`.
   A tmux hook that touches a file is how tmux state becomes a file event.
-- **Host wait.** A taker of the remote-refs lock waits out origin's host wait first,
-  and no call under the lock sleeps one (`internal/gitrepo`'s package doc).
+- **Host wait.** A taker of the remote-refs lock through `HoldRemoteRefs`, as each fetch, pull and push is,
+  waits out origin's host wait first, and no call under the lock sleeps one (`internal/gitrepo`'s package doc).
+  A taker through `WithFetchesHeldOff`, as a gc that prunes, and a tag write wait for no host.
 - **A test never waits out an interval.**
   A test that wants a fast loop injects a clock or a timing struct, never a sub-second configured value.
 

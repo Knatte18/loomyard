@@ -1,5 +1,6 @@
 // remoterefslock_integration_test.go drives the calls that wait on a repository's remote-refs lock.
-// Fetches and pulls wait for the lock whole; pushes transfer outside it and write their tracking ref under it.
+// Fetches, pulls and tag writes wait for the lock whole.
+// Pushes transfer outside it and write their tracking ref under it.
 
 package gitrepo_test
 
@@ -147,6 +148,8 @@ func TestRemoteRefsLock(t *testing.T) {
 		{"Fetch()", repo.Fetch},
 		{"FetchWithArgs()", func() error { _, err := repo.FetchWithArgs("origin"); return err }},
 		{"Pull()", repo.Pull},
+		{"CreateTag() on the git dir", func() error { return gitrepo.New(filepath.Join(clone, ".git")).CreateTag("held-light", base) }},
+		{"CreateAnnotatedTag()", func() error { return repo.CreateAnnotatedTag("held-annotated", base, "held") }},
 	})
 	fetches.requireAllWaiting(t)
 	fetches.releaseAndWait(t)

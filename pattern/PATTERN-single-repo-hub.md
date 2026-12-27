@@ -17,7 +17,8 @@ So origin's branch and tag lists show the code alone.
   fetch `+refs/lym/heads/*:refs/remotes/origin/*` and `+refs/lym/tags/*:refs/tags/*`,
   push `refs/heads/*:refs/lym/heads/*` and `refs/tags/*:refs/lym/tags/*`,
   and `remote.origin.tagOpt` `--no-tags`.
-  `--no-tags` keeps a code tag out of the store, while the tag refspec still brings the namespaced tags.
+  `--no-tags` keeps a code tag out of the store, and the tag refspec maps the namespaced tags.
+  `gitrepo`'s fetches and pulls leave that refspec out; the clone brings the tags by naming it.
 - A namespaced records branch keeps `branch.<b>.merge` at its `refs/lym/heads/<b>`, so git's own `@{u}` reads it.
   `gitrepo` reads repository config through one tolerant decode,
   because go-git refuses a merge setting outside `refs/heads/`.

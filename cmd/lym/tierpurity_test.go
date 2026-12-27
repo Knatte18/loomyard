@@ -73,6 +73,7 @@ var bannedTokens = []string{
 	"gitexec.RunStdin",
 	"gitexec.RunWithinContext",
 	"gitexec.RunWithEnv",
+	"gitexec.RunWithEnvContext",
 	"exec.Command",
 	"exec.CommandContext",
 	"execkit.Command",

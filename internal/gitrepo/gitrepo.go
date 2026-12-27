@@ -119,7 +119,7 @@ func (r *Repo) runCheckedStdin(stdin string, args ...string) (string, error) {
 // runCheckedEnv executes a git subcommand against the checkout with env added to its environment.
 // It fails as runChecked does.
 func (r *Repo) runCheckedEnv(env []string, args ...string) (string, error) {
-	return gitexec.RunWithEnv(slices.Concat(r.gitDirArgs, args), r.path, env)
+	return gitexec.RunWithEnvContext(r.callContext(), slices.Concat(r.gitDirArgs, args), r.path, env)
 }
 
 // runCheckedWithin executes a remote git subcommand against the checkout, bounded by deadline.

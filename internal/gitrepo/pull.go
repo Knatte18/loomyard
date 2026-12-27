@@ -28,18 +28,30 @@ const remoteTrackingPrefix = "refs/remotes/"
 // Pull fast-forwards the current branch from upstream via `git pull --ff-only`.
 // Errors name the repo path and git's exit code, and give the command that reproduces git's own diagnosis.
 // Raw stderr stays out of the error.
+// It brings no tag.
+// An object that a ref names and the repository lacks is restored from origin when it fails the pull.
 func (r *Repo) Pull() error {
 	var code int
-	err := r.withRemoteRefs(func() (runErr error) {
+	var stderr, failedCommand string
+	pull := func() (runErr error) {
+		args := append(r.withoutTagRefspecs(), "pull", "--ff-only", "--no-tags")
+		failedCommand = quotedRefspecCommand(args)
 		//gitexec:raw — a non-zero exit IS a failure, but git's stderr would leak `fatal:`; the reproduction pointer stands in.
-		_, _, code, runErr = r.run("pull", "--ff-only")
+		_, stderr, code, runErr = r.run(args...)
+		return runErr
+	}
+	err := r.withRemoteRefs(func() error {
+		runErr := pull()
+		if runErr == nil && code != 0 && !r.failedInTransit("pull", stderr) && r.restoreMissingObjects() {
+			return pull()
+		}
 		return runErr
 	})
 	if err != nil {
 		return fmt.Errorf("gitrepo: pull --ff-only in %s: %w", r.path, err)
 	}
 	if code != 0 {
-		return fmt.Errorf("gitrepo: pull --ff-only in %s: git exited %d (run `git -C %s pull --ff-only` for git's own diagnosis)", r.path, code, r.path)
+		return fmt.Errorf("gitrepo: pull --ff-only in %s: git exited %d (run `git -C %s %s` for git's own diagnosis)", r.path, code, r.path, failedCommand)
 	}
 	return nil
 }
@@ -49,20 +61,22 @@ func (r *Repo) Pull() error {
 // so a reader of the fetched refs never sees a branch deleted on the remote as present.
 // The prune covers only origin's fetch refspecs whose destination is under refs/remotes/,
 // so a local tag is never pruned, even one a configured refspec fetches into refs/tags/.
+// It brings no tag, neither one that points into fetched history nor one a configured refspec maps.
+// An object that a ref names and the repository lacks is restored from origin when it fails the fetch.
 // Errors name the repo path and git's exit code, and give the command that reproduces git's own diagnosis.
 // Raw stderr stays out of the error.
 // An exit whose stderr names a failure in transit also wraps ErrFetchTransport.
 func (r *Repo) Fetch() error {
 	var code int
 	var stderr, failedCommand string
-	err := r.withRemoteRefs(func() error {
+	fetch := func() error {
 		var runErr error
-		first := []string{"fetch"}
+		first := append(r.withoutTagRefspecs(), "fetch", "--no-tags")
 		oneRun := r.fetchesInOneRun()
 		if oneRun {
 			first = append(first, "--prune", fetchRemote)
 		}
-		failedCommand = strings.Join(first, " ")
+		failedCommand = quotedRefspecCommand(first)
 		//gitexec:raw — a non-zero exit IS a failure, but git's stderr would leak `fatal:`; the reproduction pointer stands in.
 		_, stderr, code, runErr = r.run(first...)
 		if runErr != nil || code != 0 || oneRun {
@@ -80,13 +94,16 @@ func (r *Repo) Fetch() error {
 			return nil
 		}
 		args := append([]string{"fetch", "--prune", "--no-tags", fetchRemote}, pruned...)
-		quoted := make([]string, len(pruned))
-		for i, refspec := range pruned {
-			quoted[i] = "'" + refspec + "'"
-		}
-		failedCommand = strings.Join(append([]string{"fetch", "--prune", "--no-tags", fetchRemote}, quoted...), " ")
+		failedCommand = quotedRefspecCommand(args)
 		//gitexec:raw — same justification as the plain fetch above.
 		_, stderr, code, runErr = r.run(args...)
+		return runErr
+	}
+	err := r.withRemoteRefs(func() error {
+		runErr := fetch()
+		if runErr == nil && code != 0 && !r.failedInTransit("fetch", stderr) && r.restoreMissingObjects() {
+			return fetch()
+		}
 		return runErr
 	})
 	if err != nil {
@@ -94,12 +111,62 @@ func (r *Repo) Fetch() error {
 	}
 	if code != 0 {
 		failure := fmt.Errorf("gitrepo: fetch in %s: git exited %d (run `git -C %s %s` for git's own diagnosis)", r.path, code, r.path, failedCommand)
-		if gitexec.IsTransportFailure(&gitexec.GitError{Args: []string{"fetch"}, Stderr: stderr, Dir: r.path}) {
+		if r.failedInTransit("fetch", stderr) {
 			return fmt.Errorf("%w; %w", failure, ErrFetchTransport)
 		}
 		return failure
 	}
 	return nil
+}
+
+// failedInTransit reports whether stderr, of a failed run of the remote subcommand, names a failure in transit.
+func (r *Repo) failedInTransit(subcommand, stderr string) bool {
+	return gitexec.IsTransportFailure(&gitexec.GitError{Args: []string{subcommand}, Stderr: stderr, Dir: r.path})
+}
+
+// quotedRefspecCommand joins a git command's arguments for a shell, quoting those that hold a glob or a caret.
+func quotedRefspecCommand(args []string) string {
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = arg
+		if strings.ContainsAny(arg, "*^") {
+			quoted[i] = "'" + arg + "'"
+		}
+	}
+	return strings.Join(quoted, " ")
+}
+
+// fetchCommand returns the git arguments of a fetch with args that brings no tag args do not name.
+func (r *Repo) fetchCommand(args ...string) []string {
+	var positional int
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			positional++
+		}
+	}
+	command := append([]string{"fetch", "--no-tags"}, args...)
+	// Named refspecs take the place of the configured ones, so only a fetch of a bare remote needs those left out.
+	if positional > 1 {
+		return command
+	}
+	return append(r.withoutTagRefspecs(), command...)
+}
+
+// withoutTagRefspecs returns the git options that keep origin's configured refspecs from fetching into refs/tags/.
+// It returns none when no refspec does so or the config cannot be read.
+func (r *Repo) withoutTagRefspecs() []string {
+	refspecs, err := r.RemoteFetchRefspecs(fetchRemote)
+	if err != nil {
+		return nil
+	}
+	var options []string
+	for _, refspec := range refspecs {
+		source, destination, _ := strings.Cut(strings.TrimPrefix(refspec, "+"), ":")
+		if strings.HasPrefix(destination, localTagsPrefix) {
+			options = append(options, "-c", "remote."+fetchRemote+".fetch=^"+source)
+		}
+	}
+	return options
 }
 
 // fetchesInOneRun reports whether one `git fetch --prune origin` does what two fetches would:

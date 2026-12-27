@@ -68,7 +68,9 @@ func fetchRecords(reader *snapshotReader, l *lymcwd.Location) error {
 // Any other fetch folds git's exit into its message and names no cause,
 // so whether origin answers tells a local cause from an unreachable origin,
 // and an unreachable one leaves fetchErr as it is.
-// When origin answers, the error wraps ErrFetchFailedLocally and names each local ref whose tip commit does not read,
+// When origin answers, the error wraps ErrFetchFailedLocally.
+// For refs naming an object the repository lacks, it gives their count, the first one and the repair that keeps them.
+// Otherwise it names each local branch and remote-tracking ref whose tip commit does not read,
 // as a hard crash can leave one with an empty object file.
 func fetchFailure(repo *gitrepo.Repo, dir string, fetchErr error) error {
 	// A cancel says nothing of origin or of the local repository, and a probe after it could blame either.
@@ -77,6 +79,17 @@ func fetchFailure(repo *gitrepo.Repo, dir string, fetchErr error) error {
 	}
 	if _, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{"HEAD"}}); err != nil {
 		return fetchErr
+	}
+	// A missing object is repaired by bringing it back, so it is looked for before the advice that moves a ref.
+	// A failed look leaves the cause to the reads below.
+	if missing, err := repo.MissingRefTips(); err == nil && len(missing) > 0 {
+		return fmt.Errorf("%w: %w; %d ref(s) name an object this repository lacks and the fetch could not restore, the first %s at %s; "+
+			"keep these refs: in an empty bare repository, run `git -c fetch.unpackLimit=1 fetch <origin or clone> <ref>` for each, "+
+			"under the name origin or that clone gives it, from another clone when origin lacks it, "+
+			"and add the .pack file under its objects/pack here with `git -C %s index-pack --stdin < <pack file>`; "+
+			"delete each empty object file index-pack names and run it again; "+
+			"only when no clone holds a ref's object, move that ref with `git -C %s update-ref <ref> <commit>`",
+			ErrFetchFailedLocally, fetchErr, len(missing), missing[0].Name, missing[0].Object, dir, dir)
 	}
 	unreadable, err := unreadableTips(repo)
 	if err != nil {

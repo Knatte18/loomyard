@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -464,15 +465,51 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		// With no in-flight probe the removal's housekeeping runs the full gc, which writes a commit graph.
 		recordsRoot := mustRecordsRepoRoot(t, l)
 		const expired = "archive/expired-pushed/1"
-		tagDatedCommit(t, recordsRoot, expired, "2020-01-01T00:00:00Z", "HEAD^{tree}")
+		expiredTip := tagDatedCommit(t, recordsRoot, expired, "2020-01-01T00:00:00Z", "HEAD^{tree}")
 		mustGit(recordsRoot, "push", "--quiet", "origin", "refs/tags/"+expired)
-
-		removed, err := h.Topology.Remove(l, slug, true, false, "")
+		// The gc prunes only a loose object older than a day.
+		objectPath, err := gitexec.Run([]string{"rev-parse", "--path-format=absolute", "--git-path", "objects/" + expiredTip[:2] + "/" + expiredTip[2:]}, recordsRoot)
 		if err != nil {
+			t.Fatalf("locate the object %s of %s: %v", expiredTip, recordsRoot, err)
+		}
+		old := time.Now().Add(-72 * time.Hour)
+		if err := os.Chtimes(strings.TrimSpace(objectPath), old, old); err != nil {
+			t.Fatalf("age the object %s: %v", expiredTip, err)
+		}
+
+		// A tag write waits on the lock below too, so the records tip is tagged ahead and the gc is what waits.
+		recordsTip, err := gitexec.Run([]string{"rev-parse", "HEAD"}, h.PairRecordsSibling(slug))
+		if err != nil {
+			t.Fatalf("read the records tip of %s: %v", slug, err)
+		}
+		recordsTip = strings.TrimSpace(recordsTip)
+		mustGit(recordsRoot, "tag", wantArchiveTag(slug, recordsTip), recordsTip)
+
+		// The held lock stands for a fetch in flight, which the pruning gc must wait out.
+		records := gitrepo.New(recordsRoot)
+		commonDir, err := records.CommonDir()
+		if err != nil {
+			t.Fatalf("CommonDir() error = %v", err)
+		}
+		release, err := records.HoldRemoteRefs()
+		if err != nil {
+			t.Fatalf("HoldRemoteRefs() error = %v", err)
+		}
+		var removed fabriclayout.RemoveResult
+		finish := parkOnHeldLock(t, filepath.Join(commonDir, gitrepo.RemoteRefsLockFileName), release, func() error {
+			var removeErr error
+			removed, removeErr = h.Topology.Remove(l, slug, true, false, "")
+			return removeErr
+		})
+		if got := refAt(t, recordsRoot, "refs/tags/"+expired); got != "" {
+			t.Errorf("archive tag %s = %q while Remove's gc waits; want it dropped", expired, got)
+		}
+		mustGit(recordsRoot, "fetch", "--quiet", "origin", "refs/tags/"+expired+":refs/tags/"+expired)
+		if err := finish(); err != nil {
 			t.Fatalf("Remove(%s) error = %v", slug, err)
 		}
-		if got := refAt(t, recordsRoot, "refs/tags/"+expired); got != "" {
-			t.Errorf("archive tag %s = %q after Remove's housekeeping; want it dropped", expired, got)
+		if got := refAt(t, recordsRoot, "refs/tags/"+expired); got != expiredTip {
+			t.Errorf("archive tag %s = %q after a fetch brought it back; want %q", expired, got, expiredTip)
 		}
 		graph, err := gitexec.Run([]string{"rev-parse", "--path-format=absolute", "--git-path", "objects/info/commit-graph"}, recordsRoot)
 		if err != nil {

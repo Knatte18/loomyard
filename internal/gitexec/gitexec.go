@@ -569,7 +569,16 @@ func RunStdin(args []string, cwd, stdin string) (string, error) {
 // A non-zero exit is returned as a *GitError beside the stdout git wrote.
 // A git that could not run returns the raw error.
 func RunWithEnv(args []string, cwd string, extraEnv []string) (string, error) {
-	return runWithStdinAndEnv(context.Background(), args, cwd, "", extraEnv)
+	return RunWithEnvContext(context.Background(), args, cwd, extraEnv)
+}
+
+// RunWithEnvContext runs a git command with extraEnv appended to the child's environment.
+// Each entry has the form NAME=value and comes after the variables gitexec sets.
+// A remote command waits at the network gate ctx carries, ahead of the process's installed gate.
+// A cancel of ctx ends that wait and a remote command that runs, and never a local one.
+// A non-zero exit is returned as a *GitError beside the stdout git wrote.
+func RunWithEnvContext(ctx context.Context, args []string, cwd string, extraEnv []string) (string, error) {
+	return runWithStdinAndEnv(ctx, args, cwd, "", extraEnv)
 }
 
 // runWithStdinAndEnv runs a git command with stdin and extraEnv, a remote one through the network gate ctx carries;

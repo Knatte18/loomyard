@@ -197,6 +197,7 @@ func otherPairsLive(slug string, probe InFlightProbe) bool {
 // It reports whether the repack succeeded.
 // With geometric it runs a geometric repack, which deletes no object, so concurrent git work loses nothing.
 // Otherwise it runs a full gc, which also prunes unreachable objects older than a day.
+// The full gc holds the store's remote-refs lock.
 func compactStore(reader *snapshotReader, store namedStore, geometric bool, tags archiveTagDrop, now time.Time) bool {
 	dropExpiredArchiveTags(reader, store, tags, now)
 
@@ -209,7 +210,13 @@ func compactStore(reader *snapshotReader, store namedStore, geometric bool, tags
 		args = []string{"repack", "-d", "--geometric=2", "--write-midx", "--quiet"}
 	}
 	logger.Info("fabricengine: compacting store", "store", store.name, "path", store.path, "prunes", !geometric)
-	if _, err := gitexec.Run(args, store.path); err != nil {
+	var err error
+	if geometric {
+		_, err = gitexec.Run(args, store.path)
+	} else {
+		err = runPruningGC(store, args)
+	}
+	if err != nil {
 		logger.Warn("fabricengine: store compaction failed (non-fatal)", "store", store.name, "path", store.path, "error", err)
 		return false
 	}
@@ -552,7 +559,17 @@ func expireRealignedReflogs(repo *gitrepo.Repo, boltDir string) {
 	}
 }
 
+// runPruningGC runs git with args, a gc that prunes, in store under the store's remote-refs lock.
+func runPruningGC(store namedStore, args []string) error {
+	// A fetch beside the gc could write a ref to an old object after the gc read the refs and before it prunes.
+	return gitrepo.New(store.path).WithFetchesHeldOff(func() error {
+		_, err := gitexec.Run(args, store.path)
+		return err
+	})
+}
+
 // runAutoGC runs `git gc --auto` in the foreground in store, packing once its loose objects pass gcAutoThreshold.
+// It holds the store's remote-refs lock, since this gc prunes too.
 func runAutoGC(store namedStore, gcAutoThreshold int) {
 	args := []string{
 		"-c", "gc.auto=" + strconv.Itoa(gcAutoThreshold),
@@ -562,7 +579,7 @@ func runAutoGC(store namedStore, gcAutoThreshold int) {
 		"gc", "--auto", "--quiet",
 	}
 	logger.Info("fabricengine: running foreground gc", "store", store.name, "path", store.path)
-	if _, err := gitexec.Run(args, store.path); err != nil {
+	if err := runPruningGC(store, args); err != nil {
 		logger.Warn("fabricengine: store gc failed (non-fatal)", "store", store.name, "path", store.path, "error", err)
 		return
 	}
