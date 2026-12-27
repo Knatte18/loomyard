@@ -2208,7 +2208,7 @@ func resetKeepOrTag(rec *Mutations, reader *snapshotReader, repo *gitrepo.Repo, 
 	if resetErr == nil {
 		return nil
 	}
-	tag, tagErr := setAsideTag(rec, reader, repo, "restore-failed", tip)
+	tag, tagErr := setAsideTag(rec, reader, repo, restoreFailedSlug, tip)
 	if tagErr != nil {
 		return errors.Join(resetErr, tagErr)
 	}

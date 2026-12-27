@@ -239,10 +239,11 @@ type Action struct {
 	// Content is the bytes a write puts down.
 	Content []byte
 	// Guarded asks a records pull to check the stops a pull checks before it moves, and to log a failure instead of failing.
+	// It asks a replay's release to keep the tag of a starting tip that nothing else holds.
 	Guarded bool
 	// Before is the commit a by-entry apply reads each file's earlier side at,
 	// and the tip a replay's pick moves the branch from.
-	// Base is the merge base such an apply reads its base at.
+	// Base is the merge base such an apply reads its base at, which the tag of a replay's starting tip also names.
 	// On a board records replay it is the commit a realign counts and applies the local commits from.
 	Before string
 	Base   string

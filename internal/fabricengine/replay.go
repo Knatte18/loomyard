@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -26,6 +27,9 @@ const EndedHandedOver = fabriccore.EndedHandedOver
 
 // setAsideTagPrefix is the prefix of the local tag that keeps a set-aside commit; it never reads as an archive tag.
 const setAsideTagPrefix = "set-aside/"
+
+// restoreFailedSlug stands in place of a run's slug in the tag that keeps a tip git refused to reset back to.
+const restoreFailedSlug = "restore-failed"
 
 // ErrReplayConflict is returned by a records replay that stopped on a commit it could not apply.
 // The starting tip is restored.
@@ -398,7 +402,7 @@ func replayRequest(repo *gitrepo.Repo, target string, ownership pathOwnership, t
 // It refuses with ErrReplayDirty when a tracked change sits on a path the local commits touch.
 // A conflict returns ErrReplayConflict with the starting tip restored.
 func replayWeft(rec *Mutations, l *lymcwd.Location, worktree, upstream string, ended EndedSet) (ReplayOutcome, error) {
-	_, outcome, err := runReplay(rec, l, worktree, upstream, "", ended, fabriccore.StoreRecords)
+	_, outcome, err := runReplay(rec, l, fabriccore.ReplayFacts{Store: fabriccore.StoreRecords, Dir: worktree, Upstream: upstream, Ended: ended})
 	return outcome, err
 }
 
@@ -572,25 +576,17 @@ func hubLocationOfBolt(boltDir string) (*lymcwd.Location, error) {
 // With a by-entry commit and no run ledger registered, it returns ErrReplayerMissing before the branch moves.
 // A failed restore is joined into the returned error.
 func replayBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream string, ended EndedSet) (ReplayOutcome, error) {
-	_, outcome, err := runReplay(rec, l, boltDir, upstream, "", ended, fabriccore.StoreBolt)
+	_, outcome, err := runReplay(rec, l, fabriccore.ReplayFacts{Store: fabriccore.StoreBolt, Dir: boltDir, Upstream: upstream, Ended: ended})
 	return outcome, err
 }
 
-// runReplay runs the replay flow over the checkout at dir, which store names as a records worktree or the board.
-// A non-empty base is the commit the local commits are counted from, in place of the merge base with upstream.
+// runReplay runs the replay flow over a checkout, on the facts its caller hands it:
+// Store, Dir, Upstream and Ended, with Base and Tip where the replay takes them.
 // Its caller holds the locks of the checkout.
-func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream, base string, ended EndedSet, store fabriccore.Store) (fabriccore.Snapshot, ReplayOutcome, error) {
+func runReplay(rec *Mutations, l *lymcwd.Location, handed fabriccore.ReplayFacts) (fabriccore.Snapshot, ReplayOutcome, error) {
 	// The ledger's name is empty with none registered; a commit that needs the ledger then refuses at its read.
-	_, ledgerName, _ := runLedger()
-	read := &replayRead{
-		rec: rec,
-		l:   l,
-		dir: dir,
-		facts: fabriccore.ReplayFacts{
-			Store: store, Dir: dir, Upstream: upstream, Base: base, Ended: map[string]string(ended), LedgerName: ledgerName,
-		},
-		narrowed: fabriccore.NarrowedSlugs(ended),
-	}
+	_, handed.LedgerName, _ = runLedger()
+	read := &replayRead{rec: rec, l: l, dir: handed.Dir, facts: handed, narrowed: fabriccore.NarrowedSlugs(handed.Ended)}
 	reader := read.reader()
 	snapshot, err := runRule(fabriccore.ReplayRule, fabriccore.ReplayRule(fabriccore.Snapshot{}), reader, nil, newRunEnv(nil, l, rec, reader), nil)
 	if err != nil {
@@ -598,13 +594,13 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream, base string, e
 	}
 
 	result := fabriccore.ReplayVerdict(snapshot)
-	// Only a restore of the starting tip runs after the first failure, and its failure is joined in.
+	// Only the restore and the release of the starting tip run after the first failure, and their failures are joined in.
 	var stopErr, restoreErr error
 	for _, outcome := range snapshot.Outcomes {
 		switch {
 		case outcome.Err == nil:
-		case outcome.Action.Kind == fabriccore.ActionReplayRestore:
-			restoreErr = outcome.Err
+		case outcome.Action.Kind == fabriccore.ActionReplayRestore, outcome.Action.Kind == fabriccore.ActionReplayRelease:
+			restoreErr = errors.Join(restoreErr, outcome.Err)
 		case stopErr == nil:
 			stopErr = outcome.Err
 		}
@@ -616,8 +612,8 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream, base string, e
 	if restoreErr != nil {
 		cause = errors.Join(cause, restoreErr)
 	}
-	if cause == nil && store == fabriccore.StoreBolt && result.Moved {
-		rec.Append(fabriclayout.KindRepoAdvanced, dir, read.facts.End)
+	if cause == nil && handed.Store == fabriccore.StoreBolt && result.Moved {
+		rec.Append(fabriclayout.KindRepoAdvanced, handed.Dir, read.facts.End)
 	}
 	return snapshot, result, cause
 }
@@ -674,12 +670,12 @@ func (s *replayRead) readAhead(reader *snapshotReader) error {
 		return err
 	}
 	// A handed base counts the commits past it, and stands in for the merge base.
-	if s.facts.Base != "" {
+	if s.facts.Base != "" || s.facts.Tip != "" {
 		start, err := reader.headCommit(s.dir)
 		if err != nil {
 			return err
 		}
-		ahead, err := repo.CommitsNotIn(start, s.facts.Base)
+		ahead, err := repo.CommitsNotIn(cmp.Or(s.facts.Tip, start), cmp.Or(s.facts.Base, upstreamSHA))
 		if err != nil {
 			return err
 		}

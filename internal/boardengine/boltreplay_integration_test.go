@@ -30,6 +30,20 @@ import (
 // The registration is never restored, so parallel tests share it, and it claims only the heddle store file.
 var registerHeddleReplay = sync.OnceFunc(func() { fabricengine.RegisterBoltReplayer(heddleengine.Replayer{}) })
 
+// pullBoardVerb names the child verb that pulls a board checkout.
+const pullBoardVerb = "pull-board"
+
+// init registers the child verb that pulls a board checkout.
+func init() {
+	hubforge.RegisterKilledVerb(pullBoardVerb, func(board string) error {
+		fabricengine.RegisterBoltReplayer(boardengine.FabricReplay{})
+		fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
+		registerHeddleReplay()
+		_, _, err := fabricengine.NewBolt(board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(filepath.Dir(board)))
+		return err
+	})
+}
+
 // pulledEntry builds a board entry with the type label bug, the options applied after the defaults.
 func pulledEntry(slug string, options ...func(*boardengine.Task)) boardengine.Task {
 	task := boardengine.Task{Slug: slug, Title: slug, Kind: boardengine.KindTask, Labels: []string{"bug"}, Issues: []int{}, DependsOn: []string{}}
@@ -201,6 +215,40 @@ func (f *replayedHub) logLinesSince(logs *logcapture.Buffer, from int) string {
 	return strings.Join(lines, "\n")
 }
 
+// killPullInAReplay shares three entries, retitles a and b in a commit each and c on origin.
+// It then kills a pull right after its replay first moved the board's branch.
+// Each local commit must still be on a ref.
+func (f *replayedHub) killPullInAReplay() {
+	f.t.Helper()
+	f.shareBoard(pulledEntry("a", titled("A")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C")))
+	local := []string{
+		f.commitBoard("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C"))),
+		f.commitBoard("retitle b", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B2")), pulledEntry("c", titled("C"))),
+	}
+	f.boardOnOrigin("retitle c", pulledEntry("a", titled("A")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C2")))
+
+	hubforge.RunVerbKilledAtMove(f.t, pullBoardVerb, f.board, f.branch)
+
+	for _, commit := range local {
+		if refs := gitkit.Git(f.t, f.board, "for-each-ref", "--contains", commit); refs == "" {
+			f.t.Errorf("no ref holds the local commit %s after the kill", commit)
+		}
+	}
+}
+
+// requirePutBack checks that the board holds both sides' titles after a killed pull.
+// Its tree must be clean, and want its only set-aside tags.
+func (f *replayedHub) requirePutBack(want ...string) {
+	f.t.Helper()
+	if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" || got["c"] != "C2" {
+		f.t.Errorf("board titles = %v; want a=A2, b=B2 and c=C2", got)
+	}
+	if got := f.setAsideTags(); !slices.Equal(got, want) {
+		f.t.Errorf("set-aside tags = %v; want %v", got, want)
+	}
+	f.requireClean()
+}
+
 // requireClean checks that the board's working tree is clean.
 func (f *replayedHub) requireClean() {
 	f.t.Helper()
@@ -357,6 +405,29 @@ func replacedBoardReplayerRows(t *testing.T) {
 				}
 			}
 		}},
+
+		replayStep{"APutBackThatFailsHaltsThePullAndPushNamingTheTagItKeeps", func(t *testing.T) {
+			before := f.setAsideTags()
+			f.killPullInAReplay()
+			left := slices.DeleteFunc(f.setAsideTags(), func(tag string) bool { return slices.Contains(before, tag) })
+			if len(left) != 1 {
+				t.Fatalf("set-aside tags the killed pull left = %v; want the one of its starting tip", left)
+			}
+			restore := fabricengine.RegisterBoltReplayer(scribbleThenFailReplay{boardDir: f.board})
+			_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+			gitkit.Git(t, f.board, "checkout", "--", boardengine.BoardFileRel())
+			_, pushErr := fabricengine.NewBolt(f.board).Push(fabricengine.SyncOptions{})
+			restore()
+			gitkit.Git(t, f.board, "checkout", "--", boardengine.BoardFileRel())
+
+			for verb, err := range map[string]error{"Pull": pullErr, "Push": pushErr} {
+				if err == nil || !strings.Contains(err.Error(), "tag "+left[0]) {
+					t.Errorf("%s() error = %v; want one naming the tag %s", verb, err, left[0])
+				}
+			}
+			f.pull()
+			f.requirePutBack(before...)
+		}},
 	)
 }
 
@@ -410,6 +481,14 @@ func boltReplayByEntryRows(t *testing.T) {
 				if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
 					t.Errorf("board titles = %v; want a=A2 and b=B2", got)
 				}
+			}},
+
+			replayStep{"APullKilledInAReplayKeepsEachCommitOnARefAndTheNextPullPutsThemBack", func(*testing.T) {
+				f.killPullInAReplay()
+
+				f.pull()
+
+				f.requirePutBack()
 			}},
 		)
 	})

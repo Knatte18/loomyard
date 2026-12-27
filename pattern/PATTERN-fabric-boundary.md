@@ -120,6 +120,13 @@ Each meets a guard of its own, named in its doc comment, one of:
 - git's own refusal to lose a tracked change, or to prune a registration whose directory exists;
 - a lock its caller holds, such as the records store's write lock.
 
+No sequence moves a branch off a commit that only the process's memory names.
+It writes the replacements as objects and moves the branch once,
+or it tags the old tip first and drops the tag once it ended.
+A tag a dead process left is put back, or named in an error, by the next verb that moves the branch.
+Kill rows in `TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection` and `TestPushReplayFlow`
+end a real process in the middle of a replay; review holds any other sequence.
+
 `fabricengine` writes the hub workspace file only through an `os.Root` opened on the hub.
 
 ### Store housekeeping

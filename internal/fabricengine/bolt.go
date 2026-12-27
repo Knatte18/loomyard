@@ -152,6 +152,7 @@ func (b *Bolt) Push(opts SyncOptions) ([]ReplayLoss, error) {
 // but a fetch that keeps failing during a replay is a failed push even while that lock is held.
 // A failed push is recorded and returned as a *PushFailedError.
 // A push honoring SkipGit or SkipPush does nothing.
+// It first puts back the commits a dead process's replay left under a tag, and fails naming the tag when it cannot.
 // Before it pushes, it passes the pause gate opts.Context carries, else the process's.
 // It stays admitted until it returns.
 // The end of the carried gate's context ends a wait there, with nothing pushed.
@@ -165,6 +166,9 @@ func (b *Bolt) PushRecorded(opts SyncOptions, rec *Mutations) error {
 		return fmt.Errorf("fabricengine: push the board at %s: %w", b.path, err)
 	}
 	defer leaveGate()
+	if deferred, err := b.putBackBeforePush(opts.callContext(), rec); deferred || err != nil {
+		return b.heldBackPush(rec, opts, err)
+	}
 	retry := func(reader *snapshotReader, path string) (bool, error) { return retryBoltPush(rec, reader, path) }
 	return pushClassified(rec, filepath.Dir(b.path), fabriclayout.RepoBolt, b.path, opts, retry)
 }
@@ -230,6 +234,8 @@ type BoltWrite struct {
 // With no upstream there is nothing to pull, and the writes run.
 // Before the pull moves the board, it commits each uncommitted file that a registered Bolt replayer claims.
 // A board write that ended before its commit then never keeps the board from being brought up to date.
+// It first puts back the commits a dead process's replay left under a tag.
+// An error names the tag when it cannot, with nothing written.
 //
 // It passes the pause gate ctx carries, else the process's, before it fetches and stays admitted until it returns.
 // The end of the carried gate's context ends a wait there, with nothing fetched or written.
@@ -247,6 +253,9 @@ func (b *Bolt) PullThenCommitWritten(ctx context.Context, writes []BoltWrite, re
 	defer leaveGate()
 	defer func() { res.Mutations = rec.Snapshot() }()
 
+	if err := b.putBackBeforePull(ctx, rec); err != nil {
+		return fabriclayout.BoltWriteResult{}, err
+	}
 	reader := newSnapshotReader("", nil)
 	reader.network = ctx
 	fetchErr, err := b.fetchForPull(reader)
@@ -298,7 +307,9 @@ func (b *Bolt) commitWrites(repo *gitrepo.Repo, writes []BoltWrite, rec *Mutatio
 
 // Pull brings Bolt up to date with its upstream.
 // It records in rec what moved.
-// It first commits each file with an uncommitted change that a registered Bolt replayer claims.
+// It first puts back the commits a dead process's replay left under a tag.
+// It returns an error naming the tag when it cannot.
+// It then commits each file with an uncommitted change that a registered Bolt replayer claims.
 // A Bolt dirty with any other file, or diverged, cannot be brought up to date:
 // it returns a non-empty skip with a detail naming the way forward.
 // A Bolt with no upstream, and a pull honoring SkipGit, does nothing.
@@ -315,6 +326,9 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 		return "", "", fmt.Errorf("fabricengine: pull the board at %s: %w", b.path, err)
 	}
 	defer leaveGate()
+	if err := b.putBackBeforePull(opts.callContext(), rec); err != nil {
+		return "", "", err
+	}
 	reader := newSnapshotReader("", nil)
 	reader.network = opts.Context
 	fetchErr, err := b.fetchForPull(reader)

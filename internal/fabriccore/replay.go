@@ -47,6 +47,11 @@ const (
 	ActionByEntryCommit ActionKind = "by_entry_commit"
 	// ActionReplayRestore puts the checkout at Path back on its starting tip SHA: Store, Path and SHA.
 	ActionReplayRestore ActionKind = "replay_restore"
+	// ActionReplayKeep keeps the starting tip SHA of the checkout at Path under a local tag that also names Base,
+	// so a process that ends in the replay leaves its commits on a ref: Store, Path, SHA and Base.
+	ActionReplayKeep ActionKind = "replay_keep"
+	// ActionReplayRelease drops the tag an ActionReplayKeep made: Store, Path, SHA, Base and Guarded.
+	ActionReplayRelease ActionKind = "replay_release"
 )
 
 // OutcomeReplayDirty is a replay refused over an uncommitted change on a path it would touch.
@@ -96,6 +101,9 @@ type ReplayFacts struct {
 	// Base, when set, is the commit the local commits are counted from and applied against, in place of the merge base.
 	// A replay handed one moves the checkout onto the upstream even when no local commit lies past it.
 	Base string
+	// Tip, when set, is the commit whose history past Base is replayed onto the checkout, in place of the checkout's own.
+	// It is the tip a replay that ended early left under its tag.
+	Tip string
 	// Ended maps each run origin has ended, or this machine handed over, to how.
 	Ended map[string]string
 	// LedgerName is the name of the replayer that implements the run ledger.
@@ -320,6 +328,7 @@ func LiveEnded(facts ReplayFacts) map[string]string {
 // It reads the commits ahead and narrows the ended set to the runs this machine's own landing has not reached.
 // It then classifies the commits, tags those set aside and picks.
 // A board replay then applies each by-entry commit, restoring the starting tip when anything past the pick fails.
+// It keeps the starting tip under a tag from before the pick until it ended.
 func ReplayRule(snapshot Snapshot) Answer {
 	facts := snapshot.Replay
 	ask := func(field Field) Answer { return Answer{Phase: PhaseUnderLock, Read: []Field{field}} }
@@ -355,15 +364,18 @@ func ReplayRule(snapshot Snapshot) Answer {
 		for _, commit := range facts.Commits {
 			touched = append(touched, commit.Paths...)
 		}
+		if keepsStart(facts, classes) {
+			actions = append(actions, Action{Kind: ActionReplayKeep, Store: facts.Store, Path: facts.Dir, SHA: facts.Start, Base: facts.MergeBase})
+		}
 		return Answer{Actions: append(actions, Action{
 			Kind: ActionReplayPick, Store: facts.Store, Path: facts.Dir, SHA: facts.UpstreamSHA, Before: facts.Start,
 			Commits: classes.Picks, Paths: touched,
 		})}
 	}
-	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) || facts.Store == StoreRecords {
-		return Answer{}
+	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) || hasRun(snapshot, ActionReplayRestore, facts.Start) {
+		return releaseStart(snapshot, true)
 	}
-	if countRun(snapshot, func(a Action) bool { return a.Kind == ActionReplayRestore }) > 0 {
+	if facts.Store == StoreRecords || hasRun(snapshot, ActionReplayRelease, facts.Start) {
 		return Answer{}
 	}
 	if lastFailed(snapshot) || facts.BaselineErr != nil || facts.EndErr != nil {
@@ -394,7 +406,26 @@ func ReplayRule(snapshot Snapshot) Answer {
 	if !facts.EndRead {
 		return ask(FieldReplayEnd)
 	}
-	return Answer{}
+	return releaseStart(snapshot, false)
+}
+
+// keepsStart reports whether a replay keeps its starting tip under a tag while it runs.
+// A by-entry commit is made only once the branch has moved, so nothing else holds the original meanwhile.
+// A replay of a Tip needs none, since that tip's own tag still stands.
+func keepsStart(facts ReplayFacts, classes ReplayClasses) bool {
+	return facts.Store == StoreBolt && facts.Tip == "" && len(classes.ByEntry) > 0
+}
+
+// releaseStart answers the release of the starting tip's tag, and the end of the flow when none stands or a release ran.
+// A guarded release keeps the tag of a tip nothing else holds.
+func releaseStart(snapshot Snapshot, guarded bool) Answer {
+	facts := snapshot.Replay
+	if !ranDone(snapshot, ActionReplayKeep, facts.Start) || hasRun(snapshot, ActionReplayRelease, facts.Start) {
+		return Answer{}
+	}
+	return Answer{Actions: []Action{{
+		Kind: ActionReplayRelease, Store: facts.Store, Path: facts.Dir, SHA: facts.Start, Base: facts.MergeBase, Guarded: guarded,
+	}}}
 }
 
 // hasRun reports whether an action of kind on sha ran, whatever its outcome.
