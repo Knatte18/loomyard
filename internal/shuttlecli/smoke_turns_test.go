@@ -549,6 +549,62 @@ func (w *turnWatch) awaitHook(hook, source string, n int) {
 	}
 }
 
+// awaitEndAfterExit waits until the run of a session that exited has ended, and fails unless it ended died.
+// A run that has ended removes no strand, so nothing started afterwards is ended with it.
+func (w *turnWatch) awaitEndAfterExit() {
+	w.t.Helper()
+	select {
+	case res := <-w.waitCh:
+		if res.err != nil || res.result.Outcome != shuttleengine.OutcomeDied {
+			w.t.Fatalf("run.Wait after the session exited = outcome %q, err %v; want %q", res.result.Outcome, res.err, shuttleengine.OutcomeDied)
+		}
+	case <-time.After(turnScenarioTimeout):
+		w.t.Fatalf("run.Wait did not return within %s of the session's exit", turnScenarioTimeout)
+	}
+}
+
+// awaitResumedStart waits until the events file holds the session start of the resumed session in strand guid.
+// Its failure shows the last pane text it could read, and why the newest read failed when it did.
+func (w *turnWatch) awaitResumedStart(reed *reedengine.Engine, guid string) {
+	w.t.Helper()
+	var pane string
+	var paneErr error
+	if !pollkit.Until(turnScenarioTimeout, time.Second, func() bool {
+		var capture string
+		if capture, paneErr = reed.CapturePane(guid); paneErr == nil {
+			pane = capture
+		}
+		w.poll()
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return len(hookLines(w.events, "SessionStart", "resume")) > 0
+	}) {
+		w.t.Fatalf("no SessionStart line of the resumed session within %s; newest pane read: err %v; last pane text:\n%s", turnScenarioTimeout, paneErr, pane)
+	}
+}
+
+// strandOf returns reed's record of strand guid in the worktree the test runs in.
+func strandOf(t *testing.T, guid string) reedengine.Strand {
+	t.Helper()
+	cwd, err := lymcwd.Getwd()
+	if err != nil {
+		t.Fatalf("lymcwd.Getwd: %v", err)
+	}
+	layout, err := lymcwd.Resolve(cwd)
+	if err != nil {
+		t.Fatalf("lymcwd.Resolve: %v", err)
+	}
+	reedState, err := reedengine.LoadState(filepath.Join(layout.AnchorPath(), lymdirs.DotLymDirName))
+	if err != nil || reedState == nil {
+		t.Fatalf("load reed state = %v, err %v; want the state that holds strand %s", reedState, err, guid)
+	}
+	i := slices.IndexFunc(reedState.Strands, func(strand reedengine.Strand) bool { return strand.GUID == guid })
+	if i < 0 {
+		t.Fatalf("reed holds no strand %s", guid)
+	}
+	return reedState.Strands[i]
+}
+
 // sessionConfigDir returns the Claude config directory of the session that wrote hookLine.
 // The line's transcript path is <config directory>/projects/<project>/<session id>.jsonl.
 func sessionConfigDir(t *testing.T, hookLine map[string]any) string {
@@ -744,7 +800,7 @@ func (s *paneSampler) finish() []string {
 
 // TestSmokeTurnsHookCapture records the real hook corpus of one run's session.
 // The session covers startup, a typed turn, an approved permission request and a denied one.
-// It then covers /clear, /compact, /exit and a resumed launch that is killed.
+// It then covers /clear, /compact, /exit and a resumed launch, in a strand of its own, that is killed.
 // Every hook line lands in the run's one events file.
 // The denial comes from a hook, so the agent works on after it.
 // The session's hooks run the tree's build of lym, and the test fails when they resolve another one.
@@ -783,9 +839,8 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	guid := w.run.StrandGUID()
 	t.Cleanup(func() {
 		if t.Failed() {
-			if capture, err := hub.reed.CapturePane(guid); err == nil {
-				t.Logf("pane at the failure:\n%s", capture)
-			}
+			capture, err := hub.reed.CapturePane(guid)
+			t.Logf("pane at the failure (read error: %v):\n%s", err, capture)
 		}
 		_ = hub.runner.StopStrand(guid)
 	})
@@ -850,6 +905,7 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	typeLine("/compact")
 	w.awaitHook("SessionStart", "compact", 1)
 
+	exited := strandOf(t, guid)
 	typeLine("/exit")
 	// /clear ended a session too, so the first SessionEnd line is its own and the second is the one of /exit.
 	w.awaitHook("SessionEnd", "", 2)
@@ -861,32 +917,21 @@ func TestSmokeTurnsHookCapture(t *testing.T) {
 	evidence = append(evidence, fmt.Sprintf("registry after /exit (exited session %s, startup session %s): %s",
 		exitedID, sessionID, registryEntries(configDir, exitedID, sessionID)))
 
-	// A pane back at its shell after /exit still counts as alive, so a resume through reed relaunches nothing.
-	cwd, err := lymcwd.Getwd()
+	// The run ends its own strand once it sees the session gone, with whatever runs in the pane by then.
+	w.awaitEndAfterExit()
+	resumed, err := hub.reed.AddStrand(reedengine.AddSpec{
+		Cmd:        exited.ResumeCmd,
+		ResumeCmd:  exited.ResumeCmd,
+		SessionID:  exited.SessionID,
+		Display:    exited.Display,
+		Provider:   exited.Provider,
+		CreelHooks: exited.CreelHooks,
+	})
 	if err != nil {
-		t.Fatalf("lymcwd.Getwd: %v", err)
+		t.Fatalf("add the resumed session's strand: %v", err)
 	}
-	layout, err := lymcwd.Resolve(cwd)
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve: %v", err)
-	}
-	reedState, err := reedengine.LoadState(filepath.Join(layout.AnchorPath(), lymdirs.DotLymDirName))
-	if err != nil || reedState == nil {
-		t.Fatalf("load reed state: %v", err)
-	}
-	for _, strand := range reedState.Strands {
-		if strand.GUID != guid {
-			continue
-		}
-		resumeCmd := strand.ResumeCmd
-		if resumeCmd == "" {
-			resumeCmd = strand.Cmd
-		}
-		if err := hub.reed.SendText(guid, resumeCmd, true); err != nil {
-			t.Fatalf("send the resume command: %v", err)
-		}
-	}
-	w.awaitHook("SessionStart", "resume", 1)
+	guid = resumed.GUID
+	w.awaitResumedStart(hub.reed, guid)
 	// The starts are startup, clear, compact and resume.
 	// The check runs before the kill, which can end the resumed session before its hook has written.
 	requireHooksRunTreeLym(t, files, 4)
