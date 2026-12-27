@@ -39,6 +39,7 @@ type Config struct {
 	// Slots is how many gate runs the hub executes at once.
 	Slots int `yaml:"slots"`
 	// BusyQuitSec is the seconds a Go test binary may keep a core busy before the watchdog quits it; 0 turns it off.
+	// For a binary that gets less than 90 percent of a core, they count the CPU time it got.
 	BusyQuitSec int `yaml:"busy_quit_sec"`
 	// MemoryQuitMB is the megabytes a Go test binary, with every process it starts, may hold;
 	// past it the memory guard kills them all, and 0 turns the guard off.

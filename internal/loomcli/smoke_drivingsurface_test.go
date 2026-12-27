@@ -29,8 +29,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 )
 
-// verbSmokeTimeout bounds one step or `start` invocation.
-// The providerless shuttle config makes a step's producer launch and a start's llm driver launch fail within seconds.
+// verbSmokeTimeout bounds one step or resume invocation.
+// The providerless shuttle config makes a step's producer launch fail within seconds.
 const verbSmokeTimeout = 60 * time.Second
 
 // readFollow returns the session option @lym_follow that a viewer of eng's session sees, empty when unset.
@@ -349,7 +349,7 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		// A second run in a reused pair starts over a session whose viewer turned follow off.
 		setFollow(t, eng, "off")
 
-		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, loomStartTimeout, "loom", "start")
 		if err != nil {
 			t.Fatalf("lym loom start: %v; output: %s", err, out)
 		}
@@ -406,7 +406,7 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		// A second run in a reused pair starts over a session whose viewer turned follow off.
 		setFollow(t, eng, "off")
 
-		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "loom", "start")
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, loomStartTimeout, "loom", "start")
 		if err != nil {
 			t.Fatalf("lym loom start: %v; output: %s", err, out)
 		}

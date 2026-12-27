@@ -1846,7 +1846,8 @@ User-facing modules each get one `lym <module>` namespace:
   or a Python run in which a changed test ran in no tier.
   A run inside a slot an enclosing gate run holds takes no second one,
   and a git worktree outside every hub runs unslotted under its own `gate.yaml`.
-  A Go test binary that keeps a core busy past `gate.busy_quit_sec` gets one SIGQUIT,
+  A Go test binary that keeps a core busy past `gate.busy_quit_sec`,
+  or on a full CPU uses that much CPU time with a runnable thread at every sample, gets one SIGQUIT,
   so its goroutine stacks reach the log long before the tier's own timeout.
   A memory guard kills a Go test binary whose process tree holds more than `gate.memory_quit_mb`,
   or the largest one once the memory limit lym sits under runs short, and names its package;

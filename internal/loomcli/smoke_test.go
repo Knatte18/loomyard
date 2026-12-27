@@ -497,7 +497,7 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 			wg.Add(1)
 			go func(i int) {
 				defer wg.Done()
-				outputs[i], _, runErrs[i] = runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
+				outputs[i], _, runErrs[i] = runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, loomStartTimeout, "loom", "start")
 			}(i)
 		}
 		wg.Wait()
@@ -555,7 +555,7 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 	t.Run("second invocation does not spawn a second driver", func(t *testing.T) {
 		firstPIDs := findDriverPIDs(worktree)
 
-		stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
+		stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, loomStartTimeout, "loom", "start")
 		if err != nil {
 			t.Fatalf("second loom start: %v; output: %s", err, stdout)
 		}
@@ -591,7 +591,7 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 		if !os.IsNotExist(err) {
 			t.Fatalf("stat status file: %v", err)
 		}
-		if stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start"); err != nil {
+		if stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, loomStartTimeout, "loom", "start"); err != nil {
 			t.Fatalf("seeding loom start: %v; output: %s", err, stdout)
 		}
 	}
@@ -613,7 +613,7 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 		killDriversAndClearLog(t)
 		poisonStatusFile(t, loc)
 
-		stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
+		stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, loomStartTimeout, "loom", "start")
 		if err != nil {
 			t.Fatalf("rigged bootstrap: %v; output: %s", err, stdout)
 		}
@@ -669,7 +669,7 @@ func runBootstrapLifecycle(t *testing.T, exe string, loc *lymcwd.Location, workt
 		killDriversAndClearLog(t)
 		poisonStatusFileMalformed(t, loc)
 
-		stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
+		stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, loomStartTimeout, "loom", "start")
 		if err != nil {
 			t.Fatalf("malformed-status bootstrap: %v; output: %s", err, stdout)
 		}

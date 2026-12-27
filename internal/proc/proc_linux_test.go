@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"syscall"
 	"testing"
@@ -129,6 +130,20 @@ func TestProcessTreeReads(t *testing.T) {
 	}
 	if sleeper, found := find(tree, childPID); !found || sleeper.Path == "" || sleeper.Parent != os.Getpid() {
 		t.Errorf("TreeSample(own pid) child = %+v, found %v; want the child with a non-empty Path and Parent %d", sleeper, found, os.Getpid())
+	}
+
+	// The threads are read one after another, so an unlocked goroutine could move to a thread already read as asleep.
+	// Locked, it reads its own thread while that thread runs.
+	runtime.LockOSThread()
+	if !HasRunnableThread(os.Getpid()) {
+		t.Error("HasRunnableThread(own pid) = false; want true, as the calling thread runs")
+	}
+	runtime.UnlockOSThread()
+	// A loaded machine may start the child late, so poll until it sleeps.
+	for deadline := time.Now().Add(time.Minute); HasRunnableThread(childPID); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("HasRunnableThread(sleeping child %d) stayed true; want false", childPID)
+		}
 	}
 
 	childTree, err := TreeSample(childPID)

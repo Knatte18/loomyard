@@ -135,6 +135,11 @@ func SignalProcess(pid int, kill bool) error {
 	return errors.ErrUnsupported
 }
 
+// HasRunnableThread reports false on Windows, where no thread state is read.
+func HasRunnableThread(pid int) bool {
+	return false
+}
+
 // QuitProcess always reports errors.ErrUnsupported, since Windows has no SIGQUIT.
 func QuitProcess(pid int) error {
 	return errors.ErrUnsupported

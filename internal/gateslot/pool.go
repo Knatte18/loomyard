@@ -69,7 +69,8 @@ type Limits struct {
 	// Tier0Parallel is the effective parallel of `tier0`, this machine's override included.
 	// Go commands of a non-tier slot holder run under it; it is 0 when the hub declares no `tier0`.
 	Tier0Parallel int
-	// BusyQuit is the continuous CPU-busy window after which `lym gate test` quits a Go test binary.
+	// BusyQuit is the CPU-busy window after which `lym gate test` quits a Go test binary.
+	// For a binary that gets less than 90 percent of a core, the window counts the CPU time it got.
 	// Zero means the watchdog is off.
 	BusyQuit time.Duration
 }
