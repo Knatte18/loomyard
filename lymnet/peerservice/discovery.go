@@ -130,6 +130,8 @@ type Discovery struct {
 	// farmTries paces the farm connections this machine's hubs need.
 	farmTries map[farmKey]*farmTry
 	farmWake  chan struct{}
+	// farmTryFloor is the least wait after a failed try, for each farm connection first tried from now on.
+	farmTryFloor time.Duration
 	// hubsHeld are this machine's hubs as last read for its farm connections,
 	// and farmHubsRead says that reading still stands.
 	hubsHeld     []Hub
@@ -225,6 +227,7 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 // At last it ends every link between two frames and returns ErrInstalled.
 // Each recheck and each Kick also wakes every open link.
 // Each SignalMail has every open link look for the host's letters.
+// Each SignalFarmListener has it read the hubs anew and try the farm connections they lack at once.
 // It reads the tailnet status at its start and again every minute, and every ten seconds after a read that failed.
 // It listens on the discovery port of each tailnet address of this machine and on no other address.
 // At each minute's read it dials that port on each online, untagged peer of this machine's own user.
@@ -265,7 +268,7 @@ func (d *Discovery) Run(ctx context.Context) error {
 	after := d.afterFunc()
 	kicks := d.kickChannel()
 	installed := d.installedChannel()
-	running.followMailSignal()
+	running.followSignals()
 	wait, err := running.refresh()
 	if err != nil {
 		return err

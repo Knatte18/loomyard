@@ -5,6 +5,7 @@
 // A hub has one listener, held by a lock while it serves.
 // It opens no TCP port, and takes farms on the unix socket of Paths.Farms, which only its owner may connect to.
 // FarmSocket connects to that socket.
+// Options.Listening tells the host once it does, so that the host can have farms connect at once.
 // The listener proves and checks the farm token on every connection, and a farm that fails the proof is closed.
 // A farm then says Hello and stays connected until the connection ends.
 // The listener holds one farm per peer Options.Peers names, each with its own runs, queue, toolchains and loss.

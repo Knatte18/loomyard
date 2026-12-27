@@ -1,4 +1,5 @@
 // farmpeer.go chooses the linked peer a hub's farm paths go to and words why a hub has none.
+// It also tells this machine's peer service that a hub's farm listener has started.
 
 package gatecli
 
@@ -52,6 +53,18 @@ func choosePeerFarm() farmcore.PeerChoice {
 		return farmcore.PeerChoice{Bar: farmcore.PeerNoneLinked, RecordError: err.Error()}
 	}
 	return choice
+}
+
+// signalListenerStarted has this machine's peer service connect the farms of a listener that has just started.
+// A failure is only logged.
+func signalListenerStarted() {
+	dirs, err := netstate.PeerDirs()
+	if err == nil {
+		err = peerservice.SignalFarmListener(dirs)
+	}
+	if err != nil {
+		logger.Warn("gate farm listen: the peer service is not told of this listener, so its farm connects when the service next tries", "err", err)
+	}
 }
 
 // relayAwayCause returns why this machine does not reach peer while the relays that lead to it are away.

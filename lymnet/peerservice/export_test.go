@@ -1,5 +1,5 @@
-// export_test.go exposes the end of a round of dials, the timer of a link's mail, the bytes a machine relays
-// and the lack of a local network.
+// export_test.go exposes the end of a round of dials, the bytes a machine relays and the lack of a local network.
+// It also exposes the timer of a link's mail and the wait after a failed farm try.
 
 package peerservice
 
@@ -14,6 +14,13 @@ var ErrNoLocalNetwork = errNoLocalNetwork
 func HoldMailTimer(d *Discovery) {
 	d.mailAfter = func(time.Duration) <-chan time.Time { return nil }
 	d.mailFloor = time.Millisecond
+}
+
+// HoldFarmTries makes the wait after a failed try outlast any test, for each farm connection d first tries from now on.
+func HoldFarmTries(d *Discovery) {
+	d.farmMu.Lock()
+	defer d.farmMu.Unlock()
+	d.farmTryFloor = time.Hour
 }
 
 // OnDialRoundEnd makes d call ended each time a round of dials ends.

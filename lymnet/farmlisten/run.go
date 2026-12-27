@@ -53,6 +53,9 @@ type Options struct {
 	// Register records the running listener process;
 	// it is called once the lock is held.
 	Register func() error
+	// Listening is called once the listener takes farms and its state record says so;
+	// nil calls nothing.
+	Listening func()
 	// Timing is the timing of every connection.
 	Timing farmwire.Timing
 	// Draining reports whether the listener must drain, and why;
@@ -164,6 +167,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if err := writeState(opts.Paths, farms.stateRecord()); err != nil {
 		return fmt.Errorf("farmlisten: write the state: %w", err)
+	}
+	if opts.Listening != nil {
+		opts.Listening()
 	}
 
 	// Every connection has ended once accept returns, so no further offer is taken while these are waited out.

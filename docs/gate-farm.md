@@ -604,6 +604,7 @@ A link names only the hubs whose `gate.farm.enabled` is true.
 
 The peer service keeps a hub's farm connection open while the hub's listener runs.
 It tries a lost one again after a wait that starts at a second and doubles to half a minute.
+A listener that starts signals the peer service, which then reads the machine's hubs anew and connects at once.
 A peer service restarts by itself once the installed `lym` is another build than the one it runs,
 whatever installed it.
 It first takes no new run, from a peer or from a hub of its own machine,

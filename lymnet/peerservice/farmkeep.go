@@ -31,12 +31,25 @@ type farmTry struct {
 	next time.Time
 	// opening says a try runs.
 	opening bool
+	// renewed says that renew was called while the try ran, so a failure leaves no wait.
+	renewed bool
+	// floor is the least wait after a failed try.
+	floor time.Duration
 }
 
 // failed sets the wait after a try that opened no connection that lasted.
 func (t *farmTry) failed() {
+	if t.renewed {
+		t.wait, t.next, t.renewed = 0, time.Time{}, false
+		return
+	}
 	t.wait = min(max(2*t.wait, farmWaitFirst), farmwire.RedialBackoffCeiling)
-	t.next = time.Now().Add(t.wait)
+	t.next = time.Now().Add(max(t.wait, t.floor))
+}
+
+// renew drops the wait that earlier tries left, and the one a running try would leave.
+func (t *farmTry) renew() {
+	t.wait, t.next, t.renewed = 0, time.Time{}, t.opening
 }
 
 // start reports whether a try may start now, and then counts it as running.
@@ -48,7 +61,7 @@ func (t *farmTry) start() (bool, time.Time) {
 	case time.Now().Before(t.next):
 		return false, t.next
 	}
-	t.opening = true
+	t.opening, t.renewed = true, false
 	return true, time.Time{}
 }
 
@@ -76,6 +89,17 @@ func (d *Discovery) rereadFarmHubs() {
 	d.farmHubsRead = false
 	d.farmMu.Unlock()
 	d.wakeFarms()
+}
+
+// renewFarmTries has the keeper read this machine's hubs anew and try each lacking farm connection now.
+// No wait left from an earlier try holds one back.
+func (d *Discovery) renewFarmTries() {
+	d.farmMu.Lock()
+	for _, try := range d.farmTries {
+		try.renew()
+	}
+	d.farmMu.Unlock()
+	d.rereadFarmHubs()
 }
 
 // settleFarm paces the next try of key after a farm connection that lasted for lasted, and wakes the keeper.
@@ -148,7 +172,7 @@ func (l *loop) openFarms() time.Time {
 			}
 			try := d.farmTries[key]
 			if try == nil {
-				try = &farmTry{}
+				try = &farmTry{floor: d.farmTryFloor}
 				if d.farmTries == nil {
 					d.farmTries = map[farmKey]*farmTry{}
 				}
@@ -193,6 +217,7 @@ func (l *loop) tryFarm(open *heldLink, peer peerengine.Peer, hub Hub, key farmKe
 		// The peer's session takes a while to open, and a second request would find it opening.
 		try.next = time.Now().Add(farmwire.RedialBackoffCeiling)
 	}
+	try.renewed = false
 	d.farmMu.Unlock()
 	d.wakeFarms()
 }

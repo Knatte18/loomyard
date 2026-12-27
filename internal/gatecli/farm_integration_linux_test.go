@@ -24,10 +24,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 )
 
@@ -59,13 +61,19 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	if err := os.WriteFile(tokenPath, []byte(token), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// startListen starts the farm listener in the hub's prime worktree.
+	stateHome := t.TempDir()
+	peersDir := filepath.Join(stateHome, "lym", netdirs.PeersDirName)
+	if err := os.MkdirAll(peersDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// startListen starts the farm listener in the hub's prime worktree, with its user state under stateHome.
 	// It returns the process and a reader of its stderr.
 	// The process is ended when the test ends.
 	startListen := func() (*exec.Cmd, func() string) {
 		stderr, read := captureStderr(t)
 		cmd := execkit.Command(lym, "gate", "farm", "listen")
 		cmd.Dir = prime
+		cmd.Env = append(os.Environ(), standalonestate.StateHomeEnv+"="+stateHome)
 		cmd.Stderr = stderr
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
@@ -131,6 +139,10 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	if !status.Live {
 		t.Errorf("farm status = %+v; want a live listener", status)
 	}
+	eventually(t, "the listener signals the peer service", func() bool {
+		_, err := os.Stat(filepath.Join(peersDir, netdirs.PeerFarmSignalName))
+		return err == nil
+	})
 
 	wrong, _, wrongStderr := startServer(wrongToken)
 	requireNamesProofWithoutTokens("the wrong server", wrongStderr, "proof")

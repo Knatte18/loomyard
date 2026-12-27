@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -112,6 +113,26 @@ func (e pipeFarmEnd) next(t *testing.T) pipeConnection {
 	}
 }
 
+// lateFarmEnd is a pipeFarmEnd that refuses each connection until it listens.
+type lateFarmEnd struct {
+	pipeFarmEnd
+	listens atomic.Bool
+	// refused receives when a connection is refused, and holds one refusal at most.
+	refused chan struct{}
+}
+
+// ConnectFarm connects as pipeFarmEnd does once the end listens, and fails before.
+func (e *lateFarmEnd) ConnectFarm(ctx context.Context, pairing farmwire.Pairing) (net.Conn, error) {
+	if e.listens.Load() {
+		return e.pipeFarmEnd.ConnectFarm(ctx, pairing)
+	}
+	select {
+	case e.refused <- struct{}{}:
+	default:
+	}
+	return nil, errors.New("the listener has not started")
+}
+
 // wantBytes fails the test unless the next bytes of from are want.
 func wantBytes(t *testing.T, from io.Reader, want string) {
 	t.Helper()
@@ -200,6 +221,8 @@ func dialFrom(local string) func(ctx context.Context, address string) (net.Conn,
 // Machine "beta" at 127.0.0.3 only answers.
 type pair struct {
 	alpha, beta peerengine.Dirs
+	// dialling is alpha's service.
+	dialling    *peerservice.Discovery
 	port        int
 	betaFacts   *mutableFacts
 	after       *fakeAfter
@@ -291,7 +314,7 @@ func startPairWith(t *testing.T, alpha, beta peerengine.Dirs, setup pairSetup) *
 			return signalled, nil
 		},
 	}
-	p.rounds = watchRounds(dialling)
+	p.dialling, p.rounds = dialling, watchRounds(dialling)
 	run(t, dialling)
 	return p
 }
@@ -950,7 +973,7 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		})
 	}
 
-	t.Run("APeerBlockedWhileLinkedLosesTheLinkAndItsFarmConnectionAndStaysOut", func(t *testing.T) {
+	t.Run("AStartedListenerGetsItsFarmConnectionAtOnceAndABlockedPeerLosesAllAndStaysOut", func(t *testing.T) {
 		t.Parallel()
 		alpha, beta := machine(t, "alpha"), machine(t, "beta")
 		listener, twin, tokenless, server := newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd()
@@ -996,6 +1019,31 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		if len(tokenless.connected) != 0 {
 			t.Error("a hub with no farm token got a farm connection; want none")
 		}
+
+		// Alpha's timers stand still and a failed try is never made again by itself, so only the signals reach the new hub.
+		peerservice.HoldFarmTries(p.dialling)
+		late := &lateFarmEnd{pipeFarmEnd: newPipeFarmEnd(), refused: make(chan struct{}, 1)}
+		facts.change(func(hubs []peerservice.Hub) []peerservice.Hub {
+			return append(hubs, peerservice.Hub{Origin: secondHub, Name: "late", Row: "go", Token: token, Listener: late})
+		})
+		signalListener := func() {
+			if err := peerservice.SignalFarmListener(alpha); err != nil {
+				t.Fatal(err)
+			}
+		}
+		signalListener()
+		select {
+		case <-late.refused:
+		case <-time.After(waitBound):
+			t.Fatal("alpha did not try the farm connection of a hub added while it ran")
+		}
+		late.listens.Store(true)
+		fireUntil(t, "the late hub's farm connection opens", signalListener, func() bool { return len(server.connected) > 0 })
+		lateServed := server.next(t)
+		if got := lateServed.pairing.Hub; got != "late" {
+			t.Errorf("beta's farm server took a connection of hub %q; want late", got)
+		}
+
 		// The farm connection was dialled as an exchange is, and only exchanges are to be awaited below.
 		for len(p.exchanges) > 0 {
 			<-p.exchanges
@@ -1006,7 +1054,9 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		}
 		p.fire(t)
 
-		for side, far := range map[string]net.Conn{"the listener": taken.far, "the farm server": served.far} {
+		for side, far := range map[string]net.Conn{
+			"the listener": taken.far, "the farm server": served.far, "the farm server for the late hub": lateServed.far,
+		} {
 			if _, err := far.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 				t.Errorf("Read() on %s's end after the block = %v; want end-of-file", side, err)
 			}

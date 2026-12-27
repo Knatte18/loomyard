@@ -24,7 +24,8 @@ import (
 const maxPeerPairings = 64
 
 // farmRequestBurst is how many farm requests a peer may send at once.
-// It holds the tries each of its hubs makes while the wait after a failed try doubles to its ceiling.
+// It holds the tries each of its hubs makes while the wait after a failed try doubles to its ceiling once;
+// a farm listener that starts on the peer begins that anew.
 const farmRequestBurst = 5 * maxPeerPairings
 
 // farmRequestsPerSecond is how many farm requests a second a peer may send past the burst.
