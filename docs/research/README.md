@@ -328,6 +328,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on the study.
 - [farm-skips-run-b-followup-0332a0](farm-skips-run-b-followup-0332a0.md) — the first two landing gates that start the tests Septim's farm skips beside the farm run: the local tests started 84 s before the farm part ended in the second, and each gate started 48 of them against 154 before.
   Outcome: open; nothing has yet acted on the study.
+- [farm-lock-files-followup-7cec45](farm-lock-files-followup-7cec45.md) — tiers in subfolders with their own lock files, run on a live farm: the npm, pytest and Cargo tiers passed, and a `uv run --locked` tier failed on a package download.
+  Outcome: open; nothing has yet acted on the study.
 
 ## glyph — what Webster forks read
 
