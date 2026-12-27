@@ -14,7 +14,8 @@ It is no step loop and stays in `internal/battenshed`; a yield is logged at Debu
 The driver's rule table, waits and seams are in `internal/sheddriver`'s package doc.
 A rule-table row matches its class by a named error kind, a Stuck cause or the bounce-budget prefix,
 never by other message text.
-A Stuck after the gate attempts ran out on an entry only the run's parent settles (the gate-parent cause)
+A Stuck after the gate failed on an entry only the run's parent settles (the gate-parent cause),
+whether its attempts ran out or the gate ended at once,
 is always handed back as the parent's run question.
 
 `sheddriver` is told geometry: it takes every path from its caller,

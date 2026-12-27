@@ -48,7 +48,8 @@
 //     sync the board and re-step within the table's bound, and hand back past it;
 //   - an agent that never became ready, a lost strand or a timed-out session:
 //     start the row's producer afresh within the table's bound, and hand back past it;
-//   - a Stuck after the row's gate attempts ran out on an entry only the run's parent settles:
+//   - a Stuck after the row's gate failed on an entry only the run's parent settles,
+//     whether its attempts ran out or the gate ended at once:
 //     hand back, so the run stays blocked at the halt the parent's settling verb is admitted at;
 //   - a Stuck after the row's gate attempts ran out: re-step in a fresh producer session within the table's bound,
 //     and hand back past it;

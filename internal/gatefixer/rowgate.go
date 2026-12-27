@@ -126,6 +126,7 @@ func WrapRowGate(spec shuttleengine.GateSpec, entry string, rf RowFixer) (shuttl
 		}
 		candidate.Gate = wrap.waitOnly(candidate.Gate, false, false)
 		candidate.Forked = wrap.waitOnly(candidate.Forked, false, false)
+		candidate.Final = wrap.waitOnly(candidate.Final, false, false)
 		wrapped[i] = candidate
 	}
 	return wrapped, nil
@@ -136,6 +137,9 @@ func (w *rowWrap) fixerEntry(original shuttleengine.GateEntry) shuttleengine.Gat
 	finalInner := original.Gate
 	if w.rf.Forked && original.Forked != nil {
 		finalInner = original.Forked
+	}
+	if original.Final != nil {
+		finalInner = original.Final
 	}
 	wrapped := original
 	wrapped.Gate = w.guarded(w.spawning(original.Gate, false), original.Gate)

@@ -474,11 +474,7 @@ func namesCommit(value, commit string) bool {
 // unchangeableFindings renders the findings of a drift gate that ends on unchangeable cells alone.
 // A records or seal fault found beside the cells leads the findings.
 func (r CheckReport) unchangeableFindings() string {
-	cells := r.unchangeable()
-	described := make([]string, len(cells))
-	for i, cell := range cells {
-		described[i] = describeCell(cell)
-	}
+	described := describeCells(r.unchangeable())
 	return strings.Join(append(r.faultLines(), fmt.Sprintf("the drift gate ended without asking the writer again: every change it found is capture metadata no code change can move, "+
 		"since it names the commit its capture ran at or differs between two captures of the same code: %s; %s",
 		strings.Join(described, "; "), unchangeableWayForward)), "\n")
@@ -498,27 +494,33 @@ func (r CheckReport) unchangeableFindings() string {
 // It writes no tracked record, only the scratch directories of the current captures.
 func NewDriftGate(d Deps) shuttleengine.Gate {
 	return func() (shuttleengine.GateResult, error) {
-		ctx := context.Background()
-		report, err := Check(ctx, d)
-		if err != nil {
-			return shuttleengine.GateResult{}, fmt.Errorf("drift: the drift gate: %w", err)
-		}
-		clearable := report.Skip == "" && report.BaselineFault == ""
-		if clearable && report.CaptureFault != "" {
-			return shuttleengine.GateResult{Findings: report.Findings()}, nil
-		}
-		if clearable && len(report.Unexpected()) > 0 {
-			if err := settleUnchangeable(ctx, d, &report); err != nil {
-				return shuttleengine.GateResult{}, fmt.Errorf("drift: the drift gate: %w", err)
-			}
-			if len(report.Unexpected()) > 0 {
-				return shuttleengine.GateResult{Findings: report.Findings()}, nil
-			}
-			return shuttleengine.GateResult{Findings: report.unchangeableFindings(), Terminal: true}, nil
-		}
-		if findings := report.Findings(); findings != "" {
-			logger.Info("drift: the drift gate passed with findings no writer session can clear", "findings", findings)
-		}
-		return shuttleengine.GateResult{Passed: true}, nil
+		_, result, err := judgeDrift(context.Background(), d)
+		return result, err
 	}
+}
+
+// judgeDrift runs the drift check over d and returns its report with the gate's verdict on it.
+// The unexpected cells no code change can move are marked in the report.
+func judgeDrift(ctx context.Context, d Deps) (CheckReport, shuttleengine.GateResult, error) {
+	report, err := Check(ctx, d)
+	if err != nil {
+		return report, shuttleengine.GateResult{}, fmt.Errorf("drift: the drift gate: %w", err)
+	}
+	clearable := report.Skip == "" && report.BaselineFault == ""
+	if clearable && report.CaptureFault != "" {
+		return report, shuttleengine.GateResult{Findings: report.Findings()}, nil
+	}
+	if clearable && len(report.Unexpected()) > 0 {
+		if err := settleUnchangeable(ctx, d, &report); err != nil {
+			return report, shuttleengine.GateResult{}, fmt.Errorf("drift: the drift gate: %w", err)
+		}
+		if len(report.Unexpected()) > 0 {
+			return report, shuttleengine.GateResult{Findings: report.Findings()}, nil
+		}
+		return report, shuttleengine.GateResult{Findings: report.unchangeableFindings(), Terminal: true}, nil
+	}
+	if findings := report.Findings(); findings != "" {
+		logger.Info("drift: the drift gate passed with findings no writer session can clear", "findings", findings)
+	}
+	return report, shuttleengine.GateResult{Passed: true}, nil
 }

@@ -37,7 +37,7 @@ var _ SeatRunner = (*seatengine.Engine)(nil)
 // a writer that ended the step decides it instead.
 // A chair that started and timed out is Stuck, not an error, so the run halts blocked with a reason that can be resumed.
 // Such a Stuck names the session-timeout cause.
-// A Stuck for a gate that ran out of attempts names the gate-attempts cause,
+// A Stuck for a gate that did not pass names the gate-attempts cause,
 // or the gate-parent cause when the entry that failed is one the producer was told only the run's parent settles.
 type MultiLLMProducer struct {
 	name  string
@@ -51,7 +51,7 @@ type MultiLLMProducer struct {
 	prepareFreshSpawn func() (string, error)
 	// gateFindingsPath, when non-empty, is the file an exhausted chair gate's findings are kept in.
 	gateFindingsPath string
-	// parentGates names the gate entries whose exhausted failure only the run's parent settles.
+	// parentGates names the gate entries whose failure only the run's parent settles.
 	parentGates []string
 }
 
@@ -92,7 +92,8 @@ func (p *MultiLLMProducer) KeepGateFindings(path string) *MultiLLMProducer {
 	return p
 }
 
-// ParentSettlesGates names the gate entries whose failure, once their attempts run out, only the run's parent settles.
+// ParentSettlesGates names the gate entries whose failure only the run's parent settles.
+// That holds whether their attempts ran out or the gate ended at once.
 // A Stuck on such an entry names the gate-parent cause, so the run waits for the parent instead of a fresh session.
 // It returns the producer so a constructor call can chain it.
 func (p *MultiLLMProducer) ParentSettlesGates(names ...string) *MultiLLMProducer {

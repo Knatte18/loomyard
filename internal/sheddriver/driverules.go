@@ -339,7 +339,7 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 	case lymClass == stopclass.ClassAgentFailure:
 		return driveDecision{Action: driveActionHandBack, Rule: "a failed agent launch, session or strand past the settlement table's bound: hand back"}
 	case state == string(shedengine.StateBlocked) && facts.StuckCause == shedengine.StuckGateParent:
-		return driveDecision{Action: driveActionHandBack, Rule: "a Stuck after the row's gate attempts ran out on an entry only the run's parent settles: hand back and hold the halt"}
+		return driveDecision{Action: driveActionHandBack, Rule: "a Stuck after the row's gate failed on an entry only the run's parent settles, whether or not its attempts ran out: hand back and hold the halt"}
 	case lymClass == stopclass.ClassGateAttempts && facts.LymSettles:
 		return driveDecision{Action: driveActionRestep, Rule: "a Stuck after the row's gate attempts ran out, within the settlement table's bound: re-step the row in a fresh producer session"}
 	case lymClass == stopclass.ClassGateAttempts:

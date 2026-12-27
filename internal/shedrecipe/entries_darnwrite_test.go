@@ -5,6 +5,7 @@ package shedrecipe
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -21,9 +22,11 @@ func TestDarnWriteEntry_HappyPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	cfg := Config{"gates": []any{
 		map[string]any{"name": "verify", "attempts": 2},
+		map[string]any{"name": "drift", "attempts": 3},
 		map[string]any{"name": "description", "attempts": 2},
 	}}
 	env := darnTestEnv(t)
+	env.Drift = driftTestEnv(t).Drift
 	output := filepath.Join(t.TempDir(), "description.md")
 	env.DarnTable = func(loomshed.DarnTold) (seatengine.Table, error) {
 		return seatengine.Table{
@@ -49,8 +52,12 @@ func TestDarnWriteEntry_HappyPath(t *testing.T) {
 		t.Fatalf("seat runner saw %d tables; want 1", len(fake.GotTables))
 	}
 	gate := fake.GotTables[0].Gate
-	if len(gate) != 2 || gate[0].Name != "verify" || gate[1].Name != "description" || gate[0].Attempts != 2 || gate[1].Attempts != 2 {
-		t.Errorf("table gate = %+v; want the verify and description entries with 2 attempts each", gate)
+	if len(gate) != 3 || gate[0].Name != "verify" || gate[1].Name != gateDrift || gate[2].Name != "description" || gate[0].Attempts != 2 || gate[1].Attempts != 3 || gate[2].Attempts != 2 {
+		t.Fatalf("table gate = %+v; want the verify, drift and description entries with 2, 3 and 2 attempts", gate)
+	}
+	// The writer's drift gate judges its turn ends, and a final evaluation runs the one with no memory.
+	if !gate[1].MayHold || gate[1].Final == nil || reflect.ValueOf(gate[1].Gate).Pointer() == reflect.ValueOf(gate[1].Final).Pointer() {
+		t.Errorf("drift entry MayHold = %v, Final set = %v; want both, and a Gate other than Final", gate[1].MayHold, gate[1].Final != nil)
 	}
 	for _, entry := range gate {
 		if entry.Reprompt == nil {

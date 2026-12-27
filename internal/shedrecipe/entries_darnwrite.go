@@ -4,6 +4,7 @@
 package shedrecipe
 
 import (
+	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -20,7 +21,8 @@ import (
 // so a recorded decision wins over a finding it forbids fixing.
 //
 // A gate element may carry a "fixer" key.
-// An exhausted drift entry is left to the run's parent.
+// The drift entry ends the session once only unexpected values the writer was told of and left are left.
+// A failed drift entry is left to the run's parent.
 // The parent's amendment of the expectation is admitted only at the row's halt.
 // The built row runs the format step once it reports Done.
 func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
@@ -35,8 +37,17 @@ func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 	if err := configRejectUnknown(cfg, "gates", "gate_key"); err != nil {
 		return nil, err
 	}
+	drift := driftengine.NewWriterDriftGate(driftDepsFrom(env))
 	for i := range gate {
 		gate[i].Reprompt = loomshed.DarnGateReprompt(env.DecisionRecordPath)
+		if gate[i].Name == gateDrift {
+			// A final evaluation may run with the writer's turn unfinished.
+			// An unchanged value is then not yet one the writer left.
+			// The resolved gate holds no memory of told values, so it judges that evaluation.
+			gate[i].Final = gate[i].Gate
+			gate[i].Gate = drift.Check
+			gate[i].MayHold = true
+		}
 	}
 	gate, err = applyGateFixer(row.Name, gate, fixer, env)
 	if err != nil {
@@ -76,6 +87,7 @@ func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 		}
 	}
 	session := func(told loomshed.DarnTold) shedengine.ShedProducer {
+		drift.Forget()
 		tables := func() (seatengine.Table, error) {
 			table, err := env.DarnTable(told)
 			if err != nil {

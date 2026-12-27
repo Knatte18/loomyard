@@ -2002,7 +2002,8 @@ User-facing modules each get one `lym <module>` namespace:
   `Drift-Await` holds the run until the capture passed or the parent deferred it.
   `Drift-Expect` seals the changes the task is expected to make.
   One gated `Darn-Write` writer reads the record as its scope, edits, tests and commits;
-  its `drift` gate entry checks the code's changes against that expectation.
+  its `drift` gate entry checks the code's changes against that expectation,
+  and halts for the parent's `lym drift amend` once only values the writer was told of and left are unexpected.
   For an entry labelled `bug`, unless the run ends as a dossier, its `red-first` gate entry runs `lym gate red-first`
   and holds the handoff until a test the diff adds or changes fails on the merge base,
   unless the parent or the run relay's answerer recorded an added decision titled `No test seam`,

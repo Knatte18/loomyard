@@ -182,6 +182,11 @@
 // It fails on a capture fault and on any unexpected cell left.
 // When every unexpected cell is unchangeable by code, the failure is `Terminal`,
 // and the findings go to the run's parent.
+// `WriterDriftGate` is that gate for a writer that has no other way to hand an intended change to the parent.
+// It names each unexpected cell to the writer once:
+// a cell that still stands unchanged at the next check is the parent's to amend,
+// and a failure with no other unexpected cell left is `Terminal`.
+// A passing check clears what the writer was told.
 //
 // # Verbs
 //

@@ -241,7 +241,7 @@ func TestDarnSpec(t *testing.T) {
 				in.BugEntry = true
 			},
 			wantInPrompt: func(in DarnInputs) []string {
-				return []string{"through it.\n\n" + sealedExpectationHeading, "on demand.\n\n" + bugEntryHeading, "Root-Cause:"}
+				return []string{"through it.\n\n" + sealedExpectationHeading, "before you end your turn.\n\n" + bugEntryHeading, "Root-Cause:"}
 			},
 			wantNone:     1,
 			wantNoParent: true,

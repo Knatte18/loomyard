@@ -100,6 +100,7 @@
 // the stop report's own way forward then stands instead.
 // A gate-failed Stuck keeps its record and gains the resume way forward.
 // It gains only the resume step when the gate's reason already names a way forward.
+// When the parent settles the failed gate, the way forward names the drift amendment ahead of the resume.
 // Prior work told to a spawn is the latest recorded outcome, the branch's commits beyond base and the scratch entries.
 // A spawn interrupted before it recorded an outcome is still named by those commits.
 // Scratch entries with no commit and no outcome are listed with no claim of who wrote them.

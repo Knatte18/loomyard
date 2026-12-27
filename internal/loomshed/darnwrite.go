@@ -23,6 +23,9 @@ const (
 	darnResumeWayForward = wayForwardLead + darnResumeStep
 	// darnResumeAfter ends the Reason of a Darn-Write session whose gate named a way forward of its own.
 	darnResumeAfter = "to resume the run after that, " + darnResumeStep
+	// darnParentWayForward ends the Reason of a Darn-Write session whose failed gate the run's parent settles.
+	// It stands only where the gate named no way forward.
+	darnParentWayForward = wayForwardLead + "the parent first settles the findings, an intended change with \"lym drift amend <slug> --entries <file>\"; then " + darnResumeStep
 )
 
 // darnRecordGotoWayForward is the way forward of a Darn-Write call that finds the decision record or the support log missing.
@@ -54,11 +57,12 @@ const decisionsWinLine = "Where a decision under `Added after Discussion` in the
 
 // DarnGateReprompt returns the re-prompt line renderer of a Darn-Write gate entry.
 // The line names the findings file and the decision record.
+// It asks for no fix of a finding the file itself says to leave.
 // A decision recorded after the Discussion wins over a finding it forbids fixing.
 // The rendered line carries no newline, as a gate re-prompt requires.
 func DarnGateReprompt(decisionRecordPath string) func(findingsPath string) string {
 	return func(findingsPath string) string {
-		return fmt.Sprintf("Gate findings recorded at %s — read it and fix every finding, bar one a decision under `Added after Discussion` in %s forbids fixing, which you leave unfixed; then end your turn.", findingsPath, decisionRecordPath)
+		return fmt.Sprintf("Gate findings recorded at %s — read it and fix every finding, bar one it tells you to leave and one a decision under `Added after Discussion` in %s forbids fixing, which you leave unfixed; then end your turn.", findingsPath, decisionRecordPath)
 	}
 }
 
@@ -143,6 +147,7 @@ func NewDarnWrite(name string, session func(DarnTold) shedengine.ShedProducer, d
 // so a halted run leaves the work committed.
 // A gate-failed Stuck keeps its pointer and gains the resume way forward.
 // When its reason already names a way forward, it gains the resume step alone, so the reason holds one way forward.
+// A Stuck the parent settles gains the way forward that names the drift amendment ahead of the resume.
 // A stop marker the session wrote halts the run Stuck, Done or gate-failed alike.
 // The reason is the session's output, since the writer stopped instead of making the change.
 // When the condition stop marker is present beside it, the writer stopped on a condition the task body names.
@@ -216,8 +221,11 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 
 	if outcome == shedengine.Stuck {
 		resume := darnResumeWayForward
-		if strings.Contains(pointer.Reason, wayForwardLead) {
+		switch {
+		case strings.Contains(pointer.Reason, wayForwardLead):
 			resume = darnResumeAfter
+		case pointer.StuckCause == shedengine.StuckGateParent:
+			resume = darnParentWayForward
 		}
 		pointer.Reason = strings.Join(nonEmpty(pointer.Reason, resume), "; ")
 		return outcome, pointer, nil
