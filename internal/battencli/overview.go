@@ -408,8 +408,9 @@ type DobbyRunCells struct {
 
 	battenCaches map[string]*statuspane.StatusCache
 	childCaches  map[string]*statuspane.StatusCache
-	// seeds holds the decoded seed by slug; a seed is write-once, so a decoded one is never read again.
-	seeds map[string]shedrun.Seed
+	// seeds holds the decoded seed by slug, which is read again only when its file's modification time changes:
+	// a run's seed is write-once, but a slug whose record was removed can be seeded again.
+	seeds map[string]cachedSeed
 	// pairs holds the resolved task worktree location by slug while its directory exists and the run stays in Run-Shed;
 	// the pair's anchor can move between two runs, so a later Run-Shed spell resolves it again.
 	pairs map[string]*lymcwd.Location
@@ -419,6 +420,12 @@ type DobbyRunCells struct {
 	childRecipes map[string]string
 }
 
+// cachedSeed is a decoded seed with the modification time its file had before it was read.
+type cachedSeed struct {
+	seed    shedrun.Seed
+	modTime time.Time
+}
+
 // NewDobbyRunCells returns the reader of the runs of prime, with the pause coverage read from the record at pauseRecord.
 func NewDobbyRunCells(prime *lymcwd.Location, pauseRecord string) *DobbyRunCells {
 	r := &DobbyRunCells{
@@ -426,7 +433,7 @@ func NewDobbyRunCells(prime *lymcwd.Location, pauseRecord string) *DobbyRunCells
 		pauseRecord:  pauseRecord,
 		battenCaches: map[string]*statuspane.StatusCache{},
 		childCaches:  map[string]*statuspane.StatusCache{},
-		seeds:        map[string]shedrun.Seed{},
+		seeds:        map[string]cachedSeed{},
 		pairs:        map[string]*lymcwd.Location{},
 		childRecipes: map[string]string{},
 	}
@@ -576,24 +583,38 @@ func (r *DobbyRunCells) resolveChildRecipe(slug string) (string, error) {
 	return seed.Recipe, nil
 }
 
+// readSeed returns the seed of slug's run, and false when it is absent or does not read.
+func (r *DobbyRunCells) readSeed(slug string) (shedrun.Seed, bool) {
+	info, err := os.Stat(shedrun.SeedFile(r.prime, slug))
+	if err != nil {
+		if !os.IsNotExist(err) {
+			logger.Debug("batten: reading a seed for the overview failed", "slug", slug, "err", err)
+		}
+		delete(r.seeds, slug)
+		return shedrun.Seed{}, false
+	}
+	if cached, ok := r.seeds[slug]; ok && cached.modTime.Equal(info.ModTime()) {
+		return cached.seed, true
+	}
+	delete(r.seeds, slug)
+	seed, found, err := shedrun.ReadSeed(r.prime, slug)
+	if err != nil {
+		logger.Debug("batten: reading a seed for the overview failed", "slug", slug, "err", err)
+	}
+	if err != nil || !found {
+		return shedrun.Seed{}, false
+	}
+	r.seeds[slug] = cachedSeed{seed: seed, modTime: info.ModTime()}
+	return seed, true
+}
+
 // poll builds the overviewRun of slug at now from its seed and from batten's status.
 // While batten's current producer is Run-Shed, it adds the child's status and recipe, a running child's dialog wait,
 // and the child's implementer with its batches and agents while the child stands at the implementer row.
 func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 	run := overviewRun{Slug: slug}
 
-	seed, cached := r.seeds[slug]
-	if !cached {
-		read, found, err := shedrun.ReadSeed(r.prime, slug)
-		switch {
-		case err != nil:
-			logger.Debug("batten: reading a seed for the overview failed", "slug", slug, "err", err)
-		case found:
-			seed, cached = read, true
-			r.seeds[slug] = seed
-		}
-	}
-	if cached {
+	if seed, found := r.readSeed(slug); found {
 		run.Recipe = seed.Recipe
 		if startedAt, err := time.Parse(time.RFC3339, seed.StartedAt); err == nil {
 			run.StartedAt = startedAt

@@ -134,7 +134,7 @@ type battenCLI struct {
 	// Nil selects the default bring-up over this receiver's prime worktree.
 	pairStart func(parent string) error
 	// reconcile runs the run-scope origin reconcile of a slug that is being resumed.
-	// Nil reads as no reconcile, which only a hand-populated receiver has.
+	// It is never nil on a receiver that resumes a run.
 	reconcile func(slug string) (fabriclayout.OriginReport, error)
 	// catchUp runs the catch-up from origin over this pass's own run, before a pass that is not a continue pass resumes.
 	// Nil reads as no catch-up, which only a hand-populated receiver has.

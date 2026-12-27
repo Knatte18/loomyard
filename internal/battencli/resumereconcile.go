@@ -1,4 +1,4 @@
-// resumereconcile.go runs the run-scope origin reconcile that "lym batten run" performs over an existing run record.
+// resumereconcile.go runs the run-scope origin reconcile of a batten run that is being resumed.
 // It turns the verdict on the slug into a resume or a refusal.
 
 package battencli
@@ -46,11 +46,7 @@ func reconcileRun(location *lymcwd.Location, slug string, judgeOnly bool, opts f
 // A reconcile that reached origin claims the prime when no prime owner is recorded;
 // it warns when the claim fails.
 // Judging the verdict writes no owner.
-// A receiver with no reconcile seam resumes unchecked.
 func (c *battenCLI) reconcileResume() error {
-	if c.reconcile == nil {
-		return nil
-	}
 	report, err := c.reconcile(c.slug)
 	if err != nil {
 		return fmt.Errorf("battencli: origin reconcile of %q failed: %w; fix the cause it names, then re-run lym batten run %s", c.slug, err, c.slug)

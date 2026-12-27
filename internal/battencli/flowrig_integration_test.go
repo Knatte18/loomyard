@@ -185,6 +185,7 @@ func stringsOf(t *testing.T, value any) []string {
 // wireForHub builds a *battenCLI wired for real against h's prime location and slug:
 // its worktree creation and teardown are real and act on h's hub.
 // The child run is stubbed: its spawn does nothing, and a non-nil readStatus answers its status read.
+// The origin reconcile of a resume finds nothing.
 //
 // With a non-nil readStatus the child's status file is in a temporary directory,
 // and a status read creates it when it is absent, since the file must exist on disk.
@@ -195,6 +196,7 @@ func wireForHub(t *testing.T, h *hubforge.Hub, slug string, readStatus func(stat
 	// so a stepped row passes on and no test runs the test binary through {lym}.
 	writeBoardBattenCommands(t, h, nil)
 	c := &battenCLI{location: h.Location}
+	c.reconcile = func(string) (fabriclayout.OriginReport, error) { return fabriclayout.OriginReport{}, nil }
 	if err := c.wire(h.Location, slug); err != nil {
 		t.Fatalf("wire(%s): %v", slug, err)
 	}

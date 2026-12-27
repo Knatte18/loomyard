@@ -22,6 +22,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -48,6 +50,30 @@ func emptyLooseObject(t *testing.T, dir, sha string) {
 	if err := os.WriteFile(path, nil, 0o444); err != nil {
 		t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
 	}
+}
+
+// requireArmAtJudgesAgainstOrigin asserts a step armed through ArmAt refuses slug's run, whose task branch it diverges.
+// The pair of slug stays diverged from origin, and the run's record is removed again.
+func requireArmAtJudgesAgainstOrigin(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Helper()
+	boardkit.InstallReplay(t)
+	worktree, branch := h.PairCodeWorktree(slug), pairBranch(t, h, slug)
+	gitkit.CommitFile(t, worktree, "clash.txt", "origin\n", "origin's side")
+	gitkit.Git(t, worktree, "push", "origin", branch)
+	gitkit.Git(t, worktree, "reset", "--hard", "HEAD~1")
+	gitkit.CommitFile(t, worktree, "clash.txt", "local\n", "this side")
+	plantBattenRun(t, h, slug)
+	spec, err := ArmAt(h.Location, "step", slug)
+	if err != nil {
+		t.Fatalf("ArmAt() = %v; want nil", err)
+	}
+
+	_, err = spec.Hooks.PreStep(context.Background())
+
+	if removeErr := os.RemoveAll(shedrun.RunDir(h.Location, slug)); removeErr != nil {
+		t.Fatalf("remove the run record of %s: %v", slug, removeErr)
+	}
+	requireRefusal(t, "PreStep() of a diverged run", err, "cannot resume \""+slug+"\"", branch, "diverged")
 }
 
 // It is serial: a push reads, and registering writes, the per-user machine file the whole process shares.
@@ -131,6 +157,8 @@ func TestHubCatchUpFlow_PushesTheScopeAndHandsOwedPushesToThePusher(t *testing.T
 			t.Errorf("the left-over directory = %v; want it untouched", err)
 		}
 	})
+
+	requireArmAtJudgesAgainstOrigin(t, h, "gamma")
 
 	t.Run("An_unreachable_origin_returns_ErrOriginUnreachable_and_pushes_nothing", func(t *testing.T) {
 		gitkit.CommitFile(t, alphaRecords, "alpha-unreachable.txt", "alpha\n", "alpha transition")

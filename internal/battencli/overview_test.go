@@ -511,6 +511,21 @@ func TestDobbyRunCells_ReadsTheRunsFromDisk(t *testing.T) {
 		"future-key": {State: "running", Stage: "Plan", InStage: "-"},
 	})
 
+	// run-b's record is removed and the slug is seeded again while no read asks for it.
+	if err := os.RemoveAll(shedrun.RunDir(prime, "run-b")); err != nil {
+		t.Fatal(err)
+	}
+	seedBatten("run-b", stamp(minutesAgo(5)))
+	if err := os.Chtimes(shedrun.SeedFile(prime, "run-b"), minutesAgo(5), minutesAgo(5)); err != nil {
+		t.Fatal(err)
+	}
+	writeOverviewStatus(t, runBStatus, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Plan"}, minutesAgo(4))
+	check("read of the run started again", map[string]RunCells{
+		"run-a":      {State: "running", Stage: "6. Run-Shed", InStage: "2h00m", Owes: owesPush},
+		"run-b":      {State: "running", Stage: "Plan", InStage: "5m", Owes: owesTip},
+		"future-key": {State: "running", Stage: "Plan", InStage: "-"},
+	})
+
 	// A child pair with no seed, and a pair that cannot be resolved, each leave the child row alone.
 	prime2 := locationkit.Location(t.TempDir(), "prime", ".")
 	for _, slug := range []string{"run-c", "run-d"} {

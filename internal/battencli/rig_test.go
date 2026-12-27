@@ -77,6 +77,8 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 	if err := os.WriteFile(configengine.ConfigFile(boltDir, "fabric"), []byte(fabricengine.ConfigTemplate()), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// The fake receiver has no origin, so its reconcile finds nothing.
+	c.reconcile = func(string) (fabriclayout.OriginReport, error) { return fabriclayout.OriginReport{}, nil }
 	// The fake receiver has no git pair, so the run's records commit through stubs that find nothing to commit.
 	c.recordsDeps = func() commitStatusDeps {
 		return commitStatusDeps{

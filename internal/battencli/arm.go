@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -444,9 +443,9 @@ func battenInterruptPolicy(row string) string {
 }
 
 // ArmAt returns the Spec for verb, for a location the caller has already resolved and a runID.
+// A resume through it is judged against origin.
 func ArmAt(location *lymcwd.Location, verb string, runID string) (shedverbs.Spec, error) {
-	c := &battenCLI{reconcileOptions: fabricengine.RunStartReconcileOptions()}
-	return c.armAt(location, runID, true, verb)
+	return newBattenCLI().armAt(location, runID, true, verb)
 }
 
 // checkRunStatus reports whether the run has a status file, and refuses a done slug and a cancelled one.
