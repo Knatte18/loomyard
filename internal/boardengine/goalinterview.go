@@ -28,9 +28,10 @@ const (
 const levelLinePrefix = "- level: "
 
 // budgetLine is the line form of one limit of a budget.
-var budgetLine = regexp.MustCompile(`^- (hours|runs|evaluations): ([1-9][0-9]{0,8})$`)
+var budgetLine = regexp.MustCompile(`^- (hours|runs|evaluations|` + stalledLimitName + `): ([1-9][0-9]{0,8})$`)
 
 // ParseGoalBudget reads the budget a decision record states under its budget heading.
+// The limit on evaluations without progress is the one the record may leave out.
 func ParseGoalBudget(record string) (GoalBudget, error) {
 	lines, err := bodySection(record, BudgetHeading)
 	if err != nil {
@@ -56,7 +57,8 @@ func ParseGoalBudget(record string) (GoalBudget, error) {
 			return GoalBudget{}, fmt.Errorf("%q holds no limit %s; %s", BudgetHeading, name, goalFormatWayForward)
 		}
 	}
-	return GoalBudget{Hours: limits["hours"], Runs: limits["runs"], Evaluations: limits["evaluations"]}, nil
+	return GoalBudget{Hours: limits["hours"], Runs: limits["runs"], Evaluations: limits["evaluations"],
+		EvaluationsWithoutProgress: limits[stalledLimitName]}, nil
 }
 
 // ParseGoalLevel reads the level a decision record states under its level heading.
@@ -113,7 +115,8 @@ func (b *Board) ApproveInterviewedGoal(selector any, record string) (Task, strin
 			return fmt.Errorf("the goal cannot be written to the body of project %q: %w", project.Slug, err)
 		}
 		project.Body, project.Budget = body, &budget
-		project.GoalApproved, project.GoalLevel, project.GoalRuns, project.GoalAccepted = entryTime(b.now()), level, nil, nil
+		project.GoalApproved, project.GoalLevel = entryTime(b.now()), level
+		project.GoalRuns, project.GoalAccepted, project.GoalIdle = nil, nil, nil
 		return nil
 	})
 }

@@ -22,6 +22,9 @@ type OrchReading struct {
 	Live bool
 	// UnreadSince is when the oldest mail the orch has not read was sent, zero when it has read everything.
 	UnreadSince time.Time
+	// TurnRunning reports whether a live orch is in the middle of a turn.
+	// It is also true where the turn does not read.
+	TurnRunning bool
 }
 
 // OrchSilenceState is the memory of one silence of the orch, kept so a restarted dobby posts no silence twice.

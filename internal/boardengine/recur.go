@@ -206,7 +206,7 @@ func (b *Board) fileRecurringTask(noteSlug string, now time.Time) (string, error
 			return noWrite{}, nil
 		}
 		note := store.tasks[index]
-		key, due := recurDue(note, NewParks(store.tasks), NewGoals(store.tasks), now)
+		key, due := recurDue(note, NewParks(store.tasks), store.goals(), now)
 		if !due {
 			return noWrite{}, nil
 		}

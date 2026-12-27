@@ -14,6 +14,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -1314,10 +1315,43 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 		t.Errorf("notices of the beam's own project = %q; want one naming `lym beam start-goal game`", own.fake.notices)
 	}
 
+	// A sleep the board has not recorded yet reaches no limit: it is recorded first,
+	// and no limit is judged while it cannot be.
+	slept := newPassHarness(t)
+	slept.d.geom.Slug, slept.d.geom.WorktreeName = "game", "game"
+	offs := 0
+	slept.d.deps.TurnAutoAndAwayOff = func(string) error {
+		offs++
+		return nil
+	}
+	since := slept.clock.now().Add(-28 * time.Hour)
+	slept.fake.tasks = []TaskView{{Slug: "game", Kind: "project", GoalStands: true, GoalBeam: "game", GoalApproved: since,
+		BudgetReached: []boardengine.ReachedLimit{{Name: "hours", Used: 28, Limit: 24}}}}
+	recordErr := errors.New("the board is locked")
+	slept.d.deps.Goals.RecordIdle = func(_ string, now time.Time, idle bool, sleeps []pauserecord.Interval) error {
+		if recordErr == nil {
+			slept.fake.tasks[0].GoalIdle, _ = boardengine.NextGoalIdle(slept.fake.tasks[0].GoalIdle, since, now, idle, sleeps)
+			slept.fake.tasks[0].BudgetReached = nil
+		}
+		return recordErr
+	}
+	if err := UpdateState(slept.d.geom.StatePath, func(s *State) error {
+		s.Sleeps = []pauserecord.Interval{{Start: since.Add(time.Hour), End: since.Add(9 * time.Hour)}}
+		return nil
+	}); err != nil {
+		t.Fatalf("UpdateState() = %v; want nil", err)
+	}
+	slept.tick(true)
+	recordErr = nil
+	slept.tick(true)
+	if offs != 0 || len(slept.fake.notices) != 0 {
+		t.Errorf("over a sleep not yet recorded: auto and away turned off %d times, notices %q; want neither", offs, slept.fake.notices)
+	}
+
 	// The dobby that starts a project's tasks has its goal's due evaluation filed, and tells each result once.
 	judged := newPassHarness(t)
 	var evaluated []string
-	judged.d.deps.FileEvaluation = func(slug string, _ time.Time) (string, error) {
+	judged.d.deps.Goals.FileEvaluation = func(slug string, _ time.Time) (string, error) {
 		evaluated = append(evaluated, slug)
 		return slug + "-eval", nil
 	}
@@ -1346,6 +1380,91 @@ func TestStartReady_ReachedBudget(t *testing.T) {
 	judged.tick(true)
 	if len(judged.fake.notices) != 2 {
 		t.Errorf("notices after replaced answers = %q; want a second", judged.fake.notices)
+	}
+
+	// A met goal is told as reached where the parent has not moved, and else as one that waits for the parent, read once.
+	for _, moved := range []bool{false, true} {
+		met := newPassHarness(t)
+		var recorded []string
+		reads := 0
+		met.d.deps.Goals.ParentMoved = func(string) (bool, error) {
+			reads++
+			return moved, nil
+		}
+		met.d.deps.Goals.RecordParentIn = func(slug, evaluation string) error {
+			recorded = append(recorded, slug+" "+evaluation)
+			return nil
+		}
+		waits := TaskView{Slug: "game", Kind: "project", GoalStands: true, Round: boardengine.GoalRound{Latest: "game-eval", Result: "bring it in", ParentDue: true}}
+		want, wantRecorded := "is in: bring it in;", []string(nil)
+		if !moved {
+			want, wantRecorded = "is in: the goal is reached;", []string{"game game-eval"}
+		}
+		met.fake.tasks = []TaskView{waits}
+		met.tick(true)
+		if moved {
+			met.fake.tasks = []TaskView{waits}
+			met.tick(true)
+		}
+		if reads != 1 || !slices.Equal(recorded, wantRecorded) || len(met.fake.notices) != 1 || !strings.Contains(met.fake.notices[0], want) {
+			t.Errorf("met goal, parent moved %v: %d reads, recorded %q, notices %q; want one read, %q and one notice with %q",
+				moved, reads, recorded, met.fake.notices, wantRecorded, want)
+		}
+	}
+
+	// A goal that waits for the operator starts nothing, tells them and the orch once, and goes on by itself.
+	// The hold, a sleep and a wait for a usage limit are recorded as time nothing could work.
+	hold, agents, told := newKnockOffHarness(t)
+	approved, runState := hold.clock.now().Add(-time.Hour), "running · Run-Shed"
+	runningMember := memberTask("task", "game")
+	runningMember.Status = &runState
+	waiting := TaskView{Slug: "game", Kind: "project", GoalStands: true, GoalApproved: approved, OperatorSteps: []boardengine.OperatorStep{{Slug: "login", Title: "Log in"}}}
+	level := memberTask("level", "game")
+	level.OperatorSteps = waiting.OperatorSteps
+	hold.fake.maxRuns = 3
+	hold.fake.tasks = []TaskView{waiting, runningMember, level}
+	hold.d.deps.Goals.RecordIdle = func(_ string, now time.Time, idle bool, sleeps []pauserecord.Interval) error {
+		hold.fake.tasks[0].GoalIdle, _ = boardengine.NextGoalIdle(hold.fake.tasks[0].GoalIdle, approved, now, idle, sleeps)
+		return nil
+	}
+	if err := UpdateState(hold.d.geom.StatePath, func(s *State) error {
+		s.Sleeps = []pauserecord.Interval{{Start: approved.Add(10 * time.Minute), End: approved.Add(20 * time.Minute)}}
+		return nil
+	}); err != nil {
+		t.Fatalf("UpdateState() = %v; want nil", err)
+	}
+	levelStarted := func() bool {
+		return slices.ContainsFunc(hold.fake.spawned, func(pass spawnedPass) bool { return pass.slug == "level" })
+	}
+	aboutGame := func() (lines []string) {
+		for _, line := range hold.fake.notices {
+			if strings.HasPrefix(line, "project game ") {
+				lines = append(lines, line)
+			}
+		}
+		return lines
+	}
+	hold.tick(true)
+	hold.tick(true)
+	if len(told.slack) != 1 || !strings.HasPrefix(told.slack[0], "[operator] knock-off game login: ") || len(aboutGame()) != 1 || levelStarted() {
+		t.Errorf("on hold for login: Slack posts %q, notices %q, level started %v; want one of each and no start", told.slack, aboutGame(), levelStarted())
+	}
+	hold.fake.tasks[0].OperatorSteps, hold.fake.tasks = nil, hold.fake.tasks[:2]
+	agents.runs = []AgentRun{{Producer: "writer", LastActivity: hold.clock.now(), APIError: true, UsageLimited: true}}
+	hold.tick(true)
+	if lines := aboutGame(); len(lines) != 2 || !strings.HasPrefix(lines[1], "project game goes on") {
+		t.Errorf("notices once login is closed = %q; want a second one saying that game goes on", lines)
+	}
+	idle := hold.fake.tasks[0].GoalIdle
+	if len(idle) != 2 || idle[0].To.Sub(idle[0].From) != 10*time.Minute || !idle[1].To.IsZero() {
+		t.Errorf("idle stretches during the usage limit = %+v; want the sleep, and the hold going on as the wait for the limit", idle)
+	}
+	level.OperatorSteps, agents.runs = nil, nil
+	hold.fake.tasks = append(hold.fake.tasks, level)
+	hold.tick(true)
+	if idle := hold.fake.tasks[0].GoalIdle; !levelStarted() || len(idle) != 2 || idle[1].To.IsZero() || len(told.slack) != 1 {
+		t.Errorf("once work goes again: level started %v, idle stretches %+v, Slack posts %q; want a start, the last stretch ended and no new post",
+			levelStarted(), idle, told.slack)
 	}
 
 	// A start the last run of another task left no room for is no refused start.

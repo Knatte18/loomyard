@@ -59,7 +59,7 @@ type TaskView struct {
 	// A hold holds every queued task but the fix task of an adopt-fix hold.
 	HeldBy string
 	// Parked is the operator's reason for the park the task stands under, its own or its project's;
-	// empty when none holds it, and read for released tasks.
+	// empty when none holds it, and read for released tasks and for a project whose goal stands.
 	Parked string
 	// Front reports whether the entry is a front task, filed ahead of its worktree's other starts; read for every entry.
 	Front bool
@@ -76,6 +76,13 @@ type TaskView struct {
 	// BudgetReached is the limits the budget of an approved goal has reached, none when nothing is held back.
 	// For a released task it is a budget above the task that holds its start, and for a project its own.
 	BudgetReached []boardengine.ReachedLimit
+	// OperatorSteps are the operator's steps that hold the work under an approved goal, none when nothing is held back.
+	// For a released task they hold its start, and for a project they are its own.
+	OperatorSteps []boardengine.OperatorStep
+	// GoalApproved is when a project's goal was approved, and GoalIdle the recorded stretches nothing could work since;
+	// read for a project whose goal stands.
+	GoalApproved time.Time
+	GoalIdle     []boardengine.GoalIdle
 	// GoalBeam is the slug of the beam whose dobby starts a project entry's member tasks, empty for the prime;
 	// read for a project whose goal is approved.
 	GoalBeam string
@@ -108,10 +115,15 @@ func released(task TaskView, here string) bool {
 // heldByEntry reports whether a released task is held.
 // A task is held while its pending dependencies hold it, another machine owns it, or a refusal awaits its slug's starts.
 // A pause entry covering the hub or the slug holds it too.
-// So do an adopt hold on any machine, a park and a reached budget.
+// So do an adopt hold on any machine, a park, a reached budget and a goal's wait for the operator.
 func heldByEntry(task TaskView, covered bool) bool {
 	return dependenciesHold(task) || task.OwnedElsewhere || task.StartRefusal != "" || task.HeldBy != "" || task.Parked != "" ||
-		len(task.BudgetReached) > 0 || covered
+		heldByGoal(task) || covered
+}
+
+// heldByGoal reports whether an approved goal holds the entry: its budget is reached, or it waits for the operator.
+func heldByGoal(entry TaskView) bool {
+	return len(entry.BudgetReached) > 0 || len(entry.OperatorSteps) > 0
 }
 
 // dependenciesHold reports whether task's pending dependencies hold its start:
@@ -140,7 +152,9 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // The ready review tasks go ahead of both, and runs in flight that fill beam.max_runs or beam.hub_max_runs hold none.
 // A review takes no slot, so its start leaves the count as it was.
 // After the starts it posts the notice of each fast-lane project that runs dry.
+// There it also settles each goal project's standstill, which it does while beam.max_runs is 0 too.
 // Before them it tells the orch and the operator of each reached budget, also while beam.max_runs is 0.
+// It tells them of each hold for the operator there too.
 // It also turns auto and away off for its own beam there once the work under the beam's goal has ended.
 // There it tells the orch what each new evaluation of a goal settled, and has the board file the next one that is due.
 // Starting runs the task's first pass, a full pass that claims it.
@@ -190,11 +204,32 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("read the board: %w", err)
 	}
-	d.settleGoalAutonomy(tasks)
-	d.tellReachedBudgets(ctx, now, tasks)
+	// The budget's hours leave a sleep out only once the board holds it,
+	// so it is recorded before any limit is judged.
+	wrote, unrecorded := d.recordGoalIdle(now, tasks)
+	if wrote {
+		if tasks, err = d.deps.Tasks(); err != nil {
+			return fmt.Errorf("read the board: %w", err)
+		}
+	}
+	d.settleGoalParents(tasks)
+	// A limit judged without its idle time turns auto off for good, so such a tick judges none.
+	if !unrecorded {
+		d.settleGoalAutonomy(tasks)
+		d.tellReachedBudgets(ctx, now, tasks)
+	}
 	d.tellEvaluations(ctx, tasks)
+	d.tellOperatorHolds(ctx, now, tasks)
 	if cfg.MaxRuns == 0 {
-		return d.clearEveryAccountWait()
+		cleared := d.clearEveryAccountWait()
+		d.watchStandstills(ctx, now, tasks, func() string {
+			// The hub's key binds every dobby, so it is the one named where both are 0.
+			if key := d.hubKeyHoldingEveryStart(nil); key != "" {
+				return key
+			}
+			return keyName(MaxRunsKey)
+		})
+		return cleared
 	}
 	if d.holdReadyBeam(ctx, tasks) {
 		return d.clearEveryAccountWait()
@@ -295,6 +330,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		d.busy = true
 	}
 	d.noticeDryLanes(ctx, tasks, current.DryLanes)
+	d.watchStandstills(ctx, now, tasks, func() string { return d.hubKeyHoldingEveryStart(hub) })
 	return nil
 }
 
@@ -757,8 +793,8 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 // it owes that catch-up, which retries on its own delay and lets the task start once it succeeds.
 // Nor is a pass whose catch-up's board push a held lock deferred, unless the entry's previous exit was the same:
 // the dobby syncs the board and starts the task again on its next tick.
-// Nor is a pass whose task the board reads as held by a reached budget once it exits:
-// its start record is cleared with no notice, since the budget is told on its own.
+// Nor is a pass whose task the board reads as held by a goal once it exits:
+// its start record is cleared with no notice, since that hold is told on its own.
 // Any other exit that left no status file is a refused start.
 func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.Time) {
 	claimed, err := d.deps.StatusExists(slug)
@@ -801,7 +837,7 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 		if err := d.updateStart(slug, func(s *StartState) { *s = StartState{} }); err != nil {
 			logger.Warn("dobbyengine: the start record could not be cleared", "slug", slug, "error", err)
 		}
-	case d.budgetReached(slug):
+	case d.goalHolds(slug):
 		if err := d.updateStart(slug, func(s *StartState) { *s = StartState{} }); err != nil {
 			logger.Warn("dobbyengine: the start record could not be cleared", "slug", slug, "error", err)
 		}
@@ -814,15 +850,15 @@ func (d *daemon) firstPassExited(slug string, f flight, exit PassExit, now time.
 	}
 }
 
-// budgetReached reports whether the board reads a reached budget on the entry slug.
+// goalHolds reports whether the board reads the entry slug as held by an approved goal.
 // A board that does not read reports false.
-func (d *daemon) budgetReached(slug string) bool {
+func (d *daemon) goalHolds(slug string) bool {
 	tasks, err := d.deps.Tasks()
 	if err != nil {
 		logger.Warn("dobbyengine: the board is unreadable, so the pass's exit is read as a refused start", "slug", slug, "error", err)
 		return false
 	}
-	return slices.ContainsFunc(tasks, func(task TaskView) bool { return task.Slug == slug && len(task.BudgetReached) > 0 })
+	return slices.ContainsFunc(tasks, func(task TaskView) bool { return task.Slug == slug && heldByGoal(task) })
 }
 
 // originStop is a first pass that an unreachable origin stopped:

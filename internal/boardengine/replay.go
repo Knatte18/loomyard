@@ -222,6 +222,9 @@ var replayFields = entrymerge.Table[Task]{
 			Join: func(dst *Task, src Task) {
 				dst.GoalEvaluations = joinGoalEvaluations(dst.GoalEvaluations, src.GoalEvaluations)
 			}},
+		{Name: goalIdleKey, Get: func(t Task) any { return orEmpty(t.GoalIdle) }, Set: func(dst *Task, src Task) { dst.GoalIdle = slices.Clone(src.GoalIdle) },
+			Join: func(dst *Task, src Task) { dst.GoalIdle = joinGoalIdle(dst.GoalIdle, src.GoalIdle) }},
+		{Name: goalParentInKey, Get: func(t Task) any { return t.GoalParentIn }, Set: func(dst *Task, src Task) { dst.GoalParentIn = src.GoalParentIn }},
 		{Name: goalNeedKey, Get: func(t Task) any { return t.GoalNeed }, Set: func(dst *Task, src Task) { dst.GoalNeed = src.GoalNeed }},
 		{Name: evaluationKey, Get: func(t Task) any { return t.Evaluation }, Set: func(dst *Task, src Task) { dst.Evaluation = src.Evaluation }},
 		{Name: "front", Get: func(t Task) any { return t.Front }, Set: func(dst *Task, src Task) { dst.Front = src.Front }},
@@ -925,6 +928,7 @@ func (r *replayRun) changeEntry(before, commit Task) (string, error) {
 // An entry origin changed is kept and reported lost.
 // A removal that a dependent entry, an open member of the removed project or the run lock refuses returns the reason.
 // So does the removal of a task whose landing an action holds.
+// A project removed before it landed leaves its dependents waiting on it.
 func (r *replayRun) removeEntry(before Task) error {
 	origin, index, held := r.originEntry(before.Slug)
 	if !held {
@@ -934,8 +938,9 @@ func (r *replayRun) removeEntry(before Task) error {
 		r.lost(before.Slug, "", "origin changed the entry this commit removes", "")
 		return nil
 	}
+	unlanded := endsUnlanded(r.store.tasks, origin)
 	for _, task := range r.store.tasks {
-		if slices.Contains(task.DependsOn, before.Slug) {
+		if !unlanded && slices.Contains(task.DependsOn, before.Slug) {
 			return fmt.Errorf("dangling dependency: %q depends on the entry", task.Slug)
 		}
 		if slices.Contains(task.Holds, before.Slug) {

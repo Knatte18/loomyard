@@ -50,7 +50,7 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **manual**: the level with auto off, away or not: the operator chooses. Never: manual mode.
 - **auto**: the level with auto on while the operator is present: important stops are taken with them.
 - **full auto**: the level with auto on while the operator is away: the orch asks nothing its table gives it. Never: `full autonomy`, `auto full`, unattended mode, overnight mode, autopilot.
-- **knock-off**: an item that waits for the operator's word, however long, holding only itself; one that needs a step at the machine is a user note instead; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind. Never: severe halt, critical halt, blocker.
+- **knock-off**: an item that waits for the operator's word, however long, holding only itself; one that needs a step at the machine is a user note instead; posted to Slack when the slack button is on, as a line opening `[operator]` and its kind; a step that holds a project with an approved goal is posted as one too, also at the machine, and holds the whole project. Never: severe halt, critical halt, blocker.
 - **settlement table**: the one table in lym that decides, per step and autonomy level, whether the operator, the orch or the autonomy module takes it. Never: rule book, policy.
 - **cell override**: an operator's `beam.autonomy_cells` value that changes one cell of the settlement table, within the verdicts the code allows for that row. Never: rule override, policy.
 - **triage cadence**: when a beam's notes reach its orch for triage, at once or in batches, set by beam.triage_cadence. Never: triage interval.

@@ -9,7 +9,36 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
+
+// GoalDeps are the seams through which the dobby works on the approved goals of the projects whose tasks it starts.
+type GoalDeps struct {
+	// FileEvaluation has the board file the evaluation of the goal of the project slug, "" when none is due.
+	// Nil files none.
+	FileEvaluation func(slug string, now time.Time) (filed string, err error)
+	// RecordIdle has the board record whether nothing can work towards the goal of the project slug at now.
+	// sleeps are the machine sleeps known.
+	// Nil records none.
+	RecordIdle func(slug string, now time.Time, idle bool, sleeps []pauserecord.Interval) error
+	// ProjectOf reads the nearest project above run whose approved goal stands, "" when it is under none.
+	// Nil reads none.
+	ProjectOf func(run string) (project string, err error)
+	// ParentMoved reads whether the parent branch of the beam slug holds work the beam does not.
+	// Nil reads none, and no goal that waits for its parent branch is then settled.
+	ParentMoved func(slug string) (bool, error)
+	// RecordParentIn has the board record that the parent branch was in the project slug's branch at evaluation.
+	RecordParentIn func(slug, evaluation string) error
+	// RestartOrch starts the orch of the dobby's own worktree anew.
+	// Nil starts none.
+	RestartOrch func() error
+}
+
+// goalMemory is what the dobby keeps in memory only for the goals it works on.
+type goalMemory struct {
+	// limitedRuns holds the runs whose agents the last probe tick found waiting for a usage limit.
+	limitedRuns map[string]bool
+}
 
 // evaluatedHere returns the projects of tasks with a standing approved goal whose member tasks this dobby starts.
 // A project another machine owns is left out.
@@ -24,10 +53,11 @@ func (d *daemon) evaluatedHere(tasks []TaskView) []TaskView {
 }
 
 // tellEvaluations tells the orch once what the latest evaluation of each goal settled.
+// One that met every check waits until it is known whether the parent branch has moved.
 // What fails is tried again on the next tick, and logged once per episode.
 func (d *daemon) tellEvaluations(ctx context.Context, tasks []TaskView) {
 	for _, project := range d.evaluatedHere(tasks) {
-		if project.Round.Latest == "" {
+		if project.Round.Latest == "" || project.Round.ParentDue {
 			continue
 		}
 		key := project.Slug + "|evaluation-told"
@@ -67,7 +97,7 @@ func (d *daemon) tellEvaluation(ctx context.Context, project TaskView) error {
 // It logs one dobby line for each task filed.
 // What fails is tried again on the next tick, and logged once per episode.
 func (d *daemon) fileEvaluations(now time.Time, tasks []TaskView) {
-	if d.deps.FileEvaluation == nil {
+	if d.deps.Goals.FileEvaluation == nil {
 		return
 	}
 	for _, project := range d.evaluatedHere(tasks) {
@@ -75,7 +105,7 @@ func (d *daemon) fileEvaluations(now time.Time, tasks []TaskView) {
 			continue
 		}
 		key := project.Slug + "|evaluation-filed"
-		filed, err := d.deps.FileEvaluation(project.Slug, now)
+		filed, err := d.deps.Goals.FileEvaluation(project.Slug, now)
 		if err != nil {
 			d.waitFailures.Fail(key, "dobbyengine: the evaluation of a goal was not filed; the next tick tries again", "project", project.Slug, "error", err)
 			continue

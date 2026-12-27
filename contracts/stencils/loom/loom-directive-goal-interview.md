@@ -34,9 +34,14 @@ Never put a question to the operator that a dossier answers.
 - Examples they like, and what it is in each that they like.
 - What would disappoint them, even in a result that meets every check.
 - What must hold before they call the goal reached, and what should hold but may fall short.
-- How much the project may spend: hours, runs and evaluations.
+- How much the project may spend: hours, runs and evaluations,
+  and how many evaluations in a row without progress stop the work. Propose 2 for the last.
 - Which level it is worked at, manual, auto or full auto.
   Read `lym board policy levels`, say in plain words what each means for them, and propose full auto, the default.
+- Everything the project will need them for: logins, access, equipment, and choices only they can make.
+  Go through each check and each part of the work for it, since the project stands still over every one you miss.
+- What they want done once the project has landed, such as a deploy.
+  Ask before you write any such entry into the record, since it stands outside the project.
 
 Follow up an answer that two people could read in two ways.
 Where the operator has no answer, propose one and have them accept or change it.
@@ -48,8 +53,19 @@ Read `lym board policy goal` before you write the record; it gives the form of a
 - `## Goal` states the project's goal in that form, in the operator's own terms.
 - `## Checks` comes right after it and holds each check, a must or a should.
   Turn what the operator pictures into checks wherever someone can run or see it.
-- `## Budget` comes next and holds the three limits.
+- `## Budget` comes next and holds the limits.
 - `## Level` comes after it and holds the level.
 - What they picture and no check can hold goes under `## Decisions`, with the examples they named.
+- What they said yes to having done after the landing goes there too, as an entry for the orch above to make.
+
+### The notes you file before you end
+
+File these in `{{.goal_project}}` with `lym board upsert`, in the forms `lym board policy goal` gives:
+
+- one `user` note for each step only the operator can take, less what they have already done;
+- one setup step for each thing an orch has to do before the work can start, such as a hub config the project's tests need.
+  Look for these yourself, in what the checks run and in what the hub's gate covers.
+
+Name each setup step's slug under `## Constraints` with the work that needs it, so that work waits on it in `depends_on`.
 
 The operator approves the record later in the run, once it is reviewed, so never treat their answers here as that approval.

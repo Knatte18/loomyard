@@ -365,6 +365,13 @@ func DependenciesAt(boardDir string, entries []Task) Dependencies {
 	return NewDependencies(entries).WithForeign(readForeignRecordLogged(boardDir))
 }
 
+// GoalsAt returns the goals of entries.
+// It judges the dependencies on other hubs' entries by the record of the board at boardDir.
+// A board that does not read counts each of them pending, as an empty boardDir does.
+func GoalsAt(boardDir string, entries []Task) Goals {
+	return NewGoals(entries).WithForeign(readForeignRecordLogged(boardDir))
+}
+
 // readForeignRecordLogged returns the record of the board at boardDir, with this machine's unread marks added.
 // An empty boardDir gives an empty record.
 // A board that does not read is only logged, once per episode, and gives an empty record.

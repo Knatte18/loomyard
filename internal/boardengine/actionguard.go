@@ -71,7 +71,7 @@ func tasksBySlug(tasks []Task) map[string]Task {
 
 // prior returns the entry the board held under now's slug, and whether it held one.
 // Its holds leave out every slug the write removed from the board.
-// Its dependencies do too, unless the write is an own rewrite.
+// Its dependencies do too, unless the write is an own rewrite or now still names the slug.
 func (w actionWrite) prior(now Task) (Task, bool) {
 	before, existed := w.loaded[now.Slug]
 	if !existed {
@@ -80,7 +80,10 @@ func (w actionWrite) prior(now Task) (Task, bool) {
 	if w.ownRewrite {
 		before.DependsOn = now.DependsOn
 	} else {
-		before.DependsOn = keptSlugs(before.DependsOn, w.loaded, w.after)
+		kept := keptSlugs(before.DependsOn, w.loaded, w.after)
+		before.DependsOn = slices.DeleteFunc(slices.Clone(before.DependsOn), func(slug string) bool {
+			return !slices.Contains(kept, slug) && !slices.Contains(now.DependsOn, slug)
+		})
 	}
 	before.Holds = keptSlugs(before.Holds, w.loaded, w.after)
 	return before, true

@@ -61,7 +61,7 @@ func goalViewOf(project Task, parks Parks, goals Goals, now time.Time) *GoalView
 }
 
 // goalStateText says where the goal of project stands at now, and by what the work towards it is stopped if it is.
-// A limit of an approved goal above the project stops it too.
+// A limit of an approved goal above the project stops it too, and so does a step of the operator's that one waits for.
 // A stopped goal also says when tasks already started under the project can still land.
 func goalStateText(project Task, standing GoalStanding, parks Parks, goals Goals, now time.Time) string {
 	switch {
@@ -80,9 +80,14 @@ func goalStateText(project Task, standing GoalStanding, parks Parks, goals Goals
 			stops = append(stops, fmt.Sprintf("the limit on %s, %d of %d", limit.Name, limit.Used, limit.Limit))
 		}
 	}
+	if steps := goals.OperatorSteps(project, now); len(steps) > 0 {
+		stops = append(stops, "a step only the operator can take, "+strings.Join(StepSlugs(steps), ", "))
+	}
 	for _, above := range goals.approvedAbove(project.Slug) {
 		if len(UsedUpLimits(above, now)) > 0 {
 			stops = append(stops, "the budget of "+above.Slug)
+		} else if len(goals.OperatorSteps(above, now)) > 0 {
+			stops = append(stops, "the hold of "+above.Slug)
 		}
 	}
 	switch _, parkedBy := parks.Of(project.Slug); parkedBy {
@@ -92,7 +97,11 @@ func goalStateText(project Task, standing GoalStanding, parks Parks, goals Goals
 	default:
 		stops = append(stops, "the park of "+parkedBy)
 	}
-	if len(stops) == 0 {
+	switch {
+	case len(stops) > 0:
+	case standing.Met:
+		return "every check met, and the parent branch still to be brought in"
+	default:
 		return "working towards it"
 	}
 	text := "stopped by " + strings.Join(stops, " and ")

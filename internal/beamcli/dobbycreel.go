@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchroute"
@@ -106,6 +107,11 @@ func dobbyOrchReading(worktree *lymcwd.Location, slug string) func(context.Conte
 		reading := dobbyengine.OrchReading{Worktree: home.WorktreeName}
 		if reading.Live, err = orchcli.OrchLive(home); err != nil || !reading.Live {
 			return reading, err
+		}
+		// A turn that cannot be read counts as one in progress, so an orch at work is not taken for an idle one.
+		if reading.TurnRunning, err = orchcli.OrchTurnRunning(home); err != nil {
+			reading.TurnRunning = true
+			logger.Debug("beamcli: whether the orch is in a turn is unreadable", "worktree", home.WorktreeName, "error", err)
 		}
 		strand, recorded, err := orchroute.StrandOf(home)
 		if err != nil || !recorded {

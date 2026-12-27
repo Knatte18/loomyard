@@ -37,6 +37,8 @@ Stop every program you started before you end.
 - The evidence shows the answer: the command and its result, the value you read, or what the screenshot shows.
   For `not tried` it says what stopped you.
 - Answer a should as you find it, also one accepted as good enough.
+- Where the body says that the parent branch was brought in, it lists the musts alone.
+  Try and answer those only: each should keeps its last answer.
 
 ## The search
 
@@ -73,5 +75,5 @@ Give the answers once every note is filed, since the board keeps your notes with
 lym board answer-goal '{"answers":[{"check":"M1","answer":"passed","evidence":"make check: exit code 0"},{"check":"S1","answer":"failed","evidence":"go run ./cmd/bench: 41 frames per second"}]}'
 ```
 
-It takes one answer for every check of the goal and prints what they settle.
+It takes one answer for every check the body lists and prints what they settle.
 Whether the goal is reached is settled from the answers alone, so argue for nothing in them.

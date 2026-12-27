@@ -149,6 +149,14 @@ func TestKnockOffs_OperatorVerdictIsPosted(t *testing.T) {
 				h.probeAfter(time.Hour)
 			},
 		},
+		{
+			name: "AHaltUnderAnApprovedGoalIsNotPosted",
+			act: func(h *passHarness, _ *noticeFake, _ *knockOffFake) {
+				h.d.deps.Goals.ProjectOf = func(string) (string, error) { return "game", nil }
+				h.probeAfter(time.Minute)
+				h.probeAfter(time.Hour)
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

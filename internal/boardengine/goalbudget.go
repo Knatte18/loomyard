@@ -1,5 +1,6 @@
 // goalbudget.go holds the budget of a project's approved goal: its limits and what is used of them.
-// It also answers which entries the approval covers, and refuses a run start once a limit is reached.
+// It also answers which entries the approval covers.
+// It refuses a run start once a limit is reached, and while a step of the operator's holds the project.
 
 package boardengine
 
@@ -7,19 +8,36 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
 // GoalBudget is the limits a project's goal is worked under, each above zero.
 type GoalBudget struct {
-	// Hours counts from the approval of the goal.
+	// Hours counts from the approval of the goal the time in which the work could go on.
 	Hours int `json:"hours"`
 	// Runs is the number of run starts, evaluations included.
 	Runs int `json:"runs"`
 	// Evaluations is the number of starts of tasks marked as evaluations.
 	Evaluations int `json:"evaluations"`
+	// EvaluationsWithoutProgress is the number of evaluations in a row without progress that stops the work.
+	// Zero means defaultEvaluationsWithoutProgress.
+	EvaluationsWithoutProgress int `json:"evaluations_without_progress,omitempty"`
+}
+
+// defaultEvaluationsWithoutProgress is the limit of a budget that sets none on the evaluations without progress.
+const defaultEvaluationsWithoutProgress = 2
+
+// stallLimit returns the number of evaluations in a row without progress that stops the work under project's goal.
+func (t Task) stallLimit() int {
+	if t.Budget == nil || t.Budget.EvaluationsWithoutProgress == 0 {
+		return defaultEvaluationsWithoutProgress
+	}
+	return t.Budget.EvaluationsWithoutProgress
 }
 
 // GoalRun is one start of a task's run under an approved goal.
@@ -29,6 +47,8 @@ type GoalRun struct {
 	At   time.Time `json:"at"`
 	// Evaluation marks the start of an evaluation of the goal.
 	Evaluation bool `json:"evaluation,omitempty"`
+	// Landed marks the start of a merge of the parent whose task is done.
+	Landed bool `json:"landed,omitempty"`
 }
 
 // GoalUse is what is used of a budget since the approval, in whole hours.
@@ -61,7 +81,7 @@ func (t Task) GoalStands() bool {
 
 // GoalUseAt returns what project, whose goal is approved, has used of its budget at now.
 func GoalUseAt(project Task, now time.Time) GoalUse {
-	use := GoalUse{Hours: int(max(now.Sub(project.GoalApproved), 0) / time.Hour)}
+	use := GoalUse{Hours: int(workedTime(project, now) / time.Hour)}
 	for _, run := range project.GoalRuns {
 		// A merge of two machines' boards can bring back a start from before the approval.
 		if run.At.Before(project.GoalApproved) {
@@ -96,7 +116,7 @@ func UsedUpLimits(project Task, now time.Time) []ReachedLimit {
 	}
 	limits = slices.DeleteFunc(limits, func(limit ReachedLimit) bool { return limit.Used < limit.Limit })
 	if standing, err := StandingOf(project); err == nil && standing.Stalled {
-		limits = append(limits, ReachedLimit{stalledLimitName, stalledEvaluations, stalledEvaluations})
+		limits = append(limits, ReachedLimit{stalledLimitName, standing.WithoutProgress, project.stallLimit()})
 	}
 	return limits
 }
@@ -104,11 +124,31 @@ func UsedUpLimits(project Task, now time.Time) []ReachedLimit {
 // Goals answers which approved goal each entry of one board reading stands under.
 type Goals struct {
 	bySlug map[string]Task
+	// foreign is the record that judges each dependency on another hub's entry.
+	// An empty one counts each pending.
+	foreign ForeignRecord
+}
+
+// dependencies returns the judge of the dependencies among the entries.
+func (g Goals) dependencies() Dependencies {
+	return NewDependencies(slices.Collect(maps.Values(g.bySlug))).WithForeign(g.foreign)
 }
 
 // NewGoals returns the goals of tasks, read as they stand.
+// Every dependency on another hub's entry counts as pending until `WithForeign` gives the record of those entries.
 func NewGoals(tasks []Task) Goals {
 	return Goals{bySlug: tasksBySlug(tasks)}
+}
+
+// WithForeign returns g judging each dependency on another hub's entry by record.
+func (g Goals) WithForeign(record ForeignRecord) Goals {
+	g.foreign = record
+	return g
+}
+
+// goals returns the goals of the store's entries.
+func (s *Store) goals() Goals {
+	return NewGoals(s.tasks).WithForeign(s.foreign)
 }
 
 // Of returns the nearest project above the entry slug whose approved goal stands, and reports whether there is one.
@@ -141,33 +181,45 @@ func (g Goals) Approved(slug string) bool {
 	return held
 }
 
-// StartRefusal returns the refusal of a start of task's run at now, nil when no budget holds it back.
-// The budget of every project above the task whose goal is approved applies, done or not,
-// and the refusal is that of the nearest one that has reached a limit.
+// StartRefusal returns the refusal of a start of task's run at now, nil when no goal above it holds it back.
+// The budget of every project above the task whose goal is approved applies, done or not.
+// So does each operator's step such a project waits for.
+// The refusal is that of the nearest project that has reached a limit or waits for a step.
 // A front task is never refused, since a running task may need it to land, and neither is a task whose run has started.
-func (g Goals) StartRefusal(task Task, now time.Time) *BudgetReachedError {
+func (g Goals) StartRefusal(task Task, now time.Time) *GoalHoldError {
 	if task.Kind != KindTask || task.Front || IsRunStatus(task.Status) {
 		return nil
 	}
 	for _, project := range g.approvedAbove(task.Slug) {
 		if reached := UsedUpLimits(project, now); len(reached) > 0 {
-			return &BudgetReachedError{Slug: task.Slug, Project: project.Slug, Reached: reached}
+			return &GoalHoldError{Slug: task.Slug, Project: project.Slug, Reached: reached}
+		}
+		if steps := g.OperatorSteps(project, now); len(steps) > 0 {
+			return &GoalHoldError{Slug: task.Slug, Project: project.Slug, Steps: steps}
 		}
 	}
 	return nil
 }
 
-// BudgetReachedError is the refusal of a run start under a goal whose budget has reached a limit.
-type BudgetReachedError struct {
+// GoalHoldError is the refusal of a run start under a goal whose work is held.
+type GoalHoldError struct {
 	// Slug is the task whose run was to start.
 	Slug string
-	// Project is the project whose budget it is.
+	// Project is the project that is held.
 	Project string
+	// Reached is the limits its budget has reached, and Steps the operator's steps it waits for.
+	// One of the two is empty.
 	Reached []ReachedLimit
+	Steps   []OperatorStep
 }
 
-// Error names the task, the project and each limit reached, and what to do next.
-func (e *BudgetReachedError) Error() string {
+// Error names the task, the project and what holds it, and what to do next.
+func (e *GoalHoldError) Error() string {
+	if len(e.Steps) > 0 {
+		return fmt.Sprintf("the run of %q does not start, since project %q is on hold for the operator, who alone takes %s; "+
+			"way forward: once a step is taken, close its note with `lym board set-status '{\"slug\":\"%s\",\"status\":\"%s\"}'`, and the work goes on by itself",
+			e.Slug, e.Project, strings.Join(StepSlugs(e.Steps), ", "), e.Steps[0].Slug, StatusDone)
+	}
 	return fmt.Sprintf("the run of %q does not start, since the budget of project %q has reached its limit: %s; %s",
 		e.Slug, e.Project, ReachedText(e.Reached), ReachedWayForward(e.Project, e.Reached))
 }
@@ -179,13 +231,15 @@ func ReachedWayForward(slug string, reached []ReachedLimit) string {
 
 // LiftLimitsStep returns the operator's step that lets the work under the project slug go on past the limits reached.
 func LiftLimitsStep(slug string, reached []ReachedLimit) string {
+	payload, _ := json.Marshal(map[string]string{"slug": slug})
+	raise := fmt.Sprintf("raise the limit: `lym board upsert '%s,\"%s\":{\"hours\":<n>,\"runs\":<n>,\"evaluations\":<n>,\"%s\":<n>}}'` %s",
+		strings.TrimSuffix(string(payload), "}"), budgetKey, stalledLimitName, operatorShell)
 	if slices.ContainsFunc(reached, func(limit ReachedLimit) bool { return limit.Name == stalledLimitName }) {
 		return fmt.Sprintf("change the goal or its checks where they ask too much, then approve the goal afresh, which counts from zero: "+
-			"`lym board approve-goal %s --withdraw` and %s, %s", slug, ApproveAtLevelStep(slug), operatorShell)
+			"`lym board approve-goal %s --withdraw` and %s, %s; or, where the work only needs more tries, %s",
+			slug, ApproveAtLevelStep(slug), operatorShell, raise)
 	}
-	payload, _ := json.Marshal(map[string]string{"slug": slug})
-	return fmt.Sprintf("raise the limit: `lym board upsert '%s,\"%s\":{\"hours\":<n>,\"runs\":<n>,\"evaluations\":<n>}}'` %s",
-		strings.TrimSuffix(string(payload), "}"), budgetKey, operatorShell)
+	return raise
 }
 
 // ApproveAtLevelStep returns the command that approves the goal of the project slug at a chosen level.
@@ -197,13 +251,13 @@ func ApproveAtLevelStep(slug string) string {
 }
 
 // countGoalRun records the start of task's run on each project above it whose goal is approved, done or not.
-// It returns a *BudgetReachedError, with nothing recorded, when one of those budgets has reached a limit.
+// It returns a *GoalHoldError, with nothing recorded, when one of those projects is held.
 // It counts no front task, no entry whose run has started already and no entry under no approved goal.
 func (s *Store) countGoalRun(task Task, now time.Time) error {
 	if task.Kind != KindTask || task.Front || IsRunStatus(task.Status) {
 		return nil
 	}
-	goals := NewGoals(s.tasks)
+	goals := s.goals()
 	if refusal := goals.StartRefusal(task, now); refusal != nil {
 		return refusal
 	}
@@ -214,13 +268,36 @@ func (s *Store) countGoalRun(task Task, now time.Time) error {
 	return nil
 }
 
+// markMergeLanded marks the latest counted start of the entry slug as landed.
+// It does so on each project of tasks above the entry whose goal is approved.
+// An entry that is no merge of the parent changes nothing.
+func markMergeLanded(tasks []Task, slug string) {
+	if !fabriclayout.IsMergeTaskSlug(slug) {
+		return
+	}
+	for _, above := range NewGoals(tasks).approvedAbove(slug) {
+		index := slices.IndexFunc(tasks, func(task Task) bool { return task.Slug == above.Slug })
+		runs := tasks[index].GoalRuns
+		for i := len(runs) - 1; i >= 0; i-- {
+			if runs[i].Slug == slug {
+				runs[i].Landed = true
+				break
+			}
+		}
+	}
+}
+
 // joinGoalRuns returns the starts of both a and b, each once, oldest first.
+// A start that either holds as landed is landed.
 func joinGoalRuns(a, b []GoalRun) []GoalRun {
 	joined := slices.Clone(a)
 	for _, run := range b {
-		if !slices.ContainsFunc(a, func(held GoalRun) bool { return held.Slug == run.Slug && held.At.Equal(run.At) }) {
+		index := slices.IndexFunc(joined, func(held GoalRun) bool { return held.Slug == run.Slug && held.At.Equal(run.At) })
+		if index < 0 {
 			joined = append(joined, run)
+			continue
 		}
+		joined[index].Landed = joined[index].Landed || run.Landed
 	}
 	slices.SortStableFunc(joined, func(x, y GoalRun) int { return cmp.Or(x.At.Compare(y.At), strings.Compare(x.Slug, y.Slug)) })
 	return joined

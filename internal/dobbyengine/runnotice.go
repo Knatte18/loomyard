@@ -193,6 +193,7 @@ type activityStamp struct {
 // A parked run has no driver at work by design, so it is never noticed as a dead driver here.
 // It runs on a probe tick only, and keeps for the same tick each run found quiet or at work,
 // and each whose quiet finding or work it could not judge.
+// It keeps each run that waits for a usage limit until the next probe tick.
 // A failure is logged once per episode and never fails the tick.
 func (d *daemon) runNotices(ctx context.Context, now time.Time) {
 	if d.deps.RunNotices.ReadChild == nil || !d.probeDue {
@@ -203,6 +204,7 @@ func (d *daemon) runNotices(ctx context.Context, now time.Time) {
 	d.unjudgedWork = map[string]bool{}
 	d.unreadQuiet = map[string]bool{}
 	d.rowAgents = map[string]string{}
+	d.limitedRuns = map[string]bool{}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
 		d.noticeFailures.Fail("state", "dobbyengine: the state record is unreadable; no run notice this tick", "error", err)
@@ -262,6 +264,9 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, run RunView, memo
 	}
 	if activity.atWork {
 		d.atWorkRuns[slug] = true
+	}
+	if activity.usageLimited && !activity.atWork {
+		d.limitedRuns[slug] = true
 	}
 	if activity.agent != "" {
 		d.rowAgents[slug] = activity.agent

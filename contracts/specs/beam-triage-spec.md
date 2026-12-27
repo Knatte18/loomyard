@@ -16,6 +16,12 @@ Never take a note the line does not list.
 - Leave out a note that is no longer a note, carries `outsider_text`, is parked, is a Sketch, a dossier or a chore,
   holds a reason in `triage_skip`, or is titled `Decision for <slug>:`.
 - Leave out a note whose `goal_need` is `can_wait`, and never bundle it into another note's task.
+- Leave out a setup step, a note whose body holds a `## Setup step` section: an orch takes it, and it never becomes a task.
+- Judge every other listed note of a project with an approved goal, which `lym board goal <slug>` shows, against that goal:
+  - Where the goal is not reached without its work, make it a task, whatever its type.
+  - Where the goal is reached without it, mark it `"goal_need":"can_wait"` and leave it a note.
+  - Where it needs a step only the operator can take, leave it a note and put that step to the orch,
+    which files it as `lym board policy goal` says.
 - A note whose `depends_on` names an open note stays a note, in no group: its task would wait on work no run does.
   A note whose `depends_on` names only other open entries, such as an open task, joins a group like any other,
   and its task carries those waits.
@@ -78,7 +84,7 @@ The triage agent takes a line in place of the orch,
 where the settlement table's `note-to-task` row gives the autonomy module the step.
 Its prompt lists its notes and the board writes open to it, and the board refuses any other write.
 
-- A `feature` note reaches its listing only under an approved goal,
+- A `feature` note reaches its listing only under an approved goal, where a note of every type does,
   and bug and enhancement notes are covered whatever `beam.triage_types` names.
 - It makes each task in one create write: `lym board upsert` of a lone note,
   or `lym board merge` whose upsert makes the kept note the task.

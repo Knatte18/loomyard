@@ -23,6 +23,8 @@ const (
 	goalRunsKey        = "goal_runs"
 	goalAcceptedKey    = "goal_accepted"
 	goalEvaluationsKey = "goal_evaluations"
+	goalIdleKey        = "goal_idle"
+	goalParentInKey    = "goal_parent_in"
 	goalNeedKey        = "goal_need"
 )
 
@@ -42,7 +44,7 @@ type AcceptedCheck struct {
 
 // normalizeGoalFields puts the goal fields of t into their stored form, or refuses those that do not fit its kind.
 // Only a project carries a budget, whose limits are above zero, or an end pull request, and only a task is an evaluation.
-// An entry that is no project holds no approval, starts, evaluations or accepted checks.
+// An entry that is no project holds no approval, starts, evaluations, idle stretches or accepted checks.
 // A project with no approval holds no level.
 // An entry that is no note holds no goal mark.
 func normalizeGoalFields(t *Task) error {
@@ -64,12 +66,17 @@ func normalizeGoalFields(t *Task) error {
 			return fmt.Errorf("%s %q has %s, and only a project's own landing reads it: drop the %s field, or set it on the entry's project",
 				t.Kind, t.Slug, endPullRequestKey, endPullRequestKey)
 		}
-		t.GoalApproved, t.GoalLevel, t.GoalRuns, t.GoalAccepted, t.GoalEvaluations = time.Time{}, "", nil, nil, nil
+		t.GoalApproved, t.GoalLevel, t.GoalRuns, t.GoalAccepted, t.GoalEvaluations, t.GoalIdle = time.Time{}, "", nil, nil, nil, nil
+		t.GoalParentIn = ""
 		return nil
 	}
 	if t.Budget != nil && min(t.Budget.Hours, t.Budget.Runs, t.Budget.Evaluations) <= 0 {
 		return fmt.Errorf("project %q has a %s with a limit missing or not above zero: give \"hours\", \"runs\" and \"evaluations\" each a whole number above zero, or set %s to null to clear it",
 			t.Slug, budgetKey, budgetKey)
+	}
+	if t.Budget != nil && t.Budget.EvaluationsWithoutProgress < 0 {
+		return fmt.Errorf("project %q has a %s with %q below zero: give it a whole number above zero, or leave it out for %d",
+			t.Slug, budgetKey, stalledLimitName, defaultEvaluationsWithoutProgress)
 	}
 	t.GoalApproved = entryTime(t.GoalApproved)
 	if t.GoalApproved.IsZero() {
@@ -119,7 +126,7 @@ func (b *Board) ApproveGoal(selector any, level stopclass.BeamLevel) (Task, stri
 				"way forward: set %s to {\"hours\":<n>,\"runs\":<n>,\"evaluations\":<n>} with `lym board upsert`", project.Slug, budgetKey)
 		}
 		project.GoalApproved, project.GoalLevel = entryTime(b.now()), level
-		project.GoalRuns, project.GoalAccepted, project.GoalEvaluations = nil, nil, nil
+		project.GoalRuns, project.GoalAccepted, project.GoalEvaluations, project.GoalIdle = nil, nil, nil, nil
 		return nil
 	})
 }
@@ -214,8 +221,10 @@ func (b *Board) changeProject(selector any, change func(project *Task) error) (T
 	return result.(Task), renderWarning, nil
 }
 
-// keepGoalFacts gives each project of after the approval, starts, evaluations and accepted checks it had in loaded.
+// keepGoalFacts gives each project of after the approval and what was recorded under it, as loaded holds them:
+// the starts, the evaluations, the idle stretches and the accepted checks.
 // The level chosen with the approval stays with it.
+// A merge of the parent that the write marks done counts as landed.
 // An accepted check the write changed or took out of the goal is accepted no longer.
 func keepGoalFacts(loaded, after []Task) {
 	before := tasksBySlug(loaded)
@@ -227,11 +236,17 @@ func keepGoalFacts(loaded, after []Task) {
 		after[i].GoalApproved, after[i].GoalLevel = prior.GoalApproved, prior.GoalLevel
 		after[i].GoalRuns = slices.Clone(prior.GoalRuns)
 		after[i].GoalEvaluations = slices.Clone(prior.GoalEvaluations)
+		after[i].GoalIdle, after[i].GoalParentIn = slices.Clone(prior.GoalIdle), prior.GoalParentIn
 		after[i].GoalAccepted = slices.Clone(prior.GoalAccepted)
 		if prior.Body == after[i].Body {
 			continue
 		}
 		after[i].GoalAccepted = dropStaleAcceptances(after[i].GoalAccepted, after[i].Body, func(AcceptedCheck) string { return prior.Body })
+	}
+	for _, task := range after {
+		if prior, existed := before[task.Slug]; existed && isDone(task) && !isDone(prior) {
+			markMergeLanded(after, task.Slug)
+		}
 	}
 }
 

@@ -10,6 +10,7 @@ A halt is a knock-off when it is one of these classes, and no other:
 A repeating stop, a third or later halt at one row, is yours to settle like any other, and a knock-off only within those classes.
 A step only the operator can take, on GitHub or at the machine, is no knock-off:
 file it as a user note on the board, unless one stands there already, hold the run, and post nothing to Slack.
+File a goal run's note as `lym board policy goal` says.
 lym has already told the operator of a halt whose notice reads `settle: operator`: post and file nothing for it.
 Relay a knock-off you classify yourself with a line opening `[operator] knock-off <slug> <key>:`,
 then the halt, what you tried and the one action you ask for, and hold the run.

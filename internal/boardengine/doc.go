@@ -21,10 +21,12 @@
 // A dependency is met once that entry is done:
 // a task, an action or a beam when its status is done,
 // and a plain project when its status is done or every landing member is done.
-// A dependency on a note is met only once the note is promoted and lands, or is removed or pruned, whatever its status.
-// The exception is an operator step, a note of the user type, which closing it done meets.
+// A dependency on a note is met only once the note is promoted and lands, whatever its status.
+// The exceptions are an operator step, a note of the user type, and a setup step (IsSetupStep), which closing done meets.
 // A landing member is a task or project under the project; a note never lands and holds no project open.
 // Removing an entry, like pruning a done one, strips its slug from every other entry's depends_on.
+// A project removed before it landed is the exception: its slug stays, and the wait is never met.
+// Dependencies.RemovedWait gives the refusal of a start that waits on such a project, with the way forward.
 //
 // A task or a note may also depend on an entry of another hub's board, written `<hub shortname>:<slug>`.
 // `ten:standing-approval` is one; a slug holds no colon, so no dependency on this board's own entries reads as one.
@@ -442,29 +444,42 @@
 // A task that carries `evaluation` tries the result against the checks.
 // FileEvaluation files and releases it once Goals.RoundOf says one is due:
 // no work under the project waits to be done, and something is new since the last evaluation.
-// A run started since that one was filed is new, and so is a done step of the operator's that the goal needed.
-// A parked project is due none.
+// A run started since that one was filed is new, and so is a done step the goal waited for.
+// A parked project is due none, and neither is one that waits for the operator.
 // RecordEvaluation takes its answers into `goal_evaluations`, from that task's own run alone, one per check:
 // passed, failed or not tried, with the evidence.
 // Each answer keeps the check as it read then, and counts only while the goal states it so.
 // StandingOf settles from the answers whether the goal is reached and whether the work has stalled.
+// A beam's goal whose checks are all met is reached only once its parent branch has been brought in.
+// RecordGoalParentIn names in `goal_parent_in` the evaluation whose branch held the parent already.
+// Else one merge task runs after the evaluation that met every check, and the next one tries the musts again.
+// A merge counts only once its task is done, which marks its start in `goal_runs` as landed.
+// A parent that moves again after that keeps no goal from being reached.
 // It also marks each check that passed before and now fails, and each must that failed twice in a row.
-// It has stalled once two evaluations in a row, the first one never among them, moved no check from failed to passed.
-// UsedUpLimits names a stall beside the budget's limits, so it stops the work as they do, until a new approval.
+// An evaluation after the first that moved no check from failed to passed shows no progress.
+// The work has stalled once as many in a row as the budget's `evaluations_without_progress` show none, 2 when unset.
+// UsedUpLimits names a stall beside the budget's limits, so it stops the work as they do.
+// A new approval or a higher limit ends it.
 //
 // A note's `goal_need` marks it as needed for the goal, or as one that can wait.
 // The write critical section refuses a task made of one that can wait until the goal is reached.
 // Only the operator's session passes before then.
+//
+// Goals.OperatorSteps names the open operator's steps an approved goal waits for, and each holds the whole project.
+// One marked as one that can wait holds nothing, and neither does one that waits on another entry itself.
+// `goal_idle` holds the stretches in which nothing could work, and the budget's hours leave them out.
+// RecordGoalIdle writes them, and NextGoalIdle settles them from one reading.
 //
 // Goals answers which approved goal an entry stands under:
 // that of the nearest project above it that has one and is not done.
 // A budget covers more: every project above a task with an approved goal, done or not, holds and counts its starts.
 // ClaimRunStart adds each start to the `goal_runs` of every such project.
 // The start is marked when the task carries `evaluation`, and an evaluation counts as a run too.
-// It judges each of those budgets under the same hold of the write lock,
-// so no number of starts at once passes a limit, and refuses a start past one with a *BudgetReachedError.
+// It judges each of those projects under the same hold of the write lock,
+// so no number of starts at once passes a limit.
+// It refuses a start past a limit, or in a project that waits for the operator, with a *GoalHoldError.
 // A front task is neither counted nor refused, since a running task may need it to land.
-// The replay joins the `goal_runs` two machines wrote, and their `goal_evaluations`.
+// The replay joins the `goal_runs` two machines wrote, their `goal_evaluations` and their `goal_idle`.
 // It refuses a change that would leave an approval over other facts than those it was given over:
 // the goal, the budget and `end_pull_request`.
 // It drops an acceptance whose check reads differently from the one it was made against.
@@ -558,8 +573,7 @@
 // QueuePositions gives each queued task's place, which `lym board list` and the view show.
 // The board files' Queue cell holds a queued task's start number within its parent, and nothing else.
 // It leaves out a task a pending dependency holds.
-// A dependency on an entry of this board that the board no longer holds is met, so it holds no task.
-// The After cell still lists such a dependency by its slug.
+// A dependency on a project removed before it landed holds the task, and the After cell marks it as removed.
 // A dependency on another hub's entry stays pending until the record holds it done,
 // and the cell names it by its hub's shortname and handle.
 // It also leaves out a task an adopt hold holds (Owners.HoldOf).
@@ -634,6 +648,7 @@
 // It folds them in as a merge does: their issues, and in the write's payload their depends_on, join the task's,
 // and a project order naming one of them names the task in its place.
 // A skip write sets triage_skip on a note of the listing that carries none, and changes nothing else.
+// A mark write likewise sets goal_need to can_wait on an unmarked note under an approved goal.
 // A release write is open while the record's Releases is set.
 // It changes only the depends_on and touches of a draft task of the listing and that task's release from draft.
 // A task labelled feature is released only under a project's approved goal.

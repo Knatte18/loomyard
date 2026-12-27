@@ -96,7 +96,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 	parentOf := parentOfOrPrime(s.parentOf)
 	dependencies := NewDependencies(s.tasks).WithForeign(s.foreign)
 	queue := QueuePositions(s.tasks)
-	parks, goals, now := NewParks(s.tasks), NewGoals(s.tasks), s.now()
+	parks, goals, now := NewParks(s.tasks), s.goals(), s.now()
 	result := make([]BriefTask, 0, len(s.tasks))
 	for _, t := range ordered {
 		if !hasAllLabels(t, labels) {

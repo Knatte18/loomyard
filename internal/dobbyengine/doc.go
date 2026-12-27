@@ -35,8 +35,7 @@
 //     Once it holds the lock it moves into a scope of its own capped at `beam.dobby_memory_max_mib`, through Deps.Confine.
 //     A fresh start logs the OOM kill that ended the dobby its state record names, read through Deps.OOMKills.
 //   - A beam dobby ends when its worktree is gone, after it stops the tidy and describer agents it last saw in flight.
-//     The test is the absence of the worktree's `.git` and never of its root,
-//     because every state write recreates the record's directory.
+//     It tests for the worktree's `.git`, never for its root, since every state write recreates the record's directory.
 //     The prime's dobby never takes the exit.
 //   - A beam dobby whose owner reads as another machine hands its runs over through the catch-up, archives
 //     the beam's local tips and exits, unless a hold this machine wrote covers the beam's subject.
@@ -109,6 +108,7 @@
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
 //   - A beam's dobby turns auto and away off once at goal end: goal reached, limit, approval withdrawn, project done.
 //   - The start step has the board file each evaluation an approved goal is due, and tells the orch each result once.
+//     With auto on it wakes the orch of a still goal project, starts it anew outside a turn, then tells the operator.
 //   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
 //     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.
 //     The count adds this dobby's runs in flight to the other hub dobbies', read by Deps.HubSlots, under one slot rule.
@@ -349,9 +349,9 @@
 //   - The child read carries the halt facts the hand-back of the child's current halt recorded.
 //     A halt whose verdict is operator is posted once, by its halt key, through KnockOff.Slack to the hub's Slack program,
 //     as one line opening `[operator] knock-off <slug> <key>:`; the post does not depend on a recorded orch strand.
-//     A halt of class operator-step is not posted, since no text reply settles it:
-//     its user note on the board, whose slug OperatorStepNote builds, tells the operator.
+//     A halt of class operator-step, or of a run under an approved goal, gets the user note OperatorStepNote names instead.
 //     KnockOff.HoldOperatorStep files that note on each probe tick, also when no hand-back reached the relay.
+//     Under an approved goal each open user note the goal waits for holds the project, and gets one post of its own.
 //   - A stall is a halt whose verdict is orch and still stands, a running child whose driver is dead past its respawn cap,
 //     or a question a run's agent asked in creel, read through KnockOff.Questions, that is neither answered nor settled.
 //     A stall that stood `beam.halt_chase_min` minutes gets a `[dobby chase]` line through KnockOff.Orch;
@@ -864,19 +864,19 @@
 // The triage:
 //
 //   - Every dobby runs it, through Deps.Triage, once at the end of each tick and only while no adopt hold stands.
-//     Triage.Notes reads every open board note but a recurring one, with its board chain's reading,
-//     Triage.Level the dobby's own `beam.autonomy`,
-//     and Triage.Post sends a line to the dobby's own worktree's orch alone.
+//     It first tells the orch, once, of each setup step of an approved goal that waits on no open entry.
+//     Triage.Notes reads every open board note but a recurring one, with its board chain's reading.
+//     Triage.Level reads the dobby's own `beam.autonomy`, and Triage.Post sends a line to its own worktree's orch alone.
 //     A post fails while that orch is not live, so the notes the line lists stay fresh for a later tick.
-//   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch or dossier,
+//   - A covered note is an open note under the dobby's own beam whose chain read, no Sketch, dossier, user or setup step,
 //     not marked `outsider_text`, parked or waiting for a goal, that holds a type label its `beam.triage_types` names
 //     and whose `beam.triage_cadence` is not `off`.
 //     Where the settlement table's note-to-task row, under the note's cell overrides, gives the autonomy module the note,
 //     these rules change.
-//     The type labels also include bug and enhancement, and feature under an approved goal.
+//     The type labels also include bug and enhancement; under an approved goal every type counts, whatever the cadence.
 //     A note whose `triage_skip` holds a reason is not covered,
 //     nor is a feature note while the feature-note row answers operator for it, as it does under no approved goal,
-//     nor a research note while the research-note row, under the note's cell overrides, answers orch,
+//     nor, under no approved goal, a research note while the research-note row, under its cell overrides, answers orch,
 //     nor a note titled `Decision for <slug>:`.
 //   - State.Triage keeps the seen and held sets, the first triage's stamp, and every tick's start, end, level,
 //     covered notes and read notes, the read notes being every open non-recurring note under the beam whose chain read.
@@ -887,7 +887,7 @@
 //     when the tick starts past the gap bound after the last recorded tick ended, every one filed since;
 //     and every one the last recorded tick read and did not cover, such as a note filed while its cadence stood at `off`.
 //     The gap bound is twice the longer of idleCeiling and the probe interval;
-//     a held note is never listed and never comes due.
+//     a held note is never listed and never comes due, and no note the module takes under an approved goal is held.
 //     A note the last recorded tick did not read at all, such as one a fetch brought in, is fresh.
 //   - Under every cadence but `off`, a driver run's or the intake agent's note waits while that agent is in flight,
 //     until the run lands, halts, pauses or is cancelled, the intake agent concludes or `beam.triage_batch_min` passes:
@@ -895,6 +895,7 @@
 //     The prime's dobby alone holds the intake agent's: those created since its start naming an issue of its listing.
 //   - A fresh note is a covered note outside the held set that no posted line has listed.
 //     A tick sends lines when a fresh note's cadence is `immediate`,
+//     when the module takes a fresh note under an approved goal and nothing runs or goalNoteWait has passed,
 //     when every fresh `batch` note has waited `beam.triage_quiet_min` since its creation, so none was filed within it,
 //     when a fresh `batch` note has waited `beam.triage_batch_min` since its creation,
 //     when the fresh notes number at least the smallest nonzero `beam.triage_batch_count` among the `batch` ones,
@@ -903,8 +904,7 @@
 //     On a probe tick it also sends them once a listed note has waited `beam.triage_wait_h` and no line listed it due.
 //   - A tick that sends lines sends one per triage group among the fresh and due notes, each stamped with its level:
 //     the notes of one level that the note-to-task row, under each note's cell overrides, gives the module, or the rest.
-//     A line lists every covered note of its group outside the held set with its handle, slug, labels less its triage types
-//     and age, marking each new or due.
+//     A line lists its group's covered notes outside the held set by handle, slug, labels, age and new or due mark.
 //     A line of notes the module takes asks the orch for tasks, and any other line for proposals to the operator.
 //   - While the autonomy module runs, the dobby hands it each line through Deps.Module, as the triage agent says below.
 //     While it does not, every line goes through Triage.Post, and a line of notes it would take asks for proposals.

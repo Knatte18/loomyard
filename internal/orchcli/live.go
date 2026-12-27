@@ -1,13 +1,17 @@
 // live.go declares the reads of the hub's orchs:
-// HubOrchs lists the worktrees an orch may run in, and OrchLive reports whether one worktree's orch is live.
+// HubOrchs lists the worktrees an orch may run in.
+// OrchLive and OrchTurnRunning report whether one worktree's orch is live and whether it is in a turn.
 
 package orchcli
 
 import (
+	"fmt"
+
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 )
 
@@ -63,4 +67,22 @@ func HubOrchs(location *lymcwd.Location) ([]*lymcwd.Location, error) {
 // Every down reading is logged with its cause.
 func OrchLive(worktree *lymcwd.Location) (bool, error) {
 	return orchroute.Live(worktree)
+}
+
+// OrchTurnRunning reports whether the orch of worktree is in the middle of a turn.
+// The orch state of worktree must record a strand, as that of a live orch does.
+func OrchTurnRunning(worktree *lymcwd.Location) (bool, error) {
+	c := &orchCLI{}
+	if err := wireCLI(c, worktree); err != nil {
+		return false, err
+	}
+	state, err := orchengine.LoadState(c.paths)
+	if err != nil {
+		return false, fmt.Errorf("orch: read the orch state of %s: %w", worktree.WorktreeName, err)
+	}
+	session, err := c.runner.SessionState(state.Strand)
+	if err != nil {
+		return false, err
+	}
+	return session.State.RunningTurn(), nil
 }

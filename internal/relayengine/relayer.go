@@ -84,6 +84,9 @@ type Deps struct {
 	// and the user note of a step an agent asked for closes only once its run leaves the dobby,
 	// not when the run has moved on.
 	RunState func(slug string) (status RunStatus, found bool, err error)
+	// GoalProject reads the nearest project above run whose approved goal stands, "" when it is under none.
+	// Nil reads none.
+	GoalProject func(run string) (project string, err error)
 	// Answerer starts the answerers that take a run agent's question.
 	Answerer AnswererDeps
 }

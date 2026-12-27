@@ -118,7 +118,7 @@ func TestRenderBoardData(t *testing.T) {
 		want := map[string]placement{
 			"T1":  {project: "P0", section: "Ready"},
 			"T2":  {project: "P0", section: "Layer A", waitsOn: []string{"T1"}},
-			"T3":  {project: "P0", section: "Layer B", waitsOn: []string{"T2", "ghost"}},
+			"T3":  {project: "P0", section: "Layer B", waitsOn: []string{"T2", "ghost (removed without landing)"}},
 			"T4":  {project: "P0", section: "Independent"},
 			"T5":  {project: "P0", section: "Running"},
 			"T6":  {project: "P0", section: "Draft"},

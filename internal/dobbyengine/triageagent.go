@@ -644,7 +644,7 @@ func (note NoteView) TriageNote() triageagent.Note {
 // It leaves out one the note-to-task row does not give the autonomy module, at the note's own level and cell overrides.
 // It also leaves out a Sketch, a dossier, a parked note and a note with outsider text or a triage_skip.
 // So it does a note that can wait for its project's goal and a feature note the operator keeps.
-// It also leaves out a note titled `Decision for <slug>:`.
+// It also leaves out a note titled `Decision for <slug>:`, a step only the operator can take and a setup step.
 func (note NoteView) StartLeavesOut(beam string) string {
 	switch {
 	case note.ParentBeam != beam:
@@ -661,6 +661,10 @@ func (note NoteView) StartLeavesOut(beam string) string {
 		return "it is parked"
 	case note.WaitsForGoal:
 		return "it can wait until the goal of its project is reached"
+	case note.UserStep:
+		return "it is a step only the operator can take"
+	case note.SetupStep:
+		return "it is a setup step, which an orch takes"
 	case note.OutsiderText:
 		return "it carries outsider text"
 	case note.TriageSkip != "":

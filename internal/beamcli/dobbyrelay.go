@@ -93,8 +93,9 @@ func dobbyRelay(prime, worktree *lymcwd.Location, geom dobbyengine.Geometry, dir
 		Verb: func(ctx context.Context, envelope any, args ...string) error {
 			return runLymVerbAs(ctx, worktree, sender, envelope, args...)
 		},
-		RunState: pairRunState(prime),
-		Answerer: relayAnswererDeps(prime, worktree, dirs),
+		RunState:    pairRunState(prime),
+		GoalProject: hubGoalProject(prime),
+		Answerer:    relayAnswererDeps(prime, worktree, dirs),
 	}), nil
 }
 

@@ -835,8 +835,8 @@ Examples:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Remove a task by slug, numeric ID or handle. Errors if the task is not found.
 Its handle's number is free for the next entry of its letter.
-A project is refused while a member that is not done names it, and the refusal names each such member.
-A change of its kind away from project, by upsert, is judged the same way.
+Removing a project is refused while a member not done names it, naming each; upsert kind changes are judged alike.
+A project removed before it landed stays in its waiters' depends_on, and they start only once set-deps takes it out.
 
 Fields:
   "slug"   string  — task slug (one of slug, id or handle)
@@ -1182,7 +1182,7 @@ Example:
 		Short:       "replace an entry's depends_on list",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Replace the full depends_on list of an entry wholesale; an action takes no wait on an entry inside an open beam, and no change while it runs or once it is done.
-A note's depends_on names what it waits for on the board; promote keeps it. An entry that waits on a note waits until the note becomes a task and lands, or is removed; a note of type user also meets the wait once its status is done.
+A note's depends_on names what it waits for on the board; promote keeps it. An entry that waits on a note waits until the note becomes a task and lands, or is removed; a note of type user and a setup step each also meet the wait once their status is done.
 An absent "depends_on" is an error; an explicit [] clears the list.
 The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing.
 

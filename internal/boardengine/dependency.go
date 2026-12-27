@@ -11,15 +11,16 @@ import (
 )
 
 // Dependencies judges depends_on dependencies over one set of board entries.
-// A dependency is met once its entry is done or removed.
+// A dependency is met once its entry is done.
+// One on an entry the board no longer holds is never met, since only a project removed before it landed leaves one.
 // A task, an action or a beam is done when its status is done;
 // a beam's landing sets that status.
 // A plain project is done when its status is done,
 // or when it has a landing member and every landing member is done.
 // A landing member is a task or a project whose project key names the project;
 // a note never lands, so it holds no project open.
-// A dependency on a note is met only once the note is promoted and landed or is removed,
-// or once an operator step, a note of the user type, is closed done.
+// A dependency on a note is met only once the note is promoted and landed.
+// One on an operator step, a note of the user type, or on a setup step is met once the note is closed done.
 // A dependency on another hub's entry is met once the record WithForeign gives holds it seen done.
 type Dependencies struct {
 	bySlug  map[string]Task
@@ -60,13 +61,60 @@ func (d Dependencies) Pending(task Task) []string {
 	return pending
 }
 
+// RemovedWaitError is the refusal of a start that waits on projects removed before they landed.
+type RemovedWaitError struct {
+	// Slug is the entry that waits.
+	Slug string
+	// Removed holds the slugs of the removed projects.
+	Removed []string
+}
+
+// Error names the entry, the removed projects and what to do next.
+func (e *RemovedWaitError) Error() string {
+	return fmt.Sprintf("%q waits on %s, which was removed from the board without landing, so nothing ever ends the wait; "+
+		"way forward: where the work holds without it, take it out with `lym board set-deps '{\"slug\":\"%s\",\"depends_on\":[<the other waits>]}'`, "+
+		"where another entry does that work now, name that entry in its place, and otherwise remove %q",
+		e.Slug, strings.Join(e.Removed, ", "), e.Slug, e.Slug)
+}
+
+// RemovedWait returns the refusal of a start of task that waits on projects removed before they landed.
+// It is nil when task waits on none.
+func (d Dependencies) RemovedWait(task Task) *RemovedWaitError {
+	var removed []string
+	for _, dep := range task.DependsOn {
+		if d.removed(dep) {
+			removed = append(removed, dep)
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	return &RemovedWaitError{Slug: task.Slug, Removed: removed}
+}
+
+// removed reports whether dep names an entry of this board that the board no longer holds.
+func (d Dependencies) removed(dep string) bool {
+	_, _, foreign := ParseForeignRef(dep)
+	_, held := d.bySlug[dep]
+	return !foreign && !held
+}
+
 // shown returns the name under which dependency `dep` is shown:
 // its slug, or for another hub's entry the shortname and handle the record gives it, such as `ten:T3`.
+// A project removed before it landed is marked so.
 func (d Dependencies) shown(dep string) string {
 	if _, _, foreign := ParseForeignRef(dep); foreign {
 		return d.foreign.Shown(dep)
 	}
+	if d.removed(dep) {
+		return dep + " (removed without landing)"
+	}
 	return dep
+}
+
+// endsUnlanded reports whether a removal of entry from entries takes a project off the board before it landed.
+func endsUnlanded(entries []Task, entry Task) bool {
+	return entry.Kind == KindProject && !NewDependencies(entries).met(entry.Slug)
 }
 
 // shownPending returns the dependencies of task that are not met, in depends_on order, each under its display name.
@@ -93,9 +141,9 @@ func (d Dependencies) metBelow(slug string, judging map[string]bool) bool {
 	entry, found := d.bySlug[slug]
 	switch {
 	case !found:
-		return true
+		return false
 	case entry.Kind == KindNote:
-		return isUserStep(entry) && isDone(entry)
+		return (isUserStep(entry) || IsSetupStep(entry)) && isDone(entry)
 	case isDone(entry):
 		return true
 	case entry.Kind != KindProject || entry.Beam || judging[slug]:

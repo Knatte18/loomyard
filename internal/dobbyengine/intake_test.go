@@ -463,6 +463,27 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		if held := h.state().Triage.Held; !reflect.DeepEqual(held, []string{"pre-existing"}) {
 			t.Errorf("held = %v; want [pre-existing]", held)
 		}
+
+		// A note under an approved goal is listed at the first triage, and within minutes while a run is at work.
+		goal := newIntakeHarness(t, 60)
+		goal.level = AutonomyOn
+		wanted := bugNoteAt("wanted", "B2", minute(-60))
+		wanted.GoalApproved = true
+		goal.notes = []NoteView{bugNoteAt("pre-existing", "B0", minute(-60)), wanted}
+		goal.tick(minute(0), true)
+		goal.d.runs = []RunView{runningRun("task")}
+		found := wanted
+		found.Slug, found.Handle, found.Created = "found", "B3", minute(1)
+		found.Triage.Cadence = beamsetting.TriageCadenceOff
+		goal.notes = append(goal.notes, found)
+		tickEachMinute(goal, 1, 4)
+		if lines := goal.postsWith(triageLinePrefix); len(lines) != 1 || !lists(lines[0], "wanted") || lists(lines[0], "pre-existing") {
+			t.Fatalf("triage lines under an approved goal = %+v; want one, listing wanted at the first triage", lines)
+		}
+		goal.tick(minute(5), false)
+		if lines := goal.postsWith(triageLinePrefix); len(lines) != 2 || !lists(lines[1], "found") {
+			t.Errorf("triage lines once found has waited four minutes = %+v; want a second listing it", lines)
+		}
 	})
 
 	t.Run("ANoteFiledWhileItsCadenceWasOffIsHeld", func(t *testing.T) {
@@ -603,15 +624,32 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		titled.Title = "Fix for x: keep it narrow"
 		later := immediate(bugNoteAt("later-note", "B9", filed))
 		later.GoalApproved, later.WaitsForGoal = true, true
-		h.notes = []NoteView{skipped, enhancement, feature, goalFeature, orchStudy, operatorStudy, decision, titled, later}
+		goalStudy := orchStudy
+		goalStudy.Slug, goalStudy.Handle, goalStudy.GoalApproved = "goal-study", "B10", true
+		login := immediate(bugNoteAt("login-note", "B11", filed))
+		login.GoalApproved, login.UserStep = true, true
+		setup := immediate(bugNoteAt("setup-note", "B12", filed))
+		setup.GoalApproved, setup.SetupStep, setup.SetupDue = true, true, true
+		h.notes = []NoteView{skipped, enhancement, feature, goalFeature, orchStudy, operatorStudy, decision, titled, later, goalStudy, login, setup}
+		var notices []string
+		h.d.deps.Notice = func(_ context.Context, line string) error {
+			notices = append(notices, line)
+			return nil
+		}
 
 		h.tick(minute(1), false)
+		h.tick(minute(2), false)
+
+		if len(notices) != 1 || !strings.Contains(notices[0], "`setup-note`") {
+			t.Errorf("notices = %q; want one, naming setup-note", notices)
+		}
 
 		lines := h.postsWith(triageLinePrefix)
 		if len(lines) != 1 || lists(lines[0], "skipped") || !lists(lines[0], "enhancement-note") || lists(lines[0], "feature-note") ||
-			!lists(lines[0], "wanted-note") || lists(lines[0], "orch-study") || !lists(lines[0], "operator-study") || lists(lines[0], "decision-note") || !lists(lines[0], "titled-note") || lists(lines[0], "later-note") {
-			t.Errorf("triage lines = %+v; want one listing enhancement-note, wanted-note, operator-study and titled-note, "+
-				"and none of skipped, feature-note, orch-study, decision-note and later-note", lines)
+			!lists(lines[0], "wanted-note") || lists(lines[0], "orch-study") || !lists(lines[0], "operator-study") || lists(lines[0], "decision-note") || !lists(lines[0], "titled-note") || lists(lines[0], "later-note") ||
+			!lists(lines[0], "goal-study") || lists(lines[0], "login-note") || lists(lines[0], "setup-note") {
+			t.Errorf("triage lines = %+v; want one listing enhancement-note, wanted-note, operator-study, titled-note and goal-study, "+
+				"and none of skipped, feature-note, orch-study, decision-note, later-note, login-note and setup-note", lines)
 		}
 	})
 

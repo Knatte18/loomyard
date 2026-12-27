@@ -90,6 +90,15 @@ type State struct {
 	// EvaluationsTold is the answers the orch was last told of for each project's goal, keyed by the project's slug.
 	// A value is the evaluation's slug and the time it gave the answers.
 	EvaluationsTold map[string]string `json:"evaluations_told,omitempty"`
+	// OperatorHolds is who was told of each operator's step a goal project waits for.
+	// It is keyed by the project's slug, then by that of the step's user note.
+	OperatorHolds map[string]map[string]StepTold `json:"operator_holds,omitempty"`
+	// Standstills is the current standstill of each goal project that has one, keyed by the project's slug.
+	Standstills map[string]StandstillState `json:"standstills,omitempty"`
+	// ParentsMoved maps the slug of each project whose checks are met to the evaluation after which its parent had moved.
+	ParentsMoved map[string]string `json:"parents_moved,omitempty"`
+	// SetupStepsTold holds the open setup steps the orch was told of.
+	SetupStepsTold []string `json:"setup_steps_told,omitempty"`
 	// GoalWork is where the work under the goal of the dobby's own beam stood, so auto and away go off once per end.
 	GoalWork GoalWork `json:"goal_work,omitempty"`
 	// GoalOnlyRead reports that the dobby recorded the work as going by reading the goal, with no level given to its beam.

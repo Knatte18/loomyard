@@ -88,6 +88,8 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 	// holdErr is what the next Hold answers, once, and stateErr what the next RunState answers.
 	var holdErr, stateErr error
 	orchRecorded := false
+	// goalProject is the project whose approved goal the run works towards, "" for none.
+	goalProject := ""
 	takeOver := relayengine.TakeOverPathsAt(filepath.Join(root, "worktree"))
 	board := &boardNotes{t: t, notes: map[string]map[string]any{}}
 	module := relayengine.New(relayengine.Deps{
@@ -105,6 +107,7 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 			}
 			return status, true, nil
 		},
+		GoalProject: func(string) (string, error) { return goalProject, nil },
 		StencilsDir: stencilsDir,
 		Paths:       relayengine.PathsAt(filepath.Join(root, "worktree")),
 		Hold: func(slug, note string) error {
@@ -272,5 +275,27 @@ func TestRelay_HoldsAHaltOnlyTheOperatorSettles(t *testing.T) {
 	unnamed, _ := board.notes["step-p-code-review-10"]["body"].(string)
 	if board.upserts != 3 || !strings.Contains(unnamed, "said: p halted\n") {
 		t.Errorf("the relay filed %d user notes, the halt with no step under the body %q; want 3 and the hand-back's words", board.upserts, unnamed)
+	}
+	if project, filed := board.notes[noteSlug]["project"]; filed {
+		t.Errorf("the user note of a run under no goal stands in the project %v; want none", project)
+	}
+
+	// Under an approved goal every halt the operator settles files a note, inside the goal's project.
+	goalProject, status.Halt = "game", "Code-Review@11"
+	hand(haltLine("unnamed", "operator", "Code-Review@11"))
+	inGoal := board.notes["step-p-code-review-11"]
+	goalBody, _ := inGoal["body"].(string)
+	if board.upserts != 4 || inGoal["project"] != "game" || inGoal["goal_need"] != "needed" || strings.Contains(goalBody, "lym tender resume") {
+		t.Errorf("the note of a halt under a goal = %v after %d notes; want the fourth, needed in game and leaving the resume to the orch", inGoal, board.upserts)
+	}
+
+	// A halt taken up before the goal was approved gets its note, once, at the next notice after the approval.
+	goalProject, status.Halt = "", "Code-Review@12"
+	hand(haltLine("unnamed", "operator", "Code-Review@12"))
+	goalProject = "game"
+	hand(haltLine("unnamed", "operator", "Code-Review@12"))
+	hand(haltLine("unnamed", "operator", "Code-Review@12"))
+	if late := board.notes["step-p-code-review-12"]; board.upserts != 5 || late["project"] != "game" {
+		t.Errorf("the note of a halt from before the approval = %v after %d notes; want the fifth, in game", late, board.upserts)
 	}
 }

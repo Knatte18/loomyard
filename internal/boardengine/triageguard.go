@@ -36,6 +36,7 @@ const triageWrites = "way forward: make only the triage strand's writes: " +
 	"with `lym board merge` folding in other notes of the listing and giving the task a title that covers them all, " +
 	"or with `lym board upsert` keeping the note's title, " +
 	"a skip write that sets \"triage_skip\" on a note of the listing that carries none, " +
+	"a mark write that sets \"goal_need\" to can_wait on an unmarked note of the listing under an approved goal, " +
 	"or, where the strand's prompt opens it, a release write that sets the depends_on of a task it made " +
 	"with `lym board set-deps` and releases it with `lym board set-status`"
 
@@ -48,6 +49,7 @@ const triageWrites = "way forward: make only the triage strand's writes: " +
 // a create write that makes one note of the listing a draft darn or motif task,
 // which may remove other notes of the listing it folds in;
 // a skip write that sets the triage skip of a note of the listing that carries none;
+// a mark write that marks an unmarked note of the listing under an approved goal as one that can wait;
 // and, while the record's Releases is set,
 // a release write that sets the depends_on of a draft task of the listing and releases it.
 // A project order a merge rewrites to name the created task in place of a removed note passes with the create write.
@@ -140,7 +142,7 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 		case KindTask:
 			err = b.judgeTriageCreate(before, prior, task, removed)
 		case KindNote:
-			err = b.judgeTriageSkip(prior, task)
+			err = b.judgeTriageMark(prior, task, goals.Approved(task.Slug))
 		default:
 			err = fmt.Errorf("the triage strand %s cannot make %q a %s; %s", b.strandName, task.Slug, task.Kind, triageWrites)
 		}
@@ -275,10 +277,15 @@ func waitedNote(entries map[string]Task, dependsOn []string) string {
 	return ""
 }
 
-// judgeTriageSkip refuses a change to the listed note prior unless it only sets a triage skip.
-// The note must carry none before the write.
-func (b *Board) judgeTriageSkip(prior, task Task) error {
+// judgeTriageMark refuses a change to the listed note prior unless it only sets a triage skip or a goal mark.
+// The note must carry none of the kind before the write.
+// The goal mark must say the note can wait.
+// It needs goalApproved, which reports that the note stands under an approved goal.
+func (b *Board) judgeTriageMark(prior, task Task, goalApproved bool) error {
 	fields := changedFields(prior, task)
+	if goalApproved && prior.GoalNeed == "" && task.GoalNeed == GoalNeedCanWait && slices.Equal(fields, []string{goalNeedKey}) {
+		return nil
+	}
 	if !slices.Equal(fields, []string{TriageSkipKey}) {
 		return fmt.Errorf("the triage strand %s cannot change the %s of the note %q; %s", b.strandName, strings.Join(fields, ", "), task.Slug, triageWrites)
 	}

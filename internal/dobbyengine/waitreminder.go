@@ -73,7 +73,7 @@ func (d *daemon) waitReminders(ctx context.Context, now time.Time) {
 	d.recordWaits(current.Runs, waits, unread)
 	d.rowNotes(ctx, current.RowNotes)
 	operatorPosts := d.trackOperatorPosts(now, current)
-	d.remindOfWaits(ctx, now, waits, openKnockOffs(current.Runs, operatorPosts))
+	d.remindOfWaits(ctx, now, waits, openKnockOffs(current, operatorPosts))
 }
 
 // openKnockOff is one open knock-off: its header's kind and key, and when it was posted.
@@ -82,12 +82,20 @@ type openKnockOff struct {
 	at        time.Time
 }
 
-// openKnockOffs returns the knock-offs open by slug: the dobby's own posts the recorded runs hold, and operatorPosts.
-func openKnockOffs(recorded map[string]RunState, operatorPosts map[string][]OperatorPost) map[string][]openKnockOff {
+// openKnockOffs returns the knock-offs open by slug:
+// the dobby's own posts that recorded holds of its runs and of its goal projects, and operatorPosts.
+func openKnockOffs(recorded State, operatorPosts map[string][]OperatorPost) map[string][]openKnockOff {
 	open := map[string][]openKnockOff{}
-	for slug, run := range recorded {
+	for slug, run := range recorded.Runs {
 		for _, post := range run.KnockOff.Posts {
 			open[slug] = append(open[slug], openKnockOff{kind: creelengine.KnockOffPhrase, key: post.Key, at: post.At})
+		}
+	}
+	for project, steps := range recorded.OperatorHolds {
+		for _, step := range slices.Sorted(maps.Keys(steps)) {
+			if told := steps[step]; told.Slack {
+				open[project] = append(open[project], openKnockOff{kind: creelengine.KnockOffPhrase, key: step, at: told.At})
+			}
 		}
 	}
 	for slug, posts := range operatorPosts {

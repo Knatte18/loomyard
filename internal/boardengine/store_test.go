@@ -203,6 +203,32 @@ func TestRemoveTaskStripsTheSlugFromDependsOn(t *testing.T) {
 				t.Errorf("GetTask(%s) depends_on = %v; want [stays]", slug, got.DependsOn)
 			}
 		}
+
+		// A project removed before it landed keeps its dependents waiting.
+		for status, want := range map[string][]string{"": {"project"}, "done": {}} {
+			s := seed(t)
+			for _, fields := range []map[string]any{
+				{"slug": "project", "kind": "project"},
+				{"slug": "waiter", "kind": "task", "depends_on": []string{"project"}},
+			} {
+				if _, err := s.UpsertTask(fields); err != nil {
+					t.Fatalf("seed %v: %v", fields["slug"], err)
+				}
+			}
+			if err := s.SetStatus("project", &status); err != nil {
+				t.Fatalf("SetStatus(project) error = %v; want nil", err)
+			}
+			if err := s.RemoveTask("project"); err != nil {
+				t.Fatalf("RemoveTask(project) error = %v; want nil", err)
+			}
+			waiter, err := s.UpsertTask(map[string]any{"slug": "waiter", "title": "Still editable"})
+			if err != nil || !slices.Equal(waiter.DependsOn, want) {
+				t.Errorf("after removing a project with status %q, the waiter = %v, %v; want depends_on %v", status, waiter.DependsOn, err, want)
+			}
+			if refusal := boardengine.NewDependencies(s.Tasks()).RemovedWait(waiter); (refusal != nil) != (len(want) > 0) {
+				t.Errorf("RemovedWait() after removing a project with status %q = %v; want a refusal exactly when it had not landed", status, refusal)
+			}
+		}
 	})
 
 	t.Run("removing a missing entry is refused", func(t *testing.T) {

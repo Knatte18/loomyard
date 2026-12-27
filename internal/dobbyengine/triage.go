@@ -79,6 +79,11 @@ type NoteView struct {
 	GoalApproved bool
 	// WaitsForGoal reports whether the note is marked as one that can wait and stands under an approved goal.
 	WaitsForGoal bool
+	// UserStep reports whether the note is a step only the operator can take, and SetupStep whether an orch takes it.
+	UserStep  bool
+	SetupStep bool
+	// SetupDue reports whether the note is a setup step of an approved goal that waits on no open entry.
+	SetupDue bool
 	// Level is the beam.autonomy the note's board chain resolves to.
 	Level AutonomyLevel
 	// Cells are the beam.autonomy_cells overrides the note's board chain resolves to.
@@ -103,9 +108,19 @@ type NoteView struct {
 // It does under every cadence but off while that agent is in flight,
 // so the notes one agent files in a burst reach the triage together once it ends.
 // It stops once the note has waited its beam.triage_batch_min since its creation, which bounds an agent that never ends.
+// A note judged for an approved goal waits goalNoteWait at most.
 func (note NoteView) waitsForItsFiler(now time.Time) bool {
-	return note.Triage.Cadence != beamsetting.TriageCadenceOff && note.FilerInFlight &&
-		now.Sub(note.Created) < time.Duration(note.Triage.BatchMin)*time.Minute
+	longest := time.Duration(note.Triage.BatchMin) * time.Minute
+	if note.judgedForGoal() {
+		longest = min(longest, goalNoteWait)
+	}
+	return note.Triage.Cadence != beamsetting.TriageCadenceOff && note.FilerInFlight && now.Sub(note.Created) < longest
+}
+
+// neverTriaged reports whether no triage line may list note, whatever its labels and level.
+func (note NoteView) neverTriaged() bool {
+	return note.ChainUnread || note.Sketch || note.Dossier || note.OutsiderText || note.Parked || note.WaitsForGoal ||
+		note.UserStep || note.SetupStep
 }
 
 // moduleTakes reports whether the settlement table's note-to-task row gives the autonomy module note.
@@ -116,16 +131,16 @@ func (note NoteView) moduleTakes() bool {
 
 // covered reports whether the triage covers note.
 // Its chain must read, it must be no Sketch or dossier, hold no outsider's text and stand under no park.
-// It must not be one that waits for the goal above it.
+// It must not be one that waits for the goal above it, a step of the operator's or a setup step.
 // It must hold a type label its triage_types names, and its cadence must not be off.
 // These rules change where the settlement table's note-to-task row gives the autonomy module the note.
 // A note with a TriageSkip is not covered.
 // Nor is a feature note the operator keeps, or a research note the orch promotes itself.
 // Nor is a note titled `Decision for <slug>:`.
 // The type labels that cover it are its triage_types together with bug and enhancement.
-// Under an approved goal they include feature too.
+// Under an approved goal every type label covers it, whatever its cadence.
 func (note NoteView) covered() bool {
-	if note.ChainUnread || note.Sketch || note.Dossier || note.OutsiderText || note.Parked || note.WaitsForGoal || note.Triage.Cadence == beamsetting.TriageCadenceOff {
+	if note.neverTriaged() || (note.Triage.Cadence == beamsetting.TriageCadenceOff && !note.judgedForGoal()) {
 		return false
 	}
 	types := note.Triage.Types
@@ -134,10 +149,10 @@ func (note NoteView) covered() bool {
 			strings.HasPrefix(note.Title, decisionNoteTitlePrefix) {
 			return false
 		}
-		types = append(slices.Clone(types), boardengine.LabelBug, boardengine.LabelEnhancement)
 		if note.GoalApproved {
-			types = append(types, boardengine.LabelFeature)
+			return true
 		}
+		types = append(slices.Clone(types), boardengine.LabelBug, boardengine.LabelEnhancement)
 	}
 	return slices.ContainsFunc(note.Labels, func(label string) bool { return slices.Contains(types, label) })
 }
@@ -153,8 +168,9 @@ func (note NoteView) operatorKeepsFeature() bool {
 
 // orchPromotesResearch reports whether the orch promotes note, a research note, to a task itself.
 // It does when the settlement table's research-note row, under the note's cell overrides, reads orch at the note's level.
+// Under an approved goal the triage judges the note as any other.
 func (note NoteView) orchPromotesResearch() bool {
-	return slices.Contains(note.Labels, boardengine.LabelResearch) &&
+	return !note.GoalApproved && slices.Contains(note.Labels, boardengine.LabelResearch) &&
 		stopclass.Decide(stopclass.ActionResearchNote, note.Cells.Reading(note.Level, true)) == stopclass.VerdictOrch
 }
 
@@ -234,6 +250,7 @@ func recordedTick(notes []NoteView, last *TriageTick) (covered, read []string) {
 //   - at a gap past the bound after the last recorded tick ended, every one filed since that tick ended;
 //   - every one the last recorded tick read and did not cover, such as a note filed while its cadence stood at off.
 //
+// A note judged for an approved goal is never held, and one held before the approval is held no longer.
 // A note whose chain did not read changes no set.
 // A note the last recorded tick did not read at all is fresh, unless the first triage or the gap rule holds it.
 func advanceTriage(memory *TriageState, reading triageReading) {
@@ -257,9 +274,14 @@ func advanceTriage(memory *TriageState, reading triageReading) {
 		memory.Seen = slices.DeleteFunc(memory.Seen, chainRead)
 		memory.DueListed = slices.DeleteFunc(memory.DueListed, chainRead)
 	}
+	memory.Held = slices.DeleteFunc(memory.Held, func(slug string) bool {
+		return slices.ContainsFunc(reading.Notes, func(note NoteView) bool {
+			return note.Slug == slug && !note.ChainUnread && note.judgedForGoal()
+		})
+	})
 	last := memory.LastTick
 	for _, note := range reading.Notes {
-		if !note.covered() || slices.Contains(memory.Seen, note.Slug) || slices.Contains(memory.Held, note.Slug) {
+		if !note.covered() || note.judgedForGoal() || slices.Contains(memory.Seen, note.Slug) || slices.Contains(memory.Held, note.Slug) {
 			continue
 		}
 		filedInGap := last != nil && reading.Start.Sub(last.End) > reading.GapBound && note.Created.After(last.End)
@@ -279,7 +301,13 @@ func advanceTriage(memory *TriageState, reading triageReading) {
 // It does when a fresh batch note has waited its beam.triage_batch_min since its creation.
 // It does when the fresh notes number at least the smallest nonzero beam.triage_batch_count among the batch ones.
 // It does when owed is true and a fresh note stands.
-func triageLineGoes(fresh []NoteView, owed bool, now time.Time) bool {
+// It does when a fresh note is judged for an approved goal, and idle is true or the note has waited goalNoteWait.
+func triageLineGoes(fresh []NoteView, owed, idle bool, now time.Time) bool {
+	if slices.ContainsFunc(fresh, func(note NoteView) bool {
+		return note.judgedForGoal() && (idle || now.Sub(note.Created) >= goalNoteWait)
+	}) {
+		return true
+	}
 	if len(fresh) == 0 {
 		return false
 	}
@@ -327,6 +355,7 @@ func (d *daemon) triageStep(ctx context.Context, now time.Time) (TriageTick, err
 		return TriageTick{}, fmt.Errorf("read the board's notes: %w", err)
 	}
 	notes := slices.DeleteFunc(board, func(note NoteView) bool { return note.ParentBeam != d.geom.Slug })
+	d.tellSetupSteps(ctx, notes)
 	// Only the prime's dobby runs the intake, so only its notes wait for the intake agent.
 	if d.geom.Slug == "" {
 		stepFailed(&d.intakeMarkReads, d.geom.WorktreeName, "read the intake record to mark the intake agent's notes", d.markIntakeFiled(notes))
@@ -420,6 +449,7 @@ func (d *daemon) sweepTakes(note NoteView) bool {
 // A note an earlier sweep line listed, in sweptAt, is not taken until wait has passed since.
 // A note is taken only when its chain read and it is no Sketch or dossier.
 // It must hold no outsider's text, stand under no park and not wait for the goal above it.
+// It must be no step of the operator's and no setup step.
 // It must also carry no triage_skip, be no feature note the operator keeps and be no note titled `Decision for <slug>:`.
 // A research note the orch promotes itself is not taken.
 // A note that waits for its filer is not taken.
@@ -429,7 +459,7 @@ func sweepCandidates(notes []NoteView, sweptAt map[string]time.Time, wait time.D
 	for _, note := range notes {
 		swept, listed := sweptAt[note.Slug]
 		switch {
-		case note.ChainUnread, note.Sketch, note.Dossier, note.OutsiderText, note.Parked, note.WaitsForGoal, note.TriageSkip != "", note.operatorKeepsFeature(),
+		case note.neverTriaged(), note.TriageSkip != "", note.operatorKeepsFeature(),
 			note.orchPromotesResearch(), strings.HasPrefix(note.Title, decisionNoteTitlePrefix), listed && now.Sub(swept) < wait, !takes(note):
 			continue
 		case note.waitsForItsFiler(now), note.covered() && now.Sub(note.Created) < wait:
@@ -551,7 +581,7 @@ func (d *daemon) postTriage(ctx context.Context, now time.Time, wait time.Durati
 		}
 	}
 	freshFailed := false
-	if triageLineGoes(fresh, memory.LineOwed, now) || (d.probeDue && len(due) > 0) {
+	if triageLineGoes(fresh, memory.LineOwed, d.nothingRuns(current), now) || (d.probeDue && len(due) > 0) {
 		for _, group := range triageGroups() {
 			level := group.level
 			atLevel := slices.DeleteFunc(slices.Clone(listed), func(note NoteView) bool { return !group.holds(note) })

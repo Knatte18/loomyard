@@ -358,6 +358,7 @@ func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
 		depTask, exists := snapshotIndex[dep]
 		switch _, _, foreign := ParseForeignRef(dep); {
 		case foreign:
+		case !exists && s.waitsOnRemoved(incoming.Slug, dep):
 		case !exists:
 			return fmt.Errorf("dangling dependency: %q does not exist", dep)
 		case depTask.Isolated:
@@ -392,6 +393,13 @@ func (s *Store) validateWrite(snapshot []Task, incoming Task) error {
 		return validateLabels(incoming, snapshotIndex[incoming.Slug], *s.vocab)
 	}
 	return nil
+}
+
+// waitsOnRemoved reports whether the stored entry slug already waits on dep, which the store no longer holds.
+func (s *Store) waitsOnRemoved(slug, dep string) bool {
+	stored, _ := s.GetTask(slug)
+	_, held := s.index(dep)
+	return !held && slices.Contains(stored.DependsOn, dep)
 }
 
 // MergeStatusUpdate carries the resolved set_status step of a merge.
@@ -512,6 +520,7 @@ func (s *Store) GetTask(selector any) (Task, bool) {
 
 // RemoveTask deletes the entry that selector identifies: a slug string, a numeric id or a Handle.
 // It strips the entry's slug from the depends_on, holds and ahead_of of every remaining entry.
+// A project removed before it landed stays in each depends_on, so what waits on it does not start.
 // The selector must match an entry.
 func (s *Store) RemoveTask(selector any) error {
 	return s.removeEntry(selector, true)
@@ -520,15 +529,20 @@ func (s *Store) RemoveTask(selector any) error {
 // removeEntry deletes the entry that selector identifies.
 // When stripDependencies is set, it also strips that slug from every remaining entry's depends_on, holds and ahead_of.
 // Pass false when the same write puts an entry of that slug back, so its dependents keep waiting.
+// The slug of a project that has not landed stays in each depends_on.
 func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 	i, found := s.index(selector)
 	if !found {
 		return fmt.Errorf("task not found: %v", selector)
 	}
-	slug := s.tasks[i].Slug
+	slug, unlanded := s.tasks[i].Slug, endsUnlanded(s.tasks, s.tasks[i])
 	s.tasks = append(s.tasks[:i], s.tasks[i+1:]...)
-	if stripDependencies {
-		stripReferences(s.tasks, func(named string) bool { return named == slug })
+	isSlug := func(named string) bool { return named == slug }
+	switch {
+	case stripDependencies && unlanded:
+		stripHolds(s.tasks, isSlug)
+	case stripDependencies:
+		stripReferences(s.tasks, isSlug)
 	}
 	return nil
 }
@@ -552,6 +566,9 @@ func (s *Store) SetStatus(selector any, status *string) error {
 	}
 	s.tasks[i].Status = status
 	clearEndedRunFacts(&s.tasks[i])
+	if IsDoneStatus(status) {
+		markMergeLanded(s.tasks, s.tasks[i].Slug)
+	}
 	return nil
 }
 

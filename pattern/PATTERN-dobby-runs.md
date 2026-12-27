@@ -27,6 +27,9 @@ never `dobbyengine.EnsureLive` or `SpawnDetached` alone.
 The one exception is an adopt under `--no-orch`, which starts the dobby alone through `orchcli.BeamUp` with `SkipOrch`,
 in its `beam` step and at the end of its hold check.
 
+A live dobby starts its own worktree's orch anew only through `orchcli.RestartOrch`,
+once a goal project it serves has stood still and waking the orch did not help.
+
 ## Front task
 
 Rule: Only fronttask files a front task and writes `front` and `on_land`;

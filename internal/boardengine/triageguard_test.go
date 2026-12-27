@@ -55,6 +55,7 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 		{"slug": "wanted", "title": "Wanted", "kind": "project", "labels": []string{"bug"}, "body": goalBody,
 			"budget": map[string]any{"hours": 1, "runs": 1, "evaluations": 1}},
 		{"slug": "wanted-feature", "title": "Wanted feature", "kind": "task", "labels": []string{"feature"}, "project": "wanted"},
+		note("goal-note", map[string]any{"project": "wanted"}),
 		{"slug": "proj-task", "title": "Proj task", "kind": "task", "labels": []string{"bug"}, "project": "proj"},
 		{"slug": "proj", "order": []string{"folded"}},
 	} {
@@ -82,7 +83,7 @@ func TestTriageStrandGuard(t *testing.T) {
 
 	listed := &boardengine.TriageRecord{Strand: triageStrand,
 		Listing: []string{"plain", "kept", "urgent", "folded", "member", "outsider", "parked-note", "skipped", "dependent", "note-dependent",
-			"made", "made-feature", "wanted-feature", "vanished", "doc-note"}}
+			"made", "made-feature", "wanted-feature", "vanished", "doc-note", "goal-note"}}
 	releasing := &boardengine.TriageRecord{Strand: triageStrand, Listing: listed.Listing, Releases: true}
 	darn := func(slug string, extra map[string]any) map[string]any {
 		fields := map[string]any{"slug": slug, "kind": "task", "recipe": "darn", "profile": "light"}
@@ -159,6 +160,13 @@ func TestTriageStrandGuard(t *testing.T) {
 					t.Errorf("kept triage_skip = %q; want %q", got, "waits on the operator")
 				}
 			}},
+		{name: "CanWaitMarkUnderAnApprovedGoal", act: upsert(map[string]any{"slug": "goal-note", "goal_need": boardengine.GoalNeedCanWait}),
+			want: func(t *testing.T, entries map[string]boardengine.Task) {
+				if got := entries["goal-note"].GoalNeed; got != boardengine.GoalNeedCanWait {
+					t.Errorf("goal-note goal_need = %q; want %q", got, boardengine.GoalNeedCanWait)
+				}
+			}},
+		{name: "CanWaitMarkUnderNoGoal", act: upsert(map[string]any{"slug": "kept", "goal_need": boardengine.GoalNeedCanWait}), wayForward: "mark write"},
 		{name: "PromoteOfANoteWaitingOnATask", act: upsert(darn("dependent", nil)),
 			want: func(t *testing.T, entries map[string]boardengine.Task) {
 				wantDraftTask(t, entries, "dependent", "")

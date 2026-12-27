@@ -12,6 +12,7 @@
 // In a beam held by its own pawl run's landing, the orch starts alone, with a warning.
 // A dobby, relay or runs strand that fails to start is a warning, never a stop.
 // `BeamUpWorktree` brings up a worktree's dobby and its orch.
+// `RestartOrch` stops a worktree's orch and brings it up again, and leaves its dobby running.
 // `BeamUpOptions.SkipOrch` leaves the beam with its dobby and no orch.
 // `BeamDown` removes the orch strand, ends the worktree's dobby, then the orch session's registered provider process.
 // Each end is role-scoped, so no other process of the beam is signalled.

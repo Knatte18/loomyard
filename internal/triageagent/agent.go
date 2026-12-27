@@ -52,6 +52,8 @@ var writes = []string{
 		"a create write of that note alone, with recipe `motif` in place of `darn` and the other fields as for a darn task.",
 	"A skip write sets `triage_skip` on a listed note that carries none, and changes nothing else: " +
 		"`lym board upsert '{\"slug\":\"<slug>\",\"triage_skip\":\"<reason>\",\"why\":\"<why>\"}'`, the reason opening as What you do says.",
+	"A mark write marks a listed note under an approved goal as one that can wait, where it carries no `goal_need`, and changes nothing else: " +
+		"`lym board upsert '{\"slug\":\"<slug>\",\"goal_need\":\"can_wait\",\"why\":\"<why>\"}'`. Report the note `waits`.",
 }
 
 // ReleaseWrite is how the prompt words the release write, open where the agent releases the tasks it makes.

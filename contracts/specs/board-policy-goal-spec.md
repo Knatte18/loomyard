@@ -40,10 +40,10 @@ A player finishes the first level with keyboard or gamepad.
 
 ## The budget
 
-The project's `budget` field holds three limits, each a whole number above zero:
-`lym board upsert '{"slug":"<slug>","budget":{"hours":24,"runs":30,"evaluations":5}}'`.
+The project's `budget` field holds its limits, each a whole number above zero:
+`lym board upsert '{"slug":"<slug>","budget":{"hours":24,"runs":30,"evaluations":5,"evaluations_without_progress":2}}'`.
 
-The decision record of a goal interview holds the same three limits, each once, under a heading of their own:
+The decision record of a goal interview holds the same limits, each once, under a heading of their own:
 
 ```markdown
 ## Budget
@@ -51,12 +51,17 @@ The decision record of a goal interview holds the same three limits, each once, 
 - hours: 24
 - runs: 30
 - evaluations: 5
+- evaluations_without_progress: 2
 ```
 
-- `hours` counts from the approval.
+- `hours` counts from the approval the time in which the project could work.
+  It leaves out the time the machine sleeps, the time every agent of the project waits for a usage limit to reset,
+  and the time the project is on hold for the operator.
 - `runs` counts each start of a task's run in the project, evaluations included.
 - `evaluations` counts the starts of tasks that carry `"evaluation":true`, which lym sets on those it files.
   Set it on no other task.
+- `evaluations_without_progress` is how many evaluations in a row without progress stop the work.
+  It may be left out, and is then 2.
 
 lym counts, and `lym board goal <slug>` shows what is used.
 Make as many tasks as the goal needs between two evaluations.
@@ -78,44 +83,103 @@ The decision record of a goal interview names it on one line, under a heading af
 - level: full auto
 ```
 
+## What the project may touch
+
+- The project changes only its own: none of its checks, tasks or notes asks for a change outside it, setup steps aside.
+- It never gives itself new access, never changes its goal and never lands on its parent without the operator.
+- What the operator wants done after the landing is an entry of its own outside the project, a task or an action,
+  that names the project in `depends_on`.
+  It is made only on their yes: the project's orch passes it to the orch above, which makes it.
+- Every finding about the project is filed in the project.
+
+## Setup steps
+
+A setup step is what an orch does before the work can go on, such as a config only the prime can write.
+It is a note in the project, marked `needed`, whose body holds this section:
+
+```markdown
+## Setup step
+
+- do: add `snake/` to the packages the hub's gate tests
+- who: the orch above, since the config is written from the prime
+- check: `lym gate status` lists `snake/`
+```
+
+- Each task that needs the step names its note in `depends_on`, and starts once the note is closed done.
+- lym tells the project's orch of each open step as soon as its beam runs, and nobody makes a task of one.
+- On that line, take the step at once.
+  Where only the orch above may take it, ask that orch by name, as `role-beams.md` says for a parent orch.
+  Close the note done once its check passes.
+- The orch above takes the step it is asked for, whatever its own level:
+  the approved goal covers it, so it asks the operator for no further approval.
+  Where a rule keeps the step for the operator, it says so, and the step is one of the next section's.
+
+## Steps only the operator can take
+
+A login, an access, equipment, or a choice the table of `lym beam autonomy` leaves to the operator holds the project.
+
+- First make sure that you cannot settle it yourself: try it, and look up its row.
+  A choice you may take is never such a step.
+- Then file a `user` note in the project that says exactly what is needed, where, and how it shows that it is done.
+  Mark a step the goal is reached without `can_wait`: it holds nothing.
+- lym tells the operator of the note once, on Slack too while the slack button is on, also for a step at the machine.
+  Send them nothing of your own about it.
+- While the note is open, the running tasks finish and no new one starts.
+  Write no final report then.
+  The work goes on by itself once the note is closed done.
+- lym files such a note itself for a run that halts with a stop only the operator settles.
+
+## A standstill
+
+While the goal is not reached, something runs or the project is on hold for the operator.
+Where neither holds with auto on, lym wakes the project's orch, then starts it anew, and at last tells the operator.
+On such a line, see what stopped and set the work going in the same turn.
+
 ## The evaluations
 
 lym files and releases a task that evaluates the goal, and nobody writes or edits one.
 It does so once nothing in the project waits to be done, and something is new since the last evaluation:
 a task of the project has run, a check is new or reworded,
-or the operator has closed a step the goal needed when that evaluation answered.
-Nothing waits while no task, no Sketch and no note marked as needed is open,
-but for a step of the operator's and for one that is parked or waits on such a step.
+or a step the goal needed when that evaluation answered is closed.
+Nothing waits while no task, no Sketch and no note marked as needed is open, but for one that is parked.
+A project on hold for the operator is due no evaluation.
 A task whose run has not ended, a halted one too, always holds the evaluation back, parked or not.
 The task runs on the profile `evaluation`, by the instruction `lym board policy evaluation` prints.
 
 lym settles these from the answers, and `lym board goal <slug>` shows them:
 
-- The goal is reached when every must has passed, and every should has passed or is accepted as good enough.
+- Every check is met when every must has passed, and every should has passed or is accepted as good enough.
+- The goal is reached when every check is met and the parent branch is in the project's own branch.
+  Where the parent has moved since the evaluation that met them, it is brought in once and the musts are tried again:
+  the goal is then reached, also when the parent has moved once more.
 - An answer holds only while its check reads as it did when it was tried.
 - A check that failed after passing is listed first: put the work on it ahead of the rest of the round.
-- Two evaluations in a row, after the first, in which no check went from failed to passed stop the work,
-  as a spent budget does.
-  Only a new approval lets it go on.
+- An evaluation after the first in which no check went from failed to passed shows no progress.
+  As many of them in a row as the budget allows stop the work, as a spent budget does.
+  Only a new approval or a higher limit lets it go on.
 
 lym tells the orch the result of each evaluation once. On that line:
 
 - While the goal is not reached, see that each failed check has an open note or task, and file the note where none does.
   With no new work in the project, no further evaluation comes.
-- A check not tried for want of a step only the operator can take has a `user` note for that step:
-  see that the operator hears of it, and start no work for the check.
+- Where the line says that every check is met, run `lym beam merge-parent <slug>` at once, and start no other work.
+  The evaluation that follows the merge comes by itself.
+- Where the line says that one more evaluation without progress stops the work,
+  have a clearly different solution to what fails tried before the next one, never a further round of the same.
+- A check not tried for want of a step only the operator can take has a `user` note for that step, which holds the project.
   Closing the note done brings a new evaluation.
   Where something else stopped the check, file a note marked as needed that says what removes it.
 - An evaluation lands empty. Its notes and answers are on the board, so its landing line asks for no filing.
 - For a must marked `stuck`, which failed twice in a row, judge whether the project can reach it.
-  Where it cannot, put it to the operator as a knock-off naming the check, what was tried and the change you propose.
-  Park only the entries that work towards that check until they answer; all other work goes on.
+  Where it cannot, only the operator can change the check:
+  file that as a step of theirs, naming the check, what was tried and the change you propose.
 
 ## Notes under an approved goal
 
 - A note's `goal_need` says `needed`, the goal is not reached without it, or `can_wait`:
   `lym board upsert '{"slug":"<slug>","goal_need":"can_wait"}'`.
-- A note marked `needed` becomes a task as any other note does.
+- With auto on, lym hands each note to triage within five minutes, whatever its type, and at once when nothing runs.
+- A note marked `needed` becomes a task as any other note does, a setup step excepted.
 - A note marked `can_wait` stays a note: triage leaves it out,
   and until the goal is reached the board takes a task made of it from the operator alone.
 - Where the mark is wrong, change it, with a `"why"`.

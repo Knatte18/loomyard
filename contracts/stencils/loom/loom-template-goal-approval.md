@@ -47,7 +47,7 @@ Write each answer into the record:
 Run `lym loom goal-propose` once the record says what the operator wants, and fix what it finds.
 Then, in the same turn, show them:
 
-- the goal, every check with its must or should, and the three limits, word for word as the record states them;
+- the goal, every check with its must or should, and the limits, word for word as the record states them;
 - the level, and in plain words what it means for when they are asked;
 - the main decisions, and what the project leaves out;
 - what their approval means: the project then runs at that level, and from then on only they change the goal, a check or the budget.

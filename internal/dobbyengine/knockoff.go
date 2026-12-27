@@ -317,6 +317,7 @@ func (d *daemon) knockOffs(ctx context.Context, now time.Time) {
 // knockOffRun returns the memory of run after this tick's knock-off post and chases, given recorded.
 // A halt whose verdict is operator is posted at once.
 // One that waits on a step no text reply can settle is held and put on the board instead.
+// So is every such halt of a run under an approved goal.
 // A stall is chased once it has stood beam.halt_chase_min, an arbiter stall once it has stood the driver start grace,
 // and a gate or verify stall on the tick it opens.
 // A stall still standing beam.halt_chase_min after its last chase is chased again.
@@ -378,8 +379,8 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, re
 	}
 
 	operatorHalt := haltKey != "" && child.Halt.Settle == string(stopclass.VerdictOperator)
-	onOperatorStep := child.Halt.Class == string(stopclass.ClassOperatorStep)
-	if operatorHalt && onOperatorStep {
+	onOperatorStep := operatorHalt && (child.Halt.Class == string(stopclass.ClassOperatorStep) || d.underGoal(slug))
+	if onOperatorStep {
 		d.holdOperatorStep(ctx, slug, haltKey, child.Error)
 	}
 	postable := operatorHalt && !onOperatorStep
@@ -404,6 +405,21 @@ func (d *daemon) knockOffRun(ctx context.Context, now time.Time, run RunView, re
 		d.chaseStall(ctx, now, slug, stop, stall, &next.Nudge, tick.silence, chaseAfter, tick.sleeps, pause.Intervals)
 	}
 	return next
+}
+
+// underGoal reports whether the run slug works towards an approved goal.
+// A read that fails is logged once per episode and reads as no goal.
+func (d *daemon) underGoal(slug string) bool {
+	if d.deps.Goals.ProjectOf == nil {
+		return false
+	}
+	project, err := d.deps.Goals.ProjectOf(slug)
+	if err != nil {
+		d.knockOffFailures.Fail(slug+"|goal", "dobbyengine: whether a halted run works towards a goal is unreadable; it counts as under none", "slug", slug, "error", err)
+		return false
+	}
+	d.knockOffFailures.Recover(slug+"|goal", "dobbyengine: whether the halted run works towards a goal reads again", "slug", slug)
+	return project != ""
 }
 
 // holdOperatorStep has the halt haltKey of slug, whose error text is errorText, held and put on the board.

@@ -34,6 +34,8 @@ type UserNote struct {
 	Slug, Title, Body string
 	// Why is the reason the board write carries.
 	Why string
+	// Run is the run the step belongs to, empty for a step of no run.
+	Run string
 }
 
 // ActionStep is what one part of the action step did with an action; the zero ActionStep did nothing.

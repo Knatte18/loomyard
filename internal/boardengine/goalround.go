@@ -4,7 +4,6 @@ package boardengine
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -44,18 +43,23 @@ type GoalRound struct {
 	AnsweredAt time.Time
 	// Reached reports that the goal is reached.
 	Reached bool
+	// ParentDue reports that only the parent branch keeps the goal from being reached:
+	// every check is met, nothing is new since, and it is not known whether the parent has moved.
+	ParentDue bool
 }
 
 // RoundOf returns how far the evaluations of the goal of project have come at now.
 // The next one is due only while work towards the goal goes on and something is new since the latest evaluation.
-// A parked project is due none.
-// Nothing under the project may wait to be done but what waits for the operator.
+// A parked project is due none, and neither is one on hold for the operator.
+// Nothing under the project may wait to be done.
 func (g Goals) RoundOf(project Task, now time.Time) GoalRound {
 	_, parkedBy := Parks{bySlug: g.bySlug}.Of(project.Slug)
-	round := GoalRound{Due: parkedBy == "" && GoalWorkGoes(project, now) && g.newSinceEvaluation(project) && !g.workWaits(project)}
+	round := GoalRound{Due: parkedBy == "" && GoalWorkGoes(project, now) && len(g.OperatorSteps(project, now)) == 0 &&
+		g.newSinceEvaluation(project) && !g.workWaits(project)}
 	if latest, evaluated := project.LatestEvaluation(); evaluated {
 		if standing, err := StandingOf(project); err == nil {
 			round.Latest, round.AnsweredAt, round.Result, round.Reached = latest.Slug, latest.At, standing.String(), standing.Reached
+			round.ParentDue = project.GoalStands() && standing.Met && !standing.Reached && !g.newSinceEvaluation(project) && !g.workWaits(project)
 		}
 	}
 	return round
@@ -63,7 +67,7 @@ func (g Goals) RoundOf(project Task, now time.Time) GoalRound {
 
 // newSinceEvaluation reports whether the latest evaluation of project's goal is overtaken:
 // a run that is no evaluation started since that evaluation was filed, the goal states a check it did not answer,
-// or a step of the operator's that the goal needed then is done.
+// or a step the goal waited for then, or one filed since, is done.
 // Before the first evaluation, a task done under the project counts too, since it may have run before the approval.
 // A done interview or other task that makes a Sketch builds nothing, so it does not count.
 func (g Goals) newSinceEvaluation(project Task) bool {
@@ -83,8 +87,10 @@ func (g Goals) newSinceEvaluation(project Task) bool {
 		}
 		return false
 	}
-	if slices.ContainsFunc(latest.Steps, func(step string) bool { return isDone(g.bySlug[step]) }) {
-		return true
+	for slug, entry := range g.bySlug {
+		if holdsGoal(entry) && isDone(entry) && (slices.Contains(latest.Steps, slug) || !entry.Created.Before(since)) && g.under(slug, project.Slug) {
+			return true
+		}
 	}
 	goal, err := ParseGoal(project.Body)
 	return err == nil && slices.ContainsFunc(goal.Checks, func(check Check) bool {
@@ -96,8 +102,8 @@ func (g Goals) newSinceEvaluation(project Task) bool {
 // workWaits reports whether an entry under project is still to be done before its goal is evaluated:
 // a task or a Sketch that is not done, or an open note marked as needed for the goal.
 // An entry with a run status, that of a halted run too, always holds the evaluation back.
-// Neither a step only the operator can take nor a note marked as one that can wait holds it back.
-// An entry that is parked, or waits on such a step, holds it back only while it runs.
+// A note marked as one that can wait does not hold it back.
+// An entry that is parked, or waits on an open step only the operator can take, holds it back only while it runs.
 func (g Goals) workWaits(project Task) bool {
 	parks := Parks{bySlug: g.bySlug}
 	var edges map[string][]string
@@ -113,7 +119,7 @@ func (g Goals) workWaits(project Task) bool {
 			continue
 		}
 		if edges == nil {
-			edges = NewDependencies(slices.Collect(maps.Values(g.bySlug))).WaitEdges()
+			edges = g.dependencies().WaitEdges()
 		}
 		if !g.waitsForOperator(edges, slug) {
 			return true
@@ -148,7 +154,7 @@ func (b *Board) FileEvaluation(slug string, now time.Time) (string, error) {
 			return noWrite{}, nil
 		}
 		project := store.tasks[index]
-		if !NewGoals(store.tasks).RoundOf(project, now).Due {
+		if !store.goals().RoundOf(project, now).Due {
 			return noWrite{}, nil
 		}
 		task := evaluationSlug(slug, now)
@@ -170,7 +176,7 @@ func (b *Board) FileEvaluation(slug string, now time.Time) (string, error) {
 		fields := map[string]any{
 			"slug": task, "kind": KindTask, "project": slug, "labels": labels,
 			"title": "Evaluate the goal of " + slug, "brief": "Try the result against each check of the goal, and file marked notes",
-			"body": evaluationBody(project, standing), "recipe": shedrun.RecipeDarn, "profile": runprofile.EvaluationProfile, evaluationKey: true,
+			"body": evaluationBody(project, standing, now), "recipe": shedrun.RecipeDarn, "profile": runprofile.EvaluationProfile, evaluationKey: true,
 		}
 		if _, err := store.UpsertTask(fields); err != nil {
 			return nil, err
@@ -190,8 +196,13 @@ func evaluationSlug(slug string, now time.Time) string {
 	return strings.TrimRight(slug[:min(len(slug), MaxSlugLength-len(suffix))], "-") + suffix
 }
 
-// evaluationBody returns the body of the task that evaluates the goal of project, which stands as standing says.
-func evaluationBody(project Task, standing GoalStanding) string {
+// evaluationBody returns the body of the task, filed at now, that evaluates the goal of project.
+// The goal stands as standing says.
+func evaluationBody(project Task, standing GoalStanding, now time.Time) string {
+	evaluations, mustsOnly := project.evaluationsSinceApproval(), false
+	if goal, err := ParseGoal(project.Body); err == nil {
+		_, mustsOnly = project.keptShoulds(goal, evaluations, now)
+	}
 	var body strings.Builder
 	fmt.Fprintf(&body, "Evaluate the approved goal of the project `%s`.\n"+
 		"Read `lym board policy evaluation` first and follow it: it is the whole instruction, and this body names only what this round tests.\n"+
@@ -202,6 +213,8 @@ func evaluationBody(project Task, standing GoalStanding) string {
 		strength := "should"
 		if check.Must {
 			strength = "must"
+		} else if mustsOnly {
+			continue
 		}
 		fmt.Fprintf(&body, "- %s, a %s: ", check.Check, strength)
 		switch {
@@ -213,7 +226,11 @@ func evaluationBody(project Task, standing GoalStanding) string {
 			body.WriteString(check.Answer + " last time\n")
 		}
 	}
-	evaluations := project.evaluationsSinceApproval()
+	if mustsOnly {
+		body.WriteString("\n## The parent branch was brought in\n\n" +
+			"Every check was met before that. Try the musts above alone, and make no search.\n")
+		return body.String()
+	}
 	if len(evaluations) == 0 {
 		body.WriteString("\n## This is the first evaluation\n\nMake the broad search the instruction describes.\n")
 		return body.String()

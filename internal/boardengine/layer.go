@@ -144,7 +144,7 @@ func ComputeLayers(tasks []Task, foreign ForeignRecord) (map[string]string, erro
 			if dependencies.met(dep) {
 				continue
 			}
-			// The only open dependency the board holds no entry for is one on another hub's entry.
+			// An open dependency the board holds no entry for names another hub's entry or a project removed before it landed.
 			if _, onBoard := taskMap[dep]; !onBoard {
 				maxDepth = max(maxDepth, 0)
 				continue

@@ -166,6 +166,7 @@ func writeThroughDeferredPush(write func() error, sleep func(time.Duration)) err
 // pendingDependencies returns the dependencies of the board entry of the run at l that the board counts as pending.
 // The dependencies are the entry's current ones, so one added after the run started counts too.
 // A run with no board entry has none.
+// A wait on a project removed without landing never ends, so it is an error.
 func pendingDependencies(l *lymcwd.Location) ([]string, error) {
 	board, err := boardengine.OpenHub(l.HubPath)
 	if err != nil {
@@ -177,7 +178,11 @@ func pendingDependencies(l *lymcwd.Location) ([]string, error) {
 	}
 	for _, entry := range entries {
 		if entry.Slug == seedSlug(l.WorktreeName) {
-			return board.Dependencies(entries).Pending(entry), nil
+			dependencies := board.Dependencies(entries)
+			if removed := dependencies.RemovedWait(entry); removed != nil {
+				return nil, removed
+			}
+			return dependencies.Pending(entry), nil
 		}
 	}
 	return nil, nil

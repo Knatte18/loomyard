@@ -5,6 +5,7 @@
 package battencli
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -808,10 +809,12 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 // A run status that does not read holds no start.
 // A dependency is pending until its entry is done, whatever its kind.
 // A plain project is also pending until every landing member of it is done.
-// A dependency no longer on the board was pruned as done.
+// A released task that waits on a project removed without landing carries a start refusal naming it,
+// and that wait is not among its pending dependencies.
 // A dependency on another hub's entry is pending until the board's record of those entries holds it done.
 // A released task with a dependency pending also carries whether it may start ahead of them.
-// A released task carries the limits reached by a budget that holds its start.
+// A released task carries the limits reached by a budget that holds its start, or the operator's steps that hold it.
+// A project whose goal stands carries the operator's steps it waits for and the park it stands under.
 // A project carries those of its own budget, a done one only while that budget holds a released task.
 // A project in a lane carries its lane and the beam whose dobby starts its member tasks.
 // The views come in the board's release-queue order, the order tasks start in:
@@ -831,7 +834,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	}
 	dependencies := boardengine.DependenciesAt(boardDir, tasks)
 	parks := boardengine.NewParks(tasks)
-	goals, now := boardengine.NewGoals(tasks), time.Now()
+	goals, now := boardengine.GoalsAt(boardDir, tasks), time.Now()
 	rootDriven := boardengine.RootDrivenBeams(tasks)
 	ahead := &planAheadReader{prime: prime, tasks: tasks, entryOf: make(map[string]boardengine.Task, len(tasks))}
 	for _, task := range tasks {
@@ -851,6 +854,8 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 		}
 		if task.GoalStands() {
 			view.GoalStands, view.BudgetReached, view.GoalBeam, view.Round = true, boardengine.ReachedLimits(task, now), laneBeam(tasks, task), goals.RoundOf(task, now)
+			view.OperatorSteps, view.GoalApproved, view.GoalIdle = goals.OperatorSteps(task, now), task.GoalApproved, task.GoalIdle
+			view.Parked, _ = parks.Of(task.Slug)
 			owner, err := owners.Effective(task.Slug, parents.Of)
 			if err != nil {
 				return nil, fmt.Errorf("read the owner of %s: %w", task.Slug, err)
@@ -867,8 +872,10 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 			view.Parent, view.OwnedElsewhere = parent, ownedElsewhere
 			view.Parked, _ = parks.Of(task.Slug)
 			if refusal := goals.StartRefusal(task, now); refusal != nil {
-				view.BudgetReached = refusal.Reached
-				holding[refusal.Project] = refusal.Reached
+				view.BudgetReached, view.OperatorSteps = refusal.Reached, refusal.Steps
+				if len(refusal.Reached) > 0 {
+					holding[refusal.Project] = refusal.Reached
+				}
 			}
 			if hold, held := owners.HoldOf(task.Slug); held {
 				view.HeldBy = hold.Machine
@@ -890,6 +897,10 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 				if !clears {
 					view.StartRefusal = doneSlugRefusal(prime, task.Slug).Error()
 				}
+			}
+			if removed := dependencies.RemovedWait(task); removed != nil {
+				view.StartRefusal = cmp.Or(view.StartRefusal, removed.Error())
+				view.PendingDependencies = slices.DeleteFunc(view.PendingDependencies, func(dep string) bool { return slices.Contains(removed.Removed, dep) })
 			}
 			if len(view.PendingDependencies) > 0 {
 				view.PlanAhead = ahead.admits(task, view.PendingDependencies)

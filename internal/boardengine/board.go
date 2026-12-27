@@ -572,7 +572,7 @@ func (b *Board) SetRunStatus(slug, status string) error {
 // The entry is judged and written under one hold of the write lock,
 // so a draft set before the claim stands and one set after it meets a run status.
 // A task's start is counted as one on each project above it whose goal is approved, done or not.
-// It is left as it is, with a *BudgetReachedError, once one of those budgets has reached a limit.
+// It is left as it is, with a *GoalHoldError, while one of those projects is held.
 func (b *Board) ClaimRunStart(slug, status string) (claimed bool, err error) {
 	counting := *b
 	counting.goalWrite = true
@@ -719,6 +719,11 @@ func (b *Board) loadStore() (*Store, error) {
 // Dependencies indexes entries of this board, judging each dependency on another hub's entry by the board's record.
 func (b *Board) Dependencies(entries []Task) Dependencies {
 	return DependenciesAt(b.boardPath, entries)
+}
+
+// Goals returns the goals of entries, judging the dependencies on other hubs' entries by the board's record of them.
+func (b *Board) Goals(entries []Task) Goals {
+	return GoalsAt(b.boardPath, entries)
 }
 
 // View returns the board's view projection as a write would see the board: loaded, with nothing saved.

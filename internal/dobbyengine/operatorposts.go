@@ -201,7 +201,7 @@ func (d *daemon) saveOperatorPosts(scanAt time.Time, recorded, posts map[string]
 }
 
 // OpenKnockOffs lists the knock-offs the state record holds open:
-// the dobby's own knock-off posts and the operator posts of other senders.
+// the dobby's own knock-off posts, of its runs and of its goal projects, and the operator posts of other senders.
 func OpenKnockOffs(current State) []slackengine.OpenKnockOff {
 	var open []slackengine.OpenKnockOff
 	for _, slug := range slices.Sorted(maps.Keys(current.Runs)) {
@@ -211,6 +211,14 @@ func OpenKnockOffs(current State) []slackengine.OpenKnockOff {
 		}
 		for _, post := range run.OperatorPosts {
 			open = append(open, slackengine.OpenKnockOff{Kind: post.Kind, Slug: slug, Key: post.Key, Posted: post.At})
+		}
+	}
+	for _, project := range slices.Sorted(maps.Keys(current.OperatorHolds)) {
+		steps := current.OperatorHolds[project]
+		for _, step := range slices.Sorted(maps.Keys(steps)) {
+			if steps[step].Slack {
+				open = append(open, slackengine.OpenKnockOff{Kind: creelengine.KnockOffPhrase, Slug: project, Key: step, Posted: steps[step].At})
+			}
 		}
 	}
 	return open

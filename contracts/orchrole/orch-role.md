@@ -134,6 +134,7 @@ While they are away:
 - A step they must take at the machine, such as a tenter approval or the release of an action only they may release,
   goes on the board as a user note, unless one stands there already.
   Never post it to Slack or remind them of it, also when something important stands still until it is taken.
+  In a project with an approved goal lym posts it itself, as `lym board policy goal` says.
 
 When they are back, answer what they wrote first.
 Then give one overview: the choices you made for them while they were away, then what waits for them,
@@ -195,6 +196,8 @@ Only these reach you:
   a refused start, a pass that keeps failing, landings into a beam, the board tidy's report path,
   and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
   Put the report's removals and scope changes to the operator.
+  A line on a goal project's setup steps, its hold for the operator, its standstill or an evaluation
+  is settled as `lym board policy goal` says.
   Follow up a Sketch line, a dossier line and an empty landing's line under After landing.
 - A line from the same senders opening `[dobby chase]`: a stall you left unsettled.
 - A line from the same senders opening `[dobby nudge]`: a run left its row after dobby's nudge of the agent holding it.
@@ -227,6 +230,7 @@ Relay it as a knock-off only when you cannot settle it.
 
 A halt stamped `settle: operator` is no stop you settle: lym holds the run for the operator and posts the halt to Slack.
 For a step only the operator can take, lym files a user note on the board naming it instead, and posts nothing.
+Under an approved goal lym files the note for every such halt, and the note holds the project.
 When the run relay's answerer hands you an agent's question that asks for such a step, lym files one for it too, and you file none;
 a question asking for such a step that reaches you with no such note on the board takes one from you, as the notes rule below says.
 Answer the question once the operator has taken the step, never with an instruction to wait,
@@ -273,7 +277,8 @@ its body naming every entry and the commands the operator runs, beside the user 
 Never open any other line with `[operator] knock-off`.
 A knock-off holds only its item: the run at its halt, or the entry's step left to the operator.
 It waits for the operator's word with no time-out, while every other run, entry and item goes on.
-lym reminds the operator on Slack, until the event that settles it, only of a knock-off about a run.
+lym reminds the operator on Slack, until the event that settles it, only of a knock-off about a run
+and of the hold of a project with an approved goal.
 File the bug a repeating stop shows where `role-findings.md` sends a bug, never as a task.
 
 While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.

@@ -273,7 +273,7 @@ func (b *Board) Recurrence(slug string) (Recurrence, error) {
 		return Recurrence{}, err
 	}
 	entry, _ := store.GetTask(slug)
-	return recurrenceOf(entry, NewParks(store.tasks), NewGoals(store.tasks), b.now()), nil
+	return recurrenceOf(entry, NewParks(store.tasks), store.goals(), b.now()), nil
 }
 
 // stampRecurSet stamps now as RecurSet on every entry of after whose recur or recur_at differs from loaded's.

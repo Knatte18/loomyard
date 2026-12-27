@@ -410,7 +410,7 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 		bySlug:       bySlug,
 		dependencies: NewDependencies(entries).WithForeign(out.Foreign),
 		parks:        NewParks(entries),
-		goals:        NewGoals(entries),
+		goals:        NewGoals(entries).WithForeign(out.Foreign),
 		queue:        QueuePositions(entries),
 		primeOwner:   primeOwner,
 		ownerOf:      readmeOwners(ordered, primeOwner),

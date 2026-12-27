@@ -58,9 +58,9 @@ type startGuard struct {
 	// boardengine.StatusDraft, and "" for any other entry.
 	// A nil Unreleased reads every entry as released.
 	Unreleased func() (string, error)
-	// Budget reads the refusal of a start past a budget of an approved goal above the slug, nil when none holds it.
-	// A nil Budget reads every entry as held by no budget.
-	Budget func() (*boardengine.BudgetReachedError, error)
+	// GoalHold reads the refusal of a start that an approved goal above the slug holds back, nil when none does.
+	// A nil GoalHold reads every entry as held by no goal.
+	GoalHold func() (*boardengine.GoalHoldError, error)
 	// Raddle judges the start of a raddle entry.
 	// It returns a startRefusal when the entry cannot start;
 	// any other error is a failed probe, and nil means an entry of another recipe.
@@ -149,7 +149,7 @@ func hubStartGuard(location *lymcwd.Location, slug string) startGuard {
 			}
 			return "", nil
 		},
-		Budget: func() (*boardengine.BudgetReachedError, error) {
+		GoalHold: func() (*boardengine.GoalHoldError, error) {
 			tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(location.HubPath))
 			if err != nil {
 				return nil, err
@@ -158,7 +158,7 @@ func hubStartGuard(location *lymcwd.Location, slug string) startGuard {
 			if index < 0 {
 				return nil, nil
 			}
-			return boardengine.NewGoals(tasks).StartRefusal(tasks[index], time.Now()), nil
+			return boardengine.GoalsAt(fabriclayout.BoardDir(location.HubPath), tasks).StartRefusal(tasks[index], time.Now()), nil
 		},
 		PairParts: func() (fabriclayout.PairParts, error) {
 			cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(location))
@@ -404,10 +404,10 @@ func (g startGuard) refuse(slug, verb string, status shedengine.Status, found, t
 		}
 	}
 
-	if !found && g.Budget != nil {
-		refusal, err := g.Budget()
+	if !found && g.GoalHold != nil {
+		refusal, err := g.GoalHold()
 		if err != nil {
-			return probeRefusal("the budget of the project's goal", slug, rerun, err)
+			return probeRefusal("the project's goal", slug, rerun, err)
 		}
 		if refusal != nil {
 			return refusal

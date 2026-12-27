@@ -42,6 +42,9 @@ func TestStartRules(t *testing.T) {
 			{"AReachedBudgetDoesNotStart", func(task *TaskView) {
 				task.BudgetReached = []boardengine.ReachedLimit{{Name: "runs", Used: 3, Limit: 3}}
 			}, false, false},
+			{"AGoalThatWaitsForTheOperatorDoesNotStart", func(task *TaskView) {
+				task.OperatorSteps = []boardengine.OperatorStep{{Slug: "login"}}
+			}, false, false},
 			{"AnotherBeamsTaskDoesNotStart", func(task *TaskView) { task.Parent = "other-beam" }, false, false},
 			{"AProjectDoesNotStart", func(task *TaskView) { task.Kind = "project" }, false, false},
 		}

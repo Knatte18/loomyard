@@ -257,4 +257,5 @@ send it with `lym creel post <parent orch> --expect-reply "<wish>"`.
 
 - The wish says what should be made and why; it is no finished order.
 - The parent decides the placement, and tells the operator when something collides.
+- A setup step the orch of a goal project asks you for is no wish: settle it as `lym board policy goal` says.
 - A beam's orch that gets a wish belonging higher up passes it on to its own parent orch the same way.

@@ -77,6 +77,7 @@ func (d *daemon) rowNote(ctx context.Context, run RunView, note RowNoteState) {
 		Body: fmt.Sprintf("Run `%s` waits at %s for a step only the operator can take.\n\n"+
 			"The step: %s.\n\nlym closes this note once the run has left the row.\n", run.Slug, note.Row, step),
 		Why: fmt.Sprintf("run %s waits at %s on a step only the operator can take", run.Slug, note.Row),
+		Run: run.Slug,
 	})
 	if err != nil {
 		d.waitFailures.Fail(run.Slug+"|file-note", "dobbyengine: the user note of a row was not filed", "slug", run.Slug, "note", note.Note, "error", err)

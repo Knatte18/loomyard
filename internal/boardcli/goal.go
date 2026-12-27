@@ -92,12 +92,13 @@ the check to run after writing one.
 For a task or a note it prints the approved goal the entry stands under, and is an error when there is none.
 
 Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "level", "used", "reached",
-"accepted", "goal_reached", "standing", "can_wait"}.
+"on_hold_for", "accepted", "goal_reached", "standing", "can_wait"}.
 "end_pull_request" is whether the project's beam lands through a pull request the operator approves.
 "approved" is the time of the operator's approval and "level" the level they chose with it, "manual", "auto"
 or "full auto", which "lym board policy levels" explains; both are null while no approval stands. "used" and "reached" count
 from it: "used" holds the hours, runs and evaluations, and "reached" names each limit that is used up,
-with "evaluations_without_progress" once two evaluations in a row showed no progress.
+with "evaluations_without_progress" once that many in a row showed none, 2 when the budget sets no number.
+"on_hold_for" lists the user notes whose steps the work waits for.
 "accepted" lists the shoulds accepted as good enough, each with its reason and the agent that agreed.
 "goal_reached" is what the evaluations settle, "standing" lists each check with its latest answer and evidence,
 those that failed after passing first, and "can_wait" the notes left for after the goal.
@@ -131,7 +132,7 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 	if err != nil {
 		return outputError(out, err.Error())
 	}
-	goals := boardengine.NewGoals(tasks)
+	goals := board.Goals(tasks)
 	if project.Kind != boardengine.KindProject {
 		entry := project.Slug
 		if project, found = goals.Of(entry); !found {
@@ -149,7 +150,7 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 	envelope := map[string]any{
 		"project": project.Slug, "goal": goal.Text, "checks": goal.Checks, "budget": project.Budget,
 		"end_pull_request": project.EndPullRequest, "approved": nil, "level": nil, "used": boardengine.GoalUse{}, "reached": []string{}, "accepted": []boardengine.AcceptedCheck{},
-		"goal_reached": standing.Reached, "standing": standing.Checks, "can_wait": goals.WaitingNotes(project.Slug),
+		"on_hold_for": boardengine.StepSlugs(goals.OperatorSteps(project, time.Now())), "goal_reached": standing.Reached, "standing": standing.Checks, "can_wait": goals.WaitingNotes(project.Slug),
 	}
 	if !project.GoalApproved.IsZero() {
 		now := time.Now()

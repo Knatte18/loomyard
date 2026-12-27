@@ -35,7 +35,7 @@ func (m *Relay) FileUserNote(ctx context.Context, note dobbyengine.UserNote) err
 	if err != nil || standing {
 		return err
 	}
-	return m.upsertUserNote(ctx, note.Slug, note.Title, note.Body, note.Why)
+	return m.upsertUserNote(ctx, note)
 }
 
 // CloseUserNote closes the user note slug done; one no longer on the board needs no close.
@@ -70,6 +70,7 @@ func (m *Relay) payNote(ctx context.Context, key string, halt heldHalt) heldHalt
 // fileUserNote files the user note of halt, unless one stands.
 // The note's slug is built from the run's slug and the halt's key, so one halt files one note.
 // Its body names the run, the step and the commands that close the note, lift the hold and resume the run.
+// For a run under an approved goal it names the close alone, since the project's orch resumes the run after it.
 // A halt that names no step gives its hand-back's own words instead, and its error text where no hand-back said any.
 func (m *Relay) fileUserNote(ctx context.Context, halt heldHalt) error {
 	note := dobbyengine.OperatorStepNote(halt.Slug, halt.Halt)
@@ -89,17 +90,29 @@ func (m *Relay) fileUserNote(ctx context.Context, halt heldHalt) error {
 	default:
 		step = "The halt names no step of its own. Its error reads: " + cmp.Or(halt.Error, halt.Note)
 	}
-	body := fmt.Sprintf("Run `%s` halted at %s and waits for a step only the operator can take.\n\n"+
-		"%s\n\n"+
-		"Once it is taken:\n\n"+
+	project, err := m.goalProject(halt.Slug)
+	if err != nil {
+		return err
+	}
+	closeNote := dobbyengine.CloseOperatorStepNote(note)
+	next := fmt.Sprintf("Once it is taken:\n\n"+
 		"- close this note with %s;\n"+
 		"- lift the run's hold with `lym tender resume %s`;\n"+
 		"- resume the run with `lym loom resume` in its worktree, "+
 		"or with `lym batten run %s` from the prime when the batten run itself halted.\n",
-		halt.Slug, halt.Halt, step, dobbyengine.CloseOperatorStepNote(note), halt.Slug, halt.Slug)
-	title := fmt.Sprintf("Operator step for %s at %s", halt.Slug, halt.Halt)
-	why := fmt.Sprintf("run %s halted at %s on a step only the operator can take", halt.Slug, halt.Halt)
-	if err := m.upsertUserNote(ctx, note, title, body, why); err != nil {
+		closeNote, halt.Slug, halt.Slug)
+	if project != "" {
+		next = fmt.Sprintf("Project `%s` is on hold until then.\n"+
+			"Once the step is taken, close this note with %s, and the project goes on by itself.\n", project, closeNote)
+	}
+	err = m.upsertUserNote(ctx, dobbyengine.UserNote{
+		Slug:  note,
+		Title: fmt.Sprintf("Operator step for %s at %s", halt.Slug, halt.Halt),
+		Body:  fmt.Sprintf("Run `%s` halted at %s and waits for a step only the operator can take.\n\n%s\n\n%s", halt.Slug, halt.Halt, step, next),
+		Why:   fmt.Sprintf("run %s halted at %s on a step only the operator can take", halt.Slug, halt.Halt),
+		Run:   halt.Slug,
+	})
+	if err != nil {
 		return err
 	}
 	m.record(halt.Slug, fmt.Sprintf("filed the user note %s for %s", note, halt.Slug), userNoteWhy)
@@ -123,23 +136,43 @@ func (m *Relay) userNoteStands(ctx context.Context, note string) (bool, error) {
 	return got.Task != nil, nil
 }
 
-// upsertUserNote files the user note note, titled title with body, with `lym board upsert`.
-// why is the board write's reason.
-func (m *Relay) upsertUserNote(ctx context.Context, note, title, body, why string) error {
-	payload, err := json.Marshal(map[string]any{
-		"slug":   note,
-		"title":  title,
+// goalProject returns the nearest project above run whose approved goal stands, "" when there is none.
+func (m *Relay) goalProject(run string) (string, error) {
+	if m.deps.GoalProject == nil || run == "" {
+		return "", nil
+	}
+	project, err := m.deps.GoalProject(run)
+	if err != nil {
+		return "", fmt.Errorf("read the goal %s works towards: %w", run, err)
+	}
+	return project, nil
+}
+
+// upsertUserNote files note with `lym board upsert`.
+// The note of a run under an approved goal goes into that goal's project, as a step the goal needs.
+func (m *Relay) upsertUserNote(ctx context.Context, note dobbyengine.UserNote) error {
+	fields := map[string]any{
+		"slug":   note.Slug,
+		"title":  note.Title,
 		"kind":   boardengine.KindNote,
 		"labels": []string{boardengine.UserType},
-		"body":   body,
-		"why":    why,
-	})
+		"body":   note.Body,
+		"why":    note.Why,
+	}
+	project, err := m.goalProject(note.Run)
 	if err != nil {
-		return fmt.Errorf("encode the user note %s: %w", note, err)
+		return err
+	}
+	if project != "" {
+		fields["project"], fields["goal_need"] = project, boardengine.GoalNeedNeeded
+	}
+	payload, err := json.Marshal(fields)
+	if err != nil {
+		return fmt.Errorf("encode the user note %s: %w", note.Slug, err)
 	}
 	var put verbEnvelope
 	if err := m.deps.Verb(ctx, &put, "board", "upsert", string(payload)); err != nil {
-		return fmt.Errorf("file the user note %s: %w", note, err)
+		return fmt.Errorf("file the user note %s: %w", note.Slug, err)
 	}
 	if !put.OK {
 		return errors.New(put.Error)

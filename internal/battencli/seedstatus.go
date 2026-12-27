@@ -82,15 +82,15 @@ func (c *battenCLI) seedAbsentStatus(cur shedengine.Status, found bool) (shedeng
 }
 
 // claimFreshStart writes the starting run status on the run's board entry.
-// It returns a preDriveRefusal, with the entry unchanged, when the entry is a draft task or a reached budget holds it.
+// It returns a preDriveRefusal, with the entry unchanged, for a draft task and for one an approved goal above it holds.
 // A receiver with no claim seam claims nothing.
 func (c *battenCLI) claimFreshStart() error {
 	if c.owner.ClaimStart == nil {
 		return nil
 	}
 	claimed, err := c.owner.ClaimStart(c.slug, worktreeCreateClaim())
-	var reached *boardengine.BudgetReachedError
-	if errors.As(err, &reached) {
+	var hold *boardengine.GoalHoldError
+	if errors.As(err, &hold) {
 		return preDriveRefusal{fmt.Errorf("battencli: %w", err)}
 	}
 	if err != nil {

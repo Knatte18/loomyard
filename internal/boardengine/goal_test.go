@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -169,7 +170,7 @@ func TestGoalGuards(t *testing.T) {
 
 	const (
 		interviewedSections = "## Goal\n\nWin every level.\n\n## Checks\n\n- W1 must\n  - run: make win\n  - expect: exit code 0\n"
-		interviewedRecord   = interviewedSections + "\n## Budget\n\n- hours: 24\n- runs: 30\n- evaluations: 5\n\n## Level\n\n- level: auto\n\n## Scope\n\nThe levels.\n"
+		interviewedRecord   = interviewedSections + "\n## Budget\n\n- hours: 24\n- runs: 30\n- evaluations: 5\n- evaluations_without_progress: 3\n\n## Level\n\n- level: auto\n\n## Scope\n\nThe levels.\n"
 	)
 	// interview approves record for the project slug and checks that the project's body is then wantBody.
 	interview := func(slug, record, wantBody string) func(b *boardengine.Board) error {
@@ -178,7 +179,7 @@ func TestGoalGuards(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			wantBudget := boardengine.GoalBudget{Hours: 24, Runs: 30, Evaluations: 5}
+			wantBudget := boardengine.GoalBudget{Hours: 24, Runs: 30, Evaluations: 5, EvaluationsWithoutProgress: 3}
 			if project.Body != wantBody || project.Budget == nil || *project.Budget != wantBudget || project.GoalApproved.IsZero() {
 				t.Errorf("ApproveInterviewedGoal(%q) = body %q, budget %+v, approved %s; want body %q, budget %+v and an approval",
 					slug, project.Body, project.Budget, project.GoalApproved, wantBody, wantBudget)
@@ -310,16 +311,53 @@ func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
 		_, err := b.UpsertTask(map[string]any{"slug": "game", "status": boardengine.StatusDone})
 		return err
 	}
+	// steps files open notes for the operator under game: one that holds it, one that can wait and one task two comes before.
+	steps := func(slugs ...string) func(b *boardengine.Board) error {
+		return func(b *boardengine.Board) error {
+			fields := map[string]map[string]any{
+				"login": {"project": "levels"}, "polish": {"project": "game", "goal_need": boardengine.GoalNeedCanWait},
+				"trial": {"project": "game", "depends_on": []string{"two"}},
+			}
+			var errs []error
+			for _, slug := range slugs {
+				note := fields[slug]
+				note["slug"], note["title"], note["labels"] = slug, slug, []string{boardengine.UserType}
+				_, err := b.UpsertTask(note)
+				errs = append(errs, err)
+			}
+			return errors.Join(errs...)
+		}
+	}
+	at := func(day, hour, minute int) time.Time { return time.Date(2026, 9, day, hour, minute, 0, 0, time.UTC) }
+	sleep := func(start, end time.Time) pauserecord.Interval { return pauserecord.Interval{Start: start, End: end} }
+	// idle leaves 4 hours and a half of the 10 since 22:00.
+	// It records a sleep, a stretch joined with a second sleep, and one still open.
+	idle := func(b *boardengine.Board) error {
+		first, second := sleep(at(30, 23, 0), at(31, 1, 0)), sleep(at(31, 2, 30), at(31, 3, 30))
+		return errors.Join(
+			b.RecordGoalIdle("game", at(31, 3, 0), true, []pauserecord.Interval{first}),
+			b.RecordGoalIdle("game", at(31, 5, 0), false, []pauserecord.Interval{first, second}),
+			b.RecordGoalIdle("game", at(31, 7, 0), true, []pauserecord.Interval{first, second}),
+		)
+	}
 	tests := []struct {
 		name       string
 		approvedAt string
 		// arrange changes the board before the claims, nil for no change.
 		arrange func(b *boardengine.Board) error
 		claims  []string
-		// wantRefused names the claim the budget refuses, "" for none, and wantReached the limits it names.
+		// wantRefused names the claim the goal refuses, "" for none.
+		// wantReached is the limits the refusal names, and wantSteps the operator's steps.
 		wantRefused, wantReached string
+		wantSteps                []string
 		wantUse                  boardengine.GoalUse
 	}{
+		{name: "AnOperatorStepHoldsEveryTaskButAFrontOne", approvedAt: "2026-10-01T06:00:00Z", arrange: steps("login"), claims: []string{"fix", "loose", "one"},
+			wantRefused: "one", wantSteps: []string{"login"}, wantUse: boardengine.GoalUse{Hours: 2}},
+		{name: "AStepThatCanWaitOrIsNotNextHoldsNothing", approvedAt: "2026-10-01T06:00:00Z", arrange: steps("polish", "trial"), claims: []string{"one"},
+			wantUse: boardengine.GoalUse{Hours: 2, Runs: 1}},
+		{name: "HoursInWhichNothingCouldWorkDoNotCount", approvedAt: "2026-09-30T22:00:00Z", arrange: idle, claims: []string{"one"},
+			wantUse: boardengine.GoalUse{Hours: 4, Runs: 1}},
 		{name: "RunsUpToTheLimitAndNoFurther", approvedAt: "2026-10-01T06:00:00Z", claims: []string{"one", "deep", "two"},
 			wantRefused: "two", wantReached: "runs 2 of 2", wantUse: boardengine.GoalUse{Hours: 2, Runs: 2}},
 		{name: "AnEvaluationIsARunToo", approvedAt: "2026-10-01T06:00:00Z", claims: []string{"judge", "one"},
@@ -351,11 +389,12 @@ func TestClaimRunStart_CountsOnTheBudgetOfTheApprovedGoal(t *testing.T) {
 					status = "running · Weave"
 				}
 				claimed, err := b.ClaimRunStart(slug, status)
-				var reached *boardengine.BudgetReachedError
+				var hold *boardengine.GoalHoldError
 				switch {
 				case slug == tt.wantRefused:
-					if claimed || !errors.As(err, &reached) || reached.Project != "game" || boardengine.ReachedText(reached.Reached) != tt.wantReached {
-						t.Errorf("ClaimRunStart(%s) = %v, %v; want the budget of game refusing it at %s", slug, claimed, err, tt.wantReached)
+					if claimed || !errors.As(err, &hold) || hold.Project != "game" || boardengine.ReachedText(hold.Reached) != tt.wantReached ||
+						!slices.Equal(boardengine.StepSlugs(hold.Steps), tt.wantSteps) {
+						t.Errorf("ClaimRunStart(%s) = %v, %v; want game refusing it at the limits %q and the steps %q", slug, claimed, err, tt.wantReached, tt.wantSteps)
 					}
 					if task, _, _ := b.GetTask(slug); task.Status != nil {
 						t.Errorf("status of %s = %q; want none", slug, *task.Status)

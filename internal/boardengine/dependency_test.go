@@ -38,6 +38,9 @@ func TestDependenciesPending(t *testing.T) {
 		{Slug: "done-idea", Kind: boardengine.KindNote, Labels: []string{"feature"}, Status: done},
 		{Slug: "open-step", Kind: boardengine.KindNote, Labels: []string{boardengine.UserType}},
 		{Slug: "closed-step", Kind: boardengine.KindNote, Labels: []string{boardengine.UserType}, Status: done},
+		{Slug: "open-setup", Kind: boardengine.KindNote, GoalNeed: boardengine.GoalNeedNeeded, Body: boardengine.SetupHeading + "\n\nInstall it.\n"},
+		{Slug: "closed-setup", Kind: boardengine.KindNote, GoalNeed: boardengine.GoalNeedNeeded, Body: boardengine.SetupHeading + "\n\nInstall it.\n", Status: done},
+		{Slug: "closed-finding", Kind: boardengine.KindNote, GoalNeed: boardengine.GoalNeedNeeded, Body: "It crashes.\n", Status: done},
 	}
 	foreign := boardengine.ForeignRecord{Entries: map[string]boardengine.ForeignEntry{
 		"ten:landed": {Handle: "T3", State: boardengine.ForeignDone},
@@ -51,7 +54,7 @@ func TestDependenciesPending(t *testing.T) {
 	}{
 		{"OpenTask", "open-task", true},
 		{"DoneTask", "done-task", false},
-		{"PrunedEntry", "pruned", false},
+		{"ProjectRemovedWithoutLanding", "removed", true},
 		{"BeamWhoseMembersLandedWhileItHasNot", "beam", true},
 		{"LandedBeam", "landed-beam", false},
 		{"PlainProjectWhoseEveryLandingMemberIsDone", "finished", false},
@@ -64,6 +67,9 @@ func TestDependenciesPending(t *testing.T) {
 		{"NoteMarkedDone", "done-idea", true},
 		{"OpenOperatorStep", "open-step", true},
 		{"ClosedOperatorStep", "closed-step", false},
+		{"OpenSetupStep", "open-setup", true},
+		{"ClosedSetupStep", "closed-setup", false},
+		{"ClosedNeededNoteThatIsNoSetupStep", "closed-finding", true},
 		{"OtherHubsEntrySeenDone", "ten:landed", false},
 		{"OtherHubsOpenEntry", "ten:open", true},
 		{"OtherHubsEntryGoneUnseenDone", "ten:gone", true},

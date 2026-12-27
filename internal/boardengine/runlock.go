@@ -35,6 +35,16 @@ func IsRunStatus(status *string) bool {
 	return ok
 }
 
+// RunStatusState returns the state field of a run status.
+// It returns false for any other status.
+func RunStatusState(status *string) (string, bool) {
+	if _, ok := RunStatusProducer(status); !ok {
+		return "", false
+	}
+	state, _, _ := strings.Cut(*status, runStatusSeparator)
+	return state, true
+}
+
 // RunStatusProducer returns the producer field of a run status.
 // The detail a status may show after the producer is not part of it.
 // It returns false for any other status.
@@ -355,6 +365,7 @@ func cloneTasks(tasks []Task) []Task {
 		task.GoalRuns = slices.Clone(task.GoalRuns)
 		task.GoalAccepted = slices.Clone(task.GoalAccepted)
 		task.GoalEvaluations = slices.Clone(task.GoalEvaluations)
+		task.GoalIdle = slices.Clone(task.GoalIdle)
 		task.RunSettings = cloneSettings(task.RunSettings)
 		task.Unknown = maps.Clone(task.Unknown)
 		if task.Status != nil {

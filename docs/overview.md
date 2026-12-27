@@ -695,6 +695,7 @@ User-facing modules each get one `lym <module>` namespace:
   and for when one task waits on another over the paths both change.
   The board refuses a `bug` or `enhancement` task on recipe `motif` with no `motif_reason`.
   A project may state a goal with checks in its body and carry a `budget` of hours, runs and evaluations,
+  and of the evaluations in a row without progress that stop the work,
   in the form `lym board policy goal` prints; `lym board goal <slug>` shows them with what is used.
   Its `end_pull_request` says whether the project's beam lands through a pull request the operator approves.
   The operator approves the goal with `lym board approve-goal`, or in the pane of the project's goal interview,
@@ -706,6 +707,9 @@ User-facing modules each get one `lym <module>` namespace:
   All but the list also show the goal itself and how many of its checks have passed,
   and the project's file and the hub view each check's latest answer and what is used of the budget.
   The board counts each run started under an approved goal, and refuses a start once a limit is reached.
+  It refuses one too while an open `user` note of the project states a step the goal waits for,
+  and the project is on hold until the operator has closed that note.
+  The hours of the budget leave out the time in which nothing could work, which the board keeps in `goal_idle`.
   `lym board accept-check` records a should accepted as good enough, with the independent agent that agreed.
   An evaluation, a task lym files under an approved goal, answers each check with `lym board answer-goal`,
   and the board settles from the answers whether the goal is reached or the work has stalled.
@@ -1361,7 +1365,7 @@ User-facing modules each get one `lym <module>` namespace:
   or share a module label with it where either has none,
   and the task made from each older note of the line that overlaps it the same way.
   Otherwise each task stays a draft and reaches the orch as the autonomy module's draft offer.
-  With auto on the triage also covers enhancement notes and the `feature` notes under an approved goal,
+  With auto on the triage also covers enhancement notes and every note under an approved goal,
   and leaves out a note whose `triage_skip` holds a reason, one that can wait under an approved goal,
   a `feature` note while the `feature-note` row keeps it for the operator, and a note titled `Decision for <slug>:`.
   While the autonomy module runs, the line goes to it in place of the orch, as the Autonomy section says.
@@ -1395,10 +1399,20 @@ User-facing modules each get one `lym <module>` namespace:
   Under an approved goal, once nothing in the project waits to be done and something is new since the last evaluation,
   such as a task that ran or a step the operator closed,
   the dobby has the board file and release an evaluation of the goal, and tells the orch its result once.
-  Once the budget of an approved goal reaches a limit, or two evaluations in a row show no progress, the dobby starts no further task of that project;
+  Where every check of a beam's goal is met, the dobby first reads whether the parent branch has moved:
+  the goal counts as reached at once when it has not.
+  Otherwise the orch brings it in with one `lym beam merge-parent`, the musts are tried again on the result,
+  and the goal then counts as reached, however the parent moves meanwhile.
+  Once the budget of an approved goal reaches a limit, that on evaluations without progress included, the dobby starts no further task of that project;
   its runs in flight go on and land, and a front task still starts.
   The orch gets one notice naming the limit, and the operator a user note,
   which lym closes once nothing holds the work back.
+  While an open `user` note of the project states a step the goal waits for, its runs in flight go on and no task starts:
+  the operator gets one knock-off post on `SLACK` for the note, the orch one notice,
+  and the orch another once the last such note is closed and the work goes on.
+  With auto on, a goal project where nothing runs though its goal is not reached and nothing holds it
+  has its orch woken by the dobby within ten minutes.
+  An orch that gets it going no more is started anew, and the operator is told once that has not helped either.
   When the project is the dobby's own beam, the dobby also turns auto and away off for that beam,
   and so it does once the goal is reached or the approval is withdrawn;
   the operator's `lym beam start-goal` sets the approved level again.
@@ -1690,7 +1704,8 @@ User-facing modules each get one `lym <module>` namespace:
   every `slack.remind_after_min` minutes of the wait.
   It reminds the same way of each knock-off open on its runs, its own of a halt and those another sender posted to `SLACK`,
   such as a `held` line, until the event that settles it.
-  No step the operator must take at the machine is posted or reminded of: it stands as a user note on the board.
+  A step the operator must take at the machine stands as a user note on the board, and is posted and reminded of
+  only when it holds a project with an approved goal.
   A run waiting at Sampler-Session gets such a note too, which the dobby closes once the run has left the row.
   A thread reply under a knock-off or a reminder line reaches the orch with that line quoted first,
   and the relay reads the thread of an open knock-off past a day.
@@ -3088,10 +3103,16 @@ No quiet period counts a waiting note, and `beam.triage_batch_min` still bounds 
 Once its filer ends, the filer's notes go to triage together on one line at once, whatever the quiet period.
 
 With auto on, triage also covers bug and enhancement notes, whatever `beam.triage_types` holds,
-and the `feature` notes of a project whose goal the operator has approved.
-It leaves out a note whose `triage_skip` holds a reason,
+and every note, whatever its type and cadence, of a project whose goal the operator has approved.
+A note of such a project goes to triage at once when nothing runs in the worktree, and within five minutes otherwise,
+and the dobby never holds it back, at its first triage and after a period it was down for included.
+Triage leaves out a note whose `triage_skip` holds a reason, a `user` note,
 a `feature` note while the table's `feature-note` row reads `operator`,
-and a `research` note while the `research-note` row gives the orch its promotion.
+and, under no approved goal, a `research` note while the `research-note` row gives the orch its promotion.
+It also leaves out a setup step, a note with `goal_need` `needed` and a `## Setup step` section,
+which names a step an orch takes before the tasks that wait on it can start.
+The dobby tells its orch of each open setup step of an approved goal on its first tick,
+and the board refuses every session but the operator's a task made of one.
 A darn run whose profile sets `darn.report_dir`, such as profile `research`,
 files one follow-up note of type `feature` for a task labelled `research`,
 naming its report and the findings that ask for a decision, and makes the note wait on the task until it lands,
@@ -3165,7 +3186,7 @@ on `operator` it mails the orch the line with the instruction to put its notes t
 The verb reads each note again and leaves out, naming it, one the agent may not take:
 a note whose `note-to-task` row at its own level and cell overrides gives the module no step,
 one under another beam, a Sketch, a dossier, a parked note, one with `outsider_text` or a `triage_skip`,
-a `feature` note the operator keeps and a note titled `Decision for <slug>:`.
+a `user` note or setup step, a `feature` note the operator keeps and a note titled `Decision for <slug>:`.
 It refuses a run agent's session, any machine but the worktree's owner machine,
 and a worktree whose own level gives the module no `note-to-task` step.
 A line whose every note is left out is dropped with its notes kept fresh, and so is a line refused over a live agent;
@@ -3182,7 +3203,8 @@ Its model is the worktree-wide `beam.triage_agent`, `sonnet` by default, read at
 and `beam.triage_agent_timeout_min`, 20 by default, bounds its run.
 The settlement table's `note-to-task` row opens its board writes:
 it makes each package group of the line's notes one draft darn or motif task,
-with the recipe and profile `lym board entry-types` gives, and sets `triage_skip` on a note it leaves out.
+with the recipe and profile `lym board entry-types` gives, and sets `triage_skip` on a note it leaves out,
+or `goal_need` `can_wait` on one an approved goal is reached without.
 A note that waits on an open task is grouped like any other, and its task carries that wait in `depends_on`;
 a note that waits on an open note stays out of every group.
 Where the `release-draft` row gives the release for the line's notes, a release write opens too:
@@ -3301,6 +3323,8 @@ the hold's reason names the step,
 and the relay files one user note on the board, which the board admits from the relay alone.
 The dobby has the relay take up such a halt on each probe tick too, so a hand-back that never reached it files the note.
 The note names the step and the commands that close the note, lift the hold and resume the run.
+Under an approved goal every halt stamped `settle: operator` gets such a note in place of its post.
+The note then stands in the goal's project and holds it, and the orch resumes the run once the note is closed.
 The board-tidy agent removes no note: at every level its report lists, under `## Removals`,
 each note whose whole work a landed task's commit already did,
 with the note's `revised` time as it read it and the commit.

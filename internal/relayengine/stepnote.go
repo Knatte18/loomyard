@@ -102,9 +102,14 @@ func (m *Relay) fileStepNote(ctx context.Context, note string, asked askedStep) 
 		"The question waits on the orch, which answers it once the step is taken.\n"+
 		"lym closes this note once the run has moved on; close it sooner with %s.\n",
 		asked.Asker, asked.Run, asked.QuestionID, asked.Step, dobbyengine.CloseOperatorStepNote(note))
-	title := fmt.Sprintf("Operator step for %s, asked in question #%d", asked.Run, asked.QuestionID)
-	why := fmt.Sprintf("an agent of run %s asked for a step only the operator can take", asked.Run)
-	if err := m.upsertUserNote(ctx, note, title, body, why); err != nil {
+	err = m.upsertUserNote(ctx, dobbyengine.UserNote{
+		Slug:  note,
+		Title: fmt.Sprintf("Operator step for %s, asked in question #%d", asked.Run, asked.QuestionID),
+		Body:  body,
+		Why:   fmt.Sprintf("an agent of run %s asked for a step only the operator can take", asked.Run),
+		Run:   asked.Run,
+	})
+	if err != nil {
 		return err
 	}
 	m.record(asked.Run, fmt.Sprintf("filed the user note %s for %s", note, asked.Run), askedStepWhy)

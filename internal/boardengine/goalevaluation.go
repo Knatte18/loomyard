@@ -27,10 +27,7 @@ const (
 	GoalNeedCanWait = "can_wait"
 )
 
-// stalledEvaluations is the number of evaluations in a row without progress that stops the work under a goal.
-const stalledEvaluations = 2
-
-// stalledLimitName names the limit of a goal whose latest evaluations show no progress.
+// stalledLimitName names the limit on the evaluations in a row without progress, and is its key in the budget.
 const stalledLimitName = "evaluations_without_progress"
 
 // GoalEvaluation is what one evaluation of an approved goal found.
@@ -44,7 +41,7 @@ type GoalEvaluation struct {
 	Answers []CheckAnswer `json:"answers"`
 	// Findings are the marked notes the evaluation had filed when it gave its answers.
 	Findings []GoalFinding `json:"findings,omitempty"`
-	// Steps are the operator's steps the goal needed then: those open when the answers were given, and the run's own.
+	// Steps are the steps the goal waited for then: those open when the answers were given, and the run's own.
 	Steps []string `json:"steps,omitempty"`
 }
 
@@ -93,10 +90,16 @@ func (c CheckStanding) met() bool {
 
 // GoalStanding is where a goal stands after its evaluations.
 type GoalStanding struct {
-	// Reached reports that every must has passed and every should has passed or is accepted.
+	// Met reports that every must has passed and every should has passed or is accepted.
+	Met bool
+	// Reached reports that Met holds and that the parent branch of a beam has been brought in.
 	Reached bool
-	// Stalled reports that the latest evaluations in a row show no progress.
+	// WithoutProgress is how many of the latest evaluations in a row show no progress.
+	WithoutProgress int
+	// Stalled reports that WithoutProgress has reached the budget's limit and a check is not met.
 	Stalled bool
+	// LastTry reports that one more evaluation without progress stops the work.
+	LastTry bool
 	// Checks holds every check of the goal: the regressed ones first, then the others not met, then those met.
 	Checks []CheckStanding
 }
@@ -108,15 +111,19 @@ func StandingOf(project Task) (GoalStanding, error) {
 		return GoalStanding{}, err
 	}
 	evaluations := project.evaluationsSinceApproval()
-	standing := GoalStanding{Reached: len(evaluations) > 0}
+	standing := GoalStanding{Met: len(evaluations) > 0}
 	for _, check := range goal.Checks {
 		answered := standingOfCheck(check, evaluations)
 		answered.Accepted = slices.ContainsFunc(project.GoalAccepted, func(accepted AcceptedCheck) bool { return accepted.Check == check.ID })
-		standing.Reached = standing.Reached && answered.met()
+		standing.Met = standing.Met && answered.met()
 		standing.Checks = append(standing.Checks, answered)
 	}
+	standing.Reached = standing.Met && project.parentSettled(goal, evaluations)
 	slices.SortStableFunc(standing.Checks, func(a, b CheckStanding) int { return cmp.Compare(a.rank(), b.rank()) })
-	standing.Stalled = !standing.Reached && stalled(evaluations)
+	standing.WithoutProgress = withoutProgress(evaluations)
+	left := project.stallLimit() - standing.WithoutProgress
+	standing.Stalled = !standing.Met && left <= 0
+	standing.LastTry = !standing.Met && left == 1 && len(evaluations) > 0
 	return standing, nil
 }
 
@@ -132,9 +139,13 @@ func (c CheckStanding) rank() int {
 }
 
 // String says whether the goal is reached, and otherwise which checks keep it from that, the regressed ones first.
+// It also says when one more evaluation without progress stops the work.
 func (s GoalStanding) String() string {
-	if s.Reached {
-		return "the goal is reached"
+	switch {
+	case s.Reached:
+		return GoalReachedText
+	case s.Met:
+		return goalMetText
 	}
 	var open []string
 	for _, check := range s.Checks {
@@ -150,7 +161,11 @@ func (s GoalStanding) String() string {
 		}
 		open = append(open, text)
 	}
-	return "the goal is not reached: " + strings.Join(open, "; ")
+	text := "the goal is not reached: " + strings.Join(open, "; ")
+	if s.LastTry {
+		text += "; one more evaluation without progress stops the work, so try a clearly different solution to what fails before the next one"
+	}
+	return text
 }
 
 // evaluationsSinceApproval returns the evaluations of the project's goal made since its approval, oldest first.
@@ -199,18 +214,14 @@ func standingOfCheck(check Check, evaluations []GoalEvaluation) CheckStanding {
 	return standing
 }
 
-// stalled reports whether the latest evaluations, given oldest first, show no progress.
+// withoutProgress returns how many of the latest evaluations in a row, given oldest first, show no progress.
 // The first evaluation is what the later ones are measured against, so it never counts as one without progress.
-func stalled(evaluations []GoalEvaluation) bool {
-	if len(evaluations) <= stalledEvaluations {
-		return false
+func withoutProgress(evaluations []GoalEvaluation) int {
+	count := 0
+	for latest := len(evaluations) - 1; latest > 0 && !progressed(evaluations[:latest], evaluations[latest]); latest-- {
+		count++
 	}
-	for latest := len(evaluations) - stalledEvaluations; latest < len(evaluations); latest++ {
-		if progressed(evaluations[:latest], evaluations[latest]) {
-			return false
-		}
-	}
-	return true
+	return count
 }
 
 // progressed reports whether a check passed in now that had failed when an evaluation of earlier last tried it.
@@ -239,6 +250,7 @@ func (e GoalEvaluation) filedAt() time.Time {
 // RecordEvaluation records given as the answers of the evaluation whose run the board's session belongs to.
 // The goal is that of the nearest project above the run's task whose approved goal stands.
 // given answers each check of the goal once.
+// Where only a merge of the parent branch ran since every check was met, a should left out keeps its last answer.
 // A second call from the same run replaces its first answers.
 // It returns the project and the warning of a render that failed after the save.
 func (b *Board) RecordEvaluation(given []GivenAnswer) (Task, string, error) {
@@ -259,7 +271,9 @@ func (b *Board) RecordEvaluation(given []GivenAnswer) (Task, string, error) {
 		if err != nil {
 			return nil, err
 		}
-		answers, err := answersOf(goal, given)
+		earlier := slices.DeleteFunc(above.evaluationsSinceApproval(), func(e GoalEvaluation) bool { return e.Slug == slug })
+		kept, _ := above.keptShoulds(goal, earlier, store.tasks[index].Created)
+		answers, err := answersOf(goal, given, kept)
 		if err != nil {
 			return nil, err
 		}
@@ -273,7 +287,7 @@ func (b *Board) RecordEvaluation(given []GivenAnswer) (Task, string, error) {
 		project.GoalEvaluations = append(
 			slices.DeleteFunc(project.GoalEvaluations, func(e GoalEvaluation) bool { return e.Slug == slug }),
 			GoalEvaluation{Slug: slug, At: entryTime(b.now()), Filed: store.tasks[index].Created, Answers: answers,
-				Findings: findingsOf(store.tasks, slug), Steps: NewGoals(store.tasks).neededSteps(above.Slug, slug)})
+				Findings: findingsOf(store.tasks, slug), Steps: store.goals().neededSteps(above.Slug, slug)})
 		return *project, nil
 	}, nil)
 	if err != nil {
@@ -284,7 +298,8 @@ func (b *Board) RecordEvaluation(given []GivenAnswer) (Task, string, error) {
 
 // answersOf returns the answers of given in the order goal states its checks.
 // It refuses answers that do not answer each check of goal once, with evidence.
-func answersOf(goal Goal, given []GivenAnswer) ([]CheckAnswer, error) {
+// A check that given leaves out takes its answer from kept, where that holds one.
+func answersOf(goal Goal, given []GivenAnswer, kept []CheckAnswer) ([]CheckAnswer, error) {
 	const wayForward = "way forward: give each check `lym board goal` lists one answer, \"" +
 		AnswerPassed + "\", \"" + AnswerFailed + "\" or \"" + AnswerNotTried + "\", with its evidence"
 	byCheck := map[string]GivenAnswer{}
@@ -307,7 +322,12 @@ func answersOf(goal Goal, given []GivenAnswer) ([]CheckAnswer, error) {
 	for _, check := range goal.Checks {
 		one, answered := byCheck[check.ID]
 		if !answered {
-			return nil, fmt.Errorf("check %s has no answer; %s", check.ID, wayForward)
+			at := slices.IndexFunc(kept, func(answer CheckAnswer) bool { return answer.Check == check })
+			if at < 0 {
+				return nil, fmt.Errorf("check %s has no answer; %s", check.ID, wayForward)
+			}
+			answers = append(answers, kept[at])
+			continue
 		}
 		answers = append(answers, CheckAnswer{Check: check, Answer: one.Answer, Evidence: strings.TrimSpace(one.Evidence)})
 	}
@@ -325,12 +345,12 @@ func unmarkedNotesOf(tasks []Task, slug string) []string {
 	return unmarked
 }
 
-// neededSteps returns, sorted, the slugs of the operator's steps under project that the goal needs.
+// neededSteps returns, sorted, the slugs of the steps under project that the goal waits for.
 // Of those it takes the open ones and the ones the run of the evaluation slug filed.
 func (g Goals) neededSteps(project, slug string) []string {
 	var steps []string
 	for step, entry := range g.bySlug {
-		if isUserStep(entry) && entry.GoalNeed == GoalNeedNeeded && (!isDone(entry) || entry.FiledBy == slug) && g.under(step, project) {
+		if holdsGoal(entry) && (!isDone(entry) || entry.FiledBy == slug) && g.under(step, project) {
 			steps = append(steps, step)
 		}
 	}
@@ -394,8 +414,8 @@ func (g Goals) WaitingNotes(project string) []GoalFinding {
 	return notes
 }
 
-// checkWaitingNotes refuses every session but the operator's a task made of a note that can wait.
-// It does so until the goal above the note is reached.
+// checkWaitingNotes refuses every session but the operator's a task made of a setup step or of a note that can wait.
+// A note that can wait is refused until the goal above it is reached.
 // result is what the write returned; that of a merge names the entry the removed ones were folded into.
 func checkWaitingNotes(strandName string, loaded, after []Task, result any) error {
 	if strandName == "" {
@@ -404,7 +424,7 @@ func checkWaitingNotes(strandName string, loaded, after []Task, result any) erro
 	merge, _ := result.(mergeResult)
 	goals, afterBySlug := NewGoals(loaded), tasksBySlug(after)
 	for _, note := range loaded {
-		if !goals.WaitsForGoal(note) || isDone(note) {
+		if isDone(note) || !(IsSetupStep(note) || goals.WaitsForGoal(note)) {
 			continue
 		}
 		now, kept := afterBySlug[note.Slug]
@@ -413,6 +433,11 @@ func checkWaitingNotes(strandName string, loaded, after []Task, result any) erro
 		}
 		if now.Kind != KindTask {
 			continue
+		}
+		if IsSetupStep(note) {
+			return fmt.Errorf("note %q is a setup step, which an orch takes itself, so it becomes no task; "+
+				"way forward: take the step as its %q section says, or ask the orch above, and close the note done once its check passes",
+				note.Slug, SetupHeading)
 		}
 		project, _ := goals.Of(note.Slug)
 		standing, err := StandingOf(project)

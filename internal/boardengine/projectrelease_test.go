@@ -97,8 +97,11 @@ func TestSetStatusReleasingProject_Refusals(t *testing.T) {
 			name:    "MemberFailingValidation",
 			project: `{"id":0,"slug":"p","title":"P","kind":"project","labels":["bug"]}`,
 			members: []string{"d1"},
-			extra:   []string{`{"id":2,"slug":"bad","title":"Bad","kind":"task","labels":["bug"],"project":"p","status":"draft","depends_on":["ghost"]}`},
-			wantHas: []string{`"p"`, `member "bad"`, "dangling dependency"},
+			extra: []string{
+				`{"id":2,"slug":"bad","title":"Bad","kind":"task","labels":["bug"],"project":"p","status":"draft","depends_on":["alone"]}`,
+				`{"id":3,"slug":"alone","title":"Alone","kind":"task","labels":["bug"],"isolated":true}`,
+			},
+			wantHas: []string{`"p"`, `member "bad"`, `cannot depend on isolated task "alone"`},
 		},
 		{
 			name:    "RunStatusProjectNamesEveryMember",

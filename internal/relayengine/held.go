@@ -53,6 +53,8 @@ type heldHalt struct {
 	HoldOwed bool `json:"hold_owed,omitempty"`
 	// NoteOwed reports that the user note of the step has not been filed yet.
 	NoteOwed bool `json:"note_owed,omitempty"`
+	// OnStep reports that the halt was taken up as an operator's step, which owes it a user note.
+	OnStep bool `json:"on_step,omitempty"`
 	// Refused reports a hold the relay never places: one refused for good, or one over an escalated round.
 	Refused bool `json:"refused,omitempty"`
 	// EscalationOwed reports that the orch has not been sent the line of an escalated round taken over.
@@ -62,6 +64,12 @@ type heldHalt struct {
 // stands reports whether the relay's hold of the run succeeded.
 func (h heldHalt) stands() bool {
 	return !h.HoldOwed && !h.Refused
+}
+
+// takenAsStep reports whether the halt was taken up as an operator's step.
+// A record that does not say reads as so when it names a step or still owes its note.
+func (h heldHalt) takenAsStep() bool {
+	return h.OnStep || h.Step != "" || h.NoteOwed
 }
 
 // readHaltStamp reads the halt stamp line ends with, and reports false for a line that carries none whole.
@@ -87,8 +95,10 @@ func readHaltStamp(line string) (haltStamp, bool) {
 // It acts on a run post, a question or a run notice, at every autonomy level.
 // It posts nothing to Slack.
 // A halt of class operator-step also files one user note, unless the hold is refused.
+// So does every such halt of a run under an approved goal.
 // While the status does not yet read for that halt, the note waits for the next tick.
-// A halt is taken up only once: a further notice of it holds nothing more and files no second note.
+// A halt is held once.
+// Its note is filed once, at the first notice that takes the halt up as an operator's step.
 // A hold or a note that fails is left owed for a later tick.
 func (m *Relay) holdOperatorHalt(ctx context.Context, item Item) bool {
 	if !slices.Contains([]Kind{KindRunPost, KindQuestion, KindRunNotice}, item.Kind) || item.Slug == "" || m.deps.Hold == nil {
@@ -98,7 +108,12 @@ func (m *Relay) holdOperatorHalt(ctx context.Context, item Item) bool {
 	if !stamped || stamp.settle != string(stopclass.VerdictOperator) {
 		return false
 	}
-	onOperatorStep := stamp.class == string(stopclass.ClassOperatorStep)
+	project, err := m.goalProject(item.Slug)
+	if err != nil {
+		logger.Warn("relayengine: the halt was not taken up, so the run is not held", "slug", item.Slug, "error", err)
+		return false
+	}
+	onOperatorStep := stamp.class == string(stopclass.ClassOperatorStep) || project != ""
 	halt, err := m.takeUpHalt(ctx, heldHalt{Slug: item.Slug, Halt: stamp.halt, Said: stamp.said}, onOperatorStep, func() (string, bool) {
 		return m.operatorStep(item.Slug, stamp.halt)
 	})
@@ -111,7 +126,7 @@ func (m *Relay) holdOperatorHalt(ctx context.Context, item Item) bool {
 
 // HoldOperatorStep holds the run slug over its halt haltKey and files the halt's user note.
 // The halt waits on a step only the operator can take, and errorText is its error text.
-// A halt already taken up changes nothing.
+// A halt already taken up as an operator's step changes nothing.
 // It returns an error when the halt could not be taken up.
 func (m *Relay) HoldOperatorStep(ctx context.Context, slug, haltKey, errorText string) error {
 	m.mu.Lock()
@@ -127,6 +142,7 @@ func (m *Relay) HoldOperatorStep(ctx context.Context, slug, haltKey, errorText s
 }
 
 // takeUpHalt holds the run over halt, and files the halt's user note when onOperatorStep, once per halt.
+// A halt first taken up as no operator's step gets its note once it is one.
 // halt names the run's slug, the halt's key and what is known of its words.
 // stepOf gives the step of an operator's step, with whether it read.
 // It returns what the relay keeps of the halt,
@@ -139,7 +155,10 @@ func (m *Relay) takeUpHalt(ctx context.Context, halt heldHalt, onOperatorStep bo
 	// A halt key names a row and a count, which two runs can share.
 	key := halt.Slug + " " + halt.Halt
 	if kept, taken := record.Held[key]; taken {
-		return kept, nil
+		if !onOperatorStep || kept.takenAsStep() {
+			return kept, nil
+		}
+		return m.takeUpAsStep(ctx, key, kept, stepOf)
 	}
 
 	// The halt is recorded before the hold, so a crash between the two leaves the hold owed.
@@ -149,6 +168,7 @@ func (m *Relay) takeUpHalt(ctx context.Context, halt heldHalt, onOperatorStep bo
 	}
 	halt.Note, halt.Step, halt.HoldOwed = operatorHoldNote(halt.Slug, halt.Halt, step), step, true
 	halt.NoteOwed = onOperatorStep && m.deps.Verb != nil
+	halt.OnStep = halt.NoteOwed
 	if err := m.putHeld(key, halt); err != nil {
 		return heldHalt{}, fmt.Errorf("record the held halt: %w", err)
 	}
@@ -161,6 +181,26 @@ func (m *Relay) takeUpHalt(ctx context.Context, halt heldHalt, onOperatorStep bo
 		logger.Warn("relayengine: what the held halt still owes was not recorded", "slug", halt.Slug, "error", err)
 	}
 	return halt, nil
+}
+
+// takeUpAsStep records the halt kept under key as an operator's step and files its user note.
+// It returns what the relay keeps of the halt after that.
+func (m *Relay) takeUpAsStep(ctx context.Context, key string, kept heldHalt, stepOf func() (step string, read bool)) (heldHalt, error) {
+	if m.deps.Verb == nil {
+		return kept, nil
+	}
+	step, read := stepOf()
+	kept.Step, kept.NoteOwed, kept.OnStep = step, true, true
+	if err := m.putHeld(key, kept); err != nil {
+		return heldHalt{}, fmt.Errorf("record the held halt: %w", err)
+	}
+	if read && !kept.Refused {
+		kept = m.payNote(ctx, key, kept)
+		if err := m.putHeld(key, kept); err != nil {
+			logger.Warn("relayengine: what the held halt still owes was not recorded", "slug", kept.Slug, "error", err)
+		}
+	}
+	return kept, nil
 }
 
 // operatorStep returns the step only the operator can take that the run slug's status gives for the halt haltKey.
