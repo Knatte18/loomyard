@@ -9,6 +9,10 @@ import (
 	"strings"
 )
 
+// TempPrefix opens the name of the temporary file an atomic write makes beside its target.
+// A process killed during the write leaves that file behind.
+const TempPrefix = ".tmp-"
+
 // PathError represents an invalid or unsafe path.
 type PathError string
 
@@ -52,7 +56,7 @@ func AtomicWriteBytes(absPath string, data []byte) error {
 		return fmt.Errorf("mkdir: %w", err)
 	}
 
-	tmpFile, err := os.CreateTemp(dir, ".tmp-")
+	tmpFile, err := os.CreateTemp(dir, TempPrefix)
 	if err != nil {
 		return fmt.Errorf("create temp: %w", err)
 	}

@@ -1,14 +1,19 @@
 // accountstore.go reads and rewrites these caches: the machine-local Claude account file under the hub's `.lym`,
 // and the per-account usage records in the machine-wide Claude account directory.
 // An absent or undecodable file reads as the zero record.
+// It also sweeps the old files out of the machine-wide directory.
 
 package claudeengine
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -96,6 +101,44 @@ func updateCacheRecord[T any](path string, mutate func(current T) (T, error)) er
 		return err
 	}
 	return state.WriteJSON(path, lockPathOf(path), next)
+}
+
+// sweepMachineDir removes the files a killed or ended session left in the machine-wide Claude account directory dir.
+// Such a file is a temporary file of an atomic write beside the records, or any file among the cached status lines.
+// Only a file older at now than the ledger's prune age goes, so a write still going on keeps its temporary file.
+func sweepMachineDir(dir string, now time.Time) {
+	for _, recordDir := range []string{
+		dir,
+		filepath.Join(dir, lymdirs.ClaudeSamplesDirName),
+		filepath.Join(dir, lymdirs.ClaudeUsageDirName),
+	} {
+		sweepOldFiles(recordDir, fsx.TempPrefix, now)
+	}
+	sweepOldFiles(filepath.Join(dir, lymdirs.ClaudeStatusLineDirName), "", now)
+}
+
+// sweepOldFiles removes each file in dir older at now than the ledger's prune age, when its name opens with prefix.
+// An empty prefix takes every name.
+// A listing or removal that fails is logged.
+func sweepOldFiles(dir, prefix string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		logger.Warn("claudeengine: a Claude account directory was not listed for its old files", "dir", dir, "error", err)
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+		info, err := entry.Info()
+		// A file another call removed or replaced since the listing has nothing left to sweep.
+		if err != nil || now.Sub(info.ModTime()) <= ledgerPruneAge {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			logger.Warn("claudeengine: an old file of the Claude account directory was not removed", "file", path, "error", err)
+		}
+	}
 }
 
 // readAccountFile reads the account file in dir.

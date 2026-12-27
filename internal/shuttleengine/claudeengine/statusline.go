@@ -109,27 +109,6 @@ func removeStatusLineCache(dir, launch string) {
 	}
 }
 
-// sweepStatusLineCaches removes each file of dir's status line cache directory older at now than the ledger's prune age,
-// so a file no launch's pruning reaches, such as an interrupted write's temporary file, does not stay.
-// A listing or removal that fails is logged.
-func sweepStatusLineCaches(dir string, now time.Time) {
-	cacheDir := filepath.Join(dir, lymdirs.ClaudeStatusLineDirName)
-	entries, err := os.ReadDir(cacheDir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		logger.Warn("claudeengine: the cached status lines were not listed", "error", err)
-	}
-	for _, entry := range entries {
-		info, err := entry.Info()
-		// A file another call removed or replaced since the listing has nothing left to sweep.
-		if err != nil || now.Sub(info.ModTime()) <= ledgerPruneAge {
-			continue
-		}
-		if err := os.Remove(filepath.Join(cacheDir, entry.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			logger.Warn("claudeengine: an old cached status line was not removed", "file", entry.Name(), "error", err)
-		}
-	}
-}
-
 // sessionKind returns the kind of session a launch records.
 // It reads the launch's row name rowName, its role and its agents.yaml role configRole.
 // A run's producer, perch or fixer records its row name; any other launch records its role, which is `orch` for an orch.

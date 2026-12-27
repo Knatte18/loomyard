@@ -261,7 +261,7 @@ func (p *recordWrite) removeTornFiles() error {
 		return err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasPrefix(entry.Name(), ".tmp-") {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), fsx.TempPrefix) {
 			continue
 		}
 		if err := os.Remove(filepath.Join(p.deps.DiscussionDir, entry.Name())); err != nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -71,7 +72,7 @@ func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (relea
 func seedWeftArtifactExcludes(weft *gitrepo.Repo, weftPath string) error {
 	_, _, err := mutateGitExclude(weft, weftPath, func(content string) (string, error) {
 		// The line opens with **/ so it matches under every anchor, since _lym can sit below an anchor subdirectory.
-		keptTempLine := "**/" + lymdirs.LymDirName + "/" + lymdirs.KeptDirName + "/**/.tmp-*"
+		keptTempLine := "**/" + lymdirs.LymDirName + "/" + lymdirs.KeptDirName + "/**/" + fsx.TempPrefix + "*"
 		return fabriccore.WithExcludeLines(content, []string{fabriclayout.RecordsLockDirName + "/", lymdirs.DotLymDirName + "/", keptTempLine}), nil
 	})
 	if err != nil {

@@ -46,6 +46,8 @@
 //
 // The account file `accounts.json` and the machine-wide usage records `usage/<n>.json` are caches
 // that a fresh machine starts without, and a rewrite keeps the keys it does not declare.
+// A killed write leaves its temporary file beside a machine-wide record.
+// A later status line call removes that file once it is a day old.
 // Never take the account file's lock while holding the session ledger's lock:
 // writers of the account file read the ledger under the account file's lock, so the two would wait on each other.
 // The retired keys `claude.registered_accounts`, `claude.accounts` and `claude.account_pins` read as absent,

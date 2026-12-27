@@ -253,9 +253,16 @@ func TestClaude_RecordStatusLineStampsTheLedger(t *testing.T) {
 		if err := writeStatusLineCache(dir, "old", "account1", old); err != nil {
 			t.Fatalf("seed the old launch's status line cache: %v", err)
 		}
-		// An old file no ledger entry names, as an interrupted write leaves.
-		orphan := filepath.Join(dir, "statusline", ".tmp-orphan")
-		touch(t, orphan, old)
+		// Each directory holds an old temporary file, as a killed write leaves, and the fresh one of a write still going on.
+		recordDirs := []string{dir, filepath.Join(dir, "samples"), filepath.Join(dir, "usage"), filepath.Join(dir, "statusline")}
+		for _, recordDir := range recordDirs {
+			touch(t, filepath.Join(recordDir, ".tmp-orphan"), old)
+			touch(t, filepath.Join(recordDir, ".tmp-fresh"), start.Add(-time.Minute))
+		}
+		registry := filepath.Join(dir, "registry.json")
+		if err := os.Chtimes(registry, old, old); err != nil {
+			t.Fatalf("age the account registry: %v", err)
+		}
 
 		rig.record(t, shuttleengine.StatusLineCall{Account: "1", Launch: "new", Kind: "orch", Model: "opus", Activity: stamp, Input: rig.payload(10, "")})
 
@@ -265,8 +272,16 @@ func TestClaude_RecordStatusLineStampsTheLedger(t *testing.T) {
 		if oldHeld || !unreadHeld || len(ledger.Launches) != 2 {
 			t.Errorf("ledger = %+v; want the new launch and the unread one, and the old one pruned", ledger.Launches)
 		}
-		if _, err := os.Stat(orphan); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("Stat(old orphan cache file) error = %v; want it removed", err)
+		for _, recordDir := range recordDirs {
+			if _, err := os.Stat(filepath.Join(recordDir, ".tmp-orphan")); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("Stat(old temporary file in %s) error = %v; want it removed", recordDir, err)
+			}
+			if _, err := os.Stat(filepath.Join(recordDir, ".tmp-fresh")); err != nil {
+				t.Errorf("Stat(fresh temporary file in %s) error = %v; want it kept", recordDir, err)
+			}
+		}
+		if _, err := os.Stat(registry); err != nil {
+			t.Errorf("Stat(old account registry) error = %v; want it kept", err)
 		}
 		for launch, wantHeld := range map[string]bool{"old": false, "new": true} {
 			if _, err := os.Stat(filepath.Join(dir, "statusline", launch)); (err == nil) != wantHeld {

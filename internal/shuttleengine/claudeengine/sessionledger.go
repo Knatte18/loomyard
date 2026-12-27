@@ -122,7 +122,8 @@ func samplePath(dir, id string) string {
 // The launch's last activity and call time never move back.
 // Every other entry whose last activity and newest call both lie more than the ledger's prune age before now is pruned,
 // and its launch's cached status line in dir is removed.
-// So is every file of dir's status line cache directory last written that long ago.
+// So is every file of dir's status line cache directory last written that long ago,
+// and every temporary file as old that a killed write left beside dir's records.
 // So are the reservations and pick records older than that, and each launch wait whose launch stopped asking.
 // The first stamp that carries activity drops the launch's reservation, since only then does the launch count as active.
 // With sampling set and a reading in the account's usage record in dir, it appends a sample of that record's windows.
@@ -151,7 +152,7 @@ func recordLaunch(dir, launch string, entry ledgerEntry, sampling bool, now time
 				removeStatusLineCache(dir, id)
 			}
 		}
-		sweepStatusLineCaches(dir, now)
+		sweepMachineDir(dir, now)
 		ledger.Launches[launch] = entry
 		if !entry.LastActivity.IsZero() {
 			delete(ledger.Reservations, launch)
