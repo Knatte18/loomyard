@@ -599,7 +599,7 @@ func TestArbiterAttempts_BattenRun(t *testing.T) {
 		name string
 		// written writes the attempt, and envelope its envelope, into the batten run's arbiter directory.
 		written, envelope bool
-		// unreadable adds an attempt directory with no attempt record.
+		// unreadable adds an attempt directory whose attempt.json does not parse.
 		unreadable bool
 		want       []dobbyengine.ArbiterAttemptReading
 		wantErr    bool
@@ -607,7 +607,7 @@ func TestArbiterAttempts_BattenRun(t *testing.T) {
 		{name: "NoAttemptReadsNone", want: []dobbyengine.ArbiterAttemptReading{}},
 		{name: "AnAttemptWithNoEnvelopeReadsItsStopKeyUnsettled", written: true, want: []dobbyengine.ArbiterAttemptReading{reading}},
 		{name: "AnAttemptWithItsEnvelopeReadsSettled", written: true, envelope: true, want: []dobbyengine.ArbiterAttemptReading{settled}},
-		{name: "AnAttemptDirectoryWithNoRecordIsAnError", unreadable: true, wantErr: true},
+		{name: "AnAttemptRecordThatDoesNotReadIsAnError", unreadable: true, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -627,6 +627,9 @@ func TestArbiterAttempts_BattenRun(t *testing.T) {
 			}
 			if tt.unreadable {
 				if err := os.MkdirAll(attemptDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(attemptDir, "attempt.json"), []byte("{"), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}

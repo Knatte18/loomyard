@@ -86,4 +86,5 @@
 //
 // ConsumeAttempt applies a resume verdict on a re-launch of the loop that names its attempt:
 // it marks the attempt applied and performs the goto.
+// When the status write fails, the attempt is left unapplied and the re-launch can be made again.
 package shedarbiter

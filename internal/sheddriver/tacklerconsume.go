@@ -11,7 +11,8 @@ import (
 
 // ConsumeTacklerAttempt applies the tackler attempt held in attemptDir to the run base addresses.
 // The verdict it applies is the call's validated one in envelope.json, never the agent's verdict.yaml.
-// It marks the attempt applied before it performs the verdict's goto, both under one hold of the status lock.
+// It marks the attempt applied and performs the verdict's goto, both under one hold of the status lock.
+// When the status write fails, the attempt is left unapplied, so the same call can be made again.
 // A resume with no goto leaves the status unchanged.
 // When the run already stands at the verdict's goto target, no second goto is performed.
 func ConsumeTacklerAttempt(attemptDir string, base shedengine.RelaunchRequest) error {
@@ -40,15 +41,14 @@ func ConsumeTacklerAttempt(attemptDir string, base shedengine.RelaunchRequest) e
 		return refuse("already applied")
 	}
 
-	request := base
-	request.Target = envelope.Goto
-	request.Admit = func(current shedengine.Status) (bool, error) {
-		inEffect, reason := AdmitRelaunch(current, attempt.StopKey, attempt.PauseBefore, attempt.PauseAfter, request.Target, "tackler")
-		if reason != "" {
-			return false, refuse("%s", reason)
-		}
-		return inEffect, MarkTacklerApplied(attemptDir)
-	}
-	_, err = shedengine.Relaunch(request)
-	return err
+	return RelaunchOnAttempt(ResumeAttempt{
+		Actor:       TacklerRole,
+		StopKey:     attempt.StopKey,
+		PauseBefore: attempt.PauseBefore,
+		PauseAfter:  attempt.PauseAfter,
+		Target:      envelope.Goto,
+		AppliedPath: tacklerAppliedPath(attemptDir),
+		Mark:        func() error { return MarkTacklerApplied(attemptDir) },
+		Refuse:      func(reason string) error { return refuse("%s", reason) },
+	}, base)
 }

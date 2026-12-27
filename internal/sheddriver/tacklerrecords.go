@@ -12,7 +12,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -78,49 +77,32 @@ func WriteTacklerAttempt(dir string, a TacklerAttempt) error {
 
 // ReadTacklerAttempt reads the attempt.json in dir, and sets the result's Dir to dir.
 func ReadTacklerAttempt(dir string) (TacklerAttempt, error) {
-	var a TacklerAttempt
-	found, err := readRecordJSON(filepath.Join(dir, tacklerAttemptFileName), &a)
+	a, found, err := findTacklerAttempt(dir)
 	if err != nil {
 		return TacklerAttempt{}, err
 	}
 	if !found {
 		return TacklerAttempt{}, fmt.Errorf("sheddriver:tackler attempt directory %q has no %s", dir, tacklerAttemptFileName)
 	}
-	a.Dir = dir
 	return a, nil
+}
+
+// findTacklerAttempt reads the attempt.json in dir, and sets the result's Dir to dir;
+// an absent file returns found false.
+func findTacklerAttempt(dir string) (a TacklerAttempt, found bool, err error) {
+	found, err = readRecordJSON(filepath.Join(dir, tacklerAttemptFileName), &a)
+	if err != nil || !found {
+		return TacklerAttempt{}, false, err
+	}
+	a.Dir = dir
+	return a, true, nil
 }
 
 // ListTacklerAttempts reads every subdirectory of tacklerDir as an attempt, sorted by Number.
 // An absent tacklerDir lists none.
-// A subdirectory without attempt.json holds an attempt that never began, and is skipped:
-// the file is written before the spawn.
+// A subdirectory without attempt.json holds an attempt that never began, and is skipped.
 func ListTacklerAttempts(tacklerDir string) ([]TacklerAttempt, error) {
-	entries, err := os.ReadDir(tacklerDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("sheddriver:read tackler directory: %w", err)
-	}
-	var attempts []TacklerAttempt
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		dir := filepath.Join(tacklerDir, entry.Name())
-		var attempt TacklerAttempt
-		found, err := readRecordJSON(filepath.Join(dir, tacklerAttemptFileName), &attempt)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			continue
-		}
-		attempt.Dir = dir
-		attempts = append(attempts, attempt)
-	}
-	slices.SortFunc(attempts, func(a, b TacklerAttempt) int { return a.Number - b.Number })
-	return attempts, nil
+	return ListAttempts(tacklerDir, findTacklerAttempt, func(a TacklerAttempt) int { return a.Number })
 }
 
 // NewestTacklerAttempt returns the newest attempt directory recorded for key under tacklerDir.
@@ -229,15 +211,18 @@ func MarkTacklerApplied(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("sheddriver:create tackler attempt directory: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, tacklerAppliedFileName), nil, 0o644); err != nil {
+	if err := os.WriteFile(tacklerAppliedPath(dir), nil, 0o644); err != nil {
 		return fmt.Errorf("sheddriver:write tackler applied mark: %w", err)
 	}
 	return nil
 }
 
+// tacklerAppliedPath names the applied mark of the attempt directory dir.
+func tacklerAppliedPath(dir string) string { return filepath.Join(dir, tacklerAppliedFileName) }
+
 // TacklerApplied reports whether the attempt directory dir carries the applied mark.
 func TacklerApplied(dir string) (bool, error) {
-	_, err := os.Stat(filepath.Join(dir, tacklerAppliedFileName))
+	_, err := os.Stat(tacklerAppliedPath(dir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}

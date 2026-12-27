@@ -241,14 +241,22 @@ func arbiterAttemptRows() []arbiterRow {
 			want: []int{1, 2, 10},
 		},
 		{
-			name: "ListArbiterAttempts refuses a subdirectory without attempt.json by name",
+			name: "ListArbiterAttempts skips a subdirectory without attempt.json",
 			call: func(_ *testing.T, dir string) (any, error) {
-				if err := os.MkdirAll(filepath.Join(dir, "attempt-1"), 0o755); err != nil {
+				if err := WriteArbiterAttempt(filepath.Join(dir, "attempt-1"), testAttempt(1)); err != nil {
 					return nil, err
 				}
-				return ListArbiterAttempts(dir)
+				if err := os.MkdirAll(filepath.Join(dir, "attempt-2"), 0o755); err != nil {
+					return nil, err
+				}
+				got, err := ListArbiterAttempts(dir)
+				var dirs []string
+				for _, attempt := range got {
+					dirs = append(dirs, filepath.Base(attempt.Dir))
+				}
+				return dirs, err
 			},
-			wantErr: "attempt-1",
+			want: []string{"attempt-1"},
 		},
 	}
 

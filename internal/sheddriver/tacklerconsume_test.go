@@ -4,13 +4,17 @@ package sheddriver
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -33,11 +37,13 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 		st.CurrentProducer = "Plan-Write"
 		st.State = shedengine.StatePaused
 	}
-	tests := []struct {
+	type consumeCase struct {
 		name string
 		// envelope is written as envelope.json unless nil.
 		envelope *TacklerEnvelope
 		applied  bool
+		// statusWriteFails has a first call fail on the status write, so the asserted call is its retry.
+		statusWriteFails bool
 		// mutate changes the status file after the attempt recorded its stop key and pause conditions.
 		mutate func(st *shedengine.Status)
 		// guard is the told goto guard on the base request, nil for none;
@@ -47,7 +53,8 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 		wantProduce string
 		// wantHistory is the history length asserted on a success row when non-zero.
 		wantHistory int
-	}{
+	}
+	tests := []consumeCase{
 		{name: "missing envelope", wantErr: "unusable: the tackler call left no envelope"},
 		{
 			name:     "hand-back envelope",
@@ -80,6 +87,13 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 			name:     "resume with a goto moves the run",
 			envelope: &TacklerEnvelope{Verdict: TacklerVerdictResume, Reason: "safe", Goto: "Plan-Write"}, wantProduce: "Plan-Write",
 		},
+	}
+	// Windows and root both ignore the permission bits that make the status write fail.
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		tests = append(tests, consumeCase{
+			name: "a retry after a failed status write moves the run", envelope: &gotoPlanWriteEnvelope,
+			statusWriteFails: true, wantProduce: "Plan-Write", wantHistory: 3,
+		})
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -123,7 +137,19 @@ func TestConsumeTacklerAttempt(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err = ConsumeTacklerAttempt(attemptDir, shedengine.RelaunchRequest{StatusPath: statusPath, LockPath: runLock, StatusLockPath: statusLock, Producers: producers, RunID: "self", Guard: tt.guard})
+			request := shedengine.RelaunchRequest{StatusPath: statusPath, LockPath: runLock, StatusLockPath: statusLock, Producers: producers, RunID: "self", Guard: tt.guard}
+			if tt.statusWriteFails {
+				permkit.Chmod(t, root, 0o555)
+				if err := ConsumeTacklerAttempt(attemptDir, request); !errors.Is(err, fs.ErrPermission) {
+					t.Fatalf("consume error with an unwritable status directory = %v; want the status write's permission error", err)
+				}
+				permkit.Chmod(t, root, 0o755)
+				if applied, err := TacklerApplied(attemptDir); err != nil || applied {
+					t.Errorf("TacklerApplied() after the failed status write = %v, %v; want false, nil", applied, err)
+				}
+			}
+
+			err = ConsumeTacklerAttempt(attemptDir, request)
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {

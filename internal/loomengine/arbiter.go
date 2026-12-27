@@ -112,42 +112,33 @@ func WriteArbiterAttempt(dir string, a ArbiterAttempt) error {
 
 // ReadArbiterAttempt reads the attempt.json in dir, and sets the result's Dir to dir.
 func ReadArbiterAttempt(dir string) (ArbiterAttempt, error) {
-	var a ArbiterAttempt
-	found, err := readArbiterJSON(filepath.Join(dir, arbiterAttemptFileName), &a)
+	a, found, err := findArbiterAttempt(dir)
 	if err != nil {
 		return ArbiterAttempt{}, err
 	}
 	if !found {
 		return ArbiterAttempt{}, fmt.Errorf("loom: arbiter attempt directory %q has no %s", dir, arbiterAttemptFileName)
 	}
-	a.Dir = dir
 	return a, nil
+}
+
+// findArbiterAttempt reads the attempt.json in dir, and sets the result's Dir to dir;
+// an absent file returns found false.
+func findArbiterAttempt(dir string) (a ArbiterAttempt, found bool, err error) {
+	found, err = readArbiterJSON(filepath.Join(dir, arbiterAttemptFileName), &a)
+	if err != nil || !found {
+		return ArbiterAttempt{}, false, err
+	}
+	a.Dir = dir
+	return a, true, nil
 }
 
 // ListArbiterAttempts reads every subdirectory of arbiterDir as an attempt, sorted by Number.
 // An absent arbiterDir lists none.
-// The count of attempts is the spawn budget.
+// A subdirectory without attempt.json holds an attempt that never began, and is skipped.
+// The count of attempts is what the run has used of its spawn budget.
 func ListArbiterAttempts(arbiterDir string) ([]ArbiterAttempt, error) {
-	entries, err := os.ReadDir(arbiterDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("loom: read arbiter directory: %w", err)
-	}
-	var attempts []ArbiterAttempt
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		attempt, err := ReadArbiterAttempt(filepath.Join(arbiterDir, entry.Name()))
-		if err != nil {
-			return nil, err
-		}
-		attempts = append(attempts, attempt)
-	}
-	slices.SortFunc(attempts, func(a, b ArbiterAttempt) int { return a.Number - b.Number })
-	return attempts, nil
+	return sheddriver.ListAttempts(arbiterDir, findArbiterAttempt, func(a ArbiterAttempt) int { return a.Number })
 }
 
 // ArbiterRecord is one attempt directory's parsed content.

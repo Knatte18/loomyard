@@ -4,10 +4,7 @@
 package shedarbiter
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -47,34 +44,14 @@ func ConsumeAttempt(attemptDir string, base shedengine.RelaunchRequest) error {
 		return refuse("already applied")
 	}
 
-	request := base
-	request.Target = envelope.Goto
-	marked, moveWritten := false, false
-	request.Admit = func(current shedengine.Status) (bool, error) {
-		inEffect, reason := sheddriver.AdmitRelaunch(current, attempt.StopKey, attempt.PauseBefore, attempt.PauseAfter, request.Target, "arbiter")
-		if reason != "" {
-			return false, refuse("%s", reason)
-		}
-		if err := loomengine.MarkArbiterApplied(attemptDir); err != nil {
-			return false, err
-		}
-		marked = true
-		return inEffect, nil
-	}
-	// A call to Admitted means the move is written, so an error after it leaves the move and its mark standing.
-	admitted := base.Admitted
-	request.Admitted = func(target string) error {
-		moveWritten = true
-		if admitted == nil {
-			return nil
-		}
-		return admitted(target)
-	}
-	_, err = shedengine.Relaunch(request)
-	if err != nil && marked && !moveWritten {
-		if removeErr := os.Remove(loomengine.ArbiterAppliedPath(attemptDir)); removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-			return errors.Join(err, fmt.Errorf("loom: remove the applied mark of arbiter attempt %s: %w", attemptDir, removeErr))
-		}
-	}
-	return err
+	return sheddriver.RelaunchOnAttempt(sheddriver.ResumeAttempt{
+		Actor:       loomengine.ArbiterRole,
+		StopKey:     attempt.StopKey,
+		PauseBefore: attempt.PauseBefore,
+		PauseAfter:  attempt.PauseAfter,
+		Target:      envelope.Goto,
+		AppliedPath: loomengine.ArbiterAppliedPath(attemptDir),
+		Mark:        func() error { return loomengine.MarkArbiterApplied(attemptDir) },
+		Refuse:      func(reason string) error { return refuse("%s", reason) },
+	}, base)
 }
