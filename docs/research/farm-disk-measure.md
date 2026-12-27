@@ -7,8 +7,8 @@ by: farm-disk-measure, darn writer on claude-opus-5-6
 status: open
 outcome: >-
   open; the farm now keeps the temporary files of a run on disk in its RAM root (`farm-run-temp-in-ram`),
-  which is the first half of next step 2;
-  one, two and three gates are not yet measured again;
+  and one to four gates are measured again in [the study after it](farm-disk-measure-decisions.md) (step 2),
+  which finds the wait for the disk gone, proposes a limit of three whole gates and sees no cause for steps 3 and 5;
   the races behind four of the five tests that failed are fixed (step 4), one of them in the hub view's server;
   the likely cause of the fifth failure, in `lymnet/peerservice`, a port held by a forked child,
   is removed but was not proven (step 4);
