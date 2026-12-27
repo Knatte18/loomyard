@@ -23,8 +23,7 @@ Agents do only the work that needs judgment, such as writing a plan or reviewing
   A task whose code overlaps a running one waits for it, through a dependency the orch sets on the board.
 - **Tracked state.** `lym` keeps each run's state in git, and the board shows where each task stands.
 
-LoomYard is developed with LoomYard,
-and the records of its runs are public in [loomyard-weft](https://github.com/Knatte18/loomyard-weft).
+LoomYard is developed with LoomYard.
 
 ## From a task to a landed commit
 
@@ -186,22 +185,9 @@ boot a hub from a Konsole window, not a VS Code terminal,
 whose AppArmor label grants agents user namespaces.
 Codex's sandbox then cannot start there, and by default its sessions run without one.
 
-## Open data
-
-[loomyard-weft](https://github.com/Knatte18/loomyard-weft), LoomYard's own records repository, is public.
-Every run since late September 2026 can be read artifact by artifact:
-
-- **The board.** The `main` branch is the task board,
-  and its [README](https://github.com/Knatte18/loomyard-weft/blob/main/README.md) shows where each run stands.
-- **Finished runs.** A [tag](https://github.com/Knatte18/loomyard-weft/tags) named for the task keeps the whole run:
-  the decision record, the plan's cards, each review round and the change description.
-  [`archive/driver-arbiter`](https://github.com/Knatte18/loomyard-weft/tree/archive/driver-arbiter/c1dbcb49a0f5) is one.
-  A cancelled or removed run is tagged too.
-- **Runs in flight.** Each running task has its own [records branch](https://github.com/Knatte18/loomyard-weft/branches).
-
 ## One repository or two
 
-A hub's records can live in a second repository, as above, or in the project's own repository.
+A hub's records can live in a second repository or in the project's own repository.
 In that one-repository layout, the records and the board sit under origin's `refs/lym/`,
 which GitHub's branch and tag lists do not show.
 [`docs/getting-started.md`](docs/getting-started.md) tells how to make one and lists its hazards.
