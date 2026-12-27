@@ -93,6 +93,14 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 	if err != nil {
 		return nil, err
 	}
+	// Making the path relative drops a trailing separator or dot, which would turn a directory into a file of that name.
+	if destinationFile != "" && (os.IsPathSeparator(destinationFile[len(destinationFile)-1]) || filepath.Base(destinationFile) == ".") {
+		return nil, fmt.Errorf("%s names a directory; give the path of a file", destination)
+	}
+	destinationFile, err = repositoryPath(repoRoot, destinationFile)
+	if err != nil {
+		return nil, err
+	}
 
 	repo, err := os.OpenRoot(repoRoot)
 	if err != nil {
@@ -117,7 +125,8 @@ func moveLines(repoRoot, scratchLink, source, destination string) (map[string]an
 	}
 	defer destinationDir.Close()
 
-	// A file error inside destinationDir names a path relative to it, so the destination is named as the caller spelled it.
+	// A file error inside destinationDir names a path relative to it,
+	// so the destination is named by its path from repoRoot.
 	destinationError := func(err error) error {
 		return fmt.Errorf("destination %s: %w", destinationFile, err)
 	}
@@ -273,15 +282,20 @@ func replaceFile(dir *os.Root, name string, content []byte) error {
 	return nil
 }
 
-// moveSourceOf returns the file and line span source names.
+// moveSourceOf returns the file, as a path from repoRoot, and the line span source names.
 // A source of the form path:start-end names those lines;
 // any other source is a glyph, and it must name exactly one declaration, which is returned too.
 func moveSourceOf(repoRoot, source string) (string, linemove.Span, *quarry.Symbol, error) {
 	if file, span, ok := parseFileSpan(source); ok {
-		return file, span, nil, nil
+		relative, err := repositoryPath(repoRoot, file)
+		return relative, span, nil, err
 	}
 
-	results, err := planglyph.Resolve(repoRoot, []string{source})
+	glyph, err := repositoryGlyph(repoRoot, source)
+	if err != nil {
+		return "", linemove.Span{}, nil, err
+	}
+	results, err := planglyph.Resolve(repoRoot, []string{glyph})
 	if err != nil {
 		return "", linemove.Span{}, nil, err
 	}
@@ -375,6 +389,10 @@ func moveDestinationOf(destination string) (string, int, error) {
 		return destination, linemove.Append, nil
 	}
 	at, err := strconv.Atoi(line)
+	// A colon inside the volume name, such as a Windows drive letter's, is followed by a path rather than a line number.
+	if err != nil && len(file) < len(filepath.VolumeName(destination)) {
+		return destination, linemove.Append, nil
+	}
 	if err != nil || at < 1 || file == "" {
 		return "", 0, fmt.Errorf("%s: a destination line is a number from 1; give path or path:line", destination)
 	}

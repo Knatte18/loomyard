@@ -44,18 +44,31 @@ func TestCommand_EachVerb_Answers(t *testing.T) {
 	t.Parallel()
 
 	root := writeFixtureRepo(t, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n\ntype T struct{}\n"})
+	sub := filepath.Join(root, "sub")
+	linked := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(root, linked); err != nil {
+		t.Fatalf("linking %q to %q failed: %v", linked, root, err)
+	}
 
 	tests := []struct {
 		name      string
 		args      []string
 		wantExit0 bool
+		// sameAs, when set, is a second call that must print the same answer.
+		sameAs []string
 	}{
-		{"toc", []string{"toc", "sub"}, true},
-		{"glyphs", []string{"glyphs", "sub"}, true},
-		{"resolve", []string{"resolve", "sub#Foo"}, true},
-		{"expand a type glyph", []string{"expand", "sub#T"}, true},
+		{"toc", []string{"toc", "sub"}, true, nil},
+		{"glyphs", []string{"glyphs", "sub"}, true, nil},
+		{"resolve", []string{"resolve", "sub#Foo"}, true, nil},
+		{"expand a type glyph", []string{"expand", "sub#T"}, true, nil},
 		// A directory is not a type, so expand answers not_found for it.
-		{"expand a directory", []string{"expand", "sub"}, false},
+		{"expand a directory", []string{"expand", "sub"}, false, nil},
+		{"toc of an absolute path", []string{"toc", sub}, true, []string{"toc", "sub"}},
+		{"glyphs of an absolute path", []string{"glyphs", sub}, true, []string{"glyphs", "sub"}},
+		{"glyphs of the absolute root", []string{"glyphs", root}, true, []string{"glyphs", "."}},
+		{"glyphs of an absolute path through a link", []string{"glyphs", filepath.Join(linked, "sub")}, true, []string{"glyphs", "sub"}},
+		{"resolve an absolute glyph", []string{"resolve", sub + "#Foo"}, true, []string{"resolve", "sub#Foo"}},
+		{"expand an absolute glyph", []string{"expand", sub + "#T"}, true, []string{"expand", "sub#T"}},
 	}
 
 	for _, tt := range tests {
@@ -78,6 +91,15 @@ func TestCommand_EachVerb_Answers(t *testing.T) {
 			var payload map[string]any
 			if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
 				t.Fatalf("ExecuteIn(%v) output is not valid JSON: %v; got: %q", tt.args, err, out.String())
+			}
+
+			if tt.sameAs == nil {
+				return
+			}
+			var want bytes.Buffer
+			clihelp.ExecuteIn(Command(), root, &want, tt.sameAs)
+			if out.String() != want.String() {
+				t.Errorf("ExecuteIn(%v) output = %q; want that of %v: %q", tt.args, out.String(), tt.sameAs, want.String())
 			}
 		})
 	}
@@ -334,8 +356,10 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 		// scratch makes .scratch a link to a directory outside the fixture.
 		scratch bool
 		// dir is the directory the command runs in, from the fixture's root.
-		dir       string
-		args      []string
+		dir  string
+		args []string
+		// absolute is how many arguments after the verb are made absolute under the fixture's root.
+		absolute  int
 		wantFiles map[string]string
 		wantExit  int
 		// wantAbsent is a path the move must not create.
@@ -348,6 +372,25 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 				"sub/a.go":   "package sub\n\nfunc Bar() {}\n",
 				"sub/c.go":   oneFunc,
 				"sub/foo.go": "// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name:     "AbsoluteGlyphToAbsoluteNewFileUnderScratchLink",
+			scratch:  true,
+			args:     []string{"move", "sub#Foo", ".scratch/dropped.go"},
+			absolute: 2,
+			wantFiles: map[string]string{
+				"sub/a.go":            "package sub\n\nfunc Bar() {}\n",
+				".scratch/dropped.go": "// Foo does.\nfunc Foo() {}\n",
+			},
+		},
+		{
+			name:     "AbsoluteSpanBeforeAbsoluteLine",
+			args:     []string{"move", "sub/a.go:6-6", "sub/c.go:3"},
+			absolute: 2,
+			wantFiles: map[string]string{
+				"sub/a.go": "package sub\n\n// Foo does.\nfunc Foo() {}\n",
+				"sub/c.go": "package sub\n\nfunc Bar() {}\n\nfunc Baz() {}\n",
 			},
 		},
 		{
@@ -475,6 +518,13 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 			source:    "// caf\xe9\r\n// na\xefve\n\n// end",
 			args:      []string{"reencode", "sub/a.go", "--from", "ISO-8859-1"},
 			wantFiles: map[string]string{"sub/a.go": "// café\r\n// naïve\n\n// end", "sub/c.go": oneFunc},
+		},
+		{
+			name:      "ReencodeOfAbsolutePath",
+			source:    "// caf\xe9\n",
+			args:      []string{"reencode", "sub/a.go", "--from", "iso-8859-1"},
+			absolute:  1,
+			wantFiles: map[string]string{"sub/a.go": "// café\n"},
 		},
 		{
 			name:      "ReencodeKeepsByteOrderMark",
@@ -616,6 +666,10 @@ func TestCommand_MoveAndReencode_RewriteFiles(t *testing.T) {
 				if err != nil {
 					t.Fatalf("linking %q to %q failed: %v", tt.link[0], tt.link[1], err)
 				}
+			}
+
+			for i := 1; i <= tt.absolute; i++ {
+				tt.args[i] = filepath.Join(root, tt.args[i])
 			}
 
 			var out bytes.Buffer

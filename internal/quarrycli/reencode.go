@@ -84,7 +84,7 @@ Example:
 	return cmd
 }
 
-// reencodeFile rewrites file, a path from repoRoot, from the encoding named from to UTF-8.
+// reencodeFile rewrites file, an absolute path or one from repoRoot, from the encoding named from to UTF-8.
 // It reports whether the file's bytes changed.
 // location is the hub worktree at repoRoot, or nil outside a hub.
 func reencodeFile(repoRoot string, location *lymcwd.Location, file, from string) (bool, error) {
@@ -117,13 +117,17 @@ func reencodeFile(repoRoot string, location *lymcwd.Location, file, from string)
 }
 
 // pathInside returns the path from repoRoot of the file that file names, with every link followed.
+// file is absolute or a path from repoRoot.
 // The file exists, and one outside repoRoot is refused.
 func pathInside(repoRoot, file string) (string, error) {
 	root, err := filepath.EvalSymlinks(repoRoot)
 	if err != nil {
 		return "", err
 	}
-	resolved, err := filepath.EvalSymlinks(filepath.Join(repoRoot, file))
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(repoRoot, file)
+	}
+	resolved, err := filepath.EvalSymlinks(file)
 	if err != nil {
 		return "", err
 	}

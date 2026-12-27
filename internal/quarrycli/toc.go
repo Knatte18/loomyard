@@ -31,7 +31,12 @@ Example:
 			}
 			out := cmd.OutOrStdout()
 
-			answer, err := planglyph.TOC(root(), args[0])
+			target, err := repositoryPath(root(), args[0])
+			if err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+				return nil
+			}
+			answer, err := planglyph.TOC(root(), target)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil

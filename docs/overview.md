@@ -1895,6 +1895,8 @@ User-facing modules each get one `lym <module>` namespace:
   (`internal/quarrycli`; `lym quarry toc|glyphs|resolve|expand|move|reencode`).
   Each query delegates to a `planglyph` wrapper and emits quarry's own rendering verbatim,
   with no repository-path flag on any of them.
+  Every verb takes an absolute path inside the worktree, alone or in a glyph, as the repository-relative one,
+  and refuses one outside it.
   The internal `lym quarry probe` checks that the binary parses a source file it carries and prints the build's commit;
   an install runs it on a new `lym`.
   `toc` answers a table-of-contents query for a path;
@@ -1903,7 +1905,8 @@ User-facing modules each get one `lym <module>` namespace:
   and with `--text` quarry's own one-line-per-symbol view, which a line filter can cut whole symbols from;
   `resolve` checks that one or more copied spellings, given positionally in one call, name something real,
   answering each glyph separately:
-  it prints every answer and exits non-zero when any glyph is negative;
+  it prints every answer and exits non-zero when any glyph is negative,
+  unless a glyph holds an absolute path outside the worktree, which fails the whole call;
   `expand` reports a type glyph's own head plus every member whose owner chain begins with it.
   `lym quarry move` moves a declaration, named by glyph,
   or a `path:start-end` line span to another file or within one, byte for byte,

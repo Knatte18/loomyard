@@ -34,6 +34,9 @@ rendering, emitted verbatim -- these verbs never re-shape, filter, or re-key an
 answer, and none of them takes a repository-path flag, so a copied spelling is
 always from the tree the plan validator resolves against.
 
+Paths, alone or in a glyph, are repository-relative. An absolute path inside the
+worktree is taken too, and read as the relative one.
+
 move is no query: it moves a declaration or a span of lines to another file, or
 within one, byte for byte, so a block is never retyped to move it.
 

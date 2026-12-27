@@ -24,7 +24,8 @@ unchanged, in argument order.
 A glyph that is not found, ambiguous, or rejected by the grammar gets its own answer
 (carrying "status", or "error" and "reason" for a grammar rejection) and makes the exit non-zero,
 but every answer is still printed.
-The {"ok":false,...} envelope appears only when quarry could not answer at all.
+The {"ok":false,...} envelope appears only when quarry could not answer at all,
+or a glyph holds an absolute path outside the worktree.
 
 Example:
   lym quarry resolve internal/planglyph#Validate internal/planglyph#Repo`,
@@ -35,7 +36,12 @@ Example:
 			}
 			out := cmd.OutOrStdout()
 
-			results, err := planglyph.Resolve(root(), args)
+			targets, err := repositoryGlyphs(root(), args)
+			if err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+				return nil
+			}
+			results, err := planglyph.Resolve(root(), targets)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
