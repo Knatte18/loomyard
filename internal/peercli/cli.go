@@ -78,6 +78,11 @@ type deps struct {
 	askRound func(ctx context.Context, dirs peerengine.Dirs, machine string) ([]peerservice.Found, error)
 	// localFinding returns what this machine hears on its local networks.
 	localFinding func(dirs peerengine.Dirs) (peerservice.LocalFinding, error)
+	// askLocal asks the local networks for the machine called name, on behalf of the one called machine.
+	// It returns every machine that answered.
+	askLocal func(ctx context.Context, machine, name string) ([]peerservice.LocalMachine, error)
+	// tell shows text to the operator while a verb runs.
+	tell func(text string)
 	// hostKeyOf returns the host key a machine found on the local network shows, as an authorized-keys line.
 	hostKeyOf func(ctx context.Context, found peerservice.LocalMachine) (string, error)
 	// openAdmission logs in over SSH by login and opens the far end of a join for the machine called machine.
@@ -149,6 +154,11 @@ func productionDeps() deps {
 		localFinding: func(dirs peerengine.Dirs) (peerservice.LocalFinding, error) {
 			return peerservice.ReadLocalFinding(dirs, time.Now())
 		},
+		askLocal: func(ctx context.Context, machine, name string) ([]peerservice.LocalMachine, error) {
+			return peerservice.LocalAsk{Network: &peerservice.Multicast{}, Machine: machine}.Find(ctx, name)
+		},
+		// The question that follows shows whether the terminal takes text.
+		tell:          func(text string) { _, _ = fmt.Fprint(os.Stderr, text) },
 		hostKeyOf:     peerservice.ReadHostKey,
 		openAdmission: openAdmission,
 		slackMachines: slackMachines,
@@ -410,10 +420,11 @@ Before its question the join asks every machine of the operator's tailnet user
 who it is. On a machine that trusts no release key, the one key those machines
 name is shown, and the same yes pins it; with two different keys it pins none.
 
-A machine name also links that machine, which lym peer list shows as found on
-the local network. The join shows its host key for a yes and logs in there over
-SSH as this user, or as the one named before an @. --ssh does the same for any
-destination. The same yes records both machines.
+A machine name also links that machine, once it has joined. The join asks the
+local network for it, shows its host key for a yes and logs in there over SSH as
+this user, or as the one before an @. --ssh does the same for any destination.
+Inside WSL a join by name asks no local network: join first, then name a machine
+lym peer list shows.
 
 The join shows the role, what it grants and what it drops, and asks for one yes
 at a terminal. It then does all lym peer start does and restarts a running peer
@@ -427,7 +438,6 @@ from a shell outside any lym session.
 
 Example:
   lym peer join
-  lym peer join --send --farm-for laptop
   lym peer join operator@laptop
   lym peer join --ssh operator@farm.example.net`,
 		Args: cobra.MaximumNArgs(1),

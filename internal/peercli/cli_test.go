@@ -131,6 +131,8 @@ func newUnjoinedHarness(t *testing.T, name string, farmUser bool) *harness {
 			return nil, nil
 		},
 		localFinding:  func(peerengine.Dirs) (peerservice.LocalFinding, error) { return peerservice.LocalFinding{}, nil },
+		askLocal:      func(context.Context, string, string) ([]peerservice.LocalMachine, error) { return nil, nil },
+		tell:          func(string) {},
 		slackMachines: func() ([]string, error) { return nil, nil },
 		farmStatus: func(stateDir string) (farmserve.PeerStatus, error) {
 			return farmserve.ReadPeerStatus(filepath.Join(stateDir, netdirs.OwnFarmStatusDirName))

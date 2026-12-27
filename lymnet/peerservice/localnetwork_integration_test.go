@@ -1,16 +1,20 @@
 // localnetwork_integration_test.go has peer services find each other by announcements on a local network the test holds.
 // It checks what is found, that nothing links before the operator's join, and how a peer is found again elsewhere.
+// One subtest sends a question and its answer over the real sockets of this host.
 
 package peerservice_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"net"
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,14 +32,14 @@ import (
 // localNet is a local network whose machines hear each announcement before the call that sends it returns.
 type localNet struct {
 	mu    sync.Mutex
-	takes map[netip.Addr]func(from netip.Addr, packet []byte)
+	takes map[netip.Addr]func(peerservice.LocalPacket)
 	// sent holds how many announcements came from each address.
 	sent map[netip.Addr]int
 }
 
 // newLocalNet returns a local network on which no machine listens yet.
 func newLocalNet() *localNet {
-	return &localNet{takes: map[netip.Addr]func(netip.Addr, []byte){}, sent: map[netip.Addr]int{}}
+	return &localNet{takes: map[netip.Addr]func(peerservice.LocalPacket){}, sent: map[netip.Addr]int{}}
 }
 
 // at returns the network as the machine at address sees it.
@@ -48,6 +52,13 @@ func (n *localNet) holds(address netip.Addr) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.takes[address] != nil
+}
+
+// listening returns what takes the packets of each machine that listens, by its address.
+func (n *localNet) listening() map[netip.Addr]func(peerservice.LocalPacket) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return maps.Clone(n.takes)
 }
 
 // sentFrom returns how many announcements came from address.
@@ -63,7 +74,7 @@ type localSeat struct {
 	address netip.Addr
 }
 
-func (s localSeat) Listen(take func(from netip.Addr, packet []byte)) error {
+func (s localSeat) Listen(take func(peerservice.LocalPacket)) error {
 	s.net.mu.Lock()
 	defer s.net.mu.Unlock()
 	s.net.takes[s.address] = take
@@ -73,14 +84,22 @@ func (s localSeat) Listen(take func(from netip.Addr, packet []byte)) error {
 func (s localSeat) Announce(packet []byte) error {
 	s.net.mu.Lock()
 	s.net.sent[s.address]++
-	var takes []func(netip.Addr, []byte)
-	for _, take := range s.net.takes {
-		takes = append(takes, take)
-	}
 	s.net.mu.Unlock()
-	for _, take := range takes {
-		take(s.address, packet)
+	for _, take := range s.net.listening() {
+		take(peerservice.LocalPacket{From: s.address, Content: packet})
 	}
+	return nil
+}
+
+// Ask has each machine that listens answer question to this seat alone, which need not listen.
+func (s localSeat) Ask(ctx context.Context, question []byte, take func(peerservice.LocalPacket)) error {
+	for address, asked := range s.net.listening() {
+		asked(peerservice.LocalPacket{From: s.address, Content: question, Answer: func(answer []byte) error {
+			take(peerservice.LocalPacket{From: address, Content: answer})
+			return nil
+		}})
+	}
+	<-ctx.Done()
 	return nil
 }
 
@@ -104,10 +123,10 @@ type windowsHost struct {
 func newWindowsHost(t *testing.T, seat localSeat, dirs peerengine.Dirs) *windowsHost {
 	t.Helper()
 	host := &windowsHost{seat: seat, dirs: dirs}
-	err := seat.Listen(func(from netip.Addr, packet []byte) {
+	err := seat.Listen(func(packet peerservice.LocalPacket) {
 		host.mu.Lock()
 		defer host.mu.Unlock()
-		host.heard = append(host.heard, from.String()+","+base64.StdEncoding.EncodeToString(packet))
+		host.heard = append(host.heard, packet.From.String()+","+base64.StdEncoding.EncodeToString(packet.Content))
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -204,6 +223,17 @@ func TestMachinesOnALocalNetworkFindEachOtherAndLinkByOneJoin(t *testing.T) {
 		if sent := network.sentFrom("192.168.1.4"); sent != 0 {
 			t.Errorf("a machine that has not joined sent %d announcements; want none", sent)
 		}
+
+		// A machine that asks is answered between two rounds, though it has not joined and hears no announcement.
+		ask := peerservice.LocalAsk{Network: network.at("192.168.1.9"), Machine: "alpha", Within: time.Minute, Settle: time.Millisecond}
+		answered, err := ask.Find(t.Context(), "beta")
+		if diff := cmp.Diff(want, answered, cmpopts.IgnoreFields(peerservice.LocalMachine{}, "Heard"), cmpopts.EquateComparable(netip.AddrPort{})); err != nil || diff != "" {
+			t.Errorf("Find(beta) error = %v; machines mismatch (-want +got):\n%s", err, diff)
+		}
+		ask.Within = time.Millisecond
+		if answered, err := ask.Find(t.Context(), "gamma"); err != nil || len(answered) != 1 || answered[0].Machine != "beta" {
+			t.Errorf("Find(gamma) of a machine that left = %+v, %v; want beta alone", answered, err)
+		}
 		alphaWaiting.fire <- time.Time{}
 		alphaWaiting = alphaAfter.next(t)
 		if names := append(peerNames(t, alpha), peerNames(t, beta)...); len(names) != 0 {
@@ -270,6 +300,57 @@ func TestMachinesOnALocalNetworkFindEachOtherAndLinkByOneJoin(t *testing.T) {
 		}
 		if host.exchange(t, "2222") {
 			t.Error("the host of a machine that left got an announcement of it")
+		}
+	})
+
+	t.Run("AQuestionOverTheRealSocketsIsAnswered", func(t *testing.T) {
+		t.Parallel()
+		// Neither packet is a question or an announcement of a machine, so every other program drops both.
+		question, answer := []byte("lym-peer-lan-test-question"), []byte("lym-peer-lan-test-answer")
+		answering, asking := &peerservice.Multicast{}, &peerservice.Multicast{}
+		t.Cleanup(func() { _ = answering.Close() })
+		var heard atomic.Bool
+		err := answering.Listen(func(packet peerservice.LocalPacket) {
+			if !bytes.Equal(packet.Content, question) {
+				return
+			}
+			heard.Store(true)
+			if packet.Answer != nil {
+				_ = packet.Answer(answer)
+			}
+		})
+		if errors.Is(err, peerservice.ErrNoLocalNetwork) {
+			t.Skip("this host is on no local network")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		addresses, err := net.InterfaceAddrs()
+		if err != nil {
+			t.Fatal(err)
+		}
+		own := map[netip.Addr]bool{}
+		for _, address := range addresses {
+			if prefix, err := netip.ParsePrefix(address.String()); err == nil && prefix.Addr().IsPrivate() {
+				own[prefix.Addr()] = true
+			}
+		}
+
+		within, stop := context.WithTimeout(t.Context(), 10*time.Second)
+		defer stop()
+		var answered atomic.Bool
+		err = asking.Ask(within, question, func(packet peerservice.LocalPacket) {
+			if own[packet.From] && bytes.Equal(packet.Content, answer) {
+				answered.Store(true)
+				stop()
+			}
+		})
+
+		if err == nil && !heard.Load() {
+			t.Skip("no multicast of this host reaches its own listener, as behind a firewall that drops it")
+		}
+		if err != nil || !answered.Load() {
+			t.Errorf("Ask() error = %v, answered from a private address of this host = %t; want an answer", err, answered.Load())
 		}
 	})
 

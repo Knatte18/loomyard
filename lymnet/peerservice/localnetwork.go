@@ -1,5 +1,5 @@
 // localnetwork.go announces this machine on its local networks and keeps the machines it hears there.
-// It also finds the present address of a peer that was found so, and reads the host key a found machine shows.
+// It also finds the present address of a peer whose host key is recorded, and reads the host key a found machine shows.
 
 package peerservice
 
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"net/netip"
@@ -54,11 +55,21 @@ const (
 // hostKeyFingerprint is the text form of a host key's SHA-256 fingerprint.
 var hostKeyFingerprint = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 
+// LocalPacket is a packet that arrived from a local network.
+type LocalPacket struct {
+	// From is the address it came from.
+	From netip.Addr
+	// Content is valid only until the function that was handed the packet returns.
+	Content []byte
+	// Answer sends a packet back to where this one came from, and is nil when this machine cannot.
+	Answer func(packet []byte) error
+}
+
 // LocalNetwork carries announcements between the machines of the local networks this machine is on.
 type LocalNetwork interface {
-	// Listen hands each packet that arrives to take, with the address it came from, until Close.
+	// Listen hands each packet that arrives to take until Close.
 	// A later call follows a change of this machine's networks.
-	Listen(take func(from netip.Addr, packet []byte)) error
+	Listen(take func(LocalPacket)) error
 	// Announce sends packet once on each local network.
 	Announce(packet []byte) error
 	// Close ends the listening and returns once take is called no more.
@@ -126,8 +137,53 @@ func ReadLocalFinding(dirs peerengine.Dirs, now time.Time) (LocalFinding, error)
 }
 
 // LoginAt returns the SSH destination of user at address.
+// With an empty user it names none, which leaves the login name to ssh.
 func LoginAt(user string, address netip.AddrPort) string {
-	return (&url.URL{Scheme: "ssh", User: url.User(user), Host: address.String()}).String()
+	destination := url.URL{Scheme: "ssh", Host: address.String()}
+	if user != "" {
+		destination.User = url.User(user)
+	}
+	return destination.String()
+}
+
+// AtLocalAddress reports whether the SSH destination names a private IPv4 address.
+// Another machine may hold such an address later.
+func AtLocalAddress(destination string) bool {
+	_, address := readDestination(destination)
+	return address.Is4() && address.IsPrivate()
+}
+
+// readDestination returns the login name destination holds, empty for none.
+// It also returns the address its host is, the zero Addr for a host name.
+func readDestination(destination string) (user string, address netip.Addr) {
+	endpoint, named := sshdest.Parse(destination)
+	if !named {
+		endpoint, _ = sshdest.Parse("none@" + strings.TrimPrefix(destination, "ssh://"))
+		endpoint.User = ""
+	}
+	address, err := netip.ParseAddr(endpoint.Host)
+	if err != nil {
+		return endpoint.User, netip.Addr{}
+	}
+	return endpoint.User, address
+}
+
+// ConfirmedHostKey returns the ed25519 host key that knownHosts, the content of a known-hosts file, holds.
+// It returns the key as an authorized-keys line with its SHA-256 fingerprint, both empty when there is none.
+func ConfirmedHostKey(knownHosts []byte) (line, fingerprint string, err error) {
+	for {
+		_, _, key, _, rest, err := ssh.ParseKnownHosts(knownHosts)
+		if errors.Is(err, io.EOF) {
+			return "", "", nil
+		}
+		if err != nil {
+			return "", "", fmt.Errorf("read the confirmed host key: %w", err)
+		}
+		if key.Type() == ssh.KeyAlgoED25519 {
+			return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), ssh.FingerprintSHA256(key), nil
+		}
+		knownHosts = rest
+	}
 }
 
 // ReadHostKey asks the SSH server of machine for its host key and returns it as an authorized-keys line.
@@ -200,26 +256,39 @@ func (l *loop) meetLocalNetwork(record peerengine.Record) {
 }
 
 // announce announces this machine once on each local network, with the SSH port record names.
+// The questions that arrive from then on get the same announcement as their answer, or none when there is none to make.
 func (d *Discovery) announce(record peerengine.Record) error {
+	packet, err := d.ownAnnouncement(record)
+	d.localMu.Lock()
+	d.announced = packet
+	d.localMu.Unlock()
+	if err != nil {
+		return err
+	}
+	return d.Local.Announce(packet)
+}
+
+// ownAnnouncement returns the packet that announces this machine, with the SSH port record names.
+func (d *Discovery) ownAnnouncement(record peerengine.Record) ([]byte, error) {
 	readKey := d.HostKey
 	if readKey == nil {
 		readKey = ownHostKey
 	}
 	hostKey, err := readKey()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	port := uint64(defaultSSHPort)
 	if record.SSHPort != "" {
 		if port, err = strconv.ParseUint(record.SSHPort, 10, 16); err != nil {
-			return fmt.Errorf("read the recorded SSH port: %w; way forward: run `lym peer start --ssh-port <port>`", err)
+			return nil, fmt.Errorf("read the recorded SSH port: %w; way forward: run `lym peer start --ssh-port <port>`", err)
 		}
 	}
 	packet, err := json.Marshal(announcement{Protocol: announcementLabel, Machine: d.Machine, SSHPort: uint16(port), HostKey: hostKey})
 	if err != nil {
 		panic(err)
 	}
-	return d.Local.Announce(packet)
+	return packet, nil
 }
 
 // readAnnouncement returns the machine that packet, which came from the address from, announces.
@@ -237,13 +306,17 @@ func readAnnouncement(from netip.Addr, packet []byte) (LocalMachine, bool) {
 	return LocalMachine{Machine: said.Machine, Address: netip.AddrPortFrom(from, said.SSHPort), HostKey: said.HostKey}, true
 }
 
-// hear keeps the machine that packet from the address from announces, and links nothing.
+// hear answers packet when it is a question, and otherwise keeps the machine it announces, and links nothing.
 // It drops a new announcement of an address that already has the most one address may.
-// A new address of a peer that no direct link is open to is logged in to at once.
+// A new address of a peer that no direct link is open to starts a round of logins at once.
 // One that took another's place in a full table is recorded and tried at the next read alone,
 // so a flood of announcements sets off no more work than the reads do.
-func (d *Discovery) hear(from netip.Addr, packet []byte) {
-	machine, ok := readAnnouncement(from, packet)
+func (d *Discovery) hear(packet LocalPacket) {
+	if isLocalQuestion(packet.Content) {
+		d.answerQuestion(packet)
+		return
+	}
+	machine, ok := readAnnouncement(packet.From, packet.Content)
 	if !ok || machine.Machine == d.Machine {
 		return
 	}
@@ -333,17 +406,22 @@ func (d *Discovery) recordHeard() {
 }
 
 // loginsTo returns peer once for each destination a round logs in to it at, in order.
-// A peer found on the local network is logged in to at addresses it announced, then where it was linked last.
+// A peer whose host key is recorded is logged in to at addresses that key was announced from, then where it is recorded.
 // Of the announced addresses those chosen longest ago come first, and among them the latest heard.
+// A recorded destination that names a host name and no user is logged in to as recorded alone.
 func (d *Discovery) loginsTo(peer peerengine.Peer) []peerengine.Peer {
-	recorded, parsed := sshdest.Parse(peer.SSHLink.Destination)
-	if peer.SSHLink.HostKey == "" || !parsed {
+	if peer.SSHLink.HostKey == "" {
+		return []peerengine.Peer{peer}
+	}
+	user, recorded := readDestination(peer.SSHLink.Destination)
+	// Such a name may be an alias of the ssh configuration, whose user, port or jump host an announced address would lose.
+	if user == "" && !recorded.IsValid() {
 		return []peerengine.Peer{peer}
 	}
 	var logins []peerengine.Peer
 	for _, address := range d.chooseAddresses(peer.SSHLink.HostKey) {
 		login := peer
-		login.SSHLink.Destination = LoginAt(recorded.User, address)
+		login.SSHLink.Destination = LoginAt(user, address)
 		logins = append(logins, login)
 	}
 	if !slices.ContainsFunc(logins, func(login peerengine.Peer) bool { return login.SSHLink == peer.SSHLink }) {

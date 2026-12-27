@@ -41,8 +41,8 @@ type SSHLink struct {
 	Destination string `json:"destination,omitempty"`
 	// Admitted says the peer logs in to this machine, which holds its key line.
 	Admitted bool `json:"admitted,omitempty"`
-	// HostKey is the fingerprint of the host key of a machine found on the local network, empty for any other.
-	// The machine that announces it is logged in to at the address it announces, and Destination is its last known one.
+	// HostKey is the fingerprint of the ed25519 host key the operator confirmed for Destination, empty for another kind.
+	// The machine that announces it on the local network is logged in to at the address it announces too.
 	HostKey string `json:"host_key,omitempty"`
 }
 

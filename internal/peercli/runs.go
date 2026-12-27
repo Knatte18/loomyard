@@ -6,6 +6,7 @@ package peercli
 import (
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
+	"github.com/Knatte18/lymnet/sshdest"
 )
 
 const (
@@ -76,8 +77,12 @@ func linkBar(peer peerengine.Peer, meeting peerservice.Meeting, relayAway, machi
 func linkCause(peer peerengine.Peer, cause, machine string) string {
 	if cause == peerservice.CauseSSHRefused {
 		again := "`lym peer join --ssh " + peer.SSHLink.Destination + "`"
-		if peer.SSHLink.HostKey != "" {
-			again = "`lym peer join " + peer.Name + "`"
+		if peer.SSHLink.HostKey != "" && peerservice.AtLocalAddress(peer.SSHLink.Destination) {
+			named := peer.Name
+			if endpoint, ok := sshdest.Parse(peer.SSHLink.Destination); ok {
+				named = endpoint.User + "@" + peer.Name
+			}
+			again = "`lym peer join " + named + "`, or " + again + " where " + peer.Name + " is not found"
 		}
 		return cause + ", likely after a block or a forget of " + machine + " there" + operatorRuns + again
 	}

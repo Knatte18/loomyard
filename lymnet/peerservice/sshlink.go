@@ -140,7 +140,8 @@ func (l *loop) runSSHRounds(waiting []peerengine.Peer) {
 }
 
 // dialSSHPeer opens a session to peer and its link, and records a refused login or host key as the meeting's cause.
-// A peer found on the local network is tried at each address it is known at, and the one that links is recorded.
+// A peer whose host key is recorded may be tried at several destinations.
+// The one that links replaces a recorded address of a local network, and never a host name or a public address.
 func (l *loop) dialSSHPeer(peer peerengine.Peer) {
 	d := l.discovery
 	key := "ssh " + peer.Name
@@ -157,7 +158,7 @@ func (l *loop) dialSSHPeer(peer peerengine.Peer) {
 		err = d.exchange(l.ctx, conn, connectionRoute{ssh: true, peer: peer.Name})
 		if err == nil {
 			d.clearWarning(key)
-			if login.SSHLink != peer.SSHLink {
+			if login.SSHLink != peer.SSHLink && AtLocalAddress(peer.SSHLink.Destination) {
 				err := peerengine.RecordSSHDestination(d.Dirs, peer.Name, peer.PublicKey, login.SSHLink.Destination)
 				if err != nil {
 					d.warnOnce("record", "peerservice: the new address of a peer is not recorded", err)
@@ -171,7 +172,8 @@ func (l *loop) dialSSHPeer(peer peerengine.Peer) {
 		if session, ok := conn.(interface{ refused() (login, hostKey bool) }); ok {
 			loginRefused, hostKeyRefused := session.refused()
 			// An address of a local network may be another machine's by now, whose host key says nothing of the peer.
-			refused = refused || loginRefused || hostKeyRefused && peer.SSHLink.HostKey == ""
+			movable := peer.SSHLink.HostKey != "" && AtLocalAddress(login.SSHLink.Destination)
+			refused = refused || loginRefused || hostKeyRefused && !movable
 		}
 	}
 	if refused {
@@ -204,7 +206,7 @@ func dialSSH(ctx context.Context, dirs peerengine.Dirs, peer peerengine.Peer) (n
 		"ServerAliveCountMax=" + strconv.Itoa(peerengine.SSHAliveCount),
 	}
 	if peer.SSHLink.HostKey != "" {
-		// The announced key is the one kind of key the known-hosts file holds.
+		// The recorded ed25519 key is the one kind of key the known-hosts file holds.
 		options = append(options, "HostKeyAlgorithms="+ssh.KeyAlgoED25519)
 	}
 	args := []string{"-i", dirs.KeyPath(peer.Name)}

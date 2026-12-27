@@ -1,8 +1,12 @@
-// export_test.go exposes the end of a round of dials, the timer of a link's mail and the bytes a machine relays.
+// export_test.go exposes the end of a round of dials, the timer of a link's mail, the bytes a machine relays
+// and the lack of a local network.
 
 package peerservice
 
 import "time"
+
+// ErrNoLocalNetwork is the error of a machine that is on no local network.
+var ErrNoLocalNetwork = errNoLocalNetwork
 
 // HoldMailTimer makes the wait after each round of mail on a link of d never end, so that only a wake starts a round.
 // A woken round starts a millisecond or more after the last one.

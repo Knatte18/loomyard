@@ -152,7 +152,8 @@ func (h *HostNetwork) lastExchange() (hostExchange, error) {
 
 // Listen implements LocalNetwork.
 // It hands over the packets of the last exchange before it returns, each exchange once.
-func (h *HostNetwork) Listen(take func(from netip.Addr, packet []byte)) error {
+// None of them can be answered from here.
+func (h *HostNetwork) Listen(take func(LocalPacket)) error {
 	exchange, err := h.lastExchange()
 	if err != nil {
 		return err
@@ -162,7 +163,7 @@ func (h *HostNetwork) Listen(take func(from netip.Addr, packet []byte)) error {
 	}
 	h.taken = exchange.At
 	for _, heard := range exchange.Heard {
-		take(heard.From, heard.Packet)
+		take(LocalPacket{From: heard.From, Content: heard.Packet})
 	}
 	return nil
 }

@@ -128,7 +128,8 @@
 // A connection over the tailnet to the same machine replaces the one over SSH,
 // and a tailnet status that admits no address ends no SSH link.
 // A refused login or host key is the meeting's cause.
-// A refused host key of a peer found on the local network is not, since another machine may hold its address by then.
+// A host key refused at an address of a local network is not, for a peer whose host key is recorded:
+// another machine may hold that address by then.
 //
 // # On the local network
 //
@@ -137,20 +138,31 @@
 // An announcement holds a protocol label, the machine's name, its SSH port and the fingerprint of its host key.
 // It names no user, hub, role or repository.
 // A machine that has not joined neither announces nor listens.
+//
+// A LocalAsk looks for a machine by name at once, also on a machine that has not joined.
+// Its question holds a protocol label alone, and goes to the multicast group and to each known neighbour directly.
+// A joined machine answers it at once with its announcement, to the address and port the question came from.
+// It answers only a sender on the network of the interface asked, and a bounded number a second.
+// A machine whose firewall lets in only answers to what it sent so finds others too.
+//
 // In a WSL distribution the Local is a HostNetwork, whose Windows host sends and hears the packets for it.
 // ExchangeWithHost is the host's half: it stores what the host heard and returns the packet to announce.
 // It returns one only for the port of the host that leads to the distribution's SSH server.
 // A host that points none has the distribution hear others and announce nothing.
-// Nothing proves an announcement, so hearing one links nothing and changes no peer record.
+// The host answers questions itself, with the packet it announces, and a distribution asks none.
+// Nothing proves an announcement or an answer, so hearing one links nothing and changes no peer record.
 // ReadLocalFinding returns the machines heard within the last minutes, and why this one cannot announce or listen.
 // ReadHostKey returns the host key such a machine shows, once it matches the announced fingerprint.
 //
-// A peer whose SSH link names a host key was found so.
+// A peer whose SSH link names a host key was found so, or joined at an SSH destination that showed an ed25519 key.
 // It is dialled at addresses where that host key was announced, and at the recorded one.
+// A recorded destination that names a host name and no user is dialled alone.
+// Such a name may be an alias of the ssh configuration, whose user, port or jump host an announced address would lose.
 // Its login takes the recorded host key alone, so no other machine at such an address is taken for it.
-// The address that links is recorded.
-// A new one heard while no direct link is open is tried at once,
-// unless so many machines are heard that it waits for the next read.
+// The address that links is recorded in place of an earlier address of a local network.
+// A recorded host name or public address stays, since it also leads there from elsewhere.
+// A new announced address of a peer that follows one is tried at once while no direct link is open.
+// Where so many machines are heard that the table is full, it waits for the next read.
 //
 // # Through a relay
 //

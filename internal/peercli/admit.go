@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
+	"github.com/Knatte18/lymnet/peerservice"
 	"github.com/Knatte18/lymnet/spawn"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -48,7 +49,11 @@ type sshAdmission interface {
 	// and sending it is the operator's yes.
 	// It returns the key the other machine keeps for this one once it has recorded it.
 	Admit(token string) (publicKey string, err error)
+	// HostKey returns the fingerprint of the ed25519 host key the operator confirmed for this session.
+	// It is empty when the machine showed a key of another kind.
+	HostKey() (fingerprint string, err error)
 	// KeepHostKey moves the host key the operator confirmed for this session to path.
+	// An ed25519 key then stands for the machine at any address.
 	KeepHostKey(path string) error
 	// Close ends the session;
 	// with no Admit the other machine records nothing.
@@ -131,14 +136,47 @@ func (a lineAdmission) Admit(token string) (string, error) {
 	return line.PublicKey, nil
 }
 
+// sessionHostKeys is the path of the known-hosts file of one session, which holds the host key the operator confirmed.
+type sessionHostKeys string
+
+// anyHost returns the known-hosts line that takes hostKey, an authorized-keys line, for a machine at any address.
+func anyHost(hostKey string) string { return "* " + hostKey + "\n" }
+
+// HostKey implements sshAdmission.
+func (k sessionHostKeys) HostKey() (string, error) {
+	known, err := os.ReadFile(string(k))
+	if err != nil {
+		return "", fmt.Errorf("read the known-hosts file of the session: %w", err)
+	}
+	_, fingerprint, err := peerservice.ConfirmedHostKey(known)
+	return fingerprint, err
+}
+
+// KeepHostKey implements sshAdmission.
+func (k sessionHostKeys) KeepHostKey(path string) error {
+	known, err := os.ReadFile(string(k))
+	if err != nil {
+		return fmt.Errorf("read the known-hosts file of the session: %w", err)
+	}
+	hostKey, _, err := peerservice.ConfirmedHostKey(known)
+	if err != nil {
+		return err
+	}
+	if hostKey != "" {
+		if err := os.WriteFile(string(k), []byte(anyHost(hostKey)), 0o600); err != nil {
+			return fmt.Errorf("write the known-hosts file of the session: %w", err)
+		}
+	}
+	return os.Rename(string(k), path)
+}
+
 // processAdmission is a session with the other machine through one ssh process.
 type processAdmission struct {
 	lineAdmission
+	sessionHostKeys
 	command *exec.Cmd
 	stdin   io.Closer
-	// hostKeys is the known-hosts file of this session alone, which holds the host key the operator confirmed.
-	hostKeys string
-	ended    bool
+	ended   bool
 }
 
 // sshLogin is where a join over SSH logs in.
@@ -146,7 +184,7 @@ type sshLogin struct {
 	destination string
 	// hostKey is the host key the operator confirmed, as an authorized-keys line, and empty for one ssh asks about.
 	hostKey string
-	// fingerprint is the fingerprint of hostKey, empty with it.
+	// fingerprint is that of the confirmed ed25519 host key, empty until the session has shown one.
 	fingerprint string
 }
 
@@ -176,8 +214,7 @@ func openAdmission(ctx context.Context, dirs peerengine.Dirs, login sshLogin, ma
 	checking := "ask"
 	if login.hostKey != "" {
 		checking = "yes"
-		// The machine may have another address at a later login, so its key stands for any host.
-		_, err = hostKeys.WriteString("* " + login.hostKey + "\n")
+		_, err = hostKeys.WriteString(anyHost(login.hostKey))
 	}
 	if err := errors.Join(err, hostKeys.Close()); err != nil {
 		return nil, errors.Join(fmt.Errorf("make the known-hosts file of the session: %w", err), os.Remove(hostKeys.Name()))
@@ -188,18 +225,18 @@ func openAdmission(ctx context.Context, dirs peerengine.Dirs, login sshLogin, ma
 		"--", login.destination, `exec "$SHELL" -lc 'lym peer admit `+machine+`'`)
 	command.Stderr = os.Stderr
 	command.WaitDelay = admissionReap
-	session := &processAdmission{command: command, hostKeys: hostKeys.Name()}
+	session := &processAdmission{command: command, sessionHostKeys: sessionHostKeys(hostKeys.Name())}
 	stdin, err := command.StdinPipe()
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open the input of the ssh session: %w", err), os.Remove(session.hostKeys))
+		return nil, errors.Join(fmt.Errorf("open the input of the ssh session: %w", err), os.Remove(hostKeys.Name()))
 	}
 	stdout, err := command.StdoutPipe()
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open the output of the ssh session: %w", err), os.Remove(session.hostKeys))
+		return nil, errors.Join(fmt.Errorf("open the output of the ssh session: %w", err), os.Remove(hostKeys.Name()))
 	}
 	logger.FlushWarnings()
 	if err := spawn.Start(command, "the ssh session of a join"); err != nil {
-		return nil, errors.Join(fmt.Errorf("start ssh to %s: %w", login.destination, err), os.Remove(session.hostKeys))
+		return nil, errors.Join(fmt.Errorf("start ssh to %s: %w", login.destination, err), os.Remove(hostKeys.Name()))
 	}
 	session.stdin = stdin
 	session.lineAdmission = lineAdmission{out: stdin, in: bufio.NewReader(stdout)}
@@ -232,16 +269,11 @@ func (a *processAdmission) end() error {
 	return a.command.Wait()
 }
 
-// KeepHostKey implements sshAdmission.
-func (a *processAdmission) KeepHostKey(path string) error {
-	return os.Rename(a.hostKeys, path)
-}
-
 // Close implements io.Closer.
 func (a *processAdmission) Close() error {
 	// The other end's exit status says nothing a line did not.
 	_ = a.end()
-	if err := os.Remove(a.hostKeys); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(string(a.sessionHostKeys)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

@@ -143,6 +143,11 @@ type Discovery struct {
 	tried map[netip.AddrPort]time.Time
 	// cannotAnnounce and cannotListen are why this machine does not do so, empty when it does.
 	cannotAnnounce, cannotListen string
+	// announced is the packet that last announced this machine, nil while it has none to send.
+	announced []byte
+	// answers counts the questions answered in the second that began at answersSince.
+	answers      int
+	answersSince time.Time
 
 	// relaying, when set, is handed each piece of bytes this machine relays, before it is passed on.
 	relaying func(piece []byte)
@@ -233,6 +238,7 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 // With or without a tailnet, it listens on the link socket and serves there a peer admitted over SSH.
 // At each read it also opens a session to each peer with an SSH destination that no link is open to.
 // At each read it announces this machine on its local networks through Local, and listens there until it ends.
+// It answers a question that arrives there at once.
 func (d *Discovery) Run(ctx context.Context) error {
 	if d.Status == nil {
 		return errors.New("peerservice: discovery has no Status; this is a wiring fault")

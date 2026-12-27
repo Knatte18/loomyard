@@ -58,6 +58,13 @@ func (h *harness) hears(machines ...peerservice.LocalMachine) {
 	h.d.hostKeyOf = func(context.Context, peerservice.LocalMachine) (string, error) { return "ssh-ed25519 AAAAhost", nil }
 }
 
+// answers has machines answer h's machine when it asks the local network, where it has heard none.
+// Each of them shows the host key it names.
+func (h *harness) answers(machines ...peerservice.LocalMachine) {
+	h.hears()
+	h.d.askLocal = func(context.Context, string, string) ([]peerservice.LocalMachine, error) { return machines, nil }
+}
+
 // trustNoRelease removes h's release key, so that its machine trusts none.
 func (h *harness) trustNoRelease(t *testing.T) {
 	t.Helper()
@@ -102,17 +109,19 @@ func (h *harness) join(t *testing.T, args ...string) (int, joinEnvelope) {
 	return code, envelope
 }
 
+const (
+	// farHostKey is the host key the operator confirms in a session with a far machine, and farFingerprint its fingerprint.
+	farHostKey     = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	farFingerprint = "SHA256:kmYcvdi2GkPeWxB6XLjrZB8JHsy2Hm8luHMFp9GMvqk"
+)
+
 // pipeAdmission is a session with a far machine whose `admit` runs in this process over pipes.
 type pipeAdmission struct {
 	lineAdmission
+	sessionHostKeys
 	toFar   io.Closer
 	fromFar io.Closer
 	done    <-chan struct{}
-}
-
-// KeepHostKey writes a fixed host key line to path.
-func (a *pipeAdmission) KeepHostKey(path string) error {
-	return os.WriteFile(path, []byte("host ssh-ed25519 AAAAhost\n"), 0o600)
 }
 
 // Close closes the session's pipes and returns once the far `admit` has ended.
@@ -126,6 +135,10 @@ func (a *pipeAdmission) Close() error {
 func (h *harness) logsInTo(far *harness) {
 	far.d.sshSession = func() (string, string) { return "", "192.0.2.1 50000 192.0.2.2 22" }
 	h.d.openAdmission = func(ctx context.Context, _ peerengine.Dirs, _ sshLogin, machine string) (sshAdmission, error) {
+		hostKeys := filepath.Join(h.dirs.State, "session-host-keys")
+		if err := os.WriteFile(hostKeys, []byte("far.lan "+farHostKey+"\n"), 0o600); err != nil {
+			return nil, err
+		}
 		farIn, toFar := io.Pipe()
 		fromFar, farOut := io.Pipe()
 		done := make(chan struct{})
@@ -136,6 +149,7 @@ func (h *harness) logsInTo(far *harness) {
 		}()
 		return &pipeAdmission{
 			lineAdmission: lineAdmission{out: toFar, in: bufio.NewReader(fromFar)}, toFar: toFar, fromFar: fromFar, done: done,
+			sessionHostKeys: sessionHostKeys(hostKeys),
 		}, nil
 	}
 }
@@ -418,8 +432,8 @@ func TestPeerJoin(t *testing.T) {
 			}
 			wantOwnKeys(t, "a join", neve, septim)
 			near, far := neve.record(t).Peers[0], septim.record(t).Peers[0]
-			if near.SSHLink != (peerengine.SSHLink{Destination: "operator@septim.lan"}) || !near.Proven || !near.TrustOrch {
-				t.Errorf("the joining side's entry = %+v; want a proven, trusted peer at the destination", near)
+			if near.SSHLink != (peerengine.SSHLink{Destination: "operator@septim.lan", HostKey: farFingerprint}) || !near.Proven || !near.TrustOrch {
+				t.Errorf("the joining side's entry = %+v; want a proven, trusted peer at the destination, found again by its host key", near)
 			}
 			if far.SSHLink != (peerengine.SSHLink{Admitted: true}) || !far.Proven || far.TrustOrch {
 				t.Errorf("the far side's entry = %+v; want a proven, admitted peer it does not trust", far)
@@ -428,26 +442,34 @@ func TestPeerJoin(t *testing.T) {
 			if err != nil || !strings.Contains(string(keys), "peer link neve") {
 				t.Errorf("the far side's authorized keys = %q, %v; want the key line of neve", keys, err)
 			}
-			if _, err := os.Stat(neve.dirs.HostKeyPath("septim")); err != nil {
-				t.Errorf("the confirmed host key: %v; want it kept", err)
+			if kept, err := os.ReadFile(neve.dirs.HostKeyPath("septim")); err != nil || string(kept) != "* "+farHostKey+"\n" {
+				t.Errorf("the confirmed host key = %q, %v; want it kept for any address", kept, err)
 			}
 		}},
-		{"a join by name links a machine found on the local network once its host key is confirmed", false, func(t *testing.T, neve *harness) {
-			neve.joinAs(t, peerengine.JoinRequest{})
-			septim := newHarness(t, "septim", false)
-			neve.logsInTo(septim)
+		{"a join by name links a machine found on the local network once its host key is confirmed", false, func(t *testing.T, _ *harness) {
 			found := foundAt("septim", "192.168.1.6:2222", 's')
-			neve.hears(found)
+			for step, arrange := range map[string]func(neve *harness){
+				"a machine heard before": func(neve *harness) {
+					neve.joinAs(t, peerengine.JoinRequest{})
+					neve.hears(found)
+				},
+				"a first join, which nobody was heard before": func(neve *harness) { neve.answers(found) },
+			} {
+				neve, septim := newUnjoinedHarness(t, "neve", false), newHarness(t, "septim", false)
+				neve.logsInTo(septim)
+				arrange(neve)
 
-			code, got := neve.join(t, "alice@septim")
+				code, got := neve.join(t, "alice@septim")
 
-			if code != 0 || len(neve.asked) != 2 || !strings.Contains(neve.asked[0], found.HostKey) {
-				t.Fatalf("join = exit %d, error %q, questions %q; want 0, and the host key shown before the join's question", code, got.Error, neve.asked)
-			}
-			wantOwnKeys(t, "a join by name", neve, septim)
-			want := peerengine.SSHLink{Destination: "ssh://alice@192.168.1.6:2222", HostKey: found.HostKey}
-			if near := neve.record(t).Peers[0]; near.SSHLink != want {
-				t.Errorf("the joining side's link = %+v; want %+v", near.SSHLink, want)
+				if code != 0 || len(neve.asked) != 2 || !strings.Contains(neve.asked[0], found.HostKey) {
+					t.Fatalf("%s: join = exit %d, error %q, questions %q; want 0, and the host key shown before the join's question",
+						step, code, got.Error, neve.asked)
+				}
+				wantOwnKeys(t, step, neve, septim)
+				want := peerengine.SSHLink{Destination: "ssh://alice@192.168.1.6:2222", HostKey: found.HostKey}
+				if record := neve.record(t); !record.Joined || record.Peers[0].SSHLink != want {
+					t.Errorf("%s: the joining side's record = %+v; want it joined, with the link %+v", step, record, want)
+				}
 			}
 		}},
 		{"a join by a name that leads to no one proven machine is refused before any login", false, func(t *testing.T, neve *harness) {
@@ -456,7 +478,6 @@ func TestPeerJoin(t *testing.T) {
 				return nil, errors.New("no login")
 			}
 			one, two := foundAt("septim", "192.168.1.6:22", 's'), foundAt("septim", "192.168.1.7:22", 't')
-			neve.hears(one)
 			// refused fails the test unless a join with args is refused with an error that holds want.
 			refused := func(step, want string, args ...string) {
 				t.Helper()
@@ -464,12 +485,20 @@ func TestPeerJoin(t *testing.T) {
 					t.Errorf("%s: join %v = exit %d, error %q; want a refusal naming %q", step, args, code, got.Error, want)
 				}
 			}
-			refused("a machine that has not joined", "has not joined", "septim")
-			neve.joinAs(t, peerengine.JoinRequest{})
-			refused("a name no machine claims", "found: septim", "osl")
+			neve.d.wsl = func() (string, bool) { return "Ubuntu-24.04", true }
+			refused("a WSL distribution that has not joined", "Windows host", "septim")
+			neve.d.wsl = func() (string, bool) { return "", false }
+			neve.answers(one)
+			refused("a name no machine answers to", "found: septim", "osl")
+			refused("a name no machine answers to, with its likely cause", "UDP port 42100", "osl")
 			refused("a name and --ssh", "only one of the two", "septim", "--ssh", "operator@septim.lan")
+			neve.answers(one, two)
+			refused("a name two machines answer to", "--ssh", "septim")
+			neve.joinAs(t, peerengine.JoinRequest{})
 			neve.hears(one, two)
 			refused("a name two machines claim", "--ssh", "septim")
+			// Nobody answers from here on, so a heard address that shows no key is the last one tried.
+			neve.answers()
 			neve.hears(one)
 			neve.d.hostKeyOf = func(context.Context, peerservice.LocalMachine) (string, error) {
 				return "", errors.New("another host key")

@@ -375,6 +375,14 @@ A joined machine announces itself by multicast every minute on each interface wi
 to the group 239.255.42.99 on UDP port 42100, and listens there for others.
 The tailnet's interface is left out, and a machine that has not joined neither announces nor listens.
 
+A join by name does not wait for that minute.
+When this machine has not heard the name, the join asks the network for up to ten seconds, and joined machines answer at once.
+It asks too when the machine it heard shows no host key at that address any more.
+It asks the multicast group, and each machine this one already knows on the network directly on UDP port 42100.
+An answer goes back to the address and port that asked, so a firewall that lets in answers to this machine's own traffic
+does not stop it.
+The question says only that someone at that address runs lym.
+
 Anyone on that network can read an announcement.
 It shows a protocol label, the machine's lym name, its SSH port and the fingerprint of its SSH host key,
 so it tells that a machine of that name runs lym.
@@ -390,16 +398,20 @@ can still hide that machine from a join by name; `--ssh` links it then.
   It says under `local_network` why this machine cannot announce itself or hear others.
 - `lym peer join <machine>` links with it over SSH at that address,
   and `lym peer join <user>@<machine>` names the login there.
-  Both machines must have joined before.
+  The other machine must have joined before, and this one may join by the same command.
   The join shows the host key for a yes, and refuses one that differs from the announced fingerprint.
   The rest is the join over SSH below.
 - After that one join the two connect by themselves whenever they share a network.
-  The machine that joined by name logs in where the other one announces itself now,
+  The machine that joined logs in where the other one announces itself now,
   and only the recorded host key and peer key count, so a new address needs no new join.
+  The same holds for a join with `--ssh`, when the other machine showed an ed25519 host key.
+  A destination that is a host name without a user does not follow.
+  A link made with `--ssh` by an earlier `lym` follows once the same join has run again.
 - Where two machines claim one name, both are listed with their addresses and a join by that name is refused:
   run `lym peer join --ssh <destination>` with the address of the right one.
 
 A machine with no SSH server has no host key and is not announced, but it hears others and can join them.
+When a join by name finds no one, a firewall is the likely cause: let UDP port 42100 in on both machines.
 Some networks stop multicast; use `--ssh` there.
 
 A WSL distribution is not on the local network itself, so its Windows host announces and listens for it.
@@ -414,6 +426,9 @@ What the host announces is what any machine does, at the host's own address.
 
 The host needs no `tailscale` for this.
 It hands over what it heard once a minute, so a machine shows up within some minutes.
+A join by name inside WSL asks nothing itself, so it finds only a machine that `lym peer list` shows there,
+and it needs an earlier `lym peer join`.
+On a farm the host answers the join of another machine by itself, within about five seconds.
 The Windows script of an earlier `lym` does none of this: run the new one when `lym peer list` names it.
 The host's script adds the firewall rule `lym local network`,
 which lets UDP port 42100 in from the local subnet.
@@ -433,7 +448,8 @@ Both machines then exchange releases and mail, and gate runs go either way, thou
   `restrict,command="PATH=<path> <lym> peer link <machine>"`.
 - This machine's peer service then logs in there, with its own key for that machine, and asks for nothing.
 - A refused login or host key shows in `lym peer list`, and the same join run again links the two anew.
-  A peer joined by name on the local network shows as away when a host key is refused,
+  A peer whose host key is recorded, and that is recorded at an address of a local network,
+  shows as away when a host key is refused there,
   since another machine may hold its earlier address by then.
 - `lym peer block`, `forget` and `leave` remove the key line and the confirmed host key.
   A lifted block relinks such a machine only through a new join that names it or its destination.

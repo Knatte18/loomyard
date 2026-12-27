@@ -150,7 +150,15 @@ const PeerDiscoveryPort = 42099
 const PeerLocalGroup = "239.255.42.99"
 
 // PeerLocalPort is the UDP port of the announcements to PeerLocalGroup.
+// A joined machine takes questions sent to its own address on it too.
 const PeerLocalPort = 42100
+
+// PeerLocalQuestion is the protocol label of the packet that asks joined machines to announce themselves to its sender.
+// A script on a Windows host spells it and stays there across builds, so it never changes.
+const PeerLocalQuestion = "lym-peer-lan-ask-1"
+
+// NeighboursFile is the file in which Linux lists the machines of its networks whose addresses it has resolved.
+const NeighboursFile = "/proc/net/arp"
 
 // FarmPolicyDir is the absolute directory on a farm-user machine that holds the policy file.
 // The peer setup script makes it, owned by the operator's user and readable by the farm user, which writes nothing there.

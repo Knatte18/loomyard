@@ -126,7 +126,7 @@ func runJoin(ctx context.Context, out io.Writer, d deps, request joinRequest) in
 	}
 	login, announced := sshLogin{destination: request.ssh}, ""
 	if request.found != nil {
-		if login, err = loginTo(ctx, d, dirs, record, *request.found); err != nil {
+		if login, err = loginTo(ctx, d, dirs, record, machine, *request.found); err != nil {
 			return outputErr(out, "join", err.Error())
 		}
 		announced = request.found.name
@@ -426,6 +426,11 @@ func runJoinOverSSH(ctx context.Context, out io.Writer, d deps, join sshJoin) in
 	far, err := session.Offer()
 	if err != nil {
 		return outputErr(out, "join", err.Error())
+	}
+	if join.login.fingerprint == "" {
+		if join.login.fingerprint, err = session.HostKey(); err != nil {
+			return outputErr(out, "join", err.Error())
+		}
 	}
 	if far.Machine == join.machine {
 		return outputErr(out, "join", "both machines are called "+far.Machine+"; way forward: "+renameWayForward)

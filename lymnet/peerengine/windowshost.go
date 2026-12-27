@@ -119,36 +119,49 @@ if($feed.ExitCode -ne 0){throw ('handing over the tailnet status failed with exi
 // Update-LocalNetwork hands a running distribution what the host heard since the last call.
 // It then announces the packet the distribution answers with.
 // The addresses are the private ones of the host, without that of the network WSL itself lies on.
-// The socket is opened anew at each call, which follows a change of networks,
-// and the system keeps the packets that arrive between two calls.
-// Read-LocalNetwork keeps a few packets of each address and stays below the length Windows allows a command line.
+// The socket is opened once and never closed, since a process the script starts may hold its port past a close.
+// Each call joins the group anew at each address, which follows a change of networks.
+// The system keeps the packets that arrive between two calls.
+// Receive-LocalNetwork takes what has arrived, and answers each question with the packet last announced, if any.
+// It keeps a few other packets of each address and stays below the length Windows allows a command line.
+// A receive fails when an earlier answer reached no one, which says nothing of the next packet.
+// Read-LocalNetwork returns what was kept since its last call.
 // Invoke-EachAddress fails only when its body failed at every address.
-const localNetworkFunctions = `$lan=@{socket=$null;allowed=$false}
+const localNetworkFunctions = `$lan=@{socket=$null;allowed=$false;packet=$null;heard=(New-Object 'Collections.Generic.HashSet[string]');counts=@{};size=0}
 function Get-LocalAddresses{
 Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred -ea 0|?{$_.InterfaceAlias -notlike 'vEthernet (WSL*' -and $_.IPAddress -match '^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.'}|%{$_.IPAddress}}
 function Invoke-EachAddress($addresses,$body){
 $fault=$null;$done=0
 foreach($address in $addresses){try{& $body $address;$done++}catch{$fault=$_}}
 if($fault -and -not $done){throw $fault}}
-function Read-LocalNetwork{
+function Receive-LocalNetwork{
 if(-not $lan.socket){return}
-$heard=New-Object 'Collections.Generic.HashSet[string]'
-$counts=@{};$size=0
 for($read=0;$read -lt 1000 -and $lan.socket.Available;$read++){
 $from=New-Object Net.IPEndPoint([Net.IPAddress]::Any,0)
-$packet=$lan.socket.Receive([ref]$from)
+try{$packet=$lan.socket.Receive([ref]$from)}catch{continue;}
+if($packet.Length -gt 512){continue;}
+if([Text.Encoding]::UTF8.GetString($packet).Contains('"{lanask}"')){
+if($lan.packet){try{$null=$lan.socket.Send($lan.packet,$lan.packet.Length,$from)}catch{}}
+continue;}
 $source=[string]$from.Address
 $entry=$source+','+[Convert]::ToBase64String($packet)
-if($packet.Length -gt 512 -or $counts[$source] -ge 4 -or $size+$entry.Length -gt 24000){continue;}
-if($heard.Add($entry)){$counts[$source]++;$size+=$entry.Length+1}}
+if($lan.counts[$source] -ge 4 -or $lan.size+$entry.Length -gt 24000){continue;}
+if($lan.heard.Add($entry)){$lan.counts[$source]++;$lan.size+=$entry.Length+1}}}
+function Read-LocalNetwork{
+Receive-LocalNetwork
+$heard=@($lan.heard)
+$lan.heard.Clear();$lan.counts=@{};$lan.size=0
 $heard}
 function Open-LocalNetwork($addresses){
-if($lan.socket){$lan.socket.Close();$lan.socket=$null}
 if(-not $lan.allowed){
 if(-not (Get-NetFirewallRule -DisplayName '{lanrule}' -ea 0)){New-NetFirewallRule -DisplayName '{lanrule}' -Direction Inbound -Protocol UDP -LocalPort {lanport} -RemoteAddress LocalSubnet -Action Allow|Out-Null}
 $lan.allowed=$true}
-$lan.socket=New-Object Net.Sockets.UdpClient({lanport})
-Invoke-EachAddress $addresses {param($address) $lan.socket.JoinMulticastGroup([Net.IPAddress]'{langroup}',[Net.IPAddress]$address)}}
+if(-not $lan.socket){$lan.socket=New-Object Net.Sockets.UdpClient({lanport})}
+Invoke-EachAddress $addresses {param($address)
+$group=[Net.IPAddress]'{langroup}'
+$member=New-Object Net.Sockets.MulticastOption($group,[Net.IPAddress]$address)
+try{$lan.socket.Client.SetSocketOption([Net.Sockets.SocketOptionLevel]::IP,[Net.Sockets.SocketOptionName]::DropMembership,$member)}catch{}
+$lan.socket.JoinMulticastGroup($group,[Net.IPAddress]$address)}}
 function Send-LocalNetwork($addresses,$packet){
 Invoke-EachAddress $addresses {param($address)
 $sender=[Net.Sockets.UdpClient]::new([Net.IPEndPoint]::new([Net.IPAddress]$address,0))
@@ -156,14 +169,16 @@ try{
 $sender.Client.SetSocketOption([Net.Sockets.SocketOptionLevel]::IP,[Net.Sockets.SocketOptionName]::MulticastInterface,[BitConverter]::ToInt32(([Net.IPAddress]$address).GetAddressBytes(),0))
 $null=$sender.Send($packet,$packet.Length,'{langroup}',{lanport})}finally{$sender.Close()}}}
 function Update-LocalNetwork{
-if(-not (Test-Running)){return}
+if(-not (Test-Running)){$lan.packet=$null;return}
 $addresses=@(Get-LocalAddresses)
 if(-not $addresses.Count){throw 'this host has no private IPv4 address, so it is on no local network'}
-try{$heard=@(Read-LocalNetwork)}finally{Open-LocalNetwork $addresses}
+try{$heard=@(Read-LocalNetwork)}finally{$lan.packet=$null;Open-LocalNetwork $addresses}
 if(-not (Test-Running)){return}
 $packet=wsl.exe -d {distro} -u {user} --exec '{lym}' farm {lanmode} {lansshport} $heard
 if($LASTEXITCODE -ne 0){throw ('handing WSL the announcements failed with exit code '+$LASTEXITCODE)}
-if($packet){Send-LocalNetwork $addresses ([Convert]::FromBase64String($packet))}}
+if($packet){
+$lan.packet=[Convert]::FromBase64String($packet)
+Send-LocalNetwork $addresses $lan.packet}}
 `
 
 // farmFunctions are the functions only the farm's script holds.
@@ -359,6 +374,7 @@ $gaming.linux=$wanted}
 // farmFeedMode does the work of the feed mode while the farm window is open.
 // It looks at the running programs only while gaming mode lists any.
 // The looks for the farm window and at the CPUs the farm has start no process, so they follow each short wait.
+// So do the answers to the questions of the local network.
 // It logs a step's failure once until that step fails in another way.
 // It clears a CPU preference and a hold in Linux it set when it ends, since another window may still hold WSL up.
 const farmFeedMode = `if($Mode -eq 'feed'){
@@ -373,6 +389,7 @@ $due=[DateTime]::UtcNow.AddMinutes(1)
 Invoke-Logged 'Feed the running farm' {try{Send-Status}finally{Update-DiscoveryPort}}
 Invoke-Logged 'Stand in for WSL on the local network' {Update-LocalNetwork}
 Invoke-Logged 'Follow the choices of the farm window' {Start-Follower}}
+Invoke-Logged 'Answer on the local network' {Receive-LocalNetwork}
 Invoke-Logged 'Tell WSL of gaming mode' {Update-Playing $minutely}
 Invoke-Logged 'Set the CPUs the farm prefers' {Update-Preference}
 Invoke-Logged 'Hold Linux to as many CPUs' {Update-LinuxCpus $minutely}
@@ -481,7 +498,7 @@ func renderHostScript(dirs Dirs, steps RootSteps) hostScript {
 		"{distro}", steps.Distro, "{user}", steps.User, "{port}", steps.Port, "{disc}", strconv.Itoa(netdirs.PeerDiscoveryPort),
 		"{lym}", quoted(dirs.Lym), "{mode}", TailnetFeedMode,
 		"{lanmode}", LocalNetworkMode, "{lansshport}", sshPort, "{lanrule}", localNetworkRule,
-		"{langroup}", netdirs.PeerLocalGroup, "{lanport}", strconv.Itoa(netdirs.PeerLocalPort),
+		"{langroup}", netdirs.PeerLocalGroup, "{lanport}", strconv.Itoa(netdirs.PeerLocalPort), "{lanask}", netdirs.PeerLocalQuestion,
 		"{farmuser}", netdirs.FarmUserName, "{onlinecpus}", OnlineCPUsFile,
 		"{gamingmode}", GamingMode, "{reportflag}", GamingReportFlag, "{followmode}", GamingFollowMode, "{poll}", strconv.Itoa(gamingPollSeconds), "{windowscript}", quoted(dirs.FarmWindowScriptPath()),
 		"{window}", farmWindowTitle, "{rule}", sshRulePrefix, "{log}", HostScriptLog, "{seconds}", strconv.Itoa(addressWaitSeconds),

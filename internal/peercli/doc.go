@@ -129,7 +129,13 @@
 // An answer of no records nothing on either side.
 //
 // `join <machine>` and `join <user>@<machine>` do the same for a machine found on the local network.
+// A name this machine has not heard is asked for on the network at once, also by a first join, for some seconds.
+// So is a name whose heard machine shows no host key at that address any more.
+// The join says so, and a refusal of a name nothing answers to names what was tried and what is likely in the way.
+// A WSL distribution asks nothing, since its Windows host listens for it, so a join by name there needs an earlier join.
 // The join shows the host key of such a machine for a yes of its own, and its session then takes no other.
+// Either join records the fingerprint of an ed25519 host key, by which the link follows the machine to a new address.
+// A `--ssh` destination that is a host name without a user does not follow.
 // `list` shows the machines found and not linked as `found`, each with the join that links it.
 // It shows why this machine cannot be found or hear others as `local_network`.
 //

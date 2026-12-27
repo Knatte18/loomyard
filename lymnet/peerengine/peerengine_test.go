@@ -391,6 +391,8 @@ func TestRootStepScriptsCarryNoPeerDataAndRunNoFarmUserFileAsRoot(t *testing.T) 
 			"{Update-LinuxCpus $minutely}", "if($gaming.linux){Invoke-Logged 'Give Linux every CPU back' {Set-LinuxCpus 0}}",
 			// The port the host points at WSL is the one it lets WSL announce.
 			`--exec '/opt/operator''s/lym' farm local-network 2222 $heard`, "{Update-LocalNetwork}",
+			// A question on the local network is answered between the minutely rounds.
+			`.Contains('"lym-peer-lan-ask-1"')`, "\r\nInvoke-Logged 'Answer on the local network' {Receive-LocalNetwork}\r\n",
 			"'/c title lym farm - keep open & wsl.exe -d " + distro + " -u " + operator + ` -e sh "` + dirs.FarmWindowScriptPath() + `"'`,
 		} {
 			if !strings.Contains(script, want) {

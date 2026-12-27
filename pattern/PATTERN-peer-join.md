@@ -64,9 +64,14 @@ only once it joined, with its name, SSH port and host key fingerprint alone;
 hearing an announcement links nothing and changes no peer record. (test)
 
 - Announcements go out and are taken on interfaces with a private address alone, never on the tailnet's.
+- A machine that has not joined may ask who is there, in a join by name alone.
+  The question holds a protocol label and nothing of the asking machine.
+- A joined machine answers a question with its announcement alone, to a sender on the network it was asked on,
+  and a bounded number a second.
+  An answer counts as an announcement does: it links nothing.
 - A join by name logs in only to a machine that shows the announced host key, once the operator confirmed that key.
   A name that two host keys claim is refused.
-- An announcement of a recorded host key gives only the address to log in at.
+- An announcement of a recorded host key gives only the address to log in at, also for a peer joined with `--ssh`.
   The login takes the recorded host key and no other, and the connection proves the peer key as any does.
 - In a WSL distribution what the Windows host heard is stored, and an announcement handed out,
   only on a machine that joined, and a host never starts a stopped distribution for either.

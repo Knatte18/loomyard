@@ -141,7 +141,7 @@
 // For a farm it registers no task, and makes the desktop shortcut FarmShortcutName, which turns the farm on and off.
 // Turning it on starts WSL, points the SSH and discovery ports at it, and opens the farm window once the SSH port is set.
 // It hands over the status, and keeps the discovery port pointed, for as long as that window is open.
-// It announces the SSH port on the local network for as long too.
+// It announces the SSH port on the local network for as long too, and answers a question there within seconds.
 // As long as the window is open it also holds the farm to its thread count and keeps gaming mode, through GamingMode:
 // it looks for the listed programs every few seconds, and sets the farm's CPUs on the process that runs WSL.
 // It reads them back as often and reports a change, and GamingFollowMode tells it at once of the operator's next choice.
