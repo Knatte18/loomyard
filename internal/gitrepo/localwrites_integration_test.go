@@ -1,5 +1,5 @@
 // localwrites_integration_test.go drives the writes that touch no remote through one repository:
-// commits, staging, cherry-picks, resets and history rewrites.
+// commits, staging, resets and history rewrites.
 // The merges of the same flow stand in a file of their own.
 
 package gitrepo_test
@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -36,7 +35,6 @@ func TestLocalWrites(t *testing.T) {
 		{"Commits", writeCommits},
 		{"Staging", stageChanges},
 		{"Merges", writeMerges},
-		{"CherryPicks", writeCherryPicks},
 		{"Resets", resetKeepingChanges},
 		{"History", rewriteHistory},
 	}
@@ -238,78 +236,6 @@ func stageChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 
 	gitkit.Git(t, dir, "reset", "--hard", tip)
 	gitkit.Git(t, dir, "clean", "-fdq")
-}
-
-// writeCherryPicks picks a side branch's commits onto main while a.txt holds an uncommitted edit that must stay.
-func writeCherryPicks(t *testing.T, dir string, repo *gitrepo.Repo) {
-	gitkit.Git(t, dir, "checkout", "-q", "-b", "side")
-	pickable := commitFiles(t, dir, map[string]string{"picked.txt": "from side\n"})
-	conflicting := commitFiles(t, dir, map[string]string{"contested.txt": "side version\n"})
-	gitkit.Git(t, dir, "commit", "--allow-empty", "-m", "side empty")
-	emptyFromStart := requireCurrentSHA(t, repo)
-	blocked := commitFiles(t, dir, map[string]string{"blocked.txt": "side\n"})
-	gitkit.Git(t, dir, "checkout", "-q", "main")
-	before := commitFiles(t, dir, map[string]string{"contested.txt": "main version\n"})
-	writeFile(t, dir, "a.txt", "dirty\n")
-
-	requireDirtyAlone := func(stage string) {
-		t.Helper()
-		if got := strings.TrimSpace(statusOf(t, dir)); got != "M a.txt" {
-			t.Errorf("git status after %s = %q; want the uncommitted a.txt alone", stage, got)
-		}
-	}
-	if err := repo.CherryPick(pickable); err != nil {
-		t.Fatalf("CherryPick(%s) error = %v; want nil", pickable, err)
-	}
-	picked := requireCurrentSHA(t, repo)
-	if got := gitkit.Git(t, dir, "log", "-1", "--format=%P"); got != before || headFilesOf(t, dir) != "picked.txt" {
-		t.Errorf("the picked commit's parent = %s; want %s, with picked.txt alone changed", got, before)
-	}
-	if err := repo.CherryPick(pickable); err != nil {
-		t.Fatalf("CherryPick(%s) of a change already carried error = %v; want nil", pickable, err)
-	}
-	requireHead(t, "a pick already carried", repo, picked)
-	requireDirtyAlone("a pick already carried")
-
-	branchLock := filepath.Join(dir, ".git", "refs", "heads", "main.lock")
-	tests := []struct {
-		name, sha string
-		// holdLock holds the branch's lock file, so the change applies but its commit fails.
-		holdLock       bool
-		wantGitError   bool
-		wantInProgress bool
-	}{
-		{"a conflict", conflicting, false, true, true},
-		{"a commit empty from the start", emptyFromStart, false, false, true},
-		{"an absent commit", absentSHA, false, true, false},
-		{"a commit step that fails", blocked, true, true, true},
-	}
-	for _, tt := range tests {
-		if tt.holdLock {
-			if err := os.WriteFile(branchLock, nil, 0o644); err != nil {
-				t.Fatalf("write the branch lock: %v", err)
-			}
-		}
-		err := repo.CherryPick(tt.sha)
-		var gitErr *gitexec.GitError
-		if err == nil || errors.As(err, &gitErr) != tt.wantGitError || !strings.Contains(err.Error(), tt.sha) {
-			t.Errorf("CherryPick() of %s error = %v; want one naming the commit, a *gitexec.GitError: %v", tt.name, err, tt.wantGitError)
-		}
-		if _, err := os.Stat(filepath.Join(dir, ".git", "CHERRY_PICK_HEAD")); (err == nil) != tt.wantInProgress {
-			t.Errorf("stat CHERRY_PICK_HEAD after %s error = %v; want the pick in progress: %v", tt.name, err, tt.wantInProgress)
-		}
-		if tt.holdLock {
-			if err := os.Remove(branchLock); err != nil {
-				t.Fatalf("remove the branch lock: %v", err)
-			}
-		}
-		if err := repo.CherryPickAbort(); err != nil {
-			t.Fatalf("CherryPickAbort() after %s error = %v; want nil", tt.name, err)
-		}
-		requireHead(t, "aborting "+tt.name, repo, picked)
-		requireDirtyAlone("aborting " + tt.name)
-	}
-	gitkit.Git(t, dir, "checkout", "--", "a.txt")
 }
 
 // resetKeepingChanges moves main between two commits over an uncommitted file, unrelated and then in the way.

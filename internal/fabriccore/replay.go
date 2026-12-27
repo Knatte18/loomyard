@@ -33,9 +33,10 @@ const (
 )
 
 const (
-	// ActionReplayPick resets the checkout at Path onto SHA, the upstream, and cherry-picks Commits, oldest first.
-	// It refuses a tracked change on any of Paths: Store, Path, SHA, Commits and Paths.
-	// It produces Dropped, and the paths a pick conflicted on in Paths.
+	// ActionReplayPick picks Commits, oldest first, on top of SHA, the upstream.
+	// It then moves the branch of the checkout at Path there from its tip Before, in one move.
+	// It refuses a tracked change on any of Paths: Store, Path, SHA, Before, Commits and Paths.
+	// It produces Dropped, the paths a pick conflicted on in Paths, and MoveFailed.
 	ActionReplayPick ActionKind = "replay_pick"
 	// ActionByEntryApply applies the commit SHA by entry to the checkout at Path through the replayers that claim its Paths.
 	// Each file is read at Base, Before and SHA: Store, Path, SHA, Paths, Base and Before.
@@ -46,6 +47,11 @@ const (
 	ActionByEntryCommit ActionKind = "by_entry_commit"
 	// ActionReplayRestore puts the checkout at Path back on its starting tip SHA: Store, Path and SHA.
 	ActionReplayRestore ActionKind = "replay_restore"
+	// ActionReplayKeep keeps the starting tip SHA of the checkout at Path under a local tag that also names Base,
+	// so a process that ends in the replay leaves its commits on a ref: Store, Path, SHA and Base.
+	ActionReplayKeep ActionKind = "replay_keep"
+	// ActionReplayRelease drops the tag an ActionReplayKeep made: Store, Path, SHA, Base and Guarded.
+	ActionReplayRelease ActionKind = "replay_release"
 )
 
 // OutcomeReplayDirty is a replay refused over an uncommitted change on a path it would touch.
@@ -95,6 +101,11 @@ type ReplayFacts struct {
 	// Base, when set, is the commit the local commits are counted from and applied against, in place of the merge base.
 	// A replay handed one moves the checkout onto the upstream even when no local commit lies past it.
 	Base string
+	// Tip, when set, is the commit whose history past Base is replayed onto the checkout, in place of the checkout's own.
+	// It is the tip a replay that ended early left under its tag.
+	Tip string
+	// Landed are the commits of Tip's history that the checkout already holds a copy of, so none is picked again.
+	Landed []string
 	// Ended maps each run origin has ended, or this machine handed over, to how.
 	Ended map[string]string
 	// LedgerName is the name of the replayer that implements the run ledger.
@@ -246,7 +257,9 @@ func ClassifyReplay(facts ReplayFacts) ReplayClasses {
 			}
 			classes.ByEntry = append(classes.ByEntry, commit)
 		default:
-			classes.Picks = append(classes.Picks, commit.SHA)
+			if !slices.Contains(facts.Landed, commit.SHA) {
+				classes.Picks = append(classes.Picks, commit.SHA)
+			}
 		}
 	}
 	return classes
@@ -319,6 +332,8 @@ func LiveEnded(facts ReplayFacts) map[string]string {
 // It reads the commits ahead and narrows the ended set to the runs this machine's own landing has not reached.
 // It then classifies the commits, tags those set aside and picks.
 // A board replay then applies each by-entry commit, restoring the starting tip when anything past the pick fails.
+// It keeps the starting tip under a tag from before the pick until it ended.
+// A failed move of the branch that may have left files of it in the checkout leaves that tag standing.
 func ReplayRule(snapshot Snapshot) Answer {
 	facts := snapshot.Replay
 	ask := func(field Field) Answer { return Answer{Phase: PhaseUnderLock, Read: []Field{field}} }
@@ -354,14 +369,22 @@ func ReplayRule(snapshot Snapshot) Answer {
 		for _, commit := range facts.Commits {
 			touched = append(touched, commit.Paths...)
 		}
+		if keepsStart(facts, classes) {
+			actions = append(actions, Action{Kind: ActionReplayKeep, Store: facts.Store, Path: facts.Dir, SHA: facts.Start, Base: facts.MergeBase})
+		}
 		return Answer{Actions: append(actions, Action{
-			Kind: ActionReplayPick, Store: facts.Store, Path: facts.Dir, SHA: facts.UpstreamSHA, Commits: classes.Picks, Paths: touched,
+			Kind: ActionReplayPick, Store: facts.Store, Path: facts.Dir, SHA: facts.UpstreamSHA, Before: facts.Start,
+			Commits: classes.Picks, Paths: touched,
 		})}
 	}
-	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) || facts.Store == StoreRecords {
-		return Answer{}
+	if !ranDone(snapshot, ActionReplayPick, facts.UpstreamSHA) || hasRun(snapshot, ActionReplayRestore, facts.Start) {
+		// A failed move may have left its files in the checkout, and the tag is what refuses a commit of them.
+		if pick, _ := ranKind(snapshot, ActionReplayPick); pick.Produced.MoveFailed {
+			return Answer{}
+		}
+		return releaseStart(snapshot, true)
 	}
-	if countRun(snapshot, func(a Action) bool { return a.Kind == ActionReplayRestore }) > 0 {
+	if facts.Store == StoreRecords || hasRun(snapshot, ActionReplayRelease, facts.Start) {
 		return Answer{}
 	}
 	if lastFailed(snapshot) || facts.BaselineErr != nil || facts.EndErr != nil {
@@ -392,7 +415,26 @@ func ReplayRule(snapshot Snapshot) Answer {
 	if !facts.EndRead {
 		return ask(FieldReplayEnd)
 	}
-	return Answer{}
+	return releaseStart(snapshot, false)
+}
+
+// keepsStart reports whether a replay keeps its starting tip under a tag while it runs.
+// A by-entry commit is made only once the branch has moved, so nothing else holds the original meanwhile.
+// A replay of a Tip needs none, since that tip's own tag still stands.
+func keepsStart(facts ReplayFacts, classes ReplayClasses) bool {
+	return facts.Store == StoreBolt && facts.Tip == "" && len(classes.ByEntry) > 0
+}
+
+// releaseStart answers the release of the starting tip's tag, and the end of the flow when none stands or a release ran.
+// A guarded release keeps the tag of a tip nothing else holds.
+func releaseStart(snapshot Snapshot, guarded bool) Answer {
+	facts := snapshot.Replay
+	if !ranDone(snapshot, ActionReplayKeep, facts.Start) || hasRun(snapshot, ActionReplayRelease, facts.Start) {
+		return Answer{}
+	}
+	return Answer{Actions: []Action{{
+		Kind: ActionReplayRelease, Store: facts.Store, Path: facts.Dir, SHA: facts.Start, Base: facts.MergeBase, Guarded: guarded,
+	}}}
 }
 
 // hasRun reports whether an action of kind on sha ran, whatever its outcome.

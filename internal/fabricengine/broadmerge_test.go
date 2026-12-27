@@ -603,22 +603,50 @@ func TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected(t *testing
 	// The prime's records branch needs an upstream, which its landing retries over.
 	mustGit(h.PrimeRecords(), "branch", "--set-upstream-to=origin/"+b.primeRecordsBranch)
 	lastPushed := map[string]string{}
+	pushOnOrigin := func(name string) {
+		for _, branch := range branches {
+			clone := t.TempDir()
+			mustGit(clone, "clone", "--quiet", h.RecordsBare, ".")
+			mustGit(clone, "checkout", "--quiet", branch)
+			lastPushed[branch] = commitFile(t, clone, name, "pushed\n")
+			mustGit(clone, "push", "--quiet", "origin", branch)
+		}
+	}
+	req := b.request()
+	req.Delays = []time.Duration{time.Millisecond, time.Millisecond}
+
+	// A commit made on top of the entry commit refuses the landing that would drop it.
+	before := map[string]string{}
+	for _, dir := range []string{h.PairRecordsSibling(b.slug), h.PrimeRecords()} {
+		before[dir] = refAt(t, dir, "HEAD")
+	}
+	var landed, late string
+	fabricengine.SetTakeoverBeforePushHookForTest(t, func(int) {
+		if late != "" {
+			return
+		}
+		for dir, tip := range before {
+			if refAt(t, dir, "HEAD") != tip {
+				landed, late = dir, commitFile(t, dir, "late.txt", "late\n")
+			}
+		}
+		pushOnOrigin("pushed-first.txt")
+	})
+	_, lateErr := traced(t, "TakeOverRun", func() (fabriclayout.TakeOverResult, error) { return fabricengine.TakeOverRun(h.Location, req) })
+	if lateErr == nil || late == "" || !strings.Contains(lateErr.Error(), late) {
+		t.Fatalf("TakeOverRun() over a commit on the entry commit error = %v; want a refusal naming %q", lateErr, late)
+	}
+	requireSyncTip(t, landed, "HEAD", late)
+	mustGit(landed, "reset", "--quiet", "--hard", before[landed])
+
 	pushes := 0
 	fabricengine.SetTakeoverBeforePushHookForTest(t, func(int) {
 		if pushes == pushedBefore {
 			return
 		}
 		pushes++
-		for _, branch := range branches {
-			clone := t.TempDir()
-			mustGit(clone, "clone", "--quiet", h.RecordsBare, ".")
-			mustGit(clone, "checkout", "--quiet", branch)
-			lastPushed[branch] = commitFile(t, clone, fmt.Sprintf("pushed-%d.txt", pushes), "pushed\n")
-			mustGit(clone, "push", "--quiet", "origin", branch)
-		}
+		pushOnOrigin(fmt.Sprintf("pushed-%d.txt", pushes))
 	})
-	req := b.request()
-	req.Delays = []time.Duration{time.Millisecond, time.Millisecond}
 
 	res, err := traced(t, "TakeOverRun", func() (fabriclayout.TakeOverResult, error) { return fabricengine.TakeOverRun(h.Location, req) })
 	if err != nil {

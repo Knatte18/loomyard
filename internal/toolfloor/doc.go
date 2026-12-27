@@ -30,7 +30,6 @@
 //
 //   - `branch --show-current` (2.22)
 //   - the `%(worktreepath)` format atom (2.23)
-//   - `cherry-pick --skip` (2.23)
 //   - `init --initial-branch` (2.28)
 //   - `worktree repair` (2.29)
 //   - the `maintenance.auto` key (2.29)
@@ -38,6 +37,7 @@
 //   - `rev-parse --path-format=absolute` (2.31)
 //   - the `push.autoSetupRemote` key (2.37)
 //   - `merge-tree --write-tree` and `--no-messages` (2.38)
+//   - `merge-tree --merge-base` (2.40)
 //   - `worktree add --orphan` (2.42)
 //
 // The tmux features found:
@@ -58,8 +58,6 @@
 // All are at or below the floor, tmux 3.4 being the release that added user ranges.
 //
 // No feature lym requires is newer than the floor.
-// `cherry-pick --empty=drop` (git 2.45) is not used.
-// A plain pick skips a change HEAD already carries and refuses a commit empty from the start.
 // The two-format `#{S:}` loop, which tmux 3.4 does not run, is not used.
 // Use two single-format loops instead.
 // The one above-floor feature lym uses is the `allow-set-title` pane option (tmux 3.5, TmuxAllowSetTitle).

@@ -117,6 +117,8 @@ func init() {
 		fabriccore.ActionByEntryApply:  runByEntryApply,
 		fabriccore.ActionByEntryCommit: runByEntryCommit,
 		fabriccore.ActionReplayRestore: runReplayRestore,
+		fabriccore.ActionReplayKeep:    runReplayKeep,
+		fabriccore.ActionReplayRelease: runReplayRelease,
 
 		fabriccore.ActionMergeRecordWrite:  runMergeRecordWrite,
 		fabriccore.ActionMergeStart:        runMergeStart,

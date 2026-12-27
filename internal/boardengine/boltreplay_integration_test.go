@@ -23,12 +23,27 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 )
 
 // registerHeddleReplay registers heddle's Bolt replayer once per process.
 // The registration is never restored, so parallel tests share it, and it claims only the heddle store file.
 var registerHeddleReplay = sync.OnceFunc(func() { fabricengine.RegisterBoltReplayer(heddleengine.Replayer{}) })
+
+// pullBoardVerb names the child verb that pulls a board checkout.
+const pullBoardVerb = "pull-board"
+
+// init registers the child verb that pulls a board checkout.
+func init() {
+	hubforge.RegisterKilledVerb(pullBoardVerb, func(board string) error {
+		fabricengine.RegisterBoltReplayer(boardengine.FabricReplay{})
+		fabricengine.RegisterBoltReplayer(hubevents.Replayer{})
+		registerHeddleReplay()
+		_, _, err := fabricengine.NewBolt(board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(filepath.Dir(board)))
+		return err
+	})
+}
 
 // pulledEntry builds a board entry with the type label bug, the options applied after the defaults.
 func pulledEntry(slug string, options ...func(*boardengine.Task)) boardengine.Task {
@@ -115,6 +130,12 @@ func (f *replayedHub) runInOrder(t *testing.T, steps ...replayStep) {
 	}
 }
 
+// git runs git in the board checkout and returns its output.
+func (f *replayedHub) git(args ...string) string {
+	f.t.Helper()
+	return gitkit.Git(f.t, f.board, args...)
+}
+
 // commit writes each file of files in the board checkout and commits them together, returning the commit.
 func (f *replayedHub) commit(message string, files map[string]string) string {
 	f.t.Helper()
@@ -123,8 +144,8 @@ func (f *replayedHub) commit(message string, files map[string]string) string {
 			f.t.Fatalf("write %s: %v", rel, err)
 		}
 	}
-	gitkit.Git(f.t, f.board, "add", "--all")
-	gitkit.Git(f.t, f.board, "commit", "--message", message)
+	f.git("add", "--all")
+	f.git("commit", "--message", message)
 	return gitkit.RevParse(f.t, f.board, "HEAD")
 }
 
@@ -138,7 +159,7 @@ func (f *replayedHub) commitBoard(message string, entries ...boardengine.Task) s
 func (f *replayedHub) share(files map[string]string) {
 	f.t.Helper()
 	f.commit("base files", files)
-	gitkit.Git(f.t, f.board, "push", "origin", f.branch)
+	f.git("push", "origin", f.branch)
 }
 
 // shareBoard commits entries as the board file and pushes them, so both sides hold them as the merge base.
@@ -187,7 +208,7 @@ func (f *replayedHub) titles() map[string]string {
 // setAsideTags returns the set-aside tags the board holds.
 func (f *replayedHub) setAsideTags() []string {
 	f.t.Helper()
-	return strings.Fields(gitkit.Git(f.t, f.board, "tag", "--list", "set-aside/*"))
+	return strings.Fields(f.git("tag", "--list", "set-aside/*"))
 }
 
 // logLinesSince returns the log lines captured from byte offset from on that name this board.
@@ -199,6 +220,52 @@ func (f *replayedHub) logLinesSince(logs *logcapture.Buffer, from int) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// lineFile is a board checkout file that no replayer claims.
+const lineFile = "line.txt"
+
+// killPullInAReplay shares three entries and a line file.
+// It retitles a and b in a commit each and c on origin, and changes the line in two commits more.
+// It then kills a pull right after its replay first moved the board's branch.
+// Each local commit must still be on a ref.
+func (f *replayedHub) killPullInAReplay() {
+	f.t.Helper()
+	f.share(map[string]string{
+		boardengine.BoardFileRel(): pulledBoard(f.t, pulledEntry("a", titled("A")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C"))),
+		lineFile:                   "1\n",
+	})
+	local := []string{
+		f.commitBoard("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C"))),
+		f.commitBoard("retitle b", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B2")), pulledEntry("c", titled("C"))),
+		f.commit("line to 2", map[string]string{lineFile: "2\n"}),
+		f.commit("line to 3", map[string]string{lineFile: "3\n"}),
+	}
+	f.boardOnOrigin("retitle c", pulledEntry("a", titled("A")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C2")))
+
+	hubforge.RunVerbKilledAtMove(f.t, execkit.Command(os.Args[0], "-test.run=^$"), pullBoardVerb, f.board, f.branch)
+
+	for _, commit := range local {
+		if refs := f.git("for-each-ref", "--contains", commit); refs == "" {
+			f.t.Errorf("no ref holds the local commit %s after the kill", commit)
+		}
+	}
+}
+
+// requirePutBack checks that the board holds both sides' titles after a killed pull.
+// Its tree must be clean, and want its only set-aside tags.
+func (f *replayedHub) requirePutBack(want ...string) {
+	f.t.Helper()
+	if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" || got["c"] != "C2" {
+		f.t.Errorf("board titles = %v; want a=A2, b=B2 and c=C2", got)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.board, lineFile)); err != nil || string(got) != "3\n" {
+		f.t.Errorf("%s = %q, %v; want the last local line", lineFile, got, err)
+	}
+	if got := f.setAsideTags(); !slices.Equal(got, want) {
+		f.t.Errorf("set-aside tags = %v; want %v", got, want)
+	}
+	f.requireClean()
 }
 
 // requireClean checks that the board's working tree is clean.
@@ -357,6 +424,29 @@ func replacedBoardReplayerRows(t *testing.T) {
 				}
 			}
 		}},
+
+		replayStep{"APutBackThatFailsHaltsThePullAndPushNamingTheTagItKeeps", func(t *testing.T) {
+			before := f.setAsideTags()
+			f.killPullInAReplay()
+			left := slices.DeleteFunc(f.setAsideTags(), func(tag string) bool { return slices.Contains(before, tag) })
+			if len(left) != 1 {
+				t.Fatalf("set-aside tags the killed pull left = %v; want the one of its starting tip", left)
+			}
+			restore := fabricengine.RegisterBoltReplayer(scribbleThenFailReplay{boardDir: f.board})
+			_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+			f.git("checkout", "--", boardengine.BoardFileRel())
+			_, pushErr := fabricengine.NewBolt(f.board).Push(fabricengine.SyncOptions{})
+			restore()
+			f.git("checkout", "--", boardengine.BoardFileRel())
+
+			for verb, err := range map[string]error{"Pull": pullErr, "Push": pushErr} {
+				if err == nil || !strings.Contains(err.Error(), "tag "+left[0]) {
+					t.Errorf("%s() error = %v; want one naming the tag %s", verb, err, left[0])
+				}
+			}
+			f.pull()
+			f.requirePutBack(before...)
+		}},
 	)
 }
 
@@ -410,6 +500,101 @@ func boltReplayByEntryRows(t *testing.T) {
 				if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" {
 					t.Errorf("board titles = %v; want a=A2 and b=B2", got)
 				}
+			}},
+
+			replayStep{"APullKilledInAReplayKeepsEachCommitOnARefAndTheNextPullPutsThemBack", func(*testing.T) {
+				f.killPullInAReplay()
+
+				f.pull()
+
+				f.requirePutBack()
+			}},
+
+			replayStep{"ABoardOnTheKeptTipWithUncommittedBoardFilesHaltsUntilTheyAreRestored", func(t *testing.T) {
+				f.killPullInAReplay()
+				tags := strings.Fields(f.git("tag", "--list", "set-aside/interrupted-replay/*"))
+				if len(tags) != 1 {
+					t.Fatalf("set-aside tags the killed pull left = %v; want the one of its starting tip", tags)
+				}
+				tip := gitkit.RevParse(t, f.board, tags[0]+"^{commit}")
+				// The tip with a clean tree, as a death before the move leaves it, where a later write still commits.
+				f.git("reset", "--hard", tip)
+				record := hubevents.FilePath(f.board)
+				if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+					t.Fatalf("make the event record's directory: %v", err)
+				}
+				if err := os.WriteFile(record, []byte("{}\n"), 0o644); err != nil {
+					t.Fatalf("write the event record: %v", err)
+				}
+				if _, committed, err := fabricengine.NewBolt(f.board).CommitPathsHeld("board event", []string{hubevents.FileRel}); err != nil || !committed {
+					t.Errorf("CommitPathsHeld() on the clean tip = %v, %v; want the write committed", committed, err)
+				}
+				// Level with origin, as after a replay whose commits were all applied by entry.
+				f.git("reset", "--hard", "@{upstream}")
+				if unpushed, err := fabricengine.NewBolt(f.board).HasUnpushed(); err != nil || !unpushed {
+					t.Errorf("HasUnpushed() = %v, %v; want the commits under the tag counted", unpushed, err)
+				}
+				// The branch on the tip with the files of the move, as git leaves them when it dies inside the move.
+				f.git("update-ref", "refs/heads/"+f.branch, tip)
+
+				_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+				_, _, commitErr := fabricengine.NewBolt(f.board).Commit("board sync", fabricengine.SyncOptions{})
+				board := newProjectBoard(t, func(cfg *boardengine.Config) { cfg.Path, cfg.SkipGit, cfg.SkipPush = f.board, false, true })
+				writeErr := board.SetStatus("a", nil)
+
+				for verb, err := range map[string]error{"Pull": pullErr, "Commit": commitErr, "SetStatus": writeErr} {
+					if err == nil || !strings.Contains(err.Error(), tags[0]) || !strings.Contains(err.Error(), boardengine.BoardFileRel()) ||
+						!strings.Contains(err.Error(), lineFile) {
+						t.Errorf("%s() error = %v; want one naming the tag %s and both half-moved files", verb, err, tags[0])
+					}
+				}
+				if got := f.titles(); got["a"] != "A" {
+					t.Errorf("board titles = %v; want the half-moved board file left as it was", got)
+				}
+				if got := gitkit.RevParse(t, f.board, "HEAD"); got != tip {
+					t.Errorf("HEAD = %s; want nothing committed on the tip %s", got, tip)
+				}
+				f.git("restore", "--staged", "--worktree", "--", ".")
+				f.pull()
+				f.requirePutBack()
+			}},
+
+			replayStep{"ABranchMoveThatGitFailsKeepsTheTagUntilItsFilesAreRestored", func(t *testing.T) {
+				f.shareBoard(pulledEntry("a", titled("A3")), pulledEntry("b", titled("B3")))
+				local := f.commitBoard("retitle b again", pulledEntry("a", titled("A3")), pulledEntry("b", titled("B4")))
+				f.boardOnOrigin("retitle a again", pulledEntry("a", titled("A4")), pulledEntry("b", titled("B3")))
+				// A leftover lock of the branch's ref fails the move after git wrote its files.
+				commonDir := strings.TrimSpace(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+				refLock := filepath.Join(commonDir, "refs", "heads", f.branch+".lock")
+				if err := os.WriteFile(refLock, nil, 0o644); err != nil {
+					t.Fatalf("leave a lock on the board's ref: %v", err)
+				}
+
+				_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+				_, _, commitErr := fabricengine.NewBolt(f.board).Commit("board sync", fabricengine.SyncOptions{})
+
+				tags := strings.Fields(f.git("tag", "--list", "set-aside/interrupted-replay/*"))
+				if len(tags) != 1 {
+					t.Fatalf("Pull() error = %v and tags = %v; want the tag of the starting tip kept", pullErr, tags)
+				}
+				if commitErr == nil || !strings.Contains(commitErr.Error(), tags[0]) || !strings.Contains(commitErr.Error(), boardengine.BoardFileRel()) {
+					t.Errorf("Commit() error = %v; want one naming the tag %s and the half-moved board file", commitErr, tags[0])
+				}
+				if got := strings.TrimSpace(f.git("rev-parse", "HEAD")); got != local {
+					t.Errorf("HEAD = %s; want nothing committed on the local tip %s", got, local)
+				}
+				if err := os.Remove(refLock); err != nil {
+					t.Fatalf("remove the lock on the board's ref: %v", err)
+				}
+				f.git("restore", "--staged", "--worktree", "--", ".")
+				f.pull()
+				if got := f.titles(); got["a"] != "A4" || got["b"] != "B4" {
+					t.Errorf("board titles = %v; want a=A4 and b=B4", got)
+				}
+				if got := f.setAsideTags(); len(got) != 0 {
+					t.Errorf("set-aside tags = %v; want none", got)
+				}
+				f.requireClean()
 			}},
 		)
 	})

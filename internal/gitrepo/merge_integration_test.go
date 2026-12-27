@@ -196,6 +196,9 @@ func (m *mergeRepo) fastForwardAndCommitTree(t *testing.T) {
 	}
 	stages, err := m.MergeTreeStages(ours, theirs)
 	requireRead(t, "MergeTreeStages() of a clean merge", stages, err, gitrepo.MergeTreeResult{Tree: tree, Clean: true})
+	stages, err = m.MergeTreeFrom(theirs, ours, theirs)
+	oursAlone := gitrepo.MergeTreeResult{Tree: gitkit.RevParse(t, m.dir, ours+"^{tree}"), Clean: true}
+	requireRead(t, "MergeTreeFrom() of a side unchanged since the named base", stages, err, oursAlone)
 	for _, parents := range [][]string{{ours}, {ours, theirs}} {
 		commit, err := m.WriteCommitTree(tree, parents, "land feature\n\nKey: feature")
 		if err != nil {

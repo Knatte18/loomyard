@@ -56,11 +56,11 @@ func TestInvalidRevisionsAreRefusedBeforeGitRuns(t *testing.T) {
 		{"ChangedFilesSince", func(bad string) error { return errOf(repo.ChangedFilesSince(bad)) }},
 		{"ResetHard", func(bad string) error { return repo.ResetHard(bad) }},
 		{"ResetKeep", func(bad string) error { return repo.ResetKeep(bad) }},
-		{"CherryPick", func(bad string) error { return repo.CherryPick(bad) }},
 		{"MergeStart of an option-shaped ref", func(string) error { return errOf(repo.MergeStart("--squash", false)) }},
 		{"MergeFFOnly of an option-shaped ref", func(string) error { return repo.MergeFFOnly("--squash") }},
 		{"MergeTreeStages ours", func(bad string) error { return errOf(repo.MergeTreeStages(bad, valid)) }},
 		{"MergeTreeStages theirs", func(bad string) error { return errOf(repo.MergeTreeStages(valid, bad)) }},
+		{"MergeTreeFrom base", func(bad string) error { return errOf(repo.MergeTreeFrom(bad, valid, valid)) }},
 		{"WriteCommitTree tree", func(bad string) error { return errOf(repo.WriteCommitTree(bad, []string{valid}, "message")) }},
 		{"WriteCommitTree parent", func(bad string) error { return errOf(repo.WriteCommitTree(valid, []string{bad}, "message")) }},
 		{"UpdateRemoteBranchLeased sha", func(bad string) error {

@@ -96,6 +96,7 @@
 // An invalid SHA surfaces as ErrInvalidSHA, or as false from SHAExists.
 //
 // MergeTreeStages computes a merge and its conflict entries touching neither a worktree nor an index.
+// MergeTreeFrom does the same from a merge base its caller names.
 //
 // # Commits and the never-sweep norm
 //
