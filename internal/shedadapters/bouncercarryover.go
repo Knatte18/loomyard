@@ -107,7 +107,7 @@ func (b *Bouncer) closesDecisionAccept(round int) bool {
 // Every other BLOCKING finding of the review not already carried by key is added too.
 // With OperatorSettles set, so is every finding the round's fixer handed to the parent, at any severity.
 // A finding the judge closed still reaches `## Open risks` this way.
-// Both match the ledger by exact key only, since a ledger entry records no review id.
+// Both match the ledger by exact key only, never by the finding ids an entry names.
 func (b *Bouncer) addDecisionAcceptFindings(round int, findings []discussionparser.CarryOverFinding) ([]discussionparser.CarryOverFinding, error) {
 	reviewFindings, err := b.reviewFindings(round)
 	if err != nil {

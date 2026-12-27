@@ -58,6 +58,10 @@ You may relabel one finding's effective class or severity, in either direction, 
 Never relabel a BLOCKING finding downward.
 Name the ID of every departed finding in the rationale.
 
+A BLOCKING finding of the latest review is `open` at severity `BLOCKING` in the ledger you write, unless its own review entry shows that it no longer applies.
+When you mark one `resolved`, name its ID in the rationale and say why.
+A fix the fixer reports does not resolve a finding by itself: Go has the fix checked before it lets the finding go.
+
 ## Output files (write EXACTLY THREE files this call: `{{.verdict_path}}`, `{{.ledger_path}}`, AND `{{.focus_path}}`)
 
 REQUIRED — this call is classified complete only when every one of the three declared output files
@@ -102,6 +106,7 @@ ledger:
     class: design
     severity: MEDIUM
     fix: design-wrong
+    findings: [F1]
   - key: another-finding-identity
     rounds: [2]
     status: resolved
@@ -121,6 +126,14 @@ Frontmatter rules, all strict:
   `mechanical` means a local correction whose result the finding text already fixes, so the fix can be accepted unreviewed.
   Choose it from the review's finding text alone: never open the artifacts or the fixer's diff.
   A `status: resolved` entry may omit it.
+- An entry, open or resolved, carries `findings` when the latest review holds findings you map to its key: the list of their ids, exactly as the review writes them.
+  Ids name the latest review's findings only, so never copy a `findings` list from the previous ledger.
+- REQUIRED — every BLOCKING finding of the latest review stands in the `findings` of an entry.
+  Go compares the two and discards your judgment when one is missing,
+  or when the entry naming it is not open at severity `BLOCKING` and your rationale does not name its ID.
+  An entry that maps a BLOCKING finding of another class never takes class `decision`,
+  even when it also maps a `decision` finding: give it the BLOCKING finding's class.
+  Go may discard your judgment over such an entry unless your rationale names that finding's ID.
 - REQUIRED — lossless carry-forward rule: every entry present in the previous ledger reappears in
   this ledger, as either `status: open` (still applies) or `status: resolved` (no longer applies),
   never silently dropped.

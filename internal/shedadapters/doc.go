@@ -149,9 +149,14 @@
 //
 // The Bouncer does not trust the judge alone with the rules it states.
 // A CONVERGED with an open BLOCKING ledger entry is archived and re-judged within the bounce budget.
-// So is a CONVERGED over a BLOCKING or unparseable review.
+// So is a CONVERGED over a BLOCKING review, and any verdict over a review that does not read or parse.
 // So is any verdict whose ledger drops a key of the previous round's ledger.
 // Only keys are compared across ledgers.
+// So is any verdict whose ledger does not account for each BLOCKING finding of the round's own review.
+// A ledger entry lists the review findings mapped to it under `findings`.
+// An entry that closes or downgrades a BLOCKING finding needs that finding's id in the verdict's rationale.
+// On the decision route, so does an entry that gives class decision to a BLOCKING finding of another class.
+// An entry closed over a fix the round's fixer reported is opened again until the verifier pass confirms the fix.
 // A verdict file must carry exactly CONVERGED, CONTINUE or CIRCLING; any other word reads as no judgment.
 // Call acts on a judgment that provably happened: a verdict and ledger that both exist and parse.
 // It acts regardless of what the shuttle run itself reported.
@@ -171,7 +176,7 @@
 // With BouncerConfig.OperatorSettles set, an escalated round is accepted at once instead:
 // the record stands, and the carry-over takes the round's open findings to the row that puts them to the operator.
 // A round with a finding of class decision or a handed one can be held back from that accept first.
-// It is re-judged over a refused accept while budget is left.
+// It is re-judged over a refused judgment, at a spent budget too.
 // It runs another round over an open BLOCKING entry of another class outside the soft-cap window.
 // A recorded decision is acted on first, whatever the budget.
 // A pending accept settles its record and maps to Done after Approve and Commit.

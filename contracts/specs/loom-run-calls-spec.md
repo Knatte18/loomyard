@@ -13,7 +13,8 @@ A review segment that cannot settle a round itself stops the run `awaiting` and 
 - `budget`: the budget is spent and the round cannot settle as an accept by itself:
   BLOCKING findings are still open, the round's live gate is red, or the soft-cap rule could not read its inputs.
   The brief's cause detail, when present, names which.
-  A round whose review also holds `decision`-class findings reaches this cause when such BLOCKING findings are open,
+  A round whose review also holds `decision`-class findings reaches this cause when such BLOCKING findings are open
+  and its judgment is not refused,
   and its detail names those findings.
 - `hard-cap`: the round is at or past the perch's hard cap with a design-wrong finding still open,
   or a continue was recorded there.

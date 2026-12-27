@@ -551,12 +551,18 @@ func judgeSeamShuttle() *shedfake.Shuttle {
 // The files go to the spec's declared OutputFiles.
 // The ledger holds the gating key left open in round 1, which earns the verdict.
 func circlingSeamShuttle() *shedfake.Shuttle {
+	return circlingSeamShuttleWriting(circlingOpenLedger(2))
+}
+
+// circlingSeamShuttleWriting returns a shedfake.Shuttle whose Run writes round 2's CIRCLING verdict and ledger.
+// The files go to the spec's declared OutputFiles.
+func circlingSeamShuttleWriting(ledger string) *shedfake.Shuttle {
 	return &shedfake.Shuttle{
 		RunFn: func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
 			if len(spec.OutputFiles) == 3 {
 				verdict := "---\nverdict: CIRCLING\nrationale: \"no progress\"\n---\n"
 				_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
-				_ = os.WriteFile(spec.OutputFiles[1], []byte(circlingOpenLedger(2)), 0o644)
+				_ = os.WriteFile(spec.OutputFiles[1], []byte(ledger), 0o644)
 			}
 			return shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil
 		},

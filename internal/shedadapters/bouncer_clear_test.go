@@ -131,12 +131,9 @@ func TestBouncer_Flow(t *testing.T) {
 
 	seams := &circlingSeams{}
 	b, cfg, _ := escalationBouncer(t, "CONTINUE", func(c *BouncerConfig) {
-		c.Bounces, c.HardCap, c.Subject = spentBounces, 2, subject
+		c.Bounces, c.HardCap, c.Subject, c.BlockingEscalates = spentBounces, 2, subject, false
 		seams.install(c)
 	})
-	if err := os.WriteFile(filepath.Join(cfg.RunDir, cfg.ReportName(2)), []byte(bouncerReport(2)), 0o644); err != nil {
-		t.Fatalf("WriteFile(report round 2) = %v; want nil", err)
-	}
 	flowEscalateThenAccept(t, b, cfg, seams, EscalationHardCap)
 
 	seams = &circlingSeams{}

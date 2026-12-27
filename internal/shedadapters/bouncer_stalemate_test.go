@@ -237,7 +237,13 @@ func TestBouncer_CarriedFindingDeferredAgain(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			earlier := []stalemateRound{{target: "T0", post: "T1", report: tt.firstReport}}
-			h := newStalemateHarness(t, 0, earlier, "T1", "T1", "CONTINUE", bouncerLedgerContent, tt.tweak)
+			ledger := bouncerLedgerContent
+			if tt.secondSeverity == "BLOCKING" {
+				ledger = func(round int) string {
+					return ledgerNaming(evidenceLedgerContent(round, evidenceEntry{"carried", "open", "design", "BLOCKING"}), "carried", "F1")
+				}
+			}
+			h := newStalemateHarness(t, 0, earlier, "T1", "T1", "CONTINUE", ledger, tt.tweak)
 			review := carriedReviewContent(tt.secondSeverity, tt.carries)
 			for _, path := range []string{filepath.Join(h.cfg.RunDir, h.cfg.ReportName(2)), roundReviewPath(h.cfg.RunDir, 2)} {
 				if err := os.WriteFile(path, []byte(review), 0o644); err != nil {

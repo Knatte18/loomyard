@@ -752,7 +752,7 @@ func layoutBouncerCirclingRounds(t *testing.T, env Env) {
 	files := map[string]string{
 		"round-1-bouncer-verdict.md": "---\nverdict: CONTINUE\nrationale: \"findings remain\"\n---\n",
 		"round-1-bouncer-ledger.md":  circlingOpenLedger(1),
-		"round-2-review.md":          "a review\n",
+		"round-2-review.md":          "---\nverdict: APPROVED\nfindings: []\n---\na review\n",
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
@@ -801,9 +801,9 @@ func TestBouncerEntry_ParentNamePassesToJudgePrompt(t *testing.T) {
 
 func TestBouncerEntry_CirclingReasonSlugAndBudget(t *testing.T) {
 	tiergate.Require(t, 0)
-	callReason := func(t *testing.T, env Env) string {
+	callReasonOver := func(t *testing.T, env Env, shuttle *shedfake.Shuttle) string {
 		t.Helper()
-		env.Shuttle = circlingSeamShuttle()
+		env.Shuttle = shuttle
 		env.ReviewCirclingCheckpoint = 2
 		writeStencil(t, env.StencilsDir, "bouncer-template-judge", "judge template, no markers\n")
 		cfg := minimalBouncerConfig(t, env)
@@ -822,6 +822,10 @@ func TestBouncerEntry_CirclingReasonSlugAndBudget(t *testing.T) {
 		}
 		return ptr.Reason
 	}
+	callReason := func(t *testing.T, env Env) string {
+		t.Helper()
+		return callReasonOver(t, env, circlingSeamShuttle())
+	}
 
 	t.Run("SlugAndSpentBudget", func(t *testing.T) {
 		env := newTestEnv(t)
@@ -832,7 +836,9 @@ func TestBouncerEntry_CirclingReasonSlugAndBudget(t *testing.T) {
 			return 5, 5, true, nil
 		}
 
-		reason := callReason(t, env)
+		// An open BLOCKING entry is what a spent budget escalates with cause budget.
+		blocking := strings.Replace(circlingOpenLedger(2), "severity: MEDIUM", "severity: BLOCKING", 1)
+		reason := callReasonOver(t, env, circlingSeamShuttleWriting(blocking))
 		for _, want := range []string{"lym loom circling accept my-task", "lym loom circling continue my-task", "cause: budget"} {
 			if !strings.Contains(reason, want) {
 				t.Errorf("Reason = %q; want it to contain %q", reason, want)

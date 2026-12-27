@@ -109,6 +109,7 @@ func readJudgment(runDir string, round int, parse func([]byte) (bouncerVerdict, 
 // Class and Severity label the finding the judge mapped to the key.
 // Both are empty on an unlabelled entry, which reads as non-gating.
 // Fix is the judge's fix kind: `mechanical`, `design-wrong`, or empty when the judge wrote none.
+// Findings holds the ids of the round's own review findings that the judge mapped to the key.
 type ledgerEntry struct {
 	Key      string
 	Rounds   []int
@@ -116,6 +117,7 @@ type ledgerEntry struct {
 	Class    burlerengine.Class
 	Severity burlerengine.Severity
 	Fix      string
+	Findings []string
 }
 
 // ledgerFile is a parsed bouncer ledger file: the Round it pertains to, its Entries, and its prose narrative.
@@ -133,12 +135,13 @@ type ledgerHeader struct {
 
 // ledgerEntryYAML mirrors one ledger entry's YAML shape.
 type ledgerEntryYAML struct {
-	Key      string `yaml:"key"`
-	Rounds   []int  `yaml:"rounds"`
-	Status   string `yaml:"status"`
-	Class    string `yaml:"class,omitempty"`
-	Severity string `yaml:"severity,omitempty"`
-	Fix      string `yaml:"fix,omitempty"`
+	Key      string   `yaml:"key"`
+	Rounds   []int    `yaml:"rounds"`
+	Status   string   `yaml:"status"`
+	Class    string   `yaml:"class,omitempty"`
+	Severity string   `yaml:"severity,omitempty"`
+	Fix      string   `yaml:"fix,omitempty"`
+	Findings []string `yaml:"findings,omitempty"`
 }
 
 // parseLedger parses a bouncer ledger file into a ledgerFile.
@@ -147,6 +150,7 @@ type ledgerEntryYAML struct {
 // its rounds must be a non-empty list of positive integers, and its status must be exactly "open" or "resolved".
 // An entry's optional class and severity, when present, must be burlerengine vocabulary.
 // An entry's optional fix is kept unvalidated: a missing or unknown value is legal.
+// So are its optional findings, which are compared with no review here.
 // parseLedger compares nothing against any previous ledger;
 // carry-forward is not enforced here.
 func parseLedger(content []byte) (ledgerFile, error) {
@@ -195,6 +199,7 @@ func parseLedger(content []byte) (ledgerFile, error) {
 			Class:    burlerengine.Class(raw.Class),
 			Severity: burlerengine.Severity(raw.Severity),
 			Fix:      raw.Fix,
+			Findings: raw.Findings,
 		})
 	}
 
@@ -206,7 +211,7 @@ func parseLedger(content []byte) (ledgerFile, error) {
 }
 
 // renderLedger marshals ledger into a ledger file's bytes: the YAML frontmatter, then the prose when there is any.
-// An entry's empty class, severity and fix are left out.
+// An entry's empty class, severity, fix and findings are left out.
 func renderLedger(ledger ledgerFile) ([]byte, error) {
 	header := ledgerHeader{Round: ledger.Round, Ledger: make([]ledgerEntryYAML, len(ledger.Entries))}
 	for i, entry := range ledger.Entries {
@@ -217,6 +222,7 @@ func renderLedger(ledger ledgerFile) ([]byte, error) {
 			Class:    string(entry.Class),
 			Severity: string(entry.Severity),
 			Fix:      entry.Fix,
+			Findings: entry.Findings,
 		}
 	}
 	headerBytes, err := yaml.Marshal(header)

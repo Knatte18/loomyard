@@ -213,12 +213,12 @@ func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncer
 }
 
 // holdBeforeOperator keeps a round from passing to the operator while another judgment or round can improve it.
-// It re-judges a round whose accept is refused while budget is left.
+// It re-judges a round whose judgment is refused, at a spent budget too.
 // It starts the next round over an open BLOCKING entry of a class other than decision outside the soft-cap window.
 // It reports handled false for a round that may pass.
 func (b *Bouncer) holdBeforeOperator(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error, bool) {
 	refusal := b.decisionRefusal(round, verdict, ledger, CirclingAccept)
-	if refusal != "" && !b.budgetReached(round) {
+	if refusal != "" {
 		outcome, rejudged, err := b.rejudge(ctx, round, verdict, refusal)
 		return outcome, rejudged, err, true
 	}
@@ -233,15 +233,16 @@ func (b *Bouncer) holdBeforeOperator(ctx context.Context, round int, verdict bou
 // With BlockingEscalates set, a CONTINUE or CIRCLING round in the soft-cap window escalates with cause budget instead.
 // That applies when its ledger holds an open BLOCKING entry of a class other than decision, or cannot be read.
 // No automatic accept passes such a round, and the detail names the findings the parent rules on.
-// A CONVERGED verdict keeps cause decision, where the refusal already shows the open entry.
-// So does a round whose fixer handed a design finding over, in handed,
+// A judgment that does not stand keeps cause decision, whose detail shows the refusal and whose accept meets it.
+// So does a CONVERGED verdict, and a round whose fixer handed a design finding over, in handed,
 // so that the fixer's reason and the in-scope route reach the parent.
 // A round that already carries the escalation record returns the same Awaiting.
 func (b *Bouncer) escalateUndecided(round int, verdict bouncerVerdict, ledger ledgerFile, findings []burlerengine.Finding, handed map[string]string, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := writeDecisionSnapshot(b.cfg.RunDir, round, b.cfg.DecisionRecordPath); err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, err)
 	}
-	if verdict != verdictConverged && len(handed) == 0 && b.softCapWindowOpen(round) {
+	refusal := b.decisionRefusal(round, verdict, ledger, CirclingAccept)
+	if refusal == "" && verdict != verdictConverged && len(handed) == 0 && b.softCapWindowOpen(round) {
 		if detail, unreadable := b.blockingEscalationDetail(round, burlerengine.ClassDecision); detail != "" {
 			ids := make([]string, len(findings))
 			for i, finding := range findings {
@@ -251,7 +252,7 @@ func (b *Bouncer) escalateUndecided(round int, verdict bouncerVerdict, ledger le
 			return b.escalateWith(round, EscalationBudget, detail, unreadable, ptr)
 		}
 	}
-	return b.escalateDecision(round, b.decisionRefusal(round, verdict, ledger, CirclingAccept), false, ptr)
+	return b.escalateDecision(round, refusal, false, ptr)
 }
 
 // settleDecisionContinue acts on a pending continue recorded for a decision escalation.

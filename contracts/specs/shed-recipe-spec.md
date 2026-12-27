@@ -115,8 +115,8 @@ When true, a judged round whose review holds a `decision`-class finding escalate
 A `design` finding that the round's fixer handed to the parent with the disposition `to-parent` counts the same.
 The arbiter settles that escalation where the board entry and the decision record answer it,
 and the run's parent settles it otherwise.
-Where `blocking_escalates` is true, a CONTINUE or CIRCLING round in the soft-cap window whose ledger holds an open BLOCKING entry
-of another class escalates with cause `budget` instead,
+Where `blocking_escalates` is true, a CONTINUE or CIRCLING round in the soft-cap window whose judgment stands
+and whose ledger holds an open BLOCKING entry of another class escalates with cause `budget` instead,
 which the arbiter settles by its budget rules or hands on to the run's parent.
 A `BurlerFix` row's optional boolean `decisions_escalated` key (default false) says its segment's Bouncer does so:
 the fixer is given no `decision` finding and the row posts no parent notice of its own.
@@ -131,6 +131,9 @@ each entry it confirms fixed is resolved in the ledger, and only the entries lef
 A round whose review holds a `decision`-class finding is handed over the same way under `escalate_decisions`,
 unless every open BLOCKING entry is of class `decision`.
 A round whose fixer handed a `design` finding to the parent escalates first with cause `decision`, whatever its open BLOCKING entries.
+Where `operator_settles_setting` is not true,
+a round holding a `decision`-class or handed finding whose judgment is refused escalates with cause `decision` too,
+with the refusal in its brief.
 The shipped Code-Review rows name it.
 A `Bouncer` row's optional `operator_settles_setting` key names a `module.key` setting holding a boolean, false when the key is absent.
 When true, no escalation of the segment awaits the run's parent:
@@ -138,7 +141,7 @@ an escalated round is accepted at once, and `carry_over` files what it leaves op
 so the row must carry that key, and a later row must put those findings to the operator.
 A round whose review holds a `decision`-class finding, or a `design` finding handed to the parent,
 can be held back from that accept first:
-it is re-judged over a refused accept while budget is left,
+it is re-judged over a refused judgment, at a spent budget too,
 and it gets another round over an open BLOCKING entry of another class outside the soft-cap window.
 A `Bouncer` row's optional boolean `scope_closed` key defaults to false.
 When true, its decision escalation's brief, notice and reason name the `--in-scope` ruling and a board note
