@@ -190,6 +190,10 @@ func TestReplayFlow(t *testing.T) {
 		{"AFailedPickEndsTheFlow", replaySnapshot(bolt, ranActions(true, boltPick)...), fabriccore.Answer{}},
 		{"AByEntryCommitKeepsTheStartBeforeThePick", replaySnapshot(byEntry), list(keep, byEntryPick)},
 		{"AReplayOfALeftTipKeepsNoStart", replaySnapshot(with(byEntry, func(f *fabriccore.ReplayFacts) { f.Tip = "left" })), list(byEntryPick)},
+		{"ALandedPickIsNotPickedAgain", replaySnapshot(with(byEntry, func(f *fabriccore.ReplayFacts) {
+			f.Tip, f.Landed = "left", []string{"p1"}
+			f.Commits = slices.Concat(f.Commits, []fabriccore.ReplayCommit{{SHA: "p1", Paths: []string{"notes/y"}}})
+		})), list(pick(fabriccore.StoreBolt, nil, fabriclayout.StencilsSubtreeRel()+"/a.md", "board.json", "notes/y"))},
 		{"AFailedPickReleasesTheKeptStartGuarded", replaySnapshot(byEntry, ranActions(true, keep, boltPick)...), list(release(true))},
 		{"ARestoreReleasesTheKeptStartGuarded", replaySnapshot(baseline, restored...), list(release(true))},
 		{"AnEndedByEntryReplayReleasesTheKeptStart", replaySnapshot(ended, appliedWith()...), list(release(false))},

@@ -37,8 +37,15 @@ func NewBolt(repoPath string) *Bolt {
 // Commit stages and commits every change in the Bolt's repo under message.
 // It adds no warp trailer and records no correspondence.
 // It seeds the repo's git excludes, so machine-local scratch under a .lym directory is never staged.
+// It refuses while the files of an interrupted replay's unfinished move may still be uncommitted.
 func (b *Bolt) Commit(message string, opts SyncOptions) (sha string, committed bool, err error) {
-	return commitWeftAt(newSnapshotReader("", nil).repo(b.path), b.path, message, opts)
+	repo := newSnapshotReader("", nil).repo(b.path)
+	if !opts.SkipGit {
+		if err := refuseHalfMovedBoard(repo, b.path); err != nil {
+			return "", false, err
+		}
+	}
+	return commitWeftAt(repo, b.path, message, opts)
 }
 
 // CommitWritten runs write and commits exactly the repo-relative paths write returns,
@@ -46,6 +53,7 @@ func (b *Bolt) Commit(message string, opts SyncOptions) (sha string, committed b
 // Unrelated dirty files in the repo stay for the next sync.
 // A path that no longer exists stages its deletion, and one HEAD does not hold either is left out.
 // With opts.SkipGit, write still runs under the lock but nothing is committed.
+// It refuses, with write never run, while the files of an interrupted replay's unfinished move may still be uncommitted.
 // It never pushes.
 func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opts SyncOptions) (sha string, committed bool, err error) {
 	l, err := b.acquireWriteLock()
@@ -54,6 +62,13 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 	}
 	defer func() { _ = l.Release() }()
 
+	repo := newSnapshotReader("", nil).repo(b.path)
+	// The write would read and rewrite the half-moved files, so the check runs before it.
+	if !opts.SkipGit {
+		if err := refuseHalfMovedBoard(repo, b.path); err != nil {
+			return "", false, err
+		}
+	}
 	writtenPaths, err := write()
 	if err != nil {
 		return "", false, err
@@ -61,7 +76,6 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 	if opts.SkipGit {
 		return "", false, nil
 	}
-	repo := newSnapshotReader("", nil).repo(b.path)
 	verdict, err := judgeWrittenPaths(repo, b.path, writtenPaths)
 	if err != nil {
 		return "", false, err
@@ -78,9 +92,13 @@ func commitBoardPaths(repo *gitrepo.Repo, message string, paths []string) (sha s
 // It takes no lock of its own, so it never waits on its caller's hold, and unrelated dirty files stay for the next sync.
 // A path that no longer exists stages its deletion, and one HEAD does not hold either is left out;
 // with nothing left to stage it commits nothing.
+// It refuses while the files of an interrupted replay's unfinished move may still be uncommitted.
 // It never pushes.
 func (b *Bolt) CommitPathsHeld(message string, paths []string) (sha string, committed bool, err error) {
 	repo := newSnapshotReader("", nil).repo(b.path)
+	if err := refuseHalfMovedBoard(repo, b.path); err != nil {
+		return "", false, err
+	}
 	verdict, err := judgeWrittenPaths(repo, b.path, paths)
 	if err != nil {
 		return "", false, err
@@ -189,8 +207,14 @@ func (b *Bolt) Sync(ctx context.Context, lockWait time.Duration, step func() (pr
 
 // HasUnpushed reports whether the Bolt's current branch is ahead of its upstream as last fetched.
 // A branch with no upstream counts as ahead, and the remote is not contacted.
+// Commits an interrupted replay left under a tag count as unpushed.
 func (b *Bolt) HasUnpushed() (bool, error) {
-	return newSnapshotReader("", nil).repo(b.path).HasUnpushed()
+	repo := newSnapshotReader("", nil).repo(b.path)
+	interrupted, err := interruptedReplays(repo)
+	if err != nil || len(interrupted) > 0 {
+		return err == nil, err
+	}
+	return repo.HasUnpushed()
 }
 
 // HasUncommitted reports whether the Bolt's worktree holds a file with an uncommitted change, read from local state.

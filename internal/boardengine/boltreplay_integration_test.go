@@ -222,15 +222,24 @@ func (f *replayedHub) logLinesSince(logs *logcapture.Buffer, from int) string {
 	return strings.Join(lines, "\n")
 }
 
-// killPullInAReplay shares three entries, retitles a and b in a commit each and c on origin.
+// lineFile is a board checkout file that no replayer claims.
+const lineFile = "line.txt"
+
+// killPullInAReplay shares three entries and a line file.
+// It retitles a and b in a commit each and c on origin, and changes the line in two commits more.
 // It then kills a pull right after its replay first moved the board's branch.
 // Each local commit must still be on a ref.
 func (f *replayedHub) killPullInAReplay() {
 	f.t.Helper()
-	f.shareBoard(pulledEntry("a", titled("A")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C")))
+	f.share(map[string]string{
+		boardengine.BoardFileRel(): pulledBoard(f.t, pulledEntry("a", titled("A")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C"))),
+		lineFile:                   "1\n",
+	})
 	local := []string{
 		f.commitBoard("retitle a", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C"))),
 		f.commitBoard("retitle b", pulledEntry("a", titled("A2")), pulledEntry("b", titled("B2")), pulledEntry("c", titled("C"))),
+		f.commit("line to 2", map[string]string{lineFile: "2\n"}),
+		f.commit("line to 3", map[string]string{lineFile: "3\n"}),
 	}
 	f.boardOnOrigin("retitle c", pulledEntry("a", titled("A")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C2")))
 
@@ -249,6 +258,9 @@ func (f *replayedHub) requirePutBack(want ...string) {
 	f.t.Helper()
 	if got := f.titles(); got["a"] != "A2" || got["b"] != "B2" || got["c"] != "C2" {
 		f.t.Errorf("board titles = %v; want a=A2, b=B2 and c=C2", got)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.board, lineFile)); err != nil || string(got) != "3\n" {
+		f.t.Errorf("%s = %q, %v; want the last local line", lineFile, got, err)
 	}
 	if got := f.setAsideTags(); !slices.Equal(got, want) {
 		f.t.Errorf("set-aside tags = %v; want %v", got, want)
@@ -495,6 +507,37 @@ func boltReplayByEntryRows(t *testing.T) {
 
 				f.pull()
 
+				f.requirePutBack()
+			}},
+
+			replayStep{"ABoardOnTheKeptTipWithUncommittedBoardFilesHaltsUntilTheyAreRestored", func(t *testing.T) {
+				f.killPullInAReplay()
+				tags := strings.Fields(f.git("tag", "--list", "set-aside/interrupted-replay/*"))
+				if len(tags) != 1 {
+					t.Fatalf("set-aside tags the killed pull left = %v; want the one of its starting tip", tags)
+				}
+				tip := gitkit.RevParse(t, f.board, tags[0]+"^{commit}")
+				// Level with origin, as after a replay whose commits were all applied by entry.
+				f.git("reset", "--hard", "@{upstream}")
+				if unpushed, err := fabricengine.NewBolt(f.board).HasUnpushed(); err != nil || !unpushed {
+					t.Errorf("HasUnpushed() = %v, %v; want the commits under the tag counted", unpushed, err)
+				}
+				// The branch on the tip with the files of the move, as git leaves them when it dies inside the move.
+				f.git("update-ref", "refs/heads/"+f.branch, tip)
+
+				_, _, pullErr := fabricengine.NewBolt(f.board).Pull(fabricengine.SyncOptions{}, fabricengine.NewMutations(f.hub.Path))
+				_, _, commitErr := fabricengine.NewBolt(f.board).Commit("board sync", fabricengine.SyncOptions{})
+
+				for verb, err := range map[string]error{"Pull": pullErr, "Commit": commitErr} {
+					if err == nil || !strings.Contains(err.Error(), tags[0]) || !strings.Contains(err.Error(), boardengine.BoardFileRel()) {
+						t.Errorf("%s() error = %v; want one naming the tag %s and the board file", verb, err, tags[0])
+					}
+				}
+				if got := gitkit.RevParse(t, f.board, "HEAD"); got != tip {
+					t.Errorf("HEAD = %s; want nothing committed on the tip %s", got, tip)
+				}
+				f.git("restore", "--staged", "--worktree", "--", ".")
+				f.pull()
 				f.requirePutBack()
 			}},
 		)

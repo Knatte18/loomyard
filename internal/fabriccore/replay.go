@@ -104,6 +104,8 @@ type ReplayFacts struct {
 	// Tip, when set, is the commit whose history past Base is replayed onto the checkout, in place of the checkout's own.
 	// It is the tip a replay that ended early left under its tag.
 	Tip string
+	// Landed are the commits of Tip's history that the checkout already holds a copy of, so none is picked again.
+	Landed []string
 	// Ended maps each run origin has ended, or this machine handed over, to how.
 	Ended map[string]string
 	// LedgerName is the name of the replayer that implements the run ledger.
@@ -255,7 +257,9 @@ func ClassifyReplay(facts ReplayFacts) ReplayClasses {
 			}
 			classes.ByEntry = append(classes.ByEntry, commit)
 		default:
-			classes.Picks = append(classes.Picks, commit.SHA)
+			if !slices.Contains(facts.Landed, commit.SHA) {
+				classes.Picks = append(classes.Picks, commit.SHA)
+			}
 		}
 	}
 	return classes

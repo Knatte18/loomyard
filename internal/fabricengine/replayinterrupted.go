@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -171,13 +172,46 @@ func (b *Bolt) putBackBeforePush(ctx context.Context, rec *Mutations) (deferred 
 	return false, b.putBackHeld(repo, rec)
 }
 
+// refuseHalfMovedBoard refuses a board on an interrupted replay's starting tip that holds a claimed uncommitted file.
+// The board is the checkout at path, and a claimed file is one a registered replayer claims.
+// Git writes the files of a move before it moves the branch.
+// A commit of such a file, which may be half of a move, would revert the local commits.
+// repo is the handle on path.
+func refuseHalfMovedBoard(repo *gitrepo.Repo, path string) error {
+	interrupted, err := interruptedReplays(repo)
+	if err != nil || len(interrupted) == 0 {
+		return err
+	}
+	head, err := repo.CurrentSHA()
+	if err != nil {
+		return err
+	}
+	index := slices.IndexFunc(interrupted, func(replay interruptedReplay) bool { return replay.tip == head })
+	if index < 0 {
+		return nil
+	}
+	claimed, err := claimedUncommitted(repo)
+	if err != nil || len(claimed) == 0 {
+		return err
+	}
+	files := strings.Join(claimed, " ")
+	return fmt.Errorf("a board replay in %s ended early, and the branch stands on its starting tip, kept under the tag %s, with uncommitted files: %s; "+
+		"way forward: check them, then restore them with `git -C %s restore --staged --worktree -- %s` when they hold a half-made move, "+
+		"or commit them with git when they are a write of their own, and run the verb again",
+		path, interrupted[index].tag, files, path, files)
+}
+
 // putBackHeld puts back the commits of every interrupted replay.
 // Its caller holds the board's push and write locks.
 // It first commits the uncommitted files a registered replayer claims, which the dead process may have half applied.
+// With such a file on a replay's starting tip it commits and puts back nothing, and returns an error.
 // An error names the tag that still keeps the commits.
 func (b *Bolt) putBackHeld(repo *gitrepo.Repo, rec *Mutations) error {
 	interrupted, err := interruptedReplays(repo)
 	if err != nil || len(interrupted) == 0 {
+		return err
+	}
+	if err := refuseHalfMovedBoard(repo, b.path); err != nil {
 		return err
 	}
 	leftover, err := claimedUncommitted(repo)
@@ -231,8 +265,12 @@ func (b *Bolt) putBack(repo *gitrepo.Repo, rec *Mutations, interrupted interrupt
 		if err != nil {
 			return err
 		}
+		landed, err := landedCommits(repo, interrupted.base, head, local)
+		if err != nil {
+			return err
+		}
 		_, outcome, err := runReplay(rec, location, fabriccore.ReplayFacts{
-			Store: fabriccore.StoreBolt, Dir: b.path, Upstream: head, Base: interrupted.base, Tip: interrupted.tip, Ended: ended,
+			Store: fabriccore.StoreBolt, Dir: b.path, Upstream: head, Base: interrupted.base, Tip: interrupted.tip, Landed: landed, Ended: ended,
 		})
 		if err != nil {
 			return err
@@ -240,6 +278,66 @@ func (b *Bolt) putBack(repo *gitrepo.Repo, rec *Mutations, interrupted interrupt
 		b.reportReplay(rec, outcome)
 	}
 	return dropInterruptedReplayTag(repo, b.path, interrupted.tag, interrupted.tip)
+}
+
+// landedCommits returns the commits of local of which the history of head past base already holds a copy.
+// An empty base stands for the whole history.
+// A copy has the original's message and author, date included, and changes no path the original leaves alone.
+func landedCommits(repo *gitrepo.Repo, base, head string, local []string) ([]string, error) {
+	var history []string
+	var err error
+	if base == "" {
+		history, err = repo.AncestorSHAs(head)
+	} else {
+		history, err = repo.CommitsNotIn(head, base)
+	}
+	if err != nil {
+		return nil, err
+	}
+	details := make(map[string]gitrepo.CommitDetail, len(history))
+	for _, sha := range history {
+		if details[sha], err = repo.CommitDetail(sha); err != nil {
+			return nil, err
+		}
+	}
+	var landed []string
+	for _, commit := range local {
+		original, err := repo.CommitDetail(commit)
+		if err != nil {
+			return nil, err
+		}
+		for _, sha := range history {
+			if !mayBeCopy(original, details[sha]) {
+				continue
+			}
+			same, err := sameAuthor(repo, commit, sha)
+			if err != nil {
+				return nil, err
+			}
+			if same {
+				landed = append(landed, commit)
+				break
+			}
+		}
+	}
+	return landed, nil
+}
+
+// mayBeCopy reports whether candidate has original's message and changes some path, none that original leaves alone.
+func mayBeCopy(original, candidate gitrepo.CommitDetail) bool {
+	return strings.TrimRight(candidate.Message, "\n") == strings.TrimRight(original.Message, "\n") &&
+		len(candidate.Paths) > 0 &&
+		!slices.ContainsFunc(candidate.Paths, func(path string) bool { return !slices.Contains(original.Paths, path) })
+}
+
+// sameAuthor reports whether the commits a and b have one author, date included.
+func sameAuthor(repo *gitrepo.Repo, a, b string) (bool, error) {
+	first, err := repo.AuthorOf(a)
+	if err != nil {
+		return false, err
+	}
+	second, err := repo.AuthorOf(b)
+	return first == second, err
 }
 
 // heldBackPush records a push of the board that never started, and returns what the push then returns.
