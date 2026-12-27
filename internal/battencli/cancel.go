@@ -155,9 +155,12 @@ type cancelReport struct {
 	// SnapshotTag names the snapshot tag that holds the pair's uncommitted paths, empty when none was taken.
 	SnapshotTag string
 	// ArchiveTags lists the archive tags that hold the task branch tips the cancel deleted itself.
-	// It is empty when the removal handed the discard to its background teardown child.
-	// That child makes the tags after the cancel returns.
 	ArchiveTags []string
+	// ArchiveHandedOff is true when the removal left the task branch's archive to its background teardown child.
+	// That child archives, after the cancel returns, any task branch tip the parent branch lacks.
+	// ArchiveTags is then empty.
+	// No tag follows when the parent branch contains the tip.
+	ArchiveHandedOff bool
 	// RecordsRemoved is true when the cancel removed the run's records and scratch, which only --remove does.
 	// RecordKept is true when the cancel kept batten's record with its finish.
 	// RecordsCommitted is true when the cancel made a records commit that settled the record.
@@ -869,6 +872,7 @@ func removePairAndBranch(slug, rerun string, report *cancelReport, deps cancelDe
 	}
 	report.PairRemoved = true
 	if err == nil && result.RemoteHandedOff {
+		report.ArchiveHandedOff = true
 		return nil
 	}
 	if errors.Is(err, fabricengine.ErrPairNotFound) {

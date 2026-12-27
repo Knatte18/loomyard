@@ -62,6 +62,9 @@ type TeardownSide struct {
 	BehindRead bool
 	// OriginBehind reports that origin's differing tip is an ancestor of Tip.
 	OriginBehind bool
+	// TipInParent reports that the job's parent branch contains the code side's OriginTip.
+	// It is read only of a job a discard follows.
+	TipInParent bool
 	// TipError is why the code side's task tip could not be looked up or fetched.
 	TipError string
 }
@@ -232,6 +235,7 @@ func (f TeardownFacts) originOnlyMoved() bool {
 
 // teardownTaskDelete answers the delete of the task branch on origin, and nothing once none is left.
 // The branch of a pair that lands by ancestry is deleted only when its commits are on another ref.
+// With a discard to follow, a tip the parent does not contain is left for the discard to archive.
 func teardownTaskDelete(snapshot Snapshot) Answer {
 	job, side := snapshot.Teardown.Job, snapshot.Teardown.Code
 	if !job.DeleteTaskOnOrigin || !side.HasOrigin {
@@ -240,7 +244,7 @@ func teardownTaskDelete(snapshot Snapshot) Answer {
 	if !side.TipRead {
 		return Answer{Phase: PhaseOrigin, Read: []Field{FieldTeardownOrigin}}
 	}
-	if side.TipError != "" || side.OriginTip == "" {
+	if side.TipError != "" || side.OriginTip == "" || (job.DiscardFollows && !side.TipInParent) {
 		return Answer{}
 	}
 	landedOn := job.ParentBranch

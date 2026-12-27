@@ -539,6 +539,7 @@ type RemoveResult struct {
 	CodeBranchDeleted bool `json:"code_branch_deleted"`
 	// CodeBranchKeptReason is non-empty when the warp branch was left in place, naming why:
 	// the destructive gate's refusal, or a failure to delete it.
+	// It is empty for a branch the removal left to the discard of the task branch.
 	// A kept branch is not a failure of Remove.
 	CodeBranchKeptReason string `json:"code_branch_kept_reason,omitempty"`
 	// OwnBranch is the code branch made for the slug.
@@ -547,6 +548,7 @@ type RemoveResult struct {
 	// The code branch the pair stood on is never deleted on origin.
 	OwnBranch string `json:"own_branch,omitempty"`
 	// OwnBranchKeptReason is non-empty when the local OwnBranch was left in place, naming why, as CodeBranchKeptReason does.
+	// It is empty for a branch the removal left to the discard of the task branch.
 	OwnBranchKeptReason string `json:"own_branch_kept_reason,omitempty"`
 	// OwnSiblingBranchKeptReason is non-empty when the local records branch of OwnBranch was left in place, naming why.
 	// A kept branch is not a failure of Remove.
@@ -556,6 +558,7 @@ type RemoveResult struct {
 	RemoteCodeBranchDeleted bool `json:"remote_code_branch_deleted"`
 	// RemoteCodeBranchKeptReason is non-empty when remote was set and the task branch on origin was left in place;
 	// it names why: the gate's refusal, or a failure to look it up or delete it.
+	// It is empty for a branch the removal left to the discard of the task branch.
 	// A kept branch is not a failure of Remove.
 	RemoteCodeBranchKeptReason string `json:"remote_code_branch_kept_reason,omitempty"`
 	// ArchiveTag names the archive/<slug>/<tip> tag made on the local weft tip before the teardown;

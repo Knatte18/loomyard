@@ -97,7 +97,12 @@ func discardTaskBranchHeld(rec *Mutations, l *lymcwd.Location, job fabriccore.Te
 		return fmt.Errorf("discard the task branch of %q: load the fabric config: %w", job.Slug, err)
 	}
 	held := &inProcessHold{rec: rec, location: l, release: func() {}, sleep: sleep}
-	_, _, _, err = NewTopology(cfg).discardUnderHold(rec, l, job.Slug, job.Rerun, held)
+	// The job of the slug's own branch follows when the pair stood on another's.
+	own := job
+	if job.Then != nil {
+		own = *job.Then
+	}
+	_, _, _, err = NewTopology(cfg).discardUnderHold(rec, l, job.Slug, handedBranch(own.WarpBranch), job.Rerun, held)
 	return err
 }
 
@@ -388,6 +393,7 @@ func localOrFetchedBranchTip(reads *snapshotReader, root, branch string) (string
 }
 
 // readTaskTip reads origin's tip of the task branch and fetches it, so that its objects are local.
+// For a job a discard follows, it also reads whether the parent branch contains that tip.
 // A failed lookup or fetch is recorded on the side and never fails the read.
 func (r *teardownRun) readTaskTip(side *fabriccore.TeardownSide) {
 	repoDir, branch := r.location.WorktreePath(), r.job.WarpBranch
@@ -405,6 +411,9 @@ func (r *teardownRun) readTaskTip(side *fabriccore.TeardownSide) {
 		return
 	}
 	side.OriginTip = tip
+	if r.job.DiscardFollows {
+		side.TipInParent = parentContains(r.reads.repo(repoDir), r.job.ParentBranch, tip)
+	}
 }
 
 // archiveTagPushOf returns the hand push of slug's archive tag at tip from the store at dir.

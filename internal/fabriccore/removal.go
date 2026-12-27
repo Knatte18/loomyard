@@ -98,6 +98,9 @@ type RemoveFacts struct {
 	// SiblingPathLeft and SiblingBranchLeft report what of the sibling is left after the removals.
 	SiblingPathLeft   bool
 	SiblingBranchLeft bool
+	// TaskTipInParent reports that ParentBranch contains the local tip of the slug's own task branch.
+	// It is read once the worktrees are removed, and only for a removal that discards the task branch.
+	TaskTipInParent bool
 }
 
 // PairFacts is what of a pair is on disk or in the local refs.
@@ -226,6 +229,17 @@ func (f RemoveFacts) ownBranch() string {
 	return cmp.Or(f.Pair.OwnBranch, f.OwnOnOrigin)
 }
 
+// discardsTask reports whether the removal's remote job discards the slug's task branch.
+func (f RemoveFacts) discardsTask() bool {
+	return f.Remote && f.DiscardTask
+}
+
+// leavesTaskToDiscard reports whether the slug's own local task branch is kept for the discard to archive.
+// A tip the parent contains needs no archive, so the removal deletes that branch itself.
+func (f RemoveFacts) leavesTaskToDiscard() bool {
+	return f.discardsTask() && !f.TaskTipInParent
+}
+
 // ownRecordsBranch returns the records branch of the slug's own branch, empty when the pair stands on its own branch.
 func (f RemoveFacts) ownRecordsBranch() string {
 	if f.ownBranch() == "" {
@@ -352,9 +366,11 @@ func (f RemoveFacts) landedOn() string {
 // removalTaskBranch answers the delete of the local task branch, when there is one.
 // The branch is kept unless its work is on another ref or landed on the recorded parent.
 // A pair that lands by ancestry has its branch kept unless its commits are on another ref.
+// The slug's own branch gets no delete here when it is left to the discard.
 func removalTaskBranch(snapshot Snapshot) Answer {
 	facts := snapshot.Remove
-	if !facts.Pair.TaskBranch {
+	leftToDiscard := facts.ownBranch() == "" && facts.leavesTaskToDiscard()
+	if !facts.Pair.TaskBranch || leftToDiscard {
 		return removalOwnBranches(snapshot)
 	}
 	return Answer{Actions: []Action{{
@@ -391,7 +407,7 @@ func removalOwnBranchActions(facts RemoveFacts) []Action {
 			Owner: OwnedPairRecords, CodeBranch: facts.ownBranch(), Dirt: DirtyCheckedOut,
 		})
 	}
-	if facts.Pair.OwnTaskBranch {
+	if facts.Pair.OwnTaskBranch && !facts.leavesTaskToDiscard() {
 		actions = append(actions, Action{
 			Kind: ActionRefDelete, Store: StoreCode, Ref: facts.ownBranch(),
 			Owner: OwnedPairCode, Parent: facts.ParentBranch, Dirt: DirtyUnlandedWork, LandedOn: facts.landedOn(),
@@ -483,8 +499,9 @@ func RemovalJob(snapshot Snapshot) TeardownJob {
 		ParentBranch:       facts.ParentBranch,
 		LandsByAncestry:    facts.LandsByAncestry,
 		DeleteTaskOnOrigin: facts.Remote && ownBranch == "",
+		DiscardFollows:     facts.discardsTask(),
 		Rerun:              facts.Rerun,
-		DiscardTask:        facts.Remote && facts.DiscardTask,
+		DiscardTask:        facts.discardsTask(),
 	}
 	if ownBranch != "" {
 		job.Then = &TeardownJob{
@@ -498,6 +515,7 @@ func RemovalJob(snapshot Snapshot) TeardownJob {
 			ParentBranch:       facts.ParentBranch,
 			LandsByAncestry:    facts.LandsByAncestry,
 			DeleteTaskOnOrigin: facts.Remote,
+			DiscardFollows:     facts.discardsTask(),
 			Rerun:              facts.Rerun,
 		}
 	}

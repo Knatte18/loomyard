@@ -241,7 +241,11 @@ func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 
 		worktree := h.PairCodeWorktree(slug)
 		branch := pairBranch(t, h, slug)
-		tip := gitkit.CommitFile(t, worktree, "unlanded.txt", "unlanded\n", "test: unlanded task work")
+		// The branch ends with no net change against its parent, so a merge of it would change nothing.
+		gitkit.CommitFile(t, worktree, "unlanded.txt", "unlanded\n", "test: unlanded task work")
+		mustRunGit(t, worktree, "revert", "--no-edit", "HEAD")
+		tip := strings.TrimSpace(mustRunGit(t, worktree, "rev-parse", "HEAD"))
+		mustRunGit(t, worktree, "push", "origin", branch)
 		if err := os.WriteFile(filepath.Join(worktree, "uncommitted.txt"), []byte("uncommitted\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -433,6 +437,9 @@ func TestBattenCancelFlowAcrossEveryRunShapeOverOneHub(t *testing.T) {
 
 		if got.Raw["beam_ended"] != true || got.Raw["pair_removed"] != true {
 			t.Errorf("envelope = %v; want the pair removed and the beam ended", got.Raw)
+		}
+		if tags := strings.Fields(gitkit.Git(t, h.CodeBare, "tag", "--list", fabriclayout.ArchiveTagPrefix+slug+"/*")); len(tags) != 0 {
+			t.Errorf("archive tags on origin = %v; want none for a tip the parent contains", tags)
 		}
 		if warnings, _ := got.Raw["warnings"].([]any); slices.ContainsFunc(warnings, func(warning any) bool {
 			text, _ := warning.(string)

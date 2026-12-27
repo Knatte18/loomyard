@@ -53,6 +53,9 @@ type TeardownJob struct {
 	// so a parent holding an equal tree does not count as holding the work.
 	LandsByAncestry    bool `json:"lands_by_ancestry,omitempty"`
 	DeleteTaskOnOrigin bool `json:"delete_task_on_origin,omitempty"`
+	// DiscardFollows marks a job after which the slug's task branch is discarded.
+	// DeleteTaskOnOrigin then deletes only a tip ParentBranch contains, and the discard archives any other.
+	DiscardFollows bool `json:"discard_follows,omitempty"`
 	// TaskTip is the local task tip a discard tagged and deleted, empty when no local task branch existed.
 	TaskTip string `json:"task_tip,omitempty"`
 	// Rerun is the command whose re-run retries a discard or a removal, empty when its caller named none.

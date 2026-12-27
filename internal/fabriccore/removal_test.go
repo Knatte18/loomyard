@@ -305,7 +305,12 @@ func TestRemoval(t *testing.T) {
 	discarding := checkedOut(ownTip)
 	discarding.DiscardTask = true
 	discardingJob := checkedOutJob(ownTip)
-	discardingJob.DiscardTask = true
+	discardingJob.DiscardTask, discardingJob.DiscardFollows, discardingJob.Then.DiscardFollows = true, true, true
+	discardingContained := discarding
+	discardingContained.TaskTipInParent = true
+	withoutLine := func(lines []string, line string) []string {
+		return slices.DeleteFunc(slices.Clone(lines), func(l string) bool { return l == line })
+	}
 
 	tests := []struct {
 		name     string
@@ -325,8 +330,16 @@ func TestRemoval(t *testing.T) {
 		{name: "APairOnAColleaguesBranchAlsoArchivesAndDeletesItsOwnBranches", hub: checkedOut(ownTip), produced: colleagueProduced,
 			want:    checkedOutTrace(tagOwn),
 			wantJob: checkedOutJob(ownTip), wantResult: bothOwnDeleted},
-		{name: "ADiscardOfARemoteRemovalIsOnTheOuterJobAlone", hub: discarding, produced: colleagueProduced,
+		{name: "ADiscardIsOnTheOuterJobAloneAndGetsTheOwnCodeBranch", hub: discarding, produced: colleagueProduced,
+			want: withoutLine(checkedOutTrace(tagOwn), deleteOwnCode), wantJob: discardingJob, wantResult: checkedOutResult("own_sibling_branch")},
+		{name: "AnOwnCodeBranchTheParentContainsIsDeletedBeforeTheDiscard", hub: discardingContained, produced: colleagueProduced,
 			want: checkedOutTrace(tagOwn), wantJob: discardingJob, wantResult: bothOwnDeleted},
+		{name: "ATaskBranchTheParentDoesNotContainIsLeftToTheDiscard", hub: hub(func(f *fabriccore.RemoveFacts) { f.DiscardTask = true }),
+			want:    withoutLine(trace(tagArchive), deleteTask),
+			wantJob: job(func(j *fabriccore.TeardownJob) { j.DiscardTask, j.DiscardFollows = true, true }),
+			wantResult: result(func(r *fabriclayout.RemoveResult) {
+				r.CodeBranchDeleted, r.Steps = false, without("task_branch")
+			})},
 		{name: "ADiscardWithoutRemoteIsNotOnTheJob", hub: hub(func(f *fabriccore.RemoveFacts) { f.Remote, f.DiscardTask = false, true }),
 			want:       trace(tagArchive),
 			wantJob:    job(func(j *fabriccore.TeardownJob) { j.DeleteWeftOnOrigin, j.DeleteTaskOnOrigin = false, false }),

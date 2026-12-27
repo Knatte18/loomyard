@@ -159,6 +159,8 @@
 // Every refusal names `lym batten cancel <slug>` as the way to run the phase again.
 // The removal after a cancel without Keep is RemovePair with Request.LeaveClaim.
 // That removal sets Request.DiscardTaskBranch.
+// The removal's own steps then delete the task branch only at a tip the parent branch contains,
+// and the discard archives any other tip before it deletes the branch.
 // The cancel waits on neither the task branch's discard nor the removal's other remote steps.
 //
 // # Origin seams

@@ -87,6 +87,7 @@ func (t *Topology) Remove(l *lymcwd.Location, slug string, force, remote bool, r
 // The remote steps run in a detached child that holds the pair's teardown lock.
 // After them it discards the slug's task branch, whether or not its work landed, but only when no remote step failed.
 // The discard archives the branch and deletes it, locally and on origin.
+// Before the discard, only a tip the recorded parent branch contains is deleted, and that tip gets no archive tag.
 // The caller waits on neither, and a failed discard is mailed with the remote steps' notice.
 func (t *Topology) RemoveDiscardingTaskBranch(l *lymcwd.Location, slug string, force bool, rerun string) (fabriclayout.RemoveResult, error) {
 	return t.removePair(l, slug, force, true, false, true, rerun)
@@ -298,6 +299,13 @@ func (r *removeRun) reader() *snapshotReader {
 		facts := &snapshot.Remove
 		facts.SiblingPathLeft = pathPresent(RecordsWorktreePath(r.location, r.facts.Slug))
 		facts.SiblingBranchLeft = weftBranchExists(reader, r.location, r.job().WeftBranch)
+		if facts.DiscardTask {
+			own := r.job()
+			if own.Then != nil {
+				own = *own.Then
+			}
+			facts.TaskTipInParent = parentContains(reader.repo(r.location.WorktreePath()), facts.ParentBranch, "refs/heads/"+own.WarpBranch)
+		}
 		return nil
 	})
 	return reader
@@ -542,7 +550,7 @@ func (t *Topology) inspectPair(reader *snapshotReader, l *lymcwd.Location, slug 
 		return fabriccore.PairFacts{}, err
 	}
 	// A colleague's branch may end in "/" and the slug too, so the suffix counts only with no pair name left.
-	if own == "" && slugOfBranch(t.cfg, warpBranch) == slug {
+	if own == "" && strings.HasSuffix(warpBranch, "/"+slug) {
 		s.OwnBySuffix = true
 		return s, nil
 	}

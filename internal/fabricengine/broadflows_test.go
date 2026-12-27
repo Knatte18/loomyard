@@ -512,29 +512,47 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	})
 
 	// The remote steps run in process here, so the discard has run when the removal returns.
-	t.Run("RemoveDiscardingTaskBranchArchivesAndDeletesTheUnlandedBranch", func(t *testing.T) {
-		t.Parallel()
-		const slug = hubforge.TemplatePairSlug
-		h := newBroadPairHub(t)
-		l := h.Location
-		_, branch := pairLocationAndBranch(t, h, slug)
-		tip := commitFile(t, h.PairCodeWorktree(slug), "unlanded.txt", "work no parent holds\n")
-		mustGit(h.PairCodeWorktree(slug), "push", "--quiet", "origin", branch)
-
-		if _, err := h.Topology.RemoveDiscardingTaskBranch(l, slug, false, ""); err != nil {
-			t.Fatalf("RemoveDiscardingTaskBranch(%s) error = %v", slug, err)
+	underPrefix := func(prefix string) func(t *testing.T) *hubforge.Hub {
+		return func(t *testing.T) *hubforge.Hub {
+			h := copyBroadRegistered(t, prefixedPairHub)
+			h.Topology = fabricengine.NewTopology(fabricengine.Config{BranchPrefix: prefix})
+			return h
 		}
+	}
+	discardingRemovals := []struct {
+		name string
+		slug string
+		hub  func(t *testing.T) *hubforge.Hub
+	}{
+		{"RemoveDiscardingTaskBranchArchivesAndDeletesTheUnlandedBranch", hubforge.TemplatePairSlug, newBroadPairHub},
+		{"RemoveDiscardingTaskBranchArchivesABranchUnderAnEarlierPrefix", prefixedPairSlug, underPrefix("other/")},
+		{"RemoveDiscardingTaskBranchArchivesAPrefixedBranchWithNoPrefixSet", prefixedPairSlug, underPrefix("")},
+	}
+	for _, tt := range discardingRemovals {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			slug := tt.slug
+			h := tt.hub(t)
+			l := h.Location
+			_, branch := pairLocationAndBranch(t, h, slug)
+			tip := commitFile(t, h.PairCodeWorktree(slug), "unlanded.txt", "work no parent holds\n")
+			mustGit(h.PairCodeWorktree(slug), "push", "--quiet", "origin", branch)
 
-		requireBroadTagOnOrigin(t, h.CodeBare, wantArchiveTag(slug, tip), tip)
-		for _, gone := range []struct{ repo, ref string }{
-			{l.WorktreePath(), "refs/heads/" + branch},
-			{h.CodeBare, "refs/heads/" + branch},
-		} {
-			if got := refAt(t, gone.repo, gone.ref); got != "" {
-				t.Errorf("%s in %s = %s after RemoveDiscardingTaskBranch; want it deleted", gone.ref, gone.repo, got)
+			if _, err := h.Topology.RemoveDiscardingTaskBranch(l, slug, false, ""); err != nil {
+				t.Fatalf("RemoveDiscardingTaskBranch(%s) error = %v", slug, err)
 			}
-		}
-	})
+
+			requireBroadTagOnOrigin(t, h.CodeBare, wantArchiveTag(slug, tip), tip)
+			for _, gone := range []struct{ repo, ref string }{
+				{l.WorktreePath(), "refs/heads/" + branch},
+				{h.CodeBare, "refs/heads/" + branch},
+			} {
+				if got := refAt(t, gone.repo, gone.ref); got != "" {
+					t.Errorf("%s in %s = %s after RemoveDiscardingTaskBranch; want it deleted", gone.ref, gone.repo, got)
+				}
+			}
+		})
+	}
 }
 
 func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {

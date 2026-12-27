@@ -23,6 +23,9 @@
 // Without --remove, the pair is kept.
 // "lym batten cancel <slug> --remove" is the step before the slug runs again.
 // With --remove the pair and its task branches are removed.
+// The task branch's tip is archived before the branch is deleted, unless the parent branch contains that tip.
+// The envelope's `archive_handed_off` is true when a background child archives any such tip after the cancel returns.
+// `archive_tags` is then empty, and otherwise lists the tags of the tips the cancel deleted itself.
 // A cancelled beam project is ended like a task, its dobby with its run, and then its orch and watcher are stopped.
 // `lym beam create <slug>` starts the run again.
 // With --remove the beam's life ends too: the project's beam flag is cleared and its members are untouched.

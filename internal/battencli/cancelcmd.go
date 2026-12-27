@@ -77,9 +77,9 @@ A beam's cancel first reconciles the hub with origin and refuses while members r
 way forward. It ends the pawl run and dobby, then stops the orch and watcher; "lym beam create <slug>"
 restarts it. --remove passes a task with no pair here and no run status, and clears the beam flag.
 
-Output: a JSON envelope of the slug, state, row, what ended, whether the pair and record were removed
-or kept, the claim and beam flag (beam_ended) cleared, and push_spawned: whether the push
-started, not whether origin took it.
+Output: a JSON envelope of the slug, state, row and what was ended, removed, kept or cleared.
+push_spawned says the push started, not that origin took it; archive_handed_off, that a child
+then archives any tip the parent lacks.
 
 Example:
   lym batten cancel some-slug
@@ -174,6 +174,7 @@ func cancelEnvelope(report cancelReport) map[string]any {
 		"stray_directory_deleted": report.StrayDirectoryDeleted,
 		"snapshot_tag":            report.SnapshotTag,
 		"archive_tags":            slices.Concat([]string{}, report.ArchiveTags),
+		"archive_handed_off":      report.ArchiveHandedOff,
 		"records_removed":         report.RecordsRemoved,
 		"record_kept":             report.RecordKept,
 		"claim_cleared":           report.ClaimCleared,

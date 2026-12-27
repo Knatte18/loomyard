@@ -4,6 +4,7 @@
 package fabricengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"time"
@@ -46,12 +47,17 @@ func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (lo
 	if err != nil {
 		return local, origin, fabriclayout.DiscardResult{}, err
 	}
-	return t.discardUnderHold(rec, l, slug, rerun, hold)
+	return t.discardUnderHold(rec, l, slug, "", rerun, hold)
 }
 
+// handedBranch is the name of a task branch a discard's caller already knows, empty when it knows none.
+type handedBranch string
+
 // discardUnderHold runs both halves of the discard of slug's task branch under hold, recording on rec.
+// It discards handed when that has a local branch, and otherwise the task branch it finds for slug.
+// When there is no local branch and it finds none on origin, it takes handed there.
 // It finishes hold on every return: with the remote half's job once the local half ran, else with none.
-func (t *Topology) discardUnderHold(rec *Mutations, l *lymcwd.Location, slug, rerun string, hold teardownHold) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
+func (t *Topology) discardUnderHold(rec *Mutations, l *lymcwd.Location, slug string, handed handedBranch, rerun string, hold teardownHold) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
 	var job *fabriccore.TeardownJob
 	defer func() {
 		if job == nil {
@@ -62,6 +68,7 @@ func (t *Topology) discardUnderHold(rec *Mutations, l *lymcwd.Location, slug, re
 	read := &discardRead{
 		topology: t,
 		location: l,
+		handed:   handed,
 		facts:    fabriccore.DiscardFacts{Slug: slug, Rerun: rerun, Worktree: l.WorktreePath()},
 	}
 	local, verdict, err := read.run(rec, nil, fabriccore.DiscardRule)
@@ -85,6 +92,7 @@ type discardRead struct {
 	// topology is nil in the half on origin, which is handed its branch.
 	topology *Topology
 	location *lymcwd.Location
+	handed   handedBranch
 	facts    fabriccore.DiscardFacts
 	// originInLocal is whether origin's tip is held by the local one.
 	originInLocal bool
@@ -117,6 +125,13 @@ func (s *discardRead) reader() *snapshotReader {
 	reader := newSnapshotReader(s.location.HubPath, nil)
 	facts := &s.facts
 	reader.field(fabriccore.FieldDiscardBranch, func(*fabriccore.Snapshot) (err error) {
+		if s.handed != "" {
+			facts.Branch = string(s.handed)
+			facts.LocalTip, err = reader.branchTip(s.location.WorktreePath(), facts.Branch)
+			if err != nil || facts.LocalTip != "" {
+				return err
+			}
+		}
 		if facts.Branch, err = s.topology.PairTaskBranch(s.location, facts.Slug); err != nil {
 			return err
 		}
@@ -126,6 +141,7 @@ func (s *discardRead) reader() *snapshotReader {
 	reader.field(fabriccore.FieldDiscardOriginBranch, func(*fabriccore.Snapshot) (err error) {
 		facts.OriginBranchRead = true
 		facts.OriginBranch, err = s.topology.originTaskBranch(s.location, facts.Slug)
+		facts.OriginBranch = cmp.Or(facts.OriginBranch, string(s.handed))
 		return err
 	})
 	reader.field(fabriccore.FieldDiscardOrigin, func(*fabriccore.Snapshot) error { return s.readOrigin(reader) })

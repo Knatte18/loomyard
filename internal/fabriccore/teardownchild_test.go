@@ -75,6 +75,7 @@ func readTeardownField(facts *fabriccore.TeardownFacts, hub fabriccore.TeardownF
 			facts.Records.TipRead = true
 		} else {
 			facts.Code.OriginTip, facts.Code.TipError, facts.Code.TipRead = hub.Code.OriginTip, hub.Code.TipError, true
+			facts.Code.TipInParent = hub.Code.TipInParent
 		}
 	case fabriccore.FieldTeardownAncestry:
 		facts.Records.OriginBehind, facts.Records.BehindRead = hub.Records.OriginBehind, true
@@ -146,6 +147,9 @@ func TestTeardownChild(t *testing.T) {
 	discardLeftover := code
 	discardLeftover.LocalTags = []string{"archive/pair/" + taskTip, earlierTag}
 	byAncestry := with(bothDeletes, func(j *fabriccore.TeardownJob) { j.ParentBranch, j.LandsByAncestry = "base", true })
+	beforeDiscard := with(bothDeletes, func(j *fabriccore.TeardownJob) { j.ParentBranch, j.DiscardFollows = "base", true })
+	contained := code
+	contained.TipInParent = true
 
 	tests := []struct {
 		name      string
@@ -199,6 +203,10 @@ func TestTeardownChild(t *testing.T) {
 			want: trace(readLocal, readOrigin, deleteTask),
 			wantAction: &fabriccore.Action{Kind: fabriccore.ActionRefDelete, Store: fabriccore.StoreCode, Origin: true, Ref: "pair",
 				Expect: taskTip, Owner: fabriccore.OwnedPairCode, Parent: "base", Dirt: fabriccore.DirtyUnlandedRemoteTip}},
+		{name: "ATaskTipTheParentDoesNotContainIsLeftToTheDiscardThatFollows", hub: hub(beforeDiscard, fabriccore.TeardownSide{}, code),
+			want: trace(readLocal, readOrigin)},
+		{name: "ATaskTipTheParentContainsIsDeletedBeforeTheDiscardThatFollows", hub: hub(beforeDiscard, fabriccore.TeardownSide{}, contained),
+			want: trace(readLocal, readOrigin, deleteTask)},
 		{name: "AnOriginLackingTheTaskBranchDeletesNone", hub: hub(bothDeletes, fabriccore.TeardownSide{}, fabriccore.TeardownSide{HasOrigin: true}),
 			want: trace(readLocal, readOrigin)},
 		{name: "AFailedTaskTipLookupDeletesNoTaskBranch", hub: hub(bothDeletes, fabriccore.TeardownSide{}, fabriccore.TeardownSide{HasOrigin: true, OriginTip: taskTip, TipError: "lookup refused"}),

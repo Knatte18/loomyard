@@ -565,6 +565,9 @@ func TestCancelRun(t *testing.T) {
 				if !f.removeRequest.DiscardTaskBranch || !r.PairRemoved {
 					t.Errorf("RemovePair request DiscardTaskBranch, report pair removed = %v, %v; want true, true", f.removeRequest.DiscardTaskBranch, r.PairRemoved)
 				}
+				if got := cancelEnvelope(r)["archive_handed_off"]; got != true {
+					t.Errorf("envelope archive_handed_off = %v; want true", got)
+				}
 			},
 		},
 		{

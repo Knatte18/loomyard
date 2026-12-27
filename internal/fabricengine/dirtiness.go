@@ -69,6 +69,20 @@ func mergeChangesNothing(repo *gitrepo.Repo, parent, theirs string) bool {
 	return err == nil && mergedTree == parentTree
 }
 
+// parentContains reports whether the local branch parent contains the commit rev names.
+// An empty parent, or an answer git cannot give, reports false, the direction that keeps the work.
+func parentContains(repo *gitrepo.Repo, parent, rev string) bool {
+	if parent == "" {
+		return false
+	}
+	sha, err := repo.VerifyCommit(rev)
+	if err != nil {
+		return false
+	}
+	contained, err := isAncestorOrEqual(repo, sha, "refs/heads/"+parent)
+	return err == nil && contained
+}
+
 // trackedDirtyPaths returns the tracked uncommitted paths of the checkout at dir, as absolute paths under dir.
 // A path with a space or a non-ASCII character comes back verbatim.
 // A rename or copy names its destination alone.
