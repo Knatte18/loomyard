@@ -132,6 +132,7 @@ func TestTheFarmWindowsKeysChooseTheCountAndItsLinesShowTheShareReadBack(t *test
 		"Press a key to change the farm's count, which is marked *:",
 		"  a  32 threads, CPUs 0-31",
 		"* t  24 threads, CPUs 8-31",
+		"  f  20 threads, CPUs 12-31",
 		"  h  16 threads, CPUs 16-31",
 		"  q  8 threads, CPUs 24-31",
 		"  or type another count and press Enter: ",

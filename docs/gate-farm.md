@@ -152,6 +152,7 @@ The farm has one thread count, which the operator changes in the farm window at 
 | --- | --- | --- |
 | `a` | every thread | 32, every CPU |
 | `t` | three quarters | 24, CPUs 8-31 |
+| `f` | five eighths | 20, CPUs 12-31 |
 | `h` | half | 16, CPUs 16-31 |
 | `q` | a quarter | 8, CPUs 24-31 |
 | digits, then Enter | the number typed | |

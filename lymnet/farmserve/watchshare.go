@@ -55,11 +55,11 @@ const (
 	inSequence
 )
 
-// shareKeys are the farm window's single keys, each with the quarters of the machine's threads it stands for.
+// shareKeys are the farm window's single keys, each with the eighths of the machine's threads it stands for.
 var shareKeys = []struct {
-	key      byte
-	quarters int
-}{{'a', 4}, {'t', 3}, {'h', 2}, {'q', 1}}
+	key     byte
+	eighths int
+}{{'a', 8}, {'t', 6}, {'f', 5}, {'h', 4}, {'q', 2}}
 
 // ShareKeys turns the keys pressed in the farm window into thread counts.
 // The zero ShareKeys has nothing typed.
@@ -83,7 +83,7 @@ func (k *ShareKeys) Press(key byte, threads int) (int, bool) {
 	for _, offered := range shareKeys {
 		if key == offered.key {
 			k.typed = ""
-			return max(threads*offered.quarters/4, 1), threads > 0
+			return max(threads*offered.eighths/8, 1), threads > 0
 		}
 	}
 	switch {
@@ -310,7 +310,7 @@ func keyLines(view peerengine.ShareView, keys *ShareKeys) []string {
 	}
 	lines := []string{"Press a key to change the farm's count, which is marked *:"}
 	for _, offered := range shareKeys {
-		cpus := view.CPUsOf(max(len(view.Machine)*offered.quarters/4, 1))
+		cpus := view.CPUsOf(max(len(view.Machine)*offered.eighths/8, 1))
 		mark := " "
 		if slices.Equal(cpus, view.Remembered) {
 			mark = "*"
