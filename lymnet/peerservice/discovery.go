@@ -100,6 +100,10 @@ type Discovery struct {
 
 	// roundEnded, when set, is called once a round of dials has ended and the next one can start.
 	roundEnded func()
+	// mailAfter, when set, times the wait after each round of mail on a link in place of time.After.
+	mailAfter func(time.Duration) <-chan time.Time
+	// mailFloor, when above zero, is the least time between two rounds of mail on a link, in place of mailRoundFloor.
+	mailFloor time.Duration
 
 	mu     sync.Mutex
 	status tailnet.Status
@@ -215,6 +219,7 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 // It then waits until no run its farm connections carry is active.
 // At last it ends every link between two frames and returns ErrInstalled.
 // Each recheck and each Kick also wakes every open link.
+// Each SignalMail has every open link look for the host's letters.
 // It reads the tailnet status at its start and again every minute, and every ten seconds after a read that failed.
 // It listens on the discovery port of each tailnet address of this machine and on no other address.
 // At each minute's read it dials that port on each online, untagged peer of this machine's own user.
@@ -254,6 +259,7 @@ func (d *Discovery) Run(ctx context.Context) error {
 	after := d.afterFunc()
 	kicks := d.kickChannel()
 	installed := d.installedChannel()
+	running.followMailSignal()
 	wait, err := running.refresh()
 	if err != nil {
 		return err
@@ -648,6 +654,14 @@ func (d *Discovery) afterFunc() func(time.Duration) <-chan time.Time {
 		return time.After
 	}
 	return d.After
+}
+
+// mailAfterFunc returns mailAfter, or time.After when it is nil.
+func (d *Discovery) mailAfterFunc() func(time.Duration) <-chan time.Time {
+	if d.mailAfter == nil {
+		return time.After
+	}
+	return d.mailAfter
 }
 
 // nowFunc returns Now, or time.Now when it is nil.

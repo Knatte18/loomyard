@@ -4,6 +4,7 @@
 package peerservice
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -406,7 +407,7 @@ func (d *Discovery) writeLink(open *heldLink) {
 	// The link step's frames count as the first round.
 	sent := time.Now()
 	send := d.pushRelease
-	mail := newMailPoll(d.Mail != nil)
+	mail := newMailPoll(d.Mail != nil, cmp.Or(d.mailFloor, mailRoundFloor), d.mailAfterFunc())
 	for {
 		d.frames.RLock()
 		err := send(open)

@@ -103,6 +103,8 @@
 // A Discovery with Mail carries its host's letters between the orchs of two machines over each link.
 // Each side says over the link whether it takes mail.
 // A side sends letters only to a peer that does, since a side that does not ends the link at the first one.
+// A link looks for its host's letters on a timer that backs off while it is idle.
+// SignalMail, which any process of the user may call, has every open link look at once.
 // No letter falls between the parts of a release.
 // A letter is sent again while it stays unanswered.
 // The receiving side hands each letter to its host.

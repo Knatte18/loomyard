@@ -442,6 +442,7 @@
 // One of two carriers takes the message.
 // The peer service takes it over a link that reaches the machine, and the Slack relay otherwise.
 // The engine learns this machine's names and whether an orch may send through the told MachineBridge.
+// It tells the MachineBridge of each such message once it is journaled, so a carrier can be woken for it.
 // Every daemon `lym creel` starts has one.
 // A delivery from another machine reads only this machine's names through it.
 // The hub's orch or a beam's orch sends over a link that carries mail to the machine, without Slack.

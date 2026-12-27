@@ -15,7 +15,7 @@ import (
 )
 
 // MachineBridge answers this machine's names and whether an orch may post to another machine.
-// It also reports whether the hub's relay takes a post.
+// It also reports whether the hub's relay takes a post, and takes word of each message to another machine.
 // A nil MachineBridge takes no post to another machine, and stores a relay post without asking.
 type MachineBridge interface {
 	// Names answers this machine's current name and its former names.
@@ -28,6 +28,9 @@ type MachineBridge interface {
 	// RelayPostReady reports whether this hub's Slack relay runs, for a post or reply from sender to the relay's program.
 	// It refuses a sender whose mail the relay would drop unposted, and the refusal names the way forward.
 	RelayPostReady(sender string) (relayLive bool, err error)
+	// MachineMailPosted says that a message to an orch of another machine is journaled and can be taken.
+	// The poster waits for its return, so it must not block.
+	MachineMailPosted()
 }
 
 // SetMachineBridge sets the machine bridge.

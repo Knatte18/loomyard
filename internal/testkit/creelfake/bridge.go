@@ -59,6 +59,10 @@ func (b *Bridge) RelayPostReady(sender string) (bool, error) {
 	return !b.relayDown, nil
 }
 
+// MachineMailPosted implements creelengine.MachineBridge.
+// It wakes no carrier.
+func (b *Bridge) MachineMailPosted() {}
+
 // Refuse makes SendReady and RelayPostReady answer err for the named sender;
 // a nil err removes the refusal.
 func (b *Bridge) Refuse(name string, err error) {

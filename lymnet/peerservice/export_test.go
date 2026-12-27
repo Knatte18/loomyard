@@ -1,6 +1,16 @@
-// export_test.go exposes the end of a round of dials and the bytes a machine relays.
+// export_test.go exposes the end of a round of dials, the timer of a link's mail and the bytes a machine relays.
 
 package peerservice
+
+import "time"
+
+// HoldMailTimer makes the wait after each round of mail on a link of d never end, so that only a wake starts a round.
+// A woken round starts a millisecond or more after the last one.
+// It must be called before Run.
+func HoldMailTimer(d *Discovery) {
+	d.mailAfter = func(time.Duration) <-chan time.Time { return nil }
+	d.mailFloor = time.Millisecond
+}
 
 // OnDialRoundEnd makes d call ended each time a round of dials ends.
 // It must be called before Run.

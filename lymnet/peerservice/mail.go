@@ -68,18 +68,25 @@ type sentLetter struct {
 // mailPoll paces the rounds of mail on one link.
 // It is not safe for concurrent use.
 type mailPoll struct {
-	// timer fires at the next round, and is nil when the link carries no mail.
+	// carries reports that the link carries mail.
+	carries bool
+	// timer fires at the next round, and is nil when none is due by time.
 	timer <-chan time.Time
 	// delay is the wait after the last round, which an idle round doubles.
 	delay time.Duration
 	// last is when the last round ran.
 	last time.Time
+	// floor is the least time between the last round and one a wake asks for.
+	floor time.Duration
+	// after returns the timer of the wait that follows a round.
+	after func(time.Duration) <-chan time.Time
 }
 
-// newMailPoll returns the pace of a link whose first round runs at once.
+// newMailPoll returns the pace of a link whose first round runs at once, and whose waits after a round after times.
+// A wake starts no round sooner than floor after the last one.
 // When carries is false it returns the pace of a link that carries no mail.
-func newMailPoll(carries bool) *mailPoll {
-	poll := &mailPoll{delay: mailPollBase}
+func newMailPoll(carries bool, floor time.Duration, after func(time.Duration) <-chan time.Time) *mailPoll {
+	poll := &mailPoll{carries: carries, delay: mailPollBase, floor: floor, after: after}
 	if carries {
 		poll.timer = time.After(0)
 	}
@@ -88,8 +95,8 @@ func newMailPoll(carries bool) *mailPoll {
 
 // wake brings the next round forward to the earliest time after the last one that a round may start.
 func (p *mailPoll) wake() {
-	if p.timer != nil {
-		p.timer = time.After(max(0, mailRoundFloor-time.Since(p.last)))
+	if p.carries {
+		p.timer = time.After(max(0, p.floor-time.Since(p.last)))
 	}
 }
 
@@ -102,7 +109,7 @@ func (p *mailPoll) ran(progressed bool) {
 	} else {
 		p.delay = min(2*p.delay, mailPollCeiling)
 	}
-	p.timer = time.After(p.delay)
+	p.timer = p.after(p.delay)
 }
 
 // keyOf returns the name of letter on a link.

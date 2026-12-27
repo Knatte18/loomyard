@@ -79,6 +79,7 @@ type Store struct {
 	outboundHook  func(hubPath string)
 	outboundWakes []string
 	// bridge tells the store this machine's names and whether an orch may post to another machine.
+	// It also takes word of each message journaled for another machine.
 	// It is nil when the store runs without a machine bridge.
 	bridge MachineBridge
 	// machineHook is called when a message to another machine was journaled.
@@ -194,7 +195,7 @@ func (s *Store) SetWakeHook(hook func(receiver string)) {
 // even when fn failed after it journaled.
 // Each receiver fn signalled gets one wake hook call.
 // Each hub fn queued a message to gets one outbound hook call.
-// The machine hook is called once when fn journaled a message to another machine.
+// When fn journaled a message to another machine, the machine hook is called once and the machine bridge is told once.
 // The hooks run once the mutex is freed, so they may call back into the store.
 func (s *Store) do(fn func() error) error {
 	s.mu.Lock()
@@ -205,7 +206,7 @@ func (s *Store) do(fn func() error) error {
 	}
 	wakes, hook := s.wakes, s.wakeHook
 	outboundWakes, outboundHook := s.outboundWakes, s.outboundHook
-	machineWake, machineHook := s.machineWake, s.machineHook
+	machineWake, machineHook, bridge := s.machineWake, s.machineHook, s.bridge
 	s.wakes, s.outboundWakes, s.machineWake = nil, nil, false
 	s.mu.Unlock()
 	if hook != nil {
@@ -228,6 +229,9 @@ func (s *Store) do(fn func() error) error {
 	}
 	if machineWake && machineHook != nil {
 		machineHook()
+	}
+	if machineWake {
+		bridge.MachineMailPosted()
 	}
 	return err
 }

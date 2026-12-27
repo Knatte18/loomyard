@@ -48,6 +48,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/peerservice"
 )
@@ -2101,9 +2102,14 @@ func TestCreelCLI(t *testing.T) {
 			t.Fatalf("Resolve(%q) = %v", r.cwd, err)
 		}
 		const slackRefusal = "press the button on its status bar"
+		mailSignal := filepath.Join(peerDirs.State, netdirs.PeersDirName, netdirs.PeerMailSignalName)
 
 		if post := runCreel(r.cwd, "post", "osl::zz:orch", "over the link"); post.code != 0 || post.fields["id"] == nil {
 			t.Errorf("creel post osl::zz:orch = (%d, %q); want exit 0 with the journaled id", post.code, post.raw)
+		}
+		// Removing the file also lets the reply below show a signal of its own.
+		if err := os.Remove(mailSignal); err != nil {
+			t.Errorf("the post did not signal the peer service: %v", err)
 		}
 		if post := runCreel(r.cwd, "post", "ber::zz:orch", "no link there"); post.code == 0 || !strings.Contains(post.raw, slackRefusal) {
 			t.Errorf("creel post ber::zz:orch = (%d, %q); want a refusal containing %q", post.code, post.raw, slackRefusal)
@@ -2123,6 +2129,9 @@ func TestCreelCLI(t *testing.T) {
 		}
 		if reply := runCreel(r.cwd, "post", "--reply", strconv.FormatInt(fromLinked, 10), "back over the link"); reply.code != 0 {
 			t.Errorf("creel post --reply %d = (%d, %q); want exit 0", fromLinked, reply.code, reply.raw)
+		}
+		if _, err := os.Stat(mailSignal); err != nil {
+			t.Errorf("the reply did not signal the peer service: %v", err)
 		}
 		reply := runCreel(r.cwd, "post", "--reply", strconv.FormatInt(fromUnlinked, 10), "no link back")
 		if reply.code == 0 || !strings.Contains(reply.raw, slackRefusal) {

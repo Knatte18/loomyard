@@ -88,6 +88,7 @@ Review holds this section.
   - A cached status line and a reed launch script are plain text replaced atomically by rename, with no lock:
     a shell reads each, and one locked engine writes each anchor's launch scripts.
   - A reed identity record is read with no lock.
+  - The peer service's mail signal is no record and has no lock: its content says nothing, and each write is the message.
   - The farm server's status record is no such JSON record and has no lock:
     the server is its one writer and replaces it whole through a rename,
     since a reader of another user may make no lock file there.

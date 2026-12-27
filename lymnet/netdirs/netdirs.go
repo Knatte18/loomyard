@@ -86,6 +86,10 @@ const PeerHostAnnouncementName = "host-announcement.json"
 // The running peer service listens on it.
 const PeerLinkSocketName = "link.sock"
 
+// PeerMailSignalName is the file in the peers directory that is written each time a letter for a peer is posted here.
+// Its content says nothing, and the running peer service watches it.
+const PeerMailSignalName = "mail.signal"
+
 // PeerHostKeyPrefix opens the name of a peer's known-hosts file in the peers directory.
 // The peer's machine name ends it.
 const PeerHostKeyPrefix = "known-hosts-"

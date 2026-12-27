@@ -12,6 +12,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/netstate"
@@ -22,6 +23,7 @@ import (
 
 // slackBridge answers, for one hub, this machine's names, whether an orch may post to another machine,
 // and whether a post to the hub's relay reaches Slack.
+// It also wakes this machine's peer links for a posted message.
 // Every call reads its inputs afresh, so a pressed button, a new token or a new link applies at the next post.
 type slackBridge struct {
 	geometry func() (slackengine.Geometry, error)
@@ -92,6 +94,18 @@ func (b *slackBridge) SendReady(orch, machine string) error {
 		return fmt.Errorf("%w; or, to carry the mail without Slack: %s", err, peerLinkStep(machine, meeting, found, readErr))
 	}
 	return nil
+}
+
+// MachineMailPosted has this machine's open peer links look for the posted message at once.
+// A failure is only logged, since each link also looks for messages on a timer.
+func (b *slackBridge) MachineMailPosted() {
+	dirs, err := b.peerDirs()
+	if err == nil {
+		err = peerservice.SignalMail(dirs)
+	}
+	if err != nil {
+		logger.Warn("creel machine mail: the peer links are not woken for a post, so it goes out when a link next looks for mail", "error", err)
+	}
 }
 
 // slackSendReady returns nil when the Slack relay may carry orch's mail across machines, and an error otherwise.

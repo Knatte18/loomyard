@@ -1189,16 +1189,19 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		}}
 		after, betaAfter := newFakeAfter(), newFakeAfter()
 		betaScript := &statusScript{results: []statusResult{{status: recordedStatus(t, "127.0.0.3", "127.0.0.2")}}}
-		run(t, &peerservice.Discovery{
+		answering := &peerservice.Discovery{
 			Dirs: beta, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: betaMail, Machine: "beta", FarmUser: true,
 			Operator: "operator", Status: betaScript.read, Port: port, After: betaAfter.After, Dial: dialFrom("127.0.0.3"),
-		})
+		}
+		peerservice.HoldMailTimer(answering)
+		run(t, answering)
 		// Beta asks for its first timer once it listens, so alpha starts only then.
 		betaAfter.next(t)
 		dialling := &peerservice.Discovery{
 			Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: alphaMail, Machine: "alpha", FarmUser: true,
 			Operator: "operator", Status: script.read, Port: port, After: after.After, Dial: dialFrom("127.0.0.2"),
 		}
+		peerservice.HoldMailTimer(dialling)
 		rounds := watchRounds(dialling)
 		run(t, dialling)
 		fire := func() { fireRound(t, after.next(t), rounds) }
@@ -1206,20 +1209,40 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		fireUntil(t, "alpha dials", fire, func() bool { return hasLink(t, alpha, "beta", true) })
 		waitFor(t, "every letter is answered", func() bool { return len(alphaMail.Settled()) == 2 && len(betaMail.Settled()) == 1 })
 
-		if diff := cmp.Diff([]netkit.DeliveredLetter{{Peer: "alpha", Letter: toBeta}}, betaMail.Delivered()); diff != "" {
+		// The links' timers never fire again, so only the signal of a post can carry these two.
+		laterToBeta := farmwire.PeerMail{From: "al:orch", ID: 9, To: "be:orch", Body: "after a quiet time", Posted: posted}
+		alphaMail.Hold("beta", laterToBeta)
+		if err := peerservice.SignalMail(alpha); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the letter posted on the idle link is answered", func() bool { return len(alphaMail.Settled()) == 3 })
+		laterToAlpha := farmwire.PeerMail{From: "be:orch", ID: 4, To: "al:orch", ReplyTo: 9, Body: "answered at once", Posted: posted}
+		betaMail.Hold("alpha", laterToAlpha)
+		if err := peerservice.SignalMail(beta); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the reply posted on the idle link is answered", func() bool { return len(betaMail.Settled()) == 2 })
+
+		wantBetaTook := []netkit.DeliveredLetter{{Peer: "alpha", Letter: toBeta}, {Peer: "alpha", Letter: laterToBeta}}
+		if diff := cmp.Diff(wantBetaTook, betaMail.Delivered()); diff != "" {
 			t.Errorf("letters beta took mismatch (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff([]netkit.DeliveredLetter{{Peer: "beta", TrustOrch: true, Letter: toAlpha}}, alphaMail.Delivered()); diff != "" {
+		wantAlphaTook := []netkit.DeliveredLetter{
+			{Peer: "beta", TrustOrch: true, Letter: toAlpha}, {Peer: "beta", TrustOrch: true, Letter: laterToAlpha},
+		}
+		if diff := cmp.Diff(wantAlphaTook, alphaMail.Delivered()); diff != "" {
 			t.Errorf("letters alpha took mismatch (-want +got):\n%s", diff)
 		}
 		wantAlphaSettled := []netkit.SettledLetter{
 			{Peer: "beta", Letter: toBeta},
 			{Peer: "beta", Letter: toNoOne, Refusal: "no orch of this machine is called be:driver"},
+			{Peer: "beta", Letter: laterToBeta},
 		}
 		if diff := cmp.Diff(wantAlphaSettled, alphaMail.Settled()); diff != "" {
 			t.Errorf("answers alpha settled mismatch (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff([]netkit.SettledLetter{{Peer: "alpha", Letter: toAlpha}}, betaMail.Settled()); diff != "" {
+		wantBetaSettled := []netkit.SettledLetter{{Peer: "alpha", Letter: toAlpha}, {Peer: "alpha", Letter: laterToAlpha}}
+		if diff := cmp.Diff(wantBetaSettled, betaMail.Settled()); diff != "" {
 			t.Errorf("answers beta settled mismatch (-want +got):\n%s", diff)
 		}
 		if got := meetingsOf(t, alpha)["beta"]; got != (meetingState{linked: true, mail: true}) {

@@ -57,6 +57,7 @@ type Options struct {
 	// Nil means a daemon that serves no other hub.
 	Hubs HubDirectory
 	// Bridge tells the daemon this machine's names and whether an orch may post to another machine.
+	// It also takes word of each message journaled for another machine.
 	// Nil means no bridge, so a post to another machine is refused.
 	Bridge MachineBridge
 	// RecordEvent receives one hub event draft for each post stored to the hub's Slack relay program.
