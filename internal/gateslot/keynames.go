@@ -49,6 +49,9 @@ const TierInputPathsLeaf = "input_paths"
 // tierBilledLeaf is the key of the mapping of the tier numbered BilledTier that says whether it is billed.
 const tierBilledLeaf = "billed"
 
+// tierTmuxLeaf is the key of one tier's mapping that says whether the tier's tests drive a tmux server.
+const tierTmuxLeaf = "tmux"
+
 // tierCommandLeaf is the key of one tier's mapping that holds the tier's command.
 const tierCommandLeaf = "command"
 

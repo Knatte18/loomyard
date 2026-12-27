@@ -31,8 +31,6 @@ const RestartFlag = "restart"
 type CapEntryFacts struct {
 	// FlagShapeRefused is whether the call's flags are malformed.
 	FlagShapeRefused bool
-	// TmuxTierWithoutPackage is whether a run agent's call of the tmux tier names no package.
-	TmuxTierWithoutPackage bool
 	// DirUnresolved is whether the working directory or the call's directory could not be resolved.
 	DirUnresolved bool
 	// Wait is whether the call gave `--wait`.
@@ -43,9 +41,9 @@ type CapEntryFacts struct {
 
 // MayCap reports whether a call can be capped at all, before its directory's worktree is read.
 // A call that waits or runs under no strand is never capped.
-// Nor is a call with malformed flags, a tmux tier that names no package, or a directory that does not resolve.
+// Nor is a call with malformed flags or a directory that does not resolve.
 func MayCap(facts CapEntryFacts) bool {
-	return !facts.FlagShapeRefused && !facts.TmuxTierWithoutPackage && !facts.DirUnresolved && !facts.Wait && facts.HasStrand
+	return !facts.FlagShapeRefused && !facts.DirUnresolved && !facts.Wait && facts.HasStrand
 }
 
 // CapBar names why a call is not capped after its directory was read, or CapBarNone when no rule bars it.

@@ -409,24 +409,30 @@ func flagShapeRefusal(request testRequest) string {
 }
 
 // tmuxTierRefusal returns the refusal for a run agent's call that would start every tmux test of its scope.
-// It returns "" for any other call.
-// Only a tier Go's extras act on is a tmux tier.
-// A call that lists it and names no package is refused when the tier's command takes targets,
-// so that naming one package narrows the call.
+// It returns "" for any other call, and for every call on a hub that names no tmux tier.
+// A call that runs a tmux tier and names no package is refused.
 // A call that asks for the farm is refused too:
 // tests a passing farm run skipped for what the farm lacks still run on this machine.
 // The refusal names the parent as the way to a whole run of the tier,
 // so an agent that needs one hands it on instead of stalling.
-// A tier the hub does not declare is not refused here.
 func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
-	if !request.runAgent || !runsTier(request, gateslot.TmuxTier) || namesPackage(request) {
+	if !request.runAgent || namesPackage(request) {
 		return ""
 	}
-	tier, err := cfg.Tier(gateslot.TmuxTier)
-	if err != nil || !gateslot.HoldsTargets(tier.Command) || !cfg.TakesGoExtras(tier) {
+	numbers := cfg.TierNumbers()
+	at := slices.IndexFunc(numbers, func(number int) bool {
+		return cfg.Tiers[tierName(number)].Tmux && startsTier(cfg, request, number)
+	})
+	if at < 0 {
 		return ""
 	}
-	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it", gateslot.TmuxTier, gateslot.TmuxTier)
+	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope, and a run agent's call of this form is refused on this machine and the farm alike; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>, and when a whole run of the tier is needed, ask your parent for it", numbers[at], numbers[at])
+}
+
+// startsTier reports whether the call runs tier number of cfg's hub.
+// An --upto range passes over a manual tier.
+func startsTier(cfg gateslot.Config, request testRequest, number int) bool {
+	return slices.Contains(request.tiers, number) || (runsTier(request, number) && !cfg.Tiers[tierName(number)].Manual)
 }
 
 // runsTier reports whether the call's flags list tier number, through --tier or an --upto range that reaches it.

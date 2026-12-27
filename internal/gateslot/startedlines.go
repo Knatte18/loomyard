@@ -1,5 +1,5 @@
 // startedlines.go renders and parses the stderr line that says how many test binaries a gate tier run started.
-// It also names the one tier a copies call may never run and the tier whose tests drive a tmux server.
+// It also names the one tier a copies call may never run.
 
 package gateslot
 
@@ -13,11 +13,6 @@ import (
 // BilledTier is the number of the tier that drives a billed LLM session, unless the hub's gate config says it does not.
 // A `lym gate test --copies` call never runs it while it is billed.
 const BilledTier = 3
-
-// TmuxTier is the number of the tier whose tests drive a real tmux server and start no LLM session.
-// Only a tier of the go row is such a tier;
-// of any other row the number names an ordinary one.
-const TmuxTier = 2
 
 // startedLinePattern matches a started line and captures its count and its run label.
 var startedLinePattern = regexp.MustCompile(`^gate test: started (\d+) test binaries in (.+)$`)

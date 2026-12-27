@@ -259,9 +259,10 @@ func (p runPhase) String() string {
 // cappedCall decides whether request is a capped call.
 // When it is, the call comes back with its verb, words and directory filled.
 // A call whose flags are malformed is never capped, so that it is refused in this process.
-// A run agent's call of the tmux tier that names no package is never capped either.
+// A run agent's call of a tmux tier that names no package is never capped either.
 // Nor is its call of a tier3 that is not billed when that call names no single test.
 // Only this process, which has the strand name, can refuse the two.
+// Nor is a run agent's call naming tiers capped while the gate config does not load.
 func cappedCall(ctx context.Context, request testRequest, wait bool, seams detachSeams) (frontCall, bool) {
 	cwd, err := lymcwd.CwdFrom(ctx)
 	var dir string
@@ -270,10 +271,9 @@ func cappedCall(ctx context.Context, request testRequest, wait bool, seams detac
 	}
 	entry := callEntry(wait)
 	entry.FlagShapeRefused = flagShapeRefusal(request) != ""
-	entry.TmuxTierWithoutPackage = request.runAgent && runsTier(request, gateslot.TmuxTier) && !namesPackage(request)
 	entry.DirUnresolved = err != nil
 	call, capped := frontDecision(dir, entry, seams)
-	if !capped || refusedInProcess(dir, request) {
+	if !capped || answeredInProcess(dir, request) {
 		return frontCall{}, false
 	}
 	call.verb, call.words, call.cwd, call.gateKey, call.restart = verbTest, request.words(), cwd, request.gate, request.restart

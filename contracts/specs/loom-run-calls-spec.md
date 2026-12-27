@@ -39,7 +39,7 @@ A design question is a choice between designs the board entry leaves open: answe
 - No call settles a question whose answer widens the task's scope.
   Work the entry rules out or lacks is a board note for a new task, and the run finishes within its decision record.
 - No call is recorded, and no finding ruled in scope, that asks a run's agents for a whole run of the tmux tier
-  on a hub that lists `go` in `gate.languages`.
+  on a hub that names one with `gate.tiers.<tier>.tmux`.
   The run's parent asks the operator for that run, or names the package's or the one test's run that counts as the proof.
   The same holds for a run of more than one test of `tier3` on a hub that sets `gate.tiers.tier3.billed` to false:
   the run's parent makes that run itself, or names the one test that counts as the proof.

@@ -58,10 +58,7 @@ func oneTestRefusal(cfg gateslot.Config, request testRequest) string {
 // Such a call is a run agent's, and it runs a tier3 that is not billed.
 // An orch's call never has to, and neither does an --upto range that passes over a manual tier3.
 func mustNameOneTest(cfg gateslot.Config, request testRequest) bool {
-	if OneTestCall(cfg) == "" || !request.runAgent || request.orch || !runsTier(request, gateslot.BilledTier) {
-		return false
-	}
-	return !cfg.Tiers[tierName(gateslot.BilledTier)].Manual || slices.Contains(request.tiers, gateslot.BilledTier)
+	return OneTestCall(cfg) != "" && request.runAgent && !request.orch && startsTier(cfg, request, gateslot.BilledTier)
 }
 
 // overWholeTier returns request, a call run under ctx, with the whole scope set when two things hold.
@@ -108,15 +105,15 @@ func OneTestCall(cfg gateslot.Config) string {
 	return fmt.Sprintf("lym gate test --tier %d %s", gateslot.BilledTier, words)
 }
 
-// refusedInProcess reports whether request, a call run in dir, is one that runAgentRefusal refuses for its tier3.
-// It reads the gate config only for a run agent's call that lists tier3.
-// A config that does not load refuses nothing here.
-func refusedInProcess(dir string, request testRequest) bool {
-	if !request.runAgent || !runsTier(request, gateslot.BilledTier) {
+// answeredInProcess reports whether request, a call run in dir, is one that this process has to answer:
+// runAgentRefusal refuses it, or the gate config does not load.
+// It reads that config only for a run agent's call that names tiers, and reports false for any other call.
+func answeredInProcess(dir string, request testRequest) bool {
+	if !request.runAgent || (len(request.tiers) == 0 && !request.uptoGiven) {
 		return false
 	}
 	_, _, _, cfg, refusal, _ := loadGate(dir)
-	return refusal == "" && oneTestRefusal(cfg, request) != ""
+	return refusal != "" || runAgentRefusal(cfg, request) != ""
 }
 
 // anchoredLiteral matches a regular expression that is anchored at both ends and matches one text alone.

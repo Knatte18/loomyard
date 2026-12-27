@@ -79,7 +79,7 @@ const (
 	// ExtrasNone adds no step.
 	ExtrasNone ExtrasKind = iota
 	// ExtrasGo adds Go's steps: the guard step, the `//lym:only` markers and the comment lint.
-	// It also adds the carry-over of a green package entry and the tmux tier's prebuild.
+	// It also adds the carry-over of a green package entry.
 	// A tier run's `-trimpath` line and started line come with it too.
 	ExtrasGo
 )

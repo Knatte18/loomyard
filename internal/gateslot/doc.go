@@ -223,6 +223,9 @@
 // The tier is then an ordinary one: a green run is carried, and a run's agent may run one named test of it.
 // Its command holds `{args}`, and `{targets}` too under a counter kind that names one test through a target alone.
 // A hub that leaves the key out has a billed tier3, and no other tier may set it.
+// A Tier's `gate.tiers.<tier>.tmux: true` says its tests drive a tmux server, whatever the tier's number.
+// A run's agent then has to name a package of the tier, so its command takes targets.
+// A hub that sets the key on no tier has no such tier.
 // ReleaseGateKey names the key a signing production deploy runs before any install, which the template leaves out.
 // A Tier's `carry: false` keeps a green run from being carried over an unchanged tree.
 // A Tier's `gate.tiers.<tier>.counter` names a counter kind `internal/langtable` declares,

@@ -25,7 +25,6 @@ func TestMayCap(t *testing.T) {
 		{"ACallWithWaitIsNotCapped", func(f *gatecore.CapEntryFacts) { f.Wait = true }, false},
 		{"ACallUnderNoStrandIsNotCapped", func(f *gatecore.CapEntryFacts) { f.HasStrand = false }, false},
 		{"ACallWithMalformedFlagsIsNotCapped", func(f *gatecore.CapEntryFacts) { f.FlagShapeRefused = true }, false},
-		{"ATmuxTierCallNamingNoPackageIsNotCapped", func(f *gatecore.CapEntryFacts) { f.TmuxTierWithoutPackage = true }, false},
 		{"ACallWhoseDirectoryDoesNotResolveIsNotCapped", func(f *gatecore.CapEntryFacts) { f.DirUnresolved = true }, false},
 	}
 	for _, tt := range tests {

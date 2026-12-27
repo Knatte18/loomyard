@@ -132,7 +132,7 @@ func TestStepsWarningNamesAGateCallTheGateRefusesARun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	goHub := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Tiers: map[string]gateslot.Tier{"tier2": {Command: "go test {test_targets} {args}"}}}
+	goHub := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Tiers: map[string]gateslot.Tier{"tier2": {Command: "go test {test_targets} {args}", Tmux: true}}}
 	const wholeTierBody = "Run `lym gate test --tier 2 --host farm ./...` three times and compare the package times."
 	gateLine := func(call string) string {
 		return "the body of task \"filed\" asks its run for `" + call + "`, which the hub's gate refuses a run's agents; " +

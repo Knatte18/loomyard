@@ -550,15 +550,27 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		}
 	})
 
-	rig.step("a run agent's call of a whole tier3 that is not billed is refused and runs no tier", func(t *testing.T) {
+	rig.step("a run agent's call of a whole tier3 that is not billed or a whole tmux tier is refused and runs no tier, and a tmux-tier call naming a package is still capped", func(t *testing.T) {
 		before := len(rig.invocations())
-		refused := rig.call(longCap, nil, "--tier", "3", "./pkg")
-		if code := refused.wait(t); code != 1 || !strings.Contains(refused.stdout.String(), "lym gate test --tier 3") {
-			t.Errorf("call = exit %d, stdout %q; want 1 and a refusal naming the one-test call", code, refused.stdout.String())
+		for _, call := range []struct {
+			args []string
+			want string
+		}{{[]string{"--tier", "3", "./pkg"}, "lym gate test --tier 3"}, {[]string{"--tier", "6"}, "lym gate test --tier 6"}} {
+			refused := rig.call(longCap, nil, call.args...)
+			if code := refused.wait(t); code != 1 || !strings.Contains(refused.stdout.String(), call.want) {
+				t.Errorf("call %q = exit %d, stdout %q; want 1 and a refusal naming %q", call.args, code, refused.stdout.String(), call.want)
+			}
 		}
 		if got := len(rig.invocations()) - before; got != 0 {
 			t.Errorf("tier invocations = %d; want none", got)
 		}
+
+		run, held := rig.holdRun(shortCap, []string{graceEnv(keptGrace)}, "--tier=6", "./pkg")
+		if err := run.expireLease(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		waitExitOf(t, run)
+		requireEnded(t, held)
 	})
 
 	rig.step("a pair's runner is registered under its slug with the gate role and the sparing teardown ends it", func(t *testing.T) {

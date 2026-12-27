@@ -187,14 +187,14 @@
 // more than one scope form; and `--main-packages` without `--card`.
 // A run agent is a call whose environment names a strand through `agentname.StrandNameEnv`.
 // Once the config is loaded, its call is refused in two cases.
-// The first is for a Go tier alone:
-// `--tier` or a reaching `--upto` lists `gateslot.TmuxTier`, that tier's command takes targets,
+// The first is for a tier whose `gate.tiers.<tier>.tmux` is true, whatever its number:
+// `--tier` or a reaching `--upto` lists it,
 // and the call names no explicit target free of `...`; a filter after `--` alone does not open the call.
 // The refusal names `lym gate test --tier <n> <package> -- <filter>` as the way forward.
 // For a whole run of the tier it names the agent's parent.
 // `--host farm` does not open the call:
 // tests a passing farm run skipped for what the farm lacks still run on this machine.
-// In any other language that tier is an ordinary tier, so a run agent selects one of its tests by a filter alone.
+// A tier that does not set the key is not refused so, whatever its number.
 // The second is on a hub that sets `gate.tiers.tier3.billed` false:
 // `--tier` or a reaching `--upto` lists tier3, and the call does not name exactly one test in full.
 // Each counter kind says how its runner names one, such as `--filter FullyQualifiedName=<name>` for `vstest`,
@@ -815,8 +815,8 @@
 // it starts or joins a detached runner and waits for the run's result up to the caller role's keep-warm cap,
 // so a run that outlasts the cap keeps the agent's prompt cache warm instead of blocking one long call.
 // A call is not capped when it gives `--wait` or when `agentname.StrandNameEnv` is empty.
-// A call is also not capped when its directory is in no git worktree or the resolver's cap is zero.
-// A call inside a slot an enclosing gate run holds is not capped either.
+// A call is also not capped in no git worktree, at a resolver cap of zero or inside a slot an enclosing gate run holds.
+// Nor is a run agent's `--tier` or `--upto` call that is refused, or made while the gate config does not load.
 // An uncapped call runs in this process; `RunGate` and every call a verify or card-verify line makes are among them.
 // Bound: the strand is read from the caller's environment,
 // so a forged or absent strand chooses only how long a call blocks, never what runs or its verdict.

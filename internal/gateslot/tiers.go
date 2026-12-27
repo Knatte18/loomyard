@@ -99,6 +99,9 @@ type Tier struct {
 	// Unbilled says the tier numbered BilledTier drives no billed LLM session on this hub.
 	// The zero value keeps that tier billed, and no other tier sets it.
 	Unbilled bool
+	// Tmux says the tier's tests drive a real tmux server, so a run's agent has to name a package of it.
+	// The command of such a tier takes targets.
+	Tmux bool
 }
 
 // Billed reports whether the tier, whose number is number, drives a billed LLM session.
@@ -181,6 +184,7 @@ type tierFile struct {
 	WatchPaths     []string          `yaml:"watch_paths"`
 	InputPaths     []string          `yaml:"input_paths"`
 	Billed         *bool             `yaml:"billed"`
+	Tmux           bool              `yaml:"tmux"`
 }
 
 // TestTimeoutPlaceholder is the tier command placeholder a run fills with the tier's TestTimeoutMin followed by `m`.
@@ -359,6 +363,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		WatchPaths:  file.WatchPaths,
 		InputPaths:  file.InputPaths,
 		Unbilled:    file.Billed != nil && !*file.Billed,
+		Tmux:        file.Tmux,
 	}
 	if tier.Manual && number == 0 {
 		return Tier{}, refuse("manual", "true; want false, since tier0 is the tier a call with no tier flag runs")
@@ -377,6 +382,9 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	}
 	if tier.Unbilled && !strings.Contains(tier.Command, "{args}") {
 		return Tier{}, refuse(tierBilledLeaf, "false, but the command holds no {args}; want {args} in the command, where a call puts the words that select one test")
+	}
+	if tier.Tmux && !HoldsTargets(tier.Command) {
+		return Tier{}, refuse(tierTmuxLeaf, "true, but the command takes no targets; want {targets} or {test_targets} in the command, where a call names the package it runs")
 	}
 	if file.TimeoutMin == nil {
 		return Tier{}, refuse("timeout_min", "missing; want at least 1")
