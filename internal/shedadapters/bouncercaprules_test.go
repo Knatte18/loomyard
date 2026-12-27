@@ -87,7 +87,7 @@ func TestDecideSoftCap(t *testing.T) {
 	base := func(change func(*softCapFacts)) softCapFacts {
 		facts := softCapFacts{
 			round: 2, verdict: verdictContinue,
-			reviewRead: true, ledgerRead: true, keys: map[string]bool{"a": true},
+			ledgerRead: true, keys: map[string]bool{"a": true},
 			liveRead: true, capRead: true,
 			previousDecisionRead: true, previousExists: true, previousDecision: CirclingContinue,
 			previousLedgerRead: true,
@@ -101,9 +101,7 @@ func TestDecideSoftCap(t *testing.T) {
 		facts softCapFacts
 		want  softCapStep
 	}{
-		{"NothingRead", softCapFacts{}, softCapReadReview},
-		{"UnreadLedger", base(func(f *softCapFacts) { f.ledgerRead = false }), softCapReadLedger},
-		{"UnreadableReview", base(func(f *softCapFacts) { f.reviewErr, f.ledgerRead = "bad", false }), softCapEscalateUnreadable},
+		{"NothingRead", softCapFacts{}, softCapReadLedger},
 		{"UnreadableLedger", base(func(f *softCapFacts) { f.ledgerErr = bad }), softCapEscalateUnreadable},
 		{"NoKeyReadsLiveRed", base(func(f *softCapFacts) { f.keys, f.liveRead = nil, false }), softCapReadLiveRed},
 		{"NoKeyRedLiveState", base(func(f *softCapFacts) { f.keys, f.liveDetail = nil, "red" }), softCapEscalateLiveRed},

@@ -95,6 +95,13 @@
 // While a command runs, the watchdog watches its child tree.
 // A `.test` process that keeps at least 90 percent of one core busy for `gate.busy_quit_sec` gets one SIGQUIT,
 // so the Go runtime prints every goroutine's stack and the run reports the package failed long before the tier's timeout.
+// On a full CPU a spinning binary gets less than that.
+// A sample below that share counts the CPU time the binary got when one of its threads is runnable at that moment.
+// A sample with no runnable thread restarts the window.
+// A spinning binary is therefore quit later than on a free core.
+// A healthy binary may have threads that together use more CPU time than the window.
+// Such a binary can be quit on a full CPU although it would finish in time on a free one.
+// Raise `gate.busy_quit_sec` for it.
 // The watchdog prints a line after the quit, and a halt names the way forward.
 // The watchdog is off when `gate.busy_quit_sec` is 0 or when the words after `--` carry `-bench` or `-fuzz`.
 // It is also off when `LYM_GATE_TEST_PID` in the tier's environment names a live ancestor.

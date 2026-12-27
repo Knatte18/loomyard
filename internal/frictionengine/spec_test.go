@@ -37,10 +37,11 @@ func TestReflectionPromptAndSpec(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			in := PromptInput{
-				RunsDir:    "/hub/prime/.lym/beam/friction-reflect/20261211T120000Z/runs",
-				Notes:      []Note{{"alpha", "a-1.md"}, {"alpha", "a-2.md"}, {"beta", "b-1.md"}},
-				ReportPath: "/hub/prime/.lym/beam/friction-reflect/20261211T120000Z/reflection-report.md",
-				Parent:     tt.parent,
+				RunsDir:      "/hub/prime/.lym/beam/friction-reflect/20261211T120000Z/runs",
+				Notes:        []Note{{"alpha", "a-1.md"}, {"alpha", "a-2.md"}, {"beta", "b-1.md"}},
+				ReportPath:   "/hub/prime/.lym/beam/friction-reflect/20261211T120000Z/reflection-report.md",
+				IssueCommand: "lym selfreport propose",
+				Parent:       tt.parent,
 			}
 			prompt, err := ReflectionPrompt(stencils, tt.engine, in)
 			if err != nil {
@@ -51,7 +52,7 @@ func TestReflectionPromptAndSpec(t *testing.T) {
 			}
 			stencilkit.RequireEditDirectiveOf(t, stencils, prompt, tt.engine, tt.otherEngine)
 			wantList := "### `alpha`\n\n- a-1.md\n- a-2.md\n\n### `beta`\n\n- b-1.md"
-			for _, want := range []string{in.RunsDir, in.ReportPath, wantList} {
+			for _, want := range []string{in.RunsDir, in.ReportPath, in.IssueCommand, wantList} {
 				if !strings.Contains(prompt, want) {
 					t.Errorf("ReflectionPrompt() lacks %q", want)
 				}

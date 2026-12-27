@@ -364,6 +364,7 @@ github.com/Knatte18/loomyard/
 ├── internal/ghissuescli/         the ghissues CLI command
 ├── internal/ghissuesengine/      the ghissues domain kernel
 ├── internal/selfreportcli/       the selfreport CLI command
+├── internal/selfreportconfig/    the hub-wide `selfreport.yaml` config: whether agents file LoomYard issues, propose them on the board or do neither
 ├── internal/selfreportengine/    the selfreport domain kernel, filing LoomYard bugs to LoomYard's own repository only
 ├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine, and the wiring that gives a verb its reed engine and the runner over it
 ├── internal/operatoragent/       the spec and opening prompt of the agent session a status-bar agent button starts through `lym shuttle agent`
@@ -878,16 +879,21 @@ User-facing modules each get one `lym <module>` namespace:
   and a file they cannot merge safely is skipped with a reason and never fails the verb.
   VS Code opens only when the operator runs `lym ide`, never from batten.
 - **selfreport** — files bugs and enhancements against `Knatte18/loomyard` via go-github through `internal/githubclient`.
-  `lym selfreport create <title>` files one, run by the operator or by an agent;
-  its one automatic caller is a dobby's friction reflection agent over the notes runs handed on,
+  `lym selfreport create <title>` files one.
+  The operator's own shell may always run it, and an agent's session only as the hub's `selfreport.agent_issues` allows:
+  under `off`, the default, it is refused;
+  under `ask` it is refused too, and `lym selfreport propose` puts the report on the hub's board as a `user` note
+  with the command that files it;
+  under `send` the agent files the issue itself.
+  Its one automatic caller is a dobby's friction reflection agent over the notes runs handed on,
   and no Go code files an issue itself.
   It files LoomYard bugs only, from whatever hub lym runs in;
   an issue about another repository is filed to that repository's own issues.
   Credentials resolve from `GH_TOKEN`/`GITHUB_TOKEN` first, then from the `gh` CLI (`gh auth token`), which is optional.
-  `create` takes `--body` text or `--body-file` (either takes `-` for stdin), `--attach` and `--label`, which defaults to `bug`.
+  Both verbs take `--body` text or `--body-file` (either takes `-` for stdin), `--attach` and `--label`, which defaults to `bug`.
   `--attach` appends a file's contents under its base name, so evidence from a run directory outlives its worktree.
   `--body` text that is one line naming an existing file is refused; use `--body-file`.
-  Callable from any sandbox agent context with no config.
+  An agent's hub is the one its name carries, whatever directory the call runs in.
 - **reed** — **the window to the world**:
   tmux overlay + **strand** bookkeeping + render.
   Its packages are `internal/reedcli`, `internal/reedengine` and `internal/reedengine/render`.
@@ -1384,11 +1390,13 @@ User-facing modules each get one `lym <module>` namespace:
   it fails while the dobby's own orch is not live, and the notes stay fresh for a later tick.
   Every dobby on a machine shares the hub friction directory, where each run's `Land` hands on its friction notes,
   one directory per run slug.
-  Once at least `loom.friction.reflect_every` runs have handed on notes,
+  With `selfreport.agent_issues` off, the default, no run hands notes on and no reflection starts.
+  Otherwise, once at least `loom.friction.reflect_every` runs have handed on notes,
   the first dobby to take the directory's lock without waiting copies them into an attempt directory
   under its own worktree's `.lym/beam/` and starts one friction reflection agent over the copies,
   on its worktree's `loom.friction.model` for at most `loom.friction.timeout_min` plus its waits at a usage limit.
-  The agent files each distinct lym problem once, through `lym selfreport create`.
+  The agent reports each distinct lym problem once,
+  through `lym selfreport create` under `send` and `lym selfreport propose` under `ask`.
   At most one reflection runs per hub and machine.
   The starter's dobby alone settles it:
   on the agent's report it deletes the covered notes,
@@ -1499,7 +1507,7 @@ User-facing modules each get one `lym <module>` namespace:
   each routed to a check, a rubric line or a deletion.
   The run files nothing on the board: the operator picks which proposals become notes.
   The retro files no lym issue from the notes agents chose to write:
-  a dobby's friction reflection agent files those.
+  a dobby's friction reflection agent reports those, as `selfreport.agent_issues` allows.
   See the `internal/retrocli` package documentation.
 - **tender** — the one ordered pause that makes the hub safe to suspend within seconds
   (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`,
@@ -1846,7 +1854,8 @@ User-facing modules each get one `lym <module>` namespace:
   or a Python run in which a changed test ran in no tier.
   A run inside a slot an enclosing gate run holds takes no second one,
   and a git worktree outside every hub runs unslotted under its own `gate.yaml`.
-  A Go test binary that keeps a core busy past `gate.busy_quit_sec` gets one SIGQUIT,
+  A Go test binary that keeps a core busy past `gate.busy_quit_sec`,
+  or on a full CPU uses that much CPU time with a runnable thread at every sample, gets one SIGQUIT,
   so its goroutine stacks reach the log long before the tier's own timeout.
   A memory guard kills a Go test binary whose process tree holds more than `gate.memory_quit_mb`,
   or the largest one once the memory limit lym sits under runs short, and names its package;
@@ -2454,6 +2463,9 @@ User-facing modules each get one `lym <module>` namespace:
   then runs the `finalize` gate key and the merge fixer in finalize mode.
   When a gate fails and the parent has moved since the gated merge,
   it merges the parent and gates again before a fixer turn.
+  After a passing gate it fetches the parent again,
+  and when the parent or the task branch has moved since, it merges the parent and gates once more;
+  a second move stops the run.
   It lands on the parent with the credit block and releases the lock on every exit.
   It frees the lock while its fixer or fix review works.
   It then runs both passes again and retakes the lock at the front of the queue.
@@ -2780,7 +2792,7 @@ User-facing modules each get one `lym <module>` namespace:
   A run at `Close-Window` or a later row opens no window again while `batten.close_window` is on.
   A run's place under `beam.max_runs` frees when its board entry ends.
   `Land` first copies the child's friction notes into the hub friction directory under the Bolt checkout's `.lym`,
-  when the task's `loom.friction.model` is set; a failed copy only warns.
+  when the task's `loom.friction.model` is set and `selfreport.agent_issues` is not off; a failed copy only warns.
   A dobby reflects over the notes there once enough runs have handed theirs on, as the dobby section says.
   The code is `internal/battenshed`, `internal/battenrecipe` and `internal/battencli`.
   Its verbs are `lym batten run|step|status|pause|goto|cancel <run-id>` and `lym batten cleanup [--apply]`.

@@ -62,6 +62,17 @@ type evidenceEntry struct {
 	key, status, class, severity string
 }
 
+// ledgerNaming returns ledger with the entry of key naming the review findings ids, a comma-separated list.
+func ledgerNaming(ledger, key, ids string) string {
+	line := "  - key: " + key + "\n"
+	return strings.Replace(ledger, line, line+"    findings: ["+ids+"]\n", 1)
+}
+
+// verdictWithRationale renders a verdict file holding verdict and rationale.
+func verdictWithRationale(verdict, rationale string) string {
+	return fmt.Sprintf("---\nverdict: %s\nrationale: %q\n---\n", verdict, rationale)
+}
+
 // writeEvidenceLedger writes round's ledger with the given labelled entries.
 func writeEvidenceLedger(t *testing.T, dir string, round int, entries ...evidenceEntry) {
 	t.Helper()

@@ -106,7 +106,7 @@ func TestFinalize_MergeJudgement(t *testing.T) {
 				}
 			}
 			gate := newGateFixture(t, "finalize", "go test ./...", nil)
-			merger := &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}}
+			merger := &recordingParentMerger{}
 			// The merge under the lock rewrites the record, so the first merge's is read as the second one starts.
 			var rec MergeRecord
 			var found bool

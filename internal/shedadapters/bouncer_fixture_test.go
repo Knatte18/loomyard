@@ -298,15 +298,15 @@ func decisionBouncerFor(t *testing.T, verdict, review, ledger string, tweak func
 // escalationBouncer builds a Bouncer over a run directory with rounds 1 and 2 judged: round 1 CONTINUE, round 2 verdict.
 // A gating key is open in both rounds, so a CIRCLING at round 2 is earned.
 // The config holds a slug, worktree root and decision record path.
-// It overwrites round 2's report at cfg.ReportName(2) with `not a review`.
-// That puts its rounds in the soft-cap rule's window wherever the budget is spent,
-// and an unparseable report keeps their cause budget.
+// Round 2's key is open at severity BLOCKING and BlockingEscalates is set,
+// so a spent budget escalates round 2 with cause budget.
 func escalationBouncer(t *testing.T, verdict string, tweak func(*BouncerConfig), opts ...bouncerFixtureOpt) (*Bouncer, *BouncerConfig, *shedfake.Shuttle) {
 	t.Helper()
 	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
 	opts = append([]bouncerFixtureOpt{withNestedRunDir(), withShuttle(shuttle), withEscalationInputs()}, opts...)
 	cfg := newBouncerFixture(t, opts...).Config
 	cfg.CirclingCheckpoint = 2
+	cfg.BlockingEscalates = true
 	if tweak != nil {
 		tweak(&cfg)
 	}
@@ -314,12 +314,8 @@ func escalationBouncer(t *testing.T, verdict string, tweak func(*BouncerConfig),
 		{round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONTINUE"), ledger: bouncerLedgerContent(1)},
 		{round: 2, report: bouncerReport(2), verdict: bouncerVerdictContent(verdict), ledger: bouncerLedgerContent(2)},
 	})
-	gating := evidenceEntry{"alpha", "open", "design", "MEDIUM"}
-	writeEvidenceLedger(t, cfg.RunDir, 1, gating)
-	writeEvidenceLedger(t, cfg.RunDir, 2, gating)
-	if err := os.WriteFile(filepath.Join(cfg.RunDir, cfg.ReportName(2)), []byte("not a review\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(report round 2) = %v; want nil", err)
-	}
+	writeEvidenceLedger(t, cfg.RunDir, 1, evidenceEntry{"alpha", "open", "design", "MEDIUM"})
+	writeEvidenceLedger(t, cfg.RunDir, 2, evidenceEntry{"alpha", "open", "design", "BLOCKING"})
 	// RecordCirclingDecision resolves the latest round from the review file, so the test writes one for each round.
 	for n := 1; n <= 2; n++ {
 		if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {

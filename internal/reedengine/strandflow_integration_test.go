@@ -1022,7 +1022,7 @@ func endSessionByNameKills(t *testing.T) {
 	end := func(t *testing.T, name string) (ended bool, killSessions, killServers int) {
 		t.Helper()
 		sessionsBefore, serversBefore := calls.Count("kill-session"), calls.Count("kill-server")
-		ended, err := endSessionByNameVia(e.tmux, e.socketProcesses, "", e.Socket(), name, e.geom.LogsDir)
+		ended, err := endSessionByNameVia(e.serverProbe(), "", e.Socket(), name, e.geom.LogsDir)
 		if err != nil {
 			t.Fatalf("endSessionByNameVia(%q) error: %v", name, err)
 		}

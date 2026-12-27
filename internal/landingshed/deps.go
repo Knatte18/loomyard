@@ -241,7 +241,7 @@ type Deps struct {
 
 	// MemberDeps builds the seams of another queued run from the pair path its queue entry names.
 	// A nil MemberDeps takes no batch: the run lands alone.
-	// WriteLedgerLanding, RecordsToHold, BuildChain, FirstParent and Detach are then not read.
+	// WriteLedgerLanding, RecordsToHold, FirstParent and Detach are then not read.
 	MemberDeps func(pairPath string) (Deps, error)
 	// WriteLedgerLanding records the landing of the run slug on the parent branch at tip.
 	// The landing holds the records commit records back from origin.
@@ -250,6 +250,7 @@ type Deps struct {
 	// the oldest one of its landings that origin lacks, or records.
 	RecordsToHold func(records string) (string, error)
 	// BuildChain writes one landing commit per link on base, over the task pair.
+	// Every landing on the local parent reads it, a run landing alone with one link.
 	BuildChain func(base string, links []fabricengine.ChainLink) (fabricengine.ChainResult, error)
 	// FirstParent returns the first parent of commit, read over the task pair.
 	FirstParent func(commit string) (string, error)
@@ -309,10 +310,10 @@ type Deps struct {
 	// and that none of the run's work then reached the parent branch.
 	// A landing whose work is the history it merges is not empty.
 	// It runs after the parent-side merge and before the push is handed on.
-	// A failure, of the head read or of the record, is only logged; nil records nothing.
+	// A failure is only logged; nil records nothing.
 	RecordLanding func(commit string, emptyDiff bool) error
 	// SettleBaselines sets the cost baselines of the hub's test packages from what the run's gate measured.
-	// It is for work that has landed in commit, the parent commit whose tree the gate judged, empty when its read failed.
+	// It is for work that has landed in commit, the parent commit whose tree the gate judged.
 	// For a run that landed alone it is the landing commit, and for a batch the last landing commit of the batch.
 	// landed are the tasks of that batch, the run's own included, which the same gate covered;
 	// it is empty for a run that landed alone.

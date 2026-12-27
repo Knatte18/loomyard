@@ -78,6 +78,8 @@ type PromptInput struct {
 	Notes []Note
 	// ReportPath is the one file the agent writes.
 	ReportPath string
+	// IssueCommand is the lym command the agent hands each issue over with, such as `lym selfreport create`.
+	IssueCommand string
 	// Parent is the name of the session the agent escalates to, empty for the no-parent variant.
 	Parent string
 }
@@ -101,6 +103,7 @@ func ReflectionPrompt(stencilsDir, engine string, in PromptInput) (string, error
 	prompt, err := stencil.Fill(template, map[string]string{
 		"friction_dir":             in.RunsDir,
 		"report_path":              in.ReportPath,
+		"issue_command":            in.IssueCommand,
 		"note_list":                renderNoteList(in.Notes),
 		parentdirective.MarkerName: directive,
 		editdirective.MarkerName:   editDirective,

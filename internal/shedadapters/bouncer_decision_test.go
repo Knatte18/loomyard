@@ -51,7 +51,11 @@ var (
 	blockingDecision = reviewFixtureFinding{"D1", "BLOCKING", "decision"}
 	blockingDesign   = reviewFixtureFinding{"F1", "BLOCKING", "design"}
 
-	resolvedF1Ledger = taggedLedgerContent(2, taggedEntry{key: "F1", status: "resolved", class: "design", severity: "BLOCKING"})
+	// closingF1 is a judge answer that rules the BLOCKING F1 closed with the rationale such a ruling needs.
+	closingF1 = judgeAnswer{
+		verdictWithRationale("CONTINUE", "F1 no longer applies"),
+		ledgerNaming(taggedLedgerContent(2, taggedEntry{key: "F1", status: "resolved", class: "design", severity: "BLOCKING"}), "F1", "F1"),
+	}
 )
 
 //testtiming:keep pins the decision cause's routing, snapshot, refusal and carry-over contract across the verdicts, the budget and the hard cap, which no other test reaches
@@ -308,7 +312,7 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 			seams.install(c)
 			carry.install(c)
 			c.Bounces = belowBounces
-		}, judgeAnswer{bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(2)}, judgeAnswer{bouncerVerdictContent("CONTINUE"), resolvedF1Ledger})
+		}, judgeAnswer{bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(2)}, closingF1)
 
 		shedfake.RequireOutcome(t, b, shedengine.Awaiting)
 		brief := requireDecisionEscalation(t, cfg)
@@ -424,7 +428,7 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 		b, cfg, shuttle := judgedDecisionBouncer(t, review, func(c *BouncerConfig) {
 			c.HardCap = 2
 			c.Bounces = spentBounces
-		}, judgeAnswer{bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(2)}, judgeAnswer{bouncerVerdictContent("CONTINUE"), resolvedF1Ledger})
+		}, judgeAnswer{bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(2)}, closingF1)
 		shedfake.RequireOutcome(t, b, shedengine.Awaiting)
 		recordDecision(t, cfg, CirclingAccept)
 		brief := requireDecisionEscalation(t, cfg)

@@ -116,6 +116,9 @@ const ActionRunsDirName = "action"
 // It holds which reads failed and whether the board files still owe a render.
 const ForeignWaitsFileName = "foreign-waits.json"
 
+// RewriteFormatLockName is the lock file, under the hub's board-level `.lym`, that formatting a rewritten block holds.
+const RewriteFormatLockName = "rewrite-format.lock"
+
 // DriftJudgeDirName is the directory under the hub's board-level `.lym` that holds the task checkout snapshots.
 // Each task's snapshot of its checkouts is taken before the drift judge runs.
 const DriftJudgeDirName = "drift-judge"

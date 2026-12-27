@@ -52,10 +52,13 @@ type Engine struct {
 	scrub EnvScrub
 	// ensureServerGone is a test seam for the wait after kill-server;
 	// nil selects the production wait.
-	ensureServerGone func(serverPID int) error
-	// serverProcesses is a test seam for the socket scan that decides a failed session listing before a server teardown.
+	ensureServerGone func(server reapTarget) error
+	// serverProcesses is a test seam for the scan for live servers of this engine's socket key.
 	// nil selects the OS process table.
-	serverProcesses func() ([]int, error)
+	serverProcesses func() ([]socketServer, error)
+	// serverGrace is how long a server that answers nothing, or lists no session, gets to settle before it is judged.
+	// New sets it to staleSocketGrace.
+	serverGrace time.Duration
 	// reapTimeout bounds how long a teardown waits for pane children and the server to exit before it force-kills them.
 	// New sets it to reapExitTimeout.
 	reapTimeout time.Duration
@@ -141,6 +144,7 @@ func NewOver(cfg Config, geom Geometry, scrub EnvScrub, outside Outside) *Engine
 		tmux:  NewTmuxCmd(cfg.Tmux, geom.SocketKey),
 
 		warnOut:          os.Stderr,
+		serverGrace:      staleSocketGrace,
 		reapTimeout:      reapExitTimeout,
 		bootPollInterval: bootPoll,
 		socketGonePoll:   processExitPoll,

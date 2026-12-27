@@ -110,6 +110,10 @@ You own one area of the plan and edit none of its files yourself.
    with the short `prompt` there word for word and the focus after it.
    A block whose worker runs again gets a new diff and a new reviewer.
 5. Run `lym rewrite check <block>` once the block's last agent is done: its reviewer, or its worker when `review` is null.
+   It waits while another block is formatted.
+   Give the call a timeout of one hour in your shell tool.
+   When the call goes to the background all the same, wait for its result before you go on with the block.
+   When a note says that no file was formatted since a wait ended, run it again.
 6. Commit nothing, and write your report to the output file: the blocks that passed,
    the blocks you leave to the area's checker and why, the `notes` that `check` printed, and every comment the code contradicts.
 
@@ -127,7 +131,9 @@ You check one finished area that you wrote none of, set it right, and answer the
    With few, set right only the false claims and the lost warnings, in comments and doc files alone.
 4. Settle the blocks the lead left to you, and each note of `check`,
    but leave a file whose note says its formatter would change code to step 6.
-   A note names a file, or a language, which stands for the block's files of that language.
+   A note that says no file was formatted since a wait ended is settled by running `check` on the block again.
+   A note that the lock of the block formatting could not be taken is a point you could not settle.
+   Any other note names a file, or a language, which stands for the block's files of that language.
    Format such a file with its language's own tool when it has one, and undo a formatting that changes the code's meaning.
    A fixture, a file under `testdata`, is never formatted whole: set right by hand only the lines the rewrite changed.
    `rustfmt <file>` rewrites the file's modules too, so format a Rust file from standard input, in the file's directory,
@@ -136,6 +142,9 @@ You check one finished area that you wrote none of, set it right, and answer the
    put back every change of code that no formatter would make, and keep the new comments.
 5. After your last edit, run `lym rewrite check` on every block you corrected and every block the lead left,
    since it sets their layout right too.
+   Give each call a timeout of one hour in your shell tool.
+   When a call goes to the background, wait for its result before you edit a file of its block or answer.
+   When a note says that no file was formatted since a wait ended, run it again before step 6.
 6. Then format by hand each file whose note says its formatter would change code, and keep it so,
    since a formatter keeps the code's behaviour, unless its diff shows a change of meaning.
    Run no `check` on its block after that: it would name the file as changed code.

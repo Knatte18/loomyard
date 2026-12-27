@@ -96,6 +96,13 @@ func TestRecordEdit(t *testing.T) {
 			want:  []wantEdit{{file: "a.go"}},
 		},
 		{
+			// Codex reads an indented header as context inside an update section, and as a header after any other section.
+			name:  "AHeaderQuotedAsContextOfAnUpdateIsNotRecorded",
+			patch: "*** Begin Patch\n*** Update File: format.md\n@@\n *** Delete File: quoted.go\n *** Move to: moved.go\n+package a\n*** Delete File: gone.go\n  *** Update File: a.go\n@@\n+package a\n*** End Patch",
+			files: map[string]string{"format.md": "package a\n", "a.go": "package a\n"},
+			want:  []wantEdit{{file: "format.md"}, {file: "gone.go"}, {file: "a.go"}},
+		},
+		{
 			name:       "ABareThreadIDRolloutNamesItsThread",
 			patch:      "*** Begin Patch\n*** Update File: a.go\n@@\n+package a\n*** End Patch",
 			transcript: bareThreadRollout,

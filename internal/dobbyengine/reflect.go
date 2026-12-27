@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -43,8 +44,12 @@ type FrictionReflectDeps struct {
 	Resolve func(spec string) (shuttleengine.ModelChoice, error)
 }
 
-// FrictionReflectConfig holds the dobby worktree's `loom.friction` settings the reflection step reads.
+// FrictionReflectConfig holds the settings the reflection step reads:
+// the dobby worktree's `loom.friction` and the hub's `selfreport.agent_issues`.
 type FrictionReflectConfig struct {
+	// AgentIssues is `selfreport.agent_issues`, what the agent does with each problem it finds.
+	// A mode that lets agents hand over no report starts no reflection.
+	AgentIssues selfreportconfig.Mode
 	// Model is `loom.friction.model`, the reflection agent's model-spec; empty starts no reflection.
 	Model string
 	// TimeoutMin is the agent's window in minutes and the first wait after a failed attempt.
@@ -252,7 +257,7 @@ func reflectionBackoff(timeout time.Duration, failures int) time.Duration {
 }
 
 // prepareReflection copies the handed-on notes into a fresh attempt directory and writes the record naming them.
-// It does so when the model is set and the retry state's next start has passed.
+// It does so when the hub lets agents report, the model is set and the retry state's next start has passed.
 // At least `loom.friction.reflect_every` run directories must hold notes too.
 // It returns the reflection to start, nil when none is due.
 func (d *daemon) prepareReflection(now time.Time) (*pendingReflection, error) {
@@ -261,7 +266,8 @@ func (d *daemon) prepareReflection(now time.Time) (*pendingReflection, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the friction reflection settings: %w", err)
 	}
-	if cfg.Model == "" || cfg.ReflectEvery < 1 || cfg.TimeoutMin < 1 {
+	reportCommand := cfg.AgentIssues.AgentCommand()
+	if reportCommand == "" || cfg.Model == "" || cfg.ReflectEvery < 1 || cfg.TimeoutMin < 1 {
 		return nil, nil
 	}
 	retry, _, err := state.ReadJSON[FrictionRetry](d.geom.FrictionReflectRetry, lockPath(d.geom.FrictionReflectRetry))
@@ -315,7 +321,7 @@ func (d *daemon) prepareReflection(now time.Time) (*pendingReflection, error) {
 	}
 	reportPath := filepath.Join(attempt, friction.ReportFileName)
 	prompt, err := frictionengine.ReflectionPrompt(d.deps.StencilsDir, engine, frictionengine.PromptInput{
-		RunsDir: attemptRuns, Notes: notes, ReportPath: reportPath, Parent: orch,
+		RunsDir: attemptRuns, Notes: notes, ReportPath: reportPath, IssueCommand: reportCommand, Parent: orch,
 	})
 	if err != nil {
 		return nil, err

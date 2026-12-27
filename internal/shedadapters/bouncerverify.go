@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -103,6 +104,7 @@ func parseVerification(content []byte, round int) (map[string]string, error) {
 // A fixer report the fixer wrote exists only after its gate passed, since a failed gate archives the round.
 // A verification already on disk is used as it stands; otherwise one verifier pass writes it.
 // A key is closed only when the verification closes it and names a finding the fixer reported fixed.
+// A key whose entry also names a BLOCKING finding the fixer did not report fixed stays open.
 // Each closed key is marked resolved in the ledger.
 // note names why nothing was checked when a step failed, and is "" otherwise;
 // a failure leaves every key open, so the parent is asked.
@@ -123,9 +125,14 @@ func (b *Bouncer) closeVerifiedBlocking(round int, keys []string) (open []string
 	for _, finding := range fixed {
 		fixedIDs[finding.ID] = true
 	}
+	unfixed, err := b.keysNamingUnfixedFindings(round, fixedIDs)
+	if err != nil {
+		logger.Warn("shedadapters: bouncer could not match the verified BLOCKING entries with the review; the parent is asked", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
+		return keys, fmt.Sprintf("the verified findings could not be matched with the review: %v", err)
+	}
 	confirmed := map[string]bool{}
 	for _, key := range keys {
-		if findingID, ok := closed[key]; ok && fixedIDs[findingID] {
+		if findingID, ok := closed[key]; ok && fixedIDs[findingID] && !unfixed[key] {
 			confirmed[key] = true
 		} else {
 			open = append(open, key)
@@ -140,6 +147,80 @@ func (b *Bouncer) closeVerifiedBlocking(round int, keys []string) (open []string
 	}
 	logger.Info("shedadapters: bouncer closed BLOCKING entries the verifier confirmed fixed", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "open", open)
 	return open, ""
+}
+
+// keysNamingUnfixedFindings returns the keys of round's ledger entries that name an unfixed BLOCKING review finding.
+// A finding is unfixed when fixedIDs lacks its id.
+func (b *Bouncer) keysNamingUnfixedFindings(round int, fixedIDs map[string]bool) (map[string]bool, error) {
+	findings, err := b.reviewFindings(round)
+	if err != nil {
+		return nil, err
+	}
+	ledger, err := readLedger(b.cfg.RunDir, round)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[string]bool{}
+	for _, finding := range findings {
+		if finding.Severity != burlerengine.SeverityBlocking || fixedIDs[finding.ID] {
+			continue
+		}
+		for _, entry := range ledger.Entries {
+			if slices.Contains(entry.Findings, finding.ID) {
+				keys[entry.Key] = true
+			}
+		}
+	}
+	return keys, nil
+}
+
+// reopenClosedAsFixed returns ledger with each entry open again that the judge closed over an unchecked fix.
+// ledger is round's own.
+// Such an entry is resolved and names a BLOCKING review finding that the round's fixer reported fixed,
+// and the verdict's rationale names that finding too.
+// It is opened at severity BLOCKING, and the file on disk changes with it.
+// An entry with no class or of class decision takes the finding's class.
+// An entry that round's verification closed stays resolved.
+func (b *Bouncer) reopenClosedAsFixed(round int, ledger ledgerFile) (ledgerFile, error) {
+	fixed := b.fixedBlockingFindings(round)
+	if len(fixed) == 0 {
+		return ledger, nil
+	}
+	rationale, verified := recordedRationale(b.cfg.RunDir, round), recordedVerification(b.cfg.RunDir, round)
+	entries := slices.Clone(ledger.Entries)
+	var reopened []string
+	for i, entry := range entries {
+		if _, confirmed := verified[entry.Key]; confirmed || entry.Status != "resolved" {
+			continue
+		}
+		closedOver := func(finding burlerengine.Finding) bool {
+			return slices.Contains(entry.Findings, finding.ID) && namesFinding(rationale, finding.ID)
+		}
+		// A finding of another class goes first, so that the entry takes a class the decision route still holds.
+		index := slices.IndexFunc(fixed, func(finding burlerengine.Finding) bool {
+			return closedOver(finding) && finding.Class != burlerengine.ClassDecision
+		})
+		if index < 0 {
+			index = slices.IndexFunc(fixed, closedOver)
+		}
+		if index < 0 {
+			continue
+		}
+		entries[i].Status, entries[i].Severity = "open", burlerengine.SeverityBlocking
+		if entry.Class == "" || entry.Class == burlerengine.ClassDecision {
+			entries[i].Class = fixed[index].Class
+		}
+		reopened = append(reopened, entry.Key)
+	}
+	if len(reopened) == 0 {
+		return ledger, nil
+	}
+	ledger.Entries = entries
+	if err := writeLedger(b.cfg.RunDir, round, ledger); err != nil {
+		return ledgerFile{}, err
+	}
+	logger.Info("shedadapters: bouncer reopened BLOCKING entries the judge closed as fixed, since no check confirmed the fix", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "keys", reopened)
+	return ledger, nil
 }
 
 // fixedBlockingFindings returns the BLOCKING findings of round's review.
@@ -295,6 +376,12 @@ func markLedgerResolved(runDir string, round int, closed map[string]bool) error 
 			ledger.Entries[i].Status = "resolved"
 		}
 	}
+	return writeLedger(runDir, round, ledger)
+}
+
+// writeLedger replaces round's ledger file inside runDir with ledger.
+// A failed write leaves the old file intact.
+func writeLedger(runDir string, round int, ledger ledgerFile) error {
 	content, err := renderLedger(ledger)
 	if err != nil {
 		return err

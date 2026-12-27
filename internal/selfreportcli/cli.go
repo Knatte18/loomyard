@@ -1,8 +1,20 @@
 // cli.go defines the cobra command tree for the selfreport module.
 
 // Package selfreportcli provides the cobra command tree for filing LoomYard bugs and enhancements as GitHub issues.
-// The tree is reachable as `lym selfreport create`.
-// It takes the issue body as text through --body or from a file through --body-file.
+//
+// `lym selfreport create` files an issue.
+// The operator's own shell may always run it.
+// An agent's session may run it only when selfreport.agent_issues of the agent's own hub is send.
+// Under ask and off it is refused, and the refusal says what to do instead.
+//
+// `lym selfreport propose` is for an agent's session under ask.
+// It files the report as a user note on the hub's own board and sends nothing to GitHub.
+// The note holds the exact title and text and the command that files the issue.
+//
+// The session is told by its strand name in the environment.
+// That stops a mistaken call, not a determined agent.
+//
+// Both verbs take the issue body as text through --body or from a file through --body-file.
 // --attach appends a file's contents to the body under the file's base name.
 // Evidence from a run directory therefore outlives the worktree that held it.
 package selfreportcli
@@ -15,8 +27,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/selfreportengine"
 	"github.com/spf13/cobra"
 )
@@ -32,6 +46,9 @@ const bodyFileFlag = "body-file"
 
 // attachFlag is the name of the flag that appends a file's contents to the issue body.
 const attachFlag = "attach"
+
+// labelFlag is the name of the flag that gives an issue label.
+const labelFlag = "label"
 
 // maxIssueBodyRunes is the most characters GitHub accepts in an issue body.
 const maxIssueBodyRunes = 65536
@@ -56,7 +73,10 @@ func Command() *cobra.Command {
 		Use:         "create <title>",
 		Short:       "file a self-report issue on the LoomYard repository via the GitHub API",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `create files a new issue on the Knatte18/loomyard GitHub repository via the GitHub REST API.
+		Long: `create files a new issue on the ` + selfreportengine.TargetRepo + ` GitHub repository via the GitHub REST API.
+The repository is public. An agent's session is refused unless its hub's
+` + selfreportconfig.KeyName() + ` is "send"; the default is "off".
+
 A GitHub token must be resolvable before running this command: set GH_TOKEN or
 GITHUB_TOKEN, or have the gh CLI installed and authenticated as a fallback token
 source -- the gh CLI is not the transport itself and is only ever shelled out to
@@ -90,39 +110,76 @@ Examples:
 			return runCreate(out, args, createCmd)
 		}),
 	}
-	createCmd.Flags().StringP(bodyFlag, "b", "", `issue body text; use "-" to read from stdin`)
-	createCmd.Flags().String(bodyFileFlag, "", `file whose contents are the issue body; use "-" to read from stdin`)
-	createCmd.MarkFlagsMutuallyExclusive(bodyFlag, bodyFileFlag)
-	createCmd.Flags().StringArray(attachFlag, []string{}, `file whose contents are appended to the body (repeatable)`)
-	createCmd.Flags().StringArray("label", []string{}, `label to apply (repeatable); defaults to "bug" when omitted`)
+	addReportFlags(createCmd)
 	cmd.AddCommand(createCmd)
+	cmd.AddCommand(proposeCommand())
 
 	return cmd
 }
 
-// runCreate runs the create subcommand for title and writes the result to out.
-// It resolves the body from --body or --body-file, reading stdin when either is "-".
-// It applies the default "bug" label when no --label is given.
-func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
-	title := args[0]
+// addReportFlags adds to cmd the flags that give a report's body, attachments and labels.
+func addReportFlags(cmd *cobra.Command) {
+	cmd.Flags().StringP(bodyFlag, "b", "", `issue body text; use "-" to read from stdin`)
+	cmd.Flags().String(bodyFileFlag, "", `file whose contents are the issue body; use "-" to read from stdin`)
+	cmd.MarkFlagsMutuallyExclusive(bodyFlag, bodyFileFlag)
+	cmd.Flags().StringArray(attachFlag, []string{}, `file whose contents are appended to the body (repeatable)`)
+	cmd.Flags().StringArray(labelFlag, []string{}, `label to apply (repeatable); defaults to "bug" when omitted`)
+}
 
+// report is one issue as its reporter gives it.
+type report struct {
+	title string
+	// body is nil when the reporter gave none, which an empty body is not.
+	body   *string
+	labels []string
+}
+
+// text returns the report's body, empty when it has none.
+func (r report) text() string {
+	if r.body == nil {
+		return ""
+	}
+	return *r.body
+}
+
+// readReport returns the report titled title that cmd's flags give, reading the files and the stdin they name.
+// A report with no label gets the default one.
+func readReport(title string, cmd *cobra.Command) (report, error) {
 	body, err := resolveBody(cmd)
 	if err != nil {
-		return output.Err(out, err.Error())
+		return report{}, err
 	}
 	attachments, _ := cmd.Flags().GetStringArray(attachFlag)
 	body, err = appendAttachments(body, attachments)
 	if err != nil {
-		return output.Err(out, err.Error())
+		return report{}, err
 	}
-
 	// The default label is "bug" because defect reports against LoomYard are the primary use of this command.
-	labels, _ := cmd.Flags().GetStringArray("label")
+	labels, _ := cmd.Flags().GetStringArray(labelFlag)
 	if len(labels) == 0 {
 		labels = selfreportengine.DefaultLabels()
 	}
+	return report{title: title, body: body, labels: labels}, nil
+}
 
-	url, number, err := selfreportengine.CreateIssue(title, body, labels)
+// runCreate files the report cmd's flags give under the title in args.
+// It writes the result to out and returns the exit code.
+// It refuses an agent's session whose hub does not let agents file issues.
+func runCreate(out io.Writer, args []string, cmd *cobra.Command) int {
+	if strandName := os.Getenv(agentname.StrandNameEnv); strandName != "" {
+		session, err := readAgentSession(strandName)
+		if err != nil {
+			return output.Err(out, err.Error())
+		}
+		if err := session.requireMode(selfreportconfig.ModeSend); err != nil {
+			return output.Err(out, err.Error())
+		}
+	}
+	filed, err := readReport(args[0], cmd)
+	if err != nil {
+		return output.Err(out, err.Error())
+	}
+	url, number, err := selfreportengine.CreateIssue(filed.title, filed.body, filed.labels)
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
@@ -213,8 +270,13 @@ func appendAttachments(body *string, paths []string) (*string, error) {
 // The fence is longer than any backtick run in the contents, so the contents cannot close it early.
 // The name is a code span delimited by more backticks than any run in the name, so the name cannot close it early.
 func attachmentSection(name, content string) string {
-	fence := strings.Repeat("`", max(3, longestBacktickRun(content)+1))
+	fence := codeFence(content)
 	return fmt.Sprintf("## Attached %s\n\n%s\n%s\n%s", codeSpan(name), fence, strings.TrimRight(content, "\n"), fence)
+}
+
+// codeFence returns a markdown code fence longer than any backtick run in content.
+func codeFence(content string) string {
+	return strings.Repeat("`", max(3, longestBacktickRun(content)+1))
 }
 
 // longestBacktickRun returns the length of the longest run of consecutive backticks in text.

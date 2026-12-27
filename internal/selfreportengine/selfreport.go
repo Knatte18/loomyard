@@ -3,7 +3,8 @@
 // Package selfreportengine files LoomYard bugs and enhancements as GitHub issues on LoomYard's own repository.
 // It files to that repository whatever hub lym runs in, and only there.
 // An issue about another repository goes to that repository's own issues, never through selfreport.
-// It offers CreateIssue, and NewGitHubClient as a swappable factory seam for testing.
+// It offers CreateIssue, the name of the repository, and NewGitHubClient as a swappable factory seam for testing.
+// Whether a caller may file at all is not judged here.
 package selfreportengine
 
 import (
@@ -19,8 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// targetRepo is the hardcoded "owner/repo" GitHub repository, LoomYard's own, that all issues are filed against.
-const targetRepo = "Knatte18/loomyard"
+// TargetRepo is the "owner/repo" name of LoomYard's own public GitHub repository, which every issue is filed against.
+const TargetRepo = "Knatte18/loomyard"
 
 // defaultLabel is the label applied when a caller supplies no explicit labels.
 // It is unexported so that DefaultLabels is the only way to observe it.
@@ -71,7 +72,7 @@ func CreateIssue(title string, body *string, labels []string) (url string, numbe
 	return issue.GetHTMLURL(), issue.GetNumber(), nil
 }
 
-// repoClient returns an authenticated client and the owner and repo halves of targetRepo.
+// repoClient returns an authenticated client and the owner and repo halves of TargetRepo.
 func repoClient() (client *github.Client, owner, repo string, err error) {
 	client, err = NewGitHubClient()
 	if err != nil {
@@ -82,11 +83,11 @@ func repoClient() (client *github.Client, owner, repo string, err error) {
 		return nil, "", "", fmt.Errorf("github client unavailable: %w", err)
 	}
 
-	owner, repo, ok := strings.Cut(targetRepo, "/")
+	owner, repo, ok := strings.Cut(TargetRepo, "/")
 	if !ok {
-		// Unreachable given targetRepo's fixed "owner/repo" literal.
+		// Unreachable given TargetRepo's fixed "owner/repo" literal.
 		// The guard stays so that a future edit to the constant fails loudly rather than silently calling a malformed repo path.
-		return nil, "", "", fmt.Errorf("selfreportengine: targetRepo %q is not \"owner/repo\" shaped", targetRepo)
+		return nil, "", "", fmt.Errorf("selfreportengine: TargetRepo %q is not \"owner/repo\" shaped", TargetRepo)
 	}
 	return client, owner, repo, nil
 }

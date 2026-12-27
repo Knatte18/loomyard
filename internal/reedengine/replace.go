@@ -69,7 +69,7 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		}
 
 		replacingWithOverview := isOverview(spec.Display)
-		reapPIDs, leftWindows, endedCurrent := e.killStrandPanes(st, paneIDs, !replacingWithOverview)
+		reapTargets, leftWindows, endedCurrent := e.killStrandPanes(st, paneIDs, !replacingWithOverview)
 		if warning := e.relayoutSharedWindowsLocked(leftWindows); warning != "" {
 			logger.Warn("reed: replace skipped the shared-window layout", "socket", e.Socket(), "session", e.SessionName(), "cause", warning)
 		}
@@ -103,7 +103,7 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		// The old pane is already killed: repair the layout and reap even when the add failed,
 		// so the removal is persisted and the dying subtree is never left holding the worktree.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
-		reapPaneChildren(reapPIDs, e.reapTimeout)
+		reapPaneChildren(reapTargets, e.reapTimeout)
 		// reconcileApplyPersistLocked ends in SaveState.
 		// A nil applyErr therefore means the new strand's record was persisted after all, so its launch script stays.
 		// When the post-add save failed and the tail failed too, no save carrying the new strand ever succeeded,

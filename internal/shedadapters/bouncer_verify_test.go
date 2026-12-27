@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
@@ -61,6 +60,10 @@ func TestBouncer_FixVerification(t *testing.T) {
 		extra []reviewFixtureFinding
 		// twoKeys adds a second open BLOCKING entry, `other`, to round 2's ledger.
 		twoKeys bool
+		// hardNames is the review finding ids the entry `hard` names; empty names F1.
+		hardNames string
+		// closedByJudge makes the judge close `hard`, naming F1 in its rationale.
+		closedByJudge bool
 		// spawnError makes the verifier's run fail.
 		spawnError bool
 		// blockLedgerRewrite makes the ledger's temporary sibling unwritable.
@@ -80,8 +83,13 @@ func TestBouncer_FixVerification(t *testing.T) {
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)", wantVerifierRuns: 1},
 		{name: "APartialCloseEscalatesNamingOnlyTheKeyLeftOpen", fixerReport: fixedF1Report, verification: closedHardOpenOther, twoKeys: true,
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (other)", wantVerifierRuns: 1, wantResolved: true},
+		{name: "AFindingTheJudgeClosedAsFixedIsVerified", fixerReport: fixedF1Report, verification: closedHard, closedByJudge: true,
+			wantOutcome: shedengine.Done, wantVerifierRuns: 1, wantResolved: true},
+		{name: "AKeyThatAlsoNamesAFindingTheFixerDisputedStaysOpen", fixerReport: fixedF1DisputedF2Report, verification: closedHard,
+			extra: []reviewFixtureFinding{{"F2", "BLOCKING", "design"}}, hardNames: "F1, F2",
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)", wantVerifierRuns: 1},
 		{name: "AKeyClosedForAFindingTheFixerDisputedStaysOpen", fixerReport: fixedF1DisputedF2Report, verification: closedHardAsF2,
-			extra:       []reviewFixtureFinding{{"F2", "BLOCKING", "design"}},
+			extra: []reviewFixtureFinding{{"F2", "BLOCKING", "design"}}, hardNames: "F1, F2",
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)", wantVerifierRuns: 1},
 		{name: "AVerifierThatWritesNothingEscalatesNamingTheFailedCheck", fixerReport: fixedF1Report,
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "the check of the findings the fixer reported fixed failed", wantVerifierRuns: 1},
@@ -117,16 +125,26 @@ func TestBouncer_FixVerification(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			entries := []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}}
-			if tt.twoKeys {
-				entries = append(entries, evidenceEntry{"other", "open", "scope", "BLOCKING"})
+			hardNames := tt.hardNames
+			if hardNames == "" {
+				hardNames = "F1"
 			}
-			ledger := evidenceLedgerContent(2, entries...)
+			ledgerWithHard := func(status string) string {
+				entries := []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", status, "scope", "BLOCKING"}}
+				if tt.twoKeys {
+					entries = append(entries, evidenceEntry{"other", "open", "scope", "BLOCKING"})
+				}
+				return ledgerNaming(evidenceLedgerContent(2, entries...), "hard", hardNames)
+			}
+			verdict, ledger := bouncerVerdictContent("CONTINUE"), ledgerWithHard("open")
+			if tt.closedByJudge {
+				verdict, ledger = verdictWithRationale("CONTINUE", "F1 is fixed"), ledgerWithHard("resolved")
+			}
 			shuttle := &shedfake.Shuttle{}
 			shuttle.RunFn = func(spec shuttleengine.Spec) (shuttleengine.Result, error) {
 				switch {
 				case len(spec.OutputFiles) == 3:
-					_ = os.WriteFile(spec.OutputFiles[0], []byte(bouncerVerdictContent("CONTINUE")), 0o644)
+					_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
 					_ = os.WriteFile(spec.OutputFiles[1], []byte(ledger), 0o644)
 					_ = os.WriteFile(spec.OutputFiles[2], []byte("---\nround: 3\nexclude_lenses: []\nfocus: []\n---\n"), 0o644)
 				case spec.Role == bouncerVerifyRole && tt.spawnError:
@@ -200,13 +218,9 @@ func TestBouncer_FixVerification(t *testing.T) {
 			if tt.wantResolved {
 				hardStatus = "resolved"
 			}
-			wantLedger := ledgerFile{Round: 2, Prose: "prose", Entries: []ledgerEntry{
-				{Key: "alpha", Rounds: []int{2}, Status: "resolved", Class: burlerengine.ClassDesign, Severity: burlerengine.SeverityMedium},
-				{Key: "hard", Rounds: []int{2}, Status: hardStatus, Class: burlerengine.ClassScope, Severity: burlerengine.SeverityBlocking},
-			}}
-			if tt.twoKeys {
-				wantLedger.Entries = append(wantLedger.Entries,
-					ledgerEntry{Key: "other", Rounds: []int{2}, Status: "open", Class: burlerengine.ClassScope, Severity: burlerengine.SeverityBlocking})
+			wantLedger, err := parseLedger([]byte(ledgerWithHard(hardStatus)))
+			if err != nil {
+				t.Fatalf("parseLedger(the wanted ledger) = %v; want nil", err)
 			}
 			if !reflect.DeepEqual(got, wantLedger) {
 				t.Errorf("round 2 ledger = %+v; want %+v", got, wantLedger)

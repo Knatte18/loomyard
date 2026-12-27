@@ -4,6 +4,7 @@ package rewritecli_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -18,6 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/rewritecli"
 	"github.com/Knatte18/loomyard/internal/rewriteengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -184,9 +187,30 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 	envelope.RequireOK(t, run(worktree, "check", large.Name))
 
 	writeSubagent(t, home, worktree, subagent{"worker", haiku, block.Prompt, 60_000, [][2]string{readAt(block.PromptFile), prose, quality, read("src/a.go"), read("src/b.go"), edit}})
-	writeFile(t, filepath.Join(worktree, "src/a.go"), "package src\n\n  // a does nothing.\nfunc a()  {}\n")
+	unformatted := "package src\n\n  // a does nothing.\nfunc a()  {}\n"
+	writeFile(t, filepath.Join(worktree, "src/a.go"), unformatted)
+
+	// While another process formats a block, a check waits; when its wait ends first, it judges the block unformatted.
+	formatting, err := lock.AcquireWriteLock(fabriclayout.RewriteFormatLockPath(h.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(lymcwd.WithCwd(context.Background(), worktree), 50*time.Millisecond)
+	defer cancel()
+	var out bytes.Buffer
+	waiting := rewritecli.Command()
+	waiting.SetOut(&out)
+	waiting.SetArgs([]string{"check", block.Name})
+	clihelp.RunRootCtx(ctx, waiting, &out)
+	unreviewed := envelope.RequireErr(t, out.String(), block.Name)
+	if notes, _ := unreviewed.Raw["notes"].([]any); len(notes) != 1 || !strings.HasPrefix(notes[0].(string), "no file was formatted") {
+		t.Errorf("notes of a check that got no turn to format = %v; want one that no file was formatted", unreviewed.Raw["notes"])
+	}
+	requireText(filepath.Join(worktree, "src/a.go"), unformatted)
+	if err := formatting.Release(); err != nil {
+		t.Fatal(err)
+	}
 	noReviewer := `no reviewer started after the worker: no later fresh subagent has a prompt that opens with "Review the rewritten comments of block short-001."`
-	unreviewed := envelope.RequireErr(t, run(worktree, "check", block.Name), block.Name)
 	if want := []any{noReviewer}; !reflect.DeepEqual(unreviewed.Raw["reasons"], want) {
 		t.Errorf("reasons without a reviewer = %v; want %v", unreviewed.Raw["reasons"], want)
 	}

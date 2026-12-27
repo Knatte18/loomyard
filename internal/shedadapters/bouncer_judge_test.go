@@ -118,11 +118,13 @@ func TestBouncer_JudgeCall_RefusedJudgment(t *testing.T) {
 		recordCirclingDecisionOverEscalation(t, cfg.RunDir, 2, CirclingAccept)
 	}
 	tests := []struct {
-		name        string
-		round       int
-		verdict     string
-		previous    string
-		ledger      string
+		name     string
+		round    int
+		verdict  string
+		previous string
+		ledger   string
+		// report replaces the judged round's report; empty keeps one with no findings.
+		report      string
 		replay      bool
 		record      func(t *testing.T, cfg BouncerConfig)
 		wantOutcome shedengine.Outcome
@@ -133,6 +135,11 @@ func TestBouncer_JudgeCall_RefusedJudgment(t *testing.T) {
 			name: "CONVERGED over an open BLOCKING ledger entry", round: 1, verdict: "CONVERGED",
 			ledger:      evidenceLedgerContent(1, evidenceEntry{"alpha", "open", "scope", "BLOCKING"}),
 			wantOutcome: shedengine.Stuck, wantCause: `ledger key "alpha" is open at severity BLOCKING`,
+		},
+		{
+			name: "CONTINUE over a review that does not parse", round: 1, verdict: "CONTINUE",
+			report: "not a review\n", ledger: bouncerLedgerContent(1),
+			wantOutcome: shedengine.Stuck, wantCause: "the review does not parse",
 		},
 		{
 			name: "a round 2 CONVERGED with a lossless ledger settles over a malformed round 1 ledger", round: 2, verdict: "CONVERGED",
@@ -171,6 +178,9 @@ func TestBouncer_JudgeCall_RefusedJudgment(t *testing.T) {
 			b, cfg := fx.Build()
 
 			judged := bouncerJudgeFixture{round: tt.round, report: bouncerReport(tt.round)}
+			if tt.report != "" {
+				judged.report = tt.report
+			}
 			if tt.replay {
 				judged.verdict = bouncerVerdictContent(tt.verdict)
 				judged.ledger = tt.ledger

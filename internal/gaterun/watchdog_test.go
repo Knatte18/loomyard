@@ -31,6 +31,8 @@ const (
 type scriptedSample struct {
 	tree []proc.ProcessSample
 	err  error
+	// runnable is whether the sampled process has a runnable thread.
+	runnable bool
 }
 
 // series returns one sample per cumulative CPU value of the process at path.
@@ -38,6 +40,15 @@ func series(path string, cumulative ...time.Duration) []scriptedSample {
 	samples := make([]scriptedSample, 0, len(cumulative))
 	for _, cpu := range cumulative {
 		samples = append(samples, scriptedSample{tree: []proc.ProcessSample{{PID: testBinaryPID, Path: path, CPU: cpu}}})
+	}
+	return samples
+}
+
+// starved returns the series of a test binary that always has a runnable thread.
+func starved(cumulative ...time.Duration) []scriptedSample {
+	samples := series(testBinaryPath, cumulative...)
+	for i := range samples {
+		samples[i].runnable = true
 	}
 	return samples
 }
@@ -77,6 +88,7 @@ func runScripted(t *testing.T, window time.Duration, script []scriptedSample) wa
 			}
 			return next.tree, next.err
 		},
+		runnable: func(int) bool { return script[result.samples-1].runnable },
 		signal: func(pid int) error {
 			result.signalled = append(result.signalled, pid)
 			return nil
@@ -139,6 +151,20 @@ func TestWatchdog(t *testing.T) {
 			script:      series(testBinaryPath, 0, seconds(5), seconds(5), seconds(10), seconds(15)),
 			wantSignals: wantOnce,
 			wantOut:     wantLine,
+		},
+		{
+			name:        "a starved binary is signalled once the CPU time it got reaches the window",
+			script:      starved(0, seconds(2), seconds(4), seconds(6), seconds(8), seconds(10)),
+			wantSignals: wantOnce,
+			wantOut:     wantLine,
+		},
+		{
+			name:   "a starved binary that got less CPU time than the window is not signalled, however long it ran",
+			script: starved(0, seconds(2), seconds(4), seconds(6), seconds(8), seconds(9)),
+		},
+		{
+			name:   "an idle sample restarts a starved binary's window",
+			script: slices.Concat(starved(0, seconds(4), seconds(8)), series(testBinaryPath, seconds(8)), starved(seconds(12), seconds(16))),
 		},
 		{
 			name:        "a test binary with a long file name is signalled",

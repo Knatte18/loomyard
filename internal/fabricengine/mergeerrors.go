@@ -41,16 +41,6 @@ func (e *MergeGuardError) WorktreeDirty() bool {
 	return e.has(fabriccore.MergeReasonWorktreeDirty)
 }
 
-// AlreadyInProgress reports whether e's aggregated reasons include the merge-already-in-progress guard reason.
-func (e *MergeGuardError) AlreadyInProgress() bool {
-	return e.has(fabriccore.MergeReasonAlreadyInProgress)
-}
-
-// NotSynced reports whether e's aggregated reasons include the branch-not-synced-to-upstream guard reason.
-func (e *MergeGuardError) NotSynced() bool {
-	return e.has(fabriccore.MergeReasonNotSynced)
-}
-
 // DetachedHead reports whether e's aggregated reasons include the checkout-is-not-on-a-branch guard reason.
 func (e *MergeGuardError) DetachedHead() bool {
 	return e.has(fabriccore.MergeReasonDetachedHead)

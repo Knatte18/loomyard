@@ -80,26 +80,30 @@ func (w recordSeedWayForward) follow(t *testing.T, exe string, loc *lymcwd.Locat
 	}
 	// runVerb keeps stdout, where the verb prints its envelope, apart from stderr.
 	// A verb may log a warning to stderr, so stderr reaches only the failure messages.
-	runVerb := func(args ...string) (stdout, stderr string, code int) {
+	runVerb := func(limit time.Duration, args ...string) (stdout, stderr string, code int) {
 		t.Helper()
-		stdout, stderr, code, err := lymbin.RunWithEnvSplit(exe, worktree, verbEnv, lymVerbTimeout, args...)
+		stdout, stderr, code, err := lymbin.RunWithEnvSplit(exe, worktree, verbEnv, limit, args...)
 		if err != nil {
 			t.Fatalf("lym %s: %v; stdout: %s; stderr: %s", strings.Join(args, " "), err, stdout, stderr)
 		}
 		return stdout, stderr, code
 	}
 
-	if stdout, stderr, code := runVerb("loom", "goto", "--to", loomshed.NameDiscussionWrite); code != 0 {
+	if stdout, stderr, code := runVerb(lymVerbTimeout, "loom", "goto", "--to", loomshed.NameDiscussionWrite); code != 0 {
 		t.Fatalf("lym loom goto --to %s exit = %d; want 0; stdout: %s; stderr: %s", loomshed.NameDiscussionWrite, code, stdout, stderr)
 	}
 	for _, verb := range w.beforeResume {
-		if stdout, stderr, code := runVerb("loom", verb); code != 0 {
+		limit := lymVerbTimeout
+		if verb == "start" {
+			limit = loomStartTimeout
+		}
+		if stdout, stderr, code := runVerb(limit, "loom", verb); code != 0 {
 			t.Fatalf("lym loom %s exit = %d; want 0; stdout: %s; stderr: %s", verb, code, stdout, stderr)
 		}
 		// The driver the verb spawned enters the row first, so the resume finds a running run.
 		waitForCurrentProducer(t, loc, loomshed.NameDiscussionWrite, discussionRowPatience)
 	}
-	stdout, stderr, code := runVerb("loom", "resume")
+	stdout, stderr, code := runVerb(lymVerbTimeout, "loom", "resume")
 
 	if code != 0 {
 		t.Fatalf("lym loom resume exit = %d; want 0; stdout: %s; stderr: %s", code, stdout, stderr)

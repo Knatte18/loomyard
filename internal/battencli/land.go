@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -111,7 +112,8 @@ func landDeps(location *lymcwd.Location, slug string, locateTask func() (*lymcwd
 
 // frictionHandOff returns the Land row's seams that hand the run's friction notes on to the hub friction directory.
 // The notes are those of the task worktree's live friction directory, copied into the hub's subdirectory for slug.
-// The hand-off is on when the task worktree's loom.friction.model is set.
+// The hand-off is on when the task worktree's loom.friction.model is set and selfreport.agent_issues is not off.
+// With that key off nothing reads the notes there, and they would pile up.
 func frictionHandOff(location *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) battenshed.FrictionHandOff {
 	hubFrictionDir := filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.HubFrictionDirName)
 	lockPath := filepath.Join(hubFrictionDir, lymdirs.HubFrictionLockName)
@@ -121,11 +123,16 @@ func frictionHandOff(location *lymcwd.Location, slug string, locateTask func() (
 			if err != nil {
 				return false, err
 			}
-			cfg, err := loomengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "loom")
+			dirs := fabricengine.ConfigDirs(taskLocation)
+			cfg, err := loomengine.LoadConfig(dirs, "loom")
 			if err != nil {
 				return false, err
 			}
-			return cfg.Friction.Model != "", nil
+			selfreportCfg, err := selfreportconfig.LoadConfig(dirs)
+			if err != nil {
+				return false, err
+			}
+			return cfg.Friction.Model != "" && selfreportCfg.AgentIssues != selfreportconfig.ModeOff, nil
 		},
 		Copy: func(skip []string, handed func(name string)) error {
 			taskLocation, err := locateTask()

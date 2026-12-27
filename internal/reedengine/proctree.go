@@ -18,6 +18,47 @@ type ProcCmdline struct {
 	Argv []string
 }
 
+// socketServer is one live process that serves a `-L` key.
+type socketServer struct {
+	PID int
+	// StartTime tells the process from a later one under the same pid; empty where it cannot be read.
+	StartTime string
+	// SocketPath is the path of the socket the process listens on, whether or not the file still exists.
+	SocketPath string
+	// HostsNone is true only for a process proven to host no session when it was found.
+	// A multiplexer's unclaimed standby server is such a process.
+	HostsNone bool
+}
+
+// unixListenFlag is the bit of the flags column of /proc/net/unix that marks a listening socket.
+const unixListenFlag = 0x10000
+
+// listeningSocketPaths returns the path of each listening socket in the content of a /proc/net/unix table, by inode.
+// A socket with no path is left out.
+func listeningSocketPaths(table string) map[string]string {
+	paths := make(map[string]string)
+	for line := range strings.Lines(table) {
+		// The columns are Num, RefCount, Protocol, Flags, Type, St, Inode and Path, and only Path may hold spaces.
+		rest := strings.TrimSuffix(line, "\n")
+		var columns []string
+		for len(columns) < 7 {
+			column, after, found := strings.Cut(strings.TrimLeft(rest, " "), " ")
+			if !found {
+				break
+			}
+			columns, rest = append(columns, column), after
+		}
+		if len(columns) < 7 {
+			continue
+		}
+		flags, err := strconv.ParseUint(columns[3], 16, 64)
+		if err == nil && flags&unixListenFlag != 0 && rest != "" {
+			paths[columns[6]] = rest
+		}
+	}
+	return paths
+}
+
 // parseStat extracts the parent pid (field 4) and the session id (field 6) from /proc/<pid>/stat.
 // A comm with embedded parens or spaces parses.
 func parseStat(stat string) (ppid, session int, err error) {

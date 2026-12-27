@@ -147,9 +147,30 @@ func ParentPID(pid int) (int, bool) {
 	return parent, true
 }
 
+// HasRunnableThread reports whether a thread of the process identified by pid runs or waits for a CPU.
+func HasRunnableThread(pid int) bool {
+	tasks := "/proc/" + strconv.Itoa(pid) + "/task"
+	threads, err := os.ReadDir(tasks)
+	if err != nil {
+		return false
+	}
+	for _, thread := range threads {
+		if fields, ok := readStatFields(tasks + "/" + thread.Name() + "/stat"); ok && fields[0] == "R" {
+			return true
+		}
+	}
+	return false
+}
+
 // statFieldsAfterName returns the fields of /proc/<pid>/stat that follow the command name, starting at field 3.
 func statFieldsAfterName(pid int) ([]string, bool) {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	return readStatFields("/proc/" + strconv.Itoa(pid) + "/stat")
+}
+
+// readStatFields returns the fields that follow the command name in the stat file at path, starting at field 3.
+// The file is that of a process or of a thread.
+func readStatFields(path string) ([]string, bool) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, false
 	}

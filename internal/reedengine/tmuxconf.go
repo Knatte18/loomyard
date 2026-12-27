@@ -130,24 +130,25 @@ func (e *Engine) guardBootSessionLocked(identityBefore, confPath string) error {
 }
 
 // endServerWithoutReedSessionLocked ends the server and removes its socket file.
-// It does so on an empty listing of the sessions that count as reed's, on one no server answers, or on one that fails.
-// A listing that fails while a process holds the socket, or while the process table cannot be read, leaves the server up.
+// It does so only once the server is proven to hold no session that counts as reed's.
+// A listing that fails while a server of the key lives, or while the process table cannot be read, leaves the server up.
 // So a server holding only sessions the operator file created does not outlive a boot refused for losing its session.
 // A failure is only logged.
 // The caller holds the server lock across the call.
 func (e *Engine) endServerWithoutReedSessionLocked() {
-	if !noReedSessionLeftLocked(e.tmux, e.socketScan(), e.Socket(), e.SessionName()) {
+	if _, none := noReedSessionLeftLocked(e.serverProbe(), e.Socket(), e.SessionName()); !none {
 		return
 	}
 	serverPID := 0
 	if out, err := e.tmux.output("display-message", "-p", "#{pid}"); err == nil {
 		serverPID, _ = strconv.Atoi(strings.TrimSpace(out))
 	}
+	server := stampReapTarget(serverPID)
 	logger.Info("reed: tearing down the tmux server the refused boot leaves without a reed session", "socket", e.Socket(), "serverPID", serverPID)
 	if err := e.tmux.run("kill-server"); err != nil {
 		logger.Debug("reed: best-effort kill-server failed", "socket", e.Socket(), "err", err)
 	}
-	if err := e.ensureServerGoneLocked(serverPID); err != nil {
+	if err := e.ensureServerGoneLocked(server); err != nil {
 		logger.Warn("reed: server did not confirm gone after kill-server", "socket", e.Socket(), "serverPID", serverPID, "err", err)
 	}
 }

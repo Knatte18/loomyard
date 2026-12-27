@@ -1,4 +1,4 @@
-// landingchain.go holds the git steps of landing several branches at once:
+// landingchain.go holds the git steps of landing one or more branches:
 // the chain of landing commits, the guarded move onto it, and the newest-landing read.
 
 package fabricengine

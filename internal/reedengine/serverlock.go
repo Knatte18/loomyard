@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -40,78 +38,64 @@ func acquireServerLockIn(dir string) (*lock.FileLock, error) {
 	return l, nil
 }
 
-// socketScan returns the scan of the processes on this engine's socket.
-func (e *Engine) socketScan() func() ([]int, error) {
-	if e.serverProcesses != nil {
-		return e.serverProcesses
-	}
-	return e.socketProcesses
-}
-
-// noReedSessionLeftLocked reports whether the server on cmd's socket holds no session that counts as reed's,
+// noReedSessionLeftLocked reports whether the server that probe reads holds no session that counts as reed's,
 // so that ending it strands no worktree's session.
-// An empty listing means none is left, and so does a listing no server answers.
-// Any other failed listing leaves the server up while a process holds the socket or scanSocket fails:
-// the failure may be transient, and the server may still host sibling worktrees' sessions.
-// Do not judge a failed listing by its error text:
-// one that races a server's own exit after its last session fails with varied text.
-// scanSocket returns the pids of the processes on the socket.
+// It also returns the reading that says so.
+// A server that may still host one is left up, with a warning.
 // The caller holds the server lock across the call and the kill-server it decides.
-func noReedSessionLeftLocked(cmd TmuxCmd, scanSocket func() ([]int, error), socketKey, sessionName string) bool {
-	out, err := cmd.output(listSessionsArgv(runtime.GOOS, "#{session_name}")...)
-	if err == nil {
-		return strings.TrimSpace(out) == ""
+func noReedSessionLeftLocked(probe serverProbe, socketKey, sessionName string) (reading serverReading, none bool) {
+	// A server that exits by itself after its last session fails the listing for a moment.
+	reading = probe.await(probe.grace, serverUnproven)
+	switch reading.state {
+	case serverGone, serverEmpty:
+		return reading, true
+	case serverUnproven:
+		logger.Warn("reed: the tmux server may still host sessions, leaving it up",
+			"socket", socketKey, "session", sessionName, "servers", reading.servers, "err", reading.err)
 	}
-	if IsNoServer(err) {
-		return true
-	}
-	pids, scanErr := scanSocket()
-	if scanErr != nil {
-		logger.Warn("reed: session listing and socket scan failed, leaving the tmux server up",
-			"socket", socketKey, "session", sessionName, "err", err, "scanErr", scanErr)
-		return false
-	}
-	if len(pids) > 0 {
-		logger.Warn("reed: session listing failed with a process on the socket, leaving the tmux server up",
-			"socket", socketKey, "session", sessionName, "pids", pids, "err", err)
-		return false
-	}
-	logger.Debug("reed: session listing failed with no process on the socket", "socket", socketKey, "err", err)
-	return true
+	return reading, false
 }
 
 // endSessionAndEmptyServerLocked kills this worktree's session, then ends the server when no session is left on it.
-// It reports whether it ended the server, and the error of a server that did not confirm gone.
-// serverPID is the server's pid, read before the session was killed.
+// It reports whether it ended the server.
+// It returns an error when the server did not confirm gone.
+// It also returns one when nothing answered the session kill and a server may still run the session.
+// server is the server's process, read before the session was killed.
 // The caller holds the server lock across the call.
-func (e *Engine) endSessionAndEmptyServerLocked(serverPID int) (ended bool, err error) {
-	// Ignore the error: the session may already be gone, and Down must stay idempotent either way.
-	// The exact-match target is load-bearing on this ignored-error path:
+func (e *Engine) endSessionAndEmptyServerLocked(server reapTarget) (ended bool, err error) {
+	// A failed kill is no error by itself: the session may already be gone, and Down must stay idempotent.
+	// The exact-match target is load-bearing on this tolerated-error path:
 	// a bare -t name prefix-matches once this session is gone,
 	// so a second down would kill a sibling worktree's session whose name shares its prefix.
-	// The discard is logged at Debug, so it is observable at the step-trace level without raising teardown to a Warn.
-	if err := e.tmux.run("kill-session", "-t", exactSessionTarget(e.SessionName())); err != nil {
-		logger.Debug("reed: best-effort kill-session failed (session may already be gone)", "socket", e.Socket(), "session", e.SessionName(), "err", err)
+	// The failure is logged at Debug, so it is observable at the step-trace level without raising teardown to a Warn.
+	killErr := e.tmux.run("kill-session", "-t", exactSessionTarget(e.SessionName()))
+	if killErr != nil {
+		logger.Debug("reed: best-effort kill-session failed (session may already be gone)", "socket", e.Socket(), "session", e.SessionName(), "err", killErr)
 	}
 
-	if !noReedSessionLeftLocked(e.tmux, e.socketScan(), e.Socket(), e.SessionName()) {
+	probe := e.serverProbe()
+	reading, none := noReedSessionLeftLocked(probe, e.Socket(), e.SessionName())
+	if !none {
+		if IsNoServer(killErr) && reading.state == serverUnproven {
+			return false, unreachableServerError(reading, probe.socketPath)
+		}
 		return false, nil
 	}
 
-	logger.Info("reed: tearing down tmux server", "socket", e.Socket(), "serverPID", serverPID)
+	logger.Info("reed: tearing down tmux server", "socket", e.Socket(), "serverPID", server.pid)
 	// Written before kill-server so the stop is asked for whether or not the server then confirms gone.
 	e.writeDiscoverStop()
 	// kill-server is best-effort: a server that does not confirm gone is reported at Warn by the check below,
 	// so a failed kill-server needs only a Debug line.
 	if err := e.tmux.run("kill-server"); err != nil {
-		logger.Debug("reed: best-effort kill-server failed", "socket", e.Socket(), "serverPID", serverPID, "err", err)
+		logger.Debug("reed: best-effort kill-server failed", "socket", e.Socket(), "serverPID", server.pid, "err", err)
 	}
 	ensureGone := e.ensureServerGone
 	if ensureGone == nil {
 		ensureGone = e.ensureServerGoneLocked
 	}
-	if err := ensureGone(serverPID); err != nil {
-		logger.Warn("reed: server did not confirm gone after kill-server", "socket", e.Socket(), "serverPID", serverPID, "err", err)
+	if err := ensureGone(server); err != nil {
+		logger.Warn("reed: server did not confirm gone after kill-server", "socket", e.Socket(), "serverPID", server.pid, "err", err)
 		return true, err
 	}
 	return true, nil

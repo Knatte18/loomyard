@@ -87,12 +87,11 @@ type MergePairFacts struct {
 type MergeFacts struct {
 	// Paths are the conflicted paths a staging call names.
 	Paths []string
-	// Verb, Source, Squash, NoFastForward and Message are what the caller asked.
-	Verb          string
-	Source        string
-	Squash        bool
-	NoFastForward bool
-	Message       string
+	// Verb, Source, Squash and Message are what the caller asked.
+	Verb    string
+	Source  string
+	Squash  bool
+	Message string
 	// ToldSHA is the commit the caller told the code side to merge, empty when the source picks it.
 	ToldSHA string
 
@@ -259,7 +258,7 @@ func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 	if ran(ActionMergeStart) == 0 {
 		return Answer{Actions: []Action{
 			{Kind: ActionMergeRecordWrite, Record: &record},
-			{Kind: ActionMergeStart, Record: &record, NoFastForward: facts.NoFastForward && !facts.Squash},
+			{Kind: ActionMergeStart, Record: &record},
 		}}
 	}
 	startFailed := slices.ContainsFunc(snapshot.Outcomes, func(o Outcome) bool {

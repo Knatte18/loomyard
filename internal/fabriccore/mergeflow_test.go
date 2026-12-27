@@ -267,13 +267,13 @@ func TestMergeFlows(t *testing.T) {
 	write := func(verb, outcome, committed string) fabriccore.Action {
 		return fabriccore.Action{Kind: fabriccore.ActionMergeRecordWrite, Record: record(verb, outcome, committed), Ref: committed}
 	}
-	start := func(verb string, noFastForward bool) fabriccore.Action {
-		return fabriccore.Action{Kind: fabriccore.ActionMergeStart, Record: record(verb, "", ""), NoFastForward: noFastForward}
+	start := func(verb string) fabriccore.Action {
+		return fabriccore.Action{Kind: fabriccore.ActionMergeStart, Record: record(verb, "", "")}
 	}
 	const in, into = fabriclayout.MergeVerbMergeIn, fabriclayout.MergeVerbMerge
 	// begun is the outcomes of the record's write and the start, whose attempt ended in outcome.
 	begun := func(verb, outcome string) []fabriccore.Outcome {
-		run := ranActions(false, write(verb, "", ""), start(verb, false))
+		run := ranActions(false, write(verb, "", ""), start(verb))
 		run[1].Produced.Attempt = outcome
 		return run
 	}
@@ -283,14 +283,14 @@ func TestMergeFlows(t *testing.T) {
 	}
 	locked := func(field fabriccore.Field) fabriccore.Answer { return read(fabriccore.PhaseUnderLock, field) }
 	list := func(actions ...fabriccore.Action) fabriccore.Answer { return fabriccore.Answer{Actions: actions} }
-	attempt := func(verb string, noFastForward bool) fabriccore.Answer {
-		return fabriccore.Answer{Actions: []fabriccore.Action{write(verb, "", ""), start(verb, noFastForward)}}
+	attempt := func(verb string) fabriccore.Answer {
+		return fabriccore.Answer{Actions: []fabriccore.Action{write(verb, "", ""), start(verb)}}
 	}
 	reset := fabriccore.Action{Kind: fabriccore.ActionMergeReset, SHA: "start"}
 	drop := fabriccore.Action{Kind: fabriccore.ActionMergeRecordDelete}
 	done := fabriccore.Answer{}
 
-	startFailed := ranActions(true, write(in, "", ""), start(in, false))
+	startFailed := ranActions(true, write(in, "", ""), start(in))
 	resetFailed := slices.Concat(startFailed, ranActions(true, reset))
 	// adoption is the facts of a head that is an unrecorded conclude commit of the attempt.
 	adoption := fabriccore.ConcludeSideFacts{
@@ -347,7 +347,7 @@ func TestMergeFlows(t *testing.T) {
 			{"TheDirtIsReadAgain", relocked(fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true}), locked(fabriccore.FieldMergeDirty), goesOn},
 			{"DirtUnderTheLock", relocked(fabriccore.MergePairFacts{RecordRead: true, ForeignRead: true, DirtyRead: true, DirtyPaths: dirt}), done,
 				guard(dirt, fabriccore.MergeReasonWorktreeDirty)},
-			{"TheRecordIsWrittenBeforeTheStart", snapshot(ready), attempt(in, false), goesOn},
+			{"TheRecordIsWrittenBeforeTheStart", snapshot(ready), attempt(in), goesOn},
 			{"AFailedRecordWriteStartsNothing", snapshot(ready, ranActions(true, write(in, "", ""))...), done, fabriccore.MergeOutcome{}},
 			{"AFailedStartIsUndone", snapshot(ready, startFailed...), list(reset, drop), goesOn},
 			{"AFailedResetKeepsTheRecord", snapshot(ready, resetFailed...), done, fabriccore.MergeOutcome{}},
@@ -388,16 +388,14 @@ func TestMergeFlows(t *testing.T) {
 				fabriccore.MergeOutcome{Stop: fabriccore.MergeStopMergeInRequired}},
 		}
 		for _, tt := range []struct {
-			name                  string
-			squash, noFastForward bool
-			want                  bool
+			name   string
+			squash bool
 		}{
-			{"PlainStart", false, false, false},
-			{"NoFastForwardStart", false, true, true},
-			{"SquashOverridesNoFastForward", true, true, false},
+			{"PlainStart", false},
+			{"SquashStart", true},
 		} {
-			facts := with(intoTarget, func(f *fabriccore.MergeFacts) { f.Squash, f.NoFastForward = tt.squash, tt.noFastForward })
-			want := attempt(into, tt.want)
+			facts := with(intoTarget, func(f *fabriccore.MergeFacts) { f.Squash = tt.squash })
+			want := attempt(into)
 			want.Actions[0].Record.Squash = tt.squash
 			want.Actions[1].Record.Squash = tt.squash
 			rows = append(rows, flowEndRow[fabriccore.MergeOutcome]{tt.name, snapshot(facts), want, goesOn})

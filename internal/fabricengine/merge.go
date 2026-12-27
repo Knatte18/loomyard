@@ -105,7 +105,7 @@ func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeO
 	defer func() { finalizeMergeResult(&res, run.rec) }()
 	run.facts = fabriccore.MergeFacts{
 		Verb: verb, Source: source, ToldSHA: toldSHA,
-		Squash: opts.Squash, NoFastForward: opts.NoFastForward, Message: opts.Message,
+		Squash: opts.Squash, Message: opts.Message,
 		Separator: os.PathSeparator, CodeDir: f.warpPath,
 	}
 
@@ -483,13 +483,7 @@ func runMergeRecordWrite(env *runEnv, action fabriccore.Action) (fabriccore.Prod
 func runMergeStart(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	f := env.fabric
 	source := action.Record.WarpSource
-	var outcome gitrepo.MergeOutcome
-	var err error
-	if action.NoFastForward {
-		outcome, err = f.code.MergeStartNoFastForward(source)
-	} else {
-		outcome, err = f.code.MergeStart(source, action.Record.Squash)
-	}
+	outcome, err := f.code.MergeStart(source, action.Record.Squash)
 	if err != nil {
 		logger.Warn("fabricengine: merge attempt failed mid-way; self-aborting", "side", "warp", "error", err)
 		return fabriccore.Produced{}, err

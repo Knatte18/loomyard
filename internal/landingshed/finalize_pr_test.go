@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
@@ -77,9 +78,19 @@ func TestFinalize_PullRequest(t *testing.T) {
 		squashOff bool
 		pushErr   error
 		ffErr     error
-		// wantSquashedMerges asserts every parent-side merge was asked to squash.
+		// parentMovesAtPush moves the parent while the first push of the task branch runs, after the gate.
+		parentMovesAtPush bool
+		// parentLeavesBranchAtPush takes the parent checkout off its branch during the push of the task branch.
+		parentLeavesBranchAtPush bool
+		// heldUpstreamMovesAtPush makes the parent hold the task's work.
+		// Its upstream moves a commit ahead during the first push of the task branch.
+		heldUpstreamMovesAtPush bool
+		// taskMovesAtMerge commits on the task branch once GitHub merged the pull request.
+		// The parent head moves as the parent pulls that merge.
+		taskMovesAtMerge bool
+		// wantSquashedMerges asserts every landing commit was asked to squash.
 		wantSquashedMerges bool
-		// wantTrueMerges asserts no parent-side merge was asked to squash.
+		// wantTrueMerges asserts no landing commit was asked to squash.
 		wantTrueMerges bool
 		// parentOwnedElsewhere makes the owner checks under the lock find the parent owned by another machine.
 		// The checks before the lock-free merge still find it owned here.
@@ -133,13 +144,13 @@ func TestFinalize_PullRequest(t *testing.T) {
 		},
 		{
 			name: "NoClosesAnOpenRecordedPullRequestRemovesTheRecordAndMergesLocally", mode: "off", record: recorded(), scripts: statusScript(open), wantCommits: 1,
-			wantOutcome: shedengine.Done, wantMerges: 1, wantNoRecord: true, wantOrder: "merge",
+			wantOutcome: shedengine.Done, wantMerges: 1, wantNoRecord: true, wantOrder: "move",
 			wantCalls: []string{"RequiresPullRequest main", "Status 7", "Close 7 lym closed this pull request: pull request off: beam.pull_request for this landing is off"},
 		},
 		{
 			name: "AnOffParentWhoseBranchRulesRequireAPullRequestMergesTheRecordedOneOnGitHub", mode: "off", record: recorded(),
 			scripts:     map[string][]scriptedCall{"RequiresPullRequest": {{found: true}}, "Status": {open}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge",
+			wantOutcome: shedengine.Done, wantOrder: "task-push,fast-forward",
 			wantCalls: []string{"RequiresPullRequest main", "Status 7", "Status 7", wantGitHubMerge},
 		},
 		{
@@ -155,7 +166,7 @@ func TestFinalize_PullRequest(t *testing.T) {
 		{
 			name: "AMergeParentWithNoRecordOpensThePullRequestAndSquashMergesItWhateverTheSquashSetting", mode: "trail", squashOff: true, wantCommits: 1,
 			scripts:     map[string][]scriptedCall{"Create": {{ref: pullrequest.Ref{Number: 7, URL: recordedURL}}}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge", wantRecordKept: true,
+			wantOutcome: shedengine.Done, wantOrder: "task-push,fast-forward", wantRecordKept: true,
 			wantSquashedMerges: true, wantRecord: openedRecord,
 			wantCalls: []string{"FindOpen task-branch main", wantCreate, wantGitHubMerge},
 		},
@@ -166,14 +177,38 @@ func TestFinalize_PullRequest(t *testing.T) {
 		{
 			name: "TheOperatorsEndingOnAClosedPullRequestReopensItAndMergesOnGitHub", mode: "review", record: recorded(reviewEnded),
 			scripts:     map[string][]scriptedCall{"Status": {closed}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "reopen,task-push,fast-forward,merge",
+			wantOutcome: shedengine.Done, wantOrder: "reopen,task-push,fast-forward",
 			wantCalls: []string{"Status 7", "Reopen 7", "Status 7", wantGitHubMerge},
 		},
 		{
 			name: "AMergeParentReopensAClosedRecordedPullRequestWithNoOperatorEndingAfterTheTaskPush", mode: "trail", record: recorded(),
 			scripts:     map[string][]scriptedCall{"Status": {closed}, "Merge": {{}}},
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,reopen,fast-forward,merge",
+			wantOutcome: shedengine.Done, wantOrder: "task-push,reopen,fast-forward",
 			wantCalls: []string{"Status 7", "Reopen 7", "Status 7", wantGitHubMerge},
+		},
+		{
+			name: "AParentThatMovedSinceTheGateIsGatedAgainBeforeTheGitHubMergeWithNoSecondReopen", mode: "trail", record: recorded(), parentMovesAtPush: true,
+			scripts:     map[string][]scriptedCall{"Status": {closed}, "Merge": {{}}},
+			wantOutcome: shedengine.Done, wantOrder: "task-push,reopen,task-push,fast-forward",
+			wantCalls: []string{"Status 7", "Reopen 7", "Status 7", "Status 7", wantGitHubMerge},
+		},
+		{
+			name: "AParentCheckoutSwitchedSinceTheGateMakesNoGitHubMerge", mode: "review", record: recorded(), parentLeavesBranchAtPush: true,
+			scripts:     statusScript(open),
+			wantOutcome: shedengine.Stuck, wantReason: []string{`not on parent branch "main"`}, wantOrder: "task-push",
+			wantCalls: []string{"Status 7", "Status 7"},
+		},
+		{
+			name: "AParentHoldingTheWorkIsFetchedAndGatedAgainBeforeTheGitHubMerge", mode: "review", record: recorded(), heldUpstreamMovesAtPush: true,
+			scripts:     mergeScript(open, scriptedCall{}),
+			wantOutcome: shedengine.Done, wantOrder: "task-push,fast-forward,task-push,fast-forward",
+			wantCalls: []string{"Status 7", "Status 7", "Status 7", wantGitHubMerge},
+		},
+		{
+			name: "ATaskCommitAfterTheGitHubMergeIsGatedAndLandedAndTheDiffStartsWhereTheMergeDid", mode: "review", record: recorded(), taskMovesAtMerge: true,
+			scripts:     mergeScript(open, scriptedCall{}),
+			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,move",
+			wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
 		},
 		{
 			name: "AnOwnerHaltUnderAMergeParentReopensNothingOnGitHub", mode: "trail", record: recorded(), scripts: statusScript(closed), parentOwnedElsewhere: true,
@@ -182,15 +217,15 @@ func TestFinalize_PullRequest(t *testing.T) {
 		},
 		{
 			name: "AMergeInModeLandsByATrueMergeWithNoPullRequestAndNoRuleRead", mode: "merge-in",
-			wantOutcome: shedengine.Done, wantMerges: 1, wantTrueMerges: true, wantOrder: "merge",
+			wantOutcome: shedengine.Done, wantMerges: 1, wantTrueMerges: true, wantOrder: "move",
 		},
 		{
 			name: "AMergedPullRequestMakesNoGitHubMergeAndLandsThroughTheParentSideMerge", mode: "review", record: recorded(), scripts: statusScript(merged),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge", wantCalls: []string{"Status 7"},
+			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "move", wantCalls: []string{"Status 7"},
 		},
 		{
 			name: "AnOpenOnePushesMergesOnGitHubWithThePushedHeadAndFastForwards", mode: "review", squashOff: true, record: recorded(), scripts: mergeScript(open, scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "task-push,fast-forward,merge",
+			wantOutcome: shedengine.Done, wantOrder: "task-push,fast-forward",
 			wantCalls: []string{"Status 7", "Status 7", strings.Replace(wantGitHubMerge, "|true|", "|false|", 1)},
 		},
 		{
@@ -219,7 +254,7 @@ func TestFinalize_PullRequest(t *testing.T) {
 			name: "ABeamsRecordedOpenPullRequestIsSquashMergedOnGitHubWithNoEditAndTheRecordDropsAfterTheLanding", mode: "off", squashOff: true,
 			beam: true, beamPR: recordedBeam,
 			scripts:     mergeScript(scriptedCall{status: pullrequest.Status{State: pullrequest.StateOpen, Body: "A body edited on GitHub"}}, scriptedCall{}),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantSquashedMerges: true, wantOrder: "task-push,fast-forward,merge,drop-record",
+			wantOutcome: shedengine.Done, wantSquashedMerges: true, wantOrder: "task-push,fast-forward,drop-record",
 			wantCalls: []string{"Status 7", "Status 7", wantGitHubMerge},
 		},
 		{
@@ -230,12 +265,12 @@ func TestFinalize_PullRequest(t *testing.T) {
 		{
 			name: "AMergedPullRequestWhoseMergeTheParentLacksLandsThroughTheOrdinaryMerge", mode: "off", mergeUnheld: true,
 			beam: true, beamPR: recordedBeam, scripts: statusScript(mergedAt("task-head")),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge,drop-record", wantCalls: []string{"Status 7", "Status 7"},
+			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "move,drop-record", wantCalls: []string{"Status 7", "Status 7"},
 		},
 		{
 			name: "APullRequestMergedIntoAnotherBranchLandsThroughTheOrdinaryMerge", mode: "off",
 			beam: true, beamPR: recordedBeam, scripts: statusScript(mergedElsewhere),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "merge,drop-record", wantCalls: []string{"Status 7", "Status 7"},
+			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "move,drop-record", wantCalls: []string{"Status 7", "Status 7"},
 		},
 		{
 			name: "AnotherStopBesideTheDeletedCodeBranchStillStopsTheLanding", mode: "off", stopsInChecks: true,
@@ -250,7 +285,7 @@ func TestFinalize_PullRequest(t *testing.T) {
 		{
 			name: "AMergeAtAnotherHeadLackingATaskCommitUnderOnLandsLocallyAndDropsTheRecord", mode: "review",
 			beam: true, beamPR: recordedBeam, commitsMissing: []string{"abc1234 a late commit"}, scripts: statusScript(mergedAt("older-head")),
-			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "commits-missing,commits-missing,merge,drop-record",
+			wantOutcome: shedengine.Done, wantMerges: 1, wantOrder: "commits-missing,commits-missing,move,drop-record",
 			wantCalls: []string{"Status 7", "Status 7", "RequiresPullRequest main"},
 		},
 		{
@@ -273,12 +308,56 @@ func TestFinalize_PullRequest(t *testing.T) {
 			var order []string
 			// The pull request on the fake GitHub holds the text this landing yields, unless a row's script says otherwise.
 			api := &fakePullRequestAPI{scripts: tt.scripts, title: "A landing title", body: "A landing body.\n\n" + wantCredit}
+			mergedOnGitHub := false
 			api.onCall = func(method string) {
-				if method == "Reopen" {
+				switch method {
+				case "Reopen":
 					order = append(order, "reopen")
+				case "Merge":
+					mergedOnGitHub = true
 				}
 			}
+			merger := &recordingParentMerger{headSHA: "parent-1", order: &order, ffErr: tt.ffErr}
 			deps := newTestDeps(t)
+			// The parent holds the gated task head once GitHub merged the pull request.
+			var links []fabricengine.ChainLink
+			deps.BuildChain = func(base string, chain []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
+				links = append(links, chain...)
+				if mergedOnGitHub && chain[0].TaskHead == "task-head" {
+					return heldChain(base, chain)
+				}
+				return chainLandingAt("landing-commit")(base, chain)
+			}
+			var landedFrom string
+			deps.RecordLandedSize = func(from, _ string) error {
+				landedFrom = from
+				return nil
+			}
+			if tt.taskMovesAtMerge {
+				deps.TaskHead = func() (string, error) {
+					if mergedOnGitHub {
+						return "late-head", nil
+					}
+					return "task-head", nil
+				}
+				merger.onFastForward = func() { merger.headSHA = "parent-2" }
+			}
+			upstreamAhead, pushes := false, 0
+			if tt.heldUpstreamMovesAtPush {
+				deps.ParentHoldsTaskWork = func() (bool, error) { return true, nil }
+				deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
+					relation := fabriclayout.ParentEqual
+					if upstreamAhead {
+						relation = fabriclayout.ParentBehind
+					}
+					return fabriclayout.ParentTips{Local: testParentTip, Upstream: testParentTip, Relation: relation}, nil
+				}
+				merger.onFastForward = func() {
+					if upstreamAhead {
+						upstreamAhead, merger.headSHA = false, "parent-2"
+					}
+				}
+			}
 			deps.Slug = "me"
 			deps.Config.Squash = !tt.squashOff
 			if tt.upstreamEqualsTask {
@@ -330,6 +409,14 @@ func TestFinalize_PullRequest(t *testing.T) {
 				API:            func(string) (pullrequest.API, error) { return api, nil },
 				PushTask: func() error {
 					order = append(order, "task-push")
+					if tt.parentMovesAtPush {
+						merger.headSHA = "parent-2"
+					}
+					if tt.parentLeavesBranchAtPush {
+						merger.branchErr = errors.New("HEAD is detached")
+					}
+					pushes++
+					upstreamAhead = tt.heldUpstreamMovesAtPush && pushes == 1
 					return tt.pushErr
 				},
 				Now: func() time.Time { return now },
@@ -365,7 +452,6 @@ func TestFinalize_PullRequest(t *testing.T) {
 					t.Fatalf("write record: %v", err)
 				}
 			}
-			merger := &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}, order: &order, ffErr: tt.ffErr}
 			res := &recordingResolver{result: mergeresolve.Result{Outcome: mergeresolve.OutcomeResolved}}
 			fz := &Finalize{deps: deps, resolver: res, guard: newParentGuard(deps), parentOpener: func() (parentMerger, error) {
 				lockHeldAtParent = lockHeld()
@@ -408,12 +494,18 @@ func TestFinalize_PullRequest(t *testing.T) {
 			if commits.calls != tt.wantCommits {
 				t.Errorf("record commits = %d; want %d", commits.calls, tt.wantCommits)
 			}
-			for i, call := range merger.calls {
-				if tt.wantSquashedMerges && !call.opts.Squash {
-					t.Errorf("parent-side merge %d Squash = false; want true", i)
+			if (tt.wantSquashedMerges || tt.wantTrueMerges) && len(links) == 0 {
+				t.Error("no landing commit was asked for; want one")
+			}
+			if tt.taskMovesAtMerge && (len(links) == 0 || links[len(links)-1].TaskHead != "late-head" || landedFrom != "parent-1") {
+				t.Errorf("landing commits asked for = %+v, landed diff from %q; want the last over late-head and the diff from parent-1", links, landedFrom)
+			}
+			for i, link := range links {
+				if tt.wantSquashedMerges && link.TrueMerge {
+					t.Errorf("landing commit %d TrueMerge = true; want a squash", i)
 				}
-				if tt.wantTrueMerges && call.opts.Squash {
-					t.Errorf("parent-side merge %d Squash = true; want false", i)
+				if tt.wantTrueMerges && !(link.TrueMerge && link.MergeTask) {
+					t.Errorf("landing commit %d = %+v; want a true merge of a merge task", i, link)
 				}
 			}
 			if tt.wantRecord != nil {

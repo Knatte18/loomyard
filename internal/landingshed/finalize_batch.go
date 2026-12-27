@@ -843,7 +843,7 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	switch {
 	case errors.As(err, &guardErr):
 		removeMark()
-		return true, stuck(ctx, finalizeName, fz.dirtyParentReason(parent, guardErr))
+		return true, stuck(ctx, finalizeName, fz.dirtyParentReason(guardErr))
 	case err != nil:
 		removeMark()
 		return failed("move the parent onto the chain", err)
@@ -875,6 +875,6 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 		logger.Warn("landingshed: read the first parent of the landing commit failed", "producer", finalizeName, "cause", err)
 		diffBase = ""
 	}
-	fz.recordLanding(own, diffBase, nil, landedBatch{tip: prefix[len(prefix)-1].Commit, slugs: chainSlugs(prefix)})
-	return true, fz.pushParent(ctx, own, nil, notice)
+	fz.recordLanding(own, diffBase, landedBatch{tip: prefix[len(prefix)-1].Commit, slugs: chainSlugs(prefix)})
+	return true, fz.pushParent(ctx, own, notice)
 }

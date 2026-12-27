@@ -70,6 +70,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
@@ -254,9 +255,9 @@ each run only when its gate is on. Close-Window runs once the task's own run is
 done, before Land, and by default detaches every terminal from the task
 worktree's reed session; ` + battenKeyName("close_window") + ` gates it. Land first copies the
 task's friction notes into the hub's friction directory when the task's
-` + frictionModelName() + ` is set. No Close-IDE row exists, since VS Code's
-command line offers no way to close a window. The battenshed package doc covers
-the rows' settings and window reopening.
+` + frictionModelName() + ` is set and ` + selfreportconfig.KeyName() + ` is not off.
+No Close-IDE row exists: VS Code's command line cannot close a window. The
+battenshed package doc covers row settings and window reopening.
 
 Example:
   lym batten run some-slug`,

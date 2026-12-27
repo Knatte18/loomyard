@@ -66,13 +66,15 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		h := newBroadPairHub(t)
 		_, branch := pairLocationAndBranch(t, h, slug)
 		prime := h.PrimeWorktree()
+		// The prime diverges from the pair, so the merge writes a merge commit.
+		commitFile(t, prime, "prime.txt", "prime\n")
 		primeBranch := broadPushPrimeCode(t, h)
 		primeStart := gitkit.RevParse(t, prime, "HEAD")
 		pairTip := commitFile(t, h.PairCodeWorktree(slug), "pair.txt", "pair\n")
 		f := hubforge.OpenFabric(t, h)
 
 		res, err := traced(t, "Merge", func() (fabriclayout.MergeResult, error) {
-			return f.Merge(branch, fabriclayout.MergeOptions{NoFastForward: true, Message: broadLandingMessage(slug)})
+			return f.Merge(branch, fabriclayout.MergeOptions{Message: broadLandingMessage(slug)})
 		})
 		if err != nil {
 			t.Fatalf("Merge(%s) error = %v", branch, err)
@@ -244,6 +246,8 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		pairLoc, branch := pairLocationAndBranch(t, h, slug)
 		recordsBranch := fabriclayout.RecordsBranchName(branch)
 		prime, pairDir, recordsDir := h.PrimeWorktree(), h.PairCodeWorktree(slug), h.PairRecordsSibling(slug)
+		// The prime diverges from the pair, so the merge writes a merge commit.
+		commitFile(t, prime, "prime.txt", "prime\n")
 		primeBranch := broadPushPrimeCode(t, h)
 		upstream := gitkit.RevParse(t, prime, "HEAD")
 		localCode := commitFile(t, pairDir, "unpushed.txt", "unpushed\n")
@@ -251,7 +255,7 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		originCode, originRecords := refAt(t, h.CodeBare, "refs/heads/"+branch), refAt(t, h.RecordsBare, "refs/heads/"+recordsBranch)
 		f := hubforge.OpenFabric(t, h)
 		if _, err := traced(t, "Merge", func() (fabriclayout.MergeResult, error) {
-			return f.Merge(branch, fabriclayout.MergeOptions{NoFastForward: true, Message: broadLandingMessage(slug)})
+			return f.Merge(branch, fabriclayout.MergeOptions{Message: broadLandingMessage(slug)})
 		}); err != nil {
 			t.Fatalf("Merge(%s) error = %v", branch, err)
 		}
@@ -322,15 +326,8 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		if _, err := traced(t, "MergeIn", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeIn(primeBranch) }); err != nil {
 			t.Fatalf("MergeIn(%s) error = %v", primeBranch, err)
 		}
-		primeFabric, err := fabricengine.Open(h.Location)
-		if err != nil {
-			t.Fatalf("Open(%s) error = %v", prime, err)
-		}
-		if _, err := traced(t, "Merge", func() (fabriclayout.MergeResult, error) {
-			return primeFabric.Merge(branch, fabriclayout.MergeOptions{NoFastForward: true, Message: broadLandingMessage(slug)})
-		}); err != nil {
-			t.Fatalf("Merge(%s) error = %v", branch, err)
-		}
+		// The pair holds the prime's tip, so only a forced merge commit gives the landing the two parents a reset takes.
+		mustGit(prime, "merge", "-q", "--no-ff", "-m", broadLandingMessage(slug), branch)
 		landed := refAt(t, prime, "HEAD")
 
 		if _, err := traced(t, "HandOverTips", func() (fabricengine.HandOverResult, error) {

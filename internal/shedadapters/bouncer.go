@@ -163,7 +163,7 @@ type BouncerConfig struct {
 	// Neither the auto-accept nor the soft-cap rule's accept then passes the round:
 	// a recorded decision on the escalation accepts it or orders another round.
 	// A round that EscalateDecisions would escalate with cause decision is escalated the same way.
-	// The exception is a round whose open BLOCKING entries are all of class decision.
+	// The exceptions are a refused judgment and a round whose open BLOCKING entries are all of class decision.
 	// Before escalating the round, a verifier pass on the judge's model checks the fix commits.
 	// It checks the open BLOCKING entries whose findings the round's fixer reported fixed.
 	// Each entry it confirms fixed is resolved in the ledger, so only the entries left open are escalated.
@@ -173,8 +173,8 @@ type BouncerConfig struct {
 	// The arbiter settles it where the board entry and the decision record answer it; otherwise the run's parent does.
 	// A parent's recorded accept passes over those findings and carries them forward; a continue runs another round.
 	EscalateDecisions bool
-	// OperatorSettles makes every escalation pass the round, on an automatic accept with its cause and no parent's answer.
-	// A round EscalateDecisions takes is first re-judged or run on, as a parent's accept of it would be, while it can be.
+	// OperatorSettles passes an escalated round whose judgment stands on an automatic accept, with no parent's answer.
+	// A round EscalateDecisions takes is first re-judged if refused, at any budget, and may be run on over BLOCKING entries.
 	// What the round leaves open reaches the operator only through CarryOver:
 	// the segment needs that seam, and a later row that puts the carried findings to them.
 	OperatorSettles bool
@@ -997,12 +997,19 @@ func (b *Bouncer) ensureFocus(round int) {
 // A round that routing decisions take is settled there instead, ahead of the refusal check.
 // The refusal covers the parent's findings as well as the judgment's own ledger and review,
 // so a judgment found on disk by a restarted call is refused as a fresh harvest is.
+// An entry the judge closed over an unchecked fix is first opened again, on disk too.
 // verdict and ledger are round's parsed judgment.
 func (b *Bouncer) settleUnlessRefused(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, spawned bool) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	b.recordPostFixTargetID(round)
 	asker := b.parentAsker()
 	parentAsk := asker.heldBeforeJudgeAsk(round)
 	asker.settle(round, parentAsk, filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round)))
+	if verdict != verdictConverged {
+		var err error
+		if ledger, err = b.reopenClosedAsFixed(round, ledger); err != nil {
+			return b.degrade(ctx, fmt.Sprintf("shedadapters: bouncer could not reopen the findings round %d's judge closed as fixed: %v; way forward: make %s writable, then run `lym loom start`", round, err, ledgerPath(b.cfg.RunDir, round)), "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
+		}
+	}
 	if outcome, ptr, err, handled := b.routeDecisions(ctx, round, verdict, ledger, spawned); handled {
 		return outcome, ptr, err
 	}
@@ -1028,43 +1035,6 @@ func (b *Bouncer) standsAsRecorded(round int) bool {
 	_, _, escalated, _ := readEscalation(b.cfg.RunDir, round)
 	_, _, _, decided, _ := readCirclingDecision(b.cfg.RunDir, round)
 	return escalated || decided
-}
-
-// judgmentRefusal returns why the judge's verdict and ledger for round do not stand, or "" when they do.
-// A CONVERGED verdict is refused over an open BLOCKING ledger entry.
-// It is also refused when the review does not parse or carries a BLOCKING finding.
-// Any verdict of round 2 or later is refused when its ledger drops a key of the previous round's ledger.
-// Only keys are compared; a previous ledger that cannot be read or parsed is warned about and skips that check.
-// A harvest and a later replay of the same round agree.
-func (b *Bouncer) judgmentRefusal(round int, verdict bouncerVerdict, ledger ledgerFile) string {
-	return b.refusalLeavingOut(round, verdict, ledger, "")
-}
-
-// refusalLeavingOut returns why round's judgment does not stand, or "" when it does.
-// It leaves out the findings and open ledger entries of class leftOut from the BLOCKING checks.
-// An empty leftOut counts every class, and an open BLOCKING entry with no class is always counted.
-func (b *Bouncer) refusalLeavingOut(round int, verdict bouncerVerdict, ledger ledgerFile, leftOut burlerengine.Class) string {
-	if verdict == verdictConverged {
-		for _, entry := range ledger.Entries {
-			if entry.Status == "open" && entry.Severity == burlerengine.SeverityBlocking && (leftOut == "" || entry.Class != leftOut) {
-				return fmt.Sprintf("ledger key %q is open at severity BLOCKING", entry.Key)
-			}
-		}
-		reviewRaw, err := os.ReadFile(filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round)))
-		if err != nil {
-			return fmt.Sprintf("the review is unreadable: %v", err)
-		}
-		_, findings, err := burlerengine.ParseReview(reviewRaw)
-		if err != nil {
-			return fmt.Sprintf("the review does not parse: %v", err)
-		}
-		for _, finding := range findings {
-			if finding.Severity == burlerengine.SeverityBlocking && (leftOut == "" || finding.Class != leftOut) {
-				return fmt.Sprintf("review finding %q is BLOCKING", finding.ID)
-			}
-		}
-	}
-	return b.droppedKeyRefusal(round, ledger)
 }
 
 // parentFindingsRefusal returns why a verdict of the round whose parent-review ask is numbered number does not stand.
@@ -1095,37 +1065,6 @@ func (b *Bouncer) parentFindingsRefusal(verdict bouncerVerdict, number int) stri
 		return ""
 	}
 	return fmt.Sprintf("the parent's report %s holds findings, which rule out CONVERGED", ask.Report)
-}
-
-// droppedKeyRefusalPrefix is the text every dropped-key refusal reason starts with.
-const droppedKeyRefusalPrefix = "the ledger drops key "
-
-// droppedKeyRefusal returns why round's ledger does not stand when it drops a key of the previous round's ledger.
-// It returns "" when the ledger keeps every key.
-// Only keys are compared; a previous ledger that cannot be read or parsed is warned about and skips the check.
-func (b *Bouncer) droppedKeyRefusal(round int, ledger ledgerFile) string {
-	if round < 2 {
-		return ""
-	}
-	previousRaw, err := os.ReadFile(ledgerPath(b.cfg.RunDir, round-1))
-	var previous ledgerFile
-	if err == nil {
-		previous, err = parseLedger(previousRaw)
-	}
-	if err != nil {
-		logger.Warn("shedadapters: bouncer previous ledger unusable, skipping the dropped-key check", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
-		return ""
-	}
-	kept := make(map[string]bool, len(ledger.Entries))
-	for _, entry := range ledger.Entries {
-		kept[entry.Key] = true
-	}
-	for _, entry := range previous.Entries {
-		if !kept[entry.Key] {
-			return fmt.Sprintf("%s%q of round %d's ledger", droppedKeyRefusalPrefix, entry.Key, round-1)
-		}
-	}
-	return ""
 }
 
 // rejudge retires a refused judgment: it archives the round's three judge outputs, so the round reads as unjudged.
@@ -1371,9 +1310,6 @@ func (b *Bouncer) softCapRule(round int, verdict bouncerVerdict, ptr shedengine.
 	var unreadCause any
 	for {
 		switch decideSoftCap(facts) {
-		case softCapReadReview:
-			facts.reviewRead, facts.reviewErr = true, reviewFactsRow(b.cfg.RunDir, round, b.cfg.ReportName).Err
-			unread, unreadCause = "the round's review", facts.reviewErr
 		case softCapReadLedger:
 			ledger, err := readLedger(b.cfg.RunDir, round)
 			facts.ledgerRead, facts.keys, facts.ledgerErr = true, designWrongKeys(ledger), err

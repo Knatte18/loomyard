@@ -223,8 +223,8 @@ func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
 	if err != nil {
 		return fz.keptRecordFailure(ctx, "keep the landing commit", err)
 	}
-	fz.recordLanding(commit, base, nil, landedBatch{})
-	return fz.pushParent(ctx, commit, nil, notice)
+	fz.recordLanding(commit, base, landedBatch{})
+	return fz.pushParent(ctx, commit, notice)
 }
 
 // ownLandingCommit returns the commit that landed the run on the parent branch, and true.

@@ -29,9 +29,10 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 }
 
 // testDownWritesDiscoverStop pins that Down asks the hub's watchdog to stop through the discover signal file,
-// and only when it tears the server down:
-// on a session listing that is empty, that no server answers, or that fails with the socket free,
-// never on one that fails while a process holds the socket or the socket scan fails.
+// and only when it tears the server down.
+// It does so on a session listing that is empty or that fails with no server left.
+// It never does so on one that fails while a server lives or the process scan fails, whatever the listing's error says.
+// It fails and keeps the state when neither the session kill nor the listing reaches a server that lives.
 // A write failure or an unconfirmed server death never hides the stop or swallows the error.
 // Down holds the hub-wide server lock across its kill-session, its session listing and its kill-server.
 // A Down over a corrupt reed.json that leaves a sibling live lists the session's panes in every window to reap them,
@@ -39,11 +40,13 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 // It is not parallel: logcapture redirects the process-global logger.
 func testDownWritesDiscoverStop(t *testing.T) {
 	notGone := errors.New("server still holds the socket")
+	noServer := errors.New("no server running on /tmp/tmux-1000/lym-hub")
 	tests := []struct {
 		name            string
 		siblingLive     bool
+		killErr         error
 		listingErr      error
-		socketPIDs      []int
+		servers         []socketServer
 		socketScanErr   error
 		noPathTold      bool
 		pathIsDirectory bool
@@ -57,7 +60,10 @@ func testDownWritesDiscoverStop(t *testing.T) {
 		{name: "LastSession", wantEnded: true, wantMarker: true},
 		{name: "SiblingLive", siblingLive: true, corruptState: true},
 		{name: "NoServerAnswersTheListing", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), wantEnded: true, wantMarker: true},
-		{name: "ListingFailsWithAProcessOnTheSocket", listingErr: errors.New("lost server"), socketPIDs: []int{5151}},
+		{name: "NoServerAnswersTheListingWhileOneLives", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), servers: []socketServer{{PID: 5151}}},
+		{name: "NoServerAnswersTheKillWhileOneLives", killErr: noServer, listingErr: noServer, servers: []socketServer{{PID: 5151}}, wantErr: noServer},
+		{name: "ListingEmptyWhileAServerLivesElsewhere", servers: []socketServer{{PID: 5151, SocketPath: "/elsewhere/tmux-1000/lym-hub"}}},
+		{name: "ListingFailsWithAServerOnTheSocket", listingErr: errors.New("lost server"), servers: []socketServer{{PID: 5151}}},
 		{name: "ServerExitsDuringTheListing", listingErr: errors.New("exit status 1: server exited unexpectedly"), wantEnded: true, wantMarker: true},
 		{name: "ListingAndSocketScanFail", listingErr: errors.New("lost server"), socketScanErr: errors.New("list /proc: permission denied")},
 		{name: "NoPathTold", noPathTold: true, wantEnded: true},
@@ -81,6 +87,9 @@ func testDownWritesDiscoverStop(t *testing.T) {
 					if verb == "list-sessions" {
 						return listing, tt.listingErr
 					}
+					if verb == "kill-session" {
+						return "", tt.killErr
+					}
 					return "", nil
 				})
 			}
@@ -97,12 +106,12 @@ func testDownWritesDiscoverStop(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			e.serverProcesses = func() ([]int, error) { return tt.socketPIDs, tt.socketScanErr }
+			e.serverProcesses = func() ([]socketServer, error) { return tt.servers, tt.socketScanErr }
 			if tt.goneErr != nil {
-				e.ensureServerGone = func(int) error { return tt.goneErr }
+				e.ensureServerGone = func(reapTarget) error { return tt.goneErr }
 			}
 			statePath := filepath.Join(e.stateDir(), reedStateFileName)
-			if tt.corruptState {
+			if tt.corruptState || tt.killErr != nil {
 				if err := os.MkdirAll(filepath.Dir(statePath), 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -128,6 +137,11 @@ func testDownWritesDiscoverStop(t *testing.T) {
 			}
 			if len(unlocked) != 0 {
 				t.Errorf("tmux calls Down made without the server lock = %v; want none", unlocked)
+			}
+			if tt.killErr != nil {
+				if _, err := os.Stat(statePath); err != nil {
+					t.Errorf("stat %s error = %v; want the state file kept", statePath, err)
+				}
 			}
 			if tt.corruptState {
 				if got, want := fake.Sequence(sessionListVerb, "kill-session"), []string{sessionListVerb, "kill-session"}; !slices.Equal(got, want) {

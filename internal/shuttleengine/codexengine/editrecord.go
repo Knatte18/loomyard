@@ -144,15 +144,20 @@ func (c *Codex) RecordEdit(recordsPath string, payload []byte) error {
 
 // patchedFiles returns the absolute paths of the files the patch text touches, each once, in patch order.
 // A move header replaces the path of the update before it.
+// An indented header counts as one, except inside an update's section, where it is a context line.
 // A relative path is resolved against cwd, and one with no cwd to resolve it against is left out.
 func patchedFiles(patch, cwd string) []string {
 	var named []string
+	inUpdate := false
 	for _, line := range strings.Split(patch, "\n") {
-		line = strings.TrimSpace(line)
+		if !inUpdate {
+			line = strings.TrimSpace(line)
+		}
 		switch {
 		case strings.HasPrefix(line, patchAddFile), strings.HasPrefix(line, patchUpdateFile), strings.HasPrefix(line, patchDeleteFile):
 			named = append(named, strings.TrimSpace(line[strings.Index(line, ": ")+2:]))
-		case strings.HasPrefix(line, patchMoveTo) && len(named) > 0:
+			inUpdate = strings.HasPrefix(line, patchUpdateFile)
+		case inUpdate && strings.HasPrefix(line, patchMoveTo):
 			named[len(named)-1] = strings.TrimSpace(strings.TrimPrefix(line, patchMoveTo))
 		}
 	}

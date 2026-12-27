@@ -31,6 +31,8 @@ type prLanding struct {
 	// merge marks a landing that merges the run's pull request on GitHub before the parent-side merge.
 	// The pull request is opened first when `open` is set.
 	merge bool
+	// merged marks a landing whose merge on GitHub has been made.
+	merged bool
 	// open marks a landing that finds or opens the pull request, records it, and merges it.
 	open bool
 	// atOnce marks a parent that takes its pull request with no review, which always squash-merges.
@@ -532,9 +534,51 @@ func pullRequestCommitTitle(title string, number int) string {
 
 // mergeOnGitHub merges the run's pull request on GitHub, before the parent-side merge.
 // The caller must have re-checked the lock.
-// It pushes the task branch first, and the merge expects the pushed head.
+// It pushes the task branch first.
 // It reopens the pull request when marked to reopen it, and finds or opens it when marked to open it.
 // Outside a beam, a recorded pull request's title and body are set to title and message when GitHub holds other text.
+// It marks landing once the pull request is opened, reopened or merged, so a second call repeats none of those three.
+// It returns what moved, with nothing merged, when a branch is no longer at its gated commit.
+// Bound: a merge on GitHub names the commit it expects of the task branch and none of the parent branch,
+// so a push to the parent between the last read of its tip and the merge is merged onto with no gate.
+// After the merge, it fast-forwards the parent pair to the parent's upstream,
+// so the parent-side merge finds the parent holding the task's work.
+// A transient failure to fetch that upstream is returned as an error to re-step;
+// the re-entry finds the pull request merged and lands.
+// It returns "" and nil when the landing goes on; each halt opens with LandingStopPrefix.
+func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger, landing *prLanding, title, message string) (string, *ending) {
+	if end := pushTask(ctx, fz.deps, finalizeName, HaltTaskPush, LandingStopPrefix); end != nil {
+		return "", end
+	}
+	if landing.reopen {
+		if err := landing.api.Reopen(ctx, landing.record.Number); err != nil {
+			return "", fz.githubFailure(ctx, "reopen the pull request", err)
+		}
+		landing.reopen = false
+	}
+	if landing.open {
+		rec, end := fz.openAtOnce(ctx, landing.api, fz.gated.taskHead, title, message)
+		if end != nil {
+			return "", end
+		}
+		landing.record, landing.open = rec, false
+	} else if fz.deps.PullRequest.BeamRecord == nil {
+		if end := fz.setRecordedText(ctx, *landing, title, message); end != nil {
+			return "", end
+		}
+	}
+
+	mergedSHA, moved, end := fz.mergeGatedPullRequest(ctx, parentHandle, *landing, title, message)
+	if moved != "" || end != nil {
+		return moved, end
+	}
+	landing.merged, fz.mergedOnto = true, fz.gated.parentHead
+	return "", fz.pullGitHubMerge(ctx, parentHandle, *landing, mergedSHA)
+}
+
+// mergeGatedPullRequest merges the landing's pull request on GitHub at the gated task commit.
+// It returns the merge commit GitHub reports, empty when it reports none.
+// Before each attempt it compares both branches with the gated pair, and returns what moved with nothing merged.
 // The merge squashes when landing.squash is set;
 // it always squashes for a parent that takes its pull request with no review.
 // The commit title is the title with the pull request's number in parentheses;
@@ -544,50 +588,22 @@ func pullRequestCommitTitle(title string, number int) string {
 // after a wait for a mergeability GitHub has not yet computed.
 // Each such wait can last up to a further window,
 // so Finalize halts within about two and a half windows.
-// After the merge, it fast-forwards the parent pair to the parent's upstream,
-// so the parent-side merge finds the parent holding the task's work.
-// A transient failure to fetch that upstream is returned as an error to re-step;
-// the re-entry finds the pull request merged and lands.
-// It returns nil when the landing goes on; each halt opens with LandingStopPrefix.
-func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger, landing prLanding, title, message string) *ending {
-	pr := fz.deps.PullRequest
-	if end := pushTask(ctx, fz.deps, finalizeName, HaltTaskPush, LandingStopPrefix); end != nil {
-		return end
-	}
-	head, err := fz.deps.TaskHead()
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err))
-	}
-	if landing.reopen {
-		if err := landing.api.Reopen(ctx, landing.record.Number); err != nil {
-			return fz.githubFailure(ctx, "reopen the pull request", err)
-		}
-	}
-	if landing.open {
-		rec, end := fz.openAtOnce(ctx, landing.api, head, title, message)
-		if end != nil {
-			return end
-		}
-		landing.record = rec
-	} else if pr.BeamRecord == nil {
-		if end := fz.setRecordedText(ctx, landing, title, message); end != nil {
-			return end
-		}
-	}
-
+func (fz *Finalize) mergeGatedPullRequest(ctx context.Context, parentHandle parentMerger, landing prLanding, title, message string) (string, string, *ending) {
+	pr, head := fz.deps.PullRequest, fz.gated.taskHead
 	squash := fz.deps.Config.Squash || landing.atOnce
 	deadline := pr.Now().Add(prMergeRetryWindow)
 	wait := prWaitFloor
-	mergedSHA := ""
 	for {
+		if moved, end := fz.gatedPairMoved(ctx, parentHandle); moved != "" || end != nil {
+			return "", moved, end
+		}
 		sha, err := landing.api.Merge(ctx, landing.record.Number, head, squash, pullRequestCommitTitle(title, landing.record.Number), message)
 		if err == nil {
-			mergedSHA = sha
-			break
+			return sha, "", nil
 		}
 		var refusal *pullrequest.MergeRefusal
 		if !errors.As(err, &refusal) {
-			return fz.githubFailure(ctx, "merge the pull request", err)
+			return "", "", fz.githubFailure(ctx, "merge the pull request", err)
 		}
 		retry := refusal.Kind == pullrequest.RefusalPending
 		var state *pullrequest.MergeState
@@ -596,23 +612,26 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 			// so its own reading of the pull request decides whether the refusal lasts.
 			read, err := pullrequest.ReadMergeState(ctx, landing.api, landing.record.Number, head, fz.deps.ParentBranch, pr.Now, pr.Sleep)
 			if err != nil {
-				return fz.githubFailure(ctx, "read whether the pull request can merge", err)
+				return "", "", fz.githubFailure(ctx, "read whether the pull request can merge", err)
 			}
 			state = &read
 			retry = read.MergeableNow
 		}
 		if retry && pr.Now().Before(deadline) {
 			if err := pr.Sleep(ctx, wait); err != nil {
-				return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: sleep before retrying the merge: %w", finalizeName, err))
+				return "", "", fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: sleep before retrying the merge: %w", finalizeName, err))
 			}
 			wait = nextPRWait(wait, false)
 			continue
 		}
-		return landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fz.mergeRefusalReason(landing, refusal, state))
+		return "", "", landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fz.mergeRefusalReason(landing, refusal, state))
 	}
+}
 
-	// The merge commit GitHub reports is the landing commit,
-	// and the parent-side merge that follows finds nothing to add.
+// pullGitHubMerge keeps mergedSHA, unless it is empty, as the run's landing commit.
+// It then fast-forwards the parent pair to its upstream, which holds the merge GitHub made.
+// It returns nil when the landing goes on.
+func (fz *Finalize) pullGitHubMerge(ctx context.Context, parentHandle parentMerger, landing prLanding, mergedSHA string) *ending {
 	if mergedSHA != "" {
 		if err := fz.settleLanding(mergedSHA); err != nil {
 			return fz.keptRecordFailure(ctx, "keep the pull request's merge commit as the landing commit", err)

@@ -26,9 +26,11 @@ The fixer's report at `{{.fixer_report_path}}` marks these BLOCKING findings of 
 
 ## How to check
 
-1. Map each ledger entry to the review finding it records, by its key and the finding's summary and location.
+1. Map each ledger entry to the review findings it records: the ids its `findings` list in the ledger names.
+   An entry with no such list maps by its key and the finding's summary and location.
    An entry that maps to none of the findings above stays open.
-   Name the finding you mapped a closed entry to.
+   An entry that maps to several closes only when each of them is fixed.
+   Name a finding you mapped a closed entry to.
 2. Find the fix commits in `{{.worktree}}`: each fix commit's subject names the finding ids it fixes,
    so `git log --oneline` lists them and `git show <commit>` shows each one.
 3. Read the finding in the review, the commit's diff, and the code as the commit leaves it.

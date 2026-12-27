@@ -26,9 +26,15 @@
 // The server name is derived from the hub path (ServerName), so every worktree under one hub shares that server.
 // The op lock is per worktree, and a hub-wide server lock in Geometry.LogsDir orders the hub's session boots
 // against the check that no session is left and the kill-server that check decides.
-// Down, EndSessionByName and a boot the operator's tmux config refused each end the server
-// only on an empty session listing, one no server answers, or one that fails with the socket free.
-// A listing that fails while a process holds the socket, or while the process table cannot be read, leaves the server up.
+// One rule (serverprobe.go) says whether the server hosts a session, and these paths, which may end it, follow that rule:
+// Down, EndSessionByName, a boot the operator's tmux config refused, and a boot that finds a stale server.
+// StopServer ends the server whatever sessions it hosts.
+// A server counts as empty only when it answered and listed no session, or is a standby server proven to be unclaimed.
+// A failed listing is unknown, never empty, while a server of the key lives or the process table cannot be read.
+// Such a server may have lost its socket file, or its socket may lie under another TMUX_TMPDIR.
+// A boot asks a server whose socket file is gone to make it again with SIGUSR1.
+// It refuses, and starts no second server, when the server still does not answer or its socket lies elsewhere.
+// Down fails, and keeps the state file, when nothing answers its session kill while such a server may live.
 //
 // Every session carries exactly one permanent pane beyond its strands: Selvage (ReedState.SelvagePaneID).
 // Selvage is never a Strand (Shared Decision header-is-not-a-strand).

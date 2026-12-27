@@ -22,7 +22,7 @@
 //
 // Besides the agent-written notes, there are Go-authored notes, written under paths from NotePath.
 // PATTERN-run-records holds the rule for when each is written.
-// No note may be archived or deleted before a reflection has covered it.
+// A note handed on to a reflection is not deleted before the reflection has covered it.
 //
 // # Note copies
 //

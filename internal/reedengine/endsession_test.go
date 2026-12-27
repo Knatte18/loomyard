@@ -18,8 +18,8 @@ func testEndSessionByNameHasSessionFailure(t *testing.T) {
 	fake := installFakeTmuxOn(t, &cmd)
 	fake.answer("has-session", "", errors.New("tmux unreachable"))
 	fake.mustNotCall("kill-session", "kill-server")
-	noScan := func() ([]int, error) { return nil, nil }
-	if _, err := endSessionByNameVia(cmd, noScan, "", "sock", "pair", t.TempDir()); err == nil {
+	noScan := func() ([]socketServer, error) { return nil, nil }
+	if _, err := endSessionByNameVia(serverProbe{cmd: cmd, scan: noScan}, "", "sock", "pair", t.TempDir()); err == nil {
 		t.Fatal("want error when has-session fails other than exit 1")
 	}
 }
@@ -30,7 +30,7 @@ func testEndSessionByNameServerTeardown(t *testing.T) {
 		name            string
 		listing         string
 		listingErr      error
-		socketPIDs      []int
+		servers         []socketServer
 		socketScanErr   error
 		wantServerEnded bool
 	}{
@@ -38,7 +38,8 @@ func testEndSessionByNameServerTeardown(t *testing.T) {
 		{name: "SiblingLive", listing: "sibling\n"},
 		{name: "NoServerAnswersTheListing", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), wantServerEnded: true},
 		{name: "ListingFailsWithTheSocketFree", listingErr: lostServer, wantServerEnded: true},
-		{name: "ListingFailsWithAProcessOnTheSocket", listingErr: lostServer, socketPIDs: []int{5151}},
+		{name: "ListingFailsWithAServerOnTheSocket", listingErr: lostServer, servers: []socketServer{{PID: 5151}}},
+		{name: "ListingFailsWithOnlyAnIdleHelperOnTheSocket", listingErr: lostServer, servers: []socketServer{{PID: 5151, HostsNone: true}}, wantServerEnded: true},
 		{name: "ListingAndSocketScanFail", listingErr: lostServer, socketScanErr: errors.New("list /proc: permission denied")},
 	}
 	for _, tt := range tests {
@@ -59,9 +60,9 @@ func testEndSessionByNameServerTeardown(t *testing.T) {
 					return "", nil
 				})
 			}
-			scan := func() ([]int, error) { return tt.socketPIDs, tt.socketScanErr }
+			scan := func() ([]socketServer, error) { return tt.servers, tt.socketScanErr }
 
-			ended, err := endSessionByNameVia(cmd, scan, "", "lym-endsession-"+tt.name, "pair", lockDir)
+			ended, err := endSessionByNameVia(serverProbe{cmd: cmd, scan: scan}, "", "lym-endsession-"+tt.name, "pair", lockDir)
 
 			if err != nil || !ended {
 				t.Fatalf("endSessionByNameVia() = %v, %v; want true, nil", ended, err)

@@ -28,27 +28,22 @@ func TestBouncer_Escalation_AwaitsWithTheRecordAndLeavesItUntouched(t *testing.T
 		verdict string
 		bounces func() (int, int, bool, error)
 		hardCap int
-		// parseableReport rewrites round 2's report as a review that parses.
-		parseableReport bool
-		wantCause       EscalationCause
-		// wantUnreadable expects the record marked unreadable: a budget escalation with no detail is raised over an unread input.
-		wantUnreadable bool
+		// passBlocking turns BlockingEscalates off, so the soft-cap rule settles the round.
+		passBlocking bool
+		wantCause    EscalationCause
 	}{
-		{name: "a spent budget over a CONTINUE", verdict: "CONTINUE", bounces: spentBounces, wantCause: EscalationBudget, wantUnreadable: true},
-		// A round in the soft-cap rule's window whose review does not parse escalates budget, even over a CIRCLING verdict.
-		{name: "a spent budget over a CIRCLING is budget", verdict: "CIRCLING", bounces: spentBounces, wantCause: EscalationBudget, wantUnreadable: true},
+		{name: "a spent budget over a CONTINUE", verdict: "CONTINUE", bounces: spentBounces, wantCause: EscalationBudget},
+		// An open BLOCKING entry in the soft-cap rule's window escalates budget, even over a CIRCLING verdict.
+		{name: "a spent budget over a CIRCLING is budget", verdict: "CIRCLING", bounces: spentBounces, wantCause: EscalationBudget},
 		{name: "a guarded CIRCLING below budget is circling", verdict: "CIRCLING", bounces: belowBounces, wantCause: EscalationCircling},
-		{name: "a spent budget at the hard cap offers only accept", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, wantCause: EscalationBudget, wantUnreadable: true},
-		{name: "a design-wrong finding at the hard cap escalates hard-cap", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, parseableReport: true, wantCause: EscalationHardCap},
+		{name: "a spent budget at the hard cap offers only accept", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, wantCause: EscalationBudget},
+		{name: "a design-wrong finding at the hard cap escalates hard-cap", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, passBlocking: true, wantCause: EscalationHardCap},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			b, cfg, shuttle := escalationBouncer(t, tt.verdict, func(c *BouncerConfig) { c.Bounces = tt.bounces; c.HardCap = tt.hardCap })
-			if tt.parseableReport {
-				if err := os.WriteFile(filepath.Join(cfg.RunDir, cfg.ReportName(2)), []byte(bouncerReport(2)), 0o644); err != nil {
-					t.Fatalf("WriteFile(report round 2) = %v; want nil", err)
-				}
-			}
+			b, cfg, shuttle := escalationBouncer(t, tt.verdict, func(c *BouncerConfig) {
+				c.Bounces, c.HardCap, c.BlockingEscalates = tt.bounces, tt.hardCap, !tt.passBlocking
+			})
 
 			ptr := shedfake.RequireOutcome(t, b, shedengine.Awaiting)
 			if want := ledgerPath(cfg.RunDir, 2); ptr.Path != want {
@@ -60,7 +55,7 @@ func TestBouncer_Escalation_AwaitsWithTheRecordAndLeavesItUntouched(t *testing.T
 				t.Errorf("Reason = %q; want it to name the continue verb exactly when the round is below the hard cap", ptr.Reason)
 			}
 			notice := requireEscalation(t, cfg, tt.wantCause)
-			requireEscalationState(t, cfg, escalationState{unreadable: tt.wantUnreadable, atHardCap: atCap})
+			requireEscalationState(t, cfg, escalationState{atHardCap: atCap})
 			if notice == "" || ptr.ParentNotice != notice {
 				t.Errorf("ParentNotice = %q, notice file = %q; want them equal and non-empty", ptr.ParentNotice, notice)
 			}
@@ -304,6 +299,7 @@ func TestBouncer_HaltRunsTheHaltSeam(t *testing.T) {
 // TestBouncer_AutoAccept covers BouncerConfig.AutoAccept.
 // A spent budget over a verdict this call's judge just wrote settles as an automatic accept.
 // A BlockingEscalates round whose ledger holds an open BLOCKING entry escalates to the parent with cause budget.
+// A ledger that loses a BLOCKING finding of the round's review is refused instead of accepted.
 func TestBouncer_AutoAccept(t *testing.T) {
 	tiergate.Require(t, 0)
 	gating := evidenceEntry{"alpha", "open", "design", "MEDIUM"}
@@ -322,7 +318,11 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		// fixerReport is round 2's fixer report; empty writes none.
 		fixerReport string
 		// ledger is the judged round's ledger; nil holds the one open gating entry.
-		ledger      []evidenceEntry
+		ledger []evidenceEntry
+		// hardNames is the review finding ids the ledger's `hard` entry names; empty names none.
+		hardNames string
+		// rationale is the judge's rationale; empty keeps one that names no finding.
+		rationale   string
 		bounces     func() (int, int, bool, error)
 		escalated   bool
 		decide      CirclingDecision
@@ -335,6 +335,8 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		wantUnreadable, wantLiveRed, wantAtHardCap bool
 		// wantDetail and wantDetailAlso are text the escalation brief must carry.
 		wantDetail, wantDetailAlso string
+		// wantReason is text the pointer's Reason must carry.
+		wantReason string
 		// wantSettled expects a settled accept on disk whose automatic value is wantAutomaticValue.
 		wantSettled        bool
 		wantAutomaticValue bool
@@ -351,6 +353,46 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCarried: []string{"beta"}},
 		{name: "BlockingEscalates escalates an open BLOCKING entry to the parent instead of accepting", verdict: "CONTINUE", harvest: true, autoAccept: true, blockingEscalates: true, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
+		{name: "a BLOCKING review finding the ledger omits is refused", verdict: "CONTINUE", harvest: true, autoAccept: true, blockingEscalates: true, bounces: spentBounces,
+			report:      decisionReviewContent(blockingDesign),
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}},
+			wantOutcome: shedengine.Stuck, wantReason: `review finding "F1" is BLOCKING`},
+		{name: "a BLOCKING review finding the ledger downgrades is refused when the rationale names only another id", verdict: "CONTINUE", harvest: true, autoAccept: true, blockingEscalates: true, bounces: spentBounces,
+			report:    decisionReviewContent(blockingDesign),
+			ledger:    []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "design", "MEDIUM"}},
+			hardNames: "F1", rationale: "F10 is mislabelled",
+			wantOutcome: shedengine.Stuck, wantReason: `review finding "F1" is BLOCKING`},
+		{name: "a BLOCKING review finding the ledger wrongly closes is refused", verdict: "CONTINUE", harvest: true, autoAccept: true, blockingEscalates: true, bounces: spentBounces,
+			report:      decisionReviewContent(blockingDesign),
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "resolved", "design", "BLOCKING"}},
+			hardNames:   "F1",
+			wantOutcome: shedengine.Stuck, wantReason: `review finding "F1" is BLOCKING`},
+		{name: "a BLOCKING review finding ruled down with its id in the rationale is accepted and carried over", verdict: "CONTINUE", harvest: true, autoAccept: true, blockingEscalates: true, bounces: spentBounces,
+			report:    decisionReviewContent(blockingDesign),
+			ledger:    []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "design", "MEDIUM"}},
+			hardNames: "F1", rationale: "F1 is mislabelled",
+			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true, wantCarried: []string{"hard"}},
+		{name: "a BLOCKING review finding closed as fixed escalates while no verification confirms the fix", verdict: "CONTINUE", harvest: true, autoAccept: true, blockingEscalates: true, bounces: spentBounces,
+			report:      decisionReviewContent(blockingDesign),
+			fixerReport: fixedF1Report,
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "resolved", "design", "BLOCKING"}},
+			hardNames:   "F1", rationale: "F1 is fixed",
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
+		{name: "a decision escalation at the spent budget names the BLOCKING review finding the ledger omits", verdict: "CONTINUE", harvest: true, blockingEscalates: true, escalateDecisions: true, bounces: spentBounces,
+			report:      decisionReviewContent(lowDecision, blockingDesign),
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationDecision, wantDetail: `review finding "F1" is BLOCKING and no ledger entry names it`},
+		{name: "a BLOCKING review finding the ledger gives class decision is refused on the decision route", verdict: "CONTINUE", harvest: true, blockingEscalates: true, escalateDecisions: true, bounces: spentBounces,
+			report:      decisionReviewContent(lowDecision, blockingDesign),
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "decision", "BLOCKING"}},
+			hardNames:   "F1",
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationDecision, wantDetail: `the ledger closes it, downgrades it or gives it class decision`},
+		{name: "a BLOCKING review finding closed as fixed under class decision is reopened under its own class", verdict: "CONTINUE", harvest: true, blockingEscalates: true, escalateDecisions: true, bounces: spentBounces,
+			report:      decisionReviewContent(reviewFixtureFinding{"D2", "BLOCKING", "decision"}, blockingDesign),
+			fixerReport: "---\ndispositions:\n  - id: D2\n    disposition: fixed\n  - id: F1\n    disposition: fixed\n---\n",
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "resolved", "decision", "BLOCKING"}},
+			hardNames:   "D2, F1", rationale: "D2 and F1 are fixed",
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
 		{name: "BlockingEscalates off leaves an open BLOCKING entry to the auto-accept", verdict: "CONTINUE", harvest: true, autoAccept: true, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
@@ -413,6 +455,10 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			report:      decisionReviewContent(reviewFixtureFinding{"D1", "LOW", "decision"}),
 			ledger:      []evidenceEntry{{"beta", "open", "design", "MEDIUM"}},
 			wantOutcome: shedengine.Stuck},
+		{name: "OperatorSettles re-judges a refused decision round at a spent budget", verdict: "CONTINUE", harvest: true, blockingEscalates: true, escalateDecisions: true, operatorSettles: true, bounces: spentBounces,
+			report:      decisionReviewContent(lowDecision, blockingDesign),
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}},
+			wantOutcome: shedengine.Stuck, wantReason: `review finding "F1" is BLOCKING`},
 		{name: "OperatorSettles carries over a LOW design finding the fixer handed over", verdict: "CONTINUE", harvest: true, escalateDecisions: true, operatorSettles: true, bounces: belowBounces,
 			report:      decisionReviewContent(reviewFixtureFinding{"P1", "LOW", "design"}),
 			fixerReport: "---\ndispositions:\n  - id: P1\n    disposition: to-parent\n    reason: no fix round builds it\n---\n",
@@ -427,7 +473,14 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			if ledger == nil {
 				ledger = []evidenceEntry{gating}
 			}
-			shuttle := judgeFakeShuttle(2, bouncerVerdictContent(tt.verdict), evidenceLedgerContent(2, ledger...), true)
+			judgedVerdict, judgedLedger := bouncerVerdictContent(tt.verdict), evidenceLedgerContent(2, ledger...)
+			if tt.rationale != "" {
+				judgedVerdict = verdictWithRationale(tt.verdict, tt.rationale)
+			}
+			if tt.hardNames != "" {
+				judgedLedger = ledgerNaming(judgedLedger, "hard", tt.hardNames)
+			}
+			shuttle := judgeFakeShuttle(2, judgedVerdict, judgedLedger, true)
 			cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle), withEscalationInputs()).Config
 			cfg.CirclingCheckpoint = 2
 			cfg.Bounces = tt.bounces
@@ -492,6 +545,9 @@ func TestBouncer_AutoAccept(t *testing.T) {
 
 			if ptr.BudgetExempt != tt.wantExempt {
 				t.Errorf("BudgetExempt = %v; want %v", ptr.BudgetExempt, tt.wantExempt)
+			}
+			if !strings.Contains(ptr.Reason, tt.wantReason) {
+				t.Errorf("Reason = %q; want it to contain %q", ptr.Reason, tt.wantReason)
 			}
 			if tt.wantJudgeKept {
 				for _, path := range []string{verdictPath(cfg.RunDir, 2), ledgerPath(cfg.RunDir, 2)} {
@@ -602,8 +658,8 @@ type softCapRuleRow struct {
 	ledger     []taggedEntry
 	// prevDecision writes round 1's decision as an automatic budget-cause continue.
 	prevDecision bool
-	// badReport overwrites round 2's report; badPrevLedger round 1's ledger.
-	badReport, badPrevLedger bool
+	// badPrevLedger overwrites round 1's ledger with one that does not parse.
+	badPrevLedger bool
 	// A nil liveRed tells none.
 	liveRed func(round int) (bool, error)
 	// preRecord writes round 2's escalation record with this cause before the first Call.
@@ -652,8 +708,6 @@ func TestBouncer_SoftCapRule(t *testing.T) {
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationCircling},
 		{name: "a new generation's count at the hard cap escalates hard-cap over a design-wrong entry", bounces: belowBounces, hardCap: 2, ledger: []taggedEntry{design},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationHardCap},
-		{name: "an unparseable review escalates budget", ledger: []taggedEntry{design}, badReport: true,
-			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantUnreadable: true},
 		{name: "an unreadable previous ledger escalates budget", prevDecision: true, prevLedger: []taggedEntry{design}, badPrevLedger: true, ledger: []taggedEntry{design},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantUnreadable: true},
 		{name: "below the window a CONTINUE stays a counted plain Stuck", bounces: belowBounces, ledger: []taggedEntry{design},
@@ -710,11 +764,6 @@ func runSoftCapRuleRow(t *testing.T, row softCapRuleRow, path softCapPath) {
 	if row.prevDecision {
 		if err := createCirclingDecision(cfg.RunDir, 1, CirclingContinue, EscalationBudget, true, nil); err != nil {
 			t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
-		}
-	}
-	if row.badReport {
-		if err := os.WriteFile(filepath.Join(cfg.RunDir, cfg.ReportName(2)), []byte("not a review\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(report round 2) = %v; want nil", err)
 		}
 	}
 	if row.badPrevLedger {

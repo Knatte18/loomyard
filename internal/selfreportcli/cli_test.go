@@ -27,9 +27,17 @@ import (
 
 	"github.com/google/go-github/v75/github"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/githubclient"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/selfreportengine"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -339,6 +347,116 @@ func TestRunCreate_Failure(t *testing.T) {
 			}
 			if env.Error == "" || !strings.Contains(env.Error, tt.wantError) {
 				t.Errorf("error %q does not contain %q", env.Error, tt.wantError)
+			}
+		})
+	}
+}
+
+// recordHub makes a hub with the shortname, a board and, unless it is empty, the selfreport.yaml text setting.
+// It records the hub on a machine record of the test's own and returns the hub's path.
+func recordHub(t *testing.T, shortname, setting string) string {
+	t.Helper()
+	t.Setenv(standalonestate.StateHomeEnv, t.TempDir())
+	t.Setenv("BOARD_SKIP_GIT", "1")
+	hub := boardkit.HubWithBoardConfig(t)
+	boardkit.WriteBoard(t, fabriclayout.BoardDir(hub))
+	bolt := fabriclayout.BoltDir(hub)
+	if err := fabricengine.WriteShortname(bolt, shortname); err != nil {
+		t.Fatalf("WriteShortname(%q) = %v; want nil", shortname, err)
+	}
+	if setting != "" {
+		if err := os.WriteFile(configengine.ConfigFile(bolt, "selfreport"), []byte(setting), 0o644); err != nil {
+			t.Fatalf("write selfreport.yaml = %v; want nil", err)
+		}
+	}
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatalf("UserStateDir() = %v; want nil", err)
+	}
+	records, err := hubregistry.Open(stateDir)
+	if err != nil {
+		t.Fatalf("hubregistry.Open() = %v; want nil", err)
+	}
+	if err := records.Record(hubregistry.Entry{HubPath: hub, Shortname: shortname}); err != nil {
+		t.Fatalf("Record(%s) = %v; want nil", shortname, err)
+	}
+	return hub
+}
+
+func TestAgentSession_FilesOnlyWhatItsHubAllows(t *testing.T) {
+	tiergate.Require(t, 0)
+	const (
+		create = "create"
+		// proposedCommand holds the exact title and text of the report every row makes.
+		proposedCommand = "lym selfreport create --label 'bug' --body-file - -- 'It'\\''s stuck' <<'LYM_ISSUE_END'\n" +
+			"It printed:\n```\nLYM_ISSUE\n```\nLYM_ISSUE_END\n"
+	)
+	tests := []struct {
+		name string
+		// setting is the hub's selfreport.yaml, empty for none.
+		setting string
+		strand  string
+		verb    string
+		// wantError is a part of the refusal; empty wants none.
+		wantError string
+		// wantIssues is how many issues reach GitHub, and wantNote whether the board gets the note.
+		wantIssues int
+		wantNote   bool
+	}{
+		{name: "create with no setting", strand: "ab:friction", verb: create, wantError: `selfreport.agent_issues of its hub is "off"; way forward: give the report to the operator`},
+		{name: "create under ask", setting: "agent_issues: ask\n", strand: "ab:some-task:darn", verb: create, wantError: "way forward: run `lym selfreport propose` with the same arguments"},
+		{name: "create under send", setting: "agent_issues: send\n", strand: "ab:orch", verb: create, wantIssues: 1},
+		{name: "create from a hub the machine does not know", setting: "agent_issues: send\n", strand: "zz:orch", verb: create, wantError: "cannot be read, so nothing is filed"},
+		{name: "create under a setting that does not load", setting: "agent_issues: always\n", strand: "ab:orch", verb: create, wantError: "cannot be read, so nothing is filed"},
+		{name: "propose under ask", setting: "agent_issues: ask\n", strand: "ab:friction", verb: "propose", wantNote: true},
+		{name: "propose with no setting", strand: "ab:friction", verb: "propose", wantError: "way forward: give the report to the operator"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hub := recordHub(t, "ab", tt.setting)
+			t.Setenv(agentname.StrandNameEnv, tt.strand)
+			var captured []requestCapture
+			server := newIssueServer(t, http.StatusCreated, `{"html_url":"https://example.invalid/1","number":1}`, &captured)
+			installGitHubClient(t, server.URL)
+			args := []string{tt.verb, "It's stuck", "-b", "It printed:\n```\nLYM_ISSUE\n```\n"}
+
+			code, stdout := runCLI(t, args...)
+
+			env := envelope.Decode(t, stdout)
+			if env.OK != (tt.wantError == "") || (code == 0) != env.OK || !strings.Contains(env.Error, tt.wantError) {
+				t.Errorf("Execute(%v) = %d, %s; want an error containing %q", args, code, stdout, tt.wantError)
+			}
+			if len(captured) != tt.wantIssues {
+				t.Errorf("requests to GitHub = %d; want %d", len(captured), tt.wantIssues)
+			}
+			board, err := boardengine.OpenHub(hub)
+			if err != nil {
+				t.Fatalf("OpenHub() = %v; want nil", err)
+			}
+			if tt.wantNote {
+				if again, out := runCLI(t, args...); again != 0 {
+					t.Errorf("the second Execute(%v) = %d, %s; want 0", args, again, out)
+				}
+			}
+			notes, err := board.ListTasksFull()
+			if err != nil {
+				t.Fatalf("ListTasksFull() = %v; want nil", err)
+			}
+			if !tt.wantNote {
+				if len(notes) != 0 {
+					t.Errorf("board entries = %d; want none", len(notes))
+				}
+				return
+			}
+			if len(notes) != 1 {
+				t.Fatalf("board entries = %d; want the one note", len(notes))
+			}
+			note := notes[0]
+			if note.Kind != boardengine.KindNote || !slices.Equal(note.Labels, []string{"user"}) || env.Raw["note"] != note.Slug {
+				t.Errorf("entry = %s %q with labels %v; want the user note %v", note.Kind, note.Slug, note.Labels, env.Raw["note"])
+			}
+			if !strings.Contains(note.Body, proposedCommand) {
+				t.Errorf("note body = %q; want it to hold %q", note.Body, proposedCommand)
 			}
 		})
 	}

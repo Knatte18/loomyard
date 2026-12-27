@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
@@ -62,12 +63,17 @@ func (s *runnerAgentShuttle) LineUndelivered(guid string) (dobbyengine.TriageLin
 // dobbyFrictionReflectDeps fills the friction reflection step's seams for the dobby of worktree.
 // dirs are the worktree's config layers,
 // and the agent runs in the worktree.
-// The worktree's `loom.friction` settings are read at each step, and the model-spec resolved against the hub's registry.
+// The worktree's `loom.friction` settings and the hub's `selfreport.agent_issues` are read at each step,
+// and the model-spec is resolved against the hub's registry.
 func dobbyFrictionReflectDeps(worktree *lymcwd.Location, dirs configengine.Dirs) dobbyengine.FrictionReflectDeps {
 	return dobbyengine.FrictionReflectDeps{
 		Shuttle: &runnerAgentShuttle{worktree: worktree},
 		Config: func() (dobbyengine.FrictionReflectConfig, error) {
 			cfg, err := loomengine.LoadConfig(dirs, "loom")
+			if err != nil {
+				return dobbyengine.FrictionReflectConfig{}, err
+			}
+			selfreportCfg, err := selfreportconfig.LoadConfig(dirs)
 			if err != nil {
 				return dobbyengine.FrictionReflectConfig{}, err
 			}
@@ -80,7 +86,8 @@ func dobbyFrictionReflectDeps(worktree *lymcwd.Location, dirs configengine.Dirs)
 				timeoutMin = shuttleCfg.RunTimeoutMin
 			}
 			return dobbyengine.FrictionReflectConfig{
-				Model: cfg.Friction.Model, TimeoutMin: timeoutMin, ReflectEvery: cfg.Friction.ReflectEvery,
+				AgentIssues: selfreportCfg.AgentIssues,
+				Model:       cfg.Friction.Model, TimeoutMin: timeoutMin, ReflectEvery: cfg.Friction.ReflectEvery,
 			}, nil
 		},
 		Resolve: func(spec string) (shuttleengine.ModelChoice, error) { return resolveModel(dirs, spec) },

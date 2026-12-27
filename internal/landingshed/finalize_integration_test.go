@@ -102,6 +102,9 @@ func realHubDeps(t *testing.T, h *hubforge.Hub, slug string) landingshed.Deps {
 	deps.OpenParentFabric = func() (*fabricengine.Fabric, error) { return openFabricAtLanding(t, parentCode), nil }
 	deps.ReadParentTips = readParentTipsAt(t, taskCode)
 	deps.TaskHead = func() (string, error) { return openFabricAtLanding(t, taskCode).HeadSHA() }
+	deps.BuildChain = func(base string, links []fabricengine.ChainLink) (fabricengine.ChainResult, error) {
+		return openFabricAtLanding(t, taskCode).BuildLandingChain(base, links)
+	}
 	deps.MergeRecordPath = landingshed.MergeRecordPath(t.TempDir())
 	deps.Shuttle = resolutionShuttle(taskCode, "")
 	deps.LanguageSkills = []string{"scribe:golang-testing"}
@@ -275,11 +278,11 @@ func TestFinalize_OverRealHub(t *testing.T) {
 		run  func(*testing.T, *hubforge.Hub)
 	}{
 		{"halts on a conflict handed back, then resolves it and squash merges into the parent", stepSquashesAResolvedConflict},
-		{"an already landed parent is idempotent", stepLandsOnce},
+		{"a task commit made during the gate is gated before it lands, and a landed parent is idempotent", stepLandsOnce},
 		{"a non-squash landing with pushes off keeps the history and marks the task done", stepLandsUnsquashedWithPushesOff},
 		{"a dirty parent, a failing gate and a gate that dirties the tree land nothing", stepRefusesDirtAndTheGate},
 		{"a parent ahead of or diverged from its upstream is never merged into", stepRefusesAnUnsyncedParent},
-		{"a parent that moves is merged and gated again, and the gated tree lands", stepGatesTheMovedParent},
+		{"a clean push to the parent after the gate is merged and gated before it lands", stepGatesTheMovedParent},
 		{"ignored leftovers of a deleted directory are removed and nothing else is", stepRemovesIgnoredLeftovers},
 	} {
 		if !t.Run(step.name, func(t *testing.T) { step.run(t, h) }) {
@@ -356,7 +359,8 @@ func stepSquashesAResolvedConflict(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// stepLandsOnce lands a task, then runs Finalize again over the parent that holds its squashed work.
+// stepLandsOnce lands a task whose first gate leaves a new commit on the task branch.
+// It then runs Finalize again over the parent that holds the task's squashed work.
 func stepLandsOnce(t *testing.T, h *hubforge.Hub) {
 	hubforge.AddPair(t, h, "second-task")
 	parentCode := h.PairCodeWorktree("parent")
@@ -370,9 +374,15 @@ func stepLandsOnce(t *testing.T, h *hubforge.Hub) {
 		sizes = append(sizes, from+".."+to)
 		return nil
 	}
+	gatedTrees := filepath.Join(t.TempDir(), "gated-trees")
+	gateWith(t, &deps, "git rev-parse 'HEAD^{tree}' >> '"+filepath.ToSlash(gatedTrees)+"' && "+
+		"if ! test -e late.txt; then echo late > late.txt && git add late.txt && "+
+		"git -c user.name=Test -c user.email=test@test.com commit -q -m late; fi")
 
 	requireRealDone(t, deps)
 
+	requireSecondGatedTreeLanded(t, parentCode, gatedTrees)
+	requirePresence(t, parentCode, true, "feature.txt", "late.txt")
 	requireConfigNotice(t, notices, "second-task")
 	want := shedrun.LandedCommit{Commit: gitkit.RevParse(t, parentCode, "HEAD")}
 	if got := landed(); got != want {
@@ -482,7 +492,7 @@ func stepRefusesDirtAndTheGate(t *testing.T, h *hubforge.Hub) {
 }
 
 // stepRefusesAnUnsyncedParent stops the fourth task on a parent ahead of its upstream, then on one that diverged.
-// It leaves the parent and the task where it found them.
+// It leaves the parent and the task where it found them, and the parent level with its upstream.
 func stepRefusesAnUnsyncedParent(t *testing.T, h *hubforge.Hub) {
 	taskCode, parentCode := h.PairCodeWorktree("fourth-task"), h.PairCodeWorktree("parent")
 	taskBefore, parentBefore := gitkit.RevParse(t, taskCode, "HEAD"), gitkit.RevParse(t, parentCode, "HEAD")
@@ -499,25 +509,25 @@ func stepRefusesAnUnsyncedParent(t *testing.T, h *hubforge.Hub) {
 	requireStuckAndParentUnmoved(t, h, diverged, "has diverged from its upstream")
 
 	gitkit.Git(t, parentCode, "reset", "-q", "--hard", parentBefore)
-	gitkit.Git(t, parentCode, "branch", "--unset-upstream")
+	gitkit.Git(t, parentCode, "push", "-q", "--force", "origin", "parent")
 	gitkit.Git(t, taskCode, "reset", "-q", "--hard", taskBefore)
 }
 
-// stepGatesTheMovedParent lands the fourth task over a parent that moves twice.
-// One commit arrives after the merge made without the lock.
-// The other arrives between the gate and the parent-side merge and conflicts with the task.
+// stepGatesTheMovedParent lands the fourth task over a parent that another machine pushes to twice.
+// One push arrives after the merge made without the lock and conflicts with the task.
+// The other arrives between the gate's last read of the parent and the landing, and merges cleanly.
 func stepGatesTheMovedParent(t *testing.T, h *hubforge.Hub) {
 	parentCode := h.PairCodeWorktree("parent")
 	deps := realHubDeps(t, h, "fourth-task")
 	deps.Shuttle = resolutionShuttle(deps.WorktreeRoot, "resolved content\n", "fourth.txt")
 	gatedTrees := filepath.Join(t.TempDir(), "gated-trees")
-	gateWith(t, &deps, "test -e moved.txt && git rev-parse 'HEAD^{tree}' >> '"+gatedTrees+"'")
+	gateWith(t, &deps, "grep -q resolved fourth.txt && git rev-parse 'HEAD^{tree}' >> '"+filepath.ToSlash(gatedTrees)+"'")
 	// The first fetching read precedes the merge made without the lock, and the second follows it.
 	readTips, fetches := deps.ReadParentTips, 0
 	deps.ReadParentTips = func(fetch bool) (fabriclayout.ParentTips, error) {
 		if fetch {
 			if fetches++; fetches == 2 {
-				gitkit.CommitFile(t, parentCode, "moved.txt", "moved\n", "parent: move after the merge without the lock")
+				gitkit.CommitOnBare(t, h.CodeBare, "parent", "fourth.txt", "parent content\n", "a push that conflicts with the task")
 			}
 		}
 		return readTips(fetch)
@@ -525,27 +535,33 @@ func stepGatesTheMovedParent(t *testing.T, h *hubforge.Hub) {
 	recordCommits := 0
 	deps.CommitParentRecords = func() error {
 		if recordCommits++; recordCommits == 1 {
-			gitkit.CommitFile(t, parentCode, "fourth.txt", "parent content\n", "parent: conflict with the task after the gate")
+			gitkit.CommitOnBare(t, h.CodeBare, "parent", "moved.txt", "moved\n", "a push that merges cleanly")
 		}
 		return nil
 	}
 
 	requireRealDone(t, deps)
 
+	requireSecondGatedTreeLanded(t, parentCode, gatedTrees)
+	requirePresence(t, parentCode, true, "moved.txt")
+	if content, err := os.ReadFile(filepath.Join(parentCode, "fourth.txt")); err != nil || string(content) != "resolved content\n" {
+		t.Errorf("parent fourth.txt = %q, %v; want the resolved content", content, err)
+	}
+	// The landing is pushed nowhere, so the next step lands on a parent that tracks no upstream.
+	gitkit.Git(t, parentCode, "branch", "--unset-upstream")
+}
+
+// requireSecondGatedTreeLanded fails unless the file gatedTrees names two gated trees and the parent holds the second.
+func requireSecondGatedTreeLanded(t *testing.T, parentCode, gatedTrees string) {
+	t.Helper()
 	data, err := os.ReadFile(gatedTrees)
 	if err != nil {
 		t.Fatalf("read the gated trees: %v", err)
 	}
 	gated := strings.Fields(string(data))
-	if len(gated) != 2 {
-		t.Fatalf("gated trees = %q; want one per move of the parent", gated)
-	}
-	if landed := gitkit.RevParse(t, parentCode, "HEAD^{tree}"); landed != gated[1] {
-		t.Errorf("landed tree = %s; want the tree the last gate passed, %s", landed, gated[1])
-	}
-	requirePresence(t, parentCode, true, "moved.txt")
-	if content, err := os.ReadFile(filepath.Join(parentCode, "fourth.txt")); err != nil || string(content) != "resolved content\n" {
-		t.Errorf("parent fourth.txt = %q, %v; want the resolved content", content, err)
+	landed := gitkit.RevParse(t, parentCode, "HEAD^{tree}")
+	if len(gated) != 2 || landed != gated[1] {
+		t.Fatalf("gated trees = %q, landed tree = %s; want two gated trees and the second landed", gated, landed)
 	}
 }
 

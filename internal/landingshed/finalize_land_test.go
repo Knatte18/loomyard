@@ -53,7 +53,7 @@ func TestFinalize_LandCheck(t *testing.T) {
 			deps.LandBlockers = func() ([]LandBlocker, error) { return tt.blockers, tt.readErr }
 			deps.ParentHoldsTaskWork = func() (bool, error) { return tt.holds, nil }
 			deps.Reconcile = func() (fabriclayout.OriginReport, error) { return fabriclayout.OriginReport{}, nil }
-			merger := &recordingParentMerger{results: []mergeCallResult{{result: fabriclayout.MergeResult{Committed: true}}}}
+			merger := &recordingParentMerger{}
 			fz := &Finalize{deps: deps, resolver: &recordingResolver{result: resolved(false)}, parentOpener: func() (parentMerger, error) { return merger, nil }}
 
 			if len(tt.wantInReason) == 0 {

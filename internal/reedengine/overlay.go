@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -185,10 +186,12 @@ func ListSessions(tmuxPath, socketKey string) ([]string, error) {
 	return listSessionsVia(NewTmuxCmd(tmuxPath, socketKey))
 }
 
-// IsNoServer reports whether err is a tmux error for a socket with no server behind it.
+// IsNoServer reports whether err is a tmux error saying that nothing answers at the socket path.
 // That covers `no server running on`, which a socket file that refuses connections reports.
 // It also covers `error connecting to` followed by `(No such file or directory)`, which means the socket is absent.
-// An absent socket occurs after a reboot, or on a hub whose server never started.
+// The error does not prove that no server runs.
+// An absent socket occurs after a reboot or on a hub whose server never started.
+// It also occurs when a live server's socket file was removed or lies under another TMUX_TMPDIR.
 func IsNoServer(err error) bool {
 	if err == nil {
 		return false
@@ -245,14 +248,14 @@ func ReapSession(tmuxPath, shellPath, socketKey, sessionName string, timeout tim
 	if timeout == 0 {
 		timeout = reapExitTimeout
 	}
-	pids, killErr := killSessionForReap(NewTmuxCmd(tmuxPath, socketKey), shellPath, socketKey, sessionName)
-	waitForReapedPanes(pids, killErr, socketKey, sessionName, timeout)
+	targets, killErr := killSessionForReap(NewTmuxCmd(tmuxPath, socketKey), shellPath, socketKey, sessionName)
+	waitForReapedPanes(targets, killErr, socketKey, sessionName, timeout)
 	return killErr
 }
 
 // killSessionForReap snapshots the process trees of the session's panes and then kills the session.
-// It returns the snapshotted pids, which the caller must still wait on, and the kill's error.
-func killSessionForReap(cmd TmuxCmd, shellPath, socketKey, sessionName string) (pids []int, killErr error) {
+// It returns the snapshotted processes, which the caller must still wait on, and the kill's error.
+func killSessionForReap(cmd TmuxCmd, shellPath, socketKey, sessionName string) (targets []reapTarget, killErr error) {
 	live, err := reapSessionPanes(cmd, sessionName)
 	if err != nil {
 		// A session whose panes cannot be listed is the one most worth killing, so a
@@ -265,16 +268,16 @@ func killSessionForReap(cmd TmuxCmd, shellPath, socketKey, sessionName string) (
 	// its Linux body reads no Engine field, and neither body reads geometry.
 	// This Engine is a throwaway that exists only to reach one method.
 	eng := &Engine{cfg: Config{Shell: shellPath}}
-	pids = eng.descendantClosurePIDs(sessionReapRoots(live))
+	targets = eng.reapTargetsBelow(sessionReapRoots(live))
 
-	logger.Info("reed: reaping orphaned session", "socket", socketKey, "session", sessionName, "pids", len(pids))
-	return pids, reapSessionKill(cmd, sessionName)
+	logger.Info("reed: reaping orphaned session", "socket", socketKey, "session", sessionName, "pids", len(targets))
+	return targets, reapSessionKill(cmd, sessionName)
 }
 
 // waitForReapedPanes waits up to timeout for a killed session's pane processes to exit, force-killing stragglers.
 // It logs the reap as done, with the error of the session kill.
-func waitForReapedPanes(pids []int, killErr error, socketKey, sessionName string, timeout time.Duration) {
-	reapPaneChildren(pids, timeout)
+func waitForReapedPanes(targets []reapTarget, killErr error, socketKey, sessionName string, timeout time.Duration) {
+	reapPaneChildren(targets, timeout)
 	logger.Info("reed: reaped orphaned session", "socket", socketKey, "session", sessionName, "err", killErr)
 }
 
@@ -286,8 +289,8 @@ func waitForReapedPanes(pids []int, killErr error, socketKey, sessionName string
 // It waits for the ended session's pane processes only after releasing the lock, so no boot waits on them.
 // It reads no geometry.
 // It reaches only the exact-match session it is named, on the socket it is given.
-// It kills that socket's server only on an empty session listing, one no server answers, or one that fails.
-// A failed listing leaves the server up while a process holds the socket or the process table cannot be read.
+// It ends that socket's server only once the server is proven to host no session.
+// A failed listing leaves the server up while one of the key lives or the process table cannot be read.
 // After that kill it removes the server's socket file as a best effort:
 // a socket file that still answers after a bounded wait stays, with no error.
 // It must never be called for a session whose worktree is still present.
@@ -296,12 +299,16 @@ func waitForReapedPanes(pids []int, killErr error, socketKey, sessionName string
 // An absent session returns (false, nil) and kills nothing.
 func EndSessionByName(tmuxPath, shellPath, socketKey, sessionName, serverLockDir string) (bool, error) {
 	// The throwaway Engine carries only the fields the socket scan reads.
-	scanner := &Engine{cfg: Config{Tmux: tmuxPath, Shell: shellPath}, geom: Geometry{SocketKey: socketKey}}
-	return endSessionByNameVia(NewTmuxCmd(tmuxPath, socketKey), scanner.socketProcesses, shellPath, socketKey, sessionName, serverLockDir)
+	scanner := &Engine{
+		cfg: Config{Tmux: tmuxPath, Shell: shellPath}, geom: Geometry{SocketKey: socketKey},
+		tmux: NewTmuxCmd(tmuxPath, socketKey), serverGrace: staleSocketGrace,
+	}
+	return endSessionByNameVia(scanner.serverProbe(), shellPath, socketKey, sessionName, serverLockDir)
 }
 
-// endSessionByNameVia ends a session over an already-built TmuxCmd and socket scan.
-func endSessionByNameVia(cmd TmuxCmd, scanSocket func() ([]int, error), shellPath, socketKey, sessionName, serverLockDir string) (bool, error) {
+// endSessionByNameVia ends a session on the server that probe reads.
+func endSessionByNameVia(probe serverProbe, shellPath, socketKey, sessionName, serverLockDir string) (bool, error) {
+	cmd := probe.cmd
 	serverLock, err := acquireServerLockIn(serverLockDir)
 	if err != nil {
 		return false, err
@@ -313,21 +320,21 @@ func endSessionByNameVia(cmd TmuxCmd, scanSocket func() ([]int, error), shellPat
 		return false, err
 	}
 
-	pids, killErr := killSessionForReap(cmd, shellPath, socketKey, sessionName)
+	targets, killErr := killSessionForReap(cmd, shellPath, socketKey, sessionName)
 
 	// kill-server leaves the socket file behind, so it is removed once the server stops answering.
-	if noReedSessionLeftLocked(cmd, scanSocket, socketKey, sessionName) {
+	if _, none := noReedSessionLeftLocked(probe, socketKey, sessionName); none {
 		logger.Info("reed: tearing down tmux server after ending session by name", "socket", socketKey, "session", sessionName)
 		if err := cmd.run("kill-server"); err != nil {
 			logger.Debug("reed: best-effort kill-server failed", "socket", socketKey, "err", err)
 		}
-		if err := removeSocketFileOnceGone(socketDirFromEnv(), socketKey, socketGoneWait); err != nil {
+		if err := removeSocketFileOnceGone(filepath.Dir(resolvedSocketPath(socketKey)), socketKey, socketGoneWait); err != nil {
 			logger.Debug("reed: could not remove the torn-down server's socket file", "socket", socketKey, "err", err)
 		}
 	}
 	serverLock.Release()
 
-	waitForReapedPanes(pids, killErr, socketKey, sessionName, reapExitTimeout)
+	waitForReapedPanes(targets, killErr, socketKey, sessionName, reapExitTimeout)
 	return true, killErr
 }
 

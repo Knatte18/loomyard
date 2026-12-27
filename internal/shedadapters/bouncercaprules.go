@@ -174,9 +174,6 @@ type softCapFacts struct {
 	round   int
 	verdict bouncerVerdict
 
-	reviewRead bool
-	reviewErr  string
-
 	ledgerRead bool
 	ledgerErr  error
 	// keys is the ledger's design-wrong key set.
@@ -203,8 +200,7 @@ type softCapStep int
 
 // The steps of the soft-cap rule.
 const (
-	softCapReadReview softCapStep = iota
-	softCapReadLedger
+	softCapReadLedger softCapStep = iota
 	softCapEscalateUnreadable
 	softCapReadLiveRed
 	softCapEscalateLiveRed
@@ -219,7 +215,7 @@ const (
 
 // decideSoftCap settles a round in the soft-cap window from the judge's fix tags.
 // Where more than one of the following applies, the one named first wins.
-// A review that does not parse or a ledger that cannot be read escalates with cause budget.
+// A ledger that cannot be read escalates with cause budget.
 // A ledger with no design-wrong entry records an automatic accept.
 // That accept writes no escalation record or parent notice.
 // A red live gate, or one whose state cannot be read, escalates with cause budget instead of that accept.
@@ -236,10 +232,6 @@ const (
 // It buys rounds past the soft cap one at a time and never at or past the hard cap.
 func decideSoftCap(facts softCapFacts) softCapStep {
 	switch {
-	case !facts.reviewRead:
-		return softCapReadReview
-	case facts.reviewErr != "":
-		return softCapEscalateUnreadable
 	case !facts.ledgerRead:
 		return softCapReadLedger
 	case facts.ledgerErr != nil:
