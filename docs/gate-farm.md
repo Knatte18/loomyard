@@ -102,7 +102,7 @@ For a machine that runs tier runs the script registers no task, and:
   in a distribution that has not joined it refuses, and `lym peer join` there does the step.
 
 Before that last step it prints `Ready` when every step succeeded,
-and otherwise `Setup failed`, below the messages of the failed step.
+and otherwise `Setup failed at` with the name of each step that failed, below the messages of those steps.
 It writes no SSH key, no sshd setting and no package:
 the peer setup script, run inside the distribution, installs the packages and opens the login.
 
