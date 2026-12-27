@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/secretform"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -492,7 +493,7 @@ func TestPushPairAnchored_LandsBothSidesAndClassifiesEachRejection(t *testing.T)
 				commitFile(t, p.records, name, name+"\n")
 			}
 
-			hubforge.RunVerbKilledAtMove(t, pushPairVerb, p.code, p.recordsBranch)
+			hubforge.RunVerbKilledAtMove(t, execkit.Command(os.Args[0], "-test.run=^$"), pushPairVerb, p.code, p.recordsBranch)
 
 			for _, name := range local {
 				if got := syncGit(t, p.records, "log", "--all", "--format=%s", "--", name); got != "commit "+name {

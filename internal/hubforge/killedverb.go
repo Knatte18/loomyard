@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 )
 
 // The variables that hand a child of the test binary its verb.
@@ -65,12 +64,11 @@ func writeKillAtMoveHook(branch string, pid int) error {
 	return os.WriteFile(filepath.Join(hooksDir, "reference-transaction"), []byte(script), 0o755)
 }
 
-// RunVerbKilledAtMove runs the verb registered as name on dir in a child of the test binary.
+// RunVerbKilledAtMove runs the verb registered as name on dir in child, an unstarted command of the test binary itself.
 // The child, and the git it runs, are killed right after git first moved branch.
 // It fails the test when the child ends in any other way.
-func RunVerbKilledAtMove(tb testing.TB, name, dir, branch string) {
+func RunVerbKilledAtMove(tb testing.TB, child *exec.Cmd, name, dir, branch string) {
 	tb.Helper()
-	child := execkit.Command(os.Args[0], "-test.run=^$")
 	child.Env = append(os.Environ(),
 		killedVerbEnv+"="+name, killedVerbDirEnv+"="+dir, killedVerbBranchEnv+"="+branch,
 		standalonestate.StateHomeEnv+"="+tb.TempDir())

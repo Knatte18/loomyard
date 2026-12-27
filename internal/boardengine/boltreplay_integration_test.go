@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 )
 
@@ -233,7 +234,7 @@ func (f *replayedHub) killPullInAReplay() {
 	}
 	f.boardOnOrigin("retitle c", pulledEntry("a", titled("A")), pulledEntry("b", titled("B")), pulledEntry("c", titled("C2")))
 
-	hubforge.RunVerbKilledAtMove(f.t, pullBoardVerb, f.board, f.branch)
+	hubforge.RunVerbKilledAtMove(f.t, execkit.Command(os.Args[0], "-test.run=^$"), pullBoardVerb, f.board, f.branch)
 
 	for _, commit := range local {
 		if refs := f.git("for-each-ref", "--contains", commit); refs == "" {
