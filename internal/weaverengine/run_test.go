@@ -527,11 +527,17 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("ExhaustedLadderStopsNamingTheBatchAndRecordsTheStop", func(t *testing.T) {
+	t.Run("ExhaustedLadderStopsNamingTheBatchAndAResetDiscardsTheAttemptsEdits", func(t *testing.T) {
 		t.Parallel()
-		fx := newRunFixture(t, 1, "one")
-		failed := attemptScript{report: runplan.Report{Status: runplan.ReportStatusFailed, Journal: "tried"}}
-		fx.runner.scripts = []attemptScript{failed, failed, failed}
+		h := newResetHarness(t)
+		fx := h.fx
+		// other.go is uncommitted before the run, so no attempt owns it.
+		fx.git.dirty = []string{"other.go"}
+		fx.runner.scripts = []attemptScript{
+			{dirty: []string{"failed.go", "other.go"}, report: runplan.Report{Status: runplan.ReportStatusFailed, Journal: "tried"}},
+			{dirty: []string{"gate.go", "other.go"}, failGate: "batch", report: runplan.Report{Journal: "tried"}},
+			{dirty: []string{"timeout.go", "other.go"}, lateDirty: []string{"late.go"}, noReport: true},
+		}
 
 		result := mustRun(t, fx)
 
@@ -549,6 +555,14 @@ func TestRun(t *testing.T) {
 		}
 		if _, err := os.Stat(weaverengine.OutcomePath(geom.RunDir)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("stat outcome.yaml = %v; want none for a stuck run", err)
+		}
+
+		h.dirty = []string{"failed.go", "gate.go", "late.go", "timeout.go"}
+		if _, err := weaverengine.Reset(h.deps, false); err != nil {
+			t.Fatalf("Reset() error = %v; want the attempts' own edits accepted", err)
+		}
+		if len(h.moves) != 1 || !slices.Equal(h.moves[0].own, h.dirty) {
+			t.Errorf("moves = %v; want one that owns %v", h.moves, h.dirty)
 		}
 	})
 
@@ -586,8 +600,8 @@ func TestRun(t *testing.T) {
 		// cause is what each lost attempt's recorded cause holds.
 		cause string
 	}{
-		{"WaitError", attemptScript{dieAfterStart: true}, "waiting on the strand failed"},
-		{"StrandDiedBeforeItsReport", attemptScript{paneDies: true}, "the strand died before it wrote its report"},
+		{"WaitError", attemptScript{dirty: []string{"x.go"}, dieAfterStart: true}, "waiting on the strand failed"},
+		{"StrandDiedBeforeItsReport", attemptScript{dirty: []string{"x.go"}, paneDies: true}, "the strand died before it wrote its report"},
 	}
 	for _, tt := range losses {
 		t.Run("LostStrandRetriesOnceOnTheSameRungThenClimbs_"+tt.name, func(t *testing.T) {
@@ -609,6 +623,9 @@ func TestRun(t *testing.T) {
 				if attempt.Outcome != "lost" || attempt.Number != i+1 || !strings.Contains(attempt.Cause, tt.cause) {
 					t.Errorf("attempt %d = number %d %q %q; want lost with its own number and a cause holding %q", i+1, attempt.Number, attempt.Outcome, attempt.Cause, tt.cause)
 				}
+				if !slices.Equal(attempt.Uncommitted, tt.script.dirty) {
+					t.Errorf("attempt %d uncommitted paths = %v; want %v", i+1, attempt.Uncommitted, tt.script.dirty)
+				}
 			}
 		})
 	}
@@ -617,10 +634,14 @@ func TestRun(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
 		fx.runner.scripts = []attemptScript{{startErr: errors.New("no pane")}, {}}
+		fx.git.dirty = []string{"other.go"}
 
 		requireDone(t, mustRun(t, fx), 1)
 
 		st := fx.loadState()
+		if got := st.Attempts[0].Uncommitted; len(got) != 0 {
+			t.Errorf("uncommitted paths = %v; want none, since no strand ran to leave them", got)
+		}
 		if st.Attempts[0].Outcome != "lost" || !strings.Contains(st.Attempts[0].Cause, "no pane") || fx.runner.specs[1].Model != "model-a" {
 			t.Errorf("first attempt = %q %q, second model %q; want a lost start retried on the same rung", st.Attempts[0].Outcome, st.Attempts[0].Cause, fx.runner.specs[1].Model)
 		}
@@ -653,10 +674,13 @@ func TestRun(t *testing.T) {
 	t.Run("NeedsParentStopsAtOnceWithItsNeed", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
-		fx.runner.scripts = []attemptScript{{report: runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "run lym fabric merge"}}}
+		fx.runner.scripts = []attemptScript{{dirty: []string{"x.go"}, report: runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "run lym fabric merge"}}}
 
 		requireStuck(t, mustRun(t, fx), "run lym fabric merge")
 
+		if got := fx.loadState().Attempts[0].Uncommitted; !slices.Equal(got, []string{"x.go"}) {
+			t.Errorf("uncommitted paths = %v; want the asking attempt's x.go", got)
+		}
 		if len(fx.runner.specs) != 1 || len(fx.runner.stops) != 1 {
 			t.Errorf("strands started = %d, stopped = %d; want one each and no climb", len(fx.runner.specs), len(fx.runner.stops))
 		}
@@ -688,7 +712,7 @@ func TestRun(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")
 		fx.runner.stopErr = errors.New("reed is gone")
-		fx.runner.scripts = []attemptScript{{report: runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "run lym fabric merge"}}, {commit: true}}
+		fx.runner.scripts = []attemptScript{{dirty: []string{"x.go"}, report: runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "run lym fabric merge"}}, {commit: true}}
 
 		requireStuck(t, mustRun(t, fx), "lym reed remove", "run lym fabric merge")
 
@@ -701,6 +725,9 @@ func TestRun(t *testing.T) {
 
 		if len(fx.runner.specs) != 2 || fx.runner.specs[1].Model != "model-a" {
 			t.Fatalf("started = %d strand(s); want a second attempt on the asking rung", len(fx.runner.specs))
+		}
+		if !strings.Contains(fx.runner.specs[1].Prompt, "x.go") {
+			t.Errorf("the second attempt's prompt lacks the asking attempt's uncommitted x.go")
 		}
 		if len(fx.verify.calls) != 1 {
 			t.Errorf("verify calls = %d; want the plan-level verify alone, with no re-entry gate run", len(fx.verify.calls))

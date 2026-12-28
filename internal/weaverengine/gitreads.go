@@ -1,4 +1,5 @@
-// gitreads.go holds git reads a run needs: HEAD, the merge state, the parent-merge check and the commit log.
+// gitreads.go holds git reads a run needs:
+// HEAD, the uncommitted paths, the merge state, the parent-merge check and the commit log.
 
 package weaverengine
 
@@ -25,6 +26,26 @@ func headSHA(worktree string) (string, error) {
 		return "", fmt.Errorf("weaver: head sha in %s: %w", worktree, err)
 	}
 	return sha, nil
+}
+
+// dirtyPaths returns the uncommitted and untracked paths of worktree, a rename's source after its new path.
+// Each untracked file is named by its own path, never by its directory's.
+// A nested repository is one path, without a trailing slash.
+func dirtyPaths(worktree string) ([]string, error) {
+	entries, err := gitrepo.New(worktree).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
+	if err != nil {
+		return nil, fmt.Errorf("weaver: read the status of %s: %w", worktree, err)
+	}
+	var paths []string
+	for _, entry := range entries {
+		// An untracked nested repository ends in a slash, which it loses once staged.
+		paths = append(paths, strings.TrimSuffix(entry.Path, "/"))
+		// A copy leaves its source unchanged, so only a rename's source counts.
+		if entry.Index == 'R' || entry.Worktree == 'R' {
+			paths = append(paths, entry.From)
+		}
+	}
+	return paths, nil
 }
 
 // mergeInProgress reports whether worktree has a git merge in progress.

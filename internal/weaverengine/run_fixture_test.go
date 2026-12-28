@@ -323,6 +323,8 @@ type attemptScript struct {
 	paneDies bool
 	// dirty is the dirty paths the worktree holds when the attempt ends.
 	dirty []string
+	// lateDirty is the dirty paths the strand adds between the attempt's end and its stop.
+	lateDirty []string
 	// abbreviate writes the report's head_sha as its first twelve digits.
 	abbreviate bool
 	// mergeOnTop adds a clean parent merge on top of the report's head.
@@ -350,6 +352,8 @@ type scriptedRunner struct {
 	probe func(spec shuttleengine.Spec) (*shuttleengine.Run, bool, error)
 	// probed holds the spec of every probe.
 	probed []shuttleengine.Spec
+	// late holds, by strand guid, the dirty paths a stop of the strand adds.
+	late map[string][]string
 }
 
 var _ weaverengine.StrandRunner = (*scriptedRunner)(nil)
@@ -409,6 +413,12 @@ func (r *scriptedRunner) StartGated(spec shuttleengine.Spec, gate shuttleengine.
 	r.git.mu.Lock()
 	r.git.dirty = script.dirty
 	r.git.mu.Unlock()
+	r.mu.Lock()
+	if r.late == nil {
+		r.late = map[string][]string{}
+	}
+	r.late[run.StrandGUID()] = script.lateDirty
+	r.mu.Unlock()
 	if script.dieAfterStart {
 		r.reed.StatusErr = fmt.Errorf("reed lost the strand")
 		return run, nil
@@ -465,11 +475,14 @@ func (r *scriptedRunner) ProbeGated(spec shuttleengine.Spec, _ shuttleengine.Gat
 	return probe(spec)
 }
 
-// StopStrand records guid as stopped and returns the stop error set on the fake.
+// StopStrand records guid as stopped, adds the strand's late dirty paths and returns the stop error set on the fake.
 func (r *scriptedRunner) StopStrand(guid string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stops = append(r.stops, guid)
+	r.git.mu.Lock()
+	r.git.dirty = append(slices.Clone(r.git.dirty), r.late[guid]...)
+	r.git.mu.Unlock()
 	return r.stopErr
 }
 

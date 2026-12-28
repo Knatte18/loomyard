@@ -71,8 +71,6 @@ type recordOutcome struct {
 	Outcome string
 	// Cause says why an attempt that did not record done ended so.
 	Cause string
-	// Uncommitted holds the tracked paths a failed attempt left uncommitted.
-	Uncommitted []string
 }
 
 // endAttempt ends one attempt, whatever its verdict, and saves the run records that show its end and commits them.
@@ -80,14 +78,25 @@ type recordOutcome struct {
 // The journal append runs before the state save, so a crash between them re-appends nothing.
 // A recordable verdict ends done only when every check on it passes;
 // a finding fails the attempt instead.
+// Whatever the outcome, the paths the attempt left uncommitted are recorded with it.
+// A path already uncommitted when the attempt began is not one of them.
+// A failed read of those paths ends a recordable attempt as a fault, and any other keeps its outcome with no paths.
 // A done batch also clears the run's stop record.
 // The outcome is returned beside the error, as far as it was recorded.
 func endAttempt(in recordInputs) (recordOutcome, error) {
+	var dirty, left []string
+	var dirtyErr error
+	// A lost attempt with no recorded strand leaves no paths, since nothing shows that a strand ran.
+	if in.Verdict.Kind != verdictLost || in.Attempt.StrandGUID != "" {
+		dirty, left, dirtyErr = readUncommitted(in.Geom, in.Attempt)
+	}
 	var checkErr error
 	var out recordOutcome
 	switch in.Verdict.Kind {
 	case verdictRecordable:
-		out, checkErr = checkRecordable(in)
+		if checkErr = dirtyErr; checkErr == nil {
+			out, checkErr = checkRecordable(in, dirty)
+		}
 	case verdictFailed:
 		out = recordOutcome{Outcome: outcomeFailed, Cause: in.Verdict.Cause}
 	case verdictLost:
@@ -101,6 +110,8 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 	}
 	if checkErr != nil {
 		out = recordOutcome{Outcome: outcomeFault, Cause: checkErr.Error()}
+	} else if dirtyErr != nil {
+		logger.Warn("weaver: uncommitted paths not recorded, so a reset will refuse those the attempt left", "batch", in.Label, "cause", dirtyErr)
 	}
 
 	head, err := in.Geom.git().HeadSHA(in.Geom.WorktreeRoot)
@@ -110,7 +121,7 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 	number, _ := runplan.BatchIdentity(in.Batch)
 	in.Attempt.Outcome = out.Outcome
 	in.Attempt.Cause = out.Cause
-	in.Attempt.Uncommitted = out.Uncommitted
+	in.Attempt.Uncommitted = left
 	if out.Outcome == outcomeDone {
 		in.Attempt.InFlight = false
 	}
@@ -138,19 +149,33 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 	return out, checkErr
 }
 
+// readUncommitted returns every uncommitted path of the worktree as dirty.
+// It returns as left those of them that were not already uncommitted when attempt began.
+func readUncommitted(geom Geometry, attempt *AttemptState) (dirty, left []string, err error) {
+	dirty, err = checkCleanTree(geom.git(), geom.WorktreeRoot)
+	if err != nil {
+		return nil, nil, err
+	}
+	left = slices.DeleteFunc(slices.Clone(dirty), func(path string) bool { return slices.Contains(attempt.DirtyAtStart, path) })
+	return dirty, left, nil
+}
+
+// pathsNoAttemptLeft returns those of the uncommitted paths dirty that no attempt recorded in st left.
+func pathsNoAttemptLeft(st *State, dirty []string) []string {
+	own := ownUncommittedPaths(st)
+	return slices.DeleteFunc(slices.Clone(dirty), func(path string) bool { return slices.Contains(own, path) })
+}
+
 // checkRecordable runs the checks a recordable attempt owes before its batch is recorded done.
+// dirty holds the worktree's uncommitted paths.
 // A finding about the attempt's work comes back as a failed outcome.
-func checkRecordable(in recordInputs) (recordOutcome, error) {
+func checkRecordable(in recordInputs, dirty []string) (recordOutcome, error) {
 	git := in.Geom.git()
 	report := in.Verdict.Report
 
-	dirty, err := checkCleanTree(git, in.Geom.WorktreeRoot)
-	if err != nil {
-		return recordOutcome{}, err
-	}
 	if len(dirty) > 0 {
-		cause := fmt.Sprintf("the worktree holds uncommitted paths the attempt left: %s; commit or remove them", strings.Join(dirty, ", "))
-		return recordOutcome{Outcome: outcomeFailed, Cause: cause, Uncommitted: dirty}, nil
+		cause := fmt.Sprintf("the worktree holds uncommitted paths: %s; commit or remove them", strings.Join(dirty, ", "))
+		return recordOutcome{Outcome: outcomeFailed, Cause: cause}, nil
 	}
 
 	head, problem, err := reconcileReportHead(git, in.Geom.WorktreeRoot, report.HeadSHA, in.ParentBranch)

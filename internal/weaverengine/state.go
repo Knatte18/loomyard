@@ -67,8 +67,11 @@ type AttemptState struct {
 	Outcome string `json:"outcome,omitempty"`
 	// Cause says why an attempt that did not record done ended so.
 	Cause string `json:"cause,omitempty"`
-	// Uncommitted holds the tracked paths the attempt left uncommitted, which a reset counts as the run's own.
+	// Uncommitted holds the paths the attempt left uncommitted, which a reset counts as the run's own.
+	// It holds none of DirtyAtStart, and is empty for a lost attempt with no recorded strand.
 	Uncommitted []string `json:"uncommitted,omitempty"`
+	// DirtyAtStart holds the paths uncommitted before the attempt started that no earlier attempt left.
+	DirtyAtStart []string `json:"dirtyAtStart,omitempty"`
 	// Delivered holds the decision headings already sent to the attempt's strand.
 	Delivered []string `json:"delivered,omitempty"`
 	// BeganAt is the attempt's start time in RFC 3339.

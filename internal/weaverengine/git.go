@@ -2,10 +2,7 @@
 
 package weaverengine
 
-import (
-	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/verifytree"
-)
+import "github.com/Knatte18/loomyard/internal/runplan"
 
 // Git is every question Weaver puts to a worktree's git repository:
 // the questions of the embedded interface and Weaver's own.
@@ -15,6 +12,7 @@ type Git interface {
 	// HeadSHA returns the worktree's current HEAD commit SHA.
 	HeadSHA(worktree string) (string, error)
 	// DirtyPaths returns the worktree-relative paths of every uncommitted or untracked change, empty for a clean tree.
+	// A rename contributes both its new path and its source.
 	DirtyPaths(worktree string) ([]string, error)
 	// MergeInProgress reports whether the worktree has a git merge in progress.
 	MergeInProgress(worktree string) (bool, error)
@@ -38,7 +36,7 @@ func NewGit() Git { return realGit{} }
 
 func (realGit) HeadSHA(worktree string) (string, error) { return headSHA(worktree) }
 
-func (realGit) DirtyPaths(worktree string) ([]string, error) { return verifytree.DirtyPaths(worktree) }
+func (realGit) DirtyPaths(worktree string) ([]string, error) { return dirtyPaths(worktree) }
 
 func (realGit) MergeInProgress(worktree string) (bool, error) { return mergeInProgress(worktree) }
 

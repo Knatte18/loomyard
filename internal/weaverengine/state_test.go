@@ -38,7 +38,7 @@ func TestState(t *testing.T) {
 			},
 			Attempts: []*weaverengine.AttemptState{{
 				Batch: 1, Number: 2, Rung: 3, ReportPath: "report", StrandGUID: "sg", StrandName: "sn",
-				InFlight: true, Outcome: "lost", Cause: "cause", Uncommitted: []string{"a"},
+				InFlight: true, Outcome: "lost", Cause: "cause", Uncommitted: []string{"a"}, DirtyAtStart: []string{"b"},
 				Delivered: []string{"## D1"}, BeganAt: "2026-01-01T00:00:00Z", Reentry: true,
 			}},
 			BatchEnds: map[int]string{1: "end"},

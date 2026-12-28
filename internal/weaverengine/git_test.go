@@ -50,7 +50,7 @@ func TestNewGit_ReadsARepository(t *testing.T) {
 	t.Parallel()
 	git := weaverengine.NewGit()
 
-	t.Run("HeadSHA and CommitsNamedBy find the commit by its full and abbreviated name", func(t *testing.T) {
+	t.Run("HeadSHA and CommitsNamedBy find the commit, and DirtyPaths names both sides of a rename", func(t *testing.T) {
 		t.Parallel()
 		dir := newScratchRepo(t)
 		want := gitkit.CommitFile(t, dir, "a.txt", "one", "first")
@@ -70,6 +70,27 @@ func TestNewGit_ReadsARepository(t *testing.T) {
 			if got, err := git.CommitsNamedBy(dir, tt.prefix); err != nil || !slices.Equal(got, tt.want) {
 				t.Errorf("%s: CommitsNamedBy(%q) = %v, %v; want %v", tt.name, tt.prefix, got, err, tt.want)
 			}
+		}
+		untracked := filepath.Join(dir, "newdir", "c.txt")
+		if err := os.MkdirAll(filepath.Dir(untracked), 0o755); err != nil {
+			t.Fatalf("make newdir: %v", err)
+		}
+		if err := os.WriteFile(untracked, []byte("new"), 0o644); err != nil {
+			t.Fatalf("write newdir/c.txt: %v", err)
+		}
+		gitkit.Git(t, dir, "init", "nested")
+		if got, err := git.DirtyPaths(dir); err != nil || !slices.Equal(got, []string{"nested", "newdir/c.txt"}) {
+			t.Errorf("DirtyPaths() with a nested repository and an untracked directory = %v, %v; want [nested newdir/c.txt]", got, err)
+		}
+		if err := os.Remove(untracked); err != nil {
+			t.Fatalf("remove newdir/c.txt: %v", err)
+		}
+		if err := os.RemoveAll(filepath.Join(dir, "nested")); err != nil {
+			t.Fatalf("remove nested: %v", err)
+		}
+		gitkit.Git(t, dir, "mv", "a.txt", "b.txt")
+		if got, err := git.DirtyPaths(dir); err != nil || !slices.Equal(got, []string{"b.txt", "a.txt"}) {
+			t.Errorf("DirtyPaths() after a staged rename = %v, %v; want [b.txt a.txt]", got, err)
 		}
 	})
 

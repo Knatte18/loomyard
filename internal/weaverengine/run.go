@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -453,14 +454,20 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			return stop(stopKindBatch, len(deps.Ladder)-1, lastCause(st, number, "every ladder rung failed"))
 		}
 		prior := latestAttempt(st, number)
+		dirty, err := checkCleanTree(geom.git(), geom.WorktreeRoot)
+		if err != nil {
+			return batchEnd{}, err
+		}
 		attemptNumber := 1
 		failureDigest, uncommitted := "", ""
 		if prior != nil {
 			attemptNumber = prior.Number + 1
+			// A path committed or restored since the prior attempt ended is no longer there to tell of.
+			left := slices.DeleteFunc(slices.Clone(prior.Uncommitted), func(path string) bool { return !slices.Contains(dirty, path) })
+			uncommitted = strings.Join(left, "\n")
 			switch prior.Outcome {
 			case outcomeFailed, outcomeLost, outcomeFault:
 				failureDigest = fmt.Sprintf("Attempt %d, on rung %d, ended %s: %s", prior.Number, prior.Rung+1, prior.Outcome, prior.Cause)
-				uncommitted = strings.Join(prior.Uncommitted, "\n")
 			case outcomeNeedsParent:
 				if failureDigest, err = parentStepDigest(deps, st.Stop, prior); err != nil {
 					return batchEnd{}, err
@@ -503,12 +510,13 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		spec := attemptSpec(attemptLaunch{Prompt: prompt, Engine: engine, ReportPath: reportPath, Choice: deps.Ladder[rung], Label: label, Skills: deps.LanguageSkills, Timeout: deps.attemptTimeout(), RowName: deps.RowName})
 
 		attempt := &AttemptState{
-			Batch:      number,
-			Number:     attemptNumber,
-			Rung:       rung,
-			ReportPath: reportPath,
-			InFlight:   true,
-			BeganAt:    deps.clock().Now().UTC().Format(time.RFC3339),
+			Batch:        number,
+			Number:       attemptNumber,
+			Rung:         rung,
+			ReportPath:   reportPath,
+			InFlight:     true,
+			BeganAt:      deps.clock().Now().UTC().Format(time.RFC3339),
+			DirtyAtStart: pathsNoAttemptLeft(st, dirty),
 		}
 		if reentry && firstOfCall {
 			attempt.Reentry = true
@@ -589,6 +597,8 @@ type settleInputs struct {
 
 // settleAttempt ends one attempt.
 // An attempt that does not record done, or whose end failed, then has its strand stopped.
+// Once the strand is stopped, the uncommitted paths are recorded again,
+// so that those written up to the stop are among them.
 // A clean end also clears the attempt's in-flight mark.
 // The failed stop of a strand after a clean end is returned as stopErr, with the attempt still marked in flight.
 // Any other fault, the end's own included, is returned as err.
@@ -612,8 +622,15 @@ func settleAttempt(in settleInputs) (out recordOutcome, stopErr, err error) {
 		return out, nil, nil
 	}
 	stopErr = stopAttempt(deps.Runner, in.Attempt.StrandGUID)
+	if stopErr == nil && in.Attempt.StrandGUID != "" {
+		if _, left, err := readUncommitted(deps.Geom, in.Attempt); err != nil {
+			logger.Warn("weaver: uncommitted paths not read after the strand's stop, so those of the attempt's end stand", "batch", in.Label, "cause", err)
+		} else {
+			in.Attempt.Uncommitted = left
+		}
+	}
 	if endErr != nil {
-		return out, nil, errors.Join(endErr, stopErr)
+		return out, nil, errors.Join(endErr, stopErr, saveRunState(deps.Geom, in.State, false))
 	}
 	if stopErr != nil {
 		return out, stopErr, nil
