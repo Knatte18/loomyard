@@ -18,9 +18,12 @@
 // Both verbs search the title, the text, the labels and the attachments before anything is sent or noted down.
 // They look for secrets, for paths in a home directory and for the user's login name.
 // They also look for the names of the hub's repository and its owner, and for the slugs of the hub's board.
+// A name is found however its words are joined, as in some-name, some_name, SomeName and SomeNameClient,
+// but a slug of one word only where it stands alone.
 // An agent's call that holds one is refused, with no flag to pass the check.
 // In the operator's own shell a secret is refused, and any other find is a warning beside the filed issue.
 // A name that is also a word of lym's own public texts passes, since a report on lym may be unable to do without it.
+// So does a spelling of a name that stands in those texts.
 // The search finds only known forms, and the rule alone keeps private content in plain words out.
 //
 // Both verbs take the issue body as text through --body or from a file through --body-file.

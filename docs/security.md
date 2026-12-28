@@ -36,7 +36,9 @@ Its agents are trusted to mean well and expected to make mistakes.
   the user's login name, the name of the hub's repository or its owner, or a slug of the hub's board.
   In the operator's own shell a secret is refused, and the other finds are warnings.
   The search finds only what has a known form.
-  A name that is also a word of lym's own public texts passes, whatever it means in the hub.
+  It finds a name however its words are joined: by dashes, underscores, white space, a line break or a change of case.
+  A slug of one word is found only where it stands alone.
+  A name, or a spelling of one, that also stands in lym's own public texts passes, whatever it means in the hub.
   Private content in plain words is left to the rule that `lym selfreport content-rule` prints and agents are told to follow.
 
   The setting and the search guard `lym selfreport create`, not a raw GitHub call by an agent (`internal/selfreportcli/cli.go`).

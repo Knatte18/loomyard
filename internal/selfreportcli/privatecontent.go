@@ -46,36 +46,48 @@ func (f contentFind) describe() string {
 type nameKind struct {
 	name    string
 	rewrite string
-	// continues reports whether a letter beside a match makes it a part of a longer word.
+	// continues reports whether a letter beside the name in a public text makes it a part of a longer word there.
 	continues func(r rune) bool
+	// oftenOrdinary is set when a name of one word is often an ordinary word.
+	// Such a name counts only where no letter, digit, dash or underscore touches it.
+	oftenOrdinary bool
 }
 
 // The kinds of names a report is searched for.
 var (
-	loginKind      = nameKind{"the user's login name", "write \"the user\"", isLetterOrDigit}
-	repositoryKind = nameKind{"the name of the hub's repository", "write \"the repository\"", isLetterOrDigit}
-	ownerKind      = nameKind{"the owner of the hub's repository", "write \"the owner\"", isLetterOrDigit}
+	loginKind      = nameKind{"the user's login name", "write \"the user\"", isLetterOrDigit, false}
+	repositoryKind = nameKind{"the name of the hub's repository", "write \"the repository\"", isLetterOrDigit, false}
+	ownerKind      = nameKind{"the owner of the hub's repository", "write \"the owner\"", isLetterOrDigit, false}
 	// A slug is part of a longer slug at a dash, which a name in a branch or directory name is not.
-	slugKind = nameKind{"the slug of an entry on the hub's board", "write \"a run\" or \"an entry\"", isSlugRune}
+	slugKind = nameKind{"the slug of an entry on the hub's board", "write \"a run\" or \"an entry\"", isSlugRune, true}
 )
 
-// privateName is one name that identifies the user or the hub, in lower case.
+// privateName is one name that identifies the user or the hub.
 type privateName struct {
 	kind nameKind
-	text string
+	// text is the name in lower case.
+	text  string
+	words wordedText
 }
 
 // privateNames collects names of several kinds, each text once.
 type privateNames []privateName
 
-// add adds the texts that hold a letter or a digit and are not there yet.
+// add adds the texts that hold a letter or a digit.
+// A text that is there already, in any case, keeps its kind and gains the word starts of the new spelling.
 func (n *privateNames) add(kind nameKind, texts ...string) {
 	for _, text := range texts {
-		text = strings.ToLower(text)
-		held := slices.ContainsFunc(*n, func(name privateName) bool { return name.text == text })
-		if !held && strings.ContainsFunc(text, isLetterOrDigit) {
-			*n = append(*n, privateName{kind, text})
+		if !strings.ContainsFunc(text, isLetterOrDigit) {
+			continue
 		}
+		lowered := strings.ToLower(text)
+		words := splitWords(text)
+		held := slices.IndexFunc(*n, func(name privateName) bool { return name.text == lowered })
+		if held < 0 {
+			*n = append(*n, privateName{kind, lowered, words})
+			continue
+		}
+		(*n)[held].words.addWordStarts(words)
 	}
 }
 
@@ -94,8 +106,8 @@ var homePathPattern = func() *regexp.Regexp {
 
 // findPrivate returns the private content of parts, in the order of the parts.
 // home is the user's home directory.
-// A name isPublic accepts is left out.
-func findPrivate(parts []reportPart, home string, names privateNames, isPublic func(privateName) bool) []contentFind {
+// A name isPublic accepts is left out, and so is each place whose spelling of a name it accepts.
+func findPrivate(parts []reportPart, home string, names privateNames, isPublic publicCheck) []contentFind {
 	var finds []contentFind
 	for _, part := range parts {
 		var secretForms []string
@@ -116,12 +128,23 @@ func findPrivate(parts []reportPart, home string, names privateNames, isPublic f
 				kind: "a path in a home directory", place: part.at(lines), rewrite: "leave the path out",
 			})
 		}
-		lowered := strings.ToLower(part.text)
+		worded := splitWords(part.text)
+		var kinds []nameKind
+		kindLines := map[string][]int{}
 		for _, name := range names {
-			lines := wordLines(lowered, name.text, name.kind.continues)
-			if len(lines) > 0 && !isPublic(name) {
-				finds = append(finds, contentFind{kind: name.kind.name, place: part.at(lines), rewrite: name.kind.rewrite})
+			lines := nameLines(worded, name, isPublic)
+			if len(lines) == 0 {
+				continue
 			}
+			if kindLines[name.kind.name] == nil {
+				kinds = append(kinds, name.kind)
+			}
+			kindLines[name.kind.name] = append(kindLines[name.kind.name], lines...)
+		}
+		for _, kind := range kinds {
+			lines := kindLines[kind.name]
+			slices.Sort(lines)
+			finds = append(finds, contentFind{kind: kind.name, place: part.at(lines), rewrite: kind.rewrite})
 		}
 	}
 	return finds
@@ -167,19 +190,39 @@ func homePathLines(text, home string) []int {
 	return linesOf(text, starts)
 }
 
-// wordLines returns the line of each place in text where word stands with no rune beside it that continues accepts.
-func wordLines(text, word string, continues func(r rune) bool) []int {
+// nameLines returns the line of each place where text holds name, in any spelling isPublic does not accept.
+// It returns none for a name isPublic accepts.
+func nameLines(text wordedText, name privateName, isPublic publicCheck) []int {
+	places := text.placesOf(name.words)
+	if name.kind.oftenOrdinary && name.words.isOneWord() {
+		places = slices.DeleteFunc(places, func(at place) bool { return text.widened(at) != at })
+	}
+	if len(places) == 0 || isPublic(name.text, name.kind.continues) {
+		return nil
+	}
 	var starts []int
+	for _, at := range places {
+		// The whole word around the name decides, so that a public word holding a name's words does not free the name.
+		spelling := text.widened(at)
+		if !isPublic(text.text[spelling.start:spelling.end], isSlugRune) {
+			starts = append(starts, at.start)
+		}
+	}
+	return linesOf(text.text, starts)
+}
+
+// holdsWord reports whether word stands in text with no rune beside it that continues accepts.
+func holdsWord(text, word string, continues func(r rune) bool) bool {
 	for offset := 0; ; {
 		index := strings.Index(text[offset:], word)
 		if index < 0 {
-			return linesOf(text, starts)
+			return false
 		}
 		start := offset + index
 		before, _ := utf8.DecodeLastRuneInString(text[:start])
 		after, _ := utf8.DecodeRuneInString(text[start+len(word):])
 		if !continues(before) && !continues(after) {
-			starts = append(starts, start)
+			return true
 		}
 		_, width := utf8.DecodeRuneInString(text[start:])
 		offset = start + width

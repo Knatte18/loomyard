@@ -95,7 +95,7 @@ and leaves the rest of the report as it was.
 ## bug-hunt — code read for faults no test caught
 
 - [bug-hunt-2026-12/guards](bug-hunt-2026-12/guards.md) — rules and guards an agent passes by accident in ordinary work, and private content that can leave the machine, with the fifteen shown by a test and filed as bug notes, those shown but left unfiled, the suspicions not shown and the places found sound.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `selfreport-name-spellings` is fixed; the other fourteen filed weaknesses are not yet acted on.
 - [interrupted](bug-hunt-2026-12/interrupted.md) — what is lost or stuck when lym is stopped between two steps that belong together, with the fifteen weaknesses filed as bug notes, those left unfiled, the suspicions not shown and the places found sound.
   Outcome: open; `decision-record-torn-write` is fixed.
 - [bug-hunt-fabric](bug-hunt-fabric.md) — faults read in the fabric, board, push and hub reconcile packages, with the twelve filed as bug notes, those left unfiled and the places found sound.

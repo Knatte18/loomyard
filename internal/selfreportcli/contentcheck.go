@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -156,7 +157,8 @@ func (n *privateNames) addHub(hubPath string) error {
 		return err
 	}
 	for _, entry := range entries {
-		// The records worktree and branch of a run carry its slug with a suffix, which reads as a longer slug.
+		// The records worktree and branch of a run carry its slug with a suffix.
+		// That reads as a longer slug, which a slug of one word is not found in.
 		n.add(slugKind, entry.Slug, fabriclayout.RecordsBranchName(entry.Slug))
 	}
 	return nil
@@ -194,31 +196,46 @@ func enclosingHub(dir string) (hubPath string, found bool) {
 	return dir, true
 }
 
-// publicWords returns a function that reports whether a name is also a word of lym's own public texts:
+// blankLinePattern matches the break between two paragraphs.
+var blankLinePattern = regexp.MustCompile(`\n\s*\n`)
+
+// publicCheck reports whether words stand in a public text with no rune beside them that continues accepts.
+// Case and the amount of white space within a paragraph do not matter.
+// Words of two paragraphs are not found together.
+type publicCheck func(words string, continues func(r rune) bool) bool
+
+// publicWords returns the check of words against lym's own public texts:
 // the name of its repository, the texts it ships to agents, and the help of the command tree under root.
-// Such a name says nothing about the hub, and a report on lym may be unable to do without it.
-func publicWords(root *cobra.Command) func(name privateName) bool {
+// Words found there say nothing about the hub, and a report on lym may be unable to do without them.
+func publicWords(root *cobra.Command) publicCheck {
+	normalize := func(text string) string { return strings.Join(strings.Fields(strings.ToLower(text)), " ") }
 	texts := sync.OnceValue(func() string {
 		var all strings.Builder
-		all.WriteString(selfreportengine.TargetRepo + "\n")
+		all.WriteString(selfreportengine.TargetRepo + "\n\n")
 		for _, registry := range []stencilstore.Registry{specs.Registry(), stencils.Registry()} {
 			for _, name := range registry.Names() {
 				text, _ := registry.Default(name)
 				all.Write(text)
-				all.WriteString("\n")
+				all.WriteString("\n\n")
 			}
 		}
 		writeHelp(&all, root)
-		return strings.ToLower(all.String())
+		// The lines of a paragraph are joined, since it may break between two of the words.
+		// Words of two paragraphs stay apart: normalized words hold no newline.
+		paragraphs := blankLinePattern.Split(all.String(), -1)
+		for i, paragraph := range paragraphs {
+			paragraphs[i] = normalize(paragraph)
+		}
+		return strings.Join(paragraphs, "\n")
 	})
-	return func(name privateName) bool {
-		return len(wordLines(texts(), name.text, name.kind.continues)) > 0
+	return func(words string, continues func(r rune) bool) bool {
+		return holdsWord(texts(), normalize(words), continues)
 	}
 }
 
 // writeHelp writes the usage lines and help texts of cmd and every command below it to all.
 func writeHelp(all *strings.Builder, cmd *cobra.Command) {
-	all.WriteString(cmd.Use + "\n" + cmd.Short + "\n" + cmd.Long + "\n")
+	all.WriteString(cmd.Use + "\n\n" + cmd.Short + "\n\n" + cmd.Long + "\n\n")
 	for _, child := range cmd.Commands() {
 		writeHelp(all, child)
 	}

@@ -486,11 +486,18 @@ func TestReport_PrivateContentStaysOutOfThePublicIssue(t *testing.T) {
 		{"it cloned quillworks/other", "the owner of the hub's repository"},
 		{"the run invoice-importer hung", "the slug of an entry on the hub's board"},
 		{"it wrote " + fabriclayout.RecordsBranchName("invoice-importer") + "/_lym/status.json", "the slug of an entry on the hub's board"},
+		{"the package invoice_importer hung", "the slug of an entry on the hub's board"},
+		{"InvoiceImporter crashed", "the slug of an entry on the hub's board"},
+		{"the invoice importer hung", "the slug of an entry on the hub's board"},
+		{"the run invoice-\nimporter hung", "the slug of an entry on the hub's board"},
+		{"LedgerfoxClient crashed", "the name of the hub's repository"},
+		{"ledgerfox_api crashed", "the name of the hub's repository"},
 	}
-	// The board's second slug is a word lym's own texts use.
+	// The board's second slug is a word lym's own texts use, and its third one is two of their words with a dash.
 	entries := []string{
 		`{"id":1,"slug":"invoice-importer","title":"A","kind":"note","labels":["bug"]}`,
 		`{"id":2,"slug":"gate","title":"B","kind":"note","labels":["bug"]}`,
+		`{"id":3,"slug":"gate-test","title":"C","kind":"note","labels":["bug"]}`,
 	}
 	attached := filepath.Join(t.TempDir(), "capture.txt")
 	// reportWith returns the arguments of a report that holds text in the part called place.
@@ -524,7 +531,11 @@ func TestReport_PrivateContentStaysOutOfThePublicIssue(t *testing.T) {
 				for _, place := range places {
 					_, stdout := runCLI(t, reportWith(t, verb, place, held.text)...)
 					env := envelope.Decode(t, stdout)
-					if env.OK || !strings.Contains(env.Error, place+": "+held.kind+" (") || strings.Contains(stdout, token) {
+					wantPlace := place
+					if place == "title" && strings.Contains(held.text, "\n") {
+						wantPlace = "title line 1"
+					}
+					if env.OK || !strings.Contains(env.Error, wantPlace+": "+held.kind+" (") || strings.Contains(stdout, token) {
 						t.Errorf("%s with %q in the %s = %s; want a refusal naming %s there, without a secret", verb, held.text, place, stdout, held.kind)
 					}
 				}
