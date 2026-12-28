@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
@@ -154,8 +153,6 @@ func OriginOnlyBranches(facts CleanupFacts, tips map[string]string) []CleanupBra
 	for _, name := range slices.Sorted(maps.Keys(tips)) {
 		warpBranch, managed := fabriclayout.WeftWarpSlug(name)
 		slug := SlugOfBranch(facts.BranchPrefix, warpBranch)
-		// The empty prefix, which every branch carries, leaves another machine's prefix on the slug, and a slug holds no "/".
-		slug = slug[strings.LastIndex(slug, "/")+1:]
 		local := slices.ContainsFunc(facts.Branches, func(branch CleanupBranchFacts) bool { return branch.Name == name })
 		if !managed || slug == "" || local || name == facts.PrimaryBranch || facts.LiveWarpBranches[warpBranch] {
 			continue

@@ -99,6 +99,7 @@
 //
 // The warp task-branch sweep `--remote` adds runs after the weft sweep.
 // A branch is fabric-managed when the weft origin holds its weft branch or an `archive/<slug>/*` tag.
+// The tag counts only when the branch is the slug itself or the configured branch prefix and the slug.
 // A branch whose tip is the head commit of a merged pull request counts as landed, whatever the default branch holds now.
 // `--apply` deletes only candidates, leased to the tip observed;
 // a failed deletion exits non-zero with its reason in `warp_entries[].error`.

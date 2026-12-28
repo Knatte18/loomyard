@@ -19,14 +19,12 @@ func PairBranchNames(prefix, slug string) []string {
 
 // SlugOfBranch returns the slug a code branch names under the branch prefix.
 // A branch carrying the prefix has it trimmed.
-// Any other branch has everything through its last "/" trimmed, since a slug holds no "/",
-// so a branch another machine made under its own prefix names the same slug there as here.
+// What is then left has everything through its last "/" trimmed, since a slug holds no "/",
+// so a branch another machine made under its own prefix names the same slug there as here, also under an empty prefix.
 // A branch with neither, such as one a pair made before the prefix was set carries, is returned unchanged.
 func SlugOfBranch(prefix, branch string) string {
-	if strings.HasPrefix(branch, prefix) {
-		return strings.TrimPrefix(branch, prefix)
-	}
-	return branch[strings.LastIndex(branch, "/")+1:]
+	rest := strings.TrimPrefix(branch, prefix)
+	return rest[strings.LastIndex(rest, "/")+1:]
 }
 
 // TaskBranchSlugs returns the slugs starting with slugPrefix that branches name under the branch prefix.

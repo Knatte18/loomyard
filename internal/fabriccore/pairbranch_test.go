@@ -93,8 +93,11 @@ func TestPairBranchFlow(t *testing.T) {
 			{"PrefixedNameThenBareSlug", fabriccore.PairBranchNames("me/", slug), []string{prefixed, slug}},
 			{"EmptyPrefixGivesOneName", fabriccore.PairBranchNames("", slug), []string{slug}},
 			{"SlugOfAnotherPrefixesBranch", fabriccore.SlugOfBranch("me/", other), slug},
+			{"SlugOfAnotherPrefixesBranchUnderAnEmptyPrefix", fabriccore.SlugOfBranch("", other), slug},
 			{"SlugsAreFilteredDeduplicatedAndSorted",
 				fabriccore.TaskBranchSlugs("me/", "p", []string{"me/pt", "pt", "them/pa", "other"}), []string{"pa", "pt"}},
+			{"SlugsUnderAnEmptyPrefixHoldAnotherPrefixesSlug",
+				fabriccore.TaskBranchSlugs("", "p", []string{"pt", "them/pa", "other"}), []string{"pa", "pt"}},
 		}
 		for _, tt := range tests {
 			if !reflect.DeepEqual(tt.got, tt.want) {

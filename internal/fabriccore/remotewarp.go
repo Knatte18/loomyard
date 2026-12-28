@@ -81,6 +81,7 @@ func RemoteWarpSkippedReason(facts RemoteWarpFacts) string {
 // RemoteWarpEntries returns the entry of each branch on origin, sorted by branch and never nil.
 // A branch no condition keeps is a candidate, and its facts say what its steps did.
 // A branch is fabric-managed when the records origin holds its records branch or an archive tag of its slug.
+// The tag counts only when the branch is the slug itself or the configured branch prefix and the slug.
 func RemoteWarpEntries(facts RemoteWarpFacts) []fabriclayout.RemoteWarpBranchEntry {
 	entries := []fabriclayout.RemoteWarpBranchEntry{}
 	for _, branch := range slices.Sorted(maps.Keys(facts.Tips)) {
