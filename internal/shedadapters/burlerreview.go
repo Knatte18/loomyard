@@ -651,9 +651,11 @@ func (p *BurlerReviewProducer) probeLiveReview(ctx context.Context, round int, p
 	}
 
 	result, err := p.runner.ResumeReview(profile, opts, live)
+	if err != nil {
+		p.recordWarnings(round, result.ClusterWarnings)
+	}
 	forkMismatch := errors.Is(err, burlerengine.ErrClusterForksMissing)
 	if err != nil && !forkMismatch {
-		p.recordWarnings(round, result.ClusterWarnings)
 		wrapped := fmt.Errorf("shedadapters: %s (%s): round %d: resume: %w", p.name, burlerReviewEngineLabel, round, err)
 		if errors.Is(err, burlerengine.ErrHalfNotStopped) {
 			outcome, ptr, exitErr := p.unstoppedExit(ctx, wrapped)

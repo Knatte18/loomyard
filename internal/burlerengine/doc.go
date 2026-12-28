@@ -265,6 +265,7 @@
 // An audit enforces it once the run reaches shuttleengine.OutcomeDone, rather than trusting the prompt.
 // It fails loud: a fork transcript count other than the trimmed fan's lens count is ErrClusterForksMissing;
 // that is never a degrade-to-solo.
+// The audit's warnings on the forks that did run come back beside that error.
 // Any fork with Agent calls, writes or a name is a hard error, and so is a changed target.
 // The error of a review round and of a fixer's self-check alike ends with its way forward.
 // The way forward says when the target did not change.

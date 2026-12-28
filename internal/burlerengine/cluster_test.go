@@ -53,7 +53,7 @@ func TestAuditClusterRound(t *testing.T) {
 	tagMade := gitmark.Change{What: "tag v1.0 was created at 1", Ref: "refs/tags/v1.0"}
 	gluedTagMade := gitmark.Change{What: "tag v1.1 was created at 1", Ref: "refs/tags/v1.1"}
 	stashed := gitmark.Change{What: "the stash was created at 1", Ref: "refs/stash"}
-	const unattributed = " while the forks ran, and no fork command accounts for it, so the round stands"
+	const unattributed = " while the forks ran, and no fork command accounts for it"
 	heldMade := gitmark.Change{What: branchMade.What, Ref: branchMade.Ref, CheckedOut: true}
 	tests := []struct {
 		name  string
@@ -67,8 +67,10 @@ func TestAuditClusterRound(t *testing.T) {
 		namedForkSpawns     int
 		wantN               int
 		// wantErr is text the error must hold, empty for a round that stands.
-		wantErr      string
-		wantErrIs    error
+		wantErr   string
+		wantErrIs error
+		// wantWarnings are the audit's warnings;
+		// a case that also wants an error checks them only when it names some.
 		wantWarnings []string
 		// fix runs the case through the fix-round audit,
 		// and wantForks is the fork count that audit must report.
@@ -165,6 +167,17 @@ func TestAuditClusterRound(t *testing.T) {
 		{name: "zero forks against a positive want", wantN: 2, wantErr: "requested 2, spawned 0", wantErrIs: ErrClusterForksMissing},
 		{name: "shortfall", forks: []shuttleengine.ForkReport{cleanFork("a")}, wantN: 3, wantErr: "requested 3, spawned 1", wantErrIs: ErrClusterForksMissing},
 		{name: "overshoot", forks: []shuttleengine.ForkReport{cleanFork("a"), cleanFork("b")}, wantN: 1, wantErr: "requested 1, spawned 2", wantErrIs: ErrClusterForksMissing},
+		{
+			name:      "a wrong count still warns of an unplaced push and a report not returned",
+			forks:     []shuttleengine.ForkReport{forkRunning("a", "git -C $d push origin main"), {TranscriptPath: "b"}},
+			wantN:     3,
+			wantErr:   "requested 3, spawned 2",
+			wantErrIs: ErrClusterForksMissing,
+			wantWarnings: []string{
+				`fork "a" attempted a git push ("git -C $d push origin main"), and the audit cannot tell which repository it ran in`,
+				`fork "b" never returned a final report`,
+			},
+		},
 		{
 			name:    "agent call in fork is a hard error even when denied",
 			forks:   []shuttleengine.ForkReport{cleanFork("a"), {TranscriptPath: "b", ReportReturned: true, AgentCalls: 1}},
@@ -379,6 +392,9 @@ func TestAuditClusterRound(t *testing.T) {
 				}
 				if tt.wantErrIs != nil && !errors.Is(err, tt.wantErrIs) {
 					t.Errorf("errors.Is(%v, %v) = false; want true", err, tt.wantErrIs)
+				}
+				if tt.wantWarnings != nil && !slices.Equal(warnings, tt.wantWarnings) {
+					t.Errorf("audit warnings beside the error = %q; want %q", warnings, tt.wantWarnings)
 				}
 				return
 			}

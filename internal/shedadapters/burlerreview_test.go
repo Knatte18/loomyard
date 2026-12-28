@@ -727,6 +727,8 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 		// both are nil when the accepted result carried no gate.
 		wantAttempts *int
 		wantSpans    []shedengine.GateSpan
+		// wantSpawnWarnings are the review warnings on the round's record when a fresh reviewer is spawned.
+		wantSpawnWarnings []string
 	}{
 		{name: "not live proceeds to the spawn", wantReviews: 1, wantArchived: 1, wantRecorded: "spawned"},
 		{
@@ -734,6 +736,13 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 			wantAttempts: &two, wantSpans: []shedengine.GateSpan{{Gate: "review", Kind: shedengine.GateSpanKindGate, Start: "2026-08-16T15:00:00Z", End: "2026-08-16T15:00:01Z"}},
 		},
 		{name: "a resumed death falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDied}, wantResumes: 1, wantReviews: 1, wantArchived: 1, wantRecorded: "spawned"},
+		{
+			name: "a resumed fork-count mismatch records its warnings and falls through to a fresh attempt", probe: []burlerengine.LiveHalf{live},
+			resume:      burlerengine.ReviewResult{Outcome: shuttleengine.OutcomeDone, ClusterWarnings: []string{`fork "b" never returned a final report`}},
+			resumeErr:   fmt.Errorf("burler: %w (requested 3, spawned 2)", burlerengine.ErrClusterForksMissing),
+			wantResumes: 1, wantReviews: 1, wantArchived: 1, wantRecorded: "spawned",
+			wantSpawnWarnings: []string{`fork "b" never returned a final report`},
+		},
 		{name: "a resumed unrecognized outcome archives the round", probe: []burlerengine.LiveHalf{live}, resume: burlerengine.ReviewResult{Outcome: "weird"}, wantErr: "unrecognized outcome", wantResumes: 1, wantArchived: 1},
 		{name: "a probe error returns bare", probeErr: errors.New("reed unreadable"), wantErr: "probe the reviewer"},
 		{name: "an unstoppable reviewer returns bare", probe: []burlerengine.LiveHalf{live}, resumeErr: burlerengine.ErrHalfNotStopped, wantErrIs: burlerengine.ErrHalfNotStopped, wantResumes: 1},
@@ -750,9 +759,16 @@ func TestBurlerReviewProducer_Call_ProbeAndResume(t *testing.T) {
 				ResumeReviewResults: []burlerengine.ReviewResult{tt.resume}, ResumeReviewErrs: []error{tt.resumeErr},
 				ReviewResults: []burlerengine.ReviewResult{reviewDone("spawned")},
 			}
+			var spawnUsage roundUsage
+			var spawnUsageErr error
+			runner.DuringReview = func(int) { spawnUsage, spawnUsageErr = readRoundUsage(runDir, 1) }
 			p := newReviewProducer(t, runDir, runner, newHalfSpec())
 
 			_, ptr, err := p.Call(context.Background())
+
+			if spawnUsageErr != nil || !stringSlicesEqual(spawnUsage.ReviewWarnings, tt.wantSpawnWarnings) {
+				t.Errorf("review_warnings at the spawn = %q, %v; want %q", spawnUsage.ReviewWarnings, spawnUsageErr, tt.wantSpawnWarnings)
+			}
 
 			wantErr := tt.wantErr != "" || tt.wantErrIs != nil
 			if (err != nil) != wantErr {

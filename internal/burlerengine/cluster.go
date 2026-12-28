@@ -22,19 +22,18 @@ var ErrClusterForksMissing = errors.New("the cluster round did not produce exact
 // auditClusterRound enforces the cluster-round fail-loud policy.
 // Checks run in a fixed order; the first violation is returned as a hard error.
 // The error is wrapped with its way forward, which says when the target did not change.
-// The warnings come back beside a violation too.
+// The warnings come back beside a violation too, a wrong fork count included.
 func auditClusterRound(audit *shuttleengine.ForkAudit, wantN int) ([]string, error) {
-	gotN := 0
-	if audit != nil {
-		gotN = len(audit.Forks)
-	}
-	if audit == nil || gotN != wantN {
-		return nil, fmt.Errorf("burler: %w (requested %d, spawned %d)", ErrClusterForksMissing, wantN, gotN)
+	if audit == nil {
+		return nil, fmt.Errorf("burler: %w (requested %d, spawned 0)", ErrClusterForksMissing, wantN)
 	}
 
 	// The reviewer changes nothing in the target either, so what changed by the end of its run counts too.
 	warnings, violation := judgeForks(audit, true)
 	warnings = append(warnings, unreturnedForkWarnings(audit)...)
+	if gotN := len(audit.Forks); gotN != wantN {
+		return warnings, fmt.Errorf("burler: %w (requested %d, spawned %d)", ErrClusterForksMissing, wantN, gotN)
+	}
 	if violation != nil {
 		return warnings, fmt.Errorf("burler: %w", violation)
 	}
@@ -85,7 +84,7 @@ func judgeTarget(audit *shuttleengine.ForkAudit, read []forkCommands, countsToRu
 			verdict.changed = append(verdict.changed, change.What)
 		case !change.CheckedOut:
 			verdict.unattributed = append(verdict.unattributed, change.What)
-			verdict.warnings = append(verdict.warnings, change.What+" while the forks ran, and no fork command accounts for it, so the round stands")
+			verdict.warnings = append(verdict.warnings, change.What+" while the forks ran, and no fork command accounts for it")
 		}
 	}
 	return verdict
