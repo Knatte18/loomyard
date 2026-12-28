@@ -192,6 +192,12 @@ func (s Stop) Key() StopKey {
 	return StopKey{CurrentProducer: s.CurrentProducer, HistoryLength: s.HistoryLength, State: state}
 }
 
+// conditionPause reports whether a pause condition recorded for the run made the stop.
+// A step that failed over a run an earlier condition paused is no such stop.
+func (s Stop) conditionPause() bool {
+	return s.OK && s.Key().State == string(shedengine.StatePaused) && shedverbs.IsConditionReason(s.Reason)
+}
+
 // driveFacts carries the disk reads made before a stop is decided.
 type driveFacts struct {
 	// EscalationPending is true when the arbiter would admit the awaiting stop:

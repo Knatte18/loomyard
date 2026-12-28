@@ -67,7 +67,9 @@ a cold tackler agent about a stop no rule settles, and hands everything it canno
 settle back to the run's parent in a stop report.
 
 It holds the run's driver lock for its whole life, so a second driver refuses at
-once. It removes the park marker and the resume report on start.`,
+once. It removes the park marker and the resume report on start. When the run
+ended or paused at its own condition, it closes the worktree's tmux session,
+unless an agent is left in it or a pause covers the run.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -88,7 +90,12 @@ once. It removes the park marker and the resume report on start.`,
 				if err != nil {
 					return nil, err
 				}
-				if _, err := sheddriver.Run(ctx, deps); err != nil {
+				exit, err := sheddriver.Run(ctx, deps)
+				// A done run has ended even when what follows it fails, such as the commit of its records.
+				if err == nil || exit == sheddriver.ExitDone {
+					c.closeFinishedSession(exit)
+				}
+				if err != nil {
 					return nil, err
 				}
 				return map[string]any{"drove": true}, nil

@@ -60,6 +60,7 @@ const (
 	flowRecordSeedSlug      = "flow-record-seed"
 	flowRecordSeedArrasSlug = "flow-record-seed-arras"
 	flowStandInSlug         = "flow-stand-in"
+	flowConditionPauseSlug  = "flow-condition-pause"
 )
 
 // providerlessHubRegistration is the template of the providerless hub with reed's shipped config.
@@ -70,7 +71,7 @@ var providerlessHubRegistration = providerlessPairsRegistration("loomcli-provide
 
 // flowScenarioSlugs are the pairs the flow scenarios other than the lifecycle add to their copy of the providerless hub.
 // The hub's other users run on wiredPairSlug alone, so the template builds none of them.
-var flowScenarioSlugs = []string{flowStepSlug, flowLLMSlug, flowRecordSeedSlug, flowRecordSeedArrasSlug, flowStandInSlug}
+var flowScenarioSlugs = []string{flowStepSlug, flowLLMSlug, flowRecordSeedSlug, flowRecordSeedArrasSlug, flowStandInSlug, flowConditionPauseSlug}
 
 // resolveFlowPair returns the location and the worktree path of the pair slug in h.
 func resolveFlowPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
@@ -115,6 +116,7 @@ func TestSmokeProviderlessHubFlows(t *testing.T) {
 		{"record-seed resume of a re-seeded arras run", flowRecordSeedArrasSlug, runReseededArrasResume},
 		// The stand-in producers share one pair, since no two of them declare the same output file.
 		{"stand-in shuttle runs", flowStandInSlug, runStandInShuttleRuns},
+		{"condition pause closes the session", flowConditionPauseSlug, runConditionPauseClosesSession},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {

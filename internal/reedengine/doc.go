@@ -32,6 +32,7 @@
 // A server counts as empty only when it answered and listed no session, or is a standby server proven to be unclaimed.
 // A failed listing is unknown, never empty, while a server of the key lives or the process table cannot be read.
 // Such a server may have lost its socket file, or its socket may lie under another TMUX_TMPDIR.
+// On Linux a process of the key whose open files cannot be read gets a short while to exit, and fails the scan after it.
 // A boot asks a server whose socket file is gone to make it again with SIGUSR1.
 // It refuses, and starts no second server, when the server still does not answer or its socket lies elsewhere.
 // Down fails, and keeps the state file, when nothing answers its session kill while such a server may live.

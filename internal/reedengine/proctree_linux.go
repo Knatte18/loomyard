@@ -120,21 +120,23 @@ func askForNewSocket(server socketServer) error {
 // It returns an error when the process table cannot be read, so a caller can tell a failed scan from no server.
 // A process that exits mid-scan is skipped.
 // So is a process of another real user, since tmux keeps its sockets per user.
+// A process that stays alive with sockets that cannot be read is an error, since it may be a server.
 func (e *Engine) socketServers() ([]socketServer, error) {
 	pids, err := e.socketProcesses()
 	if err != nil {
 		return nil, err
 	}
+	deadline := time.Now().Add(e.serverGrace)
 	var servers []socketServer
 	for _, pid := range pids {
-		started, ok := proc.StartTime(pid)
-		if !ok {
+		started, err := settledStartTime(pid, deadline)
+		if err != nil {
+			return nil, fmt.Errorf("read the start time of process %d: %w", pid, err)
+		}
+		if started == "" {
 			continue
 		}
-		path, err := ownListeningSocketPath(pid, e.Socket())
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
-			continue
-		}
+		path, err := settledSocketPath(pid, started, e.Socket(), deadline)
 		if err != nil {
 			return nil, fmt.Errorf("read the sockets of process %d: %w", pid, err)
 		}
@@ -143,6 +145,51 @@ func (e *Engine) socketServers() ([]socketServer, error) {
 		}
 	}
 	return servers, nil
+}
+
+// settledStartTime returns the start time of the process pid, empty when the process has exited.
+// A failed read counts only once deadline has passed with the process still listed.
+func settledStartTime(pid int, deadline time.Time) (string, error) {
+	for ; ; time.Sleep(serverProbePoll) {
+		if started, ok := proc.StartTime(pid); ok {
+			return started, nil
+		}
+		if processUnlisted(pid) {
+			return "", nil
+		}
+		if !time.Now().Before(deadline) {
+			return "", errors.New("its stat file cannot be read")
+		}
+	}
+}
+
+// processUnlisted reports whether the process table holds no entry for pid.
+// A failed lookup for any other cause reports false, since the caller may be the one that cannot read.
+func processUnlisted(pid int) bool {
+	_, err := os.Stat(filepath.Join("/proc", strconv.Itoa(pid)))
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// settledSocketPath returns the path of the socket named key that the process pid, started at started, listens on.
+// The path is empty when there is no such socket, the process is another real user's, or the process has exited.
+// A failed read counts only once deadline has passed with the process still alive.
+func settledSocketPath(pid int, started, key string, deadline time.Time) (string, error) {
+	for ; ; time.Sleep(serverProbePoll) {
+		path, err := ownListeningSocketPath(pid, key)
+		if err == nil {
+			return path, nil
+		}
+		// The kernel refuses the open files of a process that has given up its memory on its way out.
+		// It goes on refusing them while the process is a zombie.
+		current, ok := proc.StartTime(pid)
+		exited := ok && current != started || !ok && processUnlisted(pid)
+		if exited || proc.IsZombie(pid) || errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
+			return "", nil
+		}
+		if !time.Now().Before(deadline) {
+			return "", err
+		}
+	}
 }
 
 // ownListeningSocketPath returns the path of the socket named key that the process pid listens on.

@@ -212,7 +212,7 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 
 // restoreStatusPaneBeforeWake brings the worktree's session up and restores the status strand
 // for a driver about to be put to work.
-// A failure costs the operator the pane, not the run, so it never refuses the resume:
+// A failure costs the operator the pane, not the run, so it never refuses the verb:
 // it is logged at Warn and returned as the envelope's warning, which names the restore's way forward.
 // It returns "" when the pane was restored.
 func (c *loomCLI) restoreStatusPaneBeforeWake() string {
@@ -223,7 +223,7 @@ func (c *loomCLI) restoreStatusPaneBeforeWake() string {
 	if err == nil {
 		return ""
 	}
-	logger.Warn("loom: could not restore the status pane on resume; the run goes on without it", "cause", err)
+	logger.Warn("loom: could not restore the status pane; the run goes on without it", "cause", err)
 	return "the status pane could not be restored: " + err.Error() + `; run "` + retryStart + `" in the task worktree, which brings it back and leaves the live driver working`
 }
 
@@ -293,9 +293,9 @@ func (c *loomCLI) resumeCmd() *cobra.Command {
 		Long: `resume wakes a halted run's live, parked driver by typing the resume line into
 its pane. For a halted go-seeded run with no driver at all it spawns a Go
 driver, which re-steps the run. It never spawns an LLM driver. Before either it
-brings the worktree's tmux session up and restores the run's status pane; a
-restore that fails never fails the resume, and the envelope's "status_pane"
-names the failure.
+brings the worktree's tmux session up, also one closed when the run paused at
+its own condition, and restores the run's status pane; a restore that fails
+never fails the resume, and the envelope's "status_pane" names the failure.
 
 Reach for it in the task worktree after "lym loom circling accept" or
 "lym loom circling continue", or whenever a run halted at a hand-back should

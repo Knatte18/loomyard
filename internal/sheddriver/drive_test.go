@@ -55,6 +55,15 @@ func TestGoDriver_Settle(t *testing.T) {
 	doneFrictionFailed := func(t *testing.T) []byte {
 		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "done", "friction": "failed"}, map[string]any{"state": "done", "current_producer": "Build", "history_length": 3})
 	}
+	conditionPaused := func(ok bool) func(t *testing.T) []byte {
+		return func(t *testing.T) []byte {
+			top := map[string]any{"ok": ok, "state": "paused"}
+			if !ok {
+				top["kind"], top["error"] = "bootstrap", "the config does not load"
+			}
+			return driveEnvelopeJSON(t, top, map[string]any{"state": "paused", "current_producer": "Build", "history_length": 2, "pause_reason": "paused after Plan, as requested by operator"})
+		}
+	}
 	pausedUnexplained := func(t *testing.T) []byte {
 		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "paused"}, map[string]any{"state": "paused", "current_producer": "Build", "history_length": 2})
 	}
@@ -264,6 +273,14 @@ func TestGoDriver_Settle(t *testing.T) {
 			name: "paused with an empty reason writes the friction note and parks", steps: []func(*testing.T) []byte{pausedUnexplained},
 			wantCalls: []string{"step", "note"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 			wantReportHas: map[int][]string{1: {"paused with no recorded reason"}},
+		},
+		{
+			name: "a fired pause condition hands back and exits as its own kind", steps: []func(*testing.T) []byte{conditionPaused(true)},
+			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitConditionPause,
+		},
+		{
+			name: "a step that fails over a run a condition paused earlier is a plain hand-back", steps: []func(*testing.T) []byte{conditionPaused(false)},
+			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
 			name: "no friction-note writer: a paused stop with no reason hands back with no note", steps: []func(*testing.T) []byte{pausedUnexplained}, noFrictionNote: true,

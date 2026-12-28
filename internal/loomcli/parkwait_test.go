@@ -344,23 +344,25 @@ func TestSpawnOrAwaitPark(t *testing.T) {
 		wantPauses  []time.Duration
 		wantResumed bool
 		wantSpawned bool
+		// wantRestores counts the restores of the status pane, one after each wait that lets the call try again.
+		wantRestores int
 	}{
 		{name: "a live driver that parks during the wait is resumed", liveStrand: true, atFirstPause: "park",
-			wantProceeded: true, wantPutToWork: true, wantPauses: []time.Duration{time.Second}, wantResumed: true},
+			wantProceeded: true, wantPutToWork: true, wantPauses: []time.Duration{time.Second}, wantResumed: true, wantRestores: 1},
 		{name: "a Go driver lock released during the wait gives way to a spawn", driverLock: true, atFirstPause: "driver lock",
-			wantProceeded: true, wantPutToWork: true, wantPauses: []time.Duration{time.Second}, wantSpawned: true},
+			wantProceeded: true, wantPutToWork: true, wantPauses: []time.Duration{time.Second}, wantSpawned: true, wantRestores: 1},
 		{name: "a driver that never parks is refused once the cap passes", liveStrand: true,
-			wantKind: shedrun.StartNotParkedKind, wantIn: []string{"not parked yet", "lym loom start"}, wantPauses: pausesToTheCap},
+			wantKind: shedrun.StartNotParkedKind, wantIn: []string{"not parked yet", "lym loom start"}, wantPauses: pausesToTheCap, wantRestores: 4},
 		{name: "no-wait refuses at once", liveStrand: true, noWait: true,
 			wantKind: shedrun.StartNotParkedKind, wantIn: []string{"not parked yet"}},
 		{name: "a Go driver waiting out a network failure is answered at once", driverLock: true, waitRecord: true,
 			wantOK: true, wantIn: []string{"drives the run", "network", loomshed.NameFinalize, "put no driver to work"}},
 		{name: "a run lock released during the wait gives way to a spawn", runLock: true, atFirstPause: "run lock",
-			wantProceeded: true, wantPutToWork: true, wantPauses: []time.Duration{time.Second}, wantSpawned: true},
+			wantProceeded: true, wantPutToWork: true, wantPauses: []time.Duration{time.Second}, wantSpawned: true, wantRestores: 1},
 		{name: "a run lock released during the wait lets the parked driver be resumed", liveStrand: true, marker: true, runLock: true, atFirstPause: "run lock",
-			wantProceeded: true, wantPutToWork: true, wantPauses: []time.Duration{time.Second}, wantResumed: true},
+			wantProceeded: true, wantPutToWork: true, wantPauses: []time.Duration{time.Second}, wantResumed: true, wantRestores: 1},
 		{name: "a run lock held past the cap is refused naming the retry", runLock: true,
-			wantKind: shedrun.StartNotParkedKind, wantIn: []string{"post-run work", "`lym loom start`"}, wantPauses: pausesToTheCap},
+			wantKind: shedrun.StartNotParkedKind, wantIn: []string{"post-run work", "`lym loom start`"}, wantPauses: pausesToTheCap, wantRestores: 4},
 		{name: "a run lock held over a running run is left alone", running: true, runLock: true,
 			wantProceeded: true},
 		{name: "a pause set during the wait refuses before the resume", liveStrand: true, atFirstPause: "cover",
@@ -377,6 +379,11 @@ func TestSpawnOrAwaitPark(t *testing.T) {
 			}
 			c, bootstrapLockPath := newDriverReceiver(t, starter, probe)
 			c.driverSender = sender
+			restores := 0
+			c.restoreStatusPane = func() error {
+				restores++
+				return nil
+			}
 			marker := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
 			if tt.marker {
 				putParkMarker(t, c)
@@ -435,6 +442,9 @@ func TestSpawnOrAwaitPark(t *testing.T) {
 			}
 			if starter.called != tt.wantSpawned {
 				t.Errorf("driver started = %v; want %v", starter.called, tt.wantSpawned)
+			}
+			if restores != tt.wantRestores {
+				t.Errorf("status pane restores = %d; want %d", restores, tt.wantRestores)
 			}
 			assertBootstrapLockReleased(t, bootstrapLockPath)
 			if tt.wantProceeded {

@@ -339,6 +339,11 @@
 // Except on Windows, the step loop it starts runs in the driver's own process,
 // so a Go-driven run keeps no keeper or loop process beside its driver.
 // The driver's detached stdout and stderr go to the driver log, never to start's output.
+// As it exits over a run that is done or paused at its own pause condition, the driver closes the worktree's session.
+// The session stays while a strand other than the status strand is live, held or not placed, or a pause covers the run.
+// It stays at every other stop too, since someone goes on with the run or must look at it.
+// The next start opens a session again, and resume does so for a paused run.
+// A run on the `llm` driver keeps its session, whose driver strand is an agent.
 // A driver spawned by a session of another hub, as a run session of a sandbox's owning hub is, gets no strand name.
 // So the driver acts as no session of that other hub; a driver spawned from the run's own hub keeps its spawner's.
 //

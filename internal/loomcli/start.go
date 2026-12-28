@@ -468,7 +468,7 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 		if result == awaitRunLockChildDied {
 			// Not a failure: the driver ran to completion and exited before the handshake's first poll.
 			// Every fast-halting run does this.
-			// The bootstrap still reports success, because the status strand in that session is where the halt is legible.
+			// The bootstrap still reports success, because the run's status file and the driver log hold the outcome.
 			logger.Info("loom: driver exited before the handshake observed the run lock; its outcome is recorded in the driver log", "pid", childPID, "log", driverLogPath)
 		}
 		if result == awaitRunLockHalted {
@@ -489,6 +489,8 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 // The lock is not held during the wait, so a Go driver's own step, which takes that lock, is never held off by it.
 // A pause, a change of owner or a cancel can land while the call waits,
 // so the checks that refuse a restart apply again after the wait.
+// The session may be closed during the wait, so it and its status pane are restored after it;
+// a failed restore is only logged.
 // It releases the lock on every path out and reports whether the start proceeded and whether it put a driver to work.
 // A start that did not proceed has written its envelope.
 func (c *loomCLI) spawnOrAwaitPark(ctx context.Context, out io.Writer, driver, bootstrapLockPath string, bootstrapLock *lock.FileLock, waiter *parkWaiter) (bool, bool) {
@@ -509,6 +511,7 @@ func (c *loomCLI) spawnOrAwaitPark(ctx context.Context, out io.Writer, driver, b
 			clihelp.SetExit(ctx, output.Err(out, rerunMessage(err, retryStart)))
 			return false, false
 		}
+		c.restoreStatusPaneBeforeWake()
 	}
 }
 

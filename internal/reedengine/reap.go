@@ -5,6 +5,7 @@ package reedengine
 
 import (
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -40,10 +41,15 @@ func stampReapTarget(pid int) reapTarget {
 	return reapTarget{pid: pid, started: started}
 }
 
-// stampReapTargets returns the processes that hold pids now, leaving out each whose start time cannot be read.
+// stampReapTargets returns the processes that hold pids now.
+// It leaves out the calling process, and each process whose start time cannot be read.
 func stampReapTargets(pids []int) []reapTarget {
 	var targets []reapTarget
 	for _, pid := range pids {
+		// A process started from one of the panes would otherwise wait for its own exit and then kill itself.
+		if pid == os.Getpid() {
+			continue
+		}
 		if target := stampReapTarget(pid); target.pid != 0 {
 			targets = append(targets, target)
 		}

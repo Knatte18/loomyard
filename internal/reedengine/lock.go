@@ -57,6 +57,7 @@ type Engine struct {
 	// nil selects the OS process table.
 	serverProcesses func() ([]socketServer, error)
 	// serverGrace is how long a server that answers nothing, or lists no session, gets to settle before it is judged.
+	// A process whose open files cannot be read gets as long to exit.
 	// New sets it to staleSocketGrace.
 	serverGrace time.Duration
 	// reapTimeout bounds how long a teardown waits for pane children and the server to exit before it force-kills them.

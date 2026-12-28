@@ -88,7 +88,7 @@ func decideChildStop(facts childFacts) childStop {
 	return childError
 }
 
-// isConditionReason reports whether reason is the one a fired pause_before or pause_after condition gives.
-func isConditionReason(reason string) bool {
+// IsConditionReason reports whether reason is the one a fired pause_before or pause_after condition gives.
+func IsConditionReason(reason string) bool {
 	return strings.HasPrefix(reason, "paused before ") || strings.HasPrefix(reason, "paused after ")
 }

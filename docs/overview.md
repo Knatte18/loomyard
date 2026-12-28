@@ -3570,6 +3570,10 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   Selvage is the operator's terminal, not a strand.
   A Go-driven tapestry run runs in the background;
   the reed view takes the foreground.
+  As its driver exits over a run that is done or paused at its own pause condition, it closes the worktree's session,
+  with or without batten.
+  The session stays while an agent is left in it or a pause covers the run, and at every other stop.
+  The next `lym loom start` opens a session again, and `lym loom resume` does so for a paused run.
   A `.lym/lymrun.cmd` launcher makes it one click.
 - `reed`, `shuttle`, and `loom` each have a user-facing `lym <module>` CLI.
   `lym shuttle run|open|agent|manifest|state|await|await-forks`

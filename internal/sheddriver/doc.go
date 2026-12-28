@@ -15,6 +15,8 @@
 // `Run` steps the run through `Deps.Step` and `Deps.Goto` and decides each stop's envelope.
 // A run another process is running, or whose run lock is held, ends the driver.
 // A step that yielded ends the driver with `ExitYield`, nothing decided and the run left as it was.
+// A run handed back because its own pause condition fired ends the driver with `ExitConditionPause`,
+// so a recipe can tell that planned stop from one somebody must look at.
 // A pause covering the run holds the driver before it spawns or re-steps anything.
 // A context that ends while a step runs ends the driver with no stop decided, so a cancel of the run hands nothing back.
 // `DriveVerb` holds the run's driver lock for the driver's life, a panic included, so a run has one driver at a time.

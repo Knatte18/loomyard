@@ -254,8 +254,14 @@ func seedGoDriverRun(t *testing.T, loc *lymcwd.Location) {
 	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {
 		t.Fatalf("WriteSeed(go driver): %v", err)
 	}
-	// With the tackler and the arbiter off, a go-driven halt, such as a failing Preflight,
-	// hands back with no agent spawned, and a tmux-tier smoke run reaches no LLM.
+	turnStopAgentsOff(t, loc)
+}
+
+// turnStopAgentsOff turns the tackler and the arbiter off for loc.
+// A go-driven halt, such as a failing Preflight, then hands back with no agent spawned,
+// so a tmux-tier smoke run reaches no LLM.
+func turnStopAgentsOff(t *testing.T, loc *lymcwd.Location) {
+	t.Helper()
 	localPath := configengine.LocalFile(loc.AnchorPath(), "shed")
 	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 		t.Fatalf("create the shed local layer directory: %v", err)

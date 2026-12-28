@@ -520,7 +520,7 @@ func stepUntilStop(ctx context.Context, spec *Spec, loopID string, argv []string
 		facts := childFacts{
 			success:        res.ok(),
 			keepGoing:      keepGoing,
-			conditionPause: stateName == string(shedengine.StatePaused) && isConditionReason(reason),
+			conditionPause: stateName == string(shedengine.StatePaused) && IsConditionReason(reason),
 			answered:       res.full != nil,
 			kind:           kind,
 			transient:      shedengine.TransientClass(transient),

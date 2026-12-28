@@ -443,7 +443,8 @@ producer boundary. It does not kill anything.
 --before <producer> pauses the run before that producer runs. --after
 <producer> pauses after that producer returns a routed running outcome, at
 the row it routed to. Either replaces a recorded one. --clear removes both
-conditions, and refuses beside --before or --after.
+conditions, and refuses beside --before or --after. A Go-driven run a
+condition paused closes its tmux session when no agent is left in it.
 
 --by <label> records a free-text caller label, such as operator or the orch's
 strand name, beside the condition it accompanies. The label is recorded in
