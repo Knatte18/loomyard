@@ -67,9 +67,9 @@ func TestJoinQueue_WritesTheEntryALandingTakes(t *testing.T) {
 				return
 			}
 			trailer := "\n\n" + fabriclayout.LandingTrailerKey + ": me"
-			if entry.Pair != deps.WorktreeRoot || entry.RunID != "r1" || entry.PID != 222 || entry.StartTime != "t2" ||
+			if entry.Pair != deps.WorktreeRoot || entry.RunID != "seeded-1" || entry.PID != 222 || entry.StartTime != "t2" ||
 				entry.TaskHead != "task-head" || entry.RecordsHead != "records-head" || !strings.HasSuffix(entry.Message, trailer) {
-				t.Errorf("entry = %+v; want the run's pair, owner, heads and a message ending in %q", entry, trailer)
+				t.Errorf("entry = %+v; want the run's pair, run id, process, heads and a message ending in %q", entry, trailer)
 			}
 			if entry.TrueMerge != tt.wantTrueMerge {
 				t.Errorf("entry TrueMerge = %v; want %v", entry.TrueMerge, tt.wantTrueMerge)

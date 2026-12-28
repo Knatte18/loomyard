@@ -102,6 +102,7 @@ func newTestDeps(t *testing.T) Deps {
 			return fabriclayout.ParentTips{Local: testParentTip, Upstream: testParentTip, Relation: fabriclayout.ParentEqual}, nil
 		},
 		TaskHead:        func() (string, error) { return "task-head", nil },
+		QueueRunID:      func() (string, error) { return "seeded-1", nil },
 		BuildChain:      chainLandingAt("landing-commit"),
 		MergeRecordPath: recordPath,
 		PullRequest:     PullRequestDeps{CommitRecord: (&commitRecorder{}).commit},

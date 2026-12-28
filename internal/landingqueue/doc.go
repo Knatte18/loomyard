@@ -20,6 +20,8 @@
 // A run that joins again keeps the time it first joined, and so its place in the order a leader takes runs in.
 // The place reserves no turn of the parent branch's lock:
 // a run whose process ends frees that lock, and the run that takes it next lands first.
+// A failed or conflict outcome can outlast its run, as when the run is cancelled.
+// A later run of the same slug, told by its run id, takes over neither that outcome nor the join time.
 //
 // The directory is a cache that is never tracked: an absent directory, entry or mark reads as none.
 // Every write keeps the keys of the file it replaces that this version does not know.

@@ -223,8 +223,11 @@ type Deps struct {
 
 	// Queue is the parent branch's landing queue.
 	// With a nil Queue the run joins none and lands alone.
-	// RecordsHead, NewestLanding, MergesClean and Backstop are then not read.
+	// QueueRunID, RecordsHead, NewestLanding, MergesClean and Backstop are then not read.
 	Queue *landingqueue.Store
+	// QueueRunID returns the run id the run's queue entry holds.
+	// It stays the same over the run's processes, and no other run of the same slug has it.
+	QueueRunID func() (string, error)
 	// RecordsHead returns the head of the run's records branch, which the run's queue entry holds.
 	RecordsHead func() (string, error)
 	// NewestLanding returns the newest commit that names the run on the local parent branch's first-parent history.

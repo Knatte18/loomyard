@@ -288,6 +288,7 @@ var intentionallyNil = map[string]string{
 	"Landing.TaskRemoteTip":               "loom-only seam, batten lands no branch",
 	"Landing.IsAncestor":                  "loom-only seam, batten lands no branch",
 	"Landing.Queue":                       "loom-only seam, batten lands no branch",
+	"Landing.QueueRunID":                  "loom-only seam, batten lands no branch",
 	"Landing.RecordsHead":                 "loom-only seam, batten lands no branch",
 	"Landing.NewestLanding":               "loom-only seam, batten lands no branch",
 	"Landing.MergesClean":                 "loom-only seam, batten lands no branch",

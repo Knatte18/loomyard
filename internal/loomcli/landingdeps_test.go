@@ -125,6 +125,15 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 		t.Errorf("landingDeps(...).Slug = %q; want the worktree's slug %q", deps.Slug, "pair")
 	}
 
+	// The worktree name is the same for a later run of the slug, so only the seed's time tells the two apart.
+	const seeded = "2026-01-02T03:04:05Z"
+	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo, StartedAt: seeded}); err != nil {
+		t.Fatalf("WriteSeed: %v", err)
+	}
+	if runID, err := deps.QueueRunID(); err != nil || runID != seeded {
+		t.Errorf("landingDeps(...).QueueRunID() = %q, %v; want the seed's time %q", runID, err, seeded)
+	}
+
 	v := reflect.ValueOf(deps)
 	typ := v.Type()
 	// FixerSeats is filled after landingDeps returns, once the seat engine exists.

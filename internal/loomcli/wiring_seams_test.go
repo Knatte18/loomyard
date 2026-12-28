@@ -32,6 +32,7 @@ var intentionallyNil = map[string]string{
 	"Landing.TaskRemoteTip":               "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.IsAncestor":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.Queue":                       "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
+	"Landing.QueueRunID":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.RecordsHead":                 "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.NewestLanding":               "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.MergesClean":                 "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",

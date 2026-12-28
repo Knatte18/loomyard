@@ -169,6 +169,18 @@ func TestStore_Entries(t *testing.T) {
 				}
 			}
 		}},
+		{"JoinOfALaterRunTakesNoFailedOrConflictOutcomeAndNoPlace", func(t *testing.T, store *Store) {
+			for _, outcome := range []Outcome{OutcomeFailed, OutcomeConflict} {
+				join(t, store, testEntry("alpha", 1))
+				setOutcome(t, store, "alpha", outcome, "c1")
+				later := testEntry("alpha", 2)
+				later.RunID = "later-run"
+				join(t, store, later)
+				if got, _ := read(t, store, "alpha"); !reflect.DeepEqual(got, later) {
+					t.Errorf("Join of a later run over %s = %+v; want %+v, its own entry alone", outcome, got, later)
+				}
+			}
+		}},
 		{"JoinDropsAFailedOutcomeGivenUntilRejoinAndKeepsALaterVerdict", func(t *testing.T, store *Store) {
 			join(t, store, testEntry("alpha", 1))
 			if err := store.FailUntilRejoin("alpha", "c1"); err != nil {

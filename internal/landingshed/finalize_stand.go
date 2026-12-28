@@ -126,6 +126,10 @@ func (fz *Finalize) enterQueueOutOfBatches(ctx context.Context) *ending {
 	if err != nil {
 		return failed("resolve the parent lock owner", err)
 	}
+	runID, err := fz.deps.QueueRunID()
+	if err != nil {
+		return failed("read the run id", err)
+	}
 	head, err := fz.deps.TaskHead()
 	if err != nil {
 		return failed("read the task head", err)
@@ -133,7 +137,7 @@ func (fz *Finalize) enterQueueOutOfBatches(ctx context.Context) *ending {
 	err = fz.deps.Queue.Join(landingqueue.Entry{
 		Slug:      fz.deps.Slug,
 		Pair:      fz.deps.WorktreeRoot,
-		RunID:     owner.RunID,
+		RunID:     runID,
 		PID:       owner.PID,
 		StartTime: owner.StartTime,
 		TaskHead:  head,

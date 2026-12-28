@@ -260,6 +260,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 		TaskRemoteTip:      func() (string, error) { return "", nil },
 		IsAncestor:         func(string, string) (bool, error) { return false, nil },
 		Queue:              &landingqueue.Store{Dir: filepath.Join(dir, "landing-queue"), Branch: "fixture-parent"},
+		QueueRunID:         func() (string, error) { return "fixture", nil },
 		RecordsHead:        func() (string, error) { return "records-head", nil },
 		NewestLanding:      func() (string, bool, error) { return "", false, nil },
 		MergesClean:        func(string) (bool, error) { return true, nil },

@@ -76,6 +76,10 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 	if err != nil {
 		return failed("resolve the parent lock owner", err)
 	}
+	runID, err := fz.deps.QueueRunID()
+	if err != nil {
+		return failed("read the run id", err)
+	}
 	taskHead, err := fz.deps.TaskHead()
 	if err != nil {
 		return failed("read the task head", err)
@@ -88,7 +92,7 @@ func (fz *Finalize) joinQueue(ctx context.Context, summary summaryparser.Summary
 	err = fz.deps.Queue.Join(landingqueue.Entry{
 		Slug:        fz.deps.Slug,
 		Pair:        fz.deps.WorktreeRoot,
-		RunID:       owner.RunID,
+		RunID:       runID,
 		PID:         owner.PID,
 		StartTime:   owner.StartTime,
 		TaskHead:    taskHead,

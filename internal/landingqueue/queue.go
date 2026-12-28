@@ -50,7 +50,8 @@ const (
 type Entry struct {
 	Slug string `json:"slug"`
 	// Pair is the path of the run's pair.
-	Pair      string `json:"pair"`
+	Pair string `json:"pair"`
+	// RunID names the run across its processes; a later run of the same slug has another.
 	RunID     string `json:"run_id"`
 	PID       int    `json:"pid"`
 	StartTime string `json:"start_time"`
@@ -162,20 +163,28 @@ func lockPath(path string) string {
 	return lock.TrackedFileLockPath(path, lockSuffix)
 }
 
-// Join writes entry, replacing the run's standing one.
-// The standing entry's join time is kept, so a run that joins again keeps its place.
-// A standing failed or conflict outcome is kept with its commit whatever task head entry names.
+// Join writes entry, replacing the standing one of its slug.
+// The join time of the same run's standing entry is kept, so a run that joins again keeps its place.
+// The same run's failed or conflict outcome is kept with its commit whatever task head entry names.
 // A failed one given until the run joins again is dropped instead.
 // A standing landed outcome is kept only while the task head is unchanged.
 func (s *Store) Join(entry Entry) error {
 	path := s.entryPath(entry.Slug)
 	err := state.UpdateJSON(path, lockPath(path), func(standing Entry, found bool) (Entry, error) {
-		kept := (standing.Outcome == OutcomeFailed && !standing.UntilRejoin) || standing.Outcome == OutcomeConflict ||
-			(standing.Outcome == OutcomeLanded && standing.TaskHead == entry.TaskHead)
-		if found {
+		sameRun := found && standing.RunID == entry.RunID
+		if sameRun {
 			entry.JoinedAt = standing.JoinedAt
 		}
-		if found && kept {
+		kept := false
+		switch standing.Outcome {
+		case OutcomeFailed:
+			kept = sameRun && !standing.UntilRejoin
+		case OutcomeConflict:
+			kept = sameRun
+		case OutcomeLanded:
+			kept = standing.TaskHead == entry.TaskHead
+		}
+		if kept {
 			entry.Outcome, entry.Commit = standing.Outcome, standing.Commit
 		}
 		return entry, nil

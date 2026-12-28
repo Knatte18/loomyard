@@ -366,12 +366,11 @@ func landingDeps(
 			}
 			return f.IsAncestor(sha, ref)
 		},
-		Queue:  &landingqueue.Store{Dir: landingqueue.Dir(fabriclayout.BoltDir(l.HubPath)), Branch: parentBranch},
-		Gather: landingshed.GatherDeps{Runs: gatherRuns(l), Now: time.Now, Sleep: sleepContext},
-		Hold:   landingHoldDeps(l),
-		RecordsHead: func() (string, error) {
-			return gitrepo.New(fabricengine.RecordsWorktree(l)).CurrentSHA()
-		},
+		Queue:       &landingqueue.Store{Dir: landingqueue.Dir(fabriclayout.BoltDir(l.HubPath)), Branch: parentBranch},
+		QueueRunID:  queueRunID(l),
+		Gather:      landingshed.GatherDeps{Runs: gatherRuns(l), Now: time.Now, Sleep: sleepContext},
+		Hold:        landingHoldDeps(l),
+		RecordsHead: gitrepo.New(fabricengine.RecordsWorktree(l)).CurrentSHA,
 		NewestLanding: func() (string, bool, error) {
 			return fabricengine.NewestLandingOf(l, parentBranch, seedSlug(l.WorktreeName))
 		},
