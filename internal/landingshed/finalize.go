@@ -14,8 +14,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -43,6 +41,8 @@ type Finalize struct {
 	// gate is the post-merge verify gate the merged tree passes through.
 	// A zero value carries no command, so no gate runs.
 	gate verifyGate
+	// batchPasses holds the passes of the batch gate in this process.
+	batchPasses map[batchPass]bool
 	// premerge clears the merge-in a previous attempt left parked.
 	// A zero value runs no probe.
 	premerge preMerge
@@ -90,9 +90,6 @@ type configRead struct {
 	changes fabriclayout.ConfigChanges
 	err     error
 }
-
-// flakyHeading opens the landing texts' section listing the gate failures a rerun on the same head did not repeat.
-const flakyHeading = "## Flaky test failures"
 
 var _ shedengine.ShedProducer = (*Finalize)(nil)
 
@@ -145,38 +142,6 @@ func assembleFinalize(deps Deps, resolver resolver, gate verifyGate) *Finalize {
 	fz.gate.onFlakyPass = func(pass flakyPass) { fz.flaky = append(fz.flaky, pass) }
 	fz.gate.onRerun = func(failures gateFailures) { fz.firstRun = failures }
 	return fz
-}
-
-// landingTexts composes from summary and credit the GitHub merge's title and body and the landing commit's message.
-// The body and the message carry the flaky section after summary's body.
-// The section lists each gate failure of this process that passed when run once more on the same head.
-// The message ends in the trailer that names the run, so the landing is found on the parent branch.
-func (fz *Finalize) landingTexts(summary summaryparser.Summary, credit string) (title, body, message string) {
-	summary.Body = strings.TrimSpace(withSection(summary.Body, fz.flakySection()))
-	message = fmt.Sprintf("%s\n\n%s: %s", strings.TrimRight(summary.LandingMessage(credit), "\n"), fabriclayout.LandingTrailerKey, fz.deps.Slug)
-	return summary.Title, bodyWithCredit(summary.Body, credit), message
-}
-
-// flakySection renders the section that lists, each once, the gate failures a rerun on the same head did not repeat.
-// It is empty when there were none.
-func (fz *Finalize) flakySection() string {
-	var failures []string
-	for _, pass := range fz.flaky {
-		for _, failure := range pass.failures {
-			if !slices.Contains(failures, failure) {
-				failures = append(failures, failure)
-			}
-		}
-	}
-	if len(failures) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(flakyHeading + "\n\nThe landing gate failed on these and passed when run once more on the same head, so no fixer ran for them:\n")
-	for _, failure := range failures {
-		fmt.Fprintf(&b, "\n- `%s`", failure)
-	}
-	return b.String()
 }
 
 // Call runs one Finalize iteration: it merges the parent branch into the task worktree, gates the merged tree

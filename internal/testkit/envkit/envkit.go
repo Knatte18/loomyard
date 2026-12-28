@@ -283,6 +283,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 			WriteMarker:  func() error { return nil },
 			RemoveMarker: func() error { return nil },
 			Checkout:     func(string) error { return nil },
+			Tree:         func(string) (string, error) { return "tree", nil },
 			Discard:      func() ([]string, error) { return nil, nil },
 			Restore:      func() error { return nil },
 		},

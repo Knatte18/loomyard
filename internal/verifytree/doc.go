@@ -9,6 +9,9 @@
 // A command naming a key with `gate.gates.<key>.reuse` false is never skipped, nor is one whose config does not load.
 // A site that tells no config compares the command and the tree alone.
 // Otherwise Verify runs the command; only it writes an entry, and only after a pass.
+// A pass writes none when HEAD moved during the run or the worktree is dirty after it.
+// The command may then have read another tree than the one it started on.
+// Bound: an edit made and undone within the run goes unseen.
 // A record in an older format, or a malformed one, reads as no record.
 // Every site of one worktree shares one directory, Dir(anchorRoot).
 //
@@ -31,7 +34,7 @@
 // for findings behind their baselines, and a verify runs again when the merge moved HEAD's tree.
 // A failed result whose budget findings stand beside other failures is worth a rerun.
 // A passing rerun is judged as the first result's budget findings alone, Result.CarriedBudget.
-// When that rerun was the whole command, its pass recorded the tree;
+// When that rerun was the whole command, its pass may have recorded the tree;
 // call RemovePass to drop the command's entry before halting, so the next Verify runs the command again.
 // The command's environment drops the strand-name variable and gateslot.PrebuiltLymEnv.
 // It holds gateslot.OwnCallEntry, so a `lym gate test` in the command runs on the account of the worktree's sessions.

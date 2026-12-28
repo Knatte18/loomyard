@@ -47,7 +47,7 @@ type Status string
 
 const (
 	// StatusPassed means the command ran and exited 0.
-	// The record names the tree the run started on, unless HEAD moved during the run.
+	// The record names the tree the run started on, unless HEAD moved or the worktree is dirty when the run ends.
 	StatusPassed Status = "passed"
 	// StatusSkipped means the record already held a pass that stands for this call, so nothing ran.
 	StatusSkipped Status = "skipped"
@@ -313,7 +313,7 @@ func LatestPass(p Paths, command string) (Pass, bool) {
 
 // RemovePass drops command's entry from the verified-tree record, so the next Verify of command on the same tree runs.
 // It is for a halt on budget findings carried by a passing rerun of the whole command:
-// that pass recorded the tree as verified.
+// that pass may have recorded the tree as verified.
 // A record with no entry of command is left as it is.
 func RemovePass(p Paths, command string) error {
 	rec := readRecord(p.Record)
@@ -462,8 +462,8 @@ func DirtyPaths(worktree string) ([]string, error) {
 // A prune failure is only logged.
 //
 // An exit 0 returns StatusPassed.
-// The pass is recorded only when HEAD still names the tree and commit the run started on,
-// so a commit that lands mid-run costs the next call a re-run.
+// The pass is recorded only when HEAD still names the tree and commit the run started on and the worktree is clean,
+// so a commit that lands mid-run, or an edit still uncommitted at the run's end, costs the next call a re-run.
 // Recording it replaces command's entry and drops every other entry naming a different tree, except site.BaseCommand's.
 //
 // A non-zero exit, or a shell that could not start, returns StatusFailed.
@@ -557,7 +557,7 @@ func waitOutPause(ctx context.Context, p Paths, site Site, command string) (bool
 
 // runAndRecord runs the command of run, whose tree, commit and gate fingerprint the caller read.
 // It writes the running marker for the run and removes it after.
-// It records a pass as run, stamped with its time, unless a commit landed mid-run.
+// It records a pass as run, stamped with its time, unless a commit landed mid-run or the worktree is dirty after it.
 // stopped is true when the site's hold stopped the command past a pause's grace end, while ctx itself had not ended.
 // The result then names only the stopped run's log.
 func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Result, stopped bool, err error) {
@@ -570,12 +570,6 @@ func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Re
 		return Result{}, false, err
 	}
 	defer os.Remove(p.Marker)
-
-	// The verify command runs without the strand name,
-	// so a test driving `lym fabric` never meets a role guard that reads it.
-	// It never inherits the prebuilt-lym variable either: its own go test builds lym once per test binary.
-	env := slices.DeleteFunc(gateslot.StripPrebuilt(os.Environ()), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
-	env = append(env, gateslot.OwnCallEntry)
 
 	logPath, err := nextLogPath(p.Dir)
 	if err != nil {
@@ -592,7 +586,7 @@ func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Re
 		}
 	}()
 
-	code, pauseStopped, runErr := runUnderHold(ctx, site.Hold, command, p.Worktree, env, logFile)
+	code, pauseStopped, runErr := runUnderHold(ctx, site.Hold, command, p.Worktree, commandEnv(), logFile)
 	if runErr != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return Result{}, false, fmt.Errorf("verifytree: verify cancelled: %w", ctxErr)
@@ -611,21 +605,44 @@ func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Re
 		return failed, false, nil
 	}
 
-	// A commit that landed mid-run means the command may have read a tree other than the one it started on,
+	// A commit or an edit made mid-run means the command may have read a tree other than the one it started on,
 	// so the pass is not recorded.
-	afterTree, afterCommit, err := headTreeAndCommit(p.Worktree)
+	unchanged, err := cleanAt(p.Worktree, tree, run.Commit)
 	if err != nil {
 		return Result{}, false, err
 	}
-	if afterTree != tree || afterCommit != run.Commit {
-		return Result{Status: StatusPassed, Tree: tree, Log: logPath}, false, nil
-	}
-
-	run.VerifiedAt = time.Now()
-	if err := writeRecord(p.Record, readRecord(p.Record).withPass(run, site.BaseCommand)); err != nil {
-		return Result{}, false, err
+	if unchanged {
+		run.VerifiedAt = time.Now()
+		if err := writeRecord(p.Record, readRecord(p.Record).withPass(run, site.BaseCommand)); err != nil {
+			return Result{}, false, err
+		}
 	}
 	return Result{Status: StatusPassed, Tree: tree, Log: logPath}, false, nil
+}
+
+// commandEnv returns the environment a verify command runs in.
+func commandEnv() []string {
+	// The verify command runs without the strand name,
+	// so a test driving `lym fabric` never meets a role guard that reads it.
+	// It never inherits the prebuilt-lym variable either: its own go test builds lym once per test binary.
+	env := slices.DeleteFunc(gateslot.StripPrebuilt(os.Environ()), func(entry string) bool { return strings.HasPrefix(entry, agentname.StrandNameEnv+"=") })
+	return append(env, gateslot.OwnCallEntry)
+}
+
+// cleanAt reports whether HEAD of worktree names tree and commit and the worktree has no uncommitted changes.
+func cleanAt(worktree, tree, commit string) (bool, error) {
+	dirty, err := DirtyPaths(worktree)
+	if err != nil {
+		return false, err
+	}
+	if len(dirty) > 0 {
+		return false, nil
+	}
+	headTree, headCommit, err := headTreeAndCommit(worktree)
+	if err != nil {
+		return false, err
+	}
+	return headTree == tree && headCommit == commit, nil
 }
 
 // runUnderHold runs command.

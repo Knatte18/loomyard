@@ -20,6 +20,9 @@ import (
 // dirtyPathsShown caps how many dirty paths a Stuck reason names.
 const dirtyPathsShown = 10
 
+// verifyFunc runs command at site over the worktree p names and returns how the verify ended.
+type verifyFunc func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error)
+
 // verifyGate holds the told values of one gate.
 // The dirty, verify and now fields are in-package seams for fakes.
 // A nil dirty seam skips the clean-tree check, and a nil command skips the landing verify.
@@ -40,7 +43,7 @@ type verifyGate struct {
 
 	paths  verifytree.Paths
 	dirty  func(worktree string) ([]string, error)
-	verify func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error)
+	verify verifyFunc
 	now    func() time.Time
 	// A nil recorder leaves a failed verify unrecorded.
 	recorder *failureRecorder

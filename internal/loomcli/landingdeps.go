@@ -239,6 +239,9 @@ func landingDeps(
 				}
 				return f.CheckoutDetached(commit)
 			},
+			Tree: func(commit string) (string, error) {
+				return gitrepo.New(l.WorktreePath()).RefTree(commit)
+			},
 			Discard: func() ([]string, error) {
 				f, err := fabricengine.Open(l)
 				if err != nil {

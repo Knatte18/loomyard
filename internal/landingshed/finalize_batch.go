@@ -668,6 +668,8 @@ func (fz *Finalize) gateChainCommit(ctx context.Context, commit string, probe te
 // The gate it hands over is the batch gate, which writes no failure record.
 // The worktree is clean before the first run, so what a run of that gate changes in tracked files is discarded after it.
 // A verify call that finds the tree dirty is made again when that discard leaves the tree clean.
+// A pass of that gate is remembered for the life of the process,
+// and a later call of the same command on the same tree is skipped while the gate config allows it.
 // It puts the worktree back on the task branch on every way out.
 // It writes the detach marker and leaves it standing.
 // It returns use's ending, or the one of a worktree that could not be moved or put back.
@@ -727,12 +729,44 @@ func (fz *Finalize) atCommit(ctx context.Context, commit string, use func(gate v
 	if fz.gate.verify != nil {
 		gate.verify = fz.gate.verify
 	}
-	verify := gate.verify
-	gate.verify = func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error) {
+	gate.verify = fz.batchVerify(commit, gate.verify)
+	return use(gate)
+}
+
+// batchPass identifies a pass of the batch gate.
+// It holds the tree the gate passed on, the command and the fingerprint of what the gate config declared for it.
+type batchPass struct {
+	tree, command, fingerprint string
+}
+
+// batchVerify wraps verify for the batch gate over commit, checked out in the detached task worktree.
+// The returned call discards what a run changed in tracked files.
+// It answers a skip for a pass it remembers on the tree of commit.
+func (fz *Finalize) batchVerify(commit string, verify verifyFunc) verifyFunc {
+	return func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error) {
+		fingerprint, reuses := gateFingerprint(site, command)
+		if reuses {
+			tree, err := fz.rememberedTree(commit, command, fingerprint)
+			if err != nil {
+				return verifytree.Result{}, err
+			}
+			if tree != "" {
+				return verifytree.Result{Status: verifytree.StatusSkipped, Tree: tree}, nil
+			}
+		}
 		for {
 			result, err := verify(ctx, p, site, command)
-			if err := errors.Join(err, fz.discardGateChanges(commit)); err != nil || result.Status != verifytree.StatusDirty {
+			if err := errors.Join(err, fz.discardGateChanges(commit)); err != nil {
 				return result, err
+			}
+			if result.Status == verifytree.StatusPassed {
+				if fz.batchPasses == nil {
+					fz.batchPasses = map[batchPass]bool{}
+				}
+				fz.batchPasses[batchPass{tree: result.Tree, command: command, fingerprint: fingerprint}] = true
+			}
+			if result.Status != verifytree.StatusDirty {
+				return result, nil
 			}
 			// A pause can stop the command inside one verify call, which then finds the stopped command's own changes.
 			// A change the discard cannot put back keeps the dirty result.
@@ -742,7 +776,43 @@ func (fz *Finalize) atCommit(ctx context.Context, commit string, use func(gate v
 			}
 		}
 	}
-	return use(gate)
+}
+
+// gateFingerprint returns the fingerprint of what site's gate config declares for command.
+// The bool reports whether an earlier pass with that fingerprint may stand for a run.
+// A site told no config answers an empty fingerprint that may be reused.
+// A config that does not load allows no reuse.
+func gateFingerprint(site verifytree.Site, command string) (fingerprint string, reuses bool) {
+	if site.GateConfig == nil {
+		return "", true
+	}
+	cfg, err := site.GateConfig()
+	if err != nil {
+		logger.Warn("landingshed: could not read the gate config, so the batch gate runs", "producer", finalizeName, "command", command, "cause", err)
+		return "", false
+	}
+	return cfg.VerifyFingerprint(command)
+}
+
+// rememberedTree returns the tree of commit when a skip may stand for a run of command with fingerprint there.
+// That takes a remembered pass on that tree and a clean worktree.
+// It returns "" otherwise.
+func (fz *Finalize) rememberedTree(commit, command, fingerprint string) (string, error) {
+	if len(fz.batchPasses) == 0 || fz.deps.Detach.Tree == nil {
+		return "", nil
+	}
+	tree, err := fz.deps.Detach.Tree(commit)
+	if err != nil {
+		return "", fmt.Errorf("landingshed: %s: read the tree of %s: %w", finalizeName, commit, err)
+	}
+	if !fz.batchPasses[batchPass{tree: tree, command: command, fingerprint: fingerprint}] {
+		return "", nil
+	}
+	dirty, err := fz.gate.dirtyPaths(finalizeName, "before the batch gate is skipped")
+	if err != nil || len(dirty) > 0 {
+		return "", err
+	}
+	return tree, nil
 }
 
 // discardGateChanges puts back the tracked files that a gate run over commit changed in the detached task worktree.

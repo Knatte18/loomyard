@@ -184,7 +184,7 @@ type verifyOutcome struct {
 // A timeout, a dirty tree, an unjudged run and a budget-only run are not rerun.
 // A failure whose budget findings stand beside other failures is rerun.
 // When that rerun passes, the first run's budget findings are left as a budget-only result,
-// and the call's verified-tree entry the pass wrote is dropped, so the verify runs again after a stop.
+// and any verified-tree entry of the call is dropped, so the verify runs again after a stop.
 // An unjudged run halts with no fixer, and so does a rerun whose failure no source edit can fix.
 // A budget-only result that names a landing the branch lacks first merges the parent once.
 // A merge that moves HEAD's tree verifies again, and without one a budget-only result halts with no fixer.

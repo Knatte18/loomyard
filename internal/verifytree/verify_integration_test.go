@@ -27,8 +27,9 @@ func newScratch(t *testing.T) Paths {
 	t.Helper()
 	worktree := t.TempDir()
 	gitkit.Git(t, worktree, "init", "-b", "main")
-	gitkit.Git(t, worktree, "config", "user.email", "test@test.com")
-	gitkit.Git(t, worktree, "config", "user.name", "Test")
+	if err := gitkit.WriteFixtureGitConfig(filepath.Join(worktree, ".git"), false); err != nil {
+		t.Fatal(err)
+	}
 	gitkit.CommitFile(t, worktree, "a.txt", "a\n", "init")
 	return NewPaths(worktree, t.TempDir())
 }
@@ -236,13 +237,29 @@ func TestVerify_Scenario(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a commit during the run leaves no record", func(t *testing.T) {
+	if !t.Run("a commit or an uncommitted edit during the run leaves no record", func(t *testing.T) {
 		command := "echo c > c.txt && git add c.txt && git commit -q -m mid-run"
 		if res := mustVerify(t, p, command); res.Status != StatusPassed {
 			t.Fatalf("Verify = %q; want %q", res.Status, StatusPassed)
 		}
 		if fileExists(p.Record) {
 			t.Error("a record was written although HEAD moved during the run")
+		}
+
+		// The first run edits a.txt and passes on the edit; the check fails on the committed a.txt.
+		edited := filepath.Join(t.TempDir(), "edited")
+		command = "[ -e " + edited + " ] || { touch " + edited + "; echo fixed > a.txt; }; grep -q fixed a.txt"
+		if res := mustVerify(t, p, command); res.Status != StatusPassed {
+			t.Fatalf("Verify during the edit = %q; want %q", res.Status, StatusPassed)
+		}
+		if err := os.WriteFile(filepath.Join(p.Worktree, "a.txt"), []byte("a\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if res := mustVerify(t, p, command); res.Status != StatusFailed {
+			t.Errorf("Verify of the clean commit after the edit = %q; want %q", res.Status, StatusFailed)
+		}
+		if fileExists(p.Record) {
+			t.Error("a record was written although the tree was edited during the run")
 		}
 	}) {
 		return

@@ -567,6 +567,9 @@ type DetachDeps struct {
 	RemoveMarker func() error
 	// Checkout checks commit out with a detached HEAD.
 	Checkout func(commit string) error
+	// Tree returns the tree SHA of commit.
+	// Nil reads no tree, so a gate run over a detached commit is never skipped for an earlier pass in this process.
+	Tree func(commit string) (string, error)
 	// Discard puts each changed tracked file of the detached worktree back to the commit checked out.
 	// It returns the paths it put back.
 	Discard func() ([]string, error)
