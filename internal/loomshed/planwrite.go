@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -167,7 +168,9 @@ func stalePlanRotation(anchorPath string, now func() time.Time) (planDir, archiv
 	}
 
 	stamp := now().UTC().Format(archiveTimestampFormat)
-	archiveDir, err = firstFreePlanArchivePath(planDir, stamp)
+	archiveDir, err = fsx.FirstFreePath(func(suffix string) string {
+		return filepath.Join(planDir, planparser.ArchiveDirName(stamp, suffix))
+	})
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -185,22 +188,4 @@ func rotateStalePlanDir(planDir, archiveDir string, staleFiles []string) error {
 		}
 	}
 	return nil
-}
-
-// firstFreePlanArchivePath returns the first archive directory path under planDir that does not already exist,
-// taking the names for stamp with suffix "", "-1", "-2", and so on, in that order.
-func firstFreePlanArchivePath(planDir, stamp string) (string, error) {
-	for n := 0; ; n++ {
-		suffix := ""
-		if n > 0 {
-			suffix = fmt.Sprintf("-%d", n)
-		}
-		candidate := filepath.Join(planDir, planparser.ArchiveDirName(stamp, suffix))
-		if _, err := os.Stat(candidate); err != nil {
-			if os.IsNotExist(err) {
-				return candidate, nil
-			}
-			return "", err
-		}
-	}
 }

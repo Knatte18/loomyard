@@ -328,11 +328,7 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 				findings = append(findings, finding)
 				continue
 			}
-			declaration, err := declarationNamed(readings, d.Decl)
-			if err != nil {
-				return findings, false, err
-			}
-			sources = append(sources, declSource{handle: d.Handle, card: card, decl: declaration})
+			sources = append(sources, declSource{handle: d.Handle, card: card, decl: declarationNamed(readings, d.Decl)})
 		}
 		for _, p := range c.Pairs {
 			if !planparser.IsHandleRef(p.New) {
@@ -356,24 +352,11 @@ func CanonicalizeHandles(plan *planparser.Plan, worktreeRoot string, results []q
 	for i, s := range sources {
 		decls[i] = s.decl
 	}
-	nameResults, err := nameDeclarations(decls)
-	if err != nil {
-		return findings, false, err
-	}
 
 	// canonical form -> every draft handle claiming it
 	canonicalOwners := make(map[string][]string)
-	for i, res := range nameResults {
+	for i, res := range quarry.Name(decls) {
 		src := sources[i]
-		if res.Unit != src.decl.Unit || res.Target != src.decl.Decl {
-			findings = append(findings, Finding{
-				Check:    "handle-name-failed",
-				Card:     src.card,
-				Detail:   fmt.Sprintf("Name result for handle %q did not echo its own input", src.handle),
-				Severity: SeverityBlocking,
-			})
-			continue
-		}
 		if res.Error != "" {
 			detail := fmt.Sprintf("handle %q failed naming its declaration %q: %s (%s)", src.handle, src.decl.Decl, res.Error, res.Reason)
 			detail += codeOf(src.decl.Lang).nameFailureWay(src.decl.Lang, src.handle, src.decl.Decl, res)
@@ -456,24 +439,20 @@ func csharpNameFailureWay(lang glyph.Language, handle, head string, res quarry.N
 // declarationNamed returns the declaration of head under the first of readings whose alphabet can name it.
 // When none can, it is under the first reading.
 // readings are the glyphs a Create handle may stand for, at least one.
-func declarationNamed(readings []glyph.Glyph, head string) (quarry.Declaration, error) {
+func declarationNamed(readings []glyph.Glyph, head string) quarry.Declaration {
 	decls := make([]quarry.Declaration, len(readings))
 	for i, g := range readings {
 		decls[i] = quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Owner: codeOf(g.Lang).declarationOwner(g, head), Decl: head}
 	}
 	if len(decls) == 1 {
-		return decls[0], nil
+		return decls[0]
 	}
-	results, err := nameDeclarations(decls)
-	if err != nil {
-		return quarry.Declaration{}, err
-	}
-	for i, res := range results {
+	for i, res := range quarry.Name(decls) {
 		if res.Error == "" {
-			return decls[i], nil
+			return decls[i]
 		}
 	}
-	return decls[0], nil
+	return decls[0]
 }
 
 // createHandleReadings returns the member glyphs a Create declaration's handle on card may stand for:
@@ -502,17 +481,6 @@ func createHandleReadings(plan *planparser.Plan, card, handle string) ([]glyph.G
 		Detail:   fmt.Sprintf("handle %q is not a %s glyph: %s; %s", handle, code.displayName, err, code.rejectedBodyWay),
 		Severity: SeverityBlocking,
 	}, false
-}
-
-// nameDeclarations names decls in one batch and returns the results, one per declaration in order.
-// A length mismatch is reported as an ErrQuarryUnavailable-wrapped error rather than a plan finding,
-// since no plan defect causes one.
-func nameDeclarations(decls []quarry.Declaration) ([]quarry.NameResult, error) {
-	results := quarry.Name(decls)
-	if len(results) != len(decls) {
-		return nil, fmt.Errorf("%w: quarry.Name returned %d result(s) for %d declaration(s)", ErrQuarryUnavailable, len(results), len(decls))
-	}
-	return results, nil
 }
 
 // BindHandles turns a handle into the real glyph the card actually created or renamed to.

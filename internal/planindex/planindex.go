@@ -12,7 +12,6 @@ import (
 
 // ErrQuarryUnavailable marks the code index failing to answer at all, a category distinct from any per-target verdict,
 // so a caller distinguishes it with errors.Is.
-// A batched answer whose length does not match the declarations asked about is the same class of failure.
 // Never read it as a negative answer: a not_found passes a Create card,
 // so an outage would silently mark every Create card done.
 // Never degrade to format-only validation with a warning, since a plan would then look validated and was not,
@@ -123,10 +122,6 @@ type Index interface {
 	// so a later card naming the member by its old glyph names the minted id.
 	// A Go arrow, an arrow whose minted id is its target, and a plan whose language opts out of glyphs do nothing.
 	RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]Finding, error)
-	// LaterDeleteReferences reports the later cards that still reference a symbol the deleting cards delete.
-	// A finding is blocking for a resolved reference and informational for a method matched by name alone,
-	// since it runs no type load.
-	LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.Card, worktreeRoot string) ([]Finding, error)
 	// ResolveGlyphs resolves glyphs against the tree at worktreeRoot
 	// under the same policy the plan gates apply to a card's refs,
 	// and answers positionally, one GlyphAnswer per glyph.

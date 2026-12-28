@@ -128,7 +128,7 @@ func TestReset(t *testing.T) {
 			return false
 		}, []string{"no Weaver run has begun"}},
 		{"NoBegunBatch", func(h *resetHarness) bool {
-			h.fx.saveSeed(&weaverengine.State{RunGUID: "guid"})
+			h.fx.saveSeed(&weaverengine.State{})
 			return false
 		}, []string{"no start commit is recorded"}},
 		{"MergeInProgress", func(h *resetHarness) bool {
@@ -165,7 +165,7 @@ func TestReset(t *testing.T) {
 			return true
 		}, []string{"lym reed remove fake-guid-1"}},
 		{"CorruptStateWithNoCommittedVersion", func(h *resetHarness) bool {
-			h.fx.saveSeed(&weaverengine.State{RunGUID: "guid"})
+			h.fx.saveSeed(&weaverengine.State{})
 			if err := os.WriteFile(filepath.Join(h.deps.Geom.RunDir, "state.json"), []byte("{"), 0o644); err != nil {
 				h.t.Fatal(err)
 			}

@@ -57,7 +57,7 @@ func TestRun_Reentry(t *testing.T) {
 		_ = card.Close()
 		fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true})
 
-		requireDone(t, mustRun(t, fx), 2)
+		requireDone(t, fx, mustRun(t, fx), 2)
 
 		if got := len(fx.runner.specs); got != 4 {
 			t.Errorf("strands started = %d; want the stopped batch's three and the next batch's one, none to re-enter", got)
@@ -65,11 +65,11 @@ func TestRun_Reentry(t *testing.T) {
 		st := fx.loadState()
 		first := st.Batches[1]
 		head, _ := fx.git.HeadSHA("")
-		if !first.Terminal || first.Status != "done" || first.Digest == nil || first.Digest.HeadSHA == "" || st.Stop != nil {
-			t.Errorf("batch 1 = %+v, Stop = %+v; want it recorded done with a digest and no stop", first, st.Stop)
+		if !first.Terminal || first.Status != "done" || first.Digest == nil || st.Stop != nil {
+			t.Fatalf("batch 1 = %+v, Stop = %+v; want it recorded done with a digest and no stop", first, st.Stop)
 		}
-		if st.BatchEnds[1] == "" || st.BatchEnds[1] == head {
-			t.Errorf("batch 1 end = %q, head = %q; want the end commit of the repaired batch", st.BatchEnds[1], head)
+		if first.Digest.HeadSHA == "" || first.Digest.HeadSHA == head {
+			t.Errorf("batch 1 head = %q, HEAD = %q; want the end commit of the repaired batch", first.Digest.HeadSHA, head)
 		}
 		if got := len(fx.verify.calls); got != 2 {
 			t.Errorf("verify calls = %d; want the batch's gate and the plan-level verify", got)
@@ -89,7 +89,7 @@ func TestRun_Reentry(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if got := len(fx.runner.specs); got != 3 {
 			t.Errorf("strands started = %d; want the stopped batch's three, none to re-enter", got)
@@ -116,7 +116,7 @@ func TestRun_Reentry(t *testing.T) {
 			tt.setup(fx)
 			fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true})
 
-			requireDone(t, mustRun(t, fx), 1)
+			requireDone(t, fx, mustRun(t, fx), 1)
 
 			if len(fx.runner.specs) != 4 || fx.runner.specs[3].Model != "model-c" {
 				t.Fatalf("started = %d strand(s); want a fourth attempt on the last rung", len(fx.runner.specs))
@@ -145,7 +145,7 @@ func TestRun_Reentry(t *testing.T) {
 		_ = card.Close()
 		fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true})
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		sum := sha256.Sum256([]byte(readFile(t, cardPath)))
 		after := fx.loadState().Batches[1].CardHashes["01-one"]
@@ -165,7 +165,7 @@ func TestRun_Reentry(t *testing.T) {
 		fx.runner.scripts = []attemptScript{{report: runplan.Report{Status: runplan.ReportStatusNeedsParent, Need: "run lym fabric merge"}, failGate: "drift"}, {commit: true}}
 		requireStuck(t, mustRun(t, fx), "run lym fabric merge")
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if len(fx.runner.specs) != 2 || fx.runner.specs[1].Model != "model-a" {
 			t.Fatalf("started = %d strand(s); want a second attempt on the asking rung", len(fx.runner.specs))
@@ -195,7 +195,7 @@ func TestRun_Reentry(t *testing.T) {
 		}
 		amendments = []string{"- a `entries` amendment by parent at 2026-12-11T10:00:00Z"}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if got := len(fx.runner.specs); got != 2 {
 			t.Fatalf("strands started = %d; want one attempt once the parent amended", got)
@@ -216,7 +216,7 @@ func TestRun_Reentry(t *testing.T) {
 			return shuttleengine.GateResult{Findings: "unexpected cell: coverage changed"}, nil
 		}}}
 		fx.runner.scripts = []attemptScript{{commit: true}}
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 		drift := fx.runner.gates[0][1]
 		reportPath := fx.runner.specs[0].OutputFiles[0]
 
@@ -341,7 +341,7 @@ func TestRun_Reentry(t *testing.T) {
 				requireStuck(t, result, tt.wantRefusal...)
 				return
 			}
-			requireDone(t, result, tt.wantBatches)
+			requireDone(t, fx, result, tt.wantBatches)
 			summary := readFile(t, filepath.Join(fx.deps.Geom.RunDir, "summary.md"))
 			if !strings.Contains(summary, tt.fixCommit) {
 				t.Errorf("summary.md lacks the fixer's commit %q:\n%s", tt.fixCommit, summary)
@@ -370,7 +370,7 @@ func TestRun_Reentry(t *testing.T) {
 		fx.git.dirty = []string{"x.go"}
 		fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true}, attemptScript{commit: true})
 
-		requireDone(t, mustRun(t, fx), 2)
+		requireDone(t, fx, mustRun(t, fx), 2)
 
 		if got, want := fx.loadState().Batches[1].Cards, []string{"01-one", "02-two"}; !slices.Equal(got, want) {
 			t.Errorf("re-entered batch cards = %v; want the recorded %v", got, want)
@@ -411,7 +411,7 @@ func TestRun_Reentry(t *testing.T) {
 				requireStuck(t, result, "batch 01-one")
 				continue
 			}
-			requireDone(t, result, 1)
+			requireDone(t, fx, result, 1)
 		}
 	})
 
@@ -459,7 +459,7 @@ func TestRun_Reentry(t *testing.T) {
 		t.Run("Passes", func(t *testing.T) {
 			fx := stopVerify(t)
 
-			requireDone(t, mustRun(t, fx), 1)
+			requireDone(t, fx, mustRun(t, fx), 1)
 
 			if len(fx.fixer.specs) != 3 || fx.loadState().Stop != nil {
 				t.Errorf("fixers spawned = %d, Stop = %+v; want no new fixer and the stop cleared", len(fx.fixer.specs), fx.loadState().Stop)
@@ -486,7 +486,7 @@ func TestRun_Reentry(t *testing.T) {
 		}
 
 		fx.commitErr = nil
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if len(fx.runner.specs) != 4 {
 			t.Errorf("strands started = %d; want no second re-entry", len(fx.runner.specs))

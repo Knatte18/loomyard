@@ -126,19 +126,27 @@ func buildEditRegions(edits []editTarget, index map[string]quarry.ResolveResult,
 	return regions, findings
 }
 
-// LaterDeleteReferences reports every place a card in later numbered above a card in deleting still references a symbol that card deletes.
-// The deleting card's Delete targets that are member glyphs or package self glyphs are looked up; a file-path Delete target, and a member target that no longer resolves found, are not checked.
-// The searched code is each later card's Edit targets: a member glyph's resolved span, or the whole file for a file path or file self glyph; any other Edit target shape is not searched.
-// A reference that an Edit target of the deleting card, or of a card in deleting or later numbered before it, also covers is not reported, since that card rewrites the code first.
-// Only Go files outside the directories the go tool ignores are searched, so a comment, a string literal and a non-Go target never match.
-// A reference is found the way a caller of the deleted member is: a package-level member by its bare identifier inside its own package and elsewhere through an import of its path, a method by its name after a dot.
-// No type load runs, so a package-level reference is blocking and a method matched by name alone is informational, since its receiver is not resolved.
+// LaterDeleteReferences reports every place a card still references a symbol that a lower-numbered card deletes.
+// Both are cards of pending.
+// The Delete targets that are member glyphs or package self glyphs are looked up;
+// a file-path Delete target, and a member target that no longer resolves found, are not checked.
+// The searched code is each later card's Edit targets:
+// a member glyph's resolved span, or the whole file for a file path or file self glyph;
+// any other Edit target shape is not searched.
+// A reference is not reported when an Edit target of the deleting card, or of a card numbered before it, also covers it:
+// that card rewrites the code first.
+// Only Go files outside the directories the go tool ignores are searched.
+// A comment, a string literal and a non-Go target never match.
+// Inside its own package, a package-level member is matched by its bare identifier.
+// Elsewhere it is matched through an import of its path.
+// A method is matched by its name after a dot.
+// A package-level reference is blocking,
+// and a method matched by name alone is informational, since its receiver is not resolved.
 // A package self glyph Delete is referenced by an import of its whole import path, which is blocking;
 // a package no go.mod covers has no import path and is not checked.
-// The fix every finding names, moving the delete to a card after the later one, is always available; code outside a later card's Edit targets is never searched.
 // For a plan with no Go code it returns no findings and opens no repository.
 // An infrastructure error is wrapped in ErrQuarryUnavailable.
-func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.Card, worktreeRoot string) ([]Finding, error) {
+func LaterDeleteReferences(plan *planparser.Plan, pending []planparser.Card, worktreeRoot string) ([]Finding, error) {
 	if !plan.GoToolchain() {
 		return nil, nil
 	}
@@ -150,7 +158,7 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 		shape refShape
 	}
 	var deletes []pendingDelete
-	for _, c := range sortedCards(deleting) {
+	for _, c := range sortedCards(pending) {
 		for _, group := range c.TargetGroups {
 			if group.Type != planparser.CardTypeDelete {
 				continue
@@ -163,16 +171,10 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 			}
 		}
 	}
-	if len(deletes) == 0 || len(collectEditTargets(plan, later)) == 0 {
+	edits := collectEditTargets(plan, sortedCards(pending))
+	if len(deletes) == 0 || len(edits) == 0 {
 		return nil, nil
 	}
-	editing := slices.Clone(later)
-	for _, c := range deleting {
-		if !slices.ContainsFunc(editing, func(other planparser.Card) bool { return other.Number == c.Number }) {
-			editing = append(editing, c)
-		}
-	}
-	edits := collectEditTargets(plan, sortedCards(editing))
 
 	seenTarget := make(map[string]bool)
 	var targets []string
@@ -217,17 +219,12 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 		}
 	}
 
-	allRegions, regionFindings := buildEditRegions(edits, index, partitioned)
+	regions, regionFindings := buildEditRegions(edits, index, partitioned)
 	findings = append(findings, regionFindings...)
-	// Cards added from deleting only supply exemption regions;
-	// a holder is reported only from a card in later.
-	regions := slices.DeleteFunc(slices.Clone(allRegions), func(r editRegion) bool {
-		return !slices.ContainsFunc(later, func(c planparser.Card) bool { return c.Number == r.card.Number })
-	})
 
-	deletingView := *plan
-	deletingView.Cards = deleting
-	allSubjects, err := coverageSubjects(&deletingView, worktreeRoot, index, partitioned)
+	pendingView := *plan
+	pendingView.Cards = pending
+	allSubjects, err := coverageSubjects(&pendingView, worktreeRoot, index, partitioned)
 	if err != nil {
 		return findings, err
 	}
@@ -237,10 +234,10 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 		if err != nil {
 			return findings, err
 		}
-		findings = append(findings, deleteOrderFindings(subjects, resolved, nameOnly, regions, allRegions)...)
+		findings = append(findings, deleteOrderFindings(subjects, resolved, nameOnly, regions)...)
 	}
 
-	importFindings, err := laterImportFindings(plan, deleting, regions, worktreeRoot)
+	importFindings, err := laterImportFindings(plan, pending, regions, worktreeRoot)
 	return append(findings, importFindings...), err
 }
 
@@ -253,9 +250,8 @@ func LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.C
 // naming every file with its lines and each later card whose region holds one of them.
 // resolved and nameOnly hold, for each subject in the same order, the referencing lines of each file;
 // a re-signed subject is skipped.
-// regions are the later cards' Edit regions, in card order, and the only ones reported;
-// allRegions adds the deleting cards' regions and serves only the rewritten-line exemption.
-func deleteOrderFindings(subjects []coverageSubject, resolved, nameOnly []map[string][]int, regions, allRegions []editRegion) []Finding {
+// regions are the cards' Edit regions, in card order.
+func deleteOrderFindings(subjects []coverageSubject, resolved, nameOnly []map[string][]int, regions []editRegion) []Finding {
 	var findings []Finding
 	for i, subject := range subjects {
 		if !subject.deleted {
@@ -263,7 +259,7 @@ func deleteOrderFindings(subjects []coverageSubject, resolved, nameOnly []map[st
 		}
 		for _, file := range sortedFiles(resolved[i]) {
 			for _, line := range resolved[i][file] {
-				holders := unrewrittenLaterEditRegions(regions, allRegions, subject.card.Number, file, line)
+				holders := unrewrittenLaterEditRegions(regions, subject.card.Number, file, line)
 				if len(holders) == 0 {
 					continue
 				}
@@ -284,7 +280,7 @@ func deleteOrderFindings(subjects []coverageSubject, resolved, nameOnly []map[st
 		for _, file := range sortedFiles(nameOnly[i]) {
 			var inside []int
 			for _, line := range nameOnly[i][file] {
-				holders := unrewrittenLaterEditRegions(regions, allRegions, subject.card.Number, file, line)
+				holders := unrewrittenLaterEditRegions(regions, subject.card.Number, file, line)
 				if len(holders) == 0 {
 					continue
 				}
@@ -317,9 +313,9 @@ func deleteOrderFindings(subjects []coverageSubject, resolved, nameOnly []map[st
 
 // unrewrittenLaterEditRegions returns, in order,
 // the regions of cards numbered above cardNumber whose code holds line of file,
-// or none when a region of allRegions of a card numbered at or below cardNumber also holds it.
-func unrewrittenLaterEditRegions(regions, allRegions []editRegion, cardNumber int, file string, line int) []editRegion {
-	rewritten := slices.ContainsFunc(allRegions, func(r editRegion) bool {
+// or none when a region of a card numbered at or below cardNumber also holds it.
+func unrewrittenLaterEditRegions(regions []editRegion, cardNumber int, file string, line int) []editRegion {
+	rewritten := slices.ContainsFunc(regions, func(r editRegion) bool {
 		return r.card.Number <= cardNumber && r.holds(file, line)
 	})
 	if rewritten {
@@ -399,14 +395,14 @@ func importLinesOf(filePath string) ([]importLine, error) {
 }
 
 // laterImportFindings returns a blocking delete-before-reference finding
-// for each import of a package that a card in deleting deletes,
+// for each import of a package that a card of pending deletes,
 // found in the code of a later card's region.
 // A package is deleted by a package self glyph in a Delete group,
 // and an import names it when the two import paths are equal.
 // Only regions in Go files outside the directories the go tool ignores are searched,
 // and a region file absent from disk is skipped.
-func laterImportFindings(plan *planparser.Plan, deleting []planparser.Card, regions []editRegion, worktreeRoot string) ([]Finding, error) {
-	packages, err := deletedPackages(plan, deleting, worktreeRoot)
+func laterImportFindings(plan *planparser.Plan, pending []planparser.Card, regions []editRegion, worktreeRoot string) ([]Finding, error) {
+	packages, err := deletedPackages(plan, pending, worktreeRoot)
 	if err != nil {
 		return nil, err
 	}

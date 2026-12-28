@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
@@ -33,7 +34,7 @@ func archiveRunInPlace(geom Geometry, now func() time.Time) error {
 		}
 		ext := filepath.Ext(name)
 		stem := name[:len(name)-len(ext)]
-		to, err := firstFreeArchivePath(func(suffix string) string {
+		to, err := fsx.FirstFreePath(func(suffix string) string {
 			return filepath.Join(geom.RunDir, fmt.Sprintf("%s-%s%s%s", stem, stamp, suffix, ext))
 		})
 		if err != nil {
@@ -44,23 +45,6 @@ func archiveRunInPlace(geom Geometry, now func() time.Time) error {
 		}
 	}
 	return nil
-}
-
-// firstFreeArchivePath returns the first free path of the sequence candidate(""), candidate("-1"), and on.
-func firstFreeArchivePath(candidate func(suffix string) string) (string, error) {
-	for n := 0; ; n++ {
-		suffix := ""
-		if n > 0 {
-			suffix = fmt.Sprintf("-%d", n)
-		}
-		path := candidate(suffix)
-		if _, err := os.Lstat(path); err != nil {
-			if os.IsNotExist(err) {
-				return path, nil
-			}
-			return "", err
-		}
-	}
 }
 
 // ArchiveRunRecord moves every entry of Weaver's run directory into dest, so the next run finds no state.

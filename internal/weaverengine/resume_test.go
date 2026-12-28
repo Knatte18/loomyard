@@ -40,7 +40,7 @@ func (f *runFixture) seedBegun(number int, slug string, attempts ...*weaverengin
 	f.t.Helper()
 	head, _ := f.git.HeadSHA("")
 	cards := []string{fmt.Sprintf("%02d-%s", number, slug)}
-	st := &weaverengine.State{RunGUID: "guid", Attempts: attempts}
+	st := &weaverengine.State{Attempts: attempts}
 	st.Batches = map[int]*runplan.BatchState{number: {Slug: slug, Cards: cards, StartSHA: head, Kind: "strand"}}
 	st.Partition = []runplan.PartitionBatch{{Cards: cards}}
 	f.saveSeed(st)
@@ -121,7 +121,7 @@ func TestRun_Resume(t *testing.T) {
 			return []string{"## a decision"}, nil
 		}
 
-		requireDone(t, mustRun(t, fx), 2)
+		requireDone(t, fx, mustRun(t, fx), 2)
 
 		if len(fx.runner.specs) != 2 {
 			t.Errorf("strands started = %d; want the crashed attempt's and the added card's, with no second agent for card one", len(fx.runner.specs))
@@ -156,7 +156,7 @@ func TestRun_Resume(t *testing.T) {
 			}
 			fx.runner.scripts = []attemptScript{{commit: true}}
 
-			requireDone(t, mustRun(t, fx), 1)
+			requireDone(t, fx, mustRun(t, fx), 1)
 
 			st := fx.loadState()
 			if st.Attempts[0].Outcome != "lost" || st.Attempts[1].Outcome != "done" {
@@ -232,7 +232,7 @@ func TestRun_Resume(t *testing.T) {
 
 		result := mustRun(t, fx)
 
-		requireDone(t, result, 1)
+		requireDone(t, fx, result, 1)
 		if got, want := spanKinds(result), []shuttleengine.GateSpanKind{shuttleengine.GateSpanGate}; !slices.Equal(got, want) {
 			t.Errorf("verify spans = %v; want the verify's run alone, with none for the attached fixer: %v", got, want)
 		}
@@ -259,7 +259,7 @@ func TestRun_Resume(t *testing.T) {
 		run := fx.startStrand(replyPath)
 		fx.foundRun(run)
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if len(fx.runner.probed) == 0 || fx.runner.probed[0].OutputFiles[0] != replyPath {
 			t.Errorf("probed specs = %v; want the probe by the fixer's reply path", fx.runner.probed)
@@ -365,7 +365,7 @@ func TestRun_Resume(t *testing.T) {
 				}
 				return
 			}
-			requireDone(t, result, 1)
+			requireDone(t, fx, result, 1)
 			if len(fx.runner.specs) != 1 || fx.runner.specs[0].Model != tt.wantModel {
 				t.Errorf("started = %d strand(s), model %q; want one on %q", len(fx.runner.specs), fx.runner.specs[0].Model, tt.wantModel)
 			}

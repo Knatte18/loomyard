@@ -5,15 +5,12 @@
 package weaverengine
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -434,17 +431,28 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 		return reentry{Batch: stop.Batch, Rung: stop.Rung}, nil
 	}
 
-	deviations, reasons, err := checkStoppedBatch(deps, st, plan, record)
+	number, slug := runplan.BatchIdentity(batch)
+	work := batchWork{
+		Geom:        geom,
+		State:       st,
+		Plan:        plan,
+		Batch:       batch,
+		Label:       fmt.Sprintf("%02d-%s", number, slug),
+		Record:      record,
+		ReentryStep: deps.ReentryStep,
+		Clock:       deps.clock(),
+	}
+	deviations, finding, err := checkStoppedBatch(work)
 	if err != nil {
 		return reentry{}, err
 	}
-	if len(reasons) == 0 && len(deps.Gate) == 0 {
+	if finding == "" && len(deps.Gate) == 0 {
 		passed, err := stoppedBatchGatePasses(deps, batch)
 		if err != nil {
 			return reentry{}, err
 		}
 		if passed {
-			return reentry{}, recordDoneWithoutSpawn(deps, st, record, deviations)
+			return reentry{}, recordDoneWithoutSpawn(work, deviations, deps.CommitRecords)
 		}
 	}
 	return reentry{Batch: stop.Batch, Rung: len(deps.Ladder) - 1}, nil
@@ -472,62 +480,21 @@ func keepBegunBatches(deps RunDeps, st *State, plan *planparser.Plan) ([]batcher
 }
 
 // checkStoppedBatch checks a stopped batch's work at HEAD.
-// It returns the scope guard's deviations and the reasons the batch does not pass, none when it does.
+// It returns the scope guard's deviations, and the finding that keeps the batch from being done, empty when none does.
 // It checks no report's `head_sha`, since a repair committed after the stop moves HEAD past the last report.
-func checkStoppedBatch(deps RunDeps, st *State, plan *planparser.Plan, batch *runplan.BatchState) (deviations, reasons []string, err error) {
-	geom := deps.Geom
-	batches, err := runplan.MapPartition(plan, st.Partition, partitionWayForward(deps.ReentryStep))
+func checkStoppedBatch(w batchWork) (deviations []string, finding string, err error) {
+	head, err := w.Geom.git().HeadSHA(w.Geom.WorktreeRoot)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
 	}
-	index := slices.IndexFunc(batches, func(b batcher.Batch) bool { return slices.Equal(runplan.BatchCardIDs(b), batch.Cards) })
-	if index < 0 {
-		return nil, nil, fmt.Errorf("weaver: no batch of the recorded partition holds cards %s", strings.Join(batch.Cards, ", "))
-	}
-	stopped := batches[index]
-	number, slug := runplan.BatchIdentity(stopped)
-	label := fmt.Sprintf("%02d-%s", number, slug)
-
-	head, err := geom.git().HeadSHA(geom.WorktreeRoot)
+	dirty, err := checkCleanTree(w.Geom.git(), w.Geom.WorktreeRoot)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", err
 	}
-	dirty, err := checkCleanTree(geom.git(), geom.WorktreeRoot)
-	if err != nil {
-		return nil, nil, err
+	if finding := uncommittedFinding(dirty); finding != "" {
+		return nil, finding, nil
 	}
-	if len(dirty) > 0 {
-		return nil, []string{fmt.Sprintf("the worktree holds uncommitted paths: %s; commit or remove them", strings.Join(dirty, ", "))}, nil
-	}
-
-	deviations, warnings, err := runplan.PostBatchChecks(runplan.PostBatchInputs{
-		Plan:                   plan,
-		State:                  &st.State,
-		Batch:                  batch,
-		Geom:                   geom.runPlan(),
-		Batches:                batches,
-		Number:                 number,
-		Cards:                  stopped.Cards,
-		DecisionRecordPath:     geom.DecisionRecordPath,
-		StartSHA:               batch.StartSHA,
-		HeadSHA:                head,
-		Label:                  label,
-		HandBackRemovedTargets: true,
-		HandBackWayForward:     "the next attempt of this batch is told this finding: restore the removed symbol or report its rename",
-		RecordWarning: func(id, class, detail string) (string, bool) {
-			return recordBatchWarning(batch, id, class, detail)
-		},
-	})
-	for _, warning := range warnings {
-		logger.Warn("weaver: post-batch warning", "batch", label, "warning", warning)
-	}
-	if err != nil {
-		if errors.Is(err, runplan.ErrCardNotDone) || errors.Is(err, runplan.ErrLaterTargetRemoved) {
-			return nil, []string{err.Error()}, nil
-		}
-		return nil, nil, err
-	}
-	return deviations, nil, nil
+	return checkBatchWork(w, head, nil)
 }
 
 // stoppedBatchGatePasses runs the call `batchGateCall` returns for batch at HEAD.
@@ -544,40 +511,21 @@ func stoppedBatchGatePasses(deps RunDeps, batch batcher.Batch) (bool, error) {
 	return res.Status == verifytree.StatusPassed || res.Status == verifytree.StatusSkipped, nil
 }
 
-// recordDoneWithoutSpawn takes a stopped batch's record terminal done without an attempt.
-// It writes no distilled digest.
-// The digest carries the deviations, the batch's departures and HEAD.
-// The card trail is HEAD alone.
-// It makes HEAD the batch's end commit, clears the stop and commits the run records.
-func recordDoneWithoutSpawn(deps RunDeps, st *State, batch *runplan.BatchState, deviations []string) error {
-	geom := deps.Geom
-	number := 0
-	for n, record := range st.Batches {
-		if record == batch {
-			number = n
-		}
-	}
-	label := fmt.Sprintf("%02d-%s", number, batch.Slug)
-
-	head, err := geom.git().HeadSHA(geom.WorktreeRoot)
+// recordDoneWithoutSpawn records a stopped batch done at HEAD without an attempt, and saves the run state.
+// The digest carries deviations and HEAD, since no report exists to distill one from.
+// commit commits the run records.
+func recordDoneWithoutSpawn(w batchWork, deviations []string, commit func(msg string) error) error {
+	head, err := w.Geom.git().HeadSHA(w.Geom.WorktreeRoot)
 	if err != nil {
-		return fmt.Errorf("weaver: read HEAD to record batch %s done: %w", label, err)
+		return fmt.Errorf("weaver: read HEAD to record batch %s done: %w", w.Label, err)
 	}
-	departures, err := runplan.BatchDepartures(geom.runPlan(), batch.StartSHA, head)
-	if err != nil {
+	digest := runplan.Digest{Status: runplan.DigestStatusDone, HeadSHA: head, Deviations: deviations}
+	if err := markBatchDone(w, head, digest); err != nil {
 		return err
 	}
-	batch.Digest = &runplan.Digest{Batch: label, Status: runplan.DigestStatusDone, HeadSHA: head, Deviations: deviations, Departures: departures, SignatureChanges: batch.EarlierSignatureChanges}
-	batch.CardSHAs = []string{head}
-	batch.MarkTerminal(runplan.DigestStatusDone, deps.clock().Now())
-	if st.BatchEnds == nil {
-		st.BatchEnds = map[int]string{}
-	}
-	st.BatchEnds[number] = head
-	st.LastEnd = head
-	st.Stop = nil
-	if err := saveRunState(geom, st, false); err != nil {
+	w.State.LastEnd = head
+	if err := saveRunState(w.Geom, w.State, false); err != nil {
 		return err
 	}
-	return commitRecords(deps.CommitRecords, label, deps.ReentryStep)
+	return commitRecords(commit, w.Label, w.ReentryStep)
 }

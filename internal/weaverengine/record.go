@@ -35,20 +35,30 @@ const minAbbreviatedSHA = 4
 // fullSHALength is the length of a full commit id in hex digits.
 const fullSHALength = 40
 
-// recordInputs is everything one ended attempt is recorded from.
-type recordInputs struct {
+// batchWork is one batch whose work is checked and recorded done.
+type batchWork struct {
 	// Geom is the told geometry the worktree, the run directories and the state are read from.
 	Geom Geometry
-	// State is the run state, which the attempt's end updates and saves.
+	// State is the run state the batch is recorded in.
 	State *State
 	// Plan is the parsed plan the post-batch checks read.
-	Plan *planparser.Plan
-	// Batch is the batch the attempt builds.
+	Plan  *planparser.Plan
 	Batch batcher.Batch
-	// Label names it as NN-<slug>.
+	// Label names the batch as NN-<slug>.
 	Label string
 	// Record is the batch's own record in State.Batches.
 	Record *runplan.BatchState
+	// ReentryStep is the step that re-enters the run,
+	// and an empty one means defaultReentryStep.
+	ReentryStep string
+	// Clock stamps the end of the batch once it is done.
+	Clock runplan.Clock
+}
+
+// recordInputs is everything one ended attempt is recorded from.
+type recordInputs struct {
+	// batchWork is the batch the attempt builds.
+	batchWork
 	// Attempt is the ended attempt's record in State.Attempts.
 	Attempt *AttemptState
 	// Verdict is how the attempt ended, and carries its parsed report when one parsed.
@@ -58,11 +68,6 @@ type recordInputs struct {
 	ParentBranch ParentBranchFunc
 	// CommitRecords commits Weaver's run directory and the plan directory.
 	CommitRecords func(msg string) error
-	// ReentryStep is the step that re-enters the run,
-	// and an empty one means defaultReentryStep.
-	ReentryStep string
-	// Clock stamps the end of a batch the attempt records done.
-	Clock runplan.Clock
 }
 
 // recordOutcome is what was recorded about one attempt.
@@ -118,17 +123,12 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 	if err != nil {
 		return out, errors.Join(checkErr, fmt.Errorf("weaver: read HEAD to record the end of batch %s: %w", in.Label, err))
 	}
-	number, _ := runplan.BatchIdentity(in.Batch)
 	in.Attempt.Outcome = out.Outcome
 	in.Attempt.Cause = out.Cause
 	in.Attempt.Uncommitted = left
 	if out.Outcome == outcomeDone {
 		in.Attempt.InFlight = false
 	}
-	if in.State.BatchEnds == nil {
-		in.State.BatchEnds = map[int]string{}
-	}
-	in.State.BatchEnds[number] = head
 	in.State.LastEnd = head
 
 	if report := in.Verdict.Report; report != nil {
@@ -171,15 +171,13 @@ func pathsNoAttemptLeft(st *State, dirty []string) []string {
 // dirty holds the worktree's uncommitted paths.
 // A finding about the attempt's work comes back as a failed outcome.
 func checkRecordable(in recordInputs, dirty []string) (recordOutcome, error) {
-	git := in.Geom.git()
 	report := in.Verdict.Report
 
-	if len(dirty) > 0 {
-		cause := fmt.Sprintf("the worktree holds uncommitted paths: %s; commit or remove them", strings.Join(dirty, ", "))
-		return recordOutcome{Outcome: outcomeFailed, Cause: cause}, nil
+	if finding := uncommittedFinding(dirty); finding != "" {
+		return recordOutcome{Outcome: outcomeFailed, Cause: finding}, nil
 	}
 
-	head, problem, err := reconcileReportHead(git, in.Geom.WorktreeRoot, report.HeadSHA, in.ParentBranch)
+	head, problem, err := reconcileReportHead(in.Geom.git(), in.Geom.WorktreeRoot, report.HeadSHA, in.ParentBranch)
 	if err != nil {
 		return recordOutcome{}, err
 	}
@@ -187,54 +185,86 @@ func checkRecordable(in recordInputs, dirty []string) (recordOutcome, error) {
 		return recordOutcome{Outcome: outcomeFailed, Cause: problem}, nil
 	}
 
-	batches, err := runplan.MapPartition(in.Plan, in.State.Partition, partitionWayForward(in.ReentryStep))
+	deviations, finding, err := checkBatchWork(in.batchWork, head, report.Renames)
 	if err != nil {
 		return recordOutcome{}, err
 	}
-	number, _ := runplan.BatchIdentity(in.Batch)
+	if finding != "" {
+		return recordOutcome{Outcome: outcomeFailed, Cause: finding}, nil
+	}
+
+	digest := runplan.Distill(report)
+	digest.Deviations = deviations
+	if err := markBatchDone(in.batchWork, head, digest); err != nil {
+		return recordOutcome{}, err
+	}
+	return recordOutcome{Outcome: outcomeDone}, nil
+}
+
+// uncommittedFinding returns the finding that names the uncommitted paths dirty, empty when there are none.
+func uncommittedFinding(dirty []string) string {
+	if len(dirty) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("the worktree holds uncommitted paths: %s; commit or remove them", strings.Join(dirty, ", "))
+}
+
+// checkBatchWork runs the post-batch checks on the work w's batch committed up to head.
+// renames are the glyph renames the batch reported.
+// It returns the scope guard's deviations, and the finding that keeps the batch from being done, empty when none does.
+func checkBatchWork(w batchWork, head string, renames []runplan.ReportRename) (deviations []string, finding string, err error) {
+	batches, err := runplan.MapPartition(w.Plan, w.State.Partition, partitionWayForward(w.ReentryStep))
+	if err != nil {
+		return nil, "", err
+	}
+	number, _ := runplan.BatchIdentity(w.Batch)
 	deviations, warnings, err := runplan.PostBatchChecks(runplan.PostBatchInputs{
-		Plan:                   in.Plan,
-		State:                  &in.State.State,
-		Batch:                  in.Record,
-		Geom:                   in.Geom.runPlan(),
+		Plan:                   w.Plan,
+		State:                  &w.State.State,
+		Batch:                  w.Record,
+		Geom:                   w.Geom.runPlan(),
 		Batches:                batches,
 		Number:                 number,
-		Cards:                  in.Batch.Cards,
-		DecisionRecordPath:     in.Geom.DecisionRecordPath,
-		StartSHA:               in.Record.StartSHA,
+		Cards:                  w.Batch.Cards,
+		DecisionRecordPath:     w.Geom.DecisionRecordPath,
+		StartSHA:               w.Record.StartSHA,
 		HeadSHA:                head,
-		Label:                  in.Label,
-		Renames:                report.Renames,
+		Label:                  w.Label,
+		Renames:                renames,
 		HandBackRemovedTargets: true,
 		HandBackWayForward:     "the next attempt of this batch is told this finding: restore the removed symbol or report its rename",
 		RecordWarning: func(id, class, detail string) (string, bool) {
-			return recordBatchWarning(in.Record, id, class, detail)
+			return recordBatchWarning(w.Record, id, class, detail)
 		},
 	})
 	for _, warning := range warnings {
-		logger.Warn("weaver: post-batch warning", "batch", in.Label, "warning", warning)
+		logger.Warn("weaver: post-batch warning", "batch", w.Label, "warning", warning)
+	}
+	if errors.Is(err, runplan.ErrCardNotDone) || errors.Is(err, runplan.ErrLaterTargetRemoved) {
+		return nil, err.Error(), nil
 	}
 	if err != nil {
-		if errors.Is(err, runplan.ErrCardNotDone) || errors.Is(err, runplan.ErrLaterTargetRemoved) {
-			return recordOutcome{Outcome: outcomeFailed, Cause: err.Error()}, nil
-		}
-		return recordOutcome{}, err
+		return nil, "", err
 	}
+	return deviations, "", nil
+}
 
-	departures, err := runplan.BatchDepartures(in.Geom.runPlan(), in.Record.StartSHA, head)
+// markBatchDone takes w's batch terminal at head with digest, and clears the run's stop record.
+// It completes digest with the batch's label, its departures and the signature changes of its earlier attempts.
+// It saves nothing, and changes nothing when it returns an error.
+func markBatchDone(w batchWork, head string, digest runplan.Digest) error {
+	departures, err := runplan.BatchDepartures(w.Geom.runPlan(), w.Record.StartSHA, head)
 	if err != nil {
-		return recordOutcome{}, err
+		return err
 	}
-	digest := runplan.Distill(report)
-	digest.Batch = in.Label
-	digest.Deviations = deviations
+	digest.Batch = w.Label
 	digest.Departures = departures
-	digest.SignatureChanges = runplan.MergeSignatureChanges(in.Record.EarlierSignatureChanges, digest.SignatureChanges)
-	in.Record.Digest = &digest
-	in.Record.CardSHAs = []string{head}
-	in.Record.MarkTerminal(digest.Status, in.Clock.Now())
-	in.State.Stop = nil
-	return recordOutcome{Outcome: outcomeDone}, nil
+	digest.SignatureChanges = runplan.MergeSignatureChanges(w.Record.EarlierSignatureChanges, digest.SignatureChanges)
+	w.Record.Digest = &digest
+	w.Record.CardSHAs = []string{head}
+	w.Record.MarkTerminal(digest.Status, w.Clock.Now())
+	w.State.Stop = nil
+	return nil
 }
 
 // reconcileReportHead returns the full commit id the batch is recorded at, which a report's `head_sha` names.

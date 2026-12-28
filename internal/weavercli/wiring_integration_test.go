@@ -64,7 +64,6 @@ func TestResetDepsFor_SeamsResetATaskPairThroughTheHub(t *testing.T) {
 
 	cards := []string{"01-one"}
 	st := &weaverengine.State{
-		RunGUID:           "guid",
 		PlanRecordsCommit: planCommit,
 		Attempts:          []*weaverengine.AttemptState{{Batch: 1, Number: 1, Outcome: "failed", Uncommitted: []string{"own.txt"}}},
 	}
@@ -81,7 +80,7 @@ func TestResetDepsFor_SeamsResetATaskPairThroughTheHub(t *testing.T) {
 	}
 
 	versions, err := deps.StateHistory()
-	if err != nil || len(versions) != 1 || !strings.Contains(string(versions[0].Data), `"runGuid": "guid"`) && !strings.Contains(string(versions[0].Data), `"runGuid":"guid"`) {
+	if err != nil || len(versions) != 1 || !strings.Contains(string(versions[0].Data), planCommit) {
 		t.Fatalf("StateHistory() = %v, %v; want the committed state as its one version", versions, err)
 	}
 	if data, found, err := deps.ReadPlanAt(planCommit, filepath.Base(cardPath)); err != nil || !found || string(data) != string(original) {

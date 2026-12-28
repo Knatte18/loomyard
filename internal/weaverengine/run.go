@@ -5,8 +5,6 @@
 package weaverengine
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -72,8 +70,6 @@ type RunResult struct {
 	Outcome string
 	// StuckReason is the one-line account of the stop, set when Outcome is "stuck".
 	StuckReason string
-	// BatchesDone counts the batches recorded done, set when Outcome is "done".
-	BatchesDone int
 	// VerifySpans are the time spans of this call's plan-level verify, in the order they started:
 	// one gate span per run of the verify and one rework span per verify fixer, from its spawn to its end.
 	// They are nil when the call ran no verify.
@@ -84,7 +80,8 @@ type RunResult struct {
 type outcomeRecord struct {
 	Outcome     string `yaml:"outcome"`
 	StuckReason string `yaml:"stuck_reason"`
-	BatchesDone int    `yaml:"batches_done"`
+	// BatchesDone is never set, but existing files hold its key, and the decode refuses a key no field names.
+	BatchesDone int `yaml:"batches_done,omitempty"`
 }
 
 // writeOutcome writes rec to path atomically.
@@ -172,11 +169,7 @@ func Run(deps RunDeps) (RunResult, error) {
 		return stopOn(deps, &State{}, "the run state", err)
 	}
 	if st == nil {
-		guid, err := newRunGUID()
-		if err != nil {
-			return RunResult{}, err
-		}
-		st = &State{RunGUID: guid}
+		st = &State{}
 	}
 	if st.Batches == nil {
 		st.Batches = map[int]*runplan.BatchState{}
@@ -255,15 +248,6 @@ type firstAttempt struct {
 // stuck returns the stuck result for reason.
 func stuck(reason string) RunResult {
 	return RunResult{Outcome: resultStuck, StuckReason: reason}
-}
-
-// newRunGUID returns a random identifier for a run's first init.
-func newRunGUID() (string, error) {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("weaver: mint the run guid: %w", err)
-	}
-	return hex.EncodeToString(b), nil
 }
 
 // beginBatch begins the next batch under the state-mutation lease and returns it with the plan as it now stands.
@@ -607,18 +591,20 @@ type settleInputs struct {
 func settleAttempt(in settleInputs) (out recordOutcome, stopErr, err error) {
 	deps := in.Deps
 	out, endErr := endAttempt(recordInputs{
-		Geom:          deps.Geom,
-		State:         in.State,
-		Plan:          in.Plan,
-		Batch:         in.Batch,
-		Label:         in.Label,
-		Record:        in.Record,
+		batchWork: batchWork{
+			Geom:        deps.Geom,
+			State:       in.State,
+			Plan:        in.Plan,
+			Batch:       in.Batch,
+			Label:       in.Label,
+			Record:      in.Record,
+			ReentryStep: deps.ReentryStep,
+			Clock:       deps.clock(),
+		},
 		Attempt:       in.Attempt,
 		Verdict:       in.Verdict,
 		ParentBranch:  deps.ParentBranch,
 		CommitRecords: deps.CommitRecords,
-		ReentryStep:   deps.ReentryStep,
-		Clock:         deps.clock(),
 	})
 	if out.Outcome == outcomeDone && endErr == nil {
 		return out, nil, nil
@@ -703,17 +689,6 @@ func parentStepDigest(deps RunDeps, stop *StopRecord, prior *AttemptState) (stri
 		digest += "\n\nThe drift amendments the parent recorded since the stop:\n\n" + strings.Join(recorded, "\n\n")
 	}
 	return digest + "\n\n" + parentStepGateRule, nil
-}
-
-// doneBatches counts the batch records that are terminal and done.
-func doneBatches(st *State) int {
-	done := 0
-	for _, record := range st.Batches {
-		if record != nil && record.Terminal && record.Status == runplan.DigestStatusDone {
-			done++
-		}
-	}
-	return done
 }
 
 // latestAttempt returns the newest attempt recorded for batch, nil when there is none.
@@ -849,7 +824,6 @@ func clipBytes(text string) string {
 // Every result it returns, done or stuck, carries the spans of the verify runs and fixers it started.
 func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 	geom := deps.Geom
-	batchesDone := doneBatches(st)
 	var spans []shuttleengine.GateSpan
 	defer func() { result.VerifySpans = spans }()
 	verifyStop := func(rung int, cause string) RunResult {
@@ -920,13 +894,13 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 	if err := writeSummary(deps, st, flaky); err != nil {
 		return stuck(stopReason(deps, st, "the run summary", err.Error())), nil
 	}
-	if err := writeOutcome(OutcomePath(geom.RunDir), outcomeRecord{Outcome: resultDone, BatchesDone: batchesDone}); err != nil {
+	if err := writeOutcome(OutcomePath(geom.RunDir), outcomeRecord{Outcome: resultDone}); err != nil {
 		return stuck(stopReason(deps, st, "the run outcome", err.Error())), nil
 	}
 	if err := deps.CommitRecords("weaver: run record"); err != nil {
 		return stuck(stopReason(deps, st, "the run record commit", fmt.Sprintf("%v; the fault is transient", err))), nil
 	}
-	return RunResult{Outcome: resultDone, BatchesDone: batchesDone}, nil
+	return RunResult{Outcome: resultDone}, nil
 }
 
 // nextFixerRung returns the rung the next verify fixer runs on.

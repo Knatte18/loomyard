@@ -15,6 +15,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// planglyphScanMinFiles is the plausible floor for how many production .go files internal/planglyph holds;
+// below it a scan has read the wrong directory.
+const planglyphScanMinFiles = 5
+
 // statusVocabularySelectors is the closed set of selector names that read quarry's resolve-status vocabulary.
 //
 // "Status" is the field itself.
@@ -79,22 +83,8 @@ var allowedStatusConsumers = []scankit.Entry{
 	{Key: "internal/planglyph/handle.go:csharpRenameDeclaration", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/handle.go:declarationNamed", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/resign.go:RebindResigns", Why: "fail-closed status reader: only found passes, every other answer is resign-not-done"},
-	{
-		Key: "internal/planglyph/resign.go:nameResigns",
-		Why: "reads Unit-named selectors that are NOT the status vocabulary -- glyph.Glyph.Unit, quarry.Declaration.Unit and quarry.NameResult.Unit, compared in its own echo guard -- so the reviewed function earns its row here rather than a carve-out in the matcher",
-	},
-	{
-		Key: "internal/planglyph/resign.go:sameMemberIgnoringParams",
-		Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status",
-	},
-	{
-		Key: "internal/planglyph/resign.go:judgeResignArrow",
-		Why: "reads quarry.Declaration.Unit and quarry.NameResult.Unit, compared to each other in its own fail-closed echo guard, no resolve status",
-	},
-	{
-		Key: "internal/planglyph/handle.go:CanonicalizeHandles",
-		Why: "reads Unit-named selectors that are NOT the status vocabulary -- quarry.NameResult.Unit and quarry.Declaration.Unit, the batched Name call's echo pair, compared to each other in its own fail-closed echo guard -- but the scan is a name-shape check and cannot tell those apart from ResolveResult.Unit, so the reviewed function earns its row here rather than a carve-out in the matcher",
-	},
+	{Key: "internal/planglyph/resign.go:nameResigns", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
+	{Key: "internal/planglyph/resign.go:sameMemberIgnoringParams", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 }
 
 // statusHitsIn returns one statusHit for each selector in astFile that reads the vocabulary.

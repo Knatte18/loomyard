@@ -1,5 +1,5 @@
 // state.go holds the durable run state Weaver keeps at _lym/weaver/state.json:
-// the run identity, the shared run-plan state, and the attempt, fixer, batch-end and stop records.
+// the shared run-plan state, and the attempt, fixer and stop records.
 // LoadState and SaveState are the only readers and writers of the live state.json;
 // ParseState decodes a committed copy.
 
@@ -22,8 +22,6 @@ const stateFileName = "state.json"
 
 // State is the durable run state persisted at <runDir>/state.json.
 type State struct {
-	// RunGUID identifies this Weaver run, minted once at first init.
-	RunGUID string `json:"runGuid"`
 	// PlanRecordsCommit is the records-repository commit holding the plan that the first begin records.
 	PlanRecordsCommit string `json:"planRecordsCommit,omitempty"`
 	// State is the run-plan state: the plan fingerprint, the recorded partition and the batch records.
@@ -31,10 +29,8 @@ type State struct {
 	runplan.State
 	// Attempts records every batch attempt, in attempt order.
 	Attempts []*AttemptState `json:"attempts,omitempty"`
-	// BatchEnds maps each ended batch to its end commit:
-	// the task branch's HEAD when the batch's attempt ended, done or failed.
-	BatchEnds map[int]string `json:"batchEnds,omitempty"`
-	// LastEnd is the end commit of the batch whose attempt ended last.
+	// LastEnd is the task branch's HEAD at the latest of two events:
+	// a batch's attempt ending with any outcome, and a stopped batch being recorded done without an attempt.
 	LastEnd string `json:"lastEnd,omitempty"`
 	// Fixers records every plan-level verify fixer, in spawn order.
 	Fixers []*FixerState `json:"fixers,omitempty"`

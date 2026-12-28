@@ -30,7 +30,6 @@ func TestState(t *testing.T) {
 		t.Parallel()
 		runDir, scratchDir := newDirs(t)
 		want := &weaverengine.State{
-			RunGUID:           "guid",
 			PlanRecordsCommit: "records",
 			State: runplan.State{
 				PlanFingerprint: "fp",
@@ -41,8 +40,7 @@ func TestState(t *testing.T) {
 				InFlight: true, Outcome: "lost", Cause: "cause", Uncommitted: []string{"a"}, DirtyAtStart: []string{"b"},
 				Delivered: []string{"## D1"}, BeganAt: "2026-01-01T00:00:00Z", Reentry: true,
 			}},
-			BatchEnds: map[int]string{1: "end"},
-			LastEnd:   "end",
+			LastEnd: "end",
 			Fixers: []*weaverengine.FixerState{{
 				Number: 1, ReplyPath: "fix-1.md", Rung: 2, Record: &gatefixer.Record{StrandGUID: "fg"},
 				StrandName: "fn", Outcome: "done", Findings: "findings", Delivered: []string{"## D2"}, Reentry: true,
@@ -75,12 +73,12 @@ func TestState(t *testing.T) {
 		if err := os.MkdirAll(runDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(runDir, "state.json"), []byte(`{"runGuid":"g","fromTheFuture":1}`), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(runDir, "state.json"), []byte(`{"lastEnd":"end","fromTheFuture":1}`), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		got, err := weaverengine.LoadState(runDir, scratchDir)
-		if err != nil || got == nil || got.RunGUID != "g" {
-			t.Errorf("LoadState() = (%+v, %v); want the state with RunGUID g", got, err)
+		if err != nil || got == nil || got.LastEnd != "end" {
+			t.Errorf("LoadState() = (%+v, %v); want the state with LastEnd end", got, err)
 		}
 	})
 

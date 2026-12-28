@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/partsparser"
 )
 
@@ -77,7 +78,10 @@ func archivePartsEntries(anchorPath string, keep func(name string) bool, now fun
 		return nil
 	}
 
-	archiveDir, err := firstFreePartsArchivePath(partsDir, now().UTC().Format(archiveTimestampFormat))
+	stamp := now().UTC().Format(archiveTimestampFormat)
+	archiveDir, err := fsx.FirstFreePath(func(suffix string) string {
+		return filepath.Join(partsDir, partsparser.ArchivePrefix+stamp+suffix)
+	})
 	if err != nil {
 		return err
 	}
@@ -90,22 +94,4 @@ func archivePartsEntries(anchorPath string, keep func(name string) bool, now fun
 		}
 	}
 	return nil
-}
-
-// firstFreePartsArchivePath returns the first unused archive directory path under partsDir.
-// The name is the archive prefix and stamp, followed by an empty suffix, then "-1", "-2", and so on.
-func firstFreePartsArchivePath(partsDir, stamp string) (string, error) {
-	for n := 0; ; n++ {
-		suffix := ""
-		if n > 0 {
-			suffix = fmt.Sprintf("-%d", n)
-		}
-		candidate := filepath.Join(partsDir, partsparser.ArchivePrefix+stamp+suffix)
-		if _, err := os.Stat(candidate); err != nil {
-			if os.IsNotExist(err) {
-				return candidate, nil
-			}
-			return "", err
-		}
-	}
 }

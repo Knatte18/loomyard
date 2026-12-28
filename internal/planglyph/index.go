@@ -132,10 +132,6 @@ func (index) RebindResigns(plan *planparser.Plan, cards []planparser.Card, workt
 	return RebindResigns(plan, cards, worktreeRoot)
 }
 
-func (index) LaterDeleteReferences(plan *planparser.Plan, deleting, later []planparser.Card, worktreeRoot string) ([]Finding, error) {
-	return LaterDeleteReferences(plan, deleting, later, worktreeRoot)
-}
-
 // Delta reads the range's git delta;
 // on ErrQuarryUnavailable the returned delta is the empty one, which a caller may still bind handles against.
 // Any other error is returned bare with no delta.

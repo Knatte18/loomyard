@@ -180,16 +180,8 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		if err != nil {
 			return findings, err
 		}
-		targets := collectGlyphTargets(reloaded)
-		results, err := resolveTargets(repo, targets)
+		results, err := resolveTargets(repo, collectGlyphTargets(reloaded))
 		if err != nil {
-			return findings, err
-		}
-		// ensureResolveCoverage only checks the number of answers, not which target each one is for.
-		// An introduced glyph absent from the reloaded plan, from an unlanded substitution
-		// or a newID that does not parse, deliberately passes in silence:
-		// it cannot drift, and ordinary validation governs whatever the plan does hold.
-		if err := ensurePostRepairCoverage(targets, results); err != nil {
 			return findings, err
 		}
 		// The answers are judged, not only the resolve's error:
@@ -197,6 +189,9 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 		// Judge only the glyphs this repair introduced.
 		// The whole plan's status policy is resolvePass's job, which needs its Create and file-rename exclusions,
 		// so judging every answer here would report unrelated plan state as a consequence of the rename.
+		// An introduced glyph absent from the reloaded plan, from an unlanded substitution
+		// or a newID that does not parse, deliberately passes in silence:
+		// it cannot drift, and ordinary validation governs whatever the plan does hold.
 		introduced := make(map[string]bool, len(subs))
 		for _, newID := range subs {
 			introduced[newID] = true
@@ -207,11 +202,10 @@ func DetectDrift(fullPlan, pending *planparser.Plan, planDir, worktreeRoot strin
 				postRepairResults = append(postRepairResults, r)
 			}
 		}
-		// The findings are surfaced, and the amendments below are appended regardless of what those
-		// findings say: the rewrite DID land on disk, so its audit record is a fact regardless, and
-		// the caller blocks on the finding rather than on a missing amendment. Only an infrastructure
-		// error — the resolve failing outright, or failing this coverage guard — skips the amendment
-		// loop, exactly as the resolveTargets error path above already does.
+		// The findings are surfaced, and the amendments below are appended regardless of what those findings say:
+		// the rewrite DID land on disk, so its audit record is a fact regardless,
+		// and the caller blocks on the finding rather than on a missing amendment.
+		// Only a resolve that fails outright skips the amendment loop.
 		findings = append(findings, statusFindings(reloaded, worktreeRoot, postRepairResults, nil, nil)...)
 	}
 
@@ -289,18 +283,4 @@ func RemovedTargets(pending *planparser.Plan, own []planparser.Card, delta quarr
 		}
 	}
 	return findings
-}
-
-// ensurePostRepairCoverage returns nil when results carries an answer for every entry of targets,
-// and otherwise an error wrapping ErrQuarryUnavailable.
-// Answers are matched by target, not counted:
-// a duplicate or substituted answer leaves a requested target unanswered.
-func ensurePostRepairCoverage(targets []string, results []quarry.ResolveResult) error {
-	index := resultByTarget(results)
-	for _, target := range targets {
-		if _, ok := index[target]; !ok {
-			return fmt.Errorf("%w: resolve returned no answer for post-repair target %q", ErrQuarryUnavailable, target)
-		}
-	}
-	return nil
 }

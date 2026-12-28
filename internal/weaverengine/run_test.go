@@ -40,11 +40,17 @@ func mustRun(t *testing.T, fx *runFixture) weaverengine.RunResult {
 	return result
 }
 
-// requireDone fails the test unless result is done after batches batches.
-func requireDone(t *testing.T, result weaverengine.RunResult, batches int) {
+// requireDone fails the test unless result is done and fx's saved state records batches batches done.
+func requireDone(t *testing.T, fx *runFixture, result weaverengine.RunResult, batches int) {
 	t.Helper()
-	if result.Outcome != "done" || result.BatchesDone != batches {
-		t.Fatalf("Run() = %+v; want done after %d batch(es)", result, batches)
+	done := 0
+	for _, record := range fx.loadState().Batches {
+		if record.Terminal && record.Status == runplan.DigestStatusDone {
+			done++
+		}
+	}
+	if result.Outcome != "done" || done != batches {
+		t.Fatalf("Run() = %+v with %d batch(es) recorded done; want done after %d batch(es)", result, done, batches)
 	}
 }
 
@@ -139,7 +145,7 @@ func TestRun(t *testing.T) {
 
 		result := mustRun(t, fx)
 
-		requireDone(t, result, 2)
+		requireDone(t, fx, result, 2)
 		if got := len(fx.runner.specs); got != 2 {
 			t.Fatalf("strands started = %d; want 2", got)
 		}
@@ -177,11 +183,8 @@ func TestRun(t *testing.T) {
 		if st.Stop != nil {
 			t.Errorf("Stop = %+v; want none after Done", st.Stop)
 		}
-		outcome := readFile(t, weaverengine.OutcomePath(fx.deps.Geom.RunDir))
-		for _, want := range []string{"outcome: done", "batches_done: 2"} {
-			if !strings.Contains(outcome, want) {
-				t.Errorf("outcome.yaml lacks %q:\n%s", want, outcome)
-			}
+		if outcome := readFile(t, weaverengine.OutcomePath(fx.deps.Geom.RunDir)); !strings.Contains(outcome, "outcome: done") {
+			t.Errorf("outcome.yaml does not say done:\n%s", outcome)
 		}
 		summary := readFile(t, filepath.Join(fx.deps.Geom.RunDir, "summary.md"))
 		if !strings.HasPrefix(summary, "# ") || strings.Contains(summary, "## Integration suite triage") || strings.Contains(summary, "## Verify gate fixes") {
@@ -219,7 +222,7 @@ func TestRun(t *testing.T) {
 			fx.index.outsideTargets = tt.outsideTargets
 			fx.runner.scripts = []attemptScript{tt.script}
 
-			requireDone(t, mustRun(t, fx), 1)
+			requireDone(t, fx, mustRun(t, fx), 1)
 
 			if summary := readFile(t, filepath.Join(fx.deps.Geom.RunDir, "summary.md")); !strings.Contains(summary, tt.want) {
 				t.Errorf("summary.md lacks the batch's lines %q:\n%s", tt.want, summary)
@@ -238,7 +241,7 @@ func TestRun(t *testing.T) {
 			{report: runplan.Report{SignatureChanges: change("a#G")}},
 		}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		want := "  - Signature changes: a#F: () -> () error (can fail); a#G: () -> () error (can fail)\n"
 		if summary := readFile(t, filepath.Join(fx.deps.Geom.RunDir, "summary.md")); !strings.Contains(summary, want) {
@@ -258,7 +261,7 @@ func TestRun(t *testing.T) {
 		}
 		fx.runner.scripts = []attemptScript{{report: runplan.Report{Journal: "tried"}}}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if got := len(fx.runner.specs); got != 1 {
 			t.Errorf("strands started = %d; want 1, the dropped target blocking no attempt", got)
@@ -271,7 +274,7 @@ func TestRun(t *testing.T) {
 		start, _ := fx.git.HeadSHA("")
 		fx.runner.scripts = []attemptScript{{report: runplan.Report{Status: runplan.ReportStatusFailed}}, {}}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		st := fx.loadState()
 		if got := st.Batches[1].StartSHA; got != start {
@@ -316,7 +319,7 @@ func TestRun(t *testing.T) {
 		}
 
 		fx.runner.scripts = append(fx.runner.scripts, attemptScript{})
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 		for _, path := range []string{outcomePath, summaryPath} {
 			if _, err := os.Stat(path); err != nil {
 				t.Errorf("stat %s = %v; want the Done return to write it", path, err)
@@ -401,7 +404,7 @@ func TestRun(t *testing.T) {
 			}
 
 			repair()
-			requireDone(t, mustRun(t, fx), 1)
+			requireDone(t, fx, mustRun(t, fx), 1)
 			st := fx.loadState()
 			var attempts, fixers []string
 			for _, attempt := range st.Attempts {
@@ -508,7 +511,7 @@ func TestRun(t *testing.T) {
 				tt.setup(fx)
 			}
 
-			requireDone(t, mustRun(t, fx), 1)
+			requireDone(t, fx, mustRun(t, fx), 1)
 
 			if got := len(fx.runner.specs); got != 2 {
 				t.Fatalf("strands started = %d; want 2", got)
@@ -527,8 +530,8 @@ func TestRun(t *testing.T) {
 			if second.Outcome != "done" || second.Number != 2 {
 				t.Errorf("second attempt = %q number %d; want done, number 2", second.Outcome, second.Number)
 			}
-			if st.BatchEnds[1] == "" || st.LastEnd != st.BatchEnds[1] {
-				t.Errorf("batch end = %q, last end = %q; want the end commit recorded", st.BatchEnds[1], st.LastEnd)
+			if head, _ := fx.git.HeadSHA(""); st.LastEnd == "" || st.LastEnd != head {
+				t.Errorf("last end = %q, HEAD = %q; want the end commit recorded", st.LastEnd, head)
 			}
 			if strings.Contains(fx.runner.specs[1].Prompt, "## Why this attempt exists\n\nnone") {
 				t.Errorf("the second attempt's prompt tells it nothing of the failure")
@@ -560,7 +563,7 @@ func TestRun(t *testing.T) {
 		fx := newRunFixture(t, 1, "one", "two")
 		fx.runner.scripts = []attemptScript{{commit: true, abbreviate: true}, {commit: true, mergeOnTop: true}}
 
-		requireDone(t, mustRun(t, fx), 2)
+		requireDone(t, fx, mustRun(t, fx), 2)
 
 		if got := len(fx.runner.specs); got != 2 {
 			t.Errorf("strands started = %d; want each batch recorded by its first attempt", got)
@@ -612,7 +615,7 @@ func TestRun(t *testing.T) {
 		failed := attemptScript{report: runplan.Report{Status: runplan.ReportStatusFailed, Journal: "tried"}}
 		fx.runner.scripts = []attemptScript{failed, failed, {commit: true}}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		var models []string
 		for _, spec := range fx.runner.specs {
@@ -649,7 +652,7 @@ func TestRun(t *testing.T) {
 			fx := newRunFixture(t, 1, "one")
 			fx.runner.scripts = []attemptScript{tt.script, tt.script, {}}
 
-			requireDone(t, mustRun(t, fx), 1)
+			requireDone(t, fx, mustRun(t, fx), 1)
 
 			var models []string
 			for _, spec := range fx.runner.specs {
@@ -676,7 +679,7 @@ func TestRun(t *testing.T) {
 		fx.runner.scripts = []attemptScript{{startErr: errors.New("no pane")}, {}}
 		fx.git.dirty = []string{"other.go"}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		st := fx.loadState()
 		if got := st.Attempts[0].Uncommitted; len(got) != 0 {
@@ -704,7 +707,7 @@ func TestRun(t *testing.T) {
 			}
 		}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if got := fx.loadState().Attempts[0].Delivered; !slices.Equal(got, []string{"## a decision"}) {
 			t.Errorf("delivered = %v; want the heading another process recorded kept", got)
@@ -761,7 +764,7 @@ func TestRun(t *testing.T) {
 		}
 		fx.runner.stopErr = nil
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if len(fx.runner.specs) != 2 || fx.runner.specs[1].Model != "model-a" {
 			t.Fatalf("started = %d strand(s); want a second attempt on the asking rung", len(fx.runner.specs))
@@ -825,7 +828,7 @@ func TestRun(t *testing.T) {
 		rename := runplan.ReportRename{Old: "internal/x#Old", New: "internal/x#New", Reason: "the old name collides"}
 		fx.runner.scripts = []attemptScript{{report: runplan.Report{Renames: []runplan.ReportRename{rename}}}, {}}
 
-		requireDone(t, mustRun(t, fx), 2)
+		requireDone(t, fx, mustRun(t, fx), 2)
 
 		text := readFile(t, card)
 		if !strings.Contains(text, "internal/x#New") || strings.Contains(text, "internal/x#Old") {
@@ -844,7 +847,7 @@ func TestRun(t *testing.T) {
 		fx.index.removed = []planindex.Finding{{Check: "removed-target", Card: "2-two", Severity: planindex.SeverityBlocking, Detail: "pkg#Gone is removed"}}
 		fx.runner.scripts = []attemptScript{{}, {}, {}}
 
-		requireDone(t, mustRun(t, fx), 2)
+		requireDone(t, fx, mustRun(t, fx), 2)
 
 		st := fx.loadState()
 		if first := st.Attempts[0]; first.Batch != 1 || first.Outcome != "failed" || !strings.Contains(first.Cause, "pkg#Gone is removed") {
@@ -913,7 +916,7 @@ func TestRun(t *testing.T) {
 
 		result := mustRun(t, fx)
 
-		requireDone(t, result, 1)
+		requireDone(t, fx, result, 1)
 		wantUnrun := "gate test: the change adds or edits tier2 tests in lib that this call does not run: TestLater"
 		if unrun, err := verifytree.ReadUnrunTests(fx.deps.Geom.VerifyDir); err != nil || unrun != wantUnrun {
 			t.Errorf("ReadUnrunTests() after a pass naming none = %q, %v; want %q", unrun, err, wantUnrun)
@@ -961,7 +964,7 @@ func TestRun(t *testing.T) {
 			t.Fatalf("RecordUnrunTests() error = %v; want nil", err)
 		}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if unrun, err := verifytree.ReadUnrunTests(fx.deps.Geom.VerifyDir); err != nil || unrun != rerunLine {
 			t.Errorf("ReadUnrunTests() after the pass = %q, %v; want the rerun's list %q", unrun, err, rerunLine)
@@ -980,7 +983,7 @@ func TestRun(t *testing.T) {
 		fx := newRunFixture(t, 1, "one")
 		fx.verify.scripts = []verifyScript{{timedOut: true}, {status: verifytree.StatusDirty, dirty: []string{"left-over.go"}}}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if len(fx.verify.calls) != 3 {
 			t.Errorf("verify calls = %d; want one per evaluation and no rerun of a timeout or a dirty tree", len(fx.verify.calls))
@@ -1115,7 +1118,7 @@ func TestRun(t *testing.T) {
 		fx.verify.scripts = []verifyScript{{failing: "TestBroken"}, {failing: "TestBroken"}, {failing: "TestBroken"}, {failing: "TestBroken"}}
 		fx.fixer.scripts = []fixerScript{{dead: true}, {}}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		st := fx.loadState()
 		if len(st.Fixers) != 2 || st.Fixers[0].Outcome != "lost" || st.Fixers[0].Record == nil || st.Fixers[0].Record.Status != "dead" {
@@ -1182,7 +1185,7 @@ func TestRun(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		requireDone(t, mustRun(t, fx), 1)
+		requireDone(t, fx, mustRun(t, fx), 1)
 
 		if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("stat reset-pending = %v; want the stale marker removed", err)

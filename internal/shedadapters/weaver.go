@@ -86,7 +86,7 @@ func (p *WeaverProducer) Call(ctx context.Context) (shedengine.Outcome, shedengi
 		if cerr := cancelErr(ctx, p.name, weaverEngineLabel); cerr != nil {
 			return "", shedengine.OutputPointer{}, cerr
 		}
-		logger.Warn("shedadapters: weaver run is stuck", "producer", p.name, "engine", weaverEngineLabel, "stuckReason", result.StuckReason, "batchesDone", result.BatchesDone)
+		logger.Warn("shedadapters: weaver run is stuck", "producer", p.name, "engine", weaverEngineLabel, "stuckReason", result.StuckReason)
 		ptr := claimConflict(p.name, weaverEngineLabel, result.StuckReason, runplan.ConflictDir(p.deps.Geom.AnchorRoot), shedengine.OutputPointer{GateSpans: weaverVerifySpans(result)})
 		return shedengine.Stuck, ptr, nil
 

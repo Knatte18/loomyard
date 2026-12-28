@@ -46,10 +46,8 @@ func TestLaterDeleteReferences(t *testing.T) {
 		language string
 		deleting planparser.Card
 		later    planparser.Card
-		// earlier are passed beside later, numbered before the deleting card.
+		// earlier are pending cards numbered before the deleting card.
 		earlier []planparser.Card
-		// siblings are deleting cards of the same batch, passed beside deleting but never in later.
-		siblings []planparser.Card
 		// extraFiles are written beside deleteOrderFixture.
 		extraFiles map[string]string
 		// wantRefs lists "<severity> <location>" for each expected finding, all attributed to the deleting card:
@@ -95,12 +93,6 @@ func TestLaterDeleteReferences(t *testing.T) {
 			}},
 			later:    groupCard(2, "edit", planparser.CardTypeEdit, "other#Use", "sub/b.go#"),
 			wantRefs: []string{"blocking other/c.go:5"},
-		},
-		{
-			name:     "a same-batch deleting card numbered higher is not reported as a later holder",
-			deleting: deleteFoo,
-			siblings: []planparser.Card{groupCard(2, "sibling", planparser.CardTypeEdit, "sub#Bar")},
-			later:    groupCard(3, "edit", planparser.CardTypeEdit, "sub#Baz"),
 		},
 		{
 			name:     "a reference outside the later card's member span is not searched",
@@ -251,7 +243,7 @@ func TestLaterDeleteReferences(t *testing.T) {
 			}
 			plan := &planparser.Plan{Language: tc.language}
 
-			got, err := LaterDeleteReferences(plan, append([]planparser.Card{tc.deleting}, tc.siblings...), append([]planparser.Card{tc.later}, tc.earlier...), root)
+			got, err := LaterDeleteReferences(plan, append([]planparser.Card{tc.deleting, tc.later}, tc.earlier...), root)
 			if err != nil {
 				t.Fatalf("LaterDeleteReferences(...) returned error: %v", err)
 			}

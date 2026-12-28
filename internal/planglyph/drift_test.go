@@ -1,11 +1,10 @@
-// drift_test.go covers DetectDrift, RemovedTargets and ensurePostRepairCoverage with hand-built inputs.
+// drift_test.go covers DetectDrift and RemovedTargets with hand-built inputs.
 // The tests need no git repository, only plain fixture files, so they stay in the untagged tier;
 // delta_integration_test.go drives a real git repository.
 
 package planglyph
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -380,47 +379,4 @@ func TestDetectDrift_RepairIntoAnUnresolvableGlyphIsReported(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestEnsurePostRepairCoverage(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	// A target the post-repair batch requested but the resolve answer does not cover must fail closed:
-	// without the guard, the miss would pass silently through the introduced-glyph filter.
-	t.Run("unanswered target errors", func(t *testing.T) {
-		t.Parallel()
-
-		targets := []string{"sub#Bar", "sub#Baz"}
-		results := []quarry.ResolveResult{
-			{Target: "sub#Bar", Status: quarry.StatusFound},
-			// sub#Baz requested but never answered.
-		}
-
-		err := ensurePostRepairCoverage(targets, results)
-		if err == nil {
-			t.Fatal("ensurePostRepairCoverage(unanswered target) = nil error; want an error naming the unanswered target")
-		}
-		if !errors.Is(err, ErrQuarryUnavailable) {
-			t.Errorf("ensurePostRepairCoverage(unanswered target) error = %v; want errors.Is(err, ErrQuarryUnavailable)", err)
-		}
-		if !strings.Contains(err.Error(), "sub#Baz") {
-			t.Errorf("ensurePostRepairCoverage(unanswered target) error = %v; want it to name %q", err, "sub#Baz")
-		}
-	})
-
-	// The guard checks coverage of the requested targets only, so an answer for a glyph outside the batch passes.
-	t.Run("full coverage passes", func(t *testing.T) {
-		t.Parallel()
-
-		targets := []string{"sub#Bar"}
-		results := []quarry.ResolveResult{
-			{Target: "sub#Bar", Status: quarry.StatusFound},
-			{Target: "sub#Unrelated", Status: quarry.StatusFound},
-		}
-
-		if err := ensurePostRepairCoverage(targets, results); err != nil {
-			t.Errorf("ensurePostRepairCoverage(full coverage) = %v; want nil", err)
-		}
-	})
 }

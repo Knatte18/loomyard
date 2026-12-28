@@ -78,29 +78,14 @@ func (g *quarryGit) run(root string, args ...string) ([]byte, error) {
 	return []byte(out), err
 }
 
-// resolveTargets resolves every entry of targets against repo, positionally.
-// An error, or an answer without exactly one result per target, is wrapped in ErrQuarryUnavailable.
-// Do not call (*quarry.Repo).Resolve elsewhere in this package:
-// an answer covering fewer targets than asked would silently exempt the rest from the resolve-backed pass,
-// and the plan would read cleaner than it is.
+// resolveTargets resolves every entry of targets against repo and returns one result per target, in order.
+// An error is wrapped in ErrQuarryUnavailable.
 func resolveTargets(repo *quarry.Repo, targets []string) ([]quarry.ResolveResult, error) {
 	results, err := repo.Resolve(targets)
 	if err != nil {
 		return nil, fmt.Errorf("%w: resolve: %v", ErrQuarryUnavailable, err)
 	}
-	if err := ensureResolveCoverage(targets, results); err != nil {
-		return nil, err
-	}
 	return results, nil
-}
-
-// ensureResolveCoverage returns an error wrapped in ErrQuarryUnavailable
-// when results does not hold exactly one result per entry of targets.
-func ensureResolveCoverage(targets []string, results []quarry.ResolveResult) error {
-	if len(results) != len(targets) {
-		return fmt.Errorf("%w: resolve returned %d result(s) for %d target(s)", ErrQuarryUnavailable, len(results), len(targets))
-	}
-	return nil
 }
 
 // TOC returns the table of contents of target in the repository at worktreeRoot, under the zero quarry.TOCOptions.
@@ -218,7 +203,7 @@ func Resolve(worktreeRoot string, targets []string) ([]quarry.ResolveResult, err
 // EncloseAt maps each of targets, spelled path:line, to the innermost members enclosing it, positionally,
 // in the repository at worktreeRoot.
 // A non-empty rev answers against the files committed at rev, and an empty rev against the working tree.
-// A failed call, or an answer without exactly one result per target, is wrapped in ErrQuarryUnavailable.
+// A failed call is wrapped in ErrQuarryUnavailable.
 // A git call that failed other than by git rejecting it returns its error as itself, outside ErrQuarryUnavailable.
 func EncloseAt(worktreeRoot, rev string, targets []string) ([]quarry.EncloseResult, error) {
 	repo, git, err := openRepoWithGit(worktreeRoot)
@@ -230,9 +215,6 @@ func EncloseAt(worktreeRoot, rev string, targets []string) ([]quarry.EncloseResu
 		GitFailure: git.failure,
 		QuarryErr:  err,
 		Op:         fmt.Sprintf("enclose at %q", rev),
-		CountedAs:  "enclose",
-		Results:    len(results),
-		Targets:    len(targets),
 	}); err != nil {
 		return nil, err
 	}

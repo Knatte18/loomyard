@@ -110,7 +110,7 @@ func ValidateDispatch(plan *planparser.Plan, worktreeRoot string, completed, for
 		return findings, err
 	}
 	pending := pendingCardsByID(plan, cardIDSet(completed)).Cards
-	deleteOrder, err := LaterDeleteReferences(plan, pending, pending, worktreeRoot)
+	deleteOrder, err := LaterDeleteReferences(plan, pending, worktreeRoot)
 	return append(findings, deleteOrder...), err
 }
 
@@ -298,11 +298,7 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 		return nil, err
 	}
 
-	resigns, resignFindings, err := nameResigns(pending)
-	if err != nil {
-		return nil, err
-	}
-
+	resigns, resignFindings := nameResigns(pending)
 	targets := append(collectGlyphTargets(pending), mintedResignIDs(resigns)...)
 	slices.Sort(targets)
 	targets = slices.Compact(targets)

@@ -1,13 +1,11 @@
 // donecheck_test.go covers doneCheckVerdicts, the pure half of DoneChecks:
-// the three done rules applied to a hand-built answer index,
-// plus the coverage guard that refuses an answer set which does not cover a target the caller asked about.
+// the three done rules applied to a hand-built answer index.
 // It reads no repository, only the candidate files an ambiguous row writes under a temp root;
 // DoneChecks' own resolve-backed half is covered by donecheck_resolve_test.go instead.
 
 package planglyph
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -17,35 +15,6 @@ import (
 	"github.com/Knatte18/quarry/glyph"
 	"github.com/Knatte18/quarry/quarry"
 )
-
-func TestDoneCheckVerdicts_UncoveredTargetIsInfrastructureNotAPass(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	entries := []doneCheckEntry{{
-		card:    planparser.Card{Number: 3, Slug: "add-thing"},
-		checkID: "create-not-done",
-		key:     "internal/greet#Farewell",
-		display: "internal/greet#Farewell",
-	}}
-
-	// A target with no answer means quarry's positional contract did not hold:
-	// an infrastructure fault, never a verdict on the plan.
-	findings, err := doneCheckVerdicts(&planparser.Plan{}, "", entries, map[string]quarry.ResolveResult{}, nil)
-
-	if err == nil {
-		t.Fatalf("doneCheckVerdicts() with an uncovered target = (%v, nil); want a wrapped ErrQuarryUnavailable — passing the check would be a false success", findings)
-	}
-	if !errors.Is(err, ErrQuarryUnavailable) {
-		t.Errorf("doneCheckVerdicts() error = %v; want it to wrap ErrQuarryUnavailable so a caller can tell an outage from a plan defect", err)
-	}
-	if !strings.Contains(err.Error(), "internal/greet#Farewell") {
-		t.Errorf("doneCheckVerdicts() error = %v; want it to name the uncovered target", err)
-	}
-	if len(findings) != 0 {
-		t.Errorf("doneCheckVerdicts() findings = %v; want none — the uncovered target produced no verdict either way", findings)
-	}
-}
 
 //testtiming:keep pins the ambiguous rows and the per-arm rule table, which the resolve-backed DoneChecks tests reach only for found and not_found
 func TestDoneCheckVerdicts_Rules(t *testing.T) {

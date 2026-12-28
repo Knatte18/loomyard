@@ -19,6 +19,7 @@ outcome: >-
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),
   cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`),
+  cut 25, plan and Weaver code nothing reads (`cuts-plan-weaver`),
   and cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
   and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`)

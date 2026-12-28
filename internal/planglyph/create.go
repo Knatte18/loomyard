@@ -113,24 +113,10 @@ func createHandleResults(repo *quarry.Repo, plan *planparser.Plan) (map[string]q
 		return nil, err
 	}
 
-	return matchHandleResults(expected, results)
-}
-
-// matchHandleResults returns the answers of results keyed by handle,
-// where expected maps each handle onto the glyph it stands for.
-// A handle with no answer must not be dropped: the Create check would read the absence as "not a glyph target"
-// and skip it, and under that check silence means "does not exist yet, carry on".
-// It stands apart from the resolve so that a unit test can reach its guard:
-// a real quarry.Repo cannot leave an expected glyph unanswered.
-func matchHandleResults(expected map[string]string, results []quarry.ResolveResult) (map[string]quarry.ResolveResult, error) {
 	byGlyph := resultByTarget(results)
 	byHandle := make(map[string]quarry.ResolveResult, len(expected))
 	for handle, key := range expected {
-		r, ok := byGlyph[key]
-		if !ok {
-			return nil, fmt.Errorf("%w: resolve returned no answer for Create handle %q's expected glyph %q", ErrQuarryUnavailable, handle, key)
-		}
-		byHandle[handle] = r
+		byHandle[handle] = byGlyph[key]
 	}
 	return byHandle, nil
 }

@@ -194,7 +194,7 @@ func TestWeaverProducer(t *testing.T) {
 		var step string
 		p := NewWeaverProducer("loom", func(deps weaverengine.RunDeps) (weaverengine.RunResult, error) {
 			step = deps.ReentryStep
-			return weaverengine.RunResult{Outcome: "done", BatchesDone: 2, VerifySpans: verifySpans}, nil
+			return weaverengine.RunResult{Outcome: "done", VerifySpans: verifySpans}, nil
 		}, deps)
 
 		ptr := shedfake.RequireOutcome(t, p, shedengine.Done)

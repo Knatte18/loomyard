@@ -11,7 +11,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/quarry/quarry"
 )
 
 // writeFixtureRepo writes files, keyed by repository-relative path, under a fresh t.TempDir().
@@ -121,14 +120,8 @@ func TestGitQueryError(t *testing.T) {
 			quarryDown: true,
 		},
 		{
-			name:       "an answer one result short is unavailability",
-			facts:      gitQueryFacts{Op: `enclose at ""`, CountedAs: "enclose", Results: 1, Targets: 2},
-			want:       ErrQuarryUnavailable.Error() + ": enclose returned 1 result(s) for 2 target(s)",
-			quarryDown: true,
-		},
-		{
-			name:  "no failure and a full answer is no error",
-			facts: gitQueryFacts{Op: `enclose at ""`, CountedAs: "enclose", Results: 2, Targets: 2},
+			name:  "no failure is no error",
+			facts: gitQueryFacts{Op: `enclose at ""`},
 		},
 	}
 	for _, tt := range tests {
@@ -150,22 +143,5 @@ func TestGitQueryError(t *testing.T) {
 				t.Errorf("gitQueryError(%+v) = %v; want ErrQuarryUnavailable: %t", tt.facts, err, tt.quarryDown)
 			}
 		})
-	}
-}
-
-func TestEnsureResolveCoverage(t *testing.T) {
-	tiergate.Require(t, 0)
-	targets := []string{"sub#A", "sub#B"}
-
-	if err := ensureResolveCoverage(targets, make([]quarry.ResolveResult, 2)); err != nil {
-		t.Errorf("ensureResolveCoverage() with a covering answer = %v; want nil", err)
-	}
-
-	err := ensureResolveCoverage(targets, make([]quarry.ResolveResult, 1))
-	if err == nil {
-		t.Fatalf("ensureResolveCoverage() with a short answer = nil; want a wrapped ErrQuarryUnavailable — the uncovered target would otherwise silently skip validation")
-	}
-	if !errors.Is(err, ErrQuarryUnavailable) {
-		t.Errorf("ensureResolveCoverage() error = %v; want it to wrap ErrQuarryUnavailable", err)
 	}
 }

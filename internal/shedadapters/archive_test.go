@@ -18,14 +18,16 @@ func fixedClock(instant time.Time) func() time.Time {
 
 var archiveTestInstant = time.Date(2026, 8, 16, 15, 13, 26, 0, time.UTC)
 
-//testtiming:keep pins the stamped archive name, the numeric collision suffix and that an absent entry in the list is skipped, none of which the callers' tests assert
+//testtiming:keep pins the stamped archive name, the numeric collision suffix, that a dangling link takes a name and that an absent entry in the list is skipped, none of which the callers' tests assert
 func TestArchiveStaleOutputs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	// A listed name that was never created is an absent entry.
 	type step struct {
-		create  []string
-		archive []string
+		create []string
+		// dangling are links made to a file that does not exist.
+		dangling []string
+		archive  []string
 	}
 	tests := []struct {
 		name       string
@@ -49,6 +51,12 @@ func TestArchiveStaleOutputs(t *testing.T) {
 			wantGone:   []string{"review.md"},
 		},
 		{
+			name:       "a dangling link takes its name",
+			steps:      []step{{create: []string{"review.md"}, dangling: []string{"review-20260816T151326Z.md"}, archive: []string{"review.md"}}},
+			wantExists: []string{"review-20260816T151326Z-1.md"},
+			wantGone:   []string{"review.md"},
+		},
+		{
 			name:       "a mixed list archives only the existing entry",
 			steps:      []step{{create: []string{"present.md"}, archive: []string{"present.md", "absent.md"}}},
 			wantExists: []string{"present-20260816T151326Z.md"},
@@ -63,6 +71,11 @@ func TestArchiveStaleOutputs(t *testing.T) {
 				for _, name := range s.create {
 					if err := os.WriteFile(filepath.Join(dir, name), []byte("content"), 0o644); err != nil {
 						t.Fatalf("WriteFile: %v", err)
+					}
+				}
+				for _, name := range s.dangling {
+					if err := os.Symlink(filepath.Join(dir, "gone.md"), filepath.Join(dir, name)); err != nil {
+						t.Fatalf("Symlink: %v", err)
 					}
 				}
 				paths := make([]string, len(s.archive))

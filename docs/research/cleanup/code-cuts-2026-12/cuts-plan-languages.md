@@ -8,6 +8,9 @@ status: acted-on
 outcome: >-
   `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
   and `lym rewrite reflow` and `lym rewrite swap` now do what the last two did;
+  cuts 1 to 5 and 8 are made (`cuts-plan-weaver`), but for two parts:
+  `DirtyTracked` stays, since `CodeDirtyPaths` leaves out the old path of a staged rename,
+  and the outcome record still reads `batches_done`, which existing files hold;
   nothing has yet acted on the rest of the study.
 ```
 

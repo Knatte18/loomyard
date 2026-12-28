@@ -70,8 +70,7 @@ func resolveKeyFor(ref string) string {
 // or a status this policy has not been taught — is the blocking finding glyph-rejected for that entry,
 // failing closed.
 //
-// An error wrapping ErrQuarryUnavailable, also returned for a resolve that answers incompletely,
-// means the done-checks were not judged.
+// An error wrapping ErrQuarryUnavailable means the done-checks were not judged.
 // Never treat it as a pass:
 // a Create done-check that could not resolve is indistinguishable from a Create that never happened.
 func DoneChecks(plan *planparser.Plan, cards []planparser.Card, worktreeRoot string) ([]Finding, error) {
@@ -334,17 +333,7 @@ func doneCheckVerdicts(plan *planparser.Plan, worktreeRoot string, entries []don
 			continue
 		}
 
-		r, ok := index[e.key]
-		if !ok {
-			// Every key here was handed to the resolve,
-			// so an absent answer means the batched resolve did not cover a target it was asked about.
-			// Never skip the entry, which would let a blocking done-check PASS:
-			// a done-check that could not resolve is indistinguishable from work that never happened.
-			// Report it as infrastructure,
-			// so nobody reads "quarry did not answer for this target" as a verdict on the plan.
-			return findings, fmt.Errorf("%w: resolve returned no answer for done-check target %q (card %s)", ErrQuarryUnavailable, e.key, e.card.ID())
-		}
-
+		r := index[e.key]
 		// Fail closed on an answer outside quarry's status vocabulary, BEFORE reading it into either boolean below.
 		// A pre-resolution rejection (Status "", Error/Reason set) or any future unrecognized status,
 		// read as "the target is gone", fails OPEN for delete-not-done and rename-not-done-old:

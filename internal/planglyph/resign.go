@@ -36,8 +36,7 @@ type resignArrow struct {
 // It returns each accepted arrow under the first language of the plan that accepts its head.
 // It also returns the blocking resign-head-mismatch finding
 // for every arrow whose head cannot be named or names a member the arrow does not re-sign.
-// An error wraps ErrQuarryUnavailable.
-func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
+func nameResigns(plan *planparser.Plan) ([]resignName, []Finding) {
 	var arrows []resignArrow
 	var decls []quarry.Declaration
 	for _, c := range plan.Cards {
@@ -56,20 +55,16 @@ func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 		}
 	}
 	if len(arrows) == 0 {
-		return nil, nil, nil
+		return nil, nil
 	}
 
-	results, err := nameDeclarations(decls)
-	if err != nil {
-		return nil, nil, err
-	}
-
+	results := quarry.Name(decls)
 	var names []resignName
 	var findings []Finding
 	next := 0
 	for _, a := range arrows {
 		end := next + len(a.readings)
-		name, finding := judgeResignArrow(a, decls[next:end], results[next:end])
+		name, finding := judgeResignArrow(a, results[next:end])
 		next = end
 		if finding != nil {
 			findings = append(findings, *finding)
@@ -77,23 +72,13 @@ func nameResigns(plan *planparser.Plan) ([]resignName, []Finding, error) {
 		}
 		names = append(names, name)
 	}
-	return names, findings, nil
+	return names, findings
 }
 
 // judgeResignArrow returns a under the first of its readings whose result accepts the head.
-// decls and results hold one entry per reading, in the order of a's readings.
-// It returns a blocking finding instead when no reading is accepted or a result does not echo its declaration.
-func judgeResignArrow(a resignArrow, decls []quarry.Declaration, results []quarry.NameResult) (resignName, *Finding) {
-	for i, res := range results {
-		if res.Unit != decls[i].Unit || res.Target != decls[i].Decl {
-			return resignName{}, &Finding{
-				Check:    "handle-name-failed",
-				Card:     a.card,
-				Detail:   fmt.Sprintf("Name result for handle %q did not echo its own input", a.readings[i].String()),
-				Severity: SeverityBlocking,
-			}
-		}
-	}
+// results holds one entry per reading, in the order of a's readings.
+// It returns a blocking finding instead when no reading is accepted.
+func judgeResignArrow(a resignArrow, results []quarry.NameResult) (resignName, *Finding) {
 	for i, res := range results {
 		if target := a.readings[i]; codeOf(target.Lang).resignAccepted(target, res) {
 			return resignName{card: a.card, target: target, head: a.head, id: res.ID}, nil
@@ -305,10 +290,7 @@ func RebindResigns(plan *planparser.Plan, cards []planparser.Card, worktreeRoot 
 		ids[c.ID()] = true
 	}
 	// A head that fails to name is already reported at the plan gates, and names no arrow to rebind here.
-	names, _, err := nameResigns(cardsByID(plan, ids))
-	if err != nil {
-		return nil, err
-	}
+	names, _ := nameResigns(cardsByID(plan, ids))
 	minted := mintedResignIDs(names)
 	if len(minted) == 0 {
 		return nil, nil

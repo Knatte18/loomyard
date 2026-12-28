@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // archiveTimestampFormat is the UTC compact timestamp format that archive names carry.
@@ -48,7 +50,7 @@ func archiveStaleOutput(path string, now func() time.Time) (string, error) {
 	base := strings.TrimSuffix(filepath.Base(path), ext)
 	stamp := now().UTC().Format(archiveTimestampFormat)
 
-	target, err := firstFreeArchivePath(func(suffix string) string {
+	target, err := fsx.FirstFreePath(func(suffix string) string {
 		return filepath.Join(dir, fmt.Sprintf("%s-%s%s%s", base, stamp, suffix, ext))
 	})
 	if err != nil {
@@ -70,7 +72,7 @@ func archiveRunDir(runDir string, now func() time.Time) error {
 	base := filepath.Base(runDir)
 	stamp := now().UTC().Format(archiveTimestampFormat)
 
-	target, err := firstFreeArchivePath(func(suffix string) string {
+	target, err := fsx.FirstFreePath(func(suffix string) string {
 		return filepath.Join(dir, fmt.Sprintf("%s-%s%s", base, stamp, suffix))
 	})
 	if err != nil {
@@ -137,22 +139,4 @@ func SegmentRan(reviewsDir, segment string) (bool, error) {
 	}
 	round, err := LatestRound(runDir)
 	return round > 0, err
-}
-
-// firstFreeArchivePath returns the first path that does not exist among those candidate builds
-// for the suffixes "", "-1", "-2", and so on, in that order.
-func firstFreeArchivePath(candidate func(suffix string) string) (string, error) {
-	for n := 0; ; n++ {
-		suffix := ""
-		if n > 0 {
-			suffix = fmt.Sprintf("-%d", n)
-		}
-		path := candidate(suffix)
-		if _, err := os.Stat(path); err != nil {
-			if os.IsNotExist(err) {
-				return path, nil
-			}
-			return "", err
-		}
-	}
 }

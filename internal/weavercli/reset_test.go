@@ -57,7 +57,7 @@ func resetDeps(t *testing.T, begun bool) weaverengine.ResetDeps {
 		if err := os.MkdirAll(geom.RunDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		st := &weaverengine.State{RunGUID: "guid"}
+		st := &weaverengine.State{}
 		st.Batches = map[int]*runplan.BatchState{1: {Slug: "one", StartSHA: "start-sha", Kind: "strand"}}
 		if err := weaverengine.SaveState(geom.RunDir, geom.ScratchDir, st); err != nil {
 			t.Fatal(err)

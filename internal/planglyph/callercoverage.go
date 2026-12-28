@@ -140,7 +140,7 @@ func callerCoverageFindings(plan *planparser.Plan, worktreeRoot string, answers 
 			findings = append(findings, unresolvedMethodFinding(subject, unresolvedLines))
 		}
 	}
-	return append(findings, deleteOrderFindings(subjects, resolved, nameOnly, regions, regions)...), nil
+	return append(findings, deleteOrderFindings(subjects, resolved, nameOnly, regions)...), nil
 }
 
 // memberReferences returns, per subject, the lines of each Go file in candidates that reference it:
