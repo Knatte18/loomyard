@@ -264,6 +264,7 @@ type HookInput struct {
 	// It is also empty for a prompt the provider submits by itself, such as a background task's notice.
 	Prompt string
 	// PromptID is the provider's id of the prompt a prompt input submits, empty when the input names none.
+	// A message taken in during a turn may carry the id of the prompt that started the turn.
 	PromptID string
 	// Reply is a turn-end input's text of the session's last message, trimmed, and empty when the turn ended with none.
 	Reply string
@@ -291,20 +292,27 @@ type ToolBoundaryContextRenderer interface {
 type PromptOrigin string
 
 const (
-	// PromptOriginMachine is a line typed at the machine, or a prompt whose origin the provider does not tell.
+	// PromptOriginMachine is a line typed at the machine,
+	// or a prompt that starts a turn and that the provider does not mark as sent through remote control.
 	PromptOriginMachine PromptOrigin = "machine"
 	// PromptOriginRemote is a message sent through the provider's remote control.
 	PromptOriginRemote PromptOrigin = "remote"
 	// PromptOriginPending is a prompt the provider has not recorded yet, so a later read may tell its origin.
 	PromptOriginPending PromptOrigin = "pending"
+	// PromptOriginUntold is a message taken in during a running turn, whose origin the provider never tells.
+	PromptOriginUntold PromptOrigin = "untold"
 )
 
 // PromptOriginReader is an optional capability of an engine:
 // the provider's record of where a submitted prompt came from.
 // Every prompt of an engine without it was typed at the machine.
 type PromptOriginReader interface {
-	// PromptOrigin returns the origin of the prompt promptID, as HookInput carries the id.
-	// The payload is the input of any hook of the prompt's session, and getenv reads that hook's environment.
+	// SubmittedOrigin returns the origin of the message that payload, the input of a prompt hook, submits.
+	// The promptID is the one the input carries, and getenv reads the hook's environment.
+	// The message may start a turn or arrive during one.
+	SubmittedOrigin(payload []byte, promptID string, getenv func(string) string) PromptOrigin
+	// PromptOrigin returns the origin of the prompt that started the turn promptID, and is never untold.
+	// The payload is the input of any later hook of the prompt's session, and getenv reads that hook's environment.
 	PromptOrigin(payload []byte, promptID string, getenv func(string) string) PromptOrigin
 }
 

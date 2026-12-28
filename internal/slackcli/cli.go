@@ -696,7 +696,9 @@ channel. A line the operator types in the orch's pane ends the away too, with no
 mail to that orch, until away is next set there or above; it does not in a beam
 that works towards an approved goal at full auto. A slash command typed there
 ends none, since the orch's prompt hook cannot tell the operator's from one lym
-or lym creel inject typed.
+or lym creel inject typed. Nor does a line taken in during the orch's turn
+while its remote control is connected, since the hook cannot tell it from a
+message sent through remote control.
 
 Example:
   lym slack back`,

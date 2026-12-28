@@ -145,6 +145,9 @@
 // PromptOrigin tells a message sent through Remote Control from a line typed at the machine.
 // Its mark is a transcript entry with `promptSource` "queued" and `queueSkipSlashCommands` true.
 // Both fields are Claude Code's own and may change, and a prompt without the mark reads as typed at the machine.
+// SubmittedOrigin does the same for the message a prompt hook submits, and it calls one taken in during a turn untold:
+// such a message carries the id of the turn's own prompt,
+// and the transcript records one from Remote Control and one typed at the machine with the same fields.
 // The package locates finished sessions across every known config directory, carries a transcript to a resume's account,
 // and tells which process holds a session and whether it is alive.
 // UserSetupSource gives another provider's session what a Claude session loads from the user's Claude setup.

@@ -21,6 +21,8 @@
 // An away the beam inherited ends for that beam alone, until away is next set above it.
 // In a beam with auto on whose goal is approved at full auto, no typed line ends it while the work goes on.
 // A message sent through the provider's remote control does not end it, since its sender is not at the machine.
+// While remote control is connected, no message taken in during a turn ends it, a typed line included:
+// the provider does not tell the two apart there.
 // A prompt whose origin the provider has not recorded yet is settled at the turn's end or at the next prompt.
 // Only a hook call from the orch's pane settles it.
 // A Slack message the operator writes meanwhile keeps them away and drops that prompt.

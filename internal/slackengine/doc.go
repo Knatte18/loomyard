@@ -37,7 +37,7 @@
 // `AwayRecord` records, per orch, whether the operator is away from it: on, off, or no value of its own.
 // An orch with no value of its own follows the nearest orch above it that has one, so a change there reaches it.
 // A value of its own stands against such a change, and no change reaches an orch beside or above the one it is made for.
-// A line the operator types to an orch leaves it with no value of its own,
+// A typed line that ends the away of an orch leaves it with no value of its own,
 // and the operator then reads as present there until away is next set, at the orch or above it.
 //
 // A post whose first line opens `[operator] knock-off <slug>` mentions the configured operator,

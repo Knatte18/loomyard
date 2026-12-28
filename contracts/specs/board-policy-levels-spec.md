@@ -29,6 +29,8 @@ At full auto a cell of the table that reads `operator` still waits for the opera
 - Only the operator sets either, save as the next section says.
 - A line the operator types to an orch ends its away.
   Where that away was inherited, they are then present for that beam alone, until away is next set above it.
+  A slash command leaves the away on,
+  and so does a line taken in during the orch's turn while its Remote Control is connected.
 - A message the operator sends an orch in Slack makes them away from it.
 
 ## With a goal

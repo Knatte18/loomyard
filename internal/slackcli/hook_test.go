@@ -104,6 +104,8 @@ func TestHook(t *testing.T) {
 			transcript: remote.Line, wantLine: awayLine},
 		{name: "PromptTypedInARemoteControlledSessionEndsTheAway", stdin: transcribed(promptInput("hello"), typed.PromptID),
 			transcript: remote.Line + typed.Line, wantLine: presentLine, wantBack: true},
+		{name: "MessageTakenInDuringATurnMailStartedKeepsTheAway", stdin: transcribed(promptInput("hello"), promptrec.Mail.PromptID),
+			transcript: promptrec.Mail.Line + promptrec.MailAPIRequest.Line, wantLine: awayLine},
 		{name: "PromptNotInTheTranscriptYetIsLeftForLater", stdin: transcribed(promptInput("hello"), typed.PromptID),
 			transcript: remote.Line, wantLine: awayLine, wantUndecided: typed.PromptID},
 		{name: "PromptAfterAnUndecidedRemoteMessageKeepsTheAway", stdin: transcribed(promptInput("[creel] mail"), "p3"),

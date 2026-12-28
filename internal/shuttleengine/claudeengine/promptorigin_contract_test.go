@@ -54,7 +54,8 @@ func newestEntry(t *testing.T, accounts []numberedAccount, holding string, match
 				}
 				if match(entry) {
 					at, transcript = entry.Timestamp, path
-					newest = promptrec.Entry{PromptID: entry.PromptID, PromptSource: entry.PromptSource, SkipSlashCommands: entry.SkipSlashCommands}
+					newest = promptrec.Entry{PromptID: entry.PromptID, PromptSource: entry.PromptSource,
+						SkipSlashCommands: entry.SkipSlashCommands}
 				}
 			}
 		}
@@ -85,8 +86,24 @@ func promptText(content json.RawMessage) string {
 	return blocks[0].Text
 }
 
+// holdsEntryInTurn reports whether data holds an entry of type entryType after a user entry of the turn promptID.
+func holdsEntryInTurn(data []byte, promptID, entryType string) bool {
+	inTurn := false
+	for line := range bytes.Lines(data) {
+		var entry liveEntry
+		if json.Unmarshal(line, &entry) != nil {
+			continue
+		}
+		if inTurn && entry.Type == entryType {
+			return true
+		}
+		inTurn = inTurn || entry.Type == "user" && entry.PromptID == promptID
+	}
+	return false
+}
+
 // TestPromptOrigin_Contract pins that Claude Code marks a Remote Control message as the reader expects.
-// It also pins that a typed line carries no such mark.
+// It also pins that a typed line carries no such mark, and that a turn records its model requests as recorded.
 // Before the run, send each text as a whole message to a session with Remote Control connected.
 // Send the first from another device and type the second at the machine.
 // It skips when no transcript of a registered account holds one of them.
@@ -152,5 +169,20 @@ func TestPromptOrigin_Contract(t *testing.T) {
 	}
 	if result.PromptSource != promptrec.ToolResult.PromptSource {
 		t.Errorf("a live tool result has promptSource %q; want %q, as recorded", result.PromptSource, promptrec.ToolResult.PromptSource)
+	}
+	payload, err = json.Marshal(map[string]string{"transcript_path": transcript})
+	if err != nil {
+		t.Fatalf("marshal the payload: %v", err)
+	}
+	if got := New().SubmittedOrigin(payload, result.PromptID, connectedEnv); got != shuttleengine.PromptOriginUntold {
+		t.Errorf("SubmittedOrigin in a turn with a tool result = %q; want %q", got, shuttleengine.PromptOriginUntold)
+	}
+	// An assistant entry alone satisfies the check above, but it may be written only after the hook has run.
+	data, err := os.ReadFile(transcript)
+	if err != nil {
+		t.Fatalf("read the transcript of the tool result: %v", err)
+	}
+	if !holdsEntryInTurn(data, result.PromptID, promptrec.MailAPIRequest.Type) {
+		t.Errorf("the live turn holds no entry of the recorded type %q", promptrec.MailAPIRequest.Type)
 	}
 }

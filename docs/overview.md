@@ -1721,6 +1721,8 @@ User-facing modules each get one `lym <module>` namespace:
   A message sent through Remote Control does not end it, since its sender is not at the machine;
   the hook reads the message's origin from the session's transcript,
   at the turn's end when the transcript does not hold it before.
+  While Remote Control is connected, a line taken in during a turn does not end it either,
+  since the transcript does not tell such a line from a message sent through Remote Control.
   A slash command typed in the pane does not end it,
   since the hook cannot tell the operator's from one typed by lym or by `lym creel inject`.
   A message written before they came back changes nothing.

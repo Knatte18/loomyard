@@ -109,7 +109,8 @@ a `[slack relay]` mail tells a change they made with the toggle or a verb, at yo
 and a turn that starts for another reason while they are away carries a line saying so.
 A message of theirs from Slack also means they are away, and a line they type in your pane at the machine means they are back,
 save in a beam that works towards an approved goal at full auto: there they stay away, and you answer the line and go on.
-Two things never end their away: a message they send you through Remote Control, and a slash command they type in the pane.
+Three things never end their away: a message they send you through Remote Control, a slash command they type in the pane,
+and, while Remote Control is connected, a line of theirs that you take in during your turn.
 Never set or end their away yourself.
 
 While they are present, you may ask in your pane about a step or a choice the table gives you.

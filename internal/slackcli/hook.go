@@ -60,9 +60,11 @@ that works towards an approved goal at full auto. On any other prompt it prints 
 hook output that says the operator is away: a slash command, a prompt the
 provider submits by itself, a line of the launch, and a line that opens [creel]
 or [lym. A message sent through the provider's remote control is such a prompt
-too, since the operator who sends it is not at the machine. When the session's
-transcript does not hold the message yet, the hook leaves the away on and
-decides at the turn's end, or at the next prompt when that comes first. Only a
+too, since the operator who sends it is not at the machine. So is any message
+taken in during a turn while remote control is connected, since the provider
+does not tell where it came from. When the session's transcript does not hold
+the message yet, the hook leaves the away on and decides at the turn's end, or
+at the next prompt when that comes first. Only a
 call from the orch's pane decides, and a Slack message the operator writes
 meanwhile keeps the away on. An away that ends at the turn's end is told to the
 orch by mail.
@@ -109,16 +111,18 @@ func (c *slackCLI) hook(cmd *cobra.Command, engine string) ([]byte, error) {
 	if input.Subagent {
 		return nil, nil
 	}
-	origin := func(promptID string) shuttleengine.PromptOrigin {
-		reader, ok := renderer.(shuttleengine.PromptOriginReader)
-		if !ok {
-			return shuttleengine.PromptOriginMachine
+	submitted, origin := machineOrigin, machineOrigin
+	if reader, ok := renderer.(shuttleengine.PromptOriginReader); ok {
+		submitted = func(promptID string) shuttleengine.PromptOrigin {
+			return reader.SubmittedOrigin(payload, promptID, c.getenv)
 		}
-		return reader.PromptOrigin(payload, promptID, c.getenv)
+		origin = func(promptID string) shuttleengine.PromptOrigin {
+			return reader.PromptOrigin(payload, promptID, c.getenv)
+		}
 	}
 	switch input.Event {
 	case shuttleengine.HookEventPrompt:
-		line, err := c.promptLine(input, origin)
+		line, err := c.promptLine(input, submitted, origin)
 		if err != nil || line == "" {
 			return nil, err
 		}
@@ -132,12 +136,17 @@ func (c *slackCLI) hook(cmd *cobra.Command, engine string) ([]byte, error) {
 // originReader returns the origin of the prompt with the given id.
 type originReader func(promptID string) shuttleengine.PromptOrigin
 
-// promptLine returns the line that tells the orch where the operator is as the turn of input's prompt starts.
+// machineOrigin gives every prompt the machine as its origin.
+func machineOrigin(string) shuttleengine.PromptOrigin { return shuttleengine.PromptOriginMachine }
+
+// promptLine returns the line that tells the orch where the operator is as input's prompt is submitted.
 // The line is empty while the operator is present, and for a prompt that already carries it.
 // A prompt the operator typed at the machine into the orch's pane ends their away, unless the beam's goal keeps it.
 // One whose origin is not recorded yet leaves the away on and stays undecided;
-// a call from the pane of the orch strand settles an earlier undecided prompt first.
-func (c *slackCLI) promptLine(input shuttleengine.HookInput, origin originReader) (string, error) {
+// one whose origin is never told leaves it on for good.
+// A call from the pane of the orch strand settles an earlier undecided prompt first.
+// The origin of input's own prompt is read with submitted, and that of the earlier one with origin.
+func (c *slackCLI) promptLine(input shuttleengine.HookInput, submitted, origin originReader) (string, error) {
 	prompt := input.Prompt
 	strand, orch, err := c.hookOrch()
 	if err != nil {
@@ -168,8 +177,8 @@ func (c *slackCLI) promptLine(input shuttleengine.HookInput, origin originReader
 		err := fmt.Errorf("slack: this runs outside the pane of the strand %s; way forward: none, only that orch session's hooks run `lym slack %s`", strand, hookVerb)
 		return "", warnHookFailure("the prompt came from outside the orch's pane; the operator stays away", strand, err)
 	}
-	switch origin(input.PromptID) {
-	case shuttleengine.PromptOriginRemote:
+	switch submitted(input.PromptID) {
+	case shuttleengine.PromptOriginRemote, shuttleengine.PromptOriginUntold:
 		return away.Line(), nil
 	case shuttleengine.PromptOriginPending:
 		return away.Line(), c.markUndecided(strand, orch, input.PromptID)
