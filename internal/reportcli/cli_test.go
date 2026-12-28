@@ -183,7 +183,7 @@ func TestTimingSleepNote(t *testing.T) {
 			wantNote: "Machine sleep could not be read from the systemd journal: journal line \"{\" does not decode: unexpected end of JSON input, and the hub's pauses could not be read either (decode pause record RECORD: unexpected end of JSON input), so nothing is left out and the figures may include sleep.",
 		},
 		{
-			name:     "a journal with no sleep leaves the pauses unread",
+			name:     "a journal with no sleep operation leaves the pauses unread",
 			record:   pauses,
 			wantNote: "No machine sleep is subtracted: the journal records no systemd-sleep operation.",
 		},

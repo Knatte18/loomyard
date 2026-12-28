@@ -146,8 +146,9 @@
 // A working interval loses the part a sleep covers;
 // the span, the idle row and the Producers table's elapsed and idle count awake time only;
 // each run's section names the sleep left out of its span, and "All runs" the sum.
-// With journalctl absent or failing, a journal the user may not read, or no sleep in its journal, as on Windows;
-// nothing is left out, and the report's header says why.
+// Nothing is left out when journalctl is absent, as on Windows, or fails, or when the user may not read the journal.
+// The same goes for a journal that holds no sleep with both its start and its return in one boot.
+// The report's header then says why.
 // -no-sleep reads no journal and counts sleep as time.
 //
 // The span is the window the time figures are measured over.

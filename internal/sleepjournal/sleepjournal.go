@@ -45,7 +45,8 @@ type journalEntry struct {
 // Parse reads systemd-sleep's journal entries, one JSON object per line in time order, into sleep intervals.
 // A sleep runs from an entry that starts a sleep operation to the next entry that returns from the same operation.
 // Both entries must be in the same boot.
-// A start with no such return, a return with no start and every other message add nothing.
+// Beside a sleep, a start with no such return and a return with no start add nothing; other messages never do.
+// Sleep operations of which none gives a sleep are an error, so an empty result means the journal holds none.
 // A line that does not decode, or a timestamp that does not parse, is an error.
 func Parse(data []byte) ([]Interval, error) {
 	// sleepStart is the start of a sleep operation that awaits its return.
@@ -55,6 +56,7 @@ func Parse(data []byte) ([]Interval, error) {
 	}
 	var sleeps []Interval
 	var pending *sleepStart
+	operationSeen := false
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for scanner.Scan() {
@@ -76,15 +78,23 @@ func Parse(data []byte) ([]Interval, error) {
 		at := time.UnixMicro(micros)
 		switch {
 		case strings.HasPrefix(message, sleepEntered):
+			operationSeen = true
 			pending = &sleepStart{at, entry.Boot, sleepOperation(message, sleepEntered)}
 		case strings.HasPrefix(message, sleepReturned):
+			operationSeen = true
 			if pending != nil && pending.boot == entry.Boot && pending.operation == sleepOperation(message, sleepReturned) {
 				sleeps = append(sleeps, Interval{pending.at, at})
 			}
 			pending = nil
 		}
 	}
-	return sleeps, scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if operationSeen && len(sleeps) == 0 {
+		return nil, errors.New("the journal records systemd-sleep operations, but none with both its start and its return in one boot")
+	}
+	return sleeps, nil
 }
 
 // sleepOperation returns the quoted operation name, such as hibernate, that follows prefix in message.
@@ -98,7 +108,7 @@ func sleepOperation(message, prefix string) string {
 // With a sleep found the clause is empty.
 // Otherwise there are no sleeps, and the clause says why:
 // journalctl absent; journalctl failing; a journal the user may not read; output that does not parse;
-// or a journal with no systemd-sleep operation.
+// systemd-sleep operations that give no sleep; or a journal with no systemd-sleep operation.
 // A user without journal access gets exit status 0, empty output and a permission hint on standard error.
 // Such a run reads as unread.
 // The journal reads as read only when a sleep is found or the journal has no systemd-sleep operation.

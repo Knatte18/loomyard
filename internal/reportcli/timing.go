@@ -44,8 +44,9 @@ settled each stop. A phase a run holds no row of is reported absent, never as ze
 
 It runs from the hub's prime worktree only and reads the systemd journal and
 git history, with the archive tags the records repository or its origin holds,
-fetching the commits only origin holds. When the journal cannot be read, the hub's
-recorded pauses stand in for machine sleep, and the sleep note says the
+fetching the commits only origin holds. When the journal cannot be read, or holds
+sleep operations but none with both its start and its return in one boot, the
+hub's recorded pauses stand in for machine sleep, and the sleep note says the
 figures may include sleep.
 
 Example:

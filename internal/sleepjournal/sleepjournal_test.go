@@ -44,9 +44,11 @@ func TestParse(t *testing.T) {
 			want:  []Interval{{From: at(1), To: at(600)}, {From: at(700), To: at(710)}},
 		},
 		{name: "a start with no return yields to the next start", lines: []string{enter(0, "b1", "hibernate"), enter(5, "b1", "hibernate"), leave(9, "b1", "hibernate")}, want: []Interval{{From: at(5), To: at(9)}}},
-		{name: "a return with no start", lines: []string{leave(9, "b1", "suspend")}},
-		{name: "a pair split across boots", lines: []string{enter(0, "b1", "hibernate"), leave(9, "b2", "hibernate")}},
-		{name: "a return from another operation", lines: []string{enter(0, "b1", "suspend"), leave(9, "b1", "hibernate")}},
+		{name: "a start with no return", lines: []string{enter(0, "b1", "suspend")}, wantErr: "none with both its start and its return"},
+		{name: "a return with no start", lines: []string{leave(9, "b1", "suspend")}, wantErr: "none with both its start and its return"},
+		{name: "a pair split across boots", lines: []string{enter(0, "b1", "hibernate"), leave(9, "b2", "hibernate")}, wantErr: "none with both its start and its return"},
+		{name: "a return from another operation", lines: []string{enter(0, "b1", "suspend"), leave(9, "b1", "hibernate")}, wantErr: "none with both its start and its return"},
+		{name: "messages of no sleep operation", lines: []string{entry(0, "b1", "Successfully froze unit 'user.slice'.")}},
 		{name: "a byte-array message is skipped", lines: []string{enter(0, "b1", "suspend"), `{"__REALTIME_TIMESTAMP":"1","_BOOT_ID":"b1","MESSAGE":[104,105]}`, leave(9, "b1", "suspend")}, want: []Interval{{From: at(0), To: at(9)}}},
 		{name: "a line that does not decode", lines: []string{"{"}, wantErr: "does not decode"},
 		{name: "a timestamp that does not parse", lines: []string{`{"__REALTIME_TIMESTAMP":"soon","MESSAGE":"x"}`}, wantErr: "does not parse"},
@@ -86,6 +88,7 @@ func TestParse(t *testing.T) {
 		{name: "a failing journalctl", runErr: errors.New("exit status 1"), wantClause: "journalctl failed: exit status 1"},
 		{name: "a line that does not decode", out: []byte("{\n"), wantClause: "journal line \"{\" does not decode: unexpected end of JSON input"},
 		{name: "an empty journal", wantClause: "the journal records no systemd-sleep operation", wantRead: true},
+		{name: "a sleep whose return lies in another boot", out: []byte(enter(1, "b1", "hibernate") + "\n" + leave(9, "b2", "hibernate") + "\n"), wantClause: "the journal records systemd-sleep operations, but none with both its start and its return in one boot"},
 		{name: "a recorded sleep", out: []byte(enter(1, "b1", "hibernate") + "\n" + leave(9, "b1", "hibernate") + "\n"), wantLen: 1, wantRead: true},
 	}
 	for _, tt := range reads {

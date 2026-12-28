@@ -43,9 +43,10 @@
 // # The sleep
 //
 // `timing` reads the machine's sleep from the systemd journal with `journalctl` and leaves it out of every interval.
-// A journal with no sleep leaves nothing out, and `sleep_note` says why.
+// A journal with no sleep operation leaves nothing out, and `sleep_note` says why.
 //
-// When the journal cannot be read, the hub's recorded pauses stand in for the machine's sleep.
+// The hub's recorded pauses stand in for the machine's sleep when the journal cannot be read.
+// They also stand in when it holds sleep operations but none with both its start and its return in one boot.
 // Every hub-scope pause counts, a live one running to now.
 // A hub pause holds every run, and `lym hibernate` pauses the hub before the machine sleeps.
 // Pair-scope pauses do not count, as the sleep left out is machine-wide.
