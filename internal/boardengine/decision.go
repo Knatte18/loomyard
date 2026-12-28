@@ -20,18 +20,6 @@ import (
 // ErrRecordEntryDone is the error a caller checks with `errors.Is` after a decision record store on a done entry.
 var ErrRecordEntryDone = errors.New("a landed entry keeps the decision record it last stored")
 
-// DecisionRecordError reports a rename that saved the entry under its new slug:
-// moving or clearing its decision record file failed.
-type DecisionRecordError struct {
-	Err error
-}
-
-// Error returns the message of the failed record step.
-func (e *DecisionRecordError) Error() string { return e.Err.Error() }
-
-// Unwrap returns the failed record step's error.
-func (e *DecisionRecordError) Unwrap() error { return e.Err }
-
 // DecisionFileName returns the name of the decision record file of the entry slug, the one place the name is formed.
 func DecisionFileName(slug string) string {
 	return decisionFilePrefix + slug + decisionFileSuffix
@@ -140,35 +128,55 @@ func (b *Board) DecisionRecord(selector any) ([]byte, bool, error) {
 	return record, true, nil
 }
 
-// followDecisionRecords makes the record files follow the entries a saved write changed.
-// loaded and after are the entries before and after the write; loaded already has any rename applied.
-// renamedFrom is the renamed entry's old slug and empty for any other write.
-// A rename moves the old slug's record file to the new slug's name.
-// When the old file is absent, any file at the new slug's name is removed, flagged entry or not:
+// copyDecisionRecord gives the slug to, which no saved entry holds yet, the decision record of the slug from.
+// It leaves the file of from in place and returns its path, for the caller to remove once the rename is saved.
+// The path is empty when there is no file to remove.
+// When from has no record file, any file at the name of to is removed:
 // a file at a fresh slug's name is always an orphan the renamed entry must not adopt.
-// The only error returned is a `*DecisionRecordError` from the rename step.
-// Each slug in loaded that after lacks loses its record file;
-// a failed removal is only logged, since an orphaned file is unread while its slug carries no flag.
-// A slug whose record name is not a plain file name is logged and keeps its record:
-// no file outside the board directory is ever moved or removed.
-func followDecisionRecords(boardPath string, loaded, after []Task, renamedFrom, renamedTo string) error {
-	var renameErr error
-	if renamedFrom != "" && !plainDecisionFile(renamedFrom) {
-		logger.Warn("boardengine: a renamed entry's old slug names no plain file, so its decision record is left in place", "slug", renamedFrom)
-	} else if renamedFrom != "" {
-		oldPath := filepath.Join(boardPath, DecisionFileName(renamedFrom))
-		newPath := filepath.Join(boardPath, DecisionFileName(renamedTo))
-		err := os.Rename(oldPath, newPath)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			if err := os.Remove(newPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				renameErr = fmt.Errorf("rename saved the entry, but the orphaned decision record %s at the new slug's name could not be removed: %w: remove the file by hand, or the entry reads it as its own record", newPath, err)
-			}
-		case err != nil:
-			renameErr = fmt.Errorf("rename moved the entry but not its decision record: %w: the record stays at %s until the entry's next Discussion approval stores it under the new slug", err, oldPath)
-		}
+// A from whose record name is not a plain file name is logged and keeps its record:
+// no file outside the board directory is ever read or removed.
+func copyDecisionRecord(boardPath, from, to string) (formerPath string, err error) {
+	if !plainDecisionFile(from) {
+		logger.Warn("boardengine: a renamed entry's old slug names no plain file, so its decision record is left in place", "slug", from)
+		return "", nil
 	}
+	oldPath := filepath.Join(boardPath, DecisionFileName(from))
+	newPath := filepath.Join(boardPath, DecisionFileName(to))
+	record, err := os.ReadFile(oldPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		if err := os.Remove(newPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", fmt.Errorf("remove the orphaned decision record %s at the new slug's name: %w: nothing was renamed; remove it by hand, then rename again", newPath, err)
+		}
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the entry's decision record: %w: nothing was renamed; make %s a readable file, then rename again", err, oldPath)
+	}
+	if err := fsx.AtomicWriteBytes(newPath, record); err != nil {
+		return "", fmt.Errorf("copy the entry's decision record to the new slug: %w: nothing was renamed; clear what blocks %s, then rename again", err, newPath)
+	}
+	// On a case-insensitive file system, slugs that differ only in case name one file.
+	oldInfo, oldErr := os.Stat(oldPath)
+	newInfo, newErr := os.Stat(newPath)
+	if oldErr == nil && newErr == nil && os.SameFile(oldInfo, newInfo) {
+		return "", nil
+	}
+	return oldPath, nil
+}
 
+// removeDecisionFile removes the decision record file at path, and an absent file is no failure.
+// A failed removal is only logged, since an orphaned file is unread while its slug carries no flag.
+func removeDecisionFile(path string) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		logger.Warn("boardengine: the decision record of a slug off the board could not be removed", "path", path, "error", err)
+	}
+}
+
+// removeDroppedDecisionRecords removes the record file of each slug in loaded that after lacks.
+// loaded and after are the entries before and after a saved write; loaded already has any rename applied.
+// A slug whose record name is not a plain file name is logged and keeps its record:
+// no file outside the board directory is ever removed.
+func removeDroppedDecisionRecords(boardPath string, loaded, after []Task) {
 	kept := make(map[string]bool, len(after))
 	for _, task := range after {
 		kept[task.Slug] = true
@@ -181,15 +189,8 @@ func followDecisionRecords(boardPath string, loaded, after []Task, renamedFrom, 
 			logger.Warn("boardengine: a removed entry's slug names no plain file, so no decision record is removed for it", "slug", task.Slug)
 			continue
 		}
-		path := filepath.Join(boardPath, DecisionFileName(task.Slug))
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			logger.Warn("boardengine: a removed entry's decision record could not be removed", "slug", task.Slug, "path", path, "error", err)
-		}
+		removeDecisionFile(filepath.Join(boardPath, DecisionFileName(task.Slug)))
 	}
-	if renameErr != nil {
-		return &DecisionRecordError{Err: renameErr}
-	}
-	return nil
 }
 
 // plainDecisionFile reports whether the decision record name of slug names a file directly in the board directory.

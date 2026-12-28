@@ -354,28 +354,58 @@ func TestDecisionRecordFollowsEntry(t *testing.T) {
 			wantFile(t, boardPath, "decision-old.md", true)
 			wantFile(t, boardPath, "decision-blocked.md", false)
 		}},
-		{"RenameOntoDirectoryReportsTheMoveAfterTheSave", func(t *testing.T, b *boardengine.Board, boardPath string) {
+		{"RenameStoppedAtTheSaveKeepsTheRecordUnderBothSlugs", func(t *testing.T, _ *boardengine.Board, _ string) {
+			boardPath := t.TempDir()
+			boardJSON, aside := filepath.Join(boardPath, "board.json"), filepath.Join(t.TempDir(), "board.json")
+			failSave := false
+			b := boardengine.New(boardengine.Config{Path: boardPath, Readme: readmeFile, DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true,
+				ValidateSlug: func(string) error {
+					if !failSave {
+						return nil
+					}
+					// The slug check runs after the load, and a directory at the board file's name fails the save that follows.
+					if err := os.Rename(boardJSON, aside); err != nil {
+						return err
+					}
+					return os.Mkdir(boardJSON, 0o755)
+				}})
+			if _, err := b.UpsertTask(map[string]any{"slug": "old", "title": "Old", "kind": boardengine.KindTask, "labels": bugLabels}); err != nil {
+				t.Fatalf("UpsertTask: %v", err)
+			}
+			store(t, b, "old")
+			failSave = true
+			if _, err := b.Rename("old", "new"); err == nil || !strings.Contains(err.Error(), "save store") {
+				t.Fatalf("Rename with a failing save error = %v; want the save's", err)
+			}
+			wantFile(t, boardPath, "decision-old.md", true)
+			wantFile(t, boardPath, "decision-new.md", true)
+
+			failSave = false
+			if err := os.Remove(boardJSON); err != nil {
+				t.Fatalf("remove the directory at board.json: %v", err)
+			}
+			if err := os.Rename(aside, boardJSON); err != nil {
+				t.Fatalf("restore board.json: %v", err)
+			}
+			if _, err := b.Rename("old", "new"); err != nil {
+				t.Fatalf("Rename run again: %v", err)
+			}
+			wantFile(t, boardPath, "decision-new.md", true)
+			wantFile(t, boardPath, "decision-old.md", false)
+		}},
+		{"RenameOntoDirectoryIsRefusedBeforeTheSave", func(t *testing.T, b *boardengine.Board, boardPath string) {
 			store(t, b, "old")
 			if err := os.Mkdir(filepath.Join(boardPath, "decision-new.md"), 0o755); err != nil {
 				t.Fatalf("mkdir decision-new.md: %v", err)
 			}
-			result, err := b.Rename("old", "new")
-			var recordErr *boardengine.DecisionRecordError
-			if !errors.As(err, &recordErr) || !strings.Contains(err.Error(), "rename moved the entry but not its decision record") || !strings.Contains(err.Error(), "decision-old.md") {
-				t.Fatalf("Rename error = %v; want a *DecisionRecordError naming decision-old.md", err)
+			if _, err := b.Rename("old", "new"); err == nil || !strings.Contains(err.Error(), "decision-new.md") {
+				t.Fatalf("Rename error = %v; want a refusal naming decision-new.md", err)
 			}
-			if result.From != "old" || result.Task.Slug != "new" || result.Mentions == nil {
-				t.Errorf("Rename result = %+v; want the saved rename's result beside the record error", result)
+			if _, found, err := b.DecisionRecord("old"); !found || err != nil {
+				t.Errorf("DecisionRecord(old) after the refusal = found %v, err %v; want the entry and its record kept", found, err)
 			}
-			wantFile(t, boardPath, "decision-old.md", true)
-			if _, found, _ := b.GetTask("new"); !found {
-				t.Errorf("the entry must be saved under the new slug despite the move error")
-			}
-			if _, statErr := os.Stat(filepath.Join(boardPath, "proposal-new.md")); statErr != nil {
-				t.Errorf("proposal-new.md missing, the render must still run: %v", statErr)
-			}
-			if _, statErr := os.Stat(filepath.Join(boardPath, "proposal-old.md")); !os.IsNotExist(statErr) {
-				t.Errorf("proposal-old.md must be gone; stat err = %v", statErr)
+			if _, found, _ := b.GetTask("new"); found {
+				t.Errorf("a refused rename saved the entry under the new slug")
 			}
 		}},
 		{"RenameOfFlaggedEntryWithoutFileSucceeds", func(t *testing.T, b *boardengine.Board, boardPath string) {

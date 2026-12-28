@@ -5,7 +5,6 @@
 package boardengine
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -35,23 +34,20 @@ type RenameResult struct {
 // It also refuses a target that is empty, longer than MaxSlugLength, or already an entry's slug.
 // So it does a target holding a path separator or "..", and one too long for the recurring note it renames.
 // Body and brief text is never rewritten; the result names the entries that still mention the old slug.
-// Every refusal still comes before the save.
-// The entry's decision record file follows it.
-// A record that cannot be moved is returned as a *DecisionRecordError.
-// So is an orphan at the new slug's name that cannot be removed.
-// That error comes after the entry is saved under the new slug, and the result accompanies it.
-// Any other error returns an empty result.
+// The entry's decision record file follows it, and a stop at any point leaves the entry its record.
+// It refuses a rename whose record cannot be copied to the new slug's name.
+// So it does one with an orphan at that name that cannot be removed.
+// Every refusal comes before the save, and any error returns an empty result.
 func (b *Board) Rename(selector any, to string) (RenameResult, error) {
 	result, renderWarning, err := b.boardCriticalSection(func(store *Store) (any, error) {
 		return store.Rename(selector, to)
 	}, nil)
-	var recordErr *DecisionRecordError
-	if err != nil && !errors.As(err, &recordErr) {
+	if err != nil {
 		return RenameResult{}, err
 	}
 	renamed := result.(RenameResult)
 	renamed.RenderWarning = renderWarning
-	return renamed, err
+	return renamed, nil
 }
 
 // Rename changes the slug of the entry that selector names to the slug to.

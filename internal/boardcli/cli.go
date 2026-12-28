@@ -6,7 +6,6 @@ package boardcli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -259,11 +258,8 @@ Refused, with nothing written, for an absent entry, an entry held by a run, and 
 empty, too long or already an entry's slug.
 Body and brief text is never rewritten: "mentions" lists the entries whose body or brief still name
 the old slug as a whole word, the renamed entry included, to fix by hand, and is [] when none does.
-A discussed entry's decision record file moves with it. When that step fails after the write, the entry
-is renamed and the verb reports the error beside "task" and "mentions": "rename moved the entry but not its decision record" names the
-record file left at the old slug's name, which the entry's next Discussion approval stores again under the
-new slug; "rename saved the entry, but the orphaned decision record ... could not be removed" names the file
-at the new slug's name, to remove by hand.
+A discussed entry's decision record file moves with it, and a rename that cannot copy the record is
+refused with nothing renamed.
 
 Fields:
   "slug"   string  — current slug (one of slug, id or handle)
@@ -293,14 +289,6 @@ Example:
 				return outputError(out, err.Error())
 			}
 			result, err := b.WithWhy(why).Rename(selector, to)
-			var recordErr *boardengine.DecisionRecordError
-			if errors.As(err, &recordErr) {
-				fields := map[string]any{"task": result.Task, "mentions": result.Mentions}
-				if result.RenderWarning != "" {
-					fields["warning"] = result.RenderWarning
-				}
-				return output.ErrFields(out, err.Error(), fields)
-			}
 			if err != nil {
 				return outputError(out, err.Error())
 			}
@@ -899,7 +887,7 @@ Examples:
 						return outputError(out, err.Error())
 					}
 					if !held {
-						return outputError(out, fmt.Sprintf("entry %q is flagged discussed but has no %s: after a rename the record may remain at the old slug's %s, and the entry's next Discussion approval stores it again", task.Slug, boardengine.DecisionFileName(task.Slug), boardengine.DecisionFileName("<slug>")))
+						return outputError(out, fmt.Sprintf("entry %q is flagged discussed but has no %s: a rename stopped under an earlier lym may have left it at the old slug's %s, and the entry's next Discussion approval stores it again", task.Slug, boardengine.DecisionFileName(task.Slug), boardengine.DecisionFileName("<slug>")))
 					}
 					if _, err := out.Write(record); err != nil {
 						return outputError(out, err.Error())

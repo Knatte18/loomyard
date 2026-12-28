@@ -177,8 +177,9 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It files the follow-up note of each research task the write releases.
 // It refuses a run's own session that closes or removes the note of its task.
 // It refuses a write whose entries the board cannot render, so nothing is saved for it.
+// It copies a renamed entry's decision record to the new slug's name, and refuses the write when that fails.
 // It saves board.json and runs afterSave when non-nil.
-// It then moves or removes the decision record files of the entries the write renamed or removed,
+// It then removes the decision record files of the slugs the write renamed or removed,
 // and it renders the outputs.
 // It commits, still under the lock, every file of the board that holds an uncommitted change,
 // so the checkout never holds a render that a later pull of the board trips on.
@@ -192,8 +193,6 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // the write returns its result and logs a warning naming `lym board rerender`,
 // and it returns that warning with the render's cause, empty when the render wrote the files.
 // A fn returning a rerenderOnly changed nothing, so its failed render is returned as the write's error.
-// A *DecisionRecordError does not stop the render or the sync;
-// it is returned last, with the write saved and the mutation's result.
 // A fn returning a noWrite skips every step after the mutation.
 func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, error), afterSave, rollback func() error) (any, string, error) {
 	// A Board built without output filenames, the --board-path shape, carries only the data dir;
@@ -398,6 +397,13 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 			return nil, "", err
 		}
 	}
+	// The record stands under both slugs across the save, so a stop on either side of it leaves the entry its record.
+	formerRecordPath := ""
+	if renamedFrom != "" {
+		if formerRecordPath, err = copyDecisionRecord(b.boardPath, renamedFrom, renamedTo); err != nil {
+			return nil, "", err
+		}
+	}
 	// Save before the derived .md view (JSON is authoritative).
 	if err := store.Save(); err != nil {
 		return nil, "", fmt.Errorf("save store: %w", err)
@@ -418,7 +424,10 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		}
 	}
 
-	recordErr := followDecisionRecords(b.boardPath, loaded, store.Tasks(), renamedFrom, renamedTo)
+	if formerRecordPath != "" {
+		removeDecisionFile(formerRecordPath)
+	}
+	removeDroppedDecisionRecords(b.boardPath, loaded, store.Tasks())
 
 	renderWarning := ""
 	if err := RenderToDisk(b.boardPath, store.Tasks(), store.primeOwner, store.holds, b.out, now); err != nil {
@@ -446,7 +455,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		_ = spawnSync(b.boardPath)
 	}
 
-	return result, renderWarning, recordErr
+	return result, renderWarning, nil
 }
 
 // checkRenders refuses entries the board cannot render into files in its directory:

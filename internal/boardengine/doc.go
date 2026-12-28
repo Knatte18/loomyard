@@ -725,8 +725,9 @@
 // The renamed entry itself must not be held by a run, and a beam, which keeps its slug while it lives, is refused.
 // An entry whose pair exists on this machine is refused naming `lym batten cancel <slug> --remove`.
 // Body and brief text is never rewritten; the result names every entry whose body or brief still holds the old slug.
-// The entry's decision record file moves with it.
-// A failed move is returned as a *DecisionRecordError after the entry is saved.
+// The entry's decision record file moves with it: copied to the new name before the save, removed at the old one after.
+// A stop between the two leaves an extra file no entry reads, never an entry without its record.
+// A failed copy refuses the rename with nothing saved, and a failed removal is only logged.
 //
 // # Decision record
 //
