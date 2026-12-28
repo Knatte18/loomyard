@@ -19,10 +19,10 @@ The parser refuses an unknown key at any level and a file that is not one object
 
 The proposal holds these keys:
 
-- `sketch` — the Sketch's slug.
+- `sketch` — the Sketch's slug, which is the slug of the run's own entry.
 - `shape` — one of `tapestry`, `tasks`, `project`, `beam`.
 - `project` — `{slug, title, type}`, present exactly when `shape` is `project` or `beam`, and absent otherwise.
-  `type` is required: one of the board's type labels other than `sketch`, the agent's pick of the kind of work, which is approved with the rest of the proposal.
+  `type` is required: one of the board's type labels other than `sketch`, `user`, `dossier` and `chore`, the agent's pick of the kind of work, which is approved with the rest of the proposal.
 - `board_checked` — a list of `{slug, revised}`, one per board entry the agent weighed.
   `revised` is the entry's `revised` stamp in RFC 3339, as `lym board list` prints it.
 - `parts` — a list of parts.
@@ -44,7 +44,7 @@ The proposal holds these keys:
 A part holds:
 
 - `slug` and `title`.
-- `type` — a type label of the board's vocabulary, never `sketch`.
+- `type` — a type label of the board's vocabulary, never `sketch`, `user`, `dossier` or `chore`: the board refuses those on a filed entry.
 - `labels` — the module labels of the modules the part's own work changes, at least one, each listed once and each a module label of the board's vocabulary.
   A label the Sketch does not carry is allowed, since a split can find a module the Sketch's labels missed.
   Raddle-File files the part with its `type` and these labels, and the project with its `type` and every label its parts carry.
@@ -57,6 +57,7 @@ A part holds:
 - `packages` — a list of `{path, size}`, `size` the rough number of changed lines.
 - `contract` — `{takes, delivers, exports}`, each a text.
 - `depends_on` — part slugs, board slugs, or `<hub shortname>:<slug>` for an entry of the board of a hub `lym creel hubs` lists.
+  An isolated board entry is never named, since the board refuses a dependency on one.
   Raddle-File files a wait on another hub's entry unchanged.
 - `open_risks` and `criteria` — the Sketch's Open risks and Acceptance criteria bullets the part carries, each the bullet's whole text as the decision record holds it.
 - `pattern_changes` — the PATTERN entry ids the part carries, as the Sketch's record names them.
@@ -89,6 +90,7 @@ The parser and the checks name each finding by its check name, with the part, id
 
 The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal alone, and Raddle-File runs them before it files:
 
+- `sketch-mismatch` — a `sketch` that is not the slug of the run's own Sketch, which names the directory of the raddle store the filing writes.
 - `decision-unbuilt` — a decision id of the record that no part builds.
 - `decision-unknown` — a decision id a part builds that the record does not hold.
 - `criterion-uncarried`, `risk-uncarried` — an Acceptance criterion or Open risk bullet of the record that no part carries;
@@ -114,6 +116,7 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
   Raddle-File checks only its form and its hub, since a done entry may have been pruned from that board by then.
   An entry removed without this board having seen it done is marked gone, and its wait stays until `lym board set-deps` drops it.
 - `depends-landed` — a `depends_on` that names a task or project done on the board.
+- `depends-isolated` — a `depends_on` that names an isolated entry of the board; the run's own entry is exempt, since the filing drops a dependency on it.
 - `depends-missing` — a part that lists a package an open task on the board also changes, when no `depends_on` path from the part reaches that task, a path through a board task's own `depends_on` included, and the part's `cost_line` does not name its slug.
   A task changes the files its run in flight has changed since it forked, and the packages its part lists in another Sketch's approved proposal in the raddle store, a draft's included.
   A file changes a package when it lies directly in the package's directory.
@@ -124,7 +127,7 @@ The gate, `raddle-propose` and `raddle-approve` run the checks of the proposal a
 - `profile-not-allowed` — a `darn` part's profile other than `light`, or an `arras` part's profile other than `light` and `solid`.
 - `profile-boundary-unnamed` — an `arras` part with profile `solid` whose `cost_line` names no boundary as `crosses the <name> boundary`.
 - `arras-unreasoned` — an `arras` part whose `cost_line` states no `not four darns: <why>`.
-- `type-invalid` — a part's or the project's type that is not in the board's vocabulary, or is `sketch`.
+- `type-invalid` — a part's or the project's type that is not in the board's vocabulary, or is `sketch`, `user`, `dossier` or `chore`.
 - `labels-missing` — a part with no module label.
 - `label-unknown` — a part label that is not a module label of the board's vocabulary, a type label included.
 - `label-duplicate` — a part that lists one module label more than once.

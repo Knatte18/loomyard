@@ -250,6 +250,17 @@ func TestCheck_DetailNamesTheWayForward(t *testing.T) {
 			`recipe "tapestry" is neither arras nor darn`, "a part filed from a Sketch is filed with its decision record",
 			"arras is the recipe that builds from it", "set the part's recipe to arras or darn", "lym loom raddle-propose",
 		}},
+		{"SketchIsNotTheRuns", CheckSketchMismatch, func(p *Proposal, _ *BoardContext) { p.Sketch = "../sketch-x" }, []string{
+			`sketch is "../sketch-x"`, `set sketch to "sketch-x"`, "lym loom raddle-propose",
+		}},
+		{"PartTypeNamesTheTypesItMayTake", CheckTypeInvalid, func(p *Proposal, _ *BoardContext) { p.Parts[0].Type = "user" }, []string{
+			`type "user" is no type a filed part may take`, "one of feature, fix,", "lym loom raddle-propose",
+		}},
+		{"DependencyOnAnIsolatedEntryWhileFiling", CheckDependsIsolated, func(p *Proposal, b *BoardContext) {
+			b.Entries = append(b.Entries, BoardEntry{Slug: "alone", Kind: KindTask, Open: true, Isolated: true})
+			p.Parts[1].DependsOn = append(p.Parts[1].DependsOn, "alone")
+			b.Filing = true
+		}, []string{`depends_on names "alone", an isolated entry`, `drop "alone" from depends_on`, "lym loom raddle-propose"}},
 		{"ArrasPartGivesNoReason", CheckArrasUnreasoned, func(p *Proposal, _ *BoardContext) { p.Parts[0].CostLine = "10 changed lines" }, []string{
 			"at most four chained darn parts", `"not four darns: <why>"`, "lym loom raddle-propose",
 		}},

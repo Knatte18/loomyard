@@ -75,6 +75,7 @@ func readsBoard(t *testing.T, h *hubforge.Hub) *boardengine.Board {
 // readsRaddleContextStep builds the raddle board context of the template pair's run over h.
 // It pins the run's own entry, the live patterns, the module labels, and each entry's openness and stored paths.
 // It also pins the stored sketches, the label vocabulary, the recipe profiles and the slugs a part may take.
+// Over the built context it checks proposals that a filing would refuse or misplace.
 // It replaces the hub's board entries and its board config.
 func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 	const sketch = hubforge.TemplatePairSlug
@@ -87,7 +88,8 @@ func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 		`{"id":1,"slug":"` + sketch + `","title":"Sketch","kind":"task","recipe":"raddle","labels":["sketch","mod-a"],"revised":"2026-11-01T09:00:00Z"},` +
 		`{"id":2,"slug":"open-other","title":"Open","kind":"task","labels":["bug"],"revised":"2026-11-01T10:00:00Z"},` +
 		`{"id":3,"slug":"done-one","title":"Done","kind":"task","labels":["bug"],"status":"done"},` +
-		`{"id":4,"slug":"old-part","title":"Old part","kind":"task","labels":["bug"],"status":"draft"}]}`
+		`{"id":4,"slug":"old-part","title":"Old part","kind":"task","labels":["bug"],"status":"draft"},` +
+		`{"id":5,"slug":"alone","title":"Alone","kind":"task","labels":["bug"],"isolated":true}]}`
 	if err := os.WriteFile(filepath.Join(hub.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
 	}
@@ -143,7 +145,7 @@ func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 	for _, entry := range got.Entries {
 		open[entry.Slug] = entry.Open
 	}
-	if want := map[string]bool{sketch: true, "open-other": true, "done-one": false, "old-part": true}; !equalOpenness(open, want) {
+	if want := map[string]bool{sketch: true, "open-other": true, "done-one": false, "old-part": true, "alone": true}; !equalOpenness(open, want) {
 		t.Errorf("entries open = %v; want %v", open, want)
 	}
 	for _, entry := range got.Entries {
@@ -163,9 +165,6 @@ func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 			t.Errorf("TypeLabels = %v; want it to hold %q", got.TypeLabels, label)
 		}
 	}
-	if slices.Contains(got.TypeLabels, boardengine.ChoreType) {
-		t.Errorf("TypeLabels = %v; want no chore type, which no part takes", got.TypeLabels)
-	}
 	if want := []string{"mod-a"}; !slices.Equal(got.LabelVocabulary, want) {
 		t.Errorf("LabelVocabulary = %v; want %v, the board config's module labels", got.LabelVocabulary, want)
 	}
@@ -183,6 +182,35 @@ func readsRaddleContextStep(t *testing.T, hub *hubforge.Hub) {
 	} {
 		if err := got.ValidateSlug(tt.slug); (err != nil) != tt.wantRefused {
 			t.Errorf("ValidateSlug(%q) = %v; want refused %v", tt.slug, err, tt.wantRefused)
+		}
+	}
+
+	for _, tt := range []struct {
+		name   string
+		mutate func(p *raddleparser.Proposal)
+		want   []string
+	}{
+		{"valid proposal", func(*raddleparser.Proposal) {}, nil},
+		{"misspelled sketch", func(p *raddleparser.Proposal) { p.Sketch = "misspelled" }, []string{"sketch-mismatch"}},
+		{"sketch outside the store", func(p *raddleparser.Proposal) { p.Sketch = "../" + sketch }, []string{"sketch-mismatch"}},
+		{"user part", func(p *raddleparser.Proposal) { p.Parts[0].Type = boardengine.UserType }, []string{"type-invalid"}},
+		{"dossier part", func(p *raddleparser.Proposal) { p.Parts[0].Type = boardengine.DossierType }, []string{"type-invalid"}},
+		{"chore part", func(p *raddleparser.Proposal) { p.Parts[0].Type = boardengine.ChoreType }, []string{"type-invalid"}},
+		{"part waiting on an isolated entry", func(p *raddleparser.Proposal) { p.Parts[0].DependsOn = []string{"alone"} }, []string{"depends-isolated"}},
+	} {
+		proposal, err := raddleparser.Parse(raddleTestProposal(t, "one arras part"))
+		if err != nil {
+			t.Fatalf("Parse() error = %v; want nil", err)
+		}
+		proposal.Sketch = sketch
+		tt.mutate(&proposal)
+
+		var checks []string
+		for _, finding := range raddleparser.Check(proposal, []byte(raddleTestRecord), got) {
+			checks = append(checks, finding.Check)
+		}
+		if !slices.Equal(checks, tt.want) {
+			t.Errorf("Check() of a %s = %v; want %v", tt.name, checks, tt.want)
 		}
 	}
 }

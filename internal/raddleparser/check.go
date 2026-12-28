@@ -16,6 +16,7 @@ import (
 
 // The names of the rules a proposal can break; each finding carries one of them.
 const (
+	CheckSketchMismatch         = "sketch-mismatch"
 	CheckDecisionUnbuilt        = "decision-unbuilt"
 	CheckDecisionUnknown        = "decision-unknown"
 	CheckCriterionUncarried     = "criterion-uncarried"
@@ -37,6 +38,7 @@ const (
 	CheckDependsCycle           = "depends-cycle"
 	CheckDependsUnknown         = "depends-unknown"
 	CheckDependsLanded          = "depends-landed"
+	CheckDependsIsolated        = "depends-isolated"
 	CheckDependsMissing         = "depends-missing"
 	CheckPackagesShared         = "packages-shared"
 	CheckRecipeInvalid          = "recipe-invalid"
@@ -112,6 +114,8 @@ type BoardEntry struct {
 	Labels []string
 	// Open is false for a done entry.
 	Open bool
+	// Isolated is true for an entry that no other entry may depend on.
+	Isolated bool
 	// Revised is the entry's `revised` stamp in RFC 3339.
 	Revised string
 	// Paths are the repository paths the entry's work changes, each a file or a package directory:
@@ -170,7 +174,7 @@ var backtickSpanPattern = regexp.MustCompile("`([^`]+)`")
 // A proposal that breaks no rule returns no finding.
 func Check(p Proposal, record []byte, board BoardContext) []Finding {
 	c := checker{proposal: p, record: record, board: board, recordIDs: discussionparser.DecisionIDs(record)}
-	var findings []Finding
+	findings := c.sketch()
 	findings = append(findings, c.coverage()...)
 	findings = append(findings, c.settledRisks()...)
 	findings = append(findings, c.criteriaNameDecisions()...)
@@ -196,6 +200,14 @@ type checker struct {
 	record    []byte
 	board     BoardContext
 	recordIDs []string
+}
+
+// sketch reports a proposal whose sketch is not the slug of the board's Sketch.
+func (c *checker) sketch() []Finding {
+	if c.proposal.Sketch == c.board.Sketch {
+		return nil
+	}
+	return []Finding{{Check: CheckSketchMismatch, Detail: fmt.Sprintf("sketch is %q, and the run splits the Sketch %q; way forward: set sketch to %q, then run lym loom raddle-propose again", c.proposal.Sketch, c.board.Sketch, c.board.Sketch)}}
 }
 
 // partBuilds reports whether any of parts builds the decision id.
@@ -317,7 +329,11 @@ func (c *checker) settledRisks() []Finding {
 		}
 		for _, slug := range slices.Compact(slices.Sorted(slices.Values(named))) {
 			if c.openWork(slug) {
-				invalid(fmt.Sprintf("names %q, which is open on the board; way forward: carry the risk in a part that depends on %q", slug, slug))
+				wayForward := fmt.Sprintf("carry the risk in a part that depends on %q", slug)
+				if slices.ContainsFunc(c.board.Entries, func(entry BoardEntry) bool { return entry.Slug == slug && entry.Isolated }) {
+					wayForward = fmt.Sprintf("%q is isolated, so the board refuses a dependency on it; carry the risk in a part and name %q in its cost_line with why no edge is kept", slug, slug)
+				}
+				invalid(fmt.Sprintf("names %q, which is open on the board; way forward: %s", slug, wayForward))
 			}
 		}
 	}
@@ -461,6 +477,7 @@ func uncheckedEntries(p Proposal, board BoardContext) []string {
 // A depends_on on another hub's entry is reported when it does not check.
 // Outside a filing run it also reports a depends_on on a task or project that is done on the board.
 // An edge to landed work holds nothing back.
+// It also reports a depends_on on an isolated entry, the run's own entry aside.
 func (c *checker) dependencies() []Finding {
 	var findings []Finding
 	parts := c.proposal.Parts
@@ -519,6 +536,8 @@ func (c *checker) dependencies() []Finding {
 				findings = append(findings, Finding{Check: CheckDependsUnknown, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, which is no part, no board entry and no board_checked entry", dep)})
 			case entry >= 0 && !c.board.Filing && landed(c.board.Entries[entry]):
 				findings = append(findings, Finding{Check: CheckDependsLanded, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, which is done on the board; way forward: drop %q from depends_on, then run lym loom raddle-propose again", dep, dep)})
+			case entry >= 0 && c.board.Entries[entry].Isolated && dep != c.board.Entry:
+				findings = append(findings, Finding{Check: CheckDependsIsolated, Part: part.Slug, Detail: fmt.Sprintf("depends_on names %q, an isolated entry, and the board refuses a dependency on one; way forward: drop %q from depends_on, name it in the part's cost_line with why no edge is kept when both change one package, then run lym loom raddle-propose again", dep, dep)})
 			}
 		}
 	}
@@ -556,7 +575,11 @@ func (c *checker) missingDependencies() []Finding {
 				continue
 			}
 			if pkg, shared := sharedPackage(part.Packages, entry.Paths); shared {
-				findings = append(findings, Finding{Check: CheckDependsMissing, Part: part.Slug, Detail: fmt.Sprintf("changes the package %s, which the open task %q also changes, and no depends_on path reaches %q; way forward: add %q to depends_on, or name %q in the part's cost_line with why no edge is kept, then run lym loom raddle-propose again", pkg, entry.Slug, entry.Slug, entry.Slug, entry.Slug)})
+				wayForward := fmt.Sprintf("add %q to depends_on, or name %q in the part's cost_line with why no edge is kept", entry.Slug, entry.Slug)
+				if entry.Isolated {
+					wayForward = fmt.Sprintf("%q is isolated, so the board refuses a dependency on it; name it in the part's cost_line with why no edge is kept", entry.Slug)
+				}
+				findings = append(findings, Finding{Check: CheckDependsMissing, Part: part.Slug, Detail: fmt.Sprintf("changes the package %s, which the open task %q also changes, and no depends_on path reaches %q; way forward: %s, then run lym loom raddle-propose again", pkg, entry.Slug, entry.Slug, wayForward)})
 			}
 		}
 	}
@@ -607,28 +630,29 @@ func (c *checker) sharedPackages() []Finding {
 	return findings
 }
 
-// validType reports whether label is a type label of the board other than the Sketch's.
-func validType(label string, board BoardContext) bool {
-	return label != TypeSketch && slices.Contains(board.TypeLabels, label)
+// filedTypes returns the type labels a filed entry may carry: the board context's, other than the Sketch's.
+func filedTypes(board BoardContext) []string {
+	return slices.DeleteFunc(slices.Clone(board.TypeLabels), func(label string) bool { return label == TypeSketch })
 }
 
 // vocabulary reports a part whose recipe is neither arras nor darn, a part naming tapestry included.
 // It also reports a part whose profile holds no block for its recipe.
-// It also reports a part or project whose type is not a type label of the board other than the Sketch.
+// It also reports a part or project whose type is no type label a filed entry may carry.
 // It also reports a part that names no module label, and a part label that is no module label of the board;
 // a module label the Sketch does not carry passes, since a split can find a module the Sketch's labels missed.
 // It also reports a part label that the part's labels list more than once, once per repeated label,
 // since an entry must not carry a label twice.
 func (c *checker) vocabulary() []Finding {
 	var findings []Finding
+	types := filedTypes(c.board)
 	for _, part := range c.proposal.Parts {
 		if part.Recipe != RecipeArras && part.Recipe != RecipeDarn {
 			findings = append(findings, Finding{Check: CheckRecipeInvalid, Part: part.Slug, Detail: fmt.Sprintf("recipe %q is neither %s nor %s; a part filed from a Sketch is filed with its decision record, and %s is the recipe that builds from it; way forward: set the part's recipe to %s or %s, then run lym loom raddle-propose again", part.Recipe, RecipeArras, RecipeDarn, RecipeArras, RecipeArras, RecipeDarn)})
 		} else if !slices.Contains(c.board.Profiles[part.Recipe], part.Profile) {
 			findings = append(findings, Finding{Check: CheckProfileUnknown, Part: part.Slug, Detail: fmt.Sprintf("profile %q holds no block for the %s recipe", part.Profile, part.Recipe)})
 		}
-		if !validType(part.Type, c.board) {
-			findings = append(findings, Finding{Check: CheckTypeInvalid, Part: part.Slug, Detail: fmt.Sprintf("type %q is not a type label of the board other than %s", part.Type, TypeSketch)})
+		if !slices.Contains(types, part.Type) {
+			findings = append(findings, Finding{Check: CheckTypeInvalid, Part: part.Slug, Detail: fmt.Sprintf("type %q is no type a filed part may take; way forward: set the part's type to one of %s, then run lym loom raddle-propose again", part.Type, strings.Join(types, ", "))})
 		}
 		if len(part.Labels) == 0 {
 			findings = append(findings, Finding{Check: CheckLabelsMissing, Part: part.Slug, Detail: "the part names no module label; way forward: list in labels the module label of each module the part's work changes"})
@@ -645,8 +669,8 @@ func (c *checker) vocabulary() []Finding {
 			}
 		}
 	}
-	if project := c.proposal.Project; project != nil && !validType(project.Type, c.board) {
-		findings = append(findings, Finding{Check: CheckTypeInvalid, Part: project.Slug, Detail: fmt.Sprintf("the project's type %q is not a type label of the board other than %s", project.Type, TypeSketch)})
+	if project := c.proposal.Project; project != nil && !slices.Contains(types, project.Type) {
+		findings = append(findings, Finding{Check: CheckTypeInvalid, Part: project.Slug, Detail: fmt.Sprintf("the project's type %q is no type a filed project may take; way forward: set the project's type to one of %s, then run lym loom raddle-propose again", project.Type, strings.Join(types, ", "))})
 	}
 	return findings
 }

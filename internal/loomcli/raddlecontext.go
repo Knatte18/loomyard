@@ -22,6 +22,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/runprofile"
 )
 
+// noteOnlyTypes are the type labels the board refuses on a task or a project.
+var noteOnlyTypes = []string{boardengine.ChoreType, boardengine.DossierType, boardengine.UserType}
+
 // raddleBoardContext builds the raddleparser.BoardContext of the raddle run at location.
 // The Sketch is the run's own entry, whose slug is the worktree's.
 // Its module labels are the entry's labels that are not type labels.
@@ -29,7 +32,7 @@ import (
 // An open task other than the run's own carries the paths its work changes:
 // the files its run in flight changed since it forked, and the packages its part lists in a stored proposal.
 // A run whose changes cannot be read, such as one on another machine, adds no paths and is logged.
-// TypeLabels holds the board config's type labels but the chore type, which no part takes.
+// TypeLabels holds the board config's type labels but the chore, dossier and user types, which only a note carries.
 // LabelVocabulary holds its module labels.
 // Profiles names the profiles that hold a block for each recipe a part may name.
 // SketchProfile is the light profile every part takes.
@@ -74,7 +77,7 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 		Sketch:          sketch,
 		Entry:           sketch,
 		Store:           store.Slugs(),
-		TypeLabels:      slices.DeleteFunc(slices.Clone(vocabulary.Types), func(label string) bool { return label == boardengine.ChoreType }),
+		TypeLabels:      slices.DeleteFunc(slices.Clone(vocabulary.Types), func(label string) bool { return slices.Contains(noteOnlyTypes, label) }),
 		LabelVocabulary: vocabulary.Labels,
 		Profiles:        map[string][]string{},
 		SketchProfile:   runprofile.LightProfile,
@@ -110,6 +113,7 @@ func raddleBoardContext(location *lymcwd.Location, filing bool) (raddleparser.Bo
 			Kind:      task.Kind,
 			Labels:    task.Labels,
 			Open:      !boardengine.IsDoneStatus(task.Status),
+			Isolated:  task.Isolated,
 			Revised:   revisedStamp(task.Revised),
 			DependsOn: task.DependsOn,
 		}

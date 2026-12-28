@@ -95,11 +95,15 @@ Put no design question to the operator before the proposal passes the spec's che
   Then name the other task's slug in the part's `cost_line` with the reason, as the spec's `depends-missing` check asks.
   Tell the operator which edge you left out and why.
   Give no part an edge to a task that is done.
+  Give no part an edge to an isolated entry either, since the board refuses a dependency on one:
+  when it changes a package the part changes, name its slug in the part's `cost_line` with the reason.
   A Sketch whose raddle run has filed nothing yet can take no edge:
   name it and the packages the two share in the part's `cost_line`.
 - Check every task an open risk of the record names against the board and the main branch's history.
   When the risk names a task that has not landed, and a part could break that task or be broken by it,
   put that task in the part's `depends_on` yourself.
+  When that task is isolated, the board refuses the edge:
+  carry the risk in the part and name the task's slug in its `cost_line` with the reason instead.
   A risk whose named tasks have all landed is settled:
   list it in the proposal's `settled_risks` with those tasks, and carry it in no part.
 - Of the cuts with the fewest parts, take the one that lets the most parts run at once:
