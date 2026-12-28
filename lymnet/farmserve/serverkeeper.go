@@ -271,9 +271,13 @@ func (k *serverKeeper) replace(ctx context.Context, mode peerengine.Mode, releas
 
 // start starts the server.
 // The first server of a release that was put in lifts any failed release once it serves.
-// One that fails to start records its release as failed.
+// One that fails to start records its release as failed, unless a retry was asked for during the start.
 func (k *serverKeeper) start(ctx context.Context, mode peerengine.Mode) error {
-	err := k.steps.Start(ctx, mode)
+	before, err := peerengine.ReadLiftMark(k.steps.Dirs)
+	if err != nil {
+		return err
+	}
+	err = k.steps.Start(ctx, mode)
 	switch {
 	case err == nil && !k.unproven:
 		return nil
@@ -284,10 +288,14 @@ func (k *serverKeeper) start(ctx context.Context, mode peerengine.Mode) error {
 		return err
 	}
 	failed := peerengine.FailedRelease{Serial: k.putIn, Cause: err.Error()}
-	if recordErr := peerengine.RecordFailedRelease(k.steps.Dirs, failed); recordErr != nil {
+	recorded, recordErr := peerengine.RecordFailedRelease(k.steps.Dirs, failed, before)
+	if recordErr != nil {
 		return errors.Join(err, recordErr)
 	}
 	// Once the record is lifted, the release counts as one the farm still lacks.
 	k.putIn, k.unproven = 0, false
+	if !recorded {
+		return fmt.Errorf("the farm server of release %d did not start, and is tried again as asked for meanwhile: %w", failed.Serial, err)
+	}
 	return fmt.Errorf("the farm server of release %d did not start, and the farm stays down: %w", failed.Serial, err)
 }

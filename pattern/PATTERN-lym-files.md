@@ -90,6 +90,9 @@ Review holds this section.
   - A reed identity record is read with no lock.
   - The peer service's mail and farm signals are no records and have no lock:
     their content says nothing, and each write is the message.
+  - The lift mark of a failed farm release is no JSON record: it holds one random token, which is only compared.
+    It is replaced whole through a rename under the failed release record's lock,
+    and a farm server's start reads it with no lock.
   - The farm server's status record is no such JSON record and has no lock:
     the server is its one writer and replaces it whole through a rename,
     since a reader of another user may make no lock file there.

@@ -37,8 +37,10 @@ probed before it runs.
   A release whose server fails to start is recorded as failed and never put in again while the record stands,
   and nothing is swapped back.
   The operator's `lym peer start` lifts the record, as does a server that serves that release or a newer one after all.
+  A `lym peer start` during the failing start keeps that failure from being recorded, so the release is tried again.
   `TestAFarmUsersServerFollowsTheReleaseItsOwnMachineHolds` in `internal/farmlive`,
-  `TestTheFarmServersNextStepNeverEndsARunAndNeverRepeatsAFailedRelease` in `lymnet/farmserve`
+  `TestTheFarmServersNextStepNeverEndsARunAndNeverRepeatsAFailedRelease`
+  and `TestServerKeeper_TriesAgainAfterARetryAskedForDuringTheFailingStart` in `lymnet/farmserve`
   and, for the login's refusal of a release the trusted key did not sign, `TestAProbedReleaseIsInstalled`.
 
 ## Outside the rule

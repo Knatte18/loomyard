@@ -274,6 +274,12 @@ func TestAFarmUsersServerFollowsTheReleaseItsOwnMachineHolds(t *testing.T) {
 	waitUntil(t, "the lift of the failed release", filepath.Dir(m.dirs.RecordPath()), lifted)
 
 	// A server that serves after its start was given up on leaves a record of the release it serves.
-	mustDo(t, peerengine.RecordFailedRelease(m.dirs, peerengine.FailedRelease{Serial: 4, Cause: "the start was given up on"}))
+	mark, err := peerengine.ReadLiftMark(m.dirs)
+	mustDo(t, err)
+	recorded, err := peerengine.RecordFailedRelease(m.dirs, peerengine.FailedRelease{Serial: 4, Cause: "the start was given up on"}, mark)
+	mustDo(t, err)
+	if !recorded {
+		t.Fatal("RecordFailedRelease() = false; want the release recorded, since nothing lifted it since the mark was read")
+	}
 	waitUntil(t, "the lift of the record of the served release", filepath.Dir(m.dirs.RecordPath()), lifted)
 }

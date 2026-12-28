@@ -663,8 +663,9 @@ func TestPeerVerbs(t *testing.T) {
 	t.Run("list names a failed release until a start lifts it, and a release the farm server refused", func(t *testing.T) {
 		t.Parallel()
 		neve := newHarness(t, "neve", true)
-		if err := peerengine.RecordFailedRelease(neve.dirs, peerengine.FailedRelease{Serial: 12, Cause: "swap is on"}); err != nil {
-			t.Fatal(err)
+		recorded, err := peerengine.RecordFailedRelease(neve.dirs, peerengine.FailedRelease{Serial: 12, Cause: "swap is on"}, "")
+		if err != nil || !recorded {
+			t.Fatalf("RecordFailedRelease() = %v, %v; want it recorded", recorded, err)
 		}
 		statusDir := filepath.Join(neve.dirs.State, netdirs.OwnFarmStatusDirName)
 		if err := os.MkdirAll(statusDir, 0o700); err != nil {

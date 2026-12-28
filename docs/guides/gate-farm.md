@@ -730,6 +730,8 @@ One that refused the release serves on with the `lym` it has, and `lym peer list
 
 When that server does not start, the farm stays down and nothing is swapped back.
 The service records the release as failed and puts it in no more.
+A `lym peer start` run while that start is still failing keeps the failure from being recorded,
+and the service tries the release again.
 `lym peer list` on the farm machine names the failed release with its cause and two ways forward:
 
 - deploy a newer release;

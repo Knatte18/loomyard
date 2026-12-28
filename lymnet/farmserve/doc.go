@@ -44,6 +44,7 @@
 // A server that serves first holds its grants, so no run is ended for a release.
 // A release whose server fails to start is recorded as failed.
 // The farm then stays down until a newer release is shared or the record is lifted.
+// A lift during the failing start counts too: the failure is then not recorded, and the release is tried again.
 // A failed step is tried again later, and at once after a change of the peer record.
 //
 // # Units

@@ -205,6 +205,9 @@
 //
 // A release that was put in and whose farm server failed to start is recorded as failed, with its cause.
 // RecordFailedRelease, ReadFailedRelease and LiftFailedRelease keep that record beside the peer record.
+// Each lift changes the mark ReadLiftMark returns.
+// A failure is recorded only while the mark from before the start stands.
+// A lift during a failing start so has the release tried again.
 //
 // The key of a peer admitted over SSH runs `lym peer link <peer>`, which serves LinkPeer.
 // The command and ConnectionEnv, which only a login sets, are declared here.

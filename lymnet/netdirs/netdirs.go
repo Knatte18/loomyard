@@ -56,7 +56,12 @@ const PeerRecordName = "peers.json"
 const PeerPendingName = "pending.json"
 
 // FarmFailedReleaseName is the record in the peers directory of the release whose farm server failed to start here.
+// Its lock sits beside it.
 const FarmFailedReleaseName = "farm-release-failed.json"
+
+// FarmReleaseLiftName is the file in the peers directory whose content changes each time that record is lifted.
+// The record's lock covers it too.
+const FarmReleaseLiftName = "farm-release-lifted"
 
 // FarmLoginKeyName is this machine's key for the login to its own farm user, in the credential directory.
 // The public half sits beside it with a `.pub` suffix.
