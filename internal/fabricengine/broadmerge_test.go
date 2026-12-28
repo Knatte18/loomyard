@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -220,23 +221,67 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 			t.Errorf("MergeContinue() after the abort error = %v; want ErrNoMergeInProgress", err)
 		}
 
+		pairGit := func(args ...string) string {
+			t.Helper()
+			return gitkit.Git(t, pairDir, args...)
+		}
+		// stopEarly leaves the record of a merge whose process ended with outcome, and commits name after it.
+		stopEarly := func(outcome, name string) string {
+			t.Helper()
+			err := fabricengine.SaveMergeStateForTest(pairFabric, fabriccore.MergeRecord{
+				Verb: fabriclayout.MergeVerbMergeIn, Source: primeBranch, WarpStart: refAt(t, pairDir, "HEAD"),
+				WarpSource: primeStart, WarpOutcome: outcome, WeftOutcome: fabriccore.MergeOutcomeAlreadyUpToDate,
+			})
+			if err != nil {
+				t.Fatalf("SaveMergeStateForTest() error = %v", err)
+			}
+			return commitFile(t, pairDir, name, "work committed after the stop\n")
+		}
+		requireAbortKeeps := func(outcome, later string) {
+			t.Helper()
+			if _, err := traced(t, "MergeAbort", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeAbort() }); err != nil {
+				t.Errorf("outcome %q: MergeAbort() over a later commit error = %v", outcome, err)
+			}
+			if got := refAt(t, pairDir, "HEAD"); got != later {
+				t.Errorf("outcome %q: pair HEAD = %s after the abort; want the later commit %s kept", outcome, got, later)
+			}
+			if inProgress, err := pairFabric.MergeInProgress(); err != nil || inProgress {
+				t.Errorf("outcome %q: MergeInProgress() after the abort = %v, %v; want none", outcome, inProgress, err)
+			}
+		}
+		requireAbortKeeps("", stopEarly("", "later-unreached.txt"))
+		requireAbortKeeps(fabriccore.MergeOutcomeFastForwarded, stopEarly(fabriccore.MergeOutcomeFastForwarded, "later-forwarded.txt"))
+
+		later := stopEarly("", "later-live.txt")
+		pairGit("merge", "--no-ff", "--no-commit", "-s", "ours", primeBranch)
+		_, err = traced(t, "MergeAbort", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeAbort() })
+		if err == nil || !strings.Contains(err.Error(), "commit later-live.txt") || strings.Contains(err.Error(), "commit later-forwarded.txt") {
+			t.Errorf("MergeAbort() under a live git merge error = %v; want a refusal that names the later commit alone", err)
+		}
+		if got := refAt(t, pairDir, "HEAD"); got != later {
+			t.Errorf("pair HEAD = %s after the refused abort; want the later commit %s kept", got, later)
+		}
+		pairGit("merge", "--abort")
+		requireAbortKeeps("", later)
+		pairGit("reset", "-q", "--hard", pairTip)
+
 		if _, err := traced(t, "MergeIn", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeIn(primeBranch) }); err != nil {
 			t.Fatalf("MergeIn(%s) error = %v", primeBranch, err)
 		}
 		if err := os.WriteFile(filepath.Join(pairDir, "clash.txt"), []byte("resolved\n"), 0o644); err != nil {
 			t.Fatalf("write the resolved clash.txt: %v", err)
 		}
-		gitkit.Git(t, pairDir, "add", "clash.txt")
+		pairGit("add", "clash.txt")
 		res, err = traced(t, "MergeContinue", func() (fabriclayout.MergeResult, error) { return pairFabric.MergeContinue("resolve the clash") })
 		if err != nil || !res.Committed || len(res.Conflicts) != 0 {
 			t.Fatalf("MergeContinue() = %+v, %v; want the resolved merge committed", res, err)
 		}
 		requireMutations(t, "MergeContinue", res.Mutations, fabriclayout.Mutation{Kind: fabriclayout.KindMergeCommitted, Target: broadMergeTarget(pairDir)})
 		resolved := gitkit.RevParse(t, pairDir, "HEAD")
-		if parents := gitkit.Git(t, pairDir, "log", "-1", "--format=%P"); parents != pairTip+" "+primeStart {
+		if parents := pairGit("log", "-1", "--format=%P"); parents != pairTip+" "+primeStart {
 			t.Errorf("parents of the pair's HEAD = %q; want the pair's tip %s and the prime's %s", parents, pairTip, primeStart)
 		}
-		if subject := gitkit.Git(t, pairDir, "log", "-1", "--format=%s"); subject != "resolve the clash" {
+		if subject := pairGit("log", "-1", "--format=%s"); subject != "resolve the clash" {
 			t.Errorf("subject of the pair's HEAD = %q; want the message MergeContinue was given", subject)
 		}
 

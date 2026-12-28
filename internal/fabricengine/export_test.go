@@ -82,6 +82,11 @@ func LoadMergeStateForTest(f *Fabric) (MergeStateForTest, bool, error) {
 	return mergeStateForTestOf(st), true, nil
 }
 
+// SaveMergeStateForTest writes record as f's merge record, as a merge does before it touches git.
+func SaveMergeStateForTest(f *Fabric, record fabriccore.MergeRecord) error {
+	return f.saveMergeState(&record)
+}
+
 // mergeStateForTestOf copies the merge record st into a MergeStateForTest.
 func mergeStateForTestOf(st *fabriccore.MergeRecord) MergeStateForTest {
 	return MergeStateForTest{

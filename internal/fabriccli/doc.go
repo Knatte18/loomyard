@@ -146,6 +146,10 @@
 // so a script tells a conflict result from a hard failure by the `conflicts` key alone.
 // Only `merge-in` resolves conflicts in its own worktree;
 // `merge` self-aborts on a conflict with `fabricengine.ErrMergeInRequired` naming the source branch.
+// `merge --abort` resets the code to its pre-merge commit.
+// On a branch with commits made since the merge started it keeps them and removes the merge record alone.
+// It refuses when a git merge is live on such a branch.
+// It also refuses when the record names a conclude commit, or the branch's head is, or for a squash may be, that commit.
 // A merge task's darn writer may run these verbs in its own worktree:
 // `merge-in`, `merge-stage`, `merge --continue` and `merge --abort`.
 // A sampler session may run the same four in its own worktree.

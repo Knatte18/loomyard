@@ -118,6 +118,8 @@ func (f *Fabric) MergeContinue(msg string) (res fabriclayout.MergeResult, err er
 // MergeAbort discards an in-progress merge, restoring the warp side alone to its pre-merge SHA.
 // The weft is not a merge participant, so this call leaves it alone.
 // It leaves in place a conclude that may already have landed, including one that lands while this call waits.
+// It also keeps every other commit made since the merge started, and then forgets the merge without moving the branch.
+// While a git merge is live on such a branch it refuses and names the commits.
 func (f *Fabric) MergeAbort() (res fabriclayout.MergeResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { finalizeMergeResult(&res, rec) }()

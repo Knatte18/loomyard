@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -163,8 +164,24 @@ func (f *Fabric) stopError(verdict fabriccore.MergeOutcome, source string) error
 		return &ErrMergeInRequired{Source: source}
 	case fabriccore.MergeStopNotConflicted:
 		return fmt.Errorf("fabricengine: %s", fabriccore.NotConflictedText(verdict.Path))
+	case fabriccore.MergeStopLaterCommits:
+		return f.laterCommitsError(verdict.Commits)
 	}
 	return nil
+}
+
+// laterCommitsError returns the refusal of an abort under a live git merge.
+// The branch it refuses has moved since the recorded merge started.
+// commits are the ones an abort would drop, and may be none.
+func (f *Fabric) laterCommitsError(commits []string) error {
+	moved := "the branch no longer stands where the merge started"
+	if len(commits) > 0 {
+		moved = "the branch has moved since the merge started, and an abort would drop its later commits:\n" +
+			f.describeCommits(commits) + "\n"
+	}
+	return fmt.Errorf("fabricengine: %s"+
+		"; a git merge is also in progress in this worktree: conclude or abort that one with plain git, "+
+		`then run "lym fabric merge --abort" again, which leaves the branch where it is`, moved)
 }
 
 // lock takes the weft write lock for the under-lock phase and returns the function that releases it.
@@ -208,6 +225,7 @@ func (m *mergeRun) reader() *snapshotReader {
 		fabriccore.FieldMergeConflicts:     m.readConflicts,
 		fabriccore.FieldMergeCodeHead:      func() error { return m.readCodeHead(reader) },
 		fabriccore.FieldMergeBothConflicts: m.readBothConflicts,
+		fabriccore.FieldMergeLaterCommits:  m.readLaterCommits,
 		fabriccore.FieldMergeRemaining: func() error {
 			m.facts.RemainingRead = true
 			m.facts.Remaining = m.f.unifiedRemainingConflicts(m.facts.CodeConflicts, m.facts.RecordsConflicts)
@@ -374,12 +392,29 @@ func (m *mergeRun) readRecorded(reader *snapshotReader) error {
 	return readRecordedMergeAnswer(reader, m.f.warpPath, ask, &m.facts.Recorded)
 }
 
-// readLanded reads into the facts the next answer that judging whether the code side's conclude landed needs.
+// readLanded reads into the facts the next answer that classing the code side for an abort needs.
 // The merge record must have been read under the lock.
 func (m *mergeRun) readLanded(reader *snapshotReader) error {
 	m.facts.Conclude = m.facts.Locked.Record.CodeSide(m.facts.Conclude)
-	_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.Conclude)
+	_, ask := fabriccore.JudgeMergeAbort(m.facts.Conclude)
 	return readConcludeAnswer(reader, m.f.warpPath, ask, &m.facts.Conclude)
+}
+
+// readLaterCommits reads into the facts the commits made on the code side since the recorded merge started.
+// The merge record and the code side's head must have been read under the lock.
+func (m *mergeRun) readLaterCommits() error {
+	record := m.facts.Locked.Record
+	later, err := m.f.code.CommitsNotIn(m.facts.Conclude.Head, record.WarpStart)
+	if err != nil {
+		return fmt.Errorf("fabricengine: list the commits made since the merge started: %w", err)
+	}
+	merged, err := m.f.code.CommitsNotIn(record.WarpSource, record.WarpStart)
+	if err != nil {
+		return fmt.Errorf("fabricengine: list the commits the merge brought in: %w", err)
+	}
+	m.facts.LaterCommitsRead = true
+	m.facts.LaterCommits = slices.DeleteFunc(later, func(sha string) bool { return slices.Contains(merged, sha) })
+	return nil
 }
 
 // readGuards reads the head's attachment and the source commit for the merge guards.

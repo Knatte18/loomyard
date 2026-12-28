@@ -32,7 +32,8 @@ type MergeSurface interface {
 	MergeUntrackedFiles() ([]string, error)
 	// MergeContinue concludes an in-progress merge once every conflict has been resolved.
 	MergeContinue(msg string) (fabriclayout.MergeResult, error)
-	// MergeAbort discards an in-progress merge, restoring the pair to its pre-merge state.
+	// MergeAbort discards an in-progress merge.
+	// It resets the code to its pre-merge commit, unless the branch holds commits made since, which it keeps.
 	MergeAbort() (fabriclayout.MergeResult, error)
 	// MergeInProgress reports whether a merge is currently in progress on the pair.
 	MergeInProgress() (bool, error)

@@ -122,26 +122,34 @@ func TestConcludeRules(t *testing.T) {
 		return func(f *fabriccore.ConcludeSideFacts) { f.HeadParentsRead, f.HeadParents = true, shas }
 	}
 
-	t.Run("MayHaveLanded", func(t *testing.T) {
+	t.Run("Abort", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name       string
-			facts      fabriccore.ConcludeSideFacts
-			wantLanded bool
-			wantAsk    fabriccore.MergeAsk
+			name      string
+			facts     fabriccore.ConcludeSideFacts
+			wantClass fabriccore.MergeAbortClass
+			wantAsk   fabriccore.MergeAsk
 		}{
 			// The recorded commit alone refuses, even with the head put back on the start.
-			{"RecordedCommitWithHeadOnStart", side(committed, head("start")), true, ""},
-			{"FastForwardedIsNotChecked", side(outcome(fabriccore.MergeOutcomeFastForwarded)), false, ""},
-			{"HeadOnStart", side(head("start")), false, ""},
-			{"ConflictedHeadMoved", side(outcome(fabriccore.MergeOutcomeConflicted), head("moved")), true, ""},
+			{"RecordedCommitWithHeadOnStart", side(committed, head("start")), fabriccore.MergeAbortLanded, ""},
+			{"FastForwardedReadsTheHead", side(outcome(fabriccore.MergeOutcomeFastForwarded)), "", fabriccore.MergeAskHead},
+			{"HeadOnStart", side(head("start")), fabriccore.MergeAbortReset, ""},
+			{"StagedHeadMovedReadsTheMergeHead", side(head("moved")), "", fabriccore.MergeAskMergeHeadExists},
+			{"ConflictedHeadMoved", side(outcome(fabriccore.MergeOutcomeConflicted), head("moved"), mergeHeadPresent(&no), parents("start")), fabriccore.MergeAbortMoved, ""},
+			{"StagedHeadOnSource", side(head("source"), mergeHeadPresent(&no), parents("base")), fabriccore.MergeAbortMoved, ""},
+			{"StagedHeadOnItsConclude", side(head("landed"), mergeHeadPresent(&no), parents("start", "source")), fabriccore.MergeAbortLanded, ""},
+			{"SquashHeadMoved", side(squash, head("moved")), fabriccore.MergeAbortLanded, ""},
+			{"FastForwardedHeadOnSource", side(outcome(fabriccore.MergeOutcomeFastForwarded), head("source")), fabriccore.MergeAbortReset, ""},
+			{"FastForwardedHeadMoved", side(outcome(fabriccore.MergeOutcomeFastForwarded), head("moved")), fabriccore.MergeAbortMoved, ""},
+			{"NoOutcomeHeadOnSource", side(outcome(""), head("source")), fabriccore.MergeAbortReset, ""},
+			{"NoOutcomeHeadMoved", side(outcome(""), head("moved")), fabriccore.MergeAbortMoved, ""},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				landed, ask := fabriccore.ConcludeMayHaveLanded(tt.facts)
-				if landed != tt.wantLanded || ask != tt.wantAsk {
-					t.Errorf("ConcludeMayHaveLanded() = %v, %q; want %v, %q", landed, ask, tt.wantLanded, tt.wantAsk)
+				class, ask := fabriccore.JudgeMergeAbort(tt.facts)
+				if class != tt.wantClass || ask != tt.wantAsk {
+					t.Errorf("JudgeMergeAbort() = %q, %q; want %q, %q", class, ask, tt.wantClass, tt.wantAsk)
 				}
 			})
 		}

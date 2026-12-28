@@ -66,7 +66,7 @@ func (m preMerge) clear(producer, parentBranch string) (string, error) {
 	}
 	if m.abortMerge != nil {
 		if err := m.abortMerge(); err != nil {
-			return fmt.Sprintf("the parked merge-in of parent branch %q could not be aborted: %v; way forward: %s", parentBranch, err, mergeWayForward), nil
+			return fmt.Sprintf("the parked merge-in of parent branch %q could not be aborted: %v; way forward: if the refusal names a git merge in progress, conclude or abort that one with plain git, run \"lym fabric merge --abort\" again, then resume; otherwise %s", parentBranch, err, mergeWayForward), nil
 		}
 	}
 	logger.Info("landingshed: aborted the parked merge-in before merging afresh", "producer", producer, "source", state.Source, "source_sha", state.SourceSHA, "start_sha", state.StartSHA)

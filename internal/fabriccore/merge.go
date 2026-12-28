@@ -215,21 +215,52 @@ func awaitsConclude(outcome string) bool {
 	return outcome == MergeOutcomeStaged || outcome == MergeOutcomeConflicted
 }
 
-// ConcludeMayHaveLanded reports whether a side may already carry a conclude commit, so an abort must not reset it.
-// A recorded conclude commit says so.
-// So does a staged or conflicted side whose head has left its pre-merge start.
-// The record learns of a conclude commit only after it has landed.
-// landed holds only with no ask.
-func ConcludeMayHaveLanded(facts ConcludeSideFacts) (landed bool, ask MergeAsk) {
+// MergeAbortClass is what an abort finds on the side it would reset.
+type MergeAbortClass string
+
+// The classes of a side an abort finds.
+const (
+	// MergeAbortReset is a side that a reset to its pre-merge start takes no later commit from.
+	MergeAbortReset MergeAbortClass = "reset"
+	// MergeAbortLanded is a side that may already carry the merge's conclude commit.
+	MergeAbortLanded MergeAbortClass = "landed"
+	// MergeAbortMoved is a side whose head is a commit the merge did not make.
+	MergeAbortMoved MergeAbortClass = "moved"
+)
+
+// JudgeMergeAbort classes a side for an abort; class holds only with no ask.
+// A side with a recorded conclude commit is landed.
+// The record learns of that commit only after it has landed.
+// Git's parentage therefore decides a staged or conflicted side whose head has left its start.
+// Such a side is landed when the head is this merge's conclude, and moved otherwise.
+// A squash conclude leaves no such evidence, so such a squash side is always landed.
+// On a side that awaits no conclude the merge itself can have moved the head only to its source, by a fast-forward.
+// The record may lack that outcome, since it learns of a fast-forward only afterwards.
+func JudgeMergeAbort(facts ConcludeSideFacts) (class MergeAbortClass, ask MergeAsk) {
+	fastForwards := facts.Outcome == "" || facts.Outcome == MergeOutcomeFastForwarded
 	switch {
 	case facts.Committed != "":
-		return true, MergeAskNone
-	case !awaitsConclude(facts.Outcome):
-		return false, MergeAskNone
+		return MergeAbortLanded, MergeAskNone
 	case facts.Head == "":
-		return false, MergeAskHead
+		return "", MergeAskHead
+	case facts.Head == facts.Start:
+		return MergeAbortReset, MergeAskNone
+	case awaitsConclude(facts.Outcome):
+		if facts.Squash {
+			return MergeAbortLanded, MergeAskNone
+		}
+		_, adopt, ask := JudgeConcludeAdoption(facts)
+		switch {
+		case ask != MergeAskNone:
+			return "", ask
+		case adopt:
+			return MergeAbortLanded, MergeAskNone
+		}
+		return MergeAbortMoved, MergeAskNone
+	case fastForwards && facts.Head == facts.Source:
+		return MergeAbortReset, MergeAskNone
 	}
-	return facts.Head != facts.Start, MergeAskNone
+	return MergeAbortMoved, MergeAskNone
 }
 
 // JudgeRecordedMergeGone reports whether a side about to be concluded has lost the merge its record names,

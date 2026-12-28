@@ -42,8 +42,10 @@ const (
 	FieldMergeRemaining Field = "merge_remaining"
 	// FieldMergeRecorded is the next answer the check for a lost recorded merge needs.
 	FieldMergeRecorded Field = "merge_recorded"
-	// FieldMergeLanded is the next answer of the code side that the check for a landed conclude needs.
+	// FieldMergeLanded is the next answer of the code side that classing it for an abort needs.
 	FieldMergeLanded Field = "merge_landed"
+	// FieldMergeLaterCommits is the commits made on the code side since the merge started.
+	FieldMergeLaterCommits Field = "merge_later_commits"
 )
 
 // The verbs of the merge lifecycle, as MergeFacts.Verb names them.
@@ -67,6 +69,11 @@ type ForeignProbes struct {
 // a resolved merge not yet concluded has only the MERGE_HEAD, and a conflicted squash has only the unmerged paths.
 func (p ForeignProbes) Present() bool {
 	return p.CodeMergeHead || len(p.CodeConflicted) > 0 || p.RecordsMergeHead || len(p.RecordsConflicted) > 0
+}
+
+// codeMidMerge reports whether the code side carries merge state.
+func (p ForeignProbes) codeMidMerge() bool {
+	return p.CodeMergeHead || len(p.CodeConflicted) > 0
 }
 
 // MergePairFacts is what one phase of a merge reads of the pair's own state.
@@ -140,6 +147,9 @@ type MergeFacts struct {
 	Recorded ConcludeSideFacts
 	// Conclude is what is read of the code side to judge a conclude commit the record never learned about.
 	Conclude ConcludeSideFacts
+	// LaterCommits are the commits of the code side that neither the merge's start nor its source holds, newest first.
+	LaterCommitsRead bool
+	LaterCommits     []string
 
 	// CodeHead is the code side's head after the conclude, empty until read.
 	CodeHead string
@@ -160,6 +170,8 @@ const (
 	MergeStopNoMerge MergeStop = "no_merge"
 	// MergeStopNotConflicted is a staging call that names a path no side lists as conflicted.
 	MergeStopNotConflicted MergeStop = "not_conflicted"
+	// MergeStopLaterCommits is an abort under a live git merge that would drop commits made since the merge started.
+	MergeStopLaterCommits MergeStop = "later_commits"
 )
 
 // MergeOutcome is what a merge returns.
@@ -170,6 +182,8 @@ type MergeOutcome struct {
 	DirtyPaths []string
 	// Conflicts are the paths a merge-in left unmerged, or the ones a refused continue still finds unmerged.
 	Conflicts []string
+	// Commits are the commits a later-commits stop keeps.
+	Commits []string
 	// Path is the path of a not-conflicted stop.
 	Path            string
 	AlreadyUpToDate bool
@@ -404,8 +418,11 @@ func continueReasons(facts MergeFacts) []string {
 
 // MergeAbortRule returns the next answer of an abort, which discards a merge,
 // resetting the code side to its commit before the merge.
-// Under the write lock it refuses when the code side may already carry a conclude commit.
+// Under the write lock it refuses when the record holds a conclude commit.
+// It also refuses when the code side's head is that commit unrecorded, or for a squash may be.
 // The reset would discard that commit along with the conflict resolutions it holds.
+// A code side with other commits made since the merge started is never reset:
+// the abort removes the merge record alone, or refuses while a git merge is live there.
 func MergeAbortRule(snapshot Snapshot) Answer {
 	if lastFailed(snapshot) {
 		return Answer{}
@@ -423,19 +440,35 @@ func MergeAbortRule(snapshot Snapshot) Answer {
 		return Answer{}
 	}
 	record := *pair.Record
-	if _, ask := ConcludeMayHaveLanded(record.CodeSide(facts.Conclude)); ask != MergeAskNone {
+	class, ask := JudgeMergeAbort(record.CodeSide(facts.Conclude))
+	drop := Action{Kind: ActionMergeRecordDelete}
+	switch {
+	case ask != MergeAskNone:
 		return locked(FieldMergeLanded)
-	}
-	if concludeLanded(facts) || countRun(snapshot, func(a Action) bool { return a.Kind == ActionMergeReset }) > 0 {
+	case class == MergeAbortLanded, countRun(snapshot, func(a Action) bool { return a.Kind == ActionMergeRecordDelete }) > 0:
 		return Answer{}
+	case class == MergeAbortReset:
+		return Answer{Actions: []Action{{Kind: ActionMergeReset, SHA: record.WarpStart}, drop}}
+	case !pair.ForeignRead:
+		return locked(FieldMergeForeign)
+	case !pair.Foreign.codeMidMerge():
+		return Answer{Actions: []Action{drop}}
+	case !facts.LaterCommitsRead:
+		return locked(FieldMergeLaterCommits)
 	}
-	return Answer{Actions: []Action{{Kind: ActionMergeReset, SHA: record.WarpStart}, {Kind: ActionMergeRecordDelete}}}
+	return Answer{}
 }
 
-// concludeLanded reports whether the code side of a recorded merge may already carry its conclude commit.
-func concludeLanded(facts MergeFacts) bool {
-	landed, _ := ConcludeMayHaveLanded(facts.Locked.Record.CodeSide(facts.Conclude))
-	return landed
+// abortVerdict returns what an abort of the recorded merge returns.
+func abortVerdict(facts MergeFacts) MergeOutcome {
+	class, _ := JudgeMergeAbort(facts.Locked.Record.CodeSide(facts.Conclude))
+	switch {
+	case class == MergeAbortLanded:
+		return MergeOutcome{Stop: MergeStopGuard, Reasons: []string{MergeReasonConcludeLanded}}
+	case class == MergeAbortMoved && facts.Locked.Foreign.codeMidMerge():
+		return MergeOutcome{Stop: MergeStopLaterCommits, Commits: facts.LaterCommits}
+	}
+	return MergeOutcome{}
 }
 
 // MergeStageResolvedRule returns the next answer of a staging call,
@@ -670,9 +703,7 @@ func lifecycleVerdict(snapshot Snapshot) MergeOutcome {
 		}
 		return recordOutcome(snapshot, *pair.Record)
 	case MergeVerbAbort:
-		if concludeLanded(facts) {
-			return MergeOutcome{Stop: MergeStopGuard, Reasons: []string{MergeReasonConcludeLanded}}
-		}
+		return abortVerdict(facts)
 	case MergeVerbStageResolved:
 		if _, _, stray, found := placeStagedPaths(facts); found {
 			return MergeOutcome{Stop: MergeStopNotConflicted, Path: stray}

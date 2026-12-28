@@ -137,8 +137,9 @@ Two forms take no <branch>, only one of two mutually exclusive flags:
                      edited and marked resolved with "lym fabric merge-stage";
                      while some remain it refuses and lists them in an
                      "unresolved" array
-  merge --abort      discards an in-progress merge, restoring both sides to
-                     their pre-merge state
+  merge --abort      discards an in-progress merge, restoring the code to its
+                     pre-merge state; commits made since the merge started
+                     are kept, or named in a refusal
 
 Example:
   lym fabric merge my-task
@@ -224,7 +225,7 @@ Example:
 	}
 
 	mergeCmd.Flags().Bool("continue", false, "conclude an in-progress merge once conflicts are resolved")
-	mergeCmd.Flags().Bool("abort", false, "discard an in-progress merge, restoring both sides")
+	mergeCmd.Flags().Bool("abort", false, "discard an in-progress merge, keeping commits made since it started")
 	mergeCmd.MarkFlagsMutuallyExclusive("continue", "abort")
 
 	cmd.AddCommand(mergeInCmd, mergeCmd, mergeStageCmd)

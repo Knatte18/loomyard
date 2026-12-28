@@ -122,14 +122,36 @@ func TestMergeLifecycleFlows(t *testing.T) {
 			f.Locked.Record = record(func(r *fabriccore.MergeRecord) { r.WeftOutcome = "" })
 			f.Conclude.Head = "start"
 		}
+		// moved holds a fast-forwarded record whose code side has a later commit.
+		moved := func(f *fabriccore.MergeFacts) {
+			f.Locked.Record = record(func(r *fabriccore.MergeRecord) { r.WarpOutcome = fabriccore.MergeOutcomeFastForwarded })
+			f.Conclude.Head = "later"
+		}
+		movedFree := func(f *fabriccore.MergeFacts) {
+			moved(f)
+			f.Locked.ForeignRead = true
+		}
+		movedLive := func(f *fabriccore.MergeFacts) {
+			movedFree(f)
+			f.Locked.Foreign.CodeMergeHead = true
+		}
 		checkFlowEnds(t, fabriccore.MergeAbortRule, fabriccore.MergeVerdict, []flowEndRow[fabriccore.MergeOutcome]{
 			{"NoMerge", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = probed }), done, noMerge},
 			{"Foreign", snapshot(none, func(f *fabriccore.MergeFacts) { f.Locked = foreign }), done, foreignStop},
 			{"TheCodeSideIsReadBeforeTheReset", snapshot(staged, nil), locked(fabriccore.FieldMergeLanded), goesOn},
-			{"CodeSideLanded", snapshot(staged, func(f *fabriccore.MergeFacts) { f.Conclude.Head = "landed" }), done, guard(nil, fabriccore.MergeReasonConcludeLanded)},
+			{"CodeSideLanded", snapshot(staged, func(f *fabriccore.MergeFacts) {
+				f.Conclude = fabriccore.ConcludeSideFacts{Head: "landed", MergeHeadPresent: &no, HeadParentsRead: true, HeadParents: []string{"start", "src"}}
+			}), done, guard(nil, fabriccore.MergeReasonConcludeLanded)},
 			{"AnUnreachedRecordsSideIsResetAndDeleted", snapshot(staged, unreached), list(reset, drop), goesOn},
 			{"AFailedResetKeepsTheRecord", snapshot(staged, unreached, ranActions(true, reset)...), done, fabriccore.MergeOutcome{}},
 			{"Aborted", snapshot(staged, unreached, ranActions(false, reset, drop)...), done, fabriccore.MergeOutcome{}},
+			{"TheGitMergeStateIsReadOverALaterCommit", snapshot(staged, moved), locked(fabriccore.FieldMergeForeign), goesOn},
+			{"ALaterCommitLosesOnlyTheRecord", snapshot(staged, movedFree), list(drop), goesOn},
+			{"AbortedOverALaterCommit", snapshot(staged, movedFree, ranActions(false, drop)...), done, fabriccore.MergeOutcome{}},
+			{"ALaterCommitUnderALiveMergeIsRefusedByName", snapshot(staged, func(f *fabriccore.MergeFacts) {
+				movedLive(f)
+				f.LaterCommitsRead, f.LaterCommits = true, []string{"later"}
+			}), done, fabriccore.MergeOutcome{Stop: fabriccore.MergeStopLaterCommits, Commits: []string{"later"}}},
 		})
 	})
 
