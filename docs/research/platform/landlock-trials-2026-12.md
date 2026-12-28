@@ -4,15 +4,14 @@
 date: 2026-12-05
 commit: 6c352c9ff
 by: landlock-trial-binaries, darn writer on claude-opus-5-5
-status: open
+status: declined
 outcome: >-
-  open; trial 5's account directory finding was measured further in account-dir-trial-2026-12.md
-  (area-account-dir-trial), which also settled that Claude Code replaces .credentials.json by rename;
-  on trial 7, the area's restriction closed every descriptor its process inherited above standard error
-  (area-restrict-hygiene) until it was removed from lym, the confinement moving to the tenter module;
-  trial 4's denied telemetry open stays, since Go 1.26 reads its telemetry mode only from its mode file
-  and GOTELEMETRY is a report-only go env value, so no area environment value turns it off, and Go goes on without it;
-  nothing has yet acted on the other results.
+  declined; the closed area whose assumptions it tried was removed (`662f724f2`; `3f489b06d`, `remove-closed-area`),
+  and so was the confinement per session that replaced it (`60beb0e38`, `00123295c`).
+  Before that, trial 7 led the area to close every descriptor it inherited above standard error (`f5da785ec`, `area-restrict-hygiene`),
+  and trial 5 was measured further in [account-dir-trial-2026-12.md](account-dir-trial-2026-12.md),
+  which settled that Claude Code replaces `.credentials.json` by rename.
+  Trial 4's denied telemetry open was left as it was, since no environment value turns it off and Go goes on without it.
 ```
 
 How Landlock behaves on Neve's kernel for each assumption the closed area's design rests on.

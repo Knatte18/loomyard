@@ -4,16 +4,16 @@
 date: 2026-12-03
 commit: 3e7c123d1
 by: farm-dotnet-live-trial, darn writer on claude-opus-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; the gate now prints why a tier run that --host farm or beam.gate_host asks the farm for stays on this machine,
-  naming the rule, such as a set shared_build (farm-host-silent-local);
-  dotnet not starting on the farm was traced to the farm server's umask 077, which left the kept toolchain closed to the run user, and the server now opens every kept toolchain to every user;
-  a second timing after that fix reached dotnet on the farm, which then failed to load libcoreclr.so for want of libunwind-x86_64.so.8, missing on Septim, so still no farm run ran a test;
-  the farm now installs libunwind8 and libicu-dev for a .NET caller,
-  and the gate's report now names a silent farm run's last error line;
-  a shared_build tier now runs on the farm, which runs the hub's build before the tier's commands (farm-shared-build-tier);
-  the timed farm runs are still open.
+  both faults are fixed, and the timed farm runs were made.
+  The gate prints why a tier run asked for the farm stays on this machine (`3a2f0a419`);
+  the farm opens every kept toolchain to the run user (`7164ad350`)
+  and installs the libraries .NET loads (`a13411626`);
+  a `shared_build` tier runs on the farm, which runs the hub's build first (`a127d1b64`).
+  tier2 then passed 138 of 138 tests on Septim in 14.0 s ([farm-csharp-offline-proof](farm-csharp-offline-proof.md), `e636dbb19`),
+  and [csharp-farm-trial](csharp-farm-trial.md) (`fce7dd22f`) timed more gates there.
+  No warm .NET tree was built: the farm keeps no build output between runs, so each run builds its own (`a127d1b64`).
 ```
 
 The first gate tier of a real .NET hub sent to the farm.

@@ -4,9 +4,11 @@
 date: 2026-12-04
 commit: 68436b76c
 by: farm-csharp-offline-proof, darn writer on claude-opus-5-5
-status: open
+status: declined
 outcome: >-
-  open; nothing has yet acted on the study.
+  declined; nothing proposed to build: it proves that `83c515604`, already landed, works,
+  and found no further package to send.
+  [csharp-farm-trial](csharp-farm-trial.md) (`fce7dd22f`) later restored packages that runs added, offline on the farm.
 ```
 
 The proof that a .NET hub's test projects restore offline on the farm,

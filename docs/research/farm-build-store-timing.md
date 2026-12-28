@@ -4,9 +4,10 @@
 date: 2026-12-05
 commit: e9aa47b9b
 by: farm-build-store-timing, darn writer on claude-opus-5-5
-status: open
+status: declined
 outcome: >-
-  open; nothing has yet acted on the study.
+  declined; nothing proposed to build: the shared caches of `3bef79e21` stay, with no speed-up shown,
+  and the test that the trim leaves them alone landed with the study (`c8858dca6`).
 ```
 
 `3bef79e21` lets the farm servers that one `internal/gatecli` test binary starts share one directory per language's caches,

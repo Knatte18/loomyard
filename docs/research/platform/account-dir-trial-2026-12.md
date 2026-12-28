@@ -4,9 +4,11 @@
 date: 2026-12-05
 commit: 6d49b7196
 by: area-account-dir-trial, darn writer on claude-fable-5-2
-status: open
+status: declined
 outcome: >-
-  open; nothing has yet acted on the study.
+  declined; the recommended launch line was for sessions inside the closed area, which was removed (`3f489b06d`, `remove-closed-area`).
+  The confinement per session that replaced it is removed too (`60beb0e38`, `00123295c`),
+  and a new tenter is designed in a repository of its own.
 ```
 
 Trial 5 of [landlock-trials-2026-12.md](landlock-trials-2026-12.md) found a hole in the closed area.

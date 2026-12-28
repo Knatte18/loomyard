@@ -4,9 +4,12 @@
 date: 2026-12-03
 commit: 9eb064333
 by: review-catch-count, darn writer on claude-sonnet-5-5
-status: open
+status: declined
 outcome: >-
-  open; nothing has yet acted on it.
+  declined; it proposed nothing to build.
+  It was made in answer to point 1 of [outside-review-2026-12-03](outside-review-2026-12-03.md).
+  Of the comment-line findings behind most `verify` re-prompts,
+  those of a review fixer now show in its own gate call, which lints comments (`345b070cf`).
 ```
 
 An outside review asked what LoomYard's review rounds and gates buy over a one-shot agent

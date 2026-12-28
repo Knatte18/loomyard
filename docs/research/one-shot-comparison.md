@@ -4,9 +4,13 @@
 date: 2026-12-03
 commit: b7b1c294e
 by: one-shot-comparison, darn writer on claude-sonnet-5-5
-status: open
+status: declined
 outcome: >-
-  open; nothing has yet acted on the study.
+  declined; it proposed nothing to build.
+  It takes up point 1 of [outside-review-2026-12-03](outside-review-2026-12-03.md)
+  with three tasks of this repository against an agent with no review,
+  where the review proposed 20 to 30 in another against one review,
+  and [cherny-workflow-study](cherny-workflow-study.md) (`d9d6573c3`) cites its result.
 ```
 
 Measured 2026-12-03.

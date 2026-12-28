@@ -6,8 +6,13 @@ commit: dd91b43a0
 by: fabric-redesign-measure, darn writer on claude-sonnet-5-5
 status: open
 outcome: >-
-  open; both line targets and the 40 percent cut in git processes were missed,
-  and nothing has yet acted on them.
+  open; git processes were cut further: many reads are answered in process (`01ccb3803`),
+  and a pair add went from 49 to 37 processes (`09fd48822`).
+  Both changes missed a target of half, and the shortfall was accepted in their rulings;
+  the sum over the verb calls here was not counted again.
+  No decision keeps or drops the two missed line targets;
+  the later code cuts (board project `code-cuts-on-main`) set no target for lines,
+  and take unused code out of the engine in `cuts-fabric-unused` and `cuts-fabric-choices`.
 ```
 
 A measurement report on neve of the redesign of `internal/fabricengine`.

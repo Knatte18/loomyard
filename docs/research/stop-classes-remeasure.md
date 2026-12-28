@@ -4,9 +4,13 @@
 date: 2026-12-03
 commit: 62b8de13f
 by: stop-classes-remeasure, darn writer on claude-sonnet-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the rise in review escalations or on the refused arbiter verbs.
+  the refused arbiter verbs were traced to a hold written only once the arbiter's session had ended,
+  and the hold is now written before its agent starts (`895a67e2a`, `arbiter-verbs-refused-no-hold`).
+  For the rise in `decision` escalations, the arbiter rules such findings itself and may grant one extra round (`3229d5a47`),
+  at every autonomy level since `1cf49012a`.
+  Halts per landed run were not counted again by this method.
 ```
 
 This study repeats the halt count of [stop-classes-2026-11-27](autonomy/stop-classes-2026-11-27.md)

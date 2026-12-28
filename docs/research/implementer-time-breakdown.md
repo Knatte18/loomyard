@@ -4,9 +4,15 @@
 date: 2026-12-03
 commit: f13f83fdd
 by: implementer-time-breakdown, darn writer on claude-sonnet-5-5
-status: open
+status: acted-on
 outcome: >-
-  open; none of the time cuts has been acted on.
+  `lym report timing` counts code review and the description apart from the implementer row,
+  and a batch recorded `waiting` as a wait (`9eb2daaea`).
+  An entry can wait on an operator step before its run starts (`029e760bb`),
+  and a run agent's question that needs one files a note for the operator (`020debf4a`).
+  Webster, whose batch gates also ran tier1, is removed, and Weaver builds every plan (`317a2bdcd`).
+  `farm-first` sends tier0 to the farm too, where slots are free (`2ac5ac4ff`).
+  The implementer phase was not measured again as here.
 ```
 
 Why does a Weaver or Webster phase take over two hours,
