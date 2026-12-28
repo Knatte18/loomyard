@@ -59,6 +59,18 @@ const (
 	awaitSettle
 )
 
+// AwaitStillMergesParent reports whether a pass over record can still merge the parent.
+// found says whether the record exists, and afterPlan is true for a row that runs after the plan's approval.
+func AwaitStillMergesParent(record PlanAheadRecord, found, afterPlan bool) bool {
+	return decideAwait(awaitFacts{
+		found:        found,
+		settled:      record.Settled,
+		afterPlan:    afterPlan,
+		waitVerdict:  record.Verdict == AheadVerdictWait,
+		hasMergedTip: record.MergedTip != "",
+	}) == awaitReadPending
+}
+
 // decideAwait returns the next step of a DependencyAwait pass over facts.
 func decideAwait(facts awaitFacts) awaitStep {
 	if !facts.found || facts.settled {

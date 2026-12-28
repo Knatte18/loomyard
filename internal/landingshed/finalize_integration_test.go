@@ -569,7 +569,9 @@ func requireSecondGatedTreeLanded(t *testing.T, parentCode, gatedTrees string) {
 
 // stepRemovesIgnoredLeftovers merges a parent that deleted proj into tasks holding files only proj's rules ignored.
 // The first merge is one made ahead of the landing.
-// The first lands. The second stops right after its merge-in and is resumed.
+// The second is made over a parked merge-in that already moved the task head,
+// and its record holds the head from before that merge-in.
+// Of the two landings, the first lands, and the second stops right after its merge-in and is resumed.
 func stepRemovesIgnoredLeftovers(t *testing.T, h *hubforge.Hub) {
 	gitkit.Git(t, h.PairCodeWorktree("parent"), "rm", "-r", "-q", "proj")
 	gitkit.Git(t, h.PairCodeWorktree("parent"), "commit", "-q", "-m", "delete proj")
@@ -593,6 +595,30 @@ func stepRemovesIgnoredLeftovers(t *testing.T, h *hubforge.Hub) {
 	if _, err := os.Stat(early.MergeInBasePath); !os.IsNotExist(err) {
 		t.Errorf("merge-in base file stat after the early merge = %v; want it removed", err)
 	}
+
+	// A kill after the fast-forward leaves the head on the parent's tip with the merge-in still parked.
+	killed := leftoverDeps("killed-task")
+	unmerged := gitkit.RevParse(t, killed.WorktreeRoot, "HEAD")
+	gitkit.Git(t, killed.WorktreeRoot, "merge", "-q", "--ff-only", "parent")
+	parked := true
+	killed.MergeState = func() (fabriclayout.MidMergeState, error) {
+		if !parked {
+			return fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}, nil
+		}
+		return fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: fabriclayout.MergeVerbMergeIn, Source: "parent"}, nil
+	}
+	killed.AbortMerge = func() error {
+		parked = false
+		gitkit.Git(t, killed.WorktreeRoot, "reset", "-q", "--hard", unmerged)
+		return nil
+	}
+	if tip, reason, err := landingshed.MergeParentIntoWork(context.Background(), killed, "Code-Review"); err != nil || reason != "" || tip == "" {
+		t.Fatalf("MergeParentIntoWork() over a parked merge-in = %q, %q, %v; want the parent merged", tip, reason, err)
+	}
+	if record, _, err := landingshed.ReadMergeRecord(killed.MergeRecordPath); err != nil || record.TaskHead != unmerged {
+		t.Errorf("merge record task head = %q, %v; want the head before the parked merge-in, %s", record.TaskHead, err, unmerged)
+	}
+	requirePresence(t, killed.WorktreeRoot, false, "proj/bin/x")
 
 	landing := leftoverDeps("fifth-task")
 	landed := recordLandings(t, h, &landing)

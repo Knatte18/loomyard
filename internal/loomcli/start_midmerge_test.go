@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -24,7 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// ownLeftoverState is a fabric merge-in of main that counts as the Finalize row's own leftover.
+// ownLeftoverState is a fabric merge-in of main that counts as the own leftover of a row that merges the parent.
 var ownLeftoverState = fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: fabriclayout.MergeVerbMergeIn, Source: "main", Conflicts: []string{"a.go"}}
 
 // parentBranchSeam answers the recorded parent branch main, or the failure err when it is non-nil.
@@ -34,6 +35,19 @@ func parentBranchSeam(err error) func(*lymcwd.Location) (string, error) {
 			return "", err
 		}
 		return "main", nil
+	}
+}
+
+// writePlanAheadFixture stores record as c's plan-ahead record; a nil record writes none.
+func writePlanAheadFixture(t *testing.T, c *loomCLI, record *loomshed.PlanAheadRecord) {
+	t.Helper()
+	if record == nil {
+		return
+	}
+	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(c.location), loomengine.PlanAheadRecordLockPath(c.location),
+		func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) { return *record, nil })
+	if err != nil {
+		t.Fatalf("write plan-ahead record: %v", err)
 	}
 }
 
@@ -110,6 +124,8 @@ func TestRunDriverSpawnAndWait_MidMerge_Refusals(t *testing.T) {
 		// producer is the row the persisted status names as current;
 		// empty leaves it unset.
 		producer string
+		// planAhead, when set, is written as the plan-ahead record.
+		planAhead *loomshed.PlanAheadRecord
 		// parentErr makes the recorded-parent-branch seam fail.
 		// A refusal that is still a merge_in_progress one pins that the guard never read the seam.
 		parentErr error
@@ -125,10 +141,12 @@ func TestRunDriverSpawnAndWait_MidMerge_Refusals(t *testing.T) {
 		{name: "parked with no conflicts left", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked}, want: []string{}, wantIn: fabricMsg},
 		{name: "foreign", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeForeign, Conflicts: []string{"x"}}, want: []string{"x"}, wantIn: []string{"git"}, wantNotIn: []string{"merge-stage"}},
 		{name: "stale marker kept", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Conflicts: []string{"a"}}, want: []string{"a"}, wantIn: fabricMsg, staleMark: true},
-		{name: "own leftover at a row other than Finalize", state: ownLeftoverState, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NamePlanBouncer, parentErr: errors.New("origin record unreadable")},
+		{name: "parked parent merge-in at a row that merges no parent", state: ownLeftoverState, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NamePlanBouncer, parentErr: errors.New("origin record unreadable")},
 		{name: "parked merge verb at Finalize", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge", Source: "main", Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NameFinalize, parentErr: errors.New("origin record unreadable")},
 		{name: "merge-in of another source at Finalize", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: fabriclayout.MergeVerbMergeIn, Source: "other", Conflicts: []string{"a.go"}}, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NameFinalize},
 		{name: "foreign state at Finalize", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeForeign, Conflicts: []string{"x"}}, want: []string{"x"}, wantIn: []string{"git"}, wantNotIn: []string{"merge-stage"}, producer: loomshed.NameFinalize, parentErr: errors.New("origin record unreadable")},
+		{name: "parent merge-in at Dependency-Await after its merge", state: ownLeftoverState, want: []string{"a.go"}, wantIn: fabricMsg, producer: loomshed.NameDependencyAwait,
+			planAhead: &loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictWait, MergedTip: "abc"}},
 		{name: "own leftover under an undecodable status file", state: ownLeftoverState, want: []string{"a.go"}, wantIn: fabricMsg, statusBody: malformedStatusBody, parentErr: errors.New("origin record unreadable")},
 		{name: "probe error names the failure and the retry", probe: (&fakeMidMerge{err: errors.New("boom")}).probe, wantPlainError: true, noStatus: true,
 			wantIn: []string{"boom", `re-run "lym loom start"`}},
@@ -164,6 +182,7 @@ func TestRunDriverSpawnAndWait_MidMerge_Refusals(t *testing.T) {
 				c.midMerge = tc.probe
 			}
 			c.recordedParentBranch = parentBranchSeam(tc.parentErr)
+			writePlanAheadFixture(t, c, tc.planAhead)
 
 			var out bytes.Buffer
 			bl := acquireTestBootstrapLock(t, lockPath)
@@ -220,11 +239,17 @@ func TestRunDriverSpawnAndWait_MidMerge_CleanPairProceeds(t *testing.T) {
 		producer string
 		// statusBody, when set, is written verbatim as the status file instead.
 		statusBody string
+		// planAhead, when set, is written as the plan-ahead record.
+		planAhead *loomshed.PlanAheadRecord
 	}{
 		{name: "clean pair", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}},
 		{name: "clean pair with a malformed status file", state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}, statusBody: malformedStatusBody},
 		{name: "own leftover at Finalize on a halted run", state: ownLeftoverState, runState: shedengine.StateBlocked, producer: loomshed.NameFinalize},
 		{name: "own leftover at Finalize on a running run with a dead driver", state: ownLeftoverState, runState: shedengine.StateRunning, producer: loomshed.NameFinalize},
+		{name: "own leftover at Ahead-Await on a running run with a dead driver", state: ownLeftoverState, runState: shedengine.StateRunning, producer: loomshed.NameAheadAwait,
+			planAhead: &loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictWait}},
+		{name: "own leftover at Dependency-Await on a running run with a dead driver", state: ownLeftoverState, runState: shedengine.StateRunning, producer: loomshed.NameDependencyAwait,
+			planAhead: &loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictWait}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -233,6 +258,7 @@ func TestRunDriverSpawnAndWait_MidMerge_CleanPairProceeds(t *testing.T) {
 			fake := &fakeMidMerge{state: tt.state}
 			c.midMerge = fake.probe
 			c.recordedParentBranch = parentBranchSeam(nil)
+			writePlanAheadFixture(t, c, tt.planAhead)
 			if tt.runState != "" {
 				writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: tt.runState, CurrentProducer: tt.producer})
 			}

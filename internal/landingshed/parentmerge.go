@@ -211,12 +211,13 @@ func commitStatusAndPickTip(ctx context.Context, deps Deps, producer string) (ti
 // With refuseConflicts set, a conflicting merge is aborted rather than resolved.
 // It returns tip once merged, or the reason it did not merge.
 func mergeTipIn(ctx context.Context, deps Deps, producer, tip string, refuseConflicts bool) (mergedTip, stuckReason string, err error) {
+	if reason, err := newPreMerge(deps).clear(producer, deps.ParentBranch); err != nil || reason != "" {
+		return "", reason, err
+	}
+	// A parked merge-in can have moved the task head already, so the head is read only once it is cleared.
 	before, err := readMergeBefore(deps, producer)
 	if err != nil {
 		return "", "", err
-	}
-	if reason, err := newPreMerge(deps).clear(producer, deps.ParentBranch); err != nil || reason != "" {
-		return "", reason, err
 	}
 	leftovers := newMergeLeftovers(deps)
 	if err := leftovers.clear(producer); err != nil {

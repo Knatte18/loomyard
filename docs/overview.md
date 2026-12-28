@@ -2237,8 +2237,9 @@ User-facing modules each get one `lym <module>` namespace:
   `start` refuses with the non-retryable kind `merge_in_progress` over a pair with an unfinished merge.
   The refusal applies when `start` would spawn a driver.
   It lists the conflicted paths under `conflicts` and names the remedy.
-  A parked fabric `merge-in` of the run's own parent branch does not stop a run at Finalize.
-  That row aborts and redoes the merge.
+  A parked fabric `merge-in` of the run's own parent branch does not stop a run at Ahead-Await, Dependency-Await or Finalize.
+  Each of these rows aborts and redoes the merge.
+  Ahead-Await and Dependency-Await make the exception only while their parent merge is still to come.
   `lym loom resume` makes the same exception.
   `start` and `resume` refuse a run a live pause covers with the retryable kind `paused`,
   which batten records as a stop the pause caused.

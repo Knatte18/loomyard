@@ -114,7 +114,9 @@
 // A run a live pause covers is refused with the retryable kind `paused`, and the message names `lym tender resume`.
 // A run parked at a dependency wait row is refused with the kind `parked`, unless the dobby's resume pass starts it.
 // Before spawning a driver they refuse an unfinished merge with `merge_in_progress`.
-// A run at Finalize is the exception, since it redoes its own parent merge-in.
+// A run at Ahead-Await, Dependency-Await or Finalize is the exception:
+// each of these rows redoes its own parent merge-in.
+// Ahead-Await and Dependency-Await are excepted only while their parent merge is still to come.
 // A driver `start` spawned may still be alive without its driver lock when the handshake's wait ends.
 // That start is refused with the retryable kind `driver_starting`, and the driver is left running.
 // A halted run whose run lock or driver lock is still held is waited for, and acted on once the lock is released;

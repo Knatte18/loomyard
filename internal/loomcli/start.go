@@ -90,15 +90,32 @@ func driverNotParkedMessage(handBack shedengine.State, retry string) string {
 	return "loom: the driver has not parked yet (the run is " + string(handBack) + " and its driver is still writing its stop report and committing its records); retry `" + retry + "` in a few seconds"
 }
 
-// isLandingProducer reports whether producer is the row that aborts and redoes its own parked merge-in.
-func isLandingProducer(producer string) bool {
-	return producer == loomshed.NameFinalize
+// redoesOwnMergeIn reports whether producer is a row that aborts and redoes its own parked merge-in.
+func redoesOwnMergeIn(producer string) bool {
+	switch producer {
+	case loomshed.NameAheadAwait, loomshed.NameDependencyAwait, loomshed.NameFinalize:
+		return true
+	}
+	return false
 }
 
-// ownMergeInLeftover reports whether st is a parked merge-in of parentBranch that the producer aborts and redoes itself:
-// a parked `merge-in` sourced from the parent branch, at Finalize.
+// ownMergeInLeftover reports whether st is a parked merge-in of parentBranch that the producer aborts and redoes itself.
 func ownMergeInLeftover(st fabriclayout.MidMergeState, producer, parentBranch string) bool {
-	return st.Kind == fabriclayout.MidMergeParked && st.Verb == fabriclayout.MergeVerbMergeIn && st.Source == parentBranch && isLandingProducer(producer)
+	return st.Kind == fabriclayout.MidMergeParked && st.Verb == fabriclayout.MergeVerbMergeIn && st.Source == parentBranch && redoesOwnMergeIn(producer)
+}
+
+// rowStillMergesParent reports whether the row producer still has the parent merge ahead of it.
+// producer is a row that redoes its own parked merge-in.
+func (c *loomCLI) rowStillMergesParent(producer string) (bool, error) {
+	if producer != loomshed.NameAheadAwait && producer != loomshed.NameDependencyAwait {
+		return true, nil
+	}
+	path := loomengine.PlanAheadRecordPath(c.location)
+	record, found, err := loomshed.ReadPlanAhead(path, loomengine.PlanAheadRecordLockPath(c.location))
+	if err != nil {
+		return false, fmt.Errorf("loom: read the plan-ahead record %s: %w", path, err)
+	}
+	return loomshed.AwaitStillMergesParent(record, found, producer == loomshed.NameDependencyAwait), nil
 }
 
 // readRecordedParentBranch returns the parent branch the pair's fabric origin record names.
@@ -126,7 +143,7 @@ func (c *loomCLI) currentProducer() (string, error) {
 	return st.CurrentProducer, nil
 }
 
-// parentBranchUnreadableMessage returns the refusal for a parked merge-in at Finalize.
+// parentBranchUnreadableMessage returns the refusal for a parked merge-in at a row that redoes its own.
 // It applies when the pair's recorded parent branch could not be read.
 // The merge then cannot be told apart from the row's own leftover.
 // The message names retry, the verb the caller re-runs.
@@ -136,8 +153,8 @@ func parentBranchUnreadableMessage(err error, retry string) string {
 
 // refuseOverUnfinishedMerge reports whether the verb named retry may proceed, given the pair's merge state.
 // producer is the run's current producer.
-// A parked merge-in of the recorded parent branch at Finalize is that row's own leftover;
-// the row aborts and redoes it, so it proceeds.
+// The verb proceeds over a parked merge-in of the recorded parent branch at a row that aborts and redoes its own.
+// It does so only while that row still has the parent to merge.
 // When it returns false, it has released bootstrapLock and recorded the envelope,
 // and it leaves the park marker on disk.
 func (c *loomCLI) refuseOverUnfinishedMerge(ctx context.Context, out io.Writer, bootstrapLock *lock.FileLock, retry, producer string) bool {
@@ -152,7 +169,7 @@ func (c *loomCLI) refuseOverUnfinishedMerge(ctx context.Context, out io.Writer, 
 	case fabriclayout.MidMergeNone:
 		return true
 	case fabriclayout.MidMergeParked:
-		if st.Verb == fabriclayout.MergeVerbMergeIn && isLandingProducer(producer) {
+		if st.Verb == fabriclayout.MergeVerbMergeIn && redoesOwnMergeIn(producer) {
 			parentBranch, err := c.recordedParentBranch(c.location)
 			if err != nil {
 				_ = bootstrapLock.Release()
@@ -160,7 +177,15 @@ func (c *loomCLI) refuseOverUnfinishedMerge(ctx context.Context, out io.Writer, 
 				return false
 			}
 			if ownMergeInLeftover(st, producer, parentBranch) {
-				return true
+				stillMerges, err := c.rowStillMergesParent(producer)
+				if err != nil {
+					_ = bootstrapLock.Release()
+					clihelp.SetExit(ctx, output.Err(out, err.Error()+`; fix the file the message names and re-run "`+retry+`"`))
+					return false
+				}
+				if stillMerges {
+					return true
+				}
 			}
 		}
 		msg = `loom: a fabric merge is in progress in this worktree; resolve each listed path, mark it resolved with "lym fabric merge-stage <path>...", then run "lym fabric merge --continue" (or "lym fabric merge --abort" to discard the merge), then re-run "` + retry + `"; a session lym refuses the verb from reports status: FAILED and the orch runs it`
