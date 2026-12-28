@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,11 +91,17 @@ func TestBudgetJudgment(t *testing.T) {
 	slowestA := func(test float64) []gateslot.TestTime {
 		return []gateslot.TestTime{{Test: "TestSlow", Seconds: test}, {Test: "TestFast", Seconds: 0.01}}
 	}
-	// costed returns the lines of a passing run of pkg within its time budget whose test binary printed a cost line:
-	// 40 processes, gitCalls git calls and cpu CPU seconds.
-	costed := func(pkg string, gitCalls int, cpu float64) []string {
-		line := fmt.Sprintf(`lym test cost: {"processes":40,"git_calls":%d,"tmux_servers":0,"sleep_seconds":0,"user_seconds":%g,"system_seconds":0}`+"\n", gitCalls, cpu)
+	// slept returns the lines of a passing run of pkg within its time budget whose test binary printed a cost line:
+	// 40 processes, gitCalls git calls, sleep seconds asleep and cpu CPU seconds.
+	slept := func(pkg string, gitCalls int, sleep, cpu float64) []string {
+		line := fmt.Sprintf(`lym test cost: {"processes":40,"git_calls":%d,"tmux_servers":0,"sleep_seconds":%g,"user_seconds":%g,"system_seconds":0}`+"\n", gitCalls, sleep, cpu)
 		return []string{goPackageEvent(pkg, "start", "", 0, 0), goPackageEvent(pkg, "output", line, 0, 0), goPackageEvent(pkg, "pass", "", 0, 0.5)}
+	}
+	// costed returns the lines slept returns for a run that never slept.
+	costed := func(pkg string, gitCalls int, cpu float64) []string { return slept(pkg, gitCalls, 0, cpu) }
+	// sleptCost returns the cost of 40 processes, gitCalls git calls, sleep seconds asleep and 4 CPU seconds.
+	sleptCost := func(gitCalls int, sleep float64) testcost.Cost {
+		return testcost.Cost{Counts: testcost.Counts{Processes: 40, GitCalls: gitCalls, SleepSeconds: sleep}, UserSeconds: 4}
 	}
 	// costOf returns the cost of 40 processes, gitCalls git calls and cpu CPU seconds.
 	costOf := func(gitCalls int, cpu float64) testcost.Cost {
@@ -115,10 +120,6 @@ func TestBudgetJudgment(t *testing.T) {
 		pkg      string
 		gitCalls int
 		cpu      float64
-		// commit is the landing the measurement settled at, empty for one that named none.
-		commit string
-		// later is how long after the other seeds the measurement landed; every seed is measured at the same time.
-		later time.Duration
 		// cpus are the CPUs a farm named for the measuring run.
 		cpus farmwire.CPUs
 	}
@@ -137,11 +138,9 @@ func TestBudgetJudgment(t *testing.T) {
 	}
 	// septimCPU is the rise of package a's CPU time on septim to 20 seconds.
 	septimCPU := gateslot.CostRise{Measure: "CPU seconds", Baseline: 6, Measured: 20, Allowed: 10}
+	// sleepRise is the rise of package a's sleep seconds to 36 over a baseline of none.
+	sleepRise := gateslot.CostRise{Measure: "sleep seconds", Baseline: 0, Measured: 36, Allowed: 6}
 	seedsA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4}, {host: "septim", pkg: pkgA, gitCalls: 30, cpu: 6}}
-	// climbedA is package a's baseline set at one landing on neve.
-	// A later landing there cost more, and a still later one ran on septim.
-	climbedA := []costSeed{{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4, commit: "c1"}, {host: "neve", pkg: pkgA, gitCalls: 35, cpu: 6.5, commit: "c2"},
-		{host: "septim", pkg: pkgA, gitCalls: 37, cpu: 5, commit: "c3", later: time.Hour}}
 	seedB := []costSeed{{host: "neve", pkg: pkgB, gitCalls: 30, cpu: 4}}
 
 	tests := []struct {
@@ -179,8 +178,6 @@ func TestBudgetJudgment(t *testing.T) {
 		wantPackageCosts []gateslot.PackageCost
 		wantCostFindings []gateslot.CostOverrun
 		wantCostNotices  []gateslot.CostOverrun
-		// wantCauses are texts the run's causes hold, each in some cause.
-		wantCauses []string
 		// wantCostUnconfirmed are the CPU rises the re-run repeated on a loaded host.
 		wantCostUnconfirmed []gateslot.CostOverrun
 		// testsTouched says the change touches a test file of package a; wantTestsChanged are the finding packages so named.
@@ -361,20 +358,6 @@ func TestBudgetJudgment(t *testing.T) {
 			wantExit:         1, wantBudgetOnly: true,
 		},
 		{
-			name:  "a cost finding names the landing and machine its baselines were measured at and what the newest landing measured",
-			first: costed(pkgA, 40, 8), seeds: climbedA, rerun: rerunCosted(costed(pkgA, 40, 8)), wantRerunTargets: []string{"./a"},
-			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(40, 8)}},
-			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Repeated: true, Rises: []gateslot.CostRise{
-				{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}, {Measure: "CPU seconds", Baseline: 4, Measured: 8, Allowed: 7},
-			}}},
-			wantCauses: []string{
-				"the git calls baseline was measured in tier0 on neve at landing c1 on ", "the newest landing's run measured 37 on septim at landing c3 on ",
-				"the CPU seconds baseline was measured in tier0 on neve at landing c1 on ",
-				"the newest landing's run on that machine measured 6.5 on neve at landing c2 on ",
-			},
-			wantExit: 1, wantBudgetOnly: true,
-		},
-		{
 			name: "the same CPU time on a machine whose own baseline allows it passes", first: costed(pkgA, 30, 8), firstHost: "septim", seeds: seedsA,
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 8)}},
 		},
@@ -385,16 +368,30 @@ func TestBudgetJudgment(t *testing.T) {
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 6.1)}},
 		},
 		{
-			name: "a touched package that slept for a few samples over a baseline of none passes, with no re-run",
-			first: []string{
-				goPackageEvent(pkgA, "start", "", 0, 0),
-				goPackageEvent(pkgA, "output", `lym test cost: {"processes":40,"git_calls":30,"tmux_servers":0,"sleep_seconds":4,"user_seconds":4,"system_seconds":0}`+"\n", 0, 0),
-				goPackageEvent(pkgA, "pass", "", 0, 0.5),
-			},
-			seeds: seedsA,
-			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: testcost.Cost{
-				Counts: testcost.Counts{Processes: 40, GitCalls: 30, SleepSeconds: 4}, UserSeconds: 4,
+			name:  "a touched package that slept for a few samples over a baseline of none passes, with no re-run",
+			first: slept(pkgA, 30, 4, 4), seeds: seedsA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: sleptCost(30, 4)}},
+		},
+		{
+			name:  "a touched package's rise in sleep seconds alone passes with a notice and no re-run",
+			first: slept(pkgA, 30, 36, 4), seeds: seedsA,
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: sleptCost(30, 36)}},
+			wantCostNotices:  []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{sleepRise}}},
+		},
+		{
+			name:  "a rise in sleep seconds beside a rise of the git calls fails",
+			first: slept(pkgA, 40, 36, 4), seeds: seedsA, rerun: rerunCosted(slept(pkgA, 40, 36, 4)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: sleptCost(40, 36)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Repeated: true, Rises: []gateslot.CostRise{
+				{Measure: "git calls", Baseline: 30, Measured: 40, Allowed: 36}, sleepRise,
 			}}},
+			wantExit: 1, wantBudgetOnly: true,
+		},
+		{
+			name:  "a rise in sleep seconds passes with a notice once the re-run clears the git calls beside it",
+			first: slept(pkgA, 40, 36, 4), seeds: seedsA, rerun: rerunCosted(slept(pkgA, 30, 36, 4)), wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: sleptCost(40, 36)}},
+			wantCostNotices:  []gateslot.CostOverrun{{Package: pkgA, Host: "neve", Rises: []gateslot.CostRise{sleepRise}}},
 		},
 		{
 			name: "a package with no baseline is judged by its time budget alone", first: costed(pkgA, 400, 70),
@@ -442,6 +439,16 @@ func TestBudgetJudgment(t *testing.T) {
 			},
 			wantRerunTargets: []string{"./a"},
 			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 8)}},
+		},
+		{
+			name:  "a CPU rise repeated on another machine keeps the first run's CPU time",
+			first: costed(pkgA, 30, 20), firstHost: "septim", firstCPUs: native,
+			seeds:            append(septimA(native), costSeed{host: "neve", pkg: pkgA, gitCalls: 30, cpu: 4}),
+			rerun:            rerunCosted(costed(pkgA, 30, 8)),
+			wantRerunTargets: []string{"./a"},
+			wantPackageCosts: []gateslot.PackageCost{{Package: pkgA, Cost: costOf(30, 20)}},
+			wantCostFindings: []gateslot.CostOverrun{{Package: pkgA, Host: "septim", Repeated: true, Rises: []gateslot.CostRise{septimCPU}}},
+			wantExit:         1, wantBudgetOnly: true,
 		},
 		{
 			name:  "a touched package's CPU rise that its re-run repeats while other work kept this host busy passes unconfirmed",
@@ -528,7 +535,7 @@ func TestBudgetJudgment(t *testing.T) {
 				if err := gateslot.KeepMeasurement(path, "seed", gateslot.MeasuredTree{ID: tree}, measured, now); err != nil {
 					t.Fatal(err)
 				}
-				if err := gateslot.SettleMeasurement(path, "seed", gateslot.Landing{Commit: seed.commit, Tree: tree}, nil, now.Add(seed.later)); err != nil {
+				if err := gateslot.SettleMeasurement(path, "seed", gateslot.Landing{Tree: tree}, nil, now); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -575,11 +582,6 @@ func TestBudgetJudgment(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.wantCostFindings, got.record.CostFindings, cmpopts.IgnoreFields(gateslot.CostOverrun{}, "Origins")); diff != "" {
 				t.Errorf("CostFindings mismatch (-want +got):\n%s", diff)
-			}
-			for _, want := range tt.wantCauses {
-				if !slices.ContainsFunc(got.causes, func(cause string) bool { return strings.Contains(cause, want) }) {
-					t.Errorf("causes = %q; want one holding %q", got.causes, want)
-				}
 			}
 			if diff := cmp.Diff(tt.wantCostNotices, got.record.CostNotices); diff != "" {
 				t.Errorf("CostNotices mismatch (-want +got):\n%s", diff)

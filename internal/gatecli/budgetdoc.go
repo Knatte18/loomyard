@@ -81,6 +81,10 @@
 // and lenient for any other.
 // A count is past it when it exceeds the baseline by more than `gate.package_count_margin`'s share of it.
 // The rise must also pass the count's own floor, which for the sampled sleep time is the sleep slack.
+// Load on the machine raises the sleep time, and a re-run meets the same load.
+// So its rise counts only beside a rise of the processes, git calls or tmux servers that the change made.
+// Alone it passes with a notice line, and asks for no re-run.
+// Bound: a change that only makes a test sleep longer is told of it, never stopped.
 // The CPU time is judged only against the baseline of the machine the run ran on.
 // It is past it when it exceeds the baseline times `gate.package_cpu_factor` plus a second.
 // That second is slack for the noise of CPU time sampled on a shared host.
@@ -88,7 +92,7 @@
 // A run on a farm held to fewer CPUs, or with another number of them than its baseline's, has no CPU time judged.
 // A farm cannot tell when it or its baseline names no CPUs.
 // Nor can one in WSL, whose Windows host may hold it unseen.
-// There a CPU rise counts only beside a rise of the processes, git calls or tmux servers.
+// There a CPU rise counts only beside a rise of the processes, git calls or tmux servers that the change made.
 // Alone it passes with a notice line, and asks for no re-run.
 // A package with no baseline, or one a stated rise keeps open, is judged by its time budget alone.
 // A touched package past its baseline runs once more, with the touched set the time budget reads.
@@ -104,22 +108,24 @@
 // It says whether the re-run measured each rise again, so a stopped run's note tells a repeated rise from one sample.
 // It names the machine, landing and day each baseline was measured,
 // and what the newest landing measured of the figure.
+// It names what the change added to the figure of the newest landing HEAD holds, when the record keeps one.
 // A CPU time compares only with a landing measured on the run's own machine.
 // With no such figure recorded, the line says how the parent branch's session measures one.
 // It fails the run as a budget finding does, and the budget line names its package too.
 // A baseline names the landing commit that last lowered its counts, and each machine's CPU time.
 // A branch may lack the commit that lowered a figure it rose past.
 // Such a branch may still run the costlier tests that landing replaced.
-// One that lacks the newest landing, when that landing had already measured a rise, has not merged what it measured.
+// One that lacks a newest landing whose figure a rise is within the allowance of has not merged what it measured.
 // When the parent branch holds such a commit, the finding's line names it.
 // Its way forward is then to merge the parent branch and run again, ahead of cutting tests or stating a rise.
 // The budget line names such packages in a `baselines behind` clause.
 // An untouched package past its baseline passes with a notice line on stderr.
-// So does a rise of a touched one that the newest landing HEAD holds had already measured:
-// the change did not make it.
+// So does a rise of a touched one that earlier landings made:
+// the change adds no more to the figure of the newest landing HEAD holds than the allowance lets it add to the baseline.
+// Bound: landings that each add less than the allowance raise a package's cost step by step, with only that notice.
 // The record keeps a few landings per machine, so a newer one the branch lacks does not hide that figure.
 // A landing older than one a machine's full history may have dropped is not read.
-// The measure may stand above that landing's figure by its noise alone, the count's floor or the second of CPU time.
+// The measure may always stand above that landing's figure by its noise, the count's floor or the second of CPU time.
 // A `finalize` call keeps what its runs measured under the git tree it ran on, in its task's pending measurement.
 // The task's landing folds what was measured on the tree that landed into the baselines,
 // so a baseline follows its package down.
