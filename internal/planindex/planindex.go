@@ -54,30 +54,6 @@ func (f Finding) Error() string {
 	return fmt.Sprintf("%s/%s[%s]: %s", f.Check, f.Card, f.Severity, f.Detail)
 }
 
-// BindReason is the closed set of reasons a plan handle failed to bind.
-type BindReason string
-
-const (
-	// BindNoDeltaMatch marks a handle whose expected glyph the batch's delta created or renamed nothing to.
-	BindNoDeltaMatch BindReason = "no-delta-match"
-	// BindSiblingUnmatched marks a handle that matched the delta while another handle of its card did not,
-	// so the card bound none of them.
-	BindSiblingUnmatched BindReason = "sibling-unmatched"
-)
-
-// BindOutcome is what happened to one plan handle a card owns.
-// Exactly one of Glyph and Reason is set: Glyph when the handle bound, Reason when it did not.
-type BindOutcome struct {
-	// Card is the owning card's number.
-	Card int
-	// Handle is the handle as the card spells it.
-	Handle string
-	// Glyph is the glyph the handle bound to, empty when it failed.
-	Glyph string
-	// Reason is why the handle failed to bind, empty when it bound.
-	Reason BindReason
-}
-
 // Rename is one glyph rename a batch's implementer reports it made:
 // the glyph a later card may still name, and the glyph that replaced it.
 type Rename struct {
@@ -159,9 +135,8 @@ type GlyphAnswer struct {
 
 // Delta is the git delta of one batch, read once and consumed by every check that needs it.
 type Delta interface {
-	// BindHandles binds the plan handles of cards to the symbols the delta created,
-	// and reports the outcome of each handle beside the findings.
-	BindHandles(plan *planparser.Plan, planDir string, cards []planparser.Card) ([]Finding, []BindOutcome, error)
+	// BindHandles binds the plan handles of cards to the symbols the delta created.
+	BindHandles(plan *planparser.Plan, planDir string, cards []planparser.Card) ([]Finding, error)
 	// ScopeGuard reports the delta's changes outside the targets the cards declare.
 	ScopeGuard(plan *planparser.Plan, cards []planparser.Card) []Finding
 	// RemovedTargets reports the symbols the delta deleted that a card not in completed targets or uses, read-only.

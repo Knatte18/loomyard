@@ -14,7 +14,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
@@ -100,61 +99,16 @@ type PostBatchInputs struct {
 	RecordWarning func(id, class, detail string) (text string, added bool)
 }
 
-// Bind reasons that PostBatchChecks decides itself.
-const (
-	// bindCardNotDone marks a handle of a card the done-checks reported findings for.
-	bindCardNotDone planindex.BindReason = "card-not-done"
-	// bindBatchNotDone marks a handle of a card whose batch-mate failed the done-checks, so the pass never bound it.
-	bindBatchNotDone planindex.BindReason = "batch-not-done"
-	// bindDeltaUnavailable marks a handle the pass could not bind because the batch's delta was unavailable.
-	bindDeltaUnavailable planindex.BindReason = "delta-unavailable"
-	// bindLanguageNone marks a handle of a plan whose language opts out of glyphs.
-	bindLanguageNone planindex.BindReason = "language-none"
-)
-
-// failedBindOutcomes returns one failed outcome for each handle the cards own, in card and body order.
-// reasonFor picks the reason each card's handles fail with.
-func failedBindOutcomes(cards []planparser.Card, reasonFor func(planparser.Card) planindex.BindReason) []planindex.BindOutcome {
-	var outcomes []planindex.BindOutcome
-	for _, c := range cards {
-		for _, handle := range planparser.OwnedHandles(c) {
-			outcomes = append(outcomes, planindex.BindOutcome{Card: c.Number, Handle: handle, Reason: reasonFor(c)})
-		}
-	}
-	return outcomes
-}
-
-// logBindOutcomes writes one Info line per handle outcome, so the bind rate can be counted from the log.
-func logBindOutcomes(batch int, outcomes []planindex.BindOutcome) {
-	for _, o := range outcomes {
-		if o.Reason == "" {
-			logger.Info("runplan: handle bind", "batch", batch, "card", o.Card, "handle", o.Handle, "outcome", "bound", "glyph", o.Glyph)
-			continue
-		}
-		logger.Info("runplan: handle bind", "batch", batch, "card", o.Card, "handle", o.Handle, "outcome", "failed", "reason", string(o.Reason))
-	}
-}
-
-// CardNotDoneFor returns the *CardNotDoneError that findings make against batch number's own cards.
+// CardNotDoneFor returns the *CardNotDoneError that findings make against a batch's own cards.
 // It returns nil when findings is empty.
-// It logs every handle of the batch as failed,
-// so the bind trace names the card that was not done and the batch-mates held back with it.
-func CardNotDoneFor(number int, cards []planparser.Card, findings []planindex.Finding) *CardNotDoneError {
+func CardNotDoneFor(findings []planindex.Finding) *CardNotDoneError {
 	if len(findings) == 0 {
 		return nil
 	}
 	notDone := &CardNotDoneError{}
-	notDoneCards := map[string]bool{}
 	for _, f := range findings {
 		notDone.Reasons = append(notDone.Reasons, f.Error())
-		notDoneCards[f.Card] = true
 	}
-	logBindOutcomes(number, failedBindOutcomes(cards, func(c planparser.Card) planindex.BindReason {
-		if notDoneCards[c.ID()] {
-			return bindCardNotDone
-		}
-		return bindBatchNotDone
-	}))
 	return notDone
 }
 
@@ -254,7 +208,7 @@ func PostBatchChecks(in PostBatchInputs) (deviations, warnings []string, err err
 	if err != nil {
 		return nil, nil, err
 	}
-	if notDone := CardNotDoneFor(in.Number, in.Cards, doneFindings); notDone != nil {
+	if notDone := CardNotDoneFor(doneFindings); notDone != nil {
 		// A drop spelled otherwise than its card skipped nothing, which the parent who recorded it needs to read here.
 		notDone.Reasons = append(notDone.Reasons, UnmatchedDropReasons(in.Plan, dropped)...)
 		return nil, nil, notDone
@@ -272,7 +226,7 @@ func PostBatchChecks(in PostBatchInputs) (deviations, warnings []string, err err
 	if err != nil {
 		return nil, nil, err
 	}
-	if notDone := CardNotDoneFor(in.Number, in.Cards, resignFindings); notDone != nil {
+	if notDone := CardNotDoneFor(resignFindings); notDone != nil {
 		return nil, nil, notDone
 	}
 	fingerprintAfter, err := Fingerprint(in.Geom.PlanDir)
@@ -331,16 +285,7 @@ func PostBatchChecks(in PostBatchInputs) (deviations, warnings []string, err err
 	// Binding runs after the done-checks above, so a card that already failed create-not-done is never bound.
 	// A dropped Create declares nothing the delta could create, so its handle is left out of the cards binding reads.
 	bindCards, _ := withoutDroppedCreates(in.Cards, dropped)
-	bindFindings, bindOutcomes, bindErr := delta.BindHandles(in.Plan, in.Geom.PlanDir, bindCards)
-	// The trace is logged before the restamp below, so a restamp failure still reports the bind that landed.
-	if bindErr == nil {
-		if !in.Plan.GlyphLanguage() {
-			bindOutcomes = failedBindOutcomes(in.Cards, func(planparser.Card) planindex.BindReason { return bindLanguageNone })
-		} else if deltaErr != nil {
-			bindOutcomes = failedBindOutcomes(in.Cards, func(planparser.Card) planindex.BindReason { return bindDeltaUnavailable })
-		}
-		logBindOutcomes(in.Number, bindOutcomes)
-	}
+	bindFindings, bindErr := delta.BindHandles(in.Plan, in.Geom.PlanDir, bindCards)
 	// One BindHandles call can rewrite plan references on disk and still report a finding or an error.
 	// The staleness re-baseline therefore runs here, not once after every refusal below.
 	// A restamp failure never masks bindErr, which already ends the pass.

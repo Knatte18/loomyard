@@ -12,6 +12,7 @@ outcome: >-
   `DirtyTracked` stays, since `CodeDirtyPaths` leaves out the old path of a staged rename,
   and the outcome record still reads `batches_done`, which existing files hold;
   cuts 6, 7 and 11, the readers of code fences, marker blocks and record sections, are made (`cuts-record-parsers`);
+  cut 10, the ref-shape ledger, is made and the log lines on bound plan handles are removed (`cuts-ref-shape-table`);
   nothing has yet acted on the rest of the study.
 ```
 

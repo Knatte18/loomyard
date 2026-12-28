@@ -99,15 +99,14 @@ A format another task adds joins this list with its sole parser.
 
 `internal/planparser` is the sole declarer of ref-shape vocabulary:
 classification (`classifyRef` and `refKind`) and the `plan:` handle grammar (`HandlePrefix` and the exported helpers).
-Every ref-shape decision in `internal/planparser` and `internal/planglyph` routes through
-the kind-policy ledger in `internal/planparser/shape.go` or the exported handle vocabulary.
+Every ref-shape decision in `internal/planparser` and `internal/planglyph` asks
+a shape test of `internal/planparser/shape.go`, such as `isPathRef`, or the exported handle vocabulary, such as `IsHandleRef`.
+Nothing fails when a new kind of ref is added: whoever adds one reads each call of these tests and decides what it answers.
 
 ## Enforcement
 
 In `internal/planparser`, `TestRefKindScan_RealTreeClean` and `TestPlanOpScan_RealTreeClean` scan both packages,
 with their exempt files in `refKindScanExempt` and `planOpScanExempt`.
-`TestRefKindEnumMatchesAllRefKinds`, `TestRefGateConstantsMatchLedger` and `TestLedgerCompleteness`
-hold the registry complete; ledger completeness alone cannot see a gate missing from the ledger.
 `TestSoleParser_NoOtherProductionFileSpellsTheNoteTitle` covers the halt note's title.
 The discussion, summary, halt note and raddle parsers have import allowlist tests:
 the first three import the standard library only, bar `internal/codefence` in the discussion's and the summary's,

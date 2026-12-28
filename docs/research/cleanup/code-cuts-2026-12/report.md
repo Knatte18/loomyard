@@ -24,8 +24,9 @@ outcome: >-
   cut 26, one reader of code fences and of record sections (`cuts-record-parsers`),
   and cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
-  and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`)
-  and the choice of which request instructions the orch's role text names (`cuts-orch-instructions`);
+  and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`),
+  the choice of which request instructions the orch's role text names (`cuts-orch-instructions`),
+  and the table that sorts plan references with the log lines on bound plan handles (`cuts-ref-shape-table`);
   `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;
   nothing has yet acted on the rest of the plan.
 ```

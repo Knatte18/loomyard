@@ -7,12 +7,10 @@ package planglyph
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/quarry/glyph"
@@ -677,15 +675,12 @@ func TestBindHandles_MatchedHandleRewritesDeclaringAndReferencingCard(t *testing
 
 	delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: []quarry.Symbol{{ID: "sub#New"}}}}
 
-	findings, outcomes, err := BindHandles(plan, dir, delta, plan.Cards[:1])
+	findings, err := BindHandles(plan, dir, delta, plan.Cards[:1])
 	if err != nil {
 		t.Fatalf("BindHandles(...) returned error: %v", err)
 	}
 	if len(findings) != 0 {
 		t.Fatalf("findings = %+v; want none", findings)
-	}
-	if want := []planindex.BindOutcome{{Card: 1, Handle: "plan:sub#New", Glyph: "sub#New"}}; !reflect.DeepEqual(outcomes, want) {
-		t.Errorf("outcomes = %+v; want %+v", outcomes, want)
 	}
 
 	got1 := readCardFile(t, dir, 1, "card1")
@@ -761,15 +756,12 @@ func TestBindHandles_HandleBindsToTheOtherPackageOfItsDirectory(t *testing.T) {
 			}
 			delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: created}}
 
-			findings, outcomes, err := BindHandles(plan, dir, delta, plan.Cards)
+			findings, err := BindHandles(plan, dir, delta, plan.Cards)
 			if err != nil {
 				t.Fatalf("BindHandles(...) returned error: %v", err)
 			}
 			if len(findings) != 0 {
 				t.Fatalf("findings = %+v; want none", findings)
-			}
-			if want := []planindex.BindOutcome{{Card: 1, Handle: tt.handle, Glyph: tt.created}}; !reflect.DeepEqual(outcomes, want) {
-				t.Errorf("outcomes = %+v; want %+v", outcomes, want)
 			}
 			if got := readCardFile(t, dir, 1, "card1"); !strings.Contains(got, "- `"+tt.created+"`\n") {
 				t.Errorf("card 1 was not rewritten to %s: %s", tt.created, got)
@@ -786,37 +778,24 @@ func TestBindHandles_CountMismatchRewritesNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
-		name         string
-		handles      []string
-		created      string
-		wantOutcomes []planindex.BindOutcome
+		name    string
+		handles []string
+		created string
 	}{
 		{
 			name:    "one handle matched and one unmatched",
 			handles: []string{"plan:sub#One", "plan:sub#Two"},
 			created: "sub#One",
-			wantOutcomes: []planindex.BindOutcome{
-				{Card: 1, Handle: "plan:sub#One", Reason: planindex.BindSiblingUnmatched},
-				{Card: 1, Handle: "plan:sub#Two", Reason: planindex.BindNoDeltaMatch},
-			},
 		},
 		{
 			name:    "one handle matched through the other package and one unmatched",
 			handles: []string{"plan:sub#TestOne", "plan:sub#TestTwo"},
 			created: "sub_test#TestOne",
-			wantOutcomes: []planindex.BindOutcome{
-				{Card: 1, Handle: "plan:sub#TestOne", Reason: planindex.BindSiblingUnmatched},
-				{Card: 1, Handle: "plan:sub#TestTwo", Reason: planindex.BindNoDeltaMatch},
-			},
 		},
 		{
 			name:    "both spellings of one member reaching a single created symbol",
 			handles: []string{"plan:sub#TestX", "plan:sub_test#TestX"},
 			created: "sub_test#TestX",
-			wantOutcomes: []planindex.BindOutcome{
-				{Card: 1, Handle: "plan:sub#TestX", Reason: planindex.BindSiblingUnmatched},
-				{Card: 1, Handle: "plan:sub_test#TestX", Reason: planindex.BindNoDeltaMatch},
-			},
 		},
 	}
 	for _, tt := range tests {
@@ -831,15 +810,15 @@ func TestBindHandles_CountMismatchRewritesNothing(t *testing.T) {
 			dir, plan := writeLanguagePlan(t, "go", []string{body.String()})
 			delta := quarry.GitDeltaAnswer{DeltaAnswer: quarry.DeltaAnswer{Created: []quarry.Symbol{{ID: tt.created}}}}
 
-			findings, outcomes, err := BindHandles(plan, dir, delta, plan.Cards)
+			findings, err := BindHandles(plan, dir, delta, plan.Cards)
 			if err != nil {
 				t.Fatalf("BindHandles(...) returned error: %v", err)
 			}
 			if len(findings) != 1 || findings[0].Check != "bind-count-mismatch" {
 				t.Fatalf("findings = %+v; want exactly one bind-count-mismatch", findings)
 			}
-			if !reflect.DeepEqual(outcomes, tt.wantOutcomes) {
-				t.Errorf("outcomes = %+v; want %+v", outcomes, tt.wantOutcomes)
+			if !strings.HasSuffix(findings[0].Detail, "matched only 1") {
+				t.Errorf("finding detail = %q; want it to end in %q", findings[0].Detail, "matched only 1")
 			}
 			got := readCardFile(t, dir, 1, "card1")
 			for _, h := range tt.handles {
@@ -868,12 +847,12 @@ func TestBindHandles_ZeroHandleCardNoFindingNoWrite(t *testing.T) {
 			dir, plan := writeLanguagePlan(t, "go", []string{tt.card})
 			before := readCardFile(t, dir, 1, "card1")
 
-			findings, outcomes, err := BindHandles(plan, dir, quarry.GitDeltaAnswer{}, plan.Cards)
+			findings, err := BindHandles(plan, dir, quarry.GitDeltaAnswer{}, plan.Cards)
 			if err != nil {
 				t.Fatalf("BindHandles(...) returned error: %v", err)
 			}
-			if len(findings) != 0 || len(outcomes) != 0 {
-				t.Fatalf("findings = %+v, outcomes = %+v; want none", findings, outcomes)
+			if len(findings) != 0 {
+				t.Fatalf("findings = %+v; want none", findings)
 			}
 			if after := readCardFile(t, dir, 1, "card1"); before != after {
 				t.Errorf("card file was rewritten despite carrying zero handles:\nbefore: %s\nafter: %s", before, after)
@@ -896,7 +875,7 @@ func TestBindHandles_RenameNewSideHandleBinds(t *testing.T) {
 		Renamed: []quarry.RenamedPair{{From: quarry.Symbol{ID: "sub#Old"}, To: quarry.Symbol{ID: "sub#New"}}},
 	}}
 
-	findings, _, err := BindHandles(plan, dir, delta, plan.Cards)
+	findings, err := BindHandles(plan, dir, delta, plan.Cards)
 	if err != nil {
 		t.Fatalf("BindHandles(...) returned error: %v", err)
 	}
@@ -941,15 +920,12 @@ func TestBindHandles_RenameNewSideUnmatchedMismatches(t *testing.T) {
 		Renamed: []quarry.RenamedPair{{From: quarry.Symbol{ID: "other#A"}, To: quarry.Symbol{ID: "other#B"}}},
 	}}
 
-	findings, outcomes, err := BindHandles(plan, dir, delta, plan.Cards)
+	findings, err := BindHandles(plan, dir, delta, plan.Cards)
 	if err != nil {
 		t.Fatalf("BindHandles(...) returned error: %v", err)
 	}
 	if len(findings) != 1 || findings[0].Check != "bind-count-mismatch" {
 		t.Fatalf("findings = %+v; want exactly one bind-count-mismatch", findings)
-	}
-	if want := []planindex.BindOutcome{{Card: 1, Handle: "plan:sub#New", Reason: planindex.BindNoDeltaMatch}}; !reflect.DeepEqual(outcomes, want) {
-		t.Errorf("outcomes = %+v; want %+v", outcomes, want)
 	}
 
 	got := readCardFile(t, dir, 1, "card1")
@@ -958,17 +934,17 @@ func TestBindHandles_RenameNewSideUnmatchedMismatches(t *testing.T) {
 	}
 }
 
-// TestBindHandles_LanguageNoneNoOp covers a plan whose language is none: binding returns nil findings and outcomes.
+// TestBindHandles_LanguageNoneNoOp covers a plan whose language is none: binding returns nil findings.
 func TestBindHandles_LanguageNoneNoOp(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := t.TempDir()
 	plan := &planparser.Plan{Dir: dir, Language: "none"}
 
-	findings, outcomes, err := BindHandles(plan, dir, quarry.GitDeltaAnswer{}, nil)
+	findings, err := BindHandles(plan, dir, quarry.GitDeltaAnswer{}, nil)
 	if err != nil {
 		t.Fatalf("BindHandles(...) returned error: %v", err)
 	}
-	if findings != nil || outcomes != nil {
-		t.Errorf("findings = %+v, outcomes = %+v; want nil under language: none", findings, outcomes)
+	if findings != nil {
+		t.Errorf("findings = %+v; want nil under language: none", findings)
 	}
 }

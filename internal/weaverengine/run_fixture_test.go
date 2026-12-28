@@ -232,9 +232,9 @@ type fakeDelta struct {
 	outsideTargets            []planindex.Finding
 }
 
-// BindHandles returns no findings and no outcomes, whatever it is asked.
-func (fakeDelta) BindHandles(*planparser.Plan, string, []planparser.Card) ([]planindex.Finding, []planindex.BindOutcome, error) {
-	return nil, nil, nil
+// BindHandles returns no findings, whatever it is asked.
+func (fakeDelta) BindHandles(*planparser.Plan, string, []planparser.Card) ([]planindex.Finding, error) {
+	return nil, nil
 }
 
 // ScopeGuard returns the outside-target findings set on the fake.

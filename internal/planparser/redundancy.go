@@ -85,7 +85,7 @@ func renameToSideUnits(plan *Plan) map[string]string {
 	units := make(map[string]string)
 	for _, c := range plan.Cards {
 		for _, p := range c.Pairs {
-			if _, disp := lookup(gateHandleClaims, p.New); disp != dispKeep {
+			if !IsHandleRef(p.New) {
 				continue
 			}
 			old, err := ParseRef(plan, p.Old)
@@ -108,8 +108,7 @@ func renameToSideUnits(plan *Plan) map[string]string {
 // Every owner is keyed by a UnitPath result, so a member, a file and a package compare as paths.
 // ok is false for a target that is neither glyph- nor handle-shaped, that fails to parse, or whose handle body is not a member glyph.
 func redundancyOwnerOf(plan *Plan, renameUnits map[string]string, ref string) (redundancyOwner, bool) {
-	_, disp := lookup(gateRedundantTarget, ref)
-	if disp != dispKeep {
+	if !isGlyphRef(ref) && !IsHandleRef(ref) {
 		return redundancyOwner{}, false
 	}
 

@@ -42,7 +42,7 @@ func noAlphabetError(plan *Plan, ref string) error {
 // Such a ref names neither a file nor a member a ref comparison can place,
 // so a reader cannot tell which code it overlaps.
 func UnparsedGlyph(plan *Plan, ref string) bool {
-	if _, disp := lookup(gateUnparsedGlyph, ref); disp != dispKeep {
+	if !isGlyphRef(ref) {
 		return false
 	}
 	_, err := ParseRef(plan, ref)
@@ -144,11 +144,7 @@ func SymbolRenamePairs(plan *Plan, cards []Card) []MovePair {
 
 // isUntypedFileRenamePair reports whether both sides of p classify as file paths, the only file-pair test a plan with no glyph alphabet has.
 func isUntypedFileRenamePair(p MovePair) bool {
-	if _, disp := lookup(gateUntypedFileRenamePair, p.Old); disp != dispKeep {
-		return false
-	}
-	_, disp := lookup(gateUntypedFileRenamePair, p.New)
-	return disp == dispKeep
+	return isPathRef(p.Old) && isPathRef(p.New)
 }
 
 // GoToolchain reports whether the plan changes or uses code under which Go source and toolchain semantics apply.
@@ -178,6 +174,5 @@ func (p *Plan) GlyphLanguage() bool {
 // Such a key is one no glyph spells, such as a path whose directory holds a space,
 // so it is judged by whether the path exists on disk.
 func IsDiskCheckedTarget(key string) bool {
-	_, disp := lookup(gateDiskCheckedTarget, key)
-	return disp == dispKeep
+	return isPathRef(key)
 }

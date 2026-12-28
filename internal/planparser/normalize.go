@@ -88,7 +88,7 @@ func normalizeRefSlice(refs []string, root string) {
 // A symbol must never be joined to root:
 // a non-empty root: would turn "shedrecipe.Lookup" into "internal/boardcli/shedrecipe.Lookup".
 func normalizeRefIfPath(root, raw string) string {
-	if _, disp := lookup(gateNormalizePath, raw); disp != dispKeep {
+	if !isPathRef(raw) {
 		return raw
 	}
 	return normalizeCardPath(root, raw)
@@ -132,10 +132,7 @@ func canonicalizablePath(raw string) bool {
 // as is a ref that has no glyph form.
 func canonicalizeCard(card *Card, cardKey string, lang glyph.Language, surface map[string]map[string][]string) {
 	canon := func(raw string) string {
-		if _, disp := lookup(gateCanonicalizePath, raw); disp != dispKeep {
-			return raw
-		}
-		if !canonicalizablePath(raw) {
+		if !isPathRef(raw) || !canonicalizablePath(raw) {
 			return raw
 		}
 		g, err := glyph.Self(lang, raw)

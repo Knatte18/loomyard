@@ -10,9 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 )
 
-// planparserProdFile returns the AST and the module-relative path
-// of the named production file directly under internal/planparser.
-func planparserProdFile(t *testing.T, name string) (*ast.File, string) {
+// planparserProdFile returns the AST of the named production file directly under internal/planparser.
+func planparserProdFile(t *testing.T, name string) *ast.File {
 	t.Helper()
 
 	want := "internal/planparser/" + name
@@ -26,7 +25,7 @@ func planparserProdFile(t *testing.T, name string) (*ast.File, string) {
 	if astFile == nil {
 		t.Fatalf("%s not found", want)
 	}
-	return astFile, want
+	return astFile
 }
 
 // refKindConstNamesInDeclarationOrder returns the names in classify.go's `refKind` const block, in declaration order.
@@ -34,7 +33,7 @@ func planparserProdFile(t *testing.T, name string) (*ast.File, string) {
 func refKindConstNamesInDeclarationOrder(t *testing.T) []string {
 	t.Helper()
 
-	astFile, _ := planparserProdFile(t, "classify.go")
+	astFile := planparserProdFile(t, "classify.go")
 
 	var names []string
 	for _, decl := range astFile.Decls {

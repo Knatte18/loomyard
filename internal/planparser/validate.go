@@ -447,7 +447,7 @@ func checkBareSymbolTarget(plan *Plan) []ValidationError {
 	for _, c := range plan.Cards {
 		for _, fields := range [][]string{c.Targets, c.Uses} {
 			for _, t := range fields {
-				if _, disp := lookup(gateBareSymbolTarget, t); disp != dispFinding {
+				if !isSymbolRef(t) {
 					continue
 				}
 				findings = append(findings, ValidationError{
@@ -484,10 +484,7 @@ func checkDirectoryTarget(plan *Plan) []ValidationError {
 	for _, c := range plan.Cards {
 		for _, fields := range [][]string{c.Targets, c.Uses} {
 			for _, t := range fields {
-				if _, disp := lookup(gateDirectoryTarget, t); disp != dispKeep {
-					continue
-				}
-				if !strings.Contains(t, "/") || hasFileExtension(t) {
+				if !isPathRef(t) || !strings.Contains(t, "/") || hasFileExtension(t) {
 					continue
 				}
 				findings = append(findings, ValidationError{
@@ -522,7 +519,7 @@ func checkGlyphMalformed(plan *Plan) []ValidationError {
 	for _, c := range plan.Cards {
 		for _, fields := range [][]string{c.Targets, c.Uses} {
 			for _, t := range fields {
-				if _, disp := lookup(gateGlyphMalformed, t); disp != dispKeep {
+				if !isGlyphRef(t) {
 					continue
 				}
 				if _, err := ParseRef(plan, t); err != nil {
@@ -650,7 +647,7 @@ func checkHandleMalformed(plan *Plan) []ValidationError {
 
 		for _, fields := range [][]string{c.Targets, c.Uses} {
 			for _, r := range fields {
-				if _, disp := lookup(gateHandleMalformed, r); disp != dispKeep {
+				if !IsHandleRef(r) {
 					continue
 				}
 				body, _ := HandleBody(r)
@@ -718,9 +715,8 @@ func checkResignNotMember(plan *Plan) []ValidationError {
 
 // resignTargetShape names the shape of a re-sign arrow's target and reports whether that shape is a finding.
 func resignTargetShape(plan *Plan, target string) (shape string, bad bool) {
-	kind, disp := lookup(gateResignTarget, target)
-	if disp == dispFinding {
-		return refKindName(kind), true
+	if !isGlyphRef(target) {
+		return refShapeName(target), true
 	}
 	g, err := ParseRef(plan, target)
 	if err != nil || !g.IsSelf() {
@@ -740,10 +736,7 @@ func resignTargetShape(plan *Plan, target string) (shape string, bad bool) {
 // Both p.Old and p.New must be self glyphs.
 // Such a pair has no declaration head to name.
 func isFileRenamePair(plan *Plan, p MovePair) bool {
-	if _, disp := lookup(gateFileRenamePair, p.Old); disp != dispKeep {
-		return false
-	}
-	if _, disp := lookup(gateFileRenamePair, p.New); disp != dispKeep {
+	if !isGlyphRef(p.Old) || !isGlyphRef(p.New) {
 		return false
 	}
 	oldGlyph, err := ParseRef(plan, p.Old)
@@ -779,26 +772,26 @@ func checkRenamePairShape(plan *Plan) []ValidationError {
 			if isFileRenamePair(plan, p) {
 				continue
 			}
-			if k, disp := lookup(gateRenameTo, p.New); disp == dispFinding {
+			if !IsHandleRef(p.New) {
 				findings = append(findings, ValidationError{
 					Check: "rename-to-not-handle",
 					Card:  cardID(c),
 					Detail: fmt.Sprintf(
 						"card %d Rename pair %q -> %q has a new side that is %s, not a plan: handle",
-						c.Number, p.Old, p.New, refKindName(k),
+						c.Number, p.Old, p.New, refShapeName(p.New),
 					),
 				})
 			}
-			if k, disp := lookup(gateRenameFrom, p.Old); disp == dispFinding {
+			if !isGlyphRef(p.Old) {
 				findings = append(findings, ValidationError{
 					Check: "rename-from-not-glyph",
 					Card:  cardID(c),
 					Detail: fmt.Sprintf(
 						"card %d Rename pair %q -> %q has an old side that is %s, not a glyph",
-						c.Number, p.Old, p.New, refKindName(k),
+						c.Number, p.Old, p.New, refShapeName(p.Old),
 					),
 				})
-			} else if _, disp := lookup(gateRenameTo, p.New); disp == dispKeep {
+			} else if IsHandleRef(p.New) {
 				// A symbol rename's old side must name a symbol, a member glyph.
 				// The to-side declaration is derived from the resolved old symbol.
 				// A self glyph on the old side with a handle on the new side fits neither admitted shape.
@@ -1089,7 +1082,7 @@ func checkProsaSymbolTarget(plan *Plan) []ValidationError {
 					if gl, err := ParseRef(plan, t); err == nil && gl.IsSelf() {
 						continue
 					}
-				} else if _, disp := lookup(gateProsaPathOnly, t); disp == dispKeep {
+				} else if isPathRef(t) {
 					continue
 				}
 				// The detail must not call the entry a symbol.

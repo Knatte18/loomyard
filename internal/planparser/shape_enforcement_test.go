@@ -1,6 +1,7 @@
 // shape_enforcement_test.go enforces `PATTERN-sole-parsers` on the production files of planparser and planglyph.
-// Only the ref-shape registry may name the refKind identifiers, though any file may consume its answers,
-// and only it and internal/planparser/handle.go may open-code "plan:"; test files are skipped, as fixtures may do both.
+// Only classify.go and shape.go may name the refKind identifiers; any other file asks a shape test.
+// Only they and internal/planparser/handle.go may open-code "plan:".
+// Test files are skipped, as fixtures may do both.
 
 package planparser
 
@@ -59,16 +60,16 @@ func scanTargets(t *testing.T) ([]enforcementScanTarget, int) {
 // Planglyph files are scanned as a name-shape check only:
 // a local identifier that collides with a banned name still trips the scan.
 var refKindScanExempt = []scankit.Entry{
-	{Key: "internal/planparser/classify.go", Why: "the registry's own declared home"},
-	{Key: "internal/planparser/shape.go", Why: "the registry's own declared home"},
+	{Key: "internal/planparser/classify.go", Why: "declares the ref kinds and their classifier"},
+	{Key: "internal/planparser/shape.go", Why: "holds the shape tests every other file asks"},
 }
 
 // planOpScanExempt lists the production files that may open-code "plan:" string surgery.
 // internal/planglyph/handle.go is not listed, though it shares a basename with internal/planparser/handle.go,
 // so it is scanned like any other planglyph production file.
 var planOpScanExempt = []scankit.Entry{
-	{Key: "internal/planparser/classify.go", Why: "the registry's own declared home"},
-	{Key: "internal/planparser/shape.go", Why: "the registry's own declared home"},
+	{Key: "internal/planparser/classify.go", Why: "declares the ref kinds and their classifier"},
+	{Key: "internal/planparser/shape.go", Why: "holds the shape tests every other file asks"},
 	{Key: "internal/planparser/handle.go", Why: "the handle grammar's declared owner"},
 }
 
@@ -231,8 +232,8 @@ func TestRefKindScan_RealTreeClean(t *testing.T) {
 	exempt.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("Ref-Shape Registry Invariant violated: a production file outside classify.go/shape.go "+
-			"names classifyRef or a refKind identifier directly, rather than routing through lookup: %v "+
+		t.Errorf("a production file outside classify.go and shape.go names classifyRef or a refKind identifier; "+
+			"ask a shape test of shape.go or IsHandleRef instead: %v "+
 			"(see PATTERN-sole-parsers)", failures)
 	}
 }
@@ -260,7 +261,7 @@ func TestPlanOpScan_RealTreeClean(t *testing.T) {
 	exempt.RequireNoStale(t)
 
 	if len(failures) > 0 {
-		t.Errorf("Ref-Shape Registry Invariant violated: a production file outside the handle grammar's "+
+		t.Errorf("a production file outside the handle grammar's "+
 			"declared owners open-codes \"plan:\" string surgery instead of calling into planparser's "+
 			"exported handle vocabulary: %v (see PATTERN-sole-parsers)", failures)
 	}

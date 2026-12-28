@@ -71,9 +71,9 @@ type recordingDelta struct {
 	bound *[]planparser.Card
 }
 
-func (d recordingDelta) BindHandles(_ *planparser.Plan, _ string, cards []planparser.Card) ([]planindex.Finding, []planindex.BindOutcome, error) {
+func (d recordingDelta) BindHandles(_ *planparser.Plan, _ string, cards []planparser.Card) ([]planindex.Finding, error) {
 	*d.bound = cards
-	return nil, nil, errPassReachedBind
+	return nil, errPassReachedBind
 }
 
 // writeDroppingRecord writes a decision record whose one added entry, titled "Drop it", drops each of targets.

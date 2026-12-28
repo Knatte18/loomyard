@@ -75,7 +75,7 @@ func bindCardOne(t *testing.T, f *deltaFixtureRepo, dir, base, head string) *pla
 	if err != nil {
 		t.Fatalf("Delta(%q, %q, %q) returned error: %v", f.root, base, head, err)
 	}
-	findings, _, err := BindHandles(plan, dir, delta, plan.Cards[:1])
+	findings, err := BindHandles(plan, dir, delta, plan.Cards[:1])
 	if err != nil {
 		t.Fatalf("BindHandles(...) returned error: %v", err)
 	}
@@ -378,7 +378,7 @@ func checkDeltaAndDrift(t *testing.T, f *deltaFixtureRepo) {
 		if got == nil {
 			t.Fatal("Index.Delta returned a nil delta; want the empty delta")
 		}
-		findings, _, bindErr := got.BindHandles(&planparser.Plan{}, f.root, nil)
+		findings, bindErr := got.BindHandles(&planparser.Plan{}, f.root, nil)
 		if bindErr != nil || len(findings) != 0 {
 			t.Errorf("BindHandles on the empty delta = (%+v, %v); want no findings and no error", findings, bindErr)
 		}

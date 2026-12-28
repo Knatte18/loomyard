@@ -134,7 +134,7 @@ func handleClaims(plan *Plan) map[string][]handleClaim {
 			claims[d.Handle] = append(claims[d.Handle], handleClaim{card: id})
 		}
 		for _, p := range c.Pairs {
-			if _, disp := lookup(gateHandleClaims, p.New); disp != dispKeep {
+			if !IsHandleRef(p.New) {
 				continue
 			}
 			claims[p.New] = append(claims[p.New], handleClaim{card: id, fromRename: true})
@@ -171,7 +171,7 @@ func referencedHandles(plan *Plan) map[string][]string {
 	for _, c := range plan.Cards {
 		for _, fields := range [][]string{c.Targets, c.Uses} {
 			for _, r := range fields {
-				if _, disp := lookup(gateReferencedHandles, r); disp != dispKeep {
+				if !IsHandleRef(r) {
 					continue
 				}
 				referenced[r] = append(referenced[r], cardID(c))

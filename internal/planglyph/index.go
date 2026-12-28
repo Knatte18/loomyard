@@ -148,7 +148,7 @@ type batchDelta struct {
 	answer quarry.GitDeltaAnswer
 }
 
-func (d batchDelta) BindHandles(plan *planparser.Plan, planDir string, cards []planparser.Card) ([]Finding, []planindex.BindOutcome, error) {
+func (d batchDelta) BindHandles(plan *planparser.Plan, planDir string, cards []planparser.Card) ([]Finding, error) {
 	return BindHandles(plan, planDir, d.answer, cards)
 }
 

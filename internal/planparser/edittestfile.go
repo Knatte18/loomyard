@@ -44,7 +44,7 @@ func CheckEditTestFile(plan *Plan, done []Card, glyphless func(path string) bool
 				continue
 			}
 			for _, ref := range group.Refs {
-				if _, disp := lookup(gateEditTestFile, ref); disp != dispKeep {
+				if !isGlyphRef(ref) {
 					continue
 				}
 				parsed, err := ParseRef(plan, ref)
