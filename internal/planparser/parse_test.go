@@ -696,7 +696,7 @@ Framing paragraph.
 			name: "labels in a code block are text",
 			body: "# Card 1 — fenced\n\n```\n**Uses:**\n- `u.go`\n```\n\n**Edit:**\n- `a.go`\n**What:**\n```\n**Create:**\n- `c.go`\n```\n" +
 				"**Intent:** example:\n```\n**Verify:** go test ./x\n**Edit:**\n- `b.go`\n```\nafter it.\n" +
-				"**ImpactSummary:** none.\n~~~\n**Delete:**\n- `d.go`\n~~~\n**Commit:** `1: fenced`\n",
+				"**ImpactSummary:** none.\n~~~~\n**Delete:**\n- `d.go`\n~~~ text\n~~~\n~~~~\n**Commit:** `1: fenced`\n",
 			check: func(t *testing.T, card planparser.Card) {
 				if want := []string{"a.go#"}; !slices.Equal(card.Targets, want) || len(card.TargetGroups) != 1 {
 					t.Errorf("card.Targets = %v in %d groups; want %v in 1", card.Targets, len(card.TargetGroups), want)
@@ -707,7 +707,7 @@ Framing paragraph.
 				if want := "example:\n```\n**Verify:** go test ./x\n**Edit:**\n- `b.go`\n```\nafter it."; card.Intent != want {
 					t.Errorf("card.Intent = %q; want %q", card.Intent, want)
 				}
-				if want := []string{"~~~", "**Delete:**", "- `d.go`", "~~~"}; !slices.Equal(card.ImpactSummaryTrailing, want) {
+				if want := []string{"~~~~", "**Delete:**", "- `d.go`", "~~~ text", "~~~", "~~~~"}; !slices.Equal(card.ImpactSummaryTrailing, want) {
 					t.Errorf("card.ImpactSummaryTrailing = %q; want %q", card.ImpactSummaryTrailing, want)
 				}
 				if card.Commit != "1: fenced" {
@@ -766,6 +766,27 @@ func TestParsePlan_CardErrors(t *testing.T) {
 			name:   "two fences opened on list-item lines",
 			body:   "# Card 1 — placeholder\n\n**Create:**\n- `a.go`\n**Intent:** example:\n- ```go\n  x := 1\n  ```\n**Commit:** `1: placeholder`\n- ```go\n  y := 2\n  ```\n",
 			wantIn: []string{"list-item line", "\"- ```go\""},
+		},
+		{
+			name:   "a closing fence indented four spaces above a label and a block with an info string",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `README.md`\n\n**Intent:** example:\n\n```text\ntool run\n    ```\n\n**Verify:** go test ./x\n\n```text\nok\n```\n",
+			wantIn: []string{"line 8", "line 14", "**Verify:** go test ./x"},
+		},
+		{
+			name:   "a forgotten closing fence above a label and a bare block",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `README.md`\n\n**Intent:** example:\n\n```\ntool run\n\n**Verify:** go test ./x\n\n```\nok\n```\n",
+			wantIn: []string{"line 8", "line 15", "**Verify:** go test ./x"},
+		},
+		{
+			// The bare block's own fences pair with the lost one, so only the later block shows the loss.
+			name:   "a forgotten closing fence above a label, a bare block and a block with an info string",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `README.md`\n\n**Intent:** example:\n\n```\ntool run\n**Verify:** go test ./x\n```\nok\n```\nprose\n```go\nx\n```\n",
+			wantIn: []string{"line 8", "line 15", "**Verify:** go test ./x"},
+		},
+		{
+			name:   "a forgotten closing fence above a label and a list-item fence",
+			body:   "# Card 1 — placeholder\n\n**Prosa:**\n- `README.md`\n\n**Intent:** example:\n\n```\ntool run\n\n**Verify:** go test ./x\n\n- ```go\n  x\n  ```\n",
+			wantIn: []string{"list-item line", "line 8", "line 13", "**Verify:** go test ./x"},
 		},
 	}
 

@@ -527,19 +527,85 @@ func refuseListItemFence(lines []string, fenced []bool) error {
 	return nil
 }
 
+// refuseHiddenLabel returns an error when a fenced code block that lost its closing fence holds a card label.
+// Such a block is never closed, or stands above one that is never closed.
+// It may also hold a line that could open a block of its own.
+// Or it stands above a block that holds such a line and whose fence could have closed it.
+// lines are the card file's lines after its title line.
+func refuseHiddenLabel(lines []string) error {
+	open := codefence.Unclosed(lines)
+	blocks := codefence.Blocks(lines)
+	for n, block := range blocks {
+		at := slices.IndexFunc(lines[block.Open:block.Close], isCardLabelLine)
+		if at < 0 {
+			continue
+		}
+		label := strings.TrimSpace(lines[block.Open+at])
+		if block.Open == open {
+			return fmt.Errorf("the card opens a code fence on line %d it never closes, so %q is read as text; way forward: close the fence on a line of its own, indented at most three spaces, or move its opening line off the list marker", cardFileLine(open), label)
+		}
+		if inner := innerFenceOpener(lines, block); inner >= 0 {
+			if listMarkerRe.MatchString(lines[inner]) {
+				return hiddenByListItemFence(lines, block, inner, label)
+			}
+			return fmt.Errorf("the code fence opened on line %d is still open at %q on line %d, so %q is read as text; way forward: close the fence above that label on a line of its own, indented at most three spaces, or open a quoted example with a longer fence than those it holds", cardFileLine(block.Open), strings.TrimSpace(lines[inner]), cardFileLine(inner), label)
+		}
+		if open >= 0 {
+			return fmt.Errorf("the code fence opened on line %d holds %q, which is read as text, and the one opened on line %d is never closed; way forward: close each fence on a line of its own, indented at most three spaces, with its opening line off the list marker", cardFileLine(block.Open), label, cardFileLine(open))
+		}
+		for _, later := range blocks[n+1:] {
+			// A fence of another character, or a shorter one, cannot have paired with a lost closer of this block.
+			if !strings.HasPrefix(later.Fence, block.Fence) {
+				continue
+			}
+			inner := innerFenceOpener(lines, later)
+			if inner < 0 {
+				continue
+			}
+			if listMarkerRe.MatchString(lines[inner]) {
+				return hiddenByListItemFence(lines, block, inner, label)
+			}
+			return fmt.Errorf("the code fence opened on line %d holds %q, which is read as text, and a later fence is still open at %q on line %d; way forward: close each fence on a line of its own, indented at most three spaces, or open a quoted example with a longer fence than those it holds", cardFileLine(block.Open), label, strings.TrimSpace(lines[inner]), cardFileLine(inner))
+		}
+	}
+	return nil
+}
+
+// hiddenByListItemFence returns the error for a label that a list-item fence shows to be hidden in block.
+func hiddenByListItemFence(lines []string, block codefence.Block, inner int, label string) error {
+	return fmt.Errorf("the code fence opened on line %d holds %q, which is read as text, and %q on line %d opens a code fence on a list-item line, which is not read as a fence; way forward: close each fence on a line of its own, indented at most three spaces, with its opening line off the list marker, or open a quoted example with a longer fence than those it holds", cardFileLine(block.Open), label, strings.TrimSpace(lines[inner]), cardFileLine(inner))
+}
+
+// innerFenceOpener returns the index of the first line inside block that could open a block of its own, or -1.
+// A line counts also when a list marker precedes its fence.
+// A fence of another character than block's, or a shorter one, is a quoted example and does not count.
+func innerFenceOpener(lines []string, block codefence.Block) int {
+	for i := block.Open + 1; i < block.Close; i++ {
+		marker := listMarkerRe.FindString(lines[i])
+		inner := codefence.Blocks([]string{lines[i][len(marker):]})
+		if len(inner) == 1 && strings.HasPrefix(inner[0].Fence, block.Fence) {
+			return i
+		}
+	}
+	return -1
+}
+
+// cardFileLine returns the 1-based line number in the card file of index i of the lines after its title line.
+func cardFileLine(i int) int {
+	return i + 2
+}
+
 // parseCardBody parses lines after the card title into card's remaining fields.
 // A label in a fenced code block is text of the field it stands in.
-// A fence that is never closed may hold no label.
+// A fence that lost its closing line may hold no label.
 // No fence may open on a list-item line.
 // No label in cardLabels is a prefix of another (**Edit:**/**Edits:**, **Create:**/**Creates:**,
 // **Delete:**/**Deletes:**, and **Move:**/**Moves:** each differ at their seventh byte), so this
 // switch's case order carries no semantics — do not reorder it under the assumption that an
 // earlier case can shadow a later one.
 func parseCardBody(card *Card, lines []string) error {
-	if open := codefence.Unclosed(lines); open >= 0 {
-		if at := slices.IndexFunc(lines[open:], isCardLabelLine); at >= 0 {
-			return fmt.Errorf("the card opens a code fence it never closes, so %q is read as text; way forward: close the fence, or move its opening line off the list marker", strings.TrimSpace(lines[open+at]))
-		}
+	if err := refuseHiddenLabel(lines); err != nil {
+		return err
 	}
 	fenced := codefence.Lines(lines)
 	if err := refuseListItemFence(lines, fenced); err != nil {

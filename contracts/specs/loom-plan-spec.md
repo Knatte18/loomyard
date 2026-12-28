@@ -101,6 +101,13 @@ A field with no content is omitted; the format has no `none` sentinel.
 A missing required field is `card-missing-field`, and a present label with nothing under it is `card-field-empty`.
 A label inside a fenced code block is text of the field it stands in, so an `Intent` may quote an example card.
 A fence that is never closed runs to the end of the card, and a card with a label after it does not parse.
+Nor does a card with a label in an earlier block while a later fence is never closed,
+or with a label in a block that also holds a fence line with an info string, such as ` ```go `,
+of the block's own fence character and at least as long as its opening fence.
+The same holds when such a line stands in a later block whose opening fence could have closed the label's block,
+the line then being measured against that later block's fence.
+A list-item line that opens a fence of the measured character and length, such as ``- ```go``, counts as such a line.
+An example card that holds code blocks of its own is therefore quoted in a longer fence, such as four backticks.
 A card that opens a fence on a list-item line, such as ``- ```go``, does not parse;
 the opening line goes on a line of its own, indented at most three spaces.
 

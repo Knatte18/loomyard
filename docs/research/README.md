@@ -111,7 +111,7 @@ and leaves the rest of the report as it was.
 - [concurrent](bug-hunt-2026-12/concurrent.md) — faults that show when two processes, runs or machines touch the same thing at once, fifteen filed with a failing test each, with the suspicions not shown and the places found sound.
   Outcome: open; fifteen faults are filed as bug notes, none of them fixed yet.
 - [leftovers](bug-hunt-2026-12/leftovers.md) — what still relies on something the cuts of 2026-12-28 removed or merged, with the five weaknesses filed as bug notes, those left unfiled and the places found sound.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; `card-fence-hides-labels` is fixed; the other four filed weaknesses are not yet acted on.
 
 ## burler — review rounds, lenses and fixers
 

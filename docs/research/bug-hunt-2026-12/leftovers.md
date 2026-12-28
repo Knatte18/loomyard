@@ -6,7 +6,7 @@ commit: fb6988314
 by: weak-leftovers-of-cuts, darn writer on claude-opus-5-6 with claude-sonnet readers
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; `card-fence-hides-labels` is fixed; the other four filed weaknesses are not yet acted on.
 ```
 
 The cuts left little behind: five weaknesses are filed, and only the first can do real harm.

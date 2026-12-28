@@ -69,7 +69,7 @@
 // The parse step is lenient at the card level.
 // A malformed bullet or an absent field is recorded in the model, so Validate can enumerate every defect in one pass.
 // ParsePlan fails loud only on document-structure errors.
-// A card label in a code fence the card never closes is one of them.
+// A card label in a code fence that lost its closing line is one of them, when the card's fences show the loss.
 // A card's code fence opened on a list-item line is another.
 // Validate (validate.go) implements the plan format's validation checks; ParsePlan implements none of them.
 //
