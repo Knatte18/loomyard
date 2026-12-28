@@ -45,6 +45,7 @@ func roundFixerReportPath(runDir string, n int) string {
 
 // roundComplete reports whether round n's review, fixer-report and acceptance record all exist in runDir.
 // The triple is the single completion test.
+// A complete round may still have a live fixer, whose gate has not passed.
 func roundComplete(runDir string, n int) bool {
 	if _, err := os.Stat(roundReviewPath(runDir, n)); err != nil {
 		return false

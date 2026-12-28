@@ -59,8 +59,9 @@
 // round-<N>-review.md, round-<N>-fixer-report.md and the acceptance record round-<N>-acceptance.md.
 // N is a positive decimal integer with no leading zeros.
 // A retry writes to the same paths.
-// The presence of all three files means only that round N completed with a usable, fixed review.
-// It never means that anyone has judged the round.
+// The presence of all three files means only that round N has an accepted review and a fixer report.
+// It never means that anyone has judged the round, nor that the fix finished:
+// a fixer writes its report before its gate runs, so only the round's snapshot record tells that the fix finished.
 // The review row therefore also requires round N's bouncer verdict and ledger to exist and parse before it advances:
 // otherwise a Bouncer's degraded Stuck would buy an extra fixer round over a review nobody judged.
 // The Bouncer must never be entered over an orphaned review, one left by a process killed between the two rows:
@@ -126,7 +127,13 @@
 // except that nothing is archived when the reviewer could not be stopped.
 // A review with no acceptance record beside it is an orphan and is reviewed again.
 // The fix row requires the next round's accepted review, unless it finds the gate's mark below.
-// A finished fix hands on BudgetExempt.
+// A row told to require fans refuses a round with no recorded fan names once no live fixer is found, and archives it.
+// The review's decision-class findings go to the run's parent when a fresh fix starts, never on the resume of a live one.
+// A finished fix hands on BudgetExempt, and the round's snapshot record marks it finished.
+// A resume that finds that mark on an unjudged round hands the round on for judgment with no fixer run.
+// A resume that finds a fixer report without the mark resumes the live fixer, or runs the fixer again when none is live.
+// No round is so judged before its fix gate has run.
+// A fixer that could not be stopped archives nothing, since it may still be writing the round's files.
 // A finished fix whose gate failed archives the round's files and returns a counted Stuck with an empty path,
 // so the Bouncer's next round reviews afresh.
 // The round's snapshot record marks it retired by its gate until the next fix over it starts.

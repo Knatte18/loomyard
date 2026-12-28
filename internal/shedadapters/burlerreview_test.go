@@ -129,7 +129,7 @@ func TestBurlerReviewProducer_Call_RoundScan(t *testing.T) {
 			name:       "an unjudged highest complete round is handed on",
 			setup:      func(t *testing.T, runDir string) { writeRoundPair(t, runDir, 1) },
 			wantHandOn: 1,
-			wantReason: "round 1 is complete but unjudged; handing on for judgment",
+			wantReason: "round 1 is complete but unjudged; handing on to the fix row",
 		},
 		{
 			name: "an accepted review is handed on to the fixer",

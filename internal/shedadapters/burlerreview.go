@@ -328,8 +328,8 @@ func (p *BurlerReviewProducer) Call(ctx context.Context) (shedengine.Outcome, sh
 	}
 	if highest > 0 {
 		if _, _, judged := recordedVerdict(p.runDir, highest); !judged {
-			logger.Warn("shedadapters: burler review producer reached with the highest complete round unjudged; handing on for judgment instead of running a fresh review", "producer", p.name, "engine", burlerReviewEngineLabel, "round", highest)
-			return p.handOn(ctx, roundReviewPath(p.runDir, highest), fmt.Sprintf("round %d is complete but unjudged; handing on for judgment", highest))
+			logger.Warn("shedadapters: burler review producer reached with the highest complete round unjudged; handing on to the fix row instead of running a fresh review", "producer", p.name, "engine", burlerReviewEngineLabel, "round", highest)
+			return p.handOn(ctx, roundReviewPath(p.runDir, highest), fmt.Sprintf("round %d is complete but unjudged; handing on to the fix row", highest))
 		}
 	}
 

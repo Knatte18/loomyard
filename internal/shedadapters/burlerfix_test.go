@@ -488,6 +488,10 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 				if err != nil || outcome != shedengine.Stuck || ptr.Path != roundReviewPath(runDir, 1) || !ptr.BudgetExempt {
 					t.Errorf("Call() = %q, %+v, %v; want the BudgetExempt hand-on with round 1's review", outcome, ptr, err)
 				}
+				again := shedfake.RequireOutcome(t, p, shedengine.Stuck)
+				if again.Path != roundReviewPath(runDir, 1) || !again.BudgetExempt || runner.FixCalls != 1 {
+					t.Errorf("next Call() pointer = %+v after %d Fix calls; want round 1 handed on for judgment with no new fixer", again, runner.FixCalls)
+				}
 				return
 			}
 			if tt.wantHalt {
@@ -790,6 +794,10 @@ func TestBurlerFixProducer_Call_Cancellation(t *testing.T) {
 		if _, _, err := p.Call(ctx); !errors.Is(err, context.Canceled) {
 			t.Errorf("Call() error = %v; want context.Canceled", err)
 		}
+		shedfake.RequireOutcome(t, p, shedengine.Stuck)
+		if runner.FixCalls != 1 {
+			t.Errorf("Fix calls after the next Call() = %d; want 1, since the finished fix is handed on", runner.FixCalls)
+		}
 		for _, base := range []string{"round-1-review.md", "round-1-fixer-report.md", "round-1-acceptance.md"} {
 			requireArchived(t, runDir, base, 0)
 		}
@@ -816,6 +824,8 @@ func TestBurlerFixProducer_Call_ProbeAndResume(t *testing.T) {
 		decisionReview bool
 		// resumeWrites makes the resumed session write the round's fixer report before it ends.
 		resumeWrites bool
+		// reportWritten lays the fixer report an earlier session wrote before its gate passed.
+		reportWritten bool
 	}{
 		{name: "not live proceeds to the spawn", wantFixes: 1},
 		{name: "a live fixer is resumed and finishes without a decision notice", probe: []burlerengine.LiveHalf{live}, resume: fixDone, wantResumes: 1, decisionReview: true},
@@ -824,12 +834,20 @@ func TestBurlerFixProducer_Call_ProbeAndResume(t *testing.T) {
 		{name: "a probe error returns bare", probeErr: errors.New("reed unreadable"), wantErr: "probe the fixer"},
 		{name: "an unstoppable fixer returns bare", probe: []burlerengine.LiveHalf{live}, resumeErr: burlerengine.ErrHalfNotStopped, wantErrIs: burlerengine.ErrHalfNotStopped, wantResumes: 1},
 		{name: "a resumed changed review archives the whole round", probe: []burlerengine.LiveHalf{live}, resumeErr: burlerengine.ErrReviewChanged, wantErrIs: burlerengine.ErrReviewChanged, wantResumes: 1, wantReviewArc: 1},
+		{name: "a live fixer that already wrote its report is resumed", probe: []burlerengine.LiveHalf{live}, resume: fixDone, wantResumes: 1, reportWritten: true},
+		{name: "a dead fixer that wrote its report before its gate passed is run again", wantFixes: 1, reportWritten: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			runDir := t.TempDir()
 			writeAcceptedRound(t, runDir, 1, "recorded")
+			if tt.reportWritten {
+				writeRoundFile(t, roundFixerReportPath(runDir, 1))
+				if err := updateRoundSnapshot(runDir, 1, func(rec *roundSnapshot, _ bool) { rec.PostFixTargetID = "tree-before-rerun" }); err != nil {
+					t.Fatalf("updateRoundSnapshot: %v", err)
+				}
+			}
 			spec := newHalfSpec()
 			var lines []string
 			if tt.decisionReview {
@@ -855,7 +873,7 @@ func TestBurlerFixProducer_Call_ProbeAndResume(t *testing.T) {
 
 			_, ptr, err := p.Call(context.Background())
 
-			if tt.resumeWrites {
+			if tt.resumeWrites || (tt.reportWritten && tt.wantFixes > 0) {
 				want := burlerengine.FixRerun{Reason: "that session never finished the round", Report: filepath.Join(runDir, "round-1-fixer-report-20260816T151326Z.md")}
 				if len(runner.GotFixOpts) != 1 || runner.GotFixOpts[0].Rerun != want {
 					t.Errorf("Fix opts = %+v; want one call given the rerun %+v", runner.GotFixOpts, want)
@@ -884,6 +902,9 @@ func TestBurlerFixProducer_Call_ProbeAndResume(t *testing.T) {
 			requireArchived(t, runDir, "round-1-acceptance.md", tt.wantReviewArc)
 			if !wantErr && ptr.Path != roundReviewPath(runDir, 1) {
 				t.Errorf("Call() Path = %q; want round 1's review", ptr.Path)
+			}
+			if rec, _, err := readRoundSnapshot(runDir, 1); err != nil || rec.PostFixTargetID != "" {
+				t.Errorf("post-fix target id = %q, %v; want none", rec.PostFixTargetID, err)
 			}
 			if len(runner.GotProbeFixOpts) != 1 || runner.GotProbeFixOpts[0].Round != "1" {
 				t.Errorf("probe opts = %+v; want one probe under round token 1", runner.GotProbeFixOpts)
