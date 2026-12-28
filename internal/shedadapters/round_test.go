@@ -1,18 +1,12 @@
 package shedadapters
 
 import (
-	"fmt"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// reportName names a stand-in round-report artifact, independent of any real round producer's naming.
-func reportName(round int) string {
-	return fmt.Sprintf("round-%d-report.md", round)
-}
 
 func TestReviewRound(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -53,9 +47,9 @@ func TestResolveRound_MissingRunDirReturnsError(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := filepath.Join(t.TempDir(), "does-not-exist")
 
-	got, err := ResolveRound(dir, reportName)
+	got, err := ReviewRound(dir)
 	if err == nil {
-		t.Fatalf("ResolveRound(%q, ...) = %d, nil; want a non-nil error", dir, got)
+		t.Fatalf("ReviewRound(%q) = %d, nil; want a non-nil error", dir, got)
 	}
 }
 

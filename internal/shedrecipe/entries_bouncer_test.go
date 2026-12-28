@@ -245,7 +245,6 @@ func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 
 // layoutBouncerRound1Report writes round 1's report file into env.RunRoot/review-segment,
 // so a producer's first Call judges round 1 instead of seeding, without depending on the Burler rows.
-// The file name follows the Bouncer row's report name convention.
 func layoutBouncerRound1Report(t *testing.T, env Env) {
 	t.Helper()
 	runDir := filepath.Join(env.RunRoot, "review-segment")
@@ -402,23 +401,12 @@ func TestBouncerEntry_CommitSeam(t *testing.T) {
 	})
 }
 
-func TestBouncerEntry_SkipSeam(t *testing.T) {
+func TestBouncerEntry_ZeroRounds(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Run("ReworkExemptWithNilEnvClosureFails", func(t *testing.T) {
-		env := newTestEnv(t)
-		env.SkipPlanReview = nil
-		cfg := minimalBouncerConfig(t, env)
-		cfg["skip_seam"] = "rework-exempt"
-
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "SkipPlanReview")
-	})
-
 	t.Run("ZeroRoundsApprovesAtOnce", func(t *testing.T) {
 		env := newTestEnv(t)
 		shuttle := judgeSeamShuttle()
 		env.Shuttle = shuttle
-		env.SkipPlanReview = func() (bool, error) { return false, nil }
 		approveCalls, commitCalls := 0, 0
 		env.ApprovePlan = func() error { approveCalls++; return nil }
 		env.CommitPlan = func() error { commitCalls++; return nil }
@@ -426,7 +414,6 @@ func TestBouncerEntry_SkipSeam(t *testing.T) {
 		cfg["zero_rounds"] = true
 		cfg["approve_seam"] = "plan"
 		cfg["commit_seam"] = "plan"
-		cfg["skip_seam"] = "rework-exempt"
 
 		producer, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 		if err != nil {
@@ -451,16 +438,6 @@ func TestBouncerEntry_SkipSeam(t *testing.T) {
 
 		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
 		assertErrContains(t, err, "zero_rounds")
-	})
-
-	t.Run("UnknownValueFails", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["skip_seam"] = "plan"
-
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "skip_seam")
-		assertErrContains(t, err, "rework-exempt")
 	})
 }
 

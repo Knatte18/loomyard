@@ -908,7 +908,6 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, cause, det
 		return buf.Bytes(), true
 	}
 
-	friction := ""
 	traceFile := spec.Loop.LogPath
 	if rec.TraceID != "" && rec.hasChild() {
 		if files := traceFilesOf(spec.Loop, rec.TraceID); len(files) > 0 {
@@ -916,17 +915,17 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, cause, det
 		}
 	}
 	if rec.LoopID != TeardownLoopID && spec.Hooks.AfterInterrupt != nil {
-		friction = spec.Hooks.AfterInterrupt(ctx, producer, cause+": "+detail, traceFile)
+		spec.Hooks.AfterInterrupt(ctx, producer, cause+": "+detail, traceFile)
 	}
 	// The in-flight child died before it wrote its record.
 	// The stop keeps one under its trace id, as an interrupted child in the loop gets.
 	if rec.LoopID != TeardownLoopID && rec.hasChild() && rec.TraceID != "" && spec.StepsDir != "" {
 		if _, statErr := os.Stat(filepath.Join(spec.StepsDir, rec.TraceID+envelopeSuffix)); os.IsNotExist(statErr) {
-			interruptedRecord(spec, rec.TraceID, errText, traceFile, friction)
+			interruptedRecord(spec, rec.TraceID, errText, traceFile)
 		}
 	}
 	locations := StepLocations{TraceFile: logger.TraceFile(), FrictionDir: spec.FrictionDir, ScratchDir: spec.ScratchDir, TraceID: logger.TraceID(), RunID: spec.RunID}
-	step := shortStepErrFields(stepErrFields(KindInterrupted, "", "", friction, locations), "")
+	step := shortStepErrFields(stepErrFields(KindInterrupted, "", "", locations), "")
 	if unrecorded {
 		step["kind"] = ""
 	}

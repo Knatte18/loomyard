@@ -1,5 +1,5 @@
 // handback.go holds the predicates that sort a blocked stop: a landing halt, which goes to the orch,
-// and a tapestry, arras, darn or sampler merge fixer's escalate halt, which goes to the arbiter first.
+// and a merge fixer's escalate halt, which goes to the arbiter first.
 // It also holds the landing-halt kinds a run's status records, and which of them a re-run may pass.
 
 package landingshed
@@ -54,7 +54,7 @@ const (
 	// HaltRemoteMoved is a change to the task branch's remote ref during a fixer session.
 	// The ref was deleted, or it moved to commits the task head lacks.
 	HaltRemoteMoved HaltKind = "remote-moved"
-	// HaltEscalate is a pawl run's fixer escalate, which no arbiter judges first.
+	// HaltEscalate is a merge fixer's escalate on a run whose Deps.EscalateJudgedFirst is unset, so no arbiter judges it.
 	HaltEscalate HaltKind = "escalate"
 	// HaltOpenConflict is a merge of the parent whose two sides ask for different results, which needs a decision.
 	HaltOpenConflict HaltKind = "open-conflict"

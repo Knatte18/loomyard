@@ -168,11 +168,6 @@ func awaitingRow(name, parentNotice string) shedengine.ProducerDef {
 	}}
 }
 
-// afterStepReturning returns an AfterStep hook that reports status as the reflection's friction status.
-func afterStepReturning(status string) func(context.Context, shedengine.StepResult, error) string {
-	return func(context.Context, shedengine.StepResult, error) string { return status }
-}
-
 // loopFixture is one loop run's fake world: a seeded status file, a steps directory and a Runner.
 // The Runner plays the scripted children in order.
 type loopFixture struct {
@@ -328,7 +323,7 @@ func (fx *loopFixture) writeRecord(traceID string, fields map[string]any) {
 // writeSuccess stores the record of a child whose step succeeded with res.
 func (fx *loopFixture) writeSuccess(traceID string, res shedengine.StepResult) {
 	fx.t.Helper()
-	fields := StepEnvelope(res, "", fx.paths.StatusPath, "", StepLocations{TraceID: traceID, RunID: "run-1"}, nil)
+	fields := StepEnvelope(res, "", fx.paths.StatusPath, StepLocations{TraceID: traceID, RunID: "run-1"}, nil)
 	fields["ok"] = true
 	fx.writeRecord(traceID, fields)
 }
@@ -337,7 +332,7 @@ func (fx *loopFixture) writeSuccess(traceID string, res shedengine.StepResult) {
 // with the transient class transient and the text msg.
 func (fx *loopFixture) writeError(traceID, kind, transient, msg string) {
 	fx.t.Helper()
-	fields := stepErrFields(kind, transient, "", "", StepLocations{TraceID: traceID, RunID: "run-1"})
+	fields := stepErrFields(kind, transient, "", StepLocations{TraceID: traceID, RunID: "run-1"})
 	fields["ok"] = false
 	fields["error"] = msg
 	fx.writeRecord(traceID, fields)

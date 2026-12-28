@@ -29,7 +29,6 @@ It appears in neither the artifact list nor the answer key, and it must not be r
 `none` means Weaver has begun no batch, and no card is frozen.
 Otherwise a done card is frozen: a fix never edits its file.
 `00-overview.md` outside its Card Index is frozen too, since it carries the plan's integration verify: a fix edits only its Card Index, and the gate refuses any other edit to it.
-On a run with no recorded overview frame and no baseline copy to take it from, the gate refuses every edit to `00-overview.md`, so a card-set change there needs a fresh run.
 A fix to its work is a follow-up card placed after the last begun batch, with its Card Index line in `00-overview.md`, in the format `{{.specs_dir}}/loom/loom-plan-spec.md` defines.
 A fix inserts or removes a card only with `lym loom insert-card` or `lym loom remove-card`, which renumber the later cards and whose `--help` says what they do, never by renaming, rewriting under a new name or deleting a card file by hand.
 
@@ -116,19 +115,12 @@ Do not flag any of the following as a finding:
   A Decision step no card carries is accepted only when the step changes this task's own board entry's body or scope and the decision record carries an `Added after Discussion` entry recording its drop;
   any other uncarried Decision stays a finding.
   That path is anchor-relative: it resolves from this session's own working directory, and it is deliberately not the absolute form the artifact list uses.
-  The answer key is the measuring stick and never the subject — every finding is raised against the plan, never against the decision record or a findings file.
+  The answer key is the measuring stick and never the subject — every finding is raised against the plan, never against the decision record.
   An entry between `<!-- lym:carry-over … -->` marker lines in the decision record's `## Open risks` is not part of the answer key, and it licenses no card's scope.
-  In a rework generation the live generation's `findings.md` joins the decision record as the answer key:
-  every finding in it is covered by some card, and every card's scope is licensed by the decision record or by a finding.
-  A finding in `findings.md` is a reviewer's claim the rework plan answers, never a ruling;
-  it licenses a card's scope unless it overturns a Decision of the decision record, and a card carrying a finding that overturns a Decision with no `Added after Discussion` entry recording it is a finding.
-  The live generation's round is, among `_lym/loom/rework/round-<N>/` directories, the highest `N` whose `record.json` carries a `class` and whose `first_card` equals the `first_card` in `_lym/plan/00-overview.md`'s frontmatter (absent means `1`).
-  With no such round (generation 0, or a fresh Plan-Write plan after an operator `goto Plan-Write`), the decision record alone is the answer key.
   While `_lym/loom/plan-ahead.json` exists and does not record `merged: true`,
   each directory under `_lym/loom/ahead/` is the snapshot of a dependency the run plans ahead of.
   A snapshot's decision record and plan are context, never the answer key, and they license no card's scope.
   A card naming what a snapshot plan creates by its plain glyph or path is no finding for naming what the tree lacks.
-  The round's `prior-generation/` archive is context only, and a finding raised against anything inside it is never legitimate.
 - **A card that carries a research step.**
   A card that leaves a fact the design depends on to be found out while it runs, or carries a rule to halt when its work discovers such a fact, is a finding.
   The finding names the fact;

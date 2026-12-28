@@ -90,15 +90,10 @@ A `Bouncer` row's `commit_seam` key takes one of exactly three literal values, `
 Two rules make it safe: an absent key is a legitimate "no seam configured" and leaves the closure nil;
 a present key naming a closure the `Env` does not carry is a construction error, not a silent nil.
 A nil closure would silently mean "commit nothing," the exact condition the key exists to eliminate.
-A `Bouncer` row's optional `skip_seam` key takes one value, `rework-exempt`.
-It resolves to `Env.SkipPlanReview`, a closure that tells the Bouncer to approve without a judge.
-It follows the same two rules as `commit_seam`: absent leaves the seam nil,
-and a present key naming a closure the `Env` does not carry is a construction error.
-An unknown value is a construction error naming `rework-exempt`.
 A `Bouncer` row's optional `carry_over` key is a scalar naming the row's own review segment, for example `Plan-Review`.
 It selects `Env.CarryOver`.
 That closure writes and commits the segment's carry-over entry into the decision record.
-It follows the same two rules as `commit_seam` and `skip_seam`: absent leaves the seam nil,
+It follows the same two rules as `commit_seam`: absent leaves the seam nil,
 and a present key naming a closure the `Env` does not carry is a construction error.
 The value is the segment name the entry is filed under, so a recipe test pins it equal to the row's `segment`.
 A `Bouncer` row's optional `subject` key takes one of exactly two literal values, `document` and `code`.

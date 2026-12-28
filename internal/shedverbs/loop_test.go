@@ -234,9 +234,8 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 			orphaned = append(orphaned, traceID)
 			return "stopped shuttle runs: a:1:plan"
 		}
-		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, producer, cause, file string) string {
+		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, producer, cause, file string) {
 			hookArgs = []string{producer, cause, file}
-			return "reflected"
 		}
 
 		env, code := fx.execute()
@@ -250,8 +249,8 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 		if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantText || env["transient"] != "" || env["run_id"] != "run-1" {
 			t.Errorf("exit/kind/error/transient/run_id = %d/%v/%v/%v/%v; want 1/%s/%q/empty/run-1", code, env["kind"], env["error"], env["transient"], env["run_id"], KindInterrupted, wantText)
 		}
-		if env["trace_file"] != traceFile || env["friction"] != "reflected" || env["envelope_path"] != recordPath {
-			t.Errorf("trace_file/friction/envelope_path = %v/%v/%v; want %s/reflected/%s", env["trace_file"], env["friction"], env["envelope_path"], traceFile, recordPath)
+		if env["trace_file"] != traceFile || env["envelope_path"] != recordPath {
+			t.Errorf("trace_file/envelope_path = %v/%v; want %s/%s", env["trace_file"], env["envelope_path"], traceFile, recordPath)
 		}
 		if !reflect.DeepEqual(hookArgs, []string{"A", "exited: exit status 3; command: lym-fake; stopped shuttle runs: a:1:plan", traceFile}) {
 			t.Errorf("AfterInterrupt args = %v; want the stop row, the cause and the first trace file", hookArgs)
@@ -266,7 +265,7 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 			t.Fatalf("decode the interrupted record: %v", err)
 		}
 		wantRecord := map[string]any{
-			"ok": false, "error": wantText, "kind": KindInterrupted, "transient": "", "refusal": "", "friction": "reflected",
+			"ok": false, "error": wantText, "kind": KindInterrupted, "transient": "", "refusal": "",
 			"trace_file": traceFile, "friction_dir": fx.spec.FrictionDir, "scratch_dir": fx.spec.ScratchDir, "trace_id": id, "run_id": "run-1",
 		}
 		if !reflect.DeepEqual(record, wantRecord) {
@@ -300,10 +299,9 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 		})
 		var hookArgs []string
 		var hookState shedengine.State
-		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, producer, cause, file string) string {
+		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, producer, cause, file string) {
 			hookArgs = []string{producer, cause, file}
 			hookState = fx.readStatus().State
-			return ""
 		}
 
 		env, _ := fx.execute()
@@ -326,10 +324,7 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 	t.Run("the loop panics while stepping", func(t *testing.T) {
 		fx := newLoopFixture(t, func(*loopFixture, string, ChildRequest) error { panic("boom") })
 		var cause string
-		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, _, gotCause, _ string) string {
-			cause = gotCause
-			return ""
-		}
+		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, _, gotCause, _ string) { cause = gotCause }
 
 		env, code := fx.execute()
 
@@ -354,10 +349,7 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 			t.Fatalf("write status: %v", err)
 		}
 		var hookProducer string
-		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, producer, _, _ string) string {
-			hookProducer = producer
-			return ""
-		}
+		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, producer, _, _ string) { hookProducer = producer }
 
 		env, _ := fx.execute()
 
@@ -383,9 +375,8 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 
 		fx.spec.MissingStatusWayForward = "way forward: told reseed"
 		var hookArgs []string
-		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, producer, cause, file string) string {
+		fx.spec.Hooks.AfterInterrupt = func(_ context.Context, producer, cause, file string) {
 			hookArgs = []string{producer, cause, file}
-			return ""
 		}
 
 		env, code := fx.execute()
@@ -559,9 +550,8 @@ func TestLoop_ChildStartRetriesABusyExecutable(t *testing.T) {
 			loopTrace := filepath.Join(t.TempDir(), "loop-trace.log")
 			fx.spec.Loop.LoopTraceFile = func() string { return loopTrace }
 			var hookCause, hookTrace string
-			fx.spec.Hooks.AfterInterrupt = func(_ context.Context, _, cause, file string) string {
+			fx.spec.Hooks.AfterInterrupt = func(_ context.Context, _, cause, file string) {
 				hookCause, hookTrace = cause, file
-				return ""
 			}
 
 			env, _ := fx.execute()

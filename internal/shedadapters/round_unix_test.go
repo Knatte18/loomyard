@@ -24,15 +24,15 @@ func TestResolveRound_NonNotExistStatErrorIsReturned(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatalf("Mkdir(%q) = %v; want nil", dir, err)
 	}
-	writeRoundFileWith(t, filepath.Join(dir, reportName(1)), "report")
+	writeRoundFile(t, roundReviewPath(dir, 1))
 
 	// A stat inside a directory without its search (execute) bit fails with a permission error.
 	permkit.Chmod(t, dir, 0o000)
 
 	// A stat error other than fs.ErrNotExist, read as absence, would truncate the scan
 	// or re-seed an already-judged segment.
-	got, err := ResolveRound(dir, reportName)
+	got, err := ReviewRound(dir)
 	if err == nil {
-		t.Fatalf("ResolveRound(%q, ...) = %d, nil; want a non-nil error from the permission-denied stat", dir, got)
+		t.Fatalf("ReviewRound(%q) = %d, nil; want a non-nil error from the permission-denied stat", dir, got)
 	}
 }

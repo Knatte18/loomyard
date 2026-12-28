@@ -110,11 +110,6 @@ func TestBouncer_JudgeCall_RefusedJudgment(t *testing.T) {
 	alpha := evidenceEntry{"alpha", "open", "design", "MEDIUM"}
 	beta := evidenceEntry{"beta", "open", "design", "MEDIUM"}
 	replayAccept := func(t *testing.T, cfg BouncerConfig) {
-		for n := 1; n <= 2; n++ {
-			if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {
-				t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
-			}
-		}
 		recordCirclingDecisionOverEscalation(t, cfg.RunDir, 2, CirclingAccept)
 	}
 	tests := []struct {
@@ -256,7 +251,7 @@ func TestBouncer_JudgeCall_PromptReadsFactsNotArtifacts(t *testing.T) {
 	spec := shuttle.GotSpec
 	for name, want := range map[string]string{
 		"facts path":      factsPath(cfg.RunDir, 1),
-		"review path":     filepath.Join(cfg.RunDir, cfg.ReportName(1)),
+		"review path":     roundReviewPath(cfg.RunDir, 1),
 		"previous ledger": "(none)",
 		"parent":          "`hub:parent`",
 		"specs directory": specsDir,
@@ -306,7 +301,7 @@ func TestBouncer_JudgeCall_Degradations(t *testing.T) {
 		wantLog string
 	}{
 		{name: "UnreadableReportFile", layout: func(t *testing.T, cfg BouncerConfig) {
-			if err := os.Mkdir(filepath.Join(cfg.RunDir, cfg.ReportName(1)), 0o755); err != nil {
+			if err := os.Mkdir(roundReviewPath(cfg.RunDir, 1), 0o755); err != nil {
 				t.Fatalf("Mkdir(report path) = %v; want nil", err)
 			}
 		}},

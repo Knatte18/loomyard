@@ -382,7 +382,7 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 // A plan whose edit reaches a card whose batch is already done is refused.
 func adoptPlan(deps RunDeps, plan *planparser.Plan, st *State) error {
 	if st.PlanFingerprint == "" {
-		return runplan.RestampBaseline(&st.State, deps.Geom.PlanDir, deps.Geom.RunDir)
+		return runplan.RestampBaseline(&st.State, deps.Geom.PlanDir)
 	}
 	current, err := runplan.Fingerprint(deps.Geom.PlanDir)
 	if err != nil {
@@ -394,7 +394,7 @@ func adoptPlan(deps RunDeps, plan *planparser.Plan, st *State) error {
 	if err := checkDoneCardsUnedited(deps, plan, st); err != nil {
 		return err
 	}
-	return runplan.RestampFingerprint(&st.State, deps.Geom.PlanDir, deps.Geom.RunDir)
+	return runplan.RestampFingerprint(&st.State, deps.Geom.PlanDir)
 }
 
 // checkDoneCardsUnedited refuses a plan whose text of a card differs from the text its done batch was built from.

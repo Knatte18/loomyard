@@ -19,7 +19,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -59,41 +58,21 @@ func TestLoomAfterStep(t *testing.T) {
 		name string
 		res  shedengine.StepResult
 		err  error
-		// unwritable puts a file where the friction directory's parent would be, and seeds no status.
-		unwritable bool
 	}{
 		{name: "Busy", err: fmt.Errorf("%w: lock", shedengine.ErrShedBusy)},
 		{name: "StaleFailedWithADifferentError", err: errors.New("a newer failure")},
 		{name: "Awaiting", res: shedengine.StepResult{State: shedengine.StateAwaiting, Reason: "hand-off"}},
 		{name: "Paused", res: shedengine.StepResult{State: shedengine.StatePaused, Reason: "hand-off"}},
 		{name: "Done", res: shedengine.StepResult{State: shedengine.StateDone}},
-		{
-			name:       "UnwritableFrictionDirectory_StillReturnsAStatus",
-			res:        shedengine.StepResult{Producer: loomshed.NameWeave, State: shedengine.StateBlocked, Reason: shedengine.ReasonBounceBudgetExhausted},
-			unwritable: true,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			f := newHaltFixture(t)
-			if tt.unwritable {
-				blocker := filepath.Join(t.TempDir(), "blocker")
-				if err := os.WriteFile(blocker, []byte("a file, not a directory"), 0o644); err != nil {
-					t.Fatalf("WriteFile(%q) = %v; want nil", blocker, err)
-				}
-				f.c.frictionDir = filepath.Join(blocker, "friction")
-				if got := f.c.loomAfterStep(context.Background(), tt.res, tt.err); got == "" {
-					t.Error("loomAfterStep() = \"\"; want a status")
-				}
-				return
-			}
 			f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "an older failure")
 
-			if got := f.c.loomAfterStep(context.Background(), tt.res, tt.err); got != frictionengine.StatusSkipped {
-				t.Errorf("loomAfterStep() = %q; want %q", got, frictionengine.StatusSkipped)
-			}
+			f.c.loomAfterStep(context.Background(), tt.res, tt.err)
 			f.requireNoNotes(t)
 		})
 	}
@@ -127,9 +106,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				f := newHaltFixture(t)
 				res := shedengine.Result{Outcome: shedengine.RunBlocked, HaltedProducer: loomshed.NameWeave, Reason: tt.reason, HaltReport: tt.report, History: make([]shedengine.HistoryEntry, 2)}
 
-				if got := f.c.loomPostRun(context.Background(), res, nil)["friction"]; got != frictionengine.StatusSkipped {
-					t.Fatalf("friction = %v; want %q", got, frictionengine.StatusSkipped)
-				}
+				f.c.loomPostRun(context.Background(), res, nil)
 				note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 				if tt.wantAnomaly != "" && !strings.Contains(note, "anomaly: "+string(tt.wantAnomaly)) {
 					t.Errorf("loom-halt.md = %q; want it to carry the %s anomaly", note, tt.wantAnomaly)
@@ -147,9 +124,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 		f := newHaltFixture(t)
 		f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "producer exploded")
 
-		if got := f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("producer exploded"))["friction"]; got != frictionengine.StatusSkipped {
-			t.Fatalf("friction = %v; want %q", got, frictionengine.StatusSkipped)
-		}
+		f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("producer exploded"))
 		readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 	})
 
@@ -159,9 +134,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 		f := newHaltFixture(t)
 		f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "an older failure")
 
-		if got := f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("a newer failure"))["friction"]; got != frictionengine.StatusSkipped {
-			t.Errorf("friction = %v; want %q", got, frictionengine.StatusSkipped)
-		}
+		f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("a newer failure"))
 		f.requireNoNotes(t)
 	})
 
@@ -180,9 +153,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				t.Parallel()
 
 				f := newHaltFixture(t)
-				if got := f.c.loomPostRun(context.Background(), tt.res, nil)["friction"]; got != frictionengine.StatusSkipped {
-					t.Errorf("friction = %v; want %q", got, frictionengine.StatusSkipped)
-				}
+				f.c.loomPostRun(context.Background(), tt.res, nil)
 				f.requireNoNotes(t)
 			})
 		}
@@ -377,9 +348,6 @@ func TestStep_HaltWritesTheHaltNoteAndNoReflection(t *testing.T) {
 				}
 				wantInNote = []string{tt.err.Error(), tt.wantAnomaly + "\n"}
 			}
-			if envelope["friction"] != frictionengine.StatusSkipped {
-				t.Errorf("envelope friction = %v; want %q", envelope["friction"], frictionengine.StatusSkipped)
-			}
 			note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 			for _, want := range wantInNote {
 				if !strings.Contains(note, want) {
@@ -465,11 +433,8 @@ func TestLoomAfterInterrupt_WritesTheHaltNoteAndNoReflection(t *testing.T) {
 			if anomaly == "" {
 				anomaly = loomengine.AnomalyInterrupted
 			}
-			got := f.c.specFor("step").Hooks.AfterInterrupt(t.Context(), "Plan-Write", cause, "/logs/child.log")
+			f.c.specFor("step").Hooks.AfterInterrupt(t.Context(), "Plan-Write", cause, "/logs/child.log")
 
-			if got != frictionengine.StatusSkipped {
-				t.Errorf("AfterInterrupt() = %q; want %q", got, frictionengine.StatusSkipped)
-			}
 			note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 			for _, want := range append(tt.want, "anomaly: "+string(anomaly), cause, "trace_file: /logs/child.log") {
 				if !strings.Contains(note, want) {

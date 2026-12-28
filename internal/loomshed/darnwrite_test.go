@@ -451,11 +451,6 @@ func TestDarnWrite_Call(t *testing.T) {
 			wantEvents:   "session,commit,check",
 			wantNoMarker: true,
 		},
-		{
-			name:    "unwired Commit seam is named",
-			mutate:  func(f *darnFixture) { f.deps.Commit = nil },
-			wantErr: "no Commit seam wired",
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

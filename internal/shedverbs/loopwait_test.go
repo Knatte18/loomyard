@@ -369,10 +369,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 			t.Fatalf("write the loop log: %v", err)
 		}
 		var cause string
-		w.spec.Hooks.AfterInterrupt = func(_ context.Context, _, gotCause, _ string) string {
-			cause = gotCause
-			return "noted"
-		}
+		w.spec.Hooks.AfterInterrupt = func(_ context.Context, _, gotCause, _ string) { cause = gotCause }
 
 		env, code := w.wait()
 
@@ -680,9 +677,8 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 					return orphanedNote
 				}
 				var producer, cause, file string
-				w.spec.Hooks.AfterInterrupt = func(_ context.Context, gotProducer, gotCause, gotFile string) string {
+				w.spec.Hooks.AfterInterrupt = func(_ context.Context, gotProducer, gotCause, gotFile string) {
 					producer, cause, file = gotProducer, gotCause, gotFile
-					return "noted"
 				}
 
 				env, code := w.wait()
@@ -712,9 +708,6 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 				}
 				if producer != tt.wantProducer || cause != wantCause || file != tt.wantFile(w) {
 					t.Errorf("AfterInterrupt(%q, %q, %q); want (%q, %q, %q)", producer, cause, file, tt.wantProducer, wantCause, tt.wantFile(w))
-				}
-				if env["friction"] != "noted" {
-					t.Errorf("envelope friction = %v; want the hook's noted", env["friction"])
 				}
 				if got := loopOf(t, env)["stderr_path"]; got != wantStderrPath {
 					t.Errorf("loop stderr_path = %v; want the recorded child's captured stderr %q", got, wantStderrPath)
@@ -891,9 +884,8 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 		}
 		w.setStatus("B", shedengine.StateRunning, 1)
 		var cause, file string
-		w.spec.Hooks.AfterInterrupt = func(_ context.Context, _, gotCause, gotFile string) string {
+		w.spec.Hooks.AfterInterrupt = func(_ context.Context, _, gotCause, gotFile string) {
 			cause, file = gotCause, gotFile
-			return ""
 		}
 
 		env, code := w.wait()

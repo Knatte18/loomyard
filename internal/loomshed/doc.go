@@ -85,10 +85,7 @@
 // The Plan-Write rotation archives the prior plan and the run record,
 // so the next Weaver run starts over the new plan instead of refusing the old record's plan drift.
 // `_lym/plan/`'s top-level files hold exactly one plan generation.
-// A retired generation lives in the rotation's archive or under `round-<N>/prior-generation/` in the rework round.
-// This package declares the round layout once.
-// The run record and the Plan-Review and Code-Review run directories are generation-scoped:
-// they move into the round with the plan, so the next generation starts with none.
+// A retired generation lives in the rotation's archive, with its run record in a subdirectory beside the plan files.
 //
 // The Darn-Write row's producer (NewDarnWrite) wraps the gated darn writer session.
 // The decision record Record-Write wrote is the writer's scope.
@@ -200,10 +197,6 @@
 // It is Done only while the record is the one the operator approved, and it then settles the record on the board entry.
 // A record approved before the row runs needs no session.
 // OwnsDecisionRecord names the rows whose session writes the decision record while the row runs.
-//
-// PlanReviewSkippable classifies the live plan generation from the committed round records.
-// It answers false while the plan amendment record exists.
-// ArchivedRunRecordDirs lists each round's archived run record.
 //
 // InterruptPolicies also names the pawl recipe's Beam-Up, Beam-Await and Beam-Down rows as reinvoke:
 // each spawns no agent and is idempotent.

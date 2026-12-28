@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -473,9 +472,8 @@ func TestSpecFor(t *testing.T) {
 		f.c.runID = "self"
 		f.c.frictionDir = ""
 
-		if got := f.c.specFor("step").Hooks.AfterInterrupt(t.Context(), "Plan-Write", "watchdog", "/logs/child.log"); got != frictionengine.StatusSkipped {
-			t.Errorf("hook with no friction directory = %q; want %q", got, frictionengine.StatusSkipped)
-		}
+		f.c.specFor("step").Hooks.AfterInterrupt(t.Context(), "Plan-Write", "watchdog", "/logs/child.log")
+		f.requireNoNotes(t)
 	})
 
 	// The escalate-halt check is RestepHold for every loom recipe, and an empty recipe reads as tapestry.

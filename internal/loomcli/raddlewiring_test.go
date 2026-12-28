@@ -74,7 +74,6 @@ func TestRaddleWriteEnvStoreCold(t *testing.T) {
 		want bool
 	}{
 		{"AutoModeStores", loomengine.RaddleModeAuto, true},
-		{"InteractiveModeSkips", loomengine.RaddleModeInteractive, false},
 		{"ParentModeSkips", loomengine.RaddleModeParent, false},
 	}
 	for _, tt := range tests {

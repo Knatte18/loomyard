@@ -343,7 +343,6 @@ var intentionallyNil = map[string]string{
 	"CommitParts":                         "loom-only seam, batten has no plan segment",
 	"CommitPartsPlan":                     "loom-only seam, batten has no plan segment",
 	"ApprovePlan":                         "loom-only seam, batten has no plan segment",
-	"SkipPlanReview":                      "loom-only seam, batten has no plan segment",
 	"CarryOver":                           "loom-only seam, batten runs no review segment",
 	"Rework.ReadCommitted":                "loom-only seam, batten has no rework segment",
 	"Rework.ArchiveRunRecord":             "loom-only seam, batten has no rework segment",

@@ -1,11 +1,9 @@
 package shedadapters
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -17,71 +15,14 @@ func TestNewBouncer_ValidationRules(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "EmptyName",
-			mutate:  func(cfg *BouncerConfig) { cfg.Name = "" },
-			wantErr: "Name",
-		},
-		{
 			name:    "AbsentRubricStencil",
 			mutate:  func(cfg *BouncerConfig) { cfg.RubricStencil = "bouncer-template-rubric-absent" },
 			wantErr: "RubricStencil",
 		},
 		{
-			name:    "RelativeRunDir",
-			mutate:  func(cfg *BouncerConfig) { cfg.RunDir = "relative/run" },
-			wantErr: "RunDir",
-		},
-		{
-			name:    "EmptyArtifactPaths",
-			mutate:  func(cfg *BouncerConfig) { cfg.ArtifactPaths = nil },
-			wantErr: "ArtifactPaths",
-		},
-		{
-			name:    "RelativeArtifactPathsEntry",
-			mutate:  func(cfg *BouncerConfig) { cfg.ArtifactPaths = []string{"relative/artifact.md"} },
-			wantErr: "ArtifactPaths",
-		},
-		{
-			name:    "NilReportName",
-			mutate:  func(cfg *BouncerConfig) { cfg.ReportName = nil },
-			wantErr: "ReportName",
-		},
-		{
-			name:    "RelativeStencilsDir",
-			mutate:  func(cfg *BouncerConfig) { cfg.StencilsDir = "relative/stencils" },
-			wantErr: "StencilsDir",
-		},
-		{
-			name:    "EmptyRubricStencil",
-			mutate:  func(cfg *BouncerConfig) { cfg.RubricStencil = "" },
-			wantErr: "RubricStencil",
-		},
-		{
-			name:    "NilShuttle",
-			mutate:  func(cfg *BouncerConfig) { cfg.Shuttle = nil },
-			wantErr: "Shuttle",
-		},
-		{
 			name:    "NegativeHardCap",
 			mutate:  func(cfg *BouncerConfig) { cfg.HardCap = -1 },
 			wantErr: "HardCap",
-		},
-		{
-			name: "CarryOverWithEmptySegment",
-			mutate: func(cfg *BouncerConfig) {
-				cfg.CarryOver = func(discussionparser.CarryOver) error { return nil }
-				cfg.AnchorPath = filepath.Dir(cfg.RunDir)
-			},
-			wantErr: "Segment",
-		},
-		{
-			name: "CarryOverWithRelativeAnchorPath",
-			mutate: func(cfg *BouncerConfig) {
-				cfg.CarryOver = func(discussionparser.CarryOver) error { return nil }
-				cfg.Segment = "Plan-Review"
-				cfg.AnchorPath = "relative/anchor"
-			},
-			wantErr: "AnchorPath",
 		},
 	}
 

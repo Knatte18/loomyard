@@ -123,7 +123,7 @@ func validRaddleWriteEnv(dir string) RaddleWriteEnv {
 			ReturnedPath:  filepath.Join(raddleDir, "returned-proposal.yaml"),
 			ColdPath:      filepath.Join(raddleDir, "cold-proposal.yaml"),
 			ApprovalPath:  filepath.Join(raddleDir, "approval.json"),
-			Mode:          func() (loomengine.RaddleMode, error) { return loomengine.RaddleModeInteractive, nil },
+			Mode:          func() (loomengine.RaddleMode, error) { return loomengine.RaddleModeParent, nil },
 			FreshEntry:    func() (bool, int, error) { return false, 0, nil },
 			StoreCold:     func() error { return nil },
 			Commit:        func() error { return nil },
@@ -770,12 +770,7 @@ func driftTestEnv(t *testing.T) Env {
 func reworkTestEnv(t *testing.T) Env {
 	t.Helper()
 	env := newTestEnv(t)
-	dir := t.TempDir()
 	env.Rework = loomshed.PRReworkDeps{
-		PlanDir:          filepath.Join(dir, "plan"),
-		ReworkDir:        filepath.Join(dir, "rework"),
-		ReworkDirRel:     "_lym/loom/rework",
-		ReviewsDir:       filepath.Join(dir, "reviews"),
 		ReadCommitted:    func(string) ([]byte, bool, error) { return nil, false, nil },
 		ArchiveRunRecord: func(string) error { return nil },
 	}

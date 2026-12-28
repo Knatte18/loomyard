@@ -29,7 +29,7 @@ func TestRaddleState(t *testing.T) {
 		}
 
 		want := loomshed.RaddleState{
-			Mode: loomengine.RaddleModeInteractive, ColdStored: true, Session: 3, ProposedSession: 2, NoticeSession: 2,
+			Mode: loomengine.RaddleModeParent, ColdStored: true, Session: 3, ProposedSession: 2,
 			Approval: &loomshed.RaddleApprovalRecord{Hash: "abc", Session: 2}, Returns: 1, ReturnReason: "board moved",
 			EntryPosition: 7, NoticeSent: true,
 		}

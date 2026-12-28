@@ -348,7 +348,7 @@ func (b *Bouncer) RenderVerifyPrompt(engine string, round int, keys []string, fi
 	}
 	prompt, err := stencil.Fill(template, map[string]string{
 		"round":                    strconv.Itoa(round),
-		"review_path":              filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round)),
+		"review_path":              roundReviewPath(b.cfg.RunDir, round),
 		"fixer_report_path":        roundFixerReportPath(b.cfg.RunDir, round),
 		"ledger_path":              ledgerPath(b.cfg.RunDir, round),
 		"ledger_entries":           strings.Join(keyLines, "\n"),

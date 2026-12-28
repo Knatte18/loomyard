@@ -97,18 +97,17 @@ func childArgv(cmd *cobra.Command, args []string) []string {
 }
 
 // StepEnvelope returns step's full success envelope for the step result res.
-// nextPolicy is what Hooks.InterruptPolicyFor returns for res.Next, and friction is what Hooks.AfterStep returns;
-// each is the empty string when its hook is nil.
+// nextPolicy is what Hooks.InterruptPolicyFor returns for res.Next, or the empty string when that hook is nil.
 // statusFile is the shed's own status path, and progress is the recipe progress for res.Next, or nil when none is known.
 //
 // The key set is closed at: producer, outcome, output, next, state, reason, continue, history_length,
-// next_interrupt_policy, status_file, friction, trace_file, friction_dir, scratch_dir, trace_id, run_id and progress,
+// next_interrupt_policy, status_file, trace_file, friction_dir, scratch_dir, trace_id, run_id and progress,
 // plus parent_notice only when res.ParentNotice is non-empty (an awaiting halt that carries one).
 // The progress key holds step, steps and name, without the remaining steps and without any empty key, or nil.
 // The continue key is true when res.State is running and res.Outcome is not a yield,
 // so branching on it needs no copy of the State vocabulary.
 // A yielded step reports state running and continue false: the run is left as it was, without a halt.
-func StepEnvelope(res shedengine.StepResult, nextPolicy, statusFile, friction string, loc StepLocations, progress *shedengine.Progress) map[string]any {
+func StepEnvelope(res shedengine.StepResult, nextPolicy, statusFile string, loc StepLocations, progress *shedengine.Progress) map[string]any {
 	var progressValue any
 	if compact := compactProgress(progress); compact != nil {
 		progressValue = compact
@@ -124,7 +123,6 @@ func StepEnvelope(res shedengine.StepResult, nextPolicy, statusFile, friction st
 		"history_length":        len(res.History),
 		"next_interrupt_policy": nextPolicy,
 		"status_file":           statusFile,
-		"friction":              friction,
 		"trace_file":            loc.TraceFile,
 		"friction_dir":          loc.FrictionDir,
 		"scratch_dir":           loc.ScratchDir,
@@ -160,7 +158,6 @@ func compactProgress(p *shedengine.Progress) map[string]any {
 // StepLocations carries the keys every step envelope, success or error, reports: trace_file
 // (TraceFile), friction_dir (FrictionDir), scratch_dir (ScratchDir), trace_id (TraceID) and run_id
 // (RunID).
-// Every envelope also carries friction, which comes from Hooks.AfterStep and not from this struct.
 // It is one struct so StepEnvelope and the error-envelope helper share a single source.
 type StepLocations struct {
 	TraceFile   string
@@ -170,17 +167,15 @@ type StepLocations struct {
 	RunID       string
 }
 
-// stepErrFields builds an error envelope's extra fields: kind, transient, refusal, friction and the location keys.
-// friction is the AfterStep hook's status, or the empty string where no step ran.
+// stepErrFields builds an error envelope's extra fields: kind, transient, refusal and the location keys.
 // transient is the failure's transient class name, or the empty string when it is not transient;
 // it is a key, not a kind.
 // refusal is the failure's refusal kind, or the empty string when it is no marked refusal.
-func stepErrFields(kind, transient, refusal, friction string, loc StepLocations) map[string]any {
+func stepErrFields(kind, transient, refusal string, loc StepLocations) map[string]any {
 	return map[string]any{
 		"kind":         kind,
 		"transient":    transient,
 		"refusal":      refusal,
-		"friction":     friction,
 		"trace_file":   loc.TraceFile,
 		"friction_dir": loc.FrictionDir,
 		"scratch_dir":  loc.ScratchDir,
@@ -191,31 +186,25 @@ func stepErrFields(kind, transient, refusal, friction string, loc StepLocations)
 
 // shortStepEnvelope builds the short success envelope from the full one and the record's path.
 // The key set is closed at: run_id, producer, outcome, state, continue, reason, output, next, progress,
-// history_length, trace_file and envelope_path, plus friction and parent_notice only when non-empty.
+// history_length, trace_file and envelope_path, plus parent_notice only when non-empty.
 func shortStepEnvelope(full map[string]any, envelopePath string) map[string]any {
 	short := map[string]any{"envelope_path": envelopePath}
 	for _, key := range []string{"run_id", "producer", "outcome", "state", "continue", "reason", "output", "next", "progress", "history_length", "trace_file"} {
 		short[key] = full[key]
 	}
-	for _, key := range []string{"friction", "parent_notice"} {
-		if value, _ := full[key].(string); value != "" {
-			short[key] = value
-		}
+	if notice, _ := full["parent_notice"].(string); notice != "" {
+		short["parent_notice"] = notice
 	}
 	return short
 }
 
 // shortStepErrFields builds the short error envelope's extra fields from the full ones and the record's path.
 // The key set is closed at: kind, transient, refusal, run_id, trace_file and envelope_path.
-// A non-empty friction adds its key.
 // The error message travels beside them under the "error" key.
 func shortStepErrFields(full map[string]any, envelopePath string) map[string]any {
 	short := map[string]any{"envelope_path": envelopePath}
 	for _, key := range []string{"kind", "transient", "refusal", "run_id", "trace_file"} {
 		short[key] = full[key]
-	}
-	if friction, _ := full["friction"].(string); friction != "" {
-		short["friction"] = friction
 	}
 	return short
 }
@@ -369,43 +358,42 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 			locations := func() StepLocations {
 				return StepLocations{TraceFile: logger.TraceFile(), FrictionDir: spec.FrictionDir, ScratchDir: spec.ScratchDir, TraceID: logger.TraceID(), RunID: spec.RunID}
 			}
-			refuse := func(kind, transient, refusal, friction, msg string) {
+			refuse := func(kind, transient, refusal, msg string) {
 				logger.Warn("shed: step refused", "kind", kind, "transient", transient, "refusal", refusal, "error", msg)
-				clihelp.SetExit(ctx, emitStep(out, rec, full, false, msg, stepErrFields(kind, transient, refusal, friction, locations()), shortStepErrFields))
+				clihelp.SetExit(ctx, emitStep(out, rec, full, false, msg, stepErrFields(kind, transient, refusal, locations()), shortStepErrFields))
 			}
 			// fail refuses with err's own text, transient class and refusal kind.
-			fail := func(kind, friction string, err error) {
-				refuse(kind, string(shedengine.TransientOf(err)), string(shedengine.RefusalOf(err)), friction, err.Error())
+			fail := func(kind string, err error) {
+				refuse(kind, string(shedengine.TransientOf(err)), string(shedengine.RefusalOf(err)), err.Error())
 			}
 
 			if spec.Hooks.PreStep != nil {
 				if kind, err := spec.Hooks.PreStep(ctx); err != nil {
-					fail(kind, "", err)
+					fail(kind, err)
 					return nil
 				}
 			}
 
 			if spec.BuildShed == nil {
-				refuse(KindBootstrap, "", "", "", "shedverbs: step: no BuildShed constructor configured")
+				refuse(KindBootstrap, "", "", "shedverbs: step: no BuildShed constructor configured")
 				return nil
 			}
 			shed, err := spec.BuildShed()
 			if err != nil {
-				fail(KindBootstrap, "", err)
+				fail(KindBootstrap, err)
 				return nil
 			}
 
 			shed.ResumedBy = spec.Caller
 			res, err := shed.Step(ctx)
 			if err != nil {
-				friction := ""
 				if spec.Hooks.AfterStep != nil {
-					friction = spec.Hooks.AfterStep(ctx, res, err)
+					spec.Hooks.AfterStep(ctx, res, err)
 				}
 				if kind, msg := stepRefusal(err, spec.StepBusyKind, spec.StepBusyMessage); kind == KindProducer {
-					fail(kind, friction, err)
+					fail(kind, err)
 				} else {
-					refuse(kind, "", "", friction, msg)
+					refuse(kind, "", "", msg)
 				}
 				return nil
 			}
@@ -415,16 +403,15 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 				spec.Hooks.PostStep(res)
 			}
 
-			friction := ""
 			if spec.Hooks.AfterStep != nil {
-				friction = spec.Hooks.AfterStep(ctx, res, nil)
+				spec.Hooks.AfterStep(ctx, res, nil)
 			}
 
 			nextPolicy := ""
 			if spec.Hooks.InterruptPolicyFor != nil {
 				nextPolicy = spec.Hooks.InterruptPolicyFor(res.Next)
 			}
-			clihelp.SetExit(ctx, emitStep(out, rec, full, true, "", StepEnvelope(res, nextPolicy, spec.StatusPath, friction, locations(), progressOf(spec.Routing, res.Next)), shortStepEnvelope))
+			clihelp.SetExit(ctx, emitStep(out, rec, full, true, "", StepEnvelope(res, nextPolicy, spec.StatusPath, locations(), progressOf(spec.Routing, res.Next)), shortStepEnvelope))
 			return nil
 		},
 	}

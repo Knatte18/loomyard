@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-//testtiming:keep pins which shipped rows carry approve_seam and skip_seam, which TestApproveSeam_FailsToBuild never reads off the shipped recipe
+//testtiming:keep pins which shipped rows carry approve_seam, which TestApproveSeam_FailsToBuild never reads off the shipped recipe
 func TestShippedRecipe_SeamsWiredOnPlanBouncerOnly(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -30,30 +30,14 @@ func TestShippedRecipe_SeamsWiredOnPlanBouncerOnly(t *testing.T) {
 		}
 	}
 
-	seams := []struct {
-		key string
-		// want maps each row that carries the key to its shipped value.
-		want map[string]string
-	}{
-		{"approve_seam", map[string]string{loomshed.NamePlanBouncer: "plan", loomshed.NameDiscussionBouncer: "discussion"}},
-		{"skip_seam", map[string]string{loomshed.NamePlanBouncer: "rework-exempt"}},
-	}
-	for _, seam := range seams {
-		t.Run(seam.key, func(t *testing.T) {
-			t.Parallel()
-			for _, row := range r.Producers {
-				got, has := row.Config[seam.key]
-				if want, carries := seam.want[row.Name]; carries {
-					if !has || got != want {
-						t.Errorf("row %q: config[%q] = %v (present=%v); want %q", row.Name, seam.key, got, has, want)
-					}
-					continue
-				}
-				if has {
-					t.Errorf("row %q: carries an unexpected %q key = %v; want it absent", row.Name, seam.key, got)
-				}
-			}
-		})
+	// shipped maps each row that carries the key to its shipped value.
+	shipped := map[string]string{loomshed.NamePlanBouncer: "plan", loomshed.NameDiscussionBouncer: "discussion"}
+	for _, row := range r.Producers {
+		got, has := row.Config["approve_seam"]
+		want, carries := shipped[row.Name]
+		if has != carries || carries && got != want {
+			t.Errorf("row %q: approve_seam = %v (present=%v); want %q (present=%v)", row.Name, got, has, want, carries)
+		}
 	}
 }
 

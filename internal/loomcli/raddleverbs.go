@@ -1,5 +1,5 @@
 // raddleverbs.go implements `raddle-propose` and `raddle-approve`, loom role verbs of the Raddle-Write row.
-// The first checks the raddle agent's proposal and the second records its approval, by the operator or the run's parent;
+// The first checks the raddle agent's proposal and the second records its approval by the run's parent;
 // both write the run's state record.
 
 package loomcli
@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
-	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
 	"github.com/spf13/cobra"
@@ -39,18 +38,6 @@ type raddleVerbDeps struct {
 	coldPath string
 	// approvalPath is the approval record the approve verb writes.
 	approvalPath string
-	// sketch is the slug of the Sketch the run splits.
-	sketch string
-	// notify posts the parent orch a line.
-	notify func(line string) error
-}
-
-// raddleApprover names whose approval a proposal of mode waits for: the run's parent in parent mode, else the operator.
-func raddleApprover(mode loomengine.RaddleMode) string {
-	if mode == loomengine.RaddleModeParent {
-		return "your parent"
-	}
-	return "the operator"
 }
 
 // raddleFindingLines renders each finding as one line of an envelope's findings list.
@@ -79,10 +66,6 @@ func refuseOutsideRaddleWrite(out io.Writer, verb string, deps raddleVerbDeps) (
 // Findings come back as an error envelope carrying them, and store nothing.
 // A passing call stores the proposal as the cold proposal when none is stored yet,
 // and it records the session as proposed.
-// On the first pass of a Raddle-Write session it also tells the parent orch that the operator's approval is awaited.
-// In parent mode it posts nothing:
-// the raddle agent's ask, which expects the parent's reply, is the parent's one item.
-// A notice that failed to post is posted again by the next passing call.
 func raddleProposeVerb(out io.Writer, deps raddleVerbDeps) int {
 	const verb = "raddle-propose"
 	if code, refused := refuseOutsideRaddleWrite(out, verb, deps); refused {
@@ -102,29 +85,16 @@ func raddleProposeVerb(out io.Writer, deps raddleVerbDeps) int {
 	if err := loomshed.StoreColdProposal(deps.check.ProposalPath, deps.coldPath, deps.statePath, deps.stateLockPath); err != nil {
 		return rowVerbFailure(out, verb, "store the cold proposal", err)
 	}
-	needsNotice := false
 	recorded, err := loomshed.UpdateRaddleState(deps.statePath, deps.stateLockPath, func(stored *loomshed.RaddleState) {
 		stored.ProposedSession = stored.Session
-		needsNotice = stored.Mode != loomengine.RaddleModeParent && stored.NoticeSession < stored.Session
 	})
 	if err != nil {
 		return rowVerbFailure(out, verb, "record the passing proposal", err)
 	}
-	if needsNotice {
-		line := fmt.Sprintf("raddle: the proposal for the Sketch %s passes its checks and waits for the operator's approval in the run's pane; it is at %s", deps.sketch, deps.check.ProposalPath)
-		if err := deps.notify(line); err != nil {
-			return rowVerbFailure(out, verb, "post the parent the waiting notice", err)
-		}
-		if _, err := loomshed.UpdateRaddleState(deps.statePath, deps.stateLockPath, func(stored *loomshed.RaddleState) { stored.NoticeSession = recorded.Session }); err != nil {
-			return rowVerbFailure(out, verb, "record the waiting notice", err)
-		}
-	}
-	note := fmt.Sprintf("the proposal passes its checks; put it to %s and run lym loom raddle-approve only on that explicit approval", raddleApprover(recorded.Mode))
 	return output.Ok(out, map[string]any{
-		"valid":         true,
-		"session":       recorded.Session,
-		"notice_posted": needsNotice,
-		"note":          note,
+		"valid":   true,
+		"session": recorded.Session,
+		"note":    "the proposal passes its checks; put it to your parent and run lym loom raddle-approve only on that explicit approval",
 	})
 }
 
@@ -132,8 +102,8 @@ func raddleProposeVerb(out io.Writer, deps raddleVerbDeps) int {
 // It returns the exit code.
 // On success it records the hash of the proposal file with the session in the run's state,
 // writes the approval record, and names the board entries that landed since the proposal read them.
-// The verb cannot tell the operator or the parent from the agent,
-// so an approval its approver did not give is prevented only by the stencil.
+// The verb cannot tell the parent from the agent,
+// so an approval the parent did not give is prevented only by the stencil.
 func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 	const verb = "raddle-approve"
 	if code, refused := refuseOutsideRaddleWrite(out, verb, deps); refused {
@@ -144,13 +114,8 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 	if err != nil {
 		return rowVerbFailure(out, verb, "read the run's state", err)
 	}
-	approver := raddleApprover(stored.Mode)
 	if stored.ProposedSession == 0 || stored.ProposedSession < stored.Session {
-		return output.Err(out, fmt.Sprintf("loom: raddle-approve: no proposal has passed its checks in this Raddle-Write session (session %d); way forward: run lym loom raddle-propose, fix what it finds, put the proposal to %s, then run lym loom raddle-approve", stored.Session, approver))
-	}
-
-	if stored.Mode != loomengine.RaddleModeParent && stored.NoticeSession < stored.Session {
-		return output.Err(out, fmt.Sprintf("loom: raddle-approve: the waiting notice of this Raddle-Write session (session %d) was not posted, so nothing has told %s that a proposal waits; way forward: run lym loom raddle-propose again, which posts the waiting notice, then run lym loom raddle-approve on that approval", stored.Session, approver))
+		return output.Err(out, fmt.Sprintf("loom: raddle-approve: no proposal has passed its checks in this Raddle-Write session (session %d); way forward: run lym loom raddle-propose, fix what it finds, put the proposal to your parent, then run lym loom raddle-approve", stored.Session))
 	}
 
 	findings, err := loomshed.CheckRaddleProposal(deps.check, false)
@@ -158,7 +123,7 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 		return rowVerbFailure(out, verb, "check the proposal", err)
 	}
 	if len(findings) > 0 {
-		return output.ErrFields(out, "loom: raddle-approve: the proposal is not valid; way forward: fix each finding in the proposal file, run lym loom raddle-propose, and put the revised proposal to "+approver, map[string]any{
+		return output.ErrFields(out, "loom: raddle-approve: the proposal is not valid; way forward: fix each finding in the proposal file, run lym loom raddle-propose, and put the revised proposal to your parent", map[string]any{
 			"findings": raddleFindingLines(findings),
 		})
 	}
@@ -167,7 +132,7 @@ func raddleApproveVerb(out io.Writer, deps raddleVerbDeps) int {
 		return rowVerbFailure(out, verb, "re-check the board", err)
 	}
 	if len(recheck.Failures) > 0 {
-		return output.ErrFields(out, "loom: raddle-approve: the board moved since the proposal was checked; way forward: read the named entries again, revise the proposal to fit them, run lym loom raddle-propose, and put the revised proposal to "+approver, map[string]any{
+		return output.ErrFields(out, "loom: raddle-approve: the board moved since the proposal was checked; way forward: read the named entries again, revise the proposal to fit them, run lym loom raddle-propose, and put the revised proposal to your parent", map[string]any{
 			"findings": raddleFindingLines(recheck.Failures),
 		})
 	}
@@ -206,11 +171,6 @@ func (c *loomCLI) raddleVerbDeps() raddleVerbDeps {
 		stateLockPath: loomengine.RaddleStateLockPath(c.location),
 		coldPath:      loomengine.RaddleColdProposal(c.location),
 		approvalPath:  loomengine.RaddleApproval(c.location),
-		sketch:        seedSlug(c.location.WorktreeName),
-		notify: func(line string) error {
-			_, err := orchcli.NotifyParent(c.location, loomProgram, line)
-			return err
-		},
 	}
 }
 
@@ -235,14 +195,11 @@ func (c *loomCLI) raddleVerbCmd(use, short, long string, verb func(io.Writer, ra
 func (c *loomCLI) raddleProposeCmd() *cobra.Command {
 	return c.raddleVerbCmd("raddle-propose", "check the raddle proposal and mark it ready for approval", `raddle-propose runs the checks of the raddle gate over the proposal file
 in the run's raddle directory. The raddle agent runs it in the task
-worktree once the proposal is complete, before it puts the proposal to the
-operator, or to its parent. On a pass it stores the run's
-first passing proposal as the cold proposal and records the session as
-proposed. Outside parent mode, it also posts the parent orch that a
-proposal waits, once per Raddle-Write session; when the parent approves, the
-agent's own ask is that post. Findings come back in the envelope. It takes no arguments, and is
-refused while the run stands at another row or its recipe has no Raddle-Write
-row.
+worktree once the proposal is complete, before it puts the proposal to its
+parent. On a pass it stores the run's first passing proposal as the cold
+proposal and records the session as proposed. Findings come back in the
+envelope. It takes no arguments, and is refused while the run stands at
+another row or its recipe has no Raddle-Write row.
 
 Example:
   lym loom raddle-propose`, raddleProposeVerb)
@@ -251,14 +208,12 @@ Example:
 // raddleApproveCmd builds the `raddle-approve` subcommand.
 func (c *loomCLI) raddleApproveCmd() *cobra.Command {
 	return c.raddleVerbCmd("raddle-approve", "record the approval of the raddle proposal", `raddle-approve records the approval of the proposal file as it stands. The
-raddle agent runs it only on the explicit approval of the operator, or of its
-parent. It is refused
-until a raddle-propose has passed in the current Raddle-Write session, and
-posted its waiting notice outside parent mode, while
-the proposal fails a check, and when the board moved since the proposal was
-checked; the refusal names what to fix. On success it records the
-hash of the proposal with the session and names the board entries that landed
-since the proposal read them. It takes no arguments.
+raddle agent runs it only on the explicit approval of its parent. It is
+refused until a raddle-propose has passed in the current Raddle-Write session,
+while the proposal fails a check, and when the board moved since the proposal
+was checked; the refusal names what to fix. On success it records the hash of
+the proposal with the session and names the board entries that landed since the
+proposal read them. It takes no arguments.
 
 Example:
   lym loom raddle-approve`, raddleApproveVerb)

@@ -50,7 +50,6 @@ type Stop struct {
 	Kind         string
 	Transient    string
 	ParentNotice string
-	Friction     string
 	EnvelopePath string
 	Error        string
 	// Refusal is the kind of the marked refusal that failed the step, empty for any other stop.
@@ -101,7 +100,6 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 		Transient    string `json:"transient"`
 		Refusal      string `json:"refusal"`
 		ParentNotice string `json:"parent_notice"`
-		Friction     string `json:"friction"`
 		EnvelopePath string `json:"envelope_path"`
 		Error        string `json:"error"`
 		Loop         struct {
@@ -136,7 +134,6 @@ func parseDriveStop(envelope []byte) (Stop, error) {
 		Transient:       decoded.Transient,
 		Refusal:         decoded.Refusal,
 		ParentNotice:    decoded.ParentNotice,
-		Friction:        decoded.Friction,
 		EnvelopePath:    decoded.EnvelopePath,
 		Error:           decoded.Error,
 		Stop:            decoded.Loop.Stop,

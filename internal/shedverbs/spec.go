@@ -53,10 +53,7 @@ type Hooks struct {
 	// and before either envelope is written.
 	// Never skip it when runErr is non-nil: it must see every hard-error return,
 	// and a resumed run can never recover an in-memory crash observation once this process exits.
-	// PostRun's returned map is merged onto the success envelope,
-	// and onto the error envelope when runErr is non-nil.
-	// A module that wants its error envelope unchanged returns nil when it is handed a non-nil runErr.
-	PostRun func(ctx context.Context, result shedengine.Result, runErr error) map[string]any
+	PostRun func(ctx context.Context, result shedengine.Result, runErr error)
 	// PreStep runs at the start of step, before BuildShed is called.
 	// A non-nil error is reported on the error envelope, with the returned kind on the envelope's "kind" field,
 	// and BuildShed is never called.
@@ -72,9 +69,7 @@ type Hooks struct {
 	// The busy error is passed through, so the hook applies its own busy skip.
 	// It is not called when PreStep or BuildShed refuses, since no step ran,
 	// and it runs after the producer call and the lock release, never before a step.
-	// Its return is the envelope's friction key on the success envelope and on the error envelope of a step error alike;
-	// a nil hook yields the empty string.
-	AfterStep func(ctx context.Context, res shedengine.StepResult, stepErr error) string
+	AfterStep func(ctx context.Context, res shedengine.StepResult, stepErr error)
 	// InterruptPolicyFor returns the interrupt policy for the producer named row:
 	// InterruptPolicyReinvoke or InterruptPolicyHandback.
 	// A nil hook yields the empty string, which is the "no entry" signal and never a third policy word,
@@ -104,9 +99,8 @@ type Hooks struct {
 	// after the failed stop is written and before its envelope is written, so it reads the status the stop leaves.
 	// It receives the stop row, the one the status file names once the child exited,
 	// the cause and the first trace file of the child, or its captured stderr when it left no trace.
-	// Its return is the envelope's friction key, like AfterStep's.
 	// At a stop on the status read, absent or unreadable, no child ran and the trace file is the loop log.
-	AfterInterrupt func(ctx context.Context, producer, cause, traceFile string) string
+	AfterInterrupt func(ctx context.Context, producer, cause, traceFile string)
 	// ConsumeAttempt runs during step, on `--until-stop --arbiter-attempt <attempt>`, before the loop starts.
 	// It consumes the named attempt for the arming module.
 	// An error wrapping shedengine.ErrShedBusy is reported with the spec's StepBusyKind,

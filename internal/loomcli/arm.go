@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
-	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -597,19 +596,16 @@ func (c *loomCLI) noteCrashResumeAtEntry(verb string) {
 }
 
 // loomPostRun implements the PostRun hook for loom's spec.
-// It returns the envelope's "friction" key on every outcome, including the hard-error arm.
-// The key reports skipped on every outcome, since no run reflects its friction notes.
 // A RunBlocked run, and a non-nil runErr behind a `failed` status, each write a halt note here.
 // RunDone, RunAwaiting, RunPaused and any other runErr write nothing.
-func (c *loomCLI) loomPostRun(ctx context.Context, result shedengine.Result, runErr error) map[string]any {
-	frictionStatus := frictionengine.StatusSkipped
+func (c *loomCLI) loomPostRun(ctx context.Context, result shedengine.Result, runErr error) {
 	switch {
 	case runErr != nil:
 		if n, ok := c.failedHalt(runErr); ok {
-			frictionStatus = c.reflectHalt(n)
+			c.noteHalt(n)
 		}
 	case result.Outcome == shedengine.RunBlocked:
-		frictionStatus = c.reflectHalt(haltNote{
+		c.noteHalt(haltNote{
 			Producer:  result.HaltedProducer,
 			State:     shedengine.StateBlocked,
 			Reason:    blockedReason(result.HaltReport, result.Reason),
@@ -617,7 +613,6 @@ func (c *loomCLI) loomPostRun(ctx context.Context, result shedengine.Result, run
 			TraceFile: logger.TraceFile(),
 		})
 	}
-	return map[string]any{"friction": frictionStatus}
 }
 
 // loomPreStep implements the PreStep hook for loom's spec.

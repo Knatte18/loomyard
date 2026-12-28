@@ -1,5 +1,5 @@
 // wiringfamily_pairbudget_test.go holds the steps of the wiring family's pair-hub test that read config and commits.
-// The steps cover the hardener recipe's settings, the plan-review skip over rework rounds and the risk-level budget.
+// The steps cover the hardener recipe's settings and the risk-level budget.
 // They run in order on the pair hub copy the test hands them.
 // The step that follows the budget as the change grows takes a copy of its own.
 
@@ -22,31 +22,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
-	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
-	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 )
-
-// writeReworkPlan writes a plan generation whose cards are numbered from first, in index order.
-// Each entry of cards is a card's slug and intent.
-func writeReworkPlan(t *testing.T, planDir string, first int, cards [][2]string) {
-	t.Helper()
-	plan := plankit.Plan{Approved: true, Language: "none", FirstCard: first, Framing: "Framing."}
-	for i, c := range cards {
-		plan.Cards = append(plan.Cards, plankit.Card{
-			Number:  first + i,
-			Slug:    c[0],
-			Summary: fmt.Sprintf("card %d", first+i),
-			Groups:  []plankit.Group{{Label: "Create", Targets: []string{fmt.Sprintf("internal/%s/new.go", strings.ReplaceAll(c[0], "-", ""))}}},
-			Intent:  c[1],
-		})
-	}
-	plankit.Write(t, planDir, plan)
-}
 
 // writeTestFile writes body at path, creating parent directories.
 func writeTestFile(t *testing.T, path, body string) {
@@ -67,22 +48,6 @@ func atoiOrFail(t *testing.T, s string) int {
 		t.Fatalf("parse count %q: %v", s, err)
 	}
 	return n
-}
-
-// commitReworkRound leaves at the records HEAD what an earlier rework round n left:
-// the plan generation that writePlan writes,
-// and round n's record.json under the rework directory, carrying first and class.
-func commitReworkRound(t *testing.T, c *loomCLI, location *lymcwd.Location, n, first int, class string, writePlan func()) {
-	t.Helper()
-	writePlan()
-	if err := c.env.CommitPlan(); err != nil {
-		t.Fatalf("CommitPlan() = %v; want nil", err)
-	}
-	record := fmt.Sprintf(`{"pr_number":3,"head_sha":"abc123","rejected_at":"2026-09-30T10:00:00Z","first_card":%d,"class":%q}`+"\n", first, class)
-	writeTestFile(t, filepath.Join(loomengine.LoomReworkDir(location), fmt.Sprintf("round-%d", n), "record.json"), record)
-	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.LoomReworkDirRel()}, fmt.Sprintf("rework round %d", n), fabricengine.EnvSyncOptions()); err != nil {
-		t.Fatalf("commit rework round %d: %v", n, err)
-	}
 }
 
 // wiringHardenerRecipe drives the wiring of a hardener run over the pair hub copy:
@@ -161,32 +126,6 @@ tree_scope: {"docs": "", "tools": "./tools/..."}
 		func(string, time.Time) error { return nil }, func() (string, error) { return "", nil }, c.verifySource(), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
 	if landing.Reap == nil {
 		t.Error("landingDeps(...).Reap is nil for the hardener wiring; want the sandbox reap")
-	}
-}
-
-// wiringPlanReviewSkip asserts Env.SkipPlanReview over the real fabric pair of the pair hub copy.
-// It answers true after a recorded round whose generation is all-Prosa on .md files.
-func wiringPlanReviewSkip(t *testing.T, location *lymcwd.Location) {
-	c := &loomCLI{runID: shedrun.SelfRunID}
-	if err := c.wire(location, location.AnchorPath()); err != nil {
-		t.Fatalf("wire() = %v; want nil", err)
-	}
-	if c.env.SkipPlanReview == nil {
-		t.Fatal("c.env.SkipPlanReview = nil; want PlanReviewSkippable over the rework deps")
-	}
-	planDir := planparser.PlanDir(location.AnchorPath())
-	writeReworkPlan(t, planDir, 1, [][2]string{{"first-card", "as planned."}})
-	if err := c.env.CommitPlan(); err != nil {
-		t.Fatalf("CommitPlan() = %v; want nil", err)
-	}
-
-	commitReworkRound(t, c, location, 1, 2, "exempt", func() {
-		writeReworkPlan(t, planDir, 2, [][2]string{{"docs-card", "words only."}})
-		card := "# Card 2 — docs-card\n\n**Prosa:**\n- `docs/note.md`\n\n**Intent:** words only.\n"
-		writeTestFile(t, filepath.Join(planDir, "02-docs-card.md"), card)
-	})
-	if skip, err := c.env.SkipPlanReview(); err != nil || !skip {
-		t.Errorf("SkipPlanReview after an all-Prosa generation = %v, %v; want true, nil", skip, err)
 	}
 }
 

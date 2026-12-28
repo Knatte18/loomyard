@@ -39,7 +39,7 @@ import (
 const raddleFileEngine = "RaddleFile"
 
 // raddleSettingModule and raddleAutoApproveKey name the raddle auto-approve setting.
-// When it is true, a raddle run files without waiting for the operator's approval.
+// When it is true, a raddle run files without waiting for its parent's approval.
 const (
 	raddleSettingModule  = "loom"
 	raddleAutoApproveKey = "raddle.auto_approve"
@@ -160,8 +160,7 @@ func raddleWriteEnv(location *lymcwd.Location, cfg loomengine.Config, stencilsDi
 				fresh, position := freshRaddleEntry(history)
 				return fresh, position, nil
 			},
-			// The interactive and parent modes store the cold proposal in the propose verb,
-			// so the gate's pass stores it only in auto mode.
+			// Parent mode stores the cold proposal in the propose verb, so the gate's pass stores it only in auto mode.
 			StoreCold: func() error {
 				recorded, err := loomshed.ReadRaddleState(statePath, stateLockPath)
 				if err != nil {

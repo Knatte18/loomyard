@@ -72,10 +72,6 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	skipSeam, err := configString(cfg, "skip_seam", false)
-	if err != nil {
-		return nil, err
-	}
 	carryOverSegment, err := configString(cfg, "carry_over", false)
 	if err != nil {
 		return nil, err
@@ -115,14 +111,13 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	// A recipe cannot set "report_name": BouncerConfig.ReportName is pinned.
-	// Nor can it set "model", "effort" or "version":
+	// A recipe cannot set "model", "effort" or "version":
 	// a Bouncer pass's model comes from the segment's Bouncer pair alone.
 	rolePrefix, err := rolePrefixKey("Bouncer", cfg)
 	if err != nil {
 		return nil, err
 	}
-	if err := configRejectUnknown(cfg, "run_subdir", "artifact_paths", "rubric_stencil", "seed_stencil", "commit_seam", ApproveSeamKey, "skip_seam", "carry_over", "subject", "cluster_excludes", "blocking_escalates", "escalate_decisions", "scope_closed", "zero_rounds", "color_segment", "role_prefix", "reviewer_fan_setting", "auto_accept_setting", "operator_settles_setting", "harden_round"); err != nil {
+	if err := configRejectUnknown(cfg, "run_subdir", "artifact_paths", "rubric_stencil", "seed_stencil", "commit_seam", ApproveSeamKey, "carry_over", "subject", "cluster_excludes", "blocking_escalates", "escalate_decisions", "scope_closed", "zero_rounds", "color_segment", "role_prefix", "reviewer_fan_setting", "auto_accept_setting", "operator_settles_setting", "harden_round"); err != nil {
 		return nil, err
 	}
 	if hardenRound {
@@ -204,20 +199,8 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		return nil, fmt.Errorf("shedrecipe: Bouncer: config key %q must be %q or %q, got %q", ApproveSeamKey, ApproveSeamPlan, ApproveSeamDiscussion, approveSeam)
 	}
 
-	// A nil Env closure must never silently disable the skip.
+	// A zero-round Bouncer settles approved through its approve and commit seams with no review.
 	var skip func() (bool, error)
-	switch skipSeam {
-	case "":
-	case "rework-exempt":
-		if err := requireSeam("Bouncer", "SkipPlanReview", env.SkipPlanReview); err != nil {
-			return nil, err
-		}
-		skip = env.SkipPlanReview
-	default:
-		return nil, fmt.Errorf("shedrecipe: Bouncer: config key %q must be %q, got %q", "skip_seam", "rework-exempt", skipSeam)
-	}
-	// A zero-round Bouncer skips over any named skip seam,
-	// so it settles approved through its approve and commit seams with no review.
 	if zeroRounds {
 		skip = func() (bool, error) { return true, nil }
 	}
@@ -318,14 +301,9 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	snapshot := reviewTargetSnapshot(env, runSubdir)
 
 	bouncerCfg := shedadapters.BouncerConfig{
-		Name:          row.Name,
-		RunDir:        runDir,
-		ArtifactPaths: resolvedArtifactPaths,
-		// ReportName is pinned: do not change it or make it configurable.
-		// The review report is written to round-<n>-review.md under RunDir, and the current round is found by that name.
-		// Any other name resolves every round to 0:
-		// the Bouncer re-seeds on each call until its bounce budget is spent, with no error.
-		ReportName:        func(round int) string { return fmt.Sprintf("round-%d-review.md", round) },
+		Name:              row.Name,
+		RunDir:            runDir,
+		ArtifactPaths:     resolvedArtifactPaths,
 		StencilsDir:       env.StencilsDir,
 		WorktreeRoot:      env.WorktreeRoot,
 		PatternRecordPath: env.PatternRecordPath,

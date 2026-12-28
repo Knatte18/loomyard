@@ -510,11 +510,6 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			if !tt.harvest {
 				writeEvidenceLedger(t, cfg.RunDir, 2, ledger...)
 			}
-			for n := 1; n <= 2; n++ {
-				if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {
-					t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
-				}
-			}
 			if tt.fixerReport != "" {
 				if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, 2), []byte(tt.fixerReport), 0o644); err != nil {
 					t.Fatalf("WriteFile(fixer report round 2) = %v; want nil", err)
@@ -756,11 +751,6 @@ func runSoftCapRuleRow(t *testing.T, row softCapRuleRow, path softCapPath) {
 		rounds[1].ledger = taggedLedgerContent(2, ledger...)
 	}
 	layoutBouncerRun(t, cfg, rounds)
-	for n := 1; n <= 2; n++ {
-		if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
-		}
-	}
 	if row.prevDecision {
 		if err := createCirclingDecision(cfg.RunDir, 1, CirclingContinue, EscalationBudget, true, nil); err != nil {
 			t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)

@@ -215,13 +215,6 @@ producers:
       # instead, and Code-Bouncer gets no approve_seam: its artifact carries no approval flag, and an
       # absent key leaves the seam nil exactly as an omitted commit_seam already does.
       approve_seam: plan
-      # skip_seam: rework-exempt lets a rework generation whose cards are all exempt pass without a
-      # judge. Its inputs are agent-written -- the overview's first_card and a swept record.json --
-      # so the seam re-classifies the live committed cards: a stale or forged record can at most
-      # skip a generation whose live cards are themselves exempt. It also re-classifies the
-      # working-tree cards, since a Plan-Burler-Fix fix lands only through the commit a skip runs.
-      # Generation 0 never skips, and a seam error falls back to a real review.
-      skip_seam: rework-exempt
       # carry_over names this row's own segment: the Bouncer files the round's still-open findings
       # under it in the decision record's Open risks section, and a test pins it equal to segment.
       carry_over: Plan-Review
@@ -252,15 +245,7 @@ producers:
             - _lym/discussion/decision-record.md
           instructions: >
             The decision record named above is the answer key: the plan's job is to implement the
-            decisions and constraints it settles. In a rework generation the live generation's
-            findings.md joins it: every finding is covered by some card, and every card's scope is
-            licensed by the decision record or a finding. The live generation's round is, among
-            _lym/loom/rework/round-<N>/ directories, the highest N whose record.json carries a
-            class and whose first_card equals the first_card in _lym/plan/00-overview.md's
-            frontmatter (absent means 1). With no such round (generation 0, or a fresh Plan-Write
-            plan after an operator goto Plan-Write), the decision record alone is the answer key.
-            The round's prior-generation/ archive is context, never the subject of a finding. The
-            format authority is
+            decisions and constraints it settles. The format authority is
             contracts/specs/loom-plan-spec.md, and the mechanical checks over that format are
             already enforced by this round's own gate over this round's own output, so re-deriving
             them here is duplicated work. This round may never write the approved: key in the

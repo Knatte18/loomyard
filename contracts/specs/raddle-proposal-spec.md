@@ -163,7 +163,7 @@ A proposal edited since is not skipped: the stage then holds another hash, and e
 ## Approval hash
 
 The approval hash is the SHA-256 of the proposal file's bytes, in hex.
-`raddle-approve` records it, and in interactive and parent mode Raddle-File files only a proposal whose hash matches the recorded approval.
+`raddle-approve` records it, and in parent mode Raddle-File files only a proposal whose hash matches the recorded approval.
 Auto mode files with no approval match.
 
 ## Example

@@ -313,15 +313,13 @@ func runWaitsOnOperator(loc *lymcwd.Location, runID string) bool {
 	return found && status.State == shedengine.StateRunning && loomshed.WaitsOnOperator(status.CurrentProducer)
 }
 
-// loomAfterInterrupt returns the envelope's "friction" key.
-// It writes a halt note classified as an interrupted stop, with the cause as the reason;
+// loomAfterInterrupt writes a halt note classified as an interrupted stop, with the cause as the reason;
 // a cause opening with shedverbs.DeliberateStopCause or shedverbs.ResumeStopCause makes it a deliberate stop instead.
 // It spawns no reflection, and the note stays in the run's friction directory.
 // The note records the state the status file holds after the stop, or `failed` when the file is unreadable.
 // When the file holds an error the stop did not write, such as the child's own producer failure,
 // the reason carries it on a `status error:` line, so the two halts of one step are linked.
-// It always reports skipped.
-func (c *loomCLI) loomAfterInterrupt(_ context.Context, producer, cause, traceFile string) string {
+func (c *loomCLI) loomAfterInterrupt(_ context.Context, producer, cause, traceFile string) {
 	note := haltNote{
 		Producer:    producer,
 		State:       shedengine.StateFailed,
@@ -337,5 +335,5 @@ func (c *loomCLI) loomAfterInterrupt(_ context.Context, producer, cause, traceFi
 			note.Reason = cause + "\nstatus error: " + st.Error
 		}
 	}
-	return c.reflectHalt(note)
+	c.noteHalt(note)
 }

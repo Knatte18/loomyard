@@ -343,9 +343,7 @@ The overview is read at the task branch's merge base with its parent, or at `HEA
 - `overview-frame-edited` *(loomshed)* — an edited overview frame:
   Weaver's run record holds a begun batch and a recorded overview frame,
   and `00-overview.md` outside its Card Index no longer hashes to that frame.
-  A record without the frame takes it from the stored baseline copy of its recorded overview, as the rebaseline does.
-  With no frame either way, any change to a recorded overview is the finding, since the rebaseline refuses it.
-  A record with no begun batch, or with no recorded overview hash, raises nothing.
+  A record with no begun batch, or with no recorded overview frame, raises nothing.
   Way forward: restore the overview.
   Carry the change in a follow-up card after the last begun batch, with its Card Index line.
 - `part-spot-target` — under a part scope: a card's target is a shared spot's path.

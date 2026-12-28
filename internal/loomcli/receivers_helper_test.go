@@ -458,12 +458,10 @@ func raddleTestBoard() raddleparser.BoardContext {
 
 // raddleVerbFixture is a raddle run's files in a temp directory with recording seams.
 type raddleVerbFixture struct {
-	deps      raddleVerbDeps
-	hasRow    bool
-	current   string
-	board     raddleparser.BoardContext
-	notices   []string
-	notifyErr error
+	deps    raddleVerbDeps
+	hasRow  bool
+	current string
+	board   raddleparser.BoardContext
 }
 
 // newRaddleVerbFixture writes proposal and the decision record into a temp directory.
@@ -484,14 +482,6 @@ func newRaddleVerbFixture(t *testing.T, proposal []byte) *raddleVerbFixture {
 		stateLockPath: filepath.Join(dir, "state.json.lock"),
 		coldPath:      filepath.Join(dir, "cold-proposal.yaml"),
 		approvalPath:  filepath.Join(dir, "approval.json"),
-		sketch:        "the-sketch",
-		notify: func(line string) error {
-			if f.notifyErr != nil {
-				return f.notifyErr
-			}
-			f.notices = append(f.notices, line)
-			return nil
-		},
 	}
 	f.writeProposal(t, proposal)
 	if err := os.WriteFile(f.deps.check.RecordPath, []byte(raddleTestRecord), 0o644); err != nil {

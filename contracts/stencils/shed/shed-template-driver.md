@@ -59,7 +59,6 @@ The re-run waits on a live loop, or reports a dead one as an `interrupted` stop.
 ## Stopping on a non-running state
 
 On `continue: false`, `state: done` stops the run.
-A `done` stop whose envelope reports `friction: failed` is also reported to the parent, as `## Notifying the parent` describes.
 `blocked` and `paused` are handed back with the envelope's `reason` and are never repaired by you: a Go gate concluded a human is needed, or a stop condition fired.
 A `blocked` stop goes to `## Arbiter` first, and is handed back only when the arbiter hands on; `paused` is handed back at once.
 `awaiting` is handed back the same way, as a planned hand-off with the envelope's `reason`: the run waits on a person by design, so the report words it as a hand-off and never as a failure,

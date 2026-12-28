@@ -21,8 +21,6 @@ type Geometry struct {
 	WorktreeRoot string
 	// PlanDir is the plan directory the run builds.
 	PlanDir string
-	// RunDir is the implementer's durable run directory, which holds its state file and the plan baseline store.
-	RunDir string
 	// Git is the git surface every worktree read goes through; the caller always sets it.
 	Git Git
 	// Index is the code index.

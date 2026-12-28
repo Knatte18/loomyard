@@ -70,7 +70,7 @@ func (e *PlanConflictError) Unwrap() error { return ErrPlanConflict }
 // It arrives in the advisories as delete-target-gone.
 //
 // The call can rewrite the plan on disk, canonicalizing its handles,
-// so it re-baselines st's plan fingerprint under runDir before every refusal.
+// so it re-baselines st's plan fingerprint before every refusal.
 func ResolveAtDispatch(geom Geometry, plan *planparser.Plan, batches []batcher.Batch, st *State, number int, wayForward func(cause string) string) (advisories []string, err error) {
 	begun, forthcoming := DispatchScope(batches, st)
 	index, err := geom.index()
@@ -82,7 +82,7 @@ func ResolveAtDispatch(geom Geometry, plan *planparser.Plan, batches []batcher.B
 	// a rewritten plan routinely also reports a blocking finding, and a hard error can follow the rewrite too.
 	// Otherwise the state keeps the pre-rewrite fingerprint while the plan on disk carries this run's own sanctioned edit,
 	// and every later dispatch refuses it as a foreign one.
-	if err := RestampFingerprint(st, plan.Dir, geom.RunDir); err != nil && resolveErr == nil {
+	if err := RestampFingerprint(st, plan.Dir); err != nil && resolveErr == nil {
 		return nil, err
 	}
 	if resolveErr != nil {

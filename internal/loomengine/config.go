@@ -41,11 +41,6 @@ const landingDirName = "landing"
 // loomengine is this segment's sole declarer.
 const projectDirName = "project"
 
-// reworkDirName is the name of the directory under loom's durable run directory
-// that holds one round-<N> directory per rejection round.
-// loomengine is this segment's sole declarer.
-const reworkDirName = "rework"
-
 // loomDirName is the relative-path segment loomengine joins onto lymdirs.LymDirName or lymdirs.DotLymDirName.
 // The joined path scopes every loom-owned path outside the shed run directory under its own subdirectory.
 // That subdirectory keeps loom's paths distinct from those of the other products that also configure Shed.
@@ -258,21 +253,6 @@ func LoomHandoffVoucherLock(l *lymcwd.Location) string {
 // It is the mirrored-subpath counterpart of the durable "loom" segment, per the Durable-vs-Ephemeral State Invariant.
 func LoomScratchDir(l *lymcwd.Location) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, loomDirName)
-}
-
-// LoomReworkDirRel returns the path of the rework directory, `_lym/loom/rework`, relative to the worktree anchor.
-// It suits a fabric commit pathspec, which then names no directory segment loomengine owns.
-func LoomReworkDirRel() string {
-	return filepath.Join(LoomDurableDirRel(), reworkDirName)
-}
-
-// LoomReworkDir returns the root holding one round-<N> directory per rejection round for this worktree.
-// It is durable: each round's findings, record, coverage map and prior-generation archive are tracked run content.
-// They are committed with the new plan generation.
-// It sits under the durable loom directory.
-// Per the Cwd Resolution Invariant, no other package may construct this path.
-func LoomReworkDir(l *lymcwd.Location) string {
-	return filepath.Join(l.AnchorPath(), LoomReworkDirRel())
 }
 
 // LoomReviewsDirRel returns the path of the reviews directory, `_lym/reviews`, relative to the worktree anchor.

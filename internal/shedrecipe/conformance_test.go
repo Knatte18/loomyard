@@ -58,6 +58,16 @@ func zeroFailures(fields ...string) []constructionFailure {
 	return failures
 }
 
+// pawlFailures returns one refusal per Env.Pawl field in fields, each naming the field as `Deps.<field>`.
+func pawlFailures(fields ...string) []constructionFailure {
+	failures := make([]constructionFailure, len(fields))
+	for i, field := range fields {
+		failures[i] = zeroFailures("Pawl." + field)[0]
+		failures[i].want = "Deps." + field
+	}
+	return failures
+}
+
 // lifecycleFailures adds the refusals of an empty slug and a blank or relative scratch directory to seams.
 func lifecycleFailures(seams ...constructionFailure) []constructionFailure {
 	relative := envFailure("ScratchDir", func(e *Env) { e.ScratchDir = "relative/scratch" })
@@ -222,16 +232,16 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("Seats", func(e *Env) { e.Seats = nil }),
 			envFailure("DescriptionPath", func(e *Env) { e.DescriptionPath = "" }),
 		}},
-		"BeamUp": {env: newTestEnv, cfg: emptyConfig, failures: zeroFailures(
-			"Pawl.Paths.LandRequest", "Pawl.Paths.DobbyStopMarker", "Pawl.Paths.AwaitMarker", "Pawl.MarkBeam", "Pawl.SpawnPush",
-			"Pawl.RegenerateWorkspace", "Pawl.HandOff", "Pawl.Notify", "Pawl.Paths.HandOffMarker",
+		"BeamUp": {env: newTestEnv, cfg: emptyConfig, failures: pawlFailures(
+			"Paths.LandRequest", "Paths.DobbyStopMarker", "Paths.AwaitMarker", "MarkBeam", "SpawnPush",
+			"RegenerateWorkspace", "HandOff", "Notify", "Paths.HandOffMarker",
 		)},
-		"BeamAwait": {env: newTestEnv, cfg: emptyConfig, failures: zeroFailures(
-			"Pawl.Paths.LandRequest", "Pawl.Paths.DobbyStopMarker", "Pawl.Paths.AwaitMarker", "Pawl.Slug", "Pawl.RunID",
-			"Pawl.SetStatus", "Pawl.EntryProducer", "Pawl.OwnedElsewhere", "Pawl.StopDobby", "Pawl.StartDobby", "Pawl.DobbyLive",
-			"Pawl.Recheck", "Pawl.Notify", "Pawl.Now", "Pawl.Sleep", "Pawl.HoldsCommits", "Pawl.WorkRemains", "Pawl.Paths.DrainMarker",
+		"BeamAwait": {env: newTestEnv, cfg: emptyConfig, failures: pawlFailures(
+			"Paths.LandRequest", "Paths.DobbyStopMarker", "Paths.AwaitMarker", "Slug", "RunID",
+			"SetStatus", "EntryProducer", "OwnedElsewhere", "StopDobby", "StartDobby", "DobbyLive",
+			"Recheck", "Notify", "Now", "Sleep", "HoldsCommits", "WorkRemains", "Paths.DrainMarker",
 		)},
-		"BeamDown": {env: newTestEnv, cfg: emptyConfig, failures: zeroFailures("Pawl.Down")},
+		"BeamDown": {env: newTestEnv, cfg: emptyConfig, failures: pawlFailures("Down")},
 		"Block":    {env: newTestEnv, cfg: emptyConfig},
 		"PlanWrite": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{
 			envFailure("PlanTable", func(e *Env) { e.PlanTable = nil }),

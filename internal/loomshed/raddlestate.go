@@ -29,8 +29,6 @@ type RaddleState struct {
 	Session int `json:"session"`
 	// ProposedSession is the session of the last passing propose.
 	ProposedSession int `json:"proposed_session"`
-	// NoticeSession is the session whose waiting notice went out.
-	NoticeSession int `json:"notice_session"`
 	// Approval is nil while no proposal is approved.
 	Approval *RaddleApprovalRecord `json:"approval,omitempty"`
 	// Returns counts the times the filing sent the proposal back.

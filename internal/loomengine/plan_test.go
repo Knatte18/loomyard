@@ -581,7 +581,7 @@ func raddleRows() []seatRow {
 	const reason = "the board moved: the entry other was revised"
 	cfg := seatConfig()
 	var rows []seatRow
-	for _, mode := range []RaddleMode{RaddleModeAuto, RaddleModeInteractive, RaddleModeParent} {
+	for _, mode := range []RaddleMode{RaddleModeAuto, RaddleModeParent} {
 		for _, returnReason := range []string{"", reason} {
 			rows = append(rows, seatRow{
 				name: fmt.Sprintf("%s, return reason %q", mode, returnReason), table: raddleSeats, anchorRel: "backend",
@@ -623,9 +623,8 @@ func raddleRows() []seatRow {
 func checkRaddleSeats(mode RaddleMode, returnReason string) func(*testing.T, builtSeats) {
 	return func(t *testing.T, b builtSeats) {
 		table, layout := b.table, b.layout
-		interactive := mode == RaddleModeInteractive
-		if table.RolePrefix != raddleRole || table.Segment != segmentcolor.Discussion || table.Timeout != 480*time.Minute || table.Interactive != interactive {
-			t.Errorf("table prefix/segment/timeout/interactive = %q/%q/%s/%v; want %q/%q/480m0s/%v", table.RolePrefix, table.Segment, table.Timeout, table.Interactive, raddleRole, segmentcolor.Discussion, interactive)
+		if table.RolePrefix != raddleRole || table.Segment != segmentcolor.Discussion || table.Timeout != 480*time.Minute || table.Interactive {
+			t.Errorf("table prefix/segment/timeout/interactive = %q/%q/%s/%v; want %q/%q/480m0s/false", table.RolePrefix, table.Segment, table.Timeout, table.Interactive, raddleRole, segmentcolor.Discussion)
 		}
 		if want := []string{"return_note"}; !slices.Equal(table.Optional, want) {
 			t.Errorf("table.Optional = %v; want %v", table.Optional, want)
@@ -660,7 +659,7 @@ func checkRaddleSeats(mode RaddleMode, returnReason string) func(*testing.T, bui
 			wants = append(wants, RaddleReturnedProposal(layout))
 		}
 		requireHolds(t, "prompt", prompt, wants...)
-		for _, other := range []RaddleMode{RaddleModeAuto, RaddleModeInteractive, RaddleModeParent} {
+		for _, other := range []RaddleMode{RaddleModeAuto, RaddleModeParent} {
 			if other != mode {
 				requireLacks(t, "prompt", prompt, raddleModeRules(other, RaddleProposal(layout)))
 			}

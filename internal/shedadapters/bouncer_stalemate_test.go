@@ -6,7 +6,6 @@ package shedadapters
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -245,10 +244,8 @@ func TestBouncer_CarriedFindingDeferredAgain(t *testing.T) {
 			}
 			h := newStalemateHarness(t, 0, earlier, "T1", "T1", "CONTINUE", ledger, tt.tweak)
 			review := carriedReviewContent(tt.secondSeverity, tt.carries)
-			for _, path := range []string{filepath.Join(h.cfg.RunDir, h.cfg.ReportName(2)), roundReviewPath(h.cfg.RunDir, 2)} {
-				if err := os.WriteFile(path, []byte(review), 0o644); err != nil {
-					t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
-				}
+			if err := os.WriteFile(roundReviewPath(h.cfg.RunDir, 2), []byte(review), 0o644); err != nil {
+				t.Fatalf("WriteFile(review round 2) = %v; want nil", err)
 			}
 			if err := os.WriteFile(roundFixerReportPath(h.cfg.RunDir, 2), []byte(deferringFixerReport), 0o644); err != nil {
 				t.Fatalf("WriteFile(fixer-report round 2) = %v; want nil", err)

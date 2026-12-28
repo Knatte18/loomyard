@@ -373,11 +373,10 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 	}
 	// The hook runs after the failed write, so it reads the status the stop leaves.
 	if interrupted {
-		friction := ""
 		if spec.Hooks.AfterInterrupt != nil {
-			friction = spec.Hooks.AfterInterrupt(ctx, lastKnown, res.cause, traceFile)
+			spec.Hooks.AfterInterrupt(ctx, lastKnown, res.cause, traceFile)
 		}
-		res.full, res.path = interruptedRecord(spec, res.traceID, errText, traceFile, friction)
+		res.full, res.path = interruptedRecord(spec, res.traceID, errText, traceFile)
 	}
 	// A stop the status file does not record leaves the envelope with no kind, transient class or refusal kind:
 	// every driver hands such a stop back and never re-launches it over a status file that may still read running.

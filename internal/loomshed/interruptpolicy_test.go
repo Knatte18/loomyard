@@ -33,7 +33,7 @@ func TestInterruptPolicyFor(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins that every policy value is a declared constant, which TestArchivedRunRecordDirs never asserts
+//testtiming:keep pins that every policy value is a declared constant, which TestInterruptPolicyFor never asserts
 func TestInterruptPolicies_ClosedVocabulary(t *testing.T) {
 	tiergate.Require(t, 0)
 	for row, policy := range InterruptPolicies {

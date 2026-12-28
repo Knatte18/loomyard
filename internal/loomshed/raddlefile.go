@@ -114,7 +114,7 @@ func NewRaddleFile(name string, deps RaddleFileDeps) shedengine.ShedProducer {
 
 // Call implements shedengine.ShedProducer.
 // It files the proposal on the board and in the raddle store, notifies the parent once, ends the run's entry and is Done.
-// In the interactive and parent modes the proposal needs a recorded approval; auto mode files with no approval match.
+// In parent mode the proposal needs a recorded approval; auto mode files with no approval match.
 // A proposal that fails its checks, the approval match or the board re-check is sent back:
 // Call deletes the stage and the part records and is Stuck without Halt,
 // or, with the run's returns spent, is Stuck with Halt.
@@ -216,7 +216,7 @@ func (p *raddleFile) haltOverProject(ctx context.Context, entry RaddleRunEntry) 
 }
 
 // verify returns the reason the proposal is sent back, empty when it passes its checks and the board re-check.
-// In the interactive and parent modes, passing also takes a recorded approval of hash.
+// In parent mode, passing also takes a recorded approval of hash.
 // It also returns the board_checked entries that landed meanwhile.
 func (p *raddleFile) verify(current RaddleState, hash string) (reason string, landed []string, err error) {
 	findings, err := p.deps.Check()

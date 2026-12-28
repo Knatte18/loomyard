@@ -4,7 +4,6 @@
 // The package scans such a directory for its notes, each with the slug it came from;
 // the prompt lists them under one heading per slug.
 // It spawns nothing itself.
-// It also names the statuses a loom run reports for its reflection.
 //
 // The reflection agent's stencil carries the parent directive, rendered from the told parent name.
 package frictionengine

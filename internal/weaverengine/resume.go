@@ -403,7 +403,7 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 	if err := checkDoneCardsUnedited(deps, plan, st); err != nil {
 		return reentry{}, err
 	}
-	if err := runplan.RestampBaseline(&st.State, geom.PlanDir, geom.RunDir); err != nil {
+	if err := runplan.RestampBaseline(&st.State, geom.PlanDir); err != nil {
 		return reentry{}, err
 	}
 

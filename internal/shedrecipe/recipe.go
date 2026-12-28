@@ -310,9 +310,6 @@ type Env struct {
 	// For a discussed board entry it writes and commits the stored decision record, and reports true;
 	// any other run writes nothing and reports false. Nil is legal without an undiscussed block row.
 	SeedDiscussedRecord func() (bool, error)
-	// SkipPlanReview is the injected closure answering whether the live plan generation skips its Plan-Review judge.
-	// The Bouncer entry's skip_seam key reads it; an error makes the Bouncer review for real.
-	SkipPlanReview func() (bool, error)
 	// CarryOver is the injected closure that writes and commits one segment's carry-over entry into the decision record.
 	// It is run-wide; the Bouncer's carry_over key reads it, and the entry it passes names its own segment.
 	CarryOver func(discussionparser.CarryOver) error
@@ -335,9 +332,8 @@ type Env struct {
 	// Nil is legal and renders the marker as `none`.
 	// The Code-Review rubric reads `none` as an unknown range.
 	ReviewBase func() (string, error)
-	// Rework carries the told values and seams of the rework rounds a run recorded earlier.
-	// The plan-review skip, the plan archive and the committed-plan reads all take it,
-	// and the Plan-Write rotation takes its ArchiveRunRecord.
+	// Rework carries the seam that reads a file as committed at HEAD and the seam that archives the run record.
+	// The Plan-Write rotation takes its ArchiveRunRecord.
 	Rework loomshed.PRReworkDeps
 	// DarnTable is the injected table factory the DarnWrite entry evaluates once per Call.
 	// It takes the token texts the producer tells that session.

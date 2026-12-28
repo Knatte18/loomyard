@@ -6,7 +6,6 @@ package shedadapters
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 
@@ -127,7 +126,7 @@ func (b *Bouncer) refusalLeavingOut(round int, verdict bouncerVerdict, ledger le
 			return fmt.Sprintf("ledger key %q is open at severity BLOCKING", keys[0])
 		}
 	}
-	reviewRaw, err := os.ReadFile(filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round)))
+	reviewRaw, err := os.ReadFile(roundReviewPath(b.cfg.RunDir, round))
 	if err != nil {
 		return fmt.Sprintf("the review is unreadable: %v", err)
 	}

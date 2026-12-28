@@ -624,20 +624,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	statusPath := shedrun.StatusFile(location, c.runID)
 	statusLockPath := shedrun.StatusLock(location, c.runID)
 
-	// reworkDeps opens nothing here: its closures read or write on demand, since wire() also runs for status/pause.
-	reworkDeps := loomshed.PRReworkDeps{
-		PlanDir:       planparser.PlanDir(anchorPath),
-		PlanDefault:   gateCfg.PlanDefault(),
-		ReworkDir:     loomengine.LoomReworkDir(location),
-		ReworkDirRel:  loomengine.LoomReworkDirRel(),
-		ReviewsDir:    loomengine.LoomReviewsDir(location),
-		AmendmentPath: loomengine.LoomAmendmentRecord(location),
-		ReadCommitted: committedAnchoredReader(location),
-		ArchiveRunRecord: func(dest string) error {
-			return weaverengine.ArchiveRunRecord(weaverGeom, dest)
-		},
-	}
-
 	// A pair run records its parent branch in the origin record,
 	// so the record file's presence tells whether there is a merge base.
 	// The check only stats, because reading the record would create the records-side lock directory and seed its exclude.
@@ -978,11 +964,13 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		CodeDiff:        committedCodeDiff(location),
 		MergeInOnly:     parentMergeInOnly(location),
 		RecordHead:      recordHead(location),
-		// SkipPlanReview lets Plan-Bouncer approve an exempt rework generation without a judge.
-		// It reads committed state on demand and opens nothing at wire time.
-		SkipPlanReview: func() (bool, error) { return loomshed.PlanReviewSkippable(reworkDeps) },
 		// Rework opens nothing at wire time: every closure reads or writes on demand, since wire() also runs for status/pause.
-		Rework: reworkDeps,
+		Rework: loomshed.PRReworkDeps{
+			ReadCommitted: committedAnchoredReader(location),
+			ArchiveRunRecord: func(dest string) error {
+				return weaverengine.ArchiveRunRecord(weaverGeom, dest)
+			},
+		},
 		// StencilsDir, SpecsDir, RunRoot, Burler, and Now are filled for both review segments:
 		// the Discussion-Bouncer and Discussion-Burler-* rows, and the Plan-Bouncer and Plan-Burler-* rows.
 		// StencilsDir and SpecsDir come from weaverGeom, so each is one value read from one place.

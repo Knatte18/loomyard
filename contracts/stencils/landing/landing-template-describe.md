@@ -28,13 +28,12 @@ Read only these sources, and use read-only git for the diff:
   A Discussion-Review entry is not carried into the description.
 - The board entry, via `lym board get '{"slug":"{{.slug}}"}'`.
 - The diff of the task branch `{{.task_branch}}` against its merge base with the parent branch `{{.parent_branch}}`, read as `git diff {{.merge_base}} {{.task_branch}}`.
-- The run records, one per plan generation with the oldest first and the live one last, only as a source of manual-check items; `(none)` means the run has none:
+- The run record, only as a source of manual-check items; `(none)` means the run has none:
 {{.run_record_paths}}
-  A manual-check item from an older generation still counts when the live change does not make it obsolete.
-  When a record carries an `## Integration suite failed` section, carry that failure into your description as an item for the reviewer to check.
-  When a record carries an `## Integration suite triage` section, carry it into your description as an item for the reviewer to check too, naming the flaky and pre-existing identities it lists.
+  When the record carries an `## Integration suite failed` section, carry that failure into your description as an item for the reviewer to check.
+  When the record carries an `## Integration suite triage` section, carry it into your description as an item for the reviewer to check too, naming the flaky and pre-existing identities it lists.
   Name each verify command failure the section lists by its first run's log, as a failure of the verify step rather than a flaky test.
-  When a record carries an `## Integration suite fix` section, carry it into your description as an item for the reviewer to check, naming the fix commits and the identities they cleared.
+  When the record carries an `## Integration suite fix` section, carry it into your description as an item for the reviewer to check, naming the fix commits and the identities they cleared.
 {{template "landing-fragment-earlier-facts"}}
 
 ## The regression check

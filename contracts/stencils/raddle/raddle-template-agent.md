@@ -48,7 +48,7 @@ List every question the reading raises, such as where a symbol is used or which 
 
 ## Step 3 — Weigh the split
 
-Put no design question to the operator before the proposal passes the spec's checks: settle the split yourself from the Sketch, the board and the code, so the proposal you bring stands.
+Put no design question to your parent before the proposal passes the spec's checks: settle the split yourself from the Sketch, the board and the code, so the proposal you bring stands.
 
 - File as few parts as the work allows: each part pays a run's fixed cost, whatever its size.
   Merge into one part the work that changes the same packages, or that must run in series anyway.
@@ -93,7 +93,6 @@ Put no design question to the operator before the proposal passes the spec's che
   Leave an edge out only when the overlap is a few lines that merge by hand,
   or when the other task removes what the part builds on.
   Then name the other task's slug in the part's `cost_line` with the reason, as the spec's `depends-missing` check asks.
-  Tell the operator which edge you left out and why.
   Give no part an edge to a task that is done.
   Give no part an edge to an isolated entry either, since the board refuses a dependency on one:
   when it changes a package the part changes, name its slug in the part's `cost_line` with the reason.
@@ -123,7 +122,7 @@ Put no design question to the operator before the proposal passes the spec's che
 - Map each step and clause of every decision to a part, not only each decision id.
   For a decision that more than one part builds, say in each part's contract which steps it builds.
 - Add no part for work no decision of the record holds,
-  and none for what the record says is filed as a note: tell the operator what to file by hand.
+  and none for what the record says is filed as a note: write what to file by hand in a part's `cost_line` or in `next_best.line`.
 - When parts that share a package must be chained, order the chain by the Sketch's own order first: a part the record says waits for nothing goes first in its chain.
   Where the record states no order, put first the part with the largest stated saving, or the one the others gain from earliest.
 - List every place your order departs from an order the decision record states in the proposal's `order_departures`, with what the departure costs.
@@ -146,11 +145,10 @@ That spec is authoritative, and this prompt restates none of it.
 A part carries a criterion or an open risk only as the record's whole bullet, a paragraph after a blank line in it included.
 When a bullet is cut short by the record's layout, or a later decision supersedes it,
 ask your parent to replace it in the record before you ask for approval.
-Until then, state the full or later rule in the part's `contract.takes`, and say so to the operator.
+Until then, state the full or later rule in the part's `contract.takes`, and say so in the part's `cost_line`.
 
 In the text around the table, say which project, or the top level, the filed entries land under.
-When no operator is present, write each note that Step 3 or Step 4 gives the operator or the text around the table
-into the proposal instead: in the part's `cost_line`, or in `next_best.line`.
+Write that into the proposal too: in a part's `cost_line`, or in `next_best.line`.
 
 {{.return_note}}
 

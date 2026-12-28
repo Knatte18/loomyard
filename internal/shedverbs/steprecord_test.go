@@ -67,38 +67,27 @@ func TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord(t *testing.T) {
 		name      string
 		wantCode  int
 		producer  func() shedengine.ProducerDef
-		hooks     Hooks
 		shortKeys []string
 		fullKeys  []string
 	}{
 		{
 			"Success", 0,
 			func() shedengine.ProducerDef { return stubRow("Only") },
-			Hooks{},
 			[]string{"continue", "envelope_path", "history_length", "next", "ok", "outcome", "output", "producer", "progress", "reason", "run_id", "state", "trace_file"},
-			[]string{"continue", "friction", "friction_dir", "history_length", "next", "next_interrupt_policy", "ok", "outcome", "output", "producer", "progress", "reason", "run_id", "scratch_dir", "state", "status_file", "trace_file", "trace_id"},
+			[]string{"continue", "friction_dir", "history_length", "next", "next_interrupt_policy", "ok", "outcome", "output", "producer", "progress", "reason", "run_id", "scratch_dir", "state", "status_file", "trace_file", "trace_id"},
 		},
 		{
 			"Refusal", 1,
 			func() shedengine.ProducerDef { return erroringRow("Only", errors.New("boom")) },
-			Hooks{},
 			[]string{"envelope_path", "error", "kind", "ok", "refusal", "run_id", "trace_file", "transient"},
-			[]string{"error", "friction", "friction_dir", "kind", "ok", "refusal", "run_id", "scratch_dir", "trace_file", "trace_id", "transient"},
+			[]string{"error", "friction_dir", "kind", "ok", "refusal", "run_id", "scratch_dir", "trace_file", "trace_id", "transient"},
 		},
 		{
-			// An awaiting halt with a parent notice, and a reflection status from AfterStep: both conditional short keys appear.
-			"SuccessWithFrictionAndParentNotice", 0,
+			// An awaiting halt with a parent notice: the conditional short key appears.
+			"SuccessWithParentNotice", 0,
 			func() shedengine.ProducerDef { return awaitingRow("Only", "settle it") },
-			Hooks{AfterStep: afterStepReturning("noted")},
-			[]string{"continue", "envelope_path", "friction", "history_length", "next", "ok", "outcome", "output", "parent_notice", "producer", "progress", "reason", "run_id", "state", "trace_file"},
-			[]string{"continue", "friction", "friction_dir", "history_length", "next", "next_interrupt_policy", "ok", "outcome", "output", "parent_notice", "producer", "progress", "reason", "run_id", "scratch_dir", "state", "status_file", "trace_file", "trace_id"},
-		},
-		{
-			"RefusalWithFriction", 1,
-			func() shedengine.ProducerDef { return erroringRow("Only", errors.New("boom")) },
-			Hooks{AfterStep: afterStepReturning("noted")},
-			[]string{"envelope_path", "error", "friction", "kind", "ok", "refusal", "run_id", "trace_file", "transient"},
-			[]string{"error", "friction", "friction_dir", "kind", "ok", "refusal", "run_id", "scratch_dir", "trace_file", "trace_id", "transient"},
+			[]string{"continue", "envelope_path", "history_length", "next", "ok", "outcome", "output", "parent_notice", "producer", "progress", "reason", "run_id", "state", "trace_file"},
+			[]string{"continue", "friction_dir", "history_length", "next", "next_interrupt_policy", "ok", "outcome", "output", "parent_notice", "producer", "progress", "reason", "run_id", "scratch_dir", "state", "status_file", "trace_file", "trace_id"},
 		},
 	}
 	for _, tt := range tests {
@@ -112,7 +101,7 @@ func TestStepCmd_ShortEnvelopeOnStdoutFullEnvelopeInRecord(t *testing.T) {
 				paths := newTestPaths(t)
 				seedStatus(t, paths, "Only")
 				stepsDir := filepath.Join(t.TempDir(), "steps")
-				spec := &Spec{StepsDir: stepsDir, Hooks: tt.hooks, BuildShed: func() (*shedengine.Shed, error) {
+				spec := &Spec{StepsDir: stepsDir, BuildShed: func() (*shedengine.Shed, error) {
 					return newFakeShed(paths, []shedengine.ProducerDef{tt.producer()}), nil
 				}}
 				var buf bytes.Buffer

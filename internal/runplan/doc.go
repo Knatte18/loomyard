@@ -13,7 +13,7 @@
 // The done checks skip a Create target the run's decision record drops, and warn about it.
 // A drop matches only the target as its card spells it; a failed done check names each drop no card spells.
 //
-// The machinery is told the worktree, plan and run directories through Geometry.
+// The machinery is told the worktree and plan directories through Geometry.
 // Its state-mutation lease sits in the scratch directory the caller names.
 // The handle-bind log line must not change, because its readers pin it.
 // A refusal that ends in a way forward takes that text from its caller.

@@ -484,7 +484,6 @@ func standInBouncer(env SeatEnv) (*shedadapters.Bouncer, error) {
 		Name:               "stand-in",
 		RunDir:             runDir,
 		ArtifactPaths:      []string{standInPath(env, "artifact.md")},
-		ReportName:         func(round int) string { return fmt.Sprintf("round-%d-review.md", round) },
 		StencilsDir:        env.StencilsDir,
 		WorktreeRoot:       env.Location.WorktreePath(),
 		SpecsDir:           env.SpecsDir,

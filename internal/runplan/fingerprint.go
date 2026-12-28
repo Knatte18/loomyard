@@ -1,6 +1,5 @@
 // fingerprint.go computes the plan-identity hash a run records at first init, for the crash/resume guard on a stale plan.
-// It also re-baselines the hash after the run's own plan rewrites,
-// and stores the content behind every recorded hash, so the plan can be restored later.
+// It also re-baselines the hash after the run's own plan rewrites.
 
 package runplan
 
@@ -15,17 +14,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
 // PlanOverviewFile is the plan's overview file, which carries the integration verify.
 // Once a batch has begun, only its Card Index may change.
 const PlanOverviewFile = "00-overview.md"
-
-// PlanBaselineDirName is the directory under the run directory that holds one file per recorded plan content.
-// Each file is named by the hex SHA-256 of its content.
-const PlanBaselineDirName = "plan-baseline"
 
 // Fingerprint returns the hex SHA-256 digest over the name and contents of each plan file in planDir.
 // It does not restamp the state, so a plan rewritten after the call leaves the recorded fingerprint stale.
@@ -92,7 +86,6 @@ func PlanFileHashes(planDir string) (map[string]string, error) {
 // OverviewFrameHash returns the hex SHA-256 of planDir's overview with its Card Index section cut out.
 // It is the frame hash a run's state records.
 // A plan directory without an overview has no frame and hashes to "".
-// That value makes every overview change read as a change to the frame.
 func OverviewFrameHash(planDir string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(planDir, PlanOverviewFile))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -101,87 +94,17 @@ func OverviewFrameHash(planDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("runplan: overview frame hash %s: read %s: %w", planDir, PlanOverviewFile, err)
 	}
-	hash, err := OverviewFrameHashOf(data)
+	frame, err := planparser.OverviewWithoutCardIndex(data)
 	if err != nil {
 		return "", fmt.Errorf("runplan: overview frame hash %s: %w", planDir, err)
-	}
-	return hash, nil
-}
-
-// OverviewFrameHashOf returns the hex SHA-256 of overview, an overview file's content, with its Card Index cut out.
-func OverviewFrameHashOf(overview []byte) (string, error) {
-	frame, err := planparser.OverviewWithoutCardIndex(overview)
-	if err != nil {
-		return "", err
 	}
 	sum := sha256.Sum256(frame)
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// The three causes RecordedOverviewFrame names for a run with no recorded overview frame.
-const (
-	OverviewFrameCauseNoHash         = "no overview hash was recorded"
-	OverviewFrameCauseBaselineAbsent = "the baseline copy of the recorded overview is absent"
-	OverviewFrameCauseNoCardIndex    = "the baseline copy of the recorded overview has no parseable Card Index"
-)
-
-// RecordedOverviewFrame returns the overview frame hash st records.
-// A state without State.PlanOverviewFrameHash takes the frame of the baseline copy of its recorded 00-overview.md.
-// That copy lies under runDir.
-// The frame is "" when the run has no recorded frame:
-// no overview hash recorded, the copy absent, or a copy without a parseable Card Index.
-// For an empty frame, cause is one of the three OverviewFrameCause values, and path is the baseline copy's path.
-// Path is empty when no hash was recorded; both are empty beside a frame.
-// An overview edit is judged against this frame.
-func RecordedOverviewFrame(st *State, runDir string) (frame, cause, path string, err error) {
-	if st.PlanOverviewFrameHash != "" {
-		return st.PlanOverviewFrameHash, "", "", nil
-	}
-	hash := st.PlanFileHashes[PlanOverviewFile]
-	if hash == "" {
-		return "", OverviewFrameCauseNoHash, "", nil
-	}
-	path = PlanBaselinePath(runDir, hash)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", OverviewFrameCauseBaselineAbsent, path, nil
-	}
-	if err != nil {
-		return "", "", "", fmt.Errorf("runplan: recorded overview frame: read plan baseline copy %s: %w", hash, err)
-	}
-	frame, err = OverviewFrameHashOf(data)
-	if err != nil {
-		return "", OverviewFrameCauseNoCardIndex, path, nil
-	}
-	return frame, "", "", nil
-}
-
-// ChangedPlanFiles returns the plan file names whose current hash differs from st.PlanFileHashes.
-// It also returns files added or removed since, all sorted.
-func ChangedPlanFiles(st *State, planDir string) ([]string, error) {
-	now, err := PlanFileHashes(planDir)
-	if err != nil {
-		return nil, err
-	}
-	var changed []string
-	for name, h := range now {
-		if want, ok := st.PlanFileHashes[name]; !ok || want != h {
-			changed = append(changed, name)
-		}
-	}
-	for name := range st.PlanFileHashes {
-		if _, ok := now[name]; !ok {
-			changed = append(changed, name)
-		}
-	}
-	sort.Strings(changed)
-	return changed, nil
-}
-
 // RestampFingerprint re-baselines planDir's fingerprint into st.PlanFingerprint.
 // It sets st.PlanFileHashes to the per-file hashes of planDir too,
 // and st.PlanOverviewFrameHash to the overview frame hash.
-// It stores the hashed content under runDir.
 //
 // Call it after any pass that may have rewritten the plan on disk:
 // without the re-baseline, the run's own rewrite would read as an outside edit from then on.
@@ -192,18 +115,18 @@ func ChangedPlanFiles(st *State, planDir string) ([]string, error) {
 // The move is bounded: only a card whose recorded hash equals the pre-rewrite PlanFileHashes entry for its file moves.
 // Run a foreign-edit check first, so an edit already on disk is refused rather than adopted;
 // an edit that lands between that check and this restamp is adopted with the rewrite.
-func RestampFingerprint(st *State, planDir, runDir string) error {
+func RestampFingerprint(st *State, planDir string) error {
 	before := st.PlanFileHashes
-	if err := RestampBaseline(st, planDir, runDir); err != nil {
+	if err := RestampBaseline(st, planDir); err != nil {
 		return err
 	}
 	moveBegunCardHashes(st, before, st.PlanFileHashes)
 	return nil
 }
 
-// RestampBaseline records planDir's fingerprint, per-file hashes, overview frame hash and stored baseline into st.
+// RestampBaseline records planDir's fingerprint, per-file hashes and overview frame hash into st.
 // It touches no batch record.
-func RestampBaseline(st *State, planDir, runDir string) error {
+func RestampBaseline(st *State, planDir string) error {
 	fp, err := Fingerprint(planDir)
 	if err != nil {
 		return err
@@ -215,9 +138,6 @@ func RestampBaseline(st *State, planDir, runDir string) error {
 	frame, err := OverviewFrameHash(planDir)
 	if err != nil {
 		return fmt.Errorf("%w; way forward: transient, re-run the verb", err)
-	}
-	if err := StorePlanBaseline(runDir, planDir, hashes); err != nil {
-		return err
 	}
 	st.PlanFingerprint = fp
 	st.PlanFileHashes = hashes
@@ -246,44 +166,4 @@ func moveBegunCardHashes(st *State, before, after map[string]string) {
 			}
 		}
 	}
-}
-
-// PlanBaselinePath returns the stored copy's path for a content hash under runDir.
-func PlanBaselinePath(runDir, hash string) string {
-	return filepath.Join(runDir, PlanBaselineDirName, hash)
-}
-
-// StorePlanBaseline writes each plan file's bytes to its hash's file under runDir when that file is absent.
-// The store is content-addressed, so a repeat write is a no-op.
-// No stored copy is ever wrong.
-func StorePlanBaseline(runDir, planDir string, hashes map[string]string) error {
-	if runDir == "" {
-		return errors.New("runplan: store plan baseline: empty run dir")
-	}
-	dir := filepath.Join(runDir, PlanBaselineDirName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("runplan: store plan baseline: %w", err)
-	}
-	names := make([]string, 0, len(hashes))
-	for name := range hashes {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		dst := PlanBaselinePath(runDir, hashes[name])
-		if _, err := os.Stat(dst); err == nil {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(planDir, name))
-		if err != nil {
-			return fmt.Errorf("runplan: store plan baseline: read %s: %w", name, err)
-		}
-		if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != hashes[name] {
-			return fmt.Errorf("runplan: store plan baseline: %s changed since its hash was recorded; way forward: transient, re-run the verb once nothing else is editing the plan", name)
-		}
-		if err := fsx.AtomicWriteInExistingDir(dst, data, 0o644); err != nil {
-			return fmt.Errorf("runplan: store plan baseline: %s: %w", name, err)
-		}
-	}
-	return nil
 }

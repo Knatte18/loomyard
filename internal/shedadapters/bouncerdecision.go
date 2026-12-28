@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -54,7 +53,7 @@ func (b *Bouncer) decisionEscalationOpen(round int) bool {
 
 // reviewFindings returns the findings of round's review.
 func (b *Bouncer) reviewFindings(round int) ([]burlerengine.Finding, error) {
-	raw, err := os.ReadFile(filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round)))
+	raw, err := os.ReadFile(roundReviewPath(b.cfg.RunDir, round))
 	if err != nil {
 		return nil, err
 	}

@@ -32,7 +32,7 @@ Read these first, and the description last, so you review the text as the writer
   and its `## Acceptance criteria` names the figures, doc statements and test intents the description states.
 - The board entry, via `lym board get '{"slug":"{{.slug}}"}'`.
 - The diff, read as `git diff {{.merge_base}} {{.task_branch}}`.
-- The run records, as the source of measured figures and of items to check by hand; `(none)` means the run has none:
+- The run record, as the source of measured figures and of items to check by hand; `(none)` means the run has none:
 {{.run_record_paths}}
 - The rules the description follows: run `lym loom description-rules`, which prints the final-summary spec.
 - The changed tests a passing verify call left unrun and no later one ran, listed below; `none` proves nothing.
@@ -45,7 +45,7 @@ Read these first, and the description last, so you review the text as the writer
 Report a finding for each of these you find:
 
 1. A line that breaks a content rule of the final-summary spec, such as a term of the tooling that wrote the change or a title past its cap.
-2. A claim the diff, the run records or the measured figures do not bear out, or one that says more than they show: a behaviour the code does not have, a test that is not in the diff, a figure with no source.
+2. A claim the diff, the run record or the measured figures do not bear out, or one that says more than they show: a behaviour the code does not have, a test that is not in the diff, a figure with no source.
    The list of tests not run is a source for a line saying a test was not run.
    The earlier description and the run's notes are a source for a fact the diff cannot show, unless the diff contradicts it.
    A figure offered as evidence about changed code also counts when nothing shows that its command reached that code,

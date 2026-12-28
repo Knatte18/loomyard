@@ -48,11 +48,11 @@ type raddleWriteFixture struct {
 	position  int
 }
 
-// newRaddleWriteFixture returns a fixture in interactive mode whose inner producer answers Done.
+// newRaddleWriteFixture returns a fixture in parent mode whose inner producer answers Done.
 func newRaddleWriteFixture(t *testing.T) *raddleWriteFixture {
 	t.Helper()
 	dir := t.TempDir()
-	f := &raddleWriteFixture{mode: loomengine.RaddleModeInteractive}
+	f := &raddleWriteFixture{mode: loomengine.RaddleModeParent}
 	f.inner = &raddleInner{outcome: shedengine.Done, fixture: f}
 	f.deps = RaddleWriteDeps{
 		StatePath:     filepath.Join(dir, "state.json"),
@@ -107,9 +107,8 @@ func TestRaddleWrite(t *testing.T) {
 			mode  loomengine.RaddleMode
 			later loomengine.RaddleMode
 		}{
-			{"Interactive", loomengine.RaddleModeInteractive, loomengine.RaddleModeAuto},
 			{"Auto", loomengine.RaddleModeAuto, loomengine.RaddleModeParent},
-			{"Parent", loomengine.RaddleModeParent, loomengine.RaddleModeInteractive},
+			{"Parent", loomengine.RaddleModeParent, loomengine.RaddleModeAuto},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -180,9 +179,8 @@ func TestRaddleWrite(t *testing.T) {
 			returnReason  string
 		}{
 			{name: "ReturnInAutoMode", mode: loomengine.RaddleModeAuto, returnReason: "the board moved"},
-			{name: "ReturnInInteractiveMode", mode: loomengine.RaddleModeInteractive, approvalState: true, returnReason: "the board moved"},
 			{name: "ReturnInParentMode", mode: loomengine.RaddleModeParent, approvalState: true, returnReason: "the board moved"},
-			{name: "GotoWithAnApprovalRecordPresent", mode: loomengine.RaddleModeInteractive},
+			{name: "GotoWithAnApprovalRecordPresent", mode: loomengine.RaddleModeParent},
 			{name: "GotoInAutoMode", mode: loomengine.RaddleModeAuto},
 		}
 		for _, tt := range tests {

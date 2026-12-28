@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/friction"
-	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/haltnote"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -94,17 +93,13 @@ func blockedReason(report, reason string) string {
 	return reason
 }
 
-// reflectHalt writes n as a halt note and returns the envelope's "friction" status, always skipped.
+// noteHalt writes n as a halt note in the run's friction directory, or nothing when the run has none.
 // It spawns no reflection, so no stop holds the driver lock for a friction session.
 // A note write failure only logs.
-func (c *loomCLI) reflectHalt(n haltNote) string {
-	if c.frictionDir == "" {
-		return frictionengine.StatusSkipped
-	}
+func (c *loomCLI) noteHalt(n haltNote) {
 	if err := writeHaltNote(c.frictionDir, n); err != nil {
 		logger.Warn("loom: could not write the halt note", "dir", c.frictionDir, "error", err)
 	}
-	return frictionengine.StatusSkipped
 }
 
 // failedHalt reports the halt behind err when it is a `failed` one.
@@ -148,25 +143,24 @@ func (c *loomCLI) failedHalt(err error) (haltNote, bool) {
 	}, true
 }
 
-// loomAfterStep is loom's AfterStep hook and returns the envelope's "friction" key.
-// It reports skipped for every step, since no run reflects its friction notes.
+// loomAfterStep is loom's AfterStep hook.
 // A `failed` halt behind stepErr and a `blocked` result each write a halt note.
 // Every other state, done, awaiting and paused included, writes nothing.
 // Every step that returns, with or without an error, vouches for what it left on disk:
 // a step error records the handoff voucher from the status file.
 // A busy refusal is the exception: its driver vouches on its own exit.
-func (c *loomCLI) loomAfterStep(ctx context.Context, res shedengine.StepResult, stepErr error) string {
+func (c *loomCLI) loomAfterStep(ctx context.Context, res shedengine.StepResult, stepErr error) {
 	if stepErr != nil {
 		if !errors.Is(stepErr, shedengine.ErrShedBusy) {
 			recordHandoffVoucherFromStatus(loomengine.LoomHandoffVoucher(c.location), loomengine.LoomHandoffVoucherLock(c.location), c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
 		}
 		if n, ok := c.failedHalt(stepErr); ok {
-			return c.reflectHalt(n)
+			c.noteHalt(n)
 		}
-		return frictionengine.StatusSkipped
+		return
 	}
 	if res.State == shedengine.StateBlocked {
-		return c.reflectHalt(haltNote{
+		c.noteHalt(haltNote{
 			Producer:  res.Producer,
 			State:     shedengine.StateBlocked,
 			Reason:    blockedReason(res.HaltReport, res.Reason),
@@ -174,5 +168,4 @@ func (c *loomCLI) loomAfterStep(ctx context.Context, res shedengine.StepResult, 
 			TraceFile: logger.TraceFile(),
 		})
 	}
-	return frictionengine.StatusSkipped
 }

@@ -27,15 +27,13 @@ type RaddleWriteDeps struct {
 	ColdPath string
 	// ApprovalPath is the approval record.
 	ApprovalPath string
-	// Mode reports the mode the run's first call records: auto, interactive or parent.
-	// The mode follows the run's autonomy level and, where the level leaves the choice to it,
-	// the loom.raddle.auto_approve key.
+	// Mode reports the mode the run's first call records, auto or parent, as the loom.raddle.auto_approve key decides.
 	Mode func() (loomengine.RaddleMode, error)
 	// FreshEntry reports whether the row's current attempt began with a Raddle-File return or an operator goto.
 	// It also gives that entry's position in the status history, which is zero when fresh is false.
 	FreshEntry func() (fresh bool, position int, err error)
 	// StoreCold copies the proposal to ColdPath and sets cold_stored unless already stored.
-	// It is a no-op in the interactive and parent modes, where the cold proposal is stored at the propose verb.
+	// It is a no-op in parent mode, where the cold proposal is stored at the propose verb.
 	StoreCold func() error
 	// Commit commits the raddle directory.
 	Commit func() error
@@ -62,7 +60,7 @@ func NewRaddleWrite(name string, inner shedengine.ShedProducer, deps RaddleWrite
 // A fresh entry not yet taken up at its history position sets the last attempt's output aside,
 // so the seat starts a new session:
 // auto mode moves the proposal to the returned path,
-// and the interactive and parent modes remove the approval record and clear the state's approval.
+// and parent mode removes the approval record and clears the state's approval.
 // Only on Done does it clear the state's return reason and commit the raddle directory.
 func (p *raddleWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, p.name); err != nil {

@@ -78,7 +78,7 @@ func TestBouncer_JudgePromptOffersCirclingOnlyFromTheCheckpoint(t *testing.T) {
 			}
 			judge := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
 			for round := 1; round <= 2; round++ {
-				report := cfg.RunDir + "/" + cfg.ReportName(round)
+				report := roundReviewPath(cfg.RunDir, round)
 				if err := os.WriteFile(report, []byte(bouncerReport(round)), 0o644); err != nil {
 					t.Fatalf("WriteFile(%q) = %v; want nil", report, err)
 				}
@@ -130,7 +130,7 @@ func TestBouncer_ClusterExcludesReachesSeedAndJudgePrompts(t *testing.T) {
 				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
 			}
 			if tt.judge {
-				report := cfg.RunDir + "/" + cfg.ReportName(1)
+				report := roundReviewPath(cfg.RunDir, 1)
 				if err := os.WriteFile(report, []byte("# Round 1 report\n\nA finding.\n"), 0o644); err != nil {
 					t.Fatalf("WriteFile(%q) = %v; want nil", report, err)
 				}
@@ -191,7 +191,7 @@ func TestBouncer_ClusterExcludesReachesSeedAndJudgePrompts(t *testing.T) {
 			if err != nil {
 				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
 			}
-			report := cfg.RunDir + "/" + cfg.ReportName(1)
+			report := roundReviewPath(cfg.RunDir, 1)
 			if err := os.WriteFile(report, []byte("# Round 1 report\n\nA finding.\n"), 0o644); err != nil {
 				t.Fatalf("WriteFile(%q) = %v; want nil", report, err)
 			}

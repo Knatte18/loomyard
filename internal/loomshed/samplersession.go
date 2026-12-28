@@ -114,9 +114,6 @@ func (p *samplerSession) Call(ctx context.Context) (shedengine.Outcome, shedengi
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
-	if err := p.checkWiring(); err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
 	run := &samplerRun{name: p.name, deps: p.deps}
 	outcome, pointer, err := run.execute(ctx)
 	var halt *samplerHalt
@@ -125,35 +122,6 @@ func (p *samplerSession) Call(ctx context.Context) (shedengine.Outcome, shedengi
 	}
 	run.endSession(ctx, err)
 	return outcome, pointer, err
-}
-
-// checkWiring returns an error naming the first SamplerDeps field that is needed and left unset.
-func (p *samplerSession) checkWiring() error {
-	d := p.deps
-	seams := []struct {
-		name    string
-		missing bool
-	}{
-		{"RecordPath", d.RecordPath == ""},
-		{"RecordLockPath", d.RecordLockPath == ""},
-		{"Spec", d.Spec == nil},
-		{"Sessions", d.Sessions == nil},
-		{"SessionLive", d.SessionLive == nil},
-		{"RegisterSession", d.RegisterSession == nil},
-		{"Stamp", d.Stamp == nil},
-		{"DirtyPaths", d.DirtyPaths == nil},
-		{"CheckRecord", d.CheckRecord == nil},
-		{"MailAgent", d.MailAgent == nil},
-		{"PauseCovered", d.PauseCovered == nil},
-		{"Now", d.Now == nil},
-		{"Sleep", d.Sleep == nil},
-	}
-	for _, s := range seams {
-		if s.missing {
-			return fmt.Errorf("loomshed: %s: SamplerDeps.%s is not set", p.name, s.name)
-		}
-	}
-	return nil
 }
 
 // samplerHalt is a non-transient failure, which ends the call as a Stuck verdict with Halt.

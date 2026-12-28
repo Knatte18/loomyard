@@ -105,7 +105,7 @@ func writeFactsReview(t *testing.T, dir string, round int, findings ...factsFind
 	for i, f := range findings {
 		review[i] = reviewFixtureFinding{fmt.Sprintf("F%d", i+1), string(f.severity), f.class}
 	}
-	writeRoundFileWith(t, filepath.Join(dir, reportName(round)), decisionReviewContent(review...))
+	writeRoundFileWith(t, roundReviewPath(dir, round), decisionReviewContent(review...))
 }
 
 // factsFinding is one finding line of a review fixture.

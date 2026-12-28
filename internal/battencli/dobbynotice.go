@@ -219,8 +219,6 @@ func ChildDriverLocked(prime *lymcwd.Location, slug string) (bool, error) {
 
 // DeclaredWait reports whether the records of the task worktree of slug declare a wait of its child running at row.
 // The plan-ahead record's park mark declares one at any row.
-// At Raddle-Write in interactive mode, a passing proposal of the current session with no approval recorded declares one:
-// the run waits on the operator's approval in the agent's pane.
 // At Finalize, a live wait record that names what holds the landing declares one.
 // An absent task worktree declares none.
 func DeclaredWait(prime *lymcwd.Location, slug, row string) (bool, error) {
@@ -239,29 +237,11 @@ func DeclaredWait(prime *lymcwd.Location, slug, row string) (bool, error) {
 	if found && planAhead.Parked != "" {
 		return true, nil
 	}
-	if row == loomshed.NameFinalize {
-		wait, found, err := parentlock.ReadWait(parentlock.WaitRecordPath(loomengine.LoomScratchDir(taskLocation)), parentlock.ProcessAlive)
-		return found && wait.Hold != "", err
-	}
-	if row != loomshed.NameRaddleWrite {
+	if row != loomshed.NameFinalize {
 		return false, nil
 	}
-	raddleLock := loomengine.RaddleStateLockPath(taskLocation)
-	if err := os.MkdirAll(filepath.Dir(raddleLock), 0o755); err != nil {
-		return false, err
-	}
-	raddle, err := loomshed.ReadRaddleState(loomengine.RaddleStatePath(taskLocation), raddleLock)
-	if err != nil {
-		return false, err
-	}
-	if raddle.Mode != loomengine.RaddleModeInteractive || raddle.Session == 0 || raddle.ProposedSession != raddle.Session || raddle.Approval != nil {
-		return false, nil
-	}
-	_, err = os.Stat(loomengine.RaddleApproval(taskLocation))
-	if os.IsNotExist(err) {
-		return true, nil
-	}
-	return false, err
+	wait, found, err := parentlock.ReadWait(parentlock.WaitRecordPath(loomengine.LoomScratchDir(taskLocation)), parentlock.ProcessAlive)
+	return found && wait.Hold != "", err
 }
 
 // VerifyRunning reads the verify the task worktree of slug runs, from its verify marker, and whether its command runs.

@@ -89,7 +89,6 @@ type Deps struct {
 	// empty keeps none.
 	WaitRecordPath string
 	// CommitRecords commits the run's records at a done stop; nil commits nothing.
-	// A done stop that reported friction: failed calls it again after its hand-back report; repeat calls must do nothing.
 	CommitRecords func() error
 	// WriteFrictionNote writes the friction note of a paused stop that carries no reason; nil writes none.
 	WriteFrictionNote func(stop Stop) error
@@ -318,7 +317,7 @@ func (d *goDriver) settleStop(ctx context.Context, stop Stop) (attempt string, e
 		}
 		switch decision.Action {
 		case driveActionDone:
-			return "", true, d.finishDone(stop)
+			return "", true, d.finishDone()
 		case driveActionBusyExit:
 			d.settle(stop, shedrun.SettlerGoRule, shedrun.SettleBusyExit, decision.Rule, "")
 			logger.Info("sheddriver: drive: another holder has the run; exiting", "run", d.deps.RunID, "holder", stop.Error)
@@ -781,27 +780,9 @@ func (d *goDriver) settle(stop Stop, settler, action, outcome, target string) {
 	d.appendSettle(SettleRecord{StopKey: stop.Key(), Settler: settler, Action: action, Outcome: outcome, At: d.deps.Now(), Target: target})
 }
 
-// finishDone commits the run's records when CommitRecords is wired.
-// A run that finished with friction: failed is handed to the parent without being parked,
-// and the records committed include that hand-back's report.
-func (d *goDriver) finishDone(stop Stop) error {
+// finishDone commits the run's records through CommitRecords, and commits nothing when that seam is not wired.
+func (d *goDriver) finishDone() error {
 	d.exit = ExitDone
-	if err := d.commitRecords(); err != nil {
-		return err
-	}
-	if stop.Friction != "failed" {
-		return nil
-	}
-	err := d.handBack(stop, driveHandBack{DoneFrictionFailed: true})
-	d.exit = ExitDone
-	if err != nil {
-		return err
-	}
-	return d.commitRecords()
-}
-
-// commitRecords commits the run's records through CommitRecords, and does nothing when that seam is not wired.
-func (d *goDriver) commitRecords() error {
 	if d.deps.CommitRecords == nil {
 		return nil
 	}

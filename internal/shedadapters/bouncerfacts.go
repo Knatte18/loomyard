@@ -9,7 +9,6 @@ package shedadapters
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -96,7 +95,7 @@ type roundFacts struct {
 // and the lenses already excluded for the round's next judgment.
 // A missing usage record or an unparseable review is recorded on the result.
 // Every lens the round ran has an origin row, even with no findings.
-func computeLensFacts(name, runDir string, round int, reportName func(int) string) lensFacts {
+func computeLensFacts(name, runDir string, round int) lensFacts {
 	var facts lensFacts
 	usage, err := readCompletedRoundUsage(runDir, round)
 	if err != nil {
@@ -118,7 +117,7 @@ func computeLensFacts(name, runDir string, round int, reportName func(int) strin
 		countsFor("lens:" + lens)
 	}
 
-	raw, err := os.ReadFile(filepath.Join(runDir, reportName(round)))
+	raw, err := os.ReadFile(roundReviewPath(runDir, round))
 	if err == nil {
 		var findings []burlerengine.Finding
 		_, findings, err = burlerengine.ParseReview(raw)
@@ -148,10 +147,10 @@ func computeLensFacts(name, runDir string, round int, reportName func(int) strin
 // from rounds 1..round's review files and rounds 1..round-1's ledgers inside runDir.
 // A review that is missing or fails to parse yields a row carrying the error text,
 // and a ledger that fails to parse is skipped from the key lists and named in EarlierLedgerErrs.
-func computeRoundFacts(runDir string, round int, reportName func(int) string) roundFacts {
+func computeRoundFacts(runDir string, round int) roundFacts {
 	facts := roundFacts{Round: round}
 	for n := 1; n <= round; n++ {
-		facts.Rows = append(facts.Rows, reviewFactsRow(runDir, n, reportName))
+		facts.Rows = append(facts.Rows, reviewFactsRow(runDir, n))
 	}
 	facts.Recurring = recurringKeys(runDir, round-1)
 	for key, h := range ledgerHistories(runDir, round-1) {
@@ -173,9 +172,9 @@ func computeRoundFacts(runDir string, round int, reportName func(int) string) ro
 }
 
 // reviewFactsRow returns the counts of one round's review file, or the error that kept them from being computed.
-func reviewFactsRow(runDir string, round int, reportName func(int) string) roundFactsRow {
+func reviewFactsRow(runDir string, round int) roundFactsRow {
 	row := roundFactsRow{Round: round}
-	raw, err := os.ReadFile(filepath.Join(runDir, reportName(round)))
+	raw, err := os.ReadFile(roundReviewPath(runDir, round))
 	if err != nil {
 		row.Err = err.Error()
 		return row
@@ -460,8 +459,8 @@ func escapeCell(s string) string {
 // Its warnings identify the section as name.
 // A non-empty usageNote is rendered as one line saying the round's recorded fan names could not be read.
 // A non-nil section is called for the round, and its text is rendered under its own heading after everything else.
-func writeRoundFacts(name, runDir string, round int, reportName func(int) string, clusterExcludes bool, usageNote string, section func(int) (string, error)) error {
-	facts := computeRoundFacts(runDir, round, reportName)
+func writeRoundFacts(name, runDir string, round int, clusterExcludes bool, usageNote string, section func(int) (string, error)) error {
+	facts := computeRoundFacts(runDir, round)
 	facts.UsageNote = usageNote
 	if section != nil {
 		text, err := section(round)
@@ -471,7 +470,7 @@ func writeRoundFacts(name, runDir string, round int, reportName func(int) string
 		facts.Section = text
 	}
 	if clusterExcludes {
-		lenses := computeLensFacts(name, runDir, round, reportName)
+		lenses := computeLensFacts(name, runDir, round)
 		facts.Lenses = &lenses
 	}
 	content := renderRoundFacts(facts)

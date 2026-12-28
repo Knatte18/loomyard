@@ -23,7 +23,6 @@ func TestDriveHandBack(t *testing.T) {
 		Stop:     Stop{OK: true, State: "awaiting", LoopState: "awaiting"},
 		Question: "widen the task?",
 	}
-	frictionDone := driveHandBack{RunID: "run-1", Stop: Stop{OK: true, State: "done", LoopState: "done"}, DoneFrictionFailed: true}
 	tests := []struct {
 		name         string
 		h            driveHandBack
@@ -35,8 +34,6 @@ func TestDriveHandBack(t *testing.T) {
 		// wantReport lists the substrings the written report holds.
 		wantReport []string
 		wantSent   int
-		// wantParked is true when Park is called with the report path.
-		wantParked bool
 		// wantErr is the text the hand-back's error holds;
 		// empty rows expect none.
 		wantErr string
@@ -50,37 +47,33 @@ func TestDriveHandBack(t *testing.T) {
 				"widen the task?", "Friction directory: /friction", "Repair directory: /repair", "history length 4", "sent: Run run-1 stopped with a question",
 				"Reason: the review needs a decision. Question: widen the task?",
 			},
-			wantSent: 1, wantParked: true,
+			wantSent: 1,
 		},
 		{
 			name: "a judged blocked stop with no question tells the parent the run stopped and why",
 			h:    driveHandBack{RunID: "run-1", Judged: true, Stop: Stop{OK: true, State: "blocked", LoopState: "blocked"}}, orchRecorded: true,
 			wantReport: []string{"sent: Run run-1 stopped; stop report ", "Reason: the review needs a decision. Answer briefly"},
-			wantSent:   1, wantParked: true,
+			wantSent:   1,
 		},
 		{
 			name: "failed send appears in the report", h: baseHandBack, orchRecorded: true, notifyErr: errors.New("queue full"),
-			wantReport: []string{"send failed (queue full): Run run-1 stopped with a question"}, wantSent: 1, wantParked: true,
+			wantReport: []string{"send failed (queue full): Run run-1 stopped with a question"}, wantSent: 1,
 		},
 		{
 			name: "no orch strand queues nothing and the report carries the line", h: baseHandBack,
-			wantReport: []string{"not queued, no orch strand recorded: Run run-1 stopped with a question"}, wantParked: true,
+			wantReport: []string{"not queued, no orch strand recorded: Run run-1 stopped with a question"},
 		},
 		{
 			name: "an empty friction directory reads none", h: baseHandBack, orchRecorded: true, noFrictionDir: true,
-			wantReport: []string{"Friction directory: none"}, wantSent: 1, wantParked: true,
+			wantReport: []string{"Friction directory: none"}, wantSent: 1,
 		},
 		{
 			name: "a notice the recipe declines reads not sent", h: baseHandBack, orchRecorded: true, notifyDeclines: true,
-			wantReport: []string{"not sent, the recipe sends none at this stop: Run run-1 stopped with a question"}, wantSent: 1, wantParked: true,
+			wantReport: []string{"not sent, the recipe sends none at this stop: Run run-1 stopped with a question"}, wantSent: 1,
 		},
 		{
 			name: "a park that fails is the hand-back's error after the report is written", h: baseHandBack, orchRecorded: true, parkErr: errors.New("marker unwritable"),
-			wantReport: []string{"sent: Run run-1 stopped with a question"}, wantSent: 1, wantParked: true, wantErr: "marker unwritable",
-		},
-		{
-			name: "friction-failed done writes the report with its send line and parks nothing", h: frictionDone, orchRecorded: true,
-			wantReport: []string{"sent: Run run-1 is done but reported friction: failed"}, wantSent: 1,
+			wantReport: []string{"sent: Run run-1 stopped with a question"}, wantSent: 1, wantErr: "marker unwritable",
 		},
 	}
 	for _, tt := range tests {
@@ -143,12 +136,8 @@ func TestDriveHandBack(t *testing.T) {
 			if len(sent) != tt.wantSent {
 				t.Errorf("notices queued = %d; want %d", len(sent), tt.wantSent)
 			}
-			wantParks := 0
-			if tt.wantParked {
-				wantParks = 1
-			}
-			if len(parked) != wantParks || (wantParks == 1 && parked[0] != deps.ReportPath) {
-				t.Errorf("Park calls = %q; want %d, with the report path %q", parked, wantParks, deps.ReportPath)
+			if len(parked) != 1 || parked[0] != deps.ReportPath {
+				t.Errorf("Park calls = %q; want one, with the report path %q", parked, deps.ReportPath)
 			}
 		})
 	}

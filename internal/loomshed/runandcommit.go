@@ -21,9 +21,6 @@ func runAndCommit(ctx context.Context, name string, session shedengine.ShedProdu
 		return outcome, pointer, err
 	}
 
-	if commit == nil {
-		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: no commit seam wired; the produced output would never be committed", name)
-	}
 	if err := commit(); err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: commit produced artifacts: %w; way forward: the fault is transient, re-step the %s row", name, err, name)
 	}

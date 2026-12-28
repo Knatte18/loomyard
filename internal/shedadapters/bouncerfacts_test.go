@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -29,7 +28,7 @@ func TestComputeRoundFacts_CountsAndRecurringKeys(t *testing.T) {
 	writeFactsLedger(t, dir, 2, "alpha:resolved:[1]", "beta:open:[1, 2]")
 	writeFactsLedger(t, dir, 3, "alpha:open:[1, 3]", "beta:open:[1, 2, 3]", "gamma:open:[3]")
 
-	facts := computeRoundFacts(dir, 4, reportName)
+	facts := computeRoundFacts(dir, 4)
 
 	if len(facts.Rows) != 4 {
 		t.Fatalf("computeRoundFacts rows = %d; want 4", len(facts.Rows))
@@ -87,7 +86,7 @@ func TestWriteRoundFacts_HardenSection(t *testing.T) {
 	dir := t.TempDir()
 	writeFactsReview(t, dir, 1, factsFinding{burlerengine.SeverityLow, "scope"})
 
-	if err := writeRoundFacts("gate", dir, 1, reportName, false, "", nil); err != nil {
+	if err := writeRoundFacts("gate", dir, 1, false, "", nil); err != nil {
 		t.Fatalf("writeRoundFacts(nil section) = %v; want nil", err)
 	}
 	raw, err := os.ReadFile(factsPath(dir, 1))
@@ -100,7 +99,7 @@ func TestWriteRoundFacts_HardenSection(t *testing.T) {
 		gotRound = round
 		return "Reviewer model: opus\n", nil
 	}
-	if err := writeRoundFacts("gate", dir, 1, reportName, false, "", section); err != nil {
+	if err := writeRoundFacts("gate", dir, 1, false, "", section); err != nil {
 		t.Fatalf("writeRoundFacts(section) = %v; want nil", err)
 	}
 	raw, err = os.ReadFile(factsPath(dir, 1))
@@ -109,7 +108,7 @@ func TestWriteRoundFacts_HardenSection(t *testing.T) {
 	}
 
 	failing := func(int) (string, error) { return "", errors.New("campaign state unreadable") }
-	if err := writeRoundFacts("gate", dir, 1, reportName, false, "", failing); err == nil || !strings.Contains(err.Error(), "campaign state unreadable") {
+	if err := writeRoundFacts("gate", dir, 1, false, "", failing); err == nil || !strings.Contains(err.Error(), "campaign state unreadable") {
 		t.Errorf("writeRoundFacts(failing section) = %v; want an error carrying the section's", err)
 	}
 }
@@ -148,7 +147,7 @@ prose
 `
 	writeFacts := func(t *testing.T, dir string) string {
 		t.Helper()
-		if err := writeRoundFacts("gate", dir, 2, reportName, true, "", nil); err != nil {
+		if err := writeRoundFacts("gate", dir, 2, true, "", nil); err != nil {
 			t.Fatalf("writeRoundFacts = %v; want nil", err)
 		}
 		raw, err := os.ReadFile(factsPath(dir, 2))
@@ -159,7 +158,7 @@ prose
 	}
 	writeReview := func(t *testing.T, dir, content string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, reportName(2)), []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(roundReviewPath(dir, 2), []byte(content), 0o644); err != nil {
 			t.Fatalf("WriteFile review = %v; want nil", err)
 		}
 	}

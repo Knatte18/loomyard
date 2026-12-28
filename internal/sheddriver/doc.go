@@ -145,7 +145,6 @@
 // so the parent hears both at such a stop.
 // An arbiter call that fails, as when the arbiter does not start, hands back with a question to the parent.
 // The question names why the arbiter did not judge the stop, and goes beside any parent notice relayed.
-// A done run that reported friction `failed` is reported but never parked.
 //
 // # The tackler
 //

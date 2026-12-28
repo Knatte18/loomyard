@@ -1,6 +1,6 @@
-// step_test.go covers the generic step body's closed envelope key set and six-kind closed vocabulary,
-// the error envelopes' kinds and keys, AfterStep's placement and friction key,
-// the flow over run, step, status, pause and goto, and the tables of the failed-step refusal and the loop child's judgement.
+// step_test.go covers the generic step body: its closed envelope key set, its six kinds and AfterStep's placement.
+// It also covers the flow over run, step, status, pause and goto.
+// The failed-step refusal and the loop child's judgement have a table each.
 
 package shedverbs
 
@@ -33,12 +33,12 @@ func TestStepEnvelope_KeySetIsClosed(t *testing.T) {
 		Reason:   "",
 		History:  []shedengine.HistoryEntry{{Producer: "P", Outcome: shedengine.Done}},
 	}
-	env := StepEnvelope(res, "policy", "/status.json", "reflected", StepLocations{}, nil)
+	env := StepEnvelope(res, "policy", "/status.json", StepLocations{}, nil)
 
 	wantKeys := map[string]bool{
 		"producer": true, "outcome": true, "output": true, "next": true, "state": true,
 		"reason": true, "continue": true, "history_length": true, "next_interrupt_policy": true,
-		"status_file": true, "friction": true, "trace_file": true, "friction_dir": true, "scratch_dir": true,
+		"status_file": true, "trace_file": true, "friction_dir": true, "scratch_dir": true,
 		"trace_id": true, "run_id": true, "progress": true,
 	}
 	if len(env) != len(wantKeys) {
@@ -126,7 +126,7 @@ func TestStepEnvelope_FieldMapping(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			env := StepEnvelope(tt.res, "", "/some/status.json", "", StepLocations{}, nil)
+			env := StepEnvelope(tt.res, "", "/some/status.json", StepLocations{}, nil)
 			if notice, present := env["parent_notice"]; tt.wantParentNotice == "" && present {
 				t.Errorf("parent_notice present without a notice: %v", notice)
 			} else if tt.wantParentNotice != "" && notice != tt.wantParentNotice {
@@ -240,12 +240,11 @@ func TestStepCmd_AfterStep(t *testing.T) {
 			},
 			Hooks: Hooks{
 				PostStep: func(res shedengine.StepResult) { out.WriteString("POSTSTEP-MARKER\n") },
-				AfterStep: func(ctx context.Context, res shedengine.StepResult, stepErr error) string {
+				AfterStep: func(ctx context.Context, res shedengine.StepResult, stepErr error) {
 					afterCalls++
 					afterRes = res
 					afterErr = stepErr
 					out.WriteString("AFTERSTEP-MARKER\n")
-					return "reflected"
 				},
 			},
 		}
@@ -267,12 +266,9 @@ func TestStepCmd_AfterStep(t *testing.T) {
 		if postIdx < 0 || afterIdx < postIdx || envelopeIdx < afterIdx {
 			t.Fatalf("want PostStep, then AfterStep, then the envelope; output: %q", got)
 		}
-		if !strings.Contains(got, `"friction":"reflected"`) {
-			t.Errorf("success envelope lacks friction=reflected: %q", got)
-		}
 	})
 
-	t.Run("ProducerError_ReceivesErrorAndReportsFriction", func(t *testing.T) {
+	t.Run("ProducerError_ReceivesError", func(t *testing.T) {
 		paths := newTestPaths(t)
 		seedStatus(t, paths, "Bad")
 
@@ -282,33 +278,24 @@ func TestStepCmd_AfterStep(t *testing.T) {
 			BuildShed: func() (*shedengine.Shed, error) {
 				return newFakeShed(paths, []shedengine.ProducerDef{erroringRow("Bad", wantErr)}), nil
 			},
-			Hooks: Hooks{AfterStep: func(ctx context.Context, res shedengine.StepResult, stepErr error) string {
-				afterErr = stepErr
-				return "failed-reflected"
-			}},
+			Hooks: Hooks{AfterStep: func(ctx context.Context, res shedengine.StepResult, stepErr error) { afterErr = stepErr }},
 		}
 
-		env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
+		_, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
 		if code != 1 {
 			t.Fatalf("exit code = %d; want 1", code)
 		}
 		if afterErr == nil || afterErr.Error() != wantErr.Error() {
 			t.Errorf("AfterStep's stepErr = %v; want %v", afterErr, wantErr)
 		}
-		if env["friction"] != "failed-reflected" {
-			t.Errorf("friction = %v; want failed-reflected", env["friction"])
-		}
 	})
 
-	t.Run("PreStepAndBuildShedRefusals_NeverCalledAndFrictionEmpty", func(t *testing.T) {
+	t.Run("PreStepAndBuildShedRefusals_NeverCalled", func(t *testing.T) {
 		paths := newTestPaths(t)
 		seedStatus(t, paths, "Only")
 
 		called := false
-		after := func(ctx context.Context, res shedengine.StepResult, stepErr error) string {
-			called = true
-			return "should-not-appear"
-		}
+		after := func(ctx context.Context, res shedengine.StepResult, stepErr error) { called = true }
 		specs := map[string]*Spec{
 			"PreStep": {Hooks: Hooks{
 				PreStep:   func(ctx context.Context) (string, error) { return KindUnseeded, errors.New("nope") },
@@ -320,12 +307,8 @@ func TestStepCmd_AfterStep(t *testing.T) {
 			},
 		}
 		for name, spec := range specs {
-			env, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil)
-			if code != 1 {
+			if _, code := execEnvelope(t, stepCmd(stepTexts(), spec), nil); code != 1 {
 				t.Fatalf("%s: exit code = %d; want 1", name, code)
-			}
-			if v, ok := env["friction"]; !ok || v != "" {
-				t.Errorf("%s: friction = %v (present=%v); want present and empty", name, v, ok)
 			}
 		}
 		if called {
@@ -402,7 +385,7 @@ func TestStepCmd_ErrorEnvelopesCarryLocations(t *testing.T) {
 				t.Errorf("transient = %v (present=%v); want present and empty", v, ok)
 			}
 			wantKeys := map[string]bool{
-				"ok": true, "error": true, "kind": true, "transient": true, "refusal": true, "friction": true, "trace_file": true,
+				"ok": true, "error": true, "kind": true, "transient": true, "refusal": true, "trace_file": true,
 				"friction_dir": true, "scratch_dir": true, "trace_id": true, "run_id": true,
 			}
 			if len(env) != len(wantKeys) {

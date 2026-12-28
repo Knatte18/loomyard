@@ -64,13 +64,6 @@ func (p *planWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		return outcome, pointer, err
 	}
 
-	// The seam is checked here because the constructor has no error return through which to refuse a nil.
-	// A nil commit would be a nil dereference several producers into a long unattended run,
-	// and a named error is diagnosable where a panic is not.
-	if p.commit == nil {
-		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: no commit seam wired; the produced plan would never be committed", p.name)
-	}
-
 	if err := p.commit(); err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: commit produced artifacts: %w; way forward: the fault is transient, re-step the %s row", p.name, err, p.name)
 	}

@@ -168,7 +168,7 @@ func flowConvergedThenCleared(t *testing.T) {
 		t.Errorf("seed pointer = %+v, focus = %v; want an empty pointer and round 1's focus", seeded, err)
 	}
 
-	writeRoundFileWith(t, filepath.Join(cfg.RunDir, cfg.ReportName(1)), bouncerReport(1))
+	writeRoundFileWith(t, roundReviewPath(cfg.RunDir, 1), bouncerReport(1))
 	approved := shedfake.RequireOutcome(t, b, shedengine.Done)
 	if want := ledgerPath(cfg.RunDir, 1); approved.Path != want {
 		t.Errorf("approving pointer = %q; want %q", approved.Path, want)

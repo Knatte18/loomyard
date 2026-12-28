@@ -8,4 +8,4 @@
   Both are sources only of facts the diff cannot show, such as what was found, its cause and how often it occurred.
   Check each such fact against the current diff before you rely on it, and never copy the text itself.
   Apart from such a count of how often something occurred,
-  every figure, a size or a test result included, comes from the current tree and the run records.
+  every figure, a size or a test result included, comes from the current tree and the run record.

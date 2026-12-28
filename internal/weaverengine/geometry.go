@@ -108,7 +108,6 @@ func (g Geometry) runPlan() runplan.Geometry {
 	return runplan.Geometry{
 		WorktreeRoot: g.WorktreeRoot,
 		PlanDir:      g.PlanDir,
-		RunDir:       g.RunDir,
 		Git:          g.git(),
 		Index:        g.Index,
 	}

@@ -128,10 +128,7 @@ func TestRunCmd_PreRunAndPostRunNilOrFilled(t *testing.T) {
 				}
 			}
 			if tt.fillPostRun {
-				hooks.PostRun = func(ctx context.Context, result shedengine.Result, runErr error) map[string]any {
-					postRunCalled = true
-					return map[string]any{"extra": "value"}
-				}
+				hooks.PostRun = func(ctx context.Context, result shedengine.Result, runErr error) { postRunCalled = true }
 			}
 
 			spec := &Spec{
@@ -141,7 +138,7 @@ func TestRunCmd_PreRunAndPostRunNilOrFilled(t *testing.T) {
 				},
 			}
 
-			env, code := execEnvelope(t, runCmd(runTexts(), spec), nil)
+			_, code := execEnvelope(t, runCmd(runTexts(), spec), nil)
 			if code != 0 {
 				t.Fatalf("exit code = %d; want 0", code)
 			}
@@ -150,13 +147,6 @@ func TestRunCmd_PreRunAndPostRunNilOrFilled(t *testing.T) {
 			}
 			if tt.fillPostRun != postRunCalled {
 				t.Errorf("postRunCalled = %v; want %v", postRunCalled, tt.fillPostRun)
-			}
-			_, hasExtra := env["extra"]
-			if tt.fillPostRun && !hasExtra {
-				t.Errorf("envelope missing PostRun's extra key: %v", env)
-			}
-			if !tt.fillPostRun && hasExtra {
-				t.Errorf("envelope carries an extra key with PostRun nil: %v", env)
 			}
 		})
 	}
@@ -177,12 +167,11 @@ func TestRunCmd_PostRunRunsOnErrorPathBeforeEnvelope(t *testing.T) {
 			return newFakeShed(paths, []shedengine.ProducerDef{erroringRow("Bad", wantErr)}), nil
 		},
 		Hooks: Hooks{
-			PostRun: func(ctx context.Context, result shedengine.Result, runErr error) map[string]any {
+			PostRun: func(ctx context.Context, result shedengine.Result, runErr error) {
 				postRunCalled = true
 				postRunErr = runErr
 				// The marker goes into the envelope's buffer because a call counter cannot tell "called before" from "called after".
 				buf.WriteString("POSTRUN-MARKER\n")
-				return map[string]any{"friction": "reflected"}
 			},
 		},
 	}
@@ -203,8 +192,5 @@ func TestRunCmd_PostRunRunsOnErrorPathBeforeEnvelope(t *testing.T) {
 	envelopeIdx := strings.Index(output, `"error"`)
 	if markerIdx < 0 || envelopeIdx < 0 || markerIdx > envelopeIdx {
 		t.Fatalf("PostRun's marker did not precede the error envelope in output: %q", output)
-	}
-	if !strings.Contains(output, `"friction":"reflected"`) {
-		t.Errorf("PostRun's returned map did not reach the error envelope: %q", output)
 	}
 }

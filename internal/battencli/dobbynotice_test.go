@@ -75,12 +75,6 @@ func TestDeclaredWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const slug = "run-a"
-	passing := loomshed.RaddleState{Mode: loomengine.RaddleModeInteractive, Session: 2, ProposedSession: 2}
-	approved := passing
-	approved.Approval = &loomshed.RaddleApprovalRecord{Hash: "h", Session: 2}
-	earlierSession := passing
-	earlierSession.Session = 3
-	noSession := loomshed.RaddleState{Mode: loomengine.RaddleModeInteractive}
 	lockWait := parentlock.NewWait("main", "other")
 	heldLanding := parentlock.NewWait("main", "")
 	heldLanding.Hold = "action A3"
@@ -88,28 +82,19 @@ func TestDeclaredWait(t *testing.T) {
 	tests := []struct {
 		name string
 		row  string
-		// planAhead and raddle are the plan-ahead record and raddle state written, none when nil.
+		// planAhead is the plan-ahead record written, none when nil.
 		planAhead *loomshed.PlanAheadRecord
-		raddle    *loomshed.RaddleState
 		// landingWait is the landing's wait record written, none when nil.
 		landingWait *parentlock.Wait
-		// approvalFile leaves the approval file, whose presence alone ends the wait.
-		approvalFile bool
 		// otherSlug asks about a run whose task worktree is absent.
 		otherSlug bool
 		want      bool
 	}{
 		{name: "AParkMarkDeclaresAWaitAtAnyRow", row: "Darn-Write", planAhead: &loomshed.PlanAheadRecord{Parked: "Dependency-Await"}, want: true},
 		{name: "APlanAheadRecordWithNoParkMarkDeclaresNone", row: "Darn-Write", planAhead: &loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictAhead}},
-		{name: "AnInteractiveProposalOfTheCurrentSessionWithNoApprovalDeclaresAWait", row: loomshed.NameRaddleWrite, raddle: &passing, want: true},
-		{name: "AnApprovalFileEndsTheWait", row: loomshed.NameRaddleWrite, raddle: &passing, approvalFile: true},
-		{name: "ARecordedApprovalEndsTheWait", row: loomshed.NameRaddleWrite, raddle: &approved},
-		{name: "AProposalOfAnEarlierSessionDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &earlierSession},
-		{name: "ARaddleStateCountsOnlyAtRaddleWrite", row: "Darn-Write", raddle: &passing},
-		{name: "AnInteractiveStateWithNoSessionDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &noSession},
 		{name: "AHeldLandingDeclaresAWait", row: loomshed.NameFinalize, landingWait: &heldLanding, want: true},
 		{name: "AParentLockWaitDeclaresNone", row: loomshed.NameFinalize, landingWait: &lockWait},
-		{name: "NoRecordsDeclareNone", row: loomshed.NameRaddleWrite},
+		{name: "NoRecordsDeclareNone", row: loomshed.NameFinalize},
 		{name: "AnAbsentTaskWorktreeDeclaresNone", row: "Darn-Write", otherSlug: true},
 	}
 	for _, tt := range tests {
@@ -128,14 +113,6 @@ func TestDeclaredWait(t *testing.T) {
 					t.Fatalf("write the plan-ahead record: %v", err)
 				}
 			}
-			if tt.raddle != nil {
-				written := *tt.raddle
-				_, err := loomshed.UpdateRaddleState(loomengine.RaddleStatePath(taskLocation), loomengine.RaddleStateLockPath(taskLocation),
-					func(current *loomshed.RaddleState) { *current = written })
-				if err != nil {
-					t.Fatalf("write the raddle state: %v", err)
-				}
-			}
 			if tt.landingWait != nil {
 				scratch := loomengine.LoomScratchDir(taskLocation)
 				if err := os.MkdirAll(scratch, 0o755); err != nil {
@@ -144,9 +121,6 @@ func TestDeclaredWait(t *testing.T) {
 				if err := parentlock.WriteWait(parentlock.WaitRecordPath(scratch), *tt.landingWait); err != nil {
 					t.Fatal(err)
 				}
-			}
-			if tt.approvalFile {
-				writeRecord(t, loomengine.RaddleApproval(taskLocation), "")
 			}
 			asked := slug
 			if tt.otherSlug {

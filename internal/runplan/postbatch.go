@@ -281,7 +281,7 @@ func PostBatchChecks(in PostBatchInputs) (deviations, warnings []string, err err
 	}
 	recordedCards := in.Cards
 	if fingerprintAfter != fingerprintBefore {
-		if err := RestampFingerprint(in.State, in.Geom.PlanDir, in.Geom.RunDir); err != nil {
+		if err := RestampFingerprint(in.State, in.Geom.PlanDir); err != nil {
 			return nil, nil, err
 		}
 		reparsed, err := in.Plan.Reparse()
@@ -344,7 +344,7 @@ func PostBatchChecks(in PostBatchInputs) (deviations, warnings []string, err err
 	// One BindHandles call can rewrite plan references on disk and still report a finding or an error.
 	// The staleness re-baseline therefore runs here, not once after every refusal below.
 	// A restamp failure never masks bindErr, which already ends the pass.
-	if rebaseErr := RestampFingerprint(in.State, in.Geom.PlanDir, in.Geom.RunDir); rebaseErr != nil && bindErr == nil {
+	if rebaseErr := RestampFingerprint(in.State, in.Geom.PlanDir); rebaseErr != nil && bindErr == nil {
 		return nil, nil, rebaseErr
 	}
 	if bindErr != nil {
@@ -393,7 +393,7 @@ func PostBatchChecks(in PostBatchInputs) (deviations, warnings []string, err err
 	// The exact-tier repair's RewriteRefs writes to disk before this call reports anything.
 	// Its blocking plan-references-deleted-symbol finding comes from another part of the same delta,
 	// so the re-baseline runs here, for the reason the bind step above gives.
-	if rebaseErr := RestampFingerprint(in.State, in.Geom.PlanDir, in.Geom.RunDir); rebaseErr != nil && driftErr == nil {
+	if rebaseErr := RestampFingerprint(in.State, in.Geom.PlanDir); rebaseErr != nil && driftErr == nil {
 		return nil, warnings, rebaseErr
 	}
 	if driftErr != nil {

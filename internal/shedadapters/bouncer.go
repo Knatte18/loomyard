@@ -1,5 +1,5 @@
 // bouncer.go implements Bouncer, the generic review-gate producer.
-// It is parametrized only by a rubric stencil name and a report-name convention.
+// It is parametrized by a rubric stencil name.
 // It never depends on which round producer sits opposite it in a segment.
 
 package shedadapters
@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -66,13 +65,11 @@ type BouncerConfig struct {
 	// This Bouncer writes its own verdict, ledger and focus files there too.
 	RunDir string
 	// ArtifactPaths is the subject under review, the thing the rubric is applied to.
-	// It is distinct from RunDir/ReportName, which name the round producer's report, a document about the subject.
-	// Every entry must be an absolute path.
+	// It is distinct from a round's review in RunDir, a document about the subject.
+	// Every entry must be an absolute path, and there must be at least one.
+	// An entry need not exist yet, since the segment may be gated behind a producer that writes it.
 	// Only the seed pass reads it.
 	ArtifactPaths []string
-	// ReportName renders the round producer's report filename for a given round,
-	// resolved relative to RunDir.
-	ReportName func(round int) string
 	// StencilsDir is the absolute stencils directory this Bouncer reads its prompt templates from.
 	// The rubric is read from there too.
 	StencilsDir string
@@ -297,56 +294,8 @@ type Bouncer struct {
 // Its OnDone is set explicitly to whatever follows the segment.
 // An empty OnDone is load-bearing and silent: it ends the whole run rather than advancing the pipeline.
 func NewBouncer(cfg BouncerConfig) (*Bouncer, error) {
-	if cfg.Name == "" {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: Name must not be empty")
-	}
-	if cfg.RunDir == "" {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: RunDir must not be empty")
-	}
-	if !filepath.IsAbs(cfg.RunDir) {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: RunDir %q is not absolute", cfg.RunDir)
-	}
-	if len(cfg.ArtifactPaths) == 0 {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: ArtifactPaths must not be empty")
-	}
-	// Nothing stats an ArtifactPaths entry: an artifact that does not exist yet is legitimate,
-	// since the segment may be gated behind a producer that writes it.
-	for _, path := range cfg.ArtifactPaths {
-		if path == "" {
-			return nil, fmt.Errorf("shedadapters: NewBouncer: ArtifactPaths contains an empty entry")
-		}
-		if !filepath.IsAbs(path) {
-			return nil, fmt.Errorf("shedadapters: NewBouncer: ArtifactPaths entry %q is not absolute", path)
-		}
-	}
-	if cfg.ReportName == nil {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: ReportName must not be nil")
-	}
-	if cfg.StencilsDir == "" {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: StencilsDir must not be empty")
-	}
-	if !filepath.IsAbs(cfg.StencilsDir) {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: StencilsDir %q is not absolute", cfg.StencilsDir)
-	}
-	if cfg.RubricStencil == "" {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: RubricStencil must not be empty")
-	}
-	if cfg.Shuttle == nil {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: Shuttle must not be nil")
-	}
-	if cfg.CirclingCheckpoint < 1 {
-		return nil, fmt.Errorf("shedadapters: NewBouncer: CirclingCheckpoint must be positive, got %d", cfg.CirclingCheckpoint)
-	}
 	if cfg.HardCap < 0 {
 		return nil, fmt.Errorf("shedadapters: NewBouncer: HardCap must not be negative, got %d", cfg.HardCap)
-	}
-	if cfg.CarryOver != nil {
-		if cfg.Segment == "" {
-			return nil, fmt.Errorf("shedadapters: NewBouncer: Segment must not be empty when CarryOver is set")
-		}
-		if !filepath.IsAbs(cfg.AnchorPath) {
-			return nil, fmt.Errorf("shedadapters: NewBouncer: AnchorPath %q is not absolute when CarryOver is set", cfg.AnchorPath)
-		}
 	}
 	// Each pair's Model, Effort, and Version are accepted empty and defer to the provider default.
 	if cfg.Now == nil {
@@ -426,7 +375,7 @@ func (b *Bouncer) Call(ctx context.Context) (shedengine.Outcome, shedengine.Outp
 		return outcome, ptr, err
 	}
 
-	n, err := ResolveRound(b.cfg.RunDir, b.cfg.ReportName)
+	n, err := ReviewRound(b.cfg.RunDir)
 	if err != nil {
 		// An unreadable run dir is a hard error, not a degradation: no later round can repair it.
 		// cancelErr is still consulted first, as on every other non-success exit path.
@@ -1003,7 +952,7 @@ func (b *Bouncer) settleUnlessRefused(ctx context.Context, round int, verdict bo
 	b.recordPostFixTargetID(round)
 	asker := b.parentAsker()
 	parentAsk := asker.heldBeforeJudgeAsk(round)
-	asker.settle(round, parentAsk, filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round)))
+	asker.settle(round, parentAsk, roundReviewPath(b.cfg.RunDir, round))
 	if verdict != verdictConverged {
 		var err error
 		if ledger, err = b.reopenClosedAsFixed(round, ledger); err != nil {
@@ -1669,7 +1618,7 @@ func (b *Bouncer) excludesLenses(round int) (bool, string) {
 // The template, the rubric and the edit directive are read for engine.
 // It writes the round's facts file, which the prompt names.
 func (b *Bouncer) RenderJudgePrompt(engine string, round int) (string, error) {
-	reportPath := filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round))
+	reportPath := roundReviewPath(b.cfg.RunDir, round)
 
 	// Use the literal "(none)", not an empty string: stencil.Fill errors on any marker resolving to empty.
 	// A malformed previous ledger degrades to running the judge with no prior ledger rather than to Stuck.
@@ -1722,7 +1671,7 @@ func (b *Bouncer) RenderJudgePrompt(engine string, round int) (string, error) {
 	// The render is deterministic, so regenerating it on an attached call is harmless.
 	// A write failure fails like an unreadable template, because the prompt would name a file that does not exist.
 	excludesLenses, usageNote := b.excludesLenses(round)
-	if err := writeRoundFacts(b.cfg.Name, b.cfg.RunDir, round, b.cfg.ReportName, excludesLenses, usageNote, b.cfg.RoundFacts); err != nil {
+	if err := writeRoundFacts(b.cfg.Name, b.cfg.RunDir, round, excludesLenses, usageNote, b.cfg.RoundFacts); err != nil {
 		return "", &promptRenderError{"shedadapters: bouncer facts file unwritable", err}
 	}
 
@@ -1775,11 +1724,11 @@ func (b *Bouncer) renderParentReviewBlock(engine string) (string, error) {
 // and the judge is told to wait for the answer.
 // A judge that never gave a verdict spends no bounce budget.
 func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	reportPath := filepath.Join(b.cfg.RunDir, b.cfg.ReportName(n))
+	reportPath := roundReviewPath(b.cfg.RunDir, n)
 	reportRaw, err := os.ReadFile(reportPath)
 	if err != nil {
 		// Reading the report is what makes a truncated or empty write visible.
-		// ResolveRound proved only that os.Stat succeeded,
+		// ReviewRound proved only that os.Stat succeeded,
 		// so a report written by a round producer that died mid-write is still reachable here.
 		return b.degrade(ctx, "shedadapters: bouncer report file unreadable", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", n, "cause", err)
 	}

@@ -46,9 +46,8 @@ func runCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 
 			// PostRun stays here, before either envelope is written and on the hard-error arm below too;
 			// Hooks.PostRun's field doc says why that placement is load-bearing.
-			var extras map[string]any
 			if spec.Hooks.PostRun != nil {
-				extras = spec.Hooks.PostRun(ctx, result, runErr)
+				spec.Hooks.PostRun(ctx, result, runErr)
 			}
 
 			if runErr != nil {
@@ -56,20 +55,16 @@ func runCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 				if errors.Is(runErr, shedengine.ErrShedBusy) && spec.RunBusyMessage != "" {
 					msg = spec.RunBusyMessage
 				}
-				clihelp.SetExit(ctx, output.ErrFields(out, msg, extras))
+				clihelp.SetExit(ctx, output.Err(out, msg))
 				return nil
 			}
 
-			envelope := map[string]any{
+			clihelp.SetExit(ctx, output.Ok(out, map[string]any{
 				"outcome":         string(result.Outcome),
 				"halted_producer": result.HaltedProducer,
 				"reason":          result.Reason,
 				"history_length":  len(result.History),
-			}
-			for k, v := range extras {
-				envelope[k] = v
-			}
-			clihelp.SetExit(ctx, output.Ok(out, envelope))
+			}))
 			return nil
 		},
 	}

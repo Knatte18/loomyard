@@ -398,9 +398,7 @@ func TestRaddleFile(t *testing.T) {
 	t.Run("AFailureAtFilingSendsTheProposalBackAndDeletesItsOutputs", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
-			name string
-			// mode is the run's mode, interactive when empty.
-			mode       loomengine.RaddleMode
+			name       string
 			approved   bool
 			setup      func(f *raddleFileFixture)
 			wantReason string
@@ -415,7 +413,6 @@ func TestRaddleFile(t *testing.T) {
 				f.writeProposal(edited)
 			}, wantReason: "edited after it was approved"},
 			{name: "AProposalWithNoApproval", approved: false, setup: func(*raddleFileFixture) {}, wantReason: "no recorded approval"},
-			{name: "AParentModeProposalWithNoApproval", mode: loomengine.RaddleModeParent, approved: false, setup: func(*raddleFileFixture) {}, wantReason: "no recorded approval"},
 			{name: "AMovedBoard", approved: true, setup: func(f *raddleFileFixture) {
 				f.recheck.Failures = moved
 			}, wantReason: raddleparser.CheckRevisedMoved},
@@ -426,11 +423,7 @@ func TestRaddleFile(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				mode := tt.mode
-				if mode == "" {
-					mode = loomengine.RaddleModeInteractive
-				}
-				f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), mode, tt.approved)
+				f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeParent, tt.approved)
 				f.write(filepath.Join(f.deps.StageDir, "hash"), "stale")
 				f.write(f.deps.PartRecordPath("part-a"), "stale")
 				tt.setup(f)
@@ -585,7 +578,7 @@ func TestRaddleFile(t *testing.T) {
 
 	t.Run("ACrashBeforeTheFilingRewritesTheOutputsOfAnEarlierProposal", func(t *testing.T) {
 		t.Parallel()
-		f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeInteractive, true)
+		f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeParent, true)
 		f.failing["commit"] = errors.New("git commit failed")
 		if _, _, err := f.call(); err == nil {
 			t.Fatal("Call() = nil error; want the commit fault")
@@ -615,7 +608,7 @@ func TestRaddleFile(t *testing.T) {
 
 	t.Run("AReturnedProposalIsNotFiledUntilApprovedAgain", func(t *testing.T) {
 		t.Parallel()
-		f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeInteractive, true)
+		f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeParent, true)
 		f.recheck.Failures = moved
 		if outcome, _, err := f.call(); err != nil || outcome != shedengine.Stuck {
 			t.Fatalf("first Call() = %q, %v; want Stuck", outcome, err)
@@ -715,7 +708,7 @@ func TestRaddleFile(t *testing.T) {
 func TestRaddle_Flow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeInteractive, false)
+	f := newRaddleFileFixture(t, raddleFileProposal(raddleparser.ShapeTasks), loomengine.RaddleModeParent, false)
 
 	outcome, pointer, err := f.call()
 	if err != nil || outcome != shedengine.Stuck || pointer.Halt || len(f.filings) != 0 {

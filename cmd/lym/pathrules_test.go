@@ -63,7 +63,6 @@ var pathRules = []pathRule{
 	{name: "loomengine.LoomReviewsDir", class: classDurable, path: loomengine.LoomReviewsDir},
 	{name: "loomengine.LoomDurableDir", class: classDurable, path: loomengine.LoomDurableDir},
 	{name: "loomengine.LoomFrictionDir", class: classDurable, path: loomengine.LoomFrictionDir},
-	{name: "loomengine.LoomReworkDir", class: classDurable, path: loomengine.LoomReworkDir},
 	{name: "shedrun.StatusFile", class: classDurable, path: func(l *lymcwd.Location) string { return shedrun.StatusFile(l, shedrun.SelfRunID) }},
 	{name: "shedrun.DriveReportsDir", class: classDurable, path: func(l *lymcwd.Location) string { return shedrun.DriveReportsDir(l, shedrun.SelfRunID) }},
 	{name: "weaverengine.Dir", class: classDurable, path: func(l *lymcwd.Location) string { return weaverengine.Dir(l.AnchorPath()) }},

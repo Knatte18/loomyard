@@ -131,9 +131,9 @@ func ResumeStopFailure(status shedengine.Status) bool {
 
 // interruptedRecord writes the error-form full envelope of a step that ended without one, as <traceID>.json in the steps directory.
 // It returns the envelope with the path written, which is empty when no record could be kept.
-func interruptedRecord(spec *Spec, traceID, errText, traceFile, friction string) (map[string]any, string) {
+func interruptedRecord(spec *Spec, traceID, errText, traceFile string) (map[string]any, string) {
 	locations := StepLocations{TraceFile: traceFile, FrictionDir: spec.FrictionDir, ScratchDir: spec.ScratchDir, TraceID: traceID, RunID: spec.RunID}
-	fields := stepErrFields(KindInterrupted, "", "", friction, locations)
+	fields := stepErrFields(KindInterrupted, "", "", locations)
 	var buf bytes.Buffer
 	output.ErrFields(&buf, errText, fields)
 	if spec.StepsDir != "" {

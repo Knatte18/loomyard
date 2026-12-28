@@ -186,7 +186,7 @@ func TestPostBatchChecks_DroppedHandleDeclarationIsNotBound(t *testing.T) {
 
 	_, _, err := PostBatchChecks(PostBatchInputs{
 		State:              &State{},
-		Geom:               Geometry{Index: bindFakeIndex{bound: &bound}, PlanDir: t.TempDir(), RunDir: t.TempDir()},
+		Geom:               Geometry{Index: bindFakeIndex{bound: &bound}, PlanDir: t.TempDir()},
 		Number:             1,
 		Cards:              []planparser.Card{card},
 		DecisionRecordPath: writeDroppingRecord(t, droppedHandle),

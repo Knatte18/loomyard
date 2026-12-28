@@ -327,15 +327,9 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 	}
 }
 
-// ReworkDeps returns a `loomshed.PRReworkDeps` whose directories exist under dir and whose closures are no-ops.
-func ReworkDeps(t testing.TB, dir string) loomshed.PRReworkDeps {
-	t.Helper()
+// ReworkDeps returns a `loomshed.PRReworkDeps` whose closures are no-ops.
+func ReworkDeps() loomshed.PRReworkDeps {
 	return loomshed.PRReworkDeps{
-		PlanDir:          mustMkdir(t, filepath.Join(dir, "rework-plan")),
-		ReworkDir:        mustMkdir(t, filepath.Join(dir, "rework-rounds")),
-		ReworkDirRel:     "_lym/loom/rework",
-		ReviewsDir:       mustMkdir(t, filepath.Join(dir, "rework-reviews")),
-		AmendmentPath:    filepath.Join(dir, "rework-amendment.yaml"),
 		ReadCommitted:    func(string) ([]byte, bool, error) { return nil, false, nil },
 		ArchiveRunRecord: func(string) error { return nil },
 	}
@@ -398,7 +392,7 @@ func raddleWriteEnv(dir string) shedrecipe.RaddleWriteEnv {
 			ReturnedPath:  filepath.Join(raddleDir, "returned-proposal.yaml"),
 			ColdPath:      filepath.Join(raddleDir, "cold-proposal.yaml"),
 			ApprovalPath:  filepath.Join(raddleDir, "approval.json"),
-			Mode:          func() (loomengine.RaddleMode, error) { return loomengine.RaddleModeInteractive, nil },
+			Mode:          func() (loomengine.RaddleMode, error) { return loomengine.RaddleModeParent, nil },
 			FreshEntry:    func() (bool, int, error) { return false, 0, nil },
 			StoreCold:     func() error { return nil },
 			Commit:        func() error { return nil },
@@ -619,7 +613,6 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		ApprovePlan:         func() error { return nil },
 		ApproveDiscussion:   func() error { return nil },
 		SeedDiscussedRecord: func() (bool, error) { return false, nil },
-		SkipPlanReview:      func() (bool, error) { return false, nil },
 		CarryOver:           func(discussionparser.CarryOver) error { return nil },
 		DocumentSubject: func([]string) (shedadapters.Subject, bool, error) {
 			return shedadapters.Subject{Kind: shedadapters.SubjectDocument, Hash: "document-hash"}, true, nil
@@ -633,7 +626,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		ReviewBase:         func() (string, error) { return "review-base", nil },
 		ReviewTreeID:       func() (string, error) { return "review-tree", nil },
 		ReviewTreeChanges:  func(string, string) ([]string, error) { return nil, nil },
-		Rework:             ReworkDeps(t, dir),
+		Rework:             ReworkDeps(),
 		DarnVerifyAttempts: 3,
 		DarnTable: func(loomshed.DarnTold) (seatengine.Table, error) {
 			return seatengine.Table{

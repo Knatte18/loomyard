@@ -407,7 +407,7 @@ github.com/Knatte18/loomyard/
 ├── internal/langtable/           lym's shipped language table: one row per language with its files and gate facts and the adapter kinds behind them, the closed set of kinds per concern, and the sole parser of the embedded table file
 ├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layers a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
 ├── internal/mergeresolve/        the merge-in and LLM conflict-resolution engine that the producers of `internal/landingshed` call
-├── internal/frictionengine/      the friction reflection agent's launch spec and prompt over the notes several runs handed on, the scan of the hub friction directory's `runs/<slug>/` layout, and the statuses a loom run reports; a dobby starts and settles the agent, and no loom row, halt or stop runs one
+├── internal/frictionengine/      the friction reflection agent's launch spec and prompt over the notes several runs handed on, and the scan of the hub friction directory's `runs/<slug>/` layout; a dobby starts and settles the agent, and no loom row, halt or stop runs one
 ├── internal/hubgeom/             the hub-mode told-geometry teller that converts a resolved `lymcwd.Location` into each engine's geometry struct
 ├── internal/standalonegeom/      the told-mode geometry teller that builds each engine's geometry struct from told absolute path strings
 ├── internal/cliwire/             the shared standalone/hub wiring resolver for the standalone-capable CLIs, the layer that runs after `preflight.ResolveMode` has chosen a mode
@@ -2023,11 +2023,9 @@ User-facing modules each get one `lym <module>` namespace:
   and `internal/shedverbs`.
   The verbs are `lym loom start|resume|run|step|status|pause|goto|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|strip-notebooks|pr-comments|pr-continue|autorun-approve|sampler-done|arbiter|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve|goal-propose|goal-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
-  `lym loom raddle-approve` records the approval of a proposal that passed:
-  the operator's, or under `beam.autonomy` off or on the run's parent's,
-  which the raddle agent asks for with a creel post that expects a reply.
-  That post is the parent's one item about the waiting proposal:
-  `raddle-propose` posts its waiting notice only outside parent mode.
+  `lym loom raddle-approve` records the approval of a proposal that passed, given by the run's parent.
+  The raddle agent asks for it with a creel post that expects a reply,
+  and that post is the parent's one item about the waiting proposal.
   `lym loom goal-propose` checks a goal interview's record and notes that it is put to the operator.
   `lym loom goal-approve` writes the goal, checks, budget and approval at the record's level to the project,
   once the operator has typed `approve goal` in the Goal-Approval session over that same record.
@@ -2369,8 +2367,6 @@ User-facing modules each get one `lym <module>` namespace:
   The grant also admits `--in-scope` at an escalation of any cause.
   Batten does not resume a batten-driven run on such a decision.
   The run is resumed the same way, with `lym loom resume` in the task worktree.
-  `Plan-Bouncer` skips its judge only for an exempt generation:
-  one whose live cards are all `Prosa` on non-source files.
   The `Weave` row commits the plan directory alongside its run record.
   `commit-records` commits the run's records through fabric and starts the pair's pusher,
   which pushes them and the task branch.
@@ -2728,8 +2724,7 @@ User-facing modules each get one `lym <module>` namespace:
   A batten step that succeeds then moves its trace into the file the day's steps of that run share,
   `trace-shared-<day>-batten-step-<slug>.log` in the same directory, where its `trace_id` finds its lines;
   see the `internal/logger` package documentation.
-  The full envelope holds the run's `friction_dir` and `scratch_dir`,
-  and the `friction` key when non-empty, which every loom step reports as `skipped`.
+  The full envelope holds the run's `friction_dir` and `scratch_dir`.
   `status` names `trace_dir`, and fabric writes every recorded mutation to that trace.
   The driver stencil is `contracts/stencils/shed/shed-template-driver.md`.
   It launches a session that drives any seeded run recipe-blind.

@@ -57,18 +57,15 @@ const describeRole = "describe"
 const noUnrunTests = "none"
 
 // DescribeInputs carries the told values one Describe session needs.
-// Every field but RunRecordPath, PriorRunRecordPaths, DriftVerdict and UnrunTests is required.
+// Every field but RunRecordPath, DriftVerdict and UnrunTests is required.
 type DescribeInputs struct {
 	// StencilsDir is the absolute directory the landing stencils are read from.
 	StencilsDir string
 	// DecisionRecordPath is the run's decision record, which the agent reads.
 	DecisionRecordPath string
-	// RunRecordPath is the live generation's run summary.md, read only for manual-check items.
+	// RunRecordPath is the run's summary.md, read only for manual-check items.
 	// Optional: a run with no such record passes a path that does not exist, or an empty string.
 	RunRecordPath string
-	// PriorRunRecordPaths are the summary.md files of the generations a rework round retired, oldest first.
-	// Optional: empty when no round has run.
-	PriorRunRecordPaths []string
 	// DescriptionPath is the file the agent writes: the change description.
 	DescriptionPath string
 	// ReviewDir is the never-tracked directory of the review's files.
@@ -91,26 +88,19 @@ type DescribeInputs struct {
 	UnrunTests string
 }
 
-// runRecordBullets renders one bullet per run record that exists on disk: every prior generation oldest first, then the live record.
-// The single line `  - (none)` stands in when no record exists.
-func runRecordBullets(in DescribeInputs) (string, error) {
-	paths := append(append([]string{}, in.PriorRunRecordPaths...), in.RunRecordPath)
-	var lines []string
-	for _, p := range paths {
-		if p == "" {
-			continue
-		}
-		if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
-			continue
-		} else if err != nil {
-			return "", fmt.Errorf("stat run record %s: %w", p, err)
-		}
-		lines = append(lines, "  - `"+p+"`")
+// runRecordBullet renders the run record at path as one bullet.
+// The bullet reads `(none)` when path is empty or names no file.
+func runRecordBullet(path string) (string, error) {
+	const none = "  - (none)"
+	if path == "" {
+		return none, nil
 	}
-	if len(lines) == 0 {
-		return "  - (none)", nil
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return none, nil
+	} else if err != nil {
+		return "", fmt.Errorf("stat run record %s: %w", path, err)
 	}
-	return strings.Join(lines, "\n"), nil
+	return "  - `" + path + "`", nil
 }
 
 // DescribeTable builds the seatengine.Table of the Describe session:
@@ -138,7 +128,7 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 	}); err != nil {
 		return seatengine.Table{}, err
 	}
-	runRecords, err := runRecordBullets(in)
+	runRecord, err := runRecordBullet(in.RunRecordPath)
 	if err != nil {
 		return seatengine.Table{}, fmt.Errorf("landingshed: DescribeTable: %w", err)
 	}
@@ -168,7 +158,7 @@ func DescribeTable(in DescribeInputs, cfg Config, reg modelspec.Registry) (seate
 			"unrun_tests":          unrunTests,
 			"slug":                 in.Slug,
 			"decision_record_path": in.DecisionRecordPath,
-			"run_record_paths":     runRecords,
+			"run_record_paths":     runRecord,
 			"description_path":     in.DescriptionPath,
 			"task_branch":          in.TaskBranch,
 			"parent_branch":        in.ParentBranch,

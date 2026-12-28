@@ -47,7 +47,7 @@ func (b *Bouncer) buildCarryOver(round int, closing discussionparser.CarryOverCl
 		return discussionparser.CarryOver{}, err
 	}
 
-	reviewPath, err := anchorRelativePath(b.cfg.AnchorPath, filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round)))
+	reviewPath, err := anchorRelativePath(b.cfg.AnchorPath, roundReviewPath(b.cfg.RunDir, round))
 	if err != nil {
 		return discussionparser.CarryOver{}, err
 	}

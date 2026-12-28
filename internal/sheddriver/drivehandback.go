@@ -31,28 +31,26 @@ type driveAttemptNote struct {
 
 // driveHandBack describes one hand-back.
 // Question is the parent question, and Relay the parent notice to relay verbatim.
-// DoneFrictionFailed is set when a done run reported friction: failed, which notifies without parking.
 // Cause is the failure that kept the driver from acting, empty when there was none.
 // Judged is set when the tackler or the arbiter was asked to judge the stop, whatever it answered.
 // Stamp is the halt facts' stamps every notice of the hand-back ends with, empty for a stop outside the settlement table.
 type driveHandBack struct {
-	RunID              string
-	ReportPath         string
-	Stop               Stop
-	Rules              []string
-	Attempts           []driveAttemptNote
-	Question           string
-	Cause              string
-	Relay              string
-	DoneFrictionFailed bool
-	Judged             bool
-	Stamp              string
+	RunID      string
+	ReportPath string
+	Stop       Stop
+	Rules      []string
+	Attempts   []driveAttemptNote
+	Question   string
+	Cause      string
+	Relay      string
+	Judged     bool
+	Stamp      string
 }
 
 // driveNotices returns the messages a hand-back sends its parent, each ending in driveNoticeTail.
 // watched says a batten watches the run.
-// The parent notice, a question and a friction-failed done are sent, watched or not.
-// When none of those applies, a line naming the run-id and the stop report is sent for a stop that is not done,
+// The parent notice and a question are sent, watched or not.
+// When neither applies, a line naming the run-id and the stop report is sent for a stop that is not done,
 // if the run is unwatched or the stop is a blocked one the tackler or the arbiter was asked to judge.
 // A question and a run-id line also carry reason, the stop's own, on one line.
 // Every notice ends with h.Stamp.
@@ -64,9 +62,6 @@ func driveNotices(h driveHandBack, reason string, watched bool) []string {
 	}
 	if h.Question != "" {
 		notices = append(notices, fmt.Sprintf("Run %s stopped with a question; stop report %s. Reason: %s. Question: %s %s", h.RunID, h.ReportPath, reason, h.Question, driveNoticeTail))
-	}
-	if h.DoneFrictionFailed {
-		notices = append(notices, fmt.Sprintf("Run %s is done but reported friction: failed; stop report %s. %s", h.RunID, h.ReportPath, driveNoticeTail))
 	}
 	done := h.Stop.Key().State == string(shedengine.StateDone)
 	judgedBlocked := h.Judged && h.Stop.Key().State == string(shedengine.StateBlocked)
@@ -152,8 +147,7 @@ type HandBackDeps struct {
 // otherwise the line is logged and posted nowhere, and the report alone carries it.
 // Every send, declined send, failed send and unqueued line is one line of the report.
 // The report is written at ReportPath, creating its directory.
-// A hand-back describing a friction-failed done leaves the run unparked, so a finished run is never parked.
-// Otherwise the run is parked after the report is written.
+// The run is parked after the report is written.
 // Releasing the driver lock and exiting are the caller's.
 func handBackRun(d HandBackDeps, h driveHandBack, report driveReport, watched bool) error {
 	report.At = d.Now()
@@ -185,9 +179,6 @@ func handBackRun(d HandBackDeps, h driveHandBack, report driveReport, watched bo
 	}
 	if err := os.WriteFile(d.ReportPath, []byte(report.render()), 0o644); err != nil {
 		return fmt.Errorf("sheddriver: drive: write the stop report %s: %w", d.ReportPath, err)
-	}
-	if h.DoneFrictionFailed {
-		return nil
 	}
 	return d.Park(d.ReportPath)
 }

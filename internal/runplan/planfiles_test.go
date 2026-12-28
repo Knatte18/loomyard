@@ -205,14 +205,14 @@ func TestFingerprint(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins both re-baselines' fingerprint and stored copies and that only RestampFingerprint moves a begun card's hash; the covering regression test observes one begin
+//testtiming:keep pins both re-baselines' fingerprint and overview frame hash and that only RestampFingerprint moves a begun card's hash; the covering regression test observes one begin
 func TestRestamp(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name      string
-		restamp   func(st *State, planDir, runDir string) error
+		restamp   func(st *State, planDir string) error
 		wantMoved bool
 	}{
 		{"RestampFingerprint", RestampFingerprint, true},
@@ -223,7 +223,7 @@ func TestRestamp(t *testing.T) {
 			planDir := t.TempDir()
 			fingerprintWriteFiles(t, planDir, map[string]string{"00-overview.md": overviewWithIndex("1 — a — card a"), "01-a.md": "card a\n"})
 			st := &State{}
-			if err := RestampFingerprint(st, planDir, t.TempDir()); err != nil {
+			if err := RestampFingerprint(st, planDir); err != nil {
 				t.Fatalf("RestampFingerprint() error = %v", err)
 			}
 			original := st.PlanFingerprint
@@ -236,8 +236,7 @@ func TestRestamp(t *testing.T) {
 
 			// Stand in for a sanctioned plan rewrite.
 			fingerprintWriteFiles(t, planDir, map[string]string{"01-a.md": "card a, rewritten\n"})
-			runDir := t.TempDir()
-			if err := tc.restamp(st, planDir, runDir); err != nil {
+			if err := tc.restamp(st, planDir); err != nil {
 				t.Fatalf("restamp() error = %v", err)
 			}
 
@@ -251,13 +250,6 @@ func TestRestamp(t *testing.T) {
 			frame, err := OverviewFrameHash(planDir)
 			if err != nil || frame == "" || st.PlanOverviewFrameHash != frame {
 				t.Errorf("State.PlanOverviewFrameHash = %q; want the overview's frame hash %q (err %v)", st.PlanOverviewFrameHash, frame, err)
-			}
-			stored, err := os.ReadDir(filepath.Join(runDir, PlanBaselineDirName))
-			if err != nil {
-				t.Fatalf("read plan baseline store: %v", err)
-			}
-			if len(stored) != len(st.PlanFileHashes) {
-				t.Errorf("stored copies = %d; want one per recorded hash (%d)", len(stored), len(st.PlanFileHashes))
 			}
 
 			now, err := BatchCardHashes(begun, planDir)

@@ -52,9 +52,6 @@ func TestGoDriver_Settle(t *testing.T) {
 	yielded := func(t *testing.T) []byte {
 		return driveEnvelopeJSON(t, map[string]any{"ok": true, "outcome": "yield", "state": "running"}, map[string]any{"stop": "halted", "state": "running", "current_producer": "Build", "history_length": 2})
 	}
-	doneFrictionFailed := func(t *testing.T) []byte {
-		return driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "done", "friction": "failed"}, map[string]any{"state": "done", "current_producer": "Build", "history_length": 3})
-	}
 	conditionPaused := func(ok bool) func(t *testing.T) []byte {
 		return func(t *testing.T) []byte {
 			top := map[string]any{"ok": ok, "state": "paused"}
@@ -264,10 +261,6 @@ func TestGoDriver_Settle(t *testing.T) {
 		{
 			name: "a yielded step ends the pass with nothing decided: no saved envelope, settle record, report, park or hand-back", steps: []func(*testing.T) []byte{yielded}, escalation: true, buildChanged: true,
 			wantCalls: []string{"step"}, wantExit: ExitYield, wantNoEnvelope: true,
-		},
-		{
-			name: "done with friction failed writes its report, notifies, commits the report and parks nothing", steps: []func(*testing.T) []byte{doneFrictionFailed},
-			orchRecorded: true, wantCalls: []string{"step", "commit-records", "commit-records"}, wantReports: 1, wantNotifies: 1, wantExit: ExitDone,
 		},
 		{
 			name: "paused with an empty reason writes the friction note and parks", steps: []func(*testing.T) []byte{pausedUnexplained},

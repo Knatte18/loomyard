@@ -205,8 +205,9 @@
 //
 // HandsBack is the one predicate that names the halts the orch takes over:
 // a blocked stop at Finalize whose reason opens with LandingStopPrefix.
-// An escalate report halts under EscalateStopPrefix on a tapestry, arras, darn or sampler run, which is no hand-back.
-// On a pawl run it halts under LandingStopPrefix.
+// An escalate report halts under EscalateStopPrefix when Deps.EscalateJudgedFirst is set, as it is for a beam's run too.
+// That halt is no hand-back, since the arbiter judges it first.
+// Without that decision, the report halts under LandingStopPrefix.
 // Every landing halt also names its cause as a HaltKind, which the run's status records as its halt kind.
 // Sort a landing halt by that kind, never by its reason.
 // TransientHalt names the kinds the landing gate can pass when it runs again with nothing changed:

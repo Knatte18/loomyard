@@ -56,16 +56,12 @@ func TestWriteRows(t *testing.T) {
 			}
 		}
 	}
-	failing := func(newRow newWrapper, inner planInnerProducer, commitErr error, unwired bool, wantErr string, wantCommits int) func(*testing.T) writeRowCase {
+	failing := func(newRow newWrapper, inner planInnerProducer, commitErr error, wantErr string, wantCommits int) func(*testing.T) writeRowCase {
 		return func(*testing.T) writeRowCase {
 			recorder := &planCommitRecorder{commitErr: commitErr}
-			commit := recorder.Commit
-			if unwired {
-				commit = nil
-			}
 			session := inner
 			return writeRowCase{
-				producer: newRow("row", &session, commit),
+				producer: newRow("row", &session, recorder.Commit),
 				wantErr:  wantErr,
 				commits:  func() int { return recorder.calls }, wantCommits: wantCommits,
 			}
@@ -133,9 +129,8 @@ func TestWriteRows(t *testing.T) {
 			writeRow{row.name + " done", wrapped(row.new, "out.md", shedengine.Done, "")},
 			writeRow{row.name + " stuck", wrapped(row.new, "out.md", shedengine.Stuck, "the gate failed")},
 			writeRow{row.name + " stuck with no output", wrapped(row.new, "", shedengine.Stuck, "nothing written")},
-			writeRow{row.name + " session error", failing(row.new, planInnerProducer{err: sessionErr}, nil, false, "inner producer failed", 0)},
-			writeRow{row.name + " commit error", failing(row.new, done, commitErr, false, "row: commit produced artifacts: git commit failed", 1)},
-			writeRow{row.name + " no commit seam", failing(row.new, done, nil, true, "no commit seam wired", 0)},
+			writeRow{row.name + " session error", failing(row.new, planInnerProducer{err: sessionErr}, nil, "inner producer failed", 0)},
+			writeRow{row.name + " commit error", failing(row.new, done, commitErr, "row: commit produced artifacts: git commit failed", 1)},
 		)
 	}
 

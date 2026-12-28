@@ -389,7 +389,7 @@
 //     `lym loom resume`, a `goto` or a circling verb, or at a batten row `lym batten run` or `lym batten goto`.
 //   - A running run stands in a declared wait while it is parked, or while its child runs at a row of WaitReminders.Rows
 //     or KnockOff.AwaitRows, or at a row whose task worktree's records KnockOff.DeclaredWait reads as a wait:
-//     the plan-ahead record's park mark, a raddle split proposal awaiting its approval, or a landing that an action holds.
+//     the plan-ahead record's park mark, or a landing that an action holds.
 //     A declared wait holds the idle and row-overrun stalls off, and no halt.
 //   - An idle stall opens on the probe tick the quiet run notice's condition holds for the run,
 //     every agent idle for the quiet window with its driver alive and no wait live, in no declared wait.

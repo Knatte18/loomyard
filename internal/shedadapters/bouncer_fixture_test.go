@@ -111,8 +111,7 @@ func withBareConfig() bouncerFixtureOpt {
 }
 
 // newBouncerFixture returns a fixture over a fresh run dir and seeded stencils, as changed by opts.
-// By default the config holds seed and judge models, a fixed clock and no shuttle,
-// and it names round reports round-<n>-report.md.
+// By default the config holds seed and judge models, a fixed clock and no shuttle.
 func newBouncerFixture(t *testing.T, opts ...bouncerFixtureOpt) *bouncerFixture {
 	t.Helper()
 
@@ -149,7 +148,6 @@ func newBouncerFixture(t *testing.T, opts ...bouncerFixtureOpt) *bouncerFixture 
 		Name:          "gate",
 		RunDir:        runDir,
 		ArtifactPaths: []string{filepath.Join(artifactDir, "artifact.md")},
-		ReportName:    func(round int) string { return fmt.Sprintf("round-%d-report.md", round) },
 		StencilsDir:   stencilsDir,
 		RubricStencil: spec.rubricName,
 		SpecsDir:      spec.specsDir,
@@ -257,12 +255,6 @@ func decisionBouncer(t *testing.T, verdict, review, ledger string, tweak func(*B
 		{round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONTINUE"), ledger: bouncerLedgerContent(1)},
 		round2,
 	})
-	// RecordCirclingDecision resolves the latest round from the review file, so the test writes one for each round.
-	for n := 1; n <= 2; n++ {
-		if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
-		}
-	}
 	b, err := NewBouncer(cfg)
 	if err != nil {
 		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
@@ -316,12 +308,6 @@ func escalationBouncer(t *testing.T, verdict string, tweak func(*BouncerConfig),
 	})
 	writeEvidenceLedger(t, cfg.RunDir, 1, evidenceEntry{"alpha", "open", "design", "MEDIUM"})
 	writeEvidenceLedger(t, cfg.RunDir, 2, evidenceEntry{"alpha", "open", "design", "BLOCKING"})
-	// RecordCirclingDecision resolves the latest round from the review file, so the test writes one for each round.
-	for n := 1; n <= 2; n++ {
-		if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
-		}
-	}
 	b, err := NewBouncer(cfg)
 	if err != nil {
 		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
@@ -366,12 +352,6 @@ func layoutCirclingBouncer(t *testing.T, checkpoint, round int, tweak func(*Boun
 	}
 	layoutBouncerRun(t, cfg, fixtures)
 	writeLedgers(cfg.RunDir)
-	// RecordCirclingDecision resolves the latest round from the review file, not the fixture's report name.
-	for n := 1; n <= round; n++ {
-		if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte("review\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
-		}
-	}
 	b, err := NewBouncer(cfg)
 	if err != nil {
 		t.Fatalf("NewBouncer(...) error = %v; want nil", err)
@@ -381,7 +361,6 @@ func layoutCirclingBouncer(t *testing.T, checkpoint, round int, tweak func(*Boun
 
 // reentry is a Bouncer over a nested run directory.
 // The test steers its Subject, clock, Commit and Bounces seams through its fields.
-// Its review reports are named round-<n>-review.md, so the settle record's liveness reads them.
 type reentry struct {
 	t       *testing.T
 	b       *Bouncer
@@ -417,7 +396,6 @@ func newReentry(t *testing.T, shuttle *shedfake.Shuttle, opts ...reentryOption) 
 		now:       bouncerJudgeTestClock,
 	}
 	cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(shuttle), withClock(func() time.Time { return h.now })).Config
-	cfg.ReportName = func(round int) string { return fmt.Sprintf("round-%d-review.md", round) }
 	cfg.Subject = func() (Subject, bool, error) { return h.subject, h.subjectOK, h.subjectErr }
 	cfg.Approve = h.log.approve(nil)
 	cfg.Commit = func() error {
@@ -578,10 +556,8 @@ type stalemateHarness struct {
 func layOutStalemateRound(t *testing.T, cfg BouncerConfig, n int, round stalemateRound, judged bool) {
 	t.Helper()
 	review := decisionReviewContent(reviewFixtureFinding{"F1", "MEDIUM", "design"})
-	for _, path := range []string{filepath.Join(cfg.RunDir, cfg.ReportName(n)), roundReviewPath(cfg.RunDir, n)} {
-		if err := os.WriteFile(path, []byte(review), 0o644); err != nil {
-			t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
-		}
+	if err := os.WriteFile(roundReviewPath(cfg.RunDir, n), []byte(review), 0o644); err != nil {
+		t.Fatalf("WriteFile(review round %d) = %v; want nil", n, err)
 	}
 	report := round.report
 	if report == "" {
@@ -666,8 +642,7 @@ func layoutBouncerRun(t *testing.T, cfg BouncerConfig, fixtures []bouncerJudgeFi
 	t.Helper()
 	for _, f := range fixtures {
 		if f.report != "" {
-			path := filepath.Join(cfg.RunDir, cfg.ReportName(f.round))
-			if err := os.WriteFile(path, []byte(f.report), 0o644); err != nil {
+			if err := os.WriteFile(roundReviewPath(cfg.RunDir, f.round), []byte(f.report), 0o644); err != nil {
 				t.Fatalf("WriteFile(report round %d) = %v; want nil", f.round, err)
 			}
 		}
@@ -690,8 +665,7 @@ func layoutBouncerRun(t *testing.T, cfg BouncerConfig, fixtures []bouncerJudgeFi
 }
 
 // layoutApprovedGeneration writes a full, already-settled generation for round into cfg.RunDir.
-// It writes the Bouncer's report, CONVERGED verdict and ledger.
-// It also writes the round's review and fixer-report pair.
+// It writes the round's review, CONVERGED verdict, ledger and fixer-report.
 // Together they are the complete on-disk state a clear must move as one unit.
 func layoutApprovedGeneration(t *testing.T, cfg BouncerConfig, round int) {
 	t.Helper()
@@ -702,9 +676,6 @@ func layoutApprovedGeneration(t *testing.T, cfg BouncerConfig, round int) {
 		verdict: bouncerVerdictContent("CONVERGED"),
 		ledger:  bouncerLedgerContent(round),
 	}})
-	if err := os.WriteFile(roundReviewPath(cfg.RunDir, round), []byte(fmt.Sprintf("review for round %d", round)), 0o644); err != nil {
-		t.Fatalf("WriteFile(review round %d) = %v; want nil", round, err)
-	}
 	if err := os.WriteFile(roundFixerReportPath(cfg.RunDir, round), []byte(fmt.Sprintf("fixer report for round %d", round)), 0o644); err != nil {
 		t.Fatalf("WriteFile(fixer report round %d) = %v; want nil", round, err)
 	}

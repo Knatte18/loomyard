@@ -6,7 +6,6 @@ package shedadapters
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -136,7 +135,7 @@ func (b *Bouncer) renderEscalation(round int, cause EscalationCause, detail stri
 		"round":                strconv.Itoa(round),
 		"cause":                string(cause),
 		"cause_detail":         detail,
-		"review_path":          filepath.Join(b.cfg.RunDir, b.cfg.ReportName(round)),
+		"review_path":          roundReviewPath(b.cfg.RunDir, round),
 		"ledger_path":          ledgerPath(b.cfg.RunDir, round),
 		"verdict_path":         verdictPath(b.cfg.RunDir, round),
 		"decision_record_path": b.cfg.DecisionRecordPath,

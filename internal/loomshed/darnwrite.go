@@ -95,6 +95,7 @@ type DarnOutcome struct {
 }
 
 // DarnDeps carries the seams a Darn-Write producer uses for the record, the stop markers, the history and git.
+// Every field is required.
 type DarnDeps struct {
 	// RecordPath is the absolute path of the decision record Record-Write wrote, the writer's scope.
 	RecordPath string
@@ -161,10 +162,6 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 	if err := entryErr(ctx, p.name); err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
-	if err := p.checkSeams(); err != nil {
-		return "", shedengine.OutputPointer{}, err
-	}
-
 	refusal, err := p.scopeRefusal()
 	if err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -240,32 +237,6 @@ func (p *darnWrite) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		return shedengine.Stuck, pointer, nil
 	}
 	return outcome, pointer, nil
-}
-
-// checkSeams names the first unwired seam, or returns nil when every seam is wired.
-func (p *darnWrite) checkSeams() error {
-	seams := []struct {
-		name    string
-		missing bool
-	}{
-		{"session factory", p.session == nil},
-		{"Commit", p.deps.Commit == nil},
-		{"LatestOutcome", p.deps.LatestOutcome == nil},
-		{"BranchCommits", p.deps.BranchCommits == nil},
-		{"CheckRecord", p.deps.CheckRecord == nil},
-		{"CommittedRecord", p.deps.CommittedRecord == nil},
-		{"RecordPath", p.deps.RecordPath == ""},
-		{"SupportLogPath", p.deps.SupportLogPath == ""},
-		{"StopMarkerPath", p.deps.StopMarkerPath == ""},
-		{"ConditionStopMarkerPath", p.deps.ConditionStopMarkerPath == ""},
-		{"ScratchDir", p.deps.ScratchDir == ""},
-	}
-	for _, s := range seams {
-		if s.missing {
-			return fmt.Errorf("loomshed: %s: no %s seam wired", p.name, s.name)
-		}
-	}
-	return nil
 }
 
 // scopeRefusal returns the Stuck reason for a run whose decision record or support log is missing.

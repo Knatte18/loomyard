@@ -7,7 +7,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
@@ -31,14 +30,6 @@ func describeTable(location *lymcwd.Location, geom weaverengine.Geometry, runSta
 	if err != nil {
 		return seatengine.Table{}, err
 	}
-	priorDirs, err := loomshed.ArchivedRunRecordDirs(loomengine.LoomReworkDir(location))
-	if err != nil {
-		return seatengine.Table{}, err
-	}
-	priorRecords := make([]string, len(priorDirs))
-	for i, dir := range priorDirs {
-		priorRecords[i] = summaryparser.Path(dir)
-	}
 	verdict, err := driftengine.Verdict(driftRecordsDeps(location))
 	if err != nil {
 		return seatengine.Table{}, err
@@ -52,17 +43,16 @@ func describeTable(location *lymcwd.Location, geom weaverengine.Geometry, runSta
 		return seatengine.Table{}, err
 	}
 	return landingshed.DescribeTable(landingshed.DescribeInputs{
-		DriftVerdict:        verdict,
-		UnrunTests:          unrunTests,
-		StencilsDir:         geom.StencilsDir,
-		DecisionRecordPath:  loomengine.DiscussionDecisionRecord(location),
-		RunRecordPath:       summaryparser.Path(geom.RunDir),
-		PriorRunRecordPaths: priorRecords,
-		DescriptionPath:     summaryparser.Path(loomengine.LandingDir(location)),
-		ReviewDir:           loomengine.DescribeReviewDir(location),
-		TaskBranch:          taskBranch,
-		ParentBranch:        parentBranch,
-		MergeBase:           mergeBase,
-		Slug:                seedSlug(location.WorktreeName),
+		DriftVerdict:       verdict,
+		UnrunTests:         unrunTests,
+		StencilsDir:        geom.StencilsDir,
+		DecisionRecordPath: loomengine.DiscussionDecisionRecord(location),
+		RunRecordPath:      summaryparser.Path(geom.RunDir),
+		DescriptionPath:    summaryparser.Path(loomengine.LandingDir(location)),
+		ReviewDir:          loomengine.DescribeReviewDir(location),
+		TaskBranch:         taskBranch,
+		ParentBranch:       parentBranch,
+		MergeBase:          mergeBase,
+		Slug:               seedSlug(location.WorktreeName),
 	}, cfg, registry)
 }
