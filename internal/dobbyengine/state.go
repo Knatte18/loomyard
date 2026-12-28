@@ -48,6 +48,9 @@ type State struct {
 	LandedSinceTidy []string `json:"landed_since_tidy,omitempty"`
 	// Tidy is the board-tidy agent in flight, nil when none is.
 	Tidy *TidyState `json:"tidy,omitempty"`
+	// TidyWaits is the waits between tasks the last board tidy was given and those judged before that still stand.
+	// It is keyed by the two slugs, `<task> on <dependency>`.
+	TidyWaits map[string]TidyWaitState `json:"tidy_waits,omitempty"`
 	// LandedSinceDescribe holds the slugs of the member landings the beam's description is not yet rewritten after.
 	LandedSinceDescribe []string `json:"landed_since_describe,omitempty"`
 	// Describe is the describer agent in flight, nil when none is.
@@ -227,6 +230,8 @@ type TidyState struct {
 	StrandGUID string    `json:"strand_guid"`
 	ReportPath string    `json:"report_path"`
 	Deadline   time.Time `json:"deadline"`
+	// Waits counts the waits between tasks the agent was given to judge.
+	Waits int `json:"waits,omitempty"`
 }
 
 // DescribeState is the describer agent in flight.

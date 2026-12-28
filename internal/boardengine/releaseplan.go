@@ -24,9 +24,12 @@ type ReleaseOffer struct {
 	// and a task with none is absent.
 	DependsOn map[string][]string `json:"depends_on,omitempty"`
 	// Waits maps a task of Tasks to the tasks that run or stand released and are expected to overlap it by `ExpectedOverlap`.
-	// It leaves out those its depends_on names and those that already wait on it,
+	// It leaves out those its depends_on names, those that already wait on it and those Yielding names,
 	// and a task with none is absent.
 	Waits map[string][]string `json:"waits,omitempty"`
+	// Yielding maps a bug of Tasks to the released enhancements that overlap it and are to wait on it,
+	// and a task with none is absent.
+	Yielding map[string][]string `json:"yielding,omitempty"`
 	// Revised maps Slug and each task of Tasks to its revised time, the change that offers the release again.
 	Revised map[string]time.Time `json:"revised"`
 }
@@ -110,6 +113,7 @@ func PlanReleases(board *Board, config Config, beam string, level func(slug stri
 // once the project carries no status, stands under no park, offered answers true for the project itself,
 // and every draft member task qualifies.
 // Each offered task's waits name every task that runs or stands released and overlaps it by ExpectedOverlap.
+// The enhancements that are to wait on it by SplitOverlaps stand in its yielding instead.
 // The overlap reads the paths pathsOf gives and the module labels vocabulary leaves.
 // A task that waits on it already is left out, since the board refuses a cycle.
 // It waits directly or through other entries, a project waiting on its member tasks and projects.
@@ -174,15 +178,25 @@ func planOffers(tasks []Task, vocabulary Vocabulary, pathsOf func(Task) []string
 				}
 				units[i].DependsOn[slug] = slices.Clone(task.DependsOn)
 			}
-			var waits []string
+			var overlapping []Task
 			for _, other := range tasks {
 				if other.Slug == slug || other.Kind != KindTask || !isStartable(other) || slices.Contains(task.DependsOn, other.Slug) ||
 					!ExpectedOverlap(pathsOf(task), pathsOf(other), ModuleLabels(task, vocabulary), ModuleLabels(other, vocabulary)).Found() ||
 					Reaches(waitsOn, other.Slug, slug) {
 					continue
 				}
-				waits = append(waits, other.Slug)
-				waitsOn[slug] = append(waitsOn[slug], other.Slug)
+				overlapping = append(overlapping, other)
+			}
+			waits, yielding := SplitOverlaps(waitsOn, task, overlapping)
+			waitsOn[slug] = append(waitsOn[slug], waits...)
+			for _, other := range yielding {
+				waitsOn[other] = append(waitsOn[other], slug)
+			}
+			if len(yielding) > 0 {
+				if units[i].Yielding == nil {
+					units[i].Yielding = map[string][]string{}
+				}
+				units[i].Yielding[slug] = yielding
 			}
 			if len(waits) > 0 {
 				if units[i].Waits == nil {

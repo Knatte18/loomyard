@@ -58,6 +58,11 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 		note("goal-note", map[string]any{"project": "wanted"}),
 		{"slug": "proj-task", "title": "Proj task", "kind": "task", "labels": []string{"bug"}, "project": "proj"},
 		{"slug": "proj", "order": []string{"folded"}},
+		{"slug": "made-bug", "title": "Made bug", "kind": "task", "labels": []string{"bug"}, "touches": []string{"internal/x"}},
+		{"slug": "polish", "title": "Polish", "kind": "task", "labels": []string{"enhancement"}, "touches": []string{"internal/x/y.go"},
+			"depends_on": []string{"waiting"}},
+		{"slug": "polish-run", "title": "Polish run", "kind": "task", "labels": []string{"enhancement"}, "touches": []string{"internal/x"},
+			"status": "running · Darn-Write"},
 	} {
 		if _, err := seeder.UpsertTask(seed); err != nil {
 			t.Fatalf("seed %v: %v", seed["slug"], err)
@@ -83,7 +88,7 @@ func TestTriageStrandGuard(t *testing.T) {
 
 	listed := &boardengine.TriageRecord{Strand: triageStrand,
 		Listing: []string{"plain", "kept", "urgent", "folded", "member", "outsider", "parked-note", "skipped", "dependent", "note-dependent",
-			"made", "made-feature", "wanted-feature", "vanished", "doc-note", "goal-note"}}
+			"made", "made-bug", "made-feature", "wanted-feature", "vanished", "doc-note", "goal-note"}}
 	releasing := &boardengine.TriageRecord{Strand: triageStrand, Listing: listed.Listing, Releases: true}
 	darn := func(slug string, extra map[string]any) map[string]any {
 		fields := map[string]any{"slug": slug, "kind": "task", "recipe": "darn", "profile": "light"}
@@ -192,6 +197,31 @@ func TestTriageStrandGuard(t *testing.T) {
 				if task := entries["made"]; task.Status != nil || !slices.Equal(task.DependsOn, []string{"waiting"}) {
 					t.Errorf("made = status %v, depends_on %v; want released and waiting on [waiting]", task.Status, task.DependsOn)
 				}
+			}},
+		{name: "AnOverlappingEnhancementMadeToWaitOnABugItMade", record: releasing,
+			act: func(b *boardengine.Board) error {
+				_, err := b.SetDeps("polish", []string{"waiting", "made-bug"})
+				return err
+			},
+			want: func(t *testing.T, entries map[string]boardengine.Task) {
+				if got := entries["polish"].DependsOn; !slices.Equal(got, []string{"waiting", "made-bug"}) {
+					t.Errorf("polish depends_on = %v; want [waiting made-bug]", got)
+				}
+			}},
+		{name: "ARunningEnhancementMadeToWaitOnABugItMade", record: releasing, wayForward: "no run holds",
+			act: func(b *boardengine.Board) error {
+				_, err := b.SetDeps("polish-run", []string{"made-bug"})
+				return err
+			}},
+		{name: "AnEnhancementMadeToWaitOnATaskItDoesNotOverlap", record: releasing, wayForward: "no run holds",
+			act: func(b *boardengine.Board) error {
+				_, err := b.SetDeps("polish", []string{"waiting", "made"})
+				return err
+			}},
+		{name: "AnEnhancementsOwnWaitDropped", record: releasing, wayForward: "no run holds",
+			act: func(b *boardengine.Board) error {
+				_, err := b.SetDeps("polish", []string{"made-bug"})
+				return err
 			}},
 		{name: "ReleaseOfAFeatureTaskUnderAnApprovedGoal", record: releasing,
 			act: func(b *boardengine.Board) error { return b.SetStatus("wanted-feature", nil) },

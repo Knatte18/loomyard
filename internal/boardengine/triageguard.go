@@ -19,6 +19,7 @@ type TriageRecord struct {
 	// Listing holds the slugs of the notes the strand works.
 	Listing []string
 	// Releases opens the release write: the strand sets the depends_on of a task it made and releases it.
+	// With it the strand may also have an overlapping enhancement task wait on a bug task it made.
 	Releases bool
 	// Ended reports that the agent's conclusion has ended the strand, which then writes nothing.
 	Ended bool
@@ -38,7 +39,8 @@ const triageWrites = "way forward: make only the triage strand's writes: " +
 	"a skip write that sets \"triage_skip\" on a note of the listing that carries none, " +
 	"a mark write that sets \"goal_need\" to can_wait on an unmarked note of the listing under an approved goal, " +
 	"or, where the strand's prompt opens it, a release write that sets the depends_on of a task it made " +
-	"with `lym board set-deps` and releases it with `lym board set-status`"
+	"with `lym board set-deps` and releases it with `lym board set-status`, " +
+	"or that adds a bug task it made to the depends_on of an overlapping enhancement task no run holds"
 
 // checkTriageStrand refuses a net change from the triage strand that its record does not allow.
 // It returns "" and no error when the board has no triage record reader.
@@ -51,7 +53,8 @@ const triageWrites = "way forward: make only the triage strand's writes: " +
 // a skip write that sets the triage skip of a note of the listing that carries none;
 // a mark write that marks an unmarked note of the listing under an approved goal as one that can wait;
 // and, while the record's Releases is set,
-// a release write that sets the depends_on of a draft task of the listing and releases it.
+// a release write that sets the depends_on of a draft task of the listing and releases it,
+// or that has an overlapping enhancement task wait on a bug task of the listing.
 // A project order a merge rewrites to name the created task in place of a removed note passes with the create write.
 // loaded holds the entries before the write, and after the entries the write stores.
 // The status of a created task is judged as the write stores it.
@@ -126,6 +129,9 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 			continue
 		}
 		if !slices.Contains(record.Listing, task.Slug) {
+			if existed && b.onlyYieldsToListedBugs(record, prior, task, after) {
+				continue
+			}
 			return b.triageOutsideRefusal(record, task.Slug)
 		}
 		if existed && prior.Kind == KindTask && task.Kind == KindTask {
@@ -151,6 +157,25 @@ func (b *Board) judgeTriageChange(record TriageRecord, loaded, after []Task) err
 		}
 	}
 	return nil
+}
+
+// onlyYieldsToListedBugs reports whether the change from prior to task only has it wait on bug tasks of the listing.
+// The entry must be an open enhancement task outside the listing, and each of those bugs must overlap it.
+// after holds the entries the write stores, and the record must open the release write.
+func (b *Board) onlyYieldsToListedBugs(record TriageRecord, prior, task Task, after []Task) bool {
+	if !record.Releases || !isOpenTask(prior) || !slices.Equal(changedFields(prior, task), []string{"depends_on"}) ||
+		slices.ContainsFunc(prior.DependsOn, func(dep string) bool { return !slices.Contains(task.DependsOn, dep) }) {
+		return false
+	}
+	entries, pathsOf := tasksBySlug(after), b.expectedPaths()
+	return !slices.ContainsFunc(task.DependsOn, func(dep string) bool {
+		if slices.Contains(prior.DependsOn, dep) {
+			return false
+		}
+		bug := entries[dep]
+		return !slices.Contains(record.Listing, dep) || !isOpenTask(bug) || !YieldsTo(task, bug) ||
+			!ExpectedOverlap(pathsOf(task), pathsOf(bug), ModuleLabels(task, b.vocab), ModuleLabels(bug, b.vocab)).Found()
+	})
 }
 
 // judgeTriageRemove refuses the removal of task unless it is a note of the listing without outsider text.

@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -26,7 +28,7 @@ import (
 
 const (
 	// BoardTidyRole is the agent-name role of the board-tidy agent's strand.
-	BoardTidyRole = "board-tidy"
+	BoardTidyRole = agentname.RoleBoardTidy
 	// tidyStencilName is the registered name of the board-tidy agent's opening stencil.
 	tidyStencilName = "beam-template-board-tidy"
 	// tidyUpkeepStencilName is the registered name of the board-tidy prompt's step that runs the upkeep checks.
@@ -70,6 +72,8 @@ func (d *daemon) agentDeadline(shuttle AgentShuttle, guid string, deadline, now 
 type TidyPromptInput struct {
 	// Landed holds the slugs landed since the last tidy.
 	Landed []string
+	// Waits holds the waits between tasks the agent judges.
+	Waits []boardengine.CandidateWait
 	// ReportPath is the one file the agent writes.
 	ReportPath string
 	// Parent is the name of the nearest live orch, empty when there is none.
@@ -92,9 +96,12 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	var landed strings.Builder
+	var landed, waits []string
 	for _, slug := range in.Landed {
-		fmt.Fprintf(&landed, "- `%s`\n", slug)
+		landed = append(landed, "`"+slug+"`")
+	}
+	for _, wait := range in.Waits {
+		waits = append(waits, fmt.Sprintf("`%s` waits on `%s`", wait.Task, wait.Dependency))
 	}
 	opening := agentprompt.Opening{
 		StencilsDir:     stencilsDir,
@@ -103,7 +110,8 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 		ParentDirective: directive,
 	}
 	prompt, err := agentprompt.Compose(opening, map[string]string{
-		"landed":      strings.TrimSuffix(landed.String(), "\n"),
+		"landed":      bulletedOrNone(landed),
+		"waits":       bulletedOrNone(waits),
 		"report_path": in.ReportPath,
 		"upkeep":      upkeep,
 	})
@@ -111,6 +119,14 @@ func TidyPrompt(stencilsDir, engine string, in TidyPromptInput) (string, error) 
 		return "", fmt.Errorf("dobby: board-tidy prompt: %w", err)
 	}
 	return prompt, nil
+}
+
+// bulletedOrNone returns items as a bulleted list, and the one item none when there are none.
+func bulletedOrNone(items []string) string {
+	if len(items) == 0 {
+		return "- none"
+	}
+	return "- " + strings.Join(items, "\n- ")
 }
 
 // tidyUpkeepStep returns the board-tidy prompt's upkeep step.
@@ -246,6 +262,7 @@ func (d *daemon) describedBeamOf(slug string, driven []string) (beam string, des
 }
 
 // tidyStep spawns the board-tidy agent at every beam.board_tidy_every landings unless one is in flight.
+// It also spawns it when places stand free, no released task is ready to start and a wait between tasks is new to judge.
 // It also settles the agent in flight.
 // A report the agent wrote is posted to the nearest live orch by path and ends the agent;
 // an agent past beam.board_tidy_timeout_min is ended, and its slugs carry to the next tidy.
@@ -267,15 +284,31 @@ func (d *daemon) tidyStep(ctx context.Context, now time.Time) error {
 		d.busy = d.busy || waiting
 		return err
 	}
-	if cfg.BoardTidyEvery == 0 || len(current.LandedSinceTidy) < cfg.BoardTidyEvery {
+	if cfg.BoardTidyEvery == 0 {
 		return nil
 	}
-	return d.spawnTidy(now, cfg, current.LandedSinceTidy)
+	if len(current.LandedSinceTidy) >= cfg.BoardTidyEvery {
+		list, err := d.readTidyWaits(current)
+		if err != nil {
+			logger.Warn("dobbyengine: the waits between tasks do not read; the board tidy judges none", "worktree", d.geom.WorktreeName, "error", err)
+		}
+		return d.spawnTidy(now, cfg, current.LandedSinceTidy, list)
+	}
+	list, due, err := d.freePlacesWait(now, cfg, current)
+	if err == nil && due {
+		err = d.spawnTidy(now, cfg, current.LandedSinceTidy, list)
+	}
+	if err != nil {
+		// The next tick checks again at once, so one standing failure stays one logged episode.
+		d.tidyWaitsCheckedAt = time.Time{}
+	}
+	return err
 }
 
-// spawnTidy starts the board-tidy agent over landed and records it in the state record.
+// spawnTidy starts the board-tidy agent over landed and the waits of list, and records it in the state record.
+// With no landing the agent runs no upkeep checks.
 // A record that cannot be written ends the agent again, so no unrecorded agent is left running.
-func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string) error {
+func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string, list tidyWaitList) error {
 	orch, err := d.deps.NearestOrch()
 	if err != nil {
 		return fmt.Errorf("read the nearest live orch: %w", err)
@@ -288,9 +321,13 @@ func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string) error {
 	if err != nil {
 		return fmt.Errorf("resolve the board-tidy agent's engine: %w", err)
 	}
-	prompt, err := TidyPrompt(d.deps.StencilsDir, engine, TidyPromptInput{
-		Landed: landed, ReportPath: reportPath, Parent: orch, UpkeepCall: d.upkeepCall(),
-	})
+	input := TidyPromptInput{Landed: landed, Waits: list.waits, ReportPath: reportPath, Parent: orch}
+	over := fmt.Sprintf("%d waits", len(list.waits))
+	if len(landed) > 0 {
+		input.UpkeepCall = d.upkeepCall()
+		over = fmt.Sprintf("%d landings", len(landed))
+	}
+	prompt, err := TidyPrompt(d.deps.StencilsDir, engine, input)
 	if err != nil {
 		return err
 	}
@@ -300,15 +337,18 @@ func (d *daemon) spawnTidy(now time.Time, cfg Config, landed []string) error {
 		return fmt.Errorf("start the board-tidy agent: %w", err)
 	}
 	err = UpdateState(d.geom.StatePath, func(s *State) error {
-		s.Tidy = &TidyState{StrandGUID: guid, ReportPath: reportPath, Deadline: now.Add(timeout)}
+		s.Tidy = &TidyState{StrandGUID: guid, ReportPath: reportPath, Deadline: now.Add(timeout), Waits: len(list.waits)}
+		if list.memory != nil {
+			s.TidyWaits = list.memory
+		}
 		return nil
 	})
 	if err != nil {
 		d.stopTidyStrand(guid)
 		return err
 	}
-	logger.Info("dobbyengine: the board-tidy agent started", "worktree", d.geom.WorktreeName, "landings", len(landed), "report", reportPath)
-	d.logLine(now, fmt.Sprintf("board tidy started over %d landings: %s", len(landed), reportPath))
+	logger.Info("dobbyengine: the board-tidy agent started", "worktree", d.geom.WorktreeName, "landings", len(landed), "waits", len(list.waits), "report", reportPath)
+	d.logLine(now, "board tidy started over "+over+": "+reportPath)
 	return nil
 }
 
@@ -336,10 +376,17 @@ func (d *daemon) upkeepCall() string {
 // The line goes out before the state record is cleared, so a line not sent is handed or posted again on the next tick.
 func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (waiting bool, err error) {
 	tidy := current.Tidy
-	landings := len(current.LandedSinceTidy)
+	opening := fmt.Sprintf("board tidy after %d landings", len(current.LandedSinceTidy))
+	lost := strings.Join(current.LandedSinceTidy, ", ")
+	carried := "its slugs carry to the next tidy: " + lost
+	if len(current.LandedSinceTidy) == 0 && tidy.Waits > 0 {
+		lost = fmt.Sprintf("%d waits between tasks", tidy.Waits)
+		opening, carried = "board tidy of "+lost, "the next tidy judges them"
+	}
 	if _, statErr := os.Stat(tidy.ReportPath); statErr == nil {
-		line := fmt.Sprintf("board tidy after %d landings: report %s; put each removal and each matter under `## Left to decide` to the operator", landings, tidy.ReportPath)
-		handed := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: fmt.Sprintf("board tidy after %d landings: report %s", landings, tidy.ReportPath), ReportPath: tidy.ReportPath}
+		report := opening + ": report " + tidy.ReportPath
+		line := report + "; put each removal and each matter under `## Left to decide` to the operator"
+		handed := autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: report, ReportPath: tidy.ReportPath}
 		asked, err := d.postTidyLine(ctx, line, handed)
 		if err != nil {
 			return false, fmt.Errorf("post the board-tidy report: %w", err)
@@ -352,6 +399,12 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 		d.stopTidyStrand(tidy.StrandGUID)
 		return false, UpdateState(d.geom.StatePath, func(s *State) error {
 			s.Tidy, s.LandedSinceTidy = nil, nil
+			if tidy.Waits > 0 {
+				for key, wait := range s.TidyWaits {
+					wait.Judged = true
+					s.TidyWaits[key] = wait
+				}
+			}
 			return nil
 		})
 	}
@@ -359,11 +412,11 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 		return true, nil
 	}
 	d.stopTidyStrand(tidy.StrandGUID)
-	line := fmt.Sprintf("board tidy after %d landings gave no report; its slugs carry to the next tidy: %s", landings, strings.Join(current.LandedSinceTidy, ", "))
+	line := opening + " gave no report; " + carried
 	if _, err := d.postTidyLine(ctx, line, autonomyengine.Line{Kind: autonomyengine.LineTidy, Text: line}); err != nil {
 		return false, fmt.Errorf("post the board-tidy timeout: %w", err)
 	}
-	d.logLine(now, "board tidy timed out: "+strings.Join(current.LandedSinceTidy, ", "))
+	d.logLine(now, "board tidy timed out: "+lost)
 	return false, UpdateState(d.geom.StatePath, func(s *State) error {
 		s.Tidy = nil
 		return nil

@@ -85,3 +85,5 @@ Notes about different packages stay apart, whatever theme they share.
 - When two overlapping tasks wait on the same entry, chain one after the other through `depends_on`.
   Whenever you set a `depends_on`, check every other task waiting on the same entry for overlap, not only running ones.
   Where a role's own instructions say which waits to set or leave out, they decide.
+- A bug never waits on an enhancement because the two overlap: the enhancement waits on the bug, unless a run already holds it.
+  A bug that needs what the enhancement makes still waits on it.

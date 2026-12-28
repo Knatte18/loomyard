@@ -45,8 +45,10 @@ type Record struct {
 	// Deadline is when the agent is due to have written its report, before its waits at a usage limit move it.
 	Deadline time.Time `json:"deadline"`
 	// Releases opens the release write: the agent sets the depends_on of a task it made and releases it.
+	// With it the agent may also have an overlapping enhancement task wait on a bug task it made.
 	Releases bool `json:"releases,omitempty"`
-	// Waits words, for each listed note's slug, what its task waits on before that release, as read at the agent's start.
+	// Waits words, for each listed note's slug, what its task waits on before that release and what is to wait on it.
+	// It holds what the agent's start read.
 	// A hand-on names them to the orch, since a note the agent made into a task no longer reads as a note.
 	Waits map[string]string `json:"waits,omitempty"`
 	// HandOn is why the line goes on to the orch once the agent ended without settling it; empty while none is owed.

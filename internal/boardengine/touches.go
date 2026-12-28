@@ -132,22 +132,20 @@ func (b *Board) PathFreeLinks() ([]PathFreeLink, error) {
 	if err != nil {
 		return nil, err
 	}
-	bySlug := make(map[string]Task, len(tasks))
-	for _, task := range tasks {
-		bySlug[task.Slug] = task
-	}
-	open := func(task Task) bool {
-		return task.Kind == KindTask && !isDone(task) && (task.Status == nil || *task.Status != StatusAbandoned)
-	}
-	pathsOf := b.expectedPaths()
+	return pathFreeLinks(tasks, b.expectedPaths()), nil
+}
+
+// pathFreeLinks returns the links `Board.PathFreeLinks` lists over tasks, each task's paths read through pathsOf.
+func pathFreeLinks(tasks []Task, pathsOf func(Task) []string) []PathFreeLink {
+	bySlug := tasksBySlug(tasks)
 	links := []PathFreeLink{}
 	for _, task := range tasks {
-		if !open(task) {
+		if !isOpenTask(task) {
 			continue
 		}
 		for _, dependency := range task.DependsOn {
 			other, found := bySlug[dependency]
-			if !found || !open(other) {
+			if !found || !isOpenTask(other) {
 				continue
 			}
 			taskPaths, dependencyPaths := pathsOf(task), pathsOf(other)
@@ -157,5 +155,5 @@ func (b *Board) PathFreeLinks() ([]PathFreeLink, error) {
 			links = append(links, PathFreeLink{Task: task.Slug, Dependency: dependency, TaskPaths: taskPaths, DependencyPaths: dependencyPaths})
 		}
 	}
-	return links, nil
+	return links
 }

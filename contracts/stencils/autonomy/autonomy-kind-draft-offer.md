@@ -26,5 +26,8 @@ set the missing `touches` with `lym board upsert`, then add the task only where 
 Drafts offered together name no wait on each other, so two drafts on the same paths need an order from you:
 add each still open draft you released, from this offer or another, whose paths meet its own,
 and where the paths of two member tasks of a project meet, make one wait on the other.
+Which of two overlapping tasks waits, where one is a bug and the other an enhancement, is as `lym board entry-types` says.
+Where the line names enhancements a draft is to be waited on by, add the draft to the `depends_on` of each before the release,
+its other waits kept; where a run holds one by now, have the draft wait on it instead.
 Then release it with `lym board set-status '{"slug":"<slug>","status":null}'`, a project in one release with its draft members.
 Give each write a why naming the offer and the hold you checked for.

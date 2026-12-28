@@ -743,7 +743,7 @@ var TwillJudgeCritical []byte
 var TwillJudgePlain []byte
 
 // BeamTemplateBoardTidy is the board-tidy agent's shipped-default opening prompt:
-// the cold session that every few landings brings the board's notes in line with what the landings built.
+// the cold session that brings the board's notes in line with what landings built and drops needless waits between tasks.
 //
 //go:embed beam/beam-template-board-tidy.md
 var BeamTemplateBoardTidy []byte

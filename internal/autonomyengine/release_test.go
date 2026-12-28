@@ -115,6 +115,8 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		// The approved goal of game is the operator's yes for its draft feature, so game is offered with it.
 		`{"id":18,"slug":"game","title":"Game","kind":"project","labels":["feature"],"depends_on":[],"budget":{"hours":9,"runs":9,"evaluations":9},"goal_approved":"2026-12-06T09:00:00Z"}`,
 		`{"id":19,"slug":"wish","title":"Wish","kind":"task","labels":["feature"],"depends_on":[],"status":"draft","project":"game"}`,
+		// polish is a released enhancement that overlaps the bug draft, so it is to wait on draft.
+		`{"id":20,"slug":"polish","title":"Polish","kind":"task","labels":["enhancement","dobby"],"depends_on":[]}`,
 	)
 	storeDir := boardengine.RaddleStoreDir(boardDir, "sketch")
 	if err := os.MkdirAll(storeDir, 0o755); err != nil {
@@ -125,10 +127,16 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 	}
 	config := boardengine.Config{
 		Path: boardDir, Readme: "Home.md", DesignPrefix: "proposal-", BundledFixesProject: "fixes", SkipGit: true,
-		Types:  []boardengine.Label{{Name: "feature"}, {Name: "bug"}},
+		Types:  []boardengine.Label{{Name: "feature"}, {Name: "bug"}, {Name: "enhancement"}},
 		Labels: []boardengine.Label{{Name: "dobby"}, {Name: "creel"}, {Name: "tender"}},
 	}
 	board := boardengine.New(config)
+	// The first write to a board file of this form drafts its released tasks, so the second releases polish again.
+	for range 2 {
+		if err := board.SetStatus("polish", nil); err != nil {
+			t.Fatalf("SetStatus(polish, released) = %v; want nil", err)
+		}
+	}
 
 	stencilsDir := filepath.Join(root, "stencils")
 	stencilkit.SeedInto(t, stencilsDir)
@@ -296,8 +304,9 @@ func TestModule_OffersTheReleasableDraftTasksToTheOrchWithAutoOn(t *testing.T) {
 		t.Errorf("the offer of blocked reads:\n%s\nwant it offered with no overlap wait, since blocker already waits on it", blocked)
 	}
 	if draft := forwards[0]; !strings.Contains(draft,
-		"draft task draft can be released; draft depends on typed; draft overlaps running, which run or stand released") {
-		t.Errorf("the first offer of draft reads:\n%s\nwant its depends_on and running named as an overlap wait", draft)
+		"draft task draft can be released; draft depends on typed; draft overlaps running, which run or stand released; "+
+			"draft is to be waited on by the overlapping enhancements polish") {
+		t.Errorf("the first offer of draft reads:\n%s\nwant its depends_on, running named as an overlap wait and polish as waiting on it", draft)
 	}
 	if proj := forwards[1]; !strings.Contains(proj, "project proj can be released with its draft member tasks first, second") {
 		t.Errorf("the offer of proj reads:\n%s\nwant the project offered with both its draft members", proj)

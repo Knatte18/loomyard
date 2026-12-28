@@ -603,7 +603,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		logger.Warn("beamcli: the board-tidy model does not resolve; the board tidy is off", "spec", tidyModelSpec, "error", err)
 	} else {
 		deps.TidyModel = choice
-		deps.TidyShuttle = &runnerAgentShuttle{worktree: worktree}
+		deps.TidyShuttle, deps.TidyWaits = &runnerAgentShuttle{worktree: worktree}, hubTidyWaits(prime, geom.Slug)
 	}
 	if geom.Slug == "" {
 		deps.UpkeepCall = hubUpkeepCall(prime)

@@ -35,6 +35,7 @@ is offered only through its project, once every draft member qualifies and the p
 Prints {"offers", "drafts", "parked"}. Each offer names its "slug", whether it is a "project", its draft "tasks",
 each task's "depends_on" and its "waits", the tasks that run or stand released and overlap it by paths,
 or share a module label with it where either has none,
+each bug's "yielding", the released enhancements that overlap it and are to wait on it in place of the other way round,
 and the "revised" time of the slug and of each task, which offers the release again once it changes.
 "drafts" names every entry that is a draft task or a project with a draft member task,
 and "parked" each of those a park holds.

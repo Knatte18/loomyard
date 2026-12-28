@@ -1387,7 +1387,7 @@ User-facing modules each get one `lym <module>` namespace:
   A pause a trial asked for is told to no orch, and one an orch asked for to every orch but that one,
   by the dobby and by the run's drivers alike:
   an untold pause's line stands in the dobby's log alone.
-  Dobby also spawns the board-tidy agent every few landings.
+  Dobby also spawns the board-tidy agent every few landings, and when places stand free with nothing ready to start.
   The prime's dobby also concludes the intake agent with a `[dobby intake]` line.
   Where the settlement table's intake row gives the autonomy module the step, the module's timer starts the agent,
   and mails the orch once each issue waiting for the operator's vetting that a listing finds with no agent started,
@@ -1417,7 +1417,9 @@ User-facing modules each get one `lym <module>` namespace:
   Each note then names what its task waits on:
   the open tasks that run or stand released, do not wait on it and overlap it by paths,
   or share a module label with it where either has none,
-  and the task made from each older note of the line that overlaps it the same way.
+  and the task made from each overlapping note of the line that goes ahead of it,
+  bug notes first and then the older ones.
+  A bug note also names the released enhancements that are to wait on its task.
   Otherwise each task stays a draft and reaches the orch as the autonomy module's draft offer.
   With auto on the triage also covers enhancement notes and every note under an approved goal,
   and leaves out a note whose `triage_skip` holds a reason, one that can wait under an approved goal,
@@ -3333,6 +3335,7 @@ A note that waits on an open task is grouped like any other, and its task carrie
 a note that waits on an open note stays out of every group.
 Where the `release-draft` row gives the release for the line's notes, a release write opens too:
 the agent sets each task's `depends_on`, the waits its notes name and the chains a write's notice asks for,
+has each released enhancement that overlaps a bug task wait on that bug,
 and releases it, bar a `feature` task under no approved goal.
 While the module runs and no triage agent is in flight, the dobby also hands it
 a sweep line over the notes triage did not take,
@@ -3344,7 +3347,8 @@ a `research` note the `research-note` row gives the orch, and a note titled `Dec
 It also skips a note that waits for the agent that filed it, one triage does not cover included.
 A note still a note `beam.triage_wait_h` after a sweep line listed it is listed again.
 A sweep line the module mails the orch, as on a start the verb refuses other than over a live agent, counts as listed.
-The board's guard holds its strand to those writes over the notes of its record, `.lym/beam/triage.json`.
+The board's guard holds its strand to those writes over the notes of its record, `.lym/beam/triage.json`,
+bar the `depends_on` of an overlapping enhancement task that is to wait on a bug task of the record.
 The dobby marks the record ended before it stops the strand, and the board refuses the strand's writes from then on.
 A settled line records a `lym-settle` event whose actor is the triage agent,
 batched as `beam.orch_wake_batched` decides,
@@ -3433,6 +3437,7 @@ Every draft due at one tick goes out in one `[autonomy] draft-offer` line,
 which names the slug when it offers one draft.
 Its forward file holds one line per draft, naming what each task depends on
 and the running or released tasks overlapping it by paths, or sharing one of its module labels where either has none.
+A released enhancement that overlaps a bug draft is named as one that is to wait on the draft.
 Its instruction has the orch release the draft only when its body records no operator hold:
 an `Operator decision` passage that keeps it waiting, a wait on the farm or another machine, or a disabled tool.
 The module learns the drafts from `lym board release-offers`, a read-only verb it runs at most once a minute.
@@ -3466,6 +3471,18 @@ a timed-out tidy and a removal list that does not read go to the orch with no re
 With auto off the report goes to the orch through the run relay, with each removal and undecided matter for the operator.
 The report names what the orch or the operator must decide under `## Left to decide`.
 One that leaves nothing there, and no removal undone, is sent to no one: it stands in the dobby's log alone.
+
+At every level the agent also drops the needless waits between tasks.
+The dobby gives it the waits `lym board deps audit` lists among the tasks it drives,
+bar those of a task a run holds and those that alone keep two overlapping tasks apart.
+The agent reads both tasks, drops the wait with `lym board set-deps` when neither needs the other's result,
+and keeps every wait whose reason it cannot tell.
+Its report lists each dropped wait with why under `## Dropped waits`.
+The board refuses the agent any wait it would add, and any drop that would leave two overlapping tasks without a wait.
+The dobby lists a judged wait again only once the title, brief, body or touches of one of the two tasks change.
+It also starts the agent before the landings are due when it has places free, no released task is ready to start
+and the list holds a wait it has given to no agent as it stands.
+`beam.board_tidy_every` at 0 turns this off too.
 
 The run relay starts one cold answerer for each question a run agent posts with `--expect-reply` to its parent,
 in place of the orch.

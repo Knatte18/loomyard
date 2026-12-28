@@ -70,13 +70,19 @@ each task comes back to the orch as the autonomy module's draft offer, whose rul
   and each still open task released since the line was sent, from another line or a draft offer, that overlaps it.
   Where either of the two records no `touches`, a wait rests on a shared module label alone.
   Set the missing `touches` of your own task.
-  Where the other task records none, keep the wait, since a write to a task outside your listing is refused
+  Where the other task records none, keep the wait, since a write of the touches of a task outside your listing is refused
   (`triageOutsideRefusal`, reached from `judgeTriageChange` in `internal/boardengine/triageguard.go`).
   Name that task in your report, so the orch fills its `touches`.
   A wait an item names on the task made from a note that became no task, or on a task left a draft, is dropped,
   and one on a note folded into a bundle names the bundle's task.
   Drop too any wait on a task that already waits on the one you are setting, directly or through others,
   since the board refuses a cycle.
+- Where a bug task of yours overlaps an open enhancement, the wait goes the way `lym board entry-types` gives it.
+  An item names such a released task as one its note's task is `to be waited on by`:
+  add your task to that task's `depends_on` with `lym board set-deps`, passing the list `lym board get` prints with your task added.
+  Where a run holds that task by now, have your task wait on it instead.
+  This holds also where the item of an enhancement note in the task's bundle names that enhancement as a wait.
+  A wait that would close a cycle is left out.
 - Then release it with `lym board set-status '{"slug":"<slug>","status":null}'`.
 
 ## The triage agent

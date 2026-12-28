@@ -74,6 +74,8 @@ type releaseOffer struct {
 	// Waits maps a task of Tasks to the tasks that run or stand released and overlap it by paths.
 	// A task sharing a module label with it stands in where either records no paths.
 	Waits map[string][]string `json:"waits,omitempty"`
+	// Yielding maps a bug of Tasks to the released enhancements that overlap it and are to wait on it.
+	Yielding map[string][]string `json:"yielding,omitempty"`
 	// Revised maps Slug and each task of Tasks to its revised time, the change that offers the release again.
 	Revised map[string]time.Time `json:"revised"`
 }
@@ -290,7 +292,8 @@ func revisedKey(offer releaseOffer) string {
 }
 
 // offerLine returns the line of offer, which names the task or project that can be released.
-// For each task it then names what its depends_on holds and the tasks overlapping it that it lacks.
+// For each task it then names what its depends_on holds, the tasks overlapping it that it lacks,
+// and the enhancements that are to wait on it.
 func offerLine(offer releaseOffer) string {
 	parts := []string{fmt.Sprintf("draft task %s can be released", offer.Slug)}
 	if offer.Project {
@@ -302,6 +305,9 @@ func offerLine(offer releaseOffer) string {
 		}
 		if waits, found := offer.Waits[slug]; found {
 			parts = append(parts, fmt.Sprintf("%s overlaps %s, which run or stand released", slug, strings.Join(waits, ", ")))
+		}
+		if yielding, found := offer.Yielding[slug]; found {
+			parts = append(parts, fmt.Sprintf("%s is to be waited on by the overlapping enhancements %s", slug, strings.Join(yielding, ", ")))
 		}
 	}
 	return strings.Join(parts, "; ")

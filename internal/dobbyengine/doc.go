@@ -628,23 +628,23 @@
 //     so a restart counts none twice and a record read for the first time counts every earlier landing as seen.
 //     While a tidy agent is in flight nothing is counted.
 //   - At every `beam.board_tidy_every` landings, 0 meaning never, dobby spawns the board-tidy agent unless one is in flight.
+//     It also spawns it when places stand free, no released task is ready to start
+//     and Deps.TidyWaits lists a wait no agent was given as it stands.
 //     The agent's one output is the report `.lym/beam/tidy/<UTC timestamp>.md`, which dobby posts to the nearest live orch.
 //     Past `beam.board_tidy_timeout_min` dobby ends the agent and posts a no-report line.
 //     The time the agent waited at usage limits counts toward neither that bound nor the describer's.
 //   - A tidy step that fails is logged once per episode and holds no other step of the tick.
 //     A report or no-report line that does not go out, as while no orch is live, is posted again on the next tick.
-//   - The agent removes no note: its report lists each note a landed task's commit did whole.
-//     Each item names the note's revised time and the commit.
+//   - The agent judges the waits Deps.TidyWaits lists, and drops each one neither task needs.
+//     A wait an agent reported on is listed again only once one of the two tasks changes.
+//   - The agent removes no note: its report lists each note a landed commit did whole, by its revised time and the commit.
 //     While the autonomy module runs, dobby hands it the report with every open note's reading, in place of the post.
 //     The module removes each listed note the tidy-remove-note row gives it after reading it again.
-//     It mails the orch the rest.
-//     A no-report line goes to the module the same way.
+//     It mails the orch the rest, and a no-report line goes to the module the same way.
 //   - A report with nothing in it for the orch or the operator is sent to no one and stands in the dobby log alone.
 //   - On the prime's dobby, whose worktree is on the main branch, the agent also runs the upkeep checks before its report.
 //     Deps.UpkeepCall renders their gate call, and the agent files a board note for each failure they report.
-//     A dead-code note is labelled `enhancement`, and every other failure's note `bug`.
-//     With no call the agent runs no upkeep checks: there is none in a hub none of whose languages takes Go's extras,
-//     and a call that does not render is logged.
+//     With no landing, no call or one that does not render, which is logged, the agent runs no upkeep checks.
 //   - A landing whose run records `lym batten cleanup --apply` removed before dobby read them is not counted.
 //
 // The friction reflection:
@@ -921,9 +921,9 @@
 //     the line asks for each task's release in the step that makes it, so no draft offer delays it.
 //     A line of two or more notes asks so only where the row also gives the release
 //     at NoteView.BundledFixesReading, since a bundle may move to that project.
-//     Each note's item then ends with its waits: NoteView.ModuleWaits,
-//     and the task made from each older note of the line that overlaps it by paths,
-//     or shares a module label where either has none.
+//     Each note's item then ends with its waits: NoteView.ModuleWaits, and the task made from each overlapping note
+//     of the line that goes ahead of it, bug notes first and then the older ones.
+//     It also names NoteView.YieldingTasks, the enhancements that are to wait on a bug note's task.
 //     Otherwise the line asks for draft tasks alone, since each comes back as the autonomy module's draft offer.
 //     A sweep line, or a line the triage agent hands on, asks the same way.
 //   - A note enters the seen set, or is recorded as listed due, only once its line goes, and a line not sent is retried.

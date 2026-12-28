@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/autonomyengine"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -147,14 +148,73 @@ func TestCountLandingsAndTidy(t *testing.T) {
 		}
 	})
 
-	t.Run("board_tidy_every 0 spawns none", func(t *testing.T) {
+	t.Run("free places with nothing ready to start spawn one agent for the same waits, and board_tidy_every 0 spawns none", func(t *testing.T) {
 		t.Parallel()
 		h := newTidyHarness(t, 0)
+		h.d.deps.LoadConfig = func() (Config, error) {
+			return Config{MaxRuns: 1, BoardTidyEvery: h.every, BoardTidyTimeoutMin: 30}, nil
+		}
+		h.d.deps.UpkeepCall = func() (string, error) { return "lym gate test --gate upkeep", nil }
+		tasks := []TaskView{{Slug: "ready", Kind: boardengine.KindTask, Parent: "prime"}}
+		h.d.deps.Tasks = func() ([]TaskView, error) { return tasks, nil }
+		h.d.deps.PauseCovers = func(string) (bool, error) { return false, nil }
+		waits := []boardengine.CandidateWait{{Task: "b", Dependency: "a", Fingerprint: "1"}, {Task: "c", Dependency: "a", Fingerprint: "1"}}
+		h.d.deps.TidyWaits = func() ([]boardengine.CandidateWait, error) { return waits, nil }
+		stepTo := func(started int, state string) {
+			t.Helper()
+			h.now = h.now.Add(time.Minute)
+			h.step()
+			if len(h.shuttle.started) != started {
+				t.Fatalf("agents started with %s = %d; want %d", state, len(h.shuttle.started), started)
+			}
+		}
+
 		h.step()
 		h.landed = five
-		h.step()
-		if len(h.shuttle.started) != 0 {
-			t.Errorf("agents started = %d; want none", len(h.shuttle.started))
+		stepTo(0, "board_tidy_every 0")
+		h.every = 10
+		stepTo(0, "a task ready to start")
+		draft := boardengine.StatusDraft
+		tasks = []TaskView{{Slug: "a", Status: &draft}, {Slug: "b", Status: &draft}, {Slug: "c", Status: &draft}}
+		h.d.runs = []RunView{{Slug: "running"}}
+		stepTo(0, "every place taken")
+		h.d.runs = nil
+		stepTo(1, "free places and two waits")
+		h.writeReport()
+		stepTo(1, "the report written")
+		stepTo(1, "both waits judged")
+		judged := waits[0]
+		waits = []boardengine.CandidateWait{{Task: "c", Dependency: "a", Fingerprint: "2"}}
+		stepTo(2, "one wait's task changed and the other no candidate")
+		h.now = h.now.Add(30 * time.Minute)
+		stepTo(2, "the second agent past its deadline")
+		stepTo(2, "the same wait given before")
+		waits = append(waits, judged)
+		stepTo(2, "the judged wait a candidate again")
+		h.every, h.landed = 1, append(slices.Clone(five), "f")
+		stepTo(3, "a landing due")
+
+		for i, want := range []struct {
+			held, missing []string
+		}{
+			{held: []string{"`b` waits on `a`", "`c` waits on `a`", "`e`", "--gate upkeep"}},
+			{held: []string{"`c` waits on `a`"}, missing: []string{"`b` waits on `a`", "`e`", "--gate upkeep"}},
+			{held: []string{"`c` waits on `a`", "`f`", "--gate upkeep"}, missing: []string{"`b` waits on `a`"}},
+		} {
+			prompt := h.shuttle.started[i].Prompt
+			for _, text := range want.held {
+				if !strings.Contains(prompt, text) {
+					t.Errorf("prompt %d does not hold %q", i+1, text)
+				}
+			}
+			for _, text := range want.missing {
+				if strings.Contains(prompt, text) {
+					t.Errorf("prompt %d holds %q; want it left out", i+1, text)
+				}
+			}
+		}
+		if want := "board tidy of 1 waits between tasks gave no report; the next tidy judges them"; h.notices[len(h.notices)-1] != want {
+			t.Errorf("the last notice = %q; want %q", h.notices[len(h.notices)-1], want)
 		}
 	})
 

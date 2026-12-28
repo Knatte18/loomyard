@@ -10,7 +10,8 @@ outcome: >-
   `lym hindsight` answers the study's table of questions but the one on tests not run (`hindsight-verb`),
   lym tells the operator when a farm's threads change, with the time limits as they were,
   and the orch gets no mail of the three kinds proposal 4 names, but for a retried fault that lasts 15 minutes;
-  proposals 2, 3 and 5 stand.
+  a bug no longer waits on an enhancement, and the board-tidy agent, not the orch, drops the needless waits of proposal 2;
+  proposals 3 and 5 stand.
 ```
 
 The stretch ran from 2026-12-27 20:00 to 2026-12-28 09:00, and 104 commits landed on main in it.

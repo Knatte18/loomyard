@@ -633,6 +633,10 @@
 // A dobby's autonomy module, signed `<shortname>:AUTONOMY` or scoped to a beam, only removes notes:
 // the write critical section refuses its net change of anything but a note it drops.
 // The removed slugs dropped from other entries' waits count as part of that removal.
+// A dobby's board-tidy agent adds no wait to a task, and drops only one between two open tasks that share no path.
+// The write critical section refuses such a drop when it alone orders two tasks that overlap.
+// It likewise refuses the removal of an open task that alone orders two such tasks;
+// CandidateWaits lists the waits it may drop.
 // Each guard trusts the name its caller passes, so it stops a mistaken write, not a determined one.
 // The replay of a local commit never runs it.
 //
@@ -688,6 +692,8 @@
 // A mark write likewise sets goal_need to can_wait on an unmarked note under an approved goal.
 // A release write is open while the record's Releases is set.
 // It changes only the depends_on and touches of a draft task of the listing and that task's release from draft.
+// It may also add a bug task of the listing to the depends_on of an open enhancement task that no run holds.
+// The two tasks must overlap, and nothing else of the enhancement changes.
 // A task labelled feature is released only under a project's approved goal.
 // Every other change is refused naming its way forward.
 // So is every write once the record no longer names the strand or marks it ended.

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -229,6 +230,8 @@ type Deps struct {
 	TidyShuttle AgentShuttle
 	// TidyModel is the model the board-tidy agent runs on.
 	TidyModel shuttleengine.ModelChoice
+	// TidyWaits lists the waits between tasks the board-tidy agent may drop; a nil TidyWaits lists none.
+	TidyWaits func() ([]boardengine.CandidateWait, error)
 	// UpkeepCall renders the gate call of the upkeep checks the board-tidy agent runs before its report.
 	// It is set on the prime's dobby alone, whose worktree is on the main branch.
 	// Nil, and an empty call with no error, run no upkeep.
@@ -461,6 +464,7 @@ func (d *daemon) run(ctx context.Context, reexec bool) error {
 // daemon is one running dobby: its geometry and seams, and what the loop remembers between ticks.
 type daemon struct {
 	goalMemory
+	tidyMemory
 	geom Geometry
 	deps Deps
 	// probe is the floored probe interval.
@@ -477,10 +481,6 @@ type daemon struct {
 	piecerFailures logger.EpisodeSet
 	// held is the dobby lock once taken, nil before.
 	held *lock.FileLock
-	// keptTidy and keptDescribe are the tidy and describer agents in flight the state record last showed.
-	// A beam dobby whose worktree is gone stops them.
-	keptTidy     *TidyState
-	keptDescribe *DescribeState
 	// keptReflection is the strand of the friction reflection agent this dobby started and last saw in flight.
 	keptReflection string
 	stateRead      logger.Episode

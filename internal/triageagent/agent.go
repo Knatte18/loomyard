@@ -56,6 +56,7 @@ var writes = []string{
 
 // ReleaseWrite is how the prompt words the release write, open where the agent releases the tasks it makes.
 const ReleaseWrite = "A release write releases a task you made, once it is made, " +
+	"your bug tasks before your enhancement tasks, since a task you released takes no further wait from you, " +
 	"unless it carries the `feature` label and stands under no approved goal, or its body records an operator hold. " +
 	"`lym board goal <slug>` of the task prints the approved goal it stands under, and is an error when there is none. " +
 	"First set the task's `depends_on` with `lym board set-deps '{\"slug\":\"<slug>\",\"depends_on\":[...],\"why\":\"<why>\"}'`: " +
@@ -63,6 +64,12 @@ const ReleaseWrite = "A release write releases a task you made, once it is made,
 	"less a task it bundles itself and a wait on the task made from a note that became no task, " +
 	"a wait on a note folded into a bundle naming the bundle's task, " +
 	"and the chain each notice of your board writes asks for, less a wait that would close a cycle. " +
+	"Where your task is a bug and one of those waits, from a note's item or a notice's chain, " +
+	"rests only on overlap with an enhancement no run holds, the wait goes the way `lym board entry-types` gives it: " +
+	"leave the enhancement out of your task's `depends_on` and add your task to the enhancement's instead. " +
+	"Then, for each task a note's item says its task is to be waited on by, add your task to that task's `depends_on`, " +
+	"read with `lym board get` and passed whole; where a run holds that task by now, have your task wait on it instead. " +
+	"In both, leave out a wait that would close a cycle. " +
 	"Then release it with `lym board set-status '{\"slug\":\"<slug>\",\"status\":null,\"why\":\"<why>\"}'`."
 
 // PromptInput carries what the triage agent stencil's markers are filled from.

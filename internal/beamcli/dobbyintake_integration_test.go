@@ -62,7 +62,8 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	}
 	entries := []map[string]any{
 		{"slug": "inherits-on", "title": "Inherits on", "kind": "note", "labels": []string{"bug"}},
-		{"slug": "on-bug", "title": "On bug", "kind": "note", "labels": []string{"bug"}, "run_settings": autonomy("off")},
+		{"slug": "on-bug", "title": "On bug", "kind": "note", "labels": []string{"bug"}, "run_settings": autonomy("off"), "touches": []string{"internal/x"}},
+		{"slug": "polish-task", "title": "Polish task", "kind": "task", "labels": []string{"enhancement"}, "touches": []string{"internal/x"}},
 		{"slug": "bad-level", "title": "Bad level", "kind": "note", "labels": []string{"bug"}, "run_settings": autonomy("sometimes")},
 		{"slug": "fixes", "title": "Fixes", "kind": "project", "labels": []string{"bug"}, "run_settings": autonomy("off")},
 		{"slug": "ideas", "title": "Ideas", "kind": "project", "labels": []string{"bug"}},
@@ -78,7 +79,8 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		}
 	}
 	// A released task that waits on a note or on its project is not named as sharing the note's module label.
-	for _, waiter := range []string{"waits-on-note", "waits-on-project"} {
+	// polish-task, a released enhancement, is to wait on the bug note it overlaps.
+	for _, waiter := range []string{"waits-on-note", "waits-on-project", "polish-task"} {
 		if err := board.SetStatus(waiter, nil); err != nil {
 			t.Fatalf("SetStatus(%s, released) = %v; want nil", waiter, err)
 		}
@@ -150,7 +152,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	wantSlugs := []string{
 		"bad-level", "beam-note", "bug-task", "idea-note", "inherits-on", "on-bug", "outsider-bug", "run-followup", beam,
 		"remote-followup", "remote-task",
-		"fixes", "ideas", "waits-on-note", "waits-on-project", "plain-followup", "plain-task",
+		"fixes", "ideas", "polish-task", "waits-on-note", "waits-on-project", "plain-followup", "plain-task",
 		"beam-filed", "landed-followup", "landed-task",
 	}
 	slices.Sort(wantSlugs)
@@ -168,7 +170,7 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 	template := dobbyengine.TriageSetting{Cadence: "batch", Types: []string{"bug"}, QuietMin: 5, BatchMin: 240, BatchCount: 10}
 	want := []dobbyengine.NoteView{
 		{Slug: "bad-level", Title: "Bad level", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, ChainUnread: true},
-		{Slug: "beam-filed", Title: "Beam filed", ParentBeam: beam, Labels:[]string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
+		{Slug: "beam-filed", Title: "Beam filed", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
 		{Slug: "beam-note", Title: "Beam note", ParentBeam: beam, Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
 		{
 			Slug: "idea-note", Title: "Idea note", Labels: []string{"enhancement", "dobby"}, ModuleLabels: []string{"dobby"}, ModuleWaits: []string{"bug-task"},
@@ -176,7 +178,10 @@ func TestHubIntakeDeps_ReadsTheBoard(t *testing.T) {
 		},
 		{Slug: "inherits-on", Title: "Inherits on", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template},
 		{Slug: "landed-followup", Title: "Landed follow-up", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOn, Triage: template, FiledByRun: true},
-		{Slug: "on-bug", Title: "On bug", Labels: []string{"bug"}, Level: dobbyengine.AutonomyOff, Triage: template},
+		{
+			Slug: "on-bug", Title: "On bug", Labels: []string{"bug"}, Touches: []string{"internal/x"}, YieldingTasks: []string{"polish-task"},
+			Level: dobbyengine.AutonomyOff, Triage: template,
+		},
 		{
 			Slug: "outsider-bug", Title: "Outsider report", Labels: []string{"bug"}, Issues: []int{7},
 			Level: dobbyengine.AutonomyOn, OutsiderText: true, Triage: template,

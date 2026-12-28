@@ -83,6 +83,9 @@ func TestHubDobbyDeps_PrimeTidyShuttle(t *testing.T) {
 	if tidyShuttle, ok := beamDeps.TidyShuttle.(*runnerAgentShuttle); !ok || tidyShuttle.gate != nil {
 		t.Errorf("beam TidyShuttle = %#v; want a *runnerAgentShuttle with no gate", beamDeps.TidyShuttle)
 	}
+	if waits, err := beamDeps.TidyWaits(); err != nil || len(waits) != 0 {
+		t.Errorf("beam TidyWaits() = %v, %v; want none over a board with no wait", waits, err)
+	}
 
 	primeGeom, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
 	if err != nil {

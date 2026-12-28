@@ -65,6 +65,9 @@ type NoteView struct {
 	// ModuleWaits are the open tasks that overlap the note, run or stand released and do not wait on it.
 	// Two entries overlap on their touches, or on their module labels where either records no touches.
 	ModuleWaits []string
+	// YieldingTasks are the released enhancements that overlap the note, a bug, and are to wait on its task.
+	// None of them is among ModuleWaits.
+	YieldingTasks []string
 	// BundledFixesReading is the autonomy reading of the project bundled fixes go to, nil when the board names none.
 	// A task bundled from the note may move there.
 	BundledFixesReading *stopclass.Reading

@@ -333,12 +333,8 @@ func TestTouchesAndPathFreeLinks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	newBoard := func(t *testing.T, runPaths map[string][]string) *boardengine.Board {
-		t.Helper()
-		return boardengine.New(boardengine.Config{
-			Path: t.TempDir(), Readme: "Home.md", DesignPrefix: "proposal-", SkipGit: true, Types: testTypes,
-			RunPaths: func(task boardengine.Task) []string { return runPaths[task.Slug] },
-		})
+	configOver := func(boardPath string) boardengine.Config {
+		return boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", SkipGit: true, Types: testTypes}
 	}
 
 	t.Run("StoredForm", func(t *testing.T) {
@@ -360,7 +356,7 @@ func TestTouchesAndPathFreeLinks(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				task, err := newBoard(t, nil).UpsertTask(tt.fields)
+				task, err := boardengine.New(configOver(t.TempDir())).UpsertTask(tt.fields)
 				if tt.refused {
 					if err == nil {
 						t.Errorf("UpsertTask(%v) err = nil; want a refusal", tt.fields)
@@ -380,14 +376,22 @@ func TestTouchesAndPathFreeLinks(t *testing.T) {
 	t.Run("PathFreeLinks", func(t *testing.T) {
 		t.Parallel()
 		running := "running · Darn-Write"
-		b := newBoard(t, map[string][]string{"ran": {"lymnet/farm/serve.go"}})
+		config := configOver(t.TempDir())
+		config.RunPaths = func(task boardengine.Task) []string {
+			return map[string][]string{"ran": {"lymnet/farm/serve.go"}}[task.Slug]
+		}
+		b := boardengine.New(config)
 		for _, fields := range []map[string]any{
 			siblingEntry("base", nil, map[string]any{"touches": []string{"internal/board"}}),
-			siblingEntry("ran", nil, map[string]any{"touches": []string{"internal/board"}, "status": running}),
+			siblingEntry("script", nil, map[string]any{"touches": []string{"scripts"}}),
+			siblingEntry("ran", nil, map[string]any{"touches": []string{"internal/board"}, "status": running, "depends_on": []string{"script"}}),
 			siblingEntry("unpathed", nil, nil),
 			siblingEntry("finished", nil, map[string]any{"touches": []string{"cmd"}, "status": "done"}),
 			siblingEntry("apart", nil, map[string]any{"touches": []string{"cmd/lym"}, "depends_on": []string{"base", "ran", "unpathed", "finished"}}),
 			siblingEntry("under", nil, map[string]any{"touches": []string{"internal/board/x.go"}, "depends_on": []string{"base"}}),
+			// top shares a path with base, and only the two waits through mid order them.
+			siblingEntry("mid", nil, map[string]any{"touches": []string{"docs"}, "depends_on": []string{"base"}}),
+			siblingEntry("top", nil, map[string]any{"touches": []string{"internal/board"}, "depends_on": []string{"mid"}}),
 		} {
 			if _, err := b.UpsertTask(fields); err != nil {
 				t.Fatalf("seed %v: %v", fields["slug"], err)
@@ -398,11 +402,83 @@ func TestTouchesAndPathFreeLinks(t *testing.T) {
 			t.Fatalf("PathFreeLinks: %v", err)
 		}
 		want := []boardengine.PathFreeLink{
+			{Task: "ran", Dependency: "script", TaskPaths: []string{"lymnet/farm/serve.go"}, DependencyPaths: []string{"scripts"}},
 			{Task: "apart", Dependency: "base", TaskPaths: []string{"cmd/lym"}, DependencyPaths: []string{"internal/board"}},
 			{Task: "apart", Dependency: "ran", TaskPaths: []string{"cmd/lym"}, DependencyPaths: []string{"lymnet/farm/serve.go"}},
+			{Task: "mid", Dependency: "base", TaskPaths: []string{"docs"}, DependencyPaths: []string{"internal/board"}},
+			{Task: "top", Dependency: "mid", TaskPaths: []string{"internal/board"}, DependencyPaths: []string{"docs"}},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("PathFreeLinks() = %+v; want %+v", got, want)
+		}
+
+		// Neither the running task's wait nor one that alone orders base and top may be dropped.
+		candidates := func() map[string]string {
+			t.Helper()
+			listed, err := b.CandidateWaits("")
+			if err != nil {
+				t.Fatalf("CandidateWaits: %v", err)
+			}
+			fingerprints := map[string]string{}
+			for _, wait := range listed {
+				fingerprints[wait.Task+" on "+wait.Dependency] = wait.Fingerprint
+			}
+			return fingerprints
+		}
+		first := candidates()
+		if keys := slices.Sorted(maps.Keys(first)); !slices.Equal(keys, []string{"apart on base", "apart on ran"}) {
+			t.Fatalf("CandidateWaits() = %v; want the waits of apart on base and on ran", keys)
+		}
+
+		config.StrandName = "ly:board-tidy"
+		tidy := boardengine.New(config)
+		for _, write := range []struct {
+			task    string
+			deps    []string
+			refused bool
+		}{
+			{"ran", nil, true},
+			{"mid", nil, true},
+			{"under", nil, true},
+			{"apart", []string{"base", "ran", "finished"}, true},
+			{"apart", []string{"base", "ran", "unpathed", "finished", "script"}, true},
+			{"apart", []string{"ran", "unpathed", "finished"}, false},
+		} {
+			if _, err := tidy.SetDeps(write.task, write.deps); (err != nil) != write.refused {
+				t.Errorf("the tidy's SetDeps(%s, %v) = %v; want refused %t", write.task, write.deps, err, write.refused)
+			}
+		}
+		// Removing mid would take away the only order of base and top.
+		if err := tidy.RemoveTask("mid"); err == nil {
+			t.Error("the tidy's RemoveTask(mid) = nil; want a refusal")
+		}
+		// A drop leaves the waiting task's other wait as it was judged, and an edit of either task does not.
+		if after := candidates(); len(after) != 1 || after["apart on ran"] != first["apart on ran"] {
+			t.Errorf("CandidateWaits() after the drop = %v; want apart on ran alone, with its fingerprint %q", after, first["apart on ran"])
+		}
+		if _, err := b.UpsertTask(map[string]any{"slug": "apart", "body": "edited"}); err != nil {
+			t.Fatalf("edit apart: %v", err)
+		}
+		if after := candidates(); after["apart on ran"] == first["apart on ran"] {
+			t.Error("the fingerprint of apart on ran stands after an edit of apart; want it changed")
+		}
+
+		// top is ordered after base only through the project whose member mid is.
+		config.Path, config.StrandName = t.TempDir(), ""
+		seed := boardengine.New(config)
+		for _, fields := range []map[string]any{
+			siblingEntry("base", nil, map[string]any{"touches": []string{"internal/board"}}),
+			siblingEntry("P", nil, map[string]any{"kind": "project"}),
+			siblingEntry("mid", nil, map[string]any{"project": "P", "depends_on": []string{"base"}}),
+			siblingEntry("top", nil, map[string]any{"touches": []string{"internal/board"}, "depends_on": []string{"P"}}),
+		} {
+			if _, err := seed.UpsertTask(fields); err != nil {
+				t.Fatalf("seed %v: %v", fields["slug"], err)
+			}
+		}
+		config.StrandName = "ly:board-tidy"
+		if err := boardengine.New(config).RemoveTask("mid"); err == nil {
+			t.Error("the tidy's RemoveTask(mid) of a project's member = nil; want a refusal")
 		}
 	})
 }

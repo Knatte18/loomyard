@@ -62,6 +62,7 @@ func readTriageNotes(prime, worktree *lymcwd.Location, boardDir string, reads *l
 // Each note carries the beam it belongs to and its labels, its module labels being those vocabulary reports as no type.
 // It carries its touches and the open tasks that overlap it.
 // Those tasks run or stand released and do not wait on it or its project.
+// A released enhancement that is to wait on the note, a bug, stands apart from those the note's task waits on.
 // A started run is judged by its own paths.
 // It also carries the beam.autonomy, cell overrides and triage settings its board chain resolves to.
 // It carries the autonomy reading of the project bundledFixes names, the empty slug naming none.
@@ -102,7 +103,7 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			reads.Recover(task.Slug, "beamcli: a note's triage settings read again", "note", task.Slug)
 		}
 		_, parkedBy := parks.Of(task.Slug)
-		var moduleWaits []string
+		var overlapping []boardengine.Task
 		for _, other := range tasks {
 			startable := boardengine.IsRunStatus(other.Status) || boardengine.IsEmptyStatus(other.Status)
 			if other.Kind != boardengine.KindTask || !startable {
@@ -117,8 +118,9 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			if boardengine.Reaches(waitsOn, other.Slug, task.Slug) || boardengine.Reaches(waitsOn, other.Slug, task.Project) {
 				continue
 			}
-			moduleWaits = append(moduleWaits, other.Slug)
+			overlapping = append(overlapping, other)
 		}
+		moduleWaits, yielding := boardengine.SplitOverlaps(waitsOn, task, overlapping)
 		filerInFlight, filedByRun := inFlight[task.FiledBy]
 		notes = append(notes, dobbyengine.NoteView{
 			Slug:         task.Slug,
@@ -130,6 +132,9 @@ func triageNotes(prime *lymcwd.Location, boardDir string, vocabulary boardengine
 			ModuleLabels: slices.DeleteFunc(slices.Clone(task.Labels), vocabulary.IsType),
 			Touches:      slices.Clone(task.Touches),
 			ModuleWaits:  moduleWaits,
+
+			YieldingTasks: yielding,
+
 			Sketch:       boardengine.IsSketch(task.Kind, task.Labels),
 			Dossier:      boardengine.IsDossier(task.Kind, task.Labels),
 			OutsiderText: task.OutsiderText,

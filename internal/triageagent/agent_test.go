@@ -58,8 +58,8 @@ func TestStart(t *testing.T) {
 		Starter: "operator", Level: stopclass.LevelOn, Releases: true, Now: now, New: []string{"beta"}, Due: []string{"alpha"},
 		Notes: []triageagent.Note{
 			{Slug: "beta", Handle: "B2", Created: now.Add(-time.Hour), Labels: []string{"bug", "board"}, TriageTypes: []string{"bug"},
-				ModuleLabels: []string{"board"}},
-			{Slug: "alpha", Handle: "B1", Created: now.Add(-2 * time.Hour), Labels: []string{"bug", "board"}, TriageTypes: []string{"bug"},
+				ModuleLabels: []string{"board"}, YieldingTasks: []string{"polish"}},
+			{Slug: "alpha", Handle: "B1", Created: now.Add(-2 * time.Hour), Labels: []string{"enhancement", "board"}, TriageTypes: []string{"enhancement"},
 				ModuleLabels: []string{"board"}, ModuleWaits: []string{"running-task"}},
 		},
 	}
@@ -73,7 +73,7 @@ func TestStart(t *testing.T) {
 		StrandGUID: "strand-1", Strand: "ly:triage", Starter: "operator", Level: stopclass.LevelOn, Listing: []string{"beta", "alpha"},
 		New: []string{"beta"}, Due: []string{"alpha"}, Dir: filepath.Join(request.AttemptsDir, "20261202T120000Z"), Started: now,
 		Deadline: now.Add(20 * time.Minute), Releases: true,
-		Waits: map[string]string{"alpha": ", waits on `running-task`", "beta": ", waits on the task made from `alpha`"},
+		Waits: map[string]string{"alpha": ", waits on `running-task`, the task made from `beta`", "beta": ", to be waited on by `polish`"},
 	}
 	if diff := cmp.Diff(want, record); diff != "" {
 		t.Errorf("Start() record mismatch (-want +got):\n%s", diff)
@@ -105,8 +105,9 @@ func TestStart(t *testing.T) {
 		t.Errorf("spec role %q, config role %q, context cap %d, timeout %v, outputs %q; want the triage role, no cap, 20m and the report",
 			spec.Role, spec.ConfigRole, spec.ContextCap, spec.Timeout, spec.OutputFiles)
 	}
-	// alpha is the older note, so it is listed first and beta waits on the task made from it.
-	items := "- B1 `alpha` (board) 2h old due, waits on `running-task`\n- B2 `beta` (board) 1h old new, waits on the task made from `alpha`"
+	// alpha is the older note, so it is listed first, but it waits on the task made from beta, a bug.
+	items := "- B1 `alpha` (board) 2h old due, waits on `running-task`, the task made from `beta`\n" +
+		"- B2 `beta` (board) 1h old new, to be waited on by `polish`"
 	if !strings.Contains(spec.Prompt, items) || !strings.Contains(spec.Prompt, triageagent.ReleaseWrite) || !strings.Contains(spec.Prompt, record.ReportPath()) {
 		t.Errorf("prompt = %q; want the items %q, the release write and the report path", spec.Prompt, items)
 	}
