@@ -747,7 +747,7 @@ func runSoftCapRuleRow(t *testing.T, row softCapRuleRow, path softCapPath) {
 	}
 	layoutBouncerRun(t, cfg, rounds)
 	if row.prevDecision {
-		if err := createCirclingDecision(cfg.RunDir, 1, CirclingContinue, EscalationBudget, true, nil); err != nil {
+		if err := createCirclingDecision(cfg.RunDir, 1, CirclingContinue, EscalationBudget); err != nil {
 			t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
 		}
 	}

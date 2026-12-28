@@ -67,6 +67,7 @@
 // The budget rules may close the decision the arbiter recorded at a `budget` escalation.
 // A resume over such a decision is handed on with cause `precondition`.
 // Every hand-on withdraws such a decision, so no later resume applies it and the run's parent records its own.
+// A decision the parent recorded is never withdrawn, also when it was recorded while a timed-out arbiter is wound up.
 // An accepted `budget` round may leave BLOCKING findings open at a row where the task's scope is closed.
 // A resume over that round carries a board note listing them, which the driver files before the run goes on.
 //

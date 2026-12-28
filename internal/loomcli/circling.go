@@ -54,15 +54,7 @@ const (
 	circlingWayArbiterDone = `way forward: hand the stop on in your verdict, quoting this refusal`
 	// circlingWayArbiterUnended answers the parent whose decision is recorded but whose end of the arbiter's attempt failed.
 	// It takes the attempt's deadline.
-	circlingWayArbiterUnended = `way forward: the decision stays recorded; the arbiter's attempt ends at its deadline %s or at its own hand-on, and "lym loom resume" in the task worktree then applies the decision`
-	// circlingWayOverrideWithdrawn answers the parent whose decision the arbiter's conclusion withdrew first.
-	// It takes the verb (%[1]s) and the slug (%[2]s).
-	circlingWayOverrideWithdrawn = `way forward: record the decision again with "lym loom circling %[1]s %[2]s", then run "lym loom resume" in the task worktree`
-	// circlingWayOverrideGone answers the parent whose decision the arbiter withdrew or applied, unknown which.
-	// It takes the verb (%[1]s) and the slug (%[2]s).
-	circlingWayOverrideGone = `way forward: "lym loom status %[2]s" shows whether the run moved on; while it still awaits at the Bouncer row, record the decision again with "lym loom circling %[1]s %[2]s", then run "lym loom resume" in the task worktree`
-	// circlingWayOverrideUnread answers the parent who cannot tell whether its decision outlived the arbiter's conclusion.
-	circlingWayOverrideUnread = `way forward: re-run the verb, which is refused while the decision stands and records it again once it is gone; then run "lym loom resume" in the task worktree`
+	circlingWayArbiterUnended = `way forward: the decision stays recorded; the arbiter's attempt ends at its deadline %s or at its own conclusion, and "lym loom resume" in the task worktree then applies the decision, unless the arbiter's own resume already did`
 )
 
 // circlingDeps holds every side effect of a circling verb.
@@ -108,8 +100,6 @@ type circlingDeps struct {
 	// It marks the attempt overridden and stops its strand.
 	// concluded is the verdict of a conclusion the attempt had saved before the mark landed, empty when it had none.
 	endArbiterAttempt func(marker sheddriver.AttemptMarker) (concluded string, err error)
-	// decisionPending reports whether the latest round at subdir carries a recorded circling decision not yet settled.
-	decisionPending func(subdir string) (bool, error)
 	// now reads the clock the marker's deadline is judged against.
 	now func() time.Time
 	// recordEvent appends to the hub's event record;
@@ -234,34 +224,10 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	if overrides {
 		var endErr error
 		concluded, endErr = deps.endArbiterAttempt(hold)
-		ended := fmt.Sprintf("the arbiter's attempt %d was ended", hold.Attempt)
-		switch {
-		case endErr != nil:
-			ended = fmt.Sprintf("ending the arbiter's attempt %d failed: %s", hold.Attempt, endErr)
-		case concluded != "":
-			ended = fmt.Sprintf("the arbiter's attempt %d concluded before the override", hold.Attempt)
-		}
-		// The arbiter's own conclusion may have run between the record and the mark, saved or still under way.
-		// One at a budget escalation the budget rules close withdraws the decision;
-		// a resume applies it.
-		stands, readErr := deps.decisionPending(subdir)
-		switch {
-		case readErr != nil:
+		if endErr != nil {
 			deps.recordEvent.settle(slug, what, deps.why)
-			return refuse("the decision for round %d at %s was recorded, but %s, and whether the decision still stands could not be read: %s; %s",
-				round, st.CurrentProducer, ended, readErr, circlingWayOverrideUnread)
-		case !stands && concluded == loomengine.ArbiterVerdictResume:
-			// The arbiter's resume applied the decision, so it took effect.
-		case !stands && endErr != nil:
-			return refuse("the decision for round %d at %s was recorded, but %s, and it is no longer pending: the arbiter's conclusion withdrew it or its resume applied it; %s",
-				round, st.CurrentProducer, ended, fmt.Sprintf(circlingWayOverrideGone, verb, slug))
-		case !stands:
-			return refuse("the decision for round %d at %s was recorded, but %s, and the arbiter's conclusion withdrew it; %s",
-				round, st.CurrentProducer, ended, fmt.Sprintf(circlingWayOverrideWithdrawn, verb, slug))
-		case endErr != nil:
-			deps.recordEvent.settle(slug, what, deps.why)
-			return refuse("the decision for round %d at %s is recorded, but %s; %s",
-				round, st.CurrentProducer, ended, fmt.Sprintf(circlingWayArbiterUnended, hold.Deadline.UTC().Format(time.RFC3339)))
+			return refuse("the decision for round %d at %s is recorded, but ending the arbiter's attempt %d failed: %s; %s",
+				round, st.CurrentProducer, hold.Attempt, endErr, fmt.Sprintf(circlingWayArbiterUnended, hold.Deadline.UTC().Format(time.RFC3339)))
 		}
 		if concluded != "" {
 			what += fmt.Sprintf(", the arbiter's attempt %d having concluded first", hold.Attempt)
@@ -497,6 +463,14 @@ func recordCircling(reviewsDir string) func(subdir string, decision shedadapters
 	}
 }
 
+// recordArbiterCircling returns the recorder of the arbiter's decision into a segment's run directory under reviewsDir.
+// The decision is marked as the arbiter's, and one that names findings to rule in scope carries that ruling.
+func recordArbiterCircling(reviewsDir string) func(subdir string, decision shedadapters.CirclingDecision, inScope []string) (int, shedadapters.EscalationCause, error) {
+	return func(subdir string, decision shedadapters.CirclingDecision, inScope []string) (int, shedadapters.EscalationCause, error) {
+		return shedadapters.RecordArbiterDecision(filepath.Join(reviewsDir, subdir), decision, inScope)
+	}
+}
+
 // preRun resolves the review target of the invoked verb and wires the dependencies that the verb runs against.
 func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == circlingGroup {
@@ -542,10 +516,14 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 	statusPath := shedrun.StatusFile(target, shedrun.SelfRunID)
 	statusLock := shedrun.StatusLock(target, shedrun.SelfRunID)
 	reviewsDir := loomengine.LoomReviewsDir(target)
+	record := recordCircling(reviewsDir)
+	if arbiterCaller {
+		record = recordArbiterCircling(reviewsDir)
+	}
 	s.deps = circlingDeps{
 		readStatus:    circlingStatusReader(statusPath, statusLock),
 		bouncerSubdir: loomrecipe.BouncerRunSubdir,
-		record:        recordCircling(reviewsDir),
+		record:        record,
 		latestRound: func(subdir string) (int, error) {
 			return shedadapters.LatestRound(filepath.Join(reviewsDir, subdir))
 		},
@@ -606,9 +584,6 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 		},
 		endArbiterAttempt: func(marker sheddriver.AttemptMarker) (string, error) {
 			return endArbiterAttemptAt(target, markerPath, marker)
-		},
-		decisionPending: func(subdir string) (bool, error) {
-			return shedadapters.PendingCirclingDecision(filepath.Join(reviewsDir, subdir))
 		},
 		now:         time.Now,
 		recordEvent: hubEventWriter(location.HubPath),

@@ -250,8 +250,9 @@ func TestBuildRoundContext(t *testing.T) {
 			name: "RoutedLetsTheCarryOfAHandedDesignFindingTheParentRuledInScopeLapse", round: 3,
 			setup: func(t *testing.T, e env) {
 				handedThenCarried(t, e)
-				if err := createCirclingDecision(e.runDir, 1, CirclingContinue, EscalationDecision, false, []string{"F1"}); err != nil {
-					t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
+				header := circlingDecisionHeader{Round: 1, Decision: string(CirclingContinue), Cause: string(EscalationDecision), InScope: []string{"F1"}}
+				if err := writeNewDecision(e.runDir, header); err != nil {
+					t.Fatalf("writeNewDecision(round 1) = %v; want nil", err)
 				}
 			},
 			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
@@ -264,8 +265,9 @@ func TestBuildRoundContext(t *testing.T) {
 			name: "InScopeRulingMarksOnlyTheHeldFindingsItNames",
 			setup: func(t *testing.T, e env) {
 				writeCompleteRound(t, e.runDir, 1, true)
-				if err := createCirclingDecision(e.runDir, 1, CirclingContinue, EscalationDecision, false, []string{"F1", "F2"}); err != nil {
-					t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
+				header := circlingDecisionHeader{Round: 1, Decision: string(CirclingContinue), Cause: string(EscalationDecision), InScope: []string{"F1", "F2"}}
+				if err := writeNewDecision(e.runDir, header); err != nil {
+					t.Fatalf("writeNewDecision(round 1) = %v; want nil", err)
 				}
 			},
 			check: func(t *testing.T, got *burlerengine.RoundContext, _ env) {
@@ -281,8 +283,9 @@ func TestBuildRoundContext(t *testing.T) {
 				writeDecisionRecord(t, e.recordPath)
 				writeParentRuling(t, e.recordPath, "parent-1", "keep the cache")
 				recordRulingDigests(t, e.runDir, 1, e.recordPath)
-				if err := createCirclingDecision(e.runDir, 1, CirclingContinue, EscalationDecision, false, []string{"F2"}); err != nil {
-					t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
+				header := circlingDecisionHeader{Round: 1, Decision: string(CirclingContinue), Cause: string(EscalationDecision), InScope: []string{"F2"}}
+				if err := writeNewDecision(e.runDir, header); err != nil {
+					t.Fatalf("writeNewDecision(round 1) = %v; want nil", err)
 				}
 				writeParentRuling(t, e.recordPath, "parent-2", "leave the origin read unbuilt")
 			},

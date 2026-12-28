@@ -60,8 +60,9 @@ func TestReadEscalationFacts(t *testing.T) {
 	// escalatedSecondRound writes an escalated round 2 over a round 1 holding the given decision.
 	escalatedSecondRound := func(t *testing.T, dir string, cause EscalationCause, automatic bool) {
 		writeRoundFileWith(t, roundReviewPath(dir, 1), "review\n")
-		if err := createCirclingDecision(dir, 1, CirclingContinue, cause, automatic, nil); err != nil {
-			t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
+		header := circlingDecisionHeader{Round: 1, Decision: string(CirclingContinue), Cause: string(cause), Automatic: automatic}
+		if err := writeNewDecision(dir, header); err != nil {
+			t.Fatalf("writeNewDecision(round 1) = %v; want nil", err)
 		}
 		writeFactsRound(t, dir, 2, EscalationBudget, escalationState{})
 	}
@@ -142,8 +143,9 @@ func TestReadEscalationFacts(t *testing.T) {
 			name: "a recorded decision on the round is reported",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})
-				if err := createCirclingDecision(dir, 1, CirclingAccept, EscalationBudget, false, nil); err != nil {
-					t.Fatalf("createCirclingDecision(round 1) = %v; want nil", err)
+				header := circlingDecisionHeader{Round: 1, Decision: string(CirclingAccept), Cause: string(EscalationBudget)}
+				if err := writeNewDecision(dir, header); err != nil {
+					t.Fatalf("writeNewDecision(round 1) = %v; want nil", err)
 				}
 			},
 			wantFound: true,

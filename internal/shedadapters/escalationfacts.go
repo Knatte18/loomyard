@@ -19,6 +19,8 @@ type EscalationFacts struct {
 	Cause EscalationCause
 	// Decision is the circling decision recorded for the round, empty while none is.
 	Decision CirclingDecision
+	// ArbiterDecided reports that the run's arbiter recorded Decision.
+	ArbiterDecided bool
 	// Unreadable names an input that could not be read, as the Bouncer recorded or as this read found;
 	// empty when every input read.
 	Unreadable string
@@ -75,14 +77,15 @@ func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err 
 	if err != nil || !exists {
 		return EscalationFacts{}, false, err
 	}
-	decision, _, _, _, _, err := readCirclingFile(runDir, round)
+	decision, _, err := readCirclingHeader(runDir, round)
 	if err != nil {
 		return EscalationFacts{}, true, fmt.Errorf("shedadapters: circling decision %s: %w", circlingDecisionPath(runDir, round), err)
 	}
 	facts = EscalationFacts{
 		Round:           round,
 		Cause:           EscalationCause(header.Cause),
-		Decision:        decision,
+		Decision:        CirclingDecision(decision.Decision),
+		ArbiterDecided:  decision.Arbiter,
 		LiveRed:         header.LiveRed != nil && *header.LiveRed,
 		AtHardCap:       header.AtHardCap || header.AwaitsOperator,
 		ReviewPath:      roundReviewPath(runDir, round),

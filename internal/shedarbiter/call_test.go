@@ -343,6 +343,12 @@ func redGateRound(decision shedadapters.CirclingDecision) shedadapters.Escalatio
 	return facts
 }
 
+// decidedByArbiter returns facts with their decision marked as the arbiter's own.
+func decidedByArbiter(facts shedadapters.EscalationFacts) shedadapters.EscalationFacts {
+	facts.ArbiterDecided = true
+	return facts
+}
+
 // deferredBlockingRound returns the facts of a round that holds two open BLOCKING findings its fixer defers.
 // The round has a green live gate, every input read and decision recorded for it.
 func deferredBlockingRound(decision shedadapters.CirclingDecision) shedadapters.EscalationFacts {
@@ -1476,7 +1482,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "a resume recording an accept the rules close hands on as a precondition", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: resumeVerdict,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(decidedByArbiter(redGateRound(shedadapters.CirclingAccept)))
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition,
 			wantReason: "the accept recorded for round 2 is one the budget rules close", wantQuestion: "decision was withdrawn", wantWithdrawn: true,
@@ -1485,7 +1491,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "the arbiter's own hand-on over an accept the rules close withdraws it", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: handOnVerdict,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(decidedByArbiter(redGateRound(shedadapters.CirclingAccept)))
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantQuestion: "decision was withdrawn", wantWithdrawn: true,
 		},
@@ -1493,9 +1499,17 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "a timeout over an accept the rules close withdraws it", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			waitResult: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(decidedByArbiter(redGateRound(shedadapters.CirclingAccept)))
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout, wantWithdrawn: true,
+		},
+		{
+			name: "a timeout keeps the accept the parent recorded, though the rules close it", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
+			waitResult: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
+			setup: func(f *callFixture) {
+				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
+			},
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout,
 		},
 		{
 			name: "an overridden attempt's hand-on keeps a decision the rules close", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
@@ -1514,7 +1528,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "a closed decision that cannot be withdrawn is named in the question", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: resumeVerdict,
 			setup: func(f *callFixture) {
-				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
+				f.escalateOverBudget(decidedByArbiter(redGateRound(shedadapters.CirclingAccept)))
 				f.withdrawErr = errors.New("read-only directory")
 			},
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CausePrecondition, wantQuestion: "could not be withdrawn (read-only directory)",
@@ -1523,7 +1537,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "a resume recording a continue after a spent continue hands on as a precondition", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			verdict: resumeVerdict,
 			setup: func(f *callFixture) {
-				facts := deferredBlockingRound(shedadapters.CirclingContinue)
+				facts := decidedByArbiter(deferredBlockingRound(shedadapters.CirclingContinue))
 				facts.ContinueSpent = true
 				f.escalateOverBudget(facts)
 			},
@@ -1677,7 +1691,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			}
 			if tt.wantWithdrawn {
 				// A decision recorded after the attempt settled is the parent's, and a second call leaves it.
-				f.circlingPending = true
+				f.circlingPending, f.escalationFacts.ArbiterDecided = true, false
 				if _, err := f.run(); err != nil || !f.circlingPending {
 					t.Errorf("second Settle() error = %v, decision pending = %v; want nil and the later decision kept", err, f.circlingPending)
 				}

@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -84,6 +83,11 @@ func (c *Call) budgetPrecondition() string {
 	if !budget {
 		return ""
 	}
+	return closedDecision(facts)
+}
+
+// closedDecision returns why the decision facts hold is one the budget rules close, and "" when they leave it open.
+func closedDecision(facts shedadapters.EscalationFacts) string {
 	ruling := arbiterstop.RuleBudget(facts)
 	refused := (facts.Decision == shedadapters.CirclingAccept && !ruling.MayAccept) || (facts.Decision == shedadapters.CirclingContinue && !ruling.MayContinue)
 	if !refused {
@@ -92,34 +96,31 @@ func (c *Call) budgetPrecondition() string {
 	return fmt.Sprintf("the %s recorded for round %d is one the budget rules close (%s)", facts.Decision, facts.Round, strings.Join(ruling.Closed, "; "))
 }
 
-// withdrawClosedDecision withdraws the decision pending at the call's budget escalation when the budget rules close it,
-// so no resume applies it and the run's parent can record its own.
+// withdrawClosedDecision withdraws the arbiter's decision at the call's budget escalation when the budget rules close it.
+// No resume then applies it, and the run's parent can record its own.
 // It returns the sentence a hand-on's question ends with, empty when there was nothing to withdraw.
+// A decision the arbiter did not record is left alone, whenever it was recorded.
 // A stop whose facts do not read is not known to be a budget escalation, and its decision is left alone.
-// An attempt that already saved its envelope is left alone: a decision recorded since then is not the arbiter's.
-func (c *Call) withdrawClosedDecision(attempt sheddriver.Attempt) (string, error) {
+func (c *Call) withdrawClosedDecision() string {
 	if c.status.State != shedengine.StateAwaiting {
-		return "", nil
+		return ""
 	}
-	_, settled, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](attempt.Dir)
-	if err != nil || settled {
-		return "", err
-	}
-	if _, budget, _ := c.budgetFacts(); !budget || c.budgetPrecondition() == "" {
-		return "", nil
+	facts, budget, err := c.budgetFacts()
+	if err != nil || !budget || !facts.ArbiterDecided || closedDecision(facts) == "" {
+		return ""
 	}
 	producer := c.status.CurrentProducer
 	pending, err := c.deps.PendingCirclingDecision(producer)
 	if err == nil {
 		if !pending {
-			return "", nil
+			return ""
 		}
 		err = c.deps.WithdrawCirclingDecision(producer)
 	}
 	if err != nil {
-		return fmt.Sprintf(" The recorded circling decision is not one the budget rules leave open and could not be withdrawn (%v); do not run `lym loom resume` until its decision file is removed.", err), nil
+		return fmt.Sprintf(" The recorded circling decision is not one the budget rules leave open and could not be withdrawn (%v); do not run `lym loom resume` until its decision file is removed.", err)
 	}
-	return " The recorded circling decision was withdrawn, since the budget rules do not leave it open; record your own with `lym loom circling`.", nil
+	return " The recorded circling decision was withdrawn, since the budget rules do not leave it open; record your own with `lym loom circling`."
 }
 
 // DeferredNote returns the board note a resume over an accepted budget escalation leaves, or nil when it leaves none.

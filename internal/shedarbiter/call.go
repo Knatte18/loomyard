@@ -64,7 +64,7 @@ type Deps struct {
 	// it is false at any other row.
 	PendingCirclingDecision func(producer string) (bool, error)
 	// WithdrawCirclingDecision moves aside the pending circling decision at a Bouncer row, leaving its escalation pending.
-	// It is called only for a decision at a budget escalation that the budget rules close.
+	// It is called only for a decision the arbiter recorded at a budget escalation and the budget rules close.
 	WithdrawCirclingDecision func(producer string) error
 	// ScopeClosed reports whether the task's scope is closed at producer.
 	// It is closed when the row runs at or past the first Code-Review round.
@@ -249,7 +249,7 @@ func (c *Call) prepare(dir, engine string, used int) (sheddriver.Attempt, string
 // conclude returns the envelope of the attempt's verdict file, once the verdict is validated.
 // A resume is handed on when the worktree the arbiter left fails readEdits or the resume's precondition;
 // an agent's own hand-on keeps its question, followed by the arbiter's commits and any problem with the worktree.
-// Every hand-on also withdraws a recorded decision the budget rules close.
+// Every hand-on also withdraws a decision the arbiter recorded and the budget rules close.
 // An attempt the run's parent overrode is handed on with cause overridden, whatever its verdict.
 func (c *Call) conclude(attempt sheddriver.Attempt) (loomengine.ArbiterEnvelope, error) {
 	overridden, err := loomengine.ArbiterOverridden(attempt.Dir)
@@ -276,11 +276,7 @@ func (c *Call) conclude(attempt sheddriver.Attempt) (loomengine.ArbiterEnvelope,
 			return c.handOnWith(attempt, edits, sheddriver.CausePrecondition, problem)
 		}
 	} else {
-		withdrawn, err := c.withdrawClosedDecision(attempt)
-		if err != nil {
-			return loomengine.ArbiterEnvelope{}, err
-		}
-		question = edits.appendTo(question) + withdrawn
+		question = edits.appendTo(question) + c.withdrawClosedDecision()
 	}
 	envelope := loomengine.ArbiterEnvelope{
 		Verdict:     verdict.Verdict,
@@ -371,11 +367,7 @@ func (c *Call) handOnWith(attempt sheddriver.Attempt, edits attemptEdits, cause,
 		envelope.Question = edits.appendTo(overriddenQuestion)
 		return envelope, nil
 	}
-	withdrawn, err := c.withdrawClosedDecision(attempt)
-	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
 	envelope.Reason, envelope.Cause = detail, cause
-	envelope.Question = edits.appendTo(sheddriver.HandBackQuestion(loomengine.ArbiterRole, cause, detail)) + withdrawn
+	envelope.Question = edits.appendTo(sheddriver.HandBackQuestion(loomengine.ArbiterRole, cause, detail)) + c.withdrawClosedDecision()
 	return envelope, nil
 }

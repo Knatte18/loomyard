@@ -212,6 +212,8 @@
 // BuildRoundContext marks both kinds held on the next round's prior findings.
 // A continue recorded through RecordInScopeContinue names findings the parent rules on that it ruled in scope;
 // BuildRoundContext marks them on the next round's prior findings, so that round's fixer takes them.
+// A decision recorded through RecordArbiterDecision is marked as the arbiter's, which ReadEscalationFacts reports;
+// its continue may name findings ruled in scope too, under the same rule as RecordInScopeContinue.
 // A segment holds at most one hard-cap grant, recorded through RecordHardCapGrant at an escalated round.
 // It raises the segment's hard cap for every reader of the cap, through GrantedHardCap,
 // so the round after the granted one runs in the generation that granted it; a new generation carries it.

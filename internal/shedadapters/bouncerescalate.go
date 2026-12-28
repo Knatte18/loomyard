@@ -82,7 +82,7 @@ func (b *Bouncer) escalateRecording(round int, cause EscalationCause, detail str
 // acceptForOperator passes round, escalated with cause, on an accept the Bouncer records itself.
 // The carry-over then holds what the round leaves open, for the operator to settle at a later row.
 func (b *Bouncer) acceptForOperator(round int, cause EscalationCause, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	if err := createCirclingDecision(b.cfg.RunDir, round, CirclingAccept, cause, true, nil); err != nil && !errors.Is(err, ErrCirclingDecided) {
+	if err := createCirclingDecision(b.cfg.RunDir, round, CirclingAccept, cause); err != nil && !errors.Is(err, ErrCirclingDecided) {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record the accept that hands round %d to the operator: %w; way forward: make the named path writable, then run `lym loom start` again", b.cfg.Name, bouncerEngineLabel, round, err)
 	}
 	return b.acceptRound(round, ptr)

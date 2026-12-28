@@ -1,5 +1,5 @@
-// circling.go defines the small decision file of an escalated round, the operator's by `lym loom circling` or automatic.
-// A continue may rule findings the parent rules on in scope, which the next round's fixer takes.
+// circling.go defines the decision file of an escalated round, recorded by `lym loom circling` or automatically.
+// The run's parent or its arbiter runs that command; a continue may rule in scope findings the parent rules on.
 // The functions here do not check that the run is awaiting at a Bouncer row.
 
 package shedadapters
@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
-// CirclingDecision is the operator's answer to an escalated round.
+// CirclingDecision is the answer to an escalated round.
 type CirclingDecision string
 
 // The two legal CirclingDecision spellings.
@@ -45,6 +45,8 @@ var (
 // circlingDecisionHeader mirrors a circling decision file's YAML frontmatter.
 // Automatic is true for a decision recorded automatically:
 // an auto-accept, or the soft-cap rule's accept or continue.
+// Arbiter is true for a decision the run's arbiter recorded.
+// With both false, the decision is the parent's own.
 // InScope lists the findings the parent rules on that a continue rules in scope, as fixer work for the next round.
 type circlingDecisionHeader struct {
 	Round     int      `yaml:"round"`
@@ -52,6 +54,7 @@ type circlingDecisionHeader struct {
 	Cause     string   `yaml:"cause"`
 	Settled   bool     `yaml:"settled"`
 	Automatic bool     `yaml:"automatic"`
+	Arbiter   bool     `yaml:"arbiter,omitempty"`
 	InScope   []string `yaml:"in_scope,omitempty"`
 }
 
@@ -61,34 +64,32 @@ func LatestRound(runDir string) (int, error) {
 	return ResolveRound(runDir, func(n int) string { return filepath.Base(roundReviewPath(runDir, n)) })
 }
 
-// RecordCirclingDecision records d as pending for the run directory's latest round.
+// RecordCirclingDecision records d, the parent's decision, as pending for the run directory's latest round.
 // On success it returns that round and its escalation cause.
 // It returns ErrNotEscalated unless that round carries an escalation record.
 // It returns ErrCirclingDecided when a decision file for the round already exists;
 // the existing file is left untouched.
 func RecordCirclingDecision(runDir string, d CirclingDecision) (int, EscalationCause, error) {
-	if d != CirclingAccept && d != CirclingContinue {
-		return 0, "", fmt.Errorf("shedadapters: circling decision must be %q or %q, got %q", CirclingAccept, CirclingContinue, d)
-	}
-	round, err := LatestRound(runDir)
+	header, err := pendingDecisionHeader(runDir, d, nil)
 	if err != nil {
 		return 0, "", err
 	}
-	if round == 0 {
-		return 0, "", ErrNotEscalated
-	}
-	cause, _, escalated, err := readEscalation(runDir, round)
-	if err != nil {
-		return 0, "", err
-	}
-	if !escalated {
-		return 0, "", ErrNotEscalated
-	}
+	return recordDecisionHeader(runDir, header)
+}
 
-	if err := createCirclingDecision(runDir, round, d, cause, false, nil); err != nil {
+// RecordArbiterDecision records d as the pending decision of the run's arbiter for the run directory's latest round.
+// inScope names the findings a continue rules in scope and is empty otherwise;
+// each is a finding of that round's review that the parent rules on and the task's record already asks for.
+// The latest round must be escalated and hold no decision yet.
+// A non-empty inScope also needs that round's escalation cause to be decision, or a hard-cap grant in the run directory.
+// It returns that round and its escalation cause.
+func RecordArbiterDecision(runDir string, d CirclingDecision, inScope []string) (int, EscalationCause, error) {
+	header, err := pendingDecisionHeader(runDir, d, inScope)
+	if err != nil {
 		return 0, "", err
 	}
-	return round, cause, nil
+	header.Arbiter = true
+	return recordDecisionHeader(runDir, header)
 }
 
 // RecordInScopeContinue records a pending continue for the run directory's latest round that rules ids in scope.
@@ -101,36 +102,69 @@ func RecordCirclingDecision(runDir string, d CirclingDecision) (int, EscalationC
 // It returns ErrInScopeFinding, naming the ids, when an id is no finding of the round's review the parent rules on.
 // It returns ErrCirclingDecided when a decision file for the round already exists, leaving it untouched.
 func RecordInScopeContinue(runDir string, ids []string) (int, EscalationCause, error) {
-	round, err := LatestRound(runDir)
+	header, err := pendingDecisionHeader(runDir, CirclingContinue, ids)
 	if err != nil {
 		return 0, "", err
 	}
+	return recordDecisionHeader(runDir, header)
+}
+
+// pendingDecisionHeader returns the header of a pending decision d for the run directory's latest escalated round.
+// d must be accept or continue, and the latest round must be escalated.
+// A non-empty inScope must name only findings of that round that may be ruled in scope there.
+func pendingDecisionHeader(runDir string, d CirclingDecision, inScope []string) (circlingDecisionHeader, error) {
+	if d != CirclingAccept && d != CirclingContinue {
+		return circlingDecisionHeader{}, fmt.Errorf("shedadapters: circling decision must be %q or %q, got %q", CirclingAccept, CirclingContinue, d)
+	}
+	round, err := LatestRound(runDir)
+	if err != nil {
+		return circlingDecisionHeader{}, err
+	}
 	if round == 0 {
-		return 0, "", ErrNotEscalated
+		return circlingDecisionHeader{}, ErrNotEscalated
 	}
 	cause, _, escalated, err := readEscalation(runDir, round)
 	if err != nil {
-		return 0, "", err
+		return circlingDecisionHeader{}, err
 	}
 	if !escalated {
-		return 0, "", ErrNotEscalated
+		return circlingDecisionHeader{}, ErrNotEscalated
 	}
+	if len(inScope) > 0 {
+		if err := checkInScope(runDir, round, cause, inScope); err != nil {
+			return circlingDecisionHeader{}, err
+		}
+	}
+	return circlingDecisionHeader{Round: round, Decision: string(d), Cause: string(cause), InScope: inScope}, nil
+}
+
+// recordDecisionHeader writes header as its round's decision file and returns that round and its escalation cause.
+// The round must hold no decision yet.
+func recordDecisionHeader(runDir string, header circlingDecisionHeader) (int, EscalationCause, error) {
+	if err := writeNewDecision(runDir, header); err != nil {
+		return 0, "", err
+	}
+	return header.Round, EscalationCause(header.Cause), nil
+}
+
+// checkInScope returns why ids may not be ruled in scope at round, escalated with cause, and nil when they may.
+func checkInScope(runDir string, round int, cause EscalationCause, ids []string) error {
 	if cause != EscalationDecision {
 		_, granted, err := ReadHardCapGrant(runDir)
 		if err != nil {
-			return 0, "", err
+			return err
 		}
 		if !granted {
-			return 0, "", fmt.Errorf("%w: round %d's escalation cause is %s", ErrInScopeCause, round, cause)
+			return fmt.Errorf("%w: round %d's escalation cause is %s", ErrInScopeCause, round, cause)
 		}
 	}
 	raw, err := os.ReadFile(roundReviewPath(runDir, round))
 	if err != nil {
-		return 0, "", fmt.Errorf("shedadapters: read round %d's review: %w", round, err)
+		return fmt.Errorf("shedadapters: read round %d's review: %w", round, err)
 	}
 	_, findings, err := burlerengine.ParseReview(raw)
 	if err != nil {
-		return 0, "", fmt.Errorf("shedadapters: parse round %d's review: %w", round, err)
+		return fmt.Errorf("shedadapters: parse round %d's review: %w", round, err)
 	}
 	handed := handedFindings(runDir, round, findings)
 	var ruled, unknown []string
@@ -145,12 +179,9 @@ func RecordInScopeContinue(runDir string, ids []string) (int, EscalationCause, e
 		}
 	}
 	if len(unknown) > 0 {
-		return 0, "", fmt.Errorf("%w: %s, while round %d's findings the parent rules on are %s", ErrInScopeFinding, strings.Join(unknown, ", "), round, cmp.Or(strings.Join(ruled, ", "), "none"))
+		return fmt.Errorf("%w: %s, while round %d's findings the parent rules on are %s", ErrInScopeFinding, strings.Join(unknown, ", "), round, cmp.Or(strings.Join(ruled, ", "), "none"))
 	}
-	if err := createCirclingDecision(runDir, round, CirclingContinue, cause, false, ids); err != nil {
-		return 0, "", err
-	}
-	return round, cause, nil
+	return nil
 }
 
 // InScopeFindings returns the ids round's circling decision rules in scope, none when the round holds no such ruling.
@@ -177,21 +208,26 @@ func InScopeFindings(runDir string, round int) ([]string, error) {
 // recordAutoAccept records round's circling decision as an automatic, not yet settled accept with cause budget.
 // It returns ErrCirclingDecided when a decision file for the round already exists, leaving it untouched.
 func recordAutoAccept(runDir string, round int) error {
-	return createCirclingDecision(runDir, round, CirclingAccept, EscalationBudget, true, nil)
+	return createCirclingDecision(runDir, round, CirclingAccept, EscalationBudget)
 }
 
 // recordAutoContinue records round's circling decision as an automatic, not yet settled continue with cause budget.
 // It returns ErrCirclingDecided when a decision file for the round already exists, leaving it untouched.
 func recordAutoContinue(runDir string, round int) error {
-	return createCirclingDecision(runDir, round, CirclingContinue, EscalationBudget, true, nil)
+	return createCirclingDecision(runDir, round, CirclingContinue, EscalationBudget)
 }
 
-// createCirclingDecision writes round's pending decision file whole or not at all.
+// createCirclingDecision writes round's pending decision file, recorded automatically, whole or not at all.
 // It refuses with ErrCirclingDecided to overwrite one.
-// inScope lists the findings a continue rules in scope, none for any other decision.
-func createCirclingDecision(runDir string, round int, d CirclingDecision, cause EscalationCause, automatic bool, inScope []string) error {
-	path := circlingDecisionPath(runDir, round)
-	content, err := renderCirclingDecision(round, d, cause, false, automatic, inScope)
+func createCirclingDecision(runDir string, round int, d CirclingDecision, cause EscalationCause) error {
+	return writeNewDecision(runDir, circlingDecisionHeader{Round: round, Decision: string(d), Cause: string(cause), Automatic: true})
+}
+
+// writeNewDecision writes header as its round's decision file, whole or not at all.
+// It refuses with ErrCirclingDecided to overwrite one.
+func writeNewDecision(runDir string, header circlingDecisionHeader) error {
+	path := circlingDecisionPath(runDir, header.Round)
+	content, err := renderCirclingDecision(header)
 	if err != nil {
 		return err
 	}
@@ -323,53 +359,60 @@ func readCirclingDecision(runDir string, round int) (CirclingDecision, Escalatio
 // readCirclingFile reads round's decision file, returning its decision, escalation cause and whether it is settled.
 // It also reports whether the decision was recorded automatically, and whether a file exists.
 func readCirclingFile(runDir string, round int) (decision CirclingDecision, cause EscalationCause, settled, automatic, exists bool, err error) {
+	header, exists, err := readCirclingHeader(runDir, round)
+	return CirclingDecision(header.Decision), EscalationCause(header.Cause), header.Settled, header.Automatic, exists, err
+}
+
+// readCirclingHeader reads the header of round's decision file and reports whether the file exists.
+// The header is the zero one when no file exists, and with any error.
+func readCirclingHeader(runDir string, round int) (header circlingDecisionHeader, exists bool, err error) {
 	path := circlingDecisionPath(runDir, round)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", "", false, false, false, nil
+			return circlingDecisionHeader{}, false, nil
 		}
-		return "", "", false, false, false, fmt.Errorf("shedadapters: read circling decision %s: %w", path, err)
+		return circlingDecisionHeader{}, false, fmt.Errorf("shedadapters: read circling decision %s: %w", path, err)
 	}
-	header, err := splitFrontmatter(raw, "circling decision")
+	frontmatter, err := splitFrontmatter(raw, "circling decision")
 	if err != nil {
-		return "", "", false, false, true, err
+		return circlingDecisionHeader{}, true, err
 	}
 	var parsed circlingDecisionHeader
-	if err := yaml.Unmarshal([]byte(header), &parsed); err != nil {
-		return "", "", false, false, true, fmt.Errorf("bouncer: circling decision frontmatter is not valid YAML: %w", err)
+	if err := yaml.Unmarshal([]byte(frontmatter), &parsed); err != nil {
+		return circlingDecisionHeader{}, true, fmt.Errorf("bouncer: circling decision frontmatter is not valid YAML: %w", err)
 	}
 	if parsed.Round != round {
-		return "", "", false, false, true, fmt.Errorf("bouncer: circling decision round %d disagrees with its filename's round %d", parsed.Round, round)
+		return circlingDecisionHeader{}, true, fmt.Errorf("bouncer: circling decision round %d disagrees with its filename's round %d", parsed.Round, round)
 	}
-	decision = CirclingDecision(parsed.Decision)
+	decision := CirclingDecision(parsed.Decision)
 	if decision != CirclingAccept && decision != CirclingContinue {
-		return "", "", false, false, true, fmt.Errorf("bouncer: circling decision must be %q or %q, got %q", CirclingAccept, CirclingContinue, parsed.Decision)
+		return circlingDecisionHeader{}, true, fmt.Errorf("bouncer: circling decision must be %q or %q, got %q", CirclingAccept, CirclingContinue, parsed.Decision)
 	}
-	cause = EscalationCause(parsed.Cause)
-	if !cause.valid() {
-		return "", "", false, false, true, fmt.Errorf("bouncer: circling decision cause must be %q, %q, %q, %q or %q, got %q", EscalationCircling, EscalationBudget, EscalationHardCap, EscalationDecision, EscalationStalemate, parsed.Cause)
+	if !EscalationCause(parsed.Cause).valid() {
+		return circlingDecisionHeader{}, true, fmt.Errorf("bouncer: circling decision cause must be %q, %q, %q, %q or %q, got %q", EscalationCircling, EscalationBudget, EscalationHardCap, EscalationDecision, EscalationStalemate, parsed.Cause)
 	}
 	if parsed.Settled && decision != CirclingAccept {
-		return "", "", false, false, true, fmt.Errorf("bouncer: circling decision %q cannot be settled; only an accept settles", parsed.Decision)
+		return circlingDecisionHeader{}, true, fmt.Errorf("bouncer: circling decision %q cannot be settled; only an accept settles", parsed.Decision)
 	}
-	return decision, cause, parsed.Settled, parsed.Automatic, true, nil
+	return parsed, true, nil
 }
 
 // settleCirclingAccept rewrites round's pending accept as settled, whole or not at all.
-// It keeps the record's automatic value.
+// It keeps the record's marks of who recorded it.
 func settleCirclingAccept(runDir string, round int) error {
-	decision, cause, _, automatic, exists, err := readCirclingFile(runDir, round)
+	header, exists, err := readCirclingHeader(runDir, round)
 	if err != nil {
 		return err
 	}
 	if !exists {
 		return fmt.Errorf("shedadapters: no circling decision recorded for round %d", round)
 	}
-	if decision != CirclingAccept {
-		return fmt.Errorf("shedadapters: round %d circling decision is %q; only an accept settles", round, decision)
+	if header.Decision != string(CirclingAccept) {
+		return fmt.Errorf("shedadapters: round %d circling decision is %q; only an accept settles", round, header.Decision)
 	}
-	content, err := renderCirclingDecision(round, decision, cause, true, automatic, nil)
+	header.Settled = true
+	content, err := renderCirclingDecision(header)
 	if err != nil {
 		return err
 	}
@@ -380,9 +423,9 @@ func settleCirclingAccept(runDir string, round int) error {
 	return nil
 }
 
-// renderCirclingDecision marshals a decision file's bytes: the YAML frontmatter alone.
-func renderCirclingDecision(round int, d CirclingDecision, cause EscalationCause, settled, automatic bool, inScope []string) ([]byte, error) {
-	headerBytes, err := yaml.Marshal(circlingDecisionHeader{Round: round, Decision: string(d), Cause: string(cause), Settled: settled, Automatic: automatic, InScope: inScope})
+// renderCirclingDecision marshals a decision file's bytes: header as YAML frontmatter alone.
+func renderCirclingDecision(header circlingDecisionHeader) ([]byte, error) {
+	headerBytes, err := yaml.Marshal(header)
 	if err != nil {
 		return nil, fmt.Errorf("bouncer: render circling decision frontmatter: %w", err)
 	}

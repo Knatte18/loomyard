@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -22,6 +23,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shedadapters"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -127,7 +130,36 @@ func TestWiring_SerialSeamsOverAPairHub(t *testing.T) {
 		}
 	})
 
+	requireArbiterAcceptIsMarkedAsTheArbiters(t, pair)
 	requireLandingHaltRefusesATaskSession(t, pair)
+}
+
+// requireArbiterAcceptIsMarkedAsTheArbiters fails the test unless a `circling accept` records the arbiter's mark.
+// The call comes from pair's arbiter strand over a held stop at the Code-Bouncer.
+// It leaves that decision, the arbiter marker and the awaiting status behind.
+func requireArbiterAcceptIsMarkedAsTheArbiters(t *testing.T, pair *lymcwd.Location) {
+	t.Helper()
+	awaiting := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: loomshed.NameCodeBouncer}
+	writeStatusFixture(t, shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID), awaiting)
+	runDir := filepath.Join(loomengine.LoomReviewsDir(pair), "code")
+	filekit.Write(t, filepath.Join(runDir, "round-1-review.md"), "review\n")
+	filekit.Write(t, filepath.Join(runDir, "round-1-escalation.md"), "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: true\n---\n")
+	filekit.Write(t, filepath.Join(runDir, "round-1-bouncer-ledger.md"), "---\nround: 1\nledger:\n  - key: alpha\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n")
+	marker := sheddriver.AttemptMarker{Attempt: 1, Deadline: time.Now().Add(time.Hour)}
+	if err := sheddriver.WriteAttemptMarker(shedrun.ArbiterMarker(pair, shedrun.SelfRunID), marker); err != nil {
+		t.Fatalf("WriteAttemptMarker() = %v; want nil", err)
+	}
+	t.Setenv(agentname.StrandNameEnv, hubforge.TestShortname+":"+pair.WorktreeName+":arbiter")
+
+	code, out := wiringRunCLI(t, pair.WorktreePath(), "circling", "accept")
+
+	if code != 0 {
+		t.Fatalf("circling accept from the run's arbiter = %d, %s; want 0", code, out)
+	}
+	facts, found, err := shedadapters.ReadEscalationFacts(runDir)
+	if err != nil || !found || facts.Decision != shedadapters.CirclingAccept || !facts.ArbiterDecided {
+		t.Errorf("ReadEscalationFacts() = %+v, %v, %v; want the accept marked as the arbiter's", facts, found, err)
+	}
 }
 
 // requireLandingHaltRefusesATaskSession fails the test unless pair's implementer is refused a `circling accept`.

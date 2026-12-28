@@ -169,8 +169,7 @@
 // The parent outranks the arbiter and is always admitted:
 // its call over a standing hold records the decision, then marks the arbiter's attempt overridden and stops its strand,
 // so the run's driver hands the stop on at once instead of at the arbiter's deadline.
-// An attempt that concluded on its own first may have withdrawn the decision.
-// The call then reports whether it stands.
+// A decision the arbiter records is marked as its own, and its attempt's conclusion never withdraws the parent's.
 // `circling accept` passes over an open BLOCKING finding, a red live gate and an unread input, at every autonomy level.
 // A late `circling accept` on a round already accepted, whose run has left it, records nothing.
 // It answers ok with `settled` in place of the refusal of a run not awaiting at a Bouncer row.
