@@ -200,12 +200,13 @@ under any pause.
 
 <slug> names the pair, as given to "lym fabric add".
 
-A pair with uncommitted changes on either side is refused; --force removes it
-anyway, and never overrides the task branch check. --remote also deletes, but for a review, the
-weft branch on the weft remote, and the landed task branch on the warp origin:
-irreversible, and seen by every other clone. Before it deletes a branch,
---remote pushes each local archive/<slug>/* tag that origin lacks, including a
-tag a takeover kept when it dropped the pair's local commits.
+A pair with uncommitted changes, commits on no branch or unpushed submodule
+work is refused; --force discards them, and never overrides the task branch
+check. --remote also deletes, but for a review, the weft branch on the weft
+remote, and the landed task branch on the warp origin: irreversible, and seen by
+every other clone. Before it deletes a branch, --remote pushes each local
+archive/<slug>/* tag that origin lacks, including a tag a takeover kept when it
+dropped the pair's local commits.
 
 Example:
   lym fabric remove my-task
@@ -217,7 +218,7 @@ Example:
 			return runRemoveWithFlag(ctx, out, args, force, remote)
 		}),
 	}
-	removeCmd.Flags().Bool("force", false, "forcefully remove worktree with uncommitted changes")
+	removeCmd.Flags().Bool("force", false, "remove the pair even when that discards unsaved work")
 	removeCmd.Flags().Bool("remote", false, "irreversibly delete the pair's weft branch on the weft remote too, visible to every other clone")
 	cmd.AddCommand(removeCmd)
 

@@ -31,6 +31,13 @@
 // Containment resolves symlinks up to the target's last component.
 // A link planted after the containment check cannot escape the container.
 // The dirtiness probe and the act are not atomic: a write landing between them is lost.
+// The probe of a whole worktree's removal also finds commits only its detached HEAD holds.
+// In its submodules it finds uncommitted changes, and commits that no remote-tracking branch there holds.
+// Those commits are counted from its HEAD, local branches, stash and each tag on a commit its HEAD reflog lists.
+// A tag on a commit the submodule's checkout never stood on is not found.
+// A submodule checked out at another commit than the worktree records is no loss when that commit is pushed.
+// Neither is a commit at which a shallow submodule's history is cut off.
+// It also finds files at a submodule path with no checkout, and a submodule repository that no checkout uses.
 //
 // boltsquash.go is the one file that rewrites the board branch's history, by a leased force push of a squashed chain.
 // The push moves origin's board branch only while origin still holds the tip the verb read.

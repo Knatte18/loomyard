@@ -244,6 +244,11 @@ func (r *Repo) MergeHeadPresent() (bool, error) {
 // A merge concluded on a detached HEAD lands a commit no ref reaches, and the next checkout discards it silently.
 // Check it as a precondition, since the other half of a two-sided merge may already have landed.
 func (r *Repo) HeadDetached() (bool, error) {
+	// A ref backend other than files keeps a placeholder HEAD file that names a branch.
+	if !r.readsInProcess() {
+		_, detached, err := r.HeadBranchThroughGit()
+		return detached, err
+	}
 	return readGoGit(r, func(repo *git.Repository) (bool, error) {
 		head, err := repo.Reference(plumbing.HEAD, false)
 		if err != nil {

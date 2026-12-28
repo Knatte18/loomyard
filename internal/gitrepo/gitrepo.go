@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -156,6 +159,23 @@ func (r *Repo) CommonDir() (string, error) {
 		return "", fmt.Errorf("gitrepo: common dir of %s: %w", r.path, err)
 	}
 	return g.CommonDir, nil
+}
+
+// ShallowCommits returns the full hex names of the commits at which a shallow repository's history is cut off.
+// A repository with its whole history has none.
+func (r *Repo) ShallowCommits() ([]string, error) {
+	commonDir, err := r.CommonDir()
+	if err != nil {
+		return nil, err
+	}
+	content, err := os.ReadFile(filepath.Join(commonDir, "shallow"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("gitrepo: read the shallow commits of %s: %w", r.path, err)
+	}
+	return strings.Fields(string(content)), nil
 }
 
 // CurrentSHA returns the SHA of HEAD, or ErrNoCommits if no commits exist.

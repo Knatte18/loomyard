@@ -5,6 +5,7 @@
 package fabricengine_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -201,6 +202,237 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 				}}
 			},
 		},
+		{
+			name:       "RemoveOverUnpushedSubmoduleCommitsIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = hubforge.TemplatePairSlug
+				code := h.PairCodeWorktree(slug)
+				submodule := addSubmodule(t, h, code)
+				tip := commitFile(t, submodule, "work.txt", "unpushed work\n")
+				// With the new commit recorded, no status of the worktree shows a change.
+				mustGit(code, "commit", "--quiet", "-m", "take the submodule's new commit", "--", "sub")
+				return removeKeepingTheTip(t, h, submodule, tip)
+			},
+		},
+		{
+			name:       "RemoveOverCommitsOnlyASubmodulesTagHoldsIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				submodule := addSubmodule(t, h, h.PairCodeWorktree(hubforge.TemplatePairSlug))
+				mustGit(submodule, "checkout", "--quiet", "--detach")
+				commitFile(t, submodule, "work.txt", "work on a tag alone\n")
+				// A tag of a tag, the inner one dropped, so the commit is two tag objects away from the only ref.
+				mustGit(submodule, "tag", "-a", "-m", "keep", "keep")
+				mustGit(submodule, "tag", "-a", "-m", "keep again", "outer", "keep")
+				mustGit(submodule, "tag", "-d", "keep")
+				mustGit(submodule, "checkout", "--quiet", "-")
+				return removeKeepingTheTip(t, h, submodule, refAt(t, submodule, "HEAD"))
+			},
+		},
+		{
+			name:       "RemoveOverAnUncommittedFileOfANestedSubmoduleIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				submodule := addSubmodule(t, h, h.PairCodeWorktree(hubforge.TemplatePairSlug))
+				nested := addSubmodule(t, h, submodule)
+				mustGit(submodule, "push", "--quiet", "origin", "HEAD")
+				writeUntracked(t, nested, "stray.txt", "stray\n")
+				return removeKeepingTheTip(t, h, nested, refAt(t, nested, "HEAD"))
+			},
+		},
+		{
+			name:       "RemoveOverASubmoduleRepositoryWithNoCheckoutIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				code := h.PairCodeWorktree(hubforge.TemplatePairSlug)
+				commitFile(t, addSubmodule(t, h, code), "work.txt", "unpushed work\n")
+				mustGit(code, "rm", "--quiet", "--force", "sub")
+				mustGit(code, "commit", "--quiet", "-m", "drop the submodule")
+				return removeKeepingTheTip(t, h, code, refAt(t, code, "HEAD"))
+			},
+		},
+		{
+			name:     "RemoveOverASubmoduleHoldingNoWorkGoesThrough",
+			withPair: true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = hubforge.TemplatePairSlug
+				addSubmodule(t, h, h.PairCodeWorktree(slug))
+				_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+					return h.Topology.Remove(h.Location, slug, false, false, "")
+				})
+				return guardOutcome{target: h.PairCodeWorktree(slug), err: err}
+			},
+		},
+		{
+			name:       "RemoveOverCommitsOnlyADetachedHeadHoldsIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				code := h.PairCodeWorktree(hubforge.TemplatePairSlug)
+				mustGit(code, "checkout", "--quiet", "--detach")
+				tip := commitFile(t, code, "work.txt", "work on no branch\n")
+				return removeKeepingTheTip(t, h, code, tip)
+			},
+		},
+		{
+			name:       "RemoveOfALockedWorktreeIsRefusedBeforeAnyChange",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				code := h.PairCodeWorktree(hubforge.TemplatePairSlug)
+				mustGit(code, "worktree", "lock", code)
+				return removeKeepingTheTip(t, h, code, refAt(t, code, "HEAD"))
+			},
+		},
+		{
+			name:       "RemoveOverCommitsOnlyTheSiblingsDetachedHeadHoldsIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				sibling := h.PairRecordsSibling(hubforge.TemplatePairSlug)
+				mustGit(sibling, "checkout", "--quiet", "--detach")
+				got := removeKeepingTheTip(t, h, sibling, commitFile(t, sibling, "work.txt", "work on no branch\n"))
+				if !errors.Is(got.err, fabricengine.ErrPairSiblingDirty) {
+					t.Errorf("Remove() error = %v; want ErrPairSiblingDirty", got.err)
+				}
+				return got
+			},
+		},
+		{
+			name:       "RemoveOverASubmoduleRepositoryOfAGoneWorktreeIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = hubforge.TemplatePairSlug
+				code := h.PairCodeWorktree(slug)
+				commitFile(t, addSubmodule(t, h, code), "work.txt", "unpushed work\n")
+				store := filepath.Join(h.PrimeWorktree(), ".git", "worktrees", slug, "modules", "sub")
+				return removeWithoutItsDirectory(t, h, store)
+			},
+		},
+		{
+			name:       "RemoveOverADetachedHeadOfAGoneWorktreeIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = hubforge.TemplatePairSlug
+				code := h.PairCodeWorktree(slug)
+				mustGit(code, "checkout", "--quiet", "--detach")
+				commitFile(t, code, "work.txt", "work on no branch\n")
+				return removeWithoutItsDirectory(t, h, filepath.Join(h.PrimeWorktree(), ".git", "worktrees", slug))
+			},
+		},
+		{
+			name:       "RemoveOverADetachedHeadOfAGoneSiblingIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = hubforge.TemplatePairSlug
+				sibling := h.PairRecordsSibling(slug)
+				mustGit(sibling, "checkout", "--quiet", "--detach")
+				commitFile(t, sibling, "work.txt", "work on no branch\n")
+				if err := os.RemoveAll(sibling); err != nil {
+					t.Fatalf("delete the sibling worktree: %v", err)
+				}
+				_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+					return h.Topology.Remove(h.Location, slug, false, false, "")
+				})
+				registration := filepath.Join(h.PrimeRecords(), ".git", "worktrees", filepath.Base(sibling))
+				return guardOutcome{target: registration, err: err, intact: func(t *testing.T) {
+					if !errors.Is(err, fabricengine.ErrPairSiblingDirty) {
+						t.Errorf("Remove() error = %v; want ErrPairSiblingDirty", err)
+					}
+					requireStands(t, h.PairCodeWorktree(slug), true)
+				}}
+			},
+		},
+		{
+			name:       "RemoveOverAFileAtASubmodulePathWithNoCheckoutIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				code := h.PairCodeWorktree(hubforge.TemplatePairSlug)
+				mustGit(code, "update-index", "--add", "--cacheinfo", "160000,"+refAt(t, code, "HEAD")+",vendor")
+				mustGit(code, "commit", "--quiet", "-m", "record a submodule nobody checks out")
+				writeUntracked(t, code, "vendor/stray.txt", "stray\n")
+				return removeKeepingTheTip(t, h, code, refAt(t, code, "HEAD"))
+			},
+		},
+		{
+			name:       "RemoveOverARepositoryStoredInAnEmbeddedGitDirIsRefusedWithoutForce",
+			wantErr:    true,
+			wantStands: true,
+			withPair:   true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				code := h.PairCodeWorktree(hubforge.TemplatePairSlug)
+				mustGit(code, "clone", "--quiet", h.CodeBare, "sub")
+				mustGit(code, "-c", "advice.addEmbeddedRepo=false", "add", "sub")
+				mustGit(code, "commit", "--quiet", "-m", "add an embedded submodule")
+				submodule := filepath.Join(code, "sub")
+				commitFile(t, addSubmodule(t, h, submodule), "work.txt", "unpushed work\n")
+				mustGit(submodule, "rm", "--quiet", "--force", "sub")
+				mustGit(submodule, "commit", "--quiet", "-m", "drop the nested submodule")
+				mustGit(submodule, "push", "--quiet", "origin", "HEAD:refs/heads/embedded")
+				mustGit(code, "commit", "--quiet", "-m", "take the submodule's new commit", "--", "sub")
+				return removeKeepingTheTip(t, h, submodule, refAt(t, submodule, "HEAD"))
+			},
+		},
+		{
+			name:     "RemoveOverAShallowSubmoduleHoldingNoWorkGoesThrough",
+			withPair: true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = hubforge.TemplatePairSlug
+				code := h.PairCodeWorktree(slug)
+				addSubmodule(t, h, code)
+				// git ignores a clone's depth for a plain path, so the submodule is cloned through a file URL.
+				mustGit(code, "config", "-f", ".gitmodules", "submodule.sub.url", "file://"+filepath.ToSlash(h.CodeBare))
+				mustGit(code, "commit", "--quiet", "-m", "clone the submodule by URL", "--", ".gitmodules")
+				// The recorded commit falls behind origin's branch, so the shallow update fetches it by its hash.
+				other := t.TempDir()
+				mustGit(other, "clone", "--quiet", h.CodeBare, ".")
+				commitFile(t, other, "moved.txt", "moved\n")
+				mustGit(other, "push", "--quiet", "origin", "HEAD")
+				mustGit(code, "submodule", "--quiet", "deinit", "--force", "sub")
+				if err := os.RemoveAll(filepath.Join(h.PrimeWorktree(), ".git", "worktrees", slug, "modules")); err != nil {
+					t.Fatalf("drop the submodule's repository: %v", err)
+				}
+				mustGit(code, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init", "--depth=1")
+				_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+					return h.Topology.Remove(h.Location, slug, false, false, "")
+				})
+				return guardOutcome{target: code, err: err}
+			},
+		},
+		{
+			name:     "RemoveOverAnEmptyDirectoryOfSubmoduleRepositoriesGoesThrough",
+			withPair: true,
+			act: func(t *testing.T, h *hubforge.Hub) guardOutcome {
+				const slug = hubforge.TemplatePairSlug
+				if err := os.Mkdir(filepath.Join(h.PrimeWorktree(), ".git", "worktrees", slug, "modules"), 0o755); err != nil {
+					t.Fatalf("make the empty modules directory: %v", err)
+				}
+				_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+					return h.Topology.Remove(h.Location, slug, false, false, "")
+				})
+				return guardOutcome{target: h.PairCodeWorktree(slug), err: err}
+			},
+		},
 		// Force answers dirtiness and nothing else.
 		{
 			name:       "ForcedRemoveOfAWorktreeTheRepositoryDoesNotRegisterAsAPairIsStillRefused",
@@ -252,6 +484,74 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 			}
 		})
 	}
+}
+
+// addSubmodule commits a submodule at sub in the checkout at code, cloned from the hub's code origin.
+// It returns the submodule's checkout, whose branch is pushed.
+func addSubmodule(t *testing.T, h *hubforge.Hub, code string) string {
+	t.Helper()
+	mustGit(code, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", h.CodeBare, "sub")
+	mustGit(code, "commit", "--quiet", "-m", "add a submodule")
+	return filepath.Join(code, "sub")
+}
+
+// removeKeepingTheTip removes the pair hubforge.TemplatePairSlug without force.
+// The outcome's intact fails unless the checkout at dir still holds tip and the pair's sibling and link stand.
+func removeKeepingTheTip(t *testing.T, h *hubforge.Hub, dir, tip string) guardOutcome {
+	t.Helper()
+	const slug = hubforge.TemplatePairSlug
+	_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+		return h.Topology.Remove(h.Location, slug, false, false, "")
+	})
+	return guardOutcome{target: h.PairCodeWorktree(slug), err: err, intact: func(t *testing.T) {
+		requireStands(t, h.PairRecordsSibling(slug), true)
+		requireStands(t, fabricengine.CodeLymLink(h.Location, slug), true)
+		if _, statErr := os.Stat(dir); statErr != nil {
+			t.Fatalf("%s is gone after the refused removal: %v", dir, statErr)
+		}
+		if got := refAt(t, dir, "HEAD"); got != tip {
+			t.Errorf("HEAD of %s = %s after the refused removal; want %s", dir, got, tip)
+		}
+	}}
+}
+
+// removeWithoutItsDirectory removes the pair hubforge.TemplatePairSlug without force, its code worktree deleted first.
+// The outcome's target is kept, and its intact fails unless the pair's sibling stands.
+func removeWithoutItsDirectory(t *testing.T, h *hubforge.Hub, kept string) guardOutcome {
+	t.Helper()
+	const slug = hubforge.TemplatePairSlug
+	if err := os.RemoveAll(h.PairCodeWorktree(slug)); err != nil {
+		t.Fatalf("delete the code worktree: %v", err)
+	}
+	_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+		return h.Topology.Remove(h.Location, slug, false, false, "")
+	})
+	return guardOutcome{target: kept, err: err, intact: func(t *testing.T) {
+		requireStands(t, h.PairRecordsSibling(slug), true)
+	}}
+}
+
+// Not parallel: it installs a hook every removal in the process runs.
+func TestRemove_KeepsAWorktreeGitRefusesAfterThePreflight(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	const slug = hubforge.TemplatePairSlug
+	h := newBroadPairHub(t)
+	code := h.PairCodeWorktree(slug)
+	// Locked once the preflight has passed, so only git's own refusal is left to keep the worktree.
+	fabricengine.SetRemoveAfterLockHookForTest(t, func() error {
+		mustGit(code, "worktree", "lock", code)
+		return nil
+	})
+
+	_, err := traced(t, "Remove", func() (fabriclayout.RemoveResult, error) {
+		return h.Topology.Remove(h.Location, slug, false, false, "")
+	})
+
+	if err == nil || !strings.Contains(err.Error(), "links in it were already removed") {
+		t.Errorf("Remove() error = %v; want git's refusal saying the links are gone", err)
+	}
+	requireStands(t, code, true)
 }
 
 // Not parallel: it unsets seams every verb in the process reads.

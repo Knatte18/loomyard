@@ -18,7 +18,8 @@ const (
 	FieldPair Field = "pair"
 	// FieldPairMerge is the pair's merge probes.
 	FieldPairMerge Field = "pair_merge"
-	// FieldRemoveDirtiness is the uncommitted changes of both worktrees.
+	// FieldRemoveDirtiness is what of both worktrees can refuse a removal:
+	// uncommitted changes, other work it would lose and the task worktree's lock.
 	FieldRemoveDirtiness Field = "remove_dirtiness"
 	// FieldPairOrigin is the name origin holds the pair under.
 	FieldPairOrigin Field = "pair_origin"
@@ -69,11 +70,17 @@ type RemoveFacts struct {
 	// MergeBlocked reports a merge in progress in the pair, and MergeSourceInFlight one elsewhere that consumes it.
 	MergeBlocked        bool
 	MergeSourceInFlight bool
-	// DirtinessRead reports that the two dirtiness facts were read.
+	// DirtinessRead reports that TaskDirty, TaskLocked, SiblingDirtyPaths, UnsavedWork and SiblingUnsavedWork were read.
 	DirtinessRead bool
 	TaskDirty     bool
+	// TaskLocked reports that the task worktree is locked against removal.
+	TaskLocked bool
 	// SiblingDirtyPaths are the sibling worktree's uncommitted paths outside the record pathspec.
 	SiblingDirtyPaths []string
+	// UnsavedWork names work in the task worktree that no status shows and the removal would lose, and how to save it.
+	// It is empty when none was found. SiblingUnsavedWork is the same for the sibling worktree.
+	UnsavedWork        string
+	SiblingUnsavedWork string
 
 	// ParentBranch is the pair's recorded parent, empty when no record could be read.
 	ParentBranch string
@@ -140,6 +147,10 @@ const (
 	RemoveRefusalMerge        RemoveRefusalKind = "merge_in_progress"
 	RemoveRefusalTaskDirty    RemoveRefusalKind = "task_dirty"
 	RemoveRefusalSiblingDirty RemoveRefusalKind = "sibling_dirty"
+	RemoveRefusalUnsavedWork  RemoveRefusalKind = "unsaved_work"
+	// RemoveRefusalSiblingUnsavedWork is unsaved work in the sibling worktree.
+	RemoveRefusalSiblingUnsavedWork RemoveRefusalKind = "sibling_unsaved_work"
+	RemoveRefusalTaskLocked         RemoveRefusalKind = "task_locked"
 )
 
 // RemoveRefusal is the refusal of a removal and the text it reports.
@@ -189,8 +200,19 @@ func RefuseRemoval(snapshot Snapshot) (Answer, *RemoveRefusal) {
 		return refuse(RemoveRefusalTaskDirty, "worktree has uncommitted changes; use --force")
 	case len(facts.SiblingDirtyPaths) > 0:
 		return refuse(RemoveRefusalSiblingDirty, fmt.Sprintf("weft worktree has uncommitted changes outside the record pathspec (%s); commit or remove them, or use --force", strings.Join(facts.SiblingDirtyPaths, ", ")))
+	case facts.UnsavedWork != "":
+		return refuse(RemoveRefusalUnsavedWork, UnsavedWorkText(facts.UnsavedWork))
+	case facts.SiblingUnsavedWork != "":
+		return refuse(RemoveRefusalSiblingUnsavedWork, UnsavedWorkText(facts.SiblingUnsavedWork))
+	case facts.TaskLocked:
+		return refuse(RemoveRefusalTaskLocked, fmt.Sprintf(`the task worktree is locked; run "git worktree unlock %s" and run the removal again`, facts.TaskPath))
 	}
 	return Answer{}, nil
+}
+
+// UnsavedWorkText returns the text of a refusal over work, which names the work and how to save it.
+func UnsavedWorkText(work string) string {
+	return "the removal would lose work: " + work + ", or use --force to discard it"
 }
 
 // SiblingDirtPathspec returns the pathspec of a records worktree's uncommitted paths that refuse a removal:

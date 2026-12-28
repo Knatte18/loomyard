@@ -825,6 +825,9 @@ User-facing modules each get one `lym <module>` namespace:
   otherwise it keeps the branch and gives a reason in the result.
   The envelope reports the outcome as `code_branch_deleted` and `code_branch_kept_reason`.
   `--force` never overrides that check.
+  Without `--force`, `remove` refuses a pair whose removal would lose uncommitted changes,
+  commits only a detached HEAD holds, or unpushed work in a submodule,
+  and it keeps a task worktree git itself refuses to remove.
   A pair a checkout left on another branch also loses the slug's own code and records branches,
   which the envelope reports as `own_branch`, `own_branch_kept_reason` and `own_sibling_branch_kept_reason`.
 - **ide** — one-shot VS Code launcher with interactive menu.

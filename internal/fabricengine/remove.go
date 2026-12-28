@@ -20,12 +20,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// ErrPairSiblingDirty is the sentinel a no-force refusal wraps when the pair's other worktree is dirty.
-// Changes inside the record pathspec never raise it.
+// ErrPairSiblingDirty is the sentinel a no-force refusal wraps when the pair's other worktree is dirty
+// or holds other work the removal would lose.
+// Uncommitted changes inside the record pathspec never raise it.
 // The message names neither side of the pair.
 var ErrPairSiblingDirty = errors.New("the pair's sibling worktree has uncommitted changes")
 
-// siblingDirtyRefusal is a refusal over a dirty sibling worktree.
+// siblingDirtyRefusal is a refusal over work in the sibling worktree.
 // Its text is msg, and it unwraps to ErrPairSiblingDirty.
 type siblingDirtyRefusal struct{ msg string }
 
@@ -45,7 +46,9 @@ var ErrPairNotFound = errors.New("pair not found")
 var ErrStrayPathKept = errors.New("a directory that is no worktree stays at the pair's task worktree path")
 
 // Remove removes a paired warp and weft worktree with all of its artifacts.
-// Without force both worktrees must be clean; with force, uncommitted changes in them are discarded.
+// Without force both worktrees must be clean, and with force their uncommitted changes are discarded.
+// Clean also means that no commit is held by a detached HEAD alone, and that no submodule holds unpushed work.
+// A task worktree git itself refuses to remove is kept without force, and a locked one is refused before any change.
 // The sibling's dirtiness inside the record pathspec is no refusal: it is committed first, so the archive covers it.
 // Before its first teardown mutation, Remove tags the pair's local weft tip as archive/<slug>/<tip>.
 // The tag is reported in ArchiveTag.
@@ -343,18 +346,43 @@ func (r *removeRun) readMerge(reader *snapshotReader) error {
 }
 
 // readDirtiness reads the task worktree's dirtiness and the sibling's dirt outside the record pathspec.
-// A dirty task worktree refuses by itself, so the sibling is then not read.
+// It also reads the work of either that no status shows, and whether the task worktree is locked.
+// A task worktree with uncommitted or unsaved work refuses by itself, so the sibling is then not read.
 // A sibling directory git no longer registers has no dirt git can read, so it is not read either.
 func (r *removeRun) readDirtiness(reader *snapshotReader) error {
 	l, slug := r.location, r.facts.Slug
 	r.facts.DirtinessRead = true
 	if r.facts.Pair.TaskWorktree {
+		gitDir, err := reader.repo(WorktreePath(l, slug)).GitDir()
+		if err != nil {
+			return fmt.Errorf("check whether the warp worktree is locked: %w", err)
+		}
+		r.facts.TaskLocked = pathPresent(filepath.Join(gitDir, "locked"))
+
 		dirty, _, err := worktreeDirty(scopeAll, reader.repo(WorktreePath(l, slug)), WorktreePath(l, slug))
 		if err != nil {
 			return fmt.Errorf("check warp worktree status: %w", err)
 		}
 		if dirty {
 			r.facts.TaskDirty = true
+			return nil
+		}
+		work, err := unsavedWork(reader.repo(WorktreePath(l, slug)), WorktreePath(l, slug))
+		if err != nil {
+			return fmt.Errorf("check warp worktree for unsaved work: %w", err)
+		}
+		if work != "" {
+			r.facts.UnsavedWork = "in the warp worktree, " + work
+			return nil
+		}
+	} else if !r.facts.Pair.StrayPath {
+		work, locked, err := goneWorktreeWork(reader.repo(l.WorktreePath()), l.WorktreePath(), WorktreePath(l, slug))
+		if err != nil {
+			return fmt.Errorf("check the gone warp worktree for unsaved work: %w", err)
+		}
+		r.facts.TaskLocked = locked
+		if work != "" {
+			r.facts.UnsavedWork = "in the warp worktree, " + work
 			return nil
 		}
 	}
@@ -372,7 +400,31 @@ func (r *removeRun) readDirtiness(reader *snapshotReader) error {
 	}
 	weftTarget := RecordsWorktreePath(l, slug)
 	r.facts.SiblingDirtyPaths, err = siblingDirtOutsideRecords(reader.repo(weftTarget), weftTarget, pairLoc.AnchorRel, names)
-	return err
+	if err != nil || len(r.facts.SiblingDirtyPaths) > 0 {
+		return err
+	}
+	work, err := siblingUnsavedWork(reader, l, weftTarget)
+	if err != nil {
+		return fmt.Errorf("check weft worktree for unsaved work: %w", err)
+	}
+	if work != "" {
+		r.facts.SiblingUnsavedWork = "in the weft worktree, " + work
+	}
+	return nil
+}
+
+// siblingUnsavedWork returns the work that a removal of the records worktree at weftTarget would lose unseen.
+// The worktree's directory may be gone.
+func siblingUnsavedWork(reader *snapshotReader, l *lymcwd.Location, weftTarget string) (string, error) {
+	if pathPresent(weftTarget) {
+		return unsavedWork(reader.repo(weftTarget), weftTarget)
+	}
+	root, err := RecordsRepoRoot(l)
+	if err != nil {
+		return "", err
+	}
+	work, _, err := goneWorktreeWork(reader.repo(root), root, weftTarget)
+	return work, err
 }
 
 // mayBeBeamMergeTask reports whether slug, whose origin record is origin, may name a merge task forked from a beam.
@@ -569,7 +621,7 @@ func removeRefusalError(refusal *fabriccore.RemoveRefusal) error {
 		return fmt.Errorf("%w: %s", ErrPairNotFound, refusal.Text)
 	case fabriccore.RemoveRefusalMerge:
 		return &ErrMergeInProgress{}
-	case fabriccore.RemoveRefusalSiblingDirty:
+	case fabriccore.RemoveRefusalSiblingDirty, fabriccore.RemoveRefusalSiblingUnsavedWork:
 		return siblingDirtyRefusal{refusal.Text}
 	}
 	return errors.New(refusal.Text)
@@ -787,12 +839,11 @@ func refusePrimeSlug(l *lymcwd.Location, slug string) error {
 }
 
 // removeWarpWorktreeDir removes the warp worktree at target through a gated `git worktree remove`.
-// When that command fails, a second gated removal applies only to a registered linked worktree of this repo.
+// When that command fails, a second gated removal applies only with force, to a registered linked worktree of this repo.
 // Do not widen it: `git worktree remove` also refuses a main working tree, a path that is no worktree of this repo,
 // and a worktree carrying state it will not discard,
 // and deleting after those would turn a typo into the loss of a whole clone.
-// The second removal is gated because any nonzero git exit leads to it,
-// and git also refuses on untracked files without force.
+// Without force a worktree git refuses to remove stays on disk.
 // A directory still on disk after git deleted the registration, or after git's clean exit, is finished too.
 func removeWarpWorktreeDir(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, target string, force bool, leftover leftoverSeam) error {
 	req := pathRequest{
@@ -838,8 +889,11 @@ func removeWarpWorktreeDir(rec *Mutations, reader *snapshotReader, l *lymcwd.Loc
 		return nil
 	}
 
-	// Reusing the primary request carries force over:
-	// without it git refused over untracked files, which the fallback must not delete.
+	if !force {
+		return fmt.Errorf(
+			"git refused to remove worktree %s (git exit %d): %s; the pair's links in it were already removed; clear what git names and run the removal again, or use --force to delete the directory anyway",
+			target, gitErr.ExitCode, strings.TrimSpace(gitErr.Stderr))
+	}
 	if removeErr := removePath(rec, req); removeErr != nil {
 		// A *destructiveRefusal propagates unwrapped so errors.As still works at the caller.
 		var refusal *destructiveRefusal

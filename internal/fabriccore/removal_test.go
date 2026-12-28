@@ -66,7 +66,13 @@ func TestRefuseRemoval(t *testing.T) {
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalTaskDirty, Text: "worktree has uncommitted changes; use --force"}},
 		{name: "ADirtySiblingNamesItsPaths", hub: facts(func(f *fabriccore.RemoveFacts) { f.SiblingDirtyPaths = []string{"a", "b"} }), wantReads: []string{readPair, readMerge, readDirt},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalSiblingDirty, Text: "weft worktree has uncommitted changes outside the record pathspec (a, b); commit or remove them, or use --force"}},
-		{name: "ForceSkipsOnlyTheDirtinessReads", hub: facts(func(f *fabriccore.RemoveFacts) { f.Force, f.TaskDirty = true, true }), wantReads: []string{readPair, readMerge}},
+		{name: "UnsavedWorkIsRefusedByName", hub: facts(func(f *fabriccore.RemoveFacts) { f.UnsavedWork = "two commits; push them" }), wantReads: []string{readPair, readMerge, readDirt},
+			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalUnsavedWork, Text: "the removal would lose work: two commits; push them, or use --force to discard it"}},
+		{name: "UnsavedSiblingWorkIsRefusedAsTheSiblings", hub: facts(func(f *fabriccore.RemoveFacts) { f.SiblingUnsavedWork = "two commits; push them" }), wantReads: []string{readPair, readMerge, readDirt},
+			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalSiblingUnsavedWork, Text: "the removal would lose work: two commits; push them, or use --force to discard it"}},
+		{name: "ALockedTaskWorktreeIsRefused", hub: facts(func(f *fabriccore.RemoveFacts) { f.TaskLocked = true }), wantReads: []string{readPair, readMerge, readDirt},
+			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalTaskLocked, Text: `the task worktree is locked; run "git worktree unlock /hub/pair" and run the removal again`}},
+		{name: "ForceSkipsOnlyTheDirtinessReads", hub: facts(func(f *fabriccore.RemoveFacts) { f.Force, f.TaskDirty, f.UnsavedWork = true, true, "two commits" }), wantReads: []string{readPair, readMerge}},
 		{name: "AGoneTaskWorktreeStillReadsDirtiness", hub: facts(func(f *fabriccore.RemoveFacts) { f.Pair.TaskWorktree, f.SiblingDirtyPaths = false, []string{"a"} }), wantReads: []string{readPair, readMerge, readDirt},
 			want: &fabriccore.RemoveRefusal{Kind: fabriccore.RemoveRefusalSiblingDirty, Text: "weft worktree has uncommitted changes outside the record pathspec (a); commit or remove them, or use --force"}},
 	}
@@ -104,7 +110,8 @@ func TestRefuseRemoval(t *testing.T) {
 							got.OwnOriginRead, got.OwnOnOrigin = true, tt.hub.OwnOnOrigin
 						}
 					case fabriccore.FieldRemoveDirtiness:
-						got.DirtinessRead, got.TaskDirty, got.SiblingDirtyPaths = true, tt.hub.TaskDirty, tt.hub.SiblingDirtyPaths
+						got.DirtinessRead, got.TaskDirty, got.SiblingDirtyPaths, got.UnsavedWork = true, tt.hub.TaskDirty, tt.hub.SiblingDirtyPaths, tt.hub.UnsavedWork
+						got.TaskLocked, got.SiblingUnsavedWork = tt.hub.TaskLocked, tt.hub.SiblingUnsavedWork
 					}
 				}
 			}

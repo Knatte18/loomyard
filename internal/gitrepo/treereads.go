@@ -516,6 +516,34 @@ func (r *Repo) indexEntriesInProcess() ([]*index.Entry, error) {
 	return entries, nil
 }
 
+// Submodules returns the checkout-relative, slash-separated path of each submodule the index records, in git's order.
+// A submodule need not be checked out to be listed.
+func (r *Repo) Submodules() ([]string, error) {
+	var paths []string
+	if entries, err := r.indexEntriesInProcess(); err == nil {
+		for _, entry := range entries {
+			if entry.Mode == filemode.Submodule {
+				paths = append(paths, entry.Name)
+			}
+		}
+		return slices.Compact(paths), nil
+	}
+	gitDir, err := r.GitDir()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := r.IndexEntriesIn(filepath.Join(gitDir, "index"), nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.Mode == gitlinkMode {
+			paths = append(paths, entry.Path)
+		}
+	}
+	return slices.Compact(paths), nil
+}
+
 // isPlainPathspec reports whether spec names a path or a directory literally.
 // A glob character, a magic prefix, ".", an empty element and a "." or ".." element all need git's own pathspec rules.
 func isPlainPathspec(spec string) bool {

@@ -396,7 +396,7 @@ func teardownRequest(slug string) pairteardown.Request {
 
 // teardownRefusal rewords the teardown refusals that a resume of the run settles, naming that resume,
 // and passes every other error through unchanged.
-// They cover content in the pair's sibling outside the run record paths, a push of the pair still running,
+// They cover work in the pair's sibling that the teardown would lose, a push of the pair still running,
 // a failed archive of the run records, and a directory left at the task worktree's path.
 // The dirty sibling's own refusal leaves --force as the way out, so its text must not be repeated:
 // --force would discard the records this task exists to keep.
@@ -416,7 +416,7 @@ func teardownRefusal(err error, slug string) error {
 		return err
 	}
 	return siblingDirtyRefusal{
-		msg: fmt.Sprintf("the pair for %q was left in place because its sibling worktree under the hub holds content outside the run record paths, which the teardown cannot commit; inspect that sibling worktree, commit or remove that content by hand, then resume this run with \"lym batten run %s\"", slug, slug),
+		msg: fmt.Sprintf("the pair for %q was left in place because its sibling worktree under the hub holds work the teardown would lose: content outside the run record paths, commits only its detached HEAD holds, or work in a submodule of it; inspect that sibling worktree, commit or remove that content by hand, give such commits a branch and push submodule work, then resume this run with \"lym batten run %s\"", slug, slug),
 		err: err,
 	}
 }

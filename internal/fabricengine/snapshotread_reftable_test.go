@@ -57,7 +57,14 @@ func TestSnapshotReader_ReadsARefsNotFilesRepositoryThroughGit(t *testing.T) {
 		t.Errorf("HeadCommit() = (%q, %v); want (%q, nil)", head, err, commit)
 	}
 
+	if detached, err := gitrepo.New(dir).HeadDetached(); err != nil || detached {
+		t.Errorf("HeadDetached() on a branch = (%v, %v); want (false, nil)", detached, err)
+	}
+
 	reftableGit(t, dir, "checkout", "--detach")
+	if detached, err := gitrepo.New(dir).HeadDetached(); err != nil || !detached {
+		t.Errorf("HeadDetached() on a detached HEAD = (%v, %v); want (true, nil)", detached, err)
+	}
 	if branch, detached, err := reader.HeadRef(dir); err != nil || branch != "" || !detached {
 		t.Errorf("HeadRef() on a detached HEAD = (%q, %v, %v); want (\"\", true, nil)", branch, detached, err)
 	}

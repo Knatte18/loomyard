@@ -405,7 +405,8 @@ func dirtyScopeTracked(repo *gitrepo.Repo) pathDirtiness {
 	return pathDirtiness{kind: pathDirtinessScope, scope: scopeTracked, repo: repo}
 }
 
-// dirtyScopeAll declares a probe of tracked and untracked files, for acts that take untracked files down with them.
+// dirtyScopeAll declares a probe for an act that removes the whole worktree.
+// It covers tracked and untracked files, commits only the worktree's detached HEAD holds, and work in its submodules.
 // repo is the handle on the target worktree.
 func dirtyScopeAll(repo *gitrepo.Repo) pathDirtiness {
 	return pathDirtiness{kind: pathDirtinessScope, scope: scopeAll, repo: repo}
@@ -519,7 +520,7 @@ func checkPathRequest(req pathRequest) error {
 // req.force waives this step only, so no flag can answer a containment or ownership refusal.
 //
 // The probe is not atomic with the act it gates: no lock spans the two, so a write landing in that window is destroyed.
-// The exposure stays narrow: git re-checks its own removal and reset.
+// The exposure stays narrow: git re-checks its own reset, and a removal not run with its force flag.
 func checkPathDirtiness(req pathRequest) error {
 	if req.dirtiness.kind == pathDirtinessNA {
 		return nil
@@ -531,12 +532,8 @@ func checkPathDirtiness(req pathRequest) error {
 		return checkTrackedPathDirtiness(req)
 	}
 
-	dirty, _, err := worktreeDirty(req.dirtiness.scope, req.dirtiness.repo, req.target)
-	if err != nil {
-		return &destructiveRefusal{Check: CheckDirtiness, What: req.what, Target: req.target, Reason: err.Error()}
-	}
-	if dirty {
-		return &destructiveRefusal{Check: CheckDirtiness, What: req.what, Target: req.target, Reason: "worktree has uncommitted changes; use --force"}
+	if reason := pathLoss(req); reason != "" {
+		return &destructiveRefusal{Check: CheckDirtiness, What: req.what, Target: req.target, Reason: reason}
 	}
 	return nil
 }
@@ -1016,7 +1013,8 @@ func removeGitWorktree(rec *Mutations, req pathRequest, repoDir string) error {
 	}
 
 	args := []string{"worktree", "remove"}
-	if req.force {
+	// git refuses any worktree with a submodule unless forced, and the gate just found no work in them.
+	if req.force || removesSubmodules(req) {
 		args = append(args, "--force")
 	}
 	args = append(args, req.target)

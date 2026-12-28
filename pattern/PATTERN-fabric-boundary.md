@@ -65,7 +65,6 @@ Review holds what `rawgitmutation_test.go`, `boardguard_test.go` and `destructiv
   `force` skips neither; a rolled-back `Add` is excepted from the tag.
 - Their detached child deletes on origin only once origin holds a tag of the tip,
   one of a diverged or ahead origin tip, and every `archive/<slug>/*` tag left local by an earlier teardown.
-  A `Remove` pushes the weft branch first when origin lacks the local tip.
 - A rolled-back `Add` also deletes the warp branch it created, locally only, since `Add` pushes nothing.
 - `Cleanup`'s remote flag also takes a weft branch only origin holds, leased on the tip it listed,
   but never one a run may need, a review pair's author owns or whose runs cannot be read (`CleanupBranchFacts`).
@@ -94,6 +93,8 @@ so the list leaves that file out and review holds it.
 Every executor that deletes a path or a branch, locally or on a remote,
 checks containment, ownership, dirtiness and force in that order, stopping at the first failure.
 `--force` answers dirtiness only, never containment or ownership.
+In `Remove`, dirtiness also covers commits only a worktree's detached HEAD holds and unpushed work in its submodules,
+and a task worktree git refuses to remove is deleted by hand only under `--force`.
 No gate refusal is silently discarded.
 Three executors are excepted:
 
@@ -140,8 +141,6 @@ or expires the records store's archive tags on origin, past `fabric.origin_archi
   A realign drops at once only the board's reflog entries that their ref's own tip no longer reaches,
   and for HEAD those no ref reaches; any other entry goes only past git's default expiry.
 - The gc threshold is git's default `gc.auto`, not operator configuration.
-- A tag delete checks no path, so it lives apart from `destroy.go`;
-  it names the commit it read, so git refuses a tag that moved.
 
 ## Fabric isolation
 

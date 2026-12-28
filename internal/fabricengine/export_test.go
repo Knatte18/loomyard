@@ -148,6 +148,16 @@ func SetDropLocalAfterTipReadHookForTest(t *testing.T, hook func()) {
 	t.Cleanup(func() { dropLocalAfterTipReadHook = nil })
 }
 
+// SetRemoveAfterLockHookForTest installs hook to run inside each removal once it holds the teardown lock.
+// It removes the hook when the test ends.
+// The hook is process-global, so a test that installs it is not parallel.
+func SetRemoveAfterLockHookForTest(t *testing.T, hook func() error) {
+	t.Helper()
+
+	removeAfterLockHook = hook
+	t.Cleanup(func() { removeAfterLockHook = nil })
+}
+
 // SetSquashHooks sets the points a squash of b reaches into: after its pull, before its import and before its push.
 // A nil hook is not run.
 // The hooks belong to b alone, so tests that set them share no state.
