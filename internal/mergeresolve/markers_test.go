@@ -3,6 +3,7 @@ package mergeresolve
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -25,6 +26,8 @@ func TestScanUnresolved(t *testing.T) {
 		{name: "middle marker", content: "=======\n", want: []string{"f.txt"}},
 		{name: "theirs marker", content: ">>>>>>> feature\ntheirs\n", want: []string{"f.txt"}},
 		{name: "mid-line marker passes", content: "note: this line mentions <<<<<<< HEAD only in passing\nordinary content\n"},
+		{name: "marker after a line of several MiB", content: strings.Repeat("a", 3<<20) + "\n<<<<<<< HEAD\nmine\n", want: []string{"f.txt"}},
+		{name: "mid-line marker in a line of several MiB passes", content: "a" + strings.Repeat("=", 3<<20) + "\nordinary content\n"},
 		{name: "deleted file is resolved", absent: true},
 		{name: "read error is a genuine failure", asDirectory: true, wantErr: true},
 	}

@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,20 +64,27 @@ func scanUnresolved(worktreeRoot string, paths []string) (unresolved []string, e
 
 // fileHasLineStartMarker reports whether any line read from f starts with a conflict-marker prefix.
 func fileHasLineStartMarker(f *os.File) (bool, error) {
-	scanner := bufio.NewScanner(f)
-	// A line in a conflicted file can exceed the 64KiB default token size of bufio.Scanner, which would fail the scan,
-	// so the limit stands well past any realistic single line.
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, conflictMarkerOurs) ||
-			strings.HasPrefix(line, conflictMarkerMiddle) ||
-			strings.HasPrefix(line, conflictMarkerTheirs) {
+	reader := bufio.NewReader(f)
+	atLineStart := true
+	for {
+		// ReadLine returns a line longer than the reader's buffer in several pieces, and only the first can hold a marker.
+		piece, lineContinues, err := reader.ReadLine()
+		if errors.Is(err, io.EOF) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if atLineStart && startsWithConflictMarker(string(piece)) {
 			return true, nil
 		}
+		atLineStart = !lineContinues
 	}
-	if err := scanner.Err(); err != nil {
-		return false, err
-	}
-	return false, nil
+}
+
+// startsWithConflictMarker reports whether line starts with a conflict-marker prefix.
+func startsWithConflictMarker(line string) bool {
+	return strings.HasPrefix(line, conflictMarkerOurs) ||
+		strings.HasPrefix(line, conflictMarkerMiddle) ||
+		strings.HasPrefix(line, conflictMarkerTheirs)
 }

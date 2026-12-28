@@ -6,7 +6,8 @@ commit: 30636220d
 by: cuts-landing-review, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the conflict-marker scan that failed on a line over 1 MiB is fixed,
+  and the other findings stand as written.
 ```
 
 What can go from the landing and review packages with the same behaviour left.
