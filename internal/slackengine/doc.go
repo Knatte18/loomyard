@@ -20,6 +20,8 @@
 // A message of a machine the operator has not approved waits, with one notice in the channel.
 // A message for an orch whose button is off waits without a notice.
 // A message is written to its post record before creel settles it delivered, so no restart posts it twice.
+// A message Slack refuses for itself or its channel is returned to its sender after a fixed number of refusals.
+// A Slack answer about the token, the workspace or its service counts toward no return, and the message is tried again.
 //
 // `FormatKnockOffReminder` and `FormatWaitReminder` write the reminder lines,
 // and `ParseReminderLine` is their sole parser.

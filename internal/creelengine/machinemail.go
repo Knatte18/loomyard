@@ -274,7 +274,8 @@ func machineHoldWayForward(reason, machine string) string {
 	case holdButtonOff:
 		return "ask the operator to turn your slack button on" + holdsAgain + "; " + peerLinkWayForward(machine)
 	}
-	return fmt.Sprintf("act on the relay notice for %s in your orch's Slack channel%s", reason, holdsAgain)
+	return fmt.Sprintf("act on the relay notice for %s in your orch's Slack channel, or, with no such notice there, "+
+		"ask the operator to check this hub's slack relay and its Slack tokens%s; %s", reason, holdsAgain, peerLinkWayForward(machine))
 }
 
 // peerLinkWayForward words the peer-link steps that carry mail to orchs of machine without the bridge carrier.

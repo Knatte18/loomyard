@@ -16,7 +16,7 @@ type bridgePosts struct {
 	// Accepted maps the id of each accepted message to the timestamp Slack gave it,
 	// until the message is settled.
 	Accepted map[int64]string `json:"accepted,omitempty"`
-	// Refusals counts how often Slack refused each message with an error code.
+	// Refusals counts how often Slack refused each message for the message itself or its channel.
 	Refusals map[int64]int `json:"refusals,omitempty"`
 }
 

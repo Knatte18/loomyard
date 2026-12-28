@@ -286,6 +286,7 @@ func (s *bridgeSender) sendOne(ctx context.Context, message creelengine.MachineO
 // channelOf returns the id of the open bridge channel of the message's pair.
 // It sets up the pair's channel when the map holds none.
 // It reports held true, with the hold made, when the pair cannot have a channel yet.
+// When Slack answers the setup with an error code, that code is reported as the reason the message is held.
 func (s *bridgeSender) channelOf(ctx context.Context, message creelengine.MachineOutbound, local, peer agentname.MachineAddress, pin Peer) (string, bool, error) {
 	peerAddress := formatBridgeAddress(peer)
 	bridgeMap, err := ReadBridgeMap(s.geom.BridgeMapPath)
@@ -297,6 +298,9 @@ func (s *bridgeSender) channelOf(ctx context.Context, message creelengine.Machin
 	}
 	channelID, reason, err := s.keeper.ensureBridge(ctx, message.From, peer, pin)
 	if err != nil {
+		if refusal, refused := isAPIError(err); refused {
+			return "", false, errors.Join(err, s.report(message.ID, refusal.Code))
+		}
 		return "", false, err
 	}
 	if reason == "" {
@@ -335,13 +339,18 @@ func (s *bridgeSender) invitePeerBot(ctx context.Context, message creelengine.Ma
 }
 
 // postRefused returns the error to report for a failed post of a message to a bridge channel.
-// A post Slack refuses with a code counts in the post record;
-// once refusals reach the limit, the message is settled returned with that code.
+// A refusal of the message or its channel counts in the post record;
+// once refusals reach the limit, the message is settled returned with Slack's code.
+// Any other failure counts toward no limit, a code about the token, the workspace or Slack's service included.
+// Such a code is reported as the reason the message is held.
 // For `is_archived` and `channel_not_found`, it also drops the channel from the bridge map.
 func (s *bridgeSender) postRefused(message creelengine.MachineOutbound, channelID string, posts *bridgePosts, postErr error) error {
 	refusal, refused := isAPIError(postErr)
 	if !refused {
 		return postErr
+	}
+	if !isRefusal(postErr) {
+		return errors.Join(postErr, s.report(message.ID, refusal.Code))
 	}
 	var failures []error
 	if refusal.Code == isArchivedCode || refusal.Code == channelNotFoundCode {

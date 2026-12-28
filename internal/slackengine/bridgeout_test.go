@@ -616,17 +616,21 @@ func TestBridgeSend(t *testing.T) {
 		}
 	})
 
-	t.Run("MessageSlackRefusesFiveTimesIsSettledReturnedWithTheCodeAndTransportAndRateLimitCountToNothing", func(t *testing.T) {
+	t.Run("MessageSlackRefusesFiveTimesIsSettledReturnedWithTheCodeAndTransportRateLimitAndSlackWideCodesCountToNothing", func(t *testing.T) {
 		t.Parallel()
 		b := newBridgeRun(t)
 		b.approve()
 		b.mailbox.setPending(b.message(1, "hello"))
 		refusal := &slackengine.APIError{Method: "chat.postMessage", Code: "msg_too_long"}
-		b.slack.failNext("PostTimestamped",
+		failures := []error{
 			refusal, errors.New("transport down"), refusal, &slackengine.RateLimitError{Method: "chat.postMessage", RetryAfter: time.Second},
-			refusal, refusal, refusal)
-		for i := range 7 {
-			if posted, err := b.send(); posted || (err == nil) != (i == 6) {
+			&slackengine.APIError{Method: "chat.postMessage", Code: "token_expired"},
+			&slackengine.APIError{Method: "chat.postMessage", Code: "service_unavailable"},
+			refusal, refusal, refusal,
+		}
+		b.slack.failNext("PostTimestamped", failures...)
+		for i := range failures {
+			if posted, err := b.send(); posted || (err == nil) != (i == len(failures)-1) {
 				t.Errorf("Send %d = %v, %v; want no post and an error except for the fifth refusal", i+1, posted, err)
 			}
 			if i == 1 {
@@ -641,8 +645,8 @@ func TestBridgeSend(t *testing.T) {
 		if got := b.mailbox.machineLog("SettleReturned"); !cmp.Equal(wantReturned, got) {
 			t.Errorf("returned settles mismatch (-want +got):\n%s", cmp.Diff(wantReturned, got))
 		}
-		if posts := b.posts(); len(posts) != 7 {
-			t.Errorf("post attempts = %d; want 7", len(posts))
+		if posts := b.posts(); len(posts) != len(failures) {
+			t.Errorf("post attempts = %d; want %d", len(posts), len(failures))
 		}
 		b.mustSend()
 		if fileHolds(t, b.geom.BridgePostsPath, `"refusals"`) {
