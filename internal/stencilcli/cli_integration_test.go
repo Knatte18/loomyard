@@ -80,9 +80,9 @@ func (f fakeRegistry) Default(name string) ([]byte, bool) {
 	return stencils.Registry().Default(name)
 }
 
-// diffAllEntryDiffers returns the "differs" field of env["stencils"]'s entry for name.
+// diffAllEntry returns env["stencils"]'s entry for name.
 // It fails the test if env carries no such entry.
-func diffAllEntryDiffers(t *testing.T, env map[string]any, name string) bool {
+func diffAllEntry(t *testing.T, env map[string]any, name string) map[string]any {
 	t.Helper()
 
 	list, ok := env["stencils"].([]any)
@@ -94,11 +94,10 @@ func diffAllEntryDiffers(t *testing.T, env map[string]any, name string) bool {
 		if !ok || m["name"] != name {
 			continue
 		}
-		differs, _ := m["differs"].(bool)
-		return differs
+		return m
 	}
 	t.Fatalf("diff --all response has no entry for %q; got %v", name, list)
-	return false
+	return nil
 }
 
 // hubStep is one serial step of a scenario, run against the scenario's one hub and its prime worktree.
@@ -130,6 +129,7 @@ func TestStencilCLI_Scenario(t *testing.T) {
 		{"validate_reports_error_and_warning", stepValidateReportsErrorAndWarning},
 		{"diff_one", stepDiffOne},
 		{"promote_round_trip_and_diff_all", stepPromoteRoundTripAndDiffAll},
+		{"diff_all_renders_the_end_of_a_file", stepDiffAllRendersTheEndOfAFile},
 		{"drift_warning_never_blocks_exit_code", stepDriftWarningNeverBlocksExitCode},
 	}
 	for _, step := range steps {
@@ -452,7 +452,7 @@ func stepPromoteRoundTripAndDiffAll(t *testing.T, h *hubforge.Hub, worktree stri
 	if code == 0 {
 		t.Fatalf("diff --all --exit-code after an unported board edit = %d; want non-zero. output: %s", code, raw)
 	}
-	if !diffAllEntryDiffers(t, env, name) {
+	if diffAllEntry(t, env, name)["differs"] != true {
 		t.Errorf("diff --all did not report %q as differing after the board edit; got %v", name, env)
 	}
 
@@ -538,6 +538,45 @@ func stepPromoteRequiresMatchingSourceFile(t *testing.T, h *hubforge.Hub, worktr
 
 	if _, err := os.Stat(targetPath); !os.IsNotExist(err) {
 		t.Errorf("promote created %s for a missing source file; it must error instead", targetPath)
+	}
+}
+
+// stepDiffAllRendersTheEndOfAFile asserts the exact diff text of changes that reach the end of a file.
+func stepDiffAllRendersTheEndOfAFile(t *testing.T, h *hubforge.Hub, worktree string) {
+	name := stencils.Registry().Names()[6]
+	boardPath := stencilstore.Path(fabriclayout.StencilsDir(h.Path), name)
+	sourcePath := filepath.Join(worktree, "contracts", "stencils", filepath.FromSlash(stencilstore.RelPath(name)))
+	if err := os.MkdirAll(filepath.Dir(sourcePath), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", filepath.Dir(sourcePath), err)
+	}
+
+	const header = "--- worktree source\n+++ board copy\n"
+	tests := []struct {
+		name, source, board, want string
+	}{
+		{
+			"change within three lines of the end",
+			"one\ntwo\nthree\n", "one\nTWO\nthree\n",
+			header + "@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three\n",
+		},
+		{
+			"final newline alone",
+			"one\ntwo\n", "one\ntwo",
+			header + "@@ -1,2 +1,2 @@\n one\n-two\n+two\n\\ No newline at end of file\n",
+		},
+	}
+	for _, tt := range tests {
+		if err := os.WriteFile(sourcePath, []byte(tt.source), 0o644); err != nil {
+			t.Fatalf("write %s: %v", sourcePath, err)
+		}
+		if err := os.WriteFile(boardPath, []byte(tt.board), 0o644); err != nil {
+			t.Fatalf("write %s: %v", boardPath, err)
+		}
+
+		env, _, _ := runCLI(t, worktree, "diff", "--all")
+		if got := diffAllEntry(t, env, name)["diff"]; got != tt.want {
+			t.Errorf("%s: diff --all rendered %q; want %q", tt.name, got, tt.want)
+		}
 	}
 }
 

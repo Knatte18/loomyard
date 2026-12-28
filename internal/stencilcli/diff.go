@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -187,6 +188,7 @@ const (
 )
 
 // diffOp is one line-level diff operation: a line kept as context, removed from a, or added in b.
+// The line keeps its newline.
 type diffOp struct {
 	kind diffOpKind
 	line string
@@ -245,10 +247,12 @@ const diffContext = 3
 // renderUnifiedDiff returns a single-hunk unified diff between aBody and bBody, and reports whether they differ.
 // The labels fromLabel and toLabel appear in the "--- " and "+++ " header lines.
 // text is empty only when the bodies are identical.
+// The marker "\ No newline at end of file" follows a last line that lacks its newline.
+// Bodies that differ in that newline alone still give a diff.
 // A caller must gate an "empty diff" reading on differs, never on text == "".
 func renderUnifiedDiff(aBody, bBody []byte, fromLabel, toLabel string) (text string, differs bool) {
-	aLines := strings.Split(string(aBody), "\n")
-	bLines := strings.Split(string(bBody), "\n")
+	aLines := slices.Collect(strings.Lines(string(aBody)))
+	bLines := slices.Collect(strings.Lines(string(bBody)))
 	ops := diffLines(aLines, bLines)
 
 	firstChange, lastChange := -1, -1
@@ -299,6 +303,13 @@ func renderUnifiedDiff(aBody, bBody []byte, fromLabel, toLabel string) (text str
 			bCount++
 		}
 	}
+	// The unified format numbers an empty range by the line before it, and only an empty body gives one here.
+	if aCount == 0 {
+		aStart = 0
+	}
+	if bCount == 0 {
+		bStart = 0
+	}
 
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "--- %s\n", fromLabel)
@@ -307,11 +318,14 @@ func renderUnifiedDiff(aBody, bBody []byte, fromLabel, toLabel string) (text str
 	for _, op := range ops[hunkStart : hunkEnd+1] {
 		switch op.kind {
 		case diffEqual:
-			fmt.Fprintf(&buf, " %s\n", op.line)
+			buf.WriteString(" " + op.line)
 		case diffDelete:
-			fmt.Fprintf(&buf, "-%s\n", op.line)
+			buf.WriteString("-" + op.line)
 		case diffInsert:
-			fmt.Fprintf(&buf, "+%s\n", op.line)
+			buf.WriteString("+" + op.line)
+		}
+		if !strings.HasSuffix(op.line, "\n") {
+			buf.WriteString("\n\\ No newline at end of file\n")
 		}
 	}
 
