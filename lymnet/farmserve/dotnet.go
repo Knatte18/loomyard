@@ -3,13 +3,7 @@
 
 package farmserve
 
-import (
-	"errors"
-	"io/fs"
-	"path/filepath"
-
-	"github.com/Knatte18/lymnet/netdirs"
-)
+import "path/filepath"
 
 // dotnetSharedMemoryDir is the directory, by slash path under HOME, that holds a .NET runtime's named-mutex files.
 // The runtime uses it when XDG_RUNTIME_DIR is unset, as in a farm run.
@@ -17,12 +11,7 @@ import (
 const dotnetSharedMemoryDir = ".dotnet/corefx/Runtime/SharedMemory/.dotnet/shm"
 
 // dotnetSDKToolchain is a .NET SDK, whose host needs the root of its distribution.
-type dotnetSDKToolchain struct{}
-
-// cacheDirNames returns none: a .NET SDK keeps no cache of its own among a peer's caches.
-func (dotnetSDKToolchain) cacheDirNames() []string {
-	return nil
-}
+type dotnetSDKToolchain struct{ bareToolchain }
 
 // homeDirs returns the runtime's shared-memory directory.
 // Every `dotnet` command creates a named mutex, and a runtime that creates the directory itself can lose it.
@@ -62,28 +51,8 @@ func (dotnetSDKToolchain) crashReportPattern() string {
 	return dotnetCrashDumpPrefix + "*.crashreport.json"
 }
 
-// cacheItems returns none.
-func (dotnetSDKToolchain) cacheItems(string) ([]cacheItem, error) {
-	return nil, nil
-}
-
 // nugetLockDependencies is the dependency kind of NuGet packages, kept in a global packages folder among a peer's caches.
-type nugetLockDependencies struct{}
-
-// cacheDirNames returns the name of the NuGet global packages folder.
-func (nugetLockDependencies) cacheDirNames() []string {
-	return []string{netdirs.FarmNuGetPackagesDirName}
-}
-
-// cache returns the NuGet global packages folder under root.
-func (nugetLockDependencies) cache(root string) string {
-	return filepath.Join(root, netdirs.FarmNuGetPackagesDirName)
-}
-
-// cachePath returns name as it is: a package file lies in the global packages folder as the caller names it.
-func (nugetLockDependencies) cachePath(name string) string {
-	return name
-}
+type nugetLockDependencies struct{ cacheDirName }
 
 // settings returns the run's NUGET_PACKAGES setting.
 // Packages come from the global packages folder among the peer's caches, which that peer's runs share;
@@ -103,27 +72,5 @@ func (nugetLockDependencies) markUsed(cache string, files []string) {
 // An item's last use is the modification time of its version directory, which each grant that names the package sets.
 func (d nugetLockDependencies) cacheItems(root string) ([]cacheItem, error) {
 	dir := d.cache(root)
-	var items []cacheItem
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() && filepath.Dir(filepath.Dir(path)) == dir {
-			item, err := dirItem(path, entry)
-			if err != nil {
-				return err
-			}
-			items = append(items, item)
-			return filepath.SkipDir
-		}
-		item, ok, err := regularFileItem(path, entry)
-		if ok {
-			items = append(items, item)
-		}
-		return err
-	})
-	return items, err
+	return itemsBelow(dir, func(path string) bool { return filepath.Dir(filepath.Dir(path)) == dir })
 }

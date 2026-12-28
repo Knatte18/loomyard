@@ -131,12 +131,8 @@ func (u *updater) sharedOffer() (lymrelease.Signed, lymrelease.Manifest, bool) {
 	if err != nil || !trusting {
 		return none(err)
 	}
-	signed, found, err := lymrelease.ReadRelease(share)
+	signed, manifest, found, err := lymrelease.ReadVerified(share, key)
 	if err != nil || !found {
-		return none(err)
-	}
-	manifest, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
-	if err != nil {
 		return none(err)
 	}
 	if stored, _ := u.releases.storedAbove(manifest.Serial); stored >= manifest.Serial {

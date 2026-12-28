@@ -336,20 +336,20 @@ func TestTheCommandsModeRunsTheGatesOwnAttempt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lease := leaseThrough(t, farm.Paths)
+		lease := farmkit.LeaseThrough(t, farm.Paths)
 		// The memory guard's line of its kill names the whole test filter of the binary it killed.
-		request := commandRequest(lease.Answer().Tree, `cp /bin/sh "$TMPDIR/m.test"; "$TMPDIR/m.test" -c 'sleep 600; true' m -test.run="$(head -c 70000 /dev/zero | tr '\0' a)"`)
+		request := farmkit.CommandRequest(lease.Answer().Tree, `cp /bin/sh "$TMPDIR/m.test"; "$TMPDIR/m.test" -c 'sleep 600; true' m -test.run="$(head -c 70000 /dev/zero | tr '\0' a)"`)
 		request.TimeoutSeconds, request.GraceSeconds = 600, 5
 		request.MemoryGuarding, request.MemoryQuitBytes = true, 1
 
-		got := farmkit.OutcomeOf(t, runOn(lease, request, noTree))
+		got := farmkit.OutcomeOf(t, farmkit.RunOn(lease, request, farmkit.NoTree))
 
-		if got.ok || got.err != nil {
+		if got.OK || got.Err != nil {
 			t.Errorf("Run() = %+v; want no result and no error", got)
 		}
-		again := farmkit.OutcomeOf(t, runOn(leaseThrough(t, farm.Paths), commandRequest("/", "true"), noTree))
+		again := farmkit.OutcomeOf(t, farmkit.RunOn(farmkit.LeaseThrough(t, farm.Paths), farmkit.CommandRequest("/", "true"), farmkit.NoTree))
 		record, _, err := farmlisten.ReadState(farm.Paths)
-		if err != nil || len(record.Farms) != 1 || !record.Farms[0].Since.Equal(connected.Farms[0].Since) || !again.ok {
+		if err != nil || len(record.Farms) != 1 || !record.Farms[0].Since.Equal(connected.Farms[0].Since) || !again.OK {
 			t.Errorf("state = %+v, %v, a later run %+v; want the same connection, which runs on", record, err, again)
 		}
 	})

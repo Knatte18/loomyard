@@ -1,5 +1,4 @@
-// update_test.go covers what the listener sends two kinds of farm.
-// One takes releases, and the other runs a build that differs from the hub's lym.
+// update_test.go covers what the listener sends a farm of this machine's release, and why it holds a farm down.
 // The farm end is in the test, and the releases are test fixtures.
 
 package farmlisten_test
@@ -35,24 +34,6 @@ func receiveMessage[M any](t *testing.T, conn *farmwire.Conn, frameType farmwire
 		t.Fatal(err)
 	}
 	return message
-}
-
-// receiveBinary reads an UpdateRequest and the chunks after it from conn.
-// It returns the SHA-256 asked for and the binary.
-func receiveBinary(t *testing.T, conn *farmwire.Conn) (string, []byte) {
-	t.Helper()
-	request := receiveMessage[farmwire.UpdateRequest](t, conn, farmwire.FrameUpdateRequest)
-	var binary bytes.Buffer
-	for {
-		chunk := receiveMessage[farmwire.UpdateChunk](t, conn, farmwire.FrameUpdateChunk)
-		if chunk.Offset != int64(binary.Len()) {
-			t.Fatalf("chunk offset = %d; want %d", chunk.Offset, binary.Len())
-		}
-		binary.Write(chunk.Data)
-		if chunk.Last {
-			return request.SHA256, binary.Bytes()
-		}
-	}
 }
 
 // receivePush reads a ReleaseHeld from conn and then the push that follows it.
@@ -134,13 +115,10 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			opts.FarmBinary, opts.Release, opts.Machine = farmBinary, machine, name
 		})
 	}
-	helloOf := func(build string) farmwire.Hello {
-		return farmwire.Hello{BuildID: build, Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim"}
-	}
-	releasesHello := func(build string, running uint64) farmwire.Hello {
-		hello := helloOf(build)
-		hello.Releases, hello.ReleaseRunning = true, running
-		return hello
+	helloOf := func(build string, running uint64) farmwire.Hello {
+		return farmwire.Hello{
+			BuildID: build, Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim", ReleaseRunning: running,
+		}
 	}
 	buildDownNaming := func(causes ...string) func(farmlisten.State) bool {
 		return func(s farmlisten.State) bool {
@@ -165,29 +143,6 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		}
 	}
 
-	t.Run("AFarmThatTakesNoReleasesIsSentTheHeldReleasesLym", func(t *testing.T) {
-		t.Parallel()
-		machine, _ := receiving(t)
-		opts, _ := start(t, path, &machine)
-
-		conn := greetAs(t, opts.Paths.Farms, helloOf(otherBuild))
-
-		asked, got := receiveBinary(t, conn)
-		if asked != build || !bytes.Equal(got, binary) {
-			t.Errorf("update = %s with %d bytes; want %s with the %d bytes of the binary", asked, len(got), build, len(binary))
-		}
-		record := waitState(t, opts.Paths, func(s farmlisten.State) bool {
-			return len(s.Farms) == 1 && strings.Contains(s.Farms[0].Down, "of this machine's release once its active runs end")
-		})
-		if reason := record.DownReason(true); !strings.Contains(reason, "build "+build[:12]) {
-			t.Errorf("DownReason() = %q; want it to name this hub's build", reason)
-		}
-		if farm := record.Farms[0]; farm.DownSince.Before(farm.Since) || !farm.Updating {
-			t.Errorf("DownSince = %v, Updating = %v; want an update dated from when its cause was set, not before the connection at %v",
-				farm.DownSince, farm.Updating, farm.Since)
-		}
-	})
-
 	// signing returns a production machine that signs releases with signer and holds no release.
 	signing := func(t *testing.T) lymrelease.Machine {
 		t.Helper()
@@ -195,61 +150,13 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		netkit.OwnKey(t, machine, signer)
 		return machine
 	}
-	sentNothing := []struct {
-		name    string
-		machine func(t *testing.T) lymrelease.Machine
-		lacking string
-		// awaitsOwn says the farm is to be marked as lacking only a release of this hub's own lym.
-		awaitsOwn bool
-	}{
-		{
-			"AFarmThatTakesNoReleasesIsSentNothingWithoutOne",
-			func(t *testing.T) lymrelease.Machine { return netkit.Machine(t, path) },
-			"this machine holds no verified release",
-			false,
-		},
-		{
-			"AFarmThatTakesNoReleasesIsSentNothingByADevBuild",
-			func(t *testing.T) lymrelease.Machine {
-				machine, _ := receiving(t)
-				machine.Production = false
-				return machine
-			},
-			"dev build",
-			false,
-		},
-		{
-			"AFarmThatTakesNoReleasesAwaitsTheReleaseOfASigningMachinesOwnBuild",
-			signing,
-			"this machine holds no verified release",
-			true,
-		},
-	}
-	for _, tt := range sentNothing {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			machine := tt.machine(t)
-			opts, stop := start(t, path, &machine)
-
-			conn := greetAs(t, opts.Paths.Farms, helloOf(otherBuild))
-
-			record := waitState(t, opts.Paths, buildDownNaming("build "+otherBuild[:12], "build "+build[:12], tt.lacking))
-			if got := record.Farms[0].AwaitsOwnRelease; got != tt.awaitsOwn {
-				t.Errorf("AwaitsOwnRelease = %v; want %v", got, tt.awaitsOwn)
-			}
-			stop()
-			if frame, err := farmkit.Receive(t, conn); err == nil {
-				t.Errorf("frame after the Hello = type %d; want none", frame.Type)
-			}
-		})
-	}
 
 	t.Run("AFarmRunningAnOlderReleaseIsPushedTheHeldOne", func(t *testing.T) {
 		t.Parallel()
 		machine, tar := receiving(t)
 		opts, _ := start(t, path, &machine)
 
-		conn := greetAs(t, opts.Paths.Farms, releasesHello(otherBuild, 3))
+		conn := greetAs(t, opts.Paths.Farms, helloOf(otherBuild, 3))
 
 		held, plugin, lym := receivePush(t, conn, nil)
 		if want := (farmwire.ReleaseHeld{Machine: name, PublicKey: keyOf(signer), Serial: 5}); held != want {
@@ -258,6 +165,13 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		if !bytes.Equal(plugin, tar) || !bytes.Equal(lym, binary) {
 			t.Errorf("push = %d plugin and %d lym bytes; want the release's %d and %d", len(plugin), len(lym), len(tar), len(binary))
 		}
+		record := waitState(t, opts.Paths, func(s farmlisten.State) bool {
+			return len(s.Farms) == 1 && strings.Contains(s.Farms[0].Down, "takes this machine's release 5 once its active runs end")
+		})
+		if farm := record.Farms[0]; farm.DownSince.Before(farm.Since) || !farm.Updating {
+			t.Errorf("DownSince = %v, Updating = %v; want an update dated from when its cause was set, not before the connection at %v",
+				farm.DownSince, farm.Updating, farm.Since)
+		}
 	})
 
 	t.Run("AFarmThatRunsTheReleasesLymIsPushedTheReleaseWithoutIt", func(t *testing.T) {
@@ -265,7 +179,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		machine, tar := receiving(t)
 		opts, stop := start(t, path, &machine)
 
-		conn := greetAs(t, opts.Paths.Farms, releasesHello(build, 0))
+		conn := greetAs(t, opts.Paths.Farms, helloOf(build, 0))
 
 		_, plugin, lym := receivePush(t, conn, stop)
 		if !bytes.Equal(plugin, tar) || lym != nil {
@@ -277,7 +191,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		t.Parallel()
 		machine, _ := receiving(t)
 		opts, stop := start(t, path, &machine)
-		hello := releasesHello(otherBuild, 3)
+		hello := helloOf(otherBuild, 3)
 		hello.ReleaseRefused = []uint64{5}
 		hello.ReleaseRefusals = []farmwire.ReleaseRefusal{{Serial: 5, Build: build, Cause: "the probe crashed"}}
 
@@ -294,7 +208,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		t.Parallel()
 		machine, _ := receiving(t)
 		opts, stop := start(t, path, &machine)
-		hello := releasesHello(otherBuild, 0)
+		hello := helloOf(otherBuild, 0)
 		hello.ReleasePin, hello.ReleasePinMachine = keyOf(other), "vault"
 
 		conn := greetAs(t, opts.Paths.Farms, hello)
@@ -340,6 +254,9 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 				machine.Production = false
 				return machine
 			}, 0, "dev build", 5, false},
+		{"AMachineThatHoldsNoReleasePushesNothingAndIsNamed",
+			func(t *testing.T) lymrelease.Machine { return netkit.Machine(t, path) },
+			3, "this machine holds no verified release", 0, false},
 		{"ASigningMachineWhoseLymIsNoReleaseYetAwaitsTheReleaseOfIt", signing, 3, "this machine holds no verified release", 0, true},
 		{"ASigningMachineOnItsReleaseAwaitsNoReleaseOfAFarmThatRunsANewerOne",
 			func(t *testing.T) lymrelease.Machine {
@@ -355,9 +272,9 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 			machine := tt.machine(t)
 			opts, stop := start(t, path, &machine)
 
-			conn := greetAs(t, opts.Paths.Farms, releasesHello(otherBuild, tt.running))
+			conn := greetAs(t, opts.Paths.Farms, helloOf(otherBuild, tt.running))
 
-			record := waitState(t, opts.Paths, buildDownNaming(tt.lacking))
+			record := waitState(t, opts.Paths, buildDownNaming("build "+otherBuild[:12], "build "+build[:12], tt.lacking))
 			if got := record.Farms[0].AwaitsOwnRelease; got != tt.awaitsOwn {
 				t.Errorf("AwaitsOwnRelease = %v; want %v", got, tt.awaitsOwn)
 			}
@@ -369,7 +286,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		t.Parallel()
 		opts, _ := start(t, path, nil)
 
-		conn := greetAs(t, opts.Paths.Farms, releasesHello(build, 0))
+		conn := greetAs(t, opts.Paths.Farms, helloOf(build, 0))
 
 		held := receiveMessage[farmwire.ReleaseHeld](t, conn, farmwire.FrameReleaseHeld)
 		if want := (farmwire.ReleaseHeld{Machine: name}); held != want {
@@ -384,7 +301,7 @@ func TestAListenerReportsItsReleaseAndPushesOnlyAVerifiedNewerOne(t *testing.T) 
 		t.Parallel()
 		opts, _ := start(t, filepath.Join(t.TempDir(), "missing"), nil)
 
-		greetAs(t, opts.Paths.Farms, helloOf(build))
+		greetAs(t, opts.Paths.Farms, helloOf(build, 0))
 
 		waitState(t, opts.Paths, func(s farmlisten.State) bool {
 			return len(s.Farms) == 1 && strings.Contains(s.Farms[0].Down, "cannot read its own lym binary")

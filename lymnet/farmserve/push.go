@@ -69,22 +69,8 @@ func checkPluginTar(path, treeHash string, tempDir func() (string, error)) error
 		return fmt.Errorf("the plugin tar cannot be unpacked: %w", err)
 	}
 	defer os.RemoveAll(dir)
-	tar, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("the plugin tar cannot be read: %w", err)
-	}
-	defer tar.Close()
-	if _, err := lymrelease.ExtractPluginTar(tar, dir); err != nil {
-		return err
-	}
-	files, err := lymrelease.DiskTree(dir)
-	if err != nil {
-		return err
-	}
-	if got := lymrelease.TreeHash(files); got != treeHash {
-		return fmt.Errorf("the plugin tar unpacks to the tree hash %s, not the manifest's %s", got, treeHash)
-	}
-	return nil
+	_, err = lymrelease.ExtractCheckedPlugin(path, dir, treeHash)
+	return err
 }
 
 // discard removes the plugin spool.

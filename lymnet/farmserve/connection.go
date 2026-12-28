@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -59,10 +58,9 @@ type connection struct {
 	provisionSeen   bool
 	toolchains      []farmwire.Toolchain
 	toolchainSpools []*spool
-	// updateSeen and incoming belong to the goroutine that reads the frames too:
-	// whether the caller asked for an update, and the update it sends, nil while it sends none.
-	updateSeen bool
-	incoming   *incomingUpdate
+	// incoming belongs to the goroutine that reads the frames too:
+	// the update the caller sends, nil while it sends none.
+	incoming *incomingUpdate
 	// pushSeen and release are that goroutine's as well:
 	// whether the caller pushed a release, and that release while its plugin tar arrives, nil otherwise.
 	pushSeen bool
@@ -320,8 +318,6 @@ func (c *connection) control(frame farmwire.Frame) {
 				c.toolchainSpools = c.toolchainSpools[1:]
 			}
 		}
-	case farmwire.FrameUpdateRequest:
-		c.requestUpdate(frame.Body)
 	case farmwire.FrameUpdateChunk:
 		if c.incoming != nil {
 			c.served.updates.receive(c.incoming, frame.Body)
@@ -363,32 +359,6 @@ func (c *connection) takeReleaseHeld(body []byte) {
 		c.refuseForKey(refusal)
 	}
 	c.offerRelease(held)
-}
-
-// requestUpdate takes the caller's request to update the farm to the build its body names;
-// a later one is ignored.
-// A request of another build than the farm's is refused, since the farm changes its binary only by a pushed release.
-// Its caller is granted no run from then on, and is told why.
-func (c *connection) requestUpdate(body []byte) {
-	if c.updateSeen {
-		return
-	}
-	c.updateSeen = true
-	var request farmwire.UpdateRequest
-	if err := json.Unmarshal(body, &request); err != nil || !farmwire.IsHex256(request.SHA256) {
-		netlog.Warn("farmserve: ignored an update request that names no SHA-256", "hub", c.served.hub, "err", err)
-		return
-	}
-	own := c.served.opts.BuildID
-	if request.SHA256 == own {
-		return
-	}
-	refusal := fmt.Sprintf("the farm runs lym build %s and the caller's is build %s, "+
-		"and it takes a new lym only as a release signed by the key its machine trusts and newer than the one it runs, "+
-		"so it grants the caller no run; way forward: deploy a signed lym, after which the farm takes this hub's gate runs",
-		shortBuild(own), shortBuild(request.SHA256))
-	netlog.Warn("farmserve: a caller of another build is refused its update", "hub", c.served.hub, "cause", refusal)
-	c.refuseRunsAside(refusal)
 }
 
 // refuseRunsAside makes the farm grant no run of the caller from now on, for cause.
@@ -507,7 +477,7 @@ func (c *connection) finishProvision(down string) {
 // requestLease queues the lease request in body once the caller's Provision has ended.
 // A request that arrives while earlier ones still wait joins them, so requests are queued in arrival order.
 // A caller the farm refused runs is refused at once.
-// The refusal follows an update request of another build, a release key other than the trusted one or a refused push.
+// The refusal follows a release key other than the trusted one or a refused push.
 // It also follows the policy: serving off, a peer it does not cover, a hub the peer has not named or a row kept off.
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest

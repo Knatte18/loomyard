@@ -3,7 +3,6 @@
 package farmserve
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -118,17 +117,5 @@ func recordCurrentRelease(machine lymrelease.Machine, release *incomingRelease) 
 	if err != nil || verdict.Decision != lymrelease.DecisionCurrent {
 		return err
 	}
-	stored, found, err := lymrelease.ReadRelease(dir)
-	if err != nil {
-		return err
-	}
-	if found && bytes.Equal(stored.Manifest, release.signed.Manifest) && bytes.Equal(stored.Signature, release.signed.Signature) {
-		return nil
-	}
-	tar, err := os.Open(release.tarPath)
-	if err != nil {
-		return fmt.Errorf("record the release: %w", err)
-	}
-	defer tar.Close()
-	return lymrelease.WriteRelease(dir, release.signed, tar)
+	return lymrelease.StoreRelease(dir, release.signed, release.tarPath)
 }

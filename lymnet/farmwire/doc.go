@@ -123,31 +123,24 @@
 //
 // # Update
 //
-// A farm whose Hello sets Releases refuses every UpdateRequest.
-// A caller of a farm whose Hello sets no Releases compares its farm server binary's SHA-256 with the Hello's build id.
-// When they differ, it sends an UpdateRequest naming its binary.
-// It sends that in place of a Provision.
-// The binary follows in UpdateChunk frames, in order from offset 0,
-// and the last chunk is marked.
+// A farm changes its binary only by a release, which a caller pushes in place of a Provision.
 // A farm that takes no run of the caller answers with a ProvisionState that is down.
-// It takes none when its build differs or its update is refused.
-// The update's frames and their order are frozen with the handshake, so every farm that sets no Releases takes an update.
-// SwappedFlag starts a farm server that a server of another build put in place, so it is frozen too.
+// SwappedFlag starts a farm server that a server of another build put in place, so it is frozen with the handshake.
 // A server of an earlier build passes SlotsFlag on that restart, so it is frozen with it;
 // a later server ignores its count.
 //
 // # Release
 //
-// A farm whose Hello sets Releases takes releases from its caller.
-// Its Hello also names the key it pins and the machine that key came from, both empty while it holds no pin.
+// A farm takes releases from its caller.
+// Its Hello names the key it pins and the machine that key came from, both empty while it holds no pin.
 // It names the serials of the releases the farm runs, holds pending and refused,
 // and a ReleaseRefusal gives the build and cause of each refused release above the running one.
-// The caller of such a farm sends a FrameReleaseHeld holding a ReleaseHeld once after the Hello.
+// The caller sends a FrameReleaseHeld holding a ReleaseHeld once after the Hello.
 // It names the caller's machine, the release key it trusts and the serial of the verified release it holds.
 //
 // A caller pushes a release with a FrameReleasePush holding a ReleasePush, which carries the signed manifest.
 // The plugin tar follows in FrameReleasePushChunk frames, each a ReleaseChunk of part ReleasePartPlugin.
-// The release's lym binary follows the tar in FrameUpdateChunk frames holding an UpdateChunk, as an update's binary does.
+// The release's lym binary follows the tar in FrameUpdateChunk frames, each holding an UpdateChunk.
 // Each of the two travels in order from offset 0,
 // and its last chunk is marked.
 // A push of a release whose lym is the build the Hello names sends no chunk of lym.
@@ -223,8 +216,7 @@
 //
 // The messages travel as JSON bodies whose field names are fixed.
 // Hello is the farm's first frame after the proofs.
-// UpdateRequest names a farm server binary by its SHA-256,
-// and UpdateChunk carries one piece of it.
+// UpdateChunk carries one piece of a pushed release's lym binary.
 // ReleaseOffer carries a release's signed manifest,
 // ReleaseFetch asks for its parts,
 // and ReleaseChunk carries one piece.
@@ -232,8 +224,9 @@
 // and ReleasePush opens a push of one.
 // The server's modes are frozen too, among them refuse-release and its flag, as are the probe mode's exit codes:
 // a server or a login script of one build runs a lym of another with them.
-// The handshake and these messages never change their shape in a later build, but for fields appended to Hello.
-// An earlier end ignores those fields.
+// The handshake and these messages never change their shape in a later build.
+// Hello alone may gain fields at its end, which an earlier end ignores.
+// It may also lose fields, whose names stay taken.
 //
 // # Pairing
 //

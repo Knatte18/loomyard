@@ -17,9 +17,9 @@ import (
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
-// dependencyStream returns a tar stream of the files, a map from entry name to content.
+// tarStream returns a tar stream of the files, a map from entry name to content.
 // The files named in executable are owner-executable.
-func dependencyStream(t *testing.T, files map[string]string, executable ...string) []byte {
+func tarStream(t *testing.T, files map[string]string, executable ...string) []byte {
 	t.Helper()
 	var stream bytes.Buffer
 	writer := tar.NewWriter(&stream)
@@ -134,7 +134,7 @@ func TestReceiveDependencies(t *testing.T) {
 			if tt.prepare != nil {
 				untouched = tt.prepare(t, cache)
 			}
-			stream := dependencyStream(t, tt.files, tt.executable)
+			stream := tarStream(t, tt.files, tt.executable)
 
 			err := receiveDependencies(bytes.NewReader(stream), int64(len(stream))+tt.extraBytes,
 				filepath.Join(t.TempDir(), "staging"), cache, tt.language)

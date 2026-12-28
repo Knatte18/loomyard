@@ -17,18 +17,10 @@ import (
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
-
-// storeOnFarm stores in installDir a release with serial of the binary at lym, signed by netkit.Signer(1).
-func storeOnFarm(t *testing.T, installDir, lym string, serial uint64) {
-	t.Helper()
-	signer := netkit.Signer(1)
-	ref, tar := netkit.Plugin(t, "the plugin of the release")
-	farm := lymrelease.Machine{Dirs: releaseDirs(installDir)}
-	netkit.Hold(t, farm, netkit.Release(t, signer, serial, "c0ffee", lym, ref, tar), tar)
-}
 
 // releaseOfScript returns the script at path as a pushed release with serial that arrived whole and checked.
 // Its plugin spool is in installDir.
@@ -63,12 +55,12 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	// The farm runs a release of its own, whose record the swap copies before the rename fails.
 	ownLym := filepath.Join(t.TempDir(), "lym")
 	mustDo(t, os.WriteFile(ownLym, []byte("own lym"), 0o600))
-	storeOnFarm(t, installDir, ownLym, 1)
+	netkit.HoldOnFarm(t, installDir, ownLym, 1)
 	ownID, err := lymrelease.FileSHA256(ownLym)
 	mustDo(t, err)
 	u.releases.buildID = ownID
 	// The probe is real, of a script that passes it, so the update reaches the renames that fail on the farm machine.
-	script := scriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion))
+	script := farmkit.ScriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion))
 	binary, err := os.ReadFile(script)
 	if err != nil {
 		t.Fatal(err)
@@ -125,10 +117,10 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	u.receive(p, body)
 
 	want := []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, time.Second}
-	if got := awaited(t, released, "fifth new start of the busy probe"); !slices.Equal(got, want) {
+	if got := farmkit.OutcomeOf(t, released); !slices.Equal(got, want) {
 		t.Errorf("waits before the probe's new starts = %v; want %v", got, want)
 	}
-	if wait := awaited(t, waits, "wait for the refusal to lift"); wait != updateRetryAfter {
+	if wait := farmkit.OutcomeOf(t, waits); wait != updateRetryAfter {
 		t.Errorf("wait for the refusal to lift = %v; want %v", wait, updateRetryAfter)
 	}
 	kept, err := os.ReadFile(previous)
@@ -141,5 +133,5 @@ func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t 
 	default:
 	}
 	lifted <- now.Add(updateRetryAfter)
-	awaited(t, closed, "close of the caller's connection")
+	farmkit.OutcomeOf(t, closed)
 }

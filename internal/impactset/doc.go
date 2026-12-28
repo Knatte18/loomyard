@@ -8,7 +8,7 @@
 // and its module-relative package arguments in the order the graph lists them, test-less packages included.
 // Targets also names the base it diffed from whenever that base was usable.
 //
-// The graph joins the packages of the root module with those of each nested module NestedModules returns.
+// The graph joins the packages of the root module with those of each nested module.
 // Those are the modules the root go.mod replaces with a path inside it.
 // So an import across a module boundary carries a change both ways round.
 //

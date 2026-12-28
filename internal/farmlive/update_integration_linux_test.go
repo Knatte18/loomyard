@@ -163,32 +163,11 @@ func checkKeptPrevious(t *testing.T, installed, build, previousBuild string) {
 // checkRuns checks that a run leased through the listener of paths gives its result.
 func checkRuns(t *testing.T, paths farmlisten.Paths) {
 	t.Helper()
-	lease := leaseThrough(t, paths)
-	if got := farmkit.OutcomeOf(t, runOn(lease, commandRequest(lease.Answer().Tree, "true"), noTree)); !got.ok || got.err != nil {
+	lease := farmkit.LeaseThrough(t, paths)
+	request := farmkit.CommandRequest(lease.Answer().Tree, "true")
+	if got := farmkit.OutcomeOf(t, farmkit.RunOn(lease, request, farmkit.NoTree)); !got.OK || got.Err != nil {
 		t.Errorf("Run() = %+v; want a result", got)
 	}
-}
-
-// scriptRunner writes a shell script of body as a farm server binary and returns its path.
-func scriptRunner(t *testing.T, body string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "runner.sh")
-	// No process forks while the file is open for writing, or the script's start could find it busy.
-	syscall.ForkLock.RLock()
-	err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755)
-	syscall.ForkLock.RUnlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-// heldSleep returns a command piece that runs a shell sleeping in the background, under a path in the run named name.
-// The shell, not the sleep, is copied: a multicall sleep refuses to run under another name.
-// The piece writes that path to marker once the copy is made, and marker never holds only part of it.
-func heldSleep(name, marker string) string {
-	return `cp "$(command -v sh)" "$TMPDIR/` + name + `" && echo "$TMPDIR/` + name + `" >'` + marker + `.part' && ` +
-		`mv '` + marker + `.part' '` + marker + `' && setsid "$TMPDIR/` + name + `" -c 'sleep 600; true' &`
 }
 
 func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
@@ -337,7 +316,7 @@ func TestAFarmSwapsOnlyToAVerifiedNewerReleaseAndCarriesItOn(t *testing.T) {
 		t.Errorf("receiver's lym build = %s; want %s", got, r1Build)
 	}
 
-	broken := scriptRunner(t, "echo "+strconv.Itoa(farmwire.HandshakeVersion+1))
+	broken := farmkit.ScriptRunner(t, "echo "+strconv.Itoa(farmwire.HandshakeVersion+1))
 	restartFirst(signs(signer, broken, release(signer, 20, broken, commit)))
 	farmkit.WaitState(t, first.Paths, func(s farmlisten.State) bool {
 		return strings.Contains(s.DownReason(true), "the farm refused lym build")
@@ -378,11 +357,11 @@ func TestUpdate(t *testing.T) {
 		first := startUpdatingFarm(t, installed, own, 1, "-test-writable", marks)
 		// The farm runs own's lym, so it stores the pushed release and connects again.
 		farmkit.WaitState(t, first.listener.Paths, farmHolding(built, 1))
-		active := leaseThrough(t, first.listener.Paths)
+		active := farmkit.LeaseThrough(t, first.listener.Paths)
 		marker := filepath.Join(marks, "active")
-		request := commandRequest(active.Answer().Tree, heldSleep("active", marker)+` wait`)
+		request := farmkit.CommandRequest(active.Answer().Tree, farmkit.HeldSleep("active", marker)+` wait`)
 		request.TimeoutSeconds, request.GraceSeconds = 600, 600
-		runOn(active, request, noTree)
+		farmkit.RunOn(active, request, farmkit.NoTree)
 		waitUntil(t, "the marker "+marker, filepath.Dir(marker), func() bool { return exists(marker) })
 
 		dirtyMachine := releaseMachine(t, dirty, 2)
@@ -427,7 +406,7 @@ func TestUpdate(t *testing.T) {
 	t.Run("AnUpdateWhoseProbeFailsLeavesTheServerServingAndTheFarmDownWithTheCause", func(t *testing.T) {
 		t.Parallel()
 		installed := lymbin.InstallFarm(t, bin)
-		broken := scriptRunner(t, "echo the binary is broken >&2\nexit 5")
+		broken := farmkit.ScriptRunner(t, "echo the binary is broken >&2\nexit 5")
 
 		farm := startUpdatingFarm(t, installed, broken, 1)
 
@@ -454,7 +433,7 @@ func TestUpdate(t *testing.T) {
 			t.Parallel()
 			installed := lymbin.InstallFarm(t, bin)
 
-			script := scriptRunner(t, tt.script)
+			script := farmkit.ScriptRunner(t, tt.script)
 
 			farm := startUpdatingFarm(t, installed, script, 1)
 
@@ -475,7 +454,7 @@ func TestUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 		dirty, dirtyBuild := buildOf(t, bin, "dirty")
-		storeOnFarm(t, filepath.Dir(installed), previous, 1)
+		netkit.HoldOnFarm(t, filepath.Dir(installed), previous, 1)
 
 		farm := startUpdatingFarm(t, previous, dirty, 2)
 
@@ -503,7 +482,7 @@ func TestUpdate(t *testing.T) {
 		own, _ := buildOf(t, bin, "")
 		failing, failingBuild := buildOf(t, bin, "fails its start")
 		listener, stop := farmkit.Listen(t, farmkit.ShortPaths(t), holding(releaseMachine(t, failing, 2)))
-		storeOnFarm(t, filepath.Dir(installed), installed, 1)
+		netkit.HoldOnFarm(t, filepath.Dir(installed), installed, 1)
 		farm := serveUpdatingFarm(t, listener, stop, installed, "-test-fail-start", failingBuild)
 
 		farmkit.WaitState(t, farm.listener.Paths, func(s farmlisten.State) bool {

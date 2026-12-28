@@ -166,14 +166,10 @@ func (s ServerSteps) offered() (sharedRelease, error) {
 	if err != nil || !trusting {
 		return sharedRelease{}, err
 	}
-	signed, found, err := lymrelease.ReadRelease(s.Dirs.ReleaseShare)
-	if err != nil || !found {
-		return sharedRelease{}, err
-	}
-	manifest, err := lymrelease.Verify(signed, trust.Key, lymrelease.ThisPlatform())
-	if err != nil {
+	signed, manifest, _, err := lymrelease.ReadVerified(s.Dirs.ReleaseShare, trust.Key)
+	if errors.Is(err, lymrelease.ErrUnverified) {
 		netlog.Debug("farmserve: the shared release is not one to put in", "err", err)
 		return sharedRelease{}, nil
 	}
-	return sharedRelease{signed: signed, serial: manifest.Serial}, nil
+	return sharedRelease{signed: signed, serial: manifest.Serial}, err
 }

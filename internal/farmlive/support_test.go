@@ -3,12 +3,9 @@
 package farmlive_test
 
 import (
-	"bytes"
-	"context"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,10 +19,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmserve"
-	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
-	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
 // sessionDeadline bounds a wait of a test that hangs;
@@ -133,15 +128,6 @@ func holding(machine lymrelease.Machine) func(*farmlisten.Options) {
 	return func(opts *farmlisten.Options) { opts.FarmBinary, opts.Release = machine.Lym, &machine }
 }
 
-// storeOnFarm stores in installDir a release with serial of the binary at lym, signed by the release machines' key.
-func storeOnFarm(t *testing.T, installDir, lym string, serial uint64) {
-	t.Helper()
-	signer := netkit.Signer(1)
-	farm := lymrelease.Machine{Dirs: lymrelease.Dirs{State: installDir}}
-	ref, tar := netkit.Plugin(t, "the plugin of the release")
-	netkit.Hold(t, farm, netkit.Release(t, signer, serial, "c0ffee", lym, ref, tar), tar)
-}
-
 // storedSerial returns the serial of the release dir stores once it verifies against signer's key.
 // It returns 0 when dir stores none.
 func storedSerial(t *testing.T, dir string, signer ed25519.PrivateKey) uint64 {
@@ -170,47 +156,3 @@ func checkRefused(t *testing.T, opts farmlisten.Options, stop func(), serial uin
 	})
 	return record, restarted
 }
-
-// commandRequest returns the request of one command with line in tree, with short bounds.
-func commandRequest(tree, line string) farmwire.RunRequest {
-	return farmwire.RunRequest{
-		Tier:           "tier1",
-		Toolchain:      farmwire.Toolchain{Language: farmwire.LanguageGo},
-		Commands:       []farmwire.TierCommand{{Line: line, Dir: tree}},
-		PipeWaitDelay:  100 * time.Millisecond,
-		TimeoutSeconds: 1,
-		GraceSeconds:   2,
-	}
-}
-
-// leaseThrough returns a lease of one slot through the listener of paths, released with the test.
-func leaseThrough(t *testing.T, paths farmlisten.Paths) *farmlisten.FarmLease {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
-	defer cancel()
-	lease, err := farmlisten.RequestFarmLease(ctx, paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
-	if err != nil {
-		t.Fatalf("RequestFarmLease() error = %v", err)
-	}
-	t.Cleanup(func() { _ = lease.Release() })
-	return lease
-}
-
-// leaseEnded is what one call of a lease's Run returned.
-type leaseEnded struct {
-	ok  bool
-	err error
-}
-
-// runOn runs request under lease over the tree that tree writes, and returns the outcome to come.
-func runOn(lease *farmlisten.FarmLease, request farmwire.RunRequest, tree func(io.Writer) error) <-chan leaseEnded {
-	returned := make(chan leaseEnded, 1)
-	go func() {
-		_, ok, err := lease.Run(context.Background(), request, tree, &bytes.Buffer{})
-		returned <- leaseEnded{ok, err}
-	}()
-	return returned
-}
-
-// noTree writes nothing as a run's tree.
-func noTree(io.Writer) error { return nil }

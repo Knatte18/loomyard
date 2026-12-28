@@ -48,8 +48,7 @@ type Options struct {
 	// empty names none.
 	Machine string
 	// FarmBinary is this hub's own lym binary, whose build the listener compares with the farm's.
-	// A farm of another build that takes no releases is sent the lym of the release this machine holds.
-	// Empty compares and sends nothing.
+	// Empty compares nothing and sends no release.
 	FarmBinary string
 	// Register records the running listener process;
 	// it is called once the lock is held.

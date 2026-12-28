@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -382,54 +380,6 @@ func endProcess(t *testing.T, cmd *exec.Cmd, signal syscall.Signal) {
 		_ = cmd.Process.Kill()
 		<-done
 	}
-}
-
-// reflectingClient sends the listener on socket a challenge of its own and answers with the listener's own proof.
-// It returns the error of the read that follows them.
-func reflectingClient(t *testing.T, socket farmlisten.FarmSocket) error {
-	t.Helper()
-	conn, err := net.Dial("unix", string(socket))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if err := conn.SetDeadline(time.Now().Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Write(make([]byte, farmwire.ChallengeBytes)); err != nil {
-		t.Fatalf("write to the listener: %v", err)
-	}
-	if _, err := io.ReadFull(conn, make([]byte, farmwire.ChallengeBytes)); err != nil {
-		t.Fatalf("read the listener's challenge: %v", err)
-	}
-	// The proof is as long as a challenge.
-	proof := make([]byte, farmwire.ChallengeBytes)
-	if _, err := io.ReadFull(conn, proof); err != nil {
-		t.Fatalf("read the listener's proof: %v", err)
-	}
-	if _, err := conn.Write(proof); err != nil {
-		t.Fatalf("write to the listener: %v", err)
-	}
-	n, err := conn.Read(make([]byte, 1))
-	if n != 0 {
-		t.Errorf("the listener sent a frame to a client that reflected its proof")
-	}
-	return err
-}
-
-// flipConn is a net.Conn that, once armed, flips one byte of the next thing written to it.
-type flipConn struct {
-	net.Conn
-	armed atomic.Bool
-}
-
-// Write implements net.Conn.
-func (c *flipConn) Write(p []byte) (int, error) {
-	if c.armed.CompareAndSwap(true, false) {
-		p = bytes.Clone(p)
-		p[len(p)-1] ^= 1
-	}
-	return c.Conn.Write(p)
 }
 
 // dotnetFarmRig is a farm rig whose prime holds the C# fixture, with the calls that restore and gate it.

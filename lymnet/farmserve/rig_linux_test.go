@@ -36,46 +36,9 @@ func atOnce(time.Duration) <-chan time.Time {
 	return fired
 }
 
-// commandRequest returns the request of one command with line in tree, with short bounds.
-func commandRequest(tree, line string) farmwire.RunRequest {
-	return farmwire.RunRequest{
-		Tier:           "tier1",
-		Toolchain:      farmwire.Toolchain{Language: farmwire.LanguageGo},
-		Commands:       []farmwire.TierCommand{{Line: line, Dir: tree}},
-		PipeWaitDelay:  100 * time.Millisecond,
-		TimeoutSeconds: 1,
-		GraceSeconds:   2,
-	}
-}
-
-// scriptRunner writes a shell script of body as a runner binary and returns its path.
-func scriptRunner(t *testing.T, body string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "runner.sh")
-	// No process forks while the file is open for writing, or the script's start could find it busy.
-	syscall.ForkLock.RLock()
-	err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755)
-	syscall.ForkLock.RUnlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
 // startedAs returns a match of the processes whose first argument is argv0.
 func startedAs(argv0 string) func(argv []string) bool {
 	return func(argv []string) bool { return argv[0] == argv0 }
-}
-
-// readMarker waits for the file at path, which a command writes whole by a rename, and returns its first line.
-func readMarker(t *testing.T, path string) string {
-	t.Helper()
-	waitUntil(t, "the marker "+path, func() bool { return exists(path) })
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(data))
 }
 
 // waitUntil waits until done holds, failing the test past the session deadline.
@@ -113,31 +76,6 @@ func checkGone(t *testing.T, pidFile string, want int) {
 			t.Errorf("signal 0 to process %d = %v; want it ended", pid, err)
 		}
 	}
-}
-
-// leaseOn returns a lease of one slot on farm, released with the test.
-func leaseOn(t *testing.T, farm farmkit.Farm[*exec.Cmd]) *farmlisten.FarmLease {
-	t.Helper()
-	return leaseThrough(t, farm.Paths)
-}
-
-// leaseThrough returns a lease of one slot through the listener of paths, released with the test.
-func leaseThrough(t *testing.T, paths farmlisten.Paths) *farmlisten.FarmLease {
-	t.Helper()
-	return leaseIn(t, paths, "")
-}
-
-// leaseIn returns a lease of one slot that names storage, through the listener of paths, released with the test.
-func leaseIn(t *testing.T, paths farmlisten.Paths, storage farmwire.Storage) *farmlisten.FarmLease {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
-	defer cancel()
-	lease, err := farmlisten.RequestFarmLease(ctx, paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1", Storage: storage})
-	if err != nil {
-		t.Fatalf("RequestFarmLease(%q) error = %v", storage, err)
-	}
-	t.Cleanup(func() { _ = lease.Release() })
-	return lease
 }
 
 var (
@@ -189,17 +127,6 @@ func lose(t *testing.T, farm startedFarm) {
 	waitState(t, farm.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 && s.Queue == nil })
 }
 
-// grantedLease returns a lease of one slot the farm grants, released with the test.
-func grantedLease(t *testing.T, farm startedFarm) *farmlisten.FarmLease {
-	t.Helper()
-	got := outcomeOf(t, askLease(context.Background(), farm.Paths.Socket))
-	if got.Err != nil {
-		t.Fatalf("RequestFarmLease() error = %v", got.Err)
-	}
-	t.Cleanup(func() { got.Lease.Release() })
-	return got.Lease
-}
-
 // ranLease is what one FarmLease.Run call returned.
 type ranLease struct {
 	result farmwire.RunResult
@@ -249,7 +176,7 @@ func runResultsLease(lease *farmlisten.FarmLease, asks bool, written int, output
 	}
 	outcome := make(chan ranLease, 1)
 	go func() {
-		result, ok, err := lease.Run(context.Background(), request, noTree, output)
+		result, ok, err := lease.Run(context.Background(), request, farmkit.NoTree, output)
 		outcome <- ranLease{result, ok, err}
 	}()
 	return outcome
@@ -285,44 +212,4 @@ func holds(held, queued int) func(farmlisten.State) bool {
 // waitForRelease returns a shell piece that writes to started and then waits for a file at release.
 func waitForRelease(started, release string) string {
 	return "echo up > '" + started + "'; while [ ! -e '" + release + "' ]; do sleep 0.05; done"
-}
-
-// leaseEnded is what one call of a lease's Run returned.
-type leaseEnded struct {
-	ok  bool
-	err error
-}
-
-// runOn runs request under lease over the tree that tree writes, and returns the outcome to come.
-func runOn(lease *farmlisten.FarmLease, request farmwire.RunRequest, tree func(io.Writer) error) <-chan leaseEnded {
-	returned := make(chan leaseEnded, 1)
-	go func() {
-		_, ok, err := lease.Run(context.Background(), request, tree, io.Discard)
-		returned <- leaseEnded{ok, err}
-	}()
-	return returned
-}
-
-// outcomeOf waits for what a call running aside returns, failing the test past the session deadline.
-func outcomeOf[T any](t *testing.T, returned <-chan T) T {
-	t.Helper()
-	var got T
-	select {
-	case got = <-returned:
-	case <-time.After(sessionDeadline):
-		t.Fatal("the awaited call never returned")
-	}
-	return got
-}
-
-// noTree writes no tree, for a run that needs none.
-func noTree(io.Writer) error { return nil }
-
-// heldSleep returns a command piece that runs a shell sleeping in the background, under a path in the run named name.
-// The shell, not the sleep, is copied: a multicall sleep refuses to run under another name.
-// The piece writes that path to marker by a rename once the copy is made.
-// The runner's /proc is its own, so the path, not a pid, identifies the sleep in its process table.
-func heldSleep(name, marker string) string {
-	return `cp "$(command -v sh)" "$TMPDIR/` + name + `" && echo "$TMPDIR/` + name + `" >'` + marker + `.part' && ` +
-		`mv '` + marker + `.part' '` + marker + `' && setsid "$TMPDIR/` + name + `" -c 'sleep 600; true' &`
 }

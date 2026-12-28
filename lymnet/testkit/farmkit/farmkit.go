@@ -2,7 +2,8 @@
 // The listener is the real one.
 // The server is the built binary the test hands it, started by the function the test hands it.
 // The kit stands in for the two peer services between them, with no link and no encryption.
-// The kit also hands tests the recordings of the files the server's start probes read.
+// The kit also leases from the farm and starts runs on it as a caller does.
+// It hands tests the recordings of the files the server's start probes read.
 // A test that plays one end of a connection reads its frames through Receive, which bounds each read.
 package farmkit
 

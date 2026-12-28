@@ -152,7 +152,6 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		c.served.opts.BuildID = own
 		admitKitPeer(t, c)
 
-		c.requestUpdate(updateRequestBody(t, own))
 		c.requestLease(lease)
 
 		c.mu.Lock()
@@ -160,22 +159,6 @@ func TestACallerOfAnotherBuildIsGrantedNoRun(t *testing.T) {
 		c.mu.Unlock()
 		if waiting != 1 || mismatch != "" {
 			t.Errorf("leases waiting for the Provision = %d, mismatch %q; want 1 and none", waiting, mismatch)
-		}
-	})
-
-	t.Run("ARequestNamingNoSHA256IsIgnored", func(t *testing.T) {
-		t.Parallel()
-		farmEnd, _ := callerPair(t)
-		c := connectionOn(farmEnd, &machine{toolchains: t.TempDir()})
-		c.served.opts.BuildID = own
-
-		c.requestUpdate(updateRequestBody(t, "not a SHA-256"))
-
-		c.mu.Lock()
-		mismatch := c.mismatch
-		c.mu.Unlock()
-		if mismatch != "" || c.incoming != nil {
-			t.Errorf("mismatch = %q, incoming update %v; want the request ignored", mismatch, c.incoming)
 		}
 	})
 }
@@ -218,7 +201,7 @@ func TestAnUpdateThatArrivesBrokenIsGivenUp(t *testing.T) {
 
 			u.receive(p, body)
 
-			awaited(t, closed, "close of the caller's connection")
+			farmkit.OutcomeOf(t, closed)
 			c.served.running.Wait()
 			if leftovers, _ := filepath.Glob(filepath.Join(installDir, netdirs.FarmUpdatePrefix+"*")); len(leftovers) != 0 {
 				t.Errorf("files of the update left = %v; want none", leftovers)
@@ -251,7 +234,7 @@ func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t 
 		t.Fatalf("begin() = %v, %q; want a refusal", p, refusal)
 	}
 
-	if wait := awaited(t, waits, "wait for the retry span"); wait != updateRetryAfter {
+	if wait := farmkit.OutcomeOf(t, waits); wait != updateRetryAfter {
 		t.Errorf("wait for the retry span = %v; want %v", wait, updateRetryAfter)
 	}
 	select {
@@ -260,7 +243,7 @@ func TestACallerWhoseUpdateTheFarmCannotReceiveIsClosedWhenTheRetrySpanPasses(t 
 	default:
 	}
 	lifted <- now.Add(updateRetryAfter)
-	awaited(t, closed, "close of the caller's connection")
+	farmkit.OutcomeOf(t, closed)
 }
 
 func TestTheRefusalOfAnUpdateNamesWhatStandsBeforeIt(t *testing.T) {

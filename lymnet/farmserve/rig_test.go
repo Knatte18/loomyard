@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"net"
 	"sync"
 	"testing"
@@ -159,18 +158,6 @@ func receiveEach(t *testing.T, conn *farmwire.Conn, types ...farmwire.FrameType)
 // It only ends a test of a broken server, which would otherwise wait forever.
 const awaitDeadline = 10 * time.Second
 
-// awaited returns what ch yields, and fails the test when it yields nothing within awaitDeadline.
-func awaited[T any](t *testing.T, ch <-chan T, what string) T {
-	t.Helper()
-	select {
-	case got := <-ch:
-		return got
-	case <-time.After(awaitDeadline):
-		t.Fatalf("no %s within %v; want one", what, awaitDeadline)
-		panic("unreachable")
-	}
-}
-
 // closedBy returns a channel that closes once the caller's end reads its connection as closed.
 // It reads every frame the farm sends meanwhile.
 func closedBy(callerEnd *farmwire.Conn) <-chan struct{} {
@@ -214,14 +201,4 @@ func updaterIn(t *testing.T, installDir string) *updater {
 		},
 		goroutines: goroutines,
 	}
-}
-
-// updateRequestBody returns the body of a request to update the farm to build.
-func updateRequestBody(t *testing.T, build string) []byte {
-	t.Helper()
-	body, err := json.Marshal(farmwire.UpdateRequest{SHA256: build})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return body
 }

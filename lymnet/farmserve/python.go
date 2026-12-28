@@ -1,5 +1,5 @@
-// python.go holds the farm's code for the uv-python toolchain kind and the uv-lock dependency kind:
-// a uv-managed CPython, and the wheel root an offline install finds its wheels in.
+// python.go holds the farm's code for the uv-lock dependency kind:
+// the wheel root an offline install finds its wheels in.
 
 package farmserve
 
@@ -11,60 +11,12 @@ import (
 	"strings"
 
 	"github.com/Knatte18/lymnet/farmlang"
-	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
 )
 
-// uvPythonToolchain is a uv-managed CPython install, with the caller's uv in its bin directory.
-type uvPythonToolchain struct{}
-
-// cacheDirNames implements serverToolchain: uv's cache lies in each run's temporary directory, so none is shared.
-func (uvPythonToolchain) cacheDirNames() []string {
-	return nil
-}
-
-// homeDirs implements serverToolchain: none.
-func (uvPythonToolchain) homeDirs() []string {
-	return nil
-}
-
-// settings implements serverToolchain: none.
-// Each of uv's settings is stated outside the toolchain.
-func (uvPythonToolchain) settings(string, string, string) []string {
-	return nil
-}
-
-// crashReportPattern implements serverToolchain: none.
-func (uvPythonToolchain) crashReportPattern() string {
-	return ""
-}
-
-// cacheItems implements serverToolchain: none.
-func (uvPythonToolchain) cacheItems(string) ([]cacheItem, error) {
-	return nil, nil
-}
-
 // uvLockDependencies is the dependency kind of the Python packages a uv.lock names, kept as wheels among a peer's caches.
 // Its wheel root is the kind's own directory under the farm's dependency root.
-type uvLockDependencies struct{}
-
-// uvLockDirName is the wheel root's path below a peer's caches.
-var uvLockDirName = filepath.Join(netdirs.FarmDependencyRootName, string(farmlang.DependenciesUVLock))
-
-// cacheDirNames implements serverDependencies: the wheel root.
-func (uvLockDependencies) cacheDirNames() []string {
-	return []string{uvLockDirName}
-}
-
-// cache implements serverDependencies: the wheel root.
-func (uvLockDependencies) cache(root string) string {
-	return filepath.Join(root, uvLockDirName)
-}
-
-// cachePath implements serverDependencies: a file lies in the wheel root as the caller names it.
-func (uvLockDependencies) cachePath(name string) string {
-	return name
-}
+type uvLockDependencies struct{ cacheDirName }
 
 // settings implements serverDependencies.
 // The wheel root's wheel directory is uv's find-links directory, so an offline install takes its wheels from there alone.

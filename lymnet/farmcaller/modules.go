@@ -1,4 +1,5 @@
-// modules.go finds the modules of a Go worktree, whose go.sum files name dependencies of their own.
+// modules.go finds the modules of a Go worktree, whose go.sum files name dependencies of their own,
+// and the nested modules a go.mod builds with.
 
 package farmcaller
 
@@ -26,7 +27,7 @@ var skippedModuleDirNames = []string{"node_modules", "testdata", "vendor"}
 // A directory it may not read is left out.
 func worktreeModuleDirs(root string) ([]string, error) {
 	// A module the root's go.mod replaces another with is built wherever it lies.
-	nested, err := nestedModules(root)
+	nested, err := NestedModules(root)
 	if err != nil {
 		return nil, err
 	}
@@ -58,10 +59,10 @@ func worktreeModuleDirs(root string) ([]string, error) {
 	return append([]string{"."}, slices.Compact(nested)...), nil
 }
 
-// nestedModules returns the directories inside moduleDir that its go.mod replaces a module with and that hold a go.mod.
+// NestedModules returns the directories inside moduleDir that its go.mod replaces a module with and that hold a go.mod.
 // They are sorted slash paths relative to moduleDir.
 // A moduleDir with no go.mod has none.
-func nestedModules(moduleDir string) ([]string, error) {
+func NestedModules(moduleDir string) ([]string, error) {
 	goModPath := filepath.Join(moduleDir, goModName)
 	data, err := os.ReadFile(goModPath)
 	if errors.Is(err, fs.ErrNotExist) {

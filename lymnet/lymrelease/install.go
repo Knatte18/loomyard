@@ -87,7 +87,7 @@ func installParts(ctx context.Context, machine Machine, manifest Manifest, signe
 		return err
 	}
 	defer os.RemoveAll(extracted)
-	pluginFiles, err := extractCheckedPlugin(parts.Plugin, extracted, manifest.PluginTreeHash)
+	pluginFiles, err := ExtractCheckedPlugin(parts.Plugin, extracted, manifest.PluginTreeHash)
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func installParts(ctx context.Context, machine Machine, manifest Manifest, signe
 	if err := mirrorPlugin(machine.Home, manifest, extracted, pluginFiles); err != nil {
 		return err
 	}
-	if err := storeRelease(machine.Dirs.ReleaseDir(), signed, parts.Plugin); err != nil {
+	if err := StoreRelease(machine.Dirs.ReleaseDir(), signed, parts.Plugin); err != nil {
 		return err
 	}
 	if lymInstalled {
@@ -153,9 +153,10 @@ func checkPart(file, want string) error {
 	return nil
 }
 
-// extractCheckedPlugin unpacks the plugin tar into dir and returns the files it created.
-// The unpacked tree hashes to treeHash.
-func extractCheckedPlugin(tarPath, dir, treeHash string) ([]string, error) {
+// ExtractCheckedPlugin unpacks the plugin tar at tarPath into the empty directory dir.
+// It returns the slash paths, relative to dir, of the files it created, whose tree hashes to treeHash.
+// The tar need not be trusted: nothing is written outside dir.
+func ExtractCheckedPlugin(tarPath, dir, treeHash string) ([]string, error) {
 	archive, err := os.Open(tarPath)
 	if err != nil {
 		return nil, fmt.Errorf("open release plugin tar: %w", err)
@@ -169,8 +170,8 @@ func extractCheckedPlugin(tarPath, dir, treeHash string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if TreeHash(tree) != treeHash {
-		return nil, fmt.Errorf("release plugin tar %s does not match the manifest", tarPath)
+	if got := TreeHash(tree); got != treeHash {
+		return nil, fmt.Errorf("the plugin tar unpacks to the tree hash %s, not the manifest's %s", got, treeHash)
 	}
 	return files, nil
 }
@@ -219,8 +220,9 @@ func mirrorPlugin(home string, manifest Manifest, extracted string, files []stri
 	return nil
 }
 
-// storeRelease writes the release into the release directory, unless the directory already holds signed.
-func storeRelease(dir string, signed Signed, tarPath string) error {
+// StoreRelease writes signed and the plugin tar at tarPath into the release directory dir.
+// It writes nothing when dir holds signed already.
+func StoreRelease(dir string, signed Signed, tarPath string) error {
 	stored, found, err := ReadRelease(dir)
 	if err != nil {
 		return err

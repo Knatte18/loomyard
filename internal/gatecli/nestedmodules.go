@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/lymnet/farmcaller"
 )
 
 // nestedAllTargets is what a whole run of a tier makes in a nested module.
@@ -40,7 +40,7 @@ func nestedModuleDirs(cfg gateslot.Config, root string, stderr io.Writer) (neste
 		}
 		read[dir] = true
 		moduleDir := resolveRunDir(root, dir)
-		modules, err := impactset.NestedModules(moduleDir)
+		modules, err := farmcaller.NestedModules(moduleDir)
 		if err != nil {
 			if cfg.GoExtras() {
 				printLine(stderr, fmt.Sprintf("gate test: the tiers in %s run that module alone, with no nested module, since %v", dir, err))

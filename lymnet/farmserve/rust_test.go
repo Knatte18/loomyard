@@ -1,10 +1,9 @@
 // rust_test.go covers the cargo-lock dependency kind: a run's directory source and cargo home.
-// It also covers the crate directories a trim sees, and the record of a crate's use.
+// It also covers the record of a crate's use.
 
 package farmserve
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -107,77 +106,28 @@ func TestCargoLockPrepareRun(t *testing.T) {
 	}
 }
 
-func TestCargoLockCacheItemsAndMarking(t *testing.T) {
+func TestCargoLockMarkingUsedMovesTheNamedCratesDirectoryTimeAlone(t *testing.T) {
 	tiercheck.Require(t, 0)
 	t.Parallel()
-	type item struct {
-		kind  int
-		bytes int64
+	old := time.Unix(60, 0)
+	root := t.TempDir()
+	cache := filepath.Join(root, filepath.FromSlash(cargoLockDir))
+	writeFiles(t, cache, map[string]string{
+		"serde-1.0.0/.cargo-checksum.json": "{}",
+		"tokio-1.0.0/.cargo-checksum.json": "{}",
+	})
+	for _, crate := range []string{"serde-1.0.0", "tokio-1.0.0"} {
+		mustDo(t, os.Chtimes(filepath.Join(cache, crate), old, old))
 	}
+	serde := farmwire.Dependency{Name: "serde", Version: "1.0.0"}
 
-	t.Run("EachCrateDirectoryIsOneItemOfItsFilesBytesAndEachLooseFileOne", func(t *testing.T) {
-		t.Parallel()
-		root := t.TempDir()
-		writeFiles(t, filepath.Join(root, filepath.FromSlash(cargoLockDir)), map[string]string{
-			"serde-1.0.0/.cargo-checksum.json": "{}",
-			"serde-1.0.0/src/lib.rs":           "12345678",
-			"tokio-1.0.0/Cargo.toml":           "abc",
-			"stray.txt":                        "xyz",
-		})
+	markDependenciesUsed("rust", root, []farmwire.Dependency{serde})
 
-		items, err := mustLanguage(t, "rust").cacheItems(root)
-
-		if err != nil {
-			t.Fatalf("cacheItems() error = %v; want nil", err)
+	for crate, wantUsed := range map[string]bool{"serde-1.0.0": true, "tokio-1.0.0": false} {
+		info, err := os.Stat(filepath.Join(cache, crate))
+		mustDo(t, err)
+		if used := info.ModTime().After(old); used != wantUsed {
+			t.Errorf("modification time of %s advanced = %v; want %v", crate, used, wantUsed)
 		}
-		got := map[string]item{}
-		for _, held := range items {
-			relative, err := filepath.Rel(root, held.path)
-			mustDo(t, err)
-			got[filepath.ToSlash(relative)] = item{held.kind, held.bytes}
-		}
-		want := map[string]item{
-			cargoLockDir + "/serde-1.0.0": {itemModuleDir, 10},
-			cargoLockDir + "/tokio-1.0.0": {itemModuleDir, 3},
-			cargoLockDir + "/stray.txt":   {itemFile, 3},
-		}
-		if !maps.Equal(got, want) {
-			t.Errorf("cacheItems() kinds and bytes by path = %v; want %v", got, want)
-		}
-	})
-
-	t.Run("AnAbsentCacheHoldsNoItem", func(t *testing.T) {
-		t.Parallel()
-
-		items, err := mustLanguage(t, "rust").cacheItems(t.TempDir())
-
-		if err != nil || len(items) != 0 {
-			t.Errorf("cacheItems() = %v, %v; want no item and no error", items, err)
-		}
-	})
-
-	t.Run("MarkingUsedMovesTheNamedCratesDirectoryTimeAlone", func(t *testing.T) {
-		t.Parallel()
-		old := time.Unix(60, 0)
-		root := t.TempDir()
-		cache := filepath.Join(root, filepath.FromSlash(cargoLockDir))
-		writeFiles(t, cache, map[string]string{
-			"serde-1.0.0/.cargo-checksum.json": "{}",
-			"tokio-1.0.0/.cargo-checksum.json": "{}",
-		})
-		for _, crate := range []string{"serde-1.0.0", "tokio-1.0.0"} {
-			mustDo(t, os.Chtimes(filepath.Join(cache, crate), old, old))
-		}
-		serde := farmwire.Dependency{Name: "serde", Version: "1.0.0"}
-
-		markDependenciesUsed("rust", root, []farmwire.Dependency{serde})
-
-		for crate, wantUsed := range map[string]bool{"serde-1.0.0": true, "tokio-1.0.0": false} {
-			info, err := os.Stat(filepath.Join(cache, crate))
-			mustDo(t, err)
-			if used := info.ModTime().After(old); used != wantUsed {
-				t.Errorf("modification time of %s advanced = %v; want %v", crate, used, wantUsed)
-			}
-		}
-	})
+	}
 }

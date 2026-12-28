@@ -165,10 +165,10 @@ func TestFarmEntryServesItsCommandWordsAlone(t *testing.T) {
 		server := serverAt(farmkit.StatusDir(flagValue(t, flags, "-test-root")))
 		farmkit.Carry(t, opts.Paths.Farms, server, farmkit.Pairing(farmkit.Token))
 		farmkit.WaitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-		lease := leaseThrough(t, opts.Paths)
+		lease := farmkit.LeaseThrough(t, opts.Paths)
 		ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
 		defer cancel()
-		result, ok, err := lease.Run(ctx, commandRequest(lease.Answer().Tree, "true"), noTree, io.Discard)
+		result, ok, err := lease.Run(ctx, farmkit.CommandRequest(lease.Answer().Tree, "true"), farmkit.NoTree, io.Discard)
 		if err != nil || !ok || result.ExitCode != 0 {
 			t.Errorf("Run() = exit %d, ok %v, error %v; want the command to exit 0", result.ExitCode, ok, err)
 		}

@@ -24,7 +24,6 @@ func validPairing() farmwire.Pairing {
 
 //lym:seam lymnet/farmwire#Pairing
 //lym:seam lymnet/farmwire#Hello
-//lym:seam lymnet/farmwire#UpdateRequest
 //lym:seam lymnet/farmwire#UpdateChunk
 //lym:seam lymnet/farmwire#ResultsChunk
 //lym:seam lymnet/farmwire#WrittenChunk
@@ -122,12 +121,11 @@ func TestDecodePairing(t *testing.T) {
 	})
 
 	// Both ends of a connection may be different builds, so each frame type's number is fixed.
-	// The numbers 2 and 24 stay unused, since an earlier build sends a frame of each.
+	// The numbers 2, 4 and 24 stay unused, since an earlier build sends a frame of each.
 	t.Run("FrameTypeValues", func(t *testing.T) {
 		t.Parallel()
 		got := []farmwire.FrameType{
-			farmwire.FrameHello, farmwire.FrameHeartbeat, farmwire.FrameUpdateRequest,
-			farmwire.FrameUpdateChunk, farmwire.FrameRunData, farmwire.FrameRunEnd,
+			farmwire.FrameHello, farmwire.FrameHeartbeat, farmwire.FrameUpdateChunk, farmwire.FrameRunData, farmwire.FrameRunEnd,
 			farmwire.FrameLeaseRequest, farmwire.FrameLeaseAnswer, farmwire.FrameRunCancel,
 			farmwire.FrameQueueReport, farmwire.FrameRunStart, farmwire.FrameProvision, farmwire.FrameToolchainData,
 			farmwire.FrameToolchainEnd, farmwire.FrameProvisionState,
@@ -139,7 +137,7 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FramePeerRelayData,
 		}
 		want := []farmwire.FrameType{
-			1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33,
+			1, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26, 27, 28, 29, 30, 31, 32, 33,
 			35, 36, 37, 38,
 		}
 		if !slices.Equal(got, want) {
@@ -158,7 +156,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.Hello{}, []string{
 				"build_id", "protocol_version", "slots", "machine", "peer_name,omitempty", "go_versions", "git_version", "tmux_version", "packages", "threads",
 				"toolchains", "release_running,omitempty", "release_pending,omitempty", "release_refused,omitempty",
-				"releases,omitempty", "release_pin,omitempty", "release_pin_machine,omitempty", "release_refusals,omitempty",
+				"release_pin,omitempty", "release_pin_machine,omitempty", "release_refusals,omitempty",
 				"languages,omitempty",
 			}},
 			{farmwire.ReleaseHeld{}, []string{"machine", "public_key", "serial"}},
@@ -184,7 +182,6 @@ func TestDecodePairing(t *testing.T) {
 				"toolchain", "sends_toolchain", "extra_toolchains", "sends_extra_toolchains", "packages",
 			}},
 			{farmwire.ProvisionState{}, []string{"ready", "down"}},
-			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.ResultsChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.WrittenChunk{}, []string{"path", "mode", "offset", "data", "last"}},

@@ -47,5 +47,4 @@ probed before it runs.
   on a farm machine whose peer setup script has not run,
   since the forced command refuses that hub's bash program afterwards.
 - Each run of the peer setup script installs the operator's own `lym`, over a signed release too.
-- A farm of a build from before this rule installs the release's `lym` from the old update frames without verifying it.
 - The login probes no `lym`: the start of the server on it stands in for the probe.

@@ -45,18 +45,17 @@
 // A farm is of this build when its Hello's build id is the SHA-256 of this hub's own lym binary,
 // as that binary is at each connection.
 // It never sends a farm that binary for being another build.
-// A farm that takes no releases, of another build, is sent the lym of the verified release this machine holds.
-// That lym is sent in place of a Provision, and only when the farm does not already run it.
-// Such a farm takes the binary once its active runs end, restarts as it and connects again.
-// A farm that refuses the update says why, and that cause is the record's down reason.
-// With no such release, or from a dev build, the farm is sent nothing, and its build down cause names both builds.
-// A farm of another build that is sent nothing takes no lease.
+// A farm of another build changes its own binary only by a release, as the next section says.
+// A release is pushed in place of a Provision.
+// The farm takes it once its active runs end, restarts as its lym and connects again.
+// A farm that refuses the release says why, and that cause is the record's down reason.
+// A farm of another build that is pushed nothing takes no lease.
 // A binary that cannot be read keeps the farm down with the cause, and the farm is sent nothing.
 // The down reason of a farm that is down names its cause even when the farm speaks another protocol version.
 //
 // # Release
 //
-// A farm that takes releases is told the key this machine trusts and the serial of the verified release it holds.
+// A farm is told the key this machine trusts and the serial of the verified release it holds.
 // A held release is one signed by the trusted key, whose lym and plugin this machine has installed.
 // HeldRelease reads it and SendRelease pushes it.
 // The listener pushes it, the plugin tar and then lym, when every check here passes.
@@ -67,6 +66,7 @@
 // A release the farm refused keeps the farm from taking runs, with the way forward.
 // So does a farm whose machine trusts another key.
 // A farm of another build that is pushed nothing has a build down cause naming which side lacks a verified release.
+// That cause names both builds.
 // The record marks that farm as awaiting this machine's own release while its production lym is no release it holds.
 // That holds on a machine that signs releases, whose next deploy signs the release the farm lacks.
 //

@@ -344,6 +344,14 @@ func (p *peerRoot) storeItems() ([]cacheItem, error) {
 // fileItems returns an item of each regular file below dir, none for a dir that does not exist.
 // A file removed during the call is left out.
 func fileItems(dir string) ([]cacheItem, error) {
+	return itemsBelow(dir, func(string) bool { return false })
+}
+
+// itemsBelow returns the items below dir, none for a dir that does not exist.
+// Each directory below dir whose path isWhole reports true of is one item, with every file below it.
+// Any other regular file is an item of its own.
+// A file or a directory removed during the call is left out.
+func itemsBelow(dir string, isWhole func(path string) bool) ([]cacheItem, error) {
 	var items []cacheItem
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -351,6 +359,17 @@ func fileItems(dir string) ([]cacheItem, error) {
 		}
 		if err != nil {
 			return err
+		}
+		if entry.IsDir() && path != dir && isWhole(path) {
+			item, err := dirItem(path, entry)
+			if errors.Is(err, fs.ErrNotExist) {
+				return filepath.SkipDir
+			}
+			if err != nil {
+				return err
+			}
+			items = append(items, item)
+			return filepath.SkipDir
 		}
 		item, ok, err := regularFileItem(path, entry)
 		if ok {

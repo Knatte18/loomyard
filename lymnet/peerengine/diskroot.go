@@ -2,11 +2,7 @@
 
 package peerengine
 
-import (
-	"time"
-
-	"github.com/Knatte18/lymnet/internal/records"
-)
+import "time"
 
 // DefaultDiskRootBoundMB is the most MB the farm's disk root may hold on a machine whose operator set no bound.
 // Half of the disk's free space bounds the root instead where that is less.
@@ -40,20 +36,8 @@ func (s DiskRootSettings) BoundMB(availableMB int64) int64 {
 // It rewrites the policy in the same step.
 // It returns the record as this call wrote it.
 func SetDiskRoot(dirs Dirs, change func(DiskRootSettings) DiskRootSettings, farmUser bool) (Record, PolicyWrite, error) {
-	var written PolicyWrite
-	var result Record
-	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := current
-		next.DiskRoot = change(current.DiskRoot)
-		var err error
-		if written, err = writePolicy(dirs, next, farmUser); err != nil {
-			return Record{}, err
-		}
-		result = next
-		return next, nil
+	return updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {
+		next.DiskRoot = change(next.DiskRoot)
+		return nil
 	})
-	if err != nil {
-		return Record{}, PolicyNone, err
-	}
-	return result, written, nil
 }

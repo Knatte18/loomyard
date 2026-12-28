@@ -92,7 +92,6 @@
 // The server changes its binary only by a release a caller pushes: the signed manifest, the plugin tar and the lym.
 // A farm user's server also follows the release its machine shares, which it judges and puts in place as a push.
 // Shared release below covers that.
-// A request to update to another build by its SHA-256 alone is refused, and its caller is granted no run.
 // A push is refused, and its caller granted no run, when its release fails a check.
 // The release must verify against the release key the farm's machine trusts and be of the server's platform.
 // Its serial must be above the running and pending ones, and the release must not be refused for good already.

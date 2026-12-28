@@ -9,6 +9,8 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+
+	"github.com/Knatte18/lymnet/farmcaller"
 )
 
 // DependentsAcrossModules returns, per module, the packages of own and those whose build or tests reach one of them.
@@ -29,9 +31,9 @@ func DependentsAcrossModules(ctx context.Context, worktree string, own []ModuleT
 	}
 	var failures []error
 	for _, module := range slices.Clone(modules) {
-		nested, err := NestedModules(filepath.Join(worktree, filepath.FromSlash(module)))
+		nested, err := farmcaller.NestedModules(filepath.Join(worktree, filepath.FromSlash(module)))
 		if err != nil {
-			failures = append(failures, err)
+			failures = append(failures, fmt.Errorf("impactset: %w", err))
 			continue
 		}
 		for _, dir := range nested {

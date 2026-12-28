@@ -23,8 +23,8 @@ import (
 // peerServiceBound bounds each wait of the peer service test.
 const peerServiceBound = 30 * time.Second
 
-// peerServiceMachine returns the peer directories of a machine of its own that trusts the tests' release key.
-func peerServiceMachine(t *testing.T) peerengine.Dirs {
+// signingMachine returns the peer directories of a machine of its own that signs with the tests' release key.
+func signingMachine(t *testing.T) peerengine.Dirs {
 	t.Helper()
 	keys := t.TempDir()
 	release := lymrelease.Dirs{State: keys, Credential: filepath.Join(keys, netdirs.CredentialDirName)}
@@ -38,7 +38,7 @@ func peerServiceMachine(t *testing.T) peerengine.Dirs {
 // Only the record takes the link, so a policy file that follows it is the peer service's.
 func linkWithoutPolicy(t *testing.T, farm peerengine.Dirs, peer, hub string) {
 	t.Helper()
-	word, err := peerengine.BuildOffer(peerServiceMachine(t), peerengine.OfferRequest{
+	word, err := peerengine.BuildOffer(signingMachine(t), peerengine.OfferRequest{
 		Machine: peer, Peer: "farm", Mode: peerengine.ModeNone, Hubs: []peerengine.OfferHub{{Origin: hub}},
 	})
 	if err != nil {
@@ -79,7 +79,7 @@ func TestThePeerServiceWritesThePolicyOnceItsDirectoryExists(t *testing.T) {
 	t.Parallel()
 
 	const recheck = time.Hour
-	farm := peerServiceMachine(t)
+	farm := signingMachine(t)
 	policyDir := filepath.Join(t.TempDir(), "policy")
 	farm.PolicyFile = filepath.Join(policyDir, netdirs.FarmPolicyFileName)
 	linkWithoutPolicy(t, farm, "alpha", "git@example.com:org/one.git")

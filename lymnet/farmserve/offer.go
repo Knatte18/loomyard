@@ -6,8 +6,6 @@ package farmserve
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
 	"path/filepath"
 
 	"github.com/Knatte18/lymnet/farmwire"
@@ -78,33 +76,14 @@ func (c *connection) sendRelease(body []byte) {
 // sendReleasePart sends the file at path as the release part named part.
 // Its chunks go in order from offset 0, the last one marked.
 func (c *connection) sendReleasePart(part, path string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Errorf("farmserve: read the release: %w", err)
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return fmt.Errorf("farmserve: read the release: %w", err)
-	}
-	size := info.Size()
-	piece := make([]byte, farmwire.MaxChunkBytes)
-	for offset := int64(0); ; {
-		n, err := io.ReadFull(file, piece[:min(int64(len(piece)), size-offset)])
-		if err != nil {
-			return fmt.Errorf("farmserve: read the release: %w", err)
-		}
-		last := offset+int64(n) == size
-		body, err := json.Marshal(farmwire.ReleaseChunk{Part: part, Offset: offset, Data: piece[:n], Last: last})
+	return farmwire.SendFile(path, func(offset int64, data []byte, last bool) error {
+		body, err := json.Marshal(farmwire.ReleaseChunk{Part: part, Offset: offset, Data: data, Last: last})
 		if err != nil {
 			panic(err)
 		}
 		if err := c.conn.Send(farmwire.Frame{Type: farmwire.FrameReleaseChunk, Body: body}); err != nil {
 			return fmt.Errorf("farmserve: send the release: %w", err)
 		}
-		if last {
-			return nil
-		}
-		offset += int64(n)
-	}
+		return nil
+	})
 }

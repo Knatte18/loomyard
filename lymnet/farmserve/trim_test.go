@@ -230,6 +230,20 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 				nugetPackages + "/newtonsoft.json/12.0.1": {itemModuleDir, 8},
 				nugetPackages + "/stray":                  {itemFile, 3},
 			}},
+		{"RustKeepsACrateDirectoryAsOneItemOfItsFilesBytesAndEachLooseFileAsOne", mustLanguage(t, "rust"),
+			map[string]int{
+				cargoLockDir + "/serde-1.0.0/.cargo-checksum.json": 2,
+				cargoLockDir + "/serde-1.0.0/src/lib.rs":           8,
+				cargoLockDir + "/tokio-1.0.0/Cargo.toml":           3,
+				cargoLockDir + "/stray.txt":                        3,
+			},
+			nil,
+			map[string]item{
+				cargoLockDir + "/serde-1.0.0": {itemModuleDir, 10},
+				cargoLockDir + "/tokio-1.0.0": {itemModuleDir, 3},
+				cargoLockDir + "/stray.txt":   {itemFile, 3},
+			}},
+		{"RustWithAnAbsentCacheHoldsNoItem", mustLanguage(t, "rust"), nil, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -260,6 +274,26 @@ func TestCacheItemsOfEachLanguage(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ADirectoryRemovedDuringTheListingIsLeftOut", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		gone, kept := filepath.Join(dir, "gone"), filepath.Join(dir, "kept")
+		for _, whole := range []string{gone, kept} {
+			writeAged(t, filepath.Join(whole, "file"), 4, time.Unix(60, 0))
+		}
+
+		items, err := itemsBelow(dir, func(path string) bool {
+			if path == gone {
+				mustDo(t, os.RemoveAll(gone))
+			}
+			return true
+		})
+
+		if err != nil || len(items) != 1 || items[0].path != kept {
+			t.Errorf("itemsBelow() = %+v, %v; want %s alone", items, err, kept)
+		}
+	})
 }
 
 func TestRunningBinariesHoldsTheTestProcessExecutable(t *testing.T) {

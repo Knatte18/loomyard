@@ -13,33 +13,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/peerengine"
 	"github.com/Knatte18/lymnet/spawn"
 	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/farmstart"
-	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
 
 // sshBound bounds one ssh run against the container.
 const sshBound = time.Minute
 
-// loginMachine returns the peer directories of a machine of its own that trusts the tests' release key.
-func loginMachine(t *testing.T) peerengine.Dirs {
-	t.Helper()
-	keys := t.TempDir()
-	release := lymrelease.Dirs{State: keys, Credential: filepath.Join(keys, netdirs.CredentialDirName)}
-	netkit.OwnKey(t, lymrelease.Machine{Dirs: release}, netkit.Signer(1))
-	return peerengine.Dirs{Release: release, State: t.TempDir()}
-}
-
 func TestTheFarmUsersLoginTakesTheMachinesOwnKeyAlone(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
 
-	farm := loginMachine(t)
+	farm := signingMachine(t)
 	farm.PolicyFile = filepath.Join(t.TempDir(), "policy.json")
 	// The peer setup script is written beside a lym to install,
 	// and the test never runs the script.
@@ -48,7 +37,7 @@ func TestTheFarmUsersLoginTakesTheMachinesOwnKeyAlone(t *testing.T) {
 	if _, err := peerengine.Join(farm, join); err != nil {
 		t.Fatal(err)
 	}
-	alpha := loginMachine(t)
+	alpha := signingMachine(t)
 	word, err := peerengine.BuildOffer(alpha, peerengine.OfferRequest{Machine: "alpha", Peer: testMachine, Mode: peerengine.ModeNone})
 	if err != nil {
 		t.Fatal(err)

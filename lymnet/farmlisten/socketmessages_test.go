@@ -60,11 +60,6 @@ func TestSocketMessages(t *testing.T) {
 			nil,
 		},
 		{
-			"AnUpdateRequestIsClosed",
-			jsonLine(farmwire.SocketMessage{Kind: farmwire.FrameUpdateRequest, Protocol: farmwire.ProtocolVersion}),
-			nil,
-		},
-		{
 			"ALeaseRequestWithNoRequestIsClosed",
 			jsonLine(farmwire.SocketMessage{Kind: farmwire.FrameLeaseRequest, Protocol: farmwire.ProtocolVersion}),
 			nil,

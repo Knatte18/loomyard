@@ -167,7 +167,7 @@ func TestRun(t *testing.T) {
 	}
 	t.Parallel()
 
-	own, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	own := strings.Repeat("a", 64)
 	lease := farmwire.LeaseRequest{RunID: 7, Slots: 1, Tier: "tier1"}
 	// refusedLease reads the answer to lease and fails the test unless it refuses it for a cause naming want.
 	refusedLease := func(t *testing.T, frame farmwire.Frame, want string) {
@@ -257,18 +257,6 @@ func TestRun(t *testing.T) {
 				if got.RunID != 7 || len(got.Body) != 0 {
 					t.Errorf("run end = run %d with body %q; want run 7 with an empty body", got.RunID, got.Body)
 				}
-			},
-		},
-		{
-			name: "ACallerOfAnotherBuildIsGrantedNoRun", policy: kitPolicy(2, farmkit.Origin),
-			drive: func(t *testing.T, hub *hubSession, _ string) {
-				hub.send(t, farmwire.FrameUpdateRequest, 0, farmwire.UpdateRequest{SHA256: other})
-				state := bodyOf[farmwire.ProvisionState](t, hub.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
-				if state.Ready || !strings.Contains(state.Down, "release signed by the key its machine trusts") {
-					t.Errorf("provision state = %+v; want it down with the release way forward", state)
-				}
-				hub.send(t, farmwire.FrameLeaseRequest, 0, lease)
-				refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], "lym build")
 			},
 		},
 	} {
@@ -431,7 +419,7 @@ func TestRun(t *testing.T) {
 		want := farmwire.Hello{
 			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim", PeerName: farmkit.FarmPeer,
 			GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{},
-			Releases: true, ReleasePin: encodedKey(signer), ReleasePinMachine: "septim",
+			ReleasePin: encodedKey(signer), ReleasePinMachine: "septim",
 			Languages: []farmwire.Language{"go", "dotnet", "python", "typescript", "rust"},
 		}
 		for hub, got := range map[string]farmwire.Hello{"one": one.hello, "two": two.hello} {

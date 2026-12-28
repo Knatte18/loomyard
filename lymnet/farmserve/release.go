@@ -174,12 +174,8 @@ func (s *releaseStore) running() (lymrelease.Signed, lymrelease.Manifest, bool) 
 	if err != nil || !trusting {
 		return none(err)
 	}
-	signed, found, err := lymrelease.ReadRelease(s.dirs().ReleaseDir())
-	if err != nil || !found {
-		return none(err)
-	}
-	manifest, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
-	if err != nil || manifest.LymSHA256 != s.buildID || s.hasBadPlugin(signed.Manifest) {
+	signed, manifest, found, err := lymrelease.ReadVerified(s.dirs().ReleaseDir(), key)
+	if err != nil || !found || manifest.LymSHA256 != s.buildID || s.hasBadPlugin(signed.Manifest) {
 		return none(err)
 	}
 	return signed, manifest, true
@@ -343,18 +339,13 @@ func (s *releaseStore) signal() {
 // A stored release that cannot be read, or that another key than the trusted one signed, counts as none.
 // So another release replaces it.
 func (s *releaseStore) storedAbove(serial uint64) (uint64, bool) {
-	signed, found, err := lymrelease.ReadRelease(releaseDirs(s.installDir).ReleaseDir())
-	if err != nil {
-		netlog.Warn("farmserve: the stored release is not read", "dir", s.installDir, "err", err)
-		return 0, false
-	}
 	key, trusting, err := s.trusted()
-	if !found || err != nil || !trusting {
+	if err != nil || !trusting {
 		return 0, false
 	}
-	stored, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
-	if err != nil {
-		return 0, false
+	_, stored, _, err := lymrelease.ReadVerified(releaseDirs(s.installDir).ReleaseDir(), key)
+	if err != nil && !errors.Is(err, lymrelease.ErrUnverified) {
+		netlog.Warn("farmserve: the stored release is not read", "dir", s.installDir, "err", err)
 	}
 	return stored.Serial, stored.Serial > serial
 }

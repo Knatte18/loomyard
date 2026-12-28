@@ -3,6 +3,7 @@
 package lymrelease
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +35,26 @@ func ReadRelease(dir string) (Signed, bool, error) {
 		return Signed{}, false, err
 	}
 	return Signed{Manifest: manifest, Signature: signature}, true, nil
+}
+
+// ErrUnverified reports a release that is not one of the trusted key for this platform.
+var ErrUnverified = errors.New("lymrelease: the release does not verify")
+
+// ReadVerified reads the release in the release directory dir, which trusted must have signed for this platform.
+// It returns the signed manifest and the manifest that encodes.
+// It reports false with no error when dir holds no release.
+// A release that does not verify is an ErrUnverified, and any other error is of the read.
+// Beside an error every other result is zero.
+func ReadVerified(dir string, trusted ed25519.PublicKey) (Signed, Manifest, bool, error) {
+	signed, found, err := ReadRelease(dir)
+	if err != nil || !found {
+		return Signed{}, Manifest{}, false, err
+	}
+	manifest, err := Verify(signed, trusted, ThisPlatform())
+	if err != nil {
+		return Signed{}, Manifest{}, false, fmt.Errorf("%w: %w", ErrUnverified, err)
+	}
+	return signed, manifest, true, nil
 }
 
 // ReleaseSerial returns the serial the manifest in the release directory dir names, signed or not.

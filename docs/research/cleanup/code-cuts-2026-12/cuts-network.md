@@ -4,9 +4,13 @@
 date: 2026-12-27
 commit: 30636220d
 by: cuts-network, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; cut 1 is made, by `cuts-json-keep-watch`, and no other cut is recorded here yet.
+  cut 1 is made, by `cuts-json-keep-watch`, and cuts 2 to 8, by `cuts-farm-releases`, but for two parts:
+  `HeldRelease` and `SendRelease` stay in `farmlisten`, without their unexported twins,
+  and the release store of `farmserve` keeps its own steps to store a release;
+  cut 9 is left out, since it buys the least and needs a changed rule;
+  nothing has yet acted on the operator's choices.
 ```
 
 What can go from the network and gate-farm code with the same behaviour left.

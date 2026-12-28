@@ -4,8 +4,6 @@
 package farmserve
 
 import (
-	"errors"
-	"io/fs"
 	"path"
 	"path/filepath"
 	"strings"
@@ -15,27 +13,17 @@ import (
 )
 
 // goEnvToolchain is the Go toolchain `go env` describes, with its build cache among a peer's caches.
-type goEnvToolchain struct{}
+type goEnvToolchain struct{ bareToolchain }
 
 // cacheDirNames implements serverToolchain: the build cache.
 func (goEnvToolchain) cacheDirNames() []string {
 	return []string{netdirs.FarmGoCacheDirName}
 }
 
-// homeDirs implements serverToolchain: none.
-func (goEnvToolchain) homeDirs() []string {
-	return nil
-}
-
 // settings implements serverToolchain.
 // The build cache sits among the peer's caches at root, so that peer's runs of trees at different paths share it.
 func (goEnvToolchain) settings(_, root, _ string) []string {
 	return []string{"GOCACHE=" + filepath.Join(root, netdirs.FarmGoCacheDirName)}
-}
-
-// crashReportPattern implements serverToolchain: none.
-func (goEnvToolchain) crashReportPattern() string {
-	return ""
 }
 
 // cacheItems implements serverToolchain: each file of the build cache, a build file.
@@ -48,17 +36,7 @@ func (goEnvToolchain) cacheItems(root string) ([]cacheItem, error) {
 }
 
 // goSumDependencies is the dependency kind of Go modules, kept in a module cache among a peer's caches.
-type goSumDependencies struct{}
-
-// cacheDirNames implements serverDependencies: the module cache.
-func (goSumDependencies) cacheDirNames() []string {
-	return []string{netdirs.FarmGoModCacheDirName}
-}
-
-// cache implements serverDependencies: the module cache.
-func (goSumDependencies) cache(root string) string {
-	return filepath.Join(root, netdirs.FarmGoModCacheDirName)
-}
+type goSumDependencies struct{ cacheDirName }
 
 // cachePath implements serverDependencies: a module file lies in the module cache's download directory.
 func (goSumDependencies) cachePath(name string) string {
@@ -75,9 +53,17 @@ func (g goSumDependencies) settings(root string) []string {
 	}
 }
 
-// cacheItems implements serverDependencies: the module cache's items.
+// cacheItems implements serverDependencies.
+// A module the cache holds extracted is one item.
+// It lies in a directory outside the download directory whose name holds `@`.
+// Any other file, each file of the download directory included, is one item.
 func (g goSumDependencies) cacheItems(root string) ([]cacheItem, error) {
-	return moduleCacheItems(g.cache(root))
+	dir := g.cache(root)
+	downloads := filepath.Join(dir, filepath.FromSlash(farmlang.ModuleDownloadDir))
+	return itemsBelow(dir, func(path string) bool {
+		belowDownloads := path == downloads || strings.HasPrefix(path, downloads+string(filepath.Separator))
+		return strings.Contains(filepath.Base(path), "@") && !belowDownloads
+	})
 }
 
 // markUsed implements usageMarker.
@@ -99,37 +85,4 @@ func (goSumDependencies) markUsed(cache string, files []string) {
 		}
 		markPathsUsed(append(paths, filepath.Join(cache, filepath.FromSlash(module+"@"+version))))
 	}
-}
-
-// moduleCacheItems returns the items of the module cache at dir:
-// a module it holds extracted is one item.
-// It lies in a directory outside the download directory whose name holds `@`.
-// Any other file, each file of the download directory included, is one item.
-// Each file of an extracted module is read together with it, since one missing file would break the module.
-func moduleCacheItems(dir string) ([]cacheItem, error) {
-	var items []cacheItem
-	downloads := filepath.Join(dir, filepath.FromSlash(farmlang.ModuleDownloadDir))
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		belowDownloads := path == downloads || strings.HasPrefix(path, downloads+string(filepath.Separator))
-		if entry.IsDir() && path != dir && strings.Contains(entry.Name(), "@") && !belowDownloads {
-			item, err := dirItem(path, entry)
-			if err != nil {
-				return err
-			}
-			items = append(items, item)
-			return filepath.SkipDir
-		}
-		item, ok, err := regularFileItem(path, entry)
-		if ok {
-			items = append(items, item)
-		}
-		return err
-	})
-	return items, err
 }

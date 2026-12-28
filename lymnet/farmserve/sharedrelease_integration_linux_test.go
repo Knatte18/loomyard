@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
+	"github.com/Knatte18/lymnet/testkit/farmkit"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 	"github.com/Knatte18/lymnet/testkit/tiercheck"
 )
@@ -50,7 +51,7 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 			shareOnMachine(t, share, netkit.Signer(2), sharedSerial, script)
 		}, false, 0, false},
 		{"AReleaseNotAboveTheStoredOneIsNotTaken", func(t *testing.T, u *updater, share, script string) {
-			storeOnFarm(t, u.opts.InstallDir, script, sharedSerial+1)
+			netkit.HoldOnFarm(t, u.opts.InstallDir, script, sharedSerial+1)
 			shareOnMachine(t, share, netkit.Signer(1), sharedSerial, script)
 		}, false, sharedSerial + 1, false},
 		{"ARefusedBuildIsNotTakenAgain", func(t *testing.T, u *updater, share, script string) {
@@ -80,7 +81,7 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 			u.releases.buildID = ownID
 			restarted := make(chan string, 1)
 			u.restart = func(binary string) { restarted <- binary }
-			script := scriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion))
+			script := farmkit.ScriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion))
 			tt.arrange(t, u, share, script)
 
 			if taken := u.takeShared(); taken != tt.wantTaken {
@@ -89,7 +90,7 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 
 			if tt.wantTaken {
 				installed := filepath.Join(installDir, netdirs.FarmServerName)
-				if got := awaited(t, restarted, "restart as the shared lym"); got != installed {
+				if got := farmkit.OutcomeOf(t, restarted); got != installed {
 					t.Errorf("restart(%q); want %q", got, installed)
 				}
 				want, err := os.ReadFile(script)
@@ -123,7 +124,7 @@ func TestAFarmUserServerTakesOnlyAVerifiedNewerSharedRelease(t *testing.T) {
 				if !u.takeShared() {
 					t.Fatal("takeShared() = false once the share was written anew; want true")
 				}
-				awaited(t, restarted, "restart as the shared lym")
+				farmkit.OutcomeOf(t, restarted)
 			}
 		})
 	}

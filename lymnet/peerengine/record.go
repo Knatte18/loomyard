@@ -209,38 +209,27 @@ func acceptedHubs(named []OfferHub) ([]AcceptedHub, error) {
 // A count below 1 is recorded as 1.
 // It returns the written record and the count it replaced, 0 when none was set, both taken under the record's lock.
 func SetSlots(dirs Dirs, slots int, farmUser bool) (Record, int, PolicyWrite, error) {
-	var written PolicyWrite
-	var result Record
 	var replaced int
-	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := current
+	record, written, err := updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {
 		replaced = next.Slots
 		next.Slots = max(slots, 1)
-		var err error
-		if written, err = writePolicy(dirs, next, farmUser); err != nil {
-			return Record{}, err
-		}
-		result = next
-		return next, nil
+		return nil
 	})
 	if err != nil {
 		return Record{}, 0, PolicyNone, err
 	}
-	return result, replaced, written, nil
+	return record, replaced, written, nil
 }
 
 // SetKeptOff keeps the language row off this machine, or with remove lets it run here again.
 // The row must be one the language table names; the row "all" keeps every row off.
 // It rewrites the policy in the same step.
 func SetKeptOff(dirs Dirs, row string, remove bool, farmUser bool) (Record, PolicyWrite, error) {
-	var written PolicyWrite
-	var result Record
-	err := records.UpdateJSON(dirs.RecordPath(), dirs.recordLockPath(), func(current Record, _ bool) (Record, error) {
-		next := current
-		next.KeptOff = slices.Clone(current.KeptOff)
+	return updateRecordAndPolicy(dirs, farmUser, func(next *Record) error {
+		next.KeptOff = slices.Clone(next.KeptOff)
 		switch {
 		case remove && !slices.Contains(next.KeptOff, row):
-			return Record{}, fmt.Errorf("row %s is not kept off on this machine: `lym peer list` names the kept-off rows", row)
+			return fmt.Errorf("row %s is not kept off on this machine: `lym peer list` names the kept-off rows", row)
 		case remove:
 			next.KeptOff = slices.DeleteFunc(next.KeptOff, func(entry string) bool { return entry == row })
 		case !slices.Contains(next.KeptOff, row):
@@ -249,15 +238,6 @@ func SetKeptOff(dirs Dirs, row string, remove bool, farmUser bool) (Record, Poli
 		if len(next.KeptOff) == 0 {
 			next.KeptOff = nil
 		}
-		var err error
-		if written, err = writePolicy(dirs, next, farmUser); err != nil {
-			return Record{}, err
-		}
-		result = next
-		return next, nil
+		return nil
 	})
-	if err != nil {
-		return Record{}, PolicyNone, err
-	}
-	return result, written, nil
 }

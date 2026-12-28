@@ -50,13 +50,12 @@ func Share(machine Machine, share string) (bool, error) {
 	if err != nil || !linked {
 		return false, err
 	}
-	signed, found, err := ReadRelease(releaseDir)
+	signed, manifest, found, err := ReadVerified(releaseDir, trust.Key)
+	if errors.Is(err, ErrUnverified) {
+		return false, nil
+	}
 	if err != nil || !found {
 		return false, err
-	}
-	manifest, err := Verify(signed, trust.Key, ThisPlatform())
-	if err != nil {
-		return false, nil
 	}
 	if installed, err := fileHashesTo(machine.Lym, manifest.LymSHA256); err != nil || !installed {
 		return false, err

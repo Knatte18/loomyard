@@ -1,15 +1,9 @@
-// farm_integration_linux_test.go holds Linux integration tests of the farm listener, run against real farm servers and hostile clients.
+// farm_integration_linux_test.go holds Linux integration tests of the farm listener, run against real farm servers.
 
 package gatecli
 
 import (
-	"context"
-	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -152,36 +146,6 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		t.Errorf("farms after a wrong token = %+v; want the first farm alone", got.Farms)
 	}
 	endProcess(t, wrong, syscall.SIGKILL)
-
-	if err := reflectingClient(t, paths.Farms); !errors.Is(err, io.EOF) {
-		t.Errorf("reflectingClient() = %v; want end of stream", err)
-	}
-
-	raw, err := net.Dial("unix", string(paths.Farms))
-	if err != nil {
-		t.Fatal(err)
-	}
-	flipping := &flipConn{Conn: raw}
-	key, err := hex.DecodeString(token)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := farmwire.Handshake(context.Background(), flipping, farmwire.RoleFarm, key, rand.Reader, farmwire.DefaultTiming())
-	if err != nil {
-		t.Fatalf("Handshake() error = %v", err)
-	}
-	defer conn.Close()
-	flipping.armed.Store(true)
-	hello, err := json.Marshal(farmwire.Hello{Machine: "flipped", Slots: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello}); err != nil {
-		t.Fatalf("Send() error = %v", err)
-	}
-	if frame, err := farmkit.Receive(t, conn); err == nil {
-		t.Errorf("Receive() after a flipped byte = %+v, %v; want a closed connection", frame, err)
-	}
 
 	endProcess(t, listener, syscall.SIGTERM)
 	// A directory that is not empty stands where the farm socket goes, so no listener can listen there.

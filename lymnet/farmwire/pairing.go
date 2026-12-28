@@ -103,7 +103,7 @@ func checkPairing(pairing Pairing) error {
 	switch {
 	case pairing.HandshakeVersion <= 0:
 		return fmt.Errorf("farmwire: pairing field handshake_version is missing or not positive")
-	case !IsHex256(pairing.Token):
+	case !isHex256(pairing.Token):
 		return fmt.Errorf("farmwire: pairing field token is not %d hex digits", hexDigits)
 	case pairing.Hub == "":
 		return fmt.Errorf("farmwire: pairing field hub is empty")
@@ -111,8 +111,8 @@ func checkPairing(pairing Pairing) error {
 	return nil
 }
 
-// IsHex256 reports whether text is 256 bits in hex, as a token and a SHA-256 are, with no other character.
-func IsHex256(text string) bool {
+// isHex256 reports whether text is 256 bits in hex, as a token is, with no other character.
+func isHex256(text string) bool {
 	_, err := hex.DecodeString(text)
 	return len(text) == hexDigits && err == nil
 }

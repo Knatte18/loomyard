@@ -89,12 +89,8 @@ func (u *updater) installedBuild() (string, bool) {
 	if err != nil || !trusting {
 		return none(err)
 	}
-	signed, found, err := lymrelease.ReadRelease(machine.Dirs.ReleaseDir())
-	if err != nil || !found {
-		return none(err)
-	}
-	manifest, err := lymrelease.Verify(signed, key, lymrelease.ThisPlatform())
-	if err != nil || manifest.LymSHA256 == u.opts.BuildID {
+	_, manifest, found, err := lymrelease.ReadVerified(machine.Dirs.ReleaseDir(), key)
+	if err != nil || !found || manifest.LymSHA256 == u.opts.BuildID {
 		return none(err)
 	}
 	installed, err := lymrelease.FileSHA256(machine.Lym)

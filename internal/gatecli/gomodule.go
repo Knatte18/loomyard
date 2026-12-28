@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/testreach"
+	"github.com/Knatte18/lymnet/farmcaller"
 )
 
 // errNoGoModule is the cause of goModuleOf's error when the hub declares no tier whose row takes Go's extras.
@@ -168,7 +169,7 @@ func goModuleOf(cfg gateslot.Config, root string) (goModule, error) {
 
 // goModulesWithNested returns module followed by the modules nested in it that its go.mod builds with, by directory.
 func goModulesWithNested(module goModule) ([]goModule, error) {
-	nested, err := impactset.NestedModules(module.dir)
+	nested, err := farmcaller.NestedModules(module.dir)
 	if err != nil {
 		return nil, err
 	}

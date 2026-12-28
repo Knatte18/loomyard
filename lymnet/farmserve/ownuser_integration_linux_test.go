@@ -129,7 +129,7 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 		t.Fatalf("ReadPeerStatus() = %+v, %v; want the record of the live server", status, err)
 	}
 
-	lease := leaseIn(t, listener.Paths, farmwire.StorageDisk)
+	lease := farmkit.LeaseIn(t, listener.Paths, farmwire.StorageDisk)
 	script := []string{
 		// The temporary files of a run on disk lie in the RAM root, on another device than its tree.
 		`if touch "$TMPDIR/made" && [ "$(stat -c %d "$TMPDIR")" != "$(stat -c %d .)" ]; then echo temp=in-ram; fi`,
@@ -139,11 +139,11 @@ func TestOwnUserServerConfinesAPeersRun(t *testing.T) {
 		`if names=$(ls -A '` + account.HomeDir + `'); then echo "account-home=[$names]"; fi`,
 		`echo "secrets=$(cat /proc/1/environ /proc/$PPID/environ | tr '\0' '\n' | grep -c OPERATOR_SECRET)"`,
 	}
-	request := commandRequest(lease.Answer().Tree, strings.Join(script, "\n"))
+	request := farmkit.CommandRequest(lease.Answer().Tree, strings.Join(script, "\n"))
 	request.Toolchain.Version = version
 	request.TimeoutSeconds = 60
 	var output bytes.Buffer
-	result, ok, err := lease.Run(context.Background(), request, noTree, &output)
+	result, ok, err := lease.Run(context.Background(), request, farmkit.NoTree, &output)
 	if err != nil || !ok || result.Refusal != "" {
 		t.Fatalf("Run() = %+v, %v, %v; want a result\n%s", result, ok, err, output.String())
 	}

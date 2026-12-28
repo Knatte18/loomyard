@@ -218,7 +218,6 @@ func (h *servedHub) serve(ctx context.Context, conn *farmwire.Conn, pairing farm
 	state.Threads = h.opts.Threads
 	state.PeerName = pairing.Farm
 	defer h.links.begin(pairing.Peer)()
-	state.Releases = true
 	h.updates.releases.hello(&state, h.updates.pendingSerial())
 	hello, err := json.Marshal(state)
 	if err != nil {

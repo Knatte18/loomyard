@@ -4,7 +4,6 @@
 package farmserve
 
 import (
-	"archive/tar"
 	"bytes"
 	"io"
 	"os"
@@ -59,12 +58,12 @@ func TestStoreToolchainKeepsADistributionOnlyWithItsProgram(t *testing.T) {
 			t.Parallel()
 			m := &machine{toolchains: t.TempDir()}
 			directory := toolchainDir(m.toolchains, tt.toolchain.Language)
-			sent, err := io.ReadAll(distributionStream(t, tt.stream))
-			mustDo(t, err)
+			sent := tarStream(t, tt.stream, tt.program)
 			toolchain := tt.toolchain
 			if toolchain.Digest == "" {
-				toolchain.Digest, err = farmwire.DistributionDigest(bytes.NewReader(sent))
+				digest, err := farmwire.DistributionDigest(bytes.NewReader(sent))
 				mustDo(t, err)
+				toolchain.Digest = digest
 			}
 			target := distributionDir(m.toolchains, toolchain)
 			existingDir := target
@@ -79,7 +78,7 @@ func TestStoreToolchainKeepsADistributionOnlyWithItsProgram(t *testing.T) {
 			staging := filepath.Join(directory, ".incoming-test")
 			mustDo(t, os.Mkdir(staging, 0o755))
 
-			err = m.storeToolchain(toolchain, io.NopCloser(bytes.NewReader(sent)), staging)
+			err := m.storeToolchain(toolchain, io.NopCloser(bytes.NewReader(sent)), staging)
 
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Errorf("storeToolchain() error = %v; want one naming %q", err, tt.wantErr)
@@ -117,12 +116,12 @@ func TestStoreToolchainWaitsForAnotherServersKeepOnTheSameParent(t *testing.T) {
 	mustDo(t, err)
 	t.Cleanup(func() { _ = other.Release() })
 
-	stream := distributionStream(t, map[string]string{"bin/go": "new"})
-	digest, err := farmwire.DistributionDigest(distributionStream(t, map[string]string{"bin/go": "new"}))
+	sent := tarStream(t, map[string]string{"bin/go": "new"}, "bin/go")
+	digest, err := farmwire.DistributionDigest(bytes.NewReader(sent))
 	mustDo(t, err)
 	toolchain.Digest = digest
 	done := make(chan error, 1)
-	go func() { done <- m.storeToolchain(toolchain, io.NopCloser(stream), staging) }()
+	go func() { done <- m.storeToolchain(toolchain, io.NopCloser(bytes.NewReader(sent)), staging) }()
 
 	unpacked := filepath.Join(staging, toolchainDistName, "bin", "go")
 	deadline := time.Now().Add(10 * time.Second)
@@ -158,18 +157,4 @@ func TestStoreToolchainWaitsForAnotherServersKeepOnTheSameParent(t *testing.T) {
 	if kept, err := os.ReadFile(filepath.Join(target, "bin", "go")); err != nil || string(kept) != "new" {
 		t.Errorf("kept bin/go = %q, %v; want %q", kept, err, "new")
 	}
-}
-
-// distributionStream returns a tar stream of the regular files in files, by path.
-func distributionStream(t *testing.T, files map[string]string) io.Reader {
-	t.Helper()
-	var stream bytes.Buffer
-	archive := tar.NewWriter(&stream)
-	for name, content := range files {
-		mustDo(t, archive.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o755, Size: int64(len(content))}))
-		_, err := archive.Write([]byte(content))
-		mustDo(t, err)
-	}
-	mustDo(t, archive.Close())
-	return &stream
 }

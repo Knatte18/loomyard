@@ -1,12 +1,10 @@
-// rust.go holds the farm's code for the rustup toolchain kind and the cargo-lock dependency kind:
-// a rustup toolchain directory, and the crates.io crates a cargo directory source holds unpacked.
+// rust.go holds the farm's code for the cargo-lock dependency kind:
+// the crates.io crates a cargo directory source holds unpacked.
 
 package farmserve
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,48 +13,14 @@ import (
 	"github.com/Knatte18/lymnet/farmlang"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/internal/links"
-	"github.com/Knatte18/lymnet/netdirs"
 )
-
-// rustupToolchain is a rustup toolchain directory with rustc at the row's program path, cargo beside it,
-// and the caller's cargo-nextest in its bin directory.
-// It keeps no cache and no home directory of its own: cargo's home is the run's, and its build output lies in the tree.
-type rustupToolchain struct{}
-
-// cacheDirNames implements serverToolchain: none.
-func (rustupToolchain) cacheDirNames() []string {
-	return nil
-}
-
-// homeDirs implements serverToolchain: none.
-func (rustupToolchain) homeDirs() []string {
-	return nil
-}
-
-// settings implements serverToolchain: none, since each of cargo's settings is stated outside the toolchain.
-func (rustupToolchain) settings(string, string, string) []string {
-	return nil
-}
-
-// crashReportPattern implements serverToolchain: none.
-func (rustupToolchain) crashReportPattern() string {
-	return ""
-}
-
-// cacheItems implements serverToolchain: none.
-func (rustupToolchain) cacheItems(string) ([]cacheItem, error) {
-	return nil, nil
-}
 
 // cargoLockDependencies is the dependency kind of the crates.io crates a Cargo.lock names.
 // Its directory under the farm's dependency root holds each crate unpacked, as a cargo directory source lays it out.
 // A crate's checksum file marks it whole, and the crate's directory's modification time is its last use.
 // Each run gets, in place of crates.io, its own directory source of the crates it names that are held whole,
 // so a crate the farm is still receiving never reaches a run's cargo.
-type cargoLockDependencies struct{}
-
-// cargoLockDirName is the shared crates' path below a peer's caches.
-var cargoLockDirName = filepath.Join(netdirs.FarmDependencyRootName, string(farmlang.DependenciesCargoLock))
+type cargoLockDependencies struct{ cacheDirName }
 
 // The run's own cargo directories, below the run's temp directory.
 const (
@@ -75,21 +39,6 @@ const cargoHomeSetting = "CARGO_HOME"
 // cargoCratesSource is the name of the source that replaces crates.io in a run's cargo config.
 const cargoCratesSource = "lym-farm-crates"
 
-// cacheDirNames implements serverDependencies: the shared crates.
-func (cargoLockDependencies) cacheDirNames() []string {
-	return []string{cargoLockDirName}
-}
-
-// cache implements serverDependencies: the shared crates.
-func (cargoLockDependencies) cache(root string) string {
-	return filepath.Join(root, cargoLockDirName)
-}
-
-// cachePath implements serverDependencies: a crate's file lies in the shared crates as the caller names it.
-func (cargoLockDependencies) cachePath(name string) string {
-	return name
-}
-
 // settings implements serverDependencies: none, since cargo's home is the run's own
 // and the settings get no run's temp directory.
 func (cargoLockDependencies) settings(string) []string {
@@ -98,37 +47,7 @@ func (cargoLockDependencies) settings(string) []string {
 
 // cacheItems implements serverDependencies: each crate's directory is one item, and any other file there is one.
 func (d cargoLockDependencies) cacheItems(root string) ([]cacheItem, error) {
-	dir := d.cache(root)
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var items []cacheItem
-	for _, entry := range entries {
-		path := filepath.Join(dir, entry.Name())
-		if entry.IsDir() {
-			item, err := dirItem(path, entry)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
-			items = append(items, item)
-			continue
-		}
-		item, ok, err := regularFileItem(path, entry)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			items = append(items, item)
-		}
-	}
-	return items, nil
+	return itemsBelow(d.cache(root), func(string) bool { return true })
 }
 
 // markUsed implements usageMarker: it marks a use of each crate among files.

@@ -210,19 +210,6 @@ func connectWithFlags(t *testing.T, slots int, flags ...string) farmkit.Farm[*ex
 		}, serverAt)
 }
 
-// awaitPath waits until a file is at path.
-func awaitPath(t *testing.T, path string) {
-	t.Helper()
-	for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no file at %s within a minute", path)
-		}
-	}
-}
-
 func TestServerTrimsItsCachesBeforeAGrantOverTheirBound(t *testing.T) {
 	tiercheck.Require(t, 1)
 	t.Parallel()
@@ -251,7 +238,7 @@ func TestServerTrimsItsCachesBeforeAGrantOverTheirBound(t *testing.T) {
 		}
 		ran <- err
 	}()
-	awaitPath(t, started)
+	waitUntil(t, "a file at "+started, func() bool { return exists(started) })
 
 	granted := make(chan error, 1)
 	go func() {
@@ -331,7 +318,7 @@ func TestOnlyTheTemporaryFilesOfARunOnDiskLieInRAMAndNoneOfARAMHubsOnDisk(t *tes
 	// It returns once the run waits for a file at release, with the run's lease and its outcome to come.
 	start := func(storage farmwire.Storage, name string) (lease *farmlisten.FarmLease, release string, ran <-chan error) {
 		t.Helper()
-		lease = leaseIn(t, farm.Paths, storage)
+		lease = farmkit.LeaseIn(t, farm.Paths, storage)
 		if got := lease.Answer().Storage; got != storage {
 			t.Errorf("lease answer names the storage %q; want %q", got, storage)
 		}
@@ -356,7 +343,7 @@ func TestOnlyTheTemporaryFilesOfARunOnDiskLieInRAMAndNoneOfARAMHubsOnDisk(t *tes
 			}
 			ended <- err
 		}()
-		awaitPath(t, started)
+		waitUntil(t, "a file at "+started, func() bool { return exists(started) })
 		return lease, release, ended
 	}
 	// runOn runs such a build, named after storage, to its end, and calls during while it is under way.
@@ -436,8 +423,8 @@ func TestAShortRAMRootRefusesItsOwnRunsAsBusyAndHoldsUpNoRunOnDisk(t *testing.T)
 	waitUntil(t, "the live trim to end", func() bool {
 		return strings.Contains(serverLog(t, farm), `msg="farmserve: trimmed the caches" live=true`)
 	})
-	onDisk := leaseIn(t, farm.Paths, farmwire.StorageDisk)
-	ran := outcomeOf(t, runLease(onDisk, `echo x > "$TMPDIR/made"`, noTree, io.Discard))
+	onDisk := farmkit.LeaseIn(t, farm.Paths, farmwire.StorageDisk)
+	ran := farmkit.OutcomeOf(t, runLease(onDisk, `echo x > "$TMPDIR/made"`, farmkit.NoTree, io.Discard))
 	if ran.err != nil || !ran.ok || ran.result.ExitCode != 0 || ran.result.LowFreeSpace {
 		t.Errorf("run on disk beside a full RAM root = %+v; want a passing result", ran)
 	}

@@ -40,10 +40,30 @@ type serverToolchain interface {
 var serverToolchains = map[farmlang.ToolchainKind]serverToolchain{
 	farmlang.ToolchainGoEnv:     goEnvToolchain{},
 	farmlang.ToolchainDotnetSDK: dotnetSDKToolchain{},
-	farmlang.ToolchainUVPython:  uvPythonToolchain{},
-	farmlang.ToolchainNodeDist:  nodeDistToolchain{},
-	farmlang.ToolchainRustup:    rustupToolchain{},
+	farmlang.ToolchainUVPython:  bareToolchain{},
+	farmlang.ToolchainNodeDist:  bareToolchain{},
+	farmlang.ToolchainRustup:    bareToolchain{},
 }
+
+// bareToolchain is a toolchain kind the farm keeps and sets nothing for.
+// Any cache its programs keep lies in the run's own directories, and its settings are stated outside the toolchain.
+// A kind that keeps or sets something embeds it and declares what differs.
+type bareToolchain struct{}
+
+// cacheDirNames implements serverToolchain: none.
+func (bareToolchain) cacheDirNames() []string { return nil }
+
+// homeDirs implements serverToolchain: none.
+func (bareToolchain) homeDirs() []string { return nil }
+
+// settings implements serverToolchain: none.
+func (bareToolchain) settings(string, string, string) []string { return nil }
+
+// crashReportPattern implements serverToolchain: none.
+func (bareToolchain) crashReportPattern() string { return "" }
+
+// cacheItems implements serverToolchain: none.
+func (bareToolchain) cacheItems(string) ([]cacheItem, error) { return nil, nil }
 
 // serverDependencies is what the farm keeps and sets for one dependency kind.
 type serverDependencies interface {
@@ -62,12 +82,30 @@ type serverDependencies interface {
 // serverDependencyKinds holds the farm's code for every dependency kind.
 var serverDependencyKinds = map[farmlang.DependencyKind]serverDependencies{
 	farmlang.DependenciesNone:      noDependencies{},
-	farmlang.DependenciesGoSum:     goSumDependencies{},
-	farmlang.DependenciesNuGetLock: nugetLockDependencies{},
-	farmlang.DependenciesUVLock:    uvLockDependencies{},
-	farmlang.DependenciesNPMLock:   npmLockDependencies{},
-	farmlang.DependenciesCargoLock: cargoLockDependencies{},
+	farmlang.DependenciesGoSum:     goSumDependencies{netdirs.FarmGoModCacheDirName},
+	farmlang.DependenciesNuGetLock: nugetLockDependencies{netdirs.FarmNuGetPackagesDirName},
+	farmlang.DependenciesUVLock:    uvLockDependencies{ownCacheDir(farmlang.DependenciesUVLock)},
+	farmlang.DependenciesNPMLock:   npmLockDependencies{ownCacheDir(farmlang.DependenciesNPMLock)},
+	farmlang.DependenciesCargoLock: cargoLockDependencies{ownCacheDir(farmlang.DependenciesCargoLock)},
 }
+
+// cacheDirName is the path, below a peer's caches, of the one directory that holds a dependency kind's cache.
+// A kind embeds it for the methods that follow from that path.
+type cacheDirName string
+
+// ownCacheDir returns the cache directory of a kind that has its own directory under the farm's dependency root.
+func ownCacheDir(kind farmlang.DependencyKind) cacheDirName {
+	return cacheDirName(filepath.Join(netdirs.FarmDependencyRootName, string(kind)))
+}
+
+// cacheDirNames implements serverDependencies: the one directory.
+func (n cacheDirName) cacheDirNames() []string { return []string{string(n)} }
+
+// cache implements serverDependencies: the one directory.
+func (n cacheDirName) cache(root string) string { return filepath.Join(root, string(n)) }
+
+// cachePath implements serverDependencies: a file lies in the cache as the caller names it.
+func (cacheDirName) cachePath(name string) string { return name }
 
 // language is one farm language: its facts and the code behind its kinds.
 type language struct {

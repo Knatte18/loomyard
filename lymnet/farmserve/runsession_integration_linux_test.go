@@ -53,7 +53,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 
 // requestOf returns the request of one command with line in the tree of the session.
 func (s leasedSession) requestOf(line string) farmwire.RunRequest {
-	return commandRequest(filepath.Join(s.dir.view, netdirs.FarmRunTreeName), line)
+	return farmkit.CommandRequest(filepath.Join(s.dir.view, netdirs.FarmRunTreeName), line)
 }
 
 // ended is what one call of run returned.
@@ -228,7 +228,7 @@ func TestRunSession(t *testing.T) {
 			t.Parallel()
 			outsideDir, outsideFile := outside(t)
 			started := filepath.Join(t.TempDir(), "started")
-			session := newLeasedSession(t, scriptRunner(t, "touch "+started))
+			session := newLeasedSession(t, farmkit.ScriptRunner(t, "touch "+started))
 			var beside []string
 			// The run directory is emptied afterwards, so what lies beside the tree is listed as the unpack ends.
 			session.unpack = func(stream io.Reader, dir string) error {
@@ -281,7 +281,7 @@ func TestRunSession(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			session := newLeasedSession(t, scriptRunner(t, `printf '{"started":true}' >&3`))
+			session := newLeasedSession(t, farmkit.ScriptRunner(t, `printf '{"started":true}' >&3`))
 			session.stores = t.TempDir()
 			// The run directory is emptied afterwards, so the tree's file is read as the unpack ends.
 			var treeFile []byte
@@ -294,9 +294,9 @@ func TestRunSession(t *testing.T) {
 			request := session.requestOf("true")
 			var own []byte
 			if tt.own != nil {
-				own = dependencyStream(t, tt.own)
+				own = tarStream(t, tt.own)
 			}
-			extra := dependencyStream(t, map[string]string{packageFile: "dll"})
+			extra := tarStream(t, map[string]string{packageFile: "dll"})
 			request.DependencyBytes = int64(len(own))
 			request.ExtraDependencies = []farmwire.DependencyStream{{Language: farmwire.Language("dotnet"), Bytes: int64(len(extra))}}
 			sent := io.MultiReader(bytes.NewReader(own), bytes.NewReader(extra),
@@ -320,7 +320,7 @@ func TestRunSession(t *testing.T) {
 	t.Run("ASpoolThatCannotBeWrittenEndsTheRun", func(t *testing.T) {
 		t.Parallel()
 		started := filepath.Join(t.TempDir(), "started")
-		session := newLeasedSession(t, scriptRunner(t, "touch "+started))
+		session := newLeasedSession(t, farmkit.ScriptRunner(t, "touch "+started))
 		tree := newSpool(filepath.Join(t.TempDir(), spoolName))
 		// A closed file takes no write.
 		if err := tree.file.Close(); err != nil {
@@ -339,7 +339,7 @@ func TestRunSession(t *testing.T) {
 	t.Run("ACancelEndsTheWaitForTheTree", func(t *testing.T) {
 		t.Parallel()
 		started := filepath.Join(t.TempDir(), "started")
-		session := newLeasedSession(t, scriptRunner(t, "touch "+started))
+		session := newLeasedSession(t, farmkit.ScriptRunner(t, "touch "+started))
 		tree, writer := io.Pipe()
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -417,7 +417,7 @@ func TestRunSession(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pidFile := filepath.Join(t.TempDir(), "pids")
-			session := newLeasedSession(t, scriptRunner(t, tt.script(pidFile)))
+			session := newLeasedSession(t, farmkit.ScriptRunner(t, tt.script(pidFile)))
 			// A script runner readies nothing, so the time a runner gets to start is left out of the wait.
 			session.overdueAfter = func(allowed time.Duration) <-chan time.Time { return time.After(allowed - runnerStartAllowance) }
 
@@ -489,7 +489,7 @@ func TestRunSession(t *testing.T) {
 				mustDo(t, os.Chtimes(filepath.Join(cache, entry.name+"-a"), earlier, earlier))
 			}
 			// The runner itself dates the new entry, so its time falls in the run however long the run takes to start.
-			session := newLeasedSession(t, scriptRunner(t, fmt.Sprintf(`touch %s; cat %s; printf '{"started":true,"exit_code":%d}' >&3`,
+			session := newLeasedSession(t, farmkit.ScriptRunner(t, fmt.Sprintf(`touch %s; cat %s; printf '{"started":true,"exit_code":%d}' >&3`,
 				filepath.Join(cache, "new-a"), printed, tt.exit)))
 			session.stores = stores
 			session.freeMB = func() (int64, error) { return tt.free, nil }
@@ -555,11 +555,11 @@ func TestRunSession(t *testing.T) {
 				lowered := append([]string{"sh", "-c", `echo 0 >/proc/sys/user/max_user_namespaces && exec "$@"`, "sh"}, argv...)
 				return farmstart.StartFarm(tb, lowered, stderr)
 			}, serverAt)
-		lease := leaseOn(t, farm)
+		lease := farmkit.LeaseThrough(t, farm.Paths)
 		ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
 		defer cancel()
 
-		result, ok, err := lease.Run(ctx, commandRequest(lease.Answer().Tree, "true"), noTree, io.Discard)
+		result, ok, err := lease.Run(ctx, farmkit.CommandRequest(lease.Answer().Tree, "true"), farmkit.NoTree, io.Discard)
 
 		if err != nil || !ok || !result.Started || result.ExitCode != 0 {
 			t.Errorf("Run() = %+v, %v, %v; want a result of a command that ran and exited 0", result, ok, err)
@@ -583,7 +583,7 @@ func TestRunSession(t *testing.T) {
 	t.Run("ARunReachesTheFarmAndItsOutputAndResultComeBack", func(t *testing.T) {
 		t.Parallel()
 		farm, marks := startMarkedFarm(t, 1)
-		lease := grantedLease(t, farm)
+		lease := farmkit.LeaseThrough(t, farm.Paths)
 		if got := lease.Answer(); !strings.HasPrefix(got.Tree, farm.TestRoot+"/") || got.Machine != machine || got.Slots != 1 {
 			t.Errorf("Answer() = %+v; want the farm's grant", got)
 		}
@@ -611,7 +611,7 @@ func TestRunSession(t *testing.T) {
 		if err := os.WriteFile(release, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		got := outcomeOf(t, outcome)
+		got := farmkit.OutcomeOf(t, outcome)
 		if got.err != nil || !got.ok || got.result.ExitCode != 3 || strings.TrimSpace(output.String()) != strconv.Itoa(size) {
 			t.Errorf("Run() = %+v with output %q; want exit 3 after %d", got, output.String(), size)
 		}
@@ -621,15 +621,15 @@ func TestRunSession(t *testing.T) {
 	t.Run("AFollowUpRunRunsOnTheSlotsOfItsLease", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
-		lease := grantedLease(t, farm)
+		lease := farmkit.LeaseThrough(t, farm.Paths)
 		var first, second bytes.Buffer
-		if got := outcomeOf(t, runLease(lease, "echo one", noTree, &first)); got.err != nil || !got.ok || strings.TrimSpace(first.String()) != "one" {
+		if got := farmkit.OutcomeOf(t, runLease(lease, "echo one", farmkit.NoTree, &first)); got.err != nil || !got.ok || strings.TrimSpace(first.String()) != "one" {
 			t.Fatalf("first Run() = %+v with output %q; want its result after one", got, first.String())
 		}
 		queued := askLease(context.Background(), farm.Paths.Socket)
 		waitState(t, farm.Paths, holds(1, 1))
 
-		got := outcomeOf(t, runLease(lease, "echo two; exit 4", noTree, &second))
+		got := farmkit.OutcomeOf(t, runLease(lease, "echo two; exit 4", farmkit.NoTree, &second))
 
 		if got.err != nil || !got.ok || got.result.ExitCode != 4 || strings.TrimSpace(second.String()) != "two" {
 			t.Errorf("follow-up Run() = %+v with output %q; want exit 4 after two", got, second.String())
@@ -637,7 +637,7 @@ func TestRunSession(t *testing.T) {
 		if err := lease.Release(); err != nil {
 			t.Errorf("Release() error = %v", err)
 		}
-		next := outcomeOf(t, queued)
+		next := farmkit.OutcomeOf(t, queued)
 		if next.Err != nil {
 			t.Fatalf("queued RequestFarmLease() error = %v; want the grant once the lease is released", next.Err)
 		}
@@ -647,12 +647,12 @@ func TestRunSession(t *testing.T) {
 	t.Run("AResultsFileReachesTheOutputAsChunksBeforeTheResult", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
-		lease := grantedLease(t, farm)
+		lease := farmkit.LeaseThrough(t, farm.Paths)
 		// The file is more than two chunks long.
 		size := 2*farmwire.MaxChunkBytes + 1000
 		var asked, notAsked resultsOutput
 
-		got := outcomeOf(t, runResultsLease(lease, true, size, &asked))
+		got := farmkit.OutcomeOf(t, runResultsLease(lease, true, size, &asked))
 
 		if got.err != nil || !got.ok || got.result.ExitCode != 0 {
 			t.Fatalf("Run() = %+v; want its result with exit 0", got)
@@ -668,7 +668,7 @@ func TestRunSession(t *testing.T) {
 			t.Errorf("results file = %d bytes in %d chunks; want %d bytes of x", len(joined), len(asked.chunks), size)
 		}
 
-		if got := outcomeOf(t, runResultsLease(lease, false, size, &notAsked)); got.err != nil || !got.ok {
+		if got := farmkit.OutcomeOf(t, runResultsLease(lease, false, size, &notAsked)); got.err != nil || !got.ok {
 			t.Fatalf("follow-up Run() = %+v; want its result", got)
 		}
 		if len(notAsked.chunks) != 0 {
@@ -679,11 +679,11 @@ func TestRunSession(t *testing.T) {
 	t.Run("AFailingTreeEndsTheRunWithItsError", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
-		lease := grantedLease(t, farm)
+		lease := farmkit.LeaseThrough(t, farm.Paths)
 		waitState(t, farm.Paths, holds(1, 0))
 		failure := errors.New("the tree cannot be read")
 
-		got := outcomeOf(t, runLease(lease, "true", func(io.Writer) error { return failure }, io.Discard))
+		got := farmkit.OutcomeOf(t, runLease(lease, "true", func(io.Writer) error { return failure }, io.Discard))
 
 		if !errors.Is(got.err, failure) || got.ok {
 			t.Errorf("Run() = %+v; want the tree's error and no result", got)
@@ -695,14 +695,14 @@ func TestRunSession(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
 		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Pool == 1 })
-		grantedLease(t, farm)
+		farmkit.LeaseThrough(t, farm.Paths)
 		queued := askLease(context.Background(), farm.Paths.Socket)
 		waitState(t, farm.Paths, holds(1, 1))
 
 		farmkit.WritePolicy(t, farm.PolicyFile, farmkit.PeerPolicy(2))
 
 		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Pool == 2 && len(s.Queue.Holders) == 2 })
-		got := outcomeOf(t, queued)
+		got := farmkit.OutcomeOf(t, queued)
 		if got.Err != nil {
 			t.Fatalf("queued RequestFarmLease() error = %v; want the grant once the pool grew", got.Err)
 		}
@@ -712,26 +712,26 @@ func TestRunSession(t *testing.T) {
 	t.Run("AFarmLostWhileALeaseWaitsFailsTheLease", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
-		grantedLease(t, farm)
+		farmkit.LeaseThrough(t, farm.Paths)
 		queued := askLease(context.Background(), farm.Paths.Socket)
 		waitState(t, farm.Paths, holds(1, 1))
 
 		lose(t, farm)
 
-		requireRefusal(t, outcomeOf(t, queued).Err, "was lost while the lease waited")
+		requireRefusal(t, farmkit.OutcomeOf(t, queued).Err, "was lost while the lease waited")
 	})
 
 	t.Run("AnEndedContextCancelsAQueuedLease", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
-		grantedLease(t, farm)
+		farmkit.LeaseThrough(t, farm.Paths)
 		ctx, cancel := context.WithCancel(context.Background())
 		outcome := askLease(ctx, farm.Paths.Socket)
 		waitState(t, farm.Paths, holds(1, 1))
 
 		cancel()
 
-		if got := outcomeOf(t, outcome); !errors.Is(got.Err, context.Canceled) {
+		if got := farmkit.OutcomeOf(t, outcome); !errors.Is(got.Err, context.Canceled) {
 			t.Errorf("RequestFarmLease() error = %v; want context.Canceled", got.Err)
 		}
 		waitState(t, farm.Paths, holds(1, 0))
@@ -740,7 +740,7 @@ func TestRunSession(t *testing.T) {
 	t.Run("AFarmLostDuringTheUploadRefusesTheRun", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
-		lease := grantedLease(t, farm)
+		lease := farmkit.LeaseThrough(t, farm.Paths)
 		uploading, dropped := make(chan struct{}), make(chan struct{})
 		outcome := runLease(lease, "true", func(w io.Writer) error {
 			if _, err := io.WriteString(w, "part of a tree"); err != nil {
@@ -751,42 +751,23 @@ func TestRunSession(t *testing.T) {
 			_, err := io.WriteString(w, "the rest")
 			return err
 		}, io.Discard)
-		outcomeOf(t, uploading)
+		farmkit.OutcomeOf(t, uploading)
 		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.ActiveRuns == 1 })
 
 		lose(t, farm)
 		close(dropped)
 
-		requireRefusal(t, outcomeOf(t, outcome).err, lost)
+		requireRefusal(t, farmkit.OutcomeOf(t, outcome).err, lost)
 	})
 
 	t.Run("AFarmLostBeforeTheRunRequestRefusesTheRun", func(t *testing.T) {
 		t.Parallel()
 		farm := startFarm(t, 1)
-		lease := grantedLease(t, farm)
+		lease := farmkit.LeaseThrough(t, farm.Paths)
 
 		lose(t, farm)
 
-		requireRefusal(t, outcomeOf(t, runLease(lease, "true", noTree, io.Discard)).err, lost)
-	})
-
-	t.Run("AReleaseMidRunCancelsTheRunOnTheFarm", func(t *testing.T) {
-		t.Parallel()
-		farm, marks := startMarkedFarm(t, 1)
-		lease := grantedLease(t, farm)
-		pidFile := filepath.Join(marks, "pid")
-		outcome := runLease(lease, "echo up > '"+pidFile+"'; exec tail -f '"+pidFile+"'", noTree, io.Discard)
-		awaitFile(t, pidFile)
-
-		if err := lease.Release(); err != nil {
-			t.Errorf("Release() error = %v", err)
-		}
-
-		waitUntil(t, "the end of the run's command", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
-		waitState(t, farm.Paths, holds(0, 0))
-		if got := outcomeOf(t, outcome); got.ok {
-			t.Errorf("Run() = %+v; want no result", got)
-		}
+		requireRefusal(t, farmkit.OutcomeOf(t, runLease(lease, "true", farmkit.NoTree, io.Discard)).err, lost)
 	})
 
 	t.Run("AGateCallSocketThatCannotBeListenedOnIsRecordedAndTheFarmStillHeld", func(t *testing.T) {
@@ -816,10 +797,10 @@ func TestRunSession(t *testing.T) {
 			opts.DrainAfter = func(time.Duration) <-chan time.Time { return fired }
 		})
 		started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
-		active := grantedLease(t, farm)
-		activeRun := runLease(active, waitForRelease(started, release), noTree, io.Discard)
+		active := farmkit.LeaseThrough(t, farm.Paths)
+		activeRun := runLease(active, waitForRelease(started, release), farmkit.NoTree, io.Discard)
 		awaitFile(t, started)
-		uploading := grantedLease(t, farm)
+		uploading := farmkit.LeaseThrough(t, farm.Paths)
 		sent, blocked := make(chan struct{}), make(chan struct{})
 		unblock := sync.OnceFunc(func() { close(blocked) })
 		t.Cleanup(unblock)
@@ -829,24 +810,24 @@ func TestRunSession(t *testing.T) {
 			<-blocked
 			return err
 		}, io.Discard)
-		outcomeOf(t, sent)
+		farmkit.OutcomeOf(t, sent)
 		waitState(t, farm.Paths, func(s farmlisten.State) bool { return s.ActiveRuns == 2 })
-		idle := grantedLease(t, farm)
+		idle := farmkit.LeaseThrough(t, farm.Paths)
 		queued := askLease(context.Background(), farm.Paths.Socket)
 		waitState(t, farm.Paths, holds(3, 1))
 
 		drain.Store(true)
 
-		requireRefusal(t, outcomeOf(t, queued).Err, cause)
-		requireRefusal(t, outcomeOf(t, askLease(context.Background(), farm.Paths.Socket)).Err, cause)
-		requireRefusal(t, outcomeOf(t, runLease(idle, "true", noTree, io.Discard)).err, cause)
+		requireRefusal(t, farmkit.OutcomeOf(t, queued).Err, cause)
+		requireRefusal(t, farmkit.OutcomeOf(t, askLease(context.Background(), farm.Paths.Socket)).Err, cause)
+		requireRefusal(t, farmkit.OutcomeOf(t, runLease(idle, "true", farmkit.NoTree, io.Discard)).err, cause)
 		// The farm was told to give up all but the active run.
 		waitState(t, farm.Paths, holds(1, 0))
 
 		if err := os.WriteFile(release, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if got := outcomeOf(t, activeRun); got.err != nil || !got.ok {
+		if got := farmkit.OutcomeOf(t, activeRun); got.err != nil || !got.ok {
 			t.Errorf("active Run() = %+v; want its result", got)
 		}
 		waitUntil(t, "the end of the drained listener", func() bool {
@@ -861,7 +842,7 @@ func TestRunSession(t *testing.T) {
 			t.Errorf("state = %+v, %v; want the drain and its cause", record, err)
 		}
 		unblock()
-		requireRefusal(t, outcomeOf(t, uploadingRun).err, cause)
+		requireRefusal(t, farmkit.OutcomeOf(t, uploadingRun).err, cause)
 	})
 }
 
@@ -872,8 +853,8 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 	farm, marks := startMarkedFarm(t, 2)
 	uploading, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	held := leaseOn(t, farm)
-	runOn(held, commandRequest(held.Answer().Tree, "true"), func(io.Writer) error {
+	held := farmkit.LeaseThrough(t, farm.Paths)
+	farmkit.RunOn(held, farmkit.CommandRequest(held.Answer().Tree, "true"), func(io.Writer) error {
 		close(uploading)
 		<-release
 		return nil
@@ -883,12 +864,12 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 	case <-time.After(sessionDeadline):
 		t.Fatal("the first run's tree never started")
 	}
-	second := leaseOn(t, farm)
+	second := farmkit.LeaseThrough(t, farm.Paths)
 	marker := filepath.Join(marks, "held")
-	request := commandRequest(second.Answer().Tree, heldSleep("held", marker)+` wait`)
+	request := farmkit.CommandRequest(second.Answer().Tree, farmkit.HeldSleep("held", marker)+` wait`)
 	request.TimeoutSeconds, request.GraceSeconds = 600, 600
-	returned := runOn(second, request, noTree)
-	sleeping := startedAs(readMarker(t, marker))
+	returned := farmkit.RunOn(second, request, farmkit.NoTree)
+	sleeping := startedAs(awaitFile(t, marker))
 	waitUntil(t, "the second command's start", func() bool { return len(farmkit.ProcessesWhere(t, sleeping)) > 0 })
 
 	if err := second.Release(); err != nil {
@@ -896,7 +877,7 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 	}
 
 	waitUntil(t, "the second command's end", func() bool { return len(farmkit.ProcessesWhere(t, sleeping)) == 0 })
-	if got := outcomeOf(t, returned); got.ok {
+	if got := farmkit.OutcomeOf(t, returned); got.OK {
 		t.Errorf("Run() = %+v; want no result", got)
 	}
 }
@@ -907,13 +888,13 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T) {
 func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T) {
 	t.Helper()
 	farm, marks := startMarkedFarm(t, 1)
-	lost := leaseOn(t, farm)
+	lost := farmkit.LeaseThrough(t, farm.Paths)
 	runDir := filepath.Dir(lost.Answer().Tree)
 	marker := filepath.Join(marks, "stray")
-	request := commandRequest(lost.Answer().Tree, heldSleep("stray", marker)+` wait`)
+	request := farmkit.CommandRequest(lost.Answer().Tree, farmkit.HeldSleep("stray", marker)+` wait`)
 	request.TimeoutSeconds, request.GraceSeconds = 600, 600
-	runOn(lost, request, noTree)
-	stray := startedAs(readMarker(t, marker))
+	farmkit.RunOn(lost, request, farmkit.NoTree)
+	stray := startedAs(awaitFile(t, marker))
 	waitUntil(t, "the stray's start", func() bool { return len(farmkit.ProcessesWhere(t, stray)) > 0 })
 	runner := func(argv []string) bool {
 		return len(argv) > 3 && argv[2] == RunnerMode && argv[len(argv)-1] == runDir

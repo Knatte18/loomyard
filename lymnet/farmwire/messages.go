@@ -44,14 +44,13 @@ type FrameType byte
 
 // The frame types.
 // Their values travel on the wire and never change.
-// The numbers 2 and 24 stay taken by frames that no build sends any more.
+// The numbers 2, 4 and 24 stay taken by frames of earlier builds.
 const (
-	FrameHello         FrameType = 1
-	FrameHeartbeat     FrameType = 3
-	FrameUpdateRequest FrameType = 4
-	FrameUpdateChunk   FrameType = 5
-	FrameRunData       FrameType = 6
-	FrameRunEnd        FrameType = 7
+	FrameHello       FrameType = 1
+	FrameHeartbeat   FrameType = 3
+	FrameUpdateChunk FrameType = 5
+	FrameRunData     FrameType = 6
+	FrameRunEnd      FrameType = 7
 	// FrameLeaseRequest and FrameRunCancel go from caller to farm, as does FrameRunStart.
 	// FrameLeaseAnswer and FrameQueueReport go from farm to caller.
 	FrameLeaseRequest FrameType = 8
@@ -119,7 +118,8 @@ const (
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
 // A later build may append fields, which an earlier end ignores;
-// it never renames or drops one.
+// it never renames one.
+// The name `releases` stays taken by a field of earlier builds.
 type Hello struct {
 	// BuildID is the SHA-256 of the farm server's own binary, in hex.
 	BuildID  string `json:"build_id"`
@@ -147,8 +147,6 @@ type Hello struct {
 	ReleasePending uint64 `json:"release_pending,omitempty"`
 	// ReleaseRefused are the serials of the releases the farm refused.
 	ReleaseRefused []uint64 `json:"release_refused,omitempty"`
-	// Releases says the farm takes releases, so its caller reports the release it holds and sends no update.
-	Releases bool `json:"releases,omitempty"`
 	// ReleasePin is the release key the farm's machine trusts, in standard base64, and ReleasePinMachine that machine.
 	// Both are empty while the farm holds no pin.
 	ReleasePin        string `json:"release_pin,omitempty"`
@@ -174,12 +172,7 @@ type ReleaseRefusal struct {
 	Cause string `json:"cause"`
 }
 
-// UpdateRequest asks for the farm server binary with the SHA-256 it names, in hex.
-type UpdateRequest struct {
-	SHA256 string `json:"sha256"`
-}
-
-// UpdateChunk carries one piece of a requested binary, of at most MaxChunkBytes.
+// UpdateChunk carries one piece of a pushed release's lym binary, of at most MaxChunkBytes.
 type UpdateChunk struct {
 	// Offset is where Data starts in the binary.
 	Offset int64  `json:"offset"`

@@ -78,12 +78,12 @@ func TestProvisionSendsTheCallersGoAndTheNextRunUsesIt(t *testing.T) {
 		t.Errorf("staging directories = %q, %v; want none left", staging, err)
 	}
 
-	lease := leaseOn(t, farm)
+	lease := farmkit.LeaseThrough(t, farm.Paths)
 	var output bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
 	defer cancel()
-	request := commandRequest(lease.Answer().Tree, `go && cat "$(dirname "$(command -v go)")/../src/marker"`)
-	result, ok, err := lease.Run(ctx, request, noTree, &output)
+	request := farmkit.CommandRequest(lease.Answer().Tree, `go && cat "$(dirname "$(command -v go)")/../src/marker"`)
+	result, ok, err := lease.Run(ctx, request, farmkit.NoTree, &output)
 	if err != nil || !ok || result.ExitCode != 0 || result.Refusal != "" {
 		t.Fatalf("Run() = %+v, %v, %v; want a run that exits 0", result, ok, err)
 	}

@@ -3,7 +3,6 @@
 package farmserve
 
 import (
-	"archive/tar"
 	"bytes"
 	"io"
 	"io/fs"
@@ -27,7 +26,8 @@ func TestStoreToolchainOpensTheDistributionToEveryUserUnderAnyUmask(t *testing.T
 	m := &machine{toolchains: t.TempDir()}
 	directory := toolchainDir(m.toolchains, toolchain.Language)
 	mustDo(t, os.MkdirAll(directory, 0o755))
-	digest, err := farmwire.DistributionDigest(dotnetDistribution(t))
+	sent := tarStream(t, map[string]string{"dotnet": "x", "sdk/8.0.100/dotnet.dll": "x"}, "dotnet")
+	digest, err := farmwire.DistributionDigest(bytes.NewReader(sent))
 	mustDo(t, err)
 	toolchain.Digest = digest
 	target := distributionDir(m.toolchains, toolchain)
@@ -55,7 +55,7 @@ func TestStoreToolchainOpensTheDistributionToEveryUserUnderAnyUmask(t *testing.T
 		staging := filepath.Join(directory, ".incoming-"+send.name)
 		mustDo(t, os.Mkdir(staging, 0o755))
 
-		if err := m.storeToolchain(toolchain, io.NopCloser(dotnetDistribution(t)), staging); err != nil {
+		if err := m.storeToolchain(toolchain, io.NopCloser(bytes.NewReader(sent)), staging); err != nil {
 			t.Fatalf("%s: storeToolchain() error = %v", send.name, err)
 		}
 
@@ -70,21 +70,4 @@ func TestStoreToolchainOpensTheDistributionToEveryUserUnderAnyUmask(t *testing.T
 			}
 		}
 	}
-}
-
-// dotnetDistribution returns the tar stream of a .NET distribution: its host program and one SDK file.
-func dotnetDistribution(t *testing.T) io.Reader {
-	t.Helper()
-	var stream bytes.Buffer
-	archive := tar.NewWriter(&stream)
-	for _, file := range []struct {
-		name string
-		mode int64
-	}{{"dotnet", 0o755}, {"sdk/8.0.100/dotnet.dll", 0o644}} {
-		mustDo(t, archive.WriteHeader(&tar.Header{Name: file.name, Typeflag: tar.TypeReg, Mode: file.mode, Size: 1}))
-		_, err := archive.Write([]byte("x"))
-		mustDo(t, err)
-	}
-	mustDo(t, archive.Close())
-	return &stream
 }

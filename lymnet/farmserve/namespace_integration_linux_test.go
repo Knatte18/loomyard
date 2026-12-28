@@ -115,12 +115,12 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	farm := farmkit.ConnectFarm(t, binary, 1, func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
 		return farmstart.StartFarm(tb, append(argv, farmArgs...), stderr)
 	}, serverAt)
-	lease := leaseOn(t, farm)
+	lease := farmkit.LeaseThrough(t, farm.Paths)
 	// The run sees of the RAM root its own directory and its peer's caches: no other run, peer, tree store or kept build.
 	seen := append(sharedDirNames(), filepath.Base(filepath.Dir(lease.Answer().Tree)))
 	slices.Sort(seen)
 	want["ramroot"] = strings.Join(seen, " ") + " "
-	request := commandRequest(lease.Answer().Tree, strings.Join([]string{
+	request := farmkit.CommandRequest(lease.Answer().Tree, strings.Join([]string{
 		`echo "init=$(tr '\0' ' ' </proc/1/cmdline)"`,
 		`echo "links=$(PATH="$PATH:/usr/sbin:/sbin" ip -o link show | tr '\n' '|')"`,
 		`echo "masked=$(ls -A '` + masked + `')"`,
@@ -140,7 +140,7 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 	request.TimeoutSeconds = 60
 	var output bytes.Buffer
 
-	_, ok, err := lease.Run(context.Background(), request, noTree, &output)
+	_, ok, err := lease.Run(context.Background(), request, farmkit.NoTree, &output)
 
 	if err != nil || !ok {
 		t.Fatalf("Run() = %v, %v; want a result\n%s", ok, err, output.String())

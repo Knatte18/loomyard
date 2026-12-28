@@ -136,6 +136,15 @@ func Hold(tb testing.TB, machine lymrelease.Machine, signed lymrelease.Signed, p
 	}
 }
 
+// HoldOnFarm writes a release with serial of the binary at lym into installDir, a farm server's install directory.
+// Signer(1) signs it.
+func HoldOnFarm(tb testing.TB, installDir, lym string, serial uint64) {
+	tb.Helper()
+	ref, pluginTar := Plugin(tb, "the plugin of the release")
+	farm := lymrelease.Machine{Dirs: lymrelease.Dirs{State: installDir}}
+	Hold(tb, farm, Release(tb, Signer(1), serial, "c0ffee", lym, ref, pluginTar), pluginTar)
+}
+
 // RecordPlugin puts the installed-plugins recording under the home directory home, as Claude Code keeps its record.
 func RecordPlugin(tb testing.TB, home string) {
 	tb.Helper()

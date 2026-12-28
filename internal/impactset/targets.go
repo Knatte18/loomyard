@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/lymnet/farmcaller"
 )
 
 // Targets is the target set of a diff from a base to the working tree.
@@ -106,7 +107,7 @@ func deriveTargetSet(ctx context.Context, worktree, base string, rules PathRules
 	if err != nil {
 		return Targets{}, err
 	}
-	nested, err := NestedModules(worktree)
+	nested, err := farmcaller.NestedModules(worktree)
 	if err != nil {
 		// A fallback and no error: a refusal would ask for a re-run that cannot succeed.
 		return wholeTargets(resolvedBase, "reading the nested modules failed: "+err.Error()), nil
