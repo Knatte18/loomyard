@@ -248,6 +248,8 @@ func TestAccountKeeper(t *testing.T) {
 // namingEngine is an engine that also names sessions.
 type namingEngine struct{ shuttleengine.Engine }
 
+func (namingEngine) PaneSession(int) (string, bool) { return "", false }
+
 func (namingEngine) SessionNameDrift(string, string, string) bool { return false }
 
 func (namingEngine) SessionIdle(string) bool { return false }

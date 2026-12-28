@@ -153,7 +153,13 @@ func SignalGroup(pgid int, kill bool) error {
 // IsAncestor reports whether pid is a parent, grandparent or further ancestor of the calling process.
 // The process itself, pid 0 and a pid that is not alive are never ancestors.
 func IsAncestor(pid int) bool {
-	if pid <= 0 {
+	return IsAncestorOf(pid, os.Getpid())
+}
+
+// IsAncestorOf reports whether ancestor is a parent, grandparent or further ancestor of the process pid.
+// A process is never its own ancestor, and pid 0 and a pid that is not alive are never ancestors.
+func IsAncestorOf(ancestor, pid int) bool {
+	if ancestor <= 0 || pid <= 0 {
 		return false
 	}
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
@@ -167,11 +173,11 @@ func IsAncestor(pid int) bool {
 		parents[entry.ProcessID] = entry.ParentProcessID
 	}
 	seen := map[uint32]bool{}
-	for current := uint32(os.Getppid()); current != 0 && !seen[current]; current = parents[current] {
+	for current := parents[uint32(pid)]; current != 0 && !seen[current]; current = parents[current] {
 		if _, alive := parents[current]; !alive {
 			return false
 		}
-		if current == uint32(pid) {
+		if current == uint32(ancestor) {
 			return true
 		}
 		seen[current] = true

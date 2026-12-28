@@ -41,7 +41,7 @@ const defaultSubmitRedrawSettleMS = 300
 // every other method is a pure function of its arguments, its settle fields and its clock,
 // so a Claude is safe to share across concurrent runs.
 // The shared mutable state is the session-name reading's:
-// nameReads remembers the session ids whose name-read failure was already warned about.
+// nameReads remembers the session ids and registry paths whose read failure was already warned about.
 // nameScans remembers how far each transcript was read for its name.
 type Claude struct {
 	// dirs locate the layered claude.yaml;

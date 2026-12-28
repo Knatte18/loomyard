@@ -1,7 +1,7 @@
 // resume.go implements Claude's resume capabilities.
 // It carries a session's transcript into the account a resume runs under.
 // It checks that a new run may take over a session.
-// It reads the live process that holds one.
+// It reads the live process that holds one, and the session a pane runs.
 // The transcript is read under the project directory of the resolved account's config directory.
 // The session registries of every known config directory are read as one set.
 // Every fact about either layout stays in this file, per the Shuttle Provider-Seam Invariant.
@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -177,6 +178,60 @@ func (c *Claude) CheckResume(sessionID, workdir, runDir string) (string, error) 
 // It reads the session registries of every known config directory as one set.
 func (c *Claude) SessionHolder(sessionID string) (int, bool, error) {
 	return sessionHolder(sessionID, c.registryDirs(), proc.IsAlive, proc.StartTime)
+}
+
+// PaneSession returns the id of the live session that the process panePID or a descendant of it runs.
+// It also reports whether the session registries of the known config directories name one.
+// Of several, as when a session's own shell runs another, it returns the outermost.
+func (c *Claude) PaneSession(panePID int) (string, bool) {
+	sessionID, holder := "", 0
+	for _, registryDir := range c.registryDirs() {
+		records, err := readRegistry(registryDir)
+		if err != nil {
+			c.logPaneSessionReadFailure(registryDir, err)
+			continue
+		}
+		for _, record := range records {
+			// A session that ends between the listing and the read removes its file.
+			if errors.Is(record.ReadErr, fs.ErrNotExist) {
+				continue
+			}
+			if record.ReadErr != nil {
+				c.logPaneSessionReadFailure(record.Path, record.ReadErr)
+				continue
+			}
+			if record.DecodeErr != nil {
+				c.logPaneSessionReadFailure(record.Path, record.DecodeErr)
+				continue
+			}
+			if record.Entry.SessionID == "" {
+				continue
+			}
+			pid, held, _, err := liveHolder(record.Entry, proc.IsAlive, proc.StartTime)
+			if err != nil {
+				c.logPaneSessionReadFailure(record.Path, err)
+				continue
+			}
+			if !held || (pid != panePID && !proc.IsAncestorOf(panePID, pid)) {
+				continue
+			}
+			if holder == 0 || proc.IsAncestorOf(pid, holder) {
+				sessionID, holder = record.Entry.SessionID, pid
+			}
+		}
+	}
+	return sessionID, holder != 0
+}
+
+// logPaneSessionReadFailure logs a failure to read the registry or entry at path.
+// The level is Warn the first time path fails and Debug after that.
+func (c *Claude) logPaneSessionReadFailure(path string, err error) {
+	const message = "claudeengine: could not read a session registry for a pane's session"
+	if c.nameReads.first(path) {
+		logger.Warn(message, "path", path, "err", err)
+		return
+	}
+	logger.Debug(message, "path", path, "err", err)
 }
 
 // sessionsDirName is the directory of a Claude config directory that holds the session registry.

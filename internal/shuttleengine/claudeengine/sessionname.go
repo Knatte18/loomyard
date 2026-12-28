@@ -1,5 +1,5 @@
-// sessionname.go gives Claude the three reedengine.SessionNamer methods, which repair a session's own name.
-// All Claude shape knowledge stays here, per the Shuttle Provider-Seam Invariant.
+// sessionname.go gives Claude the reedengine.SessionNamer methods that read and repair a session's own name.
+// All knowledge of how Claude records a name stays here, per the Shuttle Provider-Seam Invariant.
 //
 // The session name is read from the transcript's latest `custom-title` line.
 // Claude Code writes that line on `--name` and on `/rename`.
@@ -59,28 +59,28 @@ func (c *Claude) logNameReadFailure(sessionID string, fields ...any) {
 	logger.Debug(message, fields...)
 }
 
-// nameReadWarnings is the set of session ids whose name-read failure has already been warned about.
+// nameReadWarnings is the set of session ids and registry paths whose read failure has already been warned about.
 // The zero value is ready and safe for concurrent use.
 type nameReadWarnings struct {
 	mu   sync.Mutex
 	seen map[string]bool
 }
 
-// first records sessionID and reports whether this is the first time it was seen.
+// first records key and reports whether this is the first time it was seen.
 // A nil receiver reports true every time.
-func (s *nameReadWarnings) first(sessionID string) bool {
+func (s *nameReadWarnings) first(key string) bool {
 	if s == nil {
 		return true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.seen[sessionID] {
+	if s.seen[key] {
 		return false
 	}
 	if s.seen == nil {
 		s.seen = map[string]bool{}
 	}
-	s.seen[sessionID] = true
+	s.seen[key] = true
 	return true
 }
 

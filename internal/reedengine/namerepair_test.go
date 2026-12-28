@@ -24,6 +24,13 @@ type fakeNamer struct {
 	queries [][3]string
 	// text is the rename text's prefix, "/rename " when empty.
 	text string
+	// running is the session each pane runs, by the pid of the pane's first process.
+	running map[int]string
+}
+
+func (f *fakeNamer) PaneSession(panePID int) (string, bool) {
+	sessionID, found := f.running[panePID]
+	return sessionID, found
 }
 
 func (f *fakeNamer) SessionNameDrift(sessionID, workdir, want string) bool {
@@ -155,7 +162,14 @@ func testRepairNamesSessionName(t *testing.T) {
 		failedRenames bool
 		// failMsg is the failure line every run before heal logs, and healMsg the recovery line the repair after heal logs.
 		failMsg, healMsg string
+		// wantSession is the session whose name is checked, the strand's recorded one when empty.
+		wantSession string
 	}{
+		{
+			name:        "ASessionResumedUnderANewIDIsCheckedUnderIt",
+			namer:       fakeNamer{drift: true, idle: true, running: map[int]string{4242: "sess-2"}},
+			wantSession: "sess-2",
+		},
 		{
 			name:          "UnreadableClientListStillRenames",
 			namer:         fakeNamer{drift: true, idle: true},
@@ -192,7 +206,7 @@ func testRepairNamesSessionName(t *testing.T) {
 			strand := repairStrand("g1", "tc:s:worker", "%1", "sess-1")
 			e, fake := newRepairTestEngine(t,
 				[]Strand{strand},
-				[]LivePane{{ID: "%1", Title: strand.Name}})
+				[]LivePane{{ID: "%1", Title: strand.Name, PID: 4242}})
 			fake.answer("list-clients", "", tt.clientsErr)
 			if tt.fail != nil {
 				tt.fail(fake)
@@ -220,7 +234,11 @@ func testRepairNamesSessionName(t *testing.T) {
 				}
 			}
 
-			wantQuery := [3]string{"sess-1", e.geom.PaneCwd, "tc:s:worker"}
+			wantSession := "sess-1"
+			if tt.wantSession != "" {
+				wantSession = tt.wantSession
+			}
+			wantQuery := [3]string{wantSession, e.geom.PaneCwd, "tc:s:worker"}
 			if len(namer.queries) != runs {
 				t.Errorf("drift queries = %v, want %d of [%v]", namer.queries, runs, wantQuery)
 			}
@@ -257,6 +275,9 @@ func testRepairNamesSessionName(t *testing.T) {
 			}
 			if got := countLogLines(logs.String(), "INFO", "reed: repaired session name"); got != repairedRuns {
 				t.Errorf("session repair INFO lines = %d, want %d; log:\n%s", got, repairedRuns, logs.String())
+			}
+			if tt.failedRuns == 0 {
+				return
 			}
 			if got := countLogLines(logs.String(), "WARN", tt.failMsg); got != 1 {
 				t.Errorf("failure WARN lines = %d, want exactly 1; log:\n%s", got, logs.String())

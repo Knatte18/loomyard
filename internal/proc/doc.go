@@ -28,7 +28,7 @@
 // On Windows TreeSample, ResidentInCgroup, ListProcesses, ListStats and PIDsWithEnv return errors.ErrUnsupported.
 // HasRunnableThread tells a process that waits for a CPU from an idle one, also on Linux only.
 // ReadProcess and HasRunnableThread are false there.
-// IsAncestor works there.
+// IsAncestor and IsAncestorOf work there.
 // SignalProcess only kills, SignalGroup returns ErrNoProcessGroup and QuitProcess returns errors.ErrUnsupported.
 // SignalProcess, SignalGroup and QuitProcess return the raw syscall error.
 //

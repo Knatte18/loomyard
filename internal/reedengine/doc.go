@@ -219,6 +219,7 @@
 // # Daemon
 //
 // The hub watchdog daemon runs a name-repair tick (namerepair.go), gated by the `reed.watchdog` key.
+// It checks the name of the session the pane runs now, since a resume may give a session a new id.
 // It types a session-name rename only into an idle pane with no active operator.
 // The discover signal DiscoverSignalFileName, at Geometry.DiscoverSignalPath, is touched by every cold session boot.
 // `Down` writes DiscoverStopMarker into it before kill-server to ask the daemon to stop.

@@ -1,4 +1,4 @@
-// resume_linux_test.go pins the resume check and the holder lookup against a process in a real PID namespace.
+// resume_linux_test.go pins the reads of the session registry against a process in a real PID namespace.
 // The process registers the pid it has there.
 
 package claudeengine
@@ -82,6 +82,19 @@ func TestClaude_HolderInAnotherPIDNamespace(t *testing.T) {
 			pid, found, err := engine.SessionHolder(resumeTestID)
 			if err != nil || pid != tt.wantPID || found != (tt.wantPID != 0) {
 				t.Errorf("SessionHolder() = %d, %v, %v; want %d, %v, no error", pid, found, err, tt.wantPID, tt.wantPID != 0)
+			}
+
+			wantSession := ""
+			if tt.wantPID != 0 {
+				wantSession = resumeTestID
+			}
+			// The test process stands for the pane's shell, which the session's process descends from.
+			if session, found := engine.PaneSession(os.Getpid()); session != wantSession || found != (wantSession != "") {
+				t.Errorf("PaneSession(own pid) = %q, %v; want %q", session, found, wantSession)
+			}
+			// Pids above the kernel's pid_max (at most 2^22) never exist.
+			if session, found := engine.PaneSession(1 << 30); found {
+				t.Errorf("PaneSession(a pid the session does not descend from) = %q; want none", session)
 			}
 
 			_, err = engine.CheckResume(resumeTestID, workdir, "")

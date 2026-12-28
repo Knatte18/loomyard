@@ -38,6 +38,9 @@ func nameRepairDefaultTiming() nameRepairTiming {
 // Implementations are keyed by the opaque provider tag that each strand carries.
 // The session ID is opaque to reed and is handed to the implementation unread.
 type SessionNamer interface {
+	// PaneSession returns the id of the provider session running in the process tree of panePID, a pane's first process.
+	// It answers false when it finds none.
+	PaneSession(panePID int) (sessionID string, found bool)
 	// SessionNameDrift reports whether the provider session's current name differs from want.
 	// An implementation that cannot read the name logs why and answers false.
 	SessionNameDrift(sessionID, workdir, want string) bool
@@ -82,27 +85,35 @@ func planTitleRepairs(strands []Strand, live []LivePane) []titleRepair {
 // sessionNameCheck is one strand whose provider session name a pass checks, with the namer that checks it.
 type sessionNameCheck struct {
 	Strand Strand
-	Namer  SessionNamer
+	// PanePID is the pid of the first process of the strand's pane.
+	PanePID int
+	Namer   SessionNamer
 }
 
 // planSessionNameChecks lists the strands whose provider session name a pass checks.
 // A strand is listed when it has a name, a session ID, a pane that live holds as not dead and a namer for its tag.
 // It does no I/O.
 func planSessionNameChecks(strands []Strand, live []LivePane, namers map[string]SessionNamer) []sessionNameCheck {
-	alive := aliveIDSet(live)
+	panePIDs := make(map[string]int, len(live))
+	for _, p := range live {
+		if !p.Dead {
+			panePIDs[p.ID] = p.PID
+		}
+	}
 	var checks []sessionNameCheck
 	for _, s := range strands {
 		if s.SessionID == "" || s.Name == "" {
 			continue
 		}
-		if s.PaneID == "" || !alive[s.PaneID] {
+		panePID, alive := panePIDs[s.PaneID]
+		if s.PaneID == "" || !alive {
 			continue
 		}
 		namer, ok := namers[s.Provider]
 		if !ok || namer == nil {
 			continue
 		}
-		checks = append(checks, sessionNameCheck{Strand: s, Namer: namer})
+		checks = append(checks, sessionNameCheck{Strand: s, PanePID: panePID, Namer: namer})
 	}
 	return checks
 }
@@ -170,7 +181,7 @@ func (e *Engine) repairNames(namers map[string]SessionNamer) (repaired bool, err
 		}
 
 		for _, check := range planSessionNameChecks(st.Strands, live, namers) {
-			if e.repairSessionName(check.Namer, check.Strand) {
+			if e.repairSessionName(check) {
 				repaired = true
 			}
 		}
@@ -182,11 +193,18 @@ func (e *Engine) repairNames(namers map[string]SessionNamer) (repaired bool, err
 	return repaired, err
 }
 
-// repairSessionName renames s's provider session by typing the namer's rename text into its pane.
+// repairSessionName renames the provider session in check's pane by typing the namer's rename text there.
+// The session is the one the pane runs now, or the strand record's when the namer finds none.
 // It acts only when the session name has drifted and the pane is idle, and the operator is not active.
 // It reports whether it typed the rename.
-func (e *Engine) repairSessionName(namer SessionNamer, s Strand) bool {
-	if !namer.SessionNameDrift(s.SessionID, e.geom.PaneCwd, s.Name) {
+func (e *Engine) repairSessionName(check sessionNameCheck) bool {
+	namer, s := check.Namer, check.Strand
+	// A provider may give a resumed session a new id, which the strand record does not learn.
+	sessionID := s.SessionID
+	if running, found := namer.PaneSession(check.PanePID); found {
+		sessionID = running
+	}
+	if !namer.SessionNameDrift(sessionID, e.geom.PaneCwd, s.Name) {
 		return false
 	}
 	capture, err := e.tmux.output("capture-pane", "-p", "-t", s.PaneID)
