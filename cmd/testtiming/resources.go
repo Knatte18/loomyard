@@ -213,13 +213,12 @@ func measurePackageResources(tags, importPath string, env []string, parallel int
 
 	sampler := newScopeSampler(cmd.Process.Pid, scoped)
 	pkgs := map[string]*pkgResult{}
-	var tests []testResult
 	var transcript strings.Builder
 	reader := bufio.NewReader(stdout)
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) > 0 {
-			parseLine(line, pkgs, &tests)
+			parseLine(line, pkgs)
 			var event testEvent
 			if json.Unmarshal(line, &event) == nil && event.Action == "output" {
 				transcript.WriteString(event.Output)

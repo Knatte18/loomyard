@@ -1,5 +1,5 @@
-// splice.go merges the sections of measured packages into an existing redundancy report,
-// and splits the -pkg flag value into package patterns.
+// splice.go merges the sections of measured packages into a new or an existing redundancy report.
+// It names the packages the report still lacks, and splits the -pkg flag value into package patterns.
 
 package main
 
@@ -11,10 +11,14 @@ import (
 
 // measuredPackage is one package a redundancy run measured, with the report section that measurement rendered.
 type measuredPackage struct {
-	pkg     string // short import path
-	section string // the rendered section, ignored when noTests is set
-	noTests bool   // the package lists no tests, so it has no section
-	failed  bool   // the package failed to list or build; section is its error section
+	// short import path
+	pkg string
+	// the rendered section, ignored when noTests is set
+	section string
+	// the package has no test files, so it has no section
+	noTests bool
+	// the package could not be measured; section is its error section
+	failed bool
 }
 
 var (
@@ -37,13 +41,13 @@ func splitPatterns(pkgFlag string) []string {
 func requireSameTags(report, tags string) error {
 	m := reportTagsLine.FindStringSubmatch(report)
 	if m == nil {
-		return fmt.Errorf("the existing report has no tags header line, so its tag set cannot be checked")
+		return fmt.Errorf("the existing report has no tags header line, so its tag set cannot be checked: rerun with -new to start a new report")
 	}
 	if m[1] != tags {
 		if _, err := tierSelection(m[1]); err != nil {
-			return fmt.Errorf("the existing report was made under the tags %q, which no run accepts: rerun without -pkg to remake the report over every package", m[1])
+			return fmt.Errorf("the existing report was made under the tags %q, which no run accepts: rerun with -new to start a new report from this run's packages", m[1])
 		}
-		return fmt.Errorf("the existing report was made under the tags %q and this run uses %q: rerun with -tags %s, or delete the report to write it whole", m[1], tags, m[1])
+		return fmt.Errorf("the existing report was made under the tags %q and this run uses %q: rerun with -tags %s, or with -new to start a new report from this run's packages", m[1], tags, m[1])
 	}
 	return nil
 }
@@ -54,19 +58,21 @@ type reportSection struct {
 	text string
 }
 
-// spliceReport rewrites only the measured packages' sections of an existing report.
+// spliceReport rewrites only the measured packages' sections of an existing report; an empty one starts a new report.
 // A measured package's section is replaced, or inserted in import-path order when it has none yet.
-// A package that lists no tests has its section removed.
-// A failed package keeps its old section and gets its error section only when it had none.
+// A package with no test files has its section removed.
+// A failed package keeps an old section that holds figures and otherwise gets its error section.
 // The header is rewritten to the current one, so the header and the sections describe one judging method.
+// It names each of the packages tested, short import paths in order, that the report holds no figures of.
 // Every section of an unmeasured package comes back byte-identical.
-func spliceReport(existing, tags string, measured []measuredPackage) (string, error) {
-	if err := requireSameTags(existing, tags); err != nil {
-		return "", err
+func spliceReport(existing, tags string, tested []string, measured []measuredPackage) (string, error) {
+	if existing != "" {
+		if err := requireSameTags(existing, tags); err != nil {
+			return "", err
+		}
 	}
 
-	_, sections := splitReport(existing)
-	header := renderReport(tags, nil)
+	sections := splitReport(existing)
 	for _, m := range measured {
 		at := -1
 		for i, s := range sections {
@@ -79,7 +85,7 @@ func spliceReport(existing, tags string, measured []measuredPackage) (string, er
 			if at >= 0 {
 				sections = append(sections[:at], sections[at+1:]...)
 			}
-		case m.failed && at >= 0:
+		case m.failed && at >= 0 && holdsFigures(sections[at].text):
 		case at >= 0:
 			sections[at].text = m.section
 		default:
@@ -97,7 +103,7 @@ func spliceReport(existing, tags string, measured []measuredPackage) (string, er
 	}
 
 	var b strings.Builder
-	b.WriteString(header)
+	b.WriteString(renderHeader(tags, missingPackages(tested, sections)))
 	for _, s := range sections {
 		b.WriteString("\n")
 		b.WriteString(s.text)
@@ -105,13 +111,30 @@ func spliceReport(existing, tags string, measured []measuredPackage) (string, er
 	return b.String(), nil
 }
 
-// splitReport cuts a report into its header, ending in one newline, and its package sections in file order.
-func splitReport(report string) (string, []reportSection) {
-	starts := sectionHeading.FindAllStringSubmatchIndex(report, -1)
-	if len(starts) == 0 {
-		return report, nil
+// missingPackages returns the packages of tested that sections holds no figures of:
+// those with no section, and those whose section is an error.
+func missingPackages(tested []string, sections []reportSection) []string {
+	measured := map[string]bool{}
+	for _, s := range sections {
+		measured[s.pkg] = holdsFigures(s.text)
 	}
-	header := strings.TrimRight(report[:starts[0][0]], "\n") + "\n"
+	var missing []string
+	for _, pkg := range tested {
+		if !measured[pkg] {
+			missing = append(missing, pkg)
+		}
+	}
+	return missing
+}
+
+// holdsFigures reports whether a package's section holds the figures of a measurement, not an error.
+func holdsFigures(section string) bool {
+	return !strings.Contains(section, "\n\n"+sectionErrorPrefix)
+}
+
+// splitReport returns the package sections of a report in file order.
+func splitReport(report string) []reportSection {
+	starts := sectionHeading.FindAllStringSubmatchIndex(report, -1)
 	sections := make([]reportSection, len(starts))
 	for i, loc := range starts {
 		end := len(report)
@@ -123,5 +146,5 @@ func splitReport(report string) (string, []reportSection) {
 			text: strings.TrimRight(report[loc[0]:end], "\n") + "\n",
 		}
 	}
-	return header, sections
+	return sections
 }

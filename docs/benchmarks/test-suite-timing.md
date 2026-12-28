@@ -5,7 +5,8 @@ This file is the **cross-environment overview**;
 for how to run the suite and what the two tiers are, see [running-tests.md](running-tests.md).
 For the board command hot path specifically, see [board-performance.md](board-performance.md).
 
-Reproduce with `go run ./cmd/testtiming` (Tier 1) or `go run ./cmd/testtiming -full` (Tier 2).
+Time a tier with `lym gate test --tier <n> --all -- -count=1`; `lym gate report` lists its slowest tests.
+The rows below name the command each was measured with, and `cmd/testtiming` no longer prints the timing table some of them used.
 
 > **Compressed 2026-08-10.** This file previously carried a per-task trend log with test-name equivalence maps, folded-subtest tables and coverage floors — none of which is timing data.
 > That detail is in git history;

@@ -98,12 +98,8 @@ var spawnObservabilityAllowedSpawners = []scankit.Entry{
 		Why: "not governed: a test-fixture tmux server kit, not a code path reachable from a lym command",
 	},
 	{
-		Key: "cmd/testtiming/main.go",
-		Why: "not governed: a test-timing harness, not a code path reachable from a lym command",
-	},
-	{
 		Key: "cmd/testtiming/resources.go",
-		Why: "not governed: the resource mode of the test-timing harness, not a code path reachable from a lym command",
+		Why: "not governed: the resource mode of a test measuring tool, not a code path reachable from a lym command",
 	},
 }
 

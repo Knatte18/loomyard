@@ -1,34 +1,21 @@
-// Package main runs the repo's Go test suite and prints a wall-clock timing table.
-// It reports each package's time separately, so a slow package or test is not hidden in one combined number.
+// Package main measures the repo's Go test packages in one of two modes, and a call names exactly one:
+// -resources prints what each package costs, and -redundancy reports the tests whose coverage other tests repeat.
 //
-// It produces the tiers documented in docs/benchmarks/test-suite-timing.md:
-//
-//	go run ./cmd/testtiming                  # tier0 — offline, fast (no git subprocesses); runs -tags tier0
-//	go run ./cmd/testtiming -full            # tier1 — slow (real git); runs -tags tier1
-//	go run ./cmd/testtiming -tags tier1,tier2 # several tiers; -full means -tags tier1
-//
-// Every mode sets LYM_TEST_TIER from the tags: tier1 alone runs none of tier0's tests,
+// Both modes set LYM_TEST_TIER from the tags: tier1 alone runs none of tier0's tests,
 // and a run that wants several tiers names every tag.
 // The tags must name one range of tiers, such as tier0,tier1,tier2, and tags that name no tier are refused.
+// -full means -tags tier1.
 //
-// It runs `go test ./... -json -count=1 -tags <tags>`, with tier0 when no tags are given.
-// It prints per-package times, the measured wall-clock, and the slowest top-level tests.
-// Each package row carries its top-level test count (TESTS) and its serial time (SERIAL).
-// SERIAL is the sum of those tests' elapsed seconds.
-// Subtests count in neither.
-// The header line shows the exact command run, tags included.
-// Exit code mirrors the underlying `go test`: 0 on success, 1 if any package failed to build or any test failed.
-//
-// The -resources mode replaces the timing table with a per-package resource table:
+// The -resources mode prints a per-package resource table:
 //
 //	go run ./cmd/testtiming -resources [-pkg ./internal/x,./internal/y] [-tags t | -full]
 //
 // It runs the selected packages one at a time, each as its own `go test -json -count=1` child over one package.
 // In a hub, each child runs inside the one gate slot the run holds; elsewhere it runs under the CPU count.
-// Every mode, the timing table and -redundancy included, holds one slot for its whole run in a hub.
+// Each mode holds one slot for its whole run in a hub.
 // It measures outside `lym gate test`, since its modes measure what a tier run hides.
 // -pkg takes comma-separated package patterns and defaults to every package;
-// -tags and -full pick the tier as in the timing mode, tier0 when neither is given.
+// -tags and -full pick the tier, tier0 when neither is given.
 // The columns are PACKAGE, WALL (child start to exit), CPU, PEAK_MEM, PROCS and LEFTOVER, plus a FAIL mark.
 // CPU and PEAK_MEM come from the child's cgroup when `systemd-run --user --scope` works.
 // Otherwise they come from the child's rusage.
@@ -48,18 +35,22 @@
 // The measurements are Linux-first.
 // Elsewhere the cgroup and /proc readings are absent, and the columns that need them stay blank.
 //
-// The -redundancy mode replaces the timing table with a coverage report:
+// The -redundancy mode writes a coverage report:
 //
-//	go run ./cmd/testtiming -redundancy [-pkg ./internal/x,./internal/y] [-out report.md] [-tags t]
+//	go run ./cmd/testtiming -redundancy [-new] [-pkg ./internal/x,./internal/y] [-out report.md] [-tags t]
 //
 // -pkg takes comma-separated package patterns.
 // -tags defaults to tier0,tier1,tier2 in this mode, every tier but tier3.
-// A run over every package of the module, or with no report at -out yet, writes the whole report.
-// Any other run splices into the existing report.
+// A run with -new, over every package of the module, or with no report at -out yet, starts a new report.
+// The new report holds only the packages the run measured, and replaces the one at -out.
+// Any other run splices into the existing report, and is refused when that report was made under other tags.
 // The measured packages' sections change, and the header is rewritten to the current one.
-// A package with no section yet is inserted in import-path order, and a package that lists no tests loses its section.
+// A package with no section yet is inserted in import-path order, and a package with no test files loses its section.
 // Every unmeasured section stays byte-identical.
-// A package that fails to list or build keeps its old section,
+// The header lists each package of the module that has test files and no figures in the report.
+// A package whose section is an error counts as one without figures.
+// A report made group by group so says what it still lacks.
+// In a run that splices, a package that cannot be measured keeps its old figures,
 // and the run exits 1 after writing the others.
 // One -redundancy run at a time measures on a machine:
 // a second waits on a machine-wide file lock before it takes a gate slot.
@@ -90,21 +81,15 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
@@ -124,7 +109,6 @@ type testEvent struct {
 
 // pkgResult is the rolled-up outcome for one package.
 type pkgResult struct {
-	pkg     string
 	elapsed float64
 	// terminal action: "pass" | "fail" | "skip"
 	action string
@@ -136,26 +120,18 @@ type pkgResult struct {
 	serial float64
 }
 
-// testResult is one top-level test's timing (subtests are excluded).
-type testResult struct {
-	pkg     string
-	test    string
-	elapsed float64
-	action  string
-}
-
-// main runs the mode the command-line flags select: the timing table, the resource table or the coverage report.
+// main runs the mode the command-line flags select: the resource table or the coverage report.
 func main() {
-	full := flag.Bool("full", false, "run the tier1 tier (same as -tags tier1): real git, slow (~a minute)")
+	full := flag.Bool("full", false, "run the tier1 tier (same as -tags tier1): real git")
 	tagFlag := flag.String("tags", "", "build tags to run under, comma-separated (e.g. tier1,tier2); excludes -full")
-	top := flag.Int("top", 15, "how many of the slowest top-level tests to list")
-	redundancy := flag.Bool("redundancy", false, "per-test coverage redundancy mode: write a markdown report instead of the timing table")
+	redundancy := flag.Bool("redundancy", false, "per-test coverage redundancy mode: write a markdown report")
 	out := flag.String("out", defaultRedundancyOut, "with -redundancy: the markdown report to write")
+	startNew := flag.Bool("new", false, "with -redundancy: start a new report from the packages of this run, replacing the one at -out")
 	pkg := flag.String("pkg", defaultRedundancyPkg, "with -redundancy or -resources: the package patterns to measure, comma-separated")
 	resources := flag.Bool("resources", false, "per-package resource mode: measure wall, CPU, peak memory, processes and leftovers, one package at a time in a gate slot")
 	flag.Parse()
 
-	err := modeConflict(*redundancy, *resources)
+	err := requireOneMode(*redundancy, *resources)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "testtiming:", err)
 		lymtemp.Remove()
@@ -171,13 +147,10 @@ func main() {
 		err = exportTierSelection(tags)
 	}
 	if err == nil {
-		switch {
-		case *resources:
+		if *redundancy {
+			err = runRedundancyCapped(tags, *pkg, *out, *startNew)
+		} else {
 			err = runResources(tags, *pkg)
-		case *redundancy:
-			err = runRedundancyCapped(tags, *pkg, *out)
-		default:
-			err = run(tags, *top)
 		}
 	}
 	if removeErr := lymtemp.Remove(); removeErr != nil {
@@ -189,10 +162,10 @@ func main() {
 	}
 }
 
-// modeConflict refuses -resources together with -redundancy, the two modes that replace the timing table.
-func modeConflict(redundancy, resources bool) error {
-	if redundancy && resources {
-		return errors.New("-resources and -redundancy are mutually exclusive: each replaces the timing table")
+// requireOneMode returns an error naming the modes unless exactly one of them is set.
+func requireOneMode(redundancy, resources bool) error {
+	if redundancy == resources {
+		return errors.New("name one mode: -redundancy writes the report of tests whose coverage other tests repeat, -resources prints what each package costs")
 	}
 	return nil
 }
@@ -262,83 +235,8 @@ func exportTierSelection(tags string) error {
 	return os.Setenv(tierSelectorEnv, selection)
 }
 
-// run runs the tests under tags and prints the timing table, with up to top of the slowest top-level tests.
-func run(tags string, top int) error {
-	goTags := goTestTags(tags)
-	args := []string{"test", "-tags", goTags}
-	cmdline := "go test -tags " + goTags
-	tier := "Tags: " + goTags
-	if isOfflineRun(tags) {
-		tier = "Tier 0 (offline)"
-	}
-	args = append(args, "./...", "-json", "-count=1")
-	cmdline += " ./... -count=1"
-
-	root, err := lymcwd.Getwd()
-	if err != nil {
-		return fmt.Errorf("read the working directory: %w", err)
-	}
-	return withGateSlot(root, "testtiming", func(slotEnv []string, parallel int) error {
-		env, cleanup, err := prebuildLym("go", tags, root, slotEnv, parallel)
-		if err != nil {
-			return err
-		}
-		defer cleanup()
-
-		cmd := exec.Command("go", args...)
-		cmd.Env = env
-		stdout, err := cmd.StdoutPipe()
-		if err != nil {
-			return fmt.Errorf("pipe stdout: %w", err)
-		}
-		cmd.Stderr = os.Stderr
-
-		fmt.Printf("Running %s  —  %s\n", tier, cmdline)
-		if !isOfflineRun(tags) {
-			fmt.Println("(real local git; this can take ~a minute)")
-		}
-		fmt.Println()
-
-		start := time.Now()
-		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("start go test: %w", err)
-		}
-
-		pkgs := map[string]*pkgResult{}
-		var tests []testResult
-
-		reader := bufio.NewReader(stdout)
-		for {
-			line, readErr := reader.ReadBytes('\n')
-			if len(line) > 0 {
-				parseLine(line, pkgs, &tests)
-			}
-			if readErr != nil {
-				if !errors.Is(readErr, io.EOF) {
-					return fmt.Errorf("read go test output: %w", readErr)
-				}
-				break
-			}
-		}
-
-		wallErr := cmd.Wait()
-		wall := time.Since(start)
-
-		printReport(tier, cmdline, wall, pkgs, tests, top)
-
-		if wallErr != nil {
-			var exitErr *exec.ExitError
-			if errors.As(wallErr, &exitErr) {
-				return fmt.Errorf("go test reported failures (exit %d) — see FAIL rows above", exitErr.ExitCode())
-			}
-			return fmt.Errorf("go test: %w", wallErr)
-		}
-		return nil
-	})
-}
-
-// parseLine decodes one JSON event and folds it into the package/test maps.
-func parseLine(line []byte, pkgs map[string]*pkgResult, tests *[]testResult) {
+// parseLine decodes one JSON event and folds it into its package's entry of pkgs.
+func parseLine(line []byte, pkgs map[string]*pkgResult) {
 	var ev testEvent
 	if err := json.Unmarshal(line, &ev); err != nil {
 		return
@@ -349,7 +247,7 @@ func parseLine(line []byte, pkgs map[string]*pkgResult, tests *[]testResult) {
 
 	p := pkgs[ev.Package]
 	if p == nil {
-		p = &pkgResult{pkg: ev.Package}
+		p = &pkgResult{}
 		pkgs[ev.Package] = p
 	}
 
@@ -375,77 +273,10 @@ func parseLine(line []byte, pkgs map[string]*pkgResult, tests *[]testResult) {
 	}
 	p.tests++
 	p.serial += ev.Elapsed
-	*tests = append(*tests, testResult{pkg: ev.Package, test: ev.Test, elapsed: ev.Elapsed, action: ev.Action})
 }
 
 // shortPkg trims the module prefix from pkg for display.
 func shortPkg(pkg string) string {
 	const prefix = "github.com/Knatte18/loomyard/"
 	return strings.TrimPrefix(pkg, prefix)
-}
-
-// printReport prints the package table, the wall-clock, up to top of the slowest tests and the result line.
-// It sorts tests in place.
-func printReport(tier, cmdline string, wall time.Duration, pkgs map[string]*pkgResult, tests []testResult, top int) {
-	ordered := make([]*pkgResult, 0, len(pkgs))
-	for _, p := range pkgs {
-		ordered = append(ordered, p)
-	}
-	sort.Slice(ordered, func(i, j int) bool {
-		if ordered[i].noTests != ordered[j].noTests {
-			return !ordered[i].noTests
-		}
-		return ordered[i].elapsed > ordered[j].elapsed
-	})
-
-	var sum float64
-	var failures []string
-	for _, p := range ordered {
-		sum += p.elapsed
-		if p.action == "fail" {
-			failures = append(failures, shortPkg(p.pkg))
-		}
-	}
-
-	fmt.Println("PACKAGE                                   ELAPSED   TESTS    SERIAL")
-	fmt.Println("----------------------------------------  --------  -----  --------")
-	for _, p := range ordered {
-		elapsed := fmt.Sprintf("%.2fs", p.elapsed)
-		if p.noTests {
-			elapsed = "(no test files)"
-		}
-		mark := ""
-		if p.action == "fail" {
-			mark = "  FAIL"
-		}
-		fmt.Printf("%-40s  %8s  %5d  %7.2fs%s\n", shortPkg(p.pkg), elapsed, p.tests, p.serial, mark)
-	}
-
-	fmt.Println()
-	fmt.Printf("Wall-clock: %.2fs   (sum of package times: %.2fs across %d packages)\n",
-		wall.Seconds(), sum, len(ordered))
-
-	sort.Slice(tests, func(i, j int) bool { return tests[i].elapsed > tests[j].elapsed })
-	if n := top; n > 0 && len(tests) > 0 {
-		if n > len(tests) {
-			n = len(tests)
-		}
-		fmt.Printf("\nSlowest %d top-level tests\n", n)
-		fmt.Println("TEST                                      PACKAGE                         ELAPSED")
-		fmt.Println("----------------------------------------  ------------------------------  --------")
-		for _, t := range tests[:n] {
-			mark := ""
-			if t.action == "fail" {
-				mark = "  FAIL"
-			}
-			fmt.Printf("%-40s  %-30s  %7.2fs%s\n", t.test, shortPkg(t.pkg), t.elapsed, mark)
-		}
-	}
-
-	fmt.Println()
-	if len(failures) > 0 {
-		fmt.Printf("RESULT: FAIL — %d package(s) failed: %s\n", len(failures), strings.Join(failures, ", "))
-	} else {
-		fmt.Println("RESULT: all packages passed")
-	}
 }

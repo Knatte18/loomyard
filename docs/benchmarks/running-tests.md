@@ -1,8 +1,7 @@
 # Running the tests
 
-How to run Loomyard's Go test suite, what the six tiers mean,
-and the timing harness that produces the tables in [test-suite-timing.md](test-suite-timing.md).
-For the recorded numbers themselves, see that file — this one is the "how", not the "how fast".
+How to run Loomyard's Go test suite, what the six tiers mean, and how to measure the tests.
+For recorded wall times, see [test-suite-timing.md](test-suite-timing.md) — this file is the "how", not the "how fast".
 
 ## The six tiers
 
@@ -79,33 +78,15 @@ lym gate test --tier 0 ./internal/fabricengine -- -v
 `-count=1` disables the test cache so every run is honest;
 without it, unchanged packages report `(cached)` in ~0 s and the numbers lie.
 
-## Timing harness — `cmd/testtiming`
+## Slowest tests — `lym gate report`
 
-The simplest way to get a sorted timing table is the bundled harness.
-It runs the suite and prints per-package times, the measured wall-clock,
-and the slowest top-level tests.
-No arguments needed;
-it works the same outside any editor.
+`lym gate report` lists each tier's slowest top-level tests, from the newest whole-tree run that measured each package.
 
-```sh
-# Fast: tier0 (offline), run as -tags tier0. Windows ~29 s / Linux ~1 s (median of 3, 2026-07-13).
-go run ./cmd/testtiming
+## Measuring packages — `cmd/testtiming`
 
-# Full: tier1 (real git), run as -tags tier1, which does not run tier0's tests. Windows ~128 s / Linux ~5 s (median of 3, 2026-07-13).
-go run ./cmd/testtiming -full
-
-# Show more (or fewer) of the slowest tests (default 15).
-go run ./cmd/testtiming -full -top 30
-
-# Other tiers by tag, e.g. the tmux tier (refused together with -full).
-go run ./cmd/testtiming -tags tier2
-```
-
-It shells out to `go test ./... -json -count=1 -tags <tags>` (`tier0` with no tags of its own, `tier1` in full mode), so it needs nothing beyond a working Go toolchain.
-It sets `LYM_TEST_TIER` to the tiers the tags name, so a run that wants several names every tag, and the tiers must form one range; tags that name no tier are refused.
+`cmd/testtiming` has two modes, `-redundancy` and `-resources`, and refuses a call that names neither.
+Each sets `LYM_TEST_TIER` to the tiers `-tags` names, so a run that wants several names every tag, and the tiers must form one range; tags that name no tier are refused.
 A run under a tier above `tier0` builds `lym` once and hands it to every test binary through the `LYM_PREBUILT_LYM` variable, and a `tier0` run builds nothing and strips an inherited value.
-`lym gate test --tags <tags> <packages>` is where one `lym` build serves every package of the run.
-Exit code mirrors `go test`: `0` on success, `1` if any package fails to build or any test fails (failing rows are marked `FAIL` in the table).
 
 `go run ./cmd/testtiming -redundancy` writes the per-test coverage redundancy report; the committed report is [test-redundancy.md](test-redundancy.md).
 The before and after measurement of the six-package prune is [test-suite-prune-core.md](test-suite-prune-core.md).
@@ -116,11 +97,29 @@ A candidate the prune keeps carries `//testtiming:keep <reason>` on the line dir
 The report lists it under "Kept" with the reason,
 and an empty reason or a misplaced directive aborts the run.
 `-pkg` takes comma-separated package patterns (`-pkg ./internal/a,./internal/b`).
-A run over every package of the module, or with no report at `-out` yet, writes the whole report.
-Any other run rewrites only the sections of the packages it measured and leaves the header and the other sections byte-identical.
-A run whose `-tags` differ from the report's header refuses and writes nothing.
+A run with `-new`, over every package of the module, or with no report at `-out` yet,
+starts a new report that holds only the packages it measured.
+Any other run rewrites the header and the sections of the packages it measured, and leaves the other sections byte-identical;
+such a run refuses, and writes nothing, when its `-tags` differ from the report's header.
 
-`go run ./cmd/testtiming -resources` measures what each package costs instead of how long it takes: wall time, CPU, peak memory, processes started, processes left behind and the git processes it ran, split into fixture setup and code under test.
+### Making the redundancy report in parts
+
+One run over the whole module runs `tier0`, `tier1` and `tier2`, the tmux tier included, and then every test alone.
+To split that work, start a new report from one group of packages with `-new`, and add the other groups in later calls:
+
+```sh
+go run ./cmd/testtiming -redundancy -new -pkg ./internal/lock,./internal/fsx
+go run ./cmd/testtiming -redundancy -pkg ./cmd/...,./contracts/...
+```
+
+- `-new` replaces the report at `-out`, so its old figures go, whatever tags they were made under.
+  Give every call the same `-out <file>` to leave the committed report as it is until the new one is complete.
+- Until every package is measured, the report's header lists the ones with test files and no figures.
+  A package that failed to list or build stays on that list.
+- Each call writes its group only when the whole group is measured, so a call that is stopped loses that group alone.
+- Give every call the same `-tags`, or none.
+
+`go run ./cmd/testtiming -resources` measures what each package costs: wall time, CPU, peak memory, processes started, processes left behind and the git processes it ran, split into fixture setup and code under test.
 It runs one package at a time inside one gate slot, so it needs no `lym gate test` wrapper; every `cmd/testtiming` mode holds one slot for its whole run in a hub.
 The committed report is [test-suite-weight.md](test-suite-weight.md), regenerated by three commands, one per measured tier:
 
@@ -133,25 +132,6 @@ go run ./cmd/testtiming -resources -tags tier2
 CPU and peak memory come from the package's systemd scope cgroup when `systemd-run --user --scope` works, and from the child's rusage otherwise, where peak memory is the largest single process rather than the sum.
 The process count is system-wide, so a measurement reads "quiet machine" as a precondition: run it with nothing else using the machine, and read the load averages at the end of each table.
 The `llm` tier is not in the report, because a run spends tokens and its time and CPU are the model's; `go run ./cmd/testtiming -resources -tags tier3` measures it by hand.
-
-Example (tier0):
-
-```
-Running Tier 0 (offline)  —  go test -tags tier0 ./... -count=1
-
-PACKAGE                                   ELAPSED
-----------------------------------------  --------
-internal/boardengine/boardtest                1.49s
-cmd/lym                                       0.93s
-...
-internal/git                              (no test files)
-
-Wall-clock: 2.78s   (sum of package times: 7.91s across 17 packages)
-
-Slowest 15 top-level tests
-...
-RESULT: all packages passed
-```
 
 ## `LYM_TRACE=1` and the durable sink
 

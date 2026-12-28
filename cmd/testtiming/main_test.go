@@ -27,9 +27,8 @@ func TestParseLineAggregatesPerPackage(t *testing.T) {
 	}, "\n")
 
 	pkgs := map[string]*pkgResult{}
-	var tests []testResult
 	for _, line := range strings.Split(stream, "\n") {
-		parseLine([]byte(line), pkgs, &tests)
+		parseLine([]byte(line), pkgs)
 	}
 
 	rows := []struct {
@@ -53,9 +52,6 @@ func TestParseLineAggregatesPerPackage(t *testing.T) {
 			t.Errorf("%s = {tests:%d serial:%v elapsed:%v action:%s noTests:%v}, want %+v",
 				want.pkg, got.tests, got.serial, got.elapsed, got.action, got.noTests, want)
 		}
-	}
-	if len(tests) != 3 {
-		t.Errorf("top-level tests kept = %d, want 3", len(tests))
 	}
 }
 
@@ -152,7 +148,7 @@ func TestExportTierSelection(t *testing.T) {
 	}
 }
 
-func TestModeConflict(t *testing.T) {
+func TestRequireOneMode(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -160,25 +156,25 @@ func TestModeConflict(t *testing.T) {
 		name       string
 		redundancy bool
 		resources  bool
-		wantErr    string
+		wantErr    bool
 	}{
-		{name: "neither"},
+		{name: "neither", wantErr: true},
 		{name: "redundancy alone", redundancy: true},
 		{name: "resources alone", resources: true},
-		{name: "both", redundancy: true, resources: true, wantErr: "-resources and -redundancy"},
+		{name: "both", redundancy: true, resources: true, wantErr: true},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
-			err := modeConflict(row.redundancy, row.resources)
-			if row.wantErr == "" {
+			err := requireOneMode(row.redundancy, row.resources)
+			if !row.wantErr {
 				if err != nil {
-					t.Fatalf("modeConflict = %v, want nil", err)
+					t.Fatalf("requireOneMode = %v, want nil", err)
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), row.wantErr) {
-				t.Fatalf("err = %v, want it to contain %q", err, row.wantErr)
+			if err == nil || !strings.Contains(err.Error(), "-redundancy") || !strings.Contains(err.Error(), "-resources") {
+				t.Fatalf("err = %v, want it to name both modes", err)
 			}
 		})
 	}
