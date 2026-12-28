@@ -30,10 +30,13 @@ Under `language: none` the glyph checks are skipped:
 `bare-symbol-target`, `directory-target`, `glyph-malformed`, `resign-not-member`;
 `redundant-package-target`, `redundant-file-target`, `resign-head-mismatch`, `delete-before-reference`;
 `caller-uncovered`, `edit-test-file` and the resolve findings.
+So are these checks of Go code, also when the plan names Go files:
+`doc-go-unlisted`, `seam-test-unlisted`, `test-tier-unstated`, `rename-leaves-test`;
+`verify-package-missing` and `verify-nested-module`.
 `loom-plan-csharp-spec.md` lists what changes under `language: csharp`.
 
 A plan may change code of several languages, and each ref is judged by its own.
-An entry below that holds for Go code runs in every plan that names some, whatever its `language:`,
+An entry below that holds for Go code runs in every plan that names some, whatever its `language:` except `none`,
 and leaves the refs of the other languages alone.
 
 ## Frontmatter, index and numbering
@@ -227,6 +230,7 @@ None sees a command behind a variable or `bash -c`.
 - `verify-module-wide` — a raw Go test, build or vet command whose package argument holds `...` or is `all`.
   A raw Go test whose `-tags` names `tmux`, `llm`, `tier2` or `tier3` also raises it.
   An agent's settings deny these commands.
+  It runs under `language: none` too.
   Way forward: `lym gate test --wait --tier <n> --card <id>`.
 - `verify-package-missing` — a relative package argument naming no directory on disk.
   A directory created by this or an earlier card counts as on disk.
