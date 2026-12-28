@@ -80,6 +80,35 @@ func TestNarrow(t *testing.T) {
 			want:  Scope{Projects: []Project{{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~N.Outer+Middle+Inner"}}}},
 		},
 		{
+			name: "ExtensionMethod_SelectsCallersThatNeverNameItsClass",
+			extra: map[string]string{
+				"Lib/SlugExtensions.cs":  "namespace Lib; static class SlugExtensions { public static string Slugify<T>([NotNull] this T s) where T : new() => s.ToString(); }",
+				"Lib/Title.cs":           "namespace Lib; class Title { string Slug() => Text().Slugify(); }",
+				"Lib.Tests/CallTests.cs": "[TestFixture] class CallTests { [Test] void M() { Check(\"a\".Slugify()); } }",
+				"Lib.Tests/ViaTests.cs":  "[TestFixture] class ViaTests { [Test] void M() { new Title(); } }",
+			},
+			files: []string{"Lib/SlugExtensions.cs"},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~CallTests", "FullyQualifiedName~ViaTests"},
+			}}},
+		},
+		{
+			name: "ExtensionBlock_SelectsUsersOfItsMethodsAndProperties",
+			extra: map[string]string{
+				"Lib/SlugExtensions.cs": "namespace Lib; static class SlugExtensions { extension<T>(T s) where T : new() { " +
+					"public (int, int) Bounds() { return (0, 1); } public bool IsSlug => true; public int Words { get { return 1; } } } }",
+				"Lib.Tests/BoundsTests.cs": "[TestFixture] class BoundsTests { [Test] void M() { Check(\"a\".Bounds()); } }",
+				"Lib.Tests/IsSlugTests.cs": "[TestFixture] class IsSlugTests { [Test] void M() { Check(\"a\".IsSlug); } }",
+				"Lib.Tests/WordsTests.cs":  "[TestFixture] class WordsTests { [Test] void M() { Check(\"a\".Words); } }",
+			},
+			types: []string{"SlugExtensions"},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~BoundsTests", "FullyQualifiedName~IsSlugTests", "FullyQualifiedName~WordsTests"},
+			}}},
+		},
+		{
 			name: "TwoTestProjects_EachGetsItsOwn",
 			extra: map[string]string{
 				"A.Tests/ATests.cs": "[TestFixture] class ATests { [Test] void M() { new Circle(); } }",

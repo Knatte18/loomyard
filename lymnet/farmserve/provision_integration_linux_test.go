@@ -8,9 +8,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,7 +48,15 @@ func TestProvisionSendsTheCallersGoAndTheNextRunUsesIt(t *testing.T) {
 	// As in Ubuntu's golang package, src is a relative link to a directory outside the distribution.
 	mustDo(t, os.Symlink("../share/src", filepath.Join(goRoot, "src")))
 
-	farm := farmkit.ConnectFarm(t, farmstart.Install(t), 1, farmstart.StartFarm, serverAt, func(opts *farmlisten.Options) {
+	// The farm already holds another distribution of the version, as one another peer's hub sent.
+	serve := func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
+		root := argv[slices.Index(argv, "-test-root")+1]
+		held := filepath.Join(root, "toolchains", netdirs.FarmToolchainDirName("go"), "go1.99.0", "bin", "go")
+		mustDo(t, os.MkdirAll(filepath.Dir(held), 0o755))
+		mustDo(t, os.WriteFile(held, []byte("#!/bin/sh\necho held go\n"), 0o755))
+		return farmstart.StartFarm(tb, argv, stderr)
+	}
+	farm := farmkit.ConnectFarm(t, farmstart.Install(t), 1, serve, serverAt, func(opts *farmlisten.Options) {
 		opts.Toolchain = farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0"}
 		opts.Channels = []farmlisten.Channel{farmcaller.ProvisionChannel(
 			farmcaller.Provision{Toolchain: opts.Toolchain, Root: goRoot}, netkit.ShippedFarmLanguages())}
@@ -55,9 +66,12 @@ func TestProvisionSendsTheCallersGoAndTheNextRunUsesIt(t *testing.T) {
 		t.Fatalf("the farm is down: %s", held.Down)
 	}
 	goToolchains := filepath.Join(farm.TestRoot, "toolchains", netdirs.FarmToolchainDirName("go"))
-	keptSrc := filepath.Join(goToolchains, "go1.99.0", "src")
-	if info, err := os.Lstat(keptSrc); err != nil || !info.IsDir() {
-		t.Errorf("Lstat(%s) = %v, %v; want the link's target kept as a directory", keptSrc, info, err)
+	keptSrc, err := filepath.Glob(filepath.Join(goToolchains, "go1.99.0@*", "src"))
+	if err != nil || len(keptSrc) != 1 {
+		t.Fatalf("the sent distribution's src = %q, %v; want one", keptSrc, err)
+	}
+	if info, err := os.Lstat(keptSrc[0]); err != nil || !info.IsDir() {
+		t.Errorf("Lstat(%s) = %v, %v; want the link's target kept as a directory", keptSrc[0], info, err)
 	}
 	staging, err := filepath.Glob(filepath.Join(goToolchains, ".incoming-*"))
 	if err != nil || len(staging) != 0 {

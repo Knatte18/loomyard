@@ -275,6 +275,7 @@ func printLines(w io.Writer, lines []string) {
 // For the tiers of one language, each changed file counts by the first of these rules that fits it:
 // an inert file counts for no tier, and a file gate.tiers.<tier>.input_paths names runs that tier whole.
 // A file the scoper places narrows the tiers, and a source file of another language of the hub is passed over.
+// So is a file in the folder of another tier that nothing in the tier's own folder names.
 // Any other file runs the tiers whole.
 // Under --card the go row's tiers run the packages that hold the cards' targets instead,
 // so a target in a directory with no Go source gives them none.
@@ -440,9 +441,9 @@ func goPackagesScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.
 	var changed []moduleTargets
 	ownLinePending := true
 	outcomes := make([]gatecore.GroupOutcome, 0, len(groups))
-	for _, group := range groups {
+	for _, group := range splitByCount(ctx, cfg, root, groups, request.stderr) {
 		facts := gatecore.GroupFacts{Base: group.Base, Tiers: group.Tiers, Gate: request.gate, OwnScope: ownScope, OwnLinePending: ownLinePending}
-		if nothingCountsSince(ctx, cfg, root, group.Base, outsideGoModules(cfg, root)) {
+		if group.nothingCounts {
 			facts.InertOnly = true
 		} else {
 			targets, err := derive(ctx, root, group.Base, pathRules(cfg))
@@ -609,12 +610,14 @@ func existingDirs(root string, modules []moduleTargets) []string {
 }
 
 // watchedSkip returns the sorted names of the `//lym:watch` tests in dirs that no path of changed concerns.
+// A name that any other test in dirs shares is left out, so a run of dirs may skip the tests by name.
 func watchedSkip(root string, dirs, changed []string) ([]string, error) {
 	watched, err := impactset.FindWatchedTests(root, dirs)
 	if err != nil {
 		return nil, errors.New(guardScanRefusal(root, err))
 	}
-	return skipNames(impactset.UnwatchedTests(watched, changed)), nil
+	skippable, err := impactset.SkippableByName(root, dirs, impactset.UnwatchedTests(watched, changed))
+	return skipNames(skippable), err
 }
 
 // withMainPackages returns modules with mains, the main packages of the module at dir, added to that module's targets.

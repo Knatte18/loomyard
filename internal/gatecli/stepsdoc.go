@@ -1,6 +1,19 @@
 // stepsdoc.go holds the package documentation's sections on what a call adds to or holds back from its listed tiers:
-// the vet, importer, edited-tier and guard runs, and the watched and held tests.
+// the touched tiers, the vet, importer, edited-tier and guard runs, and the watched and held tests.
 
+// # Touched tiers
+//
+// A call with no target, no words after `--` and no flag that picks tiers or a scope runs tier0 over the diff.
+// Beside it the call runs the lowest tier of each other language and folder the diff touches.
+// It adds no manual, billed or tmux tier, and names those it adds on stderr.
+//
+// # Another tier's folder
+//
+// A computed or `--base` scope skips a changed file in the `dir` of a tier beside the one it narrows.
+// It counts the file when something in the tier's `dir` names it, or a workspace file above both joins them.
+// `gate.tiers.<tier>.input_paths` names a file a test reads with no trace of it in the text.
+// `docs/languages.md` gives the whole rule.
+//
 // # Vet step
 //
 // Under the `go` scoper, a `--card` scope also runs vet after the listed tiers and before the guard step.
@@ -107,7 +120,8 @@
 // A listed tier's run gets `-skip '^(<names>)$'` after the words from `--`, and the guard step leaves such a test out.
 // A call whose words after `--` carry a filter flag, and a tier whose command holds no `{args}`, get no skip.
 // A whole scope and explicit targets skip nothing.
-// Not covered: `-skip` matches by name in every package of the run, so a test of the same name elsewhere is skipped too.
+// `-skip` matches by name in every package of the run.
+// So the run skips no name that a test it has to run shares in another package, and the watched test then runs too.
 //
 // # Held tests
 //
@@ -117,6 +131,8 @@
 // A call holds back each marked test whose marker does not name its key, under every scope form.
 // Each listed tier's run gets it in its `-skip` after the words from `--`, beside the watched tests.
 // A stderr line names it, and the guard step leaves it out.
+// A marked test that shares its name with one the call has to run in another package is not held back,
+// and a stderr line says so.
 // A call whose words after `--` carry a filter flag, and a tier whose command holds no `{args}`, hold nothing back.
 // A call without `--gate` holds nothing back, so a hand run reaches every test.
 // A directory with no `go.mod` holds nothing back.

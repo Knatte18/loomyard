@@ -26,9 +26,10 @@
 // UnreadToolchainCause names a failed read and the way forward of the toolchain's kind:
 // go or dotnet on PATH, an official Node tarball, nvm or fnm, rustup and cargo-nextest,
 // or a worktree's .venv made by the hub's build step, whose command it names.
+// The Provision names each toolchain with the digest of its distribution, read anew for each farm opened on.
 // When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
 // A .NET distribution travels with that one SDK of its sdk directory's SDKs.
-// A CPython install travels with the uv on this machine's PATH in its bin directory.
+// A CPython install travels without its bytecode caches, with the uv on this machine's PATH in its bin directory.
 // A Node distribution travels with bin/node and npm's package alone.
 // Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.
 // A rustup toolchain travels without share and lib/rustlib/src, with the cargo-nextest on this machine's PATH in its bin.

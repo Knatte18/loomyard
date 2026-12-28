@@ -967,6 +967,16 @@ so the next gate call provisions the new one.
 A toolchain that cannot be read keeps the tiers of its own language on the hub's machine, and no other tier.
 A version of a form no farm keeps, such as a development build's, counts as one that cannot be read.
 A farm names the languages it runs, and is sent no toolchain of another.
+
+The hub's machine reads its whole distribution at each connection and names it by a digest of its content.
+A farm that holds another distribution of the same version is sent this one, and keeps the two side by side.
+It computes the digest of what arrives itself, and refuses a distribution that has another than the one named.
+So a hub's runs use the compiler its own machine has, whichever a farm got first.
+A distribution that cannot be read at a connection is not sent,
+and the runs of its language alone stay on the hub's machine;
+the farm's next connection reads it again.
+Bound: a worktree whose version is not the anchor's, but one the farm holds, runs the first distribution held of that version,
+since the hub's machine names no digest for it.
 A worktree whose toolchain the listener neither provisions nor finds on the farm runs its tiers on the hub's machine.
 The line names both versions and the way forward:
 remake the worktree's toolchain as the anchor's, or rebuild the anchor's.
@@ -1246,9 +1256,14 @@ and a stderr line names those whose content or executable bits changed.
 A file is dropped when the files together pass 32 MiB, when the run writes more files than its result names,
 or when the worktree cannot take it.
 Deletions and entries that are no regular file never come back.
-A stderr line, also a cause of the call, names or counts what was dropped,
-and another says when the farm could not list the run's files.
-The way forward of both is tests that write outside the tree,
+Nor does a file that could run code on the hub's machine:
+a hidden file or one in a hidden directory,
+a name that is no clean path below the worktree,
+and a source, test runner, build, project or test configuration file of a language lym knows, in any letter case.
+A source file in a directory such as Go's `testdata` is no such file, so a golden there comes back.
+A stderr line, also a cause of the call, names or counts what was dropped, and one names what was refused.
+Another says when the farm could not list the run's files.
+The way forward of each is tests that write outside the tree,
 or those files made in the worktree without a gate call.
 A write to a git-ignored path neither comes back nor shows in any stderr line,
 and that covers a tracked file that an ignore pattern matches.

@@ -25,7 +25,7 @@ func deriveRustScope(ctx context.Context, call scopeCall) (scope, error) {
 	if call.form == scopeCard {
 		shares := map[int]tierScope{}
 		for _, group := range groupByDir(call.cfg, hubKeptTiers(call.cfg, call.request)) {
-			derived, err := rustimpact.DeriveCards(ctx, call.root, group.dir, seeds, call.cfg.Language(), pathRules(call.cfg))
+			derived, err := rustimpact.DeriveCards(ctx, call.root, group.dir, seeds, call.cfg.Language(), folderPathRules(call.cfg, call.root, group.dir, call.request.stderr))
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the crates of the cards: %w; way forward: re-run the same command", err)
 			}
@@ -34,7 +34,7 @@ func deriveRustScope(ctx context.Context, call scopeCall) (scope, error) {
 		return scope{form: call.form, tiers: shares}, nil
 	}
 	return diffScopeByDir(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		return rustDiffShare(ctx, call.cfg, call.root, dir, base, pathRules(call.cfg))
+		return rustDiffShare(ctx, call.cfg, call.root, dir, base, folderPathRules(call.cfg, call.root, dir, call.request.stderr))
 	})
 }
 

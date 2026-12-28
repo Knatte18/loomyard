@@ -77,6 +77,7 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 		// names are the files the run's result names as written.
 		names       []string
 		wantCopied  []string
+		wantRefused []string
 		wantDropped []string
 		// want are the worktree's files after the copy, by slash path.
 		want map[string]string
@@ -128,22 +129,52 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 			want: map[string]string{},
 		},
 		{
-			name:   "APathOutsideTheWorktreeIsDropped",
+			name:   "APathOutsideTheWorktreeIsRefused",
 			chunks: []farmwire.WrittenChunk{whole("../outside.txt", "x")},
-			names:  []string{"../outside.txt"}, wantDropped: []string{"../outside.txt"},
+			names:  []string{"../outside.txt"}, wantRefused: []string{"../outside.txt"},
 			want: map[string]string{},
 		},
 		{
-			name:   "AGitHookIsDropped",
+			name:   "AGitHookIsRefused",
 			chunks: []farmwire.WrittenChunk{whole(".git/hooks/pre-commit", "x")},
-			names:  []string{".git/hooks/pre-commit"}, wantDropped: []string{".git/hooks/pre-commit"},
+			names:  []string{".git/hooks/pre-commit"}, wantRefused: []string{".git/hooks/pre-commit"},
 			want: map[string]string{},
 		},
 		{
-			name:   "ALinkedWorktreesGitFileIsDropped",
+			name:   "ALinkedWorktreesGitFileIsRefused",
 			chunks: []farmwire.WrittenChunk{whole(".git", "x")},
-			names:  []string{".git"}, wantDropped: []string{".git"},
+			names:  []string{".git"}, wantRefused: []string{".git"},
 			want: map[string]string{},
+		},
+		{
+			name: "CodeAndBuildConfigurationAreRefused",
+			held: map[string]string{"pkg/a.go": "package pkg\n"},
+			chunks: []farmwire.WrittenChunk{
+				whole("pkg/a.go", "x"), whole("pkg/new_test.go", "x"), whole("go.mod", "x"), whole("tests/conftest.py", "x"),
+				whole("node_modules/m/index.js", "x"), whole("App/App.csproj", "x"), whole("pkg/testdata/../a.go", "x"),
+				whole("pkg/a.GO", "x"), whole("crate/CARGO.TOML", "x"), whole("pyproject.toml", "x"), whole("pytest.ini", "x"),
+				whole("App/App.fsproj", "x"), whole("App/App.VBPROJ", "x"), whole("App.slnx", "x"),
+			},
+			names: []string{"pkg/a.go", "pkg/new_test.go", "go.mod", "tests/conftest.py", "node_modules/m/index.js", "App/App.csproj",
+				"pkg/testdata/../a.go", "pkg/a.GO", "crate/CARGO.TOML", "pyproject.toml", "pytest.ini",
+				"App/App.fsproj", "App/App.VBPROJ", "App.slnx"},
+			wantRefused: []string{"pkg/a.go", "pkg/new_test.go", "go.mod", "tests/conftest.py", "node_modules/m/index.js", "App/App.csproj",
+				"pkg/testdata/../a.go", "pkg/a.GO", "crate/CARGO.TOML", "pyproject.toml", "pytest.ini",
+				"App/App.fsproj", "App/App.VBPROJ", "App.slnx"},
+			want: map[string]string{"pkg/a.go": "package pkg\n"},
+		},
+		{
+			name:   "AHiddenFileAndOneInAHiddenDirectoryAreRefused",
+			chunks: []farmwire.WrittenChunk{whole(".envrc", "x"), whole("sub/.claude/settings.json", "x")},
+			names:  []string{".envrc", "sub/.claude/settings.json"}, wantRefused: []string{".envrc", "sub/.claude/settings.json"},
+			want: map[string]string{},
+		},
+		{
+			name:   "SourceAmongATestsFixturesIsCopied",
+			held:   map[string]string{"pkg/testdata/golden.go": "old\n"},
+			chunks: []farmwire.WrittenChunk{whole("pkg/testdata/golden.go", "new\n")},
+			names:  []string{"pkg/testdata/golden.go"}, wantCopied: []string{"pkg/testdata/golden.go"},
+			want: map[string]string{"pkg/testdata/golden.go": "new\n"},
 		},
 		{
 			name:   "AnExecutableBitAloneIsCopied",
@@ -178,10 +209,11 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 				}
 			}
 
-			copied, dropped := written.copyBack(root, tt.names)
+			copied, refused, dropped := written.copyBack(root, tt.names)
 
-			if !slices.Equal(copied, tt.wantCopied) || !slices.Equal(dropped, tt.wantDropped) {
-				t.Errorf("copyBack(%q) = copied %q, dropped %q; want %q, %q", tt.names, copied, dropped, tt.wantCopied, tt.wantDropped)
+			if !slices.Equal(copied, tt.wantCopied) || !slices.Equal(refused, tt.wantRefused) || !slices.Equal(dropped, tt.wantDropped) {
+				t.Errorf("copyBack(%q) = copied %q, refused %q, dropped %q; want %q, %q, %q",
+					tt.names, copied, refused, dropped, tt.wantCopied, tt.wantRefused, tt.wantDropped)
 			}
 			got := map[string]string{}
 			err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -237,6 +269,15 @@ func TestFarmWrittenFilesCopyBack(t *testing.T) {
 			chunks:    []farmwire.WrittenChunk{whole("new.txt", "x")},
 			result:    farmwire.RunResult{Written: []string{"new.txt"}},
 			wantLines: []string{`gate test: tier0 on the farm machine box wrote files in its tree, copied back to the worktree: "new.txt"`},
+		},
+		{
+			name:   "ARefusedFileIsNamedAsNotCopiedBack",
+			chunks: []farmwire.WrittenChunk{whole("a.go", "x")},
+			result: farmwire.RunResult{Written: []string{"a.go"}},
+			wantLines: []string{"gate test: tier0 on the farm machine box wrote files that could run code on this machine, " +
+				`which are not copied back to the worktree: "a.go"` + wayForward},
+			wantCauses: []string{"gate test: tier0 on the farm machine box wrote files that could run code on this machine, " +
+				`which are not copied back to the worktree: "a.go"` + wayForward},
 		},
 		{
 			name:       "TheCountedOnesAreNamedAsDropped",

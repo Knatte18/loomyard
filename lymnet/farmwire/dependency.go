@@ -16,6 +16,9 @@ type Toolchain struct {
 	// Empty names no version,
 	// and a run then uses the toolchain on the farm server's PATH.
 	Version string `json:"version"`
+	// Digest names the content of the toolchain's distribution, as DistributionDigest gives it.
+	// It is empty for a toolchain known by its version alone.
+	Digest string `json:"digest,omitempty"`
 }
 
 // Dependency is one version of a library a run's builds may need from the farm's dependency cache:

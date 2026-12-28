@@ -6,7 +6,8 @@ commit: 968c8c38b
 by: Claude Opus 5.6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; F10, F22 and the missed C# extension methods are acted on (`bare-gate-test-tier0-only`),
+  and nothing has yet acted on the rest.
 ```
 
 Note on this copy: the reviewer's text stands unchanged from section 1 on, also where it is wrong, and no private content had to be taken out.

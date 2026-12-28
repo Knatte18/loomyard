@@ -281,6 +281,17 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 			client.refuse(refusal)
 			return
 		}
+		used := named
+		if !held {
+			used = provisioned
+		}
+		// The farm would run it with whatever other distribution of the version it holds.
+		if relay.farm.handle.Withholds(used) {
+			client.refuse(fmt.Sprintf("this machine's %s toolchain distribution cannot be read, so the farm on %s was not sent it; "+
+				"way forward: make the distribution readable, which the farm's next connection reads, or keep the tier local",
+				used.Language, relay.farm.farm.Machine))
+			return
+		}
 		if refusal := h.startRelaying(client); refusal != "" {
 			client.refuse(refusal)
 			return
@@ -288,12 +299,10 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		if followUp {
 			relay.rerun()
 		}
-		if !held {
-			start.RunRequest.Toolchain = provisioned
-		}
+		start.RunRequest.Toolchain = used
 		// A farm refuses a whole run for one extra toolchain of a language it does not run.
 		start.RunRequest.ExtraToolchains = slices.DeleteFunc(others, func(toolchain farmwire.Toolchain) bool {
-			return !relay.farm.hello.Serves(toolchain.Language)
+			return !relay.farm.hello.Serves(toolchain.Language) || relay.farm.handle.Withholds(toolchain)
 		})
 		err = relay.start(*start.RunRequest, func(tree io.Writer) error {
 			return h.relayTree(ctx, client, messages, tree)

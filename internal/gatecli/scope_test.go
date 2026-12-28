@@ -1,5 +1,5 @@
 // scope_test.go covers how a --card scope joins a module's main packages to the cards' packages,
-// which watched guard tests the guard step drops when the changes leave them alone,
+// which watched tests a run skips by name, which of the guard step's it drops when the changes leave them alone,
 // and which tests the guard step finds replaying a recording, needing no process and no hub.
 
 package gatecli
@@ -82,6 +82,44 @@ func TestDropUnconcernedWatched(t *testing.T) {
 			slices.Sort(names)
 			if !slices.Equal(names, tt.want) {
 				t.Errorf("guards after the drop = %q; want %q", names, tt.want)
+			}
+		})
+	}
+}
+
+func TestWatchedSkip(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const watched = "import \"testing\"\n\n//lym:watch *.sql\nfunc TestShared(t *testing.T) {}\n\n//lym:watch *.sql\nfunc TestAlone(t *testing.T) {}\n"
+	root := t.TempDir()
+	plankit.WriteTree(t, root, map[string]string{
+		"a/a_test.go": "package a\n\n" + watched,
+		"b/b_test.go": "package b\n\nimport \"testing\"\n\nfunc TestShared(t *testing.T) {}\n\nfunc TestSharedNot(t *testing.T) {}\n",
+		"c/c_test.go": "package c\n\n" + watched,
+		"d/d_test.go": "package d\n\nimport \"testing\"\n\n//lym:watch *.md\nfunc TestShared(t *testing.T) {}\n",
+		"e/e_test.go": "package e\n\n" + watched,
+		// The external test package of the same directory.
+		"e/x_test.go": "package e_test\n\nimport \"testing\"\n\nfunc TestShared(t *testing.T) {}\n",
+	})
+	tests := []struct {
+		name    string
+		dirs    []string
+		changed []string
+		want    []string
+	}{
+		{"EveryPackageLeavesItsTestAlone", []string{"a", "c"}, []string{"x.go"}, []string{"TestAlone", "TestShared"}},
+		{"AnUnmarkedTestOfTheNameInAnotherPackageRuns", []string{"a", "b", "c"}, []string{"x.go"}, []string{"TestAlone"}},
+		{"AConcernedTestOfTheNameInAnotherPackageRuns", []string{"a", "d"}, []string{"x.md"}, []string{"TestAlone"}},
+		{"APackageOutsideTheRunDoesNotCount", []string{"a"}, []string{"x.go"}, []string{"TestAlone", "TestShared"}},
+		{"AnUnmarkedTestOfTheNameInTheSameDirectorysExternalPackageRuns", []string{"e"}, []string{"x.go"}, []string{"TestAlone"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := watchedSkip(root, tt.dirs, tt.changed)
+			if err != nil || !slices.Equal(got, tt.want) {
+				t.Errorf("watchedSkip(%q, %q) = %q, %v; want %q", tt.dirs, tt.changed, got, err, tt.want)
 			}
 		})
 	}

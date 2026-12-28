@@ -66,15 +66,17 @@ func FindOnlyTests(worktree string, dirs []string) (map[string][]OnlyTest, error
 }
 
 // ModuleOnlyTests returns, per package directory of the module at moduleDir, the tests marked `//lym:only`.
-// The map is keyed by the module-relative, slash-separated directory.
+// It also returns the directory of every package of the module.
+// Each directory is module-relative and slash-separated.
 // A rejected marker is a *GuardScanError.
 // ctx bounds the listing of the packages.
-func ModuleOnlyTests(ctx context.Context, moduleDir string) (map[string][]OnlyTest, error) {
+func ModuleOnlyTests(ctx context.Context, moduleDir string) (only map[string][]OnlyTest, dirs []string, err error) {
 	absolute, dirs, err := modulePackageDirs(ctx, moduleDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return FindOnlyTests(absolute, dirs)
+	only, err = FindOnlyTests(absolute, dirs)
+	return only, dirs, err
 }
 
 // onlyTestsInFile returns the tests marked in one file, each with the file's tier;

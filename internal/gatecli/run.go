@@ -142,7 +142,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if request.checkoutRoot != "" {
 		request.root = request.checkoutRoot
 	}
-	request, err = withOnlyTests(preCtx, cfg, request)
+	request, err = withOnlyTests(preCtx, cfg, withTouchedTiers(preCtx, cfg, location, request))
 	if refusal := preTierExpiry(preCtx, runCtx, request, "scanning the //lym:only tests"); refusal != "" {
 		return output.Err(out, refusal)
 	}

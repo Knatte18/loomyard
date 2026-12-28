@@ -109,13 +109,17 @@ func (d *farmSharedDir) path(t testing.TB) string {
 // It holds this machine's Go from the start, so no listener sends that toolchain to a server that uses it.
 var farmToolchains = &farmSharedDir{pattern: "tc-", fill: linkInstalledGo}
 
-// linkInstalledGo links this machine's Go distribution into the toolchain parent dir, under its version.
+// linkInstalledGo links this machine's Go distribution into the toolchain parent dir, as a farm keeps it.
 func linkInstalledGo(dir string) error {
-	toolchain, root, err := farmcaller.CallerToolchain(context.Background(), gateslot.FarmFacts(langtable.Shipped()), farmwire.LanguageGo, "")
+	languages := gateslot.FarmFacts(langtable.Shipped())
+	toolchain, root, err := farmcaller.CallerToolchain(context.Background(), languages, farmwire.LanguageGo, "")
 	if err != nil {
 		return err
 	}
-	return fslink.CreateDirLink(filepath.Join(dir, netdirs.FarmToolchainDirName(string(toolchain.Language)), toolchain.Version), root)
+	if toolchain, err = farmcaller.WithDigest(languages, toolchain, root); err != nil {
+		return err
+	}
+	return fslink.CreateDirLink(filepath.Join(dir, netdirs.FarmToolchainDirName(string(toolchain.Language)), toolchain.DirName()), root)
 }
 
 // farmCaches holds every language's caches for the farm servers of this test binary,

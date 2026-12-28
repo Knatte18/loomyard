@@ -61,8 +61,8 @@ a fork, a subagent and an assistant reviewer run none.
 Give the call no package, no `--gate` and no `--tier`:
 it then computes its scope from the diff, with the packages that depend on the changed ones,
 while a list you pick hides each failure outside it.
-Apart from the guard tests, the call runs tier0 alone,
-so a green call says nothing about a higher tier's other tests in any package.
+Apart from the guard tests, the call runs tier0 and the lowest tier of each other language and folder the diff touches,
+so a green call says nothing about any other tier's tests in any package.
 When it answers `done: false`, run the same command again in a turn that does nothing else.
 
 - Raise each failing test, and each build failure, as a BLOCKING finding, one finding per cause, naming every test that cause fails.

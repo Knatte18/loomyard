@@ -29,49 +29,71 @@ func TestStoreToolchainKeepsADistributionOnlyWithItsProgram(t *testing.T) {
 		toolchain farmwire.Toolchain
 		// program is the slash path, in a distribution, of the language's toolchain program.
 		program string
-		// existing are the files, by path, that the version's directory already holds.
+		// existing are the files, by path, already held:
+		// in the sent distribution's directory, or in the version's own when they hold the program.
 		existing map[string]string
 		// stream are the files, by path, of the distribution that is sent.
 		stream  map[string]string
 		wantErr string
-		// wantProgram is the content of the kept program; empty means no version directory is kept.
+		// wantProgram is the content of the program a run of the caller uses; empty means the distribution is not kept.
 		wantProgram string
-		// wantAbsent is a path that the kept version directory does not hold.
+		// wantAbsent is a path that the kept directory does not hold.
 		wantAbsent string
 	}{
 		{"ADirectoryWithoutAGoProgramIsReplaced", goToolchain, "bin/go", map[string]string{"stale": "x"},
 			map[string]string{"bin/go": "new"}, "", "new", "stale"},
-		{"ADirectoryWithAGoProgramIsKept", goToolchain, "bin/go", map[string]string{"bin/go": "old"},
-			map[string]string{"bin/go": "new"}, "", "old", ""},
+		{"TheSentGoIsUsedWhereAnotherOfItsVersionIsHeld", goToolchain, "bin/go", map[string]string{"bin/go": "old"},
+			map[string]string{"bin/go": "new"}, "", "new", ""},
 		{"AGoDistributionWithoutAGoProgramIsRefused", goToolchain, "bin/go", nil,
 			map[string]string{"README": "x"}, "the distribution holds no go program at bin/go", "", ""},
 		{"ADotnetDistributionWithItsHostProgramAtItsRootIsKept", dotnetToolchain, "dotnet", nil,
 			map[string]string{"dotnet": "new", "sdk/8.0.100/dotnet.dll": "x"}, "", "new", ""},
 		{"ADotnetDistributionWithoutItsHostProgramIsRefused", dotnetToolchain, "dotnet", nil,
 			map[string]string{"sdk/8.0.100/dotnet.dll": "x"}, "the distribution holds no dotnet program at dotnet", "", ""},
+		{"ADistributionOfAnotherDigestThanTheCallerNamedIsRefused",
+			farmwire.Toolchain{Language: farmwire.LanguageGo, Version: "go1.99.0", Digest: strings.Repeat("0", 64)}, "bin/go", nil,
+			map[string]string{"bin/go": "new"}, "and the caller named 000", "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := &machine{toolchains: t.TempDir()}
 			directory := toolchainDir(m.toolchains, tt.toolchain.Language)
-			target := filepath.Join(directory, tt.toolchain.Version)
+			sent, err := io.ReadAll(distributionStream(t, tt.stream))
+			mustDo(t, err)
+			toolchain := tt.toolchain
+			if toolchain.Digest == "" {
+				toolchain.Digest, err = farmwire.DistributionDigest(bytes.NewReader(sent))
+				mustDo(t, err)
+			}
+			target := distributionDir(m.toolchains, toolchain)
+			existingDir := target
+			if _, whole := tt.existing[tt.program]; whole {
+				existingDir = distributionDir(m.toolchains, toolchain.VersionOnly())
+			}
 			for name, content := range tt.existing {
-				mustDo(t, os.MkdirAll(filepath.Dir(filepath.Join(target, name)), 0o755))
-				mustDo(t, os.WriteFile(filepath.Join(target, name), []byte(content), 0o755))
+				mustDo(t, os.MkdirAll(filepath.Dir(filepath.Join(existingDir, name)), 0o755))
+				mustDo(t, os.WriteFile(filepath.Join(existingDir, name), []byte(content), 0o755))
 			}
 			mustDo(t, os.MkdirAll(directory, 0o755))
 			staging := filepath.Join(directory, ".incoming-test")
 			mustDo(t, os.Mkdir(staging, 0o755))
 
-			err := m.storeToolchain(tt.toolchain, io.NopCloser(distributionStream(t, tt.stream)), staging)
+			err = m.storeToolchain(toolchain, io.NopCloser(bytes.NewReader(sent)), staging)
 
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
 				t.Errorf("storeToolchain() error = %v; want one naming %q", err, tt.wantErr)
 			}
-			kept, readErr := os.ReadFile(filepath.Join(target, filepath.FromSlash(tt.program)))
+			_, program, _ := findToolchain(m.toolchains, toolchain)
+			kept, readErr := os.ReadFile(program)
 			if tt.wantProgram == "" && readErr == nil || tt.wantProgram != "" && string(kept) != tt.wantProgram {
 				t.Errorf("kept %s = %q, %v; want %q", tt.program, kept, readErr, tt.wantProgram)
+			}
+			if earlier, whole := tt.existing[tt.program]; whole {
+				held, err := os.ReadFile(filepath.Join(existingDir, filepath.FromSlash(tt.program)))
+				if err != nil || string(held) != earlier {
+					t.Errorf("the other distribution's %s = %q, %v; want %q left for its own callers", tt.program, held, err, earlier)
+				}
 			}
 			if tt.wantAbsent != "" {
 				if _, err := os.Stat(filepath.Join(target, tt.wantAbsent)); !os.IsNotExist(err) {
@@ -96,6 +118,9 @@ func TestStoreToolchainWaitsForAnotherServersKeepOnTheSameParent(t *testing.T) {
 	t.Cleanup(func() { _ = other.Release() })
 
 	stream := distributionStream(t, map[string]string{"bin/go": "new"})
+	digest, err := farmwire.DistributionDigest(distributionStream(t, map[string]string{"bin/go": "new"}))
+	mustDo(t, err)
+	toolchain.Digest = digest
 	done := make(chan error, 1)
 	go func() { done <- m.storeToolchain(toolchain, io.NopCloser(stream), staging) }()
 
@@ -120,7 +145,7 @@ func TestStoreToolchainWaitsForAnotherServersKeepOnTheSameParent(t *testing.T) {
 		t.Fatalf("storeToolchain() returned %v while another server held the store lock; want it waiting", err)
 	case <-time.After(200 * time.Millisecond):
 	}
-	target := filepath.Join(directory, toolchain.Version)
+	target := distributionDir(m.toolchains, toolchain)
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Errorf("Stat(%s) error = %v; want the version absent while the store lock is held", target, err)
 	}

@@ -47,6 +47,7 @@ func TestComputeScope_JudgesAChangePerLanguageInAHubOfEveryRow(t *testing.T) {
 	t.Parallel()
 	var checks sync.WaitGroup
 	defer checks.Wait()
+	checks.Go(func() { checkTiersInFolders(t) })
 	for _, change := range changesOfEveryLanguage() {
 		root := plankit.Repo(t, map[string]string{"go.mod": "module example.com/m\n\ngo 1.21\n", "lib/lib.go": "package lib\n"})
 		gitkit.Git(t, root, "init", "-q")
@@ -62,6 +63,92 @@ func TestComputeScope_JudgesAChangePerLanguageInAHubOfEveryRow(t *testing.T) {
 				checkChangePerLanguage(t, hub, alone, counting, root, base, change)
 			}
 		})
+	}
+}
+
+// checkTiersInFolders checks which tiers a change runs in a hub whose tiers each run in a folder of the worktree.
+// It checks the tiers a call that names none adds to tier0 too.
+// It may run on any goroutine of the test.
+func checkTiersInFolders(t *testing.T) {
+	t.Helper()
+	cfg := gateslot.Config{Languages: langtable.Shipped(), LanguageEntries: map[string]gateslot.LanguageEntry{}, Tiers: map[string]gateslot.Tier{}}
+	for number, at := range []struct{ language, dir string }{
+		{"go", "go/api"}, {"dotnet", "cs"}, {"python", "py"}, {"python", "py"}, {"dotnet", "mixed"}, {"python", "mixed"},
+		{"dotnet", "app"}, {"python", "ws/a"}, {"python", "ws/b"}, {"python", "pkg/a"}, {"python", "pkg/b"},
+	} {
+		row, _ := cfg.Languages.Lookup(at.language)
+		tier := tierOfRow(row)
+		tier.Scoper, tier.Dir, tier.SharedBuild = at.language, at.dir, false
+		cfg.Tiers[tierName(number)] = tier
+		cfg.LanguageEntries[at.language] = gateslot.LanguageEntry{}
+	}
+	root := plankit.Repo(t, map[string]string{
+		"go/api/go.mod":          "module example.com/api\n\ngo 1.21\n",
+		"go/api/api.go":          "package api\n",
+		"py/test_shape.py":       "TABLE = ROOT / \"cs\" / \"table.json\"\n",
+		"app/App.csproj":         "<ProjectReference Include=\"..\\cs\\Cs.csproj\" />\n",
+		"app/InputTests.cs":      "class InputTests { string input = Path.Combine(\"..\", \"py\", \"in\", name); }\n",
+		"cs/Cs.csproj":           "<Project />\n",
+		"mixed/Mixed.csproj":     "<Project />\n",
+		"ws/pyproject.toml":      "[tool.uv.workspace]\nmembers = [\"*\"]\n",
+		"ws/a/test_a.py":         "import b\n",
+		"mixed/test_lengths.py":  "for i in range(2): pass\n",
+		"mixed/LengthTests.cs":   "class LengthTests { int[] all = numbers[1..]; }\n",
+		"mixed/Directory.md":     "see ../cs\n",
+		"cs/ShapeTests/Tests.cs": "class ShapeTests { }\n",
+		"pkg/__init__.py":        "",
+		"pkg/a/test_a.py":        "from ..b import thing\n",
+		"pkg/b/thing.py":         "thing = 1\n",
+	})
+	// The python tier in py declares a file of the cs folder that nothing in py names.
+	declaring := cfg.Tiers[tierName(2)]
+	declaring.InputPaths = []string{"cs/limits.json"}
+	cfg.Tiers[tierName(2)] = declaring
+	gitkit.Git(t, root, "init", "-q")
+	gitkit.Git(t, root, "add", "-A")
+	gitkit.Git(t, root, "commit", "-q", "-m", "seed the folders")
+	cfg.InertPaths = []string{"*.md"}
+	all := cfg.TierNumbers()
+	for _, tt := range []struct {
+		change string
+		// ran are the tiers the change gives something to run, and added those a call that names no tier adds.
+		ran, added []int
+	}{
+		{"mixed/Length.cs", []int{4}, []int{4}},
+		{"mixed/lengths.py", []int{5}, []int{5}},
+		{"mixed/data/metres.json", []int{4, 5}, []int{4, 5}},
+		{"mixed/Mixed.props", []int{4, 5}, []int{4, 5}},
+		{"go/api/new.go", []int{0}, nil},
+		{"cs/Shape.cs", []int{1, 6}, []int{1, 6}},
+		{"cs/table.json", []int{1, 2, 3, 6}, []int{1, 2, 6}},
+		{"py/shape.py", []int{2, 3}, []int{2}},
+		{"py/in/one.json", []int{2, 3, 6}, []int{2, 6}},
+		{"ws/b/b.py", []int{7, 8}, []int{7, 8}},
+		{"pkg/b/b.py", []int{9, 10}, []int{9, 10}},
+		{"cs/limits.json", []int{1, 2, 6}, []int{1, 2, 6}},
+		{"shared/Common.cs", []int{1, 4, 6}, []int{1, 4, 6}},
+		{"schema.json", all, nil},
+	} {
+		plankit.WriteTree(t, root, map[string]string{tt.change: "class Changed { }\n"})
+		var stderr bytes.Buffer
+		sc, err := computeScope(t.Context(), cfg, nil, root, testRequest{tiers: all, base: "HEAD", stderr: &stderr}, nil)
+		if err != nil {
+			t.Errorf("computeScope(%s) error = %v; want nil", tt.change, err)
+			return
+		}
+		var ran []int
+		for _, number := range all {
+			if share := sc.forTier(number); share.whole || share.noTests || len(share.modules) > 0 {
+				ran = append(ran, number)
+			}
+		}
+		if !slices.Equal(ran, tt.ran) {
+			t.Errorf("a change of %s gives tiers %v something to run; want %v; stderr %s", tt.change, ran, tt.ran, stderr.String())
+		}
+		if added := touchedTiers(cfg, root, []string{tt.change}); !slices.Equal(added, tt.added) {
+			t.Errorf("touchedTiers(%s) = %v; want %v", tt.change, added, tt.added)
+		}
+		gitkit.Git(t, root, "clean", "-fdq")
 	}
 }
 

@@ -49,7 +49,7 @@ func importScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	if form == scopeCard {
 		shares := map[int]tierScope{}
 		for _, group := range groupByDir(cfg, hubKeptTiers(cfg, request)) {
-			derived, err := derivations.cards(ctx, root, group.dir, seeds, cfg.Language(), pathRules(cfg).Skips)
+			derived, err := derivations.cards(ctx, root, group.dir, seeds, cfg.Language(), folderPathRules(cfg, root, group.dir, request.stderr).Skips)
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the test files of the cards: %w; way forward: re-run the same command", err)
 			}
@@ -59,7 +59,7 @@ func importScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	}
 	diffShare := importDiffShare(derivations.diff)
 	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		return diffShare(ctx, cfg, root, dir, base, pathRules(cfg))
+		return diffShare(ctx, cfg, root, dir, base, folderPathRules(cfg, root, dir, request.stderr))
 	})
 }
 

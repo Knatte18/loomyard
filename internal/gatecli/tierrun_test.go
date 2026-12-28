@@ -82,6 +82,7 @@ func TestRetryTier(t *testing.T) {
 	}{
 		{name: "PassIsNotRerun", attempts: []tierResult{failed(0, "Resource temporarily unavailable\n")}, wantAttempts: 1},
 		{name: "FailureWithoutMarkerIsNotRerun", attempts: []tierResult{failed(1, "--- FAIL: TestX\n")}, wantAttempts: 1, wantExit: 1},
+		{name: "AFailedTestBesideAShortageMarkerIsNotRerun", attempts: []tierResult{{record: gateslot.RunRecord{ExitCode: 1, Failed: 1}, log: eagain.log}, failed(0, "ok\n")}, wantAttempts: 1, wantExit: 1},
 		{name: "TimeoutIsNotRerun", attempts: []tierResult{{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, log: eagain.log}}, wantAttempts: 1, wantExit: 1},
 		{name: "RefusalIsNotRerun", attempts: []tierResult{{refusal: "no shell", log: eagain.log}}, wantAttempts: 1},
 		{name: "CancelledCallIsNotRerun", attempts: []tierResult{eagain}, cancelled: true, wantAttempts: 1, wantExit: 2},

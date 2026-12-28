@@ -45,8 +45,9 @@ the base commit is missing or no ancestor of `HEAD`;
 or a git read or `cargo metadata` fails.
 A diff of only inert paths and files under the root's `target` directory runs nothing.
 In a hub of several languages, a changed source file of another one that no member owns is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
+So is a file in [another tier's folder](languages.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
 A key of scope `all` narrows a tier of the row that sets `gate.tiers.<tier>.diff_only` the same way,
-bar that a source file of another language that no member owns runs the tier whole.
+bar that it skips neither of these.
 For a change `gate.risk` ranks low, `gate.gates.finalize` narrows every tier of the row that way.
 The scope `own` runs as scope `diff`.
 A tier whose command holds no `{targets}` runs whole under every scope.

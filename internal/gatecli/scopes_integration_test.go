@@ -288,6 +288,18 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 		if run, _ := guardRunRecordOf(t, upkeep.stdout.String(), 1); !run.GuardStep || run.Tier != 1 || run.Slots != 0 {
 			t.Errorf("tier1 guard run record = %+v; want a guard step of tier1 under its slots: all", run)
 		}
+
+		plankit.WriteTree(t, f.pair, map[string]string{
+			"samename/s_test.go": "package samename\n\nimport \"testing\"\n\nfunc TestHeld(t *testing.T) {}\n",
+			// A nested module the root builds with runs in the same call, so its test shares a name too.
+			"go.mod":           scopesReplacingGoMod,
+			"nested/n_test.go": "package nested\n\nimport \"testing\"\n\nfunc TestHeldTierOne(t *testing.T) {}\n",
+		})
+		shared := f.gate(t, f.pair, nil, "--gate", "finalize")
+		f.wantArgs(t, shared, []string{"./..."}, []string{"./..."})
+		if want := `--gate "finalize" holds back no test named TestHeld or TestHeldTierOne`; !strings.Contains(shared.stdout.String(), want) {
+			t.Errorf("stdout = %q; want the line %q for a name another package's test shares", shared.stdout.String(), want)
+		}
 	})
 
 	f.step(t, "--card with an unknown id, or in a worktree with no plan, is refused before any slot", func(t *testing.T) {
@@ -456,6 +468,13 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			f.wantArgs(t, g, []string{"./lib", "./user"}, scopesCircleTestsArgs, scopesGuardInvocation)
 			if want := "the scope is empty, so tier6 runs no command"; !strings.Contains(g.stdout.String(), want) {
 				t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), want)
+			}
+
+			f.removeGreen(t)
+			bare := f.gate(t, f.pair, nil)
+			f.wantArgs(t, bare, []string{"./lib", "./user"}, scopesCircleTestsArgs, scopesGuardInvocation)
+			if want := "the change touches files of tier1, so the call runs"; !strings.Contains(bare.stdout.String(), want) {
+				t.Errorf("stdout = %q; want a call that names no tier to add tier1 alone, with the line %q", bare.stdout.String(), want)
 			}
 		}
 

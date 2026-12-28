@@ -10,11 +10,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -159,25 +161,23 @@ func (w *farmWrittenFiles) ReceiveWritten(chunk farmwire.WrittenChunk) error {
 
 // copyBack writes each file of names, slash paths below root, that the chunks made whole into the worktree at root.
 // A file the worktree already holds with the same content and executable bits is left as it is.
-// It returns the names whose content or executable bits it changed, and those it dropped.
+// It returns the names whose content or executable bits it changed, those it refused and those it dropped.
+// A file whose name could run code on this machine is refused.
 // A file is dropped when the chunks did not make it whole, or when it cannot be written:
 // for example a path holding something other than a regular file.
-// Paths going through a `.git` entry are never written:
-// the files come from another machine, and a write into a `.git` entry could run that machine's code here.
 // Refused paths and failed writes are logged.
 // No write leaves root, whatever links the worktree holds.
-func (w *farmWrittenFiles) copyBack(root string, names []string) (copied, dropped []string) {
+func (w *farmWrittenFiles) copyBack(root string, names []string) (copied, refused, dropped []string) {
 	worktree, err := os.OpenRoot(root)
 	if err != nil {
 		logger.Warn("gate test: could not open the worktree to copy back the files a farm run wrote", "root", root, "cause", err)
-		return nil, names
+		return nil, nil, names
 	}
 	defer worktree.Close()
 	for _, name := range names {
-		// The farm is another machine, and a write into git's own files could run its code here.
-		if slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool { return strings.EqualFold(part, ".git") }) {
-			logger.Warn("gate test: a farm run names a file of git's own, which is not copied back", "root", root, "path", name)
-			dropped = append(dropped, name)
+		if mayRunHere(name) {
+			logger.Warn("gate test: a farm run names a file that could run code here, which is not copied back", "root", root, "path", name)
+			refused = append(refused, name)
 			continue
 		}
 		file := w.files[name]
@@ -195,7 +195,33 @@ func (w *farmWrittenFiles) copyBack(root string, names []string) (copied, droppe
 			copied = append(copied, name)
 		}
 	}
-	return copied, dropped
+	return copied, refused, dropped
+}
+
+// mayRunHere reports whether a file named name, a slash path below the worktree, could run code on this machine.
+// A name that is not a clean local path may reach any file, so it is taken to.
+// So is a hidden file or one in a hidden directory, such as git's own files or an agent's settings.
+// So is a source, runner, build, project or test configuration file of any language lym knows, in any letter case.
+// A source or runner file in one of its language's fixture directories is none, since tests only read it.
+func mayRunHere(name string) bool {
+	if path.Clean(name) != name || !filepath.IsLocal(filepath.FromSlash(name)) {
+		return true
+	}
+	parts := strings.Split(name, "/")
+	if slices.ContainsFunc(parts, func(part string) bool { return strings.HasPrefix(part, ".") }) {
+		return true
+	}
+	base, dirs := parts[len(parts)-1], parts[:len(parts)-1]
+	lower := strings.ToLower(base)
+	extension := path.Ext(lower)
+	return slices.ContainsFunc(langtable.Shipped().Rows(), func(row langtable.Row) bool {
+		configuration := slices.Concat(row.Files.BuildConfig.BaseNames, row.Files.WorkspaceFiles)
+		if row.IsBuildConfig(lower) || slices.ContainsFunc(configuration, func(file string) bool { return strings.EqualFold(file, base) }) {
+			return true
+		}
+		return slices.Contains(slices.Concat(row.Files.SourceExtensions, row.Files.RunnerExtensions), extension) &&
+			!slices.ContainsFunc(dirs, func(dir string) bool { return slices.Contains(row.Files.FixtureDirs, dir) })
+	})
 }
 
 // writeBackFile brings the file at path in worktree to the content and executable bits of file.
@@ -235,12 +261,14 @@ func writeBackFile(worktree *os.Root, path string, file *farmWrittenFile) (bool,
 // copyBackWritten copies into the worktree at root the files that a farm run of tier on machine wrote in its tree.
 // result names the files, and written holds those the farm sent.
 // The line naming the files that changed goes to stderr and farm's log.
+// A file that could run code on this machine is refused.
+// The line naming those goes to stderr, farm's log and its causes.
 // A file is dropped when the farm did not send it whole, when it could not be written, or when result leaves it unnamed.
 // The line naming those, with the changes result says it cannot carry, goes to stderr, farm's log and its causes.
 // So does a line of its own when result says the run's written files are unknown.
-// Both lines give the ways to do without files a farm run writes as their way forward.
+// Each of these lines gives the ways to do without files a farm run writes as its way forward.
 func copyBackWritten(farm *tierResult, stderr io.Writer, root, tier, machine string, written *farmWrittenFiles, result farmwire.RunResult) {
-	copied, dropped := written.copyBack(root, result.Written)
+	copied, refused, dropped := written.copyBack(root, result.Written)
 	if len(copied) > 0 {
 		line := fmt.Sprintf("gate test: %s on the farm machine %s wrote files in its tree, copied back to the worktree: %s",
 			tier, machine, quotedPaths(copied))
@@ -252,6 +280,10 @@ func copyBackWritten(farm *tierResult, stderr io.Writer, root, tier, machine str
 		printLine(stderr, line)
 		farm.log = append(farm.log, line+"\n"...)
 		farm.causes = append(farm.causes, line)
+	}
+	if len(refused) > 0 {
+		fail(fmt.Sprintf("gate test: %s on the farm machine %s wrote files that could run code on this machine, "+
+			"which are not copied back to the worktree: %s; %s", tier, machine, quotedPaths(refused), wayForward))
 	}
 	if lost := lostWrites(dropped, result); lost != "" {
 		fail(fmt.Sprintf("gate test: %s on the farm machine %s wrote files in its tree that the farm dropped, "+

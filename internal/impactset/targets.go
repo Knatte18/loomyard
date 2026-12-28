@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -38,8 +39,20 @@ type Targets struct {
 	BinaryTests []string
 	// Unwatched maps the directory of each package inside the set to its `//lym:watch` tests the diff leaves alone.
 	// Each list is sorted by name, and the map is nil when there is none.
-	// Such a test is also left out of Guards.
+	// A derived set leaves out a test whose name a test the diff concerns shares in another package of the set.
+	// A run may therefore skip the tests by name.
 	Unwatched map[string][]string
+}
+
+// packageDirs returns the worktree-relative, slash-separated directories of the packages of the set.
+func (t Targets) packageDirs() []string {
+	var dirs []string
+	for _, module := range t.Modules {
+		for _, pkg := range module.Packages {
+			dirs = append(dirs, path.Join(module.Dir, pkg))
+		}
+	}
+	return dirs
 }
 
 // ModuleTargets is the impacted packages of one module.
@@ -138,6 +151,9 @@ func deriveTargetSet(ctx context.Context, worktree, base string, rules PathRules
 
 	targets := targetsFor(graph, changedPaths, rules, assetTests, guards, watched, changedOnly)
 	targets.Base = resolvedBase
+	if targets.Unwatched, err = SkippableByName(worktree, targets.packageDirs(), targets.Unwatched); err != nil {
+		return Targets{}, err
+	}
 	return targets, nil
 }
 

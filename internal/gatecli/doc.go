@@ -28,7 +28,7 @@
 // When a run failed, the call prints the failure report, then closes with one stderr line naming each failed run.
 // The line names a vet run as `vet tierN`, a guard run as `guard tierN` and a lint step as `lint <name>`.
 //
-// `--tier` names a tier and may repeat; the default is tier0 when neither `--tier` nor `--upto` is given.
+// `--tier` names a tier and may repeat; the default is tier0, and what the Touched tiers section adds to it.
 // A tier another listed tier covers is dropped and named as covered on stderr.
 // `--upto N` adds every declared tier numbered 0 through N, skipping a tier marked `manual` unless `--tier` names it,
 // so a tier that spends tokens never starts from a range.
@@ -89,7 +89,7 @@
 // The line is output only and changes no exit code or record.
 //
 // A tier run that fails without timing out is rerun once after a delay in three cases.
-// The first is an output that holds a resource-shortage marker and no NuGet restore error such as `error NU1301`.
+// The first is a run with no failing test whose output holds a resource-shortage marker and no NuGet restore error.
 // The markers are `resource temporarily unavailable`, `failed to create new OS thread` and `cannot fork`.
 // The second is a run with no failing test that exits 128 plus a crash signal's number, as a shell reports a crash.
 // A farm run copies a bounded number of a crashed runtime's crash reports into its output, and a stderr line names them.
@@ -340,7 +340,7 @@
 // The scope plans no guard step and no vet step,
 // and a hub none of whose languages takes Go's extras refuses `--guards`, naming its languages.
 // A narrowed project invocation is partial and writes no green entry.
-// The class closure misses only references that never spell a changed type's name;
+// The class closure misses only references that spell neither a changed type's name nor an extension member's;
 // the `finalize` gate, which runs whole, catches those.
 // A landing gate a `--tier0-base` call narrows is not one of them.
 // Nor is a `gate.tiers.<tier>.diff_only` tier or a tier a low-risk change narrows.

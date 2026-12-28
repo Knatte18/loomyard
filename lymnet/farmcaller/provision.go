@@ -152,14 +152,70 @@ func ProvisionChannel(provision Provision, languages farmlang.Table) farmlisten.
 	}
 }
 
+// WithDigest returns toolchain with the digest of its distribution at root on this machine.
+// languages say what of root travels to a farm, which is what the digest covers.
+func WithDigest(languages farmlang.Table, toolchain farmwire.Toolchain, root string) (farmwire.Toolchain, error) {
+	stream, writer := io.Pipe()
+	go func() { writer.CloseWithError(writeToolchainRoot(writer, languages, toolchain, root)) }()
+	digest, err := farmwire.DistributionDigest(stream)
+	// A writer still at work after a failed read must not block for good.
+	stream.CloseWithError(err)
+	toolchain.Digest = digest
+	return toolchain, err
+}
+
+// unreadToolchain is a toolchain whose distribution on this machine cannot be read, and why.
+type unreadToolchain struct {
+	toolchain farmwire.Toolchain
+	cause     error
+}
+
+// withDigests returns the provision with the digest of each toolchain a farm whose Hello is hello may be sent.
+// A toolchain whose distribution cannot be read is returned in unread.
+// Such an extra one is left out of the provision, and such a Toolchain keeps its language alone.
+func (p Provision) withDigests(hello farmwire.Hello, languages farmlang.Table) (result Provision, unread []unreadToolchain) {
+	digested := func(toolchain farmwire.Toolchain, root string) (farmwire.Toolchain, error) {
+		if toolchain.Version == "" || !hello.Serves(toolchain.Language) {
+			return toolchain, nil
+		}
+		return WithDigest(languages, toolchain, root)
+	}
+	first, err := digested(p.Toolchain, p.Root)
+	if err != nil {
+		unread = append(unread, unreadToolchain{toolchain: p.Toolchain, cause: err})
+		first = farmwire.Toolchain{Language: p.Toolchain.Language}
+	}
+	p.Toolchain = first
+	extras := make([]ExtraToolchain, 0, len(p.Extras))
+	for _, extra := range p.Extras {
+		toolchain, err := digested(extra.Toolchain, extra.Root)
+		if err != nil {
+			unread = append(unread, unreadToolchain{toolchain: extra.Toolchain, cause: err})
+			continue
+		}
+		extras = append(extras, ExtraToolchain{Toolchain: toolchain, Root: extra.Root})
+	}
+	p.Extras = extras
+	return p, unread
+}
+
 // sendProvision sends the farm of link, whose Hello was hello, the provision want.
+// Each toolchain is named with the digest of its distribution on this machine.
+// So a farm that holds another distribution of the same version lacks it.
 // When the farm lacks the toolchain, this machine's distribution of it follows, ended by an end frame.
 // The distribution of each extra toolchain the farm lacks follows in turn, each ended by its own end frame.
 // A toolchain of a language the farm does not run is not sent, and such an extra one is not named either.
 // A failure is logged.
-// A failure within a distribution closes the connection and sends no end frame.
-// A stream cut at an entry boundary would read to the farm as a whole one.
+// A toolchain whose distribution cannot be read is neither named by its version nor sent, and link withholds it.
+// A distribution that cannot be sent whole closes the connection, with no end frame sent:
+// a stream cut at an entry boundary would read to the farm as a whole one.
 func sendProvision(link *farmlisten.HeldLink, hello farmwire.Hello, want Provision, languages farmlang.Table) {
+	want, unread := want.withDigests(hello, languages)
+	for _, withheld := range unread {
+		netlog.Warn("farmlisten: this machine's toolchain distribution cannot be read, and the farm runs nothing of its language",
+			"machine", link.Machine(), "language", withheld.toolchain.Language, "err", withheld.cause)
+		link.Withhold(withheld.toolchain)
+	}
 	request := farmwire.Provision{
 		Toolchain: want.Toolchain, SendsToolchain: sendsToolchain(hello, want.Toolchain), Packages: want.Packages,
 		ExtraToolchains: slices.DeleteFunc(want.ExtraToolchains(), func(toolchain farmwire.Toolchain) bool {

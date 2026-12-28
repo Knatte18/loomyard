@@ -64,6 +64,7 @@ func FindWatchedTests(worktree string, dirs []string) (map[string][]WatchedTest,
 }
 
 // UnwatchedTests returns, per package directory of watched, the sorted names of its tests that changedPaths leave alone.
+// It lists a name once per such test.
 // A test is left alone when no changed path matches one of its patterns and its own file did not change.
 // A directory with no such test is left out, and an empty result is nil.
 func UnwatchedTests(watched map[string][]WatchedTest, changedPaths []string) map[string][]string {
@@ -78,10 +79,7 @@ func UnwatchedTests(watched map[string][]WatchedTest, changedPaths []string) map
 			}
 			unwatched[dir] = append(unwatched[dir], test.Name)
 		}
-		if names := unwatched[dir]; len(names) > 0 {
-			sort.Strings(names)
-			unwatched[dir] = slices.Compact(names)
-		}
+		sort.Strings(unwatched[dir])
 	}
 	return unwatched
 }

@@ -1,0 +1,64 @@
+// rowfiles.go tells which files of a repository are a row's tests, code and build configuration.
+
+package langtable
+
+import (
+	"path"
+	"slices"
+	"strings"
+)
+
+// DeclaresTestFiles reports whether the row names any test-file pattern.
+func (r Row) DeclaresTestFiles() bool {
+	files := r.Plan.TestFiles
+	return len(files.NamePrefixes) > 0 || len(files.NameSuffixes) > 0 || len(files.DirSuffixes) > 0
+}
+
+// IsTestFile reports whether p, a slash-separated repository-relative path, is a test file of the row's language.
+// Such a file's base name ends in a name suffix.
+// A file with one of the row's source extensions whose base name opens with a name prefix is one too.
+// So is such a file under a directory whose name ends in a directory suffix.
+// A row that names no pattern reads every path as a test file.
+// That over-covers rather than lets a test edit through.
+func (r Row) IsTestFile(p string) bool {
+	if !r.DeclaresTestFiles() || r.NamesTestFile(p) {
+		return true
+	}
+	if !slices.Contains(r.Files.SourceExtensions, path.Ext(p)) {
+		return false
+	}
+	return slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool { return hasSuffixIn(dir, r.Plan.TestFiles.DirSuffixes) })
+}
+
+// NamesTestFile reports whether the base name of p, a slash-separated path, names a test file of the row's language.
+// It does when the base name ends in a name suffix.
+// It does too when p has one of the row's source extensions and its base name opens with a name prefix.
+// The directories that hold p count for nothing, so a test runner's own name rule reads the same.
+// A row that names no pattern names no file.
+func (r Row) NamesTestFile(p string) bool {
+	base := path.Base(p)
+	if hasSuffixIn(base, r.Plan.TestFiles.NameSuffixes) {
+		return true
+	}
+	return slices.Contains(r.Files.SourceExtensions, path.Ext(p)) &&
+		slices.ContainsFunc(r.Plan.TestFiles.NamePrefixes, func(prefix string) bool { return strings.HasPrefix(base, prefix) })
+}
+
+// IsCodeFile reports whether p, a slash-separated repository-relative path, has a source or runner extension of the row.
+// A file under one of the row's fixture or tool directories is none.
+func (r Row) IsCodeFile(p string) bool {
+	return slices.Contains(slices.Concat(r.Files.SourceExtensions, r.Files.RunnerExtensions), path.Ext(p)) &&
+		!slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool {
+			return slices.Contains(r.Files.FixtureDirs, dir) || slices.Contains(r.Files.ToolPaths, dir)
+		})
+}
+
+// IsBuildConfig reports whether p, a slash-separated repository-relative path, is a build configuration file of the row.
+func (r Row) IsBuildConfig(p string) bool {
+	return slices.Contains(r.Files.BuildConfig.BaseNames, path.Base(p)) || slices.Contains(r.Files.BuildConfig.Extensions, path.Ext(p))
+}
+
+// hasSuffixIn reports whether name ends in one of suffixes.
+func hasSuffixIn(name string, suffixes []string) bool {
+	return slices.ContainsFunc(suffixes, func(suffix string) bool { return strings.HasSuffix(name, suffix) })
+}

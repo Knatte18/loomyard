@@ -321,10 +321,21 @@ func (h *hub) hold(farm Farm, hello farmwire.Hello, conn *farmwire.Conn) (*heldF
 		farm: farm, hello: hello, link: link, conn: conn, mux: farmwire.NewMux(conn),
 		relays: map[uint32]*runRelay{}, refused: map[string]bool{}, lost: make(chan struct{}),
 	}
-	link.record.Farms, link.record.Lost, link.record.Held = []Farm{farm}, nil, hello.Toolchains
+	link.record.Farms, link.record.Lost, link.record.Held = []Farm{farm}, nil, heldVersions(hello)
 	h.record.Unchosen = nil
 	h.writeRecord()
 	return link.held, true
+}
+
+// heldVersions returns the toolchains hello reports holding, by version alone and each once.
+func heldVersions(hello farmwire.Hello) []farmwire.Toolchain {
+	var held []farmwire.Toolchain
+	for _, toolchain := range hello.Toolchains {
+		if named := toolchain.VersionOnly(); !slices.Contains(held, named) {
+			held = append(held, named)
+		}
+	}
+	return held
 }
 
 // admits reports whether the listener may hold farm: any farm while it names no peer, else one of a named peer.

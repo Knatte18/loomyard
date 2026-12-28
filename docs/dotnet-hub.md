@@ -29,9 +29,13 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 - a test class with no single `.csproj` above it
 
 In a hub of several languages, a changed source file of another one is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
+So is a file in [another tier's folder](languages.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
 A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 
-Bound: the closure misses a reference that never spells a type's name, such as a reflection lookup by a computed name.
+A call of an extension method, or a use of an extension property, counts as naming the class that declares it.
+
+Bound: the closure misses a reference that spells neither a type's name nor an extension member's,
+such as a reflection lookup by a computed name or a `foreach` over an extension `GetEnumerator`.
 The whole gates catch those, so the gate keys below keep the whole solution at landing.
 
 The `dotnet` scoper plans no guard step and no vet step, and `--guards` is refused in a hub none of whose languages takes Go's gate extras.

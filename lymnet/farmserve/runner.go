@@ -50,8 +50,8 @@ type RunnerOptions struct {
 	Home string
 	// Tmp is the directory the process's TMPDIR names.
 	Tmp string
-	// ToolchainParent holds a toolchain directory per language, each with a directory per version.
-	// The request names the version it uses.
+	// ToolchainParent holds a toolchain directory per language, each with a directory per distribution.
+	// The request names the version and digest it uses.
 	ToolchainParent string
 	// Input yields the run's request; its end afterwards ends the run.
 	Input io.Reader
@@ -356,6 +356,7 @@ func writeCrashReportBody(text *bytes.Buffer, path, name string) {
 
 // findToolchain returns the language of toolchain and the program a run of toolchain uses.
 // A named version uses the program of its distribution in its language's toolchain directory under parent.
+// One named with no digest uses the first distribution held of the version.
 // An empty version uses the language's program on PATH.
 // It returns a refusal naming the way forward when there is no such program.
 func findToolchain(parent string, toolchain farmwire.Toolchain) (*language, string, string) {
@@ -375,7 +376,18 @@ func findToolchain(parent string, toolchain farmwire.Toolchain) (*language, stri
 		return nil, "", fmt.Sprintf("farm runner: %q is no %s release the farm keeps; way forward: run the gate with a released toolchain",
 			toolchain.Version, toolchain.Language)
 	}
-	binary := lang.binaryIn(filepath.Join(toolchainDir(parent, toolchain.Language), toolchain.Version))
+	// The digest names a directory, so one the caller made up must not lead out of the toolchain directory.
+	if toolchain.Digest != "" && !farmwire.ValidDigest(toolchain.Digest) {
+		return nil, "", fmt.Sprintf("farm runner: %q is no digest of a toolchain distribution; "+
+			"way forward: run the gate with a lym of the farm's build", toolchain.Digest)
+	}
+	if toolchain.Digest == "" {
+		held := heldToolchains(parent, lang)
+		if at := slices.IndexFunc(held, func(one farmwire.Toolchain) bool { return one.Version == toolchain.Version }); at >= 0 {
+			toolchain = held[at]
+		}
+	}
+	binary := lang.binaryIn(distributionDir(parent, toolchain))
 	if _, err := os.Stat(binary); err != nil {
 		return nil, "", fmt.Sprintf("farm runner: the farm holds no %s %s: %v; "+
 			"way forward: the farm's next connection to its caller sends it", toolchain.Language, toolchain.Version, err)

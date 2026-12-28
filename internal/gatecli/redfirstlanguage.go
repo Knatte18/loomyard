@@ -9,7 +9,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -166,9 +165,7 @@ func (l redFirstLanguage) mayHoldChangedTest(changed []string) bool {
 		}
 		if len(row.Files.SourceExtensions) == 0 {
 			owned := slices.ContainsFunc(l.cfg.HubLanguageRows(), func(other langtable.Row) bool {
-				build := other.Files.BuildConfig
-				return other.IsCodeFile(rel) || other.Name != row.Name &&
-					(slices.Contains(build.BaseNames, path.Base(rel)) || slices.Contains(build.Extensions, path.Ext(rel)))
+				return other.IsCodeFile(rel) || other.Name != row.Name && other.IsBuildConfig(rel)
 			})
 			return !owned && !l.cfg.Inert(rel)
 		}

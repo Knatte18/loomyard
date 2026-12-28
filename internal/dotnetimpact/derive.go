@@ -66,7 +66,7 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, inert func(rel 
 	for _, file := range files {
 		rel, _ := relativeToDir(dir, file)
 		s.Files[rel] = true
-		declared, reason, err := declaredTypes(ctx, worktree, resolved, file)
+		declared, reason, err := declaredInEitherVersion(ctx, worktree, resolved, file)
 		if err != nil {
 			return readFallback(ctx, err)
 		}
@@ -152,11 +152,11 @@ func relativeToDir(dir, rel string) (string, bool) {
 	return strings.CutPrefix(rel, dir+"/")
 }
 
-// declaredTypes returns the names of the types the C# file declares in its base version and in the working tree,
-// so the names include a renamed or deleted type.
+// declaredInEitherVersion returns the names of the types and extension members the C# file declares.
+// It reads the base version and the working tree, so the names include a renamed or deleted one.
 // A missing version declares none.
 // reason is non-empty, and err is nil, when neither version declares a type.
-func declaredTypes(ctx context.Context, worktree, base, file string) (names []string, reason string, err error) {
+func declaredInEitherVersion(ctx context.Context, worktree, base, file string) (names []string, reason string, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
@@ -172,12 +172,12 @@ func declaredTypes(ctx context.Context, worktree, base, file string) (names []st
 		if err != nil {
 			return nil, "", err
 		}
-		names = typeNames(file, []byte(content))
+		names = parseSource(file, []byte(content)).declaredNames()
 	}
 	data, readErr := os.ReadFile(filepath.Join(worktree, filepath.FromSlash(file)))
 	switch {
 	case readErr == nil:
-		names = append(names, typeNames(file, data)...)
+		names = append(names, parseSource(file, data).declaredNames()...)
 	case !os.IsNotExist(readErr):
 		return nil, "", readErr
 	}
@@ -185,15 +185,6 @@ func declaredTypes(ctx context.Context, worktree, base, file string) (names []st
 		return nil, fmt.Sprintf("%s declares no type", file), nil
 	}
 	return names, "", nil
-}
-
-// typeNames returns the names of the types the C# source declares.
-func typeNames(rel string, data []byte) []string {
-	var names []string
-	for _, decl := range parseSource(rel, data).Types {
-		names = append(names, decl.Name)
-	}
-	return names
 }
 
 // scanTree returns a sourceFile for every `.cs` file under dir, whose path is relative to dir and slash-separated.

@@ -475,7 +475,7 @@
 // A dependency kind that keeps its files in the dependency root keeps them in a directory named after the kind.
 // uv-lock's wheel root, npm-lock's npm cache and cargo-lock's directory source are such directories.
 // The server's start sweeps away a cache directory no kind names any more, such as the wheel root's old place.
-// Each language's toolchains sit in a toolchain directory of its own, a version per directory,
+// Each language's toolchains sit in a toolchain directory of its own, a distribution per directory,
 // and the toolchain parent holds those directories.
 //
 // # Provisioning
@@ -489,18 +489,22 @@
 // A connection grants no lease until the caller's Provision is met.
 // A Provision may name toolchains of other languages too, and the caller sends the distributions the Hello lacks in turn.
 // A toolchain distribution the caller sends is unpacked in a staging directory under its language's toolchain directory,
-// and then takes its version's name there.
+// and then takes the name of its version and the digest of its content there.
+// One whose digest is not the one the caller named is refused.
+// So two distributions of one version stand side by side,
+// and a run uses the one its own caller's Provision named.
+// A run of a version the Provision did not name uses the first distribution held of it.
 // One that holds no toolchain program where its language has it is refused.
-// A version directory that holds no toolchain program is replaced by a distribution sent for that version.
+// A distribution's directory that holds no toolchain program is replaced when the distribution is sent again.
 // Its stream may carry regular files and directories alone.
 // Whatever the server's umask, its directories and the files their owner may execute become mode 0755,
 // and its other files 0644.
-// A send of a version already kept opens a distribution kept with closed modes the same way.
+// A send of a distribution already kept opens one kept with closed modes the same way.
 // A language the farm does not run is refused, as is a version that is no release of the language.
 // Servers on one machine may share a toolchain parent, and each live one holds a lock in it shared.
 // A start removes the staging directories an earlier server left only when no other live server shares the parent,
 // so no server removes a distribution another is still unpacking.
-// Two servers never replace a version the other just kept.
+// Two servers never replace a distribution the other just kept.
 // The server installs no package, since an install needs root.
 // The farm machine's peer setup script installs git, tmux and the packages of the hubs its peers named.
 // `lym peer start` writes and prints that script.

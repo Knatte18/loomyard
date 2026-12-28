@@ -679,12 +679,17 @@ func resourceShortage(log []byte) string {
 	return ""
 }
 
-// failedOnShortage returns the shortage marker of a tier run that failed without timing out or a NuGet restore error.
-// It returns "" for any other result, a run the process cap or a memory guard stopped included:
+// failedOnShortage returns the shortage marker of a tier run that failed with no failing test.
+// It returns "" for a run that timed out or hit a NuGet restore error, and for any other result.
+// A run the process cap or a memory guard stopped is among those:
 // its shortage is the runaway's own, or its restore's missing package.
 // A rerun on the same machine would only repeat either.
+// A failing test says something about the code under test, whatever else the log names.
 func failedOnShortage(result tierResult) string {
 	if result.refusal != "" || result.buildFailed || result.record.ExitCode == 0 || result.record.TimedOut || result.processCapped || result.memoryStopped || nugetRestoreError(result.log) != "" {
+		return ""
+	}
+	if result.record.Failed > 0 || len(result.record.Failures) > 0 {
 		return ""
 	}
 	return resourceShortage(result.log)
@@ -708,7 +713,7 @@ func stoppedOnSlicePressure(result tierResult) bool {
 }
 
 // retryTier runs attempt, the tier named tier, and returns its result.
-// It reruns the tier after delay if the run failed on a shortage, or crashed its test runner with no failing test.
+// It reruns the tier after delay if the run failed on a shortage, or crashed its test runner, with no failing test.
 // It does so too if the memory guard stopped the run for a memory limit other load filled.
 // None of them judges the code under test.
 // The record of every attempt stopped so, the first or the rerun, carries MemoryPressure.

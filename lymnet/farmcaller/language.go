@@ -348,9 +348,10 @@ func uvPythonVersion(pythonPrinted, uvPrinted string) (string, error) {
 	return python[1] + "+uv" + uv[1], nil
 }
 
-// keepsDistributionEntry implements hubToolchain: every entry of the install travels.
+// keepsDistributionEntry implements hubToolchain: every entry of the install travels but its bytecode caches.
+// The interpreter writes those as it runs, so they would change the distribution's digest from one read to the next.
 func (uvPythonToolchain) keepsDistributionEntry(farmwire.Toolchain) func(string) bool {
-	return func(string) bool { return true }
+	return func(name string) bool { return path.Base(name) != "__pycache__" }
 }
 
 // carriedFiles implements hubToolchain: the uv program on this machine's PATH, which travels into the install's bin.

@@ -22,6 +22,7 @@ languages:
       build_config:
         base_names: [go.mod, go.sum, go.work]
         extensions: []
+      workspace_files: [go.mod, go.work]
     gate:
       scope: go-packages
       own_as_diff: false
@@ -100,7 +101,10 @@ languages:
       script_interpreters: []
       build_config:
         base_names: []
-        extensions: [.csproj, .sln, .props, .targets]
+        extensions: [.csproj, .fsproj, .vbproj, .sln, .slnx, .props, .targets]
+      # A project uses another through a path in its .csproj file, whatever lies above the two.
+      # It may also get a reference from a Directory.Build.props or Directory.Build.targets above it, which is not read.
+      workspace_files: []
     gate:
       scope: dotnet-projects
       own_as_diff: true
@@ -171,6 +175,9 @@ languages:
       build_config:
         base_names: []
         extensions: []
+      # Each may set an import path or a uv workspace, and pytest reads the configuration above its tests.
+      # A package above two folders lets one import the other.
+      workspace_files: [pyproject.toml, setup.py, setup.cfg, pytest.ini, tox.ini, conftest.py, __init__.py]
     gate:
       scope: python-test-files
       own_as_diff: true
@@ -260,6 +267,7 @@ languages:
       build_config:
         base_names: [package.json, package-lock.json, tsconfig.json]
         extensions: []
+      workspace_files: [package.json, pnpm-workspace.yaml, tsconfig.json]
     gate:
       scope: typescript-test-files
       own_as_diff: true
@@ -353,6 +361,7 @@ languages:
       build_config:
         base_names: [Cargo.toml, Cargo.lock, rust-toolchain.toml]
         extensions: []
+      workspace_files: [Cargo.toml]
     gate:
       scope: rust-crates
       own_as_diff: true

@@ -41,13 +41,13 @@ func TestModuleGuardTests_OverAModule(t *testing.T) {
 	})
 
 	t.Run("the only-marked tests of every package are keyed by directory", func(t *testing.T) {
-		got, err := ModuleOnlyTests(context.Background(), moduleDir)
+		got, dirs, err := ModuleOnlyTests(context.Background(), moduleDir)
 		if err != nil {
 			t.Fatalf("ModuleOnlyTests() error = %v; want nil", err)
 		}
 		want := map[string][]OnlyTest{"p": {{Name: "TestHeld", Tier: 0, Keys: []string{"upkeep"}}}}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("ModuleOnlyTests() = %v; want %v", got, want)
+		if !reflect.DeepEqual(got, want) || !slices.Equal(dirs, []string{"g", "p"}) {
+			t.Errorf("ModuleOnlyTests() = %v, %q; want %v and the packages g and p", got, dirs, want)
 		}
 	})
 

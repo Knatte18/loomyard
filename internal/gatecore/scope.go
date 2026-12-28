@@ -68,7 +68,7 @@ func derivationLine(base string, tiers string) string {
 
 // inertLine returns the line that names a diff from base of which no file counts for tiers.
 func inertLine(base string, tiers string) string {
-	return derivationLine(base, tiers) + ": every changed file is inert or of another language, so the scope is empty"
+	return derivationLine(base, tiers) + ": every changed file is inert, of another language or of another tier's folder, so the scope is empty"
 }
 
 // fallbackLine returns the line that names why a derivation fell back to whole.

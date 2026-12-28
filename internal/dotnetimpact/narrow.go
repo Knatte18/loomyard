@@ -36,7 +36,7 @@ type Project struct {
 type seed struct {
 	// Files are the changed or targeted `.cs` paths relative to the tier's `dir`.
 	Files map[string]bool
-	// Types are the seeded type names.
+	// Types are the seeded names of types and extension members.
 	Types map[string]bool
 }
 
@@ -73,7 +73,7 @@ func narrow(sources []sourceFile, projects []string, s seed) Scope {
 		}
 	}
 
-	closure := typeClosure(sources, s)
+	closure := nameClosure(sources, s)
 	selected := selectClasses(sources, classes, byName, closure, s)
 	customCategories := slices.ContainsFunc(sources, func(source sourceFile) bool { return source.CustomCategories })
 
@@ -112,17 +112,17 @@ func wholeScope(reason string) Scope {
 	return Scope{Whole: true, Fallback: reason}
 }
 
-// typeClosure returns the seeded type names and the types declared in the seed files.
-// The set also holds, transitively, every type declared in a file whose identifiers name a type of the set.
-func typeClosure(sources []sourceFile, s seed) map[string]bool {
+// nameClosure returns the seeded names and the names of the types and extension members declared in the seed files.
+// The set also holds, transitively, those declared in a file whose identifiers hold a name of the set.
+func nameClosure(sources []sourceFile, s seed) map[string]bool {
 	closure := map[string]bool{}
 	for name := range s.Types {
 		closure[name] = true
 	}
 	for _, source := range sources {
 		if s.Files[source.Rel] {
-			for _, decl := range source.Types {
-				closure[decl.Name] = true
+			for _, name := range source.declaredNames() {
+				closure[name] = true
 			}
 		}
 	}
@@ -132,9 +132,9 @@ func typeClosure(sources []sourceFile, s seed) map[string]bool {
 			if !namesAny(source, closure) {
 				continue
 			}
-			for _, decl := range source.Types {
-				if !closure[decl.Name] {
-					closure[decl.Name] = true
+			for _, name := range source.declaredNames() {
+				if !closure[name] {
+					closure[name] = true
 					changed = true
 				}
 			}
@@ -143,7 +143,7 @@ func typeClosure(sources []sourceFile, s seed) map[string]bool {
 	return closure
 }
 
-// namesAny reports whether the file's identifiers name any type of the set.
+// namesAny reports whether the file's identifiers hold any name of the set.
 func namesAny(source sourceFile, names map[string]bool) bool {
 	for name := range names {
 		if source.Identifiers[name] {
@@ -154,7 +154,7 @@ func namesAny(source sourceFile, names map[string]bool) bool {
 }
 
 // selectClasses marks the test classes the seed selects.
-// A test class is selected when its file is a seed file or names a type of the closure.
+// A test class is selected when its file is a seed file or holds a name of the closure.
 // Every class deriving, transitively, from a selected abstract class is selected too.
 func selectClasses(sources []sourceFile, classes []classRef, byName map[string][]classRef, closure map[string]bool, s seed) []bool {
 	selected := make([]bool, len(classes))

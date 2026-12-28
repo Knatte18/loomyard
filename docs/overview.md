@@ -1873,12 +1873,13 @@ User-facing modules each get one `lym <module>` namespace:
   `gate.languages` lists the hub's languages, in any order and none of them the main one.
   Each is a row of lym's language table in `internal/langtable`, which every choice that differs by language reads.
   A tier names its own in `gate.tiers.<tier>.scoper`, which a hub of one language may leave out,
-  and each language's tiers are narrowed through its own row and skip a changed source file of another language,
+  and each language's tiers are narrowed through its own row
+  and skip a changed source file of another language and a file in another tier's folder,
   bar under a gate key of scope `all`, which skips no such file,
   and `gate.tiers.<tier>.input_paths` names further files whose change runs a tier whole;
   `docs/languages.md` says what a row holds and how a language is added.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes
-  to the test projects and classes that name a changed type,
+  to the test projects and classes that name a changed type or extension member,
   rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
   the `python` scoper narrows a computed, `--base` or `--card` scope
   to the pytest test files the diff's imports reach, a `--card` scope starting from the cards' Python files and modules

@@ -264,7 +264,7 @@ and leaves the rest of the report as it was.
 - [outside-review-2026-12-03](outside-review-2026-12-03.md) — an outside agent's review of LoomYard: its strengths, eight weaknesses and proposals, and a priority.
   Outcome: halts were measured again (`56fa1f886`) and studies got outcome lines; a review catch count landed (`review-catch-count`), a file size cap and a one-shot comparison are released; CI and renaming were declined; the traffic and review points rest on older reports, of problems already fixed.
 - [outside-review-2026-12-27](outside-review-2026-12-27.md) — an independent agent's review of the whole project: whether it is a good orchestration system, its faults, architecture, tests, history and readiness to be published, with 23 ranked findings.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; F10, F22 and the missed C# extension methods are acted on (`bare-gate-test-tier0-only`), and nothing has yet acted on the rest.
 
 ## drift — the Drift stages
 
@@ -356,7 +356,7 @@ and leaves the rest of the report as it was.
 - [typescript-hub-trial](typescript-hub-trial.md) — a darn task on a new TypeScript hub: what its gate, test reach, landing and farm did, and one note per gap.
   Outcome: the `node_modules` finding was acted on: a TypeScript hub's agent sessions export `npm_config_yes=false` and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on, since a new hub's clone now marks every config reinterpretation without applying it; the `hub-language-setup-by-hand` finding was acted on, since `lym config preset typescript` writes the guide's scoper, build step, tier, inert paths, refused raw runs and lens set into the hub's config; the `trial-writer-cannot-wire-hub` finding was acted on, since filing a task whose body asks its run to clone a hub, write hub-wide config or file tasks on another hub now warns that those steps are taken before the run; the `ts-farm-node-toolchain` finding was acted on (`ts-farm-node-toolchain`), since the hub was paired and its vitest tier passed on the farm with fnm's Node, with no change to lym; the `ts-language-skills-missing` finding was acted on, since the scribe plugin now ships TypeScript comment, testing and build skills and `lym config preset typescript` names them in `language.skills`; the other findings wait on their own notes.
 - [mixed-language-run-trial](mixed-language-run-trial.md) — three tasks on a hub of several languages from start to landing: which needed an orch, which tiers each gate ran, and the faults they showed.
-  Outcome: open; the tier 8 failure is acted on (`farm-uv-run-fails-offline`), and so are faults 1 and 2, since a failure the parent already has is no longer blamed on the landing run and a finalize run with no verdict on the farm ends on the hub's machine; nothing has yet acted on the rest.
+  Outcome: open; the tier 8 failure is acted on (`farm-uv-run-fails-offline`), and so are faults 1 and 2, since a failure the parent already has is no longer blamed on the landing run and a finalize run with no verdict on the farm ends on the hub's machine, and faults 3 to 5 (`bare-gate-test-tier0-only`); nothing has yet acted on the rest.
 
 ## loom — planning and agent instructions
 

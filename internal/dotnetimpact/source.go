@@ -67,9 +67,20 @@ type sourceFile struct {
 	Identifiers map[string]bool
 	// Types are the file's type declarations in source order.
 	Types []typeDecl
+	// Extensions are the names of the extension members the file declares, in source order.
+	Extensions []string
 	// CustomCategories reports a file through which a test may get a category no attribute on it spells out:
 	// it declares a category or trait attribute type, or gives one to its whole assembly or module.
 	CustomCategories bool
+}
+
+// declaredNames returns the names by which another file uses what the file declares: its types and extension members.
+func (s sourceFile) declaredNames() []string {
+	names := make([]string, 0, len(s.Types)+len(s.Extensions))
+	for _, decl := range s.Types {
+		names = append(names, decl.Name)
+	}
+	return append(names, s.Extensions...)
 }
 
 // attribute is one attribute of an attribute list.
@@ -150,7 +161,7 @@ type sourceParser struct {
 	testMember bool
 }
 
-// parseSource reads the C# source data of the file rel into its identifier set and type declarations.
+// parseSource reads the C# source data of the file rel into its identifier set, type declarations and extension members.
 // A file holding conditional compilation leaves the categories of every type and test method it declares unknown.
 // The attributes of every branch count, since which branch builds cannot be told.
 func parseSource(rel string, data []byte) sourceFile {
@@ -170,6 +181,7 @@ func parseSource(rel string, data []byte) sourceFile {
 	for p.i < len(p.tokens) {
 		p.step()
 	}
+	p.file.Extensions = p.extensionMembers()
 	if conditional {
 		for i := range p.file.Types {
 			decl := &p.file.Types[i]

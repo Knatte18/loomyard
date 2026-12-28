@@ -114,25 +114,47 @@ func TestRunToolchainAdmission(t *testing.T) {
 		// want is the toolchain the run request the farm receives names, and wantOthers those of other languages.
 		want       farmwire.Toolchain
 		wantOthers []farmwire.Toolchain
+		// withheld is a toolchain a channel withholds from the farm, zero for none.
+		withheld farmwire.Toolchain
 	}{
-		{"ARunNamingAToolchainTheFarmHoldsKeepsIt", held, nil, "", held, []farmwire.Toolchain{second, third}},
-		{"ARunNamingNoToolchainGetsTheProvisionedOne", farmwire.Toolchain{}, nil, "", provisioned, []farmwire.Toolchain{second, third}},
-		{"ARunNamingAToolchainNeitherProvisionedNorHeldIsRefused",
-			farmwire.Toolchain{Language: "python", Version: "3.9.1+uv0.13.9"}, nil, provisioned.Version, farmwire.Toolchain{}, nil},
-		{"ARunOfAnotherProvisionedLanguageGetsThatOneBesideTheRest", second, nil, "", second, []farmwire.Toolchain{provisioned, third}},
-		{"ARunOfAnotherProvisionedLanguageAtAnotherVersionIsRefused",
-			farmwire.Toolchain{Language: "go", Version: "go1.24.0"}, nil, second.Version, farmwire.Toolchain{}, nil},
-		{"ARunOfALanguageNotProvisionedIsRefused",
-			farmwire.Toolchain{Language: "dotnet", Version: "9.0.100"}, nil, "no dotnet toolchain", farmwire.Toolchain{}, nil},
-		{"AFarmIsAskedForNoToolchainOfALanguageItDoesNotRun", held, farmLacksRust, "", held, []farmwire.Toolchain{second}},
-		{"ARunOfALanguageTheFarmDoesNotRunIsRefused", third, farmLacksRust, "runs no rust", farmwire.Toolchain{}, nil},
+		{"ARunNamingAToolchainTheFarmHoldsKeepsIt", held, nil, "", held, []farmwire.Toolchain{second, third}, farmwire.Toolchain{}},
+		{"ARunNamingNoToolchainGetsTheProvisionedOne", farmwire.Toolchain{}, nil, "", provisioned,
+			[]farmwire.Toolchain{second, third}, farmwire.Toolchain{}},
+		{"ARunNamingAToolchainNeitherProvisionedNorHeldIsRefused", farmwire.Toolchain{Language: "python", Version: "3.9.1+uv0.13.9"},
+			nil, provisioned.Version, farmwire.Toolchain{}, nil, farmwire.Toolchain{}},
+		{"ARunOfAnotherProvisionedLanguageGetsThatOneBesideTheRest", second, nil, "", second,
+			[]farmwire.Toolchain{provisioned, third}, farmwire.Toolchain{}},
+		{"ARunOfAnotherProvisionedLanguageAtAnotherVersionIsRefused", farmwire.Toolchain{Language: "go", Version: "go1.24.0"},
+			nil, second.Version, farmwire.Toolchain{}, nil, farmwire.Toolchain{}},
+		{"ARunOfALanguageNotProvisionedIsRefused", farmwire.Toolchain{Language: "dotnet", Version: "9.0.100"},
+			nil, "no dotnet toolchain", farmwire.Toolchain{}, nil, farmwire.Toolchain{}},
+		{"AFarmIsAskedForNoToolchainOfALanguageItDoesNotRun", held, farmLacksRust, "", held,
+			[]farmwire.Toolchain{second}, farmwire.Toolchain{}},
+		{"ARunOfALanguageTheFarmDoesNotRunIsRefused", third, farmLacksRust, "runs no rust", farmwire.Toolchain{}, nil,
+			farmwire.Toolchain{}},
+		{"ARunOfAWithheldToolchainIsRefused", second, nil, "cannot be read", farmwire.Toolchain{}, nil, second},
+		{"ARunNamingNoToolchainIsRefusedWhenTheProvisionedOneIsWithheld", farmwire.Toolchain{}, nil, "python toolchain distribution cannot be read",
+			farmwire.Toolchain{}, nil, provisioned},
+		{"AWithheldToolchainIsAskedBesideNoOtherRun", held, nil, "", held, []farmwire.Toolchain{third}, second},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			paths := farmkit.ShortPaths(t)
+			// opened is closed once the channel has withheld, which a run asked earlier would not see.
+			opened := make(chan struct{})
+			var channels []farmlisten.Channel
+			if tt.withheld.Version == "" {
+				close(opened)
+			} else {
+				channels = []farmlisten.Channel{{Name: "withholding", Open: func(link *farmlisten.HeldLink, _ farmwire.Hello) {
+					link.Withhold(tt.withheld)
+					close(opened)
+				}}}
+			}
 			listen(t, paths, func(opts *farmlisten.Options) {
 				opts.Toolchain, opts.ExtraToolchains = provisioned, []farmwire.Toolchain{second, third}
+				opts.Channels = channels
 			})
 			conn := greetAs(t, paths.Farms, farmwire.Hello{
 				BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim", PeerName: "septim",
@@ -141,6 +163,7 @@ func TestRunToolchainAdmission(t *testing.T) {
 			requests := serveRuns(conn)
 			// The listener holds the farm only after it has read the Hello, so a lease asked at once may find none.
 			waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+			outcomeOf(t, opened)
 			granted := outcomeOf(t, askLease(context.Background(), paths.Socket))
 			if granted.Err != nil {
 				t.Fatalf("RequestFarmLease() error = %v", granted.Err)

@@ -37,6 +37,8 @@
 // The run gets the others beside it.
 // A run whose request names a version of that language that is neither provisioned nor in the farm's Hello is refused.
 // So is a run of a language the listener provisions no toolchain of, while it provisions another.
+// A toolchain a channel withholds from the farm is asked for beside no run,
+// and a run of its language that names that version, or none, is refused.
 //
 // # Update
 //

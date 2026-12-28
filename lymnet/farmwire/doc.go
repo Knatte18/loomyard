@@ -98,6 +98,7 @@
 // # Provisioning
 //
 // The farm's Hello names the toolchains it holds, of every language it runs, and its git and tmux version lines.
+// Each is named by its version and the digest of its distribution's content, which DistributionDigest gives.
 // It still names its Go versions alone too, a field of the frozen Hello.
 // It names the OS packages it has of those its caller asked for before, its language's own included.
 // It also names the machine's hardware thread count, by which the caller sizes the parallelism of a run's commands.
@@ -105,7 +106,7 @@
 // The caller takes that number ahead of the Hello's.
 // Each RunResult names the fewer of the CPUs the farm read before and after its run.
 // After the Hello the caller sends a Provision naming its toolchain and the packages its runs need.
-// When the Hello lacks that toolchain, the caller's distribution of it follows.
+// When the Hello lacks that toolchain of that digest, the caller's distribution of it follows.
 // It travels as a tar stream of FrameToolchainData frames.
 // An empty FrameToolchainEnd frame ends the stream.
 // A caller that cannot send the whole distribution closes the connection and sends no end frame,

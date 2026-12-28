@@ -74,8 +74,11 @@ The tests named below are in `lymnet/farmserve` unless a package is given.
   Keepalive and the service's own start rest on sshd(8), held by review alone.
 - Which of the caller's files travel: held by review alone; no test enforces it.
 - What travels back is the run's output, result, JUnit file and the files its commands wrote in the tree.
-  The caller copies those files into its worktree through an `os.Root` of it, so no write leaves the worktree;
-  held by review alone.
+  The caller copies those files into its worktree through an `os.Root` of it, so no write leaves the worktree.
+  It refuses a name that could run code there: a hidden path, a name that is no clean local path,
+  and a source, runner, build, project or test configuration file of a language lym knows, fixtures apart.
+  `TestFarmWrittenFilesCopyBack` in `internal/gatecli` holds both.
+  Bound: any other file a tool runs, such as a shell script or a makefile, is still copied.
 
 ## Gate calls on the listener's socket
 

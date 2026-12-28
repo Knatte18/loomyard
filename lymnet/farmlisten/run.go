@@ -40,6 +40,7 @@ type Options struct {
 	// A run that names the language of one is admitted by that one,
 	// and every relayed run asks for those of the other languages than its own, Toolchain included.
 	// A farm that names the languages it runs is asked for none of another, and is relayed no run of another.
+	// Nor is a farm asked for one that a channel withholds from it.
 	ExtraToolchains []farmwire.Toolchain
 	// Channels are the consumers of the links to the farms.
 	Channels []Channel

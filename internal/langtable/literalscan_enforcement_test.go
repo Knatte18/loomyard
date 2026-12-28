@@ -116,7 +116,7 @@ func TestLanguageLiterals_StayInTheTableAndItsAdapters(t *testing.T) {
 		}{
 			{"ASourceExtension", `_ = strings.HasSuffix(name, ".go")`, []string{".go"}},
 			{"ABuildConfigBaseName", `_ = filepath.Join(dir, "go.mod")`, []string{"go.mod"}},
-			{"ABuildConfigExtensionInAList", `_ = []string{".csproj", ".fsproj"}`, []string{".csproj"}},
+			{"ABuildConfigExtensionInAList", `_ = []string{".csproj", ".fsproj"}`, []string{".csproj", ".fsproj"}},
 			{"AShellGuardExtension", `_ = ext == ".sum"`, []string{".sum"}},
 			{"ARawString", "_ = `.py`", []string{".py"}},
 			{"ALiteralThatOnlyHoldsAnExtension", `_ = strings.HasSuffix(name, "_test.go")`, nil},

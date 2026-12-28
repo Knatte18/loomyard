@@ -53,6 +53,7 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 
 A diff whose paths are all inert is the empty scope, and one that selects no test file runs no test.
 In a hub of several languages, a changed source file of another one is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
+So is a file in [another tier's folder](languages.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
 A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 The scope `own` runs as scope `diff`.
 

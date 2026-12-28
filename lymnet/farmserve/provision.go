@@ -133,7 +133,7 @@ func readInstalledPackages(path string) (map[string]bool, error) {
 // machine is what the server knows of the farm machine's provisioning: its toolchain distributions, packages and tools.
 // It is safe for concurrent use.
 type machine struct {
-	// toolchains holds a toolchain directory per language, which holds a distribution per version.
+	// toolchains holds a toolchain directory per language, which holds a directory per distribution.
 	toolchains string
 	// dpkgStatus is the dpkg status file the installed packages are read from.
 	dpkgStatus string
@@ -221,10 +221,10 @@ func (m *machine) state(named []string) farmwire.Hello {
 	hello := farmwire.Hello{GoVersions: []string{}, Toolchains: []farmwire.Toolchain{}, Packages: []string{}}
 	for _, lang := range servedLanguages() {
 		hello.Languages = append(hello.Languages, lang.name)
-		for _, version := range toolchainVersions(m.toolchains, lang) {
-			hello.Toolchains = append(hello.Toolchains, farmwire.Toolchain{Language: lang.name, Version: version})
-			if lang.farm.Toolchain == farmlang.ToolchainGoEnv {
-				hello.GoVersions = append(hello.GoVersions, version)
+		for _, toolchain := range heldToolchains(m.toolchains, lang) {
+			hello.Toolchains = append(hello.Toolchains, toolchain)
+			if lang.farm.Toolchain == farmlang.ToolchainGoEnv && !slices.Contains(hello.GoVersions, toolchain.Version) {
+				hello.GoVersions = append(hello.GoVersions, toolchain.Version)
 			}
 		}
 	}
@@ -424,10 +424,12 @@ func (m *machine) openToolchainStream(toolchain farmwire.Toolchain) (string, *sp
 }
 
 // storeToolchain unpacks stream, which is the tar stream of a toolchain distribution.
-// It keeps the distribution as its version's directory in its language's toolchain directory.
+// It keeps the distribution in its language's toolchain directory, in a directory named by its version and digest.
+// So it stands beside another distribution of the same version, which other callers' runs may use.
+// A stream whose content has another digest than toolchain names is refused.
 // Every user may read the kept distribution and run its programs, whatever the server's umask.
-// A version the directory already holds with its program keeps the distribution it holds, opened the same way;
-// a kept copy that cannot be opened is replaced by the sent one, as is a version directory without a program.
+// A distribution already held with its program is kept, opened the same way;
+// a kept copy that cannot be opened is replaced by the sent one, as is a directory without a program.
 // It removes staging, which holds the stream's spool, before it returns.
 func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadCloser, staging string) error {
 	defer func() {
@@ -443,23 +445,28 @@ func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadClo
 	if err := os.Mkdir(dist, 0o755); err != nil {
 		return err
 	}
-	if err := unpackFiles(stream, dist); err != nil {
+	digest, err := unpackDigested(stream, dist)
+	if err != nil {
 		return err
 	}
+	if toolchain.Digest != "" && digest != toolchain.Digest {
+		return fmt.Errorf("the distribution sent has the digest %s, and the caller named %s", digest, toolchain.Digest)
+	}
+	toolchain.Digest = digest
 	if !isRegularFile(lang.binaryIn(dist)) {
 		return fmt.Errorf("the distribution holds no %s program at %s", toolchain.Language, filepath.ToSlash(lang.binaryIn("")))
 	}
 	if err := openToEveryUser(dist); err != nil {
 		return err
 	}
-	// The check that a version is kept and the keeping of it are one step for every server that shares the parent.
+	// The check that a distribution is kept and the keeping of it are one step for every server that shares the parent.
 	// So none replaces a distribution another just kept and runs from.
 	storing, err := filelock.Acquire(filepath.Join(m.toolchains, netdirs.FarmToolchainStoreLockName))
 	if err != nil {
 		return err
 	}
 	defer storing.Release()
-	target := filepath.Join(toolchainDir(m.toolchains, toolchain.Language), toolchain.Version)
+	target := distributionDir(m.toolchains, toolchain)
 	if isRegularFile(lang.binaryIn(target)) {
 		err := openToEveryUser(target)
 		if err == nil {
@@ -476,6 +483,27 @@ func (m *machine) storeToolchain(toolchain farmwire.Toolchain, stream io.ReadClo
 	}
 	netlog.Info("farmserve: keeps a toolchain distribution", "language", toolchain.Language, "version", toolchain.Version, "dir", target)
 	return nil
+}
+
+// unpackDigested unpacks stream, the tar stream of a toolchain distribution, into dir and returns its digest.
+func unpackDigested(stream io.Reader, dir string) (string, error) {
+	copied, writer := io.Pipe()
+	var digest string
+	var digestErr error
+	digested := make(chan struct{})
+	go func() {
+		defer close(digested)
+		digest, digestErr = farmwire.DistributionDigest(copied)
+		// A reader that stopped early must not block the unpack for good.
+		copied.CloseWithError(digestErr)
+	}()
+	err := unpackFiles(io.TeeReader(stream, writer), dir)
+	writer.CloseWithError(err)
+	<-digested
+	if err != nil {
+		return "", err
+	}
+	return digest, digestErr
 }
 
 // openToEveryUser gives every directory at or below dir mode 0755.
@@ -502,24 +530,39 @@ func openToEveryUser(dir string) error {
 	})
 }
 
-// toolchainVersions returns the versions of lang held in its toolchain directory under parent.
-// A version counts when its distribution holds its toolchain program.
-func toolchainVersions(parent string, lang *language) []string {
+// distributionDir returns the directory under parent that keeps the distribution of toolchain.
+func distributionDir(parent string, toolchain farmwire.Toolchain) string {
+	return filepath.Join(toolchainDir(parent, toolchain.Language), toolchain.DirName())
+}
+
+// heldToolchains returns the toolchains of lang held in its toolchain directory under parent, in name order.
+// One counts when its distribution holds its toolchain program.
+func heldToolchains(parent string, lang *language) []farmwire.Toolchain {
 	dir := toolchainDir(parent, lang.name)
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		netlog.Warn("farmserve: a toolchain directory cannot be read", "dir", dir, "err", err)
 	}
-	var versions []string
+	var held []farmwire.Toolchain
 	for _, entry := range entries {
-		if !lang.validVersion(entry.Name()) {
-			continue
-		}
-		if isRegularFile(lang.binaryIn(filepath.Join(dir, entry.Name()))) {
-			versions = append(versions, entry.Name())
+		toolchain, ok := farmwire.ToolchainOfDir(lang.name, entry.Name())
+		if ok && lang.validVersion(toolchain.Version) && isRegularFile(lang.binaryIn(filepath.Join(dir, entry.Name()))) {
+			held = append(held, toolchain)
 		}
 	}
-	return versions
+	return held
+}
+
+// asProvisioned returns toolchain with the digest provisioned names for its language and version.
+// A toolchain provisioned does not name is returned by its version alone.
+func asProvisioned(provisioned []farmwire.Toolchain, toolchain farmwire.Toolchain) farmwire.Toolchain {
+	named := toolchain.VersionOnly()
+	for _, own := range provisioned {
+		if own.VersionOnly() == named {
+			return own
+		}
+	}
+	return named
 }
 
 // isRegularFile reports whether path names a regular file, following a link.

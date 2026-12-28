@@ -76,7 +76,10 @@ func TestDerive_OverARepository(t *testing.T) {
 	branch := gitkit.Git(t, dir, "symbolic-ref", "--short", "HEAD")
 	writeRepoFile(t, dir, "go.mod", "module example.com/m\n\ngo 1.26\n")
 	writeRepoFile(t, dir, "a/a.go", "package a\n")
+	writeRepoFile(t, dir, "a/a_test.go",
+		"package a\n\nimport \"testing\"\n\n//lym:watch *.sql\nfunc TestShared(t *testing.T) {}\n\n//lym:watch *.sql\nfunc TestAlone(t *testing.T) {}\n")
 	writeRepoFile(t, dir, "b/b.go", "package b\n\nimport _ \"example.com/m/a\"\n")
+	writeRepoFile(t, dir, "b/b_test.go", "package b\n\nimport \"testing\"\n\nfunc TestShared(t *testing.T) {}\n")
 	writeRepoFile(t, dir, "c/c.go", "package c\n")
 	writeRepoFile(t, dir, "g/g.go", "package g\n")
 	writeRepoFile(t, dir, "g/g_test.go", "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuard(t *testing.T) {}\n")
@@ -105,6 +108,9 @@ func TestDerive_OverARepository(t *testing.T) {
 		got := deriveTargets(t, dir, base)
 		if got.Whole || got.Base != base || packagesOf(got) != "./a ./b" || !reflect.DeepEqual(got.Guards, map[string][]GuardTest{"g": {{Name: "TestGuard", Tier: 0}}}) {
 			t.Errorf("DeriveTargets() = %+v; want packages ./a ./b on base %s and the guard of g", got, base)
+		}
+		if !reflect.DeepEqual(got.Unwatched, map[string][]string{"a": {"TestAlone"}}) {
+			t.Errorf("DeriveTargets().Unwatched = %v; want TestAlone of a, without the name a test of b shares", got.Unwatched)
 		}
 	})
 

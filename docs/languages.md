@@ -87,15 +87,17 @@ Each changed file counts for the tiers of a language by the first of these rules
 
 1. A file `gate.inert_paths` matches counts for no tier.
 2. A file `gate.tiers.<tier>.input_paths` matches runs that tier whole.
-3. A file the language's row can place narrows the tiers to the tests it reaches.
+3. A file in the folder of another tier is skipped by a tier whose own folder lies beside that one,
+   as [below](#a-file-in-another-tiers-folder) says.
+4. A file the language's row can place narrows the tiers to the tests it reaches.
    The `go` and `rust` rows place every file under a package or crate directory, whatever its language.
    The other rows that narrow place their own source files alone.
-4. A source file of another language of the hub is skipped.
+5. A source file of another language of the hub is skipped.
    A row that lists no source extension, such as `none`, skips none, since its tests may be of any language.
-5. Any other file runs the tiers whole.
+6. Any other file runs the tiers whole.
    A Markdown file under no package selects nothing for the `go` row.
 
-What a language's tools write selects nothing, whichever of rules 3 to 5 would fit it.
+What a language's tools write selects nothing, whichever of rules 3 to 6 would fit it.
 For a row that narrows by import, that is a file under a directory one of its `tool_paths` names,
 and for `python` also a `.pyc` file and a file in any virtual environment.
 For the `rust` row, it is a file under one of its `tool_paths` at the worktree root or the workspace root.
@@ -109,8 +111,8 @@ so a target in a directory with no Go source gives the tier none, and an inert f
 For `input_paths`, a card target that names a symbol counts for every file of its package directory,
 and a target whose files are unknown runs every tier of another row than the plan's that declares inputs.
 
-Rule 4 misses a test that starts a program of another language or reads its source,
-and rule 3 a test that reads a data file of a package it does not import.
+Rule 5 misses a test that starts a program of another language or reads its source,
+and rule 4 a test that reads a data file of a package it does not import.
 Name such files in the tier's `input_paths`, whose patterns match as those of `gate.inert_paths` do:
 
 ```yaml
@@ -123,8 +125,36 @@ tiers:
 A gate key of scope `all`, such as the landing gates, runs its tiers whole and so catches what the rules miss,
 bar a tier it narrows, such as one that sets `gate.tiers.<tier>.diff_only`.
 Such a key narrows each tier through its own language's row, and runs a tier whole whose row narrows nothing.
-In a narrowed tier's diff rule 4 does not apply:
-a source file of another language that the row cannot place runs the tier whole.
+In a narrowed tier's diff rules 3 and 5 do not apply:
+a file in another tier's folder counts,
+and a source file of another language that the row cannot place runs the tier whole.
+
+A `lym gate test` call with no target, no words after `--` and none of the flags that pick tiers or a scope runs tier 0,
+and beside it the lowest tier of each other language and folder the change touches.
+Such a tier is touched too by a changed file that its `input_paths` matches.
+A manual tier, `tier3` and a tmux tier are never added.
+The call names the tiers it adds on stderr.
+
+### A file in another tier's folder
+
+A tier's folder is its `dir`, and two folders lie beside each other when neither holds the other.
+A changed file in the folder of a tier beside this one counts for no test of this one in these cases:
+
+- it is a source or build configuration file of this tier's language, and the tier whose folder holds it is of that language too;
+- it is any other file, such as a data file, whatever the language of the tier whose folder holds it.
+
+It counts after all when something in this tier's folder names it.
+That is a path with `..` or a symlink that leads to it or to a directory above it,
+or, for a file that is no source of this tier's language, its own base name.
+It also counts when one of the row's `workspace_files`, such as a `go.work`, lies in a directory above both.
+A row that lists no source extension skips none, and neither does a tier whose `dir` is the worktree root.
+
+The call prints a line for a file it skips so.
+Bound: a test that builds the path as it runs, with neither `..` nor the file's name in its text, is missed.
+Name such a file in the tier's `input_paths`.
+Bound: a C# project may also get a reference from a `Directory.Build.props` or `Directory.Build.targets` above it,
+which is not read.
+Name the referenced files in the tier's `input_paths`.
 
 A tier's counter may belong to another row than the one language its hub lists, such as `pytest` in a hub of Go alone.
 Such a tier runs whole on any change that is not inert, and the call names the language to list and the scoper to set.
@@ -233,9 +263,14 @@ The `files` group:
   the shell guard refuses a run session every interpreter of either list that none of those rows lists.
   Such a session analyses with lym's verbs, with jq, grep or awk, or with a helper in a language of the repository.
   A hub with a row that lists no source extension keeps every interpreter.
-- `build_config` names the build configuration files a landing's merge fixer may not change.
-  It names them by `base_names` and `extensions`.
-  The fixer cap refuses `Makefile` and `gate.yaml` in every hub beside them.
+- `workspace_files` are the base names of the files that join projects in several folders into one build.
+  A changed file below one counts for the tiers of every folder below it.
+  A farm run's write to such a file never comes back.
+- `build_config` names the build configuration files of the language, by `base_names` and `extensions`.
+  A landing's merge fixer may not change them,
+  and the fixer cap refuses `Makefile` and `gate.yaml` in every hub beside them.
+  A farm run's write to one never comes back,
+  and one counts as the language's own under [A file in another tier's folder](#a-file-in-another-tiers-folder).
 
 The shell guard and the fixer cap read these lists from every row, whatever the hub's languages,
 so a row adds refusals there and never removes one.

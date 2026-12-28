@@ -89,7 +89,7 @@ type Options struct {
 	// Probe runs the start probes once the lock is held; nil runs none.
 	Probe func() error
 	// ToolchainParent holds the toolchain directory of each language.
-	// Each of those holds the distributions callers send, one directory per version.
+	// Each of those holds the distributions callers send, one directory per version and digest.
 	// Empty means the farm's toolchain parent.
 	ToolchainParent string
 	// SharedCaches, for tests, holds every language's caches in place of the RAM root.

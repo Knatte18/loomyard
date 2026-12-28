@@ -32,6 +32,11 @@ type HeldLink struct {
 	machine string
 	conn    *farmwire.Conn
 	report  func(ready bool, down string)
+
+	// mu guards withheld.
+	mu sync.Mutex
+	// withheld are the toolchains, by version alone, that no run on the farm may name.
+	withheld []farmwire.Toolchain
 }
 
 // NewHeldLink returns the link to the farm on machine over conn, whose Report calls report.
@@ -52,6 +57,25 @@ func (l *HeldLink) Conn() *farmwire.Conn {
 // Report records whether the peer's farm is ready for runs, or why it is down.
 func (l *HeldLink) Report(ready bool, down string) {
 	l.report(ready, down)
+}
+
+// Withhold keeps the runs of toolchain's language at its version off the farm, which was sent no distribution of it.
+// It is safe for concurrent use.
+func (l *HeldLink) Withhold(toolchain farmwire.Toolchain) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.withheld = append(l.withheld, toolchain.VersionOnly())
+}
+
+// Withholds reports whether a run naming toolchain is kept off the farm.
+// One that names no version is kept off once any version of its language is withheld.
+// It is safe for concurrent use.
+func (l *HeldLink) Withholds(toolchain farmwire.Toolchain) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.withheld, func(withheld farmwire.Toolchain) bool {
+		return withheld.Language == toolchain.Language && (toolchain.Version == "" || withheld.Version == toolchain.Version)
+	})
 }
 
 // listenerFrames are the frame types the listener reads from a farm itself.

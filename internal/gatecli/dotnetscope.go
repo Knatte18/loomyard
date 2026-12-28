@@ -38,7 +38,7 @@ func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 	shares := map[int]tierScope{}
 	if form == scopeCard {
 		for _, group := range groupByDir(cfg, hubKeptTiers(cfg, request)) {
-			derived, err := dotnetimpact.DeriveCards(ctx, root, group.dir, seeds, pathRules(cfg).Skips)
+			derived, err := dotnetimpact.DeriveCards(ctx, root, group.dir, seeds, folderPathRules(cfg, root, group.dir, request.stderr).Skips)
 			if err != nil {
 				return scope{}, fmt.Errorf("gate test: cannot derive the test projects of the cards: %w; way forward: re-run the same command", err)
 			}
@@ -47,7 +47,7 @@ func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loca
 		return scope{form: form, tiers: shares}, nil
 	}
 	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		return dotnetDiffShare(ctx, cfg, root, dir, base, pathRules(cfg))
+		return dotnetDiffShare(ctx, cfg, root, dir, base, folderPathRules(cfg, root, dir, request.stderr))
 	})
 }
 

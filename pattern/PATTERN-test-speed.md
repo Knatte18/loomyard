@@ -82,6 +82,7 @@ In `lymnet/`, `//lym:guard` and `//lym:only` mark nothing.
   The whole verify catches it only on a diff touching production code, never on `main`;
   from a tree-scoped darn diff it can reach the parent (bounded by `darn.tree_scope`).
 - `//lym:only <key>...`: runs only at those keys and without `--gate`; an unknown key refuses the gate.
+  It runs at any key when a test of the same name in another package has to run, since a skip goes by name alone.
   A whole-repository `cmd/lym` guard with no `//lym:watch` names `darn-guards finalize`,
   as do the tree-sitter and Linux cross-compile checks.
   A check that need not stop a task names `upkeep`: the dead-code guard (beside `darn-guards`)
@@ -99,7 +100,7 @@ In `lymnet/`, `//lym:guard` and `//lym:only` mark nothing.
   A misplaced or malformed `//lym:watch`, or one with no pattern, refuses the gate.
   Bounds: a file nested deeper than the patterns reach does not run the guard in a narrowed gate,
   though a whole gate does,
-  and the skip matches by name across packages.
+  and a watched or held-back test that shares its name with a test another package has to run is not skipped.
 - `//lym:seam <unit>#<Type>`: one per struct a reflective test walks, nested included;
   outside the module the unit is the import path.
   `TestSeamMarkers_ReflectiveTestsAreMarked` in `internal/testkit/envkit` enforces it.

@@ -14,6 +14,7 @@
 // or is non-abstract and derives from a class that does.
 // It is selected when its file is changed or targeted, or names a changed or targeted type,
 // directly or through the types of other files.
+// A file that names an extension method or property counts as naming the class that declares it.
 // A selected abstract test class selects every class deriving from it.
 // A selected class belongs to the `.csproj` in the nearest ancestor directory of its file, up to the tier's `dir`.
 // Files under `bin`, `obj`, `.scratch`, `.git`, `_lym` and `.lym` directories are not read.
@@ -33,7 +34,8 @@
 // ChangedTests names the test methods a diff adds or changes, each by class and method.
 // A change inside a method's string literal or comment counts.
 //
-// Bound: a selection misses only references that never spell a type's name,
-// such as a reflection lookup by a computed string, and only a whole run catches those.
+// Bound: a selection misses only references that spell neither a type's name nor an extension member's.
+// Such are a reflection lookup by a computed string and a `foreach` over an extension `GetEnumerator`.
+// Only a whole run catches those.
 // Bound: a category given by an attribute type declared outside the scanned sources is not seen.
 package dotnetimpact

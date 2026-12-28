@@ -27,7 +27,10 @@ func TestStoreToolchainOpensTheDistributionToEveryUserUnderAnyUmask(t *testing.T
 	m := &machine{toolchains: t.TempDir()}
 	directory := toolchainDir(m.toolchains, toolchain.Language)
 	mustDo(t, os.MkdirAll(directory, 0o755))
-	target := filepath.Join(directory, toolchain.Version)
+	digest, err := farmwire.DistributionDigest(dotnetDistribution(t))
+	mustDo(t, err)
+	toolchain.Digest = digest
+	target := distributionDir(m.toolchains, toolchain)
 	wanted := map[string]fs.FileMode{
 		"dotnet":                 0o755,
 		"sdk":                    fs.ModeDir | 0o755,

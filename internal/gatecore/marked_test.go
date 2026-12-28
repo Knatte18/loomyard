@@ -34,10 +34,10 @@ func TestPartitionOnlyTests(t *testing.T) {
 		want gatecore.OnlyPartition
 	}{
 		{
-			name: "AKeyRunsTheTestsItsMarkerNamesAndHoldsBackTheRestSortedWithoutRepeats",
+			name: "AKeyRunsTheTestsItsMarkerNamesAndHoldsBackTheRestPerPackage",
 			gate: "upkeep", pkgs: packages, keys: []string{"upkeep", "finalize"},
 			want: gatecore.OnlyPartition{
-				Held: []string{"TestHeld", "TestLandingGuard"},
+				Held: map[string][]string{"heldpkg": {"TestLandingGuard"}, "samename": {"TestHeld"}},
 				Marked: map[int]map[string][]string{
 					0: {"heldpkg": {"TestHeld"}, "nested": {"TestBoth"}},
 					1: {"heldpkg": {"TestHeldTierOne"}},

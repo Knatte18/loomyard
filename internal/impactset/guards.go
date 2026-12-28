@@ -128,6 +128,14 @@ func ModuleGuardTests(moduleDir string) (map[string][]GuardTest, error) {
 	return FindGuardTests(absolute, dirs)
 }
 
+// PackageDirs returns the directory of every package of the module at moduleDir, module-relative and slash-separated.
+// The packages are those under the tier tags `tier0` through `tier3`.
+// ctx bounds the listing.
+func PackageDirs(ctx context.Context, moduleDir string) ([]string, error) {
+	_, dirs, err := modulePackageDirs(ctx, moduleDir)
+	return dirs, err
+}
+
 // modulePackageDirs returns the absolute module directory and its packages' module-relative, slash-separated directories.
 // The packages are those under the tier tags `tier0` through `tier3`, and a package that fails to load stays listed.
 func modulePackageDirs(ctx context.Context, moduleDir string) (string, []string, error) {

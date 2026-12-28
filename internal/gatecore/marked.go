@@ -47,9 +47,9 @@ type OnlyFacts struct {
 
 // OnlyPartition is the tests a call holds back and the tests it marks.
 type OnlyPartition struct {
-	// Held names the tests a marker leaves to other keys, sorted and without repeats.
-	// It is nil when the call carries a filter of its own.
-	Held []string
+	// Held names, per package directory, the tests a marker leaves to other keys.
+	// It is nil when there is none or the call carries a filter of its own.
+	Held map[string][]string
 	// Marked groups the tests marked for the call's key by tier and then package directory.
 	// It is never nil.
 	Marked map[int]map[string][]string
@@ -75,7 +75,10 @@ func PartitionOnlyTests(facts OnlyFacts) OnlyPartition {
 				}
 			}
 			if !slices.Contains(test.Keys, facts.Gate) {
-				partition.Held = append(partition.Held, test.Name)
+				if partition.Held == nil {
+					partition.Held = map[string][]string{}
+				}
+				partition.Held[pkg.Dir] = append(partition.Held[pkg.Dir], test.Name)
 				continue
 			}
 			if partition.Marked[test.Tier] == nil {
@@ -84,8 +87,6 @@ func PartitionOnlyTests(facts OnlyFacts) OnlyPartition {
 			partition.Marked[test.Tier][pkg.Dir] = append(partition.Marked[test.Tier][pkg.Dir], test.Name)
 		}
 	}
-	slices.Sort(partition.Held)
-	partition.Held = slices.Compact(partition.Held)
 	if facts.CallerFilters {
 		partition.Held = nil
 	}

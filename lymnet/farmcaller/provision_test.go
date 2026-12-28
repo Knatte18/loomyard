@@ -283,10 +283,11 @@ func TestAFailedToolchainSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join(t.TempDir(), "go")
 	mustDo(t, os.MkdirAll(filepath.Join(root, "bin"), 0o755))
-	mustDo(t, os.WriteFile(filepath.Join(root, "bin", "go"), []byte("binary"), 0o755))
-	// The link sorts after bin/go, so the stream is cut after a whole entry, which reads as a complete archive.
+	mustDo(t, os.WriteFile(filepath.Join(root, "bin", "go"), nil, 0o755))
+	// Far more than a socket buffers, so the send waits inside bin/go until the farm reads on.
+	mustDo(t, os.Truncate(filepath.Join(root, "bin", "go"), 16<<20))
+	// misc sorts after bin, so the stream is cut after a whole entry, which reads as a complete archive.
 	mustDo(t, os.MkdirAll(filepath.Join(root, "misc"), 0o755))
-	mustDo(t, os.Symlink("../nowhere", filepath.Join(root, "misc", "dangling")))
 	opts, _ := farmkit.Listen(t, farmkit.ShortPaths(t), func(opts *farmlisten.Options) {
 		opts.Toolchain = goToolchain
 		opts.Channels = []farmlisten.Channel{farmcaller.ProvisionChannel(
@@ -296,13 +297,22 @@ func TestAFailedToolchainSendClosesTheConnectionWithNoEndFrame(t *testing.T) {
 		BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 1, Machine: "septim", PeerName: "septim",
 	})
 
+	requested := false
 	for {
 		frame, err := farmkit.Receive(t, conn)
 		if err != nil {
-			return
+			break
 		}
-		if frame.Type == farmwire.FrameToolchainEnd {
+		switch frame.Type {
+		case farmwire.FrameProvision:
+			// The distribution was read whole for its digest, and can no longer be read whole for the send.
+			requested = true
+			mustDo(t, os.Symlink("../nowhere", filepath.Join(root, "misc", "dangling")))
+		case farmwire.FrameToolchainEnd:
 			t.Fatal("the farm read an end frame after a toolchain distribution that was cut short; want the connection closed")
 		}
+	}
+	if !requested {
+		t.Error("the connection closed before the farm read the provision request; want it closed during the send")
 	}
 }

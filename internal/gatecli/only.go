@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ const scopeMarked = "marked"
 // A call without a gate and a directory with no go.mod hold nothing back.
 // Nor does a call in a hub none of whose languages takes Go's extras.
 // Neither does a call whose test arguments carry a filter flag.
+// A test that shares its name with one the call runs in another package is not held back either, and a line says so.
 // ctx bounds the package listing.
 func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest) (testRequest, error) {
 	if request.gate == "" || !cfg.GoExtras() {
@@ -41,7 +43,7 @@ func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest
 	if _, err := os.Stat(filepath.Join(moduleDir, "go.mod")); err != nil {
 		return request, nil
 	}
-	only, err := impactset.ModuleOnlyTests(ctx, moduleDir)
+	only, packageDirs, err := impactset.ModuleOnlyTests(ctx, moduleDir)
 	if err != nil {
 		if impactset.IsGuardScanError(err) || isMarkedCall(cfg, request) {
 			return request, errors.New(guardScanRefusal(moduleDir, err))
@@ -66,8 +68,74 @@ func withOnlyTests(ctx context.Context, cfg gateslot.Config, request testRequest
 	if partition.Refusal != "" {
 		return request, errors.New(partition.Refusal)
 	}
-	request.marked, request.held = partition.Marked, partition.Held
+	skippable, err := skippableHeld(ctx, cfg, request.root, moduleDir, packageDirs, partition.Held)
+	if err != nil {
+		return request, errors.New(guardScanRefusal(moduleDir, err))
+	}
+	request.marked, request.held = partition.Marked, skipNames(skippable)
+	shared := slices.DeleteFunc(skipNames(partition.Held), func(name string) bool { return slices.Contains(request.held, name) })
+	if len(shared) > 0 {
+		printLine(request.stderr, fmt.Sprintf("gate test: --gate %q holds back no test named %s, since another package of the hub declares a test of that name that is not held back and a skip goes by name alone;"+
+			"way forward: give the test marked //lym:only a name of its own", request.gate, strings.Join(shared, " or ")))
+	}
 	return request, nil
+}
+
+// skippableHeld returns held without the names a skip by name alone would take from a test the call has to run.
+// Such a test lies in the module at moduleDir or in any other module the hub's Go tiers run in.
+// held and packageDirs name package directories relative to moduleDir.
+// The result names them relative to root.
+// Another module whose packages cannot be listed is passed over, which is logged at Warn.
+func skippableHeld(ctx context.Context, cfg gateslot.Config, root, moduleDir string, packageDirs []string, held map[string][]string) (map[string][]string, error) {
+	if len(held) == 0 {
+		return nil, nil
+	}
+	var dirs []string
+	leftOut := map[string][]string{}
+	own := moduleKey(root, moduleDir)
+	for _, dir := range packageDirs {
+		dirs = append(dirs, path.Join(own, dir))
+	}
+	for dir, names := range held {
+		leftOut[path.Join(own, dir)] = names
+	}
+	for _, other := range goTierModuleDirs(cfg, root) {
+		key := moduleKey(root, other)
+		if key == own {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(other, "go.mod")); err != nil {
+			continue
+		}
+		listed, err := impactset.PackageDirs(ctx, other)
+		if err != nil {
+			logger.Warn("gate test: could not list the packages of a module; a test of it may be skipped by a held name", "module", other, "cause", err)
+			continue
+		}
+		for _, dir := range listed {
+			dirs = append(dirs, path.Join(key, dir))
+		}
+	}
+	return impactset.SkippableByName(root, dirs, leftOut)
+}
+
+// goTierModuleDirs returns the directories of the modules that the hub's tiers of Go's extras run in.
+// They are sorted, and each is listed once.
+func goTierModuleDirs(cfg gateslot.Config, root string) []string {
+	nested, _ := nestedModuleDirs(cfg, root, io.Discard)
+	var dirs []string
+	for _, number := range cfg.TierNumbers() {
+		tier := cfg.Tiers[tierName(number)]
+		if !cfg.TakesGoExtras(tier) {
+			continue
+		}
+		dirs = append(dirs, resolveRunDir(root, tier.Dir))
+		for _, module := range nested[tier.Dir] {
+			dirs = append(dirs, filepath.Join(root, filepath.FromSlash(module)))
+		}
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
 }
 
 // markedScope returns the scope of a key whose scope is marked: no listed tier runs a package,

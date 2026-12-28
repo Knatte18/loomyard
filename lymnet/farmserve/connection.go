@@ -52,10 +52,12 @@ type connection struct {
 	// down then says why it failed.
 	provisioned chan struct{}
 	down        string
-	// provisionSeen and toolchainSpools belong to the goroutine that reads the frames:
-	// whether the caller's Provision arrived, and the spools its toolchain distributions' streams fill, in order.
+	// provisionSeen, toolchains and toolchainSpools belong to the goroutine that reads the frames:
+	// whether the caller's Provision arrived, the toolchains it names with their digests,
+	// and the spools its toolchain distributions' streams fill, in order.
 	// A spool leaves the list once its stream's end frame arrives.
 	provisionSeen   bool
+	toolchains      []farmwire.Toolchain
 	toolchainSpools []*spool
 	// updateSeen and incoming belong to the goroutine that reads the frames too:
 	// whether the caller asked for an update, and the update it sends, nil while it sends none.
@@ -445,6 +447,7 @@ func (c *connection) beginProvision(body []byte) {
 		return
 	}
 	c.served.rememberPackages(provisionPackages(request))
+	c.toolchains = append([]farmwire.Toolchain{request.Toolchain}, request.ExtraToolchains...)
 	var sent []farmwire.Toolchain
 	if request.SendsToolchain {
 		sent = append(sent, request.Toolchain)
@@ -682,6 +685,11 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		// Sent aside, since a send can block on the peer.
 		c.served.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
 		return
+	}
+	// A run names its toolchains by version, and uses the distributions its own caller was provisioned with.
+	request.Toolchain = asProvisioned(c.toolchains, request.Toolchain)
+	for i, extra := range request.ExtraToolchains {
+		request.ExtraToolchains[i] = asProvisioned(c.toolchains, extra)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
