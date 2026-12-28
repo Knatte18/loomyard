@@ -5,7 +5,6 @@ package shuttleengine
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -45,11 +44,8 @@ func (r *Runner) EnginesRun() ([]string, error) {
 		return nil, r.toldErr
 	}
 	root := runDirRoot(r.cfg, r.anchorPath)
-	entries, err := os.ReadDir(root)
+	runDirs, err := RunDirs(root)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("shuttle: read run dir root: %w", err)
 	}
 
@@ -59,11 +55,8 @@ func (r *Runner) EnginesRun() ([]string, error) {
 		return nil, fmt.Errorf("shuttle: read engine ledger: %w", err)
 	}
 	names := ledger.Engines
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		rs, found, err := loadRunState(filepath.Join(root, entry.Name()))
+	for _, runDir := range runDirs {
+		rs, found, err := loadRunState(runDir)
 		if err != nil || !found {
 			continue
 		}

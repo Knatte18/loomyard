@@ -924,7 +924,8 @@ User-facing modules each get one `lym <module>` namespace:
   See the `internal/reedengine` package documentation.
 - **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract
   (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` +
-  `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`;
+  `internal/shuttleengine/bashlookup` + `internal/shuttleengine/batchingnudge` +
+  `internal/shuttleengines` + `internal/shuttlecli` + `internal/shuttleparity`;
   `lym shuttle run|open|agent|manifest|state|await|await-forks`).
   `lym shuttle agent --name <name>` starts the agent session a status-bar agent button opens,
   an unawaited interactive run session.

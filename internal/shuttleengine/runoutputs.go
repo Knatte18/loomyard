@@ -35,11 +35,7 @@ type RunOutputs struct {
 // It returns no outputs and no error for an absent root,
 // and when strandName is empty or every record is readable, and neither rule finds a run.
 func ReadRunOutputs(cfg Config, anchorPath, strandName string) ([]RunOutputs, error) {
-	root := runDirRoot(cfg, anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(cfg, anchorPath))
 	if err != nil {
 		return nil, fmt.Errorf("read run dir root: %w", err)
 	}
@@ -47,18 +43,12 @@ func ReadRunOutputs(cfg Config, anchorPath, strandName string) ([]RunOutputs, er
 	var own, newestTied *RunState
 	var tied []RunState
 	var unreadable error
-	for _, entry := range entries {
-		if !entry.IsDir() || isManifestsDir(entry) {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
-		rs, found, err := loadRunState(runDir)
+	for _, runDir := range runDirs {
+		rs, found, err := loadRunStateLogged(runDir)
 		if err != nil {
-			unreadableFiles.Fail(runDir, "shuttle: skipping an unreadable run record", "runDir", runDir, "cause", err)
 			unreadable = cmp.Or(unreadable, fmt.Errorf("read run record in %s: %w", runDir, err))
 			continue
 		}
-		unreadableFiles.Recover(runDir, "shuttle: run record readable again", "runDir", runDir)
 		if !found {
 			continue
 		}

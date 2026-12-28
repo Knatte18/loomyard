@@ -78,20 +78,13 @@ func ReadWaitMarker(cfg Config, anchorPath string) (WaitMarker, bool, error) {
 // An unreadable or undecodable marker is skipped with a warning logged once per episode.
 // This keeps one torn file from hiding another run's wait.
 func ReadWaitMarkers(cfg Config, anchorPath string) ([]WaitMarker, error) {
-	root := runDirRoot(cfg, anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(cfg, anchorPath))
 	if err != nil {
 		return nil, err
 	}
 	var markers []WaitMarker
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		path := filepath.Join(root, entry.Name(), waitMarkerFileName)
+	for _, runDir := range runDirs {
+		path := filepath.Join(runDir, waitMarkerFileName)
 		data, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
 			unreadableFiles.Recover(path, "shuttle: wait marker readable again", "path", path)

@@ -6,7 +6,6 @@ package shuttleengine
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/state"
@@ -176,9 +175,4 @@ func copyManifest(root, runID, runDir string) error {
 		return fmt.Errorf("keep the launch manifest copy %s: %w; way forward: remove whatever blocks %s, or make it a writable directory with free space, so the next launch keeps its copy", copyPath, err, filepath.Join(root, manifestsDirName))
 	}
 	return nil
-}
-
-// isManifestsDir reports whether a run-directory root entry is the directory that holds the manifest copies.
-func isManifestsDir(entry os.DirEntry) bool {
-	return entry.Name() == manifestsDirName
 }

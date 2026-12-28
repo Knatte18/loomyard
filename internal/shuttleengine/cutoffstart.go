@@ -7,7 +7,6 @@ package shuttleengine
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -62,21 +61,14 @@ func (r *Runner) CutOffStarts(roles []string) ([]CutOffStart, error) {
 	if r.toldErr != nil {
 		return nil, r.toldErr
 	}
-	root := runDirRoot(r.cfg, r.anchorPath)
-	entries, err := os.ReadDir(root)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(r.cfg, r.anchorPath))
 	if err != nil {
 		return nil, fmt.Errorf("shuttle: read run dir root: %w", err)
 	}
 	var cut []CutOffStart
 	var failures []error
-	for _, entry := range entries {
-		if !entry.IsDir() || isManifestsDir(entry) {
-			continue
-		}
-		rs, isCut, err := readCutOffStart(filepath.Join(root, entry.Name()))
+	for _, runDir := range runDirs {
+		rs, isCut, err := readCutOffStart(runDir)
 		if err != nil {
 			failures = append(failures, err)
 			continue

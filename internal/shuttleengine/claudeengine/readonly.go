@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/shellguard"
 )
 
 // toolMultiEdit and toolNotebookEdit are the file-writing tools beside Edit and Write.
@@ -73,11 +76,11 @@ func steerReadOnlyEditDeny(outputFiles []string) string {
 // With no output file, every edit is denied.
 // The command exits 0, so an edit of an output file runs.
 func readOnlyEditDenyCommand(outputFiles []string) string {
-	deny := "echo '" + denyJSON(steerReadOnlyEditDeny(outputFiles)) + "'"
+	deny := "echo '" + shellguard.DenyOutput(steerReadOnlyEditDeny(outputFiles)) + "'"
 	if len(outputFiles) == 0 {
 		return deny
 	}
-	return "grep -Eq " + shQuote(readOnlyAllowedPathPattern(outputFiles)) + " || " + deny + "; true"
+	return "grep -Eq " + shell.Posix().Quote(readOnlyAllowedPathPattern(outputFiles)) + " || " + deny + "; true"
 }
 
 // addReadOnlyEditDeny returns the settings document with the read-only edit deny added to its PreToolUse hooks.

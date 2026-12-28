@@ -22,9 +22,12 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 	every := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, langtable.Row{}))
 	goLanguage, _ := shipped.Lookup("go")
 	everyGo := rowNames(shellguard.Rows(foregroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, goLanguage))
-	autonomous := guardInputs{denyPython: true, denyPublish: true, readOnly: true, languages: shipped, hubLanguages: []langtable.Row{goLanguage}}
+	everySwitch := shellguard.SwitchInputs{DenyPython: true, DenyPublish: true, ReadOnly: true}
+	rawTmuxAllowed, pushAllowed := everySwitch, everySwitch
+	rawTmuxAllowed.AllowRawTmux, pushAllowed.AllowPush = true, true
+	autonomous := guardInputs{SwitchInputs: everySwitch, languages: shipped, hubLanguages: []langtable.Row{goLanguage}}
 	interactive := autonomous
-	interactive.interactive = true
+	interactive.Interactive = true
 	// switchedRows are the rows a launch spec turns on.
 	// The python row is not one of them: it is installed under every input.
 	switchedRows := []string{"publish", "read-only-lym", "read-only-git", "read-only-write"}
@@ -34,12 +37,12 @@ func TestInstalledGuards_CoverEveryRow(t *testing.T) {
 		in        guardInputs
 		want      []string
 	}{
-		{"EverySwitchOn", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true}, every},
+		{"EverySwitchOn", sampleRefuseRaw, guardInputs{SwitchInputs: everySwitch}, every},
 		{"SwitchesOff", sampleRefuseRaw, guardInputs{}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return slices.Contains(switchedRows, name) })},
-		{"ReadOnlyAlone", sampleRefuseRaw, guardInputs{readOnly: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "publish" })},
-		{"RawTmuxAllowed", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true, allowRawTmux: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "tmux-script" })},
-		{"PushAllowed", sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true, allowPush: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "hand-push" })},
-		{"NoRefuseList", nil, guardInputs{denyPython: true, denyPublish: true, readOnly: true}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "refuse-raw" })},
+		{"ReadOnlyAlone", sampleRefuseRaw, guardInputs{SwitchInputs: shellguard.SwitchInputs{ReadOnly: true}}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "publish" })},
+		{"RawTmuxAllowed", sampleRefuseRaw, guardInputs{SwitchInputs: rawTmuxAllowed}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "tmux-script" })},
+		{"PushAllowed", sampleRefuseRaw, guardInputs{SwitchInputs: pushAllowed}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "hand-push" })},
+		{"NoRefuseList", nil, guardInputs{SwitchInputs: everySwitch}, slices.DeleteFunc(slices.Clone(every), func(name string) bool { return name == "refuse-raw" })},
 		{"AutonomousInAGoHub", sampleRefuseRaw, autonomous, everyGo},
 		{"InteractiveInAGoHub", sampleRefuseRaw, interactive, slices.DeleteFunc(slices.Clone(everyGo), func(name string) bool { return name == "foreign-script" })},
 	}
@@ -59,10 +62,10 @@ func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
 	t.Parallel()
 
 	// Codex honours this literal deny output.
-	if got, want := denyDecision("x"), `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"x"}}`; got != want {
-		t.Errorf("denyDecision(x) = %s; want %s", got, want)
+	if got, want := shellguard.DenyOutput("x"), `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"x"}}`; got != want {
+		t.Errorf("DenyOutput(x) = %s; want %s", got, want)
 	}
-	every := guardInputs{denyPython: true, denyPublish: true, readOnly: true}
+	every := guardInputs{SwitchInputs: shellguard.SwitchInputs{DenyPython: true, DenyPublish: true, ReadOnly: true}}
 	rows := installedGuards(sampleRefuseRaw, every)
 	entries := guardEntries(rows, testLymPath)
 	if len(entries) != len(rows) {
@@ -79,7 +82,7 @@ func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
 		if !strings.Contains(entries[i], tomlString(guardCommand(row, testLymPath))) {
 			t.Errorf("entry %d = %s; want it to run the %s row's own command", i, entries[i], row.Name)
 		}
-		if !strings.Contains(guardCommand(row, testLymPath), denyDecision(row.SteerFor(engineName))) {
+		if !strings.Contains(guardCommand(row, testLymPath), shellguard.DenyOutput(row.SteerFor(engineName))) {
 			t.Errorf("%s command = %s; want it to carry the row's Codex deny", row.Name, guardCommand(row, testLymPath))
 		}
 		notices = append(notices, row.NoticeFor(engineName))
@@ -90,7 +93,7 @@ func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
 	if got, want := denyNotice(true, rows, every), noticeQuestionDeny+" "+strings.Join(notices, " "); got != want {
 		t.Errorf("denyNotice(true, rows) = %q; want %q", got, want)
 	}
-	if got, want := denyNotice(false, rows, guardInputs{denyPublish: true, readOnly: true}), strings.Join(noticesWithoutPython, " "); got != want {
+	if got, want := denyNotice(false, rows, guardInputs{SwitchInputs: shellguard.SwitchInputs{DenyPublish: true, ReadOnly: true}}), strings.Join(noticesWithoutPython, " "); got != want {
 		t.Errorf("denyNotice(false, rows) with python allowed = %q; want %q", got, want)
 	}
 	if got := denyNotice(false, rows, every); strings.Contains(got, "with Read") || !strings.Contains(got, "apply_patch") {
@@ -99,7 +102,7 @@ func TestGuardEntries_RenderEveryRowWithItsCodexText(t *testing.T) {
 	if got := denyNotice(false, nil, every); got != "" {
 		t.Errorf("denyNotice(false, nil) = %q; want empty", got)
 	}
-	if !strings.Contains(questionDenyCommand(), denyDecision(steerQuestionDeny)) || strings.ContainsAny(steerQuestionDeny, `'"\`) {
+	if !strings.Contains(questionDenyCommand(), shellguard.DenyOutput(steerQuestionDeny)) || strings.ContainsAny(steerQuestionDeny, `'"\`) {
 		t.Errorf("questionDenyCommand() = %s; want it to carry the question deny, whose steer holds no quote or backslash", questionDenyCommand())
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -38,14 +39,14 @@ type askEndRecord struct {
 
 // quotedAskMarkerPath returns the shell-quoted path of the ask marker beside the events file at eventsPathPosix.
 func quotedAskMarkerPath(eventsPathPosix string) string {
-	return shQuote(path.Join(path.Dir(eventsPathPosix), askMarkerFileName))
+	return shell.Posix().Quote(path.Join(path.Dir(eventsPathPosix), askMarkerFileName))
 }
 
 // askEndHookStep returns the shell step that records the end of the call on standard input.
 // The record goes to the events file at eventsPathPosix.
 // With no ask marker it starts no process, so an ordinary tool call costs one file test.
 func askEndHookStep(eventsPathPosix string) string {
-	return "[ -f " + quotedAskMarkerPath(eventsPathPosix) + " ] && lym shuttle " + shuttleengine.AskEndHookVerb + " " + engineName + " " + shQuote(eventsPathPosix)
+	return "[ -f " + quotedAskMarkerPath(eventsPathPosix) + " ] && lym shuttle " + shuttleengine.AskEndHookVerb + " " + engineName + " " + shell.Posix().Quote(eventsPathPosix)
 }
 
 // callIdentity returns the identity of the tool call a payload names: a hash of its tool and input.
@@ -124,7 +125,7 @@ func (c *Claude) appendAskEnd(eventsPath string, record askEndRecord) error {
 	if err != nil {
 		return fmt.Errorf("claudeengine: marshal the ask-end record: %w", err)
 	}
-	stamp, err := json.Marshal(map[string]string{stampHookKey: record.HookEventName, stampAtKey: c.now().UTC().Format(time.RFC3339)})
+	stamp, err := json.Marshal(map[string]string{shuttleengine.StampHookKey: record.HookEventName, shuttleengine.StampAtKey: c.now().UTC().Format(time.RFC3339)})
 	if err != nil {
 		return fmt.Errorf("claudeengine: marshal the ask-end record's stamp: %w", err)
 	}

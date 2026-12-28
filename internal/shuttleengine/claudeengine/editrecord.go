@@ -26,10 +26,6 @@ func editRecordHookCommand(quotedRecordsPath string) string {
 	return "lym shuttle " + shuttleengine.EditHookVerb + " " + engineName + " " + quotedRecordsPath + "; true"
 }
 
-// contentHashKey is the edit record's key for the hash of the edited file's content right after the edit.
-// It is lym's own key, beside Claude Code's payload fields.
-const contentHashKey = "content_hash"
-
 // editRecord is the PostToolUse line the edit hook appends.
 // It has Claude Code's own payload shape and holds only the fields a file edit reads.
 // It adds the hash of the edited file's content.
@@ -65,7 +61,7 @@ func (c *Claude) RecordEdit(recordsPath string, payload []byte) error {
 	if err != nil {
 		return fmt.Errorf("claudeengine: marshal the edit record: %w", err)
 	}
-	stamp, err := json.Marshal(map[string]string{stampHookKey: hookEventPostToolUse, stampAtKey: c.now().UTC().Format(time.RFC3339)})
+	stamp, err := json.Marshal(map[string]string{shuttleengine.StampHookKey: hookEventPostToolUse, shuttleengine.StampAtKey: c.now().UTC().Format(time.RFC3339)})
 	if err != nil {
 		return fmt.Errorf("claudeengine: marshal the edit record's stamp: %w", err)
 	}

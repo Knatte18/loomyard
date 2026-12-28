@@ -15,7 +15,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine/batchingnudge"
 )
 
 // LymBinary resolves the absolute path of the lym binary that the python guard hook runs.
@@ -60,7 +62,7 @@ type Codex struct {
 	// nil lists each hook as not run.
 	runHook shuttleengine.HookRunner
 	// rolloutWait bounds the batching nudge's wait for the call it judges to reach the rollout.
-	rolloutWait batchingRolloutWait
+	rolloutWait batchingnudge.Wait
 	// now stamps the edit hook's records;
 	// tests replace it to pin the stamp.
 	now func() time.Time
@@ -99,7 +101,7 @@ func NewFromConfig(cfg shuttleengine.Config, dirs configengine.Dirs, seams Seams
 		sandboxProbe:         probe,
 		userSetup:            seams.UserSetup,
 		runHook:              seams.RunHook,
-		rolloutWait:          defaultBatchingRolloutWait(),
+		rolloutWait:          batchingnudge.DefaultWait(),
 		now:                  time.Now,
 	}
 }
@@ -184,8 +186,15 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: resolve the lym binary the python guard hook runs: %w", err)
 	}
-	guardIn := guardInputs{denyPython: cfg.DenyPython, denyPublish: spec.DenyPublish, readOnly: spec.ReadOnly, allowRawTmux: spec.AllowRawTmux, allowPush: spec.AllowPush, strayLymDirs: cfg.StrayLymDirs,
-		interactive: spec.Interactive, hubLanguages: launchGuards.Languages, languages: langtable.Shipped()}
+	guardIn := guardInputs{
+		SwitchInputs: shellguard.SwitchInputs{
+			Interactive: spec.Interactive, DenyPython: cfg.DenyPython, DenyPublish: spec.DenyPublish,
+			ReadOnly: spec.ReadOnly, AllowRawTmux: spec.AllowRawTmux, AllowPush: spec.AllowPush,
+		},
+		strayLymDirs: cfg.StrayLymDirs,
+		hubLanguages: launchGuards.Languages,
+		languages:    langtable.Shipped(),
+	}
 	tools := toolHooks{
 		guards:       installedGuards(refuseRaw, guardIn),
 		lymPath:      lymPath,

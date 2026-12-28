@@ -24,13 +24,10 @@ import (
 // It exits 1 on a failure as on a deny, so a hook that cannot ask the hub keeps denying.
 func hookPythonAllowedCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:    shuttleengine.PythonAllowedHookVerb,
-		Short:  "exit 0 when the shuttle config allows Python now (run by the python guard hook)",
-		Hidden: true,
-		Annotations: map[string]string{
-			clihelp.AudienceAnnotation:        clihelp.AudienceInternal,
-			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,
-		},
+		Use:         shuttleengine.PythonAllowedHookVerb,
+		Short:       "exit 0 when the shuttle config allows Python now (run by the python guard hook)",
+		Hidden:      true,
+		Annotations: hookAnnotations(),
 		Long: `hook-python-allowed loads the shuttle config the session's launch read, from the
 working directory, anywhere under the worktree's anchored directory. In a hub with
 a Bolt checkout holding _lym that is the hub's layers; otherwise, as in a standalone

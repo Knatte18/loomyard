@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -42,7 +43,7 @@ func TestReadOnly_InstallsTheShellRowsTheEditDenyAndTheNotice(t *testing.T) {
 			if len(editCommands) != 1 {
 				t.Fatalf("PreToolUse entries on the writing tools = %q; want exactly one", editCommands)
 			}
-			if !strings.Contains(editCommands[0], "echo '"+denyJSON(tt.wantSteer)+"'") {
+			if !strings.Contains(editCommands[0], "echo '"+shellguard.DenyOutput(tt.wantSteer)+"'") {
 				t.Errorf("edit deny command = %q; want it to print the deny with the steer %q", editCommands[0], tt.wantSteer)
 			}
 			if gotsExit := strings.HasSuffix(editCommands[0], "; true"); gotsExit != (len(tt.outputFiles) > 0) {

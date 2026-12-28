@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine/batchingnudge"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -32,8 +33,8 @@ func TestBatchingNudge(t *testing.T) {
 	sliceLongPlain := cell(fixtureNested{command: "head -n 5 long.txt", reads: []string{"long.txt"}, plainCwd: true})
 	readLongAbsolute := fixtureNested{command: "cat long.txt", reads: []string{"long.txt"}, absoluteReads: true}
 	lookupNudge := fmt.Sprintf(lookupChainNudge, 3)
-	shortNudge := fmt.Sprintf(readSliceNudge, "short.txt", fmt.Sprintf(sliceShortReason, 20))
-	readAgainNudge := fmt.Sprintf(readSliceNudge, "long.txt", sliceReadReason)
+	shortNudge := fmt.Sprintf(readSliceNudge, "short.txt", fmt.Sprintf(batchingnudge.SliceShortReason, 20))
+	readAgainNudge := fmt.Sprintf(readSliceNudge, "long.txt", batchingnudge.SliceReadReason)
 	const otherThread = "/elsewhere/rollout.jsonl"
 	tests := []struct {
 		name  string
@@ -90,7 +91,7 @@ func TestBatchingNudge(t *testing.T) {
 		{
 			name: "CellAlreadyNudgedIsSilent", tokens: 200000, calls: []fixtureCall{cell(lookup), cell(lookup), cell(lookup)},
 			before: func(threads map[string]batchingNudgeCount, rollout string) {
-				threads[rollout] = batchingNudgeCount{Nudges: 1, NudgedCell: cellCallID(2)}
+				threads[rollout] = batchingNudgeCount{Nudges: 1, Nudged: cellCallID(2)}
 			},
 		},
 		{
@@ -111,6 +112,13 @@ func TestBatchingNudge(t *testing.T) {
 		},
 		{name: "LineRangeReadWaitsForItsItem", tokens: 200000, calls: []fixtureCall{sliceShort}, itemMissing: true, itemAt: 2, wantSleeps: 2, want: shortNudge},
 		{name: "LineRangeReadWithoutItsItemAtTheBoundIsSilent", tokens: 200000, calls: []fixtureCall{sliceShort}, itemMissing: true, wantSleeps: 3},
+		// The file stands in the package directory, where the test process runs, and is short,
+		// so a path resolved against that directory would fire.
+		{
+			name: "LineRangeReadOfAPathThatDoesNotResolveIsSilent", tokens: 200000,
+			calls:     []fixtureCall{cell(fixtureNested{command: "head -n 5 testmain_test.go", noCwd: true})},
+			configure: func(s *BatchingNudgeConfig) { s.SliceLines = 100 },
+		},
 		{name: "UnreadableRolloutIsSilent", tokens: 200000, calls: []fixtureCall{cell(lookup), cell(lookup), cell(lookup)}, rolloutAbsent: true},
 		{name: "PayloadWithoutAToolUseIDIsSilent", tokens: 200000, calls: []fixtureCall{cell(lookup), cell(lookup), cell(lookup)}, itemMissing: true, omitToolUseID: true},
 		{
@@ -198,7 +206,7 @@ func TestBatchingNudge(t *testing.T) {
 				}
 			}
 			sleeps := 0
-			engine := &Codex{rolloutWait: batchingRolloutWait{tick: time.Millisecond, attempts: 3, sleep: func(time.Duration) {
+			engine := &Codex{rolloutWait: batchingnudge.Wait{Tick: time.Millisecond, Attempts: 3, Sleep: func(time.Duration) {
 				sleeps++
 				if tt.itemMissing && sleeps == tt.itemAt {
 					nested := tt.calls[currentCell].nested
@@ -250,7 +258,7 @@ func TestBatchingNudge(t *testing.T) {
 			if output.HookSpecificOutput.HookEventName != hookEventPostToolUse || output.HookSpecificOutput.AdditionalContext != tt.want || output.SystemMessage != tt.want {
 				t.Errorf("BatchingNudge() = %s; want the line %q as PostToolUse additional context and system message", got, tt.want)
 			}
-			want := seeded.withCount(rollout, batchingNudgeCount{Nudges: seeded.Threads[rollout].Nudges + 1, NudgedCell: cellCallID(currentCell)})
+			want := seeded.WithNudgeCount(rollout, batchingnudge.Count{Nudges: seeded.Threads[rollout].Nudges + 1, Nudged: cellCallID(currentCell)})
 			var after batchingNudgeState
 			if err := json.Unmarshal(stateAfter, &after); err != nil || !reflect.DeepEqual(after, want) {
 				t.Errorf("state file after a nudge = %s, %v; want %+v", stateAfter, err, want)
@@ -263,7 +271,7 @@ func TestNewFromConfig_SetsTheRolloutWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	wait := NewFromConfig(shuttleengine.Config{}, configengine.Dirs{}, Seams{}).rolloutWait
-	if wait.tick != batchingRolloutTick || wait.attempts != batchingRolloutAttempts || wait.sleep == nil {
-		t.Errorf("NewFromConfig().rolloutWait = %+v; want tick %v, %d attempts and a sleep", wait, batchingRolloutTick, batchingRolloutAttempts)
+	if wait.Tick != 25*time.Millisecond || wait.Attempts != 80 || wait.Sleep == nil {
+		t.Errorf("NewFromConfig().rolloutWait = %+v; want a tick of 25 ms, 80 attempts and a sleep", wait)
 	}
 }

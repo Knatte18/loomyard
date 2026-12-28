@@ -27,10 +27,6 @@ func editRecordHookCommand(recordsPath string) string {
 	return "lym shuttle " + shuttleengine.EditHookVerb + " " + engineName + " " + shell.Posix().Quote(recordsPath) + "; " + emptyHookOutput
 }
 
-// contentHashKey is the edit record's key for the hash of the edited file's content right after the edit.
-// It is lym's own key, beside the fields of Codex's payload.
-const contentHashKey = "content_hash"
-
 // editHookInput is the part of Codex's PostToolUse input for an apply_patch call that the edit hook reads.
 type editHookInput struct {
 	SessionID      string `json:"session_id"`
@@ -112,7 +108,7 @@ func (c *Codex) RecordEdit(recordsPath string, payload []byte) error {
 	if input.ToolName != toolNameApplyPatch || patchFailed(input.ToolResponse) {
 		return nil
 	}
-	stamp, err := json.Marshal(map[string]string{stampHookKey: hookEventPostToolUse, stampAtKey: c.now().UTC().Format(time.RFC3339)})
+	stamp, err := json.Marshal(map[string]string{shuttleengine.StampHookKey: hookEventPostToolUse, shuttleengine.StampAtKey: c.now().UTC().Format(time.RFC3339)})
 	if err != nil {
 		return fmt.Errorf("codexengine: marshal the edit record's stamp: %w", err)
 	}

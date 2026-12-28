@@ -971,16 +971,18 @@ func checkTexts(rows []Row) error {
 	return nil
 }
 
-// init panics if any shipped row's text holds a forbidden character (checked at package load).
+// init panics if any shipped row's text holds a forbidden character or its switch has no rule (checked at package load).
 // The foreign-script row is checked over every shipped language row.
 func init() {
 	shipped := langtable.Shipped()
-	if err := checkTexts(Rows("", []string{"go test"}, StrayLymDirs{}, shipped)); err != nil {
+	rows := Rows("", []string{"go test"}, StrayLymDirs{}, shipped)
+	for _, language := range shipped.Rows() {
+		rows = append(rows, foreignScriptRows(shipped, []langtable.Row{language})...)
+	}
+	if err := checkTexts(rows); err != nil {
 		panic(err.Error())
 	}
-	for _, language := range shipped.Rows() {
-		if err := checkTexts(foreignScriptRows(shipped, []langtable.Row{language})); err != nil {
-			panic(err.Error())
-		}
+	for _, row := range rows {
+		row.Switch.Announced(SwitchInputs{})
 	}
 }

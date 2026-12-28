@@ -381,7 +381,7 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 	if err != nil {
 		return "", err
 	}
-	transcript := statusLineTranscript(call.Input)
+	transcript := transcriptPathOf(call.Input)
 	if read {
 		if err := writeSessionUsage(dir, call.Account, record, transcript); err != nil {
 			return "", fmt.Errorf("claudeengine: record the usage of account %s: %w", call.Account, err)
@@ -401,17 +401,6 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 		}
 	}
 	return line, nil
-}
-
-// statusLineTranscript returns the transcript_path of a status line payload, empty when it names none or does not decode.
-func statusLineTranscript(input []byte) string {
-	var payload struct {
-		TranscriptPath string `json:"transcript_path"`
-	}
-	if json.Unmarshal(input, &payload) != nil {
-		return ""
-	}
-	return payload.TranscriptPath
 }
 
 // statusBarLine returns the status bar's line for the account label and its reading:

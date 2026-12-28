@@ -37,28 +37,15 @@ type AgentWait struct {
 // so it reads as neither busy nor waiting.
 // An absent root returns no readings and no error.
 func ReadAgentWaits(cfg Config, anchorPath string, engines EngineSet, now time.Time) ([]AgentWait, error) {
-	root := runDirRoot(cfg, anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(cfg, anchorPath))
 	if err != nil {
 		return nil, err
 	}
 	var waits []AgentWait
 	bound := relaunchBound(cfg)
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
-		rs, found, err := loadRunState(runDir)
-		if err != nil {
-			unreadableFiles.Fail(runDir, "shuttle: skipping an unreadable run record", "runDir", runDir, "cause", err)
-			continue
-		}
-		unreadableFiles.Recover(runDir, "shuttle: run record readable again", "runDir", runDir)
-		if !found || !runIsLive(rs, now, bound) {
+	for _, runDir := range runDirs {
+		rs, found, err := loadRunStateLogged(runDir)
+		if err != nil || !found || !runIsLive(rs, now, bound) {
 			continue
 		}
 		engine, ok := engines.engineOfRun(runDir, rs)

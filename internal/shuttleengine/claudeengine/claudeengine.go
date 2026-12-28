@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine/batchingnudge"
 )
 
 // LymBinary resolves the absolute path of the lym binary the python guard hook runs.
@@ -65,7 +66,7 @@ type Claude struct {
 	claudeDir string
 	// transcriptWait bounds the batching nudge's wait for the call it judges to reach the transcript.
 	// The zero value never waits.
-	transcriptWait batchingTranscriptWait
+	transcriptWait batchingnudge.Wait
 	// worktree is the worktree the engine's launches run in;
 	// the zero value means none is told.
 	worktree shuttleengine.Worktree
@@ -90,7 +91,7 @@ func (c *Claude) homeDir() (string, error) {
 func New() *Claude {
 	return &Claude{
 		now: time.Now, submitSettleMS: defaultSubmitSettleMS, submitRedrawSettleMS: defaultSubmitRedrawSettleMS,
-		nameReads: &nameReadWarnings{}, nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(),
+		nameReads: &nameReadWarnings{}, nameScans: &transcriptNameScans{}, transcriptWait: batchingnudge.DefaultWait(),
 	}
 }
 
@@ -101,7 +102,7 @@ func New() *Claude {
 func NewFromConfig(cfg shuttleengine.Config, dirs configengine.Dirs) *Claude {
 	return &Claude{
 		dirs: dirs, now: time.Now, submitSettleMS: cfg.SubmitSettleMS, submitRedrawSettleMS: cfg.SubmitRedrawSettleMS, nameReads: &nameReadWarnings{},
-		nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(),
+		nameScans: &transcriptNameScans{}, transcriptWait: batchingnudge.DefaultWait(),
 	}
 }
 

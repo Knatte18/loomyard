@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine/batchingnudge"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -102,7 +104,7 @@ func TestBatchingNudge(t *testing.T) {
 	shortRead := [][]string{{"Bash"}, {"Read:short.go"}}
 	offsetTen, limitFive, offsetOne := 10, 5, 1
 	shortSliceNudge := func(dir string) string {
-		return fmt.Sprintf(readSliceNudge, filepath.Join(dir, "short.go"), fmt.Sprintf(sliceShortReason, 20))
+		return fmt.Sprintf(readSliceNudge, filepath.Join(dir, "short.go"), fmt.Sprintf(batchingnudge.SliceShortReason, 20))
 	}
 	lookupNudge := func(string) string { return fmt.Sprintf(lookupChainNudge, 3) }
 	tests := []struct {
@@ -164,7 +166,7 @@ func TestBatchingNudge(t *testing.T) {
 		{
 			name: "SlicedReadOfAnUnchangedFileReadBeforeFires", tokens: 200000, messages: readLongAgain, offset: &offsetTen, limit: &limitFive,
 			want: func(dir string) string {
-				return fmt.Sprintf(readSliceNudge, filepath.Join(dir, "long.go"), sliceReadReason)
+				return fmt.Sprintf(readSliceNudge, filepath.Join(dir, "long.go"), batchingnudge.SliceReadReason)
 			},
 		},
 		{
@@ -186,7 +188,7 @@ func TestBatchingNudge(t *testing.T) {
 		{name: "SubagentNudgesCountApartFromTheSession", tokens: 200000, messages: lookupChain, agentID: nudgeAgentID, before: func(s *batchingNudgeState) { s.Nudges = 2 }, want: lookupNudge},
 		{
 			name: "SubagentPastItsOwnCapIsSilent", tokens: 200000, messages: lookupChain, agentID: nudgeAgentID,
-			before: func(s *batchingNudgeState) { *s = s.withCount(nudgeAgentID, batchingNudgeCount{Nudges: 2}) },
+			before: func(s *batchingNudgeState) { *s = s.WithNudgeCount(nudgeAgentID, batchingnudge.Count{Nudges: 2}) },
 		},
 		{
 			name: "SubagentTranscriptPathNamingTheAgentFileIsReadAsIs", tokens: 200000, messages: lookupChain, agentID: nudgeAgentID,
@@ -197,11 +199,11 @@ func TestBatchingNudge(t *testing.T) {
 		{name: "AgentIDOfOneDotIsSilent", tokens: 200000, messages: lookupChain, agentID: "."},
 		{name: "AgentIDOfTwoDotsIsSilent", tokens: 200000, messages: lookupChain, agentID: ".."},
 		{name: "NudgeCapReachedIsSilent", tokens: 200000, messages: lookupChain, before: func(s *batchingNudgeState) { s.Nudges = 2 }},
-		{name: "MessageAlreadyNudgedIsSilent", tokens: 200000, messages: lookupChain, before: func(s *batchingNudgeState) { s.Nudges, s.NudgedMessage = 1, "msg-2" }},
+		{name: "MessageAlreadyNudgedIsSilent", tokens: 200000, messages: lookupChain, before: func(s *batchingNudgeState) { s.Nudges, s.Nudged = 1, "msg-2" }},
 		{
 			name: "SubagentMessageAlreadyNudgedIsSilent", tokens: 200000, messages: lookupChain, agentID: nudgeAgentID,
 			before: func(s *batchingNudgeState) {
-				*s = s.withCount(nudgeAgentID, batchingNudgeCount{Nudges: 1, NudgedMessage: "msg-2"})
+				*s = s.WithNudgeCount(nudgeAgentID, batchingnudge.Count{Nudges: 1, Nudged: "msg-2"})
 			},
 		},
 		{name: "SwitchedOffBreachIsSilent", tokens: 200000, messages: lookupChain, before: func(s *batchingNudgeState) { s.Settings.LookupChain = false }},
@@ -226,7 +228,7 @@ func TestBatchingNudge(t *testing.T) {
 		{name: "NoStateFileIsSilentWithoutWaitingForALateCall", tokens: 200000, messages: lookupChain, late: true, noState: true},
 		{
 			name: "SubagentPastItsOwnCapIsSilentWithoutWaitingForALateCall", tokens: 200000, messages: lookupChain, late: true, agentID: nudgeAgentID,
-			before: func(s *batchingNudgeState) { *s = s.withCount(nudgeAgentID, batchingNudgeCount{Nudges: 2}) },
+			before: func(s *batchingNudgeState) { *s = s.WithNudgeCount(nudgeAgentID, batchingnudge.Count{Nudges: 2}) },
 		},
 		{
 			name: "SubagentEditReachingTheTranscriptDuringTheWaitFires", tokens: 200000, messages: [][]string{{"Edit:short.go"}, {"Write:long.go"}},
@@ -267,7 +269,7 @@ func TestBatchingNudge(t *testing.T) {
 					t.Fatalf("seed corrupt state: %v", err)
 				}
 			case !tt.noState:
-				if err := state.WriteJSON(statePath, batchingNudgeLockPath(statePath), before); err != nil {
+				if err := state.WriteJSON(statePath, batchingnudge.LockPath(statePath), before); err != nil {
 					t.Fatalf("seed state: %v", err)
 				}
 			}
@@ -298,7 +300,7 @@ func TestBatchingNudge(t *testing.T) {
 			lateAfter := max(tt.lateAfter, 1)
 			sleeps := 0
 			engine := New()
-			engine.transcriptWait = batchingTranscriptWait{tick: time.Millisecond, attempts: nudgeWaitAttempts, sleep: func(time.Duration) {
+			engine.transcriptWait = batchingnudge.Wait{Tick: time.Millisecond, Attempts: nudgeWaitAttempts, Sleep: func(time.Duration) {
 				sleeps++
 				switch {
 				case !tt.late:
@@ -345,14 +347,14 @@ func TestBatchingNudge(t *testing.T) {
 				if nudged == "" {
 					nudged = fmt.Sprintf("msg-%d", last)
 				}
-				counted := batchingNudgeCount{Nudges: before.count(tt.agentID).Nudges + 1, NudgedMessage: nudged}
-				wantAfter = before.withCount(tt.agentID, counted)
+				counted := batchingnudge.Count{Nudges: before.NudgeCount(tt.agentID).Nudges + 1, Nudged: nudged}
+				wantAfter = before.WithNudgeCount(tt.agentID, counted)
 			}
 
 			if tt.corruptState {
 				return
 			}
-			after, found, err := state.ReadJSON[batchingNudgeState](statePath, batchingNudgeLockPath(statePath))
+			after, found, err := state.ReadJSON[batchingNudgeState](statePath, batchingnudge.LockPath(statePath))
 			if err != nil {
 				t.Fatalf("read state: %v", err)
 			}
@@ -441,13 +443,13 @@ func TestPrepare_BatchingNudgeHook(t *testing.T) {
 			}
 			var want []string
 			if tt.wantHook {
-				want = []string{batchingNudgeHookCommand(shQuote(hookStatePath))}
+				want = []string{batchingNudgeHookCommand(shell.Posix().Quote(hookStatePath))}
 			}
 			if !slices.Equal(got, want) {
 				t.Errorf("batching hook commands = %q; want %q", got, want)
 			}
 
-			seeded, found, err := state.ReadJSON[batchingNudgeState](statePath, batchingNudgeLockPath(statePath))
+			seeded, found, err := state.ReadJSON[batchingNudgeState](statePath, batchingnudge.LockPath(statePath))
 			if err != nil {
 				t.Fatalf("read state: %v", err)
 			}

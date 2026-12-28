@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/shell"
 )
 
 // operatorKind is the kind of session the status line of the operator's own session records.
@@ -62,14 +63,15 @@ type statusLineLaunch struct {
 // While the launch's cached status line in the machine-wide Claude account directory machineDir stands,
 // the command prints that line instead of running lym.
 func statusLineCommand(lymPath, account, machineDir string, launch statusLineLaunch) string {
-	command := shQuote(lymPath) + " claude statusline " + shQuote(account) +
-		" --kind " + shQuote(launch.kind) + " --model " + shQuote(launch.model) + " --launch " + shQuote(launch.id)
+	posix := shell.Posix()
+	command := posix.Quote(lymPath) + " claude statusline " + posix.Quote(account) +
+		" --kind " + posix.Quote(launch.kind) + " --model " + posix.Quote(launch.model) + " --launch " + posix.Quote(launch.id)
 	if launch.activity != "" {
-		command += " --activity " + shQuote(launch.activity)
+		command += " --activity " + posix.Quote(launch.activity)
 	}
 	command = cachedStatusLineCommand(statusLineCachePath(machineDir, launch.id), command)
 	if launch.beat != "" {
-		command = "touch " + shQuote(launch.beat) + " 2>/dev/null; " + command
+		command = "touch " + posix.Quote(launch.beat) + " 2>/dev/null; " + command
 	}
 	return command
 }
@@ -80,7 +82,7 @@ func statusLineCommand(lymPath, account, machineDir string, launch statusLineLau
 // Doing so it starts no process but `date`.
 // A missing, unreadable or due cache runs command with the payload still unread on standard input.
 func cachedStatusLineCommand(cachePath, command string) string {
-	return `if { read -r due && read -r line; } 2>/dev/null <` + shQuote(cachePath) +
+	return `if { read -r due && read -r line; } 2>/dev/null <` + shell.Posix().Quote(cachePath) +
 		` && [ "$(date +%s)" -lt "$due" ] 2>/dev/null` +
 		`; then while read -r payload; do :; done; printf '%s\n' "$line"; else exec ` + command + `; fi`
 }

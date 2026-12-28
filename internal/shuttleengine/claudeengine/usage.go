@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -18,29 +17,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// initialReadChunk is the size of the first backward read.
-const initialReadChunk = 64 * 1024
-
 // ContextTokens returns the context reading of the transcript that turnEnd's transcript_path names.
 // The reading follows the session through a /clear.
 // It returns an unknown reading for a transcript with no usable entry.
 func (c *Claude) ContextTokens(turnEnd shuttleengine.Event) shuttleengine.ContextReading {
-	var payload struct {
-		TranscriptPath string `json:"transcript_path"`
-	}
-	if err := json.Unmarshal(turnEnd.Raw, &payload); err != nil || payload.TranscriptPath == "" {
+	transcript, info, ok := openTranscript(transcriptPathOf(turnEnd.Raw))
+	if !ok {
 		return shuttleengine.ContextReading{}
 	}
-	f, err := os.Open(payload.TranscriptPath)
-	if err != nil {
-		return shuttleengine.ContextReading{}
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return shuttleengine.ContextReading{}
-	}
-	return readContext(f, info.Size(), initialReadChunk)
+	defer transcript.Close()
+	return readContext(transcript, info.Size(), initialReadChunk)
 }
 
 // readContext returns the reading of the latest qualifying entry in the size bytes of the JSONL transcript r.
@@ -58,39 +44,6 @@ func readContext(r io.ReaderAt, size int64, chunk int) shuttleengine.ContextRead
 	return reading
 }
 
-// readBackward calls scan with the complete lines of a tail of the size bytes of r,
-// first of chunk bytes and then of longer ones.
-// Each call's data holds the earlier call's lines again.
-// The calls end once scan returns true or the tail is the whole file.
-func readBackward(r io.ReaderAt, size int64, chunk int, scan func(data []byte) bool) {
-	if chunk < 1 {
-		chunk = 1
-	}
-	window := int64(chunk)
-	for {
-		start := size - window
-		if start < 0 {
-			start = 0
-		}
-		buf := make([]byte, size-start)
-		if _, err := r.ReadAt(buf, start); err != nil && err != io.EOF {
-			return
-		}
-		if start > 0 {
-			nl := bytes.IndexByte(buf, '\n')
-			if nl < 0 {
-				buf = nil
-			} else {
-				buf = buf[nl+1:]
-			}
-		}
-		if scan(buf) || start == 0 {
-			return
-		}
-		window *= 2
-	}
-}
-
 // CompactedSince returns the newest main-chain compaction boundary after since in the transcript turnEnd names.
 // The boundary counts the main-chain turn ends that follow it.
 // It reports a match when the newest of them has final text equal to the Stop payload's last_assistant_message.
@@ -98,24 +51,19 @@ func readBackward(r io.ReaderAt, size int64, chunk int, scan func(data []byte) b
 // Without a message or a turn end after the boundary, there is no match.
 func (c *Claude) CompactedSince(turnEnd shuttleengine.Event, since time.Time) (shuttleengine.CompactionBoundary, bool) {
 	var payload struct {
-		TranscriptPath       string `json:"transcript_path"`
 		LastAssistantMessage string `json:"last_assistant_message"`
 	}
-	if err := json.Unmarshal(turnEnd.Raw, &payload); err != nil || payload.TranscriptPath == "" {
+	if json.Unmarshal(turnEnd.Raw, &payload) != nil {
 		return shuttleengine.CompactionBoundary{}, false
 	}
-	f, err := os.Open(payload.TranscriptPath)
-	if err != nil {
+	transcript, info, ok := openTranscript(transcriptPathOf(turnEnd.Raw))
+	if !ok {
 		return shuttleengine.CompactionBoundary{}, false
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return shuttleengine.CompactionBoundary{}, false
-	}
+	defer transcript.Close()
 	// Claude writes a turn's assistant entry before its Stop hook fires.
 	// So the turn end being read is already in the transcript.
-	return compactedSince(f, info.Size(), initialReadChunk, since, payload.LastAssistantMessage)
+	return compactedSince(transcript, info.Size(), initialReadChunk, since, payload.LastAssistantMessage)
 }
 
 // compactedSince returns the newest main-chain compaction boundary after since in the size bytes of the transcript r.
@@ -181,17 +129,7 @@ func (e transcriptEntry) finalText() string {
 func boundarySince(data []byte, since time.Time, readMessage string) (boundary shuttleengine.CompactionBoundary, found, reachedSince bool) {
 	turnEnds := 0
 	newestText := ""
-	for end := len(data); end > 0; {
-		start := bytes.LastIndexByte(data[:end], '\n') + 1
-		line := bytes.TrimSpace(data[start:end])
-		end = start - 1
-		if len(line) == 0 {
-			continue
-		}
-		var e transcriptEntry
-		if err := json.Unmarshal(line, &e); err != nil {
-			continue
-		}
+	for e := range linesBackward[transcriptEntry](data) {
 		at, timeErr := time.Parse(time.RFC3339, e.Timestamp)
 		if timeErr == nil && !at.After(since) {
 			return shuttleengine.CompactionBoundary{}, false, true
@@ -235,15 +173,8 @@ func latestReading(data []byte, sidechain bool) (shuttleengine.ContextReading, b
 		} `json:"message"`
 	}
 
-	for end := len(data); end > 0; {
-		start := bytes.LastIndexByte(data[:end], '\n') + 1
-		line := bytes.TrimSpace(data[start:end])
-		end = start - 1
-		if len(line) == 0 {
-			continue
-		}
-		var e entry
-		if err := json.Unmarshal(line, &e); err != nil || e.IsSidechain != sidechain {
+	for e := range linesBackward[entry](data) {
+		if e.IsSidechain != sidechain {
 			continue
 		}
 		switch {
@@ -276,14 +207,14 @@ func (c *Claude) SessionUsage(sessionID, workdir string) shuttleengine.SessionUs
 	if err != nil {
 		return shuttleengine.SessionUsage{}
 	}
-	parent, err := parseTranscript(filepath.Join(projectDir, sessionID+".jsonl"), sessionID, false, nil)
+	parentPath := transcriptPathIn(projectDir, sessionID)
+	parent, err := parseTranscript(parentPath, sessionID, false, nil)
 	if err != nil {
 		return shuttleengine.SessionUsage{}
 	}
 
-	subagentsDir := filepath.Join(projectDir, sessionID, subagentsDirName)
-	entries, err := os.ReadDir(subagentsDir)
-	if err != nil && !os.IsNotExist(err) {
+	forks, err := subagentTranscripts(subagentsDirOf(parentPath))
+	if err != nil {
 		return shuttleengine.SessionUsage{}
 	}
 
@@ -299,11 +230,8 @@ func (c *Claude) SessionUsage(sessionID, workdir string) shuttleengine.SessionUs
 		}
 	}
 	addSplit(parent)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
-			continue
-		}
-		fork, err := parseTranscript(filepath.Join(subagentsDir, entry.Name()), sessionID+"/"+entry.Name(), true, parent.countedIDs)
+	for _, file := range forks {
+		fork, err := parseTranscript(file.path, sessionID+"/"+file.Name(), true, parent.countedIDs)
 		if err != nil {
 			return shuttleengine.SessionUsage{}
 		}

@@ -266,7 +266,7 @@ func TestBuildSettings_CreelMailHook(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const eventsPath = "/c/run/events.jsonl"
-	quotedEventsPath := shQuote(eventsPath)
+	quotedEventsPath := shell.Posix().Quote(eventsPath)
 	quotedFlagDir := `'/c/hub'\''s/` + fabriclayout.BoltDirName + `/.lym/creel/flags'`
 	stampAndAskEnd := "touch '/c/run/activity-stamp'; " + askEndHookStep(eventsPath) + "; true"
 	// stopHook holds the compared fields of one Stop hook.
@@ -291,7 +291,7 @@ func TestBuildSettings_CreelMailHook(t *testing.T) {
 				{command: creelWaitHookCommand(), asyncRewake: true, timeout: 86400, rewakeMessage: creelRewakeMessage, rewakeSummary: creelRewakeSummary},
 			},
 		},
-		{"Standalone", "", []string{stampAndAskEnd}, []stopHook{{command: recordingCommand(hookEventStop, quotedEventsPath)}}},
+		{"Standalone", "", []string{stampAndAskEnd}, []stopHook{{command: shuttleengine.RecordingCommand(hookEventStop, quotedEventsPath)}}},
 	}
 	for _, tt := range tests {
 		data, err := buildSettings(eventsPath, false, shuttleengine.Config{}, Config{}, guardSwitches{}, "", "", tt.flagDir, "", 0, testLymPath, sessionScope{})
@@ -374,7 +374,7 @@ func TestBuildSettings_TurnHookCommand(t *testing.T) {
 	}
 	wantPrompt := `in=$(cat); ` + record("UserPromptSubmit") + `; ` + run + `2>/dev/null; true`
 	wantStop := `in=$(cat); ` + record("Stop") + `; s=$?; ` + step + `; exit $s`
-	wantMergedStop := `in=$(cat); ` + step + `; ` + creelStopDelivery(shQuote(flagDir)) + `; ` + record("Stop")
+	wantMergedStop := `in=$(cat); ` + step + `; ` + creelStopDelivery(shell.Posix().Quote(flagDir)) + `; ` + record("Stop")
 
 	tests := []struct {
 		name     string
@@ -541,7 +541,7 @@ func TestStandingDenies_RenderEveryShellGuardRow(t *testing.T) {
 		if got := strings.Count(deny.command, "grep -Eq '"); got != len(row.Patterns) {
 			t.Errorf("%q command greps %d times; want one grep per pattern (%d)", row.Name, got, len(row.Patterns))
 		}
-		if !strings.HasSuffix(deny.command, "echo '"+denyJSON(row.Steer)+"'; true") {
+		if !strings.HasSuffix(deny.command, "echo '"+shellguard.DenyOutput(row.Steer)+"'; true") {
 			t.Errorf("%q command = %q; want it to end with its deny JSON and `; true`", row.Name, deny.command)
 		}
 	}
@@ -803,7 +803,7 @@ func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 		// mail is the creel mail command expected after the command every session has; empty expects that one alone.
 		mail string
 	}{
-		{"InAHub", boardDir, creelMailHookCommand(shQuote(flagDir))},
+		{"InAHub", boardDir, creelMailHookCommand(shell.Posix().Quote(flagDir))},
 		{"Standalone", "", ""},
 	}
 	for _, tt := range tests {
@@ -841,7 +841,7 @@ func TestPrepare_CreelMailHookFollowsTheBoardDirectory(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			want := []string{"touch " + shQuote(path.Join(path.Dir(eventsPathForHook), shuttleengine.ActivityStampFileName)) + "; " + askEndHookStep(eventsPathForHook) + "; true"}
+			want := []string{"touch " + shell.Posix().Quote(path.Join(path.Dir(eventsPathForHook), shuttleengine.ActivityStampFileName)) + "; " + askEndHookStep(eventsPathForHook) + "; true"}
 			if tt.mail != "" {
 				want = append(want, tt.mail)
 			}
@@ -1019,7 +1019,7 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	statusCommand, _ := statusLine["command"].(string)
 	for _, want := range []string{
 		"claude statusline '1' --kind 'implementer' --model 'default'",
-		"--activity " + shQuote(filepath.Join(runDir, shuttleengine.ActivityStampFileName)),
+		"--activity " + shell.Posix().Quote(filepath.Join(runDir, shuttleengine.ActivityStampFileName)),
 	} {
 		if !strings.Contains(statusCommand, want) {
 			t.Errorf("settings.json statusLine command = %q; want it to contain %q", statusCommand, want)

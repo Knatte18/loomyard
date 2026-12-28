@@ -111,7 +111,7 @@ func TestPrepare_Launch(t *testing.T) {
 			}
 
 			promptPath := filepath.Join(runDir, "prompt.md")
-			guardIn := guardInputs{denyPython: true, denyPublish: true}
+			guardIn := guardInputs{SwitchInputs: shellguard.SwitchInputs{DenyPython: true, DenyPublish: true}}
 			guards := installedGuards(nil, guardIn)
 			sh := shell.ForGOOS()
 			want := shuttleengine.Launch{
@@ -395,11 +395,11 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 		wantInputs guardInputs
 		wantErr    bool
 	}{
-		{name: "PythonSwitchAlone", denyPython: true, wantInputs: guardInputs{denyPython: true}},
-		{name: "PublishGuardAlone", denyPublish: true, wantInputs: guardInputs{denyPublish: true}},
-		{name: "ReadOnlyGuardsAlone", readOnly: true, wantInputs: guardInputs{readOnly: true}},
-		{name: "RawTmuxExemption", allowRawTmux: true, wantInputs: guardInputs{allowRawTmux: true}},
-		{name: "PushExemption", allowPush: true, wantInputs: guardInputs{allowPush: true}},
+		{name: "PythonSwitchAlone", denyPython: true, wantInputs: guardInputs{SwitchInputs: shellguard.SwitchInputs{DenyPython: true}}},
+		{name: "PublishGuardAlone", denyPublish: true, wantInputs: guardInputs{SwitchInputs: shellguard.SwitchInputs{DenyPublish: true}}},
+		{name: "ReadOnlyGuardsAlone", readOnly: true, wantInputs: guardInputs{SwitchInputs: shellguard.SwitchInputs{ReadOnly: true}}},
+		{name: "RawTmuxExemption", allowRawTmux: true, wantInputs: guardInputs{SwitchInputs: shellguard.SwitchInputs{AllowRawTmux: true}}},
+		{name: "PushExemption", allowPush: true, wantInputs: guardInputs{SwitchInputs: shellguard.SwitchInputs{AllowPush: true}}},
 		{name: "SeededRefuseRaw", gate: "slots: 2\nscoper: go\nrefuse_raw: [\"go test\", \"dotnet test\"]\ntiers:\n  tier0: {command: x, timeout_min: 5, counter: vstest, scoper: python}\n",
 			wantRefuse: []string{"go test", "dotnet test"}, wantInputs: guardInputs{hubLanguages: []langtable.Row{goLanguage, pythonLanguage}, languages: langtable.Shipped()}},
 		{name: "ScopelessGateKeyStillLaunches", gate: "slots: 2\nscoper: go\nrefuse_raw: [\"go test\"]\ngates:\n  harden-live-copies:\n    tiers: [1]\n", wantRefuse: []string{"go test"}, wantInputs: guardInputs{hubLanguages: []langtable.Row{goLanguage}, languages: langtable.Shipped()}},

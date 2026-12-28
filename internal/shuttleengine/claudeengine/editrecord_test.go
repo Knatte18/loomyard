@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -156,7 +157,7 @@ func TestBuildSettings_EditHook(t *testing.T) {
 			}
 			var want []string
 			if tt.wantHook {
-				want = []string{editRecordHookCommand(shQuote("/run/" + shuttleengine.EditRecordsFileName))}
+				want = []string{editRecordHookCommand(shell.Posix().Quote("/run/" + shuttleengine.EditRecordsFileName))}
 			}
 			if !slices.Equal(got, want) {
 				t.Errorf("edit hook commands = %q; want %q", got, want)

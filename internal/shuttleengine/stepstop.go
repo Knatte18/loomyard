@@ -3,11 +3,7 @@
 
 package shuttleengine
 
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-)
+import "fmt"
 
 // StepTie names the shed step a shuttle run belongs to.
 type StepTie struct {
@@ -98,20 +94,12 @@ func (r *Runner) stopStepRunsWhere(selects func(RunState) bool, listUntied bool)
 	if r.toldErr != nil {
 		return report, r.toldErr
 	}
-	root := runDirRoot(r.cfg, r.anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return report, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(r.cfg, r.anchorPath))
 	if err != nil {
 		return report, fmt.Errorf("shuttle: stop step runs: read run dir root: %w", err)
 	}
 	var candidates []stepRunCandidate
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
+	for _, runDir := range runDirs {
 		rs, found, err := loadRunState(runDir)
 		if err != nil || !found || rs.Outcome != runOutcomeRunning {
 			continue

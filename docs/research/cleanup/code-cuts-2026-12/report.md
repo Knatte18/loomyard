@@ -13,7 +13,8 @@ outcome: >-
   cut 5, one answer to which machine owns a run (`cuts-ownership-check`),
   cut 6, eleven hand-written atomic writes (`cuts-one-atomic-write`),
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
-  and cut 19, the typed send path no engine takes (`cuts-one-send-path`);
+  cut 19, the typed send path no engine takes (`cuts-one-send-path`),
+  and cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`);
   nothing has yet acted on the rest of the plan.
 ```

@@ -123,21 +123,15 @@ func (c *Claude) addRecordedConfigDirs(add func(dir string)) {
 		logger.Warn("claudeengine: the run directories' recorded config directories are not read", "err", err)
 		return
 	}
-	root := shuttleengine.RunDirRoot(shuttleCfg, c.dirs.Anchor)
-	entries, err := os.ReadDir(root)
+	runDirs, err := shuttleengine.RunDirs(shuttleengine.RunDirRoot(shuttleCfg, c.dirs.Anchor))
 	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			logger.Warn("claudeengine: the run directories' recorded config directories are not read", "err", err)
-		}
+		logger.Warn("claudeengine: the run directories' recorded config directories are not read", "err", err)
 		return
 	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		launched, found, err := readLaunchedAccount(filepath.Join(root, entry.Name()))
+	for _, runDir := range runDirs {
+		launched, found, err := readLaunchedAccount(runDir)
 		if err != nil {
-			logger.Warn("claudeengine: a run directory's recorded config directory is not read", "run", entry.Name(), "err", err)
+			logger.Warn("claudeengine: a run directory's recorded config directory is not read", "run", filepath.Base(runDir), "err", err)
 			continue
 		}
 		if found {
@@ -275,8 +269,7 @@ func locateSessions(projects, worktree string) ([]shuttleengine.LocatedSession, 
 		if err != nil {
 			return nil, fmt.Errorf("claudeengine: stat session %s: %w", filepath.Join(projectDir, entry.Name()), err)
 		}
-		subagentsDir := filepath.Join(projectDir, strings.TrimSuffix(entry.Name(), ".jsonl"), subagentsDirName)
-		forks, err := locateForks(subagentsDir)
+		forks, err := locateForks(subagentsDirOf(filepath.Join(projectDir, entry.Name())))
 		if err != nil {
 			return nil, err
 		}
@@ -291,19 +284,13 @@ func locateSessions(projects, worktree string) ([]shuttleengine.LocatedSession, 
 
 // locateForks lists the .jsonl files in subagentsDir as fork transcripts; a missing directory is no forks.
 func locateForks(subagentsDir string) ([]shuttleengine.TranscriptRef, error) {
-	entries, err := os.ReadDir(subagentsDir)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	files, err := subagentTranscripts(subagentsDir)
 	if err != nil {
 		return nil, fmt.Errorf("claudeengine: read subagents directory %s: %w", subagentsDir, err)
 	}
 	var forks []shuttleengine.TranscriptRef
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
-			continue
-		}
-		forks = append(forks, shuttleengine.TranscriptRef{ID: entry.Name(), Ref: filepath.Join(subagentsDir, entry.Name())})
+	for _, file := range files {
+		forks = append(forks, shuttleengine.TranscriptRef{ID: file.Name(), Ref: file.path})
 	}
 	return forks, nil
 }

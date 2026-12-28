@@ -28,7 +28,7 @@ const (
 
 // sharedPackages are the packages under internal/shuttleengine/ that hold no engine:
 // engine-neutral code every engine may import, which the import rule does not bind.
-var sharedPackages = []string{"bashlookup"}
+var sharedPackages = []string{"bashlookup", "batchingnudge"}
 
 // providerSeamViolations returns the production files under base that import a concrete engine package.
 // Imports from outside that engine's own directory tree count as violations, except from the registry directory.

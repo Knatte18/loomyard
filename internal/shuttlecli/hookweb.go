@@ -4,16 +4,12 @@
 package shuttlecli
 
 import (
-	"fmt"
-	"io"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -22,17 +18,11 @@ import (
 )
 
 // hookWebCmd builds the hidden hook-web verb for a session's before-tool hook on a web search or page fetch.
-// It prints nothing on success;
-// a failure goes to standard error and the exit code is 0 either way, so the hook never disturbs the session.
+// It prints nothing on success.
 func hookWebCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:    shuttleengine.WebHookVerb + " <engine>",
-		Short:  "log the web search or page fetch on standard input in the hub's web log (run by the hook)",
-		Hidden: true,
-		Annotations: map[string]string{
-			clihelp.AudienceAnnotation:        clihelp.AudienceInternal,
-			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,
-		},
+	return hookCommand(&cobra.Command{
+		Use:   shuttleengine.WebHookVerb + " <engine>",
+		Short: "log the web search or page fetch on standard input in the hub's web log (run by the hook)",
 		Long: `hook-web reads the engine's before-tool hook input from standard input. For a
 web search or a page fetch it appends one line to the hub's web log, beside the
 hub's event record in the Bolt checkout: the query or the URL, the calling
@@ -42,26 +32,16 @@ directory. Any other tool call logs nothing. It prints nothing on success; a
 failure, such as a working directory in no hub, goes to standard error, and the
 exit code is always 0.`,
 		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := hookWeb(cmd, args[0]); err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "shuttle: "+err.Error())
-			}
-			return nil
-		},
-	}
+	}, func(cmd *cobra.Command, args []string) error { return hookWeb(cmd, args[0]) })
 }
 
 // hookWeb logs the web lookup that the hook input on the command's standard input describes.
 // The named engine parses the input,
 // and the line goes to the web log of the hub that the command's working directory lies in.
 func hookWeb(cmd *cobra.Command, engine string) error {
-	parser, ok := shuttleengines.WebLookupParser(engine)
-	if !ok {
-		return fmt.Errorf("the engine %q has no web hook; the registered engines: %s", engine, strings.Join(shuttleengines.Names(), ", "))
-	}
-	payload, err := io.ReadAll(cmd.InOrStdin())
+	parser, payload, err := hookInput(cmd, engine, shuttleengines.WebLookupParser, "web hook")
 	if err != nil {
-		return fmt.Errorf("could not read the hook input: %w", err)
+		return err
 	}
 	lookup, isWeb, err := parser.WebLookup(payload)
 	if err != nil || !isWeb {

@@ -6,8 +6,6 @@ package claudeengine
 
 import (
 	"bytes"
-	"encoding/json"
-	"os"
 	"strings"
 	"time"
 
@@ -84,7 +82,7 @@ func writtenInOtherPIDNamespace(entry registryEntry, ownNamespace string) bool {
 func (c *Claude) TurnStartInterrupt(turnStart shuttleengine.SessionSignal) (time.Time, bool) {
 	var at time.Time
 	var interrupted bool
-	scanTurnStartTranscript(turnStart, func(data []byte) bool {
+	scanTranscript(transcriptPathOf(turnStart.Raw), func(data []byte) bool {
 		var found bool
 		at, interrupted, found = newestEntryInterrupt(data)
 		return found
@@ -97,34 +95,12 @@ func (c *Claude) TurnStartInterrupt(turnStart shuttleengine.SessionSignal) (time
 // turnStart's UserPromptSubmit payload names that transcript in transcript_path.
 func (c *Claude) TurnStartProgress(turnStart shuttleengine.SessionSignal) shuttleengine.TurnProgress {
 	progress := shuttleengine.TurnProgressUnknown
-	scanTurnStartTranscript(turnStart, func(data []byte) bool {
+	scanTranscript(transcriptPathOf(turnStart.Raw), func(data []byte) bool {
 		var found bool
 		progress, found = newestTurnProgress(data)
 		return found
 	})
 	return progress
-}
-
-// scanTurnStartTranscript opens the transcript that turnStart's UserPromptSubmit payload names through transcript_path.
-// It hands scan the transcript's complete lines from the end backward until scan returns true or the file start.
-// A missing path, an undecodable payload and an open or stat failure return without calling scan.
-func scanTurnStartTranscript(turnStart shuttleengine.SessionSignal, scan func(data []byte) bool) {
-	var payload struct {
-		TranscriptPath string `json:"transcript_path"`
-	}
-	if err := json.Unmarshal(turnStart.Raw, &payload); err != nil || payload.TranscriptPath == "" {
-		return
-	}
-	f, err := os.Open(payload.TranscriptPath)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return
-	}
-	readBackward(f, info.Size(), initialReadChunk, scan)
 }
 
 // newestTurnProgress reads the turn's progress from the newest main-chain user or assistant entry in data.
@@ -136,18 +112,8 @@ func scanTurnStartTranscript(turnStart shuttleengine.SessionSignal, scan func(da
 // tool_use reads in flight, end_turn and stop_sequence read over, and an absent, null or other reason reads unknown.
 // found is false when data holds no such entry.
 func newestTurnProgress(data []byte) (progress shuttleengine.TurnProgress, found bool) {
-	data = data[:bytes.LastIndexByte(data, '\n')+1]
-	for end := len(data); end > 0; {
-		start := bytes.LastIndexByte(data[:end-1], '\n') + 1
-		line := bytes.TrimSpace(data[start:end])
-		end = start
-		if len(line) == 0 {
-			continue
-		}
-		var e transcriptEntry
-		if err := json.Unmarshal(line, &e); err != nil {
-			continue
-		}
+	complete := data[:bytes.LastIndexByte(data, '\n')+1]
+	for e := range linesBackward[transcriptEntry](complete) {
 		if e.IsSidechain || (e.Type != "user" && e.Type != "assistant") {
 			continue
 		}
@@ -173,17 +139,7 @@ func newestTurnProgress(data []byte) (progress shuttleengine.TurnProgress, found
 // and it returns that entry's timestamp.
 // found is false when data holds no such entry; an entry whose timestamp does not parse is found and not an interrupt.
 func newestEntryInterrupt(data []byte) (at time.Time, interrupted, found bool) {
-	for end := len(data); end > 0; {
-		start := bytes.LastIndexByte(data[:end], '\n') + 1
-		line := bytes.TrimSpace(data[start:end])
-		end = start - 1
-		if len(line) == 0 {
-			continue
-		}
-		var e transcriptEntry
-		if err := json.Unmarshal(line, &e); err != nil {
-			continue
-		}
+	for e := range linesBackward[transcriptEntry](data) {
 		if e.IsSidechain || (e.Type != "user" && e.Type != "assistant") {
 			continue
 		}

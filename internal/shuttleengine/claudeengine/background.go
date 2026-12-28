@@ -1,5 +1,4 @@
 // background.go lists a Claude session's outstanding background tasks, from its Stop payload or its transcript.
-// All Claude payload-shape knowledge stays in this package, per the provider-seam containment decision.
 
 package claudeengine
 

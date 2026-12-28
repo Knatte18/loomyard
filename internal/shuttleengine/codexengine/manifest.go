@@ -45,12 +45,7 @@ const (
 )
 
 // manifestCandidate is one item the launch may deliver.
-// proof is the exact text or hook command the artifact holds when the delivery reached the launch.
-type manifestCandidate struct {
-	item  shuttleengine.ManifestItem
-	in    artifact
-	proof string
-}
+type manifestCandidate = shuttleengine.ManifestCandidate[artifact]
 
 // manifestInputs are the artifacts of one launch as written, and the items its deliveries would give.
 type manifestInputs struct {
@@ -73,7 +68,7 @@ func codexManifest(in manifestInputs) shuttleengine.Manifest {
 	var items []shuttleengine.ManifestItem
 	for _, candidate := range in.candidates {
 		if in.holds(candidate) {
-			items = append(items, candidate.item)
+			items = append(items, candidate.Item)
 		}
 	}
 	settings := func(key, detail string) shuttleengine.ManifestItem {
@@ -88,15 +83,15 @@ func codexManifest(in manifestInputs) shuttleengine.Manifest {
 
 // holds reports whether the artifact of candidate holds its proof.
 func (in manifestInputs) holds(candidate manifestCandidate) bool {
-	switch candidate.in {
+	switch candidate.In {
 	case inDeveloperInstructions:
-		return in.lineHolds(tomlContent(candidate.proof))
+		return in.lineHolds(tomlContent(candidate.Proof))
 	case inLaunchLine:
-		return in.lineHolds(candidate.proof)
+		return in.lineHolds(candidate.Proof)
 	case inHookSettings:
-		return in.lineHolds("command=" + tomlString(candidate.proof))
+		return in.lineHolds("command=" + tomlString(candidate.Proof))
 	case inMarkedOverride:
-		return strings.HasPrefix(in.agentsOverride, heddleengine.Marker) && strings.Contains(in.agentsOverride, candidate.proof)
+		return strings.HasPrefix(in.agentsOverride, heddleengine.Marker) && strings.Contains(in.agentsOverride, candidate.Proof)
 	default:
 		return true
 	}
@@ -173,16 +168,18 @@ func writeLaunchManifest(launched launchFacts) error {
 
 // manifestCandidates returns every item the launch's deliveries may give.
 func manifestCandidates(launched launchFacts) []manifestCandidate {
-	candidates := []manifestCandidate{promptEngineCandidate(launched.spec)}
-	candidates = append(candidates, standingCandidates(launched.standing)...)
-	candidates = append(candidates, noticeCandidates(launched)...)
+	candidates := []manifestCandidate{shuttleengine.PromptEngineCandidate[artifact](launched.spec)}
+	candidates = append(candidates, shuttleengine.PassageCandidates(launched.standing.Passages, inDeveloperInstructions)...)
+	candidates = append(candidates, shuttleengine.FileEntryCandidates(launched.standing.FileEntries, inMarkedOverride)...)
+	notices := shuttleengine.NoticeTexts{Deny: launched.denyNotice, SubagentPassage: launched.subagentPassage}
+	candidates = append(candidates, shuttleengine.NoticeCandidates(notices, inDeveloperInstructions)...)
 	candidates = append(candidates, guardCandidates(launched)...)
 	if launched.codex.BatchingNudge.Enabled {
 		statePath := filepath.Join(launched.runDir, batchingNudgeStateFileName)
 		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inHookSettings,
-			proof: batchingNudgeHookCommand(statePath),
+			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
+			In:    inHookSettings,
+			Proof: batchingNudgeHookCommand(statePath),
 		})
 	}
 	for _, skill := range launched.spec.Skills {
@@ -191,72 +188,21 @@ func manifestCandidates(launched launchFacts) []manifestCandidate {
 			continue
 		}
 		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSkillLoad, Key: skill, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inLaunchLine,
-			proof: file,
+			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSkillLoad, Key: skill, Delivery: shuttleengine.DeliveryDelivered},
+			In:    inLaunchLine,
+			Proof: file,
 		})
 	}
 	return append(candidates, setupCandidates(launched)...)
-}
-
-// promptEngineCandidate returns the item naming how the spec's prompt was fitted to this engine.
-func promptEngineCandidate(spec shuttleengine.Spec) manifestCandidate {
-	key := shuttleengine.PromptEngineKey
-	if spec.HandWrittenPrompt {
-		key = shuttleengine.HandWrittenPromptKey
-	}
-	return manifestCandidate{item: shuttleengine.ManifestItem{Channel: shuttleengine.ChannelPromptEngine, Key: key, Delivery: shuttleengine.DeliveryDelivered}}
-}
-
-// standingCandidates returns one item per heddle passage in the developer instructions.
-// It also returns one item per heddle file entry rendered into the anchor's override file.
-func standingCandidates(standing shuttleengine.Standing) []manifestCandidate {
-	var candidates []manifestCandidate
-	for _, passage := range standing.Passages {
-		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelStandingPassage, Key: passage.Slug, Engine: passage.Engine, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inDeveloperInstructions,
-			proof: passage.Text,
-		})
-	}
-	for _, entry := range standing.FileEntries {
-		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: shuttleengine.HeddleFileKeyPrefix + entry.Slug, Engine: entry.Engine, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inMarkedOverride,
-			proof: entry.Text,
-		})
-	}
-	return candidates
-}
-
-// noticeCandidates returns one item per fixed sentence the developer instructions carry.
-func noticeCandidates(launched launchFacts) []manifestCandidate {
-	notices := []struct{ key, text string }{
-		{shuttleengine.DenyNoticeKey, launched.denyNotice},
-		{shuttleengine.CreelTrustKey, shuttleengine.CreelTrustSentence},
-		{shuttleengine.SubagentPassageKey, launched.subagentPassage},
-	}
-	var candidates []manifestCandidate
-	for _, notice := range notices {
-		if notice.text == "" {
-			continue
-		}
-		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelNotice, Key: notice.key, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inDeveloperInstructions,
-			proof: notice.text,
-		})
-	}
-	return candidates
 }
 
 // guardCandidates returns one item per PreToolUse deny lym may install, keyed by its engine-neutral name.
 func guardCandidates(launched launchFacts) []manifestCandidate {
 	guard := func(key, command string) manifestCandidate {
 		return manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: key, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inHookSettings,
-			proof: command,
+			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: key, Delivery: shuttleengine.DeliveryDelivered},
+			In:    inHookSettings,
+			Proof: command,
 		}
 	}
 	candidates := []manifestCandidate{guard(shuttleengine.QuestionDenyKey, questionDenyCommand())}
@@ -274,26 +220,26 @@ func setupCandidates(launched launchFacts) []manifestCandidate {
 	var candidates []manifestCandidate
 	for _, file := range setup.InstructionFiles {
 		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: file.Name, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inDeveloperInstructions,
-			proof: file.Text,
+			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: file.Name, Delivery: shuttleengine.DeliveryDelivered},
+			In:    inDeveloperInstructions,
+			Proof: file.Text,
 		})
 	}
 	candidates = append(candidates, claudeFileCandidates(launched)...)
 	if setup.SkillListing != "" {
 		for _, skill := range setup.ListedSkills {
 			candidates = append(candidates, manifestCandidate{
-				item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSkillListing, Key: skill, Delivery: shuttleengine.DeliveryDelivered},
-				in:    inDeveloperInstructions,
-				proof: setup.SkillListing,
+				Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSkillListing, Key: skill, Delivery: shuttleengine.DeliveryDelivered},
+				In:    inDeveloperInstructions,
+				Proof: setup.SkillListing,
 			})
 		}
 	}
 	for _, context := range setup.PluginContexts {
 		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelPluginContext, Key: context.Plugin + "/" + context.Hook, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inDeveloperInstructions,
-			proof: context.Text,
+			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelPluginContext, Key: context.Plugin + "/" + context.Hook, Delivery: shuttleengine.DeliveryDelivered},
+			In:    inDeveloperInstructions,
+			Proof: context.Text,
 		})
 	}
 	for _, hook := range setup.Omitted {
@@ -302,7 +248,7 @@ func setupCandidates(launched launchFacts) []manifestCandidate {
 		if hook.Plugin != "" {
 			key = hook.Plugin + "/" + hook.Hook
 		}
-		candidates = append(candidates, manifestCandidate{item: shuttleengine.ManifestItem{
+		candidates = append(candidates, manifestCandidate{Item: shuttleengine.ManifestItem{
 			Channel: shuttleengine.ChannelPluginContext, Key: key, Delivery: shuttleengine.DeliveryOmitted, Reason: hook.Reason,
 		}})
 	}
@@ -324,7 +270,7 @@ func claudeFileCandidates(launched launchFacts) []manifestCandidate {
 				key := filepath.ToSlash(relative)
 				pointed := slices.Contains(launched.unread, file)
 				if dir == launched.workDir && !pointed && heddleRendered(filepath.Join(dir, agentsOverrideFile)) {
-					candidates = append(candidates, manifestCandidate{item: shuttleengine.ManifestItem{
+					candidates = append(candidates, manifestCandidate{Item: shuttleengine.ManifestItem{
 						Channel: shuttleengine.ChannelInstructionSource, Key: key, Delivery: shuttleengine.DeliveryOmitted,
 						Reason: "written for Claude Code; heddle's codex-file render holds the instructions written for Codex",
 					}})
@@ -345,10 +291,10 @@ func claudeFileCandidates(launched launchFacts) []manifestCandidate {
 func claudeFileCandidate(key, file string, pointed bool) manifestCandidate {
 	if pointed {
 		return manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: key, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inDeveloperInstructions,
-			proof: instructionPointerLinePrefix + file,
+			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: key, Delivery: shuttleengine.DeliveryDelivered},
+			In:    inDeveloperInstructions,
+			Proof: instructionPointerLinePrefix + file,
 		}
 	}
-	return manifestCandidate{item: shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: key, Delivery: shuttleengine.DeliveryNative}}
+	return manifestCandidate{Item: shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: key, Delivery: shuttleengine.DeliveryNative}}
 }

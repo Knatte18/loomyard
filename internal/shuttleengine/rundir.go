@@ -87,6 +87,25 @@ func RunDirRoot(cfg Config, anchorPath string) string {
 	return runDirRoot(cfg, anchorPath)
 }
 
+// RunDirs returns the path of every run directory under the run-directory root, by name.
+// A file beside them and the directory of kept manifest copies are none, and an absent root holds none.
+func RunDirs(root string) ([]string, error) {
+	entries, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var runDirs []string
+	for _, entry := range entries {
+		if entry.IsDir() && entry.Name() != manifestsDirName {
+			runDirs = append(runDirs, filepath.Join(root, entry.Name()))
+		}
+	}
+	return runDirs, nil
+}
+
 // runOutcomeRunning is the sentinel RunState.Outcome value a record holds before any classification.
 // It is explicit, not an empty string, so an unfinalized record never reads as running by default.
 const runOutcomeRunning = "running"
@@ -311,6 +330,17 @@ func loadRunState(runDir string) (RunState, bool, error) {
 	return state.ReadJSON[RunState](path, lockPath)
 }
 
+// loadRunStateLogged returns what loadRunState returns, and logs a record that does not read once per episode.
+func loadRunStateLogged(runDir string) (RunState, bool, error) {
+	rs, found, err := loadRunState(runDir)
+	if err != nil {
+		unreadableFiles.Fail(runDir, "shuttle: skipping an unreadable run record", "runDir", runDir, "cause", err)
+		return rs, found, err
+	}
+	unreadableFiles.Recover(runDir, "shuttle: run record readable again", "runDir", runDir)
+	return rs, found, nil
+}
+
 // pendingSendFileName is the file name of the pending-send record inside a per-run directory.
 // It is a file of its own so its writes never race run.json's writers.
 const pendingSendFileName = "pending-send.json"
@@ -354,20 +384,16 @@ func clearPendingSend(runDir string) error {
 // A guid whose run.json was truncated by a crash or a full disk names a run whose agent may still be live in its pane.
 // Never tell the operator such a guid is not a shuttle strand: that sends them away from a running agent.
 func findRunByStrand(root, guid string) (RunState, string, error) {
-	entries, err := os.ReadDir(root)
+	if _, err := os.Stat(root); os.IsNotExist(err) {
+		return RunState{}, "", noRunRecordError{fmt.Sprintf("shuttle: no run found for strand %q: run dir root does not exist", guid)}
+	}
+	runDirs, err := RunDirs(root)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return RunState{}, "", noRunRecordError{fmt.Sprintf("shuttle: no run found for strand %q: run dir root does not exist", guid)}
-		}
 		return RunState{}, "", fmt.Errorf("read run dir root: %w", err)
 	}
 
 	unreadable := 0
-	for _, entry := range entries {
-		if !entry.IsDir() || isManifestsDir(entry) {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
+	for _, runDir := range runDirs {
 		rs, found, err := loadRunState(runDir)
 		if err != nil || !found {
 			// The count lets the not-found error say the scan was incomplete.
@@ -424,28 +450,21 @@ func FindRun(cfg Config, anchorPath, guid string) (RunState, string, error) {
 // now is the clock the caller supplies.
 // It returns the removed directory paths and a joined error naming every directory that could not be removed.
 func sweepOrphans(root string, strandGUIDs map[string]bool, minAge time.Duration, now time.Time, bound time.Duration, keep string) ([]string, error) {
-	entries, err := os.ReadDir(root)
+	runDirs, err := RunDirs(root)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("read run dir root: %w", err)
 	}
 
 	var removed []string
 	var removeErrs []error
-	for _, entry := range entries {
-		if !entry.IsDir() || isManifestsDir(entry) {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
+	for _, runDir := range runDirs {
 		if runDir == keep {
 			continue
 		}
 
-		info, err := entry.Info()
+		info, err := os.Lstat(runDir)
 		if err != nil {
-			// Cannot stat this entry; leave it for a later sweep
+			// Cannot stat this directory; leave it for a later sweep
 			// rather than guessing at its age.
 			continue
 		}

@@ -7,7 +7,6 @@ package codexengine
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -21,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/bashlookup"
+	"github.com/Knatte18/loomyard/internal/shuttleengine/batchingnudge"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -28,28 +28,9 @@ var _ shuttleengine.BatchingNudger = (*Codex)(nil)
 
 // BatchingNudgeConfig is the codex.batching_nudge block.
 // It holds the switches and thresholds of the after-tool-call hook that nudges a session back to batching its calls.
+// A chain is one thread of a run, the session's or a child's, and a message is one top-level call of it.
 // A running session keeps the values it started with.
-type BatchingNudgeConfig struct {
-	// Enabled installs the hook; off, a launch carries no batching hook and gets no state file.
-	Enabled bool `yaml:"enabled" json:"enabled"`
-	// LookupChain switches the single-lookup chain breach.
-	LookupChain bool `yaml:"lookup_chain" json:"lookup_chain"`
-	// ReadSlice switches the read-slice breach.
-	ReadSlice bool `yaml:"read_slice" json:"read_slice"`
-	// EditChain switches the edit-only chain breach.
-	EditChain bool `yaml:"edit_chain" json:"edit_chain"`
-	// ContextTokens is the calling thread's own context size, in tokens, below which the hook stays silent.
-	ContextTokens int `yaml:"context_tokens" json:"context_tokens"`
-	// LookupRun is the number of consecutive single-lookup exec cells that fires the single-lookup chain breach.
-	LookupRun int `yaml:"lookup_run" json:"lookup_run"`
-	// EditRun is the number of consecutive apply_patch-only exec cells that fires the edit-only chain breach.
-	EditRun int `yaml:"edit_run" json:"edit_run"`
-	// SliceLines is the line count under which a line-range read of a file is a breach.
-	SliceLines int `yaml:"slice_lines" json:"slice_lines"`
-	// MaxNudges is the most nudges each thread of a run, the session's and each child's, gets,
-	// so a session that ignores the line is not nagged on every turn.
-	MaxNudges int `yaml:"max_nudges" json:"max_nudges"`
-}
+type BatchingNudgeConfig = batchingnudge.Config
 
 // batchingNudgeKey is the key of the codex.batching_nudge block.
 const batchingNudgeKey = "batching_nudge"
@@ -58,25 +39,11 @@ const batchingNudgeKey = "batching_nudge"
 // a negative codex.batching_nudge.context_tokens, or a codex.batching_nudge.lookup_run below 1.
 // So is a codex.batching_nudge.edit_run, codex.batching_nudge.slice_lines or codex.batching_nudge.max_nudges below 1.
 func validateBatchingNudge(nudge BatchingNudgeConfig) error {
-	if !nudge.Enabled {
+	low, found := nudge.LowThreshold()
+	if !found {
 		return nil
 	}
-	bounds := []struct {
-		key          string
-		value, least int
-	}{
-		{"context_tokens", nudge.ContextTokens, 0},
-		{"lookup_run", nudge.LookupRun, 1},
-		{"edit_run", nudge.EditRun, 1},
-		{"slice_lines", nudge.SliceLines, 1},
-		{"max_nudges", nudge.MaxNudges, 1},
-	}
-	for _, bound := range bounds {
-		if bound.value < bound.least {
-			return fmt.Errorf("%s is %d, below its least value %d", keyName(batchingNudgeKey+"."+bound.key), bound.value, bound.least)
-		}
-	}
-	return nil
+	return fmt.Errorf("%s is %d, below its least value %d", keyName(batchingNudgeKey+"."+low.Key), low.Value, low.Least)
 }
 
 // toolNameApplyPatch is the tool name a nested apply_patch call's PostToolUse payload carries.
@@ -94,29 +61,6 @@ func batchingNudgeHookCommand(statePath string) string {
 	return `out=$(` + verb + `); [ -n "$out" ] && printf '%s\n' "$out" || ` + emptyHookOutput
 }
 
-// batchingTailBytes bounds the rollout tail the judgment reads, so a call at a large context costs one bounded read.
-const batchingTailBytes = 4 << 20
-
-// batchingRolloutWait bounds the judgment's wait for a line-range read's own item to reach the rollout.
-// The wait is at most attempts pauses of one tick each.
-type batchingRolloutWait struct {
-	tick     time.Duration
-	attempts int
-	// sleep pauses between attempts.
-	sleep func(time.Duration)
-}
-
-// The production tick and attempts bound the wait for a call's item to reach the rollout.
-const (
-	batchingRolloutTick     = 25 * time.Millisecond
-	batchingRolloutAttempts = 80
-)
-
-// defaultBatchingRolloutWait returns the production wait for a call's item to reach the rollout.
-func defaultBatchingRolloutWait() batchingRolloutWait {
-	return batchingRolloutWait{tick: batchingRolloutTick, attempts: batchingRolloutAttempts, sleep: time.Sleep}
-}
-
 // The nudge lines, one per breach; each names the breach and quotes the rule it breaks in Codex's terms.
 const (
 	lookupChainNudge = "[lym batching] Your last %d exec calls each ran one lookup and nothing else. The rule: list every question, then run every grep and read for all of them in one exec call; wait for a result only to choose the next call, then run every call it unlocks and every call you know in one exec call."
@@ -124,21 +68,14 @@ const (
 	editChainNudge   = "[lym batching] Your last %d exec calls each held only apply_patch edits. The rule: decide every edit before you make any, then make all of them in one exec call."
 )
 
-// The reasons a line-range read breaks the rule, each completing the read-slice nudge line.
-const (
-	sliceShortReason = "a file under %d lines"
-	sliceReadReason  = "a file you already read that has not changed since"
-)
-
-// errNoNudge ends a state update that nudges nothing, so the state file is left unwritten.
-var errNoNudge = errors.New("no nudge")
+// nudgeLines are the nudge lines by breach.
+var nudgeLines = batchingnudge.Lines{LookupChain: lookupChainNudge, ReadSlice: readSliceNudge, EditChain: editChainNudge}
 
 // batchingNudgeCount is the nudges one thread of a run got.
 type batchingNudgeCount struct {
 	Nudges int `json:"nudges"`
-	// NudgedCell is the call id of the exec cell the latest nudge answered.
-	// It keeps the nested calls of one cell from nudging more than once.
-	NudgedCell string `json:"nudged_cell"`
+	// Nudged is the call id of the exec cell the latest nudge answered.
+	Nudged string `json:"nudged_cell"`
 }
 
 // batchingNudgeState is a run's nudge state file.
@@ -150,26 +87,31 @@ type batchingNudgeState struct {
 	Threads map[string]batchingNudgeCount `json:"threads,omitempty"`
 }
 
-// withCount returns s with the nudge count of the thread whose rollout is rolloutPath set to count.
+// NudgeSettings returns the settings the run started with.
+func (s batchingNudgeState) NudgeSettings() BatchingNudgeConfig {
+	return s.Settings
+}
+
+// NudgeCount returns the nudge count of the thread whose rollout is rolloutPath.
+func (s batchingNudgeState) NudgeCount(rolloutPath string) batchingnudge.Count {
+	return batchingnudge.Count(s.Threads[rolloutPath])
+}
+
+// WithNudgeCount returns s with the nudge count of the thread whose rollout is rolloutPath set to count.
 // The map of s itself is left unchanged.
-func (s batchingNudgeState) withCount(rolloutPath string, count batchingNudgeCount) batchingNudgeState {
+func (s batchingNudgeState) WithNudgeCount(rolloutPath string, count batchingnudge.Count) batchingNudgeState {
 	threads := maps.Clone(s.Threads)
 	if threads == nil {
 		threads = map[string]batchingNudgeCount{}
 	}
-	threads[rolloutPath] = count
+	threads[rolloutPath] = batchingNudgeCount(count)
 	s.Threads = threads
 	return s
 }
 
-// batchingNudgeLockPath returns the lock file guarding the state file at statePath.
-func batchingNudgeLockPath(statePath string) string {
-	return statePath + ".lock"
-}
-
 // writeBatchingNudgeState seeds the state file at statePath with settings and no nudges.
 func writeBatchingNudgeState(statePath string, settings BatchingNudgeConfig) error {
-	return state.WriteJSON(statePath, batchingNudgeLockPath(statePath), batchingNudgeState{Settings: settings})
+	return state.WriteJSON(statePath, batchingnudge.LockPath(statePath), batchingNudgeState{Settings: settings})
 }
 
 // batchingHookInput is the part of Codex's PostToolUse input the judgment reads.
@@ -352,41 +294,21 @@ func holdsItem(calls []topCall, id string) bool {
 	})
 }
 
-// cellKind classes a top-level call by the calls a batching breach is made of.
-type cellKind int
-
-const (
-	// kindOther is a call that makes no chain: a call that is no exec cell, a cell with no nested call, or a mixed cell.
-	kindOther cellKind = iota
-	// kindLookup is an exec cell whose only nested call is one read-only lookup.
-	kindLookup
-	// kindEdits is an exec cell every nested call of which is an apply_patch call.
-	kindEdits
-)
-
-// kindOf classes call.
-func kindOf(call topCall) cellKind {
+// kindOf classes call by its nested calls; the edits are its apply_patch calls.
+// A call that is no exec cell makes no chain.
+func kindOf(call topCall) batchingnudge.Kind {
 	if !call.exec || len(call.nested) == 0 {
-		return kindOther
+		return batchingnudge.KindOther
 	}
 	if len(call.nested) == 1 && call.nested[0].lookup() {
-		return kindLookup
+		return batchingnudge.KindLookup
 	}
 	for _, nested := range call.nested {
 		if !nested.patch {
-			return kindOther
+			return batchingnudge.KindOther
 		}
 	}
-	return kindEdits
-}
-
-// runEndingAt counts the consecutive calls of kind that end at index last.
-func runEndingAt(calls []topCall, last int, kind cellKind) int {
-	run := 0
-	for i := last; i >= 0 && kindOf(calls[i]) == kind; i-- {
-		run++
-	}
-	return run
+	return batchingnudge.KindEdits
 }
 
 // BatchingNudge judges the nested tool call a Codex PostToolUse input describes.
@@ -414,46 +336,31 @@ func (c *Codex) BatchingNudge(statePath string, payload []byte) ([]byte, error) 
 	if !current.patch && (input.ToolName != toolMatcherBash || !current.lookup()) {
 		return nil, nil
 	}
-	// The state is read before the wait, so a run with no state file and a thread past its cap never wait for the rollout.
-	seeded, found, err := state.ReadJSON[batchingNudgeState](statePath, batchingNudgeLockPath(statePath))
-	if err != nil {
-		return nil, fmt.Errorf("codexengine: read the batching nudge state %s: %w", statePath, err)
-	}
-	if !found || seeded.Threads[input.TranscriptPath].Nudges >= seeded.Settings.MaxNudges {
-		return nil, nil
-	}
 	sliceFile, sliced := "", false
-	if seeded.Settings.ReadSlice && !current.patch {
+	if !current.patch {
 		sliceFile, sliced = bashlookup.LineRangeFile(current.command)
 	}
-	tail, ok := c.awaitRollout(input.TranscriptPath, input.ToolUseID, sliced, seeded.Settings.ContextTokens)
-	if !ok {
-		return nil, nil
-	}
-
-	var line string
-	err = state.UpdateJSON(statePath, batchingNudgeLockPath(statePath), func(cur batchingNudgeState, found bool) (batchingNudgeState, error) {
-		count := cur.Threads[input.TranscriptPath]
-		if !found || count.Nudges >= cur.Settings.MaxNudges {
-			return cur, errNoNudge
-		}
-		calls := rolloutCalls(tail)
-		cell := latestExecCell(calls)
-		if cell < 0 || calls[cell].callID == count.NudgedCell {
-			return cur, errNoNudge
-		}
-		calls[cell].nested = withCall(calls[cell].nested, current)
-		line = judgeBatching(cur.Settings, calls, cell, input.ToolUseID, sliceFile, sliced)
-		if line == "" {
-			return cur, errNoNudge
-		}
-		return cur.withCount(input.TranscriptPath, batchingNudgeCount{Nudges: count.Nudges + 1, NudgedCell: calls[cell].callID}), nil
-	})
-	if errors.Is(err, errNoNudge) {
-		return nil, nil
-	}
+	line, err := batchingnudge.Call[batchingNudgeState]{
+		StatePath: statePath,
+		Chain:     input.TranscriptPath,
+		Await: func(settings BatchingNudgeConfig) ([]byte, bool) {
+			return c.awaitRollout(input.TranscriptPath, input.ToolUseID, sliced && settings.ReadSlice, settings.ContextTokens)
+		},
+		Judge: func(settings BatchingNudgeConfig, tail []byte, lastNudged string) (messageID, line string) {
+			calls := rolloutCalls(tail)
+			cell := latestExecCell(calls)
+			if cell < 0 || calls[cell].callID == lastNudged {
+				return "", ""
+			}
+			calls[cell].nested = withCall(calls[cell].nested, current)
+			return calls[cell].callID, judgeBatching(settings, calls, cell, input.ToolUseID, sliceFile, sliced)
+		},
+	}.Nudge()
 	if err != nil {
-		return nil, fmt.Errorf("codexengine: update the batching nudge state %s: %w", statePath, err)
+		return nil, fmt.Errorf("codexengine: %w", err)
+	}
+	if line == "" {
+		return nil, nil
 	}
 	return batchingHookOutput(line)
 }
@@ -465,91 +372,61 @@ func (c *Codex) BatchingNudge(statePath string, payload []byte) ([]byte, error) 
 // With needItem it waits a bounded time until a cell of the tail holds the item toolUseID,
 // and returns the latest tail without that item when the bound passes first.
 func (c *Codex) awaitRollout(rolloutPath, toolUseID string, needItem bool, contextTokens int) ([]byte, bool) {
-	wait := c.rolloutWait
-	readSize := int64(-1)
-	var tail []byte
-	for attempt := 0; ; attempt++ {
-		info, err := os.Stat(rolloutPath)
-		if err != nil {
-			return nil, false
-		}
-		if info.Size() != readSize {
-			readSize = info.Size()
-			tail, err = shuttleengine.ReadFileTail(rolloutPath, batchingTailBytes)
-			if err != nil {
-				return nil, false
-			}
-			if attempt == 0 {
-				if reading := latestContext(parseRolloutEvents(tail)); !reading.Known || reading.Tokens < contextTokens {
-					return nil, false
-				}
-			}
-			if !needItem || holdsItem(rolloutCalls(tail), toolUseID) {
-				return tail, true
-			}
-		}
-		if attempt >= wait.attempts {
-			return tail, true
-		}
-		wait.sleep(wait.tick)
-	}
+	tail, _ := c.rolloutWait.Tail(batchingnudge.Record{
+		Path: rolloutPath,
+		WorthWaiting: func(tail []byte) bool {
+			reading := latestContext(parseRolloutEvents(tail))
+			return reading.Known && reading.Tokens >= contextTokens
+		},
+		HoldsCall: func(tail []byte) bool { return !needItem || holdsItem(rolloutCalls(tail), toolUseID) },
+	})
+	return tail, tail != nil
 }
 
 // judgeBatching returns the nudge line for the first breach the call toolUseID in cell makes, or "" for none.
-// It checks a single-lookup chain, then a read slice of sliceFile when sliced, then an edit-only chain.
-// Each is checked only while its switch is on.
+// sliceFile is the file the call prints a line range of when sliced.
 func judgeBatching(settings BatchingNudgeConfig, calls []topCall, cell int, toolUseID, sliceFile string, sliced bool) string {
-	kind := kindOf(calls[cell])
-	if settings.LookupChain && kind == kindLookup {
-		if run := runEndingAt(calls, cell, kindLookup); run >= settings.LookupRun {
-			return fmt.Sprintf(lookupChainNudge, run)
-		}
-	}
+	message := batchingnudge.Message{Current: cell, KindAt: func(i int) batchingnudge.Kind { return kindOf(calls[i]) }}
 	if sliced {
-		index := slices.IndexFunc(calls[cell].nested, func(n nestedCall) bool { return n.id == toolUseID })
-		if reason := sliceBreach(settings, calls, cell, calls[cell].nested[index], sliceFile); reason != "" {
-			return fmt.Sprintf(readSliceNudge, sliceFile, reason)
+		message.SliceBreach = func() (file, reason string) {
+			index := slices.IndexFunc(calls[cell].nested, func(n nestedCall) bool { return n.id == toolUseID })
+			return sliceFile, sliceBreach(settings, calls, cell, calls[cell].nested[index], sliceFile)
 		}
 	}
-	if settings.EditChain && kind == kindEdits {
-		if run := runEndingAt(calls, cell, kindEdits); run >= settings.EditRun {
-			return fmt.Sprintf(editChainNudge, run)
-		}
-	}
-	return ""
+	return nudgeLines.FirstBreach(settings, message)
 }
 
 // sliceBreach returns why the line-range read current of sliceFile, in cell, breaks the rule, or "" when it does not.
 // The file is resolved against the read's own cwd, and an earlier read's path against that call's own cwd.
+// A read whose item is not in the rollout is no breach, and neither is a file that does not resolve.
 func sliceBreach(settings BatchingNudgeConfig, calls []topCall, cell int, current nestedCall, sliceFile string) string {
-	facts := sliceFacts{recorded: current.recorded}
-	var path string
-	if facts.recorded {
-		path = resolvePath(current.cwd, sliceFile)
-		facts.resolved = path != ""
+	if !current.recorded {
+		return ""
 	}
-	if facts.resolved {
-		lines, err := shuttleengine.CountLinesUpTo(path, settings.SliceLines)
-		facts.linesKnown, facts.lines = err == nil, lines
+	path := resolvePath(current.cwd, sliceFile)
+	if path == "" {
+		return ""
 	}
+	lines, err := shuttleengine.CountLinesUpTo(path, settings.SliceLines)
+	facts := batchingnudge.SliceFacts{LinesKnown: err == nil, Lines: lines}
 	// A short file is a breach whatever its history, so only a long one is statted and looked up in earlier cells.
-	if facts.linesKnown && facts.lines >= settings.SliceLines {
+	if facts.LinesKnown && facts.Lines >= settings.SliceLines {
 		if info, err := os.Stat(path); err == nil {
-			facts.statted, facts.modTime = true, info.ModTime()
+			facts.Statted, facts.ModTime = true, info.ModTime()
 		}
 	}
-	if facts.statted {
+	if facts.Statted {
 	scan:
 		for i := cell - 1; i >= 0; i-- {
 			for _, nested := range calls[i].nested {
 				if slices.ContainsFunc(nested.reads, func(read string) bool { return resolvePath(nested.cwd, read) == path }) {
-					facts.lastReadAt = calls[i].at
+					facts.LastReadAt = calls[i].at
 					break scan
 				}
 			}
 		}
 	}
-	return sliceReason(settings, facts)
+	return settings.SliceReason(facts)
 }
 
 // batchingHookOutput renders the PostToolUse output that hands line to the model as additional context.

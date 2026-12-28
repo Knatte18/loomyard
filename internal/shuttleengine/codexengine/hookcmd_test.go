@@ -58,7 +58,7 @@ func questionDenyCases(t *testing.T) []hookCase {
 			expectHook(t, questionDenyCommand(), payload, want)
 		}}
 	}
-	deny := denyDecision(steerQuestionDeny) + "\n"
+	deny := shellguard.DenyOutput(steerQuestionDeny) + "\n"
 	return []hookCase{
 		row("QuestionTool", "request_user_input", "", deny),
 		row("AsyncQuestionToolWithANamespacePrefix", "functionsrequest_user_input_async", "", deny),
@@ -75,7 +75,7 @@ func guardCases(t *testing.T, guards map[string]shellguard.Row) []hookCase {
 		return hookCase{name: "Guard_" + guard + "_" + command, run: func(t *testing.T) {
 			want := "{}\n"
 			if denied {
-				want = denyDecision(guards[guard].SteerFor(engineName)) + "\n"
+				want = shellguard.DenyOutput(guards[guard].SteerFor(engineName)) + "\n"
 			}
 			expectHook(t, guardCommand(guards[guard], testLymPath), payload, want)
 		}}
@@ -118,7 +118,7 @@ func pythonGuardCases(t *testing.T, python shellguard.Row) []hookCase {
 			}
 			want := "{}\n"
 			if denied {
-				want = denyDecision(python.SteerFor(engineName)) + "\n"
+				want = shellguard.DenyOutput(python.SteerFor(engineName)) + "\n"
 			}
 			env := fmt.Sprintf("FAKE_LOG=%s; FAKE_CODE=%s; export FAKE_LOG FAKE_CODE; ", shell.Posix().Quote(logPath), lymExit)
 			expectHook(t, env+"cd "+shell.Posix().Quote(workDir)+"; "+guardCommand(python, lymPath), payload, want)
@@ -268,7 +268,8 @@ func TestHookCommands_RunUnderSh(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	guards := map[string]shellguard.Row{}
-	for _, row := range installedGuards(sampleRefuseRaw, guardInputs{denyPython: true, denyPublish: true, readOnly: true}) {
+	everySwitch := shellguard.SwitchInputs{DenyPython: true, DenyPublish: true, ReadOnly: true}
+	for _, row := range installedGuards(sampleRefuseRaw, guardInputs{SwitchInputs: everySwitch}) {
 		guards[row.Name] = row
 	}
 	var tests []hookCase

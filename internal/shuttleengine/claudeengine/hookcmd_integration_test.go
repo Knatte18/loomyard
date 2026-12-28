@@ -24,6 +24,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -195,7 +196,7 @@ func newTurnHookFixture(t *testing.T, binDir, eventsDir string) turnHookFixture 
 		t.Fatal(err)
 	}
 	fx.projectDir = resolvedProjectDir
-	fx.turnHookCommand = shQuote(filepath.Join(binDir, "turnhook"))
+	fx.turnHookCommand = shell.Posix().Quote(filepath.Join(binDir, "turnhook"))
 	return fx
 }
 
@@ -474,9 +475,9 @@ func creelStopRows(t *testing.T) []hookRow {
 			if tt.turnHook {
 				turnHookCommand = "lym slack hook"
 			}
-			command := creelStopHookCommand(shQuote(flagDir), shQuote(eventsPath), turnHookCommand)
+			command := creelStopHookCommand(shell.Posix().Quote(flagDir), shell.Posix().Quote(eventsPath), turnHookCommand)
 			if tt.open {
-				command = creelOpenStopHookCommand(shQuote(flagDir))
+				command = creelOpenStopHookCommand(shell.Posix().Quote(flagDir))
 			}
 			env := []string{
 				"PATH=" + binDir + ":/usr/bin:/bin", "CLAUDE_PROJECT_DIR=" + projectDir, agentname.StrandNameEnv + "=" + name,
@@ -534,7 +535,7 @@ func creelMailRows(t *testing.T) []hookRow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mail, waiter := creelMailHookCommand(shQuote(flagDir)), creelWaitHookCommand()
+	mail, waiter := creelMailHookCommand(shell.Posix().Quote(flagDir)), creelWaitHookCommand()
 	mailRan, waiterRan := resolvedProjectDir+" creel hook-read claude\n", resolvedProjectDir+" creel hook-wait claude\n"
 
 	tests := []struct {
@@ -679,7 +680,7 @@ func standingDenyRows(t *testing.T) []hookRow {
 			stdout, exitCode := runHookCommand(t, tt.deny.command, payload, os.Environ())
 			want := ""
 			if tt.denied {
-				want = denyJSON(tt.deny.steer) + "\n"
+				want = shellguard.DenyOutput(tt.deny.steer) + "\n"
 			}
 			if stdout != want || exitCode != 0 {
 				t.Errorf("%s hook on %s: stdout = %q, exit = %d; want %q and exit 0", tt.tool, payload, stdout, exitCode, want)
@@ -734,7 +735,7 @@ func pythonDenyRows(t *testing.T) []hookRow {
 			stdout, exitCode := runHookCommand(t, command, payload, env)
 			want := ""
 			if tt.denied {
-				want = denyJSON(row.Steer) + "\n"
+				want = shellguard.DenyOutput(row.Steer) + "\n"
 			}
 			if stdout != want || exitCode != 0 {
 				t.Errorf("python hook on %q: stdout = %q, exit = %d; want %q and exit 0", tt.command, stdout, exitCode, want)

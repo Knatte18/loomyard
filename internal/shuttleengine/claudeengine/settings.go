@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -152,7 +153,7 @@ func creelStopHookCommand(quotedFlagDir, quotedEventsPath, turnHookCommand strin
 // The command's exit status is the append's.
 // A non-empty turnHookCommand then gets the same input, and the command still exits with the append's status.
 func recordHeldStop(quotedEventsPath, turnHookCommand string) string {
-	record := `printf '%s' "$in" | { ` + recordingCommand(hookEventStop, quotedEventsPath) + `; }`
+	record := `printf '%s' "$in" | { ` + shuttleengine.RecordingCommand(hookEventStop, quotedEventsPath) + `; }`
 	if turnHookCommand == "" {
 		return record
 	}
@@ -247,7 +248,7 @@ type openSettingsDoc struct {
 // On Stop, it runs creel's turn-end delivery followed by the idle waiter.
 // It records nothing in an events file, since an opened session has none.
 func buildOpenSettings(creelFlagDirPosix string, scope sessionScope) ([]byte, error) {
-	quotedFlagDir := shQuote(creelFlagDirPosix)
+	quotedFlagDir := shell.Posix().Quote(creelFlagDirPosix)
 	doc := openSettingsDoc{Hooks: openSettingsHooks{
 		Stop: []hookEntry{
 			{Hooks: []hookCommand{{Type: "command", Command: creelOpenStopHookCommand(quotedFlagDir)}}},
@@ -279,12 +280,6 @@ type settingsDoc struct {
 // it reads a smaller value as this one.
 const minAutoCompactWindow = 100_000
 
-// shQuote wraps s in POSIX shell single quotes, escaping embedded quotes.
-// It keeps a path that contains an apostrophe from breaking out of the quoted argument.
-func shQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 // addStatusLine returns the settings document with its `statusLine` key set to a command entry running command.
 // The entry also runs command at a fixed refresh interval.
 // Every other key of the document is kept.
@@ -309,21 +304,20 @@ func addStatusLine(settings []byte, command string) ([]byte, error) {
 	return data, nil
 }
 
-// denyJSON builds the `echo`-able deny-and-steer JSON payload for PreToolUse hooks.
-// steer must contain no single quotes, as it rides inside a single-quoted `echo` argument under git-bash.
-func denyJSON(steer string) string {
-	return fmt.Sprintf(
-		`{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}`,
-		steer,
-	)
-}
-
 // denyInputs are the run inputs that decide which standing denies a run installs and announces.
 type denyInputs struct {
 	interactive bool
 	cfg         shuttleengine.Config
 	claude      Config
 	guardSwitches
+}
+
+// shellSwitchInputs returns the inputs the switches of the shell guard rows read.
+func (in denyInputs) shellSwitchInputs() shellguard.SwitchInputs {
+	return shellguard.SwitchInputs{
+		Interactive: in.interactive, DenyPython: in.cfg.DenyPython, DenyPublish: in.denyPublish,
+		ReadOnly: in.readOnly, AllowRawTmux: in.allowRawTmux, AllowPush: in.allowPush,
+	}
 }
 
 // guardSwitches are the fields of a launch spec that turn a guard on or off for one run.
@@ -367,7 +361,7 @@ func claudeDenies() []standingDeny {
 	return []standingDeny{
 		{
 			matcher:   "AskUserQuestion",
-			command:   "echo '" + denyJSON(steerAskUserQuestionDeny) + "'",
+			command:   "echo '" + shellguard.DenyOutput(steerAskUserQuestionDeny) + "'",
 			steer:     steerAskUserQuestionDeny,
 			notice:    noticeAskUserQuestionDeny,
 			installed: func(in denyInputs) bool { return !in.interactive && in.claude.DenyAskUserQuestion },
@@ -375,7 +369,7 @@ func claudeDenies() []standingDeny {
 		{
 			// The command ends with `; true`, so an Agent call that asks for no worktree of its own exits 0 and runs.
 			matcher:   "Agent",
-			command:   "grep -Eq " + shQuote(agentWorktreeIsolationPattern) + " && echo '" + denyJSON(steerAgentWorktreeDeny) + "'; true",
+			command:   "grep -Eq " + shell.Posix().Quote(agentWorktreeIsolationPattern) + " && echo '" + shellguard.DenyOutput(steerAgentWorktreeDeny) + "'; true",
 			steer:     steerAgentWorktreeDeny,
 			installed: func(denyInputs) bool { return true },
 		},
@@ -402,32 +396,7 @@ var bashForegroundPhrase = "with the Bash tool timeout set to " + bashMaxTimeout
 // whether the shuttle config the launch read allows Python now.
 // It exits 0 only on a yes from that binary, and it prints nothing, so the hook's output stays the deny alone.
 func pythonAllowedCheck(lymPath string) string {
-	return `(cd "${CLAUDE_PROJECT_DIR:-.}" && ` + shQuote(lymPath) + ` shuttle ` + shuttleengine.PythonAllowedHookVerb + `) >/dev/null 2>&1`
-}
-
-// shellSwitchInstalled maps each shell guard switch to whether a run with the given inputs installs its rows.
-// The python rows are installed in every run, since their hook asks the hub on each matching call.
-var shellSwitchInstalled = map[shellguard.Switch]func(denyInputs) bool{
-	shellguard.SwitchNone:               func(denyInputs) bool { return true },
-	shellguard.SwitchDenyPython:         func(denyInputs) bool { return true },
-	shellguard.SwitchDenyPublish:        func(in denyInputs) bool { return in.denyPublish },
-	shellguard.SwitchDenyPush:           func(in denyInputs) bool { return !in.allowPush },
-	shellguard.SwitchReadOnly:           func(in denyInputs) bool { return in.readOnly },
-	shellguard.SwitchDenyRawTmux:        func(in denyInputs) bool { return !in.allowRawTmux },
-	shellguard.SwitchDenyForeignScripts: func(in denyInputs) bool { return !in.interactive },
-}
-
-// shellSwitchAnnounced maps each shell guard switch to whether a run with the given inputs announces its rows.
-// The announcement is the row's sentence in the system prompt.
-// The python rows are announced as the shuttle config stands at launch.
-var shellSwitchAnnounced = map[shellguard.Switch]func(denyInputs) bool{
-	shellguard.SwitchNone:               func(denyInputs) bool { return true },
-	shellguard.SwitchDenyPython:         func(in denyInputs) bool { return in.cfg.DenyPython },
-	shellguard.SwitchDenyPublish:        func(in denyInputs) bool { return in.denyPublish },
-	shellguard.SwitchDenyPush:           func(in denyInputs) bool { return !in.allowPush },
-	shellguard.SwitchReadOnly:           func(in denyInputs) bool { return in.readOnly },
-	shellguard.SwitchDenyRawTmux:        func(in denyInputs) bool { return !in.allowRawTmux },
-	shellguard.SwitchDenyForeignScripts: func(in denyInputs) bool { return !in.interactive },
+	return `(cd "${CLAUDE_PROJECT_DIR:-.}" && ` + shell.Posix().Quote(lymPath) + ` shuttle ` + shuttleengine.PythonAllowedHookVerb + `) >/dev/null 2>&1`
 }
 
 // shellSwitchLiveCheck maps a shell guard switch whose hook decides on each matching call to the command it asks.
@@ -435,20 +404,6 @@ var shellSwitchAnnounced = map[shellguard.Switch]func(denyInputs) bool{
 // The hook denies a matching call unless that command exits 0.
 var shellSwitchLiveCheck = map[shellguard.Switch]func(lymPath string) string{
 	shellguard.SwitchDenyPython: pythonAllowedCheck,
-}
-
-// shellGuardInstalled reports whether a run with the given inputs installs the shell guard rows hanging on sw;
-// a switch it does not know is not installed.
-func shellGuardInstalled(sw shellguard.Switch, in denyInputs) bool {
-	installed, known := shellSwitchInstalled[sw]
-	return known && installed(in)
-}
-
-// shellGuardAnnounced reports whether a run with the given inputs announces the shell guard rows hanging on sw;
-// a switch it does not know is not announced.
-func shellGuardAnnounced(sw shellguard.Switch, in denyInputs) bool {
-	announced, known := shellSwitchAnnounced[sw]
-	return known && announced(in)
 }
 
 // shellGuardDenies renders every shell guard row as a standing deny, in table order.
@@ -466,17 +421,17 @@ func shellGuardDenies(refuseRaw []string, stray shellguard.StrayLymDirs, languag
 // A row whose switch has a live check denies a match only when that check, run through the lym binary at lymPath, fails.
 // The hook command exits 0 on a non-match, which allows the call.
 func renderShellGuard(row shellguard.Row, lymPath string) standingDeny {
-	deny := "echo '" + denyJSON(row.Steer) + "'"
+	deny := "echo '" + shellguard.DenyOutput(row.Steer) + "'"
 	if check, live := shellSwitchLiveCheck[row.Switch]; live {
 		deny = "! " + check(lymPath) + " && " + deny
 	}
 	var command string
 	if len(row.Patterns) == 1 {
-		command = "grep -Eq " + shQuote(row.Patterns[0]) + " && " + deny + "; true"
+		command = "grep -Eq " + shell.Posix().Quote(row.Patterns[0]) + " && " + deny + "; true"
 	} else {
 		greps := make([]string, len(row.Patterns))
 		for i, pattern := range row.Patterns {
-			greps[i] = "{ printf '%s' \"$in\" | grep -Eq " + shQuote(pattern) + "; }"
+			greps[i] = "{ printf '%s' \"$in\" | grep -Eq " + shell.Posix().Quote(pattern) + "; }"
 		}
 		command = "in=$(cat); " + strings.Join(greps, " && ") + " && " + deny + "; true"
 	}
@@ -485,8 +440,8 @@ func renderShellGuard(row shellguard.Row, lymPath string) standingDeny {
 		command:   command,
 		steer:     row.Steer,
 		notice:    row.Notice,
-		installed: func(in denyInputs) bool { return shellGuardInstalled(row.Switch, in) },
-		announced: func(in denyInputs) bool { return shellGuardAnnounced(row.Switch, in) },
+		installed: func(in denyInputs) bool { return row.Switch.Installed(in.shellSwitchInputs()) },
+		announced: func(in denyInputs) bool { return row.Switch.Announced(in.shellSwitchInputs()) },
 	}
 }
 
@@ -512,26 +467,16 @@ func buildDenyNotice(interactive bool, cfg shuttleengine.Config, claude Config, 
 	return strings.Join(sentences, " ")
 }
 
-// recordingCommand returns the hook command that appends one hook event to the events file at quotedEventsPath:
-// a stamp line naming hookEventName with the hook-side time, then the payload on standard input followed by a newline.
-// A failed stamp never blocks the payload, and the command's exit status is the payload append's.
-// An empty time in the stamp means no time.
-func recordingCommand(hookEventName, quotedEventsPath string) string {
-	stamp := `printf '{"` + stampHookKey + `":"` + hookEventName + `","` + stampAtKey + `":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ` + quotedEventsPath
-	payload := "cat >> " + quotedEventsPath + " && printf '\\n' >> " + quotedEventsPath
-	return stamp + "; " + payload
-}
-
 // askRecordingCommand returns the hook command that records an ask event in the events file at eventsPathPosix.
 // The command then touches the ask marker beside that file.
 // The command's exit status is the recording's.
 func askRecordingCommand(hookEventName, eventsPathPosix string) string {
-	return recordingCommand(hookEventName, shQuote(eventsPathPosix)) + "; s=$?; touch " + quotedAskMarkerPath(eventsPathPosix) + "; exit $s"
+	return shuttleengine.RecordingCommand(hookEventName, shell.Posix().Quote(eventsPathPosix)) + "; s=$?; touch " + quotedAskMarkerPath(eventsPathPosix) + "; exit $s"
 }
 
 // activityStampCommand returns the hook step that touches the activity stamp beside the events file at eventsPathPosix.
 func activityStampCommand(eventsPathPosix string) string {
-	return "touch " + shQuote(path.Join(path.Dir(eventsPathPosix), shuttleengine.ActivityStampFileName))
+	return "touch " + shell.Posix().Quote(path.Join(path.Dir(eventsPathPosix), shuttleengine.ActivityStampFileName))
 }
 
 // buildSettings marshals settings.json:
@@ -571,9 +516,9 @@ func activityStampCommand(eventsPathPosix string) string {
 // lymPath is the lym binary the python row's live check runs.
 // scope is the session's scope, carried as the document's last keys; the zero scope adds none.
 func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.Config, claude Config, switches guardSwitches, contextAfterCompaction, turnHookCommand, creelFlagDirPosix, advisorModel string, contextCap int, lymPath string, scope sessionScope) ([]byte, error) {
-	quotedEventsPath := shQuote(eventsPathPosix)
+	quotedEventsPath := shell.Posix().Quote(eventsPathPosix)
 	recordingHook := func(hookEventName string, alwaysSucceeds bool) []hookEntry {
-		command := recordingCommand(hookEventName, quotedEventsPath)
+		command := shuttleengine.RecordingCommand(hookEventName, quotedEventsPath)
 		if alwaysSucceeds {
 			command += "; true"
 		}
@@ -589,7 +534,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 	promptHook := recordingHook(hookEventUserPromptSubmit, true)
 	if turnHookCommand != "" {
 		stopHook = commandHook(`in=$(cat); ` + recordHeldStop(quotedEventsPath, turnHookCommand))
-		promptHook = commandHook(`in=$(cat); printf '%s' "$in" | { ` + recordingCommand(hookEventUserPromptSubmit, quotedEventsPath) + `; }; ` + turnHookStep(turnHookCommand, discardErrors) + `; true`)
+		promptHook = commandHook(`in=$(cat); printf '%s' "$in" | { ` + shuttleengine.RecordingCommand(hookEventUserPromptSubmit, quotedEventsPath) + `; }; ` + turnHookStep(turnHookCommand, discardErrors) + `; true`)
 	}
 
 	doc := settingsDoc{
@@ -642,7 +587,7 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 		statePath := path.Join(path.Dir(eventsPathPosix), batchingNudgeStateFileName)
 		doc.Hooks.PostToolUse = append(doc.Hooks.PostToolUse, hookEntry{
 			Matcher: batchingNudgeMatcher,
-			Hooks:   []hookCommand{{Type: "command", Command: batchingNudgeHookCommand(shQuote(statePath))}},
+			Hooks:   []hookCommand{{Type: "command", Command: batchingNudgeHookCommand(shell.Posix().Quote(statePath))}},
 		})
 	}
 	// Only an autonomous run's wait notifies a parent of an edit loop, so an interactive session records no edits.
@@ -650,11 +595,11 @@ func buildSettings(eventsPathPosix string, interactive bool, cfg shuttleengine.C
 		recordsPath := path.Join(path.Dir(eventsPathPosix), shuttleengine.EditRecordsFileName)
 		doc.Hooks.PostToolUse = append(doc.Hooks.PostToolUse, hookEntry{
 			Matcher: editRecordMatcher,
-			Hooks:   []hookCommand{{Type: "command", Command: editRecordHookCommand(shQuote(recordsPath))}},
+			Hooks:   []hookCommand{{Type: "command", Command: editRecordHookCommand(shell.Posix().Quote(recordsPath))}},
 		})
 	}
 	if creelFlagDirPosix != "" {
-		quotedFlagDir := shQuote(creelFlagDirPosix)
+		quotedFlagDir := shell.Posix().Quote(creelFlagDirPosix)
 		doc.Hooks.PostToolUse = append(doc.Hooks.PostToolUse, hookEntry{Hooks: []hookCommand{{Type: "command", Command: creelMailHookCommand(quotedFlagDir)}}})
 		doc.Hooks.Stop = []hookEntry{
 			{Hooks: []hookCommand{{Type: "command", Command: creelStopHookCommand(quotedFlagDir, quotedEventsPath, turnHookCommand)}}},
@@ -701,17 +646,9 @@ func init() {
 		panic(fmt.Sprintf("claudeengine: the creel trust sentence holds a line break, which the append-system-prompt file's single line cannot carry: %q", shuttleengine.CreelTrustSentence))
 	}
 	sampleRefuseRaw := []string{"go test"}
-	// The first shipped row lists source extensions and so adds the foreign-script row, whose switch is checked too.
+	// The first shipped row lists source extensions and so adds the foreign-script row, whose texts are checked too.
 	shipped := langtable.Shipped()
 	sampleHub := shipped.Rows()[:1]
-	for _, row := range shellguard.Rows(bashForegroundPhrase, sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, sampleHub...) {
-		if _, known := shellSwitchInstalled[row.Switch]; !known {
-			panic(fmt.Sprintf("claudeengine: shellguard row %q hangs on switch %q, which shellGuardInstalled does not know, so the row would stay uninstalled", row.Name, row.Switch))
-		}
-		if _, known := shellSwitchAnnounced[row.Switch]; !known {
-			panic(fmt.Sprintf("claudeengine: shellguard row %q hangs on switch %q, which shellGuardAnnounced does not know, so the row would stay unannounced", row.Name, row.Switch))
-		}
-	}
 	for _, deny := range standingDeniesFor(sampleRefuseRaw, shellguard.StrayLymDirs{}, shipped, sampleHub, "") {
 		if strings.ContainsAny(deny.steer, steerTextForbiddenChars) {
 			panic(fmt.Sprintf("claudeengine: steer text contains a forbidden character (one of %q), which would break the JSON payload or the echo hook command: %q", steerTextForbiddenChars, deny.steer))

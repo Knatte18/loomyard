@@ -3,10 +3,7 @@
 
 package shuttleengine
 
-import (
-	"os"
-	"path/filepath"
-)
+import "os"
 
 // Turn is one turn of a run.
 type Turn struct {
@@ -20,21 +17,13 @@ type Turn struct {
 // It reads the runs under the run-directory root of anchorPath, each through the engine of engines its record names.
 // The newest run counts when several records of the strand read as running.
 func ReadNewestTurn(cfg Config, anchorPath string, engines EngineSet, strandName string) (Turn, bool, error) {
-	root := runDirRoot(cfg, anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return Turn{}, false, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(cfg, anchorPath))
 	if err != nil {
 		return Turn{}, false, err
 	}
 	var newestDir string
 	var newest RunState
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
+	for _, runDir := range runDirs {
 		rs, found, err := loadRunState(runDir)
 		if err != nil || !found || rs.StrandName != strandName || rs.Outcome != runOutcomeRunning {
 			continue

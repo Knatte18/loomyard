@@ -7,7 +7,6 @@ package claudeengine
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -33,23 +32,8 @@ func (c *Claude) SkillLoadMessage(skills []string) string {
 // The report is unverified when the payload yields no readable transcript.
 // It is also unverified when the transcript has no matching load message or no skill listing.
 func (c *Claude) ClassifySkillLoad(turnEnd shuttleengine.Event, skills []string) shuttleengine.SkillLoadReport {
-	var payload struct {
-		TranscriptPath string `json:"transcript_path"`
-	}
-	if err := json.Unmarshal(turnEnd.Raw, &payload); err != nil || payload.TranscriptPath == "" {
-		return shuttleengine.SkillLoadReport{}
-	}
-	f, err := os.Open(payload.TranscriptPath)
-	if err != nil {
-		return shuttleengine.SkillLoadReport{}
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return shuttleengine.SkillLoadReport{}
-	}
 	var report shuttleengine.SkillLoadReport
-	readBackward(f, info.Size(), initialReadChunk, func(data []byte) bool {
+	scanTranscript(transcriptPathOf(turnEnd.Raw), func(data []byte) bool {
 		var found bool
 		report, found = classifyWindow(data, c.SkillLoadMessage(skills), skills)
 		return found

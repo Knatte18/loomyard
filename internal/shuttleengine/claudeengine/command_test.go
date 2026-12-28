@@ -807,7 +807,7 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 	if len(stop) != 2 || len(stop[0].Hooks) != 1 || len(stop[1].Hooks) != 1 || len(post) != 1 || len(post[0].Hooks) != 1 {
 		t.Fatalf("settings.json = %s; want two Stop entries and one PostToolUse entry of one hook each", data)
 	}
-	quotedFlagDir := shQuote(flagDir)
+	quotedFlagDir := shell.Posix().Quote(flagDir)
 	if got, want := stop[0].Hooks[0].Command, creelOpenStopHookCommand(quotedFlagDir); got != want {
 		t.Errorf("Stop delivery command = %q; want %q", got, want)
 	}

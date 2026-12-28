@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"runtime"
 
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -23,7 +24,7 @@ const forkTargetHookTimeoutSeconds = 120
 // The spawn waits for it, so the mark precedes everything the fork does.
 // A missing or failing hook command never stops the spawn.
 func forkTargetHookEntry(runDir, targetDir string) hookEntry {
-	command := "lym shuttle " + shuttleengine.ForkTargetHookVerb + " " + engineName + " " + shQuote(runDir) + " " + shQuote(targetDir) + " >/dev/null 2>&1; true"
+	command := "lym shuttle " + shuttleengine.ForkTargetHookVerb + " " + engineName + " " + shell.Posix().Quote(runDir) + " " + shell.Posix().Quote(targetDir) + " >/dev/null 2>&1; true"
 	return hookEntry{Matcher: toolAgent, Hooks: []hookCommand{{Type: "command", Command: command, Timeout: forkTargetHookTimeoutSeconds}}}
 }
 

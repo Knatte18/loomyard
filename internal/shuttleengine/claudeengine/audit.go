@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +27,7 @@ func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit,
 	if err != nil {
 		return shuttleengine.ForkAudit{}, err
 	}
-	parentPath := filepath.Join(projectDir, sessionID+".jsonl")
+	parentPath := transcriptPathIn(projectDir, sessionID)
 	parent, err := auditParentTranscript(parentPath)
 	if err != nil {
 		return shuttleengine.ForkAudit{}, err
@@ -43,24 +42,15 @@ func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit,
 		ParentBashCommands: parent.bashCommands,
 	}
 
-	subagentsDir := filepath.Join(projectDir, sessionID, subagentsDirName)
-	entries, err := os.ReadDir(subagentsDir)
+	subagentsDir := subagentsDirOf(parentPath)
+	subagents, err := subagentTranscripts(subagentsDir)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			// The run never spawned a fork (or Claude has not yet created the subagents/ directory) —
-			// a legitimate, zero-fork finding.
-			return audit, nil
-		}
 		return shuttleengine.ForkAudit{}, fmt.Errorf("claudeengine: read subagents dir %q: %w", subagentsDir, err)
 	}
 
 	spawnerToolUseIDs := map[string]map[string]bool{}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
-			continue
-		}
-		transcriptPath := filepath.Join(subagentsDir, entry.Name())
-		meta, metaFound := readSubagentMeta(transcriptPath)
+	for _, subagent := range subagents {
+		meta, metaFound := readSubagentMeta(subagent.path)
 		spawnerPath := ""
 		inherited := parent.toolUseIDs
 		if meta.ParentAgentID != "" {
@@ -70,7 +60,7 @@ func (c *Claude) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit,
 				return shuttleengine.ForkAudit{}, err
 			}
 		}
-		report, err := auditForkTranscript(transcriptPath, meta, metaFound, inherited)
+		report, err := auditForkTranscript(subagent.path, meta, metaFound, inherited)
 		if err != nil {
 			return shuttleengine.ForkAudit{}, err
 		}

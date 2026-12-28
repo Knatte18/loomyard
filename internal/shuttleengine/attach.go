@@ -361,25 +361,18 @@ type attachCandidate struct {
 // An unreadable or absent run.json is left out,
 // and a root that does not exist gives zero candidates.
 func collectAttachCandidates(root string, outputFiles []string) ([]attachCandidate, error) {
-	entries, err := os.ReadDir(root)
+	runDirs, err := RunDirs(root)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
 		return nil, fmt.Errorf("shuttle: attach: read run dir root: %w", err)
 	}
 
 	var candidates []attachCandidate
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
-		// Never read entry.Info() after loadRunState:
+	for _, runDir := range runDirs {
+		// Never stat the directory after loadRunState:
 		// that takes a read lock, which creates (or touches) a lock file inside runDir —
 		// an entry-table mutation that bumps the DIRECTORY's own mtime to "now" on every scan
 		// and silently erases the age signal the leftover-then-age rule depends on.
-		info, err := entry.Info()
+		info, err := os.Lstat(runDir)
 		if err != nil {
 			continue
 		}

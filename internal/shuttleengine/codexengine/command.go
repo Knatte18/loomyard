@@ -139,13 +139,6 @@ func buildResumeCmd(sh shell.Shell) string {
 	return sh.Exit()
 }
 
-// Stamp line keys: a stamp line is {"lym_stamp":"<hook event name>","lym_at":"<RFC 3339 UTC>"}.
-// It precedes the hook's payload.
-const (
-	stampHookKey = "lym_stamp"
-	stampAtKey   = "lym_at"
-)
-
 // Hook event names, as Codex's hook settings key them and its payloads carry them in hook_event_name.
 const (
 	hookEventSessionStart      = "SessionStart"
@@ -166,18 +159,7 @@ const emptyHookOutput = "printf '{}\\n'"
 // recordingCommand returns the hook command that appends one hook event to the events file at eventsPath.
 // It then prints the empty hook output.
 func recordingCommand(hookEventName, eventsPath string) string {
-	return appendRecord(hookEventName, eventsPath) + "; " + emptyHookOutput
-}
-
-// appendRecord returns the command that appends one hook event to the events file at eventsPath and prints nothing:
-// a stamp line naming hookEventName with the hook-side time, then the payload on standard input and a newline.
-// Its exit status is the payload append's,
-// and an empty time in the stamp stands for no time.
-func appendRecord(hookEventName, eventsPath string) string {
-	quoted := shell.Posix().Quote(eventsPath)
-	stamp := `printf '{"` + stampHookKey + `":"` + hookEventName + `","` + stampAtKey + `":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ` + quoted
-	payload := "cat >> " + quoted + " && printf '\\n' >> " + quoted
-	return stamp + "; " + payload
+	return shuttleengine.RecordingCommand(hookEventName, shell.Posix().Quote(eventsPath)) + "; " + emptyHookOutput
 }
 
 // activityCommand returns the hook command that touches the activity stamp beside the events file at eventsPath.
@@ -234,7 +216,7 @@ func creelMailHookCommand(flagDir string) string {
 // so a hook-read output stays the hook's one JSON document.
 func creelStopHookCommand(flagDir, eventsPath string) string {
 	deliver := `if ` + creelFlagTest(flagDir) + `; then printf '%s' "$in" | ` + creelMailCommand + ` && exit 0; else ` + emptyHookOutput + `; fi`
-	return `in=$(cat); ` + shuttleengine.StrandFlagNameShell() + `; ` + deliver + `; printf '%s' "$in" | { ` + appendRecord(hookEventStop, eventsPath) + `; }`
+	return `in=$(cat); ` + shuttleengine.StrandFlagNameShell() + `; ` + deliver + `; printf '%s' "$in" | { ` + shuttleengine.RecordingCommand(hookEventStop, shell.Posix().Quote(eventsPath)) + `; }`
 }
 
 // creelWaitHookCommand returns the idle waiter's command, with the Codex home and executable set in its environment.

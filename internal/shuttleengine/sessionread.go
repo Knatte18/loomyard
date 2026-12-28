@@ -5,7 +5,6 @@ package shuttleengine
 
 import (
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -108,27 +107,14 @@ type runningRun struct {
 // Undecodable records, and runs naming an engine the set does not hold, are left out, each logged once per episode.
 // An absent root returns no runs and no error.
 func readRunningRuns(cfg Config, anchorPath string, engines EngineSet) ([]runningRun, error) {
-	root := runDirRoot(cfg, anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(cfg, anchorPath))
 	if err != nil {
 		return nil, err
 	}
 	var runs []runningRun
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
-		rs, found, err := loadRunState(runDir)
-		if err != nil {
-			unreadableFiles.Fail(runDir, "shuttle: skipping an unreadable run record", "runDir", runDir, "cause", err)
-			continue
-		}
-		unreadableFiles.Recover(runDir, "shuttle: run record readable again", "runDir", runDir)
-		if !found || rs.Outcome != runOutcomeRunning {
+	for _, runDir := range runDirs {
+		rs, found, err := loadRunStateLogged(runDir)
+		if err != nil || !found || rs.Outcome != runOutcomeRunning {
 			continue
 		}
 		engine, ok := engines.engineOfRun(runDir, rs)

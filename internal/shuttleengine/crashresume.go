@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -169,22 +168,14 @@ func (r *Runner) RetireInterruptedRuns() (int, error) {
 	if r.toldErr != nil {
 		return 0, r.toldErr
 	}
-	root := runDirRoot(r.cfg, r.anchorPath)
-	entries, err := os.ReadDir(root)
-	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(r.cfg, r.anchorPath))
 	if err != nil {
 		return 0, fmt.Errorf("shuttle: retire interrupted runs: read run dir root: %w", err)
 	}
 	now, bound := r.clock.Now(), relaunchBound(r.cfg)
 	retired := 0
 	var errs []error
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
+	for _, runDir := range runDirs {
 		rs, found, err := loadRunState(runDir)
 		if err != nil || !found || !resumableAfterInterruption(rs, now, bound) {
 			continue

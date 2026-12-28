@@ -4,19 +4,9 @@
 package claudeengine
 
 import (
-	"bytes"
-	"encoding/json"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-)
-
-// Keys of the stamp line that a recording hook writes before its payload line.
-// The stamp line is {"lym_stamp":"<hook event name>","lym_at":"<RFC 3339 UTC>"}.
-const (
-	stampHookKey = "lym_stamp"
-	stampAtKey   = "lym_at"
 )
 
 // Hook event names a payload line carries in hook_event_name.
@@ -84,85 +74,10 @@ const (
 
 var _ shuttleengine.SessionSignalParser = (*Claude)(nil)
 
-// pendingStamp is a stamp line not yet taken by a payload line.
-type pendingStamp struct {
-	hook string
-	at   time.Time
-}
-
-// ParseSessionSignals parses events.jsonl bytes into session signals, in file order.
-// A payload line takes its time from the nearest preceding untaken stamp naming its hook;
-// it reads a zero time when no such stamp precedes it, or when the stamp's time is empty or malformed.
-// The second result is the number of bytes consumed, up to the last newline-terminated line.
-// A trailing run of stamp lines stays unconsumed, since no payload line follows them yet.
-// Malformed lines, stamp lines and unknown hooks yield no signal.
+// ParseSessionSignals parses events file bytes into session signals, in file order, with the number of bytes consumed.
+// A hook the engine does not know yields no signal.
 func (c *Claude) ParseSessionSignals(data []byte) ([]shuttleengine.SessionSignal, int) {
-	var signals []shuttleengine.SessionSignal
-	var pending []pendingStamp
-	holdFrom := -1
-	offset := 0
-
-	for offset < len(data) {
-		newline := bytes.IndexByte(data[offset:], '\n')
-		if newline < 0 {
-			break
-		}
-		lineStart := offset
-		line := data[offset : offset+newline]
-		offset += newline + 1
-
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) == 0 {
-			continue
-		}
-		var fields map[string]any
-		if err := json.Unmarshal(trimmed, &fields); err != nil {
-			holdFrom = -1
-			continue
-		}
-		if hook, ok := fields[stampHookKey].(string); ok {
-			pending = append(pending, pendingStamp{hook: hook, at: parseStampTime(fields)})
-			if holdFrom < 0 {
-				holdFrom = lineStart
-			}
-			continue
-		}
-		holdFrom = -1
-
-		hookName, ok := fields["hook_event_name"].(string)
-		if !ok {
-			continue
-		}
-		var at time.Time
-		for i := len(pending) - 1; i >= 0; i-- {
-			if pending[i].hook == hookName {
-				at = pending[i].at
-				pending = append(pending[:i], pending[i+1:]...)
-				break
-			}
-		}
-		if signal, ok := signalFromPayload(hookName, fields); ok {
-			signal.At = at
-			signal.SessionID, _ = fields["session_id"].(string)
-			signal.Raw = append([]byte(nil), line...)
-			signals = append(signals, signal)
-		}
-	}
-
-	if holdFrom >= 0 {
-		return signals, holdFrom
-	}
-	return signals, offset
-}
-
-// parseStampTime reads a stamp line's RFC 3339 time, or the zero time when it is empty or malformed.
-func parseStampTime(fields map[string]any) time.Time {
-	text, _ := fields[stampAtKey].(string)
-	at, err := time.Parse(time.RFC3339, text)
-	if err != nil {
-		return time.Time{}
-	}
-	return at.UTC()
+	return shuttleengine.ParseSessionSignals(data, signalFromPayload)
 }
 
 // signalFromPayload reads the signal a payload line of the named hook carries, or false when the hook yields none.
@@ -217,7 +132,7 @@ func signalFromPayload(hookName string, fields map[string]any) (shuttleengine.Se
 		if _, endsAsk := fields[askCallKey]; endsAsk {
 			return askEndSignal(fields), true
 		}
-		return fileEditSignal(fields)
+		return shuttleengine.FileEditSignal(fields)
 	case hookEventPostToolUseFailure, hookEventPostToolBatch:
 		return askEndSignal(fields), true
 	}
@@ -228,19 +143,6 @@ func signalFromPayload(hookName string, fields map[string]any) (shuttleengine.Se
 func askSignal(fields map[string]any) shuttleengine.SessionSignal {
 	agentID, _ := fields["agent_id"].(string)
 	return shuttleengine.SessionSignal{Kind: shuttleengine.SessionSignalAsk, AgentID: agentID, Call: callIdentity(fields)}
-}
-
-// fileEditSignal reads a PostToolUse line the edit hook recorded as a file edit, with the file's content hash.
-// It reports false for a line naming no file.
-func fileEditSignal(fields map[string]any) (shuttleengine.SessionSignal, bool) {
-	toolInput, _ := fields["tool_input"].(map[string]any)
-	filePath, _ := toolInput["file_path"].(string)
-	if filePath == "" {
-		return shuttleengine.SessionSignal{}, false
-	}
-	agentID, _ := fields["agent_id"].(string)
-	contentHash, _ := fields[contentHashKey].(string)
-	return shuttleengine.SessionSignal{Kind: shuttleengine.SessionSignalFileEdit, FilePath: filePath, AgentID: agentID, ContentHash: contentHash}, true
 }
 
 // taskNotificationPrefix opens the prompt Claude Code submits by itself when a background task or fork finishes.

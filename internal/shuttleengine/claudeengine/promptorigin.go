@@ -6,7 +6,6 @@ package claudeengine
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -25,26 +24,17 @@ const (
 // getenv reads the hook's environment.
 // A session with no Remote Control, a prompt with no id and an unreadable transcript all give the machine as the origin.
 func (c *Claude) PromptOrigin(payload []byte, promptID string, getenv func(string) string) shuttleengine.PromptOrigin {
-	var input struct {
-		TranscriptPath string `json:"transcript_path"`
-	}
-	if getenv(bridgeSessionEnv) == "" || promptID == "" || json.Unmarshal(payload, &input) != nil {
-		return shuttleengine.PromptOriginMachine
-	}
-	transcript, err := os.Open(input.TranscriptPath)
-	if err != nil {
-		return shuttleengine.PromptOriginMachine
-	}
-	defer transcript.Close()
-	info, err := transcript.Stat()
-	if err != nil {
+	if getenv(bridgeSessionEnv) == "" || promptID == "" {
 		return shuttleengine.PromptOriginMachine
 	}
 	origin := shuttleengine.PromptOriginPending
-	readBackward(transcript, info.Size(), initialReadChunk, func(data []byte) bool {
+	_, ok := scanTranscript(transcriptPathOf(payload), func(data []byte) bool {
 		origin = promptOriginIn(data, promptID)
 		return origin != shuttleengine.PromptOriginPending
 	})
+	if !ok {
+		return shuttleengine.PromptOriginMachine
+	}
 	return origin
 }
 

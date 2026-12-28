@@ -151,18 +151,13 @@ func (r *Runner) newestPredecessor(key string) (predecessor, bool) {
 	if key == "" {
 		return predecessor{}, false
 	}
-	root := runDirRoot(r.cfg, r.anchorPath)
-	entries, err := os.ReadDir(root)
+	runDirs, err := RunDirs(runDirRoot(r.cfg, r.anchorPath))
 	if err != nil {
 		return predecessor{}, false
 	}
 	var newest predecessor
 	found := false
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
+	for _, runDir := range runDirs {
 		rs, ok, err := loadRunState(runDir)
 		if err != nil || !ok || rs.RoleKey != key {
 			continue

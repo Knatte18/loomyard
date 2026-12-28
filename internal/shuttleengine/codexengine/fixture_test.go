@@ -211,7 +211,7 @@ func runHook(t *testing.T, command, payload string) string {
 
 // stampLine returns the stamp line that a recording hook writes before the payload of hook, carrying at as its time.
 func stampLine(hook, at string) string {
-	return `{"` + stampHookKey + `":"` + hook + `","` + stampAtKey + `":"` + at + `"}`
+	return `{"` + shuttleengine.StampHookKey + `":"` + hook + `","` + shuttleengine.StampAtKey + `":"` + at + `"}`
 }
 
 // sampleRefuseRaw is a non-empty refuse list to render the guard rows with.
@@ -401,6 +401,8 @@ type fixtureNested struct {
 	absoluteReads bool
 	// directArgv writes the call's argv as the command's words with no shell flag.
 	directArgv bool
+	// noCwd leaves the call's cwd out of its item.
+	noCwd bool
 }
 
 // fixtureCall is one top-level call of a fixture rollout.
@@ -459,6 +461,9 @@ func itemLine(t *testing.T, dir string, i, j int, nested fixtureNested) string {
 		item["cwd"] = "file://" + filepath.ToSlash(cwd)
 		if nested.plainCwd {
 			item["cwd"] = cwd
+		}
+		if nested.noCwd {
+			delete(item, "cwd")
 		}
 		item["parsed_cmd"] = parsed
 	}

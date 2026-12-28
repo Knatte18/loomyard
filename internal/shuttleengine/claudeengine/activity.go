@@ -5,12 +5,7 @@
 package claudeengine
 
 import (
-	"bytes"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -44,30 +39,20 @@ func (e apiErrorEntry) isUsageLimit() bool {
 // The newest main-chain assistant entry that ends a turn or carries the API-error marker
 // decides whether the session stands on an API error, with that entry's final text.
 func (c *Claude) TurnEndActivity(turnEnd shuttleengine.Event) shuttleengine.TurnEndActivity {
-	var payload struct {
-		TranscriptPath string `json:"transcript_path"`
-	}
-	if err := json.Unmarshal(turnEnd.Raw, &payload); err != nil || payload.TranscriptPath == "" {
-		return shuttleengine.TurnEndActivity{}
-	}
-	f, err := os.Open(payload.TranscriptPath)
-	if err != nil {
-		return shuttleengine.TurnEndActivity{}
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return shuttleengine.TurnEndActivity{}
-	}
-	activity := shuttleengine.TurnEndActivity{TranscriptModTime: info.ModTime()}
-	if forks := forkActivity(payload.TranscriptPath, c.now()); forks.After(activity.TranscriptModTime) {
-		activity.TranscriptModTime = forks
-	}
-	readBackward(f, info.Size(), initialReadChunk, func(data []byte) bool {
+	transcriptPath := transcriptPathOf(turnEnd.Raw)
+	var activity shuttleengine.TurnEndActivity
+	modified, ok := scanTranscript(transcriptPath, func(data []byte) bool {
 		var found bool
 		activity.APIError, activity.APIErrorText, activity.UsageLimit, found = newestTurnEndError(data)
 		return found
 	})
+	if !ok {
+		return shuttleengine.TurnEndActivity{}
+	}
+	activity.TranscriptModTime = modified
+	if forks := forkActivity(transcriptPath, c.now()); forks.After(modified) {
+		activity.TranscriptModTime = forks
+	}
 	return activity
 }
 
@@ -77,22 +62,14 @@ func (c *Claude) TurnEndActivity(turnEnd shuttleengine.Event) shuttleengine.Turn
 // since a held foreground call writes nothing;
 // any other fork reads its last write time.
 func forkActivity(transcriptPath string, now time.Time) time.Time {
-	dir := filepath.Join(strings.TrimSuffix(transcriptPath, ".jsonl"), subagentsDirName)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return time.Time{}
-	}
 	var newest time.Time
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".jsonl" {
-			continue
-		}
-		info, err := entry.Info()
+	for _, fork := range regularSubagentTranscripts(subagentsDirOf(transcriptPath)) {
+		info, err := fork.Info()
 		if err != nil {
 			continue
 		}
 		reading := info.ModTime()
-		if !now.After(reading.Add(bashMaxTimeout)) && holdsPendingToolCall(filepath.Join(dir, entry.Name())) {
+		if !now.After(reading.Add(bashMaxTimeout)) && holdsPendingToolCall(fork.path) {
 			reading = now
 		}
 		if reading.After(newest) {
@@ -110,13 +87,8 @@ func answeredSince(transcriptPath string, since time.Time) bool {
 		return false
 	}
 	paths := []string{transcriptPath}
-	subagents := filepath.Join(strings.TrimSuffix(transcriptPath, ".jsonl"), subagentsDirName)
-	if entries, err := os.ReadDir(subagents); err == nil {
-		for _, entry := range entries {
-			if entry.Type().IsRegular() && filepath.Ext(entry.Name()) == ".jsonl" {
-				paths = append(paths, filepath.Join(subagents, entry.Name()))
-			}
-		}
+	for _, subagent := range regularSubagentTranscripts(subagentsDirOf(transcriptPath)) {
+		paths = append(paths, subagent.path)
 	}
 	return slices.ContainsFunc(paths, func(path string) bool {
 		return modTime(path).After(since) && newestAnswerAt(path).After(since)
@@ -127,24 +99,10 @@ func answeredSince(transcriptPath string, since time.Time) bool {
 // An assistant entry that used no input tokens is no answer:
 // Claude Code writes such an entry itself, for example for an API error.
 func newestAnswerAt(path string) time.Time {
-	f, err := os.Open(path)
-	if err != nil {
-		return time.Time{}
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return time.Time{}
-	}
 	var newest time.Time
-	readBackward(f, info.Size(), initialReadChunk, func(data []byte) bool {
-		for end := len(data); end > 0; {
-			start := bytes.LastIndexByte(data[:end], '\n') + 1
-			line := bytes.TrimSpace(data[start:end])
-			end = start - 1
-			var record claudeRecord
-			if len(line) == 0 || json.Unmarshal(line, &record) != nil ||
-				record.Type != "assistant" || record.Message == nil || record.Message.Usage == nil {
+	scanTranscript(path, func(data []byte) bool {
+		for record := range linesBackward[claudeRecord](data) {
+			if record.Type != "assistant" || record.Message == nil || record.Message.Usage == nil {
 				continue
 			}
 			usage := record.Message.Usage
@@ -165,17 +123,8 @@ func newestAnswerAt(path string) time.Time {
 // has a tool_use no later tool_result names.
 // A transcript with no tool use reports false.
 func holdsPendingToolCall(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
 	var pending bool
-	readBackward(f, info.Size(), initialReadChunk, func(data []byte) bool {
+	scanTranscript(path, func(data []byte) bool {
 		var settled bool
 		pending, settled = newestToolCallingMessagePending(data)
 		return settled
@@ -193,17 +142,7 @@ func newestToolCallingMessagePending(data []byte) (pending, settled bool) {
 	answered := map[string]bool{}
 	messageID := ""
 	inMessage := false
-	for end := len(data); end > 0 && !settled; {
-		start := bytes.LastIndexByte(data[:end], '\n') + 1
-		raw := bytes.TrimSpace(data[start:end])
-		end = start - 1
-		if len(raw) == 0 {
-			continue
-		}
-		var line transcriptLine
-		if err := json.Unmarshal(raw, &line); err != nil {
-			continue
-		}
+	for line := range linesBackward[transcriptLine](data) {
 		if inMessage && line.Type == "assistant" && line.Message.ID != messageID {
 			settled = true
 			break
@@ -232,17 +171,7 @@ func newestToolCallingMessagePending(data []byte) (pending, settled bool) {
 // that ends a turn or carries the API-error marker is an API error, with its final text and its usage-limit reading.
 // found is false when data holds no such entry.
 func newestTurnEndError(data []byte) (apiError bool, text string, limit shuttleengine.UsageLimit, found bool) {
-	for end := len(data); end > 0; {
-		start := bytes.LastIndexByte(data[:end], '\n') + 1
-		line := bytes.TrimSpace(data[start:end])
-		end = start - 1
-		if len(line) == 0 {
-			continue
-		}
-		var e apiErrorEntry
-		if err := json.Unmarshal(line, &e); err != nil {
-			continue
-		}
+	for e := range linesBackward[apiErrorEntry](data) {
 		if e.IsSidechain || e.Type != "assistant" || !(e.isTurnEnd() || e.IsAPIErrorMessage) {
 			continue
 		}
@@ -266,28 +195,14 @@ func newestTurnEndError(data []byte) (apiError bool, text string, limit shuttlee
 // last written after the main chain's previous turn end, has a usage-limit entry as its newest assistant entry.
 // A transcript with no previous turn end counts every fork.
 func (c *Claude) TurnEndUsageLimited(turnEnd shuttleengine.Event) bool {
-	var payload struct {
-		TranscriptPath string `json:"transcript_path"`
-	}
-	if err := json.Unmarshal(turnEnd.Raw, &payload); err != nil || payload.TranscriptPath == "" {
-		return false
-	}
-	f, err := os.Open(payload.TranscriptPath)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
+	transcriptPath := transcriptPathOf(turnEnd.Raw)
 	var reading turnLimitReading
-	readBackward(f, info.Size(), initialReadChunk, func(data []byte) bool {
+	_, ok := scanTranscript(transcriptPath, func(data []byte) bool {
 		var settled bool
 		reading, settled = readTurnLimit(data)
 		return settled
 	})
-	return reading.limited || forkStoppedOnUsageLimit(payload.TranscriptPath, reading.previousTurnEndAt)
+	return ok && (reading.limited || forkStoppedOnUsageLimit(transcriptPath, reading.previousTurnEndAt))
 }
 
 // turnLimitReading is what the main transcript's tail says about the usage limit at its newest turn end.
@@ -303,17 +218,7 @@ type turnLimitReading struct {
 // settled is true once the reading cannot change: the newest is a usage-limit entry, or the one before it turned up.
 func readTurnLimit(data []byte) (reading turnLimitReading, settled bool) {
 	foundNewest := false
-	for end := len(data); end > 0; {
-		start := bytes.LastIndexByte(data[:end], '\n') + 1
-		line := bytes.TrimSpace(data[start:end])
-		end = start - 1
-		if len(line) == 0 {
-			continue
-		}
-		var e apiErrorEntry
-		if err := json.Unmarshal(line, &e); err != nil {
-			continue
-		}
+	for e := range linesBackward[apiErrorEntry](data) {
 		if e.IsSidechain || e.Type != "assistant" || !(e.isTurnEnd() || e.IsAPIErrorMessage) {
 			continue
 		}
@@ -333,43 +238,25 @@ func readTurnLimit(data []byte) (reading turnLimitReading, settled bool) {
 // forkStoppedOnUsageLimit reports whether a fork transcript under the subagents directory beside transcriptPath,
 // last written after since, has a usage-limit entry as its newest assistant entry.
 func forkStoppedOnUsageLimit(transcriptPath string, since time.Time) bool {
-	dir := filepath.Join(strings.TrimSuffix(transcriptPath, ".jsonl"), subagentsDirName)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".jsonl" {
-			continue
-		}
-		info, err := entry.Info()
+	for _, fork := range regularSubagentTranscripts(subagentsDirOf(transcriptPath)) {
+		info, err := fork.Info()
 		if err != nil || !info.ModTime().After(since) {
 			continue
 		}
-		if newestAssistantIsUsageLimit(filepath.Join(dir, entry.Name()), info.Size()) {
+		if newestAssistantIsUsageLimit(fork.path) {
 			return true
 		}
 	}
 	return false
 }
 
-// newestAssistantIsUsageLimit reports whether the newest assistant entry
-// of the size bytes of the transcript at path is a usage-limit entry.
+// newestAssistantIsUsageLimit reports whether the newest assistant entry of the transcript at path is a usage limit's.
 // A transcript with no assistant entry reports false.
-func newestAssistantIsUsageLimit(path string, size int64) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
+func newestAssistantIsUsageLimit(path string) bool {
 	limited := false
-	readBackward(f, size, initialReadChunk, func(data []byte) bool {
-		for end := len(data); end > 0; {
-			start := bytes.LastIndexByte(data[:end], '\n') + 1
-			line := bytes.TrimSpace(data[start:end])
-			end = start - 1
-			var e apiErrorEntry
-			if len(line) == 0 || json.Unmarshal(line, &e) != nil || e.Type != "assistant" {
+	scanTranscript(path, func(data []byte) bool {
+		for e := range linesBackward[apiErrorEntry](data) {
+			if e.Type != "assistant" {
 				continue
 			}
 			limited = e.isUsageLimit()

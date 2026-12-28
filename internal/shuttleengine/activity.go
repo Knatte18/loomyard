@@ -108,27 +108,17 @@ var unreadableFiles logger.EpisodeSet
 // Its reading has Relaunching set and no turn-end facts, since its newest turn end belongs to the session being replaced.
 // An absent root returns no readings and no error.
 func ReadAgentActivity(cfg Config, anchorPath string, engines EngineSet) ([]AgentActivity, error) {
-	root := runDirRoot(cfg, anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(cfg, anchorPath))
 	if err != nil {
 		return nil, err
 	}
 	var readings []AgentActivity
 	now, bound := time.Now(), relaunchBound(cfg)
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
-		rs, found, err := loadRunState(runDir)
+	for _, runDir := range runDirs {
+		rs, found, err := loadRunStateLogged(runDir)
 		if err != nil {
-			unreadableFiles.Fail(runDir, "shuttle: skipping an unreadable run record", "runDir", runDir, "cause", err)
 			continue
 		}
-		unreadableFiles.Recover(runDir, "shuttle: run record readable again", "runDir", runDir)
 		if !found {
 			waiterlessRuns.Recover(runDir, waiterlessRecovered, "runDir", runDir)
 			continue
@@ -163,10 +153,7 @@ func ReadAgentActivity(cfg Config, anchorPath string, engines EngineSet) ([]Agen
 // It returns the zero time when no ended run is found, and no error for an absent root.
 func ReadNewestRunEnd(cfg Config, anchorPath string) (time.Time, error) {
 	root := runDirRoot(cfg, anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return time.Time{}, nil
-	}
+	runDirs, err := RunDirs(root)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -174,18 +161,9 @@ func ReadNewestRunEnd(cfg Config, anchorPath string) (time.Time, error) {
 	if info, err := os.Stat(filepath.Join(root, runEndStampFileName)); err == nil {
 		newest = info.ModTime()
 	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
-		rs, found, err := loadRunState(runDir)
-		if err != nil {
-			unreadableFiles.Fail(runDir, "shuttle: skipping an unreadable run record", "runDir", runDir, "cause", err)
-			continue
-		}
-		unreadableFiles.Recover(runDir, "shuttle: run record readable again", "runDir", runDir)
-		if !found || rs.Outcome == runOutcomeRunning {
+	for _, runDir := range runDirs {
+		rs, found, err := loadRunStateLogged(runDir)
+		if err != nil || !found || rs.Outcome == runOutcomeRunning {
 			continue
 		}
 		// A run directory the orphan sweep removes between the read and the stat has no end to count.
@@ -212,26 +190,13 @@ func ReadNewestRunEnd(cfg Config, anchorPath string) (time.Time, error) {
 // A directory that is not a run directory and a run with no record are skipped.
 // An undecodable record is skipped and logged once per episode, and an absent root reads found false with no error.
 func ReadStrandSessionWrites(cfg Config, anchorPath string, accepts func(strandName string) bool) (at time.Time, found bool, err error) {
-	root := runDirRoot(cfg, anchorPath)
-	entries, err := os.ReadDir(root)
-	if os.IsNotExist(err) {
-		return time.Time{}, false, nil
-	}
+	runDirs, err := RunDirs(runDirRoot(cfg, anchorPath))
 	if err != nil {
 		return time.Time{}, false, err
 	}
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		runDir := filepath.Join(root, entry.Name())
-		rs, recorded, err := loadRunState(runDir)
-		if err != nil {
-			unreadableFiles.Fail(runDir, "shuttle: skipping an unreadable run record", "runDir", runDir, "cause", err)
-			continue
-		}
-		unreadableFiles.Recover(runDir, "shuttle: run record readable again", "runDir", runDir)
-		if !recorded || !accepts(rs.StrandName) {
+	for _, runDir := range runDirs {
+		rs, recorded, err := loadRunStateLogged(runDir)
+		if err != nil || !recorded || !accepts(rs.StrandName) {
 			continue
 		}
 		for _, path := range []string{rs.EventsPath, filepath.Join(runDir, ActivityStampFileName), filepath.Join(runDir, SessionBeatFileName)} {

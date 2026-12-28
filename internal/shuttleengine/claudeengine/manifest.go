@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
@@ -46,12 +47,7 @@ const (
 )
 
 // manifestCandidate is one item the launch may deliver.
-// proof is the exact text or hook command the artifact holds when the delivery reached the launch.
-type manifestCandidate struct {
-	item  shuttleengine.ManifestItem
-	in    artifact
-	proof string
-}
+type manifestCandidate = shuttleengine.ManifestCandidate[artifact]
 
 // manifestInputs are the artifacts of one launch as written, and the items its deliveries would give.
 type manifestInputs struct {
@@ -75,22 +71,22 @@ func claudeManifest(in manifestInputs) shuttleengine.Manifest {
 	var items []shuttleengine.ManifestItem
 	for _, candidate := range in.candidates {
 		var held bool
-		switch candidate.in {
+		switch candidate.In {
 		case inNothing:
 			held = true
 		case inAppendedPrompt:
-			held = strings.Contains(in.appendedPrompt, candidate.proof)
+			held = strings.Contains(in.appendedPrompt, candidate.Proof)
 		case inLaunchLine:
-			held = strings.Contains(in.launchLine, candidate.proof)
+			held = strings.Contains(in.launchLine, candidate.Proof)
 		case inMarkedLocalInstructions:
-			held = strings.HasPrefix(in.localInstructions, heddleengine.Marker) && strings.Contains(in.localInstructions, candidate.proof)
+			held = strings.HasPrefix(in.localInstructions, heddleengine.Marker) && strings.Contains(in.localInstructions, candidate.Proof)
 		case inPreToolUseHooks:
-			held = slices.Contains(preToolUse, candidate.proof)
+			held = slices.Contains(preToolUse, candidate.Proof)
 		case inPostToolUseHooks:
-			held = slices.Contains(postToolUse, candidate.proof)
+			held = slices.Contains(postToolUse, candidate.Proof)
 		}
 		if held {
-			items = append(items, candidate.item)
+			items = append(items, candidate.Item)
 		}
 	}
 	items = append(items, shuttleengine.ManifestItem{
@@ -190,20 +186,22 @@ func (c *Claude) manifestInputsFor(launched launchArtifacts) (manifestInputs, er
 		launchLine:        launched.launchLine,
 		localInstructions: string(local),
 	}
-	in.candidates = append(in.candidates, promptEngineCandidate(spec))
-	in.candidates = append(in.candidates, standingCandidates(launched.standing)...)
-	in.candidates = append(in.candidates, noticeCandidates(launched)...)
+	in.candidates = append(in.candidates, shuttleengine.PromptEngineCandidate[artifact](spec))
+	in.candidates = append(in.candidates, shuttleengine.PassageCandidates(launched.standing.Passages, inAppendedPrompt)...)
+	in.candidates = append(in.candidates, shuttleengine.FileEntryCandidates(launched.standing.FileEntries, inMarkedLocalInstructions)...)
+	notices := shuttleengine.NoticeTexts{Deny: launched.notice, SubagentPassage: launched.subagentPassage}
+	in.candidates = append(in.candidates, shuttleengine.NoticeCandidates(notices, inAppendedPrompt)...)
 	in.candidates = append(in.candidates, guardCandidates(launched.cfg.RefuseRaw, launched.cfg.StrayLymDirs, langtable.Shipped(), launched.cfg.Languages, launched.lymPath, launched.spec.OutputFiles)...)
 	in.candidates = append(in.candidates, manifestCandidate{
-		item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
-		in:    inPostToolUseHooks,
-		proof: batchingNudgeHookCommand(shQuote(path.Join(path.Dir(launched.eventsPathPosix), batchingNudgeStateFileName))),
+		Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
+		In:    inPostToolUseHooks,
+		Proof: batchingNudgeHookCommand(shell.Posix().Quote(path.Join(path.Dir(launched.eventsPathPosix), batchingNudgeStateFileName))),
 	})
 	for _, skill := range spec.Skills {
 		in.candidates = append(in.candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSkillLoad, Key: skill, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inLaunchLine,
-			proof: strings.Join(spec.Skills, ", "),
+			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelSkillLoad, Key: skill, Delivery: shuttleengine.DeliveryDelivered},
+			In:    inLaunchLine,
+			Proof: strings.Join(spec.Skills, ", "),
 		})
 	}
 	in.candidates = append(in.candidates, c.resolvedCandidates(launched, workDir, root)...)
@@ -227,57 +225,6 @@ func repositoryRoot(workDir string) (string, error) {
 	return resolved, nil
 }
 
-// promptEngineCandidate returns the item naming how the spec's prompt was fitted to this engine.
-func promptEngineCandidate(spec shuttleengine.Spec) manifestCandidate {
-	key := shuttleengine.PromptEngineKey
-	if spec.HandWrittenPrompt {
-		key = shuttleengine.HandWrittenPromptKey
-	}
-	return manifestCandidate{item: shuttleengine.ManifestItem{Channel: shuttleengine.ChannelPromptEngine, Key: key, Delivery: shuttleengine.DeliveryDelivered}}
-}
-
-// standingCandidates returns one item per heddle passage appended to the system prompt.
-// It also returns one item per heddle file entry rendered into the local instruction file.
-func standingCandidates(standing shuttleengine.Standing) []manifestCandidate {
-	var candidates []manifestCandidate
-	for _, passage := range standing.Passages {
-		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelStandingPassage, Key: passage.Slug, Engine: passage.Engine, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inAppendedPrompt,
-			proof: passage.Text,
-		})
-	}
-	for _, entry := range standing.FileEntries {
-		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: shuttleengine.HeddleFileKeyPrefix + entry.Slug, Engine: entry.Engine, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inMarkedLocalInstructions,
-			proof: entry.Text,
-		})
-	}
-	return candidates
-}
-
-// noticeCandidates returns one item per fixed text the appended system prompt carries.
-func noticeCandidates(launched launchArtifacts) []manifestCandidate {
-	notices := []struct{ key, text string }{
-		{shuttleengine.DenyNoticeKey, launched.notice},
-		{shuttleengine.CreelTrustKey, shuttleengine.CreelTrustSentence},
-		{shuttleengine.SubagentPassageKey, launched.subagentPassage},
-	}
-	var candidates []manifestCandidate
-	for _, notice := range notices {
-		if notice.text == "" {
-			continue
-		}
-		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelNotice, Key: notice.key, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inAppendedPrompt,
-			proof: notice.text,
-		})
-	}
-	return candidates
-}
-
 // agentWorktreeDenyKey is the guard key of the deny on a subagent's own git worktree.
 // The item is keyed to this engine alone, since it guards an input field of Claude Code's Agent tool.
 const agentWorktreeDenyKey = "agent-worktree-deny"
@@ -294,9 +241,9 @@ const readOnlyEditDenyKey = "read-only-edit-deny"
 func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, languages langtable.Table, hub []langtable.Row, lymPath string, outputFiles []string) []manifestCandidate {
 	guard := func(key, command string) manifestCandidate {
 		return manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: key, Delivery: shuttleengine.DeliveryDelivered},
-			in:    inPreToolUseHooks,
-			proof: command,
+			Item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelGuard, Key: key, Delivery: shuttleengine.DeliveryDelivered},
+			In:    inPreToolUseHooks,
+			Proof: command,
 		}
 	}
 	claudeKeys := map[string]string{steerAskUserQuestionDeny: shuttleengine.QuestionDenyKey, steerAgentWorktreeDeny: agentWorktreeDenyKey}
@@ -304,7 +251,7 @@ func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, language
 	for _, deny := range claudeDenies() {
 		candidate := guard(claudeKeys[deny.steer], deny.command)
 		if deny.steer == steerAgentWorktreeDeny {
-			candidate.item.Engine = engineName
+			candidate.Item.Engine = engineName
 		}
 		candidates = append(candidates, candidate)
 	}
@@ -312,7 +259,7 @@ func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, language
 		candidates = append(candidates, guard(row.Name, renderShellGuard(row, lymPath).command))
 	}
 	readOnlyEdit := guard(readOnlyEditDenyKey, readOnlyEditDenyCommand(outputFiles))
-	readOnlyEdit.item.Engine = engineName
+	readOnlyEdit.Item.Engine = engineName
 	return append(candidates, readOnlyEdit)
 }
 
@@ -324,7 +271,7 @@ func guardCandidates(refuseRaw []string, stray shellguard.StrayLymDirs, language
 // so the manifest then holds no instruction file above the working directory, listed skill or plugin context.
 func (c *Claude) resolvedCandidates(launched launchArtifacts, workDir, root string) []manifestCandidate {
 	native := func(channel shuttleengine.ManifestChannel, key string) manifestCandidate {
-		return manifestCandidate{item: shuttleengine.ManifestItem{Channel: channel, Key: key, Delivery: shuttleengine.DeliveryNative}}
+		return manifestCandidate{Item: shuttleengine.ManifestItem{Channel: channel, Key: key, Delivery: shuttleengine.DeliveryNative}}
 	}
 	resolutionRoot := root
 	if resolutionRoot == "" {
@@ -354,7 +301,7 @@ func (c *Claude) resolvedCandidates(launched launchArtifacts, workDir, root stri
 	}
 	for _, hook := range setup.Omitted {
 		if hook.Hook == "" || hook.Reason != hookNotRunReason {
-			candidates = append(candidates, manifestCandidate{item: shuttleengine.ManifestItem{
+			candidates = append(candidates, manifestCandidate{Item: shuttleengine.ManifestItem{
 				Channel: shuttleengine.ChannelPluginContext, Key: hook.Name, Delivery: shuttleengine.DeliveryOmitted, Reason: hook.Reason,
 			}})
 			continue

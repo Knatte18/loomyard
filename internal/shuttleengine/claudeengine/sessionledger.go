@@ -233,16 +233,12 @@ func launchActivity(stampPath, transcriptPath string) time.Time {
 		return time.Time{}
 	}
 	newest := modTime(transcriptPath)
-	subagents := filepath.Join(strings.TrimSuffix(transcriptPath, ".jsonl"), subagentsDirName)
-	entries, err := os.ReadDir(subagents)
+	subagents, err := subagentTranscripts(subagentsDirOf(transcriptPath))
 	if err != nil {
 		return newest
 	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
-			continue
-		}
-		if at := modTime(filepath.Join(subagents, entry.Name())); at.After(newest) {
+	for _, subagent := range subagents {
+		if at := modTime(subagent.path); at.After(newest) {
 			newest = at
 		}
 	}
