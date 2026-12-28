@@ -5,10 +5,13 @@ package actionengine
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -23,23 +26,24 @@ const (
 // Result is how a run ended; the empty one stands for a run with no recorded outcome.
 type Result string
 
-// The results a runner records.
+// The results a run's record can hold.
 const (
 	// ResultDone is a script that succeeded.
 	ResultDone Result = "done"
 	// ResultFailed is a run that failed at a step its reason names.
 	ResultFailed Result = "failed"
-	// ResultNotStarted is a run that gave way before its script started.
+	// ResultNotStarted is a run that gave way, or whose runner died, before its script started.
 	ResultNotStarted Result = "not_started"
 )
 
-// RunRecord is what a runner tells of its run.
+// RunRecord is what is on record of one run of an action's script.
 type RunRecord struct {
 	// Runner is the process that claimed the run, zero while none has.
 	Runner proc.TreeRecord `json:"runner,omitzero"`
 	// Script is the process tree of the script, zero until it started.
 	Script proc.TreeRecord `json:"script,omitzero"`
-	// Commit is the prime's HEAD the script ran at, empty until it was read.
+	// Commit is the prime's HEAD the script ran at.
+	// It is on disk before the script starts, so an empty one proves that the script never started.
 	Commit string `json:"commit,omitempty"`
 	Result Result `json:"result,omitempty"`
 	// Reason says why the run did not succeed.
@@ -93,6 +97,60 @@ func (r Run) update(change func(*RunRecord) error) error {
 	})
 }
 
+// recordCommit records commit as the one the script runs at, and flushes the record to disk before it returns.
+func (r Run) recordCommit(commit string) error {
+	if err := r.update(func(record *RunRecord) error { record.Commit = commit; return nil }); err != nil {
+		return err
+	}
+	return r.flushRecord()
+}
+
+// flushRecord flushes to disk the run's record as it stands, and its entry in the run's directory.
+// The record must exist.
+func (r Run) flushRecord() error {
+	// Windows cannot replace a file that is open, so no writer may run while this one holds it.
+	held, err := lock.AcquireWriteLock(r.path(recordFileName) + ".lock")
+	if err != nil {
+		return err
+	}
+	defer held.Release()
+	// Windows flushes a file only through a handle that may write.
+	file, err := os.OpenFile(r.path(recordFileName), os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	// Windows cannot flush a directory opened for reading.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	// A write renames a new file into place, and only a flush of the directory keeps that entry.
+	directory, err := os.Open(r.Dir)
+	if err != nil {
+		return err
+	}
+	defer directory.Close()
+	return directory.Sync()
+}
+
+// recordDeathBeforeScript records at now that the run ended with its script never started, and returns the record.
+// A run that has been stopped keeps its stop mark as its only end.
+// The run's runner must be dead, with no commit and no result on record.
+func (r Run) recordDeathBeforeScript(now time.Time) (RunRecord, error) {
+	var written RunRecord
+	err := r.update(func(record *RunRecord) error {
+		if record.StoppedBy == "" {
+			record.Result, record.Reason, record.Ended = ResultNotStarted, "the runner ended before the script started", now.UTC()
+		}
+		written = *record
+		return nil
+	})
+	return written, err
+}
+
 // claim records the calling process as the run's one runner.
 func (r Run) claim() error {
 	self := proc.SelfRecord()
@@ -110,6 +168,11 @@ func (r Run) claim() error {
 type observation struct {
 	RunRecord
 	runnerLives bool
+}
+
+// diedBeforeScript reports whether a runner claimed the run and is gone, with no outcome and its script never started.
+func (o observation) diedBeforeScript() bool {
+	return o.Runner.PID != 0 && !o.runnerLives && o.Result == "" && o.Commit == "" && o.Script.PID == 0
 }
 
 // observe looks at the run.

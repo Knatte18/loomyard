@@ -15,7 +15,9 @@
 // It settles the running action from the run record:
 //
 //   - A recorded outcome settles the action, whether or not the runner still lives.
-//   - A runner that is gone, or that never claimed its run, settles it as failed.
+//   - A runner that is gone before it recorded the commit its script runs at never started the script.
+//     The Keeper records that outcome for it, and the action is released again.
+//   - A runner that is gone after that, or that never claimed its run, settles it as failed.
 //     What is left of the script is ended first.
 //   - A stopped run settles as failed, naming who stopped it, unless its script had already succeeded or failed.
 //     One whose runner still lives waits for the runner's end.

@@ -294,7 +294,7 @@ func (a *attempt) confirmStart(context.Context) ending {
 	if a.commit, err = a.Head(); err != nil {
 		return failed("read the prime's HEAD before the script: %s", err.Error())
 	}
-	if err := a.Run.update(func(record *RunRecord) error { record.Commit = a.commit; return nil }); err != nil {
+	if err := a.Run.recordCommit(a.commit); err != nil {
 		return failed("record the commit the script runs at: %s", err.Error())
 	}
 	if standing.Commit != "" && standing.Commit != a.commit {

@@ -91,6 +91,7 @@ func (k *Keeper) SettleRunning(now time.Time, reexecFailed bool) (Step, error) {
 
 // outcomeOf returns how the run of the running action ended, and false while it goes on.
 // It ends what is left of the script of a dead runner.
+// For a runner that died before its script started, it records that outcome.
 func (k *Keeper) outcomeOf(action boardengine.Task, reading Reading, now time.Time, reexecFailed bool) (boardengine.ActionOutcome, bool, error) {
 	if !reading.IsHere(action.ActionMachine) {
 		return boardengine.ActionOutcome{
@@ -98,9 +99,15 @@ func (k *Keeper) outcomeOf(action boardengine.Task, reading Reading, now time.Ti
 			Failure: fmt.Sprintf("the outcome is unknown here: the run started on the machine %q", action.ActionMachine),
 		}, true, nil
 	}
-	seen, err := RunOf(k.RunsDir, action.Slug, action.ActionRun).observe()
+	run := RunOf(k.RunsDir, action.Slug, action.ActionRun)
+	seen, err := run.observe()
 	if err != nil {
 		return boardengine.ActionOutcome{}, false, fmt.Errorf("read the run record of the action %s: %w", action.Slug, err)
+	}
+	if seen.diedBeforeScript() {
+		if seen.RunRecord, err = run.recordDeathBeforeScript(now); err != nil {
+			return boardengine.ActionOutcome{}, false, fmt.Errorf("record that the script of the action %s never started: %w", action.Slug, err)
+		}
 	}
 	facts := runFacts{observation: seen, unclaimed: k.unclaimedFor(action.ActionRun, seen, now), sinceEnd: now.Sub(seen.Ended)}
 	if seen.Result == ResultDone && facts.sinceEnd < reexecBound && !reexecFailed && k.CanReexec() && !k.RunsInstalled() {

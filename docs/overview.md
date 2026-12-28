@@ -627,7 +627,8 @@ User-facing modules each get one `lym <module>` namespace:
   It records the outcome, with the script's log beside it, under `.lym/action/` in the Bolt checkout.
   The action settles as `done`, with the commit it ran at, when the script exits 0 and leaves HEAD alone,
   and otherwise as `failed` with the step and the reason.
-  A pause, an adopt hold or a front task that comes before the script starts leaves the action released.
+  A pause, an adopt hold or a front task that comes before the script starts leaves the action released,
+  and so does a runner that dies before then, as in a reboot.
   A failed action holds what depends on it until someone releases it again, since nothing runs a script twice by itself.
   `lym action stop <slug>` ends a running action's script on the machine it runs on,
   and the action settles as `failed`, naming the caller;

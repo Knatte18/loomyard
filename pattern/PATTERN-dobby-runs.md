@@ -79,6 +79,9 @@ the prime's dobby writes the entry, and only while the entry still names that ru
 
 - A recorded outcome wins over a runner that is gone, so the dobby reads whether the runner lives
   before it reads the outcome.
+- The runner has the commit on disk before it starts the script.
+  A dead runner's record with no commit and no script process so proves that the script never started:
+  the dobby records that outcome under the record's lock, unless a stop has marked the run, and the action is released again.
 - Nothing starts a failed run again by itself, since its script may have changed something outside the hub.
 
 ### The stop

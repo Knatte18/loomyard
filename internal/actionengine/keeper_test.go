@@ -53,6 +53,8 @@ func TestSettleRunning_SettlesFromTheRunRecord(t *testing.T) {
 		{name: "NotStartedReleasesTheActionAgain", record: `{` + dead + `,"result":"not_started","reason":"paused"}`, status: ""},
 		{name: "LiveRunnerRunsOn", record: `{` + live + `}`, waited: time.Hour, status: "running"},
 		{name: "DeadRunnerWithNoOutcomeFails", record: `{` + dead + `,"commit":"c1"}`, status: "failed", commit: "c1", reason: "the runner ended without an outcome"},
+		{name: "DeadRunnerThatRecordedNoCommitReleasesTheActionAgain", record: `{` + dead + `,"holds_land_lock":true}`, status: ""},
+		{name: "StopMarkWithADeadRunnerThatRecordedNoCommitFails", record: `{` + dead + `,"stopped_by":"ly:orch"}`, status: "failed", reason: "stopped by ly:orch"},
 		{name: "UnclaimedRunIsGivenItsMinute", waited: 59 * time.Second, status: "running"},
 		{name: "RunUnclaimedForAMinuteFails", waited: time.Minute, status: "failed", reason: "the runner ended without an outcome"},
 		{name: "RunOfAnotherMachineFailsNamingIt", record: `{` + live + `}`, machine: "elsewhere", status: "failed", reason: `the outcome is unknown here: the run started on the machine "elsewhere"`},
