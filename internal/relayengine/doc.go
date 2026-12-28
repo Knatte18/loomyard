@@ -29,6 +29,10 @@
 //
 // The relay record maps each forwarded question's id to its original.
 // It also lists the mailbox messages sent on whose read is not yet acknowledged, so a message is never forwarded twice.
+// After a read that succeeds, both that list and the list of dropped messages lose some ids:
+// those of messages no longer unread in the mailbox, also of those that left it some other way.
+// A message creel keeps unread but leaves out of a read stays listed.
+// So does a read question whose log retention cut back to a snapshot, until that log is gone.
 // It survives a restart, so the orch's answer is relayed whenever it arrives.
 // The relay relays the answer to the original's asker as a reply signed as the original's holder.
 // The reply holds an instruction naming the orch as the answer's author, and under it the answer quoted as data.

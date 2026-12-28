@@ -19,10 +19,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
-// The journal events of a message's log the relay reads to tell where an original stands.
+// The journal events of a message's log the relay reads to tell where a message stands.
 const (
-	logEventUnanswered = "unanswered"
-	logEventFellBack   = "fell-back"
+	logEventUnanswered  = "unanswered"
+	logEventFellBack    = "fell-back"
+	logEventPosted      = "posted"
+	logEventCarried     = "carried"
+	logEventForwarded   = "forwarded"
+	logEventReturned    = "returned"
+	logEventUndelivered = "undelivered"
 )
 
 const (

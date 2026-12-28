@@ -98,11 +98,16 @@ func (m *Relay) readTakenOverMailbox(ctx context.Context, now time.Time) error {
 // An ended read stays unread for the next tick.
 // A message the record's dropped list holds, dropped by an earlier read that was not acknowledged, is skipped.
 // A read that gets past every message clears the record's count of failed reads before it is acknowledged.
-// A read of an empty mailbox clears it too.
-// Once the read is acknowledged its ids leave the record's sent and dropped lists.
+// A read that succeeds, of an empty mailbox too, leaves the count clear.
+// The record's sent and dropped lists then lose the ids it handed out,
+// and those of messages no longer unread in the mailbox.
+// An unread message a read leaves out stays listed.
 func (m *Relay) readMailbox(ctx context.Context, now time.Time, takenOver bool) error {
-	var handled []int64
+	var handed []int64
 	err := m.holder(takenOver).ReadAll(func(messages []creelengine.Message) error {
+		for _, message := range messages {
+			handed = append(handed, message.ID)
+		}
 		record, err := m.readRecord()
 		if err != nil {
 			return err
@@ -112,34 +117,87 @@ func (m *Relay) readMailbox(ctx context.Context, now time.Time, takenOver bool) 
 		ordered := slices.Clone(messages)
 		slices.SortFunc(ordered, func(a, b creelengine.Message) int { return int(a.ID - b.ID) })
 		for _, message := range ordered {
-			if !slices.Contains(*dropped, message.ID) {
-				if err := m.handleMessage(ctx, now, message, *sent, takenOver); err != nil {
-					if err := m.dropFailedMessage(message, attempt, err, takenOver); err != nil {
-						return err
-					}
+			if slices.Contains(*dropped, message.ID) {
+				continue
+			}
+			if err := m.handleMessage(ctx, now, message, *sent, takenOver); err != nil {
+				if err := m.dropFailedMessage(message, attempt, err, takenOver); err != nil {
+					return err
 				}
 			}
-			handled = append(handled, message.ID)
 		}
 		return m.clearFailedReads(*failedReads, takenOver)
 	})
 	if err != nil {
 		return fmt.Errorf("read the mailbox: %w", err)
 	}
-	if len(handled) == 0 {
-		record, err := m.readRecord()
-		if err != nil {
-			return err
+	return m.forgetGoneMessages(handed, takenOver)
+}
+
+// forgetGoneMessages settles the record after a successful read of the mailbox takenOver names.
+// It clears that mailbox's count of failed reads.
+// Its sent and dropped lists lose the ids in handed and those of messages no longer unread there.
+// handed holds the ids of a read that was acknowledged.
+// A message log that does not read leaves the record as it was.
+func (m *Relay) forgetGoneMessages(handed []int64, takenOver bool) error {
+	record, err := m.readRecord()
+	if err != nil {
+		return err
+	}
+	sent, dropped, failedReads := record.mailboxLists(takenOver)
+	var gone []int64
+	for _, id := range slices.Concat(*sent, *dropped) {
+		if !slices.Contains(handed, id) {
+			left, err := m.leftMailbox(id, takenOver)
+			if err != nil {
+				return err
+			}
+			if !left {
+				continue
+			}
 		}
-		_, _, failedReads := record.mailboxLists(takenOver)
-		return m.clearFailedReads(*failedReads, takenOver)
+		gone = append(gone, id)
+	}
+	if len(gone) == 0 && *failedReads == 0 {
+		return nil
 	}
 	return m.updateRecord(func(record *relayRecord) {
-		inRead := func(id int64) bool { return slices.Contains(handled, id) }
-		sent, dropped, _ := record.mailboxLists(takenOver)
-		*sent = slices.DeleteFunc(*sent, inRead)
-		*dropped = slices.DeleteFunc(*dropped, inRead)
+		isGone := func(id int64) bool { return slices.Contains(gone, id) }
+		sent, dropped, failedReads := record.mailboxLists(takenOver)
+		*sent = slices.DeleteFunc(*sent, isGone)
+		*dropped = slices.DeleteFunc(*dropped, isGone)
+		*failedReads = 0
 	})
+}
+
+// leftMailbox reports whether the message id has left the unread mail of the mailbox takenOver names.
+// The id is of a message that was held there.
+// It has left when its log shows it read, returned undelivered or moved to a strand, or holds no entry of it.
+// A read message whose log retention cut back to a snapshot counts as still there.
+// A message with no log entry left has left.
+func (m *Relay) leftMailbox(id int64, takenOver bool) (bool, error) {
+	entries, err := m.holder(takenOver).Log(creelengine.LogFilter{ID: id})
+	if err != nil {
+		return false, fmt.Errorf("read the log of #%d: %w", id, err)
+	}
+	left := true
+	for _, entry := range entries {
+		// The filter also returns the reminders that list the id.
+		if entry.ID != id {
+			continue
+		}
+		switch {
+		case entry.RecordsRead(), entry.Event == logEventUndelivered:
+			return true, nil
+		case entry.Event == logEventFellBack, entry.Event == logEventForwarded,
+			entry.Event == logEventReturned, entry.Event == logEventCarried:
+			// Each names the holder from here on, and only a program holds a program's mailbox.
+			left = !agentname.IsProgram(entry.To)
+		case entry.Event == logEventPosted:
+			left = false
+		}
+	}
+	return left, nil
 }
 
 // clearFailedReads clears the relay record's count of failed reads of the mailbox takenOver names.

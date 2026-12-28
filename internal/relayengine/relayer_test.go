@@ -59,6 +59,10 @@ type storeCreel struct {
 	// failAcks counts the next handled reads whose acknowledgement fails, each leaving its mail unread;
 	// nil fails none.
 	failAcks *int
+	// stuck receives the reading of each handled read while failJournal points at true.
+	// Such a read fails and leaves its mail unread and reserved; a nil failJournal fails none.
+	failJournal *bool
+	stuck       *[]*creelengine.Reading
 }
 
 // ReadAll leaves the mail unread when the test asks for a failed acknowledgement.
@@ -78,6 +82,10 @@ func (c storeCreel) ReadAll(handle func([]creelengine.Message) error) error {
 		*c.failAcks--
 		reading.Release()
 		return errors.New("creel: the acknowledgement of the read failed")
+	}
+	if c.failJournal != nil && *c.failJournal {
+		*c.stuck = append(*c.stuck, reading)
+		return errors.New("creel: the read could not be journaled")
 	}
 	return reading.Ack()
 }
@@ -117,12 +125,16 @@ type relayWorld struct {
 	clock   *creelfake.Clock
 	paths   relayengine.Paths
 	stencil string
+	// journalDir holds the journal of store.
+	journalDir string
 
 	level         stopclass.Level
 	orchRecords   bool
 	events        []hubevents.Draft
 	refuseReplies bool
 	failAcks      int
+	failJournal   bool
+	stuck         []*creelengine.Reading
 	// listedRuns is the run listing the module reads,
 	// and runsUnknown makes the listing unknown.
 	listedRuns  []string
@@ -165,7 +177,7 @@ func newRelayWorld(t *testing.T, level stopclass.Level) *relayWorld {
 	stencilsDir := filepath.Join(root, "stencils")
 	stencilkit.SeedInto(t, stencilsDir)
 	return &relayWorld{
-		t: t, store: store, del: del, clock: clock, stencil: stencilsDir,
+		t: t, store: store, del: del, clock: clock, stencil: stencilsDir, journalDir: geom.JournalDir,
 		paths: relayengine.PathsAt(filepath.Join(root, "worktree")), level: level, orchRecords: true,
 		listedRuns: []string{runSlug},
 	}
@@ -176,6 +188,7 @@ func (w *relayWorld) newRelay() *relayengine.Relay {
 	return relayengine.New(relayengine.Deps{
 		Creel: storeCreel{
 			store: w.store, sender: creelengine.ProgramSender(relaySender), refuseReplies: &w.refuseReplies, failAcks: &w.failAcks,
+			failJournal: &w.failJournal, stuck: &w.stuck,
 		},
 		Sender:         relaySender,
 		TakeOver:       w.takeOver,
@@ -225,6 +238,37 @@ func (w *relayWorld) readAll(name string) []creelengine.Message {
 		w.t.Fatalf("Ack(%s) = %v; want nil", name, err)
 	}
 	return reading.Messages
+}
+
+// readAsProgram reads and acknowledges the unread mail of the program name, and makes it a receiver creel knows.
+func (w *relayWorld) readAsProgram(name string) {
+	w.t.Helper()
+	reading, err := w.store.Read(creelengine.ProgramSender(name), "")
+	if err != nil {
+		w.t.Fatalf("Read(%s) = %v; want nil", name, err)
+	}
+	if err := reading.Ack(); err != nil {
+		w.t.Fatalf("Ack(%s) = %v; want nil", name, err)
+	}
+}
+
+// marks counts the marks of tended mail in creel's journal, which its log never lists.
+func (w *relayWorld) marks() int {
+	w.t.Helper()
+	files, err := os.ReadDir(w.journalDir)
+	if err != nil {
+		w.t.Fatalf("os.ReadDir(%q) = %v; want nil", w.journalDir, err)
+	}
+	marks := 0
+	for _, file := range files {
+		path := filepath.Join(w.journalDir, file.Name())
+		journal, err := os.ReadFile(path)
+		if err != nil {
+			w.t.Fatalf("os.ReadFile(%q) = %v; want nil", path, err)
+		}
+		marks += strings.Count(string(journal), `"event":"marked"`)
+	}
+	return marks
 }
 
 // post mails body from the asker to the module with the orch as fallback and returns its id.
@@ -695,6 +739,55 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 		t.Errorf("the orch's mail = %+v; want no forward of the dropped question #%d", orchMail, stranded.ID)
 	}
 
+	// Creel journals a read whose confirmation never reaches the relay, so no later read holds the post sent on in it.
+	// The next read that succeeds ends the relay's tending of that post.
+	unmarked := w.marks()
+	w.post("p opened its pull request", false)
+	w.failAcks = 1
+	if err := module.Tick(context.Background(), start.Add(7*time.Minute+10*time.Second)); err == nil {
+		t.Fatal("Tick() on the read whose confirmation is lost = nil; want an error")
+	}
+	w.readAsProgram(relaySender)
+	marked := w.marks()
+	if marked != unmarked+1 {
+		t.Errorf("the journal holds %d marks after the read that failed; want %d, the post tended until a read succeeds", marked, unmarked+1)
+	}
+	w.tickAt(module, start.Add(7*time.Minute+20*time.Second))
+	if got := w.marks(); got != marked {
+		t.Errorf("the journal holds %d marks after the post left the mailbox; want the %d from before", got, marked)
+	}
+	w.forwardOf("[relay] run-post p: ")
+
+	// Creel keeps a read it cannot journal unread and reserved.
+	// A later read succeeds without its posts.
+	// They are handed out again once the reservation is gone, as after a restart.
+	// Neither a post sent to the relay nor one a strand forwarded to it is then sent twice.
+	w.post("p pushed its branch", false)
+	forwarded, err := w.store.PostWith(creelengine.StrandSender(askerStrand), orchStrand, "p asks for a merge",
+		creelengine.PostOptions{Tags: creelengine.PostTags{Run: runSlug}})
+	if err != nil {
+		t.Fatalf("PostWith(post to the orch) = %v; want nil", err)
+	}
+	if err := w.store.Forward(creelengine.StrandSender(orchStrand), forwarded.ID, relaySender); err != nil {
+		t.Fatalf("Forward(#%d) = %v; want nil", forwarded.ID, err)
+	}
+	w.failJournal = true
+	if err := module.Tick(context.Background(), start.Add(7*time.Minute+30*time.Second)); err == nil {
+		t.Fatal("Tick() on the read creel cannot journal = nil; want an error")
+	}
+	w.failJournal = false
+	w.tickAt(module, start.Add(7*time.Minute+40*time.Second))
+	for _, reading := range w.stuck {
+		reading.Release()
+	}
+	w.tickAt(module, start.Add(7*time.Minute+50*time.Second))
+	sentOn := slices.DeleteFunc(w.readAll(orchStrand), func(message creelengine.Message) bool {
+		return !strings.HasPrefix(message.Body, "[relay] run-post p: ")
+	})
+	if len(sentOn) != 2 {
+		t.Errorf("the orch holds %d forwards of the two posts read again; want 2", len(sentOn))
+	}
+
 	// Orch replies whose relay keeps failing, their stencils gone, are dropped on the third read.
 	// A drop settles its forward's question unanswered.
 	// The question with no fallback never stands open in creel, so its settle is refused and the read still goes on.
@@ -753,17 +846,7 @@ func TestRelay_TakesOverTheOldModulesRecordAndMailbox(t *testing.T) {
 	oldModule := creelengine.ProgramSender(oldModuleSender)
 
 	// The old module read its mailbox once, which makes its program a receiver creel knows.
-	readOldMailbox := func(w *relayWorld) {
-		t.Helper()
-		reading, err := w.store.Read(oldModule, "")
-		if err != nil {
-			t.Fatalf("Read(old module) = %v; want nil", err)
-		}
-		if err := reading.Ack(); err != nil {
-			t.Fatalf("Ack(old module) = %v; want nil", err)
-		}
-	}
-	readOldMailbox(w)
+	w.readAsProgram(oldModuleSender)
 
 	// The old module held the asker's question and asked the orch its forward, and has read its mailbox since.
 	question, err := w.store.PostWith(creelengine.StrandSender(askerStrand), oldModuleSender, "which schema?",
@@ -771,7 +854,7 @@ func TestRelay_TakesOverTheOldModulesRecordAndMailbox(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PostWith(question) = %v; want nil", err)
 	}
-	readOldMailbox(w)
+	w.readAsProgram(oldModuleSender)
 	forward, err := w.store.PostWith(oldModule, orchStrand, "[autonomy] question p: /old/forward.md",
 		creelengine.PostOptions{ExpectReply: true, Tags: creelengine.PostTags{Run: runSlug}})
 	if err != nil {
@@ -786,9 +869,10 @@ func TestRelay_TakesOverTheOldModulesRecordAndMailbox(t *testing.T) {
 	waitStart := time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)
 	// The forward file is older than the age the old module's directory is pruned at.
 	forwardPath := filepath.Join(w.takeOver.ForwardsDir, "question-old.md")
-	record := fmt.Sprintf(`{"forwards":{"%d":{"original_id":%d,"asker":%q,"run":"p","kind":"question","path":%q}},`+
+	// The old module never took the question it had read off its sent list.
+	record := fmt.Sprintf(`{"forwards":{"%d":{"original_id":%d,"asker":%q,"run":"p","kind":"question","path":%q}},"sent":[%d],`+
 		`"offered":{"standing":"9f86d081884c"},"pending_offers":{"waiting":{"fingerprint":"60303ae22b99","since":%q}}}`,
-		forward.ID, question.ID, askerStrand, forwardPath, waitStart.Format(time.RFC3339))
+		forward.ID, question.ID, askerStrand, forwardPath, question.ID, waitStart.Format(time.RFC3339))
 	if err := os.MkdirAll(w.takeOver.ForwardsDir, 0o755); err != nil {
 		t.Fatalf("os.MkdirAll(%q) = %v; want nil", w.takeOver.ForwardsDir, err)
 	}
@@ -837,10 +921,20 @@ func TestRelay_TakesOverTheOldModulesRecordAndMailbox(t *testing.T) {
 		t.Errorf("AwaitsReply(%s) = true after the taken-over answer was read; want false", askerStrand)
 	}
 
+	// With the last taken-over question answered the takeover is done, so the relay reads the old mailbox no more.
+	if _, err := w.store.PostWith(creelengine.StrandSender(askerStrand), oldModuleSender, "p started its next batch",
+		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand, Run: runSlug}}); err != nil {
+		t.Fatalf("PostWith(late run post) = %v; want nil", err)
+	}
+	w.tick(module)
+	if mail := w.readAll(orchStrand); len(mail) != 0 {
+		t.Errorf("the orch got %+v from the old module's mailbox after the takeover; want nothing", mail)
+	}
+
 	// A worktree whose old module left no relay record still has the run post waiting in its mailbox forwarded.
 	bare := newRelayWorld(t, stopclass.LevelOff)
 	bare.takeOver = relayengine.TakeOverPathsAt(filepath.Join(t.TempDir(), "worktree"))
-	readOldMailbox(bare)
+	bare.readAsProgram(oldModuleSender)
 	if _, err := bare.store.PostWith(creelengine.StrandSender(askerStrand), oldModuleSender, "p finished its batch",
 		creelengine.PostOptions{Tags: creelengine.PostTags{Fallback: orchStrand, Run: runSlug}}); err != nil {
 		t.Fatalf("PostWith(waiting run post) = %v; want nil", err)
