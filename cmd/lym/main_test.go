@@ -181,8 +181,8 @@ func checkRunCommandMarks(t *testing.T) {
 		{[]string{"reed", "attach"}, false},
 		{[]string{"batten", "run"}, true},
 		{[]string{"batten", "step"}, true},
-		{[]string{"loom", "run"}, true},
-		{[]string{"shed", "run"}, true},
+		{[]string{"loom", "step"}, true},
+		{[]string{"shed", "step"}, true},
 		{[]string{"beam", "dobby"}, true},
 	}
 	for _, tt := range tests {

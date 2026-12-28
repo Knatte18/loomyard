@@ -1,4 +1,4 @@
-// Package shedfake fakes the shed-layer seams and offers helpers that call a producer.
+// Package shedfake fakes the shed-layer seams and offers helpers that call a producer or step a shed.
 // The seams are the shuttle, the burler half runner, the seat runner, the merge shuttle and the Weaver run seams.
 //
 // Every fake exposes fields and optional func overrides, and none asserts anything.
@@ -487,4 +487,15 @@ func RequireOutcome(t testing.TB, p shedengine.ShedProducer, want shedengine.Out
 		t.Errorf("Call() outcome = %q; want %q", outcome, want)
 	}
 	return ptr
+}
+
+// StepToStop steps shed until a step fails, a producer yields or the run leaves the running state.
+// It returns the last step's result.
+func StepToStop(ctx context.Context, shed *shedengine.Shed) (shedengine.StepResult, error) {
+	for {
+		result, err := shed.Step(ctx)
+		if err != nil || result.Outcome == shedengine.Yield || result.State != shedengine.StateRunning {
+			return result, err
+		}
+	}
 }

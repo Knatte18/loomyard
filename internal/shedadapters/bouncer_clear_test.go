@@ -131,9 +131,10 @@ func TestBouncer_Flow(t *testing.T) {
 
 	seams := &circlingSeams{}
 	b, cfg, _ := escalationBouncer(t, "CONTINUE", func(c *BouncerConfig) {
-		c.Bounces, c.HardCap, c.Subject, c.BlockingEscalates = spentBounces, 2, subject, false
+		c.Bounces, c.HardCap, c.Subject = spentBounces, 2, subject
 		seams.install(c)
 	})
+	writeEvidenceLedger(t, cfg.RunDir, 2, evidenceEntry{"alpha", "open", "design", "MEDIUM"})
 	flowEscalateThenAccept(t, b, cfg, seams, EscalationHardCap)
 
 	seams = &circlingSeams{}

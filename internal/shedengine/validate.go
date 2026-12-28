@@ -4,7 +4,7 @@ package shedengine
 
 import "fmt"
 
-// validate returns nil when every field Run depends on is valid, and otherwise a "shedengine: "-prefixed error.
+// validate returns nil when every field Step depends on is valid, and otherwise a "shedengine: "-prefixed error.
 // It touches no lock, file or producer.
 func (s *Shed) validate() error {
 	if s.StatusPath == "" {

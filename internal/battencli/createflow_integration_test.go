@@ -186,15 +186,15 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			t.Fatalf("battenrecipe.New: %v", err)
 		}
 
-		result, err := shed.Run(ctx)
+		result, err := shed.Step(ctx)
 		if err != nil {
-			t.Fatalf("Run: %v", err)
+			t.Fatalf("Step: %v", err)
 		}
-		if result.Outcome != shedengine.RunBlocked {
-			t.Errorf("Outcome = %q; want %q", result.Outcome, shedengine.RunBlocked)
+		if result.State != shedengine.StateBlocked {
+			t.Errorf("State = %q; want %q", result.State, shedengine.StateBlocked)
 		}
-		if result.HaltedProducer != battenrecipe.NameWorktreeCreate {
-			t.Errorf("HaltedProducer = %q; want %q", result.HaltedProducer, battenrecipe.NameWorktreeCreate)
+		if result.Next != battenrecipe.NameWorktreeCreate {
+			t.Errorf("Next = %q; want %q", result.Next, battenrecipe.NameWorktreeCreate)
 		}
 		if pathExists(h.PairCodeWorktree(slug)) {
 			t.Errorf("pair exists even though the create row blocked before creating anything: %s", h.PairCodeWorktree(slug))

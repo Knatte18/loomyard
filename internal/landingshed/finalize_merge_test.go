@@ -1,4 +1,4 @@
-// finalize_merge_test.go drives Finalize's merge of the parent branch into the task and judges that merge.
+// finalize_merge_test.go drives Finalize's merge of the parent branch into the task and the merge record it writes.
 
 package landingshed
 
@@ -6,8 +6,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -42,39 +40,31 @@ func (r *eventResolver) Resolve(_ context.Context, source, tip string) (mergeres
 	return r.result, r.err
 }
 
-func TestFinalize_MergeJudgement(t *testing.T) {
+func TestFinalize_MergeRecord(t *testing.T) {
 	tiergate.Require(t, 0)
-	const earlierTip, newTip, taskBase, aligned = "p1", "p2", "b0", "a1"
+	const newTip, taskBase, aligned = "p2", "b0", "a1"
+	const olderRecord = "parent_branch: main\nmerged_tip: p1\naligned_tip: " + aligned + "\noverlap:\n  files:\n    - a.go\n"
 	tests := []struct {
 		name string
 		// upToDate is whether the merge finds the task already holding the parent's tip, which moves no head.
 		upToDate bool
-		// record is the merge record at entry: "keep" holds earlierTip, "unreadable" does not decode and "absent" is missing.
+		// record is the merge record at entry.
+		// "older" holds an aligned tip and a block no version reads now, "unreadable" does not decode and "absent" is missing.
 		record string
-		// paths answers ChangedPaths by "from..to".
-		paths map[string][]string
-		// wantChanged are the ChangedPaths calls, in order.
-		wantChanged []string
-		// wantMergeCommit and wantOverlap are what the rewritten merge record carries.
+		// wantMergeCommit is what the rewritten merge record carries.
 		wantMergeCommit string
-		wantOverlap     []string
 	}{
 		{
-			name: "an up-to-date merge proceeds to the gate", upToDate: true, record: "keep",
+			name: "an up-to-date merge proceeds to the gate", upToDate: true, record: "older",
 		},
 		{
-			name: "an unreadable merge record measures the parent side from the task's merge base and lands", record: "unreadable",
-			paths:       map[string][]string{"b0..p2": {"x.go"}, "b0..t1": {"x.go"}},
-			wantChanged: []string{"b0..p2", "b0..t1"}, wantMergeCommit: "t2", wantOverlap: []string{"x.go"},
+			name: "an unreadable merge record is written anew", record: "unreadable", wantMergeCommit: "t2",
 		},
 		{
-			name: "an overlapping parent change lands with the merge commit kept", record: "keep",
-			paths:       map[string][]string{"p1..p2": {"a.go", "b.go"}, "b0..t1": {"b.go", "c.go"}},
-			wantChanged: []string{"p1..p2", "b0..t1"}, wantMergeCommit: "t2", wantOverlap: []string{"b.go"},
+			name: "an older version's merge record gives its aligned tip", record: "older", wantMergeCommit: "t2",
 		},
 		{
-			name: "a run with no merge record measures the parent side from the task's merge base", record: "absent",
-			wantChanged: []string{"b0..p2", "b0..t1"}, wantMergeCommit: "t2",
+			name: "a run with no merge record writes one", record: "absent", wantMergeCommit: "t2",
 		},
 	}
 	for _, tt := range tests {
@@ -86,14 +76,9 @@ func TestFinalize_MergeJudgement(t *testing.T) {
 			deps.ReadParentTips = func(bool) (fabriclayout.ParentTips, error) {
 				return fabriclayout.ParentTips{Local: newTip, Upstream: newTip, Relation: fabriclayout.ParentEqual}, nil
 			}
-			var changed []string
-			deps.ChangedPaths = func(from, to string) ([]string, error) {
-				changed = append(changed, from+".."+to)
-				return tt.paths[from+".."+to], nil
-			}
 			switch tt.record {
-			case "keep":
-				if err := WriteMergeRecord(deps.MergeRecordPath, MergeRecord{ParentBranch: "main", MergedTip: earlierTip, AlignedTip: aligned}); err != nil {
+			case "older":
+				if err := os.WriteFile(deps.MergeRecordPath, []byte(olderRecord), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			case "unreadable":
@@ -143,17 +128,10 @@ func TestFinalize_MergeJudgement(t *testing.T) {
 			if _, statErr := os.Stat(filepath.Join(deps.ScratchDir, "overlap-note.md")); statErr == nil {
 				t.Error("overlap-note.md exists; want none written")
 			}
-			if got, want := strings.Join(changed, ","), strings.Join(tt.wantChanged, ","); got != want {
-				t.Errorf("ChangedPaths calls = %q; want %q", got, want)
-			}
-
 			if !found || rec.MergedTip != newTip || rec.TaskBase != taskBase || rec.TaskHead != "t1" || rec.MergeCommit != tt.wantMergeCommit || rec.UpToDate != tt.upToDate {
 				t.Errorf("merge record = %+v, %v; want merged tip %s, task base %s, task head t1, merge commit %q, up to date %v", rec, found, newTip, taskBase, tt.wantMergeCommit, tt.upToDate)
 			}
-			if !slices.Equal(rec.Overlap.Files, tt.wantOverlap) {
-				t.Errorf("merge record overlap files = %v; want %v", rec.Overlap.Files, tt.wantOverlap)
-			}
-			if tt.record == "keep" && rec.AlignedTip != aligned {
+			if tt.record == "older" && rec.AlignedTip != aligned {
 				t.Errorf("merge record aligned tip = %q; want it kept at %q", rec.AlignedTip, aligned)
 			}
 		})

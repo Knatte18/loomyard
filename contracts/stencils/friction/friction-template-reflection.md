@@ -28,7 +28,7 @@ You will see these kinds:
 
 - Agent-written friction notes, one per agent invocation that chose to write one.
 - Go-written halt notes (`loom-halt*`), written when a run halted as `blocked` or `failed`; each names its anomaly kind.
-- Go-written crash-resume notes (`loom-crash-resume*`), written when a `lym loom run` or `lym loom step` entry found a run that was last stopped without a clean handoff.
+- Go-written crash-resume notes (`loom-crash-resume*`), written when a `lym loom step` entry found a run that was last stopped without a clean handoff.
 - The loom driver's repair and re-step records.
 
 Some runs will have written very little — a run with one short note is a normal outcome, not a failure of this pass.

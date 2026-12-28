@@ -90,7 +90,7 @@ func consumeHandoffVoucher(path, lockPath string, historyLength int, observedSta
 
 // observeEntry returns a drive's entry observation from the run lock, which it never blocks on, and the status file.
 // The lock must be probed before the file is read, and the two must not be swapped:
-// Shed persists its terminal state before Run returns, and the deferred release follows,
+// Shed persists its terminal state before Step returns, and the deferred release follows,
 // so a driver that finishes between the two steps has already written done, and the read sees done rather than running.
 // After the read it consumes the handoff voucher and reports the match on the observation,
 // which keeps an operator's step-to-driver handoff from counting as a crash-resume.
@@ -148,9 +148,9 @@ func observeEntry(enabled bool, runLockPath, statusPath, statusLockPath, handoff
 }
 
 // writeCrashResumeNote records a detected crash-resume as a friction note named `loom-crash-resume`.
-// The note names the verb (`run` or `step`) and the trace file of this invocation.
+// The note names the `step` verb and the trace file of this invocation.
 // It is a no-op when frictionDir is empty (Tier 2 off).
-func writeCrashResumeNote(frictionDir string, entry loomengine.EntryObservation, verb, traceFile string) error {
+func writeCrashResumeNote(frictionDir string, entry loomengine.EntryObservation, traceFile string) error {
 	if frictionDir == "" {
 		return nil
 	}
@@ -174,7 +174,7 @@ func writeCrashResumeNote(frictionDir string, entry loomengine.EntryObservation,
 	} else {
 		b.WriteString("voucher: none\n")
 	}
-	b.WriteString("verb: " + verb + "\n")
+	b.WriteString("verb: step\n")
 	b.WriteString("trace_file: " + traceFile + "\n")
 	writeHistoryRows(&b, entry.History)
 

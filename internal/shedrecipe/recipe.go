@@ -197,7 +197,7 @@ type Env struct {
 	// The gate resolver's "description" gate and the validate-description verb read it; nil checks no term.
 	DescriptionTerms func() ([]*regexp.Regexp, error)
 
-	// ReviewTimeout is the run-wide review round deadline, used when a BurlerReview or BurlerFix row's timeout_s is absent.
+	// ReviewTimeout is the run-wide review round deadline of every BurlerReview and BurlerFix row.
 	ReviewTimeout time.Duration
 
 	// Segments holds each review segment's resolved settings, keyed by the recipe's segment: value.
@@ -240,9 +240,9 @@ type Env struct {
 	// Burler is the injected shedadapters.BurlerHalfRunner seam.
 	Burler shedadapters.BurlerHalfRunner
 	// Seats is the injected shedadapters.SeatRunner seam, the seat engine over the caller's shuttle runner.
-	// The MultiLLM entry reads it; nil is legal when no row uses that entry.
+	// Every entry whose row runs a seat table reads it; nil is legal when no row runs one.
 	Seats shedadapters.SeatRunner
-	// Models is the run-wide model registry a seat's model spec resolves against, read by the MultiLLM entry.
+	// Models is the run-wide model registry a model spec resolves against, read by the Implementer and AheadCheck entries.
 	Models modelspec.Registry
 	// WeaverRun is the injected shedadapters.WeaverRunner seam.
 	WeaverRun shedadapters.WeaverRunner
@@ -335,7 +335,7 @@ type Env struct {
 	// Nil is legal and renders the marker as `none`.
 	// The Code-Review rubric reads `none` as an unknown range.
 	ReviewBase func() (string, error)
-	// Rework carries the seam that reads a file as committed at HEAD and the seam that archives the run record.
+	// Rework carries the seam that archives the run record.
 	// The Plan-Write rotation takes its ArchiveRunRecord.
 	Rework loomshed.PRReworkDeps
 	// DarnTable is the injected table factory the DarnWrite entry evaluates once per Call.

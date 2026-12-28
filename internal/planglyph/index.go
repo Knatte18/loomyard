@@ -21,7 +21,7 @@ var (
 
 // NewSlottedIndex returns the real code index.
 // matcher is the fabric-reference rule of the card-fabric-reference check.
-// The index's format and rework validations run that check;
+// The index's format validation runs that check;
 // dispatch validation does not run it.
 // The index's type load for caller-uncovered waits for a slot of slots first, noting the wait in waitDir.
 // The wait is bounded at a minute.
@@ -76,20 +76,6 @@ func (i index) ValidateFormat(plan *planparser.Plan, worktreeRoot string, done [
 	findings = append(findings, convertAll(planparser.CheckFabricVocabularyName(plan))...)
 	i.progress.Report(editTestFileStage)
 	return append(findings, convertAll(planparser.CheckEditTestFile(plan, done, glyphlessFile(worktreeRoot)))...), err
-}
-
-// ValidateRework runs the rework gate.
-// It adds the card-fabric-reference, fabric-vocabulary-name and edit-test-file findings.
-// A rework generation is a fresh plan whose prior cards are archived, so edit-test-file skips no card;
-// it admits a test file listed with no symbol.
-func (i index) ValidateRework(plan *planparser.Plan, worktreeRoot string, told int) ([]Finding, error) {
-	i.progress.Report(formatChecksStage)
-	findings, err := validateRework(plan, worktreeRoot, told, i.loader)
-	i.progress.Report(fabricChecksStage)
-	findings = append(findings, convertAll(planparser.CheckCardFabricReference(plan, i.matcher))...)
-	findings = append(findings, convertAll(planparser.CheckFabricVocabularyName(plan))...)
-	i.progress.Report(editTestFileStage)
-	return append(findings, convertAll(planparser.CheckEditTestFile(plan, nil, glyphlessFile(worktreeRoot)))...), err
 }
 
 // glyphlessFile returns a test reporting whether the file at a repository-relative path under worktreeRoot

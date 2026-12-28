@@ -104,16 +104,6 @@ func newFakeShed(paths testPaths, producers []shedengine.ProducerDef) *shedengin
 	}
 }
 
-// countingBuildShed returns build with its calls counted, and a pointer to the count.
-func countingBuildShed(build func() (*shedengine.Shed, error)) (func() (*shedengine.Shed, error), *int) {
-	calls := 0
-	wrapped := func() (*shedengine.Shed, error) {
-		calls++
-		return build()
-	}
-	return wrapped, &calls
-}
-
 // execEnvelope runs cmd with args and returns the exit code and the envelope,
 // decoded as JSON from the LAST non-empty printed line.
 // Extra lines before it, such as those a test's own hooks or --watch might print, are tolerated.

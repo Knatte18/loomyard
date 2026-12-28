@@ -1,5 +1,4 @@
-// run.go implements (*Shed).Run and (*Shed).Step, which drive a run through its producers.
-// Run drives it until it stops, and Step drives one iteration and returns one StepResult.
+// run.go implements (*Shed).Step, which drives a run through one iteration of its producers.
 
 package shedengine
 
@@ -197,12 +196,12 @@ func gotoCommand(runID, target string) string {
 }
 
 // budgetWayForward returns the trailing clause of a bounce-budget-exhausted halt,
-// falling back to the run verb that resumes the row.
+// falling back to the step verb that resumes the row.
 func (s *Shed) budgetWayForward() string {
 	if s.BudgetWayForward != "" {
 		return s.BudgetWayForward
 	}
-	return fmt.Sprintf("%s resumes the row and grants it one more budget", runVerb("run", s.RunID))
+	return fmt.Sprintf("%s resumes the row and grants it one more budget", runVerb("step", s.RunID))
 }
 
 // stepLocked runs one iteration of the loop body and reports it as a StepResult.
@@ -519,70 +518,6 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	}
 }
 
-// Run drives the run from wherever the status file's current_producer sits.
-// It stops on pause or cancellation, blocked, awaiting, done, a yield, or an error.
-// A yield returns RunYielded and persists no verdict.
-// It leaves the status running with the run lock free, also on a run resumed from a halt or at its start.
-// Result is valid only when the returned error is nil.
-// Done routes by OnDone, so past the start the producer list's order carries no routing meaning.
-// It is storage, validation order and cosmetic display order.
-func (s *Shed) Run(ctx context.Context) (Result, error) {
-	if err := s.preflight(); err != nil {
-		return Result{}, err
-	}
-
-	// An OS advisory lock is reclaimed on process death, so a killed run never bricks a later resume.
-	// The per-write status lock does not substitute for it.
-	// That lock is held only for one write, never across a whole Call.
-	// Two concurrent runs could therefore both read the same current_producer and both spawn it.
-	runLock, locked, err := lock.AcquireWriteLockWithin(s.LockPath, lock.ProbeGrace)
-	if err != nil {
-		return Result{}, fmt.Errorf("shedengine: acquire run lock %q: %w", s.LockPath, err)
-	}
-	if !locked {
-		return Result{}, fmt.Errorf("%w: %q; %s", ErrShedBusy, s.LockPath, busyWayForward(s.RunID, pauseCommandFor(s.PauseWayForward, s.RunID, "")))
-	}
-	defer runLock.Release()
-
-	if err := s.refuseUnderRunLock(); err != nil {
-		return Result{}, err
-	}
-	halted, stop, err := s.restoreUnderRunLock()
-	if err != nil {
-		return Result{}, err
-	}
-	if stop {
-		return Result{Outcome: RunBlocked, HaltedProducer: halted.Next, Reason: halted.Reason, History: halted.History}, nil
-	}
-
-	for {
-		res, err := s.stepLocked(ctx)
-		if err != nil {
-			return Result{}, err
-		}
-		if res.Outcome == Yield {
-			return Result{Outcome: RunYielded, HaltedProducer: res.Next, History: res.History}, nil
-		}
-		if res.State == StateRunning {
-			continue
-		}
-		// RunOutcome(res.State) is a conversion, not a lookup table.
-		// shed.go pins RunOutcome's four string values to State's four clean-exit values.
-		// StateRunning never reaches this line, since the loop continues above it.
-		// StateFailed arrives only alongside a non-nil error, already returned above.
-		//
-		// HaltedProducer equals res.Next in every arm of stepLocked.
-		// There Next is the value persist wrote as current_producer.
-		return Result{
-			Outcome:        RunOutcome(res.State),
-			HaltedProducer: res.Next,
-			Reason:         res.Reason,
-			HaltReport:     res.HaltReport,
-			History:        res.History,
-		}, nil
-	}
-}
-
 // Step drives the run through exactly one iteration.
 // It holds the run lock for this one call only, and releases it before returning.
 //
@@ -592,6 +527,10 @@ func (s *Shed) Step(ctx context.Context) (StepResult, error) {
 		return StepResult{}, err
 	}
 
+	// An OS advisory lock is reclaimed on process death, so a killed step never bricks a later resume.
+	// The per-write status lock does not substitute for it.
+	// That lock is held only for one write, never across a whole Call.
+	// Two concurrent steps could therefore both read the same current_producer and both spawn it.
 	runLock, locked, err := lock.AcquireWriteLockWithin(s.LockPath, lock.ProbeGrace)
 	if err != nil {
 		return StepResult{}, fmt.Errorf("shedengine: acquire run lock %q: %w", s.LockPath, err)

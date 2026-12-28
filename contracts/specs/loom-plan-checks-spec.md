@@ -13,13 +13,13 @@
 - **`internal/planglyph`**'s resolve pass adds the findings that read the tree on top of both entry points;
   its package doc lists every one.
   Entries below mark them *planglyph*.
-- **The plan index** appends these to its format and rework validation:
+- **The plan index** appends these to its format validation:
   `card-fabric-reference`, `fabric-vocabulary-name` and `edit-test-file`.
   It appends `fabric-vocabulary-name` to dispatch too.
 - **`loomshed`** appends the context checks, marked *loomshed*.
   It does so in every `lym loom validate-plan` mode but `--require-approved`:
-  the default, `--lens-review`, `--overlay`, `--rework` and `--part`;
-  the plan gates, PR-Rework and a part writer's Accept.
+  the default, `--lens-review`, `--overlay` and `--part`;
+  the plan gates and a part writer's Accept.
   `--part` runs them without the decision record, which leaves the record's checks to the joined plan's gate.
 - **Dispatch** (`ValidateDispatch`, when Weaver begins a batch) runs the format set without a type load.
   It drops findings against completed cards.
@@ -57,8 +57,6 @@ and leaves the refs of the other languages alone.
   A `first_card:` that is no positive integer is a finding of its own, and numbering is then checked from `1`.
 - `card-numbering` — a card's heading number differs from its Card Index number.
 - `commit-subject-mismatch` — a `Commit:` value does not start with the card's `N: `.
-- `rework-first-card` — rework gate only:
-  `first_card:` differs from the card number Go told the rework session to start at.
 
 ## Card fields
 

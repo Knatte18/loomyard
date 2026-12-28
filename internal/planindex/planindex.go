@@ -84,8 +84,6 @@ type Index interface {
 	// Their work is in the tree, so the tree-dependent checks skip them.
 	// A nil done checks the whole plan.
 	ValidateFormat(plan *planparser.Plan, worktreeRoot string, done []planparser.Card) ([]Finding, error)
-	// ValidateRework resolves the plan's refs for a rework round that told the given number of completed cards.
-	ValidateRework(plan *planparser.Plan, worktreeRoot string, told int) ([]Finding, error)
 	// ValidateDispatch resolves the plan's refs for a batch about to run,
 	// after the completed cards and before the forthcoming ones.
 	ValidateDispatch(plan *planparser.Plan, worktreeRoot string, completed, forthcoming []planparser.Card) ([]Finding, error)

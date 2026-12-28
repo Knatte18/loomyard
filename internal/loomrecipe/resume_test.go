@@ -10,6 +10,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -57,7 +58,7 @@ func TestResumeFlow(t *testing.T) {
 	}
 }
 
-// resumedRunRecallsWeave drives a run to shedengine.RunBlocked at Weave with a malformed batcher config.
+// resumedRunRecallsWeave drives a run until it blocks at Weave with a malformed batcher config.
 // Once that on-disk cause is fixed, a freshly constructed Shed over the same status file re-calls Weave directly.
 // The second run blocks again at PR-Review, where the fixture's verdict is Stuck.
 func resumedRunRecallsWeave(t *testing.T) {
@@ -69,15 +70,15 @@ func resumedRunRecallsWeave(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed1, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
-	result1, err := shed1.Run(context.Background())
+	result1, err := shedfake.StepToStop(context.Background(), shed1)
 	if err != nil {
-		t.Fatalf("first Run() error = %v; want nil", err)
+		t.Fatalf("first StepToStop() error = %v; want nil", err)
 	}
-	if result1.Outcome != shedengine.RunBlocked {
-		t.Fatalf("first Run() outcome = %q; want %q (reason: %s)", result1.Outcome, shedengine.RunBlocked, result1.Reason)
+	if result1.State != shedengine.StateBlocked {
+		t.Fatalf("first StepToStop() state = %q; want %q (reason: %s)", result1.State, shedengine.StateBlocked, result1.Reason)
 	}
-	if result1.HaltedProducer != loomshed.NameWeave {
-		t.Fatalf("first Run() HaltedProducer = %q; want %q", result1.HaltedProducer, loomshed.NameWeave)
+	if result1.Next != loomshed.NameWeave {
+		t.Fatalf("first StepToStop() Next = %q; want %q", result1.Next, loomshed.NameWeave)
 	}
 
 	writeBatcherConfig(t, env.AnchorPath, "profiles: {}\n")
@@ -88,15 +89,15 @@ func resumedRunRecallsWeave(t *testing.T) {
 	}
 	setRowProducer(t, shed2, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
 	haltAtPRReview(t, shed2)
-	result2, err := shed2.Run(context.Background())
+	result2, err := shedfake.StepToStop(context.Background(), shed2)
 	if err != nil {
-		t.Fatalf("second Run() error = %v; want nil", err)
+		t.Fatalf("second StepToStop() error = %v; want nil", err)
 	}
-	if result2.Outcome != shedengine.RunBlocked {
-		t.Fatalf("second Run() outcome = %q; want %q (reason: %s)", result2.Outcome, shedengine.RunBlocked, result2.Reason)
+	if result2.State != shedengine.StateBlocked {
+		t.Fatalf("second StepToStop() state = %q; want %q (reason: %s)", result2.State, shedengine.StateBlocked, result2.Reason)
 	}
-	if result2.HaltedProducer != loomshed.NamePRReview {
-		t.Fatalf("second Run() HaltedProducer = %q; want %q", result2.HaltedProducer, loomshed.NamePRReview)
+	if result2.Next != loomshed.NamePRReview {
+		t.Fatalf("second StepToStop() Next = %q; want %q", result2.Next, loomshed.NamePRReview)
 	}
 
 	// result2.History is the full persisted history: it includes the first run's own entries.
@@ -126,15 +127,15 @@ func crashResumeRecallsThePlantedRow(t *testing.T) {
 	}
 	setRowProducer(t, shed1, loomshed.NamePreflight, counting)
 	haltAtPRReview(t, shed1)
-	result1, err := shed1.Run(context.Background())
+	result1, err := shedfake.StepToStop(context.Background(), shed1)
 	if err != nil {
-		t.Fatalf("first Run() error = %v; want nil", err)
+		t.Fatalf("first StepToStop() error = %v; want nil", err)
 	}
-	if result1.Outcome != shedengine.RunBlocked {
-		t.Fatalf("first Run() outcome = %q; want %q", result1.Outcome, shedengine.RunBlocked)
+	if result1.State != shedengine.StateBlocked {
+		t.Fatalf("first StepToStop() state = %q; want %q", result1.State, shedengine.StateBlocked)
 	}
 	if counting.calls != 1 {
-		t.Fatalf("counting.calls after first Run() = %d; want 1", counting.calls)
+		t.Fatalf("counting.calls after first StepToStop() = %d; want 1", counting.calls)
 	}
 
 	resetCurrentProducer(t, paths.StatusPath, paths.StatusLockPath, loomshed.NamePreflight)
@@ -145,14 +146,14 @@ func crashResumeRecallsThePlantedRow(t *testing.T) {
 	}
 	setRowProducer(t, shed2, loomshed.NamePreflight, counting)
 	haltAtPRReview(t, shed2)
-	result2, err := shed2.Run(context.Background())
+	result2, err := shedfake.StepToStop(context.Background(), shed2)
 	if err != nil {
-		t.Fatalf("second Run() error = %v; want nil", err)
+		t.Fatalf("second StepToStop() error = %v; want nil", err)
 	}
-	if result2.Outcome != shedengine.RunBlocked {
-		t.Fatalf("second Run() outcome = %q; want %q", result2.Outcome, shedengine.RunBlocked)
+	if result2.State != shedengine.StateBlocked {
+		t.Fatalf("second StepToStop() state = %q; want %q", result2.State, shedengine.StateBlocked)
 	}
 	if counting.calls != 2 {
-		t.Errorf("counting.calls after second Run() = %d; want 2 -- Preflight must be re-called even though its output already exists from the first pass", counting.calls)
+		t.Errorf("counting.calls after second StepToStop() = %d; want 2 -- Preflight must be re-called even though its output already exists from the first pass", counting.calls)
 	}
 }

@@ -1,4 +1,4 @@
-// halt_test.go covers loom's halt friction: the halt note, loomAfterStep under step and loomPostRun under run.
+// halt_test.go covers loom's halt friction: the halt note and loomAfterStep.
 // Every test is untagged Tier 1.
 
 package loomcli
@@ -78,7 +78,7 @@ func TestLoomAfterStep(t *testing.T) {
 	}
 }
 
-func TestLoomPostRun_HaltNotes(t *testing.T) {
+func TestLoomAfterStep_HaltNotes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -104,9 +104,9 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				t.Parallel()
 
 				f := newHaltFixture(t)
-				res := shedengine.Result{Outcome: shedengine.RunBlocked, HaltedProducer: loomshed.NameWeave, Reason: tt.reason, HaltReport: tt.report, History: make([]shedengine.HistoryEntry, 2)}
+				res := shedengine.StepResult{State: shedengine.StateBlocked, Producer: loomshed.NameWeave, Reason: tt.reason, HaltReport: tt.report, History: make([]shedengine.HistoryEntry, 2)}
 
-				f.c.loomPostRun(context.Background(), res, nil)
+				f.c.loomAfterStep(context.Background(), res, nil)
 				note := readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
 				if tt.wantAnomaly != "" && !strings.Contains(note, "anomaly: "+string(tt.wantAnomaly)) {
 					t.Errorf("loom-halt.md = %q; want it to carry the %s anomaly", note, tt.wantAnomaly)
@@ -114,47 +114,6 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				if tt.wantFenced != "" && !strings.Contains(note, tt.wantFenced) {
 					t.Errorf("loom-halt.md = %q; want its reason block %q", note, tt.wantFenced)
 				}
-			})
-		}
-	})
-
-	t.Run("FailedRunError", func(t *testing.T) {
-		t.Parallel()
-
-		f := newHaltFixture(t)
-		f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "producer exploded")
-
-		f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("producer exploded"))
-		readNote(t, filepath.Join(f.frictionDir, "loom-halt.md"))
-	})
-
-	t.Run("OtherRunErrorSkips", func(t *testing.T) {
-		t.Parallel()
-
-		f := newHaltFixture(t)
-		f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "an older failure")
-
-		f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("a newer failure"))
-		f.requireNoNotes(t)
-	})
-
-	t.Run("OutcomeWritesNothing", func(t *testing.T) {
-		t.Parallel()
-
-		tests := []struct {
-			name string
-			res  shedengine.Result
-		}{
-			{"Awaiting", shedengine.Result{Outcome: shedengine.RunAwaiting, HaltedProducer: loomshed.NameCodeBouncer, Reason: "circling"}},
-			{"Done", shedengine.Result{Outcome: shedengine.RunDone}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-
-				f := newHaltFixture(t)
-				f.c.loomPostRun(context.Background(), tt.res, nil)
-				f.requireNoNotes(t)
 			})
 		}
 	})
@@ -190,7 +149,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 					f.holdDriverLock(t)
 				}
 
-				f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("fetch failed"))
+				f.c.loomAfterStep(context.Background(), shedengine.StepResult{}, errors.New("fetch failed"))
 
 				if !tt.wantNote {
 					f.requireNoNotes(t)
@@ -464,7 +423,7 @@ func (f *haltFixture) handoffSteps(t *testing.T, beforeSecond func()) {
 		{Name: "Row-B", Producer: doneProducer},
 	}
 	preStep := func(context.Context) (string, error) {
-		f.c.noteCrashResumeAtEntry("step")
+		f.c.noteCrashResumeAtEntry()
 		return "", nil
 	}
 

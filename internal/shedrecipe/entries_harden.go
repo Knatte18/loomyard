@@ -21,8 +21,8 @@ const (
 	hardenCleanAttempts = 3
 )
 
-// hardenFixKeys are the keys a HardenFix row's config may carry: a BurlerFix row's, bar the two that choose gates.
-var hardenFixKeys = slices.DeleteFunc(slices.Clone(burlerFixKeys), func(key string) bool { return key == "gates" || key == "gate_key" })
+// hardenFixKeys are the keys a HardenFix row's config may carry: a BurlerFix row's, bar the one that chooses gates.
+var hardenFixKeys = slices.DeleteFunc(slices.Clone(burlerFixKeys), func(key string) bool { return key == "gates" })
 
 // requireHarden refuses a nil Env.Harden, naming entry and what needs the campaign.
 func requireHarden(entry, use string, env Env) error {
@@ -40,10 +40,8 @@ func requireHarden(entry, use string, env Env) error {
 // PassOnCap ends the row once the live attempts are spent and leaves the red live report for the facts.
 // It returns the producer wrapped in the campaign's fix round row.
 func hardenFixEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
-	for _, key := range []string{"gates", "gate_key"} {
-		if _, present := cfg[key]; present {
-			return nil, fmt.Errorf("shedrecipe: HardenFix: row %q config key %q is refused: the HardenFix row's gates are fixed to clean, verify and live; way forward: remove the key from the recipe row", row.Name, key)
-		}
+	if _, present := cfg["gates"]; present {
+		return nil, fmt.Errorf("shedrecipe: HardenFix: row %q config key %q is refused: the HardenFix row's gates are fixed to clean, verify and live; way forward: remove the key from the recipe row", row.Name, "gates")
 	}
 	if err := requireHarden("HardenFix", "the HardenFix row", env); err != nil {
 		return nil, err

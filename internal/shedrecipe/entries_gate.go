@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -20,7 +19,7 @@ import (
 )
 
 // gateEntryKeys are the keys one element of a row's "gates" list may carry.
-var gateEntryKeys = []string{"name", "attempts", "pass_on_cap"}
+var gateEntryKeys = []string{"name", "attempts"}
 
 // gateDrift is the name of the gate entry that checks the committed code against the sealed expectation.
 const gateDrift = "drift"
@@ -71,7 +70,6 @@ const gateVerify = "verify"
 // "attempts" is a required non-negative integer, and 0 is a present value.
 // 0 turns the entry off, yet the entry's Env requirements still apply,
 // so a typo in an off gate fails loud.
-// "pass_on_cap" is an optional bool on every element, false when absent.
 //
 // resolveGateSpec reads only the "gates" key and rejects unknown keys only inside each element.
 // Each caller rejects the unknown keys of its own row with its own check.
@@ -81,9 +79,7 @@ func resolveGateSpec(entry string, cfg Config, env Env) (shuttleengine.GateSpec,
 
 // resolveRowGateSpec returns the shuttleengine.GateSpec that a row's "gates" Config key declares.
 // The site label of the "verify" gate is "<row> gate".
-// The "verify" gate runs the gate key the row's optional "gate_key" string names, else the row name in lower case;
-// "gate_key" selects only which key of the hub's gate.yaml the row runs,
-// and the key's tiers and scope stay hub-file only.
+// The "verify" gate runs the key of the hub's gate.yaml that is the row name in lower case.
 func resolveRowGateSpec(entry, row string, cfg Config, env Env) (shuttleengine.GateSpec, error) {
 	elems, present, err := configMapList(cfg, "gates")
 	if err != nil {
@@ -96,15 +92,6 @@ func resolveRowGateSpec(entry, row string, cfg Config, env Env) (shuttleengine.G
 		return nil, fmt.Errorf("shedrecipe: %s: config key %q must not be an empty list", entry, "gates")
 	}
 	gateKey := strings.ToLower(row)
-	if raw, ok := cfg["gate_key"]; ok {
-		named, isString := raw.(string)
-		if !isString {
-			return nil, fmt.Errorf("shedrecipe: %s: row %q config key %q must be a string, got %T; way forward: set %q to the name of a key of %s, a string, or remove it to run the key named for the row", entry, row, "gate_key", raw, "gate_key", configengine.KeyName("gate", "gates"))
-		}
-		if named != "" {
-			gateKey = named
-		}
-	}
 
 	spec := make(shuttleengine.GateSpec, 0, len(elems))
 	seen := make(map[string]bool, len(elems))
@@ -142,10 +129,6 @@ func resolveGateEntry(entry, row, gateKey string, index int, elem Config, env En
 	if attempts < 0 {
 		return shuttleengine.GateEntry{}, wrap(fmt.Errorf("config key %q must not be negative, got %d", "attempts", attempts))
 	}
-	passOnCap, err := configBool(elem, "pass_on_cap", false)
-	if err != nil {
-		return shuttleengine.GateEntry{}, wrap(err)
-	}
 	var closure, final shuttleengine.Gate
 	if name == "red-first" {
 		redFirst, err := resolveRedFirstGate(entry, row, gateKey, env)
@@ -160,7 +143,7 @@ func resolveGateEntry(entry, row, gateKey string, index int, elem Config, env En
 		}
 	}
 	// Only the red-first gate carries a Final closure, and its Gate answers pending, so its entry holds.
-	resolved := shuttleengine.GateEntry{Name: name, Gate: closure, Final: final, MayHold: final != nil, Attempts: attempts, PassOnCap: passOnCap}
+	resolved := shuttleengine.GateEntry{Name: name, Gate: closure, Final: final, MayHold: final != nil, Attempts: attempts}
 	return resolved, nil
 }
 

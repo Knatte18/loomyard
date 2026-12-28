@@ -170,10 +170,13 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 	return c
 }
 
-// runCommand returns the run verb with the body "lym batten run" has, without its flags, taking exactly one slug.
+// runCommand returns the run verb without its flags, taking exactly one slug.
+// It sets c.spec to the spec built for that verb.
 func runCommand(c *battenCLI) *cobra.Command {
-	cmd := battenVerbCommand(c, "run")
-	cmd.RunE = func(cmd *cobra.Command, _ []string) error { return c.driveRun(cmd) }
+	spec := c.specFor("run")
+	c.spec = &spec
+	cmd := c.runCmd()
+	cmd.Args = cobra.ExactArgs(1)
 	return cmd
 }
 
@@ -344,7 +347,6 @@ var intentionallyNil = map[string]string{
 	"CommitPartsPlan":                     "loom-only seam, batten has no plan segment",
 	"ApprovePlan":                         "loom-only seam, batten has no plan segment",
 	"CarryOver":                           "loom-only seam, batten runs no review segment",
-	"Rework.ReadCommitted":                "loom-only seam, batten has no rework segment",
 	"Rework.ArchiveRunRecord":             "loom-only seam, batten has no rework segment",
 	"DarnTable":                           "darn-only seam, batten has no darn segment",
 	"Darn.Commit":                         "darn-only seam, batten has no darn segment",

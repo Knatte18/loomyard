@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -53,7 +54,7 @@ func inProcessUntilStop(t *testing.T, c *battenCLI) func(ctx context.Context, at
 		if err != nil {
 			return nil, err
 		}
-		result, runErr := shed.Run(ctx)
+		result, runErr := shedfake.StepToStop(ctx, shed)
 		switch {
 		case errors.Is(runErr, shedengine.ErrShedBusy):
 			return stopEnvelope(t, map[string]any{"ok": false, "kind": shedverbs.KindBusy, "error": runErr.Error()}, "", "", 0), nil
@@ -64,7 +65,7 @@ func inProcessUntilStop(t *testing.T, c *battenCLI) func(ctx context.Context, at
 			}
 			return stopEnvelope(t, map[string]any{"ok": false, "error": runErr.Error()}, string(status.State), status.CurrentProducer, len(status.History)), nil
 		}
-		return stopEnvelope(t, map[string]any{"ok": true, "reason": result.Reason}, string(result.Outcome), result.HaltedProducer, len(result.History)), nil
+		return stopEnvelope(t, map[string]any{"ok": true, "reason": result.Reason}, string(result.State), result.Next, len(result.History)), nil
 	}
 }
 

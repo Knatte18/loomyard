@@ -29,6 +29,8 @@ var removedVerbs = []string{
 	"lym peer serve",
 	"lym gate farm pair",
 	"lym gate farm start",
+	"lym loom run",
+	"lym shed run",
 }
 
 // removedVerbHits returns one "line N: verb" entry per line of content that names a removed verb.

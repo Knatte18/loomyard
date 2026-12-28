@@ -225,11 +225,11 @@ func TestValidatePlanCmd_Overlay(t *testing.T) {
 			wantOut:  []string{"card file is missing", `"01-first-card.md"`, "way forward: write the card file the Card Index names, then re-run"},
 		},
 		{
-			name:     "--overlay with --rework is refused before stdin is read",
-			args:     []string{"--rework"},
+			name:     "--overlay with --require-approved is refused before stdin is read",
+			args:     []string{"--require-approved"},
 			stdin:    func(t *testing.T) io.Reader { return failingReader{} },
 			wantExit: 1,
-			wantOut:  []string{"--overlay and --rework are mutually exclusive", "way forward: run --overlay alone"},
+			wantOut:  []string{"--overlay and --require-approved are mutually exclusive", "way forward: run --overlay alone"},
 		},
 	}
 

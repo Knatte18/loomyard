@@ -487,7 +487,7 @@ func dispositionCandidate(c attachCandidate, strands []reedengine.StrandStatus, 
 	// the only thing that ever removes such a directory is sweepOrphansOpportunistic,
 	// which runs inside Start, which this error path never reaches.
 	//
-	// An absent reed.json is recreated by "lym reed up", "lym loom start" or "lym loom run".
+	// An absent reed.json is recreated by "lym reed up", "lym loom start" or "lym loom step".
 	// An unreadable one is not, "lym reed up" included:
 	// it takes "lym reed down", or deleting the file by hand.
 	// That is why soleFinishedCandidate, not this age escape,

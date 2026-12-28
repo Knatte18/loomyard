@@ -1,4 +1,4 @@
-// cli_test.go covers the cobra seam: the loom command tree, the run, pause and status refusals and specFor's Spec.
+// cli_test.go covers the cobra seam: the loom command tree, the pause and status refusals and specFor's Spec.
 
 package loomcli
 
@@ -27,7 +27,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-//testtiming:keep pins run, step, status, pause and goto each accepting zero or one positional run-id and refusing two; its covering test builds the tree without asserting argument counts
+//testtiming:keep pins step, status, pause and goto each accepting zero or one positional run-id and refusing two; its covering test builds the tree without asserting argument counts
 func TestCommand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -77,7 +77,7 @@ func TestCommand(t *testing.T) {
 		t.Errorf(`Find("start") = %v, %v; want the start verb with a --parent flag`, start, err)
 	}
 
-	for _, name := range []string{"run", "step", "status", "pause", "goto"} {
+	for _, name := range []string{"step", "status", "pause", "goto"} {
 		t.Run(name, func(t *testing.T) {
 			cmd, _, err := parent.Find([]string{name})
 			if err != nil {
@@ -189,12 +189,6 @@ func TestVerbRefusals(t *testing.T) {
 			treeArgs:   []string{"reject"},
 			wantRemedy: "unknown subcommand",
 			wantAlso:   "reject",
-		},
-		{
-			name:       "Run_SeedMissing",
-			verb:       "run",
-			wantRemedy: `lym loom start`,
-			wantAlso:   `lym loom step`,
 		},
 		{
 			name:       "Pause_AbsentFile",

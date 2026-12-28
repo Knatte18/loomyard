@@ -1,5 +1,5 @@
 // check.go implements Check, the authoring-time structural analysis of a shedengine.ProducerDef graph.
-// It walks OnDone and OnStuck routing the way `shedengine.Run` does,
+// It walks OnDone and OnStuck routing the way `shedengine.Shed.Step` does,
 // and it reports every structural defect rather than stopping at the first.
 
 package shedcheckkit

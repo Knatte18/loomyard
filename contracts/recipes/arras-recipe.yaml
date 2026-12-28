@@ -276,7 +276,6 @@ producers:
         tool-use: true
       # No model/effort key: model choice lives in arras.plan.reviewer_model, arras.plan.fixer_model
       # and their loom.review fallbacks only.
-      # No timeout_s key, for the same Env fallback reason as Plan-Bouncer.
 
   - name: Plan-Burler-Fix
     engine: BurlerFix
@@ -424,10 +423,6 @@ producers:
       # finding that asks only for a bug entry's "No test seam" or "No bug fixed" entry, which the
       # verb still takes.
       scope_closed: true
-      # blocking_escalates escalates a spent budget with an open BLOCKING finding, for the arbiter or the
-      # run's parent to settle, instead of passing it to the auto-accept; a finding the fixer
-      # reported fixed is first checked against its fix commit, and closed when the check confirms it.
-      blocking_escalates: true
       # No model/effort/version key: the row refuses them as unknown keys, and loom.review.judge,
       # loom.review.seed, loom.code.judge and loom.code.seed are the only source of this row's passes' models.
 
@@ -484,11 +479,10 @@ producers:
         tool-use: true
         # The round reviews code, so its seats load the hub's language skills after their own.
         language-skills: true
-        # No cluster-fan key: the row's reviewer_fan_setting and fixer_fan_setting keys name
+        # The profile names no fan: the row's reviewer_fan_setting and fixer_fan_setting keys name
         # loom.code.reviewer_fan and loom.code.fixer_fan, whose forks reach the diff through read-only git.
       # No model/effort key: model choice lives in loom.code.reviewer_model, loom.code.fixer_model
       # and their loom.review fallbacks only.
-      # No timeout_s key, for the same Env fallback reason as Code-Bouncer.
 
   - name: Code-Burler-Fix
     engine: BurlerFix
@@ -511,9 +505,8 @@ producers:
       # base with the parent branch, then lints the comments the round added from its own latest
       # pass, or from the merge base on a first round, then runs the hub's `code-burler-fix` key,
       # whose scope the gate derives itself. The row runs its own key and shares no pass with
-      # Weave's plan-level verify; gate_key names another key of the hub's gate.yaml. A tree the
-      # record already names passes without running, so a round that changed no code costs
-      # nothing. A failure no fix mends, such as a cost baseline or a run no test judged, halts the
+      # Weave's plan-level verify. A tree the record already names passes without running,
+      # so a round that changed no code costs nothing. A failure no fix mends, such as a cost baseline or a run no test judged, halts the
       # run at this row instead of re-prompting, and a resume continues from the kept review.
       # The clean gate goes first, so a fixer that left an uncommitted or untracked file
       # commits or deletes it before its session ends.

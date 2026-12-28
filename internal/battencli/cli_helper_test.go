@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// battenVerbCommand returns the command named verb, which accepts exactly one positional argument,
+// battenVerbCommand returns the shared verb named verb, which accepts exactly one positional argument,
 // and sets c.spec to the spec built for that verb.
 // The spec is filled with no resolution and no git spawn, so a test can run the command without either.
 func battenVerbCommand(c *battenCLI, verb string) *cobra.Command {

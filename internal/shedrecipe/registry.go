@@ -36,7 +36,6 @@ var registry = map[string]Constructor{
 	enginePartsWrite:      partsWriteEntry,
 	"PartsPlanWrite":      partsPlanWriteEntry,
 	"Stub":                stubEntry,
-	"MultiLLM":            multiLLMEntry,
 	"Bouncer":             bouncerEntry,
 	"BurlerReview":        burlerReviewEntry,
 	"BurlerFix":           burlerFixEntry,

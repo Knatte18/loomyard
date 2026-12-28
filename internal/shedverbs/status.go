@@ -26,7 +26,7 @@ import (
 //
 // The two paths live in different trees: the status file is durable, under `_lym`, while its lock is
 // ephemeral, under `.lym`. internal/lock opens a lock file with O_CREATE and never creates a parent,
-// which is why shedengine.preflight MkdirAlls both lock parents on every Run and Step. Nothing
+// which is why shedengine.preflight MkdirAlls both lock parents on every Step. Nothing
 // creates the ephemeral directory before a bootstrap has run, so without this both verbs' carefully-
 // worded "no status file ... run ..." remedy messages were unreachable on the one path they exist
 // for -- a never-bootstrapped pair instead failed inside lock acquisition with a raw "no such file or

@@ -1,5 +1,4 @@
-// shed.go declares the Shed engine struct, the run-level result types RunOutcome and Result,
-// and the default bounce budget, used when neither ProducerDef nor Shed sets MaxBounces.
+// shed.go declares the Shed engine struct and the default bounce budget.
 
 package shedengine
 
@@ -7,12 +6,12 @@ package shedengine
 // It honors resume, crash-recovery, and pause uniformly, at producer granularity.
 // It is a plain exported-field struct on purpose:
 // there is no New constructor, which would leave a bare struct literal as a second, unvalidated door.
-// Run validates every field below before it touches anything.
+// Step validates every field below before it touches anything.
 type Shed struct {
 	Producers []ProducerDef
 	// StatusPath is the durable status file; the caller supplies it, and it is never derived.
 	StatusPath string
-	// LockPath is the run lock, held non-blocking for the whole of one Run.
+	// LockPath is the run lock, held non-blocking for the whole of one Step.
 	LockPath string
 	// StatusLockPath is the status file's lock, which each read and write of that file takes itself.
 	// It must name a file other than LockPath.
@@ -54,23 +53,23 @@ type Shed struct {
 	PauseWayForward string
 	// RerouteCapWayForward is the trailing "way forward:" clause of a reroute-cap halt.
 	// The caller supplies it;
-	// the empty string falls back to the run verb that resumes the row.
+	// the empty string falls back to the step verb that resumes the row.
 	RerouteCapWayForward string
 	// BudgetWayForward is the trailing "way forward:" clause of a bounce-budget-exhausted halt.
 	// The caller supplies it;
-	// the empty string falls back to the run verb that resumes the row and grants it one more budget.
+	// the empty string falls back to the step verb that resumes the row and grants it one more budget.
 	BudgetWayForward string
 	// ResumedBy is the caller label of the process stepping this run, recorded when the step resumes a halted run.
 	// The caller supplies it, for reports only; the empty string records none.
 	ResumedBy string
-	// LockedCheck is called once Run or Step holds the run lock, before the status file is read or written.
+	// LockedCheck is called once Step holds the run lock, before the status file is read or written.
 	// A non-nil error refuses the drive and is returned wrapped by ErrLockedCheckRefused.
 	// The refusal calls no producer and leaves the status file untouched.
 	// The error's own trailing "way forward:" clause stays last after the wrap.
 	// The caller supplies it; nil means no check.
 	LockedCheck func() error
 	// Restore puts the run's worktree back in a state its producers can work in.
-	// Run and Step call it once they hold the run lock and LockedCheck passed, before any producer, unless the run is done.
+	// Step calls it once it holds the run lock and LockedCheck passed, before any producer, unless the run is done.
 	// A non-nil error halts the run blocked at its current row, for an unmet precondition, and calls no producer.
 	// The error's own trailing "way forward:" clause stays last.
 	// The caller supplies it; nil means nothing to restore.
@@ -78,40 +77,6 @@ type Shed struct {
 	// Machine is the name of the machine driving this run, stamped on every history entry the shed appends.
 	// The caller supplies it and this package never reads it; the empty string stamps nothing.
 	Machine string
-}
-
-// RunOutcome is the whole run's terminal classification.
-type RunOutcome string
-
-// The legal RunOutcome values.
-// The first four have the same string values as State's four clean-exit values.
-// RunYielded has no State twin: the run ended on a step that yielded, and it stays at the same row, still running.
-const (
-	RunDone     RunOutcome = "done"
-	RunBlocked  RunOutcome = "blocked"
-	RunPaused   RunOutcome = "paused"
-	RunAwaiting RunOutcome = "awaiting"
-	RunYielded  RunOutcome = "yielded"
-)
-
-// Result is what Run reports on a clean exit.
-// A caller must branch on Outcome before reading Reason.
-// Result is meaningless unless the returned error is nil.
-// The zero RunOutcome is the empty string, which is not one of the legal values.
-type Result struct {
-	Outcome RunOutcome
-	// HaltedProducer is the producer current_producer named when Run returned.
-	HaltedProducer string
-	// Reason is set only alongside RunBlocked and RunAwaiting.
-	Reason string
-	// HaltReport is the blocked halt's reason with its line breaks kept; Reason holds it on one line.
-	// It is set only alongside a RunBlocked, when the producer whose report the halt quotes gave a reason.
-	// That is the halting producer, or at a bounce budget halt the routed-in Stuck.
-	// A reroute-cap halt quotes its halting producer.
-	HaltReport string
-	// History is the full persisted history as it stands when Run returns.
-	// It includes the entries that earlier invocations appended.
-	History []HistoryEntry
 }
 
 // defaultMaxBounces is the budget used when both ProducerDef.MaxBounces and Shed.MaxBounces are 0.

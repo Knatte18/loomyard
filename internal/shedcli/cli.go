@@ -27,18 +27,6 @@ type shedCLI struct {
 // shedVerbTexts holds the generic Use, Short and Long text of the shedverbs verbs.
 // The text describes every recipe, so one "lym shed status --help" serves all of them.
 var shedVerbTexts = shedverbs.VerbTexts{
-	Run: shedverbs.VerbText{
-		Use:      "run [<run-id>]",
-		Audience: clihelp.AudienceOperator,
-		Short:    "run the addressed run's phase machine in the foreground",
-		Long: `run arms the recipe named by the addressed run's own seed and runs its phase
-machine in the foreground, exactly as that recipe's own "run" verb does. The
-run-id positional defaults to "self" when omitted.
-
-Example:
-  lym shed run
-  lym shed run some-slug`,
-	},
 	Step: shedverbs.VerbText{
 		Use:      "step [<run-id>]",
 		Audience: clihelp.AudienceOperator,
@@ -120,9 +108,9 @@ func Command() *cobra.Command {
 
 	parent := &cobra.Command{
 		Use:   "shed",
-		Short: "drive an addressed run's generic run/step/status/pause/goto verbs",
-		Long: `shed drives an addressed run's phase machine through the same five generic
-verbs internal/shedverbs builds for every module: "run", "step", "status",
+		Short: "drive an addressed run's generic step/status/pause/goto verbs",
+		Long: `shed drives an addressed run's phase machine through the same four generic
+verbs internal/shedverbs builds for every module: "step", "status",
 "pause" and "goto". Each verb takes an optional run-id positional (defaulting to
 "self") naming the run to address; the run's own seed.json, written by "lym
 shed seed", names the recipe that arms the invocation. Not every recipe
@@ -130,8 +118,8 @@ supports every verb, and an unsupported verb/recipe pair is refused before
 arming.
 
 Example:
-  lym shed run
-  lym shed run some-slug
+  lym shed step
+  lym shed step some-slug
   lym shed status
   lym shed pause --after Plan-Write
   lym shed goto --to Plan-Write`,
@@ -142,17 +130,16 @@ Example:
 	}
 
 	verbs := shedverbs.Verbs(shedVerbTexts, c.spec)
-	runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb := verbs[0], verbs[1], verbs[2], verbs[3], verbs[4]
+	stepVerb, statusVerb, pauseVerb, gotoVerb := verbs[0], verbs[1], verbs[2], verbs[3]
 
 	// The one positional is the run-id, which names an addressed run the same way for every recipe,
 	// so the argument count is not read off the table.
-	runVerb.Args = cobra.MaximumNArgs(1)
 	stepVerb.Args = cobra.MaximumNArgs(1)
 	statusVerb.Args = cobra.MaximumNArgs(1)
 	pauseVerb.Args = cobra.MaximumNArgs(1)
 	gotoVerb.Args = cobra.MaximumNArgs(1)
 
-	parent.AddCommand(runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, newSeedCommand())
+	parent.AddCommand(stepVerb, statusVerb, pauseVerb, gotoVerb, newSeedCommand())
 
 	return parent
 }

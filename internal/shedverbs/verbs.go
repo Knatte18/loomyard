@@ -1,10 +1,10 @@
-// verbs.go assembles the five generic verb bodies into one constructor.
+// verbs.go assembles the four generic verb bodies into one constructor.
 
 package shedverbs
 
 import "github.com/spf13/cobra"
 
-// Verbs returns the five generic subcommands -- run, step, status, pause, goto, in that order -- built
+// Verbs returns the four generic subcommands -- step, status, pause, goto, in that order -- built
 // from texts and armed against spec.
 //
 // The two arguments carry deliberately different lifetimes.
@@ -16,7 +16,6 @@ import "github.com/spf13/cobra"
 // A caller that needs one, or more flags, sets it on a returned command before adding that command to its subtree.
 func Verbs(texts VerbTexts, spec *Spec) []*cobra.Command {
 	return []*cobra.Command{
-		runCmd(texts, spec),
 		stepCmd(texts, spec),
 		statusCmd(texts, spec),
 		pauseCmd(texts, spec),

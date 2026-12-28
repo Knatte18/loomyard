@@ -19,7 +19,7 @@ const burlerEngineLabel = "burler"
 // and the seed call writes the file for round 1.
 type RoundFocus struct {
 	// ExcludeLenses names lenses the next round should skip, carried verbatim from the focus file's exclude_lenses list.
-	// It can be non-empty only when the writing Bouncer was told ClusterExcludes; no other Bouncer is asked for the key.
+	// It can be non-empty only when the writing Bouncer was told ClusterFans; no other Bouncer is asked for the key.
 	ExcludeLenses []string
 	// DirectivePath is the focus file's own path when the file has a directive to deliver, and empty otherwise.
 	// The file has one when its focus list or its prose is non-empty.

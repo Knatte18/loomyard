@@ -21,7 +21,7 @@
 // The status file and the result's Reason hold that cause on one line, and the result's HaltReport keeps its line breaks.
 // An Awaiting outcome is the planned human hand-off: the run halts in state "awaiting" and spends no budget.
 // A Yield outcome is a producer at a wait its own next call re-checks:
-// Shed persists no verdict for it, and Run returns RunYielded.
+// Shed persists no verdict for it, and the step's result carries the outcome with the run still running.
 // A yield on a run resumed from a halt, or at its start, leaves its status running with the run lock free.
 // The persisted states are running, paused, done, blocked, failed, awaiting and cancelled;
 // Shed itself never writes cancelled, and resumes a cancelled run as it does a halt.
@@ -37,7 +37,7 @@
 //
 // Goto moves a halted run onto a named row and appends an entry whose outcome is OutcomeGoto.
 // No producer returns that outcome.
-// The entry leaves the run paused, so the next Run reads as an ordinary resume,
+// The entry leaves the run paused, so the next Step reads as an ordinary resume,
 // and it sets no episode boundary.
 // Goto refuses a running run unless the recipe's GotoRequest.AdmitRunning admits it, asked under the run lock.
 // It refuses because the run lock is free between a step-driven driver's steps;

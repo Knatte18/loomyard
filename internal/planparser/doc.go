@@ -88,7 +88,7 @@
 // # Checks outside both entry points
 //
 // These checks sit outside ValidateFormat and Validate:
-// CheckFirstCard, CheckCardFabricReference, CheckFabricVocabularyName and CheckEditTestFile.
+// CheckCardFabricReference, CheckFabricVocabularyName and CheckEditTestFile.
 // Each needs told input such as the done set or a matcher.
 // CheckCardFabricReference scans the raw text the parse step records in Plan.OverviewText and Card.Text.
 // It reads no file, so planparser stays the sole parser.

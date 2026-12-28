@@ -123,11 +123,8 @@ func minimalEntries() map[string]minimalEntry {
 	burlerFix := burlerHalfFailures(
 		keyFailure("harden_round"),
 		nestedKeyFailure("fasit", "profile"),
-		nestedKeyFailure("rubric", "profile"),
 		nestedKeyFailure("rubric_stencil", "profile"),
 		nestedKeyFailure("tool-use", "profile"),
-		nestedKeyFailure("cluster-fan", "profile"),
-		nestedKeyFailure("fix-fan", "profile"),
 		nestedKeyFailure("review-path", "profile"),
 		nestedKeyFailure("gates", "profile"),
 	)
@@ -289,19 +286,6 @@ func minimalEntries() map[string]minimalEntry {
 		"BurlerReview": {env: newTestEnv, cfg: func(*testing.T, Env) Config { return minimalReviewConfig() }, failures: burlerReview},
 		"BurlerFix":    {env: newTestEnv, cfg: func(*testing.T, Env) Config { return minimalFixConfig() }, failures: burlerFix},
 		"HardenFix":    {env: hardenTestEnv, cfg: func(*testing.T, Env) Config { return minimalFixConfig() }},
-		"MultiLLM": {
-			env: func(t *testing.T) Env {
-				env := newTestEnv(t)
-				writeMultiLLMStencils(t, env)
-				return env
-			},
-			cfg: func(*testing.T, Env) Config { return validMultiLLMConfig() },
-			failures: []constructionFailure{
-				{name: "Key_seat", change: func(_ *Env, cfg Config) { multiLLMSeatConfig(cfg, 1)["bogus_seat_key"] = "x" }, want: "bogus_seat_key"},
-				envFailure("Env.Seats", func(e *Env) { e.Seats = nil }),
-				envFailure("WorktreeRoot", func(e *Env) { e.WorktreeRoot = "rel" }),
-			},
-		},
 		"WorktreeCreate": {env: newTestEnv, cfg: emptyConfig, failures: lifecycleFailures(
 			envFailure("CreateWorktree", func(e *Env) { e.CreateWorktree = nil }),
 			envFailure("PrimeLock.Acquire", func(e *Env) { e.PrimeLock.Acquire = nil }),
@@ -338,7 +322,7 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("PrimeLock.Acquire", func(e *Env) { e.PrimeLock.Acquire = nil }),
 		)},
 		"Command":  {env: newCommandTestEnv, cfg: commandTestConfig},
-		"PRReview": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{keyFailure("gate_key"), keyFailure("pr_review_setting")}},
+		"PRReview": {env: newTestEnv, cfg: emptyConfig, failures: []constructionFailure{keyFailure("pr_review_setting")}},
 		"DriftBaseline": {env: driftTestEnv, cfg: func(*testing.T, Env) Config { return Config{"subject": "decision-record"} }, failures: []constructionFailure{
 			keyFailure("capture"),
 			envFailure("Drift.EndRoles", func(e *Env) { e.Drift.EndRoles = nil }),
@@ -351,7 +335,6 @@ func minimalEntries() map[string]minimalEntry {
 				return Config{"subject": "decision-record", "gates": []any{map[string]any{"name": "expectation", "attempts": 3}}}
 			},
 			failures: []constructionFailure{
-				keyFailure("gate_key"),
 				envFailure("Seats", func(e *Env) { e.Seats = nil }),
 				envFailure("Drift.ExpectTable", func(e *Env) { e.Drift.ExpectTable = nil }),
 				envFailure("Drift.CommitsSince", func(e *Env) { e.Drift.CommitsSince = nil }),
@@ -372,7 +355,6 @@ func minimalEntries() map[string]minimalEntry {
 			},
 			failures: []constructionFailure{
 				keyFailure("enabled"),
-				keyFailure("gate_key"),
 				envFailure("Drift.Compare", func(e *Env) { e.Drift.Compare = nil }),
 				envFailure("Drift.ChangedFiles", func(e *Env) { e.Drift.ChangedFiles = nil }),
 				envFailure("Drift.CommitMessages", func(e *Env) { e.Drift.CommitMessages = nil }),

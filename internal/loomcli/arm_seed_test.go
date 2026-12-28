@@ -31,7 +31,7 @@ func TestResolveRunID(t *testing.T) {
 		verb        string
 		args        []string
 		wantRefusal bool
-		// wantDriverless reports whether the refusal's remedy names the driverless seed route, which run and step on self offer.
+		// wantDriverless reports whether the refusal's remedy names the driverless seed route, which step on self offers.
 		wantDriverless bool
 		// wantRunID, when set, is the run-id the receiver addresses after the call.
 		wantRunID string
@@ -40,7 +40,6 @@ func TestResolveRunID(t *testing.T) {
 		// statusFile writes a bare status file for self with no seed beside it.
 		statusFile bool
 	}{
-		{name: "run refuses", verb: "run", wantRefusal: true, wantDriverless: true},
 		{name: "step refuses", verb: "step", wantRefusal: true, wantDriverless: true},
 		{name: "step on another run-id refuses with the start remedy alone", verb: "step", args: []string{"other"}, wantRefusal: true},
 		{name: "status refuses", verb: "status", wantRefusal: true},

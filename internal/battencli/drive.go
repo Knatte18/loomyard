@@ -112,7 +112,7 @@ func (c *battenCLI) driveRun(cmd *cobra.Command) error {
 		}
 		abandonedSession, _ := readAbandonedSession(c.env.ScratchDir)
 		yieldReason, _ := readStuckReason(c.env.ScratchDir, battenrecipe.NameRunShed)
-		return battenRunEnvelope(exit, status, found, abandonedSession, yieldReason, c.spec.RunBusyMessage)
+		return battenRunEnvelope(exit, status, found, abandonedSession, yieldReason, c.spec.StepBusyMessage)
 	})
 	clihelp.SetExit(ctx, exit)
 	// The dobby of an in-process pass is live while the pass runs.

@@ -40,9 +40,8 @@ var _ SeatRunner = (*seatengine.Engine)(nil)
 // A Stuck for a gate that did not pass names the gate-attempts cause,
 // or the gate-parent cause when the entry that failed is one the producer was told only the run's parent settles.
 type MultiLLMProducer struct {
-	name  string
-	table seatengine.Table
-	// tables, when set, builds the table for each call and table is unused.
+	name string
+	// tables builds the table for each call.
 	tables TableSource
 	seats  SeatRunner
 	now    func() time.Time
@@ -61,22 +60,12 @@ var _ shedengine.ShedProducer = (*MultiLLMProducer)(nil)
 // It is a function so the table's stencils and directives are read at call time, never captured at construction.
 type TableSource func() (seatengine.Table, error)
 
-// NewMultiLLMProducer returns a MultiLLMProducer identified as name, running table through seats.
-// A nil now defaults to time.Now; it resolves only the archive filename's same-second collision suffix.
-// The table is validated on every call, not at construction.
-func NewMultiLLMProducer(name string, table seatengine.Table, seats SeatRunner, now func() time.Time) *MultiLLMProducer {
-	if now == nil {
-		now = time.Now
-	}
-	return &MultiLLMProducer{name: name, table: table, seats: seats, now: now}
-}
-
 // NewMultiLLMProducerSourced returns a MultiLLMProducer identified as name.
 // It builds its table from tables on every call and runs it through seats.
 // A non-nil prepareFreshSpawn runs only when no chair is live, before the stale outputs are archived.
 // Its error fails the call with nothing archived and no seat started.
 // The text it returns is appended to the lead's prompt.
-// A nil now defaults to time.Now.
+// A nil now defaults to time.Now; it resolves only the archive filename's same-second collision suffix.
 func NewMultiLLMProducerSourced(name string, tables TableSource, seats SeatRunner, now func() time.Time, prepareFreshSpawn func() (string, error)) *MultiLLMProducer {
 	if now == nil {
 		now = time.Now
@@ -108,13 +97,9 @@ func (p *MultiLLMProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 		return "", shedengine.OutputPointer{}, err
 	}
 
-	table := p.table
-	if p.tables != nil {
-		built, err := p.tables()
-		if err != nil {
-			return p.errorExit(ctx, "build table", err)
-		}
-		table = built
+	table, err := p.tables()
+	if err != nil {
+		return p.errorExit(ctx, "build table", err)
 	}
 	table.RowName = p.name
 

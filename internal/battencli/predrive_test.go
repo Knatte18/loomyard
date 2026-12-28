@@ -145,7 +145,7 @@ func TestBuildShed_TellsTheMachine(t *testing.T) {
 			writeBattenSeed(t, c)
 			c.machineName = tt.machineName
 
-			shed, err := c.specFor("run").BuildShed()
+			shed, err := c.specFor("step").BuildShed()
 
 			if tt.wantErrText != nil {
 				if shed != nil {

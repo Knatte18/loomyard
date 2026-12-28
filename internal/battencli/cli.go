@@ -217,17 +217,12 @@ type battenCLI struct {
 	inProcess *inProcessPass
 }
 
-// battenVerbTexts carries the Use, Short and Long text of batten's shedverbs-driven verbs.
-//
-// Every Use string reads "[<run-id>]", not "<slug>".
-// An omitted positional is a legal cobra parse that reaches a named refusal, not an arity error,
-// so the run-id is documented as optional even though "self" always refuses for batten.
-var battenVerbTexts = shedverbs.VerbTexts{
-	Run: shedverbs.VerbText{
-		Use:      "run [<run-id>]",
-		Audience: clihelp.AudienceOperator,
-		Short:    "run one pass of a task worktree's whole lifecycle run, to its next halt or yield",
-		Long: `run drives the pair's create/run/teardown lifecycle one pass, to its next
+// battenRunText carries the Use, Short and Long text of batten's own run verb.
+var battenRunText = shedverbs.VerbText{
+	Use:      "run [<run-id>]",
+	Audience: clihelp.AudienceOperator,
+	Short:    "run one pass of a task worktree's whole lifecycle run, to its next halt or yield",
+	Long: `run drives the pair's create/run/teardown lifecycle one pass, to its next
 halt or yield: done, blocked, paused, or a yield while the child's own run goes
 on. A run is one pass after another, started by its parent worktree's dobby or
 by hand; after its pass, run makes sure that dobby is live. Invoked against a
@@ -260,7 +255,14 @@ battenshed package doc covers row settings and window reopening.
 
 Example:
   lym batten run some-slug`,
-	},
+}
+
+// battenVerbTexts carries the Use, Short and Long text of batten's shedverbs-driven verbs.
+//
+// Every Use string reads "[<run-id>]", not "<slug>".
+// An omitted positional is a legal cobra parse that reaches a named refusal, not an arity error,
+// so the run-id is documented as optional even though "self" always refuses for batten.
+var battenVerbTexts = shedverbs.VerbTexts{
 	Status: shedverbs.VerbText{
 		Use:      "status [<run-id>]",
 		Audience: clihelp.AudienceOperator,
@@ -372,6 +374,21 @@ func newBattenCLI() *battenCLI {
 	return c
 }
 
+// runCmd builds the run verb, without its flags.
+func (c *battenCLI) runCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   battenRunText.Use,
+		Short: battenRunText.Short,
+		Long:  battenRunText.Long,
+		Annotations: map[string]string{
+			clihelp.AudienceAnnotation:       battenRunText.Audience,
+			clihelp.RunProcessAnnotation:     clihelp.AnnotationEnabled,
+			clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled,
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error { return c.driveRun(cmd) },
+	}
+}
+
 // command builds the batten command tree over c.
 func (c *battenCLI) command() *cobra.Command {
 	parent := &cobra.Command{
@@ -411,8 +428,9 @@ Example:
 		PersistentPreRunE: c.resolvePersistentPreRun,
 	}
 
+	runVerb := c.runCmd()
 	verbs := shedverbs.Verbs(battenVerbTexts, c.spec)
-	runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb := verbs[0], verbs[1], verbs[2], verbs[3], verbs[4]
+	stepVerb, statusVerb, pauseVerb, gotoVerb := verbs[0], verbs[1], verbs[2], verbs[3]
 	// MaximumNArgs(1), not ExactArgs(1), so that "lym batten run" with no argument is no arity error.
 	// The omitted run-id then becomes a "self" address, which the verb refuses by name.
 	// That refusal reads more clearly than cobra's count error.
@@ -433,7 +451,6 @@ Example:
 	_ = runVerb.Flags().MarkHidden("no-reopen")
 	runVerb.Flags().BoolVar(&c.resumeParked, shedrun.ResumeParkedFlag, false, "run the dobby's resume pass of a parked run: set the park aside, pass the flag to the child's start, and refuse a run the parent's dobby does not drive")
 	_ = runVerb.Flags().MarkHidden(shedrun.ResumeParkedFlag)
-	runVerb.RunE = func(cmd *cobra.Command, args []string) error { return c.driveRun(cmd) }
 	stepVerb.Flags().StringVar(&c.driverFlag, "driver", shedrun.DriverGo, "the run's own driver (batten has no bootstrap verb, so \"llm\" is refused)")
 	stepVerb.Flags().StringVar(&c.childDriverFlag, "child-driver", "", "the driver the task worktree's own inner run uses; unset, "+childDriverFallback())
 	stepVerb.Flags().BoolVar(&c.resumeParked, shedrun.ResumeParkedFlag, false, "run one step of the dobby's resume pass of a parked run, as run's flag does for the whole pass")

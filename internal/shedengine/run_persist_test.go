@@ -14,12 +14,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// assertZeroResult fails the test unless result is the Result zero value.
-// Result contains a slice field, so each field is checked on its own.
-func assertZeroResult(t *testing.T, result Result) {
+// assertZeroResult fails the test unless result is the StepResult zero value.
+func assertZeroResult(t *testing.T, result StepResult) {
 	t.Helper()
-	if result.Outcome != "" || result.HaltedProducer != "" || result.Reason != "" || result.History != nil {
-		t.Errorf("Result = %+v; want the zero value", result)
+	if !reflect.DeepEqual(result, StepResult{}) {
+		t.Errorf("StepResult = %+v; want the zero value", result)
 	}
 }
 
@@ -47,12 +46,9 @@ func TestRun_ExternalWriteSurvivesPersist(t *testing.T) {
 	seed.Product = json.RawMessage(`{"original":true}`)
 	seedStatus(t, statusPath, statusLockPath, seed)
 
-	result, err := shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run(...) = _, %v; want nil error", err)
-	}
-	if result.Outcome != RunPaused {
-		t.Errorf("Result.Outcome = %q; want %q", result.Outcome, RunPaused)
+	result := stepToStop(t, shed)
+	if result.State != StatePaused {
+		t.Errorf("last step's State = %q; want %q", result.State, StatePaused)
 	}
 	if p2.calls != 0 {
 		t.Errorf("p2.calls = %d; want 0 -- the external pause request must be observed before B is called", p2.calls)
@@ -100,9 +96,9 @@ func TestRun_StatusFileDeletedMidRun(t *testing.T) {
 	shed.Producers = []ProducerDef{{Name: "A", Producer: p1}}
 	seedStatus(t, statusPath, statusLockPath, commonSeed("A"))
 
-	_, err := shed.Run(context.Background())
+	_, err := shed.Step(context.Background())
 	if err == nil {
-		t.Fatalf("Run(...) = _, nil; want a non-nil error")
+		t.Fatalf("Step(...) = _, nil; want a non-nil error")
 	}
 	if _, statErr := os.Stat(statusPath); !os.IsNotExist(statErr) {
 		t.Errorf("os.Stat(statusPath) = _, %v; want a not-exist error -- the file must not be silently re-created", statErr)
@@ -115,9 +111,9 @@ func TestRun_MissingStatusFile(t *testing.T) {
 	producer := fixedOutcomeProducer(Done, "")
 	shed.Producers = []ProducerDef{{Name: "A", Producer: producer}}
 
-	result, err := shed.Run(context.Background())
+	result, err := shed.Step(context.Background())
 	if err == nil {
-		t.Fatalf("Run(...) = _, nil; want a non-nil error")
+		t.Fatalf("Step(...) = _, nil; want a non-nil error")
 	}
 	assertZeroResult(t, result)
 	if producer.calls != 0 {
@@ -148,9 +144,9 @@ func TestRun_UnrecognisedState(t *testing.T) {
 			producer := fixedOutcomeProducer(Done, "")
 			shed.Producers = []ProducerDef{{Name: "A", Producer: producer}}
 
-			result, err := shed.Run(context.Background())
+			result, err := shed.Step(context.Background())
 			if err == nil {
-				t.Fatalf("Run(...) = _, nil; want a non-nil error")
+				t.Fatalf("Step(...) = _, nil; want a non-nil error")
 			}
 			assertZeroResult(t, result)
 			if producer.calls != 0 {

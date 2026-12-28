@@ -46,14 +46,6 @@ type WaitNote struct {
 // Every field is nil by default and skipped when nil,
 // so a module that needs none of them may leave the whole struct at its zero value.
 type Hooks struct {
-	// PreRun runs at the start of run, before BuildShed is called.
-	// A non-nil error is reported on the error envelope and the run never starts.
-	PreRun func(ctx context.Context) error
-	// PostRun runs unconditionally after the shed's run returns, including when runErr is non-nil,
-	// and before either envelope is written.
-	// Never skip it when runErr is non-nil: it must see every hard-error return,
-	// and a resumed run can never recover an in-memory crash observation once this process exits.
-	PostRun func(ctx context.Context, result shedengine.Result, runErr error)
 	// PreStep runs at the start of step, before BuildShed is called.
 	// A non-nil error is reported on the error envelope, with the returned kind on the envelope's "kind" field,
 	// and BuildShed is never called.
@@ -117,7 +109,6 @@ type Hooks struct {
 // It is separate from Spec because help text must exist when the command tree is built,
 // while resolved paths and hooks cannot exist yet.
 type VerbTexts struct {
-	Run    VerbText
 	Step   VerbText
 	Status VerbText
 	Pause  VerbText
@@ -142,7 +133,7 @@ type VerbText struct {
 type Spec struct {
 	// StatusPath is the durable status file this spec's shed reads and writes.
 	StatusPath string
-	// LockPath is the run lock held around run and step.
+	// LockPath is the run lock held around each step.
 	LockPath string
 	// StatusLockPath is the advisory lock held around every status-file read and write.
 	StatusLockPath string
@@ -174,10 +165,10 @@ type Spec struct {
 	// FrictionDir is the recipe's own agent friction-note directory, reported as friction_dir.
 	// The empty string means the recipe has none or friction is off.
 	FrictionDir string
-	// BuildShed constructs the shed that run and step use.
+	// BuildShed constructs the shed that step uses.
 	// It is a function rather than an already-built value so that construction follows the pre-flight:
 	// a shed built before the pre-flight has set the landing would fail deep in the run, at the landing rows.
-	// A nil BuildShed is legal for status and pause, which never call it, and an error for run and step.
+	// A nil BuildShed is legal for status and pause, which never call it, and an error for step.
 	BuildShed func() (*shedengine.Shed, error)
 	// Hooks carries the module-specific extension points.
 	Hooks Hooks
@@ -187,9 +178,6 @@ type Spec struct {
 	// such as "loom:" or "lifecyclecli:".
 	// It also prefixes the error for a status lock directory that cannot be created.
 	DecodeErrPrefix string
-	// RunBusyMessage is the told text run reports for an error wrapping shedengine.ErrShedBusy.
-	// The empty string means run reports the error's own text verbatim.
-	RunBusyMessage string
 	// StepBusyMessage is the told text step reports for an error wrapping shedengine.ErrShedBusy.
 	// The empty string means step reports the error's own text verbatim.
 	StepBusyMessage string

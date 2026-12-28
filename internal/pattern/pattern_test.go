@@ -81,8 +81,8 @@ func TestDirective_PerRole(t *testing.T) {
 			if strings.Contains(strings.Replace(got, overview, "", 1), "<!--") {
 				t.Errorf("Directive(%v) = %q; want no leftover \"<!--\" banner content", tt.role, got)
 			}
-			if !strings.Contains(got, patternDirName+"/") {
-				t.Errorf("Directive(%v) = %q; want the literal background pointer %q", tt.role, got, patternDirName+"/")
+			if !strings.Contains(got, "pattern/") {
+				t.Errorf("Directive(%v) = %q; want the literal background pointer %q", tt.role, got, "pattern/")
 			}
 			// A cheap tripwire against a stencil file drifting from the embedded default.
 			filled, err := stencil.FillOptional([]byte(stencil.StripLeadingComment(string(tt.embeddedDefault))), map[string]string{"pattern_overview": overview, "stencils_dir": stencilsDir}, []string{"pattern_changes"})

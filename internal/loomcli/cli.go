@@ -61,7 +61,7 @@ type loomCLI struct {
 	registry modelspec.Registry
 	// frictionDir is the absolute Tier 2 friction directory, resolved once in wire.
 	// It is empty when Tier 2 is off.
-	// It is carried on the struct, so start.go and run.go read it without re-resolving it or re-reading loom.yaml.
+	// It is carried on the struct, so every verb reads it without re-resolving it or re-reading loom.yaml.
 	// Left at its zero value by wireLightweight, whose verbs load no module config.
 	frictionDir string
 	// parentName is the name of the session that spawned this worktree's run.
@@ -98,7 +98,7 @@ type loomCLI struct {
 	// landingCfg is the loaded landing.yaml configuration, loaded once in wire().
 	// Loading it there lets an unreconciled hub's absent-config error reach the operator's own terminal
 	// on every verb that takes the full wiring;
-	// otherwise it would show only in run's detached driver log.
+	// otherwise it would show only in the detached driver's log.
 	landingCfg landingshed.Config
 	// suppressWatchdogSpawn, initialised from testing.Testing(), makes spawnWatchdog's call a no-op under a test binary.
 	// It enforces the Live-Substrate Spawn Observability invariant, which bars re-exec of os.Executable() under go test.
@@ -331,35 +331,6 @@ func verbUsesLightweightWiring(name string) bool {
 
 // loomVerbTexts carries the help text and audience of loom's shedverbs-driven verbs under the loom mount.
 var loomVerbTexts = shedverbs.VerbTexts{
-	Run: shedverbs.VerbText{
-		Use:      "run [<run-id>]",
-		Audience: clihelp.AudienceRole,
-		Short:    "run loom's phase machine in the foreground, with no status strand and no detached driver",
-		Long: `run runs loom's phase machine in the foreground: no status strand and
-no detached driver. It is the escape hatch for debugging and CI.
-
-run is NOT tmux-free. Every LLM row underneath it -- among them
-Discussion-Write, Plan-Write, Weave, Describe and the review segments --
-spawns its agent through shuttle into a reed pane, so a live tmux session is
-required. run
-ensures that session itself, exactly as "lym loom start" does, rather than
-failing several producers deep once a row first tries to add a strand.
-What run does not do is add the status strand or spawn a detached driver.
-
-run needs a seed and a status file, writes neither and commits nothing.
-The seed comes from "lym loom start", which seeds and spawns the LLM driver,
-or from "lym shed seed self --recipe tapestry --driver go --param
-parent=<parent-branch>", which writes a driverless seed; <parent-branch> is
-the pair's recorded parent branch, "parent_branch" in fabric's origin record.
-Only "lym loom start" or a first "lym loom step" writes the status file, so
-after a driverless seed "lym loom step" comes first. An optional run-id
-positional addresses a run other than this worktree's own default ("self"),
-and run refuses when no seed already exists at that run-id.
-
-Example:
-  lym loom run
-  lym loom run <run-id>`,
-	},
 	Step: shedverbs.VerbText{
 		Use:      "step [<run-id>]",
 		Audience: clihelp.AudienceRole,
@@ -374,7 +345,7 @@ driver, and "lym shed seed self --recipe tapestry --driver go --param
 parent=<parent-branch>", which writes a driverless seed; <parent-branch> is the
 pair's recorded parent branch, "parent_branch" in fabric's origin record. After
 a driverless seed the first driving call is "lym loom step", whose bootstrap
-seeds the status file; from then on step or run drives.
+seeds the status file; later step calls drive on from there.
 
 step spawns no detached driver and loops over nothing: it is the single-producer primitive an external supervisor
 drives, one invocation at a time. The printed envelope is short: its
@@ -531,19 +502,18 @@ Example:
 	}
 
 	verbs := shedverbs.Verbs(loomVerbTexts, c.spec)
-	runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb := verbs[0], verbs[1], verbs[2], verbs[3], verbs[4]
+	stepVerb, statusVerb, pauseVerb, gotoVerb := verbs[0], verbs[1], verbs[2], verbs[3]
 	stepVerb.Flags().StringVar(&c.parentFlag, "parent", "", "write the pair's provenance record once for a worktree created before that record existed; refused when it disagrees with an already-recorded value")
 
 	// Each generic verb takes at most one positional argument, the run-id.
 	// Without that cap, cobra accepts a second positional and the verb silently ignores it.
 	// `lym loom start` takes no positional, since it takes no run-id.
-	runVerb.Args = cobra.MaximumNArgs(1)
 	stepVerb.Args = cobra.MaximumNArgs(1)
 	statusVerb.Args = cobra.MaximumNArgs(1)
 	pauseVerb.Args = cobra.MaximumNArgs(1)
 	gotoVerb.Args = cobra.MaximumNArgs(1)
 
-	parent.AddCommand(c.startCmd(), c.resumeCmd(), runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), descriptionRulesCmd(), callRulesCmd(), c.outputPathsCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.lintLimitsCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prCommentsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.goalProposeCmd(), c.goalApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
+	parent.AddCommand(c.startCmd(), c.resumeCmd(), stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), descriptionRulesCmd(), callRulesCmd(), c.outputPathsCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.lintLimitsCmd(), c.stripNotebooksCmd(), c.commitRecordsCmd(), c.prCommentsCmd(), c.prContinueCmd(), c.autorunApproveCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.goalProposeCmd(), c.goalApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
 
 	return parent
 }

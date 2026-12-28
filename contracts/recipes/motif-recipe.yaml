@@ -106,7 +106,6 @@ producers:
         tool-use: true
       # No model/effort key: model choice lives in motif.discussion.reviewer_model, motif.discussion.fixer_model
       # and their loom.review fallbacks only.
-      # No timeout_s key, for the same Env fallback reason as Discussion-Bouncer.
 
   - name: Discussion-Burler-Fix
     engine: BurlerFix

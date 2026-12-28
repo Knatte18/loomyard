@@ -16,10 +16,8 @@ import (
 // engineMinimalConfig maps each engine name to the minimal Config its row needs to build.
 // An engine it omits needs no Config value, so none is given;
 // a non-empty block on an engine with no keys is an error from its constructor.
-// The MultiLLM seats take the "opus" model alias, one of the test environment's models.
-// advisorStencilName and leadStencilName name the MultiLLM advisor's and lead's stencils;
-// the lead's includes seat-directive-chair.
-func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName string) map[string]map[string]any {
+// rubricStencilName names the rubric stencil of the Bouncer and BurlerReview rows.
+func engineMinimalConfig(rubricStencilName string) map[string]map[string]any {
 	return map[string]map[string]any{
 		"AheadCheck": {
 			"model_setting":          "arras.plan_ahead.check_model",
@@ -36,7 +34,7 @@ func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName 
 		},
 		"BurlerReview": {
 			"run_subdir": "review-segment",
-			"profile":    map[string]any{"rubric": "a rubric"},
+			"profile":    map[string]any{"rubric_stencil": rubricStencilName},
 		},
 		"BurlerFix": {
 			"run_subdir": "review-segment",
@@ -63,24 +61,6 @@ func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName 
 			"gates":   []any{map[string]any{"name": "judgement", "attempts": 3}},
 		},
 		"PRReview": {},
-		"MultiLLM": {
-			"role":    "coverage",
-			"segment": "plan",
-			"seats": []any{
-				map[string]any{
-					"stencil": leadStencilName,
-					"model":   "opus",
-					"inputs":  []string{"out/advisor.md"},
-					"outputs": []string{"out/chair.md"},
-				},
-				map[string]any{
-					"name":    "advisor-1",
-					"stencil": advisorStencilName,
-					"model":   "opus",
-					"outputs": []string{"out/advisor.md"},
-				},
-			},
-		},
 	}
 }
 
@@ -88,15 +68,11 @@ func TestBuild_EveryRegisteredEngineBuilds(t *testing.T) {
 	tiergate.Require(t, 0)
 	env := envkit.FullEnv(t)
 
-	const advisorStencil = "advisor-coverage"
 	const bouncerRubricStencil = "bouncer-coverage"
-	const multiLLMLeadStencil = "multillm-lead-coverage"
 	stencilkit.SeedInto(t, env.StencilsDir)
-	writeStencilFile(t, env.StencilsDir, multiLLMLeadStencil, `{{template "seat-directive-chair"}}`+"\n")
-	writeStencilFile(t, env.StencilsDir, advisorStencil, "Body text with no markers.\n")
 	writeStencilFile(t, env.StencilsDir, bouncerRubricStencil, "Rubric body with no markers.\n")
 
-	configByEngine := engineMinimalConfig(advisorStencil, multiLLMLeadStencil, bouncerRubricStencil)
+	configByEngine := engineMinimalConfig(bouncerRubricStencil)
 
 	// A review engine's row needs a segment with settings, and the environment holds them for Plan-Review and Harden-Review.
 	reviewSegments := map[string]string{"Bouncer": "Plan-Review", "BurlerReview": "Plan-Review", "BurlerFix": "Plan-Review", "HardenFix": "Harden-Review"}

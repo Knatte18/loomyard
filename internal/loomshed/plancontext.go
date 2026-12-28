@@ -75,12 +75,11 @@ type PlanContext struct {
 
 // Stages the plan checks name to PlanContext.Progress.
 const (
-	runRecordStage  = "read the implementer's run record"
-	doneCardStage   = "done-card and overview-frame checks"
-	reworkHeadStage = "read the plan committed at HEAD"
-	patternStage    = "PATTERN checks against the decision record and the base PATTERN.md, read through git"
-	seamTestStage   = "seam-test check over the worktree's seam-marked tests"
-	docGoStage      = "doc.go check"
+	runRecordStage = "read the implementer's run record"
+	doneCardStage  = "done-card and overview-frame checks"
+	patternStage   = "PATTERN checks against the decision record and the base PATTERN.md, read through git"
+	seamTestStage  = "seam-test check over the worktree's seam-marked tests"
+	docGoStage     = "doc.go check"
 )
 
 // planContextFindings returns the findings of the context checks over cards and plan.

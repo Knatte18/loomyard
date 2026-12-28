@@ -894,9 +894,6 @@ func TestShippedRecipeRules(t *testing.T) {
 		{"no structural finding", structuralFindings},
 		{"Finalize and PR-Review declare no reroute", landingReroutes},
 		{"Weave reroutes to the plan review", weaveRerouteBreaks},
-		{"cluster excludes agree with the partner's fan", func(_ *testing.T, _ string, parsed shedbuild.Recipe) []string {
-			return clusterExcludesMismatches(parsed)
-		}},
 		{"fan settings agree within a segment", fanSettingBreaks},
 		{"code rounds carry the language skills", languageSkillBreaks},
 		{"the rows that ask the parent set the decision switches", decisionSwitchBreaks},
@@ -1073,20 +1070,18 @@ func languageSkillBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) [
 
 // decisionSwitches names the rows of one recipe that set each switch handing a review round to the run's parent.
 type decisionSwitches struct {
-	escalate, escalated, blocking, scopeClosed []string
+	escalate, escalated, scopeClosed []string
 }
 
 // decisionSwitchBreaks returns a message per switch whose rows are not the recipe's expected ones.
 // escalate_decisions sends a Bouncer round's decision-class findings to the run's parent.
 // decisions_escalated keeps them out of the same segment's fixer.
-// blocking_escalates sends a spent budget with an open BLOCKING finding to the parent.
 // scope_closed marks a segment that runs after the task's scope closed.
 // The Plan-Review rows set none, so their fix row keeps its own parent notice.
 func decisionSwitchBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) []string {
 	codeOnly := decisionSwitches{
 		escalate:    []string{loomshed.NameCodeBouncer},
 		escalated:   []string{loomshed.NameCodeBurlerFix},
-		blocking:    []string{loomshed.NameCodeBouncer},
 		scopeClosed: []string{loomshed.NameCodeBouncer},
 	}
 	discussionAndCode := codeOnly
@@ -1111,7 +1106,6 @@ func decisionSwitchBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) 
 	for key, wantRows := range map[string][]string{
 		"escalate_decisions":  want.escalate,
 		"decisions_escalated": want.escalated,
-		"blocking_escalates":  want.blocking,
 		"scope_closed":        want.scopeClosed,
 	} {
 		var got []string
@@ -1136,15 +1130,10 @@ const gateQuiescence = "no gate may run while a fork is live"
 // gatedForkBreaks returns the rows that could run a gate while a fork subagent is live.
 // A gated row is a writer, the Implementer or BurlerFix, and receives no reviewer fan.
 // A BurlerFix fixer forks only under the fixer fan its review row recorded, so only it names one while gated.
-// No row carries a literal cluster-fan: a fan reaches a row only through the hub config.
 func gatedForkBreaks(_ *testing.T, recipe string, parsed shedbuild.Recipe) []string {
 	var broken []string
 	gatedRows := 0
 	for _, row := range parsed.Producers {
-		profile, _ := row.Config["profile"].(map[string]any)
-		if _, literal := profile["cluster-fan"]; literal {
-			broken = append(broken, fmt.Sprintf("row %q carries a literal cluster-fan key", row.Name))
-		}
 		if gates, _ := row.Config["gates"].([]any); len(gates) == 0 {
 			continue
 		}

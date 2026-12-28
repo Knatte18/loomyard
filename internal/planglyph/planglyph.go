@@ -53,15 +53,6 @@ func validateFormatAfter(plan *planparser.Plan, worktreeRoot string, done []plan
 	return append(findings, gateFindings...), err
 }
 
-// validateRework returns the rework gate's findings on plan: the whole-plan format findings,
-// followed by one when plan's first_card differs from told, the card number Go told the rework session to start at.
-// loader loads the types for the caller-uncovered check.
-func validateRework(plan *planparser.Plan, worktreeRoot string, told int, loader typesLoader) ([]Finding, error) {
-	findings, err := validateFormat(plan, worktreeRoot, loader)
-	findings = append(findings, convertAll(planparser.CheckFirstCard(plan, told))...)
-	return findings, err
-}
-
 // validate returns the pure and resolve-backed findings on plan against the tree at worktreeRoot,
 // including those of the plan-unapproved approval gate.
 // loader loads the types for the caller-uncovered check.

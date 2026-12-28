@@ -241,7 +241,6 @@ func TestBouncer_JudgeCall_PromptReadsFactsNotArtifacts(t *testing.T) {
 	shuttle := judgeFakeShuttle(1, bouncerVerdictContent("CONVERGED"), bouncerLedgerContent(1), true)
 	fx := newBouncerFixture(t, withShuttle(shuttle), withSpecsMarker(specsDir))
 	fx.Config.ParentName = "hub:parent"
-	fx.Config.ColorSegment = segmentcolor.Merge
 	fx.Config.Models.Judge.Engine = "codex"
 	b, cfg := fx.Build()
 	layoutBouncerRun(t, cfg, []bouncerJudgeFixture{{round: 1, report: bouncerReport(1)}})
@@ -269,8 +268,8 @@ func TestBouncer_JudgeCall_PromptReadsFactsNotArtifacts(t *testing.T) {
 	if _, err := os.Stat(factsPath(cfg.RunDir, 1)); err != nil || slices.Contains(spec.OutputFiles, factsPath(cfg.RunDir, 1)) {
 		t.Errorf("os.Stat(facts file) = %v, outputs %v; want it written and not a declared output", err, spec.OutputFiles)
 	}
-	if spec.Segment != segmentcolor.Merge || spec.PromptEngine != shuttle.EngineName(cfg.Models.Judge) {
-		t.Errorf("spec.Segment, PromptEngine = %q, %q; want the config's segment and the judge's engine", spec.Segment, spec.PromptEngine)
+	if spec.Segment != segmentcolor.Review || spec.PromptEngine != shuttle.EngineName(cfg.Models.Judge) {
+		t.Errorf("spec.Segment, PromptEngine = %q, %q; want the review segment and the judge's engine", spec.Segment, spec.PromptEngine)
 	}
 	if spec.ConfigRole != agentconfig.RoleBouncerJudge || len(spec.Skills) != 0 {
 		t.Errorf("spec.ConfigRole, Skills = %q, %v; want %q and no skills", spec.ConfigRole, spec.Skills, agentconfig.RoleBouncerJudge)

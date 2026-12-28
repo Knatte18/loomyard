@@ -19,9 +19,5 @@ func prReviewEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 	if err := configRejectUnknown(cfg); err != nil {
 		return nil, fmt.Errorf("%w; row %q: %s", err, row.Name, prReviewKeyWayForward)
 	}
-	deps, err := landingRowDeps("PRReview", row, cfg, env)
-	if err != nil {
-		return nil, err
-	}
-	return landingshed.NewPRReview(row.Name, deps), nil
+	return landingshed.NewPRReview(row.Name, landingRowDeps(row, env)), nil
 }

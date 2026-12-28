@@ -12,7 +12,7 @@ import (
 )
 
 // darnWriteEntry is the Constructor for the "DarnWrite" registry row.
-// The "verify" gate of its "gates" key runs the "gate_key" key and reads as "<row> gate".
+// The "verify" gate of its "gates" key runs the hub key named for the row and reads as "<row> gate".
 // The writer runs through Env.Seats, never Env.Shuttle.
 //
 // Env.DarnTable gives the writer's seat table for the values each built session is told.
@@ -34,7 +34,7 @@ func darnWriteEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 	if err != nil {
 		return nil, err
 	}
-	if err := configRejectUnknown(cfg, "gates", "gate_key"); err != nil {
+	if err := configRejectUnknown(cfg, "gates"); err != nil {
 		return nil, err
 	}
 	drift := driftengine.NewWriterDriftGate(driftDepsFrom(env))

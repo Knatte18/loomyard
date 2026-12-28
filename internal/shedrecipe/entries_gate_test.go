@@ -32,8 +32,7 @@ func gateCapableEntries() map[string]Constructor {
 type gateSpecCase struct {
 	name string
 	cfg  Config
-	// env builds the Env; nil is newTestEnv.
-	env  func(t *testing.T) Env
+	// edit changes the test Env before the resolve; nil leaves it as built.
 	edit func(t *testing.T, env *Env)
 	// entry, when set, is the Constructor built in place of a resolve.
 	entry Constructor
@@ -72,7 +71,6 @@ func validGateCases() []gateSpecCase {
 		cases = append(cases, gateSpecCase{
 			name: "valid " + name,
 			cfg:  gatesCfg(name, 4),
-			env:  reworkTestEnv,
 			edit: func(t *testing.T, env *Env) {
 				env.DescriptionPath = filepath.Join(t.TempDir(), "summary.md")
 				env.Setting = partsMaxSetting(6)
@@ -108,7 +106,6 @@ func gateEnvCases() []gateSpecCase {
 		cases = append(cases, gateSpecCase{
 			name: "plan with " + tt.name,
 			cfg:  gatesCfg("plan", 4),
-			env:  reworkTestEnv,
 			edit: func(t *testing.T, env *Env) {
 				env.PlanIndex = noFindingsPlanIndex{}
 				env.RenameTools = tt.tools
@@ -139,7 +136,6 @@ func gateEnvCases() []gateSpecCase {
 		cases = append(cases, gateSpecCase{
 			name: "parts exporting a member of " + tt.unit,
 			cfg:  gatesCfg("parts", 4),
-			env:  reworkTestEnv,
 			edit: func(t *testing.T, env *Env) {
 				env.Setting = partsMaxSetting(6)
 				writeGateInput(t, env.DecisionRecordPath, record)
@@ -153,39 +149,26 @@ func gateEnvCases() []gateSpecCase {
 		})
 	}
 
-	// The "verify" gate reads the call of the row's own gate key: its name in lower case, else the "gate_key" the row names.
-	for _, tt := range []struct {
-		name    string
-		gateKey string
-		want    string
-	}{
-		{"verify of a row named for its key", "", "code-burler-fix"},
-		{"verify of a row naming its key", "custom", "custom"},
-	} {
-		var asked []string
-		cfg := gatesCfg("verify", 3)
-		if tt.gateKey != "" {
-			cfg["gate_key"] = tt.gateKey
-		}
-		cases = append(cases, gateSpecCase{
-			name:    tt.name,
-			cfg:     cfg,
-			engine:  "BurlerFix",
-			rowName: "Code-Burler-Fix",
-			edit: func(_ *testing.T, env *Env) {
-				env.VerifyCommand = func(gateKey string) (string, error) {
-					asked = append(asked, gateKey)
-					return "", nil
-				}
-			},
-			check: func(t *testing.T, _ Env, spec shuttleengine.GateSpec) {
-				gateSpecResult(t, spec)
-				if len(asked) != 1 || asked[0] != tt.want {
-					t.Errorf("VerifyCommand asked for %q; want one ask for %q", asked, tt.want)
-				}
-			},
-		})
-	}
+	// The "verify" gate reads the call of the row's own gate key: its name in lower case.
+	var verifyAsked []string
+	cases = append(cases, gateSpecCase{
+		name:    "verify of a row named for its key",
+		cfg:     gatesCfg("verify", 3),
+		engine:  "BurlerFix",
+		rowName: "Code-Burler-Fix",
+		edit: func(_ *testing.T, env *Env) {
+			env.VerifyCommand = func(gateKey string) (string, error) {
+				verifyAsked = append(verifyAsked, gateKey)
+				return "", nil
+			}
+		},
+		check: func(t *testing.T, _ Env, spec shuttleengine.GateSpec) {
+			gateSpecResult(t, spec)
+			if len(verifyAsked) != 1 || verifyAsked[0] != "code-burler-fix" {
+				t.Errorf("VerifyCommand asked for %q; want one ask for %q", verifyAsked, "code-burler-fix")
+			}
+		},
+	})
 
 	// The followup gate asks for the unfilled note at each arrival, and passes once none waits.
 	unfilled := "study-decisions"
@@ -232,7 +215,6 @@ func gateEnvCases() []gateSpecCase {
 		gateSpecCase{
 			name: "description with a forbidden term",
 			cfg:  gatesCfg("description", 4),
-			env:  reworkTestEnv,
 			edit: func(t *testing.T, env *Env) {
 				env.DescriptionPath = filepath.Join(t.TempDir(), "summary.md")
 				env.DescriptionTerms = func() ([]*regexp.Regexp, error) {
@@ -250,7 +232,6 @@ func gateEnvCases() []gateSpecCase {
 		gateSpecCase{
 			name: "description whose forbidden terms cannot be read",
 			cfg:  gatesCfg("description", 4),
-			env:  reworkTestEnv,
 			edit: func(t *testing.T, env *Env) {
 				env.DescriptionPath = filepath.Join(t.TempDir(), "summary.md")
 				env.DescriptionTerms = func() ([]*regexp.Regexp, error) { return nil, errors.New("bad yaml") }
@@ -292,7 +273,7 @@ func gateEnvCases() []gateSpecCase {
 	)
 }
 
-// gateListCases covers the list as a whole: absence, order, the optional keys and an off entry.
+// gateListCases covers the list as a whole: absence, order and an off entry.
 func gateListCases() []gateSpecCase {
 	return []gateSpecCase{
 		{
@@ -305,14 +286,14 @@ func gateListCases() []gateSpecCase {
 			},
 		},
 		{
-			name: "list order and pass-on-cap",
+			name: "list order",
 			cfg: Config{"gates": []any{
 				map[string]any{"name": "plan", "attempts": 2},
-				map[string]any{"name": "discussion", "attempts": 1, "pass_on_cap": true},
+				map[string]any{"name": "discussion", "attempts": 1},
 			}},
 			check: func(t *testing.T, _ Env, spec shuttleengine.GateSpec) {
-				if len(spec) != 2 || spec[0].Name != "plan" || spec[1].Name != "discussion" || spec[0].PassOnCap || !spec[1].PassOnCap {
-					t.Errorf("spec = %+v; want plan then discussion, PassOnCap false then true", spec)
+				if len(spec) != 2 || spec[0].Name != "plan" || spec[1].Name != "discussion" {
+					t.Errorf("spec = %+v; want plan then discussion", spec)
 				}
 			},
 		},
@@ -372,12 +353,10 @@ func refusedGateCases() []gateSpecCase {
 			map[string]any{"name": "plan", "attempts": 1},
 			map[string]any{"name": "bogus", "attempts": 1},
 		}}, refusal: []string{`"gates" element 1`}},
-		{name: "BadPassOnCap", cfg: Config{"gates": []any{map[string]any{"name": "plan", "attempts": 1, "pass_on_cap": "yes"}}}, refusal: []string{"pass_on_cap"}},
-		{name: "GateKeyNotAString", cfg: Config{"gates": []any{map[string]any{"name": "verify", "attempts": 1}}, "gate_key": 3}, refusal: []string{"gate_key", "gate.gates"}},
 		{name: "DiscussionNilHistory", cfg: gatesCfg("discussion", 1), edit: envEdit(func(e *Env) { e.DiscussionHistory = nil }), refusal: []string{"DiscussionHistory"}},
 		{name: "LoomDiscussionNilPlanIndex", cfg: gatesCfg("discussion", 1), edit: envEdit(func(e *Env) { e.PlanIndex = nil }), refusal: []string{"PlanIndex"}},
 		{name: "LoomDiscussionRelativeWorktreeRoot", cfg: gatesCfg("discussion", 1), edit: envEdit(func(e *Env) { e.WorktreeRoot = "relative/worktree" }), refusal: []string{"WorktreeRoot"}},
-		{name: "PlanNilPlanIndex", cfg: gatesCfg("plan", 1), env: reworkTestEnv, edit: envEdit(func(e *Env) { e.PlanIndex = nil }), refusal: []string{"PlanIndex"}},
+		{name: "PlanNilPlanIndex", cfg: gatesCfg("plan", 1), edit: envEdit(func(e *Env) { e.PlanIndex = nil }), refusal: []string{"PlanIndex"}},
 		{name: "PartsEmptyAnchorPath", cfg: gatesCfg("parts", 1), edit: partsSetting(func(e *Env) { e.AnchorPath = "" }), refusal: []string{"AnchorPath"}},
 		{name: "PartsEmptyDecisionRecordPath", cfg: gatesCfg("parts", 1), edit: partsSetting(func(e *Env) { e.DecisionRecordPath = "" }), refusal: []string{"DecisionRecordPath"}},
 		{name: "PartsRelativeWorktreeRoot", cfg: gatesCfg("parts", 1), edit: partsSetting(func(e *Env) { e.WorktreeRoot = "relative/worktree" }), refusal: []string{"WorktreeRoot"}},
@@ -430,7 +409,7 @@ func refusedGateCases() []gateSpecCase {
 
 	for _, key := range []string{"gate", "gate_attempts"} {
 		for name, entry := range gateCapableEntries() {
-			cases = append(cases, gateSpecCase{name: name + " leftover key " + key, cfg: Config{key: "plan"}, env: reworkTestEnv, entry: entry, refusal: []string{key}})
+			cases = append(cases, gateSpecCase{name: name + " leftover key " + key, cfg: Config{key: "plan"}, entry: entry, refusal: []string{key}})
 		}
 		cfg := minimalFixConfig()
 		cfg[key] = "plan"
@@ -450,11 +429,7 @@ func TestResolveGateSpec(t *testing.T) {
 	for _, tt := range cases {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			build := tt.env
-			if build == nil {
-				build = newTestEnv
-			}
-			env := build(t)
+			env := newTestEnv(t)
 			if tt.edit != nil {
 				tt.edit(t, &env)
 			}

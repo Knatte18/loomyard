@@ -42,8 +42,6 @@ func rolePrefixKey(entry string, cfg Config) (string, error) {
 // It creates the run directory the segment's rows share.
 // Each seam key names an Env closure, and an absent key leaves that closure unset.
 // The optional key "seed_stencil" names the seed pass's template in place of the shared one.
-// The optional bool key "blocking_escalates" defaults to true:
-// a spent budget with an open BLOCKING finding escalates, unless the row sets the key false.
 // The optional bool key "harden_round", set true,
 // fills the Bouncer's seed brief, round facts, live-red and halt seams from the campaign.
 // Its commit_seam value "harden" requires Env.Harden and commits through the campaign's final ledger archive.
@@ -80,17 +78,6 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	clusterExcludes, err := configBool(cfg, "cluster_excludes", false)
-	if err != nil {
-		return nil, err
-	}
-	blockingEscalates, err := configBool(cfg, "blocking_escalates", false)
-	if err != nil {
-		return nil, err
-	}
-	if _, set := cfg["blocking_escalates"]; !set {
-		blockingEscalates = true
-	}
 	escalateDecisions, err := configBool(cfg, "escalate_decisions", false)
 	if err != nil {
 		return nil, err
@@ -107,17 +94,13 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	colorSegment, err := colorSegmentKey("Bouncer", cfg)
-	if err != nil {
-		return nil, err
-	}
 	// A recipe cannot set "model", "effort" or "version":
 	// a Bouncer pass's model comes from the segment's Bouncer pair alone.
 	rolePrefix, err := rolePrefixKey("Bouncer", cfg)
 	if err != nil {
 		return nil, err
 	}
-	if err := configRejectUnknown(cfg, "run_subdir", "artifact_paths", "rubric_stencil", "seed_stencil", "commit_seam", ApproveSeamKey, "carry_over", "subject", "cluster_excludes", "blocking_escalates", "escalate_decisions", "scope_closed", "zero_rounds", "color_segment", "role_prefix", "reviewer_fan_setting", "auto_accept_setting", "operator_settles_setting", "harden_round"); err != nil {
+	if err := configRejectUnknown(cfg, "run_subdir", "artifact_paths", "rubric_stencil", "seed_stencil", "commit_seam", ApproveSeamKey, "carry_over", "subject", "escalate_decisions", "scope_closed", "zero_rounds", "role_prefix", "reviewer_fan_setting", "auto_accept_setting", "operator_settles_setting", "harden_round"); err != nil {
 		return nil, err
 	}
 	if hardenRound {
@@ -129,8 +112,8 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	// With a setting naming a fan, the decision is made per round from the usage record;
-	// a row without one keeps its cluster_excludes key.
+	// With a setting naming a fan, whether the judge may exclude lenses is decided per round from the usage record;
+	// a row without one never asks for excluded lenses.
 	fans, _, _, err := fanSetting("Bouncer", row, cfg, "reviewer_fan_setting", env)
 	if err != nil {
 		return nil, err
@@ -314,7 +297,6 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		RubricStencil:     rubricStencil,
 		SeedStencil:       seedStencil,
 		Models:            segment.Bouncer,
-		ClusterExcludes:   clusterExcludes,
 		ClusterFans:       clusterFans,
 		Shuttle:           env.Shuttle,
 		Approve:           approve,
@@ -336,10 +318,8 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		SettledBase:       settledBase,
 		AmendAllowance:    segment.AmendMaxBounces,
 
-		BlockingEscalates: blockingEscalates,
 		EscalateDecisions: escalateDecisions,
 		ScopeClosed:       scopeClosed,
-		ColorSegment:      colorSegment,
 		RolePrefix:        rolePrefix,
 
 		DecisionRecordPath: env.DecisionRecordPath,

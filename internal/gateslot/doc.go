@@ -266,8 +266,7 @@
 // so a fresh hub with no tests yet runs the key's lints and no tier.
 // The call renderers, such as Config.GateCall and Config.AgentGateCall, render only a form the hub's config can run.
 //
-// A recipe row's `gate_key` setting names the gate key it reads in place of its lower-cased row name.
-// The shipped recipes and template.yaml hold which row reads which key.
+// A recipe row's verify gate reads the gate key that is the row name in lower case.
 //
 // # Watchdog and timeout lines
 //

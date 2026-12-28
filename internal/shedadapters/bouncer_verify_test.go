@@ -166,7 +166,6 @@ func TestBouncer_FixVerification(t *testing.T) {
 			cfg.CirclingCheckpoint = 2
 			cfg.Bounces = spentBounces
 			cfg.AutoAccept = true
-			cfg.BlockingEscalates = true
 			cfg.EscalateDecisions = tt.decision
 			seams := &circlingSeams{}
 			carry := &carryOverRecorder{}

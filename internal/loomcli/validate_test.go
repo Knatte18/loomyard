@@ -337,7 +337,7 @@ func glyphPlanFixture(t *testing.T, anchorPath, worktreeRoot, createTarget strin
 	}}
 }
 
-//testtiming:keep pins a quarry-unavailable failure surfacing as an error envelope naming quarry rather than the plan, which no other case reaches, and the --rework verb printing the rework-first-card finding when first_card differs from the committed plan's next card number
+//testtiming:keep pins a quarry-unavailable failure surfacing as an error envelope naming quarry rather than the plan, which no other case reaches
 func TestValidatePlanCmd(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -443,11 +443,8 @@ func TestValidatePlanCmd(t *testing.T) {
 			},
 			wantExit: 1, wantErr: []string{"quarry"},
 		},
-		{name: "ReworkWithRequireApproved", build: approvedPlan, args: []string{"--rework", "--require-approved"}, wantExit: 1, wantErr: []string{"mutually exclusive"}},
-		{name: "LensReviewWithRework", build: approvedPlan, args: []string{"--lens-review", "--rework"}, wantExit: 1, wantErr: []string{"--lens-review and --rework are mutually exclusive", "way forward: run --lens-review alone"}},
 		{name: "LensReviewWithRequireApproved", build: approvedPlan, args: []string{"--lens-review", "--require-approved"}, wantExit: 1, wantErr: []string{"--lens-review and --require-approved are mutually exclusive", "way forward: run --lens-review alone"}},
 		{name: "PartWithRequireApproved", build: approvedPlan, args: []string{"--part", "core", "--require-approved"}, wantExit: 1, wantErr: []string{"--part and --require-approved are mutually exclusive", "way forward: run --part alone"}},
-		{name: "PartWithRework", build: approvedPlan, args: []string{"--part", "core", "--rework"}, wantExit: 1, wantErr: []string{"--part and --rework are mutually exclusive", "way forward: run --part alone"}},
 		{name: "PartWithLensReview", build: approvedPlan, args: []string{"--part", "core", "--lens-review"}, wantExit: 1, wantErr: []string{"--part and --lens-review are mutually exclusive", "way forward: run --part alone"}},
 		{name: "PartWithOverlay", build: approvedPlan, args: []string{"--part", "core", "--overlay"}, wantExit: 1, wantErr: []string{"--part and --overlay are mutually exclusive", "way forward: run --part alone"}},
 		{
@@ -499,31 +496,6 @@ func TestValidatePlanCmd(t *testing.T) {
 				return c
 			},
 			args: []string{"--lens-review"}, wantExit: 1, wantOut: []string{"rename-tool-missing"},
-		},
-		{
-			// The rework-first-card finding fires when first_card differs from the number one past the plan committed at HEAD.
-			name: "ReworkReportsFindingsForFirstCardMismatch",
-			build: func(t *testing.T, anchorPath string) *loomCLI {
-				worktreeRoot := t.TempDir()
-				plankit.WriteTree(t, worktreeRoot, map[string]string{"sub/a.go": "package sub\n\nfunc Foo() {}\n"})
-				c := reworkParityFixture(t, anchorPath, worktreeRoot, 1, "", "", "", true)
-				// The fresh generation's card creates a test file and states no tier for it.
-				plankit.Write(t, planparser.PlanDir(anchorPath), plankit.Plan{
-					Approved: true,
-					Language: "go",
-					Framing:  "Framing.",
-					Cards: []plankit.Card{{
-						Number:  1,
-						Slug:    "new-card",
-						Summary: "placeholder card 1",
-						Groups:  []plankit.Group{{Label: "Create", Targets: []string{"sub/new_test.go"}}},
-						Intent:  "new generation card.",
-					}},
-				})
-				writeConfigFile(t, boardConfigFile(c.location.HubPath, "gate"), gateConfigWithTwoTiers())
-				return c
-			},
-			args: []string{"--rework"}, wantExit: 1, wantFindings: []string{"rework-first-card", "test-tier-unstated"},
 		},
 	}
 	for _, tt := range tests {

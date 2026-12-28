@@ -225,9 +225,7 @@ func TestBouncerEntry_ConstructionFailures(t *testing.T) {
 		{"MissingRubricStencil", func(c Config, _ *Env) { delete(c, "rubric_stencil") }, []string{"rubric_stencil"}},
 		{"RubricStencilDoesNotExist", func(c Config, _ *Env) { c["rubric_stencil"] = "no-such-rubric" }, []string{"no-such-rubric"}},
 		{"NonPositiveEnvReviewCirclingCheckpoint", func(_ Config, e *Env) { e.ReviewCirclingCheckpoint = 0 }, []string{"ReviewCirclingCheckpoint"}},
-		{"UnknownColorSegment", func(c Config, _ *Env) { c["color_segment"] = "teal" }, []string{"color_segment", "teal"}},
 		{"InvalidRolePrefix", func(c Config, _ *Env) { c["role_prefix"] = "Plan!" }, []string{"role_prefix", "Plan!"}},
-		{"NonBooleanBlockingEscalates", func(c Config, _ *Env) { c["blocking_escalates"] = "yes" }, []string{"blocking_escalates"}},
 		{"OperatorSettlesWithoutCarryOver", func(c Config, _ *Env) { c["operator_settles_setting"] = "" }, []string{`row "review-bounce"`, "operator_settles_setting", "carry_over", "way forward:"}},
 	}
 	for _, tt := range valueRefusals {
@@ -606,13 +604,13 @@ func TestBouncerEntry_ApproveSeam(t *testing.T) {
 	})
 }
 
-func TestBouncerEntry_ClusterExcludes(t *testing.T) {
+func TestBouncerEntry_ReviewerFanSetting(t *testing.T) {
 	tiergate.Require(t, 0)
-	// judgePrompt returns the prompt of the one judge spawn, with cluster_excludes set to cfgValue when set is true.
+	// judgePrompt returns the prompt of the one judge spawn.
 	// A non-nil settings map makes the row name reviewer_fan_setting: loom.fan, answered from it.
 	// Such a row reads round 1's recorded fan from the usage record, which the review producer writes in a real run;
 	// it is hand-written here, because its writer is unexported in shedadapters.
-	judgePrompt := func(t *testing.T, cfgValue any, set bool, settings map[string]any) string {
+	judgePrompt := func(t *testing.T, settings map[string]any) string {
 		t.Helper()
 		env := newTestEnv(t)
 		if settings != nil {
@@ -630,9 +628,6 @@ func TestBouncerEntry_ClusterExcludes(t *testing.T) {
 		env.Shuttle = shuttle
 		writeStencil(t, env.StencilsDir, "bouncer-template-judge", "rules:\n{{.focus_list_rules}}\n")
 		cfg := minimalBouncerConfig(t, env)
-		if set {
-			cfg["cluster_excludes"] = cfgValue
-		}
 		if settings != nil {
 			cfg["reviewer_fan_setting"] = "loom.fan"
 		}
@@ -652,65 +647,29 @@ func TestBouncerEntry_ClusterExcludes(t *testing.T) {
 	}
 
 	t.Run("AbsentOmitsExcludeLenses", func(t *testing.T) {
-		if p := judgePrompt(t, nil, false, nil); strings.Contains(p, "exclude_lenses") {
+		if p := judgePrompt(t, nil); strings.Contains(p, "exclude_lenses") {
 			t.Errorf("prompt mentions exclude_lenses with the key absent:\n%s", p)
 		}
 	})
 
-	t.Run("TrueRendersExcludeLenses", func(t *testing.T) {
-		if p := judgePrompt(t, true, true, nil); !strings.Contains(p, "exclude_lenses") {
-			t.Errorf("prompt lacks exclude_lenses with cluster_excludes true:\n%s", p)
-		}
-	})
-
 	t.Run("SettingFanRendersExcludeLenses", func(t *testing.T) {
-		if p := judgePrompt(t, nil, false, map[string]any{"loom.fan": []any{"env-fan"}}); !strings.Contains(p, "exclude_lenses") {
+		if p := judgePrompt(t, map[string]any{"loom.fan": []any{"env-fan"}}); !strings.Contains(p, "exclude_lenses") {
 			t.Errorf("prompt lacks exclude_lenses with a fan setting that runs the recorded fan again:\n%s", p)
 		}
 	})
 
 	t.Run("SettingFanChangingNextRoundOmitsExcludeLenses", func(t *testing.T) {
-		if p := judgePrompt(t, nil, false, map[string]any{"loom.fan": []any{"env-fan", "other-fan"}}); strings.Contains(p, "exclude_lenses") {
+		if p := judgePrompt(t, map[string]any{"loom.fan": []any{"env-fan", "other-fan"}}); strings.Contains(p, "exclude_lenses") {
 			t.Errorf("prompt mentions exclude_lenses with a fan setting whose next round runs another fan:\n%s", p)
 		}
 	})
 
 	t.Run("EmptyOrNullSettingFanOmitsExcludeLenses", func(t *testing.T) {
 		for name, value := range map[string]any{"all-empty list": []any{""}, "null": nil} {
-			if p := judgePrompt(t, nil, false, map[string]any{"loom.fan": value}); strings.Contains(p, "exclude_lenses") {
+			if p := judgePrompt(t, map[string]any{"loom.fan": value}); strings.Contains(p, "exclude_lenses") {
 				t.Errorf("prompt mentions exclude_lenses with a %s fan setting:\n%s", name, p)
 			}
 		}
-	})
-
-	t.Run("EmptySettingFanKeepsClusterExcludesKey", func(t *testing.T) {
-		if p := judgePrompt(t, true, true, map[string]any{"loom.fan": []any{""}}); !strings.Contains(p, "exclude_lenses") {
-			t.Errorf("prompt lacks exclude_lenses with cluster_excludes true beside an all-empty fan setting:\n%s", p)
-		}
-	})
-
-	t.Run("FalseOmitsExcludeLenses", func(t *testing.T) {
-		if p := judgePrompt(t, false, true, nil); strings.Contains(p, "exclude_lenses") {
-			t.Errorf("prompt mentions exclude_lenses with cluster_excludes false:\n%s", p)
-		}
-	})
-
-	t.Run("NonBooleanIsConstructionError", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["cluster_excludes"] = "yes"
-
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, "cluster_excludes")
-	})
-
-	t.Run("MisspelledKeyIsUnrecognised", func(t *testing.T) {
-		env := newTestEnv(t)
-		cfg := minimalBouncerConfig(t, env)
-		cfg["cluster_exclude"] = true
-
-		_, err := bouncerEntry(reviewRow("review-bounce"), cfg, env)
-		assertErrContains(t, err, `unrecognized config key "cluster_exclude"`)
 	})
 }
 
@@ -928,28 +887,28 @@ func callStalemateBouncer(t *testing.T, stalemateRounds int) (shedengine.Outcome
 	return outcome, ptr.Reason
 }
 
-func TestBouncerEntry_BlockingEscalatesAndColorSegment(t *testing.T) {
+func TestBouncerEntry_SpentBudget(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
-		name       string
-		extra      Config
+		name  string
+		extra Config
+		// severity is the severity of the ledger's one open entry.
+		severity   string
 		autoAccept any
 		hardCap    int
 		// decisionReview replaces the round-1 review with one holding a decision-class finding.
 		decisionReview bool
 		wantOutcome    shedengine.Outcome
-		wantSegment    segmentcolor.Segment
 		// wantReason, when set, is text the escalation reason holds.
 		wantReason string
 	}{
-		{name: "scope_closed names the closed-scope route in a decision escalation", extra: Config{"blocking_escalates": false, "escalate_decisions": true, "scope_closed": true}, autoAccept: true, decisionReview: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review, wantReason: "since the task's scope is closed"},
-		{name: "absent keys escalate the open BLOCKING entry in the review color", autoAccept: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review},
-		{name: "blocking_escalates false auto-accepts", extra: Config{"blocking_escalates": false}, autoAccept: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Review},
-		{name: "a decision finding without escalate_decisions settles as today", extra: Config{"blocking_escalates": false}, autoAccept: true, decisionReview: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Review},
-		{name: "escalate_decisions escalates a decision finding to the parent", extra: Config{"blocking_escalates": false, "escalate_decisions": true}, autoAccept: true, decisionReview: true, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review},
-		{name: "a null auto-accept is false, so the soft-cap rule runs", extra: Config{"blocking_escalates": false}, autoAccept: nil, wantOutcome: shedengine.Stuck, wantSegment: segmentcolor.Review},
-		{name: "a hard cap of 1 offers only accept", extra: Config{"blocking_escalates": true}, autoAccept: true, hardCap: 1, wantOutcome: shedengine.Awaiting, wantSegment: segmentcolor.Review},
-		{name: "color_segment colors the judge", extra: Config{"blocking_escalates": false, "color_segment": "merge"}, autoAccept: true, wantOutcome: shedengine.Done, wantSegment: segmentcolor.Merge},
+		{name: "scope_closed names the closed-scope route in a decision escalation", extra: Config{"escalate_decisions": true, "scope_closed": true}, severity: "MEDIUM", autoAccept: true, decisionReview: true, wantOutcome: shedengine.Awaiting, wantReason: "since the task's scope is closed"},
+		{name: "an open BLOCKING entry escalates", severity: "BLOCKING", autoAccept: true, wantOutcome: shedengine.Awaiting},
+		{name: "an open MEDIUM entry auto-accepts", severity: "MEDIUM", autoAccept: true, wantOutcome: shedengine.Done},
+		{name: "a decision finding without escalate_decisions auto-accepts", severity: "MEDIUM", autoAccept: true, decisionReview: true, wantOutcome: shedengine.Done},
+		{name: "escalate_decisions escalates a decision finding to the parent", extra: Config{"escalate_decisions": true}, severity: "MEDIUM", autoAccept: true, decisionReview: true, wantOutcome: shedengine.Awaiting},
+		{name: "a null auto-accept is false, so the soft-cap rule runs", severity: "MEDIUM", autoAccept: nil, wantOutcome: shedengine.Stuck},
+		{name: "a hard cap of 1 offers only accept", severity: "BLOCKING", autoAccept: true, hardCap: 1, wantOutcome: shedengine.Awaiting},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -960,7 +919,7 @@ func TestBouncerEntry_BlockingEscalatesAndColorSegment(t *testing.T) {
 					segments = append(segments, spec.Segment)
 					if len(spec.OutputFiles) == 3 {
 						verdict := "---\nverdict: CONTINUE\nrationale: \"more to do\"\n---\n"
-						ledger := "---\nround: 1\nledger:\n  - key: hard\n    status: open\n    rounds: [1]\n    class: design\n    severity: BLOCKING\n---\nprose\n"
+						ledger := "---\nround: 1\nledger:\n  - key: hard\n    status: open\n    rounds: [1]\n    class: design\n    severity: " + tt.severity + "\n---\nprose\n"
 						_ = os.WriteFile(spec.OutputFiles[0], []byte(verdict), 0o644)
 						_ = os.WriteFile(spec.OutputFiles[1], []byte(ledger), 0o644)
 					}
@@ -997,8 +956,8 @@ func TestBouncerEntry_BlockingEscalatesAndColorSegment(t *testing.T) {
 					t.Errorf("Reason = %q; want the accept verb alone at the hard cap", ptr.Reason)
 				}
 			}
-			if len(segments) != 1 || segments[0] != tt.wantSegment {
-				t.Errorf("judge spawn segments = %v; want [%s]", segments, tt.wantSegment)
+			if len(segments) != 1 || segments[0] != segmentcolor.Review {
+				t.Errorf("judge spawn segments = %v; want [%s]", segments, segmentcolor.Review)
 			}
 			if !strings.Contains(ptr.Reason, tt.wantReason) {
 				t.Errorf("Reason = %q; want it to contain %q", ptr.Reason, tt.wantReason)

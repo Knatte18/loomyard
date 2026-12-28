@@ -37,6 +37,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/filekit"
+	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -949,30 +950,29 @@ func taskPairStepMidListResume(t *testing.T, h *hubforge.Hub) {
 		{Producer: battenrecipe.NameSeedChild, Outcome: shedengine.Done},
 	})
 
-	var out bytes.Buffer
-	exitCode := clihelp.Execute(battenVerbCommand(c, "run"), &out, []string{slug})
-	if exitCode != 0 {
-		t.Fatalf("run() exit code = %d; want 0; output: %s", exitCode, out.String())
+	ctx := context.Background()
+	if err := c.battenPreRun(ctx); err != nil {
+		t.Fatalf("battenPreRun() = %v; want nil", err)
 	}
-	if !strings.Contains(out.String(), `"ok":true`) {
-		t.Errorf("run() output missing ok:true envelope; got: %q", out.String())
+	shed, err := c.specFor("step").BuildShed()
+	if err != nil {
+		t.Fatalf("BuildShed() = %v; want nil", err)
+	}
+	result, err := shedfake.StepToStop(ctx, shed)
+	if err != nil {
+		t.Fatalf("StepToStop() = %v; want nil", err)
+	}
+	if result.State != shedengine.StateDone {
+		t.Errorf("state after the resumed run = %q; want %q (reason: %s)", result.State, shedengine.StateDone, result.Reason)
 	}
 	if pathExists(h.PairCodeWorktree(slug)) {
 		t.Errorf("pair still exists after the resumed run's teardown row completed: %s", h.PairCodeWorktree(slug))
 	}
 
-	var decoded map[string]any
-	if err := json.Unmarshal(out.Bytes(), &decoded); err != nil {
-		t.Fatalf("decode envelope: %v; output: %s", err, out.String())
-	}
 	// The resumed run's persisted history already holds the two pre-seeded entries (create, seed).
-	// It also holds whatever this invocation appended, so history_length is at least 3.
-	gotLen, ok := decoded["history_length"].(float64)
-	if !ok {
-		t.Fatalf("envelope[\"history_length\"] = %v (%T); want a number", decoded["history_length"], decoded["history_length"])
-	}
-	if gotLen < 3 {
-		t.Errorf("envelope[\"history_length\"] = %v; want at least 3 (the two pre-seeded entries plus this run's own)", gotLen)
+	// It also holds whatever these steps appended, so its length is at least 3.
+	if len(result.History) < 3 {
+		t.Errorf("history length = %d; want at least 3 (the two pre-seeded entries plus this run's own)", len(result.History))
 	}
 }
 

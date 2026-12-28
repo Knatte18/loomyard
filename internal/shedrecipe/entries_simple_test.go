@@ -139,45 +139,16 @@ func TestSimpleEntries_HappyPath(t *testing.T) {
 		}
 	})
 
-	// The landing rows run the gate key their config or row name picks.
-	landingRows := []struct {
-		name    string
-		entry   func(RowIdentity, Config, Env) (shedengine.ShedProducer, error)
-		row     string
-		cfg     Config
-		wantKey string
-		wantErr []string
-	}{
-		{name: "Finalize defaults to its row name", entry: finalizeEntry, row: "Finalize", cfg: Config{}, wantKey: "finalize"},
-		{name: "Finalize takes gate_key", entry: finalizeEntry, row: "Finalize", cfg: Config{"gate_key": "custom"}, wantKey: "custom"},
-		{name: "Finalize refuses a non-string gate_key", entry: finalizeEntry, row: "Finalize", cfg: Config{"gate_key": 3}, wantErr: []string{`"Finalize"`, `"gate_key"`, "way forward"}},
-	}
-	for _, tt := range landingRows {
-		t.Run(tt.name, func(t *testing.T) {
-			env := newTestEnv(t)
-			env.Landing = validLandingDeps(t)
-			producer, err := tt.entry(RowIdentity{Name: tt.row}, tt.cfg, env)
-			if env.Landing.GateKey != "" {
-				t.Errorf("Env.Landing.GateKey = %q after the entry; want it untouched, since each row sets its key on its own copy", env.Landing.GateKey)
-			}
-			if tt.wantErr != nil {
-				if err == nil {
-					t.Fatalf("entry error = nil; want one containing %q", tt.wantErr)
-				}
-				for _, want := range tt.wantErr {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("entry error = %v; want it to contain %q", err, want)
-					}
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("entry error = %v; want nil", err)
-			}
-			deps := reflect.ValueOf(producer).Elem().FieldByName("deps")
-			if got := deps.FieldByName("GateKey").String(); got != tt.wantKey {
-				t.Errorf("producer gate key = %q; want %q", got, tt.wantKey)
-			}
-		})
-	}
+	t.Run("Finalize runs the gate key named for its row", func(t *testing.T) {
+		env := newTestEnv(t)
+		env.Landing = validLandingDeps(t)
+		producer, err := finalizeEntry(RowIdentity{Name: "Finalize"}, Config{}, env)
+		if err != nil {
+			t.Fatalf("finalizeEntry() error = %v; want nil", err)
+		}
+		deps := reflect.ValueOf(producer).Elem().FieldByName("deps")
+		if got := deps.FieldByName("GateKey").String(); got != "finalize" {
+			t.Errorf("producer gate key = %q; want %q", got, "finalize")
+		}
+	})
 }

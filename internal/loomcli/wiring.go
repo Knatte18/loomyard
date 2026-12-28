@@ -290,7 +290,6 @@ func newCommitStatusSeam(deps commitStatusDeps) func(producer, state string) err
 
 // wireLightweight fills c with what the lightweight verbs read: the location, the cwd and the two status-file paths.
 // The validate verbs also get the c.env path fields they read.
-// The committed-file seam that validate-plan --rework reads is filled for them too.
 // It also fills the history seam and the record row's engine that validate-discussion uses;
 // the seam reads committed history through the fabric at call time.
 // It loads no module config itself and constructs no engine.
@@ -361,7 +360,6 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 		}
 		return cfg.ForbiddenTerms(), nil
 	}
-	c.env.Rework.ReadCommitted = committedAnchoredReader(location)
 	c.env.DiscussionHistory = recordHistory(location, record)
 	c.env.GoalInterview = goalInterviewSeam(configreg.SettingLookup(fabricengine.ConfigDirs(location)))
 	recordEngine, err := loomrecipe.RecordEngine(c.recipe)
@@ -372,15 +370,6 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 	c.progress = newStageReporter()
 	c.env.PlanIndex = planglyph.NewQueuedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath()), c.sharedPlanSlotWait, c.progress.report)
 	return nil
-}
-
-// committedAnchoredReader returns the seam that reads an anchor-relative file as committed at HEAD for location.
-// The seam reports found false when HEAD has no such file.
-// Building it opens nothing: the fabric is read on each call.
-func committedAnchoredReader(location *lymcwd.Location) func(anchorRel string) ([]byte, bool, error) {
-	return func(anchorRel string) ([]byte, bool, error) {
-		return fabricengine.CommittedAnchoredFile(location, anchorRel)
-	}
 }
 
 // amendmentPathspec returns the plan amendment record's pathspec:
@@ -943,7 +932,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		RecordHead:      recordHead(location),
 		// Rework opens nothing at wire time: every closure reads or writes on demand, since wire() also runs for status/pause.
 		Rework: loomshed.PRReworkDeps{
-			ReadCommitted: committedAnchoredReader(location),
 			ArchiveRunRecord: func(dest string) error {
 				return weaverengine.ArchiveRunRecord(weaverGeom, dest)
 			},

@@ -263,7 +263,7 @@ const WeaveGateKey = "weave"
 const RetiredWeaveGateKey = "webster"
 
 // FinalizeGateKey is the name of the gate.yaml key that runs Finalize's gate after its merge-in,
-// and the landing queue's gate over a batch's chain commit, unless the Finalize row names another key.
+// and the landing queue's gate over a batch's chain commit.
 const FinalizeGateKey = "finalize"
 
 // AdoptGateKey is the name of the gate.yaml key that runs the hub's whole-tree check before an adopt holds the hub.

@@ -33,9 +33,9 @@ func TestRun_CommitStatusErrorHaltsRunWithWriteAlreadyDurable(t *testing.T) {
 	shed.Producers = []ProducerDef{{Name: "A", Producer: producer}}
 	seedStatus(t, statusPath, statusLockPath, commonSeed("A"))
 
-	_, err := shed.Run(context.Background())
+	_, err := shed.Step(context.Background())
 	if !errors.Is(err, wantErr) {
-		t.Fatalf("Run(...) error = %v; want it to wrap %v", err, wantErr)
+		t.Fatalf("Step(...) error = %v; want it to wrap %v", err, wantErr)
 	}
 
 	got := readStatus(t, statusPath, statusLockPath)
@@ -79,15 +79,15 @@ func TestRun_PersistFailureOnAFailedTerminalSurfacesBothErrors(t *testing.T) {
 			shed.Producers = []ProducerDef{{Name: "Plan-Write", Producer: tt.producer}}
 			seedStatus(t, statusPath, statusLockPath, commonSeed("Plan-Write"))
 
-			_, err := shed.Run(context.Background())
+			_, err := shed.Step(context.Background())
 			if err == nil {
-				t.Fatal("Run(...) error = nil; want non-nil")
+				t.Fatal("Step(...) error = nil; want non-nil")
 			}
 			if !errors.Is(err, persistErr) {
-				t.Errorf("Run(...) error = %v; want it to carry the persist failure %v", err, persistErr)
+				t.Errorf("Step(...) error = %v; want it to carry the persist failure %v", err, persistErr)
 			}
 			if !strings.Contains(err.Error(), tt.wantHaltMsg) {
-				t.Errorf("Run(...) error = %q; want it to still name the failure that halted the run (%q)", err.Error(), tt.wantHaltMsg)
+				t.Errorf("Step(...) error = %q; want it to still name the failure that halted the run (%q)", err.Error(), tt.wantHaltMsg)
 			}
 		})
 	}
@@ -168,19 +168,19 @@ func TestRun_CommitStatusRunsOutsideTheStateWriteLock(t *testing.T) {
 	seedStatus(t, statusPath, statusLockPath, commonSeed("A"))
 
 	// A closure called while the persist still holds its own write lock blocks against it forever,
-	// so the wait for Run is bounded.
+	// so the wait for Step is bounded.
 	done := make(chan error, 1)
 	go func() {
-		_, err := shed.Run(context.Background())
+		_, err := shed.Step(context.Background())
 		done <- err
 	}()
 
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("Run(...) = _, %v; want nil error", err)
+			t.Fatalf("Step(...) = _, %v; want nil error", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Run(...) did not return within 5s; CommitStatus is being called from inside the persist's mutate callback")
+		t.Fatal("Step(...) did not return within 5s; CommitStatus is being called from inside the persist's mutate callback")
 	}
 }

@@ -29,7 +29,7 @@ func TestImplementerEntry_ForwardsTheRestOfTheRowConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			env := reworkTestEnv(t)
+			env := newTestEnv(t)
 			producer, err := implementerEntry(RowIdentity{Name: "Weave"}, tt.cfg, env)
 			if tt.wantErr != "" {
 				assertErrContains(t, err, tt.wantErr)
@@ -81,7 +81,7 @@ func TestImplementerEntry_GuardsElement(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			env := reworkTestEnv(t)
+			env := newTestEnv(t)
 			env.Setting = fakeSetting(map[string]any{"arras.gate_fixer": tt.fixer})
 			env.GuardCommand = func(string) (string, error) { return tt.guardCall, nil }
 			calls := recordGateFixer(&env)

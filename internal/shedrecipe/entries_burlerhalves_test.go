@@ -111,14 +111,12 @@ func TestBurlerReviewEntry_ProfileMapping(t *testing.T) {
 	cfg := Config{
 		"run_subdir": "review-segment",
 		"profile": map[string]any{
-			"target":      map[string]any{"paths": []string{"target.md"}, "instructions": "review this"},
-			"fasit":       map[string]any{"paths": []string{"fasit.md"}, "instructions": "against this"},
-			"rubric":      "BLOCKING: a bug.",
-			"fix-scope":   "source",
-			"tool-use":    true,
-			"cluster-fan": "",
+			"target":         map[string]any{"paths": []string{"target.md"}, "instructions": "review this"},
+			"fasit":          map[string]any{"paths": []string{"fasit.md"}, "instructions": "against this"},
+			"rubric_stencil": reviewRubricStencil,
+			"fix-scope":      "source",
+			"tool-use":       true,
 		},
-		"timeout_s": 30,
 	}
 
 	profile, opts := captureReview(t, "review-row", cfg, env)
@@ -135,20 +133,14 @@ func TestBurlerReviewEntry_ProfileMapping(t *testing.T) {
 	if profile.Fasit.Instructions != "against this" {
 		t.Errorf("profile.Fasit.Instructions = %q; want %q", profile.Fasit.Instructions, "against this")
 	}
-	if profile.Rubric != "BLOCKING: a bug." {
-		t.Errorf("profile.Rubric = %q; want %q", profile.Rubric, "BLOCKING: a bug.")
+	if profile.Rubric != "a rubric\n" {
+		t.Errorf("profile.Rubric = %q; want %q", profile.Rubric, "a rubric\n")
 	}
 	if profile.FixScope != burlerengine.FixScopeSource {
 		t.Errorf("profile.FixScope = %q; want %q", profile.FixScope, burlerengine.FixScopeSource)
 	}
 	if !profile.ToolUse {
 		t.Error("profile.ToolUse = false; want true")
-	}
-	if profile.ClusterFan != "" {
-		t.Errorf("profile.ClusterFan = %q; want \"\"", profile.ClusterFan)
-	}
-	if opts.Timeout != 30*time.Second {
-		t.Errorf("opts.Timeout = %v; want %v", opts.Timeout, 30*time.Second)
 	}
 	if len(opts.Gate) != 0 {
 		t.Errorf("opts.Gate = %+v; want none, the review row's only gate is the engine's review parse", opts.Gate)
@@ -211,9 +203,9 @@ func TestBurlerReviewEntry_ProfileMapping(t *testing.T) {
 		}
 		cfg := minimalReviewConfig()
 		cfg["profile"] = map[string]any{
-			"rubric":    "a rubric",
-			"fix-scope": "overlay",
-			"target":    map[string]any{"paths": []string{"target.md"}},
+			"rubric_stencil": reviewRubricStencil,
+			"fix-scope":      "overlay",
+			"target":         map[string]any{"paths": []string{"target.md"}},
 		}
 
 		captureReview(t, "review-row", cfg, env)
@@ -401,26 +393,13 @@ func TestBurlerReviewEntry_RubricStencil(t *testing.T) {
 		}
 	})
 
-	t.Run("BothRubricAndRubricStencilFails", func(t *testing.T) {
-		env := newTestEnv(t)
-		writeStencil(t, env.StencilsDir, "round-rubric", "a rubric\n")
-		cfg := Config{
-			"run_subdir": "review-segment",
-			"profile":    map[string]any{"rubric": "a literal rubric", "rubric_stencil": "round-rubric"},
-		}
-		_, err := burlerReviewEntry(reviewRow("review-row"), cfg, env)
-		assertErrContains(t, err, "rubric")
-		assertErrContains(t, err, "rubric_stencil")
-	})
-
-	t.Run("NeitherRubricNorRubricStencilFails", func(t *testing.T) {
+	t.Run("MissingRubricStencilFails", func(t *testing.T) {
 		env := newTestEnv(t)
 		cfg := Config{
 			"run_subdir": "review-segment",
 			"profile":    map[string]any{"fix-scope": "source"},
 		}
 		_, err := burlerReviewEntry(reviewRow("review-row"), cfg, env)
-		assertErrContains(t, err, "rubric")
 		assertErrContains(t, err, "rubric_stencil")
 	})
 
@@ -434,27 +413,19 @@ func TestBurlerReviewEntry_RubricStencil(t *testing.T) {
 		assertErrContains(t, err, "no-such-round-rubric")
 	})
 
-	t.Run("EmptyStencilsDirFailsOnRubricStencilPathOnly", func(t *testing.T) {
+	t.Run("EmptyStencilsDirFails", func(t *testing.T) {
 		env := newTestEnv(t)
 		env.StencilsDir = ""
 		_, err := burlerReviewEntry(reviewRow("review-row"), stencilCfg, env)
 		assertErrContains(t, err, "StencilsDir")
-
-		if _, err := burlerReviewEntry(reviewRow("review-row"), minimalReviewConfig(), env); err != nil {
-			t.Fatalf("burlerReviewEntry() with a literal rubric error = %v; want nil", err)
-		}
 	})
 
-	t.Run("EmptySpecsDirFailsOnRubricStencilPathOnly", func(t *testing.T) {
+	t.Run("EmptySpecsDirFails", func(t *testing.T) {
 		env := newTestEnv(t)
 		writeStencil(t, env.StencilsDir, "round-rubric", "BLOCKING: a round bug.\n")
 		env.SpecsDir = ""
 		_, err := burlerReviewEntry(reviewRow("review-row"), stencilCfg, env)
 		assertErrContains(t, err, "SpecsDir")
-
-		if _, err := burlerReviewEntry(reviewRow("review-row"), minimalReviewConfig(), env); err != nil {
-			t.Fatalf("burlerReviewEntry() with a literal rubric error = %v; want nil", err)
-		}
 	})
 }
 
@@ -462,12 +433,11 @@ func TestBurlerHalfEntries_EnvFallback(t *testing.T) {
 	tiergate.Require(t, 0)
 	halves := []struct {
 		name    string
-		entry   string
 		cfg     func() Config
 		capture func(t *testing.T, name string, cfg Config, env Env) (burlerengine.Profile, burlerengine.RunOpts)
 	}{
-		{"Review", "BurlerReview", minimalReviewConfig, captureReview},
-		{"Fix", "BurlerFix", minimalFixConfig, captureFix},
+		{"Review", minimalReviewConfig, captureReview},
+		{"Fix", minimalFixConfig, captureFix},
 	}
 	for _, half := range halves {
 		t.Run(half.name, func(t *testing.T) {
@@ -510,18 +480,6 @@ func TestBurlerHalfEntries_EnvFallback(t *testing.T) {
 				}
 			})
 
-			t.Run("RowSetsOverridesEnvValues", func(t *testing.T) {
-				env := newTestEnv(t)
-				env.ReviewTimeout = 45 * time.Second
-				cfg := half.cfg()
-				cfg["timeout_s"] = 30
-
-				_, opts := half.capture(t, "a-row", cfg, env)
-				if opts.Timeout != 30*time.Second {
-					t.Errorf("opts.Timeout = %v; want %v", opts.Timeout, 30*time.Second)
-				}
-			})
-
 			t.Run("BothAbsentLeavesZeroValues", func(t *testing.T) {
 				_, opts := half.capture(t, "a-row", half.cfg(), newTestEnv(t))
 				if opts.Review != (shuttleengine.ModelChoice{}) || opts.Fix != (shuttleengine.ModelChoice{}) {
@@ -530,13 +488,6 @@ func TestBurlerHalfEntries_EnvFallback(t *testing.T) {
 				if opts.Timeout != 0 {
 					t.Errorf("opts.Timeout = %v; want 0", opts.Timeout)
 				}
-			})
-
-			t.Run("FractionalTimeoutRejected", func(t *testing.T) {
-				cfg := half.cfg()
-				cfg["timeout_s"] = 30.5
-				_, err := lookupEntry(t, half.entry)(reviewRow("a-row"), cfg, newTestEnv(t))
-				assertErrContains(t, err, "timeout_s")
 			})
 		})
 	}
@@ -554,24 +505,17 @@ func TestBurlerReviewEntry_ClusterFan(t *testing.T) {
 	tests := []struct {
 		name         string
 		settings     map[string]any
-		recipeFans   map[string]any
-		wantErr      []string
 		wantFan      string
 		wantFixFan   string
 		wantRecorded bool
 	}{
 		{name: "SettingListsReachTheirOwnRow", settings: map[string]any{"loom.reviewer_fan": []any{"env-fan", "later-fan"}, "loom.fixer_fan": []any{"env-fix"}}, wantFan: "env-fan", wantFixFan: "env-fix", wantRecorded: true},
 		{name: "ScalarSettingRunsAsAOneEntryList", settings: map[string]any{"loom.reviewer_fan": "env-fan"}, wantFan: "env-fan", wantRecorded: true},
-		{name: "RecipeClusterFanAloneReachesRoundOne", recipeFans: map[string]any{"cluster-fan": "recipe-fan"}, wantFan: "recipe-fan", wantRecorded: true},
-		{name: "RecipeFixFanAloneIsRecorded", recipeFans: map[string]any{"fix-fan": "recipe-fix"}, wantFixFan: "recipe-fix", wantRecorded: true},
 		{name: "NullSettingRecordsASoloRound", settings: map[string]any{"loom.reviewer_fan": nil, "loom.fixer_fan": nil}, wantRecorded: true},
 		{name: "EmptyStringSettingRecordsASoloRound", settings: map[string]any{"loom.reviewer_fan": "", "loom.fixer_fan": ""}, wantRecorded: true},
 		{name: "AllEmptyListSettingRecordsASoloRound", settings: map[string]any{"loom.reviewer_fan": []any{""}, "loom.fixer_fan": []any{"", ""}}, wantRecorded: true},
 		{name: "NullEntryInAListCountsAsASoloFirstRound", settings: map[string]any{"loom.reviewer_fan": []any{nil, "later-fan"}}, wantRecorded: true},
-		{name: "EmptySettingsYieldToRecipeFans", settings: map[string]any{"loom.reviewer_fan": []any{""}, "loom.fixer_fan": []any{""}}, recipeFans: map[string]any{"cluster-fan": "recipe-fan", "fix-fan": "recipe-fix"}, wantFan: "recipe-fan", wantFixFan: "recipe-fix", wantRecorded: true},
-		{name: "NoSettingsAndNoRecipeFansRecordNothing"},
-		{name: "ClusterListBesideRecipeClusterFanNamesBoth", settings: map[string]any{"loom.reviewer_fan": []any{"env-fan"}}, recipeFans: map[string]any{"cluster-fan": "recipe-fan"}, wantErr: []string{"review-row", "env-fan", "recipe-fan", "reviewer_fan in loom.yaml", "remove cluster-fan"}},
-		{name: "FixListBesideRecipeFixFanNamesBoth", settings: map[string]any{"loom.fixer_fan": []any{"env-fix"}}, recipeFans: map[string]any{"fix-fan": "recipe-fix"}, wantErr: []string{"review-row", "env-fix", "recipe-fix", "fixer_fan in loom.yaml", "remove fix-fan"}},
+		{name: "NoSettingsRecordNothing"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -583,16 +527,6 @@ func TestBurlerReviewEntry_ClusterFan(t *testing.T) {
 			}
 			if _, ok := tt.settings["loom.fixer_fan"]; ok {
 				cfg["fixer_fan_setting"] = "loom.fixer_fan"
-			}
-			for key, value := range tt.recipeFans {
-				cfg["profile"].(map[string]any)[key] = value
-			}
-			if len(tt.wantErr) > 0 {
-				_, err := burlerReviewEntry(reviewRow("review-row"), cfg, env)
-				for _, want := range tt.wantErr {
-					assertErrContains(t, err, want)
-				}
-				return
 			}
 
 			profile, _ := captureReview(t, "review-row", cfg, env)
@@ -1032,12 +966,12 @@ func TestBurlerHalfEntries_FileSetErrorsNameTheirOwnMap(t *testing.T) {
 	}{
 		{
 			name:    "TargetWrongType",
-			profile: map[string]any{"rubric": "a rubric", "target": map[string]any{"paths": "not-a-list"}},
+			profile: map[string]any{"rubric_stencil": reviewRubricStencil, "target": map[string]any{"paths": "not-a-list"}},
 			want:    "target",
 		},
 		{
 			name:    "FasitUnknownKey",
-			profile: map[string]any{"rubric": "a rubric", "fasit": map[string]any{"pathz": []any{"x"}}},
+			profile: map[string]any{"rubric_stencil": reviewRubricStencil, "fasit": map[string]any{"pathz": []any{"x"}}},
 			want:    "fasit",
 		},
 	}

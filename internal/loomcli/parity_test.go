@@ -14,7 +14,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -760,78 +759,6 @@ func TestGateParity_DescriptionGate(t *testing.T) {
 			}
 		})
 	}
-}
-
-// reworkParityFixture writes a one-card language: go plan under anchorPath.
-// Its card is numbered cardNumber, sets first_card to cardNumber when that is above 1, and creates newpkg#Bar.
-// It adds uses, an Edit group for edit, and a verify: section when each is non-empty.
-// The returned *loomCLI's committed-file seam serves a one-card plan (card 1 creating sub#Foo) as the HEAD plan.
-// It serves nothing when committed is false.
-// The told number is therefore 2.
-func reworkParityFixture(t *testing.T, anchorPath, worktreeRoot string, cardNumber int, uses, edit, verify string, committed bool) *loomCLI {
-	t.Helper()
-	groups := []plankit.Group{{Label: "Create", Targets: []string{"newpkg#Bar"}}}
-	impactSummary := ""
-	if edit != "" {
-		groups = append(groups, plankit.Group{Label: "Edit", Targets: []string{edit}})
-		impactSummary = "Touches the edited file."
-	}
-	var usesTargets []string
-	if uses != "" {
-		usesTargets = []string{uses}
-	}
-	firstCard := 0
-	if cardNumber > 1 {
-		firstCard = cardNumber
-	}
-	var sections []plankit.Section
-	if verify != "" {
-		sections = []plankit.Section{{Heading: "verify:", Body: verify}}
-	}
-	plankit.Write(t, planparser.PlanDir(anchorPath), plankit.Plan{
-		Approved:  true,
-		Language:  "go",
-		FirstCard: firstCard,
-		Framing:   "Framing.",
-		Sections:  sections,
-		Cards: []plankit.Card{{
-			Number:        cardNumber,
-			Slug:          "new-card",
-			Summary:       fmt.Sprintf("placeholder card %d", cardNumber),
-			Groups:        groups,
-			Uses:          usesTargets,
-			Intent:        "new generation card.",
-			ImpactSummary: impactSummary,
-		}},
-	})
-
-	head := map[string][]byte{}
-	if committed {
-		oldPlan := plankit.Render(plankit.Plan{
-			Approved: true,
-			Language: "go",
-			Framing:  "Framing.",
-			Cards: []plankit.Card{{
-				Number:  1,
-				Slug:    "first-card",
-				Summary: "placeholder card 1",
-				Groups:  []plankit.Group{{Label: "Create", Targets: []string{"sub#Foo"}}},
-				Intent:  "placeholder card.",
-			}},
-		})
-		for name, data := range oldPlan {
-			head[path.Join(planparser.PlanDirRel(), name)] = data
-		}
-	}
-	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
-		AnchorPath:   anchorPath,
-		WorktreeRoot: worktreeRoot,
-		Rework: loomshed.PRReworkDeps{ReadCommitted: func(rel string) ([]byte, bool, error) {
-			data, ok := head[rel]
-			return data, ok, nil
-		}},
-	}}
 }
 
 // seamTestPlanFixture writes a one-card language: go plan whose card edits the struct internal/s#Deps.

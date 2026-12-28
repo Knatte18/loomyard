@@ -15,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -36,10 +35,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// genericShedVerb reports whether verb is one of the generic shed subcommands: run, step, status, pause or goto.
+// genericShedVerb reports whether verb is one of the generic shed subcommands: step, status, pause or goto.
 func genericShedVerb(verb string) bool {
 	switch verb {
-	case "run", "step", "status", "pause", "goto":
+	case "step", "status", "pause", "goto":
 		return true
 	default:
 		return false
@@ -74,9 +73,9 @@ func (c *loomCLI) resolveRunID(location *lymcwd.Location, verb string, args []st
 	}
 	// A driverless seed gives status, pause and goto nothing to act on.
 	// The bootstrap's seed-agreement check reads and writes only the self seed.
-	// So only run and step on the self run-id get the seed-without-driver remedy.
+	// So only step on the self run-id gets the seed-without-driver remedy.
 	remedy := `run "lym loom start" first to bootstrap this task`
-	if (verb == "run" || verb == "step") && runID == shedrun.SelfRunID {
+	if verb == "step" && runID == shedrun.SelfRunID {
 		remedy = `run "lym loom start" first to bootstrap this task, or seed it without a driver with "lym shed seed self --recipe tapestry --driver go --param ` + loomshed.SeedParentParam + `=<parent-branch>" (<parent-branch> is the pair's recorded parent branch) and then run "lym loom step"`
 	}
 	// The shared renderer words this refusal identically to every other seed refusal.
@@ -462,10 +461,7 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 		MissingStatusWayForward: c.shedPaths.MissingStatusWayForward,
 		StatusLabel:             "loom",
 		DecodeErrPrefix:         "loom:",
-		// Both busy messages are passthrough:
-		// loom's run reports the bare ErrShedBusy sentinel text as an ordinary error envelope,
-		// and step reports err.Error() verbatim alongside its own kind.
-		RunBusyMessage:  "",
+		// The busy message is passthrough: step reports err.Error() verbatim alongside its own kind.
 		StepBusyMessage: "",
 		StepBusyKind:    shedverbs.KindBusy,
 		AbsentStatus: shedverbs.AbsentDisposition{
@@ -477,8 +473,6 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 		// So both use the one predicate.
 		HandBack: arbiterstop.HandsBack,
 		Hooks: shedverbs.Hooks{
-			PreRun:             c.loomPreRun,
-			PostRun:            c.loomPostRun,
 			PreStep:            c.loomPreStep,
 			PostStep:           c.loomPostStep,
 			AfterStep:          c.loomAfterStep,
@@ -522,14 +516,9 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 	}
 	spec.Routing = c.routing
 
-	// run's BuildShed must not be c.buildLoomShed: loomPreRun already calls wireLanding,
-	// and a second call would open the fabric and read origin twice.
 	// status and pause never call BuildShed.
-	switch verb {
-	case "step":
+	if verb == "step" {
 		spec.BuildShed = c.buildLoomShed
-	case "run":
-		spec.BuildShed = c.newShed
 	}
 
 	return spec
@@ -545,73 +534,17 @@ func ArmAt(location *lymcwd.Location, verb string, runID string) (shedverbs.Spec
 	return c.armAt(location, verb, []string{runID})
 }
 
-// loomPreRun implements the PreRun hook for loom's spec: it runs run's whole pre-flight.
-func (c *loomCLI) loomPreRun(ctx context.Context) error {
-	// The shared bootstrap of "lym loom start" and "lym loom step" seeds the status file.
-	// It owns the commit-before-precondition ordering that seeding needs.
-	if _, err := os.Stat(c.shedPaths.StatusPath); err != nil {
-		return errors.New("loom: no status file at " + c.shedPaths.StatusPath + "; run \"lym loom start\", or \"lym loom step\" after a driverless seed, first to seed the status file")
-	}
-	// The status file must belong to this task:
-	// a worktree forked from a task worktree inherits the old task's `_lym` state,
-	// and the phase machine would silently resume the inherited run under the wrong slug.
-	if err := loomengine.VerifySeedOwnership(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, seedSlug(c.location.WorktreeName)); err != nil {
-		return err
-	}
-
-	// A run with Tier 2 off pays for neither a lock probe nor a status decode.
-	c.noteCrashResumeAtEntry("run")
-
-	// Ensure the reed substrate before the first producer call: the rows beneath run spawn agents into reed panes.
-	// Without a live session, the run gets several producers deep and then hard-errors.
-	// Up is idempotent.
-	if _, err := c.reed.Up(); err != nil {
-		return err
-	}
-
-	if err := c.wireLanding(); err != nil {
-		return err
-	}
-
-	// Ensure the friction directory before the run starts, and never clear it here:
-	// run requires an already-seeded task (VerifySeedOwnership above),
-	// so a run-only invocation is by definition a resume.
-	friction.EnsureDir(c.frictionDir)
-
-	return nil
-}
-
-// noteCrashResumeAtEntry observes the run at entry for the named verb, `run` or `step`.
+// noteCrashResumeAtEntry observes the run at the entry of a step.
 // When the observation is a crash-resume, it writes the `loom-crash-resume` friction note.
 // It does nothing with Tier 2 off, and a note write failure only warns,
 // so it never changes the verb's exit or envelope.
-func (c *loomCLI) noteCrashResumeAtEntry(verb string) {
+func (c *loomCLI) noteCrashResumeAtEntry() {
 	entry := observeEntry(c.frictionDir != "", c.shedPaths.LockPath, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, loomengine.LoomHandoffVoucher(c.location), loomengine.LoomHandoffVoucherLock(c.location))
 	if !loomengine.DetectCrashResume(entry) {
 		return
 	}
-	if err := writeCrashResumeNote(c.frictionDir, entry, verb, logger.TraceFile()); err != nil {
+	if err := writeCrashResumeNote(c.frictionDir, entry, logger.TraceFile()); err != nil {
 		logger.Warn("loom: could not write the crash-resume note", "dir", c.frictionDir, "error", err)
-	}
-}
-
-// loomPostRun implements the PostRun hook for loom's spec.
-// A RunBlocked run, and a non-nil runErr behind a `failed` status, each write a halt note here.
-// RunDone, RunAwaiting, RunPaused and any other runErr write nothing.
-func (c *loomCLI) loomPostRun(ctx context.Context, result shedengine.Result, runErr error) {
-	switch {
-	case runErr != nil:
-		if n, ok := c.failedHalt(runErr); ok {
-			c.noteHalt(n)
-		}
-	case result.Outcome == shedengine.RunBlocked:
-		c.noteHalt(haltNote{
-			Producer:  result.HaltedProducer,
-			State:     shedengine.StateBlocked,
-			Reason:    blockedReason(result.HaltReport, result.Reason),
-			History:   result.History,
-			TraceFile: logger.TraceFile(),
-		})
 	}
 }
 
@@ -681,7 +614,7 @@ func (c *loomCLI) loomPreStepUnmarked(ctx context.Context) (string, error) {
 	_ = bootstrapLock.Release()
 
 	// Last, so a step this hook refuses, busy or at the bootstrap, neither observes nor consumes the handoff voucher.
-	c.noteCrashResumeAtEntry("step")
+	c.noteCrashResumeAtEntry()
 
 	return "", nil
 }

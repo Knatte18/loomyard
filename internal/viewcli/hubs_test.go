@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/prkit"
+	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -110,7 +111,7 @@ func TestListHubs(t *testing.T) {
 		StatusLockPath: shedrun.StatusLock(ownedPair, shedrun.SelfRunID),
 		LockPath:       shedrun.RunLock(ownedPair, shedrun.SelfRunID),
 	}
-	if _, err := local.Run(context.Background()); err != nil {
+	if _, err := shedfake.StepToStop(context.Background(), local); err != nil {
 		t.Fatal(err)
 	}
 	owned, err := boardengine.SetOwners(fabriclayout.BoardDir(four.Path), boardengine.OwnerRequest{Machine: "oslo", Prime: true})
@@ -287,7 +288,7 @@ func seedRun(t *testing.T, h *hubforge.Hub, slug, title, row string, verdict she
 			Producers:  []shedengine.ProducerDef{{Name: row, Producer: verdictProducer(verdict)}},
 			StatusPath: statusPath, StatusLockPath: statusLock, LockPath: shedrun.RunLock(l, runID),
 		}
-		if _, err := shed.Run(context.Background()); err != nil {
+		if _, err := shed.Step(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}

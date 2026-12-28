@@ -663,7 +663,6 @@ func TestVerbUsesLightweightWiring(t *testing.T) {
 		{"RaddleApprove", "raddle-approve", true},
 		{"GoalPropose", "goal-propose", true},
 		{"GoalApprove", "goal-approve", true},
-		{"Run", "run", false},
 		{"Start", "start", false},
 		{"Step", "step", false},
 		{"UnknownVerb", "something-else", false},
@@ -735,10 +734,6 @@ func TestWireLightweight_FillsThePathsWithoutLoadingAnyConfig(t *testing.T) {
 	// validate-plan names its stages through this reporter, on the production quiet period and repeat interval.
 	if c.progress == nil || c.progress.quiet != progressQuiet || c.progress.repeat != progressRepeat {
 		t.Errorf("progress = %+v; want a reporter with quiet %s and repeat %s", c.progress, progressQuiet, progressRepeat)
-	}
-	// validate-plan --rework reads the plan committed at HEAD through this seam.
-	if c.env.Rework.ReadCommitted == nil {
-		t.Error("env.Rework.ReadCommitted = nil; want the committed-file seam validate-plan --rework reads")
 	}
 	// validate-discussion reads the history seam and the record row's engine on every recipe, still with no config load.
 	if c.env.DiscussionHistory == nil || c.env.RecordEngine != "DiscussionWrite" {

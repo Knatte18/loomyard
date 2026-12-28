@@ -190,11 +190,6 @@ func (noFindingsIndex) ValidateFormat(*planparser.Plan, string, []planparser.Car
 	return nil, nil
 }
 
-// ValidateRework answers no findings.
-func (noFindingsIndex) ValidateRework(*planparser.Plan, string, int) ([]planindex.Finding, error) {
-	return nil, nil
-}
-
 // nilFabricOpener returns a typed-nil fabric handle with a nil error.
 // It serves only where the handle is never dereferenced.
 func nilFabricOpener() (*fabricengine.Fabric, error) {
@@ -327,12 +322,9 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 	}
 }
 
-// ReworkDeps returns a `loomshed.PRReworkDeps` whose closures are no-ops.
+// ReworkDeps returns a `loomshed.PRReworkDeps` whose closure is a no-op.
 func ReworkDeps() loomshed.PRReworkDeps {
-	return loomshed.PRReworkDeps{
-		ReadCommitted:    func(string) ([]byte, bool, error) { return nil, false, nil },
-		ArchiveRunRecord: func(string) error { return nil },
-	}
+	return loomshed.PRReworkDeps{ArchiveRunRecord: func(string) error { return nil }}
 }
 
 // TemplateSetting answers any registered config module's dotted key path from the module's embedded template.

@@ -20,8 +20,7 @@ const (
 
 // Yield is the verdict of a producer at a wait its own next call re-checks.
 // It persists nothing: no history entry, no status write and no activity, so the run stays at the same row and running.
-// It has no State twin;
-// the run it ends reports RunYielded.
+// It has no State twin.
 const Yield Outcome = "yield"
 
 // OutcomeGoto is a history-only Outcome, written by `lym shed goto` and never returned by a producer.

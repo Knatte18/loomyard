@@ -356,7 +356,7 @@ func TestArmFromSeed_RefusalPrecedence(t *testing.T) {
 			name: "stage3_verb-gate",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
 				original := recipes["tapestry"]
-				recipes["tapestry"] = entry{Arm: original.Arm, Verbs: []string{"run", "status", "pause"}}
+				recipes["tapestry"] = entry{Arm: original.Arm, Verbs: []string{"status", "pause"}}
 				t.Cleanup(func() { recipes["tapestry"] = original })
 				if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
 					t.Fatalf("WriteSeed = %v; want nil", err)
@@ -364,7 +364,7 @@ func TestArmFromSeed_RefusalPrecedence(t *testing.T) {
 			},
 			verb:  "step",
 			args:  nil,
-			wants: []string{"does not support verb", "step", "tapestry", "run", "status", "pause"},
+			wants: []string{"does not support verb", "step", "tapestry", "status", "pause"},
 		},
 		{
 			name: "stage4_arms-own-refusal",
@@ -372,7 +372,7 @@ func TestArmFromSeed_RefusalPrecedence(t *testing.T) {
 				if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}); err != nil {
 					t.Fatalf("WriteSeed = %v; want nil", err)
 				}
-				// loomcli's own wire() (called from ArmAt for the "run" verb) loads loom.yaml
+				// loomcli's own wire() (called from ArmAt for the "step" verb) loads loom.yaml
 				// itself; an unparseable model-spec value fails that load without touching YAML
 				// syntax, giving armFromSeed a real Arm-level refusal to reach -- one that stages 2
 				// and 3 above have already let through -- with no git spawn anywhere in loomcli's
@@ -386,7 +386,7 @@ func TestArmFromSeed_RefusalPrecedence(t *testing.T) {
 					t.Fatalf("write broken loom.yaml: %v", err)
 				}
 			},
-			verb: "run",
+			verb: "step",
 			args: nil,
 		},
 	}
@@ -416,36 +416,36 @@ func TestShedVerbTexts_GotoAdmissionRuleOnlyOnGoto(t *testing.T) {
 	if !strings.Contains(shedVerbTexts.Goto.Long, rule) {
 		t.Errorf("goto Long does not state the admission rule %q", rule)
 	}
-	for name, long := range map[string]string{"run": shedVerbTexts.Run.Long, "step": shedVerbTexts.Step.Long, "status": shedVerbTexts.Status.Long, "pause": shedVerbTexts.Pause.Long} {
+	for name, long := range map[string]string{"step": shedVerbTexts.Step.Long, "status": shedVerbTexts.Status.Long, "pause": shedVerbTexts.Pause.Long} {
 		if strings.Contains(long, rule) {
 			t.Errorf("%s Long carries goto's admission rule", name)
 		}
 	}
 }
 
-// findRunCommand returns cmd's own "run" subcommand, t.Fatal-ing if none is registered.
-func findRunCommand(t *testing.T, parent *cobra.Command) *cobra.Command {
+// findSubcommand returns parent's own subcommand name and fails the test when none is registered.
+func findSubcommand(t *testing.T, parent *cobra.Command, name string) *cobra.Command {
 	t.Helper()
 	for _, sub := range parent.Commands() {
-		if sub.Name() == "run" {
+		if sub.Name() == name {
 			return sub
 		}
 	}
-	t.Fatalf("%q has no \"run\" subcommand", parent.Name())
+	t.Fatalf("%q has no %q subcommand", parent.Name(), name)
 	return nil
 }
 
 func TestParity_PositionalArgs(t *testing.T) {
 	tiergate.Require(t, 0)
-	battenRun := findRunCommand(t, battencli.Command())
-	shedRun := findRunCommand(t, Command())
+	battenRun := findSubcommand(t, battencli.Command(), "run")
+	shedStep := findSubcommand(t, Command(), "step")
 
 	t.Run("ZeroArgs", func(t *testing.T) {
 		if err := battenRun.Args(battenRun, nil); err != nil {
-			t.Errorf("battencli run.Args(nil) = %v; want nil -- zero args is no longer a refusal", err)
+			t.Errorf("battencli run.Args(nil) = %v; want nil", err)
 		}
-		if err := shedRun.Args(shedRun, nil); err != nil {
-			t.Errorf("shed run.Args(nil) = %v; want nil -- zero args is no longer a refusal", err)
+		if err := shedStep.Args(shedStep, nil); err != nil {
+			t.Errorf("shed step.Args(nil) = %v; want nil", err)
 		}
 	})
 
@@ -454,8 +454,8 @@ func TestParity_PositionalArgs(t *testing.T) {
 		if err := battenRun.Args(battenRun, args); err != nil {
 			t.Errorf("battencli run.Args(%v) = %v; want nil", args, err)
 		}
-		if err := shedRun.Args(shedRun, args); err != nil {
-			t.Errorf("shed run.Args(%v) = %v; want nil", args, err)
+		if err := shedStep.Args(shedStep, args); err != nil {
+			t.Errorf("shed step.Args(%v) = %v; want nil", args, err)
 		}
 	})
 
@@ -464,8 +464,8 @@ func TestParity_PositionalArgs(t *testing.T) {
 		if err := battenRun.Args(battenRun, args); err == nil {
 			t.Errorf("battencli run.Args(%v) = nil; want an arity refusal", args)
 		}
-		if err := shedRun.Args(shedRun, args); err == nil {
-			t.Errorf("shed run.Args(%v) = nil; want an arity refusal", args)
+		if err := shedStep.Args(shedStep, args); err == nil {
+			t.Errorf("shed step.Args(%v) = nil; want an arity refusal", args)
 		}
 	})
 }

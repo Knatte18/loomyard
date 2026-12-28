@@ -109,7 +109,6 @@ func TestNames(t *testing.T) {
 			"Implementer",
 			"InnerRun",
 			"Land",
-			"MultiLLM",
 			"NoChangeCheck",
 			"PRReview",
 			"PartsPlanWrite",

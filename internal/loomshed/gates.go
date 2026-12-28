@@ -1,4 +1,4 @@
-// gates.go holds loomshed's discussion and plan gates and their checks, `lym loom validate-plan --rework`'s included.
+// gates.go holds loomshed's discussion and plan gates and their checks.
 // A gate and its self-check verb run the same check, so they never disagree about what is valid:
 // this is the gate half of the Gate Self-Check Parity Invariant.
 
@@ -437,27 +437,6 @@ func LensReviewOnly(findings string) bool {
 		blocking = true
 	}
 	return blocking
-}
-
-// ValidateReworkPlan checks the whole new plan:
-// the format checks, and the check that first_card equals one past the highest card of the plan committed at HEAD.
-// readCommitted returns an anchor-relative file as committed at HEAD, with found false when HEAD has no such file.
-// The findings of the plan context checks over pc, run over every card of the fresh generation, follow.
-func ValidateReworkPlan(plan *planparser.Plan, worktreeRoot string, index planindex.Index, readCommitted func(anchorRel string) ([]byte, bool, error), pc PlanContext) ([]planindex.Finding, error) {
-	pc.Progress.Report(reworkHeadStage)
-	told, err := NextReworkCardNumber(plan.Dir, readCommitted)
-	if err != nil {
-		return nil, fmt.Errorf("read the plan committed at HEAD: %w", err)
-	}
-	findings, err := index.ValidateRework(plan, worktreeRoot, told)
-	if err != nil {
-		return nil, err
-	}
-	contextFindings, err := planContextFindings(plan, plan.Cards, worktreeRoot, index, pc)
-	if err != nil {
-		return nil, err
-	}
-	return append(findings, contextFindings...), nil
 }
 
 // planGate returns a plan gate, named gateName in its log lines, that checks the plan in planDir with validate.

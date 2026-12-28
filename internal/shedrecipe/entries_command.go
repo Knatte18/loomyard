@@ -1,4 +1,4 @@
-// entries_command.go implements the Command registry entry, whose rows take the keys command and timeout_s.
+// entries_command.go implements the Command registry entry, whose rows take the key command.
 
 package shedrecipe
 
@@ -13,27 +13,22 @@ import (
 const (
 	// commandEngine is the registry name and error label of the Command entry.
 	commandEngine = "Command"
-	// commandDefaultTimeout is the time a Command row's command may run when the row sets no timeout_s.
-	commandDefaultTimeout = 30 * time.Second
+	// commandTimeout is the time a Command row's command may run.
+	commandTimeout = 30 * time.Second
 
-	commandRefWayForward     = "way forward: set command to a module.key setting reference in the row's config"
-	commandTimeoutWayForward = "way forward: set timeout_s to a positive integer of seconds or remove it"
-	commandKeyWayForward     = "way forward: remove the key; a Command row takes command and timeout_s, and a switch moves to the row's entry_gate"
+	commandRefWayForward = "way forward: set command to a module.key setting reference in the row's config"
+	commandKeyWayForward = "way forward: remove the key; a Command row takes command alone, and a switch moves to the row's entry_gate"
 )
 
 // commandEntry is the Constructor for the "Command" registry row.
-// The row's command is a required module.key setting reference and timeout_s is an optional positive number of seconds.
+// The row's command is a required module.key setting reference.
 // The producer's dependencies come from Env.Command, with Setting and ExecutableSetting taken from Env itself;
 // a nil Env.ExecutableSetting builds.
 func commandEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
-	if err := configRejectUnknown(cfg, "command", "timeout_s"); err != nil {
+	if err := configRejectUnknown(cfg, "command"); err != nil {
 		return nil, fmt.Errorf("%w; row %q: %s", err, row.Name, commandKeyWayForward)
 	}
 	commandRef, err := commandSettingRef(row, cfg, "command", env)
-	if err != nil {
-		return nil, err
-	}
-	timeout, err := commandTimeout(row, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +39,7 @@ func commandEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	return shedadapters.NewCommandProducer(row.Name, shedadapters.CommandRow{
 		CommandModule: commandRef.Module,
 		CommandKey:    commandRef.Key,
-		Timeout:       timeout,
+		Timeout:       commandTimeout,
 	}, deps), nil
 }
 
@@ -61,19 +56,4 @@ func commandSettingRef(row RowIdentity, cfg Config, key string, env Env) (settin
 		return settingReference{}, fmt.Errorf("shedrecipe: %s: row %q: config key %q is required; %s", commandEngine, row.Name, key, commandRefWayForward)
 	}
 	return ref, nil
-}
-
-// commandTimeout reads the row's optional timeout_s, which takes the default command timeout when absent.
-func commandTimeout(row RowIdentity, cfg Config) (time.Duration, error) {
-	seconds, err := configInt(cfg, "timeout_s", false)
-	if err != nil {
-		return 0, fmt.Errorf("shedrecipe: %s: row %q: %w; %s", commandEngine, row.Name, err, commandTimeoutWayForward)
-	}
-	if _, present := cfg["timeout_s"]; !present {
-		return commandDefaultTimeout, nil
-	}
-	if seconds <= 0 {
-		return 0, fmt.Errorf("shedrecipe: %s: row %q: config key %q must be a positive integer, got %d; %s", commandEngine, row.Name, "timeout_s", seconds, commandTimeoutWayForward)
-	}
-	return time.Duration(seconds) * time.Second, nil
 }

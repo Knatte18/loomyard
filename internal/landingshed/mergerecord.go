@@ -8,28 +8,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
-	"slices"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
-	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/pattern"
 )
 
 const mergeRecordFile = "merge-record.yaml"
-
-// Overlap is where the parent's changes and the task's changes meet.
-type Overlap struct {
-	// Files are the paths changed on both sides, sorted.
-	Files []string `yaml:"files,omitempty"`
-	// Packages are the directories in which both sides changed a Go file, sorted.
-	Packages []string `yaml:"packages,omitempty"`
-	// Pattern are the parent-side paths that are PATTERN.md or under pattern/, at the anchor or the worktree root, sorted.
-	Pattern []string `yaml:"pattern,omitempty"`
-}
 
 // MergeRecord is one merge of the parent into the task.
 // A record written anew for a merge whose own record was lost holds only the parent branch and the two tips.
@@ -49,8 +35,6 @@ type MergeRecord struct {
 	MergeCommit string `yaml:"merge_commit"`
 	// UpToDate reports that the task already held the parent's tip.
 	UpToDate bool `yaml:"up_to_date"`
-	// Overlap is where the two sides' changes meet.
-	Overlap Overlap `yaml:"overlap"`
 }
 
 // MergeRecordPath is the merge record's path in scratchDir.
@@ -63,6 +47,7 @@ var ErrMergeRecordUndecodable = errors.New("landingshed: the merge record does n
 
 // ReadMergeRecord reads the record at path.
 // An absent file returns found == false with a nil error.
+// A key the record does not know is ignored, so a record an older version wrote still reads.
 // Only content that does not decode gives an error wrapping ErrMergeRecordUndecodable.
 func ReadMergeRecord(path string) (MergeRecord, bool, error) {
 	data, err := os.ReadFile(path)
@@ -89,45 +74,4 @@ func WriteMergeRecord(path string, rec MergeRecord) error {
 		return fmt.Errorf("landingshed: write merge record: %w", err)
 	}
 	return nil
-}
-
-// computeOverlap returns where the parent's changed paths and the task's changed paths meet.
-// A package is a directory where both sides change a source file of a row of languages whose scope kind is Go packages.
-// A pattern path is the overview or a background file in one of patternDirs, which are relative to the worktree root.
-func computeOverlap(languages langtable.Table, patternDirs, parentPaths, taskPaths []string) Overlap {
-	packageExtensions := languages.SourceExtensionsOf(langtable.ScopeGoPackages)
-	isPackageFile := func(p string) bool { return slices.Contains(packageExtensions, path.Ext(p)) }
-	var overlap Overlap
-	taskSet := make(map[string]bool, len(taskPaths))
-	taskPackageDirs := make(map[string]bool)
-	for _, p := range taskPaths {
-		taskSet[p] = true
-		if isPackageFile(p) {
-			taskPackageDirs[path.Dir(p)] = true
-		}
-	}
-	for _, p := range parentPaths {
-		if taskSet[p] {
-			overlap.Files = append(overlap.Files, p)
-		}
-		if isPackageFile(p) && taskPackageDirs[path.Dir(p)] {
-			overlap.Packages = append(overlap.Packages, path.Dir(p))
-		}
-		if pattern.InTree(p, patternDirs) {
-			overlap.Pattern = append(overlap.Pattern, p)
-		}
-	}
-	overlap.Files = sortedUnique(overlap.Files)
-	overlap.Packages = sortedUnique(overlap.Packages)
-	overlap.Pattern = sortedUnique(overlap.Pattern)
-	return overlap
-}
-
-// sortedUnique sorts list and drops repeats, returning nil for an empty list.
-func sortedUnique(list []string) []string {
-	if len(list) == 0 {
-		return nil
-	}
-	slices.Sort(list)
-	return slices.Compact(list)
 }

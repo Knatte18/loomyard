@@ -5,7 +5,6 @@ package pattern
 import (
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -15,9 +14,6 @@ import (
 
 // patternFileName is the filename of the PATTERN overview.
 const patternFileName = "PATTERN.md"
-
-// patternDirName is the directory of background files beside the overview.
-const patternDirName = "pattern"
 
 // worktreeRootDir is the slash-separated spelling of the worktree root among the directories PATTERN is looked for in.
 const worktreeRootDir = "."
@@ -55,17 +51,6 @@ func TreeDirs(anchorPath, worktreeRoot string) []string {
 	return []string{filepath.ToSlash(rel), worktreeRootDir}
 }
 
-// InTree reports whether repoPath is the PATTERN overview or a background file in one of dirs.
-// repoPath and dirs are slash-separated and relative to the worktree root.
-func InTree(repoPath string, dirs []string) bool {
-	for _, dir := range dirs {
-		if repoPath == path.Join(dir, patternFileName) || strings.HasPrefix(repoPath, path.Join(dir, patternDirName)+"/") {
-			return true
-		}
-	}
-	return false
-}
-
 // ReadOverview returns the committed PATTERN overview of the worktree at worktreeRoot whose anchor is anchorPath.
 // The local form is left out.
 // It reads the overview at the anchor and, when the anchor holds none, at the worktree root.
@@ -99,7 +84,7 @@ const (
 )
 
 // The background pointer "pattern/" stays a fixed literal in the directive stencil files;
-// it is never interpolated from patternDirName or any path.
+// it is never interpolated from a constant or a path.
 // That keeps fixed-string equality and substring comparisons meaningful in tests.
 //
 // Each Role has its own directive stencil name.

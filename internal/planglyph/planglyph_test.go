@@ -25,12 +25,6 @@ func ValidateFormat(plan *planparser.Plan, worktreeRoot string) ([]Finding, erro
 	return validateFormat(plan, worktreeRoot, defaultTypesLoader)
 }
 
-// ValidateRework returns the findings of the rework gate over plan:
-// those of the whole-plan gate, then a rework-first-card finding when plan's first_card differs from told.
-func ValidateRework(plan *planparser.Plan, worktreeRoot string, told int) ([]Finding, error) {
-	return validateRework(plan, worktreeRoot, told, defaultTypesLoader)
-}
-
 // Validate returns the findings of the whole-plan gate over plan and those of the plan-unapproved approval gate.
 func Validate(plan *planparser.Plan, worktreeRoot string) ([]Finding, error) {
 	return validate(plan, worktreeRoot, defaultTypesLoader)
@@ -306,54 +300,6 @@ func TestResolvePass_FileRenameNewSideIsNotAFinding(t *testing.T) {
 	if len(got) != 0 {
 		t.Errorf("resolvePass(file-rename plan) = %+v; want no findings — the pair's New side names the post-rename destination", got)
 	}
-}
-
-func TestValidateRework(t *testing.T) {
-	tiergate.Require(t, 0)
-	dir := t.TempDir()
-	plan := minimalPlan(t, dir)
-	// Forces a format-unrecognized finding so the prefix is non-empty.
-	plan.Format = 4
-	plan.FirstCard = 3
-
-	base, err := ValidateFormat(plan, dir)
-	if err != nil {
-		t.Fatalf("ValidateFormat(...) returned error: %v", err)
-	}
-
-	t.Run("Match", func(t *testing.T) {
-		got, err := ValidateRework(plan, dir, 3)
-		if err != nil {
-			t.Fatalf("ValidateRework(...) returned error: %v", err)
-		}
-		if len(got) != len(base) {
-			t.Fatalf("ValidateRework(...) = %v; want exactly ValidateFormat's %v", got, base)
-		}
-		for i := range base {
-			if got[i] != base[i] {
-				t.Errorf("finding %d = %+v; want %+v", i, got[i], base[i])
-			}
-		}
-	})
-
-	t.Run("Mismatch", func(t *testing.T) {
-		got, err := ValidateRework(plan, dir, 7)
-		if err != nil {
-			t.Fatalf("ValidateRework(...) returned error: %v", err)
-		}
-		if len(got) != len(base)+1 {
-			t.Fatalf("ValidateRework(...) = %v; want ValidateFormat's findings plus one", got)
-		}
-		for i := range base {
-			if got[i] != base[i] {
-				t.Errorf("finding %d = %+v; want %+v", i, got[i], base[i])
-			}
-		}
-		last := got[len(got)-1]
-		if last.Check != "rework-first-card" || last.Severity != SeverityBlocking {
-			t.Errorf("last finding = %+v; want a blocking rework-first-card", last)
-		}
-	})
 }
 
 // forthcomingFindings returns the resolve findings of a two-card plan built from card1 and card2,

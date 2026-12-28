@@ -1,4 +1,4 @@
-// entries_simple.go implements the constructors of the registry rows that take at most one Config key.
+// entries_simple.go implements the constructors of registry rows that take no Config key.
 
 package shedrecipe
 
@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/preflightshed"
@@ -27,41 +26,22 @@ func preflightEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 	return preflightshed.NewPreflightWithChecks(row.Name, env.Cwd, checks), nil
 }
 
-// landingRowDeps returns a copy of env.Landing whose GateKey is the key the row's optional "gate_key" string names.
-// When the row names no key, or an empty one, GateKey is the row name in lower case.
-// "gate_key" selects only which key of the hub's gate.yaml the row runs,
-// and the key's tiers and scope stay hub-file only.
-func landingRowDeps(entry string, row RowIdentity, cfg Config, env Env) (landingshed.Deps, error) {
-	gateKey := strings.ToLower(row.Name)
-	if raw, ok := cfg["gate_key"]; ok {
-		named, isString := raw.(string)
-		if !isString {
-			return landingshed.Deps{}, fmt.Errorf("shedrecipe: %s: row %q config key %q must be a string, got %T; way forward: set %q to the name of a key of %s, a string, or remove it to run the key named for the row", entry, row.Name, "gate_key", raw, "gate_key", configengine.KeyName("gate", "gates"))
-		}
-		if named != "" {
-			gateKey = named
-		}
-	}
+// landingRowDeps returns a copy of env.Landing whose GateKey is the row name in lower case.
+func landingRowDeps(row RowIdentity, env Env) landingshed.Deps {
 	deps := env.Landing
-	deps.GateKey = gateKey
-	return deps, nil
+	deps.GateKey = strings.ToLower(row.Name)
+	return deps
 }
 
-// finalizeEntry builds the producer of the "Finalize" registry row
-// over a copy of env.Landing whose GateKey is the row's.
+// finalizeEntry builds the producer of the "Finalize" registry row over env.Landing.
+// The gate it runs after its merge-in is the key of the hub's gate.yaml that is the row name in lower case.
 //
-// The optional "gate_key" string names the key of the hub's gate.yaml the row runs after its merge-in.
-// Without it, or with an empty one, the key is the row name in lower case.
 // The registry key "Finalize" must match the producer's own identity, which a coverage-guard test pins.
 func finalizeEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer, error) {
-	if err := configRejectUnknown(cfg, "gate_key"); err != nil {
+	if err := configRejectUnknown(cfg); err != nil {
 		return nil, err
 	}
-	deps, err := landingRowDeps("Finalize", row, cfg, env)
-	if err != nil {
-		return nil, err
-	}
-	fz, err := landingshed.NewFinalize(deps)
+	fz, err := landingshed.NewFinalize(landingRowDeps(row, env))
 	if err != nil {
 		return nil, fmt.Errorf("shedrecipe: Finalize: %w", err)
 	}

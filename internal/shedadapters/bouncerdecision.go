@@ -161,7 +161,7 @@ func carriedHandedReason(runDir string, round int, carried string) (string, bool
 // It does the same when the round's escalation or decision file has another cause;
 // it does the same for a settled accept.
 // A round with no decision yet escalates with cause decision after writing the snapshot of the decision record.
-// The exception is a round that BlockingEscalates hands to the parent with cause budget.
+// A soft-cap round over an open BLOCKING entry of another class goes to the parent with cause budget instead.
 // With OperatorSettles set, such a round may first be re-judged or followed by another round, with nothing escalated.
 // A pending continue or accept is settled.
 func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncerVerdict, ledger ledgerFile, spawned bool) (shedengine.Outcome, shedengine.OutputPointer, error, bool) {
@@ -229,7 +229,7 @@ func (b *Bouncer) holdBeforeOperator(ctx context.Context, round int, verdict bou
 }
 
 // escalateUndecided escalates round with cause decision after writing its snapshot.
-// With BlockingEscalates set, a CONTINUE or CIRCLING round in the soft-cap window escalates with cause budget instead.
+// A CONTINUE or CIRCLING round in the soft-cap window escalates with cause budget instead.
 // That applies when its ledger holds an open BLOCKING entry of a class other than decision, or cannot be read.
 // No automatic accept passes such a round, and the detail names the findings the parent rules on.
 // A judgment that does not stand keeps cause decision, whose detail shows the refusal and whose accept meets it.

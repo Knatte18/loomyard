@@ -193,53 +193,6 @@ func TestConfigInt(t *testing.T) {
 	})
 }
 
-func TestConfigStringMap(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Run("PresentCorrectType", func(t *testing.T) {
-		got, err := configStringMap(Config{"k": map[string]any{"a": "1"}}, "k", true)
-		if err != nil {
-			t.Fatalf("configStringMap() error = %v; want nil", err)
-		}
-		if got["a"] != "1" {
-			t.Errorf("configStringMap() = %v; want map[a:1]", got)
-		}
-	})
-
-	t.Run("PresentWithNonStringValue", func(t *testing.T) {
-		_, err := configStringMap(Config{"k": map[string]any{"a": 5}}, "k", true)
-		if err == nil {
-			t.Fatalf("configStringMap() error = nil; want non-nil")
-		}
-		if !strings.Contains(err.Error(), "k") || !strings.Contains(err.Error(), "a") {
-			t.Errorf("configStringMap() error = %v; want it to name outer key %q and inner key %q", err, "k", "a")
-		}
-	})
-
-	t.Run("PresentWrongType", func(t *testing.T) {
-		_, err := configStringMap(Config{"k": 5}, "k", true)
-		if err == nil || !strings.Contains(err.Error(), "k") {
-			t.Errorf("configStringMap() error = %v; want it to name key %q", err, "k")
-		}
-	})
-
-	t.Run("AbsentRequired", func(t *testing.T) {
-		_, err := configStringMap(Config{}, "k", true)
-		if err == nil || !strings.Contains(err.Error(), "k") {
-			t.Errorf("configStringMap() error = %v; want it to name key %q", err, "k")
-		}
-	})
-
-	t.Run("AbsentOptional", func(t *testing.T) {
-		got, err := configStringMap(Config{}, "k", false)
-		if err != nil {
-			t.Fatalf("configStringMap() error = %v; want nil", err)
-		}
-		if len(got) != 0 {
-			t.Errorf("configStringMap() = %v; want empty", got)
-		}
-	})
-}
-
 func TestConfigMap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("PresentCorrectType", func(t *testing.T) {

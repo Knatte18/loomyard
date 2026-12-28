@@ -1,5 +1,5 @@
 // step_test.go covers the generic step body: its closed envelope key set, its six kinds and AfterStep's placement.
-// It also covers the flow over run, step, status, pause and goto.
+// It also covers the flow over step, status, pause and goto.
 // The failed-step refusal and the loop child's judgement have a table each.
 
 package shedverbs
@@ -509,9 +509,6 @@ func TestVerbsFlow(t *testing.T) {
 		wantRow   string
 		wantPause bool
 	}{
-		{name: "run to done", verb: runCmd, seed: running,
-			want:      map[string]any{"ok": true, "outcome": string(shedengine.Done), "halted_producer": "B", "history_length": 2.0},
-			wantState: shedengine.StateDone, wantRow: "B"},
 		{name: "step to the next row", verb: stepCmd, seed: running,
 			want:      step("B", 2),
 			wantState: shedengine.StateRunning, wantRow: "B"},
@@ -568,7 +565,7 @@ func TestVerbsFlow(t *testing.T) {
 				}
 				t.Cleanup(func() { _ = held.Release() })
 			}
-			texts := VerbTexts{Run: VerbText{Use: "run"}, Step: VerbText{Use: "step"}, Status: VerbText{Use: "status"}, Pause: VerbText{Use: "pause"}, Goto: VerbText{Use: "goto"}}
+			texts := VerbTexts{Step: VerbText{Use: "step"}, Status: VerbText{Use: "status"}, Pause: VerbText{Use: "pause"}, Goto: VerbText{Use: "goto"}}
 
 			env, code := execEnvelope(t, tt.verb(texts, spec), tt.args)
 

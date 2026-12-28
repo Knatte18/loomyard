@@ -36,7 +36,7 @@ type wantSequenceEntry struct {
 }
 
 // wantSequenceOrder is the name and outcome sequence of the rows from 1 through PR-Review.
-// A clean Run over the sequence fixture that halts at PR-Review must produce exactly this sequence.
+// A clean run over the sequence fixture that halts at PR-Review must produce exactly this sequence.
 // It follows the row order of the expected producer table, which is pinned against the built recipe;
 // a reordering of the rows of the recipes tapestry composes therefore fails the test.
 //
@@ -116,7 +116,7 @@ func TestSequenceFlow(t *testing.T) {
 
 // runToPRReview builds the tapestry shed over the fixture and runs it until it blocks at PR-Review.
 // It fails the test on any other end.
-func runToPRReview(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) shedengine.Result {
+func runToPRReview(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) shedengine.StepResult {
 	t.Helper()
 
 	shed, err := New(shedrun.RecipeTapestry, env, paths)
@@ -126,12 +126,12 @@ func runToPRReview(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) 
 	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
 	haltAtPRReview(t, shed)
 
-	result, err := shed.Run(context.Background())
+	result, err := shedfake.StepToStop(context.Background(), shed)
 	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
+		t.Fatalf("StepToStop() error = %v; want nil", err)
 	}
-	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NamePRReview {
-		t.Fatalf("Run() = %q at %q; want %q at %q (reason: %s)", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NamePRReview, result.Reason)
+	if result.State != shedengine.StateBlocked || result.Next != loomshed.NamePRReview {
+		t.Fatalf("StepToStop() = %q at %q; want %q at %q (reason: %s)", result.State, result.Next, shedengine.StateBlocked, loomshed.NamePRReview, result.Reason)
 	}
 	return result
 }
@@ -141,7 +141,7 @@ func assertHistory(t *testing.T, history []shedengine.HistoryEntry, want []wantS
 	t.Helper()
 
 	if len(history) != len(want) {
-		t.Fatalf("Run() History has %d entries; want %d: %+v", len(history), len(want), history)
+		t.Fatalf("history has %d entries; want %d: %+v", len(history), len(want), history)
 	}
 	for i, entry := range want {
 		if got := history[i]; got.Producer != entry.name || got.Outcome != entry.outcome {

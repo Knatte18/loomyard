@@ -171,13 +171,13 @@ func TestLoomVerbsOverABadReedPair(t *testing.T) {
 		requireNothingSpawned(t)
 	})
 
-	t.Run("run on a never-seeded pair refuses and writes nothing", func(t *testing.T) {
+	t.Run("step on a never-seeded pair refuses and writes nothing", func(t *testing.T) {
 		beforeCount := gitkit.RevListCount(t, recordsDir, "HEAD")
 
-		out, code := executeLoom(t, worktree, "run")
+		out, code := executeLoom(t, worktree, "step")
 
 		if code != 1 {
-			t.Fatalf("loom run on a never-seeded pair = %d; want 1; output: %s", code, out)
+			t.Fatalf("loom step on a never-seeded pair = %d; want 1; output: %s", code, out)
 		}
 		envelope.RequireErr(t, lastLine(out), "loom start")
 		if _, err := os.Stat(loomengine.LoomDriverLog(loc)); !os.IsNotExist(err) {

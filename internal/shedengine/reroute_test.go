@@ -42,35 +42,32 @@ func TestRun_RerouteCapHaltsOnFourthRerouteAndResumeGrantsThreeMore(t *testing.T
 		wantClause string
 	}{
 		{"told way forward", "run \"lym batten land\" again", "way forward: run \"lym batten land\" again"},
-		{"fallback way forward", "", "way forward: \"lym shed run\" resumes the row and grants it 3 more reroutes"},
+		{"fallback way forward", "", "way forward: \"lym shed step\" resumes the row and grants it 3 more reroutes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			shed, a := rerouteShed(t, []rerouteOutcome{callReroute})
 			shed.RerouteCapWayForward = tc.wayForward
 
 			for halt := 1; halt <= 2; halt++ {
-				res, err := shed.Run(context.Background())
-				if err != nil {
-					t.Fatalf("Run %d = _, %v; want nil", halt, err)
-				}
-				if res.Outcome != RunBlocked || res.HaltedProducer != "A" {
-					t.Fatalf("Run %d = %q at %q; want blocked at A", halt, res.Outcome, res.HaltedProducer)
+				res := stepToStop(t, shed)
+				if res.State != StateBlocked || res.Next != "A" {
+					t.Fatalf("halt %d = %q at %q; want blocked at A", halt, res.State, res.Next)
 				}
 				wantReason := "reroute cap reached: A rerouted to B 3 times since its last done; parent moved rebase first; " + tc.wantClause
 				if res.Reason != wantReason {
-					t.Fatalf("Run %d reason = %q; want %q", halt, res.Reason, wantReason)
+					t.Fatalf("halt %d reason = %q; want %q", halt, res.Reason, wantReason)
 				}
 				wantReport := "reroute cap reached: A rerouted to B 3 times since its last done; " + tc.wantClause + "\n\nparent moved\nrebase first"
 				if res.HaltReport != wantReport {
-					t.Errorf("Run %d HaltReport = %q; want %q", halt, res.HaltReport, wantReport)
+					t.Errorf("halt %d HaltReport = %q; want %q", halt, res.HaltReport, wantReport)
 				}
 				last := res.History[len(res.History)-1]
 				if last.Outcome != Stuck || !last.RerouteCapped || !last.BudgetExempt {
-					t.Fatalf("Run %d last entry = %+v; want a budget-exempt capped Stuck", halt, last)
+					t.Fatalf("halt %d last entry = %+v; want a budget-exempt capped Stuck", halt, last)
 				}
 				assertCallTimed(t, last)
 				if !reflect.DeepEqual(last.GateSpans, rerouteSpans) {
-					t.Errorf("Run %d capped Stuck GateSpans = %+v; want %+v", halt, last.GateSpans, rerouteSpans)
+					t.Errorf("halt %d capped Stuck GateSpans = %+v; want %+v", halt, last.GateSpans, rerouteSpans)
 				}
 			}
 			if a.calls != 8 {
@@ -85,13 +82,10 @@ func TestRun_DoneOfRowResetsRerouteCount(t *testing.T) {
 	script := []rerouteOutcome{callReroute, callReroute, callDone, callReroute}
 	shed, a := rerouteShed(t, script)
 
-	res, err := shed.Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run = _, %v; want nil", err)
-	}
+	res := stepToStop(t, shed)
 
-	if res.Outcome != RunBlocked || a.calls != 7 || countOutcome(res.History, OutcomeReroute) != 5 {
-		t.Fatalf("Run = %q after %d calls with %d reroutes; want blocked after 7 calls and 5 reroutes (two, a done, then three more before the cap)", res.Outcome, a.calls, countOutcome(res.History, OutcomeReroute))
+	if res.State != StateBlocked || a.calls != 7 || countOutcome(res.History, OutcomeReroute) != 5 {
+		t.Fatalf("run = %q after %d calls with %d reroutes; want blocked after 7 calls and 5 reroutes (two, a done, then three more before the cap)", res.State, a.calls, countOutcome(res.History, OutcomeReroute))
 	}
 }
 

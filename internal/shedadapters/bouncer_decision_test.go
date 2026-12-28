@@ -119,10 +119,7 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 			{
 				"inside the soft-cap window over an open BLOCKING entry",
 				taggedLedgerContent(2, taggedEntry{key: "F1", status: "open", class: "design", severity: "BLOCKING"}),
-				func(c *BouncerConfig) {
-					c.BlockingEscalates = true
-					c.Bounces = spentBounces
-				},
+				func(c *BouncerConfig) { c.Bounces = spentBounces },
 			},
 		} {
 			t.Run(tt.name, func(t *testing.T) {

@@ -73,16 +73,6 @@ func TestIndex_AppendsPlanChecks(t *testing.T) {
 			want:     1,
 		},
 		{
-			name: "rework told the plan's first card",
-			run: func(plan *planparser.Plan, root string) ([]Finding, error) {
-				return idx.ValidateRework(plan, root, plan.FirstCard)
-			},
-			check:    "fabric-vocabulary-name",
-			language: "none",
-			card:     offending,
-			want:     1,
-		},
-		{
 			name: "dispatch with the card forthcoming",
 			run: func(plan *planparser.Plan, root string) ([]Finding, error) {
 				return idx.ValidateDispatch(plan, root, nil, plan.Cards)
@@ -123,31 +113,10 @@ func TestIndex_AppendsPlanChecks(t *testing.T) {
 			want:     1,
 		},
 		{
-			name: "rework over a test file under Edit",
-			run: func(plan *planparser.Plan, root string) ([]Finding, error) {
-				return idx.ValidateRework(plan, root, plan.FirstCard)
-			},
-			check:    "edit-test-file",
-			language: "go",
-			card:     editingTestFile,
-			want:     1,
-		},
-		{
 			name:  "format over a test file with no symbol",
 			files: map[string]string{"internal/x/x_test.go": "package x\n\nvar _ = 1\n"},
 			run: func(plan *planparser.Plan, root string) ([]Finding, error) {
 				return idx.ValidateFormat(plan, root, nil)
-			},
-			check:    "edit-test-file",
-			language: "go",
-			card:     editingTestFile,
-			want:     0,
-		},
-		{
-			name:  "rework over a test file with no symbol",
-			files: map[string]string{"internal/x/x_test.go": "package x\n\nvar _ = 1\n"},
-			run: func(plan *planparser.Plan, root string) ([]Finding, error) {
-				return idx.ValidateRework(plan, root, plan.FirstCard)
 			},
 			check:    "edit-test-file",
 			language: "go",

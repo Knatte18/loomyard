@@ -116,38 +116,6 @@ func configInt(cfg Config, key string, required bool) (int, error) {
 	}
 }
 
-// configStringMap extracts key from cfg as a map[string]string.
-// It accepts a map[string]any whose every value is a string.
-// A missing key, or a present empty map, counts as absent.
-func configStringMap(cfg Config, key string, required bool) (map[string]string, error) {
-	raw, ok := cfg[key]
-	if !ok {
-		if required {
-			return nil, fmt.Errorf("shedrecipe: config key %q is required", key)
-		}
-		return nil, nil
-	}
-	m, ok := raw.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("shedrecipe: config key %q must be a string map, got %T", key, raw)
-	}
-	if len(m) == 0 {
-		if required {
-			return nil, fmt.Errorf("shedrecipe: config key %q is required", key)
-		}
-		return nil, nil
-	}
-	out := make(map[string]string, len(m))
-	for innerKey, v := range m {
-		s, ok := v.(string)
-		if !ok {
-			return nil, fmt.Errorf("shedrecipe: config key %q.%q must be a string, got %T", key, innerKey, v)
-		}
-		out[innerKey] = s
-	}
-	return out, nil
-}
-
 // configMap extracts key from cfg as a Config, so a nested map can be read with the same typed accessors.
 // It accepts a map[string]any.
 // A missing key, or a present empty map, counts as absent.

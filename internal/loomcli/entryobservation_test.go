@@ -88,7 +88,7 @@ func TestNoteCrashResumeAtEntry_WritesNoNote(t *testing.T) {
 				t.Cleanup(func() { _ = held.Release() })
 			}
 
-			c.noteCrashResumeAtEntry("run")
+			c.noteCrashResumeAtEntry()
 
 			notePath := filepath.Join(frictionDir, "loom-crash-resume.md")
 			if _, err := os.ReadFile(notePath); err == nil {

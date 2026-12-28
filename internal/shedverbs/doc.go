@@ -1,4 +1,4 @@
-// Package shedverbs implements the generic cobra verbs run, step, status, pause and goto.
+// Package shedverbs implements the generic cobra verbs step, status, pause and goto.
 // Every module that arms a *shedengine.Shed onto a CLI subtree shares them.
 // The package owns those verb bodies and nothing else.
 // It derives no path of its own, imports no resolver, and never calls os.Getwd or internal/lymcwd;
@@ -7,7 +7,7 @@
 // The one resolving import it admits is internal/logger, per the Shed Verb-Set Invariant.
 // It reads no environment to classify a caller; the arming module fills Spec.Caller.
 //
-// A pause holds the processes of run and step; status, pause and goto are an operator's and pass a pause.
+// A pause holds the processes of step; status, pause and goto are an operator's and pass a pause.
 // pause requests a pause at the next producer boundary,
 // and its --before and --after flags record a stop condition at a producer.
 //

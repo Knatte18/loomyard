@@ -205,7 +205,7 @@ func pairShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error)
 // agentActivityFor returns the reading of the run's agent activity:
 // the time of the newest activity over every live agent run of loc's worktree.
 // A running run whose waiting process is gone is not live here.
-// A MultiLLM row's chair and each of its advisors count.
+// A seat table's chair and each of its advisors count.
 // The following read as activity now:
 // a running verify or one that waits for a gate slot or for the farm; a live parent lock wait;
 // a held drift capture marker, capture lock or compare marker;

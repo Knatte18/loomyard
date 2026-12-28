@@ -1,5 +1,5 @@
 // parity_test.go asserts byte-identical envelopes from the same fixture across the two invocation paths.
-// The paths are "lym <module> <verb> [<run-id>]" and "lym shed <verb> [<run-id>]", for every verb/recipe pair.
+// The paths are "lym <module> <verb> [<run-id>]" and "lym shed <verb> [<run-id>]".
 // It also holds the lightweight-wiring proof, the config reconcile a shed verb runs before its recipe arms,
 // and the hub event each "lym shed goto" records.
 //
@@ -7,7 +7,6 @@
 // clihelp.ExecuteIn reaches each module's PersistentPreRunE and therefore lymcwd.Resolve.
 // That spawns git through internal/gitexec.
 // The Test Tier Purity Invariant bans gitexec.Run outside tier-tagged files.
-// Loom's own run additionally calls c.reed.Up() and fabricengine.Open.
 // internal/loomcli/parity_test.go is the precedent for the comparison shape but not for the tier.
 // Its own header states no test there calls clihelp.ExecuteIn, so it stays tier 1.
 //
@@ -19,9 +18,10 @@
 // The comparison itself is a plain byte-for-byte equality of the two captured stdout buffers, rather than loomcli's own three-way producer-vs-CLI verdict mapping: this suite compares two already- materialized CLI outputs against each other, not a producer's own outcome against a CLI's envelope, so there is no second vocabulary to map onto a shared verdict type -- byte equality is the direct and correct check, and it is what "byte-identical" means to a supervisor parsing the line.
 //
 // Every fixture below is pinned to an arm that refuses or completes strictly above the substrate:
-// no parity case here may reach reed, tmux, an LLM producer, or shed.Run/shed.Step's own producer call. run's arm is a hub with no loom status file, refusing at the very first statement in loom's PreRun;
+// no parity case here may reach reed, tmux, an LLM producer, or shed.Step's own producer call.
 // step's arm is a hub whose run lock is already held, refusing at the early run-lock probe above seedAndCommitBootstrap and reed Up;
-// status and pause are read-only and never reach the substrate on any path, so they are driven against a seeded status file to exercise the success envelope; and batten's run is driven against a slug whose persisted status is StateDone, which refuses inside batten's own PreRun before BuildShed is ever called.
+// status and pause are read-only and never reach the substrate on any path,
+// so they are driven against a seeded status file to exercise the success envelope.
 // That bound is what keeps this suite in the integration tier rather than pushing it to tmux, and it is also why it proves what it needs to: the two paths' divergence risk lives entirely in arming and pre-run resolution, which every one of these arms exercises in full.
 
 package shedcli
@@ -124,23 +124,6 @@ func runBoth(t *testing.T, label string, moduleFn, shedFn func() (exitCode int, 
 	if moduleOut != shedOut {
 		t.Errorf("%s: envelope mismatch:\nmodule path: %q\nshed path:   %q", label, moduleOut, shedOut)
 	}
-}
-
-// parityLoomRunNoStatusFile drives "lym loom run" and "lym shed run" over the pair with no loom status file.
-// That refuses in loom's pre-run, before the substrate.
-func parityLoomRunNoStatusFile(t *testing.T, f *parityFixture) {
-	runBoth(t, "tapestry run (no status file)",
-		func() (int, string) {
-			var out bytes.Buffer
-			code := clihelp.ExecuteIn(loomcli.Command(), f.cwd, &out, []string{"run"})
-			return code, out.String()
-		},
-		func() (int, string) {
-			var out bytes.Buffer
-			code := clihelp.ExecuteIn(Command(), f.cwd, &out, []string{"run"})
-			return code, out.String()
-		},
-	)
 }
 
 // readRecordedEnvelope decodes the full step envelope at the printed short envelope's envelope_path.
@@ -402,47 +385,12 @@ func readHubEvents(t *testing.T, h *hubforge.Hub) []hubevents.Event {
 	return span.Events
 }
 
-// parityBattenRunStateDone drives "lym batten run <slug>" and "lym shed run <slug>" over a batten-seeded slug.
-// The slug's persisted status is StateDone, which refuses in batten's pre-run, before the substrate.
-func parityBattenRunStateDone(t *testing.T, f *parityFixture) {
-	h := f.hub
-	cwd := h.PrimeWorktree()
-	const slug = "parity-batten-done"
-	seedRunForTest(t, cwd, slug, shedrun.RecipeBatten)
-
-	// The status lock's parent directory is under the ephemeral .lym tree, not the durable _lym one the seed is in,
-	// and neither the seed write nor the status write creates it.
-	statusLockPath := battencli.StatusLock(h.Location, slug)
-	if err := os.MkdirAll(filepath.Dir(statusLockPath), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%s): %v", filepath.Dir(statusLockPath), err)
-	}
-	if err := state.WriteJSON(battencli.StatusFile(h.Location, slug), statusLockPath, shedengine.Status{
-		CurrentProducer: "WorktreeTeardown",
-		State:           shedengine.StateDone,
-	}); err != nil {
-		t.Fatalf("seed batten status: %v", err)
-	}
-
-	runBoth(t, "batten run (state done)",
-		func() (int, string) {
-			var out bytes.Buffer
-			code := clihelp.ExecuteIn(battencli.Command(), cwd, &out, []string{"run", slug})
-			return code, out.String()
-		},
-		func() (int, string) {
-			var out bytes.Buffer
-			code := clihelp.ExecuteIn(Command(), cwd, &out, []string{"run", slug})
-			return code, out.String()
-		},
-	)
-}
-
-// parityLightweightWiringStatusSucceedsWhenRunRefuses proves "lym shed status" reaches loom's lightweight wiring.
-// The pair holds a seeded status file and a loom module config broken so that "lym shed run" refuses.
+// parityLightweightWiringStatusSucceedsWhenStepRefuses proves "lym shed status" reaches loom's lightweight wiring.
+// The pair holds a seeded status file and a loom module config broken so that "lym shed step" refuses.
 // "lym shed status" must still succeed there, which the full wiring would not.
 // A verb-blind arming would reintroduce, on this path only, the hazard the lightweight wiring exists to avoid.
 // The broken config stays in the pair, so this step must run last.
-func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, f *parityFixture) {
+func parityLightweightWiringStatusSucceedsWhenStepRefuses(t *testing.T, f *parityFixture) {
 	seedLoomStatus(t, f.location, shedengine.Status{
 		CurrentProducer: "Discussion-Write",
 		State:           shedengine.StateRunning,
@@ -461,10 +409,10 @@ func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, f *parity
 		t.Fatalf("write broken loom.yaml: %v", err)
 	}
 
-	var runOut bytes.Buffer
-	runCode := clihelp.ExecuteIn(Command(), f.cwd, &runOut, []string{"run"})
-	if runCode == 0 {
-		t.Fatalf("ExecuteIn(shed run) over a broken loom.yaml exit code = 0; want non-zero (the config must refuse). output: %s", runOut.String())
+	var stepOut bytes.Buffer
+	stepCode := clihelp.ExecuteIn(Command(), f.cwd, &stepOut, []string{"step"})
+	if stepCode == 0 {
+		t.Fatalf("ExecuteIn(shed step) over a broken loom.yaml exit code = 0; want non-zero (the config must refuse). output: %s", stepOut.String())
 	}
 
 	var statusOut bytes.Buffer
@@ -494,22 +442,19 @@ func TestParity_Scenario(t *testing.T) {
 	// The order matters where a step leaves state a later step would see:
 	// the stale-stamp step runs first, since the first verb over the hub stamps it with the running build,
 	// and a stamped hub skips the reconcile;
-	// the run step needs the pair before any status file exists;
 	// the lightweight-wiring step breaks the pair's loom config, so it runs last.
 	steps := []struct {
 		name string
 		run  func(t *testing.T, f *parityFixture)
 	}{
 		{"stale stamp reconciles before a loom recipe arms", staleStampReconcilesBeforeALoomRecipeArms},
-		{"tapestry run without a status file", parityLoomRunNoStatusFile},
 		{"loom step with the run lock busy", parityLoomStepRunLockBusy},
 		{"batten step with the run lock busy", parityBattenStepRunLockBusy},
 		{"loom status seeded", parityLoomStatusSeeded},
 		{"loom pause seeded", parityLoomPauseSeeded},
 		{"shed goto records an event per move", shedGotoRecordsAnEventPerMove},
-		{"batten run in state done", parityBattenRunStateDone},
 		{"batten seed is refused outside prime", seedBattenRefusedOutsidePrime},
-		{"lightweight wiring lets status succeed when run refuses", parityLightweightWiringStatusSucceedsWhenRunRefuses},
+		{"lightweight wiring lets status succeed when step refuses", parityLightweightWiringStatusSucceedsWhenStepRefuses},
 	}
 	for _, step := range steps {
 		if !t.Run(step.name, func(t *testing.T) { step.run(t, f) }) {

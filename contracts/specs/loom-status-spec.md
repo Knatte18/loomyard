@@ -9,8 +9,8 @@
 
 `_lym/shed/<slug>/status.json` is `shedengine.Status` plus loom's own `product` payload: `slug`, `parent` and `start_sha`.
 `internal/shedengine`'s own package documentation gives the shell's field semantics: `current_producer`, `state`, `error`, `pause_requested`, `activity` and `history`.
-`lym loom run` (via `Shed.Run`) rewrites the shell on every step.
-That loop belongs to the driver verb `lym loom start` spawns detached, never to `lym loom start` itself.
+`lym loom step` (via `Shed.Step`) rewrites the shell on every step.
+The loop over the steps belongs to the driver `lym loom start` spawns, never to `lym loom start` itself.
 The t=0 seed is written once, by `lym loom start`'s own first invocation, before it spawns the driver (see [The seed / handover](#the-seed--handover) below).
 
 It is durable **fabric-overlay state**: it lives under `_lym/`, which fabric git-syncs, not under the machine-local `.lym/`.

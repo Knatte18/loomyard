@@ -48,7 +48,6 @@ The pairs, gate and verb, with the shared function:
 - Plan-Burler-Fix gate and a Plan-Write gate with no fork authorization, `validate-plan`: `loomshed.ValidatePlan`.
 - A twill-spawned Plan-Write gate, `validate-plan --lens-review`: `loomshed.ValidatePlanLensReview`,
   which the run's recorded fork authorization selects.
-- PR-Rework gate, `validate-plan --rework`: `loomshed.ValidateReworkPlan`.
 - Describe gate, `validate-description`: `summaryparser.ValidateDescription`.
 - Every burler round's `review` gate, `lym burler validate-review`: `burlerengine.CheckReviewFile`.
 - Code-Burler-Fix's `verify` gate (`loomshed.NewVerifyGate`): `verifytree.Verify`.

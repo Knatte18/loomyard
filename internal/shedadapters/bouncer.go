@@ -111,14 +111,11 @@ type BouncerConfig struct {
 	// Now is the injected clock.
 	// It resolves only the same-second collision suffix of the archive filename.
 	Now func() time.Time
-	// ClusterExcludes is true exactly when the Burler review row this Bouncer's OnStuck names runs a cluster fan.
-	// Only then does the judge prompt ask for exclude_lenses, which can trim that fan.
+	// ClusterFans is the per-round fan list of the Burler review row this Bouncer's OnStuck names.
+	// The judge of round N is asked for exclude_lenses, which can trim a fan,
+	// and the facts file carries its lens section, only when round N ran a fan and round N+1 resolves to the same fan.
 	// The seed prompt never asks for it.
-	// The zero value asks the judge for focus alone.
-	ClusterExcludes bool
-	// ClusterFans is the partner Burler review row's per-round fan list; nil leaves ClusterExcludes in charge.
-	// When non-nil it replaces ClusterExcludes: the judge of round N asks for exclude_lenses,
-	// and the facts file carries its lens section only when round N ran a fan and round N+1 resolves to the same fan.
+	// Nil asks the judge for focus alone.
 	ClusterFans []string
 	// Skip is the optional seam a caller provides to say the artifact under review may need no review at all.
 	// True settles the segment as approved without a seed or judge spawn; false reviews as usual.
@@ -154,17 +151,8 @@ type BouncerConfig struct {
 	// AutoAccept lets a spent budget settle as an accept, where the soft-cap rule would otherwise run.
 	// It accepts only a CONTINUE or CIRCLING verdict this call's judge just wrote at the soft cap;
 	// it needs a round with no decision or escalation record, and an escalated round returns its record.
+	// It never accepts a round whose ledger holds an open BLOCKING entry or cannot be read.
 	AutoAccept bool
-	// BlockingEscalates escalates a round in the soft-cap window with cause budget.
-	// It does so when the round's ledger holds an open BLOCKING entry or cannot be read.
-	// Neither the auto-accept nor the soft-cap rule's accept then passes the round:
-	// a recorded decision on the escalation accepts it or orders another round.
-	// A round that EscalateDecisions would escalate with cause decision is escalated the same way.
-	// The exceptions are a refused judgment and a round whose open BLOCKING entries are all of class decision.
-	// Before escalating the round, a verifier pass on the judge's model checks the fix commits.
-	// It checks the open BLOCKING entries whose findings the round's fixer reported fixed.
-	// Each entry it confirms fixed is resolved in the ledger, so only the entries left open are escalated.
-	BlockingEscalates bool
 	// EscalateDecisions makes a judged round escalate with cause decision, whatever the judge ruled.
 	// It does so when its accepted review holds a finding of class decision; false, the default, changes nothing.
 	// The arbiter settles it where the board entry and the decision record answer it; otherwise the run's parent does.
@@ -211,9 +199,6 @@ type BouncerConfig struct {
 	// A skipped review never calls it, since no round ran.
 	// Nil is the absent value and carries nothing over.
 	CarryOver func(discussionparser.CarryOver) error
-	// ColorSegment is the segment the seed and judge sessions are colored by.
-	// The zero value keeps segmentcolor.Review.
-	ColorSegment segmentcolor.Segment
 	// RolePrefix leads the seed and judge sessions' roles, as `<RolePrefix>-bouncer-seed` and `<RolePrefix>-bouncer-judge`.
 	// The zero value keeps the roles unprefixed.
 	RolePrefix string
@@ -811,15 +796,6 @@ func (b *Bouncer) settledGeneration(round int) bool {
 	return err == nil && exists && settled && decision == CirclingAccept
 }
 
-// colorSegment returns the segment the Bouncer's sessions are colored by.
-// It is the configured ColorSegment, or the review segment when none is set.
-func (b *Bouncer) colorSegment() segmentcolor.Segment {
-	if b.cfg.ColorSegment == "" {
-		return segmentcolor.Review
-	}
-	return b.cfg.ColorSegment
-}
-
 // role returns base led by the configured RolePrefix, or base alone when there is none.
 func (b *Bouncer) role(base string) string {
 	if b.cfg.RolePrefix == "" {
@@ -838,7 +814,7 @@ func (b *Bouncer) awaitLiveJudge(round int) (shuttleengine.Result, bool, error) 
 	spec := shuttleengine.Spec{
 		OutputFiles: judgeOutputs(b.cfg.RunDir, round),
 		Role:        b.role(bouncerJudgeRole),
-		Segment:     b.colorSegment(),
+		Segment:     segmentcolor.Review,
 		Round:       strconv.Itoa(round),
 	}
 
@@ -863,7 +839,7 @@ func (b *Bouncer) awaitLiveSeed() (shuttleengine.Result, bool, error) {
 	spec := shuttleengine.Spec{
 		OutputFiles: []string{FocusPath(b.cfg.RunDir, 1)},
 		Role:        b.role(bouncerSeedRole),
-		Segment:     b.colorSegment(),
+		Segment:     segmentcolor.Review,
 		Round:       "1",
 	}
 
@@ -1301,19 +1277,16 @@ func (b *Bouncer) softCapRule(round int, verdict bouncerVerdict, ptr shedengine.
 	}
 }
 
-// blockingEscalationDetail returns the budget escalation detail of a round that BlockingEscalates escalates.
+// blockingEscalationDetail returns the budget escalation detail of a soft-cap round that no automatic accept may pass.
 // That is a round whose ledger cannot be read.
 // It is also a round whose ledger holds an open BLOCKING entry that the fix verification leaves open.
 // The detail names each such key.
 // The verification first closes each entry whose finding the fixer reported fixed and a verifier pass confirms.
 // An entry of class leftOut is not counted.
 // An empty leftOut counts every class, and an entry with no class always counts.
-// It returns "" when BlockingEscalates is unset, or no counted entry stays open.
+// It returns "" when no counted entry stays open.
 // unreadable reports that the detail is the ledger's read failure.
 func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class) (detail string, unreadable bool) {
-	if !b.cfg.BlockingEscalates {
-		return "", false
-	}
 	keys, err := b.openBlockingKeys(round, leftOut)
 	if err != nil {
 		return fmt.Sprintf("the round's ledger could not be read, so the spent budget cannot settle as an accept: %v", err), true
@@ -1476,7 +1449,7 @@ func (b *Bouncer) runSeedSpawn(focusPathValue string) error {
 		ModelChoice:  b.cfg.Models.Seed,
 		Role:         b.role(bouncerSeedRole),
 		RowName:      b.cfg.Name,
-		Segment:      b.colorSegment(),
+		Segment:      segmentcolor.Review,
 		Round:        "1",
 		ConfigRole:   agentconfig.RoleBouncerSeed,
 	}
@@ -1598,13 +1571,13 @@ func (b *Bouncer) RenderSeedPrompt(engine, focusPath string) (string, error) {
 
 // excludesLenses reports whether round's judge asks for exclude_lenses.
 // It also returns a note naming why the usage record could not answer, empty when it could.
-// A Bouncer told no ClusterFans answers with ClusterExcludes.
+// A Bouncer told no ClusterFans answers false.
 // Otherwise the answer is true exactly when round ran a fan and round+1 resolves to that same fan.
 // A record that is missing, does not decode, or lacks fans_recorded counts as a round that ran no fan.
 // Such a record never fails the judge.
 func (b *Bouncer) excludesLenses(round int) (bool, string) {
 	if b.cfg.ClusterFans == nil {
-		return b.cfg.ClusterExcludes, ""
+		return false, ""
 	}
 	fan, _, err := readRecordedFans(b.cfg.RunDir, round)
 	if err != nil {
@@ -1764,7 +1737,7 @@ func (b *Bouncer) judgeCall(ctx context.Context, n int) (shedengine.Outcome, she
 		ModelChoice:  b.cfg.Models.Judge,
 		Role:         b.role(bouncerJudgeRole),
 		RowName:      b.cfg.Name,
-		Segment:      b.colorSegment(),
+		Segment:      segmentcolor.Review,
 		Round:        strconv.Itoa(n),
 		ConfigRole:   agentconfig.RoleBouncerJudge,
 	}

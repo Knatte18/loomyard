@@ -30,12 +30,13 @@ func rerouteCount(history []HistoryEntry, row string) int {
 	return count
 }
 
-// rerouteCapWayForward returns the trailing clause of a reroute-cap halt, falling back to the run verb that resumes the row.
+// rerouteCapWayForward returns the trailing clause of a reroute-cap halt.
+// Without a told clause it names the step verb.
 func (s *Shed) rerouteCapWayForward() string {
 	if s.RerouteCapWayForward != "" {
 		return s.RerouteCapWayForward
 	}
-	return fmt.Sprintf("%s resumes the row and grants it %d more reroutes", runVerb("run", s.RunID), rerouteCap)
+	return fmt.Sprintf("%s resumes the row and grants it %d more reroutes", runVerb("step", s.RunID), rerouteCap)
 }
 
 // rerouteStuck carries out the chosen arm of a Stuck verdict of def that carries OutputPointer.Reroute.

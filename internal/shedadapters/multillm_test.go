@@ -44,6 +44,11 @@ func multiLLMTable(dir string, advisors int) seatengine.Table {
 	return table
 }
 
+// fixedTable returns a source that answers table on every call.
+func fixedTable(table seatengine.Table) TableSource {
+	return func() (seatengine.Table, error) { return table, nil }
+}
+
 // multiLLMFixedNow returns the same UTC time on every call, for use as a clock.
 func multiLLMFixedNow() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 
@@ -121,7 +126,7 @@ func TestMultiLLMProducer_Cancellation(t *testing.T) {
 	t.Run("a context cancelled at entry starts nothing", func(t *testing.T) {
 		t.Parallel()
 		runner := &shedfake.SeatRunner{}
-		producer := NewMultiLLMProducer("multi", multiLLMTable(t.TempDir(), 1), runner, multiLLMFixedNow)
+		producer := NewMultiLLMProducerSourced("multi", fixedTable(multiLLMTable(t.TempDir(), 1)), runner, multiLLMFixedNow, nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
@@ -152,7 +157,7 @@ func TestMultiLLMProducer_Cancellation(t *testing.T) {
 				cancel()
 				return tt.result, tt.runErr
 			}}
-			producer := NewMultiLLMProducer("multi", multiLLMTable(t.TempDir(), 1), runner, multiLLMFixedNow)
+			producer := NewMultiLLMProducerSourced("multi", fixedTable(multiLLMTable(t.TempDir(), 1)), runner, multiLLMFixedNow, nil)
 
 			outcome, _, err := producer.Call(ctx)
 
@@ -317,9 +322,9 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			table.Timeout = tt.tableTimeout
 			table.Seats[0].Timeout = tt.chairTimeout
 			output := table.Chair().Outputs[0]
-			producer := NewMultiLLMProducer("multi", table, &shedfake.SeatRunner{
+			producer := NewMultiLLMProducerSourced("multi", fixedTable(table), &shedfake.SeatRunner{
 				Results: []seatengine.Result{{Chair: tt.result, ChairOutputs: []string{output}}},
-			}, multiLLMFixedNow).ParentSettlesGates(parentGate)
+			}, multiLLMFixedNow, nil).ParentSettlesGates(parentGate)
 			findingsPath := filepath.Join(t.TempDir(), "gate-findings", "multi.md")
 			if tt.keepFindings {
 				producer.KeepGateFindings(findingsPath)
@@ -482,9 +487,9 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			chair := shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}
 			// An earlier advisor that did not end the step must not be mistaken for the writer.
 			bystander := seatengine.SeatResult{Name: "bystander", Outcome: shuttleengine.OutcomeDied}
-			producer := NewMultiLLMProducer("multi", table, &shedfake.SeatRunner{
+			producer := NewMultiLLMProducerSourced("multi", fixedTable(table), &shedfake.SeatRunner{
 				Results: []seatengine.Result{{Chair: chair, ChairOutputs: table.Chair().Outputs, Advisors: []seatengine.SeatResult{bystander, seat}}},
-			}, multiLLMFixedNow).ParentSettlesGates(parentGate)
+			}, multiLLMFixedNow, nil).ParentSettlesGates(parentGate)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if tt.cancelled {
@@ -565,7 +570,7 @@ func TestMultiLLMProducer_ErrorExits(t *testing.T) {
 			table := multiLLMTable(t.TempDir(), 1)
 			paths := writeTableFiles(t, table)
 			runner := tt.runner()
-			producer := NewMultiLLMProducer("multi", table, runner, multiLLMFixedNow)
+			producer := NewMultiLLMProducerSourced("multi", fixedTable(table), runner, multiLLMFixedNow, nil)
 			if tt.build != nil {
 				producer = tt.build(table, runner)
 			}

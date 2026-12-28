@@ -31,7 +31,6 @@ var landingshedAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/modelspec",
 	"github.com/Knatte18/loomyard/internal/pacedwait",
 	"github.com/Knatte18/loomyard/internal/parentlock",
-	"github.com/Knatte18/loomyard/internal/pattern",
 	"github.com/Knatte18/loomyard/internal/pullrequest",
 	"github.com/Knatte18/loomyard/internal/rowsession",
 	"github.com/Knatte18/loomyard/internal/configengine",

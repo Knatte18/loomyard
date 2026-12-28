@@ -128,7 +128,6 @@ func TestHardenFixEntry(t *testing.T) {
 		want []string
 	}{
 		{"GatesKey", func(cfg Config, _ *Env) { cfg["gates"] = gatesCfg("verify", 3)["gates"] }, []string{"gates are fixed to clean, verify and live", "way forward: remove the key from the recipe row"}},
-		{"GateKeyKey", func(cfg Config, _ *Env) { cfg["gate_key"] = "custom" }, []string{"gates are fixed to clean, verify and live", "way forward: remove the key from the recipe row"}},
 		{"NonSourceFixScope", func(cfg Config, _ *Env) { cfg["profile"].(map[string]any)["fix-scope"] = "overlay" }, []string{"fix-scope", "way forward"}},
 		{"NilCampaign", func(_ Config, env *Env) { env.Harden = nil }, []string{"Env.Harden", "way forward"}},
 	}

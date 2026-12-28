@@ -48,13 +48,9 @@ const (
 	standInPlanDisplayDir = "_lym/plan"
 )
 
-// The glyphs of the functions that hold a launch-spec, seat table or seat literal.
-// No producer entry or seat table builds these on its own.
-const (
-	seatSpecGlyph      = "internal/seatengine#seatSpec"
-	multiLLMEntryGlyph = "internal/shedrecipe#multiLLMEntry"
-	multiLLMSeatGlyph  = "internal/shedrecipe#multiLLMSeat"
-)
+// seatSpecGlyph is the glyph of the function that holds the launch-spec literal of every seat.
+// No producer entry or seat table builds it on its own.
+const seatSpecGlyph = "internal/seatengine#seatSpec"
 
 // The import path suffixes of the packages that declare the literals the scan looks for.
 const (
@@ -772,7 +768,7 @@ func isQualified(expr ast.Expr, qualifier, name string) bool {
 // realModuleListed returns the glyphs of the functions the parity tests cover.
 func realModuleListed(t *testing.T) map[string]bool {
 	t.Helper()
-	listed := map[string]bool{seatSpecGlyph: true, multiLLMEntryGlyph: true, multiLLMSeatGlyph: true}
+	listed := map[string]bool{seatSpecGlyph: true}
 	for _, entry := range producers(t, parityFixture{}) {
 		listed[entry.Function] = true
 	}

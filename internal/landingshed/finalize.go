@@ -21,10 +21,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingwait"
-	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
-	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
@@ -1000,19 +998,14 @@ func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, gate spentG
 	return landingHalt(ctx, finalizeName, HaltFixerSpent, fmt.Sprintf("%s%s%s; way forward: %s", LandingStopPrefix, cause, commits, wayForward))
 }
 
-// mergeParent merges the parent branch into the task worktree, and judges the merge.
+// mergeParent merges the parent branch into the task worktree, and writes the merge record.
 // A non-empty tip is the parent commit merged in place of the local parent branch's tip.
 // A parked merge-in is cleared first, and the conflict session resolves a conflict or hands it back.
 // The ignored leftovers of directories the merge-in deleted are removed,
 // also by the next pass when this one stops after the merge.
 //
-// The merge is large when a change the parent made touches a file the task changed.
-// The parent's changes are those since the merged tip the merge record names.
-// A merge record that cannot be read is logged and read as absent.
-// The parent side is then measured from the task's merge base.
-// A parent already holding the task's work is never large.
-// The merge record is written with the new merged tip, the aligned tip as it was, and the overlap.
-// A large merge goes on to the gate like any other merge.
+// An earlier merge record that cannot be read is logged and read as absent.
+// The merge record is written with the new merged tip and the aligned tip as it was.
 // It returns nil when the merge settled and the step goes on to the gate.
 func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	reason, err := fz.premerge.clear(finalizeName, fz.deps.ParentBranch)
@@ -1054,7 +1047,7 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 		return end
 	}
 
-	newTip, overlap, err := fz.judgeParentMerge(before, merge.AlreadyUpToDate, tip)
+	newTip, err := fz.mergedParentTip(tip)
 	if err != nil {
 		return &ending{err: err}
 	}
@@ -1075,7 +1068,6 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 		TaskHead:     before.taskHead,
 		MergeCommit:  mergeCommit,
 		UpToDate:     merge.AlreadyUpToDate,
-		Overlap:      overlap,
 	}
 	if err := WriteMergeRecord(fz.deps.MergeRecordPath, record); err != nil {
 		return &ending{err: fmt.Errorf("landingshed: %s: %w", finalizeName, err)}
@@ -1083,42 +1075,16 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	return nil
 }
 
-// judgeParentMerge takes the parent tip merged: tip when it is set, and the local parent branch's tip otherwise.
-// It reports the overlap between the paths the parent changed and the paths the task changed.
-// The parent's changes are measured from the earlier merge record's merged tip, or the task's merge base without one.
-// An up-to-date merge, a parent already holding the task's work, and an unchanged parent tip all report no overlap.
-// A missing path read or merge-base read also reports no overlap.
-func (fz *Finalize) judgeParentMerge(before mergeBefore, upToDate bool, tip string) (string, Overlap, error) {
-	if tip == "" {
-		tips, err := fz.deps.ReadParentTips(false)
-		if err != nil {
-			return "", Overlap{}, fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err)
-		}
-		tip = tips.Local
+// mergedParentTip returns the parent tip merged: tip when it is set, and the local parent branch's tip otherwise.
+func (fz *Finalize) mergedParentTip(tip string) (string, error) {
+	if tip != "" {
+		return tip, nil
 	}
-	parentFrom := before.earlier.MergedTip
-	if parentFrom == "" {
-		parentFrom = before.taskBase
-	}
-	if upToDate || fz.deps.ChangedPaths == nil || before.taskBase == "" || parentFrom == "" || parentFrom == tip {
-		return tip, Overlap{}, nil
-	}
-	held, err := fz.parentHoldsWork()
+	tips, err := fz.deps.ReadParentTips(false)
 	if err != nil {
-		return "", Overlap{}, fmt.Errorf("landingshed: %s: read whether the parent branch already holds the task's work: %w", finalizeName, err)
+		return "", fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err)
 	}
-	if held {
-		return tip, Overlap{}, nil
-	}
-	parentPaths, err := fz.deps.ChangedPaths(parentFrom, tip)
-	if err != nil {
-		return "", Overlap{}, fmt.Errorf("landingshed: %s: list the paths the parent changed: %w", finalizeName, err)
-	}
-	taskPaths, err := fz.deps.ChangedPaths(before.taskBase, before.taskHead)
-	if err != nil {
-		return "", Overlap{}, fmt.Errorf("landingshed: %s: list the paths the task changed: %w", finalizeName, err)
-	}
-	return tip, computeOverlap(langtable.Shipped(), pattern.TreeDirs(fz.deps.AnchorPath, fz.deps.WorktreeRoot), parentPaths, taskPaths), nil
+	return tips.Local, nil
 }
 
 // commitParentRecords commits the parent pair's run records, and is a no-op when no commit function is wired.

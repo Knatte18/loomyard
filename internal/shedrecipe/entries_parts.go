@@ -148,9 +148,8 @@ func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shu
 	}
 	// element is one parsed entry of the "part_gates" list.
 	type element struct {
-		name      string
-		attempts  int
-		passOnCap bool
+		name     string
+		attempts int
 	}
 	parsed := make([]element, 0, len(elems))
 	seen := make(map[string]bool, len(elems))
@@ -172,10 +171,6 @@ func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shu
 		if attempts < 0 {
 			return nil, wrap(fmt.Errorf("config key %q must not be negative, got %d", "attempts", attempts))
 		}
-		passOnCap, err := configBool(elem, "pass_on_cap", false)
-		if err != nil {
-			return nil, wrap(err)
-		}
 		if name != "plan-part" {
 			return nil, wrap(fmt.Errorf("config key %q must be %q, got %q; way forward: name the gate %q", "name", "plan-part", name, "plan-part"))
 		}
@@ -183,7 +178,7 @@ func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shu
 			return nil, wrap(fmt.Errorf("repeats gate name %q", name))
 		}
 		seen[name] = true
-		parsed = append(parsed, element{name: name, attempts: attempts, passOnCap: passOnCap})
+		parsed = append(parsed, element{name: name, attempts: attempts})
 	}
 	if err := requireAbsRoot(entry, "AnchorPath", env.AnchorPath); err != nil {
 		return nil, err
@@ -199,7 +194,7 @@ func resolvePartGates(entry string, cfg Config, env Env) (func(part string) (shu
 		spec := make(shuttleengine.GateSpec, 0, len(parsed))
 		for _, p := range parsed {
 			gate := loomshed.NewPartPlanGate(env.AnchorPath, env.WorktreeRoot, env.RunScratchDir, part, env.PlanIndex, planContext)
-			spec = append(spec, shuttleengine.GateEntry{Name: p.name, Gate: gate, Attempts: p.attempts, PassOnCap: p.passOnCap})
+			spec = append(spec, shuttleengine.GateEntry{Name: p.name, Gate: gate, Attempts: p.attempts})
 		}
 		return spec, nil
 	}, nil

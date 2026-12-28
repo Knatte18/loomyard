@@ -38,7 +38,8 @@
 //
 // # The review segment rows
 //
-// The Bouncer, BurlerReview and BurlerFix rows take the optional keys "color_segment" and "role_prefix".
+// The Bouncer, BurlerReview and BurlerFix rows take the optional key "role_prefix",
+// and the two Burler rows also "color_segment".
 // A Constructor is handed its row's RowIdentity, the row's name and its recipe segment: value.
 // Env.Segments holds one SegmentSettings per review segment, which the segment's three rows share.
 //

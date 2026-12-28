@@ -26,7 +26,7 @@ Held by `TestToldGeometryInvariant_AllowlistOnly` in `internal/sheddriver`.
 
 ### The verb set
 
-`internal/shedverbs` owns the generic `run`, `step`, `status`, `pause` and `goto` verb bodies;
+`internal/shedverbs` owns the generic `step`, `status`, `pause` and `goto` verb bodies;
 no `<module>cli` reimplements one (review alone).
 A recipe's `run` verb may be `internal/sheddriver`'s body,
 which steps through `shedverbs`' `--until-stop` and goto bodies and restates neither.

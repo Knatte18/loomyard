@@ -1,4 +1,4 @@
-// bouncerprompt_test.go covers how BouncerConfig.ClusterExcludes and RunRecord reach the seed and judge fills.
+// bouncerprompt_test.go covers how BouncerConfig.ClusterFans and RunRecord reach the seed and judge fills.
 // It also covers the judge prompt offering CIRCLING only from the checkpoint round.
 
 package shedadapters
@@ -103,26 +103,25 @@ func TestBouncer_JudgePromptOffersCirclingOnlyFromTheCheckpoint(t *testing.T) {
 	}
 }
 
-//testtiming:keep pins that the exclude_lenses text reaches the judge prompt exactly when ClusterExcludes is set, and that the RunRecord note reaches the rubric in both
-func TestBouncer_ClusterExcludesReachesSeedAndJudgePrompts(t *testing.T) {
+//testtiming:keep pins that the exclude_lenses text reaches the judge prompt exactly when the next round runs the same fan, and that the RunRecord note reaches the rubric of both prompts
+func TestBouncer_ClusterFansReachesSeedAndJudgePrompts(t *testing.T) {
 	tiergate.Require(t, 0)
 	const runRecord = "Weaver has begun these batches."
 	rubric := withStencilOverrides(map[string]string{bouncerFixtureRubricName: "Record: {{.run_record}}\nTiers:\n{{.gate_tiers}}\n"})
 	const gateTiers = "- tier1: build first\n- gate card: [1]"
 	for _, tt := range []struct {
-		name            string
-		judge           bool
-		clusterExcludes bool
+		name  string
+		judge bool
+		fans  []string
 	}{
-		{"Seed", false, true},
-		{"Judge_ClusterExcludes=false", true, false},
-		{"Judge_ClusterExcludes=true", true, true},
+		{"Seed", false, []string{"fan-a"}},
+		{"Judge_NoClusterFans", true, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
 			cfg := newBouncerFixture(t, rubric).Config
 			cfg.Shuttle = shuttle
-			cfg.ClusterExcludes = tt.clusterExcludes
+			cfg.ClusterFans = tt.fans
 			cfg.RunRecord = func() string { return runRecord }
 			cfg.GateTiers = gateTiers
 			b, err := NewBouncer(cfg)
@@ -137,8 +136,8 @@ func TestBouncer_ClusterExcludesReachesSeedAndJudgePrompts(t *testing.T) {
 			}
 
 			shedfake.CallOK(t, b)
-			// The seed prompt never names exclude_lenses.
-			assertExcludeLensesText(t, shuttle.GotSpec.Prompt, tt.judge && tt.clusterExcludes)
+			// The seed prompt never names exclude_lenses, whatever the fans.
+			assertExcludeLensesText(t, shuttle.GotSpec.Prompt, false)
 			if !strings.Contains(shuttle.GotSpec.Prompt, "Record: "+runRecord) {
 				t.Errorf("prompt = %q; want the rubric to carry the RunRecord note", shuttle.GotSpec.Prompt)
 			}

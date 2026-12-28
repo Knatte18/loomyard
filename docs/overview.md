@@ -387,7 +387,7 @@ github.com/Knatte18/loomyard/
 ├── internal/loomrecipe/          assembles the `*shedengine.Shed` of the tapestry, arras, darn, pawl, sampler, motif and raddle recipes from their embedded files, and expands tapestry's `Motif` block from motif, the recipe that makes a sketch, the decision record, and tapestry's `Arras` block from arras, the rows after Discussion
 ├── internal/shedrecipe/          the engine registry — the name to `ShedProducer`-constructor mapping a recipe loader resolves each row's `Engine` against
 ├── internal/shedbuild/           the recipe file format's loader and builder — decodes a recipe document and assembles the producer-definition list the shed engine already consumes
-├── internal/shedverbs/           the generic run/step/status/pause/goto cobra verb bodies shared by every module that arms a `*shedengine.Shed` onto a CLI subtree
+├── internal/shedverbs/           the generic step/status/pause/goto cobra verb bodies shared by every module that arms a `*shedengine.Shed` onto a CLI subtree
 ├── internal/sheddriver/          the shed layer's Go driver: its settle loop, rule table and hand-back, the tackler agent call, and the `shed` config module, told its paths and seams by the arming module
 ├── internal/shedcli/             the `lym shed` subtree: a named-recipe arming table for the tapestry, arras, motif, raddle, darn, pawl, sampler, hardener and batten recipes plus the three CLI seams that register it under the lym root
 ├── internal/runpusher/           the background pusher of one push target: its start conditions, spawn or in-process host, push loop, parent step and exit protocol
@@ -2078,7 +2078,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli`, `internal/loomengine`, `internal/loomshed`, `internal/loomrecipe`
   and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|run|step|status|pause|goto|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|strip-notebooks|pr-comments|pr-continue|autorun-approve|sampler-done|arbiter|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve|goal-propose|goal-approve`.
+  The verbs are `lym loom start|resume|step|status|pause|goto|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|description-rules|call-rules|output-paths|lint-comments|lint-pattern|lint-tiers|lint-limits|strip-notebooks|pr-comments|pr-continue|autorun-approve|sampler-done|arbiter|circling accept|continue|decision add|decision replace|decision rule|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve|goal-propose|goal-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the approval of a proposal that passed, given by the run's parent.
   The raddle agent asks for it with a creel post that expects a reply,
@@ -2086,7 +2086,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym loom goal-propose` checks a goal interview's record and notes that it is put to the operator.
   `lym loom goal-approve` writes the goal, checks, budget and approval at the record's level to the project,
   once the operator has typed `approve goal` in the Goal-Approval session over that same record.
-  `internal/shedverbs` owns the generic `run`/`step`/`status`/`pause` verb bodies that `loomcli` arms;
+  `internal/shedverbs` owns the generic `step`/`status`/`pause` verb bodies that `loomcli` arms;
   `internal/loomcli` hosts only `start` and the arming glue.
   `insert-card`, `remove-card` and `restore-renumber` are the plan-editing verbs.
   They add or drop one card and renumber the cards after it through `internal/planparser`.
@@ -2240,7 +2240,6 @@ User-facing modules each get one `lym <module>` namespace:
   It reads the driver strand from reed's sessionless directory.
   It refuses every other state with its way forward.
   [refusal-spec.md](../contracts/specs/refusal-spec.md) defines a way forward.
-  `run` is the no-tmux escape hatch that runs the phase machine in the foreground, for debugging and CI.
   `step` bootstraps idempotently, as `start` does, but never adds or removes the status strand.
   It drives one producer through `shedengine.Shed`'s own `Step` and emits a JSON envelope.
   It spawns no detached driver, which makes it the single-producer primitive an external supervisor drives.
@@ -2333,8 +2332,6 @@ User-facing modules each get one `lym <module>` namespace:
   `validate-plan` runs the same checks a non-twill Plan-Write run's and Plan-Burler-Fix's own gates run, standalone.
   The exit-code and findings-envelope contract is the same as `validate-discussion`'s.
   It works over the current worktree's plan instead of its discussion.
-  `validate-plan --rework` runs the format-only checks over a whole new plan.
-  It adds a check that the plan's `first_card` equals the card number the caller was told.
   `validate-plan --lens-review` runs the check a twill-spawned Plan-Write run's own gate runs:
   the flag-less checks plus a check that the plan directory's `lens-review.md` holds a recorded lens review.
   `validate-plan --overlay` runs the flag-less checks over the plan with proposed file contents laid over it in memory.
@@ -2439,7 +2436,7 @@ User-facing modules each get one `lym <module>` namespace:
   Every `lym loom start` or `step` commits whatever the friction directory holds along with the seed.
   A task's first one clears the directory first.
   Besides the agents' notes, the friction directory holds the Go-written halt notes, which name their anomaly kind.
-  It holds the crash-resume notes written at a `run` or `step` entry too.
+  It holds the crash-resume notes written at a `step` entry too.
   The driver's repair records are there as well.
   `lym loom start` writes a handoff voucher before it spawns a driver,
   so a deliberate resume never reads as a crash.
@@ -2666,7 +2663,6 @@ User-facing modules each get one `lym <module>` namespace:
   `motif.discussion.auto_accept`/`loom.code.auto_accept` make a perch accept a harvested round at a spent budget.
   The perch then skips the soft-cap rule.
   A round with an open BLOCKING finding escalates instead of being accepted,
-  unless its Bouncer row sets `blocking_escalates: false`,
   and the arbiter settles it by its budget rules or hands it on to the run's parent.
   A verifier pass first checks each such finding the fixer reported fixed against the fix commits,
   and closes the ones it confirms.
@@ -2758,7 +2754,7 @@ User-facing modules each get one `lym <module>` namespace:
   the `Weaver` adapter, the Burler review row and fix row producers and `MultiLLMProducer` over `seatengine`.
   The Bouncer, the generic review-gate producer, is not a wrapper over an engine.
   The engine has no `lym shed` verb:
-  a product's own CLI constructs a `Shed` with its own producer list and calls `Run`.
+  a product's own CLI constructs a `Shed` with its own producer list and calls `Step`.
   `internal/testkit/shedcheckkit` is the structural checker over an assembled producer list,
   and a `go test` invariant enforces it over loom's own list.
   Its package documentation lists the finding kinds it reports.
@@ -2766,11 +2762,11 @@ User-facing modules each get one `lym <module>` namespace:
   The recipe file format and the loader/builder are `internal/shedbuild`.
   Loom's own recipe is `contracts/recipes/tapestry-recipe.yaml`.
   `internal/loomrecipe` assembles it into the `*shedengine.Shed` that `internal/loomcli` runs.
-  `internal/shedverbs` holds the `run`/`step`/`status`/`pause` cobra bodies
+  `internal/shedverbs` holds the `step`/`status`/`pause` cobra bodies
   every arming module builds its own subtree from.
   It owns no path of its own and derives nothing.
   The named-recipe `lym shed` subtree, `internal/shedcli`, arms `tapestry`, `darn` or `batten` by run-id.
-  Each verb, `lym shed run|step|status|pause [<run-id>]`, defaults to run-id `self`.
+  Each verb, `lym shed step|status|pause [<run-id>]`, defaults to run-id `self`.
   It reads the addressed run's own `seed.json` and looks its `recipe` field up in the table.
   `lym shed seed <run-id> --recipe <name> [--driver <name>] [--param k=v]` writes that first seed.
   The driver defaults to `llm` for a recipe that has a bootstrap verb, and to `go` for one that does not.
@@ -2838,7 +2834,8 @@ User-facing modules each get one `lym <module>` namespace:
   Each review segment's `<module>.<segment>.reviewer_model` and `<module>.<segment>.fixer_model` keys
   pick each seat's model per round.
   They fall back to `loom.review.reviewer_model` and `loom.review.fixer_model`.
-  Cluster review fans the reviewer out into N fork-subagent reviewers by naming a fan (`cluster-fan`) from `lenses.yaml`.
+  Cluster review fans the reviewer out into N fork-subagent reviewers by naming a fan from `lenses.yaml`,
+  in the segment's reviewer fan setting or in the `cluster-fan` key of a `lym burler run` profile.
   It is never on by default.
   The verdict parse of the frontmatter is strict.
   `lym burler run` is the debug CLI.

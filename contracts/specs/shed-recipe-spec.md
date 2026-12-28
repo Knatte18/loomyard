@@ -16,7 +16,7 @@ The rows are assembled into the `[]shedengine.ProducerDef` `shedengine.Shed` con
 Most rows are pure `Engine + Config`, the shape a declarative recipe expresses cleanly; `Discussion-Write` is not.
 Its table also carries per-run values a static recipe `Config` cannot hold: the task slug and the mode-rules block.
 It also takes a model and timeout resolved from the `discussion` role's own config rather than from recipe strings.
-That is why it ships as its own `DiscussionWrite` registry entry rather than as a `MultiLLM` row.
+That is why it ships as its own `DiscussionWrite` registry entry.
 The entry reads its table through an injected `shedadapters.TableSource` closure.
 The entry runs the lead and its advisors, when the table has any, on `MultiLLMProducer`.
 The table is told through `Env.DiscussionTable`.
@@ -40,7 +40,7 @@ A bespoke, single-consumer `Engine` is as valid a registry entry as a widely sha
   a registry lookup and a fixed-signature constructor call, with no reflection and no handling of arbitrary shapes.
 - **`Config`** — the row's static, portable configuration (e.g. which rubric stencil, which prompt template).
   It never contains absolute paths.
-  This is what lets one `Engine` (e.g. `MultiLLMProducer`) serve many rows:
+  This is what lets one `Engine` (e.g. `Bouncer`) serve many rows:
   the row-to-row difference lives entirely in `Config`.
   No row field picks a row's engine from a setting.
 - **`OnDone` / `OnStuck`** — the routing fields of `ProducerDef`, carried over with the same semantics.
@@ -111,14 +111,13 @@ When true, a judged round whose review holds a `decision`-class finding escalate
 A `design` finding that the round's fixer handed to the parent with the disposition `to-parent` counts the same.
 The arbiter settles that escalation where the board entry and the decision record answer it,
 and the run's parent settles it otherwise.
-Where `blocking_escalates` is true, a CONTINUE or CIRCLING round in the soft-cap window whose judgment stands
+A CONTINUE or CIRCLING round in the soft-cap window whose judgment stands
 and whose ledger holds an open BLOCKING entry of another class escalates with cause `budget` instead,
 which the arbiter settles by its budget rules or hands on to the run's parent.
 A `BurlerFix` row's optional boolean `decisions_escalated` key (default false) says its segment's Bouncer does so:
 the fixer is given no `decision` finding and the row posts no parent notice of its own.
 The shipped recipes set both keys on their Discussion-Review, Code-Review and Harden-Review rows.
-A `Bouncer` row's optional boolean `blocking_escalates` key defaults to true, at every autonomy level.
-When true, a round in the soft-cap window whose ledger holds an open BLOCKING entry, or cannot be read,
+At every autonomy level, a `Bouncer` row's round in the soft-cap window whose ledger holds an open BLOCKING entry, or cannot be read,
 escalates with cause `budget` to the arbiter, which settles it by its budget rules or hands it on to the run's parent;
 neither the auto-accept nor the soft-cap rule's accept passes such a round.
 Before it escalates, a verifier pass on the judge's model checks the open BLOCKING entries
@@ -130,7 +129,6 @@ A round whose fixer handed a `design` finding to the parent escalates first with
 Where `operator_settles_setting` is not true,
 a round holding a `decision`-class or handed finding whose judgment is refused escalates with cause `decision` too,
 with the refusal in its brief.
-The shipped Code-Review rows name `blocking_escalates`.
 A `Bouncer` row's optional `operator_settles_setting` key names a `module.key` setting holding a boolean, false when the key is absent.
 When true, no escalation of the segment awaits the run's parent:
 an escalated round is accepted at once, and `carry_over` files what it leaves open in the decision record,
@@ -144,18 +142,8 @@ When true, its decision escalation's brief, notice and reason name the `--in-sco
 in place of a decision-record entry.
 The shipped Code-Review rows of `tapestry`, `darn` and `sampler` set it.
 
-A `MultiLLM` row runs one lead and its advisors as seats.
-Its keys are `role`, `segment` and `seats`, and the optional `gates`, `timeout_min`, `interactive` and `tokens`.
-Each `seats` element carries `stencil`, `model` and `outputs`, and the optional `inputs`, `skills` and `values`;
-`inputs` and `outputs` are worktree-relative paths.
-The first `seats` element is the lead and carries no `name`.
-Every later element requires a unique `name` starting with a letter.
-A seat's `model` is a model-spec string resolved against `Env.Models`, the run-wide registry,
-and an unknown alias is a construction error naming the seat.
-The row drives `Env.Seats`, and a nil seam is a construction error.
-
 A gate-capable row's `gates` key selects validators by name from a closed vocabulary, in order.
-Each element carries its own `attempts` budget (0 means off) and an optional `pass_on_cap`.
+Each element carries its own `attempts` budget (0 means off).
 An absent key is ungated, while an empty list, a duplicate name, or a negative budget is a construction error.
 The vocabulary is `clean`, `discussion`, `plan`, `parts`, `raddle`, `description`, `followup`, `verify`, `drift`,
 `expectation`, `judgement` and `red-first`.
@@ -284,7 +272,7 @@ The tapestry recipe's location is settled under "Decisions this piece settled" b
 ## Escalation and the future watchdog
 
 The recipe needs no escalation mechanism of its own:
-`OnStuck: ""` halts the run and records a reason (`RunBlocked` + `Status.Reason`).
+`OnStuck: ""` halts the run and records a reason (`StateBlocked` + `Status.Reason`).
 That signal is generic:
 a watchdog process outside the `lym` loop would read the halted or blocked output of `lym loom` as a human does.
 

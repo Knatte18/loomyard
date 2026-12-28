@@ -167,7 +167,7 @@ func planFindingsHaveBlocking(findings []planglyph.Finding) bool {
 // the standalone form of the checks the Plan-Write, twill Plan-Write and Plan-Burler-Fix gates run, for use before handoff.
 // It also runs the plan-unapproved approval check, which no gate runs.
 func (c *loomCLI) validatePlanCmd() *cobra.Command {
-	var requireApproved, rework, overlay, lensReview bool
+	var requireApproved, overlay, lensReview bool
 	var part string
 
 	cmd := &cobra.Command{
@@ -175,15 +175,13 @@ func (c *loomCLI) validatePlanCmd() *cobra.Command {
 		Short:       "run the checks Plan-Write's, a twill Plan-Write run's, or Plan-Burler-Fix's own gate runs standalone against the current plan",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `validate-plan parses the current worktree's plan and checks it in one of
-six modes, reporting one JSON envelope that carries informational findings
+five modes, reporting one JSON envelope that carries informational findings
 under their own key even on success. It takes no arguments.
 
 No flag: the format-only check set Plan-Write's and Plan-Burler-Fix's own gate
 runs, which the plan writer calls before handoff. Cards of batches Weaver's
 run record holds done are history, and their tree-dependent checks are skipped.
 --require-approved: the same set plus the plan-unapproved check no gate runs.
---rework: the format-only checks over the whole new plan plus a check that
-first_card is one past the highest card of the plan committed at HEAD.
 --lens-review: the no-flag checks plus a check that lens-review.md holds a
 recorded lens review.
 
@@ -199,7 +197,7 @@ spots in scope, plus a check that every export the part's contract names is met.
 It runs without the decision record and applies only to a run whose recipe has
 a Parts-Plan-Write row.
 
-The five flags are mutually exclusive.
+The four flags are mutually exclusive.
 
 A run that lasts past a few seconds names, on stderr, the check it is in,
 waiting for a gate slot or running go list included, and names it again while it
@@ -209,7 +207,6 @@ Example:
   lym loom validate-plan
   lym loom validate-plan --part <name>
   lym loom validate-plan --require-approved
-  lym loom validate-plan --rework
   lym loom validate-plan --lens-review
   lym loom validate-plan --overlay <<'EOF'
   {"01-slug.md": "<full card file text>"}
@@ -219,26 +216,15 @@ Example:
 			out := cmd.OutOrStdout()
 			defer c.progress.start(cmd.ErrOrStderr(), out)()
 
-			if requireApproved && rework {
-				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate-plan: --require-approved and --rework are mutually exclusive"))
+			if lensReview && requireApproved {
+				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate-plan: --lens-review and --require-approved are mutually exclusive; way forward: run --lens-review alone, which runs the flag-less check set plus the lens-review check"))
 				return nil
 			}
 
-			if lensReview && (requireApproved || rework) {
-				flag := "--rework"
-				if !rework {
-					flag = "--require-approved"
-				}
-				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate-plan: --lens-review and "+flag+" are mutually exclusive; way forward: run --lens-review alone, which runs the flag-less check set plus the lens-review check"))
-				return nil
-			}
-
-			if overlay && (requireApproved || rework || lensReview) {
-				flag := "--rework"
+			if overlay && (requireApproved || lensReview) {
+				flag := "--require-approved"
 				if lensReview {
 					flag = "--lens-review"
-				} else if requireApproved {
-					flag = "--require-approved"
 				}
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate-plan: --overlay and "+flag+" are mutually exclusive; way forward: run --overlay alone, which runs the flag-less check set"))
 				return nil
@@ -248,7 +234,7 @@ Example:
 				for _, other := range []struct {
 					set  bool
 					name string
-				}{{requireApproved, "--require-approved"}, {rework, "--rework"}, {lensReview, "--lens-review"}, {overlay, "--overlay"}} {
+				}{{requireApproved, "--require-approved"}, {lensReview, "--lens-review"}, {overlay, "--overlay"}} {
 					if other.set {
 						clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate-plan: --part and "+other.name+" are mutually exclusive; way forward: run --part alone, which checks one part's plan"))
 						return nil
@@ -294,8 +280,6 @@ Example:
 			switch {
 			case requireApproved:
 				findings, err = c.env.PlanIndex.Validate(plan, c.env.WorktreeRoot)
-			case rework:
-				findings, err = loomshed.ValidateReworkPlan(plan, c.env.WorktreeRoot, c.env.PlanIndex, c.env.Rework.ReadCommitted, pc)
 			case lensReview:
 				findings, err = loomshed.ValidatePlanLensReview(plan, c.env.AnchorPath, c.env.WorktreeRoot, c.env.PlanIndex, pc)
 			default:
@@ -319,7 +303,6 @@ Example:
 	}
 
 	cmd.Flags().BoolVar(&requireApproved, "require-approved", false, "also run the plan-unapproved approval check, the one check no gate runs -- this flag is the sole way to reach it standalone")
-	cmd.Flags().BoolVar(&rework, "rework", false, "check the whole new plan, and that its first_card is one past the highest card committed at HEAD")
 	cmd.Flags().BoolVar(&lensReview, "lens-review", false, "run the flag-less check set plus the check that the plan directory's lens-review.md holds a recorded lens review, as a twill Plan-Write run's own gate does")
 	cmd.Flags().BoolVar(&overlay, "overlay", false, "run the no-flag check set over the plan with the proposed plan file contents on stdin (one JSON object, file name to full content) laid over it, in memory, writing nothing")
 	cmd.Flags().StringVar(&part, "part", "", "check the named part's plan in the parts directory, as a part writer's own gate does; only on a run whose recipe has a Parts-Plan-Write row")

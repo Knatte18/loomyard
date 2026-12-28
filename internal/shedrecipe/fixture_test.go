@@ -38,7 +38,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
@@ -181,16 +180,12 @@ var fakeWeaverRun shedadapters.WeaverRunner = func(weaverengine.RunDeps) (weaver
 // placeholderIndex is a non-nil planindex.Index for constructor checks, with no method implemented.
 type placeholderIndex struct{ planindex.Index }
 
-// noFindingsPlanIndex is a planindex.Index whose ValidateFormat and ValidateRework answer no findings and a nil error,
+// noFindingsPlanIndex is a planindex.Index whose ValidateFormat answers no findings and a nil error,
 // and whose ResolveGlyphs finds every glyph;
 // it implements no other method.
 type noFindingsPlanIndex struct{ planindex.Index }
 
 func (noFindingsPlanIndex) ValidateFormat(*planparser.Plan, string, []planparser.Card) ([]planindex.Finding, error) {
-	return nil, nil
-}
-
-func (noFindingsPlanIndex) ValidateRework(*planparser.Plan, string, int) ([]planindex.Finding, error) {
 	return nil, nil
 }
 
@@ -267,6 +262,7 @@ func newTestEnv(t *testing.T) Env {
 		}
 		return p
 	}
+	writeStencil(t, mustMkdir("stencils"), reviewRubricStencil, "a rubric\n")
 
 	return Env{
 		Cwd:              mustMkdir("cwd"),
@@ -520,15 +516,6 @@ func writeStencil(t *testing.T, baseDir, name, content string) {
 	}
 }
 
-// writeMultiLLMStencils seeds the shipped seat blocks into env's stencils directory.
-// It also writes the lead and advisor stencils the valid multi-LLM config names.
-func writeMultiLLMStencils(t *testing.T, env Env) {
-	t.Helper()
-	stencilkit.SeedInto(t, env.StencilsDir)
-	writeStencil(t, env.StencilsDir, "multillm-lead", `{{template "seat-directive-chair"}}`+"\n")
-	writeStencil(t, env.StencilsDir, "multillm-seat", "Body text with no markers.\n")
-}
-
 // judgeSeamShuttle returns a shedfake.Shuttle whose Run writes round 1's CONVERGED verdict and ledger.
 // The files go to the spec's declared OutputFiles, and Run reports shuttleengine.OutcomeDone.
 func judgeSeamShuttle() *shedfake.Shuttle {
@@ -597,12 +584,15 @@ func minimalBouncerConfig(t *testing.T, env Env) Config {
 	}
 }
 
+// reviewRubricStencil names the rubric stencil that newTestEnv writes for a BurlerReview row.
+const reviewRubricStencil = "review-rubric"
+
 // minimalReviewConfig returns a Config carrying only the required BurlerReview keys:
-// a run_subdir and a profile map with a single rubric key, non-empty so it does not count as absent.
+// a run_subdir and a profile map that names the rubric stencil.
 func minimalReviewConfig() Config {
 	return Config{
 		"run_subdir": "review-segment",
-		"profile":    map[string]any{"rubric": "a rubric"},
+		"profile":    map[string]any{"rubric_stencil": reviewRubricStencil},
 	}
 }
 
@@ -763,17 +753,6 @@ func driftTestEnv(t *testing.T) Env {
 		Compare: func(context.Context) (driftengine.CompareResult, error) {
 			return driftengine.CompareResult{}, nil
 		},
-	}
-	return env
-}
-
-// reworkTestEnv returns newTestEnv(t) with every Rework seam filled.
-func reworkTestEnv(t *testing.T) Env {
-	t.Helper()
-	env := newTestEnv(t)
-	env.Rework = loomshed.PRReworkDeps{
-		ReadCommitted:    func(string) ([]byte, bool, error) { return nil, false, nil },
-		ArchiveRunRecord: func(string) error { return nil },
 	}
 	return env
 }

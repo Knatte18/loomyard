@@ -17,8 +17,7 @@ import (
 // coverageGuardAllowedUnreachableEngines names the registry engines that no consumer's engine set needs to reference.
 // They stay registered, since the registry is generic Shed machinery and not loom's own.
 var coverageGuardAllowedUnreachableEngines = map[string]bool{
-	"MultiLLM": true,
-	"Stub":     true,
+	"Stub": true,
 }
 
 // reachedEngines returns the union of every recipe consumer's engine set.

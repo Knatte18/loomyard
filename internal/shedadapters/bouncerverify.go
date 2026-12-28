@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
+	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
@@ -302,7 +303,7 @@ func (b *Bouncer) runVerifier(round int, keys []string, fixed []burlerengine.Fin
 		ModelChoice:  b.cfg.Models.Judge,
 		Role:         b.role(bouncerVerifyRole),
 		RowName:      b.cfg.Name,
-		Segment:      b.colorSegment(),
+		Segment:      segmentcolor.Review,
 		Round:        strconv.Itoa(round),
 		ConfigRole:   agentconfig.RoleBouncerJudge,
 	}

@@ -269,8 +269,8 @@ func TestStep_BudgetHaltResumeGrantsOneBudget(t *testing.T) {
 		configure    func(*Shed)
 		wantContains string
 	}{
-		{"fallback names the run verb", func(*Shed) {}, `"lym shed run" resumes the row`},
-		{"told run-id is addressed", func(s *Shed) { s.RunID = "some-slug" }, `"lym shed run some-slug" resumes the row`},
+		{"fallback names the step verb", func(*Shed) {}, `"lym shed step" resumes the row`},
+		{"told run-id is addressed", func(s *Shed) { s.RunID = "some-slug" }, `"lym shed step some-slug" resumes the row`},
 		{"told clause replaces the fallback", func(s *Shed) { s.BudgetWayForward = "told resume clause" }, "way forward: told resume clause"},
 	}
 	for _, tt := range reasonTests {

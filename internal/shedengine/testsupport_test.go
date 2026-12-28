@@ -448,6 +448,17 @@ func cloneHistory(h []HistoryEntry) []HistoryEntry {
 	return out
 }
 
+// stepToStop runs Step until the run yields or stops running, and returns the last step's result.
+// It fails the test on an error.
+func stepToStop(t *testing.T, shed *Shed) StepResult {
+	t.Helper()
+	for {
+		if res := mustStep(t, shed); res.Outcome == Yield || res.State != StateRunning {
+			return res
+		}
+	}
+}
+
 // mustStep runs one Step and fails the test on an error.
 func mustStep(t *testing.T, shed *Shed) StepResult {
 	t.Helper()

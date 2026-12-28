@@ -41,7 +41,7 @@ const driverStrandDisplayName = loomengine.LoomDriverStrandName
 
 // mustSpawnDriver reports whether the bootstrap must spawn a new driver.
 // It needs all three signals, or a second driver can start beside a live one.
-// `lym loom run` typed by hand against an `llm`-seeded run holds the run lock but has no driver strand.
+// `lym loom step` typed by hand against an `llm`-seeded run holds the run lock but has no driver strand.
 // A live loom driver session holds no run lock between two `lym shed step` commands.
 // A Go driver holds the driver lock for its whole life but the run lock only inside a step,
 // so the driver lock alone tells a settling Go driver from a dead one.

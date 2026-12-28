@@ -38,7 +38,9 @@ outcome: >-
   and fabric's hub-wide pull, three flags, stored commit pairs, records side of a merge, second status reader
   and rewrite of `fabric.warp_exclude` (`cuts-fabric-choices`),
   the wait loop's check on itself (`cuts-launch-wiring`),
-  and the second record of a farm machine (`cuts-farm-machine-records`);
+  the second record of a farm machine (`cuts-farm-machine-records`),
+  and `lym loom run`, `lym shed run`, `lym loom validate-plan --rework`, the `MultiLLM` row,
+  the recipe keys no recipe sets and the merge record's overlap block (`cuts-run-verbs-and-rows`);
   `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;
   nothing has yet acted on the rest of the plan.
 ```

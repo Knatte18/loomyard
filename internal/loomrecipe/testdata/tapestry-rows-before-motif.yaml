@@ -189,7 +189,6 @@ producers:
         fix-scope: overlay
         tool-use: true
       # No model/effort key: model choice lives in loom.yaml's reviewer and fixer model keys only.
-      # No timeout_s key, for the same Env fallback reason as Discussion-Bouncer.
 
   - name: Discussion-Burler-Fix
     engine: BurlerFix
@@ -365,7 +364,6 @@ producers:
         # the repo, and reads the decision record.
         tool-use: true
       # No model/effort key: model choice lives in loom.yaml's reviewer and fixer model keys only.
-      # No timeout_s key, for the same Env fallback reason as Plan-Bouncer.
 
   - name: Plan-Burler-Fix
     engine: BurlerFix
@@ -483,9 +481,6 @@ producers:
       escalate_decisions: true
       # scope_closed says the segment runs after the task's scope closed at its first round.
       scope_closed: true
-      # blocking_escalates sends a spent budget with an open BLOCKING finding to the run's parent,
-      # which accepts it or orders another round, instead of to the auto-accept.
-      blocking_escalates: true
       # No model/effort/version key: the row refuses them as unknown keys, and loom.yaml's judge,
       # seed and per-segment judge and seed keys are the only source of this row's passes' models.
 
@@ -542,10 +537,9 @@ producers:
         tool-use: true
         # The round reviews code, so its seats load the hub's language skills after their own.
         language-skills: true
-        # No cluster-fan key: the row's reviewer_fan_setting and fixer_fan_setting keys name loom.yaml's
+        # The profile names no fan: the row's reviewer_fan_setting and fixer_fan_setting keys name loom.yaml's
         # code.reviewer_fan and code.fixer_fan, whose forks reach the diff through read-only git.
       # No model/effort key: model choice lives in loom.yaml's reviewer and fixer model keys only.
-      # No timeout_s key, for the same Env fallback reason as Code-Bouncer.
 
   - name: Code-Burler-Fix
     engine: BurlerFix
@@ -568,9 +562,8 @@ producers:
       # base with the parent branch, then lints the comments the round added from its own latest
       # pass, or from the merge base on a first round, then runs the hub's `code-burler-fix` key,
       # whose scope the gate derives itself. The row runs its own key and shares no pass with
-      # Webster's end gate; gate_key names another key of the hub's gate.yaml. A tree the
-      # record already names passes without running, so a round that changed no code costs
-      # nothing. The clean gate goes first, so a fixer that left an uncommitted or untracked file
+      # Webster's end gate. A tree the record already names passes without running,
+      # so a round that changed no code costs nothing. The clean gate goes first, so a fixer that left an uncommitted or untracked file
       # commits or deletes it before its session ends.
       gates:
         - name: clean

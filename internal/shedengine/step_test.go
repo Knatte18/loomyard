@@ -249,9 +249,6 @@ func TestStep_ErrShedBusy(t *testing.T) {
 	if !strings.Contains(err.Error(), "way forward:") || !strings.Contains(err.Error(), `"lym shed pause --after <current_producer>"`) || !strings.Contains(err.Error(), "lym shed status") {
 		t.Errorf("Step(...) error = %q; want a way forward naming lym shed pause --after <current_producer> and lym shed status", err.Error())
 	}
-	if _, err := shed.Run(context.Background()); !errors.Is(err, ErrShedBusy) || !strings.Contains(err.Error(), "way forward: \"lym shed pause --after <current_producer>\"") {
-		t.Errorf("Run(...) error = %v; want ErrShedBusy carrying the same way forward", err)
-	}
 	shed.RunID = "some-slug"
 	if _, err := shed.Step(context.Background()); err == nil || !strings.Contains(err.Error(), `"lym shed pause some-slug --after <current_producer>"`) || !strings.Contains(err.Error(), `"lym shed status some-slug"`) {
 		t.Errorf("Step(...) on a Shed told RunID error = %v; want the pause and status verbs addressing some-slug", err)

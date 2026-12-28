@@ -137,8 +137,8 @@ func requireNoStatusStrandAfter(t *testing.T, exe string, loc *lymcwd.Location, 
 // The wiring guards of the friction clear and the handoff voucher need the real verb:
 // each helper is unit-tested, and a helper that nothing calls stays green over an orphan.
 // The driving verb is `lym loom step` rather than `lym loom start`, because `step` spawns no driver.
-// `start` delegates to `run`, which calls friction.EnsureDir itself,
-// and that call would mask an unwired clear behind a directory that exists anyway.
+// `start` spawns a driver, which creates the friction directory itself,
+// and that would mask an unwired clear behind a directory that exists anyway.
 func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
 	env := flowVerbEnv(t)
 	registerPairTeardown(t, loc, worktree)
@@ -155,7 +155,7 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 	// It dispatches Preflight, a pure-Go row, and nothing else.
 	// Without the voucher, a completed step leaves state running with a live history and a free run lock.
 	// That state is byte-identical to a mid-run driver death.
-	// The next `lym loom run` with Tier 2 on then writes a spurious crash-resume note for a task in which nothing crashed.
+	// The next `lym loom step` with Tier 2 on then writes a spurious crash-resume note for a task in which nothing crashed.
 	t.Run("first step clears friction notes, adds no status strand and records a handoff voucher", func(t *testing.T) {
 		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "loom step", "loom", "step")
 

@@ -2,7 +2,7 @@
 // it bootstraps and drives one task's phase machine per worktree on the generic shed engine.
 // It carries the verbs through which the operator and the run's parent answer its gates.
 //
-// The run, step, status, pause and goto bodies are the shared `internal/shedverbs` verbs, mounted with loom's own text.
+// The step, status, pause and goto bodies are the shared `internal/shedverbs` verbs, mounted with loom's own text.
 // A run's shed and routing come from one recipe-keyed builder in `internal/loomrecipe`, pawl's recipe included.
 // The wiring branches on the recipe's rows and keys, never its name, and an empty recipe reads as tapestry.
 //
@@ -292,7 +292,7 @@
 // No byte under the plan directory is written.
 // It validates target-list, verify-command and card-text changes.
 // It never validates a code change or an added, removed or renamed plan file.
-// It is exclusive with `--rework` and `--require-approved`.
+// It is exclusive with `--lens-review` and `--require-approved`.
 //
 // # Arbiter
 //
@@ -489,8 +489,6 @@
 // The level is never stored.
 // Each `lym loom step` wires afresh, and a driver runs each step as its own process,
 // so a commit that touches a high-risk path sets the Code-Review settings of the steps that follow it.
-// A `lym loom run` process keeps the settings it wired at its start.
-// A process that wired Code-Review off therefore keeps the landing's check reading it off.
 // A change that cannot be read keeps the run's own settings, with a warning in the log.
 // A profile holding no block for the recipe leaves the run's settings as they are.
 // Each of these fails the read, naming the key:

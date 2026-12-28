@@ -91,7 +91,7 @@ func battenDriver(flagVal string) string {
 func refuseAdoptedSeed(seed shedrun.Seed, runID string, driverFlag string, driverSet bool, childDriverFlag string, childDriverSet bool) error {
 	if seed.Recipe != shedrun.RecipeBatten {
 		return fmt.Errorf(
-			"battencli: run %q is already seeded with recipe %q, not %q; batten refuses to drive it -- drive it with \"lym shed run %s\", or delete its seed to re-seed it as a batten run",
+			"battencli: run %q is already seeded with recipe %q, not %q; batten refuses to drive it -- drive it with \"lym shed step %s --until-stop\", or delete its seed to re-seed it as a batten run",
 			runID, seed.Recipe, shedrun.RecipeBatten, runID,
 		)
 	}
@@ -365,7 +365,7 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 		EnsureStatusLockDir: true,
 		StatusLabel:         "batten",
 		DecodeErrPrefix:     "battencli:",
-		RunBusyMessage:      fmt.Sprintf("battencli: another batten run already holds the run lock %q", c.shedPaths.LockPath),
+		// The run verb reports StepBusyMessage too.
 		// A step can still find the lock busy when a race lands after the pre-step probe releases it;
 		// the refusal then carries this text, not the engine's own error.
 		// StepBusyKind keeps the refusal inside the closed refusal-kind vocabulary.
@@ -377,7 +377,6 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 		},
 		PauseAbsentMessage: fmt.Sprintf("battencli: no status file at %s; there is nothing running to pause -- run \"lym batten run <slug>\" first", c.shedPaths.StatusPath),
 		Hooks: shedverbs.Hooks{
-			PreRun:       c.battenPreRun,
 			PreStep:      c.battenPreStep,
 			StatusExtras: c.battenStatusExtras,
 			Waiting:      c.battenWaiting,
@@ -385,9 +384,8 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 		},
 	}
 
-	// "run" and "step" share this construction:
-	// c.wire performs no fabric-open or origin-read work that a second construction would duplicate.
-	if verb == "run" || verb == "step" {
+	// The run verb needs no shed of its own: each step it drives is a process of the step verb.
+	if verb == "step" {
 		// The pre-drive check must also run once the run lock is held.
 		// That matters for a resume whose status was already present.
 		spec.BuildShed = func() (*shedengine.Shed, error) {
@@ -658,7 +656,7 @@ func (c *battenCLI) refuseByAct() error {
 	return refusal
 }
 
-// battenPreRun implements the PreRun hook for batten's spec:
+// battenPreRun is the run verb's pre-flight:
 // it refuses a run that may not start or resume, and seeds a fresh status when the status file is absent.
 //
 // Under --continue-pass it admits only a run that dobby already drives, and the pass is not a resume:
@@ -674,7 +672,7 @@ func (c *battenCLI) refuseByAct() error {
 // It also reopens the terminal window when no client is attached and the window is not closed for good,
 // unless --no-reopen is set.
 //
-// This seed-when-absent behaviour is batten's alone and must stay out of the generic body:
+// This seed-when-absent behaviour is batten's alone and must stay out of the generic bodies:
 // loom refuses in exactly the situation batten seeds here, because only "lym loom start" may seed loom's status file.
 func (c *battenCLI) battenPreRun(ctx context.Context) error {
 	if c.continuePass {

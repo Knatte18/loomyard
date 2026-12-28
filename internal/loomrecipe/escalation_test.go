@@ -89,7 +89,7 @@ func TestEscalationAndReviewBudgetFlow(t *testing.T) {
 }
 
 // runTapestry builds the tapestry shed over env with Preflight faked, and runs it to its halt.
-func runTapestry(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) shedengine.Result {
+func runTapestry(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) shedengine.StepResult {
 	t.Helper()
 
 	shed, err := New(shedrun.RecipeTapestry, env, paths)
@@ -97,9 +97,9 @@ func runTapestry(t *testing.T, env shedrecipe.Env, paths shedbuild.ShedPaths) sh
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
-	result, err := shed.Run(context.Background())
+	result, err := shedfake.StepToStop(context.Background(), shed)
 	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
+		t.Fatalf("StepToStop() error = %v; want nil", err)
 	}
 	return result
 }
@@ -116,7 +116,7 @@ func stuckBouncerContinuesAtDeclaredTarget(t *testing.T) {
 		return e.Producer == loomshed.NameDiscussionBouncer && e.Outcome == shedengine.Stuck
 	})
 	if stuckIdx == -1 || stuckIdx+1 >= len(result.History) {
-		t.Fatalf("Run() History = %+v; want a %s Stuck entry with a following entry", result.History, loomshed.NameDiscussionBouncer)
+		t.Fatalf("history = %+v; want a %s Stuck entry with a following entry", result.History, loomshed.NameDiscussionBouncer)
 	}
 	if got := result.History[stuckIdx+1].Producer; got != loomshed.NameDiscussionBurlerReview {
 		t.Errorf("History[%d].Producer (following the Stuck entry) = %q; want the declared bounce target %q", stuckIdx+1, got, loomshed.NameDiscussionBurlerReview)
@@ -131,12 +131,12 @@ func stuckWeaveBlocks(t *testing.T) {
 
 	result := runTapestry(t, env, paths)
 
-	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NameWeave {
-		t.Errorf("Run() = %q at %q; want %q at %q", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NameWeave)
+	if result.State != shedengine.StateBlocked || result.Next != loomshed.NameWeave {
+		t.Errorf("run = %q at %q; want %q at %q", result.State, result.Next, shedengine.StateBlocked, loomshed.NameWeave)
 	}
 	const wantPrefix = "batchifier did not resolve: "
 	if !strings.HasPrefix(result.Reason, wantPrefix) {
-		t.Errorf("Run() Reason = %q; want prefix %q", result.Reason, wantPrefix)
+		t.Errorf("run Reason = %q; want prefix %q", result.Reason, wantPrefix)
 	}
 }
 
@@ -150,11 +150,11 @@ func spentBouncerBudgetBlocks(t *testing.T) {
 
 	result := runTapestry(t, env, paths)
 
-	if result.Outcome != shedengine.RunBlocked || result.HaltedProducer != loomshed.NameDiscussionBouncer {
-		t.Errorf("Run() = %q at %q; want %q at %q", result.Outcome, result.HaltedProducer, shedengine.RunBlocked, loomshed.NameDiscussionBouncer)
+	if result.State != shedengine.StateBlocked || result.Next != loomshed.NameDiscussionBouncer {
+		t.Errorf("run = %q at %q; want %q at %q", result.State, result.Next, shedengine.StateBlocked, loomshed.NameDiscussionBouncer)
 	}
 	if !strings.HasPrefix(result.Reason, shedengine.ReasonBounceBudgetExhausted) {
-		t.Errorf("Run() Reason = %q; want prefix %q", result.Reason, shedengine.ReasonBounceBudgetExhausted)
+		t.Errorf("run Reason = %q; want prefix %q", result.Reason, shedengine.ReasonBounceBudgetExhausted)
 	}
 	// The blocking Stuck entry is in the history too, so it counts: MaxBounces+1 in all.
 	total, _ := countStuck(result.History, loomshed.NameDiscussionBouncer)
@@ -234,18 +234,18 @@ func tapestryPerchEscalatesThenAccepts(t *testing.T) {
 	runDir := filepath.Join(env.RunRoot, "discussion")
 	burler := env.Burler.(*shedfake.BurlerHalfRunner)
 
-	result, err := shed.Run(context.Background())
+	result, err := shedfake.StepToStop(context.Background(), shed)
 	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
+		t.Fatalf("StepToStop() error = %v; want nil", err)
 	}
-	if result.Outcome != shedengine.RunAwaiting {
-		t.Fatalf("Run() outcome = %q (reason %q); want %q", result.Outcome, result.Reason, shedengine.RunAwaiting)
+	if result.State != shedengine.StateAwaiting {
+		t.Fatalf("StepToStop() state = %q (reason %q); want %q", result.State, result.Reason, shedengine.StateAwaiting)
 	}
-	if result.HaltedProducer != loomshed.NameDiscussionBouncer {
-		t.Errorf("Run() HaltedProducer = %q; want %q", result.HaltedProducer, loomshed.NameDiscussionBouncer)
+	if result.Next != loomshed.NameDiscussionBouncer {
+		t.Errorf("StepToStop() Next = %q; want %q", result.Next, loomshed.NameDiscussionBouncer)
 	}
 	if !strings.Contains(result.Reason, "(cause: hard-cap)") {
-		t.Errorf("Run() reason = %q; want the hard-cap cause", result.Reason)
+		t.Errorf("StepToStop() reason = %q; want the hard-cap cause", result.Reason)
 	}
 	st, found, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath)
 	if err != nil || !found {
@@ -283,9 +283,9 @@ func tapestryPerchEscalatesThenAccepts(t *testing.T) {
 	if round != budgetEscalationBudget+1 || cause != shedadapters.EscalationHardCap {
 		t.Fatalf("RecordCirclingDecision(accept) = %d, %q; want round %d with cause %q", round, cause, budgetEscalationBudget+1, shedadapters.EscalationHardCap)
 	}
-	result, err = shed.Run(context.Background())
+	result, err = shedfake.StepToStop(context.Background(), shed)
 	if err != nil {
-		t.Fatalf("Run() after accept error = %v; want nil", err)
+		t.Fatalf("StepToStop() after accept error = %v; want nil", err)
 	}
 	settled := slices.ContainsFunc(result.History, func(e shedengine.HistoryEntry) bool {
 		return e.Producer == loomshed.NameDiscussionBouncer && e.Outcome == shedengine.Done
@@ -324,15 +324,15 @@ func darnPerchEscalatesThenAccepts(t *testing.T) {
 	setRowProducer(t, shed, loomshed.NameDescribe, describe)
 	runDir := filepath.Join(env.RunRoot, "code")
 
-	result, err := shed.Run(context.Background())
+	result, err := shedfake.StepToStop(context.Background(), shed)
 	if err != nil {
-		t.Fatalf("Run() error = %v; want nil", err)
+		t.Fatalf("StepToStop() error = %v; want nil", err)
 	}
-	if result.Outcome != shedengine.RunAwaiting || result.HaltedProducer != loomshed.NameCodeBouncer {
-		t.Fatalf("Run() = %q at %q (reason %q); want %q at %q", result.Outcome, result.HaltedProducer, result.Reason, shedengine.RunAwaiting, loomshed.NameCodeBouncer)
+	if result.State != shedengine.StateAwaiting || result.Next != loomshed.NameCodeBouncer {
+		t.Fatalf("StepToStop() = %q at %q (reason %q); want %q at %q", result.State, result.Next, result.Reason, shedengine.StateAwaiting, loomshed.NameCodeBouncer)
 	}
 	if !strings.Contains(result.Reason, "(cause: hard-cap)") || !strings.Contains(result.Reason, "brief at ") {
-		t.Errorf("Run() reason = %q; want the hard-cap cause and the rendered brief's path", result.Reason)
+		t.Errorf("StepToStop() reason = %q; want the hard-cap cause and the rendered brief's path", result.Reason)
 	}
 	if st, _, err := state.ReadJSON[shedengine.Status](env.StatusPath, env.StatusLockPath); err != nil || st.ParentNotice == "" {
 		t.Errorf("status ParentNotice = %q, %v; want the Bouncer's one-line notice", st.ParentNotice, err)
@@ -341,12 +341,12 @@ func darnPerchEscalatesThenAccepts(t *testing.T) {
 	if _, cause, err := shedadapters.RecordCirclingDecision(runDir, shedadapters.CirclingAccept); err != nil || cause != shedadapters.EscalationHardCap {
 		t.Fatalf("RecordCirclingDecision(accept) = _, %q, %v; want %q, nil", cause, err, shedadapters.EscalationHardCap)
 	}
-	result, err = shed.Run(context.Background())
+	result, err = shedfake.StepToStop(context.Background(), shed)
 	if err != nil {
-		t.Fatalf("Run() after accept error = %v; want nil", err)
+		t.Fatalf("StepToStop() after accept error = %v; want nil", err)
 	}
-	if result.HaltedProducer != loomshed.NameDescribe || describe.calls != 1 {
-		t.Errorf("Run() after accept halted at %q with Describe called %d times; want it to settle the perch and run Describe once", result.HaltedProducer, describe.calls)
+	if result.Next != loomshed.NameDescribe || describe.calls != 1 {
+		t.Errorf("run after accept halted at %q with Describe called %d times; want it to settle the perch and run Describe once", result.Next, describe.calls)
 	}
 	if len(carried) != 1 || carried[0].Segment != "Code-Review" || len(carried[0].Findings) != 1 || carried[0].Findings[0].Key != "design-gap" {
 		t.Errorf("carry-over entries = %+v; want one for Code-Review holding the open design-gap finding", carried)
@@ -384,12 +384,12 @@ func perchBudgetOneAutoAccepts(fixResults []burlerengine.FixResult, wantAccepted
 		setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
 		haltAtPRReview(t, shed)
 
-		result, err := shed.Run(context.Background())
+		result, err := shedfake.StepToStop(context.Background(), shed)
 		if err != nil {
-			t.Fatalf("Run() error = %v; want nil", err)
+			t.Fatalf("StepToStop() error = %v; want nil", err)
 		}
-		if result.Outcome != shedengine.RunBlocked {
-			t.Fatalf("Run() outcome = %q at %q (reason %q); want %q", result.Outcome, result.HaltedProducer, result.Reason, shedengine.RunBlocked)
+		if result.State != shedengine.StateBlocked {
+			t.Fatalf("StepToStop() state = %q at %q (reason %q); want %q", result.State, result.Next, result.Reason, shedengine.StateBlocked)
 		}
 
 		bouncerDone, reviews, fixes, describeDone := 0, 0, 0, 0

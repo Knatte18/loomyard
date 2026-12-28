@@ -1,4 +1,4 @@
-// run_routing_test.go covers outcome routing through Run and Step against a real status file:
+// run_routing_test.go covers outcome routing through Step against a real status file:
 // an unnamed current row, a failed or unrecognised call, the budget halt's reason and whole chains of rows.
 
 package shedengine
@@ -88,16 +88,16 @@ func TestRun_UnrecognisedOutcome(t *testing.T) {
 			shed.Producers = linearChain(t, []string{"Plan-Write", "Finalize"}, []ShedProducer{p1, p2})
 			seedStatus(t, statusPath, statusLockPath, commonSeed("Plan-Write"))
 
-			result, err := shed.Run(context.Background())
+			result, err := shed.Step(context.Background())
 			if err == nil {
-				t.Fatalf("Run(...) = %+v, nil; want a non-nil error", result)
+				t.Fatalf("Step(...) = %+v, nil; want a non-nil error", result)
 			}
 			wantQuoted := fmt.Sprintf("%q", tt.outcome)
 			if !strings.Contains(err.Error(), wantQuoted) {
-				t.Errorf("Run(...) error = %q; want it to name the offending value %s", err.Error(), wantQuoted)
+				t.Errorf("Step(...) error = %q; want it to name the offending value %s", err.Error(), wantQuoted)
 			}
 			if !strings.Contains(err.Error(), "Plan-Write") {
-				t.Errorf("Run(...) error = %q; want it to name the producer %q", err.Error(), "Plan-Write")
+				t.Errorf("Step(...) error = %q; want it to name the producer %q", err.Error(), "Plan-Write")
 			}
 
 			got := readStatus(t, statusPath, statusLockPath)
@@ -170,15 +170,12 @@ func TestRun_BudgetHaltNamesTheStuckThatRoutedThere(t *testing.T) {
 			seed.History = tt.history
 			seedStatus(t, statusPath, statusLockPath, seed)
 
-			result, err := shed.Run(context.Background())
-			if err != nil {
-				t.Fatalf("Run(...) = _, %v; want nil error", err)
-			}
-			if result.Outcome != RunBlocked || result.HaltedProducer != "Bouncer" || result.Reason != tt.wantReason {
-				t.Errorf("Run(...) = %q at %q with reason %q; want %q at %q with reason %q", result.Outcome, result.HaltedProducer, result.Reason, RunBlocked, "Bouncer", tt.wantReason)
+			result := stepToStop(t, shed)
+			if result.State != StateBlocked || result.Next != "Bouncer" || result.Reason != tt.wantReason {
+				t.Errorf("last step = %q at %q with reason %q; want %q at %q with reason %q", result.State, result.Next, result.Reason, StateBlocked, "Bouncer", tt.wantReason)
 			}
 			if result.HaltReport != tt.wantReport {
-				t.Errorf("Run(...).HaltReport = %q; want %q", result.HaltReport, tt.wantReport)
+				t.Errorf("last step's HaltReport = %q; want %q", result.HaltReport, tt.wantReport)
 			}
 			got := readStatus(t, statusPath, statusLockPath)
 			if got.Error != tt.wantReason {
@@ -198,7 +195,7 @@ func TestRunFlow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	type move struct {
-		// call is the verb driven: "step", "goto" onto wantNext, or "run".
+		// call is what the move drives: "step", "goto" onto wantNext, or "steps" up to the run's next stop.
 		call string
 		// pause requests a pause before the call.
 		pause     bool
@@ -240,7 +237,7 @@ func TestRunFlow(t *testing.T) {
 				{call: "step", wantState: StateRunning, wantNext: "Fix", adds: []Outcome{OutcomeReroute}},
 				{call: "step", pause: true, wantState: StatePaused, wantNext: "Fix"},
 				{call: "goto", wantState: StatePaused, wantNext: "Review", adds: []Outcome{OutcomeGoto}},
-				{call: "run", wantState: StateDone, wantNext: "Land", adds: []Outcome{Done, Done}},
+				{call: "steps", wantState: StateDone, wantNext: "Land", adds: []Outcome{Done, Done}},
 			},
 		},
 	}
@@ -265,12 +262,9 @@ func TestRunFlow(t *testing.T) {
 						t.Fatalf("move %d: Goto(%q) = _, %v; want nil", i, m.wantNext, err)
 					}
 					state, next = moved.State, moved.CurrentProducer
-				case "run":
-					res, err := shed.Run(context.Background())
-					if err != nil {
-						t.Fatalf("move %d: Run = _, %v; want nil", i, err)
-					}
-					state, next = State(res.Outcome), res.HaltedProducer
+				case "steps":
+					res := stepToStop(t, shed)
+					state, next = res.State, res.Next
 				default:
 					res := mustStep(t, shed)
 					state, next = res.State, res.Next

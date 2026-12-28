@@ -444,7 +444,6 @@
 // On its own tree such a call reuses only a pass of that tree, or of a tree the format step turned into it.
 // The record marks an entry a run on its tree passed as `ran_on_tree`, and such a call reuses only those,
 // so it skips the entry a carry writes for the current tree.
-// Bound: a Finalize row whose `gate_key` names another key takes the carry of that key.
 // Bound: a test that reads an inert file is skipped when only that file changes, so list only files no test reads.
 //
 // # Build step

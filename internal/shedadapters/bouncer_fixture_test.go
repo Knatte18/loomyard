@@ -290,15 +290,13 @@ func decisionBouncerFor(t *testing.T, verdict, review, ledger string, tweak func
 // escalationBouncer builds a Bouncer over a run directory with rounds 1 and 2 judged: round 1 CONTINUE, round 2 verdict.
 // A gating key is open in both rounds, so a CIRCLING at round 2 is earned.
 // The config holds a slug, worktree root and decision record path.
-// Round 2's key is open at severity BLOCKING and BlockingEscalates is set,
-// so a spent budget escalates round 2 with cause budget.
+// Round 2's key is open at severity BLOCKING, so a spent budget escalates round 2 with cause budget.
 func escalationBouncer(t *testing.T, verdict string, tweak func(*BouncerConfig), opts ...bouncerFixtureOpt) (*Bouncer, *BouncerConfig, *shedfake.Shuttle) {
 	t.Helper()
 	shuttle := &shedfake.Shuttle{Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}}
 	opts = append([]bouncerFixtureOpt{withNestedRunDir(), withShuttle(shuttle), withEscalationInputs()}, opts...)
 	cfg := newBouncerFixture(t, opts...).Config
 	cfg.CirclingCheckpoint = 2
-	cfg.BlockingEscalates = true
 	if tweak != nil {
 		tweak(&cfg)
 	}
