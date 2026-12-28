@@ -45,7 +45,7 @@ var paneCreationAllowlist = []scankit.Entry{
 var windowCreationAllowlist = []scankit.Entry{
 	{
 		Key: "internal/reedengine/spawn.go",
-		Why: "the one window-creation helper, newWindowLocked: own windows open through it with a bare shell pane that then runs the same prelude-composing tail as every strand pane, and OpenWindow opens its `lym` command through it, composed by composeWindowCommand, which carries the pane-binary prelude",
+		Why: "the one window-creation helper, newWindowLocked: own windows open through it with a bare shell pane that then runs the same prelude-composing tail as every strand pane, and OpenWindow opens its `lym` command through it, composed by composeWindowCommand, which carries the pane-binary prelude; Selvage's new window opens through it with the operator's plain shell, exempt as Selvage's split is",
 	},
 	{
 		Key: "internal/reedengine/probe.go",

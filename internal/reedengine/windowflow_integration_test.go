@@ -517,6 +517,8 @@ func selvageSplitsOnceBelowTheBottommostPane(t *testing.T) {
 // It must still hold exactly one after the healing up and after a resize-window with no client attached.
 // That pane is the live Selvage, and its height equals the window's height.
 // The fixture attaches no client, so window-size latest has none to follow.
+// Last, the shell window is closed while the agent's window is current.
+// An attach then leaves the agent's window unmarked, and an Up opens a new shell window behind it.
 func deadSelvageIsHealedByUp(t *testing.T) {
 	t.Parallel()
 	e := newColdScratchEngine(t)
@@ -580,6 +582,41 @@ func deadSelvageIsHealedByUp(t *testing.T) {
 		t.Fatalf("resize-window: %v", err)
 	}
 	assertOnlySelvageFillsTheWindow(t, e, st.SelvagePaneID, "after a resize-window")
+
+	agent, err := e.AddStrand(AddSpec{NameOverride: "agent", Cmd: "sleep 300", Display: render.Display{Anchor: render.AnchorOwnWindow}})
+	if err != nil {
+		t.Fatalf("AddStrand(agent): %v", err)
+	}
+	agentWindow := windowOfPane(t, e, agent.PaneID)
+	mustTmuxOutput(t, e, "select-window", "-t", agentWindow)
+	mustTmuxOutput(t, e, "kill-window", "-t", windowOfPane(t, e, st.SelvagePaneID))
+
+	e.AttachArgv(120, 30)
+	if got := ownWindowDisplay(t, e, agentWindow, "#{@lym_strands}"); got != "" {
+		t.Errorf("agent window @lym_strands = %q after an attach with the shell window closed, want it unset", got)
+	}
+
+	if _, err := e.Up(); err != nil {
+		t.Fatalf("Up with the shell window closed: %v", err)
+	}
+	st, err = LoadState(e.stateDir())
+	if err != nil || st == nil || st.SelvagePaneID == "" {
+		t.Fatalf("LoadState after Up with the shell window closed = (%+v, %v), want a persisted SelvagePaneID", st, err)
+	}
+	windowByPane, err := e.tmux.listSessionPaneWindows(e.SessionName())
+	if err != nil {
+		t.Fatalf("list the session's panes: %v", err)
+	}
+	if got := windowByPane[agent.PaneID]; got != agentWindow {
+		t.Errorf("agent pane window = %q after Up, want it left in %q", got, agentWindow)
+	}
+	windows, err := e.tmux.listSessionWindows(e.SessionName())
+	if err != nil {
+		t.Fatalf("list the session's windows: %v", err)
+	}
+	if len(windows) != 2 || windows[0].ID != agentWindow || windows[1].Name != shellWindowName || windows[1].ID != windowByPane[st.SelvagePaneID] {
+		t.Errorf("windows = %+v with panes %v, want the agent's window %s and then a new shell window holding %s", windows, windowByPane, agentWindow, st.SelvagePaneID)
+	}
 }
 
 // assertOnlySelvageFillsTheWindow asserts that the shell window lists exactly one pane: the alive Selvage selvagePaneID.

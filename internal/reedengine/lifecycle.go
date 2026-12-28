@@ -265,8 +265,8 @@ func (e *Engine) ensureServerAndSessionLocked() (booted bool, strippedKeys []str
 		return false, nil, err
 	}
 
-	// A configured multiplexer binary below the pinned version floor or missing a required subcommand
-	// otherwise surfaces as a cryptic tmux error deep inside the boot loop.
+	// The probe rejects a multiplexer missing a required subcommand, and on Windows a psmux below its version floor.
+	// Such a binary otherwise surfaces as a cryptic tmux error deep inside the boot loop.
 	if err := e.probeCapabilityLocked(); err != nil {
 		return false, nil, err
 	}

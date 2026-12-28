@@ -44,6 +44,8 @@
 // Selvage runs the operator's configured shell, which reed never writes to, clears or sends keys to.
 // It is always the bottom-most pane of the shell window.
 // A Selvage pane whose shell died stays as a corpse until the next Up or Resume heals it.
+// When the operator closed the shell window, the next Up or Resume opens a new one;
+// until then no window carries the shell window's mark @lym_strands.
 // selvagepane_enforcement_test.go is the mechanical check of these Selvage rules.
 //
 // Every strand pane reed creates resolves `lym` to the binary that spawned it.
@@ -236,6 +238,7 @@
 //
 // Tmux floor: off Windows, tmux must be at least `toolfloor.TmuxFloor`.
 // A below-floor tmux returns `*toolfloor.FloorError`.
+// A tmux whose `-V` line holds no release number, such as `tmux master`, is admitted with a warning.
 //
 // Operator config: a server reed starts reads no `~/.tmux.conf` (`-f /dev/null`), except on Windows.
 // The `reed.tmux_conf` key names a file sourced once per server start.

@@ -42,6 +42,8 @@ func bareAttachArgv(socket, session string) []string {
 // Failing to take the lock, or to read the session or the state, drops it too, each logged at Warn.
 // A race with the operator's own window change costs at most one switch.
 //
+// The pre-flight marks the shell window again, and marks no window when the session has no shell window.
+//
 // The pre-flight re-pins the geometry options, which also unpins the `window-resized` hook.
 func (e *Engine) AttachArgv(cols, rows int) []string {
 	bare := bareAttachArgv(e.Socket(), e.SessionName())
@@ -72,17 +74,15 @@ func (e *Engine) AttachArgv(cols, rows int) []string {
 			selection = e.attachWindowSelectionLocked(st)
 		}
 
-		windowTarget, err := e.strandWindowTargetFor(st)
+		windowTarget, found, err := e.tmux.shellWindow(e.SessionName(), st)
 		if err != nil {
 			return err
 		}
-
-		e.markStrandWindowLocked(windowTarget)
-		if windowPanes, err := e.tmux.listPanes(windowTarget); err != nil {
-			logger.Warn("reed: could not list the strand window's panes to re-assert strand options", "window", windowTarget, "err", err)
+		if found {
+			e.reassertShellWindowLocked(st, windowTarget)
 		} else {
-			e.reassertStrandPaneOptionsLocked(st, windowPanes)
-			e.markSelvagePaneLocked(st)
+			// The current window may be an agent's, so it takes the session's pins alone, never the shell window's mark.
+			windowTarget = exactSessionWindowTarget(e.SessionName())
 		}
 
 		shellPath := ""
@@ -99,6 +99,19 @@ func (e *Engine) AttachArgv(cols, rows int) []string {
 		logger.Warn("reed: attach pre-flight failed, attaching without the full pre-flight", "socket", e.Socket(), "session", e.SessionName(), "err", err)
 	}
 	return append(bare, selection...)
+}
+
+// reassertShellWindowLocked sets the marker of shellWindow again, and the options of the panes in it.
+// A failure is only logged.
+func (e *Engine) reassertShellWindowLocked(st *ReedState, shellWindow string) {
+	e.markStrandWindowLocked(shellWindow)
+	panes, err := e.tmux.listPanes(shellWindow)
+	if err != nil {
+		logger.Warn("reed: could not list the shell window's panes to re-assert their options", "window", shellWindow, "err", err)
+		return
+	}
+	e.reassertStrandPaneOptionsLocked(st, panes)
+	e.markSelvagePaneLocked(st)
 }
 
 // attachedClient is one line of a `list-clients -F '#{client_name} #{client_width} #{client_height}'` answer:

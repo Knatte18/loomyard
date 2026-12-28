@@ -79,9 +79,13 @@ func (e *Engine) markStrandWindowLocked(windowTarget string) {
 // It then checks the shell window, which is how a fresh boot names its one window shell.
 // An unresolved window is logged and skips the mark and the check.
 func (e *Engine) markResolvedStrandWindowLocked(st *ReedState) {
-	windowTarget, err := e.strandWindowTargetFor(st)
+	windowTarget, found, err := e.tmux.shellWindow(e.SessionName(), st)
 	if err != nil {
-		logger.Warn("reed: could not resolve the strand window to mark it", "err", err)
+		logger.Warn("reed: could not resolve the strand window to mark it", "socket", e.Socket(), "session", e.SessionName(), "err", err)
+		return
+	}
+	if !found {
+		logger.Warn("reed: the session has no shell window to mark", "socket", e.Socket(), "session", e.SessionName())
 		return
 	}
 	e.markStrandWindowLocked(windowTarget)

@@ -1,5 +1,5 @@
 // probe.go checks the multiplexer binary's surface:
-// its `-V` version against the minimum floor, and its `list-commands` output against the required subcommands.
+// its `list-commands` output against the required subcommands, and on Windows its `-V` version against psmux's floor.
 
 package reedengine
 
@@ -55,21 +55,32 @@ var optionalSubcommands = []string{
 	"detach-client",
 }
 
-// probeCapability checks the version floor and the required subcommands, and warns about missing optional ones.
+// checkPsmuxVersion checks psmux's `-V` version against its floor.
 // run is the multiplexer invocation.
-func probeCapability(run func(args ...string) (string, error)) error {
+func checkPsmuxVersion(run func(args ...string) (string, error)) error {
 	versionOut, err := run("-V")
 	if err != nil {
 		return fmt.Errorf("run -V: %w", err)
 	}
-	got, err := parseMultiplexerVersion(versionOut)
+	got, err := parseTmuxVersionWindows(versionOut)
 	if err != nil {
 		return fmt.Errorf("parse -V output: %w", err)
 	}
-	floor := minMultiplexerVersion()
-	if !versionAtLeast(got, floor) {
+	if !versionAtLeast(got, minTmuxVersionWindows) {
 		return &CapabilityError{
-			Reason: fmt.Sprintf("multiplexer version %v is below the required minimum %v", got, floor),
+			Reason: fmt.Sprintf("multiplexer version %v is below the required minimum %v", got, minTmuxVersionWindows),
+		}
+	}
+	return nil
+}
+
+// probeCapability checks the required subcommands, and warns about missing optional ones.
+// On Windows it also checks the version floor.
+// run is the multiplexer invocation.
+func probeCapability(run func(args ...string) (string, error)) error {
+	if runtime.GOOS == "windows" {
+		if err := checkPsmuxVersion(run); err != nil {
+			return err
 		}
 	}
 
@@ -116,8 +127,7 @@ func (e *Engine) probeCapabilityLocked() error {
 	if runtime.GOOS == "windows" {
 		return probeCapability(e.tmux.output)
 	}
-	// Do not share the hub's socket: `-V` is answered client-side and creates nothing,
-	// but `list-commands` is answered by a server.
+	// Do not share the hub's socket: `list-commands` is answered by a server.
 	// On a socket with none, tmux starts a transient one that exits as soon as it has answered,
 	// and a concurrent reed invocation whose client connects while it exits fails with `server exited unexpectedly`.
 	// `-f /dev/null` stops an operator config that creates a session from keeping the transient server alive.

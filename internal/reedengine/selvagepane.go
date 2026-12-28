@@ -82,9 +82,30 @@ func clearSelvagePaneBinding(st *ReedState) {
 // ensureSelvagePaneLocked ensures Selvage exists and is alive.
 // It (re)creates Selvage when it is missing, dead, or gone.
 // Selvage is separate from strands and must land physically bottom-most.
+// Selvage gets a new window of its own when the shell window of the recorded Selvage is gone.
+// It also does when none is recorded or marked and the current window is an own window.
 func (e *Engine) ensureSelvagePaneLocked(st *ReedState) error {
 	session := e.SessionName()
-	live, err := e.listStrandPanes(st)
+	window, found, err := e.tmux.shellWindow(session, st)
+	if err != nil {
+		return fmt.Errorf("find the shell window: %w", err)
+	}
+	if !found {
+		// With a Selvage pane on record the shell window was closed, and the current window may be an agent's.
+		if st.SelvagePaneID != "" {
+			return e.openSelvageWindowLocked(st)
+		}
+		// With none on record, an unmarked current window is taken as the shell window, and an own window never is.
+		own, err := e.currentWindowIsOwnLocked()
+		if err != nil {
+			return err
+		}
+		if own {
+			return e.openSelvageWindowLocked(st)
+		}
+		window = exactSessionWindowTarget(session)
+	}
+	live, err := e.tmux.listPanes(window)
 	if err != nil {
 		return fmt.Errorf("list panes: %w", err)
 	}
@@ -102,6 +123,24 @@ func (e *Engine) ensureSelvagePaneLocked(st *ReedState) error {
 		return nil
 	}
 
+	return e.replaceSelvagePaneLocked(st, window, live)
+}
+
+// currentWindowIsOwnLocked reports whether the session's current window carries the own-window marker.
+func (e *Engine) currentWindowIsOwnLocked() (bool, error) {
+	session := e.SessionName()
+	out, err := e.tmux.output("display-message", "-p", "-t", exactSessionWindowTarget(session), "#{"+ownWindowOption+"}")
+	if err != nil {
+		return false, fmt.Errorf("read the own-window marker of the current window in session %s: %w", session, err)
+	}
+	return strings.TrimSpace(out) == "1", nil
+}
+
+// replaceSelvagePaneLocked splits a new Selvage pane into window, records it in st and ends a dead predecessor there.
+// live lists the panes of window and must be non-empty.
+func (e *Engine) replaceSelvagePaneLocked(st *ReedState, window string, live []LivePane) error {
+	session := e.SessionName()
+
 	// A dead-but-present Selvage corpse is killed before the replacement is split,
 	// so its bottom row is freed and the bottommost target below is a real, usually alive, pane.
 	// The exception is a corpse that is the session's only pane: killing it first would end the session,
@@ -114,7 +153,8 @@ func (e *Engine) ensureSelvagePaneLocked(st *ReedState) error {
 				return fmt.Errorf("kill dead Selvage pane %s: %w", corpseID, err)
 			}
 			corpseID = ""
-			live, err = e.listStrandPanes(st)
+			var err error
+			live, err = e.tmux.listPanes(window)
 			if err != nil {
 				return fmt.Errorf("list panes after killing dead Selvage: %w", err)
 			}
@@ -141,6 +181,37 @@ func (e *Engine) ensureSelvagePaneLocked(st *ReedState) error {
 		}
 	}
 
+	return e.recordSelvagePaneLocked(st, paneID)
+}
+
+// openSelvageWindowLocked opens a new shell window behind the last visible window, with Selvage as its only pane.
+// The client's current window stays as it is.
+func (e *Engine) openSelvageWindowLocked(st *ReedState) error {
+	session := e.SessionName()
+	windows, err := e.tmux.listSessionWindows(session)
+	if err != nil {
+		return fmt.Errorf("list windows to place the shell window: %w", err)
+	}
+	argv := []string{"-P", "-F", "#{pane_id}", "-n", shellWindowName, "-c", e.geom.PaneCwd}
+	if e.cfg.Shell != "" {
+		argv = append(argv, e.cfg.Shell)
+	}
+	out, err := e.newWindowLocked(ownWindowInsertArgs(windows, "", ""), argv)
+	if err != nil {
+		return fmt.Errorf("open the shell window: %w", err)
+	}
+	paneID := strings.TrimSpace(out)
+	if paneID == "" {
+		return fmt.Errorf("open the shell window: new-window in session %s named no pane", session)
+	}
+	logger.Info("reed: opened a new shell window, the session had none to use", "socket", e.Socket(), "session", session, "pane", paneID)
+	// The window is marked before the pane id is saved, so that a failed save still leaves a window a later pass finds.
+	e.markStrandWindowLocked(paneID)
+	return e.recordSelvagePaneLocked(st, paneID)
+}
+
+// recordSelvagePaneLocked makes paneID the recorded Selvage pane of st, marks the pane and saves st.
+func (e *Engine) recordSelvagePaneLocked(st *ReedState, paneID string) error {
 	st.SelvagePaneID = paneID
 	e.markSelvagePaneLocked(st)
 	if err := SaveState(e.stateDir(), st); err != nil {
