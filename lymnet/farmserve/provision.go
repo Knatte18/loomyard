@@ -291,33 +291,35 @@ func readTmuxLine() string {
 // streams are the distributions of request's toolchains that the caller sends, in order.
 // Each is kept in its language's toolchain directory.
 // Each stream's staging directory is removed before it returns.
-// It returns why the farm takes no run of the caller, with the way forward, when a step fails, and "" otherwise.
+// It returns why the farm takes no run of the caller when a step fails, and "" otherwise.
+// refused says the failed step was the keeping of a distribution the caller sent.
+// Any other cause names its way forward.
 // It starts nothing while an update is put in place, and that update waits for it to end.
 // A provision that arrives during an update waits for it until ctx ends.
 // The server installs no package, since that needs root.
 // The farm takes runs on a machine that lacks packages, but not on one whose git or tmux is below lym's floor.
-func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) string {
+func (m *machine) provision(ctx context.Context, request farmwire.Provision, streams []toolchainStream) (down string, refused bool) {
 	if !m.enterProvision(ctx) {
 		discardToolchainStreams(streams)
-		return "the farm server is restarting into an update; way forward: its next connection to the caller provisions it"
+		return "the farm server is restarting into an update; way forward: its next connection to the caller provisions it", false
 	}
 	defer m.leaveProvision()
 	for i, stream := range streams {
 		if err := m.storeToolchain(stream.toolchain, stream.spool, stream.staging); err != nil {
 			discardToolchainStreams(streams[i+1:])
-			return fmt.Sprintf("the farm could not keep the %s distribution %s the caller sent: %v; "+
-				"way forward: the next connection sends it again", stream.toolchain.Language, stream.toolchain.Version, err)
+			return fmt.Sprintf("the farm could not keep the %s distribution %s the caller sent: %v",
+				stream.toolchain.Language, stream.toolchain.Version, err), true
 		}
 	}
 	named := provisionPackages(request)
 	lacking := lackingPackages(m.state(named), named, m.floors)
 	if len(lacking) == 0 {
-		return ""
+		return "", false
 	}
 	// An upgrade made on the farm machine since the last read shows only once the lines are read again.
 	m.forgetToolLines()
 	if down := m.toolBelowFloor(); down != "" {
-		return down
+		return down, false
 	}
 	forward := "run `lym peer start` on the farm machine, which prints the peer setup script that installs them; " +
 		"a package a hub has just added reaches the farm machine over the link from the hub's machine within a minute"
@@ -325,7 +327,7 @@ func (m *machine) provision(ctx context.Context, request farmwire.Provision, str
 		forward = "install them as root on that machine, then end the farm server there and run `lym machine start`"
 	}
 	netlog.Warn("farmserve: the farm serves without the packages it lacks; way forward: "+forward, "packages", lacking)
-	return ""
+	return "", false
 }
 
 // toolBelowFloor returns why the farm takes no run when the machine's git or tmux fails lym's floor.

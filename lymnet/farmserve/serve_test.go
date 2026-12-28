@@ -4,6 +4,7 @@
 package farmserve
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -463,6 +464,47 @@ func TestRun(t *testing.T) {
 		}
 		resume()
 		refusedLease(t, hub.receive(t, farmwire.FrameLeaseAnswer)[farmwire.FrameLeaseAnswer], "no usable RAM root")
+	})
+
+	t.Run("ARefusedDistributionIsAskedForAgainAfterAWaitThatGrowsUntilOneIsKept", func(t *testing.T) {
+		t.Parallel()
+		opts := options(t, t.TempDir())
+		lifted, waits := make(chan time.Time), make(chan time.Duration, 8)
+		opts.After = func(wait time.Duration) <-chan time.Time {
+			waits <- wait
+			return lifted
+		}
+		startServer(t, opts)
+		sent := tarStream(t, map[string]string{"dotnet": "host"}, "dotnet")
+		digest, err := farmwire.DistributionDigest(bytes.NewReader(sent))
+		mustDo(t, err)
+		other := strings.Repeat("0", 64)
+
+		for i, step := range []struct {
+			// named is the digest the hub names for the distribution it sends.
+			named string
+			// wantWait is the wait before the farm closes the connection, 0 for a distribution that is kept.
+			wantWait time.Duration
+		}{{other, time.Minute}, {other, 4 * time.Minute}, {digest, 0}, {other, time.Minute}} {
+			hub := connectHub(t, opts, pairingOf("hub", tokenOne))
+			hub.send(t, farmwire.FrameProvision, 0, farmwire.Provision{
+				Toolchain: farmwire.Toolchain{Language: "dotnet", Version: "8.0.100", Digest: step.named}, SendsToolchain: true,
+			})
+			mustDo(t, hub.conn.Send(farmwire.Frame{Type: farmwire.FrameToolchainData, Body: sent}))
+			mustDo(t, hub.conn.Send(farmwire.Frame{Type: farmwire.FrameToolchainEnd}))
+			state := bodyOf[farmwire.ProvisionState](t, hub.receive(t, farmwire.FrameProvisionState)[farmwire.FrameProvisionState])
+			if state.Ready != (step.wantWait == 0) {
+				t.Fatalf("send %d: provision state = %+v; want ready %v", i, state, step.wantWait == 0)
+			}
+			if state.Ready {
+				continue
+			}
+			if wait := farmkit.OutcomeOf(t, waits); wait != step.wantWait {
+				t.Errorf("send %d: wait before the connection closes = %v; want %v", i, wait, step.wantWait)
+			}
+			lifted <- time.Time{}
+			hub.closed(t)
+		}
 	})
 
 	t.Run("AStartRemovesThePairingsAnEarlierBuildStored", func(t *testing.T) {

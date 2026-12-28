@@ -930,10 +930,13 @@ The farm installs its own toolchain of each language the hub lists,
 which the hub's listener sends when the farm lacks the version a run needs:
 
 - for go, the Go distribution of the hub's `go env GOVERSION`;
-- for dotnet, the .NET distribution of the hub's `dotnet --version`, with that one SDK;
+- for dotnet, the .NET distribution of the hub's `dotnet --version`, with that one SDK and the installed workloads;
 - for python, the uv-managed CPython the anchor worktree's `.venv` was made from;
 - for typescript, the official Node.js Linux distribution, the `node-dist` toolchain kind;
 - for rust, a rustup toolchain directory, the `rustup` toolchain kind.
+
+The .NET root may be `~/.dotnet`, where .NET also keeps the user's own state, such as certificates with their private keys.
+So the farm is sent only the entries a .NET install consists of, and any other entry of the root stays on the hub's machine.
 
 The Python toolchain travels with the hub machine's `uv`.
 Its version is the interpreter's with uv's appended, such as `3.12.7+uv0.13.9`.
@@ -972,6 +975,9 @@ The hub's machine reads its whole distribution at each connection and names it b
 A farm that holds another distribution of the same version is sent this one, and keeps the two side by side.
 It computes the digest of what arrives itself, and refuses a distribution that has another than the one named.
 So a hub's runs use the compiler its own machine has, whichever a farm got first.
+After a refusal the farm closes the connection a minute later, and the next one sends the distribution again.
+Each further refusal in a row makes that wait four times as long, up to six hours,
+and the farm's down cause names the time.
 A distribution that cannot be read at a connection is not sent,
 and the runs of its language alone stay on the hub's machine;
 the farm's next connection reads it again.

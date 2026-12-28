@@ -359,7 +359,8 @@ func TestAnUpdateHoldsOffTheMachinesProvisions(t *testing.T) {
 			m.holdProvisions()
 			done := make(chan string, 1)
 			go func() {
-				done <- m.provision(context.Background(), farmwire.Provision{}, nil)
+				down, _ := m.provision(context.Background(), farmwire.Provision{}, nil)
+				done <- down
 			}()
 			synctest.Wait()
 			select {
@@ -388,7 +389,8 @@ func TestAnUpdateHoldsOffTheMachinesProvisions(t *testing.T) {
 			done := make(chan string, 1)
 			streams := []toolchainStream{{spool: newSpool(filepath.Join(staging, toolchainSpoolName)), staging: staging}}
 			go func() {
-				done <- m.provision(ctx, farmwire.Provision{}, streams)
+				down, _ := m.provision(ctx, farmwire.Provision{}, streams)
+				done <- down
 			}()
 			synctest.Wait()
 

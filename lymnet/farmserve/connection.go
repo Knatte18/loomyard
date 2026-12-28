@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -431,7 +432,7 @@ func (c *connection) beginProvision(body []byte) {
 			c.toolchainSpools = nil
 			facts.streamErr = err
 			down, _ := provisionStartRefusal(facts)
-			c.served.running.Go(func() { c.finishProvision(down) })
+			c.served.running.Go(func() { c.finishProvision(c.settleDistributions(down, true)) })
 			return
 		}
 		streams = append(streams, toolchainStream{toolchain: toolchain, spool: spool, staging: staging})
@@ -445,8 +446,28 @@ func (c *connection) beginProvision(body []byte) {
 			}
 		})
 		defer stop()
-		c.finishProvision(c.served.machine.provision(c.serverCtx, request, streams))
+		down, refused := c.served.machine.provision(c.serverCtx, request, streams)
+		c.finishProvision(c.settleDistributions(down, refused))
 	})
+}
+
+// settleDistributions returns the down cause of a Provision that ended with down, empty for one that was met.
+// refused says a toolchain distribution the caller sent was not kept.
+// The connection then closes after a wait that grows with each refusal in a row, and the cause names that time.
+// The caller so connects again and sends the distribution anew.
+func (c *connection) settleDistributions(down string, refused bool) string {
+	if !refused {
+		c.served.forgetRefusedDistributions()
+		return down
+	}
+	if c.ctx.Err() != nil {
+		// The connection ended mid-stream, which says nothing of the distribution.
+		return down
+	}
+	at := c.served.opts.Now().Add(c.served.nextDistributionWait())
+	c.closeAt(at)
+	return fmt.Sprintf("%s; way forward: the farm closes this caller's connection at %s, and its next connection sends the distribution again",
+		down, at.UTC().Format(time.RFC3339))
 }
 
 // finishProvision records how the caller's Provision ended, queues the leases that wait for it and tells the caller.

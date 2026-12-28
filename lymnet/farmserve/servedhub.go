@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netlog"
@@ -58,6 +59,33 @@ type servedHub struct {
 	// named are the packages the caller's last Provision asked for, its language's own included.
 	// The next Hello reports on them.
 	named []string
+	// distributionWait is the wait after the last refused toolchain distribution, 0 when none was refused since one was kept.
+	distributionWait time.Duration
+}
+
+// The waits before the farm closes the connection of a caller whose toolchain distribution it refused.
+const (
+	// firstDistributionWait follows the first refusal.
+	firstDistributionWait = time.Minute
+	// distributionWaitGrowth multiplies the wait at each further refusal in a row.
+	distributionWaitGrowth = 4
+	// maxDistributionWait bounds how often a lasting fault has a whole distribution sent.
+	maxDistributionWait = 6 * time.Hour
+)
+
+// nextDistributionWait counts a refused toolchain distribution and returns the wait before it is asked for again.
+func (h *servedHub) nextDistributionWait() time.Duration {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.distributionWait = min(max(distributionWaitGrowth*h.distributionWait, firstDistributionWait), maxDistributionWait)
+	return h.distributionWait
+}
+
+// forgetRefusedDistributions makes the next refused toolchain distribution count as the first.
+func (h *servedHub) forgetRefusedDistributions() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.distributionWait = 0
 }
 
 // hubStores is what a server keeps of one hub in one of its roots.

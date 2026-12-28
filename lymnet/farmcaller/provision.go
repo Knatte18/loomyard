@@ -257,7 +257,8 @@ func sendProvision(link *farmlisten.HeldLink, hello farmwire.Hello, want Provisi
 }
 
 // writeToolchainRoot writes the distribution of toolchain at root to w as a tar stream of regular files and directories.
-// A .NET distribution travels with the SDK of toolchain's version alone of its sdk directory's SDKs.
+// A .NET distribution travels with what a .NET install consists of alone, its installed workloads included.
+// Of its sdk directory's SDKs, only the one of toolchain's version travels.
 // A uv-managed CPython travels with the uv on this machine's PATH in its bin directory, after the install's own entries.
 // A Node.js distribution travels with node and npm's package alone.
 // Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.

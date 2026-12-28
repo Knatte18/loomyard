@@ -28,7 +28,8 @@
 // or a worktree's .venv made by the hub's build step, whose command it names.
 // The Provision names each toolchain with the digest of its distribution, read anew for each farm opened on.
 // When the farm's Hello lacks that toolchain, this machine's distribution of it follows as a tar stream.
-// A .NET distribution travels with that one SDK of its sdk directory's SDKs.
+// A .NET distribution travels with that one SDK of its sdk directory's SDKs, and its installed workloads.
+// Of the rest only the named entries of a .NET install travel, since the root may also hold the user's .NET state.
 // A CPython install travels without its bytecode caches, with the uv on this machine's PATH in its bin directory.
 // A Node distribution travels with bin/node and npm's package alone.
 // Its bin/npm and bin/npx travel as scripts that run npm's own files with that node.

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -155,30 +156,51 @@ func TestWriteToolchainRoot(t *testing.T) {
 		}
 	})
 
-	t.Run("ADotnetDistributionKeepsOnlyItsOwnSdk", func(t *testing.T) {
+	t.Run("ADotnetDistributionKeepsItsOwnSdkAndWorkloadsAndNoStateOfTheUser", func(t *testing.T) {
 		t.Parallel()
-		root := filepath.Join(t.TempDir(), "dotnet")
-		mustDo(t, os.MkdirAll(filepath.Join(root, "shared"), 0o755))
-		mustDo(t, os.MkdirAll(filepath.Join(root, "sdk", "10.0.115"), 0o755))
-		mustDo(t, os.MkdirAll(filepath.Join(root, "sdk", "9.0.100"), 0o755))
-		mustDo(t, os.WriteFile(filepath.Join(root, "dotnet"), []byte("host"), 0o755))
-		mustDo(t, os.WriteFile(filepath.Join(root, "shared", "x"), []byte("runtime"), 0o644))
-		mustDo(t, os.WriteFile(filepath.Join(root, "sdk", "10.0.115", "a"), []byte("kept"), 0o644))
-		mustDo(t, os.WriteFile(filepath.Join(root, "sdk", "9.0.100", "b"), []byte("left out"), 0o644))
+		root := filepath.Join(t.TempDir(), ".dotnet")
+		write := func(files ...string) {
+			for _, name := range files {
+				file := filepath.Join(root, filepath.FromSlash(name))
+				mustDo(t, os.MkdirAll(filepath.Dir(file), 0o755))
+				mustDo(t, os.WriteFile(file, []byte(name), 0o644))
+			}
+		}
+		installed := []string{
+			"LICENSE.txt", "ThirdPartyNotices.txt", "dnx", "dotnet", "host/fxr/10.0.15/libhostfxr.so",
+			"library-packs/a.nupkg", "metadata/workloads/10.0.100/InstalledWorkloads/wasm-tools",
+			"packs/Microsoft.NETCore.App.Ref/10.0.15/a.dll", "sdk/10.0.115/dotnet.dll",
+			"sdk-manifests/10.0.100/a/WorkloadManifest.json", "shared/Microsoft.NETCore.App/10.0.15/b.dll",
+			"template-packs/b.nupkg", "templates/10.0.15/c.nupkg", "tool-packs/c/c.dll",
+		}
+		write(installed...)
+		write("sdk/9.0.100/dotnet.dll", "corefx/cryptography/x509stores/my/key.pfx", "10.0.115.dotnetFirstUseSentinel")
+		toolchain := farmwire.Toolchain{Language: "dotnet", Version: "10.0.115"}
+		before, err := farmcaller.WithDigest(netkit.ShippedFarmLanguages(), toolchain, root)
+		mustDo(t, err)
+		// What a dotnet command writes between the read for the digest and the read for the send.
+		write("10.0.115.toolpath.sentinel", "TelemetryStorageService/a.trn", "tools/.store/a", "sdk-advertising/10.0.100/a", "later/a")
 
 		var stream bytes.Buffer
-		mustDo(t, farmcaller.WriteToolchainRoot(&stream, netkit.ShippedFarmLanguages(), farmwire.Toolchain{Language: "dotnet", Version: "10.0.115"}, root))
+		mustDo(t, farmcaller.WriteToolchainRoot(&stream, netkit.ShippedFarmLanguages(), toolchain, root))
 
-		want := []entry{
-			{"dotnet", tar.TypeReg, "host"},
-			{"sdk/", tar.TypeDir, ""},
-			{"sdk/10.0.115/", tar.TypeDir, ""},
-			{"sdk/10.0.115/a", tar.TypeReg, "kept"},
-			{"shared/", tar.TypeDir, ""},
-			{"shared/x", tar.TypeReg, "runtime"},
+		var want []entry
+		for _, name := range installed {
+			want = append(want, entry{name, tar.TypeReg, name})
+			for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+				want = append(want, entry{dir + "/", tar.TypeDir, ""})
+			}
 		}
-		if got := entriesOf(t, stream.Bytes()); !slices.Equal(got, want) {
+		byName := func(a, b entry) int { return strings.Compare(a.name, b.name) }
+		slices.SortFunc(want, byName)
+		want = slices.Compact(want)
+		got := entriesOf(t, stream.Bytes())
+		slices.SortFunc(got, byName)
+		if !slices.Equal(got, want) {
 			t.Errorf("WriteToolchainRoot() entries = %+v; want %+v", got, want)
+		}
+		if digest, err := farmwire.DistributionDigest(&stream); err != nil || digest != before.Digest {
+			t.Errorf("digest of the stream sent = %q, %v; want the %q named before the user's state changed", digest, err, before.Digest)
 		}
 	})
 

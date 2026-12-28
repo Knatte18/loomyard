@@ -513,6 +513,10 @@
 // A Provision that finds a package of those the machine lacks logs it and serves without it.
 // A git or tmux below the floor the options name fails the Provision.
 // A Provision that fails refuses every lease of its connection, and the farm's answer names the cause.
+// When a distribution the caller sent was refused, the farm closes the connection after a wait,
+// so the caller connects again and sends the distribution anew.
+// The wait grows with each refusal in a row up to a ceiling, so a lasting fault has the distribution sent seldom.
+// It starts over once a Provision keeps all that was sent.
 // No provision starts while an update is put in place, and the update waits for those in progress.
 // A provision that arrives meanwhile waits for the update to end, and fails once the server ends first.
 //

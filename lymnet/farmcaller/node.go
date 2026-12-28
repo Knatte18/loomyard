@@ -88,11 +88,7 @@ func nodeDistRoot(program, resolved string) (string, error) {
 
 // keepsDistributionEntry implements hubToolchain: node, npm's package, and the directories above them.
 func (nodeDistToolchain) keepsDistributionEntry(farmwire.Toolchain) func(string) bool {
-	return func(name string) bool {
-		return slices.ContainsFunc(keptNodeDistEntries, func(kept string) bool {
-			return name == kept || strings.HasPrefix(kept, name+"/") || strings.HasPrefix(name, kept+"/")
-		})
-	}
+	return func(name string) bool { return keepsBelow(keptNodeDistEntries, name) }
 }
 
 // carriedFiles implements hubToolchain: a Node distribution carries nothing from outside it.

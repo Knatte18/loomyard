@@ -226,6 +226,21 @@ func (goEnvToolchain) wayForward(string, string) string {
 	return "put go on the PATH the hub's gate calls run with"
 }
 
+// keptDotnetEntries are the slash paths a .NET install consists of beside its SDKs, all of which travel to a farm.
+// The packs and manifests of the installed workloads are among them, and so are the workload install records.
+// Any other entry stays behind, since a root such as ~/.dotnet also holds the user's state, private keys included.
+var keptDotnetEntries = []string{
+	"dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt", "host", "shared", "packs", "templates",
+	"sdk-manifests", "metadata/workloads", "library-packs", "template-packs", "tool-packs",
+}
+
+// keepsBelow reports whether the entry at the slash path name is one of kept, lies below one or is a directory above one.
+func keepsBelow(kept []string, name string) bool {
+	return slices.ContainsFunc(kept, func(entry string) bool {
+		return name == entry || strings.HasPrefix(entry, name+"/") || strings.HasPrefix(name, entry+"/")
+	})
+}
+
 // dotnetSDKToolchain is a .NET SDK.
 type dotnetSDKToolchain struct{}
 
@@ -249,12 +264,10 @@ func (dotnetSDKToolchain) callerToolchain(ctx context.Context, language farmwire
 }
 
 // keepsDistributionEntry implements hubToolchain.
-// Of the SDKs in the sdk directory, only the one of toolchain's version travels.
+// Only what a .NET install consists of travels, and of its SDKs only the one of toolchain's version.
 func (dotnetSDKToolchain) keepsDistributionEntry(toolchain farmwire.Toolchain) func(string) bool {
-	return func(name string) bool {
-		dir, base := path.Split(name)
-		return dir != dotnetSDKDirName+"/" || base == toolchain.Version
-	}
+	kept := append(slices.Clone(keptDotnetEntries), path.Join(dotnetSDKDirName, toolchain.Version))
+	return func(name string) bool { return keepsBelow(kept, name) }
 }
 
 // carriedFiles implements hubToolchain: a .NET distribution carries nothing from outside it.
