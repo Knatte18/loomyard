@@ -618,7 +618,6 @@
 //     A new hold, by another process or with another start, is noticed again.
 //   - A line that went out is recorded as a run-notice event; it always wakes the orch and is never batched.
 //   - The stall chase runs earlier in the tick, so a hold whose gate stall's chase was sent gets no notice.
-//     One hold sends one line.
 //     While a pause holds that chase or its send fails, the notice goes.
 //   - The step only reads: it ends no process and frees no slot.
 //
@@ -888,7 +887,7 @@
 //     nor, under no approved goal, a research note while the research-note row, under its cell overrides, answers orch,
 //     nor a note titled `Decision for <slug>:`.
 //   - State.Triage keeps the seen and held sets, the first triage's stamp, and every tick's start, end, level,
-//     covered notes and read notes, the read notes being every open non-recurring note under the beam whose chain read.
+//     covered and read notes: the open non-recurring notes under the beam whose chain read, bar any waiting for a goal.
 //     A note whose chain did not read at a tick is recorded as the last recorded tick recorded it,
 //     is not listed at that tick, and changes no set.
 //     A record written before the first-triage key counts as no triage yet, and its first tick holds every covered note.
@@ -898,6 +897,7 @@
 //     The gap bound is twice the longer of idleCeiling and the probe interval;
 //     a held note is never listed and never comes due, and no note the module takes under an approved goal is held.
 //     A note the last recorded tick did not read at all, such as one a fetch brought in, is fresh.
+//     A note that can wait for its goal leaves every set, so it is fresh once marked as needed or its approval ends.
 //   - Under every cadence but `off`, a driver run's or the intake agent's note waits while that agent is in flight,
 //     until the run lands, halts, pauses or is cancelled, the intake agent concludes or `beam.triage_batch_min` passes:
 //     no line lists it, a sweep line included, and it is no fresh note, so one agent's burst of notes goes together.

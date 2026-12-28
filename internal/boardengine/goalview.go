@@ -101,6 +101,8 @@ func goalStateText(project Task, standing GoalStanding, parks Parks, goals Goals
 	}
 	switch {
 	case len(stops) > 0:
+	case standing.Polishing:
+		return "every check met, and the known bugs and enhancements still to be settled"
 	case standing.Met:
 		return "every check met, and the parent branch still to be brought in"
 	default:

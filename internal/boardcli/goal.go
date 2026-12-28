@@ -92,7 +92,7 @@ the check to run after writing one.
 For a task or a note it prints the approved goal the entry stands under, and is an error when there is none.
 
 Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "level", "used", "reached",
-"on_hold_for", "accepted", "goal_reached", "standing", "can_wait"}.
+"on_hold_for", "accepted", "goal_reached", "standing", "polish_round", "can_wait"}.
 "end_pull_request" is whether the project's beam lands through a pull request the operator approves.
 "approved" is the time of the operator's approval and "level" the level they chose with it, "manual", "auto"
 or "full auto", which "lym board policy levels" explains; both are null while no approval stands. "used" and "reached" count
@@ -102,6 +102,8 @@ with "evaluations_without_progress" once that many in a row showed none, 2 when 
 "accepted" lists the shoulds accepted as good enough, each with its reason and the agent that agreed.
 "goal_reached" is what the evaluations settle, "standing" lists each check with its latest answer and evidence,
 those that failed after passing first, and "can_wait" the notes left for after the goal.
+"polish_round" is null until a write first meets every check, and then holds when that was, "at", and the "notes"
+taken. A goal whose checks were met before polish rounds were recorded gets none while they stay met.
 
 Example:
   lym board goal my-project`,
@@ -151,6 +153,7 @@ func printGoal(out io.Writer, board *boardengine.Board, selector any) int {
 		"project": project.Slug, "goal": goal.Text, "checks": goal.Checks, "budget": project.Budget,
 		"end_pull_request": project.EndPullRequest, "approved": nil, "level": nil, "used": boardengine.GoalUse{}, "reached": []string{}, "accepted": []boardengine.AcceptedCheck{},
 		"on_hold_for": boardengine.StepSlugs(goals.OperatorSteps(project, time.Now())), "goal_reached": standing.Reached, "standing": standing.Checks, "can_wait": goals.WaitingNotes(project.Slug),
+		"polish_round": project.GoalPolish,
 	}
 	if !project.GoalApproved.IsZero() {
 		now := time.Now()

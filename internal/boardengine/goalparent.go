@@ -64,9 +64,10 @@ func (t Task) runsBetween(from, to time.Time) (merges, others int) {
 // It also reports whether it keeps them.
 // It does when that one met every check of goal and nothing but a merge of the parent has run since.
 // Such an evaluation tries the musts alone.
+// The one that ends the polish round tries every check, so it keeps none.
 // evaluations are the earlier ones, oldest first.
 func (t Task) keptShoulds(goal Goal, evaluations []GoalEvaluation, filed time.Time) ([]CheckAnswer, bool) {
-	if len(evaluations) == 0 {
+	if len(evaluations) == 0 || t.polishWaits(evaluations) {
 		return nil, false
 	}
 	latest := evaluations[len(evaluations)-1]

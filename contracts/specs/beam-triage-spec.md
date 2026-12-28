@@ -20,7 +20,9 @@ Never take a note the line does not list.
 - Leave out a setup step, a note whose body holds a `## Setup step` section: an orch takes it, and it never becomes a task.
 - Judge every other listed note of a project with an approved goal, which `lym board goal <slug>` shows, against that goal:
   - Where the goal is not reached without its work, make it a task, whatever its type.
-  - Where the goal is reached without it, mark it `"goal_need":"can_wait"` and leave it a note.
+    A note marked `needed` is such a note, also where every check is met:
+    lym marks the known bugs and enhancements so in the polish round `lym board policy goal` describes.
+  - Where it carries no mark and the goal is reached without it, mark it `"goal_need":"can_wait"` and leave it a note.
   - Where it needs a step only the operator can take, leave it a note and put that step to the orch,
     which files it as `lym board policy goal` says.
 - A note whose `depends_on` names an open note stays a note, in no group: its task would wait on work no run does.

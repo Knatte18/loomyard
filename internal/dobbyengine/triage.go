@@ -205,6 +205,7 @@ type TriageTick struct {
 	// Covered holds the notes covered at the tick.
 	Covered []string `json:"covered,omitempty"`
 	// Read holds each open, non-recurring note under the dobby's beam whose chain read at the tick, whatever its labels.
+	// It leaves out a note that can wait for its goal.
 	// A note whose chain did not read is recorded in Covered and Read as the previous recorded tick recorded it.
 	Read []string `json:"read,omitempty"`
 }
@@ -221,6 +222,7 @@ type triageReading struct {
 
 // recordedTick returns the covered and read sets a tick records over notes.
 // A note whose chain did not read is recorded in each set as last, the last recorded tick, recorded it.
+// A note that can wait for its goal is recorded in neither set.
 func recordedTick(notes []NoteView, last *TriageTick) (covered, read []string) {
 	var previous TriageTick
 	if last != nil {
@@ -234,6 +236,9 @@ func recordedTick(notes []NoteView, last *TriageTick) (covered, read []string) {
 			if slices.Contains(previous.Read, note.Slug) {
 				read = append(read, note.Slug)
 			}
+			continue
+		}
+		if note.WaitsForGoal {
 			continue
 		}
 		read = append(read, note.Slug)
@@ -254,11 +259,14 @@ func recordedTick(notes []NoteView, last *TriageTick) (covered, read []string) {
 //   - every one the last recorded tick read and did not cover, such as a note filed while its cadence stood at off.
 //
 // A note judged for an approved goal is never held, and one held before the approval is held no longer.
+// A note that can wait for its goal leaves every set, so it is fresh once marked as needed or once the approval ends.
 // A note whose chain did not read changes no set.
 // A note the last recorded tick did not read at all is fresh, unless the first triage or the gap rule holds it.
 func advanceTriage(memory *TriageState, reading triageReading) {
 	gone := func(slug string) bool {
-		return !slices.ContainsFunc(reading.Notes, func(note NoteView) bool { return note.Slug == slug })
+		return !slices.ContainsFunc(reading.Notes, func(note NoteView) bool {
+			return note.Slug == slug && (note.ChainUnread || !note.WaitsForGoal)
+		})
 	}
 	memory.Seen = slices.DeleteFunc(memory.Seen, gone)
 	memory.Held = slices.DeleteFunc(memory.Held, gone)

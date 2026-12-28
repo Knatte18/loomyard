@@ -117,7 +117,7 @@ func (b *Board) ApproveInterviewedGoal(selector any, record string) (Task, strin
 		}
 		project.Body, project.Budget = body, &budget
 		project.GoalApproved, project.GoalLevel = entryTime(b.now()), level
-		project.GoalRuns, project.GoalAccepted, project.GoalIdle = nil, nil, nil
+		project.GoalRuns, project.GoalAccepted, project.GoalIdle, project.GoalPolish = nil, nil, nil, nil
 		return nil
 	})
 }

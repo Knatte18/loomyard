@@ -25,6 +25,7 @@ const (
 	goalEvaluationsKey = "goal_evaluations"
 	goalIdleKey        = "goal_idle"
 	goalParentInKey    = "goal_parent_in"
+	goalPolishKey      = "goal_polish"
 	goalNeedKey        = "goal_need"
 )
 
@@ -44,7 +45,7 @@ type AcceptedCheck struct {
 
 // normalizeGoalFields puts the goal fields of t into their stored form, or refuses those that do not fit its kind.
 // Only a project carries a budget, whose limits are above zero, or an end pull request, and only a task is an evaluation.
-// An entry that is no project holds no approval, starts, evaluations, idle stretches or accepted checks.
+// An entry that is no project holds no approval, starts, evaluations, idle stretches, accepted checks or polish round.
 // A project with no approval holds no level.
 // An entry that is no note holds no goal mark.
 func normalizeGoalFields(t *Task) error {
@@ -67,7 +68,7 @@ func normalizeGoalFields(t *Task) error {
 				t.Kind, t.Slug, endPullRequestKey, endPullRequestKey)
 		}
 		t.GoalApproved, t.GoalLevel, t.GoalRuns, t.GoalAccepted, t.GoalEvaluations, t.GoalIdle = time.Time{}, "", nil, nil, nil, nil
-		t.GoalParentIn = ""
+		t.GoalParentIn, t.GoalPolish = "", nil
 		return nil
 	}
 	if t.Budget != nil && min(t.Budget.Hours, t.Budget.Runs, t.Budget.Evaluations) <= 0 {
@@ -127,6 +128,7 @@ func (b *Board) ApproveGoal(selector any, level stopclass.BeamLevel) (Task, stri
 		}
 		project.GoalApproved, project.GoalLevel = entryTime(b.now()), level
 		project.GoalRuns, project.GoalAccepted, project.GoalEvaluations, project.GoalIdle = nil, nil, nil, nil
+		project.GoalPolish = nil
 		return nil
 	})
 }
@@ -222,7 +224,7 @@ func (b *Board) changeProject(selector any, change func(project *Task) error) (T
 }
 
 // keepGoalFacts gives each project of after the approval and what was recorded under it, as loaded holds them:
-// the starts, the evaluations, the idle stretches and the accepted checks.
+// the starts, the evaluations, the idle stretches, the accepted checks and the polish round.
 // The level chosen with the approval stays with it.
 // A merge of the parent that the write marks done counts as landed.
 // An accepted check the write changed or took out of the goal is accepted no longer.
@@ -238,6 +240,7 @@ func keepGoalFacts(loaded, after []Task) {
 		after[i].GoalEvaluations = slices.Clone(prior.GoalEvaluations)
 		after[i].GoalIdle, after[i].GoalParentIn = slices.Clone(prior.GoalIdle), prior.GoalParentIn
 		after[i].GoalAccepted = slices.Clone(prior.GoalAccepted)
+		after[i].GoalPolish = clonePolish(prior.GoalPolish)
 		if prior.Body == after[i].Body {
 			continue
 		}

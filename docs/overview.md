@@ -745,7 +745,9 @@ User-facing modules each get one `lym <module>` namespace:
   An evaluation, a task lym files under an approved goal, answers each check with `lym board answer-goal`,
   and the board settles from the answers whether the goal is reached or the work has stalled.
   A note's `goal_need` says whether the goal is reached without it;
-  one that can wait becomes no task before then but on the operator's word.
+  one that can wait becomes no task before then but on the operator's word or in the polish round.
+  That round starts once per approval, when an evaluation first meets every check:
+  the board marks the open bugs and enhancements that can wait as needed, and keeps the round in `goal_polish`.
   Agents use the board through the `ly:board` skill.
   A session keeping it for the operator follows the `board-policy` skill:
   every role that works on the board's entries, the orch among them,
@@ -1459,7 +1461,9 @@ User-facing modules each get one `lym <module>` namespace:
   Under an approved goal, once nothing in the project waits to be done and something is new since the last evaluation,
   such as a task that ran or a step the operator closed,
   the dobby has the board file and release an evaluation of the goal, and tells the orch its result once.
-  Where every check of a beam's goal is met, the dobby first reads whether the parent branch has moved:
+  Where the first evaluation to meet every check starts a polish round, its notes become tasks through triage,
+  and every check is tried again once they are done.
+  Where every check of a beam's goal is met and no such round has work left, the dobby reads whether the parent branch has moved:
   the goal counts as reached at once when it has not.
   Otherwise the orch brings it in with one `lym beam merge-parent`, the musts are tried again on the result,
   and the goal then counts as reached, however the parent moves meanwhile.

@@ -68,6 +68,7 @@ func (g Goals) RoundOf(project Task, now time.Time) GoalRound {
 // newSinceEvaluation reports whether the latest evaluation of project's goal is overtaken:
 // a run that is no evaluation started since that evaluation was filed, the goal states a check it did not answer,
 // or a step the goal waited for then, or one filed since, is done.
+// A polish round begun since overtakes it as well.
 // Before the first evaluation, a task done under the project counts too, since it may have run before the approval.
 // A done interview or other task that makes a Sketch builds nothing, so it does not count.
 func (g Goals) newSinceEvaluation(project Task) bool {
@@ -75,6 +76,9 @@ func (g Goals) newSinceEvaluation(project Task) bool {
 	since := project.GoalApproved
 	if evaluated {
 		since = latest.filedAt()
+	}
+	if project.polishWaits(project.evaluationsSinceApproval()) {
+		return true
 	}
 	if slices.ContainsFunc(project.GoalRuns, func(run GoalRun) bool { return !run.Evaluation && !run.At.Before(since) }) {
 		return true

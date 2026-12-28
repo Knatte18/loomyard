@@ -373,8 +373,9 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkArrasReleases(loaded, store.Tasks(), b.out.recipeOf, b.recordStored); err != nil {
 		return nil, "", err
 	}
-	// The guards above judge the session's own change, so lym's note is filed after them.
+	// The guards above judge the session's own change, so lym's marks are set and its note is filed after them.
 	if _, ok := result.(rerenderOnly); !ok {
+		startPolishRounds(loaded, store.tasks, now)
 		if err := b.settleFollowups(loaded, store, now); err != nil {
 			return nil, "", err
 		}

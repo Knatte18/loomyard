@@ -23,7 +23,7 @@ const (
 const (
 	// GoalNeedNeeded marks a note whose work the goal is not reached without.
 	GoalNeedNeeded = "needed"
-	// GoalNeedCanWait marks a note that stays a note until the goal is reached.
+	// GoalNeedCanWait marks a note that stays a note until the goal is reached or its polish round takes the note.
 	GoalNeedCanWait = "can_wait"
 )
 
@@ -92,7 +92,9 @@ func (c CheckStanding) met() bool {
 type GoalStanding struct {
 	// Met reports that every must has passed and every should has passed or is accepted.
 	Met bool
-	// Reached reports that Met holds and that the parent branch of a beam has been brought in.
+	// Polishing reports that Met holds and that the polish round still waits for its evaluation.
+	Polishing bool
+	// Reached reports that Met holds, that no polish round waits and that a beam's parent branch has been brought in.
 	Reached bool
 	// WithoutProgress is how many of the latest evaluations in a row show no progress.
 	WithoutProgress int
@@ -118,9 +120,10 @@ func StandingOf(project Task) (GoalStanding, error) {
 		standing.Met = standing.Met && answered.met()
 		standing.Checks = append(standing.Checks, answered)
 	}
-	standing.Reached = standing.Met && project.parentSettled(goal, evaluations)
+	standing.Polishing = standing.Met && project.polishWaits(evaluations)
+	standing.Reached = standing.Met && !standing.Polishing && project.parentSettled(goal, evaluations)
 	slices.SortStableFunc(standing.Checks, func(a, b CheckStanding) int { return cmp.Compare(a.rank(), b.rank()) })
-	standing.WithoutProgress = withoutProgress(evaluations)
+	standing.WithoutProgress = project.withoutProgress(evaluations)
 	left := project.stallLimit() - standing.WithoutProgress
 	standing.Stalled = !standing.Met && left <= 0
 	standing.LastTry = !standing.Met && left == 1 && len(evaluations) > 0
@@ -144,6 +147,8 @@ func (s GoalStanding) String() string {
 	switch {
 	case s.Reached:
 		return GoalReachedText
+	case s.Polishing:
+		return goalPolishText
 	case s.Met:
 		return goalMetText
 	}
@@ -216,9 +221,14 @@ func standingOfCheck(check Check, evaluations []GoalEvaluation) CheckStanding {
 
 // withoutProgress returns how many of the latest evaluations in a row, given oldest first, show no progress.
 // The first evaluation is what the later ones are measured against, so it never counts as one without progress.
-func withoutProgress(evaluations []GoalEvaluation) int {
+// Neither does the one that ends the polish round, since no check was left to move when that round began.
+func (t Task) withoutProgress(evaluations []GoalEvaluation) int {
 	count := 0
-	for latest := len(evaluations) - 1; latest > 0 && !progressed(evaluations[:latest], evaluations[latest]); latest-- {
+	for latest := len(evaluations) - 1; latest > 0; latest-- {
+		endsPolish := t.polishWaits(evaluations[:latest]) && !t.polishWaits(evaluations[:latest+1])
+		if endsPolish || progressed(evaluations[:latest], evaluations[latest]) {
+			break
+		}
 		count++
 	}
 	return count

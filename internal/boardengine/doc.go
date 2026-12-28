@@ -455,11 +455,20 @@
 // FileEvaluation files and releases it once Goals.RoundOf says one is due:
 // no work under the project waits to be done, and something is new since the last evaluation.
 // A run started since that one was filed is new, and so is a done step the goal waited for.
+// So is the start of the polish round.
 // A parked project is due none, and neither is one that waits for the operator.
 // RecordEvaluation takes its answers into `goal_evaluations`, from that task's own run alone, one per check:
 // passed, failed or not tried, with the evidence.
 // Each answer keeps the check as it read then, and counts only while the goal states it so.
 // StandingOf settles from the answers whether the goal is reached and whether the work has stalled.
+// The write or replay that is first to meet every check since the approval starts the polish round.
+// The round is kept in `goal_polish`, and it marks as needed each open bug and enhancement note that can wait.
+// It leaves out a note with a `triage_skip` reason or `outsider_text`.
+// It leaves out a note parked on its own or by a project under the goal's; a park higher up leaves none out.
+// It also leaves out one whose `depends_on` names an open note that is neither taken nor both needed and unparked.
+// Where it took a note, the goal is reached only after an evaluation of every check filed since.
+// That evaluation never counts as one without progress.
+// Each approval has one round, one that found no note included, so a note filed later stays one that can wait.
 // A beam's goal whose checks are all met is reached only once its parent branch has been brought in.
 // RecordGoalParentIn names in `goal_parent_in` the evaluation whose branch held the parent already.
 // Else one merge task runs after the evaluation that met every check, and the next one tries the musts again.

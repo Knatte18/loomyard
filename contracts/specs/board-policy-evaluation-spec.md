@@ -61,6 +61,8 @@ A fault you meet on the way is still filed.
   - `"needed"`: the goal is not reached without it. Each failed must gets such a note, and so does each failed should
     unless a note open in the project covers it.
   - `"can_wait"`: anything else worth doing.
+- Label work that makes the program larger than the approved goal asks for `feature`, and mark it `"can_wait"`.
+  A `bug` or an `enhancement` that can wait may still be done before the goal is reached, and a `feature` is not.
 - For each check you answer `not tried` because of a step only the operator can take,
   file a note with the label `user`, marked `"needed"`, that says what the step is.
 - A finding of the first evaluation that is fixed needs no note.

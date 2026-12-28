@@ -368,6 +368,7 @@ func cloneTasks(tasks []Task) []Task {
 		task.GoalAccepted = slices.Clone(task.GoalAccepted)
 		task.GoalEvaluations = slices.Clone(task.GoalEvaluations)
 		task.GoalIdle = slices.Clone(task.GoalIdle)
+		task.GoalPolish = clonePolish(task.GoalPolish)
 		task.RunSettings = cloneSettings(task.RunSettings)
 		task.Unknown = maps.Clone(task.Unknown)
 		if task.Status != nil {

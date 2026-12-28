@@ -44,6 +44,11 @@ func TestStandingOf(t *testing.T) {
 		mergedAfter int
 		// unlanded is whether that merge never landed.
 		unlanded bool
+		// polishedAfter counts the rounds before the polish round began, and polished names the notes it took.
+		// polishing is whether that round keeps the goal from being reached.
+		polishedAfter int
+		polished      []string
+		polishing     bool
 		// body is the project's body now, goalBody when empty.
 		body             string
 		reached, stalled bool
@@ -61,6 +66,11 @@ func TestStandingOf(t *testing.T) {
 		{name: "TheParentCameInAfterEveryCheckPassed", beam: true, mergedAfter: 1, rounds: [][2]string{{pass, pass}, {pass, pass}}, reached: true, first: "M1"},
 		{name: "TheParentCameInBeforeEveryCheckPassed", beam: true, mergedAfter: 1, rounds: [][2]string{{pass, fail}, {pass, pass}}, met: true, first: "M1"},
 		{name: "TheParentMergeNeverLanded", beam: true, mergedAfter: 1, unlanded: true, rounds: [][2]string{{pass, pass}, {pass, pass}}, met: true, first: "M1"},
+		{name: "ThePolishRoundHasWorkLeft", beam: true, parentIn: "a", polishedAfter: 1, polished: []string{"wish"}, rounds: [][2]string{{pass, pass}}, polishing: true, first: "M1"},
+		{name: "ThePolishRoundTookNothing", polishedAfter: 1, rounds: [][2]string{{pass, pass}}, reached: true, first: "M1"},
+		{name: "EveryCheckPassedAfterThePolishRound", polishedAfter: 1, polished: []string{"wish"}, rounds: [][2]string{{pass, pass}, {pass, pass}}, reached: true, first: "M1"},
+		{name: "ACheckFailedAfterThePolishRound", limit: 1, polishedAfter: 1, polished: []string{"wish"}, rounds: [][2]string{{pass, pass}, {pass, fail}}, lastTry: true, first: "S1", regressed: []string{"S1"}},
+		{name: "ACheckFailedTwiceAfterThePolishRound", limit: 1, polishedAfter: 1, polished: []string{"wish"}, rounds: [][2]string{{pass, pass}, {pass, fail}, {pass, fail}}, stalled: true, first: "S1", regressed: []string{"S1"}},
 		{name: "AShouldFailed", rounds: [][2]string{{pass, fail}}, first: "S1"},
 		{name: "AnAcceptedShouldFailed", rounds: [][2]string{{pass, fail}}, accepted: true, reached: true, first: "M1"},
 		{name: "AMustNotTried", rounds: [][2]string{{skip, pass}}, first: "M1"},
@@ -86,6 +96,9 @@ func TestStandingOf(t *testing.T) {
 			}
 			if tt.mergedAfter > 0 {
 				project.GoalRuns = []boardengine.GoalRun{{Slug: "game" + fabriclayout.MergeTaskSuffix, At: approved.Add(time.Duration(tt.mergedAfter)*time.Hour + time.Minute), Landed: !tt.unlanded}}
+			}
+			if tt.polishedAfter > 0 {
+				project.GoalPolish = &boardengine.GoalPolish{At: approved.Add(time.Duration(tt.polishedAfter)*time.Hour + time.Minute), Notes: tt.polished}
 			}
 			if tt.body != "" {
 				project.Body = tt.body
@@ -133,6 +146,8 @@ func TestStandingOf(t *testing.T) {
 				mark, late = "GOAL: reached", "GOAL: reached"
 			case tt.met:
 				mark = "GOAL: every check met, and the parent branch still to be brought in"
+			case tt.polishing:
+				mark = "GOAL: every check met, and the known bugs and enhancements still to be settled"
 			case tt.stalled:
 				rounds := map[int]string{0: "2", 1: "1", 3: "3"}[tt.limit]
 				mark = "GOAL: stopped by " + rounds + " evaluations in a row without progress"
@@ -197,6 +212,7 @@ func TestEvaluationRounds(t *testing.T) {
 		`{"id":2,"slug":"build","title":"Build","kind":"task","labels":["bug"],"project":"levels"}`,
 		`{"id":3,"slug":"gap","title":"Gap","kind":"note","labels":["bug"],"project":"game","goal_need":"needed"}`,
 		`{"id":4,"slug":"later","title":"Later","kind":"task","labels":["bug"],"project":"game","parked":"not now"}`,
+		`{"id":5,"slug":"mailed","title":"Mailed","kind":"note","labels":["bug"],"project":"game","goal_need":"can_wait","outsider_text":true}`,
 	)
 	do := func(err error) {
 		t.Helper()
@@ -340,10 +356,9 @@ func TestEvaluationRounds(t *testing.T) {
 	now = now.Add(time.Hour)
 	files("with the operator's step open again", "")
 	do(operator.SetStatus("cable", &done))
-	const third, last = "game-eval-2610011202", "game-eval-2610011302"
+	const third, polished, mended, last = "game-eval-2610011202", "game-eval-2610011302", "game-eval-2610011402", "game-eval-2610011502"
 	files("once the step the goal needs is done", third)
 
-	// Every check is met, so the parent is brought in once and only the musts are tried again.
 	roundOf := func() boardengine.GoalRound {
 		t.Helper()
 		entries, err := operator.ListTasksFull()
@@ -352,9 +367,72 @@ func TestEvaluationRounds(t *testing.T) {
 		do(err)
 		return boardengine.NewGoals(entries).RoundOf(game, now)
 	}
+	needs := func(when string, want map[string]string) {
+		t.Helper()
+		for slug, need := range want {
+			if entry, _, err := operator.GetTask(slug); err != nil || entry.GoalNeed != need {
+				t.Errorf("goal_need of %s %s = %q, %v; want %q", slug, when, entry.GoalNeed, err, need)
+			}
+		}
+	}
+	passedToo := boardengine.GivenAnswer{Check: "S1", Answer: boardengine.AnswerPassed, Evidence: "a screen"}
+
+	// Every check is met, so the known bugs are settled before the parent is brought in.
+	note(operator, "study", boardengine.LabelResearch, boardengine.GoalNeedCanWait)
+	note(operator, "shelved", "bug", boardengine.GoalNeedCanWait)
+	_, err = operator.UpsertTask(map[string]any{"slug": "shelved", "parked": "not now"})
+	do(err)
+	note(operator, "skipped", "bug", boardengine.GoalNeedCanWait)
+	_, err = operator.UpsertTask(map[string]any{"slug": "skipped", "triage_skip": "needs a device"})
+	do(err)
+	// Neither study, left out of the round, nor a parked note becomes a task, so no bug that waits on one would.
+	note(operator, "halted", "bug", boardengine.GoalNeedNeeded)
+	_, err = operator.UpsertTask(map[string]any{"slug": "halted", "parked": "not now"})
+	do(err)
+	for slug, blocker := range map[string]string{"blocked": "study", "behind": "halted"} {
+		note(operator, slug, "bug", boardengine.GoalNeedCanWait)
+		_, err = operator.UpsertTask(map[string]any{"slug": slug, "depends_on": []string{blocker}})
+		do(err)
+	}
 	start(third)
-	do(record(boardOf("ly:"+third+":darn"), passed, boardengine.GivenAnswer{Check: "S1", Answer: boardengine.AnswerPassed, Evidence: "a screen"}))
+	do(record(boardOf("ly:"+third+":darn"), passed, passedToo))
 	do(operator.SetStatus(third, &done))
+	files("with the notes of the polish round open", "")
+	needs("in the polish round", map[string]string{
+		"wish": boardengine.GoalNeedNeeded, "unmarked": boardengine.GoalNeedNeeded, "study": boardengine.GoalNeedCanWait,
+		"shelved": boardengine.GoalNeedCanWait, "skipped": boardengine.GoalNeedCanWait, "mailed": boardengine.GoalNeedCanWait,
+		"blocked": boardengine.GoalNeedCanWait, "behind": boardengine.GoalNeedCanWait,
+	})
+	if round := roundOf(); round.Reached || round.ParentDue || strings.Contains(round.Result, "merge-parent") {
+		t.Errorf("RoundOf() in the polish round = %+v; want the goal not reached and nothing asked of the parent", round)
+	}
+	note(operator, "late", "bug", boardengine.GoalNeedCanWait)
+	// No run counts in the round, so the round alone makes the next evaluation due.
+	do(promote(orch, "wish"))
+	do(operator.SetStatus("wish", &done))
+	do(operator.SetStatus("unmarked", &done))
+	now = now.Add(time.Hour)
+	files("once the notes of the polish round are done", polished)
+	if task, _, err := operator.GetTask(polished); err != nil || !strings.Contains(task.Body, "- M1, a must") || !strings.Contains(task.Body, "- S1, a should") {
+		t.Errorf("the evaluation after the polish round = %q, %v; want every check", task.Body, err)
+	}
+
+	// A check the polish broke is work the goal needs, and no second round starts once it is mended.
+	start(polished)
+	do(record(boardOf("ly:"+polished+":darn"), passed, failed))
+	do(operator.SetStatus(polished, &done))
+	files("with a check broken in the polish round", "")
+	released("mend")
+	start("mend")
+	do(operator.SetStatus("mend", &done))
+	now = now.Add(time.Hour)
+	files("once the broken check is mended", mended)
+	start(mended)
+	do(record(boardOf("ly:"+mended+":darn"), passed, passedToo))
+	do(operator.SetStatus(mended, &done))
+	needs("after the polish round", map[string]string{"late": boardengine.GoalNeedCanWait})
+
+	// The parent is then brought in once, and only the musts are tried again.
 	files("with every check met", "")
 	if round := roundOf(); round.Reached || !round.ParentDue {
 		t.Errorf("RoundOf() with every check of a beam met = %+v; want the parent due and the goal not reached", round)
@@ -373,6 +451,24 @@ func TestEvaluationRounds(t *testing.T) {
 	if round := roundOf(); !round.Reached {
 		t.Errorf("RoundOf() after the musts passed on the merged result = %+v; want the goal reached", round)
 	}
+
+	// With nothing to take the goal is reached at once, and a check met anew starts no round over a later note.
+	seedBoardJSON(t, boardPath,
+		`{"id":0,"slug":"game","title":"Game","kind":"project","labels":["bug"],"body":`+string(body)+
+			`,"budget":{"hours":100,"runs":100,"evaluations":9},"goal_approved":"2026-10-01T06:00:00Z"}`,
+		`{"id":1,"slug":"trial","title":"Trial","kind":"task","labels":["bug"],"project":"game","evaluation":true}`,
+		`{"id":2,"slug":"study","title":"Study","kind":"note","labels":["research"],"project":"game","goal_need":"can_wait"}`,
+	)
+	trial := boardOf("ly:trial:darn")
+	do(record(trial, passed, passedToo))
+	if round := roundOf(); !round.Reached {
+		t.Errorf("RoundOf() with every check met and no bug open = %+v; want the goal reached", round)
+	}
+	note(operator, "late", "bug", boardengine.GoalNeedCanWait)
+	do(record(trial, passed, failed))
+	do(record(trial, passed, passedToo))
+	needs("with the checks met anew", map[string]string{"late": boardengine.GoalNeedCanWait})
+
 	// A pushed status lands a merge too.
 	seedBoardJSON(t, boardPath,
 		`{"id":0,"slug":"game","title":"Game","kind":"project","labels":["bug"],"goal_approved":"2026-10-01T06:00:00Z",`+

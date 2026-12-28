@@ -671,6 +671,9 @@ func TestAdoptPlan(t *testing.T) {
 			if tt.wantRegistry != nil && !reflect.DeepEqual(store.machines, tt.wantRegistry) {
 				t.Errorf("registry = %v; want %v", store.machines, tt.wantRegistry)
 			}
+			if _, again, changed, err := planAdopt(store, tt.req, subjects); err != nil || !again || changed {
+				t.Errorf("planAdopt() again = kept %v, changed %v, %v; want true, false, nil", again, changed, err)
+			}
 		})
 	}
 }

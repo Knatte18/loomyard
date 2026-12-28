@@ -47,7 +47,7 @@
 // Once the goal is approved, only the operator changes it, its checks, its budget or its `end_pull_request`.
 // `accept-check` records a should accepted as good enough, from the operator or an orch strand alone.
 // `answer-goal` records an evaluation's answer to each check, from the run of that evaluation alone.
-// `goal` also prints what the answers settle and the notes that can wait.
+// `goal` also prints what the answers settle, the polish round and the notes that can wait.
 // `list` carries where a goal project's goal stands as `goal_mark`, and `--text` shows it.
 // `upsert` takes `goal_need` on a note, `needed` or `can_wait`, and `list --text` shows it.
 //

@@ -141,7 +141,8 @@ On such a line, see what stopped and set the work going in the same turn.
 lym files and releases a task that evaluates the goal, and nobody writes or edits one.
 It does so once nothing in the project waits to be done, and something is new since the last evaluation:
 a task of the project has run, a check is new or reworded,
-or a step the goal needed when that evaluation answered is closed.
+a step the goal needed when that evaluation answered is closed,
+or the polish round has begun.
 Nothing waits while no task, no Sketch and no note marked as needed is open, but for one that is parked.
 A project on hold for the operator is due no evaluation.
 A task whose run has not ended, a halted one too, always holds the evaluation back, parked or not.
@@ -150,12 +151,13 @@ The task runs on the profile `evaluation`, by the instruction `lym board policy 
 lym settles these from the answers, and `lym board goal <slug>` shows them:
 
 - Every check is met when every must has passed, and every should has passed or is accepted as good enough.
-- The goal is reached when every check is met and the parent branch is in the project's own branch.
+- The goal is reached when every check is met, the polish round is over and the parent branch is in the project's own branch.
   Where the parent has moved since the evaluation that met them, it is brought in once and the musts are tried again:
   the goal is then reached, also when the parent has moved once more.
 - An answer holds only while its check reads as it did when it was tried.
 - A check that failed after passing is listed first: put the work on it ahead of the rest of the round.
 - An evaluation after the first in which no check went from failed to passed shows no progress.
+  The one that ends the polish round is the exception, since every check had passed or was accepted before it.
   As many of them in a row as the budget allows stop the work, as a spent budget does.
   Only a new approval or a higher limit lets it go on.
 
@@ -163,7 +165,8 @@ lym tells the orch the result of each evaluation once. On that line:
 
 - While the goal is not reached, see that each failed check has an open note or task, and file the note where none does.
   With no new work in the project, no further evaluation comes.
-- Where the line says that every check is met, run `lym beam merge-parent <slug>` at once, and start no other work.
+- Where the line says that the polish round has begun, see that its notes become tasks, and leave the parent branch alone.
+- Where the line asks for the parent branch, run `lym beam merge-parent <slug>` at once, and start no other work.
   The evaluation that follows the merge comes by itself.
 - Where the line says that one more evaluation without progress stops the work,
   have a clearly different solution to what fails tried before the next one, never a further round of the same.
@@ -175,13 +178,31 @@ lym tells the orch the result of each evaluation once. On that line:
   Where it cannot, only the operator can change the check:
   file that as a step of theirs, naming the check, what was tried and the change you propose.
 
+## The polish round
+
+The bugs and enhancements found on the way belong in the finished result, so they are settled before the goal is reached.
+
+- The round starts when an evaluation first meets every check, once for each approval, and no setting turns it off.
+- lym then marks as `needed` each open `bug` and `enhancement` note of the project marked `can_wait`.
+  It takes no note of another type, and none that holds a `triage_skip` reason or carries `outsider_text`.
+  It takes none parked on its own or by a project under the goal's project;
+  a park of the goal's project, or of one above it, leaves no note out.
+  It takes none whose `depends_on` names an open note that is neither taken nor both marked `needed` and unparked.
+  With no such note open, there is no round, and none comes later.
+- Triage makes tasks of the notes, and once nothing waits to be done, the goal is evaluated again with every check.
+  A check that then fails is work the goal needs, as before the round.
+- The parent branch is brought in after the round, never in it.
+- A bug or enhancement found after the round started is marked `can_wait` where the goal is reached without it.
+  It stays a note and goes into the final report, which is what makes the work end.
+- The budget holds in the round too.
+
 ## Notes under an approved goal
 
 - A note's `goal_need` says `needed`, the goal is not reached without it, or `can_wait`:
   `lym board upsert '{"slug":"<slug>","goal_need":"can_wait"}'`.
 - With auto on, lym hands each note to triage within five minutes, whatever its type, and at once when nothing runs.
 - A note marked `needed` becomes a task as any other note does, a setup step excepted.
-- A note marked `can_wait` stays a note: triage leaves it out,
+- A note marked `can_wait` stays a note unless the polish round takes it: triage leaves it out,
   and until the goal is reached the board takes a task made of it from the operator alone.
 - Where the mark is wrong, change it, with a `"why"`.
 
@@ -208,12 +229,19 @@ Ask the operator which they want before they approve the goal.
 - Either way the beam lands only on the operator's word, and the field never reaches the beam's tasks.
 
 Once the goal is reached, or a limit has stopped the work, the orch writes the operator a final report.
-It files the report as a `user` note in the project, titled `Final report: <slug>`, from what `lym board goal <slug>` prints:
+It files the report as a `user` note in the project, titled `Final report: <slug>`, from what `lym board goal <slug>` prints.
+It reads the open tasks and the notes marked `needed` with `lym board list --project <slug>`,
+once for the project and once for each project nested under it, since that flag keeps only one project's members.
+The work stopped in the polish round when `polish_round` names notes
+and `lym board get <slug>` shows no entry of `goal_evaluations` whose `filed` is after the round's `at`.
+The report says:
 
 - whether the goal is reached, and what stopped the work when it is not;
+- where a limit stopped the work in the polish round, that every check was met before it,
+  and what is left: each task and each note marked as needed that is still open in the project;
 - each check with its latest answer and evidence;
 - each should accepted as good enough, with its reason and who agreed;
-- the notes that can wait;
+- the notes that can wait, and, for a reached goal, each note named in `polish_round` that is still open;
 - the hours, runs and evaluations used.
 
 The work then waits for the operator's approval: start nothing more in the project,

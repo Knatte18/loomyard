@@ -394,12 +394,15 @@ func planAdopt(store *Store, req AdoptRequest, subjects []string) (written []str
 		return nil, false, false, err
 	}
 	ownerRequest := OwnerRequest{Machine: req.Machine, Identity: req.Identity, Slugs: req.Slugs, Prime: req.Prime, Takeover: true, ParentOf: req.ParentOf}
+	primeBefore, tasksBefore := store.primeOwner, cloneTasks(store.tasks)
 	written, _, registered, err := planOwnerWrite(store, ownerRequest, map[string]string{})
 	if err != nil {
 		return nil, false, false, err
 	}
 	if plan.kept {
-		return written, true, len(written) > 0 || registered, nil
+		// written also names each owner that already stood, so it does not tell whether one moved.
+		moved := store.primeOwner != primeBefore || !reflect.DeepEqual(store.tasks, tasksBefore)
+		return written, true, moved || registered, nil
 	}
 	if plan.index >= 0 {
 		store.holds[plan.index] = plan.hold

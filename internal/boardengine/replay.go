@@ -225,6 +225,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: goalIdleKey, Get: func(t Task) any { return orEmpty(t.GoalIdle) }, Set: func(dst *Task, src Task) { dst.GoalIdle = slices.Clone(src.GoalIdle) },
 			Join: func(dst *Task, src Task) { dst.GoalIdle = joinGoalIdle(dst.GoalIdle, src.GoalIdle) }},
 		{Name: goalParentInKey, Get: func(t Task) any { return t.GoalParentIn }, Set: func(dst *Task, src Task) { dst.GoalParentIn = src.GoalParentIn }},
+		{Name: goalPolishKey, Get: func(t Task) any { return t.GoalPolish }, Set: func(dst *Task, src Task) { dst.GoalPolish = clonePolish(src.GoalPolish) }},
 		{Name: goalNeedKey, Get: func(t Task) any { return t.GoalNeed }, Set: func(dst *Task, src Task) { dst.GoalNeed = src.GoalNeed }},
 		{Name: evaluationKey, Get: func(t Task) any { return t.Evaluation }, Set: func(dst *Task, src Task) { dst.Evaluation = src.Evaluation }},
 		{Name: followupKey, Get: func(t Task) any { return t.Followup }, Set: func(dst *Task, src Task) { dst.Followup = src.Followup }},
@@ -510,6 +511,7 @@ func (r *replayRun) changeRegistry() {
 // so a filing and a park lift made on two machines meet here.
 // A park the commit itself adds counts as a standing park only when it was held in the commit's parent.
 // It stamps each release.
+// Where the replayed changes are the first to meet every check of an approved goal, it starts that goal's polish round.
 // A raddle store it cannot read releases nothing, and that failure is only logged as a warning.
 // It saves board.json and re-renders the board's output files when anything was applied;
 // and writes nothing otherwise.
@@ -683,6 +685,8 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 		return run.result, nil
 	}
 	if run.applied {
+		// The merge of two machines' changes can meet checks that neither side's write met.
+		startPolishRounds(run.origin, store.tasks, time.Now())
 		assignHandles(store.tasks, store.vocab)
 		if err := store.Save(); err != nil {
 			return fabriclayout.ReplayResult{}, fmt.Errorf("save store: %w", err)

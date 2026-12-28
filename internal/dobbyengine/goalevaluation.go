@@ -53,7 +53,7 @@ func (d *daemon) evaluatedHere(tasks []TaskView) []TaskView {
 }
 
 // tellEvaluations tells the orch once what the latest evaluation of each goal settled.
-// One that met every check waits until it is known whether the parent branch has moved.
+// Where only the parent branch keeps the goal from being reached, the result waits to learn whether that branch moved.
 // What fails is tried again on the next tick, and logged once per episode.
 func (d *daemon) tellEvaluations(ctx context.Context, tasks []TaskView) {
 	for _, project := range d.evaluatedHere(tasks) {

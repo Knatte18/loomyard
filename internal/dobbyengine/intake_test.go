@@ -651,6 +651,17 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 			t.Errorf("triage lines = %+v; want one listing enhancement-note, wanted-note, operator-study, titled-note and goal-study, "+
 				"and none of skipped, feature-note, orch-study, decision-note, later-note, login-note and setup-note", lines)
 		}
+
+		// A listed note that was then marked as one that can wait is listed anew once it is marked as needed.
+		goalFeature.WaitsForGoal = true
+		h.notes = []NoteView{goalFeature}
+		h.tick(minute(3), false)
+		goalFeature.WaitsForGoal = false
+		h.notes = []NoteView{goalFeature}
+		h.tick(minute(4), false)
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 2 || !lists(lines[1], "wanted-note") {
+			t.Errorf("triage lines = %+v; want a second one listing wanted-note", lines)
+		}
 	})
 
 	t.Run("WithAutoOffTheSkipFlagIsIgnoredAndEnhancementNotesStayOut", func(t *testing.T) {
@@ -670,6 +681,19 @@ func TestTriageStep_ListsCoveredNotesByCadenceAndLevel(t *testing.T) {
 		lines := h.postsWith(triageLinePrefix)
 		if len(lines) != 1 || !lists(lines[0], "skipped") || lists(lines[0], "enhancement-note") {
 			t.Errorf("triage lines = %+v; want one listing skipped and not enhancement-note", lines)
+		}
+
+		// A note that can wait for its goal is fresh once it is marked as needed, also where the module does not take it.
+		later := immediate(bugNoteAt("later-note", "B3", filed))
+		later.Level = AutonomyOff
+		later.GoalApproved, later.WaitsForGoal = true, true
+		h.notes = []NoteView{later}
+		h.tick(minute(2), false)
+		later.WaitsForGoal = false
+		h.notes = []NoteView{later}
+		h.tick(minute(3), false)
+		if lines := h.postsWith(triageLinePrefix); len(lines) != 2 || !lists(lines[1], "later-note") {
+			t.Errorf("triage lines = %+v; want a second one listing later-note", lines)
 		}
 	})
 

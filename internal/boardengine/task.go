@@ -130,6 +130,10 @@ type Task struct {
 	// GoalParentIn is the slug of the latest evaluation the parent branch was found in the project's branch for.
 	// Only RecordGoalParentIn writes it, and a payload naming it is refused as an unknown field.
 	GoalParentIn string `json:"goal_parent_in,omitempty"`
+	// GoalPolish is the polish round of the approved goal, nil until a write first meets every check.
+	// A write that finds every check met already sets none.
+	// Only the board sets it, and a payload naming it is refused as an unknown field.
+	GoalPolish *GoalPolish `json:"goal_polish,omitempty"`
 	// GoalNeed marks a note under a goal as GoalNeedNeeded or GoalNeedCanWait, empty for no mark.
 	// Only a note carries it.
 	GoalNeed string `json:"goal_need,omitempty"`
