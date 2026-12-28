@@ -61,6 +61,19 @@ func statusFormatPinArgvs() [][]string {
 	)
 }
 
+// tryPinLocked runs one best-effort tmux command and logs its failure at Warn with msg and the key-value attrs.
+// It reports whether the pins may go on: false only for a command that got no answer in time.
+// Assumes the op lock is already held.
+func (e *Engine) tryPinLocked(argv []string, msg string, attrs ...any) bool {
+	err := e.tmux.run(argv...)
+	if err == nil {
+		return true
+	}
+	fields := append([]any{"socket", e.Socket(), "session", e.SessionName()}, attrs...)
+	logger.Warn(msg, append(fields, "err", err)...)
+	return !isUnanswered(err)
+}
+
 // pinGeometryOptionsLocked pins the status bar's lines and this session's window to "window-size latest".
 // It pins the session shell options when shellPath is non-empty.
 // It also marks a prime session with "@lym_prime_session", which line 2 of the bar lists first.
@@ -69,15 +82,16 @@ func statusFormatPinArgvs() [][]string {
 // It also pins the navigation bindings, so a running server picks up a change to them at the next attach.
 // On every platform but Windows it pins the unseen-clear hook on the session.
 //
-// Every step runs even when an earlier one fails: a failure is only logged, as a warning.
+// A step's failure is only logged, as a warning, and the later steps still run.
+// A step that got no answer in time ends the pins, since each later one would wait as long.
 // On Windows the option pins still run, and some of them may be refused there.
 // target is the strands' window;
 // the session-wide options ride the window's session.
 // Assumes the op lock is already held.
 func (e *Engine) pinGeometryOptionsLocked(target, shellPath string) {
 	for _, argv := range statusFormatPinArgvs() {
-		if err := e.tmux.run(argv...); err != nil {
-			logger.Warn("reed: failed to pin a status bar option", "socket", e.Socket(), "session", e.SessionName(), "option", argv[2], "err", err)
+		if !e.tryPinLocked(argv, "reed: failed to pin a status bar option", "option", argv[2]) {
+			return
 		}
 	}
 
@@ -95,24 +109,29 @@ func (e *Engine) pinGeometryOptionsLocked(target, shellPath string) {
 		}{primeSessionOption, []string{"set-option", "-t", target, primeSessionOption, "1"}})
 	}
 	for _, pin := range pins {
-		if err := e.tmux.run(pin.argv...); err != nil {
-			logger.Warn("reed: failed to pin a status bar option", "socket", e.Socket(), "session", e.SessionName(), "option", pin.option, "err", err)
+		if !e.tryPinLocked(pin.argv, "reed: failed to pin a status bar option", "option", pin.option) {
+			return
 		}
 	}
 
-	e.pinButtonRowLocked(target)
+	if !e.pinButtonRowLocked(target) {
+		return
+	}
 
-	if err := e.tmux.run("set-option", "-w", "-t", target, "window-size", "latest"); err != nil {
-		logger.Warn("reed: failed to pin window-size latest", "socket", e.Socket(), "session", e.SessionName(), "option", "window-size", "err", err)
+	windowSize := []string{"set-option", "-w", "-t", target, "window-size", "latest"}
+	if !e.tryPinLocked(windowSize, "reed: failed to pin window-size latest", "option", "window-size") {
+		return
 	}
 
 	for _, argv := range shellOptionArgvs(target, shellPath) {
-		if err := e.tmux.run(argv...); err != nil {
-			logger.Warn("reed: failed to pin a session shell option", "socket", e.Socket(), "session", e.SessionName(), "option", argv[3], "err", err)
+		if !e.tryPinLocked(argv, "reed: failed to pin a session shell option", "option", argv[3]) {
+			return
 		}
 	}
 
-	e.pinBindingsLocked()
+	if !e.pinBindingsLocked() {
+		return
+	}
 
 	// psmux lacks set-hook, so on Windows no hook is pinned and openOwnWindowLocked never sets @lym_unseen.
 	if runtime.GOOS == "windows" {

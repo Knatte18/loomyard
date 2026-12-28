@@ -159,8 +159,8 @@ const (
 	// recordedSessionLive means a session of that name is running;
 	// it answered the identity probe as the same incarnation the state was recorded against.
 	recordedSessionLive
-	// recordedSessionUnidentifiable means a session of that name is listed on the socket;
-	// it did not answer the identity probe, so reed cannot tell whether it is the recorded one.
+	// recordedSessionUnidentifiable means reed cannot tell whether the recorded session runs on the socket:
+	// the listing got no answer in time, or a session of that name is listed and did not answer the identity probe.
 	recordedSessionUnidentifiable
 )
 
@@ -191,18 +191,23 @@ func classifyProbedSession(recorded, probed PaneGeneration, probeErr error) reco
 }
 
 // classifyRecordedSessionLocked resolves recorded.SessionName against this socket into a verdict.
-// It returns the probe error alongside the verdict when the probe fails, so the caller can quote it.
+// It returns the error alongside the verdict when the probe fails or the listing gets no answer in time,
+// so the caller can quote it.
 //
 // Existence is answered by list-sessions, never by the generation probe's error.
 // display-message exits 0 for an absent session, so a probe error means the round trip could not run.
 // Reading that error as gone would fail open.
-// An errored list-sessions is read as no reachable server on this socket, so nothing runs under the recorded name.
+// A list-sessions that got no answer in time leaves the session unidentifiable.
+// Any other errored list-sessions is read as no reachable server on this socket, so nothing runs under the recorded name.
 func (e *Engine) classifyRecordedSessionLocked(recorded PaneGeneration) (recordedSessionVerdict, error) {
 	if !recordedSessionToProbe(recorded, e.SessionName()) {
 		return recordedSessionAbsent, nil
 	}
 
 	listed, err := e.tmux.output("list-sessions", "-F", "#{session_name}")
+	if isUnanswered(err) {
+		return recordedSessionUnidentifiable, err
+	}
 	if !recordedSessionListedOn(listed, err, recorded) {
 		return recordedSessionAbsent, nil
 	}
@@ -238,6 +243,12 @@ func (e *Engine) refuseLiveForeignSessionLocked(recorded PaneGeneration) error {
 	case recordedSessionAbsent:
 		return nil
 	case recordedSessionUnidentifiable:
+		if isUnanswered(probeErr) {
+			return fmt.Errorf(
+				"this worktree's reed state was recorded against tmux session %q, and the server on socket %q gave no answer in time, so reed cannot tell whether that session runs (%w) — "+
+					"run this command again once the tmux server answers",
+				recorded.SessionName, e.Socket(), probeErr)
+		}
 		return fmt.Errorf(
 			"this worktree's reed state was recorded against tmux session %q, which IS listed on socket %q but did not answer reed's identity probe (%w) — "+
 				"reed will not guess whether it is the session this state was recorded against, because continuing on a wrong guess would launch a second copy of every strand. "+

@@ -6,6 +6,7 @@ package reedengine
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -42,9 +43,18 @@ type TmuxCmd struct {
 	floorLine string
 	// pause, when non-nil, replaces time.Sleep between EAGAIN retries, so a test retries without waiting.
 	pause func(time.Duration)
+	// answerTimeout bounds how long one call waits for the server's answer; zero waits without end.
+	answerTimeout time.Duration
+	// waitDelay bounds the wait for a client's output once the client has ended or was killed; zero waits without end.
+	waitDelay time.Duration
 }
 
 const (
+	// tmuxAnswerTimeout is the answerTimeout of a command built by a constructor.
+	tmuxAnswerTimeout = 30 * time.Second
+	// tmuxWaitDelay is the waitDelay of a command built by a constructor.
+	tmuxWaitDelay = 5 * time.Second
+
 	// execAgainAttempts is the total number of tries for a tmux exec that fails with EAGAIN.
 	execAgainAttempts = 4
 	// execAgainFirstDelay is the wait before the first retry of such an exec; each later wait doubles it.
@@ -74,12 +84,19 @@ func retryExecAgain[T any](p TmuxCmd, args []string, attempt func() (T, error)) 
 
 // NewTmuxCmd builds a TmuxCmd bound to the given binary and -L socket.
 func NewTmuxCmd(tmuxPath, socket string) TmuxCmd {
-	return TmuxCmd{tmuxPath: tmuxPath, socket: socket}
+	return TmuxCmd{tmuxPath: tmuxPath, socket: socket, answerTimeout: tmuxAnswerTimeout, waitDelay: tmuxWaitDelay}
 }
 
 // newTmuxCmdForSocketPath builds a TmuxCmd bound to the given binary and the server listening on socketPath (-S).
 func newTmuxCmdForSocketPath(tmuxPath, socketPath string) TmuxCmd {
-	return TmuxCmd{tmuxPath: tmuxPath, socketPath: socketPath}
+	return TmuxCmd{tmuxPath: tmuxPath, socketPath: socketPath, answerTimeout: tmuxAnswerTimeout, waitDelay: tmuxWaitDelay}
+}
+
+// withoutDeadline returns this command with no bound on the wait for an answer.
+// It is for a call that ends only when the operator acts, and must not be used while holding a lock.
+func (p TmuxCmd) withoutDeadline() TmuxCmd {
+	p.answerTimeout = 0
+	return p
 }
 
 // serverArgs returns the leading flags that address this command's server.
@@ -112,17 +129,7 @@ func (p TmuxCmd) runStdin(stdin []byte, args ...string) error {
 			_, err := p.execHook(false, stdin, args...)
 			return struct{}{}, err
 		}
-		fullArgs := append(p.serverArgs(), args...)
-		logger.Debug("tmux", "args", fullArgs)
-		cmd := exec.Command(p.tmuxPath, fullArgs...)
-		var stderr bytes.Buffer
-		if stdin != nil {
-			cmd.Stdin = bytes.NewReader(stdin)
-		}
-		cmd.Stdout = io.Discard
-		cmd.Stderr = &stderr
-		err := cmd.Run()
-		return struct{}{}, wrapTmuxError(err, stderr.Bytes())
+		return struct{}{}, p.runClient(stdin, io.Discard, args)
 	})
 	return err
 }
@@ -137,15 +144,54 @@ func (p TmuxCmd) output(args ...string) (string, error) {
 		if p.execHook != nil {
 			return p.execHook(true, nil, args...)
 		}
-		fullArgs := append(p.serverArgs(), args...)
-		logger.Debug("tmux", "args", fullArgs)
-		cmd := exec.Command(p.tmuxPath, fullArgs...)
-		out, err := cmd.Output()
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return string(out), wrapTmuxError(err, exitErr.Stderr)
-		}
-		return string(out), err
+		var stdout bytes.Buffer
+		err := p.runClient(nil, &stdout, args)
+		return stdout.String(), err
 	})
+}
+
+// runClient runs one tmux client with the server flags prepended to args and waits for it to end.
+// A nil stdin leaves the standard input empty.
+// A client whose server gives no answer within answerTimeout is killed.
+// The error then names the server and wraps context.DeadlineExceeded, never an *exec.ExitError,
+// so it does not read as an answer from tmux.
+// The server may still carry out such a command once it answers again.
+func (p TmuxCmd) runClient(stdin []byte, stdout io.Writer, args []string) error {
+	fullArgs := append(p.serverArgs(), args...)
+	logger.Debug("tmux", "args", fullArgs)
+	ctx := context.Background()
+	if p.answerTimeout > 0 {
+		bounded, cancel := context.WithTimeout(ctx, p.answerTimeout)
+		defer cancel()
+		ctx = bounded
+	}
+	cmd := exec.CommandContext(ctx, p.tmuxPath, fullArgs...)
+	cmd.WaitDelay = p.waitDelay
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err != nil && ctx.Err() != nil {
+		return fmt.Errorf("tmux server %s did not answer %s within %s: %w", p.serverAddress(), args[0], p.answerTimeout, ctx.Err())
+	}
+	return wrapTmuxError(err, stderr.Bytes())
+}
+
+// isUnanswered reports whether err says that a tmux call got no answer in time,
+// so it tells nothing about the server's sessions, panes or options.
+func isUnanswered(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded)
+}
+
+// serverAddress returns the socket path or socket name that addresses this command's server.
+func (p TmuxCmd) serverAddress() string {
+	if p.socketPath != "" {
+		return p.socketPath
+	}
+	return p.socket
 }
 
 // wrapTmuxError attaches tmux's stderr to err, so a failure carries tmux's own diagnosis.

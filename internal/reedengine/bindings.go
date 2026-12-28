@@ -203,17 +203,13 @@ func markingEndArgvs(pipeToLine bool) [][]string {
 // pinGlobalLineLocked sets the server-global option to line, or unsets it when line is empty,
 // so a stale line never outlives the binary that pinned it.
 // A failure is only logged, and the log names what the line is for.
+// It reports false only when the server gave no answer in time.
 // Assumes the op lock is already held.
-func (e *Engine) pinGlobalLineLocked(option, line, what string) {
+func (e *Engine) pinGlobalLineLocked(option, line, what string) bool {
 	if line != "" {
-		if err := e.tmux.run("set-option", "-g", option, line); err != nil {
-			logger.Warn("reed: failed to pin "+what, "socket", e.Socket(), "session", e.SessionName(), "err", err)
-		}
-		return
+		return e.tryPinLocked([]string{"set-option", "-g", option, line}, "reed: failed to pin "+what)
 	}
-	if err := e.tmux.run("set-option", "-gu", option); err != nil {
-		logger.Warn("reed: failed to unset "+what, "socket", e.Socket(), "session", e.SessionName(), "err", err)
-	}
+	return e.tryPinLocked([]string{"set-option", "-gu", option}, "reed: failed to unset "+what)
 }
 
 // pinBindingsLocked pins the navigation bindings on the server, on every OS,
@@ -227,37 +223,55 @@ func (e *Engine) pinGlobalLineLocked(option, line, what string) {
 // The RC button is not drawn while its click line is unset.
 // It stamps the server with this binary's build, and unsets the stamp for a binary with no VCS stamp.
 // A failure is only logged.
+// A call that got no answer in time ends the pins, and it then reports false.
+// When that call is a binding, it also tries to unset the stamp, so a later re-pin binds the rest.
 // Assumes the op lock is already held.
-func (e *Engine) pinBindingsLocked() {
-	lines := e.bindingLinesLocked()
-	e.pinGlobalLineLocked(followCommandOption, lines.follow, "the follow jump line")
-	e.pinGlobalLineLocked(buttonCommandOption, lines.button, "the button click line")
-	e.pinGlobalLineLocked(slackToggleCommandOption, lines.slackToggle, "the Slack toggle click line")
-	e.pinGlobalLineLocked(remoteControlClickCommandOption, lines.remoteControlClick, "the RC click line")
-	e.pinGlobalLineLocked(autonomyClickCommandOption, lines.autonomyClick, "the autonomy click line")
-	e.pinGlobalLineLocked(farmClickCommandOption, lines.farmClick, "the farm field's click line")
-	e.pinGlobalLineLocked(copyCommandOption, lines.clipboard, "the copy line")
-	e.pinGlobalLineLocked(markingCopyCommandOption, lines.markingCopy, "the copy line of a mouse marking")
-	if stamp := bindingsBuildStamp(e.build); stamp != "" {
-		if err := e.tmux.run("set-option", "-g", bindingsBuildOption, stamp); err != nil {
-			logger.Warn("reed: failed to stamp the bindings' build", "socket", e.Socket(), "session", e.SessionName(), "err", err)
-		}
-	} else if err := e.tmux.run("set-option", "-gu", bindingsBuildOption); err != nil {
-		logger.Warn("reed: failed to unset the bindings' build stamp", "socket", e.Socket(), "session", e.SessionName(), "err", err)
+func (e *Engine) pinBindingsLocked() bool {
+	lines, answered := e.bindingLinesLocked()
+	if !answered {
+		return false
 	}
+	for _, pin := range []struct{ option, line, what string }{
+		{followCommandOption, lines.follow, "the follow jump line"},
+		{buttonCommandOption, lines.button, "the button click line"},
+		{slackToggleCommandOption, lines.slackToggle, "the Slack toggle click line"},
+		{remoteControlClickCommandOption, lines.remoteControlClick, "the RC click line"},
+		{autonomyClickCommandOption, lines.autonomyClick, "the autonomy click line"},
+		{farmClickCommandOption, lines.farmClick, "the farm field's click line"},
+		{copyCommandOption, lines.clipboard, "the copy line"},
+		{markingCopyCommandOption, lines.markingCopy, "the copy line of a mouse marking"},
+		{bindingsBuildOption, bindingsBuildStamp(e.build), "the bindings' build stamp"},
+	} {
+		if !e.pinGlobalLineLocked(pin.option, pin.line, pin.what) {
+			return false
+		}
+	}
+	if !e.bindKeysLocked(lines) {
+		e.pinGlobalLineLocked(bindingsBuildOption, "", "the bindings' build stamp")
+		return false
+	}
+	return true
+}
+
+// bindKeysLocked binds the keys and clicks that run lines, and off Windows the end of a mouse drag.
+// A failure is only logged.
+// It reports false, having stopped there, when the server gave no answer in time.
+// Assumes the op lock is already held.
+func (e *Engine) bindKeysLocked(lines bindingLines) bool {
 	for _, argv := range bindingArgvs(lines.switchPrev, lines.switchNext, lines.follow != "") {
-		if err := e.tmux.run(argv...); err != nil {
-			logger.Warn("reed: failed to pin a key binding", "socket", e.Socket(), "session", e.SessionName(), "binding", argv[2], "err", err)
+		if !e.tryPinLocked(argv, "reed: failed to pin a key binding", "binding", argv[2]) {
+			return false
 		}
 	}
 	if runtime.GOOS == "windows" {
-		return
+		return true
 	}
 	for _, argv := range markingEndArgvs(lines.markingCopy != "") {
-		if err := e.tmux.run(argv...); err != nil {
-			logger.Warn("reed: failed to pin the end of a mouse marking", "socket", e.Socket(), "session", e.SessionName(), "table", argv[2], "key", argv[3], "err", err)
+		if !e.tryPinLocked(argv, "reed: failed to pin the end of a mouse marking", "table", argv[2], "key", argv[3]) {
+			return false
 		}
 	}
+	return true
 }
 
 // repinStaleBindingsLocked re-pins the global status formats and the navigation bindings another build pinned.
@@ -265,6 +279,7 @@ func (e *Engine) pinBindingsLocked() {
 // The formats are server-wide, but each session draws only as many lines as its own count.
 // It acts only when the server's build stamp is stale against this binary, and never for a binary with no VCS stamp.
 // A failure is only logged.
+// A call that got no answer in time ends the re-pin.
 // Assumes the op lock is already held.
 func (e *Engine) repinStaleBindingsLocked() {
 	if e.build.Revision == "" {
@@ -280,25 +295,27 @@ func (e *Engine) repinStaleBindingsLocked() {
 	}
 	logger.Info("reed: re-pinning the navigation bindings another build pinned", "socket", e.Socket(), "session", e.SessionName(), "pinned", strings.TrimSpace(stamp), "running", bindingsBuildStamp(e.build))
 	for _, argv := range statusFormatPinArgvs() {
-		if err := e.tmux.run(argv...); err != nil {
-			logger.Warn("reed: failed to re-pin a status bar option another build pinned", "socket", e.Socket(), "session", e.SessionName(), "option", argv[2], "err", err)
+		if !e.tryPinLocked(argv, "reed: failed to re-pin a status bar option another build pinned", "option", argv[2]) {
+			return
 		}
 	}
-	e.repinSessionLineCountsLocked()
-	e.pinBindingsLocked()
+	if e.repinSessionLineCountsLocked() {
+		e.pinBindingsLocked()
+	}
 }
 
 // repinSessionLineCountsLocked gives one status line per status format to every reed session pinned to another count.
 // A session whose status is not a number, such as `on` or `off`, is left as it is:
 // no build gave it a multi-line bar.
 // A failure is only logged.
+// It reports false only when the server gave no answer in time.
 // Assumes the op lock is already held.
-func (e *Engine) repinSessionLineCountsLocked() {
+func (e *Engine) repinSessionLineCountsLocked() bool {
 	lineCount := strconv.Itoa(len(statusFormats))
 	listing, err := e.tmux.output("list-sessions", "-F", "#{status}\t#{session_name}")
 	if err != nil {
 		logger.Warn("reed: could not list the sessions to re-pin their status line count", "socket", e.Socket(), "session", e.SessionName(), "err", err)
-		return
+		return !isUnanswered(err)
 	}
 	for _, line := range strings.Split(strings.TrimRight(listing, "\r\n"), "\n") {
 		status, name, ok := strings.Cut(strings.TrimRight(line, "\r"), "\t")
@@ -308,10 +325,12 @@ func (e *Engine) repinSessionLineCountsLocked() {
 		if _, err := strconv.Atoi(status); err != nil {
 			continue
 		}
-		if err := e.tmux.run("set-option", "-t", exactSessionWindowTarget(name), "status", lineCount); err != nil {
-			logger.Warn("reed: failed to re-pin a session's status line count another build pinned", "socket", e.Socket(), "session", e.SessionName(), "target", name, "err", err)
+		argv := []string{"set-option", "-t", exactSessionWindowTarget(name), "status", lineCount}
+		if !e.tryPinLocked(argv, "reed: failed to re-pin a session's status line count another build pinned", "target", name) {
+			return false
 		}
 	}
+	return true
 }
 
 // bindingLines holds the shell lines the bindings and tmux's `copy-command` run; an empty one is not pinned.
@@ -339,12 +358,14 @@ type bindingLines struct {
 // The lines are all empty when the server's socket, the tmux binary or this binary cannot be resolved.
 // The failure is logged once.
 // This binary does not resolve when it is a test binary.
-func (e *Engine) bindingLinesLocked() bindingLines {
+// It reports false only when the server gave no answer in time:
+// the empty lines then say nothing about what the server should hold.
+func (e *Engine) bindingLinesLocked() (bindingLines, bool) {
 	socketPath, err := e.tmux.output("display-message", "-p", "#{socket_path}")
 	socketPath = strings.TrimSpace(socketPath)
 	if err != nil || socketPath == "" {
 		logger.Warn("reed: could not read the server's socket path, pinning no session-switch binding", "socket", e.Socket(), "err", err)
-		return bindingLines{}
+		return bindingLines{}, !isUnanswered(err)
 	}
 	tmuxPath, err := exec.LookPath(e.cfg.Tmux)
 	if err == nil {
@@ -352,12 +373,12 @@ func (e *Engine) bindingLinesLocked() bindingLines {
 	}
 	if err != nil {
 		logger.Warn("reed: could not resolve the tmux binary, pinning no session-switch binding", "tmux", e.cfg.Tmux, "err", err)
-		return bindingLines{}
+		return bindingLines{}, true
 	}
 	exe, err := selfexec.ResolveLymBinary(e.executablePath)
 	if err != nil {
 		logger.Warn("reed: could not resolve this binary, pinning no line for a key, a click or a copy", "err", err)
-		return bindingLines{}
+		return bindingLines{}, true
 	}
 
 	lym := pinnedLym{sh: shell.ForGOOS(), exe: exe, socketPath: socketPath, tmuxPath: tmuxPath}
@@ -375,5 +396,5 @@ func (e *Engine) bindingLinesLocked() bindingLines {
 		lines.clipboard = composeCopyCommand(lym)
 		lines.markingCopy = composeMarkingCopyCommand(lym)
 	}
-	return lines
+	return lines, true
 }

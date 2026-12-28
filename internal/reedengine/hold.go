@@ -6,6 +6,7 @@
 package reedengine
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -21,7 +22,8 @@ type RelaunchSpec struct {
 
 // EndStrandProcess marks guid held and ends its pane and its pane's process tree, keeping the record.
 // The record keeps its GUID and its commands, and its pane binding is cleared, its identity record's binding too.
-// A failure after the hold is saved leaves the strand held.
+// A server that gives no answer in time while the pane is ended leaves the hold and the binding as they were.
+// Any other failure after the hold is saved leaves the strand held.
 // The caller ends the hold with ReleaseStrandHold or RelaunchStrand.
 // It requires a live session, and an unknown guid wraps ErrUnknownStrand.
 func (e *Engine) EndStrandProcess(guid string) error {
@@ -31,6 +33,7 @@ func (e *Engine) EndStrandProcess(guid string) error {
 			return fmt.Errorf("%w %q", ErrUnknownStrand, guid)
 		}
 
+		wasHeld := st.Strands[idx].Held
 		st.Strands[idx].Held = true
 		if err := SaveState(e.stateDir(), st); err != nil {
 			return fmt.Errorf("persist hold: %w", err)
@@ -40,7 +43,14 @@ func (e *Engine) EndStrandProcess(guid string) error {
 		if paneID := st.Strands[idx].PaneID; paneID != "" {
 			paneIDs = []string{paneID}
 		}
-		reapTargets, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
+		reapTargets, leftWindows, _, err := e.killStrandPanes(st, paneIDs, true)
+		if err != nil {
+			st.Strands[idx].Held = wasHeld
+			if saveErr := SaveState(e.stateDir(), st); saveErr != nil {
+				return errors.Join(err, fmt.Errorf("persist the released hold: %w", saveErr))
+			}
+			return err
+		}
 		st.Strands[idx].PaneID = ""
 		e.clearIdentityBindingsLocked([]string{guid})
 		if warning := e.relayoutSharedWindowsLocked(leftWindows); warning != "" {

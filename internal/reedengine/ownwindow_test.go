@@ -5,6 +5,7 @@
 package reedengine
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"runtime"
@@ -274,7 +275,22 @@ func testKillStrandPanes(t *testing.T) {
 		wantEnded    bool
 		// wantCurrentReads is how many times the removal reads the session's current window.
 		wantCurrentReads int
+		// listErr and killErr fail the pane listing and each kill-pane, and wantErr is what the removal then wraps.
+		listErr error
+		killErr error
+		wantErr error
 	}{
+		{
+			name:  "AnUnansweredListingKillsNothingAndFails",
+			panes: shellPane + agentA, kill: []string{"%10"}, current: "@1", selectOnEnd: true,
+			listErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded,
+		},
+		{
+			name:  "AnUnansweredKillFails",
+			panes: shellPane + agentA + agentB, kill: []string{"%11"}, current: "@1", selectOnEnd: true,
+			wantSequence: []string{"kill-pane"}, wantKilled: []string{"%11"}, wantCurrentReads: 1,
+			killErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded,
+		},
 		{
 			name:  "ViewerOnTheEndingWindowMovesToTheNewestLiveAgentBeforeTheKill",
 			panes: shellPane + agentA + agentB, kill: []string{"%11"}, current: "@2", selectOnEnd: true,
@@ -310,12 +326,16 @@ func testKillStrandPanes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e, fake := newOwnWindowFakeEngine(t)
-			fake.answerWindowPanes(tt.panes, nil)
+			fake.answerWindowPanes(tt.panes, tt.listErr)
 			fake.answer("list-windows", windowList, nil)
 			fake.answerFormat("#{window_id}", tt.current+"\n", nil)
+			fake.answer("kill-pane", "", tt.killErr)
 
-			_, left, ended := e.killStrandPanes(st, tt.kill, tt.selectOnEnd)
+			_, left, ended, err := e.killStrandPanes(st, tt.kill, tt.selectOnEnd)
 
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("killStrandPanes error = %v, want %v", err, tt.wantErr)
+			}
 			if got := fake.Sequence("select-window", "kill-pane"); !slices.Equal(got, tt.wantSequence) {
 				t.Errorf("select and kill calls = %v, want %v", got, tt.wantSequence)
 			}

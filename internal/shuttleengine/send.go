@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
 // ErrSessionBusy marks a verified send whose idle wait ran out while its readiness reading still held the session:
@@ -584,6 +585,7 @@ var ErrCommandTakenAsPrompt = errors.New("shuttle: the command reached the agent
 // The submit window, counted from before the paste, ends no later than the send's deadline.
 // A send that starts no turn clears the box right before its paste.
 // A send whose text may sit in the box, or a command taken as a prompt, keeps a pending-send record for its retry.
+// So does a paste that got no answer in time.
 // A send into a strand with no run record keeps none, since it has no run directory.
 // Any other send first appends text to the run's sent-texts file,
 // so a turn start of the run whose text no send wrote reads as an operator's instruction.
@@ -609,15 +611,27 @@ func pasteVerified(sc sendContext, text string) error {
 		*sc.sentOffset = sentAt
 	}
 	if err := sc.reed.PasteSubmit(sc.guid, text, sc.engine.PasteSubmits()); err != nil {
+		if errors.Is(err, reedengine.ErrPasteUnanswered) {
+			keepPendingSend(sc, text, sentAt)
+		}
 		return fmt.Errorf("shuttle: paste text: %w", err)
 	}
 	err := settleAndConfirmPasted(sc, text, sentAt, closeAt)
-	if !sc.recordless && (errors.Is(err, ErrSentTextInDraft) || errors.Is(err, ErrSubmissionNotLanded) || errors.Is(err, ErrCommandTakenAsPrompt)) {
-		if saveErr := savePendingSend(sc.runDir, pendingSend{Text: text, EventsOffset: sentAt}); saveErr != nil {
-			logger.Warn("shuttle: pending send not recorded, a retry may type the text twice", "strandGUID", sc.guid, "error", saveErr)
-		}
+	if errors.Is(err, ErrSentTextInDraft) || errors.Is(err, ErrSubmissionNotLanded) || errors.Is(err, ErrCommandTakenAsPrompt) {
+		keepPendingSend(sc, text, sentAt)
 	}
 	return err
+}
+
+// keepPendingSend saves the pending-send record of text, sent when the events file was sentAt bytes long.
+// A recordless send keeps none, and a failed save is logged at Warn.
+func keepPendingSend(sc sendContext, text string, sentAt int64) {
+	if sc.recordless {
+		return
+	}
+	if err := savePendingSend(sc.runDir, pendingSend{Text: text, EventsOffset: sentAt}); err != nil {
+		logger.Warn("shuttle: pending send not recorded, a retry may type the text twice", "strandGUID", sc.guid, "error", err)
+	}
 }
 
 // clearBoxBeforeCommand plays the engine's input-box clear, for an engine that has one, right before a command's paste.

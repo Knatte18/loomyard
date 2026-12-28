@@ -232,7 +232,10 @@ func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName
 	if err != nil {
 		return nil, err
 	}
-	reapTargets, _, _ := e.killStrandPanes(st, paneIDs, false)
+	reapTargets, _, _, err := e.killStrandPanes(st, paneIDs, false)
+	if err != nil {
+		return nil, err
+	}
 	reapPaneChildren(reapTargets, e.reapTimeout)
 	logger.Info("reed: reclaimed a dead strand's name", "socket", e.Socket(), "session", e.SessionName(), "name", name, "guid", holder.GUID)
 	return removed.guids(), nil
@@ -503,9 +506,13 @@ func sessionReapRoots(live []LivePane) []int {
 //
 // Only this session's panes are killed:
 // a stale or copied reed.json can name a sibling worktree's pane on the shared server.
-// When the panes cannot be listed, that is only logged and none is killed; never kill from the unchecked list.
-// list-panes exits non-zero exactly when the session is gone, and its panes are gone with it.
-// The kills are best-effort: a pane may already be dead or gone.
+// A server that gives no answer in time, to the listing or to a kill, is an error:
+// a pane may then still run, so the caller keeps its strand, and no identity record loses its binding.
+// Any other failure to list is only logged and none is killed; never kill from the unchecked list.
+// list-panes answers with such a failure when the session is gone, and its panes are gone with it.
+// Any other failed kill is ignored: a pane may already be dead or gone.
+// A kill with no answer may still be carried out, and earlier panes are already killed,
+// so the processes of the panes it set out to kill are reaped before the error is returned.
 // Never leave the removed panes for select-layout to reap: neither backend does so deterministically enough.
 // psmux reaps the extra panes as a side effect.
 // tmux accepts a layout whose cell count differs from the pane count, assigning cells by position.
@@ -523,14 +530,17 @@ func sessionReapRoots(live []LivePane) []int {
 // A strand leaving a shared window that stays open ends no window and switches nothing.
 // leftWindows names the own windows that lose a pane but keep at least one, for the caller to lay out again.
 // The identity record of each strand in st bound to a killed pane loses its binding.
-func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bool) (reapTargets []reapTarget, leftWindows []string, endedCurrent bool) {
+func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bool) (reapTargets []reapTarget, leftWindows []string, endedCurrent bool, err error) {
 	var killPaneIDs []string
 	if len(paneIDs) > 0 {
-		windows, err := e.tmux.listWindowPanes(e.SessionName())
-		if err != nil {
+		windows, listErr := e.tmux.listWindowPanes(e.SessionName())
+		switch {
+		case isUnanswered(listErr):
+			return nil, nil, false, fmt.Errorf("list panes before removing a strand, none was killed: %w", listErr)
+		case listErr != nil:
 			logger.Warn("reed: could not enumerate panes before removing a strand, killing none",
-				"socket", e.Socket(), "session", e.SessionName(), "err", err)
-		} else {
+				"socket", e.Socket(), "session", e.SessionName(), "err", listErr)
+		default:
 			live := make([]LivePane, len(windows))
 			for i, w := range windows {
 				live[i] = w.livePane()
@@ -548,10 +558,13 @@ func (e *Engine) killStrandPanes(st *ReedState, paneIDs []string, selectOnEnd bo
 		}
 	}
 	for _, id := range killPaneIDs {
-		_ = e.tmux.run("kill-pane", "-t", id)
+		if killErr := e.tmux.run("kill-pane", "-t", id); isUnanswered(killErr) {
+			reapPaneChildren(reapTargets, e.reapTimeout)
+			return nil, nil, false, fmt.Errorf("kill pane %s: %w", id, killErr)
+		}
 	}
 	e.clearIdentityBindingsLocked(strandGUIDsBoundTo(st.Strands, killPaneIDs))
-	return reapTargets, leftWindows, endedCurrent
+	return reapTargets, leftWindows, endedCurrent, nil
 }
 
 // MarkRetiring sets or clears guid's Retiring flag and persists the state.
@@ -591,7 +604,10 @@ func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 			return err
 		}
 
-		reapTargets, leftWindows, _ := e.killStrandPanes(st, paneIDs, true)
+		reapTargets, leftWindows, _, err := e.killStrandPanes(st, paneIDs, true)
+		if err != nil {
+			return err
+		}
 		removed.ConfigWarning = e.relayoutSharedWindowsLocked(leftWindows)
 
 		// Reap after the layout repair, so the surviving panes re-tile immediately;

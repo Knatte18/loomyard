@@ -234,6 +234,7 @@ func (e *Engine) joinGroupWindowLocked(groupWindow string, windows []windowPane)
 // placement holds the arguments that place the window, and argv the remaining new-window arguments, with no -t.
 // With an empty placement the window opens in this engine's session.
 // On Windows the placement is best-effort: the window may open without it.
+// A placed call that got no answer in time is an error on every platform, since its window may still open.
 func (e *Engine) newWindowLocked(placement []string, argv []string) (string, error) {
 	plain := append([]string{"new-window", "-d", "-t", exactSessionWindowTarget(e.SessionName())}, argv...)
 	if len(placement) == 0 {
@@ -241,7 +242,7 @@ func (e *Engine) newWindowLocked(placement []string, argv []string) (string, err
 	}
 	placed := append(append([]string{"new-window", "-d"}, placement...), argv...)
 	out, err := e.tmux.output(placed...)
-	if err != nil && runtime.GOOS == "windows" {
+	if err != nil && !isUnanswered(err) && runtime.GOOS == "windows" {
 		logger.Debug("reed: the multiplexer refused a placed new-window, opening it in the plain form", "socket", e.Socket(), "session", e.SessionName(), "placement", placement, "err", err)
 		return e.tmux.output(plain...)
 	}

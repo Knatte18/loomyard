@@ -403,7 +403,7 @@ func testComposeSwitchCommand(t *testing.T) {
 		installFakeTmux(t, e).answerFormat("#{socket_path}", socketPath, nil)
 		logs := logcapture.CaptureVerbose(t)
 
-		got := e.bindingLinesLocked()
+		got, _ := e.bindingLinesLocked()
 
 		if got != (bindingLines{}) {
 			t.Errorf("bindingLinesLocked with an unresolvable executable = %+v, want no lines", got)

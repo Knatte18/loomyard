@@ -61,7 +61,10 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		}
 
 		replacingWithOverview := isOverview(spec.Display)
-		reapTargets, leftWindows, endedCurrent := e.killStrandPanes(st, paneIDs, !replacingWithOverview)
+		reapTargets, leftWindows, endedCurrent, err := e.killStrandPanes(st, paneIDs, !replacingWithOverview)
+		if err != nil {
+			return err
+		}
 		if warning := e.relayoutSharedWindowsLocked(leftWindows); warning != "" {
 			logger.Warn("reed: replace skipped the shared-window layout", "socket", e.Socket(), "session", e.SessionName(), "cause", warning)
 		}

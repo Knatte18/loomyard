@@ -41,6 +41,7 @@ const watchdogHubDiscoveryCeiling = 60 * time.Second
 
 // watchdogHubIdleCycles is how many consecutive idle discovery cycles the daemon tolerates before it exits.
 // A cycle is idle unless its list-sessions round trip succeeds and lists at least one session.
+// A listing that got no answer in time counts neither way.
 //
 // Three cycles covers a `down` followed by an `up` whose boot touch replaced the stop before the daemon read it.
 // It also covers a transient list-sessions error.
@@ -407,6 +408,8 @@ func dispatchReap(wg *sync.WaitGroup, done chan<- string, hub, tmuxPath, shellPa
 // It also returns nil after timing.IdleCycles consecutive idle cycles, whose listing failed or names no session.
 // An affirmative cycle resets that count, even when every session in it was reaped,
 // since the hub socket did answer with sessions.
+// A cycle whose listing got no answer in time, an error wrapping context.DeadlineExceeded, is neither:
+// the loop keeps its sessions and waits for the next cycle.
 // When replaced answers true, it returns errWatchdogBinaryReplaced if that cycle's listing is affirmative,
 // and nil if that cycle is idle, since a successor is only for a live hub.
 // When ctx is done, it returns ctx.Err().
@@ -447,7 +450,7 @@ func dispatchReap(wg *sync.WaitGroup, done chan<- string, hub, tmuxPath, shellPa
 // and would keep polling a dead session for the rest of the daemon's life.
 // A changed watchdog value is read on entry only, so it applies when the session leaves and re-enters.
 //
-// replaced, when non-nil, is called once on each timer wake, after the session listing.
+// replaced, when non-nil, is called once on each timer wake whose session listing got an answer, after that listing.
 // It adds no wakeup of its own and never runs on a discover-signal wake.
 //
 // bar, when non-nil, keeps the status bar's fields pushed for as long as the loop runs,
@@ -543,6 +546,12 @@ func runWatchdogLoop(ctx context.Context, hub, tmuxPath, shellPath string, timin
 		stopWoken := wake.stop
 		live, err := list(tmuxPath, reedengine.ServerName(hub))
 		now := time.Now()
+		if errors.Is(err, context.DeadlineExceeded) {
+			logger.Warn("reed: watchdog got no answer from the hub's tmux server, keeping its sessions", "hub", hub, "err", err)
+			wake.afterCycle(now, false)
+			timer.Reset(wake.next(now))
+			continue
+		}
 		wake.afterCycle(now, !sameSessionSet(live, previousLive))
 		previousLive = live
 		timer.Reset(wake.next(now))

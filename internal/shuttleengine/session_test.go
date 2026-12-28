@@ -4,7 +4,9 @@
 package shuttleengine
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -605,10 +608,13 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 		pending       bool
 		pasteLine     string
 		pane          string
+		pasteErr      error
 		wantHeld      bool
 		wantErr       error
 		wantPending   bool
 	}{
+		{name: "a paste that got no answer in time keeps a pending record", pasteErr: fmt.Errorf("%w: %w", reedengine.ErrPasteUnanswered, context.DeadlineExceeded), wantErr: context.DeadlineExceeded, wantPending: true},
+		{name: "a deadline passed before the paste keeps no record", pasteErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded},
 		{name: "an empty box pastes the command once"},
 		{name: "a drafted box holds the command", box: "a half-written draft", wantHeld: true},
 		{name: "an active operator holds the command", active: true, wantHeld: true},
@@ -635,6 +641,7 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 				reed.ActiveQueue = []bool{false, true}
 			}
 			reed.SendKeyErr = tt.keyErr
+			reed.PasteSubmitErr = tt.pasteErr
 			if tt.pending {
 				if err := savePendingSend(runDir, pendingSend{Text: wantText}); err != nil {
 					t.Fatalf("savePendingSend: %v", err)
@@ -673,8 +680,8 @@ func checkPastedSessionCommand(t *testing.T, wantText string, call func(*Runner)
 				if !errors.Is(err, tt.wantErr) {
 					t.Errorf("error = %v, want one wrapping %v", err, tt.wantErr)
 				}
-				if pending, found, loadErr := loadPendingSend(runDir); tt.wantPending && (loadErr != nil || !found || pending.Text != wantText) {
-					t.Errorf("pending send = %+v, %v, %v; want a record of %q", pending, found, loadErr, wantText)
+				if pending, found, loadErr := loadPendingSend(runDir); loadErr != nil || found != tt.wantPending || (found && pending.Text != wantText) {
+					t.Errorf("pending send = %+v, %v, %v; want a record of %q = %v", pending, found, loadErr, wantText, tt.wantPending)
 				}
 				return
 			}

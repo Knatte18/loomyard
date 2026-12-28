@@ -27,36 +27,38 @@ const strandNamePaneOption = "@lym_strand_name"
 // It sets @strand_color when the strand's segment resolves to a color, and unsets it otherwise.
 // An empty strand name unsets @lym_strand_name, so a stale name never outlives a relaunch under no name.
 // A failure is only logged.
-func (e *Engine) setStrandPaneOptionsLocked(paneID string, s Strand) {
-	if err := e.tmux.run("set-option", "-p", "-t", paneID, "@strand", strandLabel(s.Name)); err != nil {
-		logger.Warn("reed: could not set @strand", "strand", s.GUID, "pane", paneID, "err", err)
+// A call that got no answer in time ends the options, and it then reports false.
+func (e *Engine) setStrandPaneOptionsLocked(paneID string, s Strand) bool {
+	role := []string{"set-option", "-p", "-t", paneID, "@strand", strandLabel(s.Name)}
+	if !e.tryPinLocked(role, "reed: could not set @strand", "strand", s.GUID, "pane", paneID) {
+		return false
 	}
 	nameArgv := []string{"set-option", "-p", "-t", paneID, strandNamePaneOption, s.Name}
 	if s.Name == "" {
 		nameArgv = []string{"set-option", "-p", "-u", "-t", paneID, strandNamePaneOption}
 	}
-	if err := e.tmux.run(nameArgv...); err != nil {
-		logger.Warn("reed: could not set the strand name option", "option", strandNamePaneOption, "strand", s.GUID, "pane", paneID, "err", err)
+	if !e.tryPinLocked(nameArgv, "reed: could not set the strand name option", "option", strandNamePaneOption, "strand", s.GUID, "pane", paneID) {
+		return false
 	}
 	if color, ok := e.segmentColor(s.Segment); ok {
 		if tmuxColor, ok := segmentcolor.TmuxColor(color); ok {
-			if err := e.tmux.run("set-option", "-p", "-t", paneID, "@strand_color", tmuxColor); err != nil {
-				logger.Warn("reed: could not set @strand_color", "strand", s.GUID, "pane", paneID, "err", err)
-			}
-			return
+			argv := []string{"set-option", "-p", "-t", paneID, "@strand_color", tmuxColor}
+			return e.tryPinLocked(argv, "reed: could not set @strand_color", "strand", s.GUID, "pane", paneID)
 		}
 	}
-	if err := e.tmux.run("set-option", "-p", "-u", "-t", paneID, "@strand_color"); err != nil {
-		logger.Warn("reed: could not unset @strand_color", "strand", s.GUID, "pane", paneID, "err", err)
-	}
+	argv := []string{"set-option", "-p", "-u", "-t", paneID, "@strand_color"}
+	return e.tryPinLocked(argv, "reed: could not unset @strand_color", "strand", s.GUID, "pane", paneID)
 }
 
 // reassertStrandPaneOptionsLocked sets the pane options of every strand bound to an alive pane in live.
+// A call that got no answer in time ends the run.
 func (e *Engine) reassertStrandPaneOptionsLocked(st *ReedState, live []LivePane) {
 	alive := aliveIDSet(live)
 	for _, s := range st.Strands {
 		if s.PaneID != "" && alive[s.PaneID] {
-			e.setStrandPaneOptionsLocked(s.PaneID, s)
+			if !e.setStrandPaneOptionsLocked(s.PaneID, s) {
+				return
+			}
 		}
 	}
 }

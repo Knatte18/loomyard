@@ -6,6 +6,7 @@ package reedengine
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"reflect"
 	"runtime"
@@ -129,6 +130,7 @@ func TestStrandVerbs_TmuxCalls(t *testing.T) {
 		{name: "an unknown strand fails before any invocation", guid: "missing", wantErr: `unknown strand "missing"`},
 		{name: "a hidden strand fails before any invocation", guid: "hidden", wantErr: "is hidden"},
 		{name: "a failed paste deletes its buffer", guid: "a", pasteErr: errors.New("can't find pane: %7"), wantErr: "paste text: can't find pane: %7"},
+		{name: "an unanswered paste is marked as one", guid: "a", pasteErr: context.DeadlineExceeded, wantErr: "paste text: " + ErrPasteUnanswered.Error() + ": context deadline exceeded"},
 	}
 	for _, tt := range tests {
 		t.Run("PasteSubmit/"+tt.name, func(t *testing.T) {
@@ -555,16 +557,29 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 			})
 		})
 
-		t.Run("OneOptionFailureDoesNotStopTheRest", func(t *testing.T) {
+		t.Run("OnlyAnUnansweredPinStopsTheRest", func(t *testing.T) {
+			firstCall := func(call int, _ []string) bool { return call == 1 }
+			noCall := func(int, []string) bool { return false }
 			tests := []struct {
 				name      string
 				prime     bool
 				fails     func(call int, args []string) bool
+				failWith  error
 				wantCalls int
 				wantWarn  string
+				// socketPathErr fails the read of the server's socket path.
+				socketPathErr error
+				// bindErr fails every bind-key.
+				bindErr   error
+				wantBinds int
 			}{
-				{"Pair", false, func(call int, _ []string) bool { return call == 1 }, 19, ""},
-				{"PrimeMark", true, func(_ int, args []string) bool { return slices.Contains(args, primeSessionOption) }, 20, primeSessionOption},
+				{name: "Pair", fails: firstCall, failWith: errors.New("boom"), wantCalls: 19, wantBinds: bindKeyArgvCount()},
+				{name: "PrimeMark", prime: true, fails: func(_ int, args []string) bool { return slices.Contains(args, primeSessionOption) }, failWith: errors.New("boom"), wantCalls: 20, wantWarn: primeSessionOption, wantBinds: bindKeyArgvCount()},
+				{name: "UnansweredFirstPin", fails: firstCall, failWith: context.DeadlineExceeded, wantCalls: 1},
+				// No global line is unset and no build is stamped.
+				{name: "UnansweredSocketPathRead", fails: noCall, socketPathErr: context.DeadlineExceeded, wantCalls: 10},
+				// The stamp is unset once more, so no build reads as pinned over the bindings left out.
+				{name: "UnansweredBinding", fails: noCall, bindErr: context.DeadlineExceeded, wantCalls: 20, wantBinds: 1},
 			}
 			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
@@ -576,17 +591,26 @@ func TestWindowVerbs_TmuxCalls(t *testing.T) {
 					fake := installFakeTmux(t, e)
 					fake.answerFunc("set-option", func(args []string) (string, error) {
 						if tt.fails(fake.Count("set-option"), args) {
-							return "", errors.New("boom")
+							return "", tt.failWith
 						}
 						return "", nil
 					})
+					if tt.socketPathErr != nil {
+						fake.answerFormat("#{socket_path}", "", tt.socketPathErr)
+					}
+					if tt.bindErr != nil {
+						fake.answer("bind-key", "", tt.bindErr)
+					}
 					logs := logcapture.CaptureVerbose(t)
 
 					e.pinGeometryOptionsLocked(exactSessionWindowTarget(e.SessionName()), "")
 					calls := fake.ArgvFor("set-option")
 
 					if len(calls) != tt.wantCalls {
-						t.Fatalf("pinGeometryOptionsLocked issued %d set-option calls despite one erroring, want all %d still attempted: %v", len(calls), tt.wantCalls, calls)
+						t.Fatalf("pinGeometryOptionsLocked issued %d set-option calls despite one erroring, want %d: %v", len(calls), tt.wantCalls, calls)
+					}
+					if got := fake.Count("bind-key"); got != tt.wantBinds {
+						t.Errorf("bind-key calls = %d, want %d", got, tt.wantBinds)
 					}
 					if tt.wantWarn != "" && !strings.Contains(logs.String(), tt.wantWarn) {
 						t.Errorf("log = %q, want a Warn naming %s", logs.String(), tt.wantWarn)

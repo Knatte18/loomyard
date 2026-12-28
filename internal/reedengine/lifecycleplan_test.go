@@ -6,6 +6,7 @@
 package reedengine
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -33,6 +34,7 @@ func downEngine(t *testing.T, sessionListing string) (*Engine, *fakeTmux) {
 // It does so on a session listing that is empty or that fails with no server left.
 // It never does so on one that fails while a server lives or the process scan fails, whatever the listing's error says.
 // It fails and keeps the state when neither the session kill nor the listing reaches a server that lives.
+// It does the same when the session kill got no answer in time.
 // A write failure or an unconfirmed server death never hides the stop or swallows the error.
 // Down holds the hub-wide server lock across its kill-session, its session listing and its kill-server.
 // A Down over a corrupt reed.json that leaves a sibling live lists the session's panes in every window to reap them,
@@ -56,12 +58,18 @@ func testDownWritesDiscoverStop(t *testing.T) {
 		wantMarker      bool
 		wantWarn        bool
 		wantErr         error
+		// recordedListingErr and recordedProbeErr fail the reads about a session the state records under another name.
+		recordedListingErr error
+		recordedProbeErr   error
 	}{
 		{name: "LastSession", wantEnded: true, wantMarker: true},
 		{name: "SiblingLive", siblingLive: true, corruptState: true},
 		{name: "NoServerAnswersTheListing", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), wantEnded: true, wantMarker: true},
 		{name: "NoServerAnswersTheListingWhileOneLives", listingErr: errors.New("no server running on /tmp/tmux-1000/lym-hub"), servers: []socketServer{{PID: 5151}}},
 		{name: "NoServerAnswersTheKillWhileOneLives", killErr: noServer, listingErr: noServer, servers: []socketServer{{PID: 5151}}, wantErr: noServer},
+		{name: "ServerDoesNotAnswerTheKillInTime", siblingLive: true, killErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded},
+		{name: "RecordedSessionListingGetsNoAnswer", siblingLive: true, recordedListingErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded},
+		{name: "RecordedSessionProbeGetsNoAnswer", siblingLive: true, recordedProbeErr: context.DeadlineExceeded, wantErr: context.DeadlineExceeded},
 		{name: "ListingEmptyWhileAServerLivesElsewhere", servers: []socketServer{{PID: 5151, SocketPath: "/elsewhere/tmux-1000/lym-hub"}}},
 		{name: "ListingFailsWithAServerOnTheSocket", listingErr: errors.New("lost server"), servers: []socketServer{{PID: 5151}}},
 		{name: "ServerExitsDuringTheListing", listingErr: errors.New("exit status 1: server exited unexpectedly"), wantEnded: true, wantMarker: true},
@@ -77,11 +85,21 @@ func testDownWritesDiscoverStop(t *testing.T) {
 			if tt.siblingLive {
 				listing = "sibling\n"
 			}
+			recorded := tt.recordedListingErr != nil || tt.recordedProbeErr != nil
+			if recorded {
+				listing += "old\n"
+			}
 			e, fake := downEngine(t, listing)
+			fake.answerFormat(paneGenerationFormat, "", tt.recordedProbeErr)
 			var unlocked []string
 			for _, verb := range []string{"kill-session", "list-sessions", "kill-server"} {
 				fake.answerFunc(verb, func([]string) (string, error) {
-					if !serverLockHeld(t, e.geom.LogsDir) {
+					held := serverLockHeld(t, e.geom.LogsDir)
+					// Down reads the recorded session after it releases the server lock.
+					if recorded && !held && verb == "list-sessions" {
+						return listing, tt.recordedListingErr
+					}
+					if !held {
 						unlocked = append(unlocked, verb)
 					}
 					if verb == "list-sessions" {
@@ -119,6 +137,12 @@ func testDownWritesDiscoverStop(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if recorded {
+				st := &ReedState{PaneGeneration: PaneGeneration{SessionName: "old", TmuxSessionID: "$1", ServerPID: "1", Created: "1"}}
+				if err := SaveState(e.stateDir(), st); err != nil {
+					t.Fatal(err)
+				}
+			}
 			entriesBefore, err := os.ReadDir(scratch)
 			if err != nil {
 				t.Fatal(err)
@@ -138,7 +162,7 @@ func testDownWritesDiscoverStop(t *testing.T) {
 			if len(unlocked) != 0 {
 				t.Errorf("tmux calls Down made without the server lock = %v; want none", unlocked)
 			}
-			if tt.killErr != nil {
+			if tt.killErr != nil || recorded {
 				if _, err := os.Stat(statePath); err != nil {
 					t.Errorf("stat %s error = %v; want the state file kept", statePath, err)
 				}

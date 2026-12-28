@@ -179,7 +179,8 @@ func runButtonVia(cmd TmuxCmd, req ButtonRequest, deps buttonDeps) {
 			line := composeButtonReentryLine(deps.sh, exe, req, runDir, buttonStageConfirmed, hash, values)
 			argv = []string{"confirm-before", "-t", req.Client, "-p", confirm + " (y/n)", "run-shell -b " + tmuxQuote(line)}
 		}
-		if err := cmd.run(argv...); err != nil {
+		// tmux holds the client of a prompt until the operator answers it.
+		if err := cmd.withoutDeadline().run(argv...); err != nil {
 			logger.Warn("reed: could not raise a button prompt", "label", entry.Label, "client", req.Client, "prompt", argv[0], "err", err)
 		}
 		return

@@ -6,12 +6,17 @@
 package reedengine
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -19,6 +24,7 @@ import (
 // One boots under a HOME of its own, and one boots under another TMUX_TMPDIR.
 // One probes capabilities by scanning the socket directory every server of the binary shares.
 // One replaces the tmux version probe and its floor cache.
+// The scenario in its own body needs no process-wide state: it stops a server of its own and reads that server's status.
 func TestServerSerial_RealTmux(t *testing.T) {
 	tiergate.Require(t, 2)
 
@@ -26,6 +32,44 @@ func TestServerSerial_RealTmux(t *testing.T) {
 	t.Run("BootSparesUnreachableServer", bootSparesAServerItCannotReach)
 	t.Run("ProbeCapability", capabilityProbeLeavesNoSocket)
 	t.Run("ShowToggleOutcome", toggleOutcomeShowsOnTheClickingClient)
+
+	statusEndsWhenTheServerStopsAnswering(t)
+}
+
+// statusEndsWhenTheServerStopsAnswering pins that a status read of a server that is alive but stopped ends.
+// Its error names the server, and the next read succeeds once the server runs again.
+func statusEndsWhenTheServerStopsAnswering(t *testing.T) {
+	t.Helper()
+	e := newOwnServerEngine(t)
+	pid, err := strconv.Atoi(paneField(t, e, exactSessionWindowTarget(e.SessionName()), "#{pid}"))
+	if err != nil {
+		t.Fatalf("parse the server's pid: %v", err)
+	}
+	resume := func() { _ = syscall.Kill(pid, syscall.SIGCONT) }
+	t.Cleanup(resume)
+	e.tmux.answerTimeout = 500 * time.Millisecond
+	e.tmux.waitDelay = 100 * time.Millisecond
+	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
+		t.Fatalf("stop the server: %v", err)
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := e.Status()
+		ended <- err
+	}()
+	if !pollkit.Until(time.Minute, tmuxPollInterval, func() bool { return len(ended) > 0 }) {
+		t.Error("Status() still waits after a minute for a stopped tmux server; want an error, since it holds the op lock")
+		resume()
+	}
+	if err := <-ended; !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), e.Socket()) {
+		t.Errorf("Status() on a stopped tmux server error = %v; want a passed deadline that names the server %s", err, e.Socket())
+	}
+	resume()
+	e.tmux.answerTimeout = tmuxAnswerTimeout
+	e.tmux.waitDelay = tmuxWaitDelay
+	if _, err := e.Status(); err != nil {
+		t.Errorf("Status() once the tmux server runs again = %v; want nil", err)
+	}
 }
 
 // bootSparesAServerItCannotReach pins that a worktree's boot never ends a live server it gets no answer from.

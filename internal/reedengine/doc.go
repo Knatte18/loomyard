@@ -37,6 +37,10 @@
 // It refuses, and starts no second server, when the server still does not answer or its socket lies elsewhere.
 // Down fails, and keeps the state file, when nothing answers its session kill while such a server may live.
 //
+// Every tmux call has a deadline, so a server that is alive but does not answer never holds an op lock without end.
+// Such a call fails with an error that names the server and wraps context.DeadlineExceeded.
+// The prompts of a status-bar button have none: they wait for the operator, and hold no lock.
+//
 // Every session carries exactly one permanent pane beyond its strands: Selvage (ReedState.SelvagePaneID).
 // Selvage is never a Strand (Shared Decision header-is-not-a-strand).
 // It is excluded from strand accounting and is never the preferred split target.

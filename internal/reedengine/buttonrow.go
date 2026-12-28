@@ -174,8 +174,9 @@ func usesBeamPlaceholder(entries []buttonEntry) bool {
 // An empty render sets all five to the empty string.
 // The two directory options are the exception: they still hold the orch directory when there is one.
 // A failure is logged at Warn and ignored.
+// It reports false only when the server gave no answer in time.
 // Assumes the op lock is already held.
-func (e *Engine) pinButtonRowLocked(target string) {
+func (e *Engine) pinButtonRowLocked(target string) bool {
 	plain, agent, spec, orchDir := e.composeButtonRowLocked()
 	var specJSON, dirWord, orchDirWord string
 	sh := shell.ForGOOS()
@@ -197,7 +198,5 @@ func (e *Engine) pinButtonRowLocked(target string) {
 		"set-option", "-t", target, buttonDirOption, dirWord, ";",
 		"set-option", "-t", target, orchDirOption, orchDirWord,
 	}
-	if err := e.tmux.run(argv...); err != nil {
-		logger.Warn("reed: failed to pin the button row", "socket", e.Socket(), "session", e.SessionName(), "err", err)
-	}
+	return e.tryPinLocked(argv, "reed: failed to pin the button row")
 }

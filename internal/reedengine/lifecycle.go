@@ -598,6 +598,7 @@ func (e *Engine) EnsureSession() (booted bool, err error) {
 // Down tears this worktree's session down and waits for the server and pane-child processes to release their resources.
 // It also ends the server, which every worktree of the hub shares, but only once no session is left on it.
 // It fails and keeps the state file when nothing answers the session kill and a server may still host the session.
+// It does the same when the server gives no answer in time about a session the file records under another name.
 //
 // Down is never refused over a foreign session, and an unreadable state file never fails it.
 // That makes it the only way out of such a refusal for an operator who can run lym but not raw tmux.
@@ -650,7 +651,12 @@ func (e *Engine) Down() (DownResult, error) {
 		// Down must stay idempotent and must never fail over a file it is about to remove.
 		abandoned := ""
 		if st, loadErr := LoadState(e.stateDir()); loadErr == nil && st != nil {
-			if verdict, _ := e.classifyRecordedSessionLocked(st.PaneGeneration); verdict == recordedSessionLive {
+			verdict, probeErr := e.classifyRecordedSessionLocked(st.PaneGeneration)
+			if isUnanswered(probeErr) {
+				return fmt.Errorf("cannot tell whether the recorded session %q still runs, so the state file is kept; run this command again once the tmux server answers: %w",
+					st.PaneGeneration.SessionName, probeErr)
+			}
+			if verdict == recordedSessionLive {
 				abandoned = st.PaneGeneration.SessionName
 				logger.Warn("reed: down left a recorded session running on the shared socket and deleted the state naming it",
 					"socket", e.Socket(), "session", e.SessionName(), "abandonedSession", abandoned,

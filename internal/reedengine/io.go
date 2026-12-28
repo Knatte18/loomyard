@@ -6,6 +6,7 @@ package reedengine
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -20,6 +21,9 @@ const (
 	waitOption      = "@lym_wait"
 	waitStartOption = "@lym_wait_start"
 )
+
+// ErrPasteUnanswered marks a paste whose call got no answer in time, so its text may still reach the pane.
+var ErrPasteUnanswered = errors.New("the paste got no answer in time")
 
 // resolveLivePaneID returns guid's bound pane id.
 // A hidden strand was never launched, so it has no pane.
@@ -126,6 +130,9 @@ func (e *Engine) pasteSubmitLocked(paneID, text string, submit bool) error {
 		// A failed invocation can stop before the paste deletes the buffer.
 		// This delete is best-effort, so its error is dropped.
 		_ = e.tmux.run("delete-buffer", "-b", buffer)
+		if isUnanswered(err) {
+			return fmt.Errorf("paste text: %w: %w", ErrPasteUnanswered, err)
+		}
 		return fmt.Errorf("paste text: %w", err)
 	}
 	return nil

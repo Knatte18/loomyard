@@ -5,6 +5,8 @@
 package reedengine
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -76,6 +78,9 @@ func (e *Engine) endSessionAndEmptyServerLocked(server reapTarget) (ended bool, 
 	probe := e.serverProbe()
 	reading, none := noReedSessionLeftLocked(probe, e.Socket(), e.SessionName())
 	if !none {
+		if errors.Is(killErr, context.DeadlineExceeded) {
+			return false, fmt.Errorf("the session may still run; run the command again once the tmux server answers: %w", killErr)
+		}
 		if IsNoServer(killErr) && reading.state == serverUnproven {
 			return false, unreachableServerError(reading, probe.socketPath)
 		}
