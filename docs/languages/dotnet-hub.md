@@ -33,6 +33,7 @@ So is a file in [another tier's folder](README.md#a-file-in-another-tiers-folder
 A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 
 A call of an extension method, or a use of an extension property, counts as naming the class that declares it.
+An attribute's short name counts too: `[Retry]` names the class `RetryAttribute`.
 
 Bound: the closure misses a reference that spells neither a type's name nor an extension member's,
 such as a reflection lookup by a computed name or a `foreach` over an extension `GetEnumerator`.

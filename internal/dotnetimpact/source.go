@@ -75,12 +75,23 @@ type sourceFile struct {
 }
 
 // declaredNames returns the names by which another file uses what the file declares: its types and extension members.
+// A class whose name ends in `Attribute` also counts under the name without that ending, as an attribute list spells it.
 func (s sourceFile) declaredNames() []string {
 	names := make([]string, 0, len(s.Types)+len(s.Extensions))
 	for _, decl := range s.Types {
 		names = append(names, decl.Name)
+		if short, ok := attributeShortName(decl.Name); ok && decl.Kind == "class" {
+			names = append(names, short)
+		}
 	}
 	return append(names, s.Extensions...)
+}
+
+// attributeShortName returns name without its `Attribute` ending, as an attribute list spells a class of that name.
+// ok is false for a name without the ending and for the bare name `Attribute`.
+func attributeShortName(name string) (short string, ok bool) {
+	short, ok = strings.CutSuffix(name, "Attribute")
+	return short, ok && short != ""
 }
 
 // attribute is one attribute of an attribute list.

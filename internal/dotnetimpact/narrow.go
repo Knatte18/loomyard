@@ -37,6 +37,7 @@ type seed struct {
 	// Files are the changed or targeted `.cs` paths relative to the tier's `dir`.
 	Files map[string]bool
 	// Types are the seeded names of types and extension members.
+	// An attribute class counts under its short name too.
 	Types map[string]bool
 }
 
@@ -114,6 +115,7 @@ func wholeScope(reason string) Scope {
 
 // nameClosure returns the seeded names and the names of the types and extension members declared in the seed files.
 // The set also holds, transitively, those declared in a file whose identifiers hold a name of the set.
+// An attribute class counts under its short name too.
 func nameClosure(sources []sourceFile, s seed) map[string]bool {
 	closure := map[string]bool{}
 	for name := range s.Types {

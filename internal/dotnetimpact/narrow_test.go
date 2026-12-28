@@ -94,6 +94,19 @@ func TestNarrow(t *testing.T) {
 			}}},
 		},
 		{
+			name: "AttributeClass_SelectsTestsUnderItsShortAndFullName",
+			extra: map[string]string{
+				"Lib/RetryAttribute.cs":   "namespace Lib; class RetryAttribute : Attribute { }",
+				"Lib.Tests/ShortTests.cs": "[TestFixture] class ShortTests { [Test, Retry(3)] void M() { } }",
+				"Lib.Tests/FullTests.cs":  "[TestFixture] class FullTests { [Test, RetryAttribute(3)] void M() { } }",
+			},
+			files: []string{"Lib/RetryAttribute.cs"},
+			want: Scope{Projects: []Project{{
+				Path:  "Lib.Tests/Lib.Tests.csproj",
+				Terms: []string{"FullyQualifiedName~FullTests", "FullyQualifiedName~ShortTests"},
+			}}},
+		},
+		{
 			name: "ExtensionBlock_SelectsUsersOfItsMethodsAndProperties",
 			extra: map[string]string{
 				"Lib/SlugExtensions.cs": "namespace Lib; static class SlugExtensions { extension<T>(T s) where T : new() { " +

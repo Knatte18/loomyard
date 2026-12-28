@@ -19,6 +19,7 @@
 // A test class is selected when its file is changed or targeted, or names a changed or targeted type,
 // directly or through the types of other files.
 // A file that names an extension method or property counts as naming the class that declares it.
+// A file that names `Retry` counts as naming a class `RetryAttribute`, since an attribute list may leave out the ending.
 // A selected abstract test class selects every class deriving from it.
 // A selected class belongs to the `.csproj` in the nearest ancestor directory of its file, up to the tier's `dir`.
 // Files under `bin`, `obj`, `.scratch`, `.git`, `_lym` and `.lym` directories are not read.

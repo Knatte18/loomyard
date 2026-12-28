@@ -112,6 +112,9 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 		}
 		for _, name := range target.Names {
 			s.Types[name] = true
+			if short, ok := attributeShortName(name); ok {
+				s.Types[short] = true
+			}
 		}
 	}
 	if len(s.Files) == 0 && len(s.Types) == 0 {
@@ -149,6 +152,7 @@ func relativeToDir(dir, rel string) (string, bool) {
 
 // declaredInEitherVersion returns the names of the types and extension members the C# file declares.
 // It reads the base version and the working tree, so the names include a renamed or deleted one.
+// An attribute class counts under its short name too.
 // A missing version declares none.
 // reason is non-empty, and err is nil, when neither version declares a type.
 func declaredInEitherVersion(ctx context.Context, worktree, base, file string) (names []string, reason string, err error) {
