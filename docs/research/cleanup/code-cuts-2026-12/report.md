@@ -18,7 +18,8 @@ outcome: >-
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),
   and cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`);
-  of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`);
+  of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
+  and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`);
   nothing has yet acted on the rest of the plan.
 ```
 

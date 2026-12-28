@@ -6,7 +6,8 @@ commit: 64e587958
 by: unknown
 status: acted-on
 outcome: >-
-  `lym board retire-legacy` was later removed with other migration code (`3d3b48127`);
+  `lym board retire-legacy` was later removed with other migration code (`3d3b48127`),
+  and `lym creel forward`, `hold` and `release` by the cut `cuts-creel-verbs`;
   the choice among the other listed verbs and config keys is open.
 ```
 

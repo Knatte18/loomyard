@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -121,6 +122,36 @@ func (e *env) withJournal(t *testing.T, lines ...string) {
 	store, err := creelengine.OpenStore(e.geom, e.del, e.clock)
 	if err != nil {
 		t.Fatalf("OpenStore over the journal: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	e.store = store
+}
+
+// appendForwarded appends the line an older binary wrote when by forwarded message id to the strand to.
+// The line goes to the epoch's day file in journalDir, which must exist and which no open store may write.
+func appendForwarded(t *testing.T, journalDir string, id int64, by, to string) {
+	t.Helper()
+	file, err := os.OpenFile(filepath.Join(journalDir, "2026-10-01.jsonl"), os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatalf("open the journal: %v", err)
+	}
+	_, err = fmt.Fprintf(file, `{"event":"forwarded","at":"2026-10-01T12:00:00Z","id":%d,"by":%q,"to":%q}`+"\n", id, by, to)
+	if err := errors.Join(err, file.Close()); err != nil {
+		t.Fatalf("append to the journal: %v", err)
+	}
+}
+
+// reopenForwarded replaces the env's store with one whose journal says that by forwarded message id to the strand to.
+// The new store has no scheduler, waiter, hub directory or bridge.
+func (e *env) reopenForwarded(t *testing.T, id int64, by, to string) {
+	t.Helper()
+	if err := e.store.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	appendForwarded(t, e.geom.JournalDir, id, by, to)
+	store, err := creelengine.OpenStore(e.geom, e.del, e.clock)
+	if err != nil {
+		t.Fatalf("OpenStore over the forwarded message: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	e.store = store

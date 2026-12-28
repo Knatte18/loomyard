@@ -1,5 +1,5 @@
 // machinemail_test.go pins mail across machines inside creel: the carriers' take, report and settle verbs
-// with the machine mail hour, the deliver verb with its dedupe, its reply rules and the replies and forwards of its mail,
+// with the machine mail hour, the deliver verb with its dedupe, its reply rules and the replies to its mail,
 // and the post to the Slack relay's program, with the bridge's say on whether the relay would post it.
 
 package creelengine_test
@@ -539,12 +539,13 @@ func TestStore_MachineInbound(t *testing.T) {
 			}
 		}},
 		{"AReplyToMachineMailJournalsMachineOutboundWhoseTakeAnswersTheSendingIdAndStartsNoHub", func(t *testing.T, e *env) {
-			hubs := e.withHubs()
 			id := e.deliverMachine(t, machineMail(remoteOrch, 7, "question"))
+			forwarded := e.deliverMachine(t, machineMail(remoteOrch, 8, "a question for the other orch"))
+			e.reopenForwarded(t, forwarded, orch, orch2)
+			hubs := e.withHubs()
+			e.withBridge(creelfake.NewBridge("neve"))
 			replyID, err := e.store.Reply(strand(orch), id, "answer")
 			must(t, err)
-			forwarded := e.deliverMachine(t, machineMail(remoteOrch, 8, "a question for the other orch"))
-			must(t, e.store.Forward(strand(orch), forwarded, orch2))
 			forwardeeID, err := e.store.Reply(strand(orch2), forwarded, "the other orch's answer")
 			must(t, err)
 			taken, err := e.store.TakeMachineOutbound(program(slack))
@@ -570,8 +571,8 @@ func TestStore_MachineInbound(t *testing.T) {
 			e.withBridge(bridge)
 			_, err := e.store.Reply(strand(orch), id, "answer")
 			wantErr(t, err, "the slack button is off; way forward: turn it on")
+			e.reopenForwarded(t, id, orch, alpha)
 			e.withBridge(creelfake.NewBridge("neve"))
-			must(t, e.store.Forward(strand(orch), id, alpha))
 			_, err = e.store.Reply(strand(alpha), id, "answer")
 			wantErr(t, err, "only an orch strand posts to another machine", alpha)
 			taken, err := e.store.TakeMachineOutbound(program(slack))
@@ -579,12 +580,6 @@ func TestStore_MachineInbound(t *testing.T) {
 			if len(taken) != 0 {
 				t.Errorf("take answered %+v; want nothing, since both replies were refused", taken)
 			}
-		}},
-		{"AForwardToAProgramOrToAnotherHubIsRefusedNamingANewPostAndToALocalStrandWorks", func(t *testing.T, e *env) {
-			id := e.deliverMachine(t, machineMail(remoteOrch, 7, "question"))
-			wantErr(t, e.store.Forward(strand(orch), id, batten), "another machine", "lym creel post "+batten)
-			wantErr(t, e.store.Forward(strand(orch), id, "zz:orch"), "another machine", "lym creel post zz:orch")
-			must(t, e.store.Forward(strand(orch), id, alpha))
 		}},
 		{"ADeliverFromAnOrchStrandAnotherProgramOrExternalIsRefused", func(t *testing.T, e *env) {
 			for _, from := range []creelengine.Sender{strand(orch), program(batten), external()} {

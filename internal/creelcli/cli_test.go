@@ -478,8 +478,8 @@ func TestCreelCLI(t *testing.T) {
 		repo := t.TempDir()
 		gitkit.Git(t, repo, "init", "-b", "main")
 		verbs := [][]string{
-			{"post", "r", "text"}, {"inject", "r", "text"}, {"interrupt", "r"}, {"forward", "1", "r"}, {"read"},
-			{"inbox"}, {"log"}, {"hold", "r", "--for", "1m"}, {"release", "r"}, {"hubs"},
+			{"post", "r", "text"}, {"inject", "r", "text"}, {"interrupt", "r"}, {"read"},
+			{"inbox"}, {"log"}, {"hubs"},
 		}
 		for _, args := range verbs {
 			run := runCreel(repo, args...)
@@ -1676,11 +1676,6 @@ func TestCreelCLI(t *testing.T) {
 		r.delivery.SetInterruptError(creelengine.ErrNoRunningTurn)
 		wantLine([]string{"interrupt", alpha}, "creel: the answer could not be written: write refused")
 		r.delivery.SetInterruptError(nil)
-		wantLine([]string{"hold", alpha, "--for", "1m"}, "creel: the hold took effect, but its answer could not be written: write refused")
-		if !logHasEvent(runCreel(r.cwd, "log", "--to", alpha), "held") {
-			t.Errorf("creel log --to %s lists no held event; want the hold to stand", alpha)
-		}
-		wantLine([]string{"release", alpha}, "creel: the release took effect, but its answer could not be written: write refused")
 		wantLine([]string{"log"}, "creel: the answer could not be written: write refused")
 
 		if code := runCreelInto(r.cwd, failingWriter{}, failingWriter{}, "log"); code != 1 {
@@ -1715,11 +1710,6 @@ func TestCreelCLI(t *testing.T) {
 			t.Errorf("the reply is message #%s, the replied one; want a new message", replyID)
 		}
 		wantStored(replyID)
-		pass := runCreel(r.cwd, "post", alpha, "pass on")
-		if pass.code != 0 {
-			t.Fatalf("creel post = (%d, %q); want exit 0", pass.code, pass.raw)
-		}
-		wantLine([]string{"forward", fmt.Sprint(pass.fields["id"]), beta}, "creel: the forward took effect, but its answer could not be written: write refused")
 	})
 
 	t.Run("read shows the receiver a message was returned from", func(t *testing.T) {

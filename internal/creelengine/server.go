@@ -449,10 +449,6 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 		}
 	case VerbPendingCommand:
 		ok.ID = store.PendingCommand(req.Receiver, req.Command)
-	case VerbForward:
-		if err := store.Forward(sender, req.ID, req.Receiver); err != nil {
-			return err
-		}
 	case VerbLog:
 		ok.Log = store.Log(LogFilter{ID: req.ID, From: req.From, To: req.Receiver, Since: req.Since})
 	case VerbInject:
@@ -493,11 +489,9 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 		}
 		ok.Sent = sent
 	case VerbHold:
-		held, err := store.Hold(sender, req.Receiver, time.Duration(req.ForSeconds)*time.Second)
-		if err != nil {
+		if _, err := store.Hold(sender, req.Receiver, time.Duration(req.ForSeconds)*time.Second); err != nil {
 			return err
 		}
-		ok.Hold = &held
 	case VerbRelease:
 		released, err := store.Release(sender, req.Receiver)
 		if err != nil {

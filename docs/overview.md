@@ -461,7 +461,7 @@ github.com/Knatte18/loomyard/
 ├── internal/sandboxhub/          whether a run session of one hub may write another hub's hub-wide config, create tasks and set a task's profile on its board, pause, resume and revive its runs (a piecer excepted for runs) or defer a run's drift baseline, the deferral also admitted to the owning hub's orch, from the owning hub's `creel.sandbox_hubs`, bar a write of the other hub's `creel` config, over `internal/hubregistry` and the Bolt shortname record; which hubs a dev build may bring up and write the hub-wide files of; the closed table of verbs `lym sandbox` runs on such a hub, the judge that admits a typed request of a row and its config write rules, the host runner of a row's lym child and the in-process reader of a sandbox task's records
 ├── internal/sandboxcli/          the `lym sandbox` command, which reads its command line into a request of `internal/sandboxhub`'s table and runs the admitted row
 ├── internal/creelconfig/         the hub-wide `creel.yaml` config: the shortnames of the hubs whose orch this hub obeys, and the shortnames of the hubs of the machine this hub owns as sandboxes
-├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
+├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `read`, `inbox`, `log`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
 ├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep and the socket protocol, over a delivery seam
 ├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `inherit`, `status` and the hidden `relay`, `hook` and `toggle`), their pane check and hub wiring
 ├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential file and the hub's setup, forwarding, away, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its relay commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
@@ -1619,7 +1619,7 @@ User-facing modules each get one `lym <module>` namespace:
   See the `internal/machinecli` package documentation.
 - **creel** — the per-hub message daemon, the one way to reach an agent
   (`internal/creelcli` + `internal/creelengine` + `internal/creelconfig`;
-  `lym creel post`, `inject`, `interrupt`, `forward`, `read`, `inbox`, `log`, `hold`, `release` and `hubs`,
+  `lym creel post`, `inject`, `interrupt`, `read`, `inbox`, `log` and `hubs`,
   from any worktree of the hub,
   and the hidden `lym creel daemon`, `lym creel hook-read` and `lym creel hook-wait`).
   Mail to a Claude strand shuttle launched with creel's hooks arrives in full through those hooks,

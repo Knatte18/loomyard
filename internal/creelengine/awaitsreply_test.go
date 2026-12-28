@@ -102,9 +102,7 @@ func TestStore_AwaitsReply(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Reply: %v", err)
 			}
-			if err := e.store.Forward(strand(beta), replyID, alpha); err != nil {
-				t.Fatalf("Forward: %v", err)
-			}
+			e.reopenForwarded(t, replyID, beta, alpha)
 		}, false},
 		{"AQuestionItsRemovedAskerLeftIsNoLongerAwaited", func(t *testing.T, e *env) {
 			_, waiter, err := e.store.PostWait(strand(alpha), orch, "which schema?")

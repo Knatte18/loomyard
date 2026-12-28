@@ -1,5 +1,5 @@
 // verbs_test.go pins the pool's verbs over the fake delivery seam:
-// mail, replies, reads, forwards, the log, injects, interrupts, holds,
+// mail, replies, reads, the log, injects, interrupts, holds,
 // withdrawals, dropped runs and claims at tool boundaries and turn ends.
 
 package creelengine_test
@@ -184,27 +184,21 @@ func TestStore_Mail(t *testing.T) {
 		}},
 		{"Post_ToAnOrchOfTheHubWithNoStrandWaitsForItsStrand", func(t *testing.T, e *env) {
 			const (
-				absentOrch  = "ly:gone:orch"
-				forwardOrch = "ly:fwd:orch"
-				line        = "[dobby notice] task: landed as 0123456789ab"
+				absentOrch = "ly:gone:orch"
+				line       = "[dobby notice] task: landed as 0123456789ab"
 			)
 			e.del.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta))
 			e.post(t, program(batten), absentOrch, line)
 			e.post(t, program(batten), orch, "prime line")
-			forwarded := e.post(t, strand(alpha), beta, "to forward")
-			if err := e.store.Forward(strand(beta), forwarded, forwardOrch); err != nil {
-				t.Fatalf("Forward(%s -> %s): %v", beta, forwardOrch, err)
-			}
 			_, err := e.store.Post(strand(alpha), "zz:orch", "another hub's orch")
 			wantErr(t, err, "unknown receiver")
 			_, err = e.store.Post(strand(alpha), "ly:gone:orch-2", "an orch thread")
 			wantErr(t, err, "unknown receiver")
 			_, err = e.store.Post(strand(alpha), "ly:gone:orc", "a mistyped slug")
 			wantErr(t, err, "unknown receiver")
-			e.del.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta), creelfake.LiveStrand(absentOrch), creelfake.LiveStrand(orch), creelfake.LiveStrand(forwardOrch))
+			e.del.SetStrands(creelfake.LiveStrand(alpha), creelfake.LiveStrand(beta), creelfake.LiveStrand(absentOrch), creelfake.LiveStrand(orch))
 			wantBodies(t, e.readBodies(t, strand(absentOrch), ""), line)
 			wantBodies(t, e.readBodies(t, strand(orch), ""), "prime line")
-			wantBodies(t, e.readBodies(t, strand(forwardOrch), ""), "to forward")
 		}},
 		{"PostWith_AnswersWhetherTheReceiverIsLiveAndHowToStartOneThatIsNot", func(t *testing.T, e *env) {
 			const (
@@ -459,11 +453,6 @@ func TestStore_Mail(t *testing.T) {
 				}
 			}
 		}},
-		{"Forward_ToAnotherMachineIsRefusedNamingPost", func(t *testing.T, e *env) {
-			id := e.post(t, strand(alpha), beta, "to forward")
-			err := e.store.Forward(strand(beta), id, "osl::zz:orch")
-			wantErr(t, err, "another machine", "lym creel post osl::zz:orch")
-		}},
 		{"Post_RefusesExternalReceiver", func(t *testing.T, e *env) {
 			_, err := e.store.Post(strand(alpha), "ly:EXTERNAL", "hi")
 			wantErr(t, err, "--wait-reply", "--reply")
@@ -541,31 +530,6 @@ func TestStore_Mail(t *testing.T) {
 			wantErr(t, err, "--wait-reply")
 			_, err = e.store.Inbox(external())
 			wantErr(t, err, "--wait-reply")
-		}},
-		{"Forward_ChangesHolderAndPath", func(t *testing.T, e *env) {
-			id := e.post(t, strand(alpha), beta, "route me")
-			if err := e.store.Forward(strand(beta), id, orch); err != nil {
-				t.Fatalf("Forward: %v", err)
-			}
-			wantBodies(t, e.readBodies(t, strand(beta), ""))
-			reading, err := e.store.Read(strand(orch), "")
-			if err != nil || len(reading.Messages) != 1 {
-				t.Fatalf("Read as the new holder = %+v, %v; want the message", reading, err)
-			}
-			msg := reading.Messages[0]
-			if msg.From != alpha || msg.Holder != orch || !reflect.DeepEqual(msg.Path, []string{beta}) {
-				t.Errorf("forwarded message = from %q holder %q path %v; want from %q holder %q path [%s]", msg.From, msg.Holder, msg.Path, alpha, orch, beta)
-			}
-		}},
-		{"Forward_RefusesWhatItShould", func(t *testing.T, e *env) {
-			id := e.post(t, strand(alpha), beta, "mine")
-			wantErr(t, e.store.Forward(strand(alpha), id, orch), "do not hold")
-			wantErr(t, e.store.Forward(strand(beta), id, beta), "yourself")
-			wantErr(t, e.store.Forward(strand(beta), id, "ly:EXTERNAL"), "--wait-reply")
-			wantErr(t, e.store.Forward(strand(beta), id, "ly:nobody:driver"), "unknown receiver")
-			wantErr(t, e.store.Forward(strand(beta), 999, orch), "no longer")
-			e.readBodies(t, strand(beta), "")
-			wantErr(t, e.store.Forward(strand(beta), id, orch), "already read")
 		}},
 		{"Reply_ToAStrandIsMail", func(t *testing.T, e *env) {
 			id := e.post(t, strand(alpha), beta, "question")
@@ -832,9 +796,7 @@ func TestStore_Mail(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Reply: %v", err)
 			}
-			if err := e.store.Forward(strand(alpha), 1, beta); err != nil {
-				t.Fatalf("Forward: %v", err)
-			}
+			e.reopenForwarded(t, 1, alpha, beta)
 			second, err := e.store.Reply(strand(beta), 1, "answer again")
 			if err != nil {
 				t.Fatalf("Reply by the strand it was forwarded to: %v", err)
@@ -871,21 +833,6 @@ func TestStore_Mail(t *testing.T) {
 			if got := len(e.store.Log(creelengine.LogFilter{})); got != before {
 				t.Errorf("journal entries after the refused reply = %d; want %d", got, before)
 			}
-		}},
-		{"Forward_OfAMessageFromAnotherHubToAProgramOrAnotherHubIsRefusedNamingANewPostAndToALocalStrandWorks", func(t *testing.T, e *env) {
-			e.withJournal(t, inboundLine(1, "zz:orch", alpha, "question", ""))
-			before := len(e.store.Log(creelengine.LogFilter{}))
-			for _, receiver := range []string{batten, "zz:orch"} {
-				wantErr(t, e.store.Forward(strand(alpha), 1, receiver),
-					"message #1 came from another hub", "forwarded only to a strand of this hub", `way forward: post it anew with lym creel post `+receiver+` "<text>"`)
-			}
-			if got := len(e.store.Log(creelengine.LogFilter{})); got != before {
-				t.Errorf("journal entries after the refused forwards = %d; want %d", got, before)
-			}
-			if err := e.store.Forward(strand(alpha), 1, beta); err != nil {
-				t.Fatalf("Forward to a strand of this hub: %v", err)
-			}
-			wantBodies(t, e.readBodies(t, strand(beta), ""), "question")
 		}},
 		{"Log_FiltersAndNeverShowsABody", func(t *testing.T, e *env) {
 			first := e.post(t, strand(alpha), beta, "subject line\nsecret body")

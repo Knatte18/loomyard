@@ -761,16 +761,8 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 	// Creel keeps a read it cannot journal unread and reserved.
 	// A later read succeeds without its posts.
 	// They are handed out again once the reservation is gone, as after a restart.
-	// Neither a post sent to the relay nor one a strand forwarded to it is then sent twice.
+	// The post is then not sent twice.
 	w.post("p pushed its branch", false)
-	forwarded, err := w.store.PostWith(creelengine.StrandSender(askerStrand), orchStrand, "p asks for a merge",
-		creelengine.PostOptions{Tags: creelengine.PostTags{Run: runSlug}})
-	if err != nil {
-		t.Fatalf("PostWith(post to the orch) = %v; want nil", err)
-	}
-	if err := w.store.Forward(creelengine.StrandSender(orchStrand), forwarded.ID, relaySender); err != nil {
-		t.Fatalf("Forward(#%d) = %v; want nil", forwarded.ID, err)
-	}
 	w.failJournal = true
 	if err := module.Tick(context.Background(), start.Add(7*time.Minute+30*time.Second)); err == nil {
 		t.Fatal("Tick() on the read creel cannot journal = nil; want an error")
@@ -784,8 +776,8 @@ func TestRelay_DropsAMailboxMessageThatKeepsFailing(t *testing.T) {
 	sentOn := slices.DeleteFunc(w.readAll(orchStrand), func(message creelengine.Message) bool {
 		return !strings.HasPrefix(message.Body, "[relay] run-post p: ")
 	})
-	if len(sentOn) != 2 {
-		t.Errorf("the orch holds %d forwards of the two posts read again; want 2", len(sentOn))
+	if len(sentOn) != 1 {
+		t.Errorf("the orch holds %d forwards of the post read again; want 1", len(sentOn))
 	}
 
 	// Orch replies whose relay keeps failing, their stencils gone, are dropped on the third read.

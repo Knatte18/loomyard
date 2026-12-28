@@ -20,9 +20,11 @@ import (
 
 // Journal event names.
 const (
-	eventPosted      = "posted"
-	eventReminded    = "reminded"
-	eventRead        = "read"
+	eventPosted   = "posted"
+	eventReminded = "reminded"
+	eventRead     = "read"
+	// eventForwarded moves a message to another holder.
+	// It is read and never written: only the journal of an older binary holds one.
 	eventForwarded   = "forwarded"
 	eventReturned    = "returned"
 	eventUndelivered = "undelivered"

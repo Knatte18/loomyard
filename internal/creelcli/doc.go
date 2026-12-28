@@ -25,9 +25,8 @@
 // A receiver a pause covers is claimed into the pause and interrupted.
 // `post --expect-reply` and `--wait-reply` mark the post as expecting a reply.
 // A receiver of `post` may be a strand of another hub by its full name.
-// `post --interrupt`, `inject`, `interrupt`, `hold` and `release` do not accept such a name.
+// `post --interrupt`, `inject` and `interrupt` do not accept such a name.
 // For such a name, use `lym creel post`.
-// `forward` delivers a message from another hub only to a strand of this hub.
 // `post --parent <text>` takes no receiver and posts to the caller's parent orch.
 // The orch is resolved at post time from the caller's worktree.
 // A post from a run goes to the run relay of the run's dobby while the relay tends the run's posts.

@@ -679,7 +679,7 @@ func (s *Store) markBell(strand string, ids []int64) {
 	s.wakeMarks[strand] = mark
 }
 
-// mailSequence returns a counter that grows with every post, reply, forward, return and inject.
+// mailSequence returns a counter that grows with every post, reply, return and inject.
 func (s *Store) mailSequence() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()

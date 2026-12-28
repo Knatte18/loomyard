@@ -6,7 +6,9 @@ commit: 30636220d
 by: cuts-board-messages, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; finding 2 is made, by `cuts-json-keep-watch`, and no other finding is recorded here yet.
+  open; finding 2 is made, by `cuts-json-keep-watch`, and no other finding is recorded here yet;
+  of the operator's choices, `lym creel hold`, `release` and `forward` are removed, by `cuts-creel-verbs`,
+  and the `delivered_to` field stays, since older versions still send it.
 ```
 
 What can go from the code of the board, the mail between agents, Slack, the hub view and the reports, with the same behaviour left.

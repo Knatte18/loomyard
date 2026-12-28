@@ -50,15 +50,6 @@ func TestStore_MailFlags(t *testing.T) {
 				t.Errorf("flags after the read = %q; want none", got)
 			}
 		}},
-		{"ForwardMovesTheFlag", nil, func(t *testing.T, e *env) {
-			id := e.post(t, strand(alpha), beta, "pass it on")
-			if err := e.store.Forward(strand(beta), id, orch); err != nil {
-				t.Fatalf("Forward: %v", err)
-			}
-			if got := e.flags(t); !slices.Equal(got, []string{agentname.FileName(orch)}) {
-				t.Errorf("flags after the forward = %q; want only the orch's", got)
-			}
-		}},
 		{"WithdrawClearsTheFlag", nil, func(t *testing.T, e *env) {
 			e.post(t, program(batten), beta, "withdrawn")
 			if _, err := e.store.Withdraw(program(batten), beta); err != nil {

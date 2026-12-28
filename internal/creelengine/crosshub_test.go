@@ -346,7 +346,10 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 			p.startReceiving()
 			waiting := callAsync(p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbPost, Receiver: alpha, Text: "question", Wait: true}, 0)
 			asked := p.awaitEvents(p.sending, "inbound", 1)[0]
-			mustCall(t, p.client(p.sending), creelengine.Request{Verb: creelengine.VerbForward, ID: asked.ID, Receiver: beta})
+			p.awaitEvents(p.receiving, "remote-delivered", 1)
+			must(t, p.sendingRun.stop())
+			appendForwarded(t, p.sending.geom.JournalDir, asked.ID, alpha, beta)
+			p.startSending()
 			// The test process moves to beta's pane for the reply, so the reply is the forwardee's, and then back to alpha's.
 			inPane := func(name string) creelengine.Strand {
 				strand := creelfake.LiveStrand(name)
@@ -433,7 +436,9 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 			}{
 				{"Replayed", func() {}},
 				{"AfterTheHolderForwardedIt", func() {
-					mustCall(t, p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbForward, ID: id, Receiver: rcvBeta})
+					must(t, p.receivingRun.stop())
+					appendForwarded(t, p.receiving.geom.JournalDir, id, rcvAlpha, rcvBeta)
+					p.startReceiving()
 				}},
 				{"AfterTheReceiversStrandLeftTheListing", func() { p.receiving.del.SetStrands(creelfake.LiveStrand(rcvOrch)) }},
 			}

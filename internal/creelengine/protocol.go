@@ -19,7 +19,6 @@ const (
 	VerbReply     = "reply"
 	VerbRead      = "read"
 	VerbInbox     = "inbox"
-	VerbForward   = "forward"
 	VerbLog       = "log"
 	VerbInject    = "inject"
 	// VerbWaitInject opens a fresh connection that waits for the outcome of an inject the client queued.
@@ -84,7 +83,7 @@ type PostTags struct {
 type Request struct {
 	Verb  string `json:"verb"`
 	Claim Claim  `json:"claim"`
-	// Receiver is the receiver of post, forward, inject, interrupt, hold, release and withdraw, and the To filter of log.
+	// Receiver is the receiver of post, inject, interrupt, hold, release and withdraw, and the To filter of log.
 	// It is also the receiver pending-command asks about.
 	Receiver string `json:"receiver,omitempty"`
 	// Text is the body of post and reply, and the text of inject.
@@ -94,7 +93,7 @@ type Request struct {
 	// Command is also the name pending-command asks about.
 	Command  CommandName `json:"command,omitempty"`
 	Argument string      `json:"argument,omitempty"`
-	// ID is the message or inject a verb concerns: a reply or forward target, a wait's id, or the log id filter.
+	// ID is the message or inject a verb concerns: a reply's target, a wait's id, or the log id filter.
 	ID int64 `json:"id,omitempty"`
 	// IDs are the messages mark-held marks.
 	IDs []int64 `json:"ids,omitempty"`
@@ -196,10 +195,8 @@ type Response struct {
 	// Warning names the receiver of a post or reply that is not live or running and the command that starts it.
 	// A waiting post carries it in a progress response right after its pending one.
 	Warning string `json:"warning,omitempty"`
-	// Hold is the hold a hold verb set;
-	// Released says a release ended one.
-	Hold     *HoldResult `json:"hold,omitempty"`
-	Released bool        `json:"released,omitempty"`
+	// Released says a release ended a hold.
+	Released bool `json:"released,omitempty"`
 	// Withdrawn is what a withdraw removed.
 	Withdrawn *WithdrawResult `json:"withdrawn,omitempty"`
 	// Dropped is the mail a drop-run returned undelivered.

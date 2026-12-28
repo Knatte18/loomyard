@@ -39,7 +39,7 @@ type Store struct {
 	waiters  map[waitKey][]*Waiter
 	wakeHook func(receiver string)
 	wakes    []string
-	// mailSeq counts the posts, replies, forwards, returns and injects that put something new in the pool.
+	// mailSeq counts the posts, replies, returns and injects that put something new in the pool.
 	mailSeq uint64
 	// agedWritten maps an inject id to the consumed seconds its last aged event recorded.
 	agedWritten map[int64]int64

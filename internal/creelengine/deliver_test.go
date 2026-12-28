@@ -1617,9 +1617,7 @@ func TestSweep_RemovedHolders(t *testing.T) {
 			const absentOrch = "ly:gone:orch"
 			// The mail is forwarded before the scheduler starts, so no worker has typed it into the listed orch's pane.
 			id := e.post(t, program(batten), orch, "forwarded")
-			if err := e.store.Forward(strand(orch), id, absentOrch); err != nil {
-				t.Fatalf("Forward(%s -> %s): %v", orch, absentOrch, err)
-			}
+			e.reopenForwarded(t, id, orch, absentOrch)
 			e.start(t)
 			e.sweepStep()
 			e.sweepLast()
@@ -1653,12 +1651,14 @@ func TestSweep_RemovedHolders(t *testing.T) {
 		{"MailReturnsOneStepAtATimeThenIsUndeliveredAndAnswersItsWaiter", func(t *testing.T, e *env) {
 			// The mail is over the carried-line cap, so it stays unread behind a reminder,
 			// and it returns again once orch2 is gone.
-			id, waiter, err := e.store.PostWait(external(), orch2, strings.Repeat("chain ", 700))
+			id, _, err := e.store.PostWait(external(), orch2, strings.Repeat("chain ", 700))
 			if err != nil {
 				t.Fatalf("PostWait: %v", err)
 			}
-			if err := e.store.Forward(strand(orch2), id, alpha); err != nil {
-				t.Fatalf("Forward: %v", err)
+			e.reopenForwarded(t, id, orch2, alpha)
+			waiter, err := e.store.WaitReply(external(), id)
+			if err != nil {
+				t.Fatalf("WaitReply: %v", err)
 			}
 			without(e, alpha)
 			e.start(t)
@@ -2266,14 +2266,14 @@ func TestScheduler_HookWake(t *testing.T) {
 				t.Errorf("the claim after the failed ack handed out echo %q and messages %q; want no echo and the released post", after.Echo, bodiesOf(after))
 			}
 		}},
-		{"ARingAckEchoesAnIdThatLeftTheHolderBeforeTheAck", func(t *testing.T, e *env) {
+		{"ARingAckEchoesAnIdThatWasReadBeforeTheAck", func(t *testing.T, e *env) {
 			waiter := registerTaking(t, e, alpha)
 			e.post(t, strand(beta), alpha, "one")
 			e.post(t, strand(beta), alpha, "two")
 			settle(e, func() { e.start(t) })
 			ring := ringed(t, waiter)
-			if err := e.store.Forward(strand(alpha), 2, beta); err != nil {
-				t.Fatalf("Forward: %v", err)
+			if err := e.store.ReadThenFail(2, alpha); !errors.Is(err, creelengine.ErrAfterJournaling) {
+				t.Fatalf("ReadThenFail = %v; want ErrAfterJournaling", err)
 			}
 			if err := ring.Ack(); err != nil {
 				t.Fatalf("Ack: %v", err)
@@ -3174,31 +3174,6 @@ func TestScheduler_Chases(t *testing.T) {
 			}
 			if got := e.countEvents(1, "chased"); got != 1 {
 				t.Errorf("chased events = %d; want only chase 1", got)
-			}
-		}},
-		{"AChaseTheHolderStillHoldsUnreadIsRefusedForwardingAndStaysWithItsHolder", func(t *testing.T, e *env) {
-			e.start(t)
-			e.postMarked(t, strand(orch), alpha, "question")
-			e.readBodies(t, strand(alpha), "")
-			// The question's sender holds alpha so its chase clock runs while the delivery worker leaves the chase unread.
-			if _, err := e.store.Hold(strand(orch), alpha, time.Hour); err != nil {
-				t.Fatalf("Hold: %v", err)
-			}
-			e.chaseTicks(15)
-			chase := creelPostTo(e, creel, alpha)
-			before := len(e.store.Log(creelengine.LogFilter{}))
-			wantErr(t, e.store.Forward(strand(alpha), chase, beta),
-				fmt.Sprintf("message #%d is a chase and cannot be forwarded", chase),
-				fmt.Sprintf("way forward: answer it with lym creel post --reply %d", chase), "which answers #1")
-			if got := len(e.store.Log(creelengine.LogFilter{})); got != before {
-				t.Errorf("journal entries after the refused forward = %d; want %d", got, before)
-			}
-			inbox, err := e.store.Inbox(strand(alpha))
-			if err != nil {
-				t.Fatalf("Inbox: %v", err)
-			}
-			if want := []creelengine.InboxEntry{{From: creel, Unread: 1}}; !slices.Equal(inbox.Senders, want) {
-				t.Errorf("alpha's unread senders = %+v; want the chase still with its holder", inbox.Senders)
 			}
 		}},
 		{"ASenderNoticeOfAnUnansweredOutcomeTakesNoReply", func(t *testing.T, e *env) {

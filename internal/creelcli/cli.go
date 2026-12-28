@@ -74,8 +74,7 @@ verb, and an idle one is woken by a waiter that runs the hidden hook-wait verb
 with the message itself. Any other strand, a hand-added one or a session launched without those
 hooks included, gets a typed notice or reminder and reads the message with read.
 inject types a line into an idle strand at once, interrupt stops a running
-turn, forward passes a message on, hold keeps a receiver to one sender for a
-while, and inbox and log show the pool. hubs lists the other hubs of this
+turn, and inbox and log show the pool. hubs lists the other hubs of this
 machine that mail can reach. The daemon starts by itself on the first verb.
 
 To answer a message, run lym creel post --reply <id> "<text>" with the id after
@@ -84,7 +83,7 @@ reaches only a waiting post --wait-reply.`,
 		RunE: clihelp.GroupRunE,
 	}
 	creel.AddCommand(
-		postCmd(), injectCmd(), interruptCmd(), forwardCmd(), readCmd(), inboxCmd(), logCmd(), holdCmd(), releaseCmd(), hubsCmd(), daemonCmd(), hookReadCmd(), hookWaitCmd(),
+		postCmd(), injectCmd(), interruptCmd(), readCmd(), inboxCmd(), logCmd(), hubsCmd(), daemonCmd(), hookReadCmd(), hookWaitCmd(),
 	)
 	// Creel reads no stencils,
 	// and the seed pass's log lines would mix into the stderr its verbs use for refusals and stall progress.
@@ -485,8 +484,7 @@ func injectCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `inject queues the text to be typed into the receiver's pane the moment it is
 idle, and prints the inject's id. EXTERNAL callers, programs and orch strands
-may inject, interrupt and hold on any strand, and any other strand on its own
-strand only.
+may inject into and interrupt any strand, and any other strand its own only.
 
 The line is typed as [creel] inject #<id> from "<sender>": <text>, so the
 receiver can tell it from the operator's own typing. Only a slash command with
@@ -552,8 +550,8 @@ func interruptCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `interrupt sends the guarded interrupt to the receiver's running turn and
 prints whether it stopped one. A receiver with no running turn is sent
-nothing. EXTERNAL callers, programs and orch strands may inject, interrupt and
-hold on any strand, and any other strand on its own strand only.
+nothing. EXTERNAL callers, programs and orch strands may inject into and
+interrupt any strand, and any other strand its own only.
 
 A receiver a pause covers is claimed into that pause and then interrupted, so
 "lym tender resume" gives it its resume line. An unreadable pause record and
@@ -573,38 +571,6 @@ Example:
 					res.done = "the interrupt took effect"
 				}
 				return res, nil
-			})
-		},
-	}
-}
-
-// forwardCmd returns the `creel forward` verb.
-func forwardCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:         "forward <id> <receiver>",
-		Short:       "pass a message on to another strand",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `forward hands the message with the id to the receiver, which then holds it
-and gets it through its hooks, or by its notice or reminder when it is a
-pane-mail strand; the message keeps its original sender and records who passed
-it on.
-
-A message from another hub or machine is forwarded only to a strand of this
-hub; to reach another hub's strand, post anew with lym creel post.
-
-Example:
-  lym creel forward 12 ly:reviewer`,
-		Args: cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := strconv.ParseInt(args[0], 10, 64)
-			if err != nil {
-				return refuse(cmd, fmt.Errorf("forward: %q is not a message id; way forward: pass the number \"lym creel inbox\" or \"lym creel read\" shows", args[0]))
-			}
-			return runVerb(cmd, 0, func(client *creelengine.Client, _ io.Writer) (result, error) {
-				if _, err := client.Call(creelengine.Request{Verb: creelengine.VerbForward, ID: id, Receiver: args[1]}, 0, nil); err != nil {
-					return result{}, err
-				}
-				return result{fields: map[string]any{"forwarded": id, "to": args[1]}, done: "the forward took effect"}, nil
 			})
 		},
 	}
@@ -763,8 +729,8 @@ func logCmd() *cobra.Command {
 		Use:         "log",
 		Short:       "show the events of the message journal, without bodies",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `log prints the journal's events, oldest first: who posted, read, forwarded,
-injected or held, and when. A text inject's line is its subject, and a command inject
+		Long: `log prints the journal's events, oldest first: who posted, read, injected
+or held, and when. A text inject's line is its subject, and a command inject
 shows its command and argument. It never prints a message body.
 
 --id limits it to one message and the reminders that list it, --from and --to to a sender and a receiver,
@@ -858,66 +824,6 @@ func logEntryFields(entry creelengine.LogEntry) map[string]any {
 		}
 	}
 	return fields
-}
-
-// holdCmd returns the `creel hold` verb.
-func holdCmd() *cobra.Command {
-	var duration time.Duration
-	cmd := &cobra.Command{
-		Use:         "hold <receiver> --for <duration>",
-		Short:       "hold a receiver's deliveries to the caller's own for a while",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `hold keeps the receiver's deliveries to the caller's: only the caller's injects
-pass and only its mail is delivered, through the receiver's hooks or by its
-notice or reminder when it is a pane-mail strand, until the hold lapses after
---for or "lym creel release". Holding again renews it; another sender's hold on a held
-receiver is refused. EXTERNAL callers, programs and orch strands may inject,
-interrupt and hold on any strand, and any other strand on its own strand only.
-
-Example:
-  lym creel hold ly:impl --for 10m`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runVerb(cmd, 0, func(client *creelengine.Client, _ io.Writer) (result, error) {
-				resp, err := client.Call(creelengine.Request{Verb: creelengine.VerbHold, Receiver: args[0], ForSeconds: int64(duration / time.Second)}, 0, nil)
-				if err != nil {
-					return result{}, err
-				}
-				return result{fields: map[string]any{"hold": map[string]any{
-					"owner": resp.Hold.Owner, "expires": resp.Hold.Expires, "renewed": resp.Hold.Renewed,
-				}}, done: "the hold took effect"}, nil
-			})
-		},
-	}
-	cmd.Flags().DurationVar(&duration, "for", 0, "how long the hold lasts")
-	_ = cmd.MarkFlagRequired("for")
-	return cmd
-}
-
-// releaseCmd returns the `creel release` verb.
-func releaseCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:         "release <receiver>",
-		Short:       "end the caller's hold on a receiver",
-		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `release ends the caller's hold on the receiver and prints whether there was
-one to end. An unknown name is refused with the names that exist. EXTERNAL
-callers, programs and orch strands may inject, interrupt and hold on any
-strand, and any other strand on its own strand only.
-
-Example:
-  lym creel release ly:impl`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runVerb(cmd, 0, func(client *creelengine.Client, _ io.Writer) (result, error) {
-				resp, err := client.Call(creelengine.Request{Verb: creelengine.VerbRelease, Receiver: args[0]}, 0, nil)
-				if err != nil {
-					return result{}, err
-				}
-				return result{fields: map[string]any{"released": resp.Released}, done: "the release took effect"}, nil
-			})
-		},
-	}
 }
 
 // daemonCmd returns the hidden `creel daemon` verb, the per-hub daemon.
