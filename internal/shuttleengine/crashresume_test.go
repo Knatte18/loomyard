@@ -39,12 +39,15 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 		carried []string
 		// events follow the earlier run's load turn, on an engine that reads session signals; empty for none.
 		events string
+		// loaded is the skills the earlier run's launch spec names.
+		loaded []string
 		// wantSession is the session a resuming start resumes, the recorded one when empty.
 		wantSession string
 		// heldSession is a session a live process holds.
 		heldSession string
 	}{
 		{name: "a run that died is resumed", predecessor: died, wantResumed: true},
+		{name: "a resumed run names the skills its session loaded", predecessor: died, wantResumed: true, loaded: []string{"own:rules"}},
 		{name: "a session the provider gave a new id is resumed under it", predecessor: died, wantResumed: true, events: newIDTurn, wantSession: "66666666-7777-8888-9999-000000000000"},
 		{name: "an id only a session start names is not resumed", predecessor: died, wantResumed: true, events: "SESSION@2026-11-23T08:10:00Z|66666666-7777-8888-9999-000000000000\n"},
 		{name: "a process holding the run's newer id starts fresh", predecessor: died, events: "SESSION@2026-11-23T08:10:00Z|66666666-7777-8888-9999-000000000000\n", heldSession: "66666666-7777-8888-9999-000000000000"},
@@ -101,6 +104,9 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 				predecessor.OutputFiles = []string{filepath.Join(t.TempDir(), "other.md")}
 			}
 			seedPredecessor(t, fx, predecessor, loadTurn+tt.events)
+			if err := saveLaunchSpec(filepath.Join(fx.RunRoot, "run-old"), Spec{Skills: tt.loaded}); err != nil {
+				t.Fatal(err)
+			}
 
 			run, err := fx.Runner.Start(Spec{Prompt: "do the task", OutputFiles: []string{outputFile}, Role: "darn"})
 			if err != nil {
@@ -154,6 +160,9 @@ func TestStart_ResumesAnInterruptedRunsSession(t *testing.T) {
 			}
 			if !tt.wantResumed {
 				return
+			}
+			if got := fake.PrepareCalls[0].Spec.Skills; !slices.Equal(got, tt.loaded) {
+				t.Errorf("prepared Skills = %q; want %q", got, tt.loaded)
 			}
 			if !slices.Equal(started.CarriedInstructions, tt.carried) {
 				t.Errorf("new record CarriedInstructions = %q; want %q", started.CarriedInstructions, tt.carried)

@@ -115,6 +115,9 @@ func TestWire_RecipeSeams(t *testing.T) {
 		if !c.runner.HasGateWaits() {
 			t.Error("runner.HasGateWaits() = false; want the gate-wait reader wired by wire()")
 		}
+		if !c.runner.HasSkillFilter() {
+			t.Error("runner.HasSkillFilter() = false; want the task's skill filter wired by wire()")
+		}
 		nils := envkit.NilSeams(c.env)
 		for _, path := range nils {
 			if _, ok := intentionallyNil[path]; !ok {

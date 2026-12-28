@@ -321,6 +321,8 @@ type Session struct {
 	// A value that opens with ~/ names a path under the home directory of the session's user.
 	// It is nil for a language whose sessions export none.
 	Settings map[string]string
+	// Skills are the skills that serve this language alone, so a session whose task leaves the language be needs none.
+	Skills []string
 }
 
 // Farm is a farm language's block: what a farm keeps and sets for the runs of the language.
@@ -609,7 +611,7 @@ type rowFile struct {
 	Gate  gateFile `yaml:"gate"`
 	// Plan is the row's plan group, absent for a language whose plans have no fact of their own.
 	Plan planFile `yaml:"plan"`
-	// Session is the row's session group, absent for a language whose sessions export no setting.
+	// Session is the row's session group, absent for a language whose sessions have no fact of their own.
 	Session sessionFile `yaml:"session"`
 	// Farm is the row's own farm block.
 	Farm *farmFile `yaml:"farm"`
@@ -624,6 +626,7 @@ type rowFile struct {
 // sessionFile is a row's session facts as they are spelled, each setting a NAME=value entry.
 type sessionFile struct {
 	Settings []string `yaml:"settings"`
+	Skills   []string `yaml:"skills"`
 }
 
 // farmFile is a farm block as it is spelled, its kinds still names.
@@ -850,10 +853,10 @@ func parsePlan(spelled planFile) (Plan, error) {
 	return Plan{GlyphAlphabet: spelled.GlyphAlphabet, TestFiles: spelled.TestFiles, Kind: kind, Formatter: formatter, ImportRemover: importRemover, Comments: comments}, nil
 }
 
-// parseSession resolves a row's session settings into variable names and values.
+// parseSession resolves a row's session facts, its settings into variable names and values.
 func parseSession(spelled sessionFile) (Session, error) {
 	if len(spelled.Settings) == 0 {
-		return Session{}, nil
+		return Session{Skills: spelled.Skills}, nil
 	}
 	settings := make(map[string]string, len(spelled.Settings))
 	for _, setting := range spelled.Settings {
@@ -866,7 +869,7 @@ func parseSession(spelled sessionFile) (Session, error) {
 		}
 		settings[name] = value
 	}
-	return Session{Settings: settings}, nil
+	return Session{Settings: settings, Skills: spelled.Skills}, nil
 }
 
 // checkGlyphAlphabets refuses a glyph alphabet name that equals another row's name or that two rows share.

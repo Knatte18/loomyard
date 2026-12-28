@@ -411,7 +411,7 @@ github.com/Knatte18/loomyard/
 ├── internal/driftengine/         regression around a task: the hub-wide `drift.yaml` config, the drift paths and records, the capture and compare runs and the Drift rows' producers
 ├── internal/driftcli/            the `lym drift` commands (`check`, `amend`, `capture`, `defer`, `status` and the hidden `capture-child`) and the worktree wiring over `internal/driftengine` that they share with a run's Drift rows
 ├── internal/envconfig/           the hub-wide `env.yaml` config: the environment variables lym exports to gate tiers and the shared build, Drift capture and compare, and agent sessions, with a machine layer that wins name by name
-├── internal/languageconfig/      the hub-wide `language.yaml` config: the skills every code role loads after its own, the hub's structure-aware rename tools the implementer prompts render, and the commands that prove those tools run before a batch with a symbol rename begins
+├── internal/languageconfig/      the hub-wide `language.yaml` config: the skills every code role loads after its own (a run narrows them to its task's languages), the hub's structure-aware rename tools the implementer prompts render, and the commands that prove those tools run before a batch with a symbol rename begins
 ├── internal/langtable/           lym's shipped language table: one row per language with its files and gate facts and the adapter kinds behind them, the closed set of kinds per concern, and the sole parser of the embedded table file
 ├── internal/lenses/              the `lenses.yaml` config: the lens and fan library burler, tapestry and darn read, holding only the names a repo tuned while the template, with the language layers a hub picks laid over it, supplies the rest, and the fan key grammar tapestry and darn share
 ├── internal/mergeresolve/        the merge-in and LLM conflict-resolution engine that the producers of `internal/landingshed` call
@@ -1087,7 +1087,8 @@ User-facing modules each get one `lym <module>` namespace:
 
   Every agent keeps the same tool set, the Agent tool included.
   The skills a session loads come from the hub's `agents.skills`, by the config role its spec names,
-  followed by `language.skills` for a code role;
+  followed by `language.skills` for a code role,
+  which in a run are narrowed to [the languages the task touches](languages.md#the-session-group);
   a launch whose model-spec names no effort takes `--effort` from the `agents.efforts` table by role and model.
   The appended prompt tells the session the explicit `effort` each Agent tool call takes,
   the skills a subagent's brief names, and that each fresh subagent's brief forbids `cd`.
@@ -2809,7 +2810,8 @@ User-facing modules each get one `lym <module>` namespace:
   It disputes a finding only with evidence that its premise is false or that every fix makes the target worse.
   It fixes a real finding with its own change when the proposed one is wrong.
   A round is profile-driven: `{overlay, source}` fix-scope, tool-use and `language-skills`.
-  A code round's seats load the hub's `language.yaml` skills after their own.
+  A code round's seats load the hub's `language.yaml` skills after their own,
+  in a `lym loom` run only those of [the languages the task touches](languages.md#the-session-group).
   Each review segment's `<module>.<segment>.reviewer_model` and `<module>.<segment>.fixer_model` keys
   pick each seat's model per round.
   They fall back to `loom.review.reviewer_model` and `loom.review.fixer_model`.

@@ -105,7 +105,7 @@ func TestModules_RowsRegisterTheirReinterpretation(t *testing.T) {
 	}{
 		{"beam", []string{"beam-autonomy-off-on"}},
 		{"gate", []string{"gate-narrowing-acts-on-every-language", "gate-farm-enabled-names-every-farm", "gate-hub-names-its-tmux-tier"}},
-		{"language", []string{"language-scribe-code-skills"}},
+		{"language", []string{"language-scribe-code-skills", "language-skills-follow-the-task"}},
 		{"profiles", []string{"profiles-autonomy-off-on"}},
 	}
 	for _, tt := range tests {

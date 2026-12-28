@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -22,7 +23,7 @@ func TestNewStrandRig_RunnerIsWired(t *testing.T) {
 	}
 	location := &lymcwd.Location{RepoName: "example", HubPath: hub, WorktreeName: "hub-repo", AnchorRel: "."}
 
-	rig, err := newStrandRig(location)
+	rig, err := newStrandRig(location, langtable.Table{})
 	if err != nil {
 		t.Fatalf("newStrandRig() error = %v; want nil", err)
 	}
@@ -31,5 +32,8 @@ func TestNewStrandRig_RunnerIsWired(t *testing.T) {
 	}
 	if !rig.runner.HasGateWaits() {
 		t.Error("rig.runner.HasGateWaits() = false; want the gate-wait reader wired on the card fixer's runner")
+	}
+	if !rig.runner.HasSkillFilter() {
+		t.Error("rig.runner.HasSkillFilter() = false; want the task's skill filter wired on the card fixer's runner")
 	}
 }

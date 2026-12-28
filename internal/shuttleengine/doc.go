@@ -167,6 +167,7 @@
 // The resume needs the engine's SessionResumer capability.
 // A resume check that refuses, as for a missing transcript, starts fresh.
 // The resumed session takes no skill-load turn, and its prompt opens with a line telling it to continue its work.
+// It names the skills the earlier run was launched with, when that run's directory records any.
 // Once a start of those output files is up, the earlier run is set aside and never resumed again.
 // Runner.RetireInterruptedRuns sets aside every interrupted run, for a deliberate restart.
 // A run that timed out, ended on API errors or was stopped on purpose is never resumed.
@@ -215,6 +216,7 @@
 //
 // Spec.Skills names provider-neutral skills.
 // A spec with a ConfigRole has that role's agents.yaml list put ahead of them.
+// The function given to Runner.SetSkillFilter first narrows the ones the spec adds.
 // shuttle loads them into a fresh session in one turn before the prompt, which needs the SkillLoader capability.
 // A skipped skill never fails the launch; only a load turn still open at the run's deadline does.
 // A load turn that ends on an API error skips nothing: the launch holds with a back-off and loads the skills again.

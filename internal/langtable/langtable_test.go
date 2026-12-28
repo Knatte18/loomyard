@@ -191,19 +191,22 @@ func TestShipped_PlanFactsResolveEachPlanLanguage(t *testing.T) {
 	}
 }
 
-func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
+func TestShipped_SessionFactsOfEachRow(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		row  string
-		want map[string]string
+		want langtable.Session
 	}{
-		{"go", nil},
-		{"none", nil},
-		{"dotnet", nil},
-		{"python", nil},
-		{"typescript", map[string]string{"npm_config_yes": "false", "npm_config_cache": "~/.npm/agent-sessions"}},
-		{"rust", nil},
+		{"go", langtable.Session{Skills: []string{"scribe:golang-code", "scribe:golang-testing"}}},
+		{"none", langtable.Session{}},
+		{"dotnet", langtable.Session{Skills: []string{"scribe:csharp-code", "scribe:csharp-testing"}}},
+		{"python", langtable.Session{Skills: []string{"scribe:python-code", "scribe:python-testing"}}},
+		{"typescript", langtable.Session{
+			Settings: map[string]string{"npm_config_yes": "false", "npm_config_cache": "~/.npm/agent-sessions"},
+			Skills:   []string{"scribe:typescript-code", "scribe:typescript-testing"},
+		}},
+		{"rust", langtable.Session{Skills: []string{"scribe:rust-code", "scribe:rust-testing"}}},
 	}
 	for _, tt := range tests {
 		row, ok := langtable.Shipped().Lookup(tt.row)
@@ -211,8 +214,8 @@ func TestShipped_SessionSettingsOfEachRow(t *testing.T) {
 			t.Errorf("Shipped().Lookup(%q) found no row; want one", tt.row)
 			continue
 		}
-		if diff := cmp.Diff(tt.want, row.Session.Settings, cmpopts.EquateEmpty()); diff != "" {
-			t.Errorf("Shipped().Lookup(%q).Session.Settings mismatch (-want +got):\n%s", tt.row, diff)
+		if diff := cmp.Diff(tt.want, row.Session, cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("Shipped().Lookup(%q).Session mismatch (-want +got):\n%s", tt.row, diff)
 		}
 	}
 }

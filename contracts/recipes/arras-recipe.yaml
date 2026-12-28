@@ -478,6 +478,7 @@ producers:
         # obtain the diff, which is its entire subject.
         tool-use: true
         # The round reviews code, so its seats load the hub's language skills after their own.
+        # A run narrows them to the languages its task touches.
         language-skills: true
         # The profile names no fan: the row's reviewer_fan_setting and fixer_fan_setting keys name
         # loom.code.reviewer_fan and loom.code.fixer_fan, whose forks reach the diff through read-only git.
@@ -521,6 +522,7 @@ producers:
         # fix-scope: source, for the reason the review row gives.
         fix-scope: source
         # The round fixes code, so its seat loads the hub's language skills after its own.
+        # A run narrows them to the languages its task touches.
         language-skills: true
 
   # Drift-Recheck runs the Drift-Verify engine again once the perch approved, over the code its fixes

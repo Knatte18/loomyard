@@ -28,7 +28,7 @@ func TestStart_ConfigRoleResolvesSkills(t *testing.T) {
 		// wantErr is a substring of the refusal; every row's engine has no skill loader, so a resolved list is refused too.
 		wantErr string
 	}{
-		{"RoleListLeadsTheSpecSkills", withAgents, "[scribe:prose scribe:code-quality scribe:testing scribe:golang-testing]"},
+		{"RoleListLeadsTheFilteredSpecSkills", withAgents, "[scribe:prose scribe:code-quality scribe:testing scribe:golang-testing]"},
 		{"RoleWithoutListIsRefused", fastConfig, `role "darn" has no skill list`},
 	}
 	for _, tt := range tests {
@@ -37,11 +37,13 @@ func TestStart_ConfigRoleResolvesSkills(t *testing.T) {
 			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}, StatusQueue: liveStrandStatus(true)}
 			engine := &fakeEngine{PrepareLaunch: Launch{Cmd: "cmd", SessionID: "s"}, StartupScript: []StartupState{StartupReady}}
 			fx := newFixture(t, reed, engine, withConfig(tt.cfg))
+			// The filter drops scribe:testing too, which the role's own list holds and so still loads.
+			fx.Runner.SetSkillFilter(func([]string) []string { return []string{"scribe:golang-testing"} })
 			spec := Spec{
 				Prompt:      "x",
 				OutputFiles: []string{filepath.Join(t.TempDir(), "out.md")},
 				ConfigRole:  agentconfig.RoleDarn,
-				Skills:      []string{"scribe:testing", "scribe:golang-testing"},
+				Skills:      []string{"scribe:testing", "scribe:golang-testing", "scribe:python-testing"},
 			}
 			_, err := fx.Runner.Start(spec)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {

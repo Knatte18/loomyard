@@ -1,4 +1,5 @@
-// reinterpret.go carries a hub's language.yaml across the renaming of the scribe plugin's per-language skills.
+// reinterpret.go carries a hub's language.yaml across each change of what its values mean:
+// the renaming of the scribe plugin's per-language skills, and a run loading only the skills of its task's languages.
 
 package languageconfig
 
@@ -7,10 +8,12 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
 // ScribeCodeSkillsReinterpretationID names the change that replaced scribe's comments and build skills in language.yaml.
@@ -87,6 +90,40 @@ func RenameScribeSkills(existing []byte, _ []configengine.HubWorktree) (rewritte
 		return nil, nil, nil, fmt.Errorf("write the language config: %w", err)
 	}
 	return out.Bytes(), rewrote, nil, nil
+}
+
+// SkillsPerTaskReinterpretationID names the change that tied the language skills a run loads to its task.
+const SkillsPerTaskReinterpretationID = "language-skills-follow-the-task"
+
+// FlagSkillsOfSeveralLanguages flags a skills list of a hub language.yaml that holds skills of several languages.
+// A run used to load each of them in every session, and now loads a language's skills only when its task touches it.
+// The file is never rewritten, since the list is a valid choice under the new meaning.
+// The flagged line names the way forward.
+// A list with the skills of at most one language, or a file with no list, is returned with nothing flagged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func FlagSkillsOfSeveralLanguages(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the language config: %w", err)
+	}
+	_, skills := skillsNode(&document)
+	if skills == nil {
+		return existing, nil, nil, nil
+	}
+	var languages []string
+	for _, row := range langtable.Shipped().Rows() {
+		serves := func(skill *yaml.Node) bool { return slices.Contains(row.Session.Skills, skill.Value) }
+		if slices.ContainsFunc(skills.Content, serves) {
+			languages = append(languages, row.Name)
+		}
+	}
+	if len(languages) < 2 {
+		return existing, nil, nil, nil
+	}
+	return existing, nil, []string{fmt.Sprintf(
+		"%s lists skills of several languages (%s), and a run now loads those of a language only when its task touches it; "+
+			"way forward: to load a skill in every session of a role, list it under that role in agents.skills with `lym config agents` from the prime",
+		configengine.KeyName(moduleName, skillsKey), strings.Join(languages, ", "))}, nil
 }
 
 // skillsNode returns the skills key of a parsed language.yaml and the list it holds.

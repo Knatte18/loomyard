@@ -56,6 +56,8 @@ type Runner struct {
 	pause pauserecord.Geometry
 	// gateWaits reads the spans in which a run's session waited on a gate call of its own; nil, the default, reads none.
 	gateWaits gateWaitReader
+	// skillFilter narrows the skills a spec adds to its role's own; nil, the default, keeps them all.
+	skillFilter func(skills []string) []string
 	// step is the shed step the runner's process runs, nil when it was told none; each run's record holds a copy.
 	step *StepTie
 	// holdsMu guards holds.
@@ -584,17 +586,8 @@ func (r *Runner) start(spec Spec, gate GateSpec) (*Run, Result, error) {
 	if err := r.checkRequirementsAtStart(spec, engine, engineName); err != nil {
 		return nil, Result{}, err
 	}
-	if spec.ConfigRole != "" {
-		skills, err := r.cfg.Agents.Skills(spec.ConfigRole, spec.Skills)
-		if err != nil {
-			return nil, Result{}, fmt.Errorf("shuttle: %w", err)
-		}
-		spec.Skills = skills
-	}
-	if len(spec.Skills) > 0 {
-		if _, err := r.skillLoader(engine); err != nil {
-			return nil, Result{}, fmt.Errorf("shuttle: spec names skills %v: %w", spec.Skills, err)
-		}
+	if spec.Skills, err = r.launchSkills(spec, engine); err != nil {
+		return nil, Result{}, err
 	}
 
 	spec, resumeWarning, transcriptCopied, err := r.checkStartResume(spec, engine)

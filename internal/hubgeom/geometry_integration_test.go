@@ -1,5 +1,6 @@
-// geometry_integration_test.go runs ReedGeometry, WeaverGeometry and PrimeOfHub over one real hub.
-// It pins the shortname, slug and parent names the geometries derive, including a hub with no shortname record,
+// geometry_integration_test.go runs ReedGeometry, WeaverGeometry, TaskSkills and PrimeOfHub over one real hub.
+// It pins the shortname, slug and parent names the geometries derive, including a hub with no shortname record.
+// It also pins the language skills a task keeps,
 // and the prime a hub resolves to with a foreign clone in its directory.
 
 package hubgeom_test
@@ -22,9 +23,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/langtable"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -317,6 +322,66 @@ func TestGeometryOverRealHub(t *testing.T) {
 				}
 			}
 		}
+	}) {
+		return
+	}
+
+	if !t.Run("task skills follow the paths the record and the change name", func(t *testing.T) {
+		l, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(templatePrimeTaskA))
+		if err != nil {
+			t.Fatalf("ResolveWorktree: %v", err)
+		}
+		all := []string{"own:rules", "scribe:golang-code", "scribe:csharp-code", "scribe:python-code", "scribe:typescript-code"}
+		narrow := hubgeom.TaskSkills(l, langtable.Shipped())
+		want := func(step string, want ...string) {
+			t.Helper()
+			if got := narrow(all); !reflect.DeepEqual(got, want) {
+				t.Errorf("TaskSkills() with %s = %q; want %q", step, got, want)
+			}
+		}
+		write := func(path, content string) {
+			t.Helper()
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		record := loomengine.DiscussionDecisionRecord(l)
+
+		want("no path named", all...)
+		write(record, "Rewrite the rules in docs/rules.md and src/lib.rs.\n")
+		want("paths of no language the skills serve", all...)
+		// The record also holds a prose word with a source extension that names no file.
+		write(record, "Fix the sum in `tools/report.py` as Node.js would.\n")
+		want("a Python path in the record", "own:rules", "scribe:python-code")
+
+		// The merge record names a parent tip the local parent branch lacks, so its files are no change of the task.
+		gitkit.CommitFile(t, l.WorktreePath(), "web/merged.ts", "export {}\n", "add merged.ts")
+		merged := landingshed.MergeRecord{MergedTip: gitkit.Git(t, l.WorktreePath(), "rev-parse", "HEAD")}
+		if err := landingshed.WriteMergeRecord(landingshed.MergeRecordPath(loomengine.LoomScratchDir(l)), merged); err != nil {
+			t.Fatal(err)
+		}
+		gitkit.CommitFile(t, l.WorktreePath(), "src/Length.cs", "class Length {}\n", "add Length.cs")
+		want("a C# file in the change", "own:rules", "scribe:csharp-code", "scribe:python-code")
+		write(record, "Extend merged.ts.\n")
+		want("a tracked file named without its directory", "own:rules", "scribe:csharp-code", "scribe:typescript-code")
+		write(record, "Fix the sum in `tools/report.py`.\n")
+
+		plankit.Write(t, planparser.PlanDir(l.AnchorPath()), plankit.Plan{
+			Language: "go",
+			Framing:  "Framing.",
+			Cards: []plankit.Card{{Number: 1, Slug: "rules", Groups: []plankit.Group{
+				{Label: "Edit", Targets: []string{"internal/rules#Check"}},
+			}}},
+		})
+		want("a Go plan that names no file", "own:rules", "scribe:golang-code", "scribe:csharp-code", "scribe:python-code")
+		write(planparser.PlanOverview(l.AnchorPath()), "no plan\n")
+		if err := os.Remove(record); err != nil {
+			t.Fatal(err)
+		}
+		want("a plan that cannot be read", all...)
 	}) {
 		return
 	}

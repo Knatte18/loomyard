@@ -117,6 +117,7 @@ producers:
         # tool-use is required: the round reads the live report and the substrate's state.
         tool-use: true
         # The round reviews code, so its seats load the hub's language skills after their own.
+        # A run narrows them to the languages its task touches.
         language-skills: true
 
   - name: Harden-Burler-Fix
@@ -162,6 +163,7 @@ producers:
             and the repository's overview doc and `PATTERN.md` too, where it has them, when invariants or the module table move.
         fix-scope: source
         # The round fixes code, so its seat loads the hub's language skills after its own.
+        # A run narrows them to the languages its task touches.
         language-skills: true
 
   # Describe writes the change description from the final diff, replacing the earlier one.

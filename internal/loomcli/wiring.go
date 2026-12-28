@@ -503,7 +503,6 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if err != nil {
 		return err
 	}
-	languageSkills := language.Skills
 	// An absent gate.yaml renders gate_tiers as none and refuses no raw command; another load error names its way forward.
 	gateTiers := "none"
 	var tierTags []string
@@ -557,6 +556,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, loomProgram))
 	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
 	excludeGateWaits(runner, location)
+	runner.SetSkillFilter(hubgeom.TaskSkills(location, gateCfg.Languages))
 	weaverGeom := hubgeom.WeaverGeometry(location)
 	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, nil)
 	weaverGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
@@ -584,7 +584,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	burlerGeom.PatternRecordPath = patternRecordPath
 	burlerGeom.DefaultEngine = shuttleCfg.Engine
 	assistBounds := segmentAssistBounds(location, burlerGeom, loomCfg, time.Duration(shuttleCfg.RunTimeoutMin)*time.Minute, shuttleCfg.StartAllowance())
-	burlerEngine := burlerengine.New(seatengine.RunnerShuttle(runner), burlerGeom, lensesCfg, weaverGeom.StencilsDir, frictionDir, languageSkills)
+	burlerEngine := burlerengine.New(seatengine.RunnerShuttle(runner), burlerGeom, lensesCfg, weaverGeom.StencilsDir, frictionDir, language.Skills)
 
 	statusPath := shedrun.StatusFile(location, c.runID)
 	statusLockPath := shedrun.StatusLock(location, c.runID)
@@ -679,7 +679,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		DriftAmendments: weaverDriftAmendments(location),
 		// Deliver sends a Weaver strand the decision entries recorded since it began.
 		Deliver:        weaverDeliver(location),
-		LanguageSkills: languageSkills,
+		LanguageSkills: language.Skills,
 		Rename:         weaverengine.RenameTooling{Tools: language.RenameTools, Checks: language.RenameChecks, Run: languageconfig.RenameCheckRunnerWithEnv(hubgeom.EnvEntries(location))},
 		FrictionDir:    frictionDir,
 	}
@@ -749,7 +749,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			gate:               gateCfg,
 			stencilsDir:        weaverGeom.StencilsDir,
 			repoRoot:           location.WorktreePath(),
-			languageSkills:     languageSkills,
+			languageSkills:     language.Skills,
 			parentName:         c.parentName,
 			frictionDir:        frictionDir,
 			fixerRecordsDir:    gateFixerRecordsDir(location),
@@ -1051,7 +1051,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		BudgetWayForward:        loomBudgetWayForward,
 	}
 
-	c.languageSkills = languageSkills
+	c.languageSkills = language.Skills
 	c.language = language
 
 	verifySourceKey, err := loomrecipe.VerifySource(c.recipe)
@@ -1093,7 +1093,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 				WorktreeRoot:       location.WorktreePath(),
 				AnchorPath:         location.AnchorPath(),
 				DecisionRecordPath: record.path,
-				LanguageSkills:     languageSkills,
+				LanguageSkills:     language.Skills,
 				Engines:            engines,
 			}, samplerCfg, registry)
 		})

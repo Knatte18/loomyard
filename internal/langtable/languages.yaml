@@ -44,6 +44,8 @@ languages:
       kind: go
       formatter: go-format
       comments: go
+    session:
+      skills: [scribe:golang-code, scribe:golang-testing]
     farm:
       toolchain: go-env
       programs: [go]
@@ -125,6 +127,8 @@ languages:
       formatter: dotnet-whitespace
       comments: csharp
       import_remover: dotnet-style
+    session:
+      skills: [scribe:csharp-code, scribe:csharp-testing]
     farm:
       toolchain: dotnet-sdk
       programs: [dotnet]
@@ -199,6 +203,8 @@ languages:
       kind: python
       formatter: ruff-format
       comments: python
+    session:
+      skills: [scribe:python-code, scribe:python-testing]
     farm:
       toolchain: uv-python
       programs: [python3, uv]
@@ -298,6 +304,7 @@ languages:
       settings:
         - npm_config_yes=false
         - npm_config_cache=~/.npm/agent-sessions
+      skills: [scribe:typescript-code, scribe:typescript-testing]
     farm:
       toolchain: node-dist
       programs: [node, npm]
@@ -380,6 +387,8 @@ languages:
       kind: none
       formatter: rustfmt
       comments: rust
+    session:
+      skills: [scribe:rust-code, scribe:rust-testing]
     farm:
       toolchain: rustup
       programs: [rustc, cargo, cargo-nextest]

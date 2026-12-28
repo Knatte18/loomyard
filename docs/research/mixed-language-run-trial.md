@@ -4,16 +4,17 @@
 date: 2026-12-27
 commit: b02ffb2d6
 by: mixed-language-run-trial, darn writer on claude-sonnet-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; the tier 8 failure is acted on (`farm-uv-run-fails-offline`):
+  every fault is acted on; the tier 8 failure is acted on (`farm-uv-run-fails-offline`):
   a tier whose command runs `uv sync` or a syncing `uv run` now stays on the hub's machine, naming why;
   faults 1 and 2 are acted on: a landing gate's failed tests run on the parent alone before a run is blamed,
   and a finalize call's run that the farm twice gave no verdict runs on the hub's machine;
   faults 3 to 5 are acted on (`bare-gate-test-tier0-only`):
   a bare gate call also runs the lowest tier of each other language and folder the change touches,
   and a file in another tier's folder runs no tier whose own folder does not name it;
-  nothing has yet acted on the rest of the study.
+  fault 6 is acted on (`roles-load-all-language-skills`):
+  a run's session leaves out the skills of each language its task's paths and diff do not name.
 ```
 
 All three tasks landed, each in one run, but only the third landed with no orch stepping in.

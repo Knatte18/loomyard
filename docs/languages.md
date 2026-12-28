@@ -376,6 +376,19 @@ With `yes` off npx fetches none unasked,
 and the sessions' own cache starts with none.
 [typescript-hub.md](typescript-hub.md) states the bounds.
 
+`session.skills` are the skills that serve the language alone.
+A session of a run that takes the hub's `language.skills` leaves out those of each language its task does not touch.
+The task touches a language when its committed change holds a code or build configuration file of it,
+when its decision record or plan names such a file, or when its plan is of the language.
+The committed change is the task's own, without what a recorded merge of the parent brought in.
+A word of the record or plan names a file when it holds a `/`,
+or when it is the base name of a file the worktree tracks, or of one at its root or anchor.
+Each session start reads this anew, so a reviewer gets the skills of what the writer changed.
+A start that resumes an interrupted session instead names the skills that session was launched with.
+A skill no row names, such as a hub's own, always loads.
+So does the whole list when none of its skills serves a language the task touches, or when the task cannot be read.
+Bound: a writer whose task names files of one language and needs a change in another starts without the other's skills.
+
 ## The preset
 
 A row's `preset` is the hub config a new hub of the language starts from, which `lym config preset <language>` writes.
@@ -517,6 +530,7 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
    `TestApplyPreset` in `internal/configcli` names each row with a preset and checks the hub config it writes.
    It also adds every preset to a hub of each row of the table, with no edit for a new row.
 8. The row's `machine` block, naming the programs a hub of the row needs on this machine.
+9. The row's `session.skills`, naming the skills that serve the language alone, the ones its preset lists among them.
 
 A language a farm runs also needs a `farm` block,
 and its facts in `ShippedFarmLanguages` in `lymnet/testkit/netkit/languages.go`.

@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -128,12 +129,14 @@ type strandRig struct {
 }
 
 // newStrandRig builds the rig over the reed and pause geometry of location's worktree.
-func newStrandRig(location *lymcwd.Location) (strandRig, error) {
+// A session it starts takes the language skills of those of languages the worktree's task touches.
+func newStrandRig(location *lymcwd.Location, languages langtable.Table) (strandRig, error) {
 	access, err := hubgeom.NewPausingReedAccess(location)
 	if err != nil {
 		return strandRig{}, err
 	}
 	runner := access.Runner
+	runner.SetSkillFilter(hubgeom.TaskSkills(location, languages))
 	runner.SetGateWaits(CallWaitsIn(location.AnchorPath()))
 	shedadapters.TrackSessionUsage(runner, location, hubgeom.UsageHistoryPath(location), shuttleengines.RecordReaders(fabricengine.ConfigDirs(location)))
 	runner.SetReplyProbe(creelcli.AwaitsReplyProbe(location, cardFixerProgram))
@@ -185,7 +188,7 @@ func newCardFixer(request detachRequest) (cardFixerKit, bool, error) {
 	if err != nil {
 		return cardFixerKit{}, false, err
 	}
-	rig, err := newStrandRig(location)
+	rig, err := newStrandRig(location, cfg.Languages)
 	if err != nil {
 		return cardFixerKit{}, false, err
 	}
@@ -265,7 +268,8 @@ func newFixerStopper(request detachRequest) (func(guid string) error, error) {
 	if !inHub {
 		return nil, fmt.Errorf("gate test: %s is in no hub, so no fixer strand can be stopped from there", request.Cwd)
 	}
-	rig, err := newStrandRig(location)
+	// The rig only stops strands, so it needs no language to narrow skills by.
+	rig, err := newStrandRig(location, langtable.Table{})
 	if err != nil {
 		return nil, err
 	}

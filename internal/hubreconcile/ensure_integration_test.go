@@ -426,13 +426,14 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy: false\nmax_runs: 3\nautonomy_cells:\n  task-from-note@full: operator\n  queue-move@off: orch\n",
 		"fixture: the pair's beam.yaml sets a renamed value, a cell of a folded row and one of the earlier level off")
 	// The copied hub's board tracks the markers of the reinterpretations under test.
-	// They move the hub to the autonomy levels off and on, rename scribe's skills and rewrite the test-only slack value.
+	// They move the hub to the autonomy levels off and on and rename scribe's skills.
+	// They also flag a skills list of several languages and rewrite the test-only slack value.
 	// This machine has carried the slack change into its local slack files.
 	// Every one of those steps is made pending again, so the walk carries each file kind.
 	var pendingMarkers []string
 	for _, id := range []string{
 		dobbyengine.AutonomyOffOnReinterpretationID, dobbyengine.ProfileAutonomyOffOnReinterpretationID,
-		languageconfig.ScribeCodeSkillsReinterpretationID,
+		languageconfig.ScribeCodeSkillsReinterpretationID, languageconfig.SkillsPerTaskReinterpretationID,
 	} {
 		pendingMarkers = append(pendingMarkers, filepath.ToSlash(configengine.ReinterpretedMarkerRel(id)))
 	}
@@ -605,6 +606,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 			"profiles.yaml mine.darn beam.autonomy: halts is retired; it now reads off",
 			"note-to-task@on", "release-draft@halts", "resume@halts: operator", "cancel@off: operator goes",
 			"language.yaml renamed scribe:<language>-comments", "language.yaml dropped scribe:<language>-build",
+			"language.yaml language.skills lists skills of several languages (go, python)",
 		} {
 			if !strings.Contains(rewrites[0], want) {
 				t.Errorf("reinterpretation notice = %q; want it to name %q", rewrites[0], want)

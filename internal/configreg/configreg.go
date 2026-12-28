@@ -180,7 +180,7 @@ func Modules() []Module {
 		{CheckLoad: checkLoad(hibernateconfig.LoadConfig), Spec: hibernateconfig.ConfigSpec},
 		{CheckLoad: checkLoad(ideconfig.LoadConfig), Spec: ideconfig.ConfigSpec},
 		{SeedsFromPrime: true, CheckLoad: checkLoadNamed(landingshed.LoadConfig, "landing"), Spec: landingshed.ConfigSpec},
-		{CheckLoad: checkLoad(languageconfig.Load), Reinterpretations: []Reinterpretation{{ID: languageconfig.ScribeCodeSkillsReinterpretationID, Rewrite: languageconfig.RenameScribeSkills}}, Spec: languageconfig.ConfigSpec},
+		{CheckLoad: checkLoad(languageconfig.Load), Reinterpretations: []Reinterpretation{{ID: languageconfig.ScribeCodeSkillsReinterpretationID, Rewrite: languageconfig.RenameScribeSkills}, {ID: languageconfig.SkillsPerTaskReinterpretationID, Rewrite: languageconfig.FlagSkillsOfSeveralLanguages}}, Spec: languageconfig.ConfigSpec},
 		{CheckLoad: lenses.CheckLoad, Spec: lenses.ConfigSpec},
 		{CheckLoad: checkLoad(loggerconfig.Load), Spec: loggerconfig.ConfigSpec},
 		{CheckValues: loomengine.ValidateLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadConfig, "loom"), Spec: loomengine.ConfigSpec},

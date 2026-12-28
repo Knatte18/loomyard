@@ -15,8 +15,10 @@
 // Load degrades to every list empty when no board directory is told or when the hub holds no language.yaml.
 // An empty skills list leaves every role's skills as without the module.
 // It never checks that a named skill exists.
+// The list is the whole hub's; a session of a run loads of it what serves the languages its task touches.
 //
 // RenameScribeSkills rewrites a hub's file that still names scribe's former per-language comments and build skills.
+// FlagSkillsOfSeveralLanguages flags a hub's list that a run now narrows to the languages of its task.
 //
 // A content failure is an unparseable file, a local override holding any key, or a value that is not a list of strings.
 // An entry that is empty, has leading or trailing whitespace, or in language.rename_tools holds a line break is one too.
