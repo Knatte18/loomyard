@@ -157,6 +157,38 @@ func RecordMeeting(dirs peerengine.Dirs, meeting Meeting) error {
 	return nil
 }
 
+// recordNoneLinked records every meeting on dirs as one with no open link.
+// A meeting that was linked keeps when it was, and keeps its cause only when that is a block on either machine.
+// Every other meeting stays as it is.
+// The caller must hold no link open.
+func recordNoneLinked(dirs peerengine.Dirs) error {
+	meetings, err := ReadMeetings(dirs)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(meetings, func(meeting Meeting) bool { return meeting.Linked }) {
+		return nil
+	}
+	path, lock := meetingPaths(dirs)
+	err = records.UpdateJSON(path, lock, func(state meetingState, _ bool) (meetingState, error) {
+		for i := range state.Meetings {
+			meeting := &state.Meetings[i]
+			if !meeting.Linked {
+				continue
+			}
+			meeting.Linked, meeting.SSH, meeting.Relay, meeting.Mail = false, false, "", false
+			if meeting.Cause != CauseBlocked && meeting.Cause != CauseBlockedBy {
+				meeting.Cause = ""
+			}
+		}
+		return state, nil
+	})
+	if err != nil {
+		return fmt.Errorf("peerservice: record that no link is open: %w", err)
+	}
+	return nil
+}
+
 // causeOfOurs returns why this machine opens no link to a machine it gave verdict.
 func causeOfOurs(verdict peerengine.LearnVerdict) string {
 	switch verdict {

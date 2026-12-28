@@ -459,6 +459,21 @@ func wantMeetings(t *testing.T, step string, dirs peerengine.Dirs, want map[stri
 	}
 }
 
+// lingeringMail is a stand-in mail whose lists keep letter after it is settled.
+type lingeringMail struct {
+	*netkit.StandInMachineMail
+	letter farmwire.PeerMail
+}
+
+// Outbound implements peerservice.MachineMail.
+func (m lingeringMail) Outbound(peer string) ([]farmwire.PeerMail, error) {
+	held, err := m.StandInMachineMail.Outbound(peer)
+	if !slices.ContainsFunc(held, func(letter farmwire.PeerMail) bool { return letter.ID == m.letter.ID }) {
+		held = append([]farmwire.PeerMail{m.letter}, held...)
+	}
+	return held, err
+}
+
 // awaitLinked waits until dirs records a meeting with machine whose link is open or not, as linked says.
 func awaitLinked(t *testing.T, step string, dirs peerengine.Dirs, machine string, linked bool) {
 	t.Helper()
@@ -882,6 +897,14 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 		t.Run(tt.name+"DoesNotLink", func(t *testing.T) {
 			t.Parallel()
 			alpha, beta := machine(t, "alpha"), machine(t, "beta")
+			// A service that was killed leaves its open link on record.
+			// This one is to a machine that stays away, and holds the cause of a connection refused beside it.
+			killed := peerservice.Meeting{
+				Machine: "gamma", Linked: true, SSH: true, Mail: true, Cause: peerservice.CauseNameHeld,
+			}
+			if err := peerservice.RecordMeeting(alpha, killed); err != nil {
+				t.Fatal(err)
+			}
 			p := startPairWith(t, alpha, beta, pairSetup{node: tt.node})
 
 			// Alpha asks for its next timer once it has acted on the status that holds its address.
@@ -890,7 +913,7 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 			p.await(t)
 
 			p.noExchange(t)
-			wantMeetings(t, "alpha", alpha, map[string]meetingState{})
+			wantMeetings(t, "alpha", alpha, map[string]meetingState{"gamma": {}})
 			if a, b := peerNames(t, alpha), peerNames(t, beta); len(a) != 0 || len(b) != 0 {
 				t.Errorf("peers = %q and %q; want none", a, b)
 			}
@@ -1244,11 +1267,19 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 			Operator: "operator", Status: betaScript.read, Port: port, After: betaAfter.After, Dial: dialFrom("127.0.0.3"),
 		}
 		peerservice.HoldMailTimer(answering)
+		answeringRounds := watchRounds(answering)
 		run(t, answering)
 		// Beta asks for its first timer once it listens, so alpha starts only then.
 		betaAfter.next(t)
+		// A dial of beta's that reached alpha would open a second link, whose replacement sends answers again.
+		select {
+		case <-answeringRounds:
+		case <-time.After(waitBound):
+			t.Fatal("beta's first round of dials did not end")
+		}
 		dialling := &peerservice.Discovery{
-			Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Mail: alphaMail, Machine: "alpha", FarmUser: true,
+			Dirs: alpha, Facts: netkit.StandInHubFacts{Set: "one"}, Machine: "alpha", FarmUser: true,
+			Mail:     lingeringMail{StandInMachineMail: alphaMail, letter: toBeta},
 			Operator: "operator", Status: script.read, Port: port, After: after.After, Dial: dialFrom("127.0.0.2"),
 		}
 		peerservice.HoldMailTimer(dialling)

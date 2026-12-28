@@ -220,6 +220,7 @@ type loop struct {
 var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 
 // Run runs discovery until ctx ends and then returns nil, ending every link.
+// At its start it records every earlier meeting as not linked, so no other Run may be active on Dirs.
 // A change to the peer record takes effect without a restart.
 // On a machine that has not joined it ends every link and listener and returns ErrNotJoined.
 // Once another lym is installed, by a peer's release or any other way, it takes no new run.
@@ -245,6 +246,10 @@ var ErrNotJoined = errors.New("peerservice: this machine has not joined")
 func (d *Discovery) Run(ctx context.Context) error {
 	if d.Status == nil {
 		return errors.New("peerservice: discovery has no Status; this is a wiring fault")
+	}
+	// A service ended by SIGKILL or a power cut recorded no close of its links.
+	if err := recordNoneLinked(d.Dirs); err != nil {
+		netlog.Warn("peerservice: the links of an earlier run are not recorded as closed", "err", err)
 	}
 	loopCtx, cancel := context.WithCancel(ctx)
 	running := &loop{

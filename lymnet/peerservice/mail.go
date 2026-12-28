@@ -59,10 +59,12 @@ type mailKey struct {
 	id   int64
 }
 
-// sentLetter is a letter sent on a link and not yet answered.
+// sentLetter is a letter sent on a link that the host may still list.
 type sentLetter struct {
 	letter farmwire.PeerMail
 	sent   time.Time
+	// settled reports that the host took the peer's answer, so the letter is never sent again on the link.
+	settled bool
 }
 
 // mailPoll paces the rounds of mail on one link.
@@ -137,7 +139,7 @@ func (l *heldLink) takeAnswers() []farmwire.PeerMailAck {
 // dueLetters returns the letters of outbound to send now, at most as many as one round sends,
 // and marks each sent at now.
 // A letter is due when it was never sent on this link or its last send has gone unanswered for the resend wait.
-// It forgets every sent letter outbound no longer holds, since its hub settled it by another route.
+// A settled letter is never due, and it forgets every sent letter outbound no longer holds.
 func (l *heldLink) dueLetters(outbound []farmwire.PeerMail, now time.Time) []farmwire.PeerMail {
 	l.mailMu.Lock()
 	defer l.mailMu.Unlock()
@@ -149,7 +151,7 @@ func (l *heldLink) dueLetters(outbound []farmwire.PeerMail, now time.Time) []far
 		if len(due) == mailPerRound {
 			continue
 		}
-		if sent, inFlight := l.sentMail[key]; inFlight && now.Sub(sent.sent) < mailResend {
+		if sent, inFlight := l.sentMail[key]; inFlight && (sent.settled || now.Sub(sent.sent) < mailResend) {
 			continue
 		}
 		l.sentMail[key] = sentLetter{letter: letter, sent: now}
@@ -163,14 +165,29 @@ func (l *heldLink) dueLetters(outbound []farmwire.PeerMail, now time.Time) []far
 	return due
 }
 
-// answered returns the sent letter answer names and forgets it, and false for a letter this link holds no send of.
-func (l *heldLink) answered(answer farmwire.PeerMailAck) (farmwire.PeerMail, bool) {
+// unsettled returns the sent letter answer names, and false for a letter this link holds no send of or has settled.
+func (l *heldLink) unsettled(answer farmwire.PeerMailAck) (farmwire.PeerMail, bool) {
 	l.mailMu.Lock()
 	defer l.mailMu.Unlock()
-	key := mailKey{from: answer.From, id: answer.ID}
-	sent, held := l.sentMail[key]
-	delete(l.sentMail, key)
-	return sent.letter, held
+	sent, held := l.sentMail[mailKey{from: answer.From, id: answer.ID}]
+	return sent.letter, held && !sent.settled
+}
+
+// markSettled records that the host took the answer to the sent letter.
+func (l *heldLink) markSettled(letter farmwire.PeerMail) {
+	l.mailMu.Lock()
+	defer l.mailMu.Unlock()
+	if sent, held := l.sentMail[keyOf(letter)]; held {
+		sent.settled = true
+		l.sentMail[keyOf(letter)] = sent
+	}
+}
+
+// forgetSent drops the send of letter, so that a round that finds it listed sends it again.
+func (l *heldLink) forgetSent(letter farmwire.PeerMail) {
+	l.mailMu.Lock()
+	defer l.mailMu.Unlock()
+	delete(l.sentMail, keyOf(letter))
 }
 
 // wakeMail asks for the link's answers to be sent and its letters to be looked for.
@@ -222,7 +239,7 @@ func (d *Discovery) trustsOrch(open *heldLink) bool {
 }
 
 // takeAnswer settles with the host the letter an answer the peer sent on open names.
-// An answer to a letter this link holds no send of changes nothing.
+// An answer to a letter this link holds no send of, or has settled, changes nothing.
 // A settle that fails leaves the letter with its hub, which offers it again.
 // An error ends the link.
 // It blocks while the host works, and the link's rates are credited for that time.
@@ -234,7 +251,7 @@ func (d *Discovery) takeAnswer(open *heldLink, body []byte) error {
 	if err := json.Unmarshal(body, &answer); err != nil {
 		return fmt.Errorf("decode the peer's answer to a letter: %w", err)
 	}
-	letter, held := open.answered(answer)
+	letter, held := open.unsettled(answer)
 	if !held || d.Mail == nil {
 		netlog.Debug("peerservice: an answer names no letter in flight", "peer", open.peer, "from", answer.From, "id", answer.ID)
 		return nil
@@ -244,7 +261,10 @@ func (d *Discovery) takeAnswer(open *heldLink, body []byte) error {
 	open.creditBlocked(time.Since(began))
 	if err != nil {
 		netlog.Warn("peerservice: an answered letter is not settled", "peer", open.peer, "from", letter.From, "id", letter.ID, "err", err)
+		open.forgetSent(letter)
+		return nil
 	}
+	open.markSettled(letter)
 	return nil
 }
 

@@ -88,7 +88,7 @@ type heldLink struct {
 	mailMu sync.Mutex
 	// answers are the answers to the peer's letters that the writer is still to send.
 	answers []farmwire.PeerMailAck
-	// sentMail holds each letter sent on this link and not yet answered.
+	// sentMail holds each letter sent on this link that the host may still list.
 	sentMail map[mailKey]sentLetter
 
 	// farms bounds how often the peer sends farm requests; the reader alone uses it.

@@ -50,6 +50,7 @@
 //
 // Each side of a link says which releases it runs, refused and installs.
 // Each records the meeting, which ReadMeetings reads, with a cause when no link stands.
+// Run records every meeting as not linked at its start, since a killed service leaves its links recorded as open.
 // The connection stays open as a link, at most one per peer name.
 // A link and a release push go to whoever proves a linked peer's key.
 // Of two connections of one kind both sides keep the one dialled by the machine whose name sorts first,
