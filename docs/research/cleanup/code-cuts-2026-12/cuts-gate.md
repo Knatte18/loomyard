@@ -8,6 +8,7 @@ status: open
 outcome: >-
   open; under "Faults seen", the fault of a quote in an f-string's format is fixed (`python-fstring-quote-fill`),
   the two `testtiming` faults are fixed (`testtiming-retired-tags`),
+  the fault of a cancelled start through `proc.StartTied` is fixed (`tied-start-cancel-kills-caller`),
   and the findings stand as written.
 ```
 

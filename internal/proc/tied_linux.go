@@ -27,7 +27,6 @@ func (t *Tied) startPlatform() error {
 			started <- err
 			return
 		}
-		// The record is set before Wait runs, since a context cancel inside Wait calls Kill, which reads it.
 		pid := t.cmd.Process.Pid
 		startTime, _ := StartTime(pid)
 		t.record = TreeRecord{PID: pid, PGID: pid, StartTime: startTime}
@@ -47,7 +46,9 @@ func (t *Tied) quitPlatform() error {
 
 // killPlatform sends SIGKILL to the child's process group, killing the child alone when the group kill fails.
 func (t *Tied) killPlatform() error {
-	if err := syscall.Kill(-t.record.PGID, syscall.SIGKILL); err != nil {
+	// A context can end before the record is set, and a kill of group 0 would end the caller's own group.
+	// The process is set before exec.Cmd watches the context, and its pid is the group id.
+	if err := syscall.Kill(-t.cmd.Process.Pid, syscall.SIGKILL); err != nil {
 		return t.cmd.Process.Kill()
 	}
 	return nil
