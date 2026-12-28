@@ -76,23 +76,20 @@ func TestLoopSpec_LeavesBoundedClassesToAGoDriverOnly(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
-		driver string
+		seeded bool
 		class  shedengine.TransientClass
 		want   bool
 	}{
-		{name: "a bounded class under the Go driver", driver: shedrun.DriverGo, class: shedengine.TransientAgentStart, want: true},
-		{name: "another class under the Go driver", driver: shedrun.DriverGo, class: shedengine.TransientGitTransport},
-		{name: "a bounded class under the prompt driver", driver: shedrun.DriverLLM, class: shedengine.TransientAgentStart},
+		{name: "a bounded class under the Go driver", seeded: true, class: shedengine.TransientAgentStart, want: true},
+		{name: "another class under the Go driver", seeded: true, class: shedengine.TransientGitTransport},
 		{name: "an unseeded run", class: shedengine.TransientAgentStart},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "slug-1", AnchorRel: "."}
-			if tt.driver != "" {
-				if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: tt.driver}); err != nil {
-					t.Fatalf("WriteSeed() = %v; want nil", err)
-				}
+			if tt.seeded {
+				seedRunID(t, loc, shedrun.SelfRunID)
 			}
 
 			got := loopSpecFor(loc, shedrun.SelfRunID, "", 0, nil).LeavesToDriver(tt.class)

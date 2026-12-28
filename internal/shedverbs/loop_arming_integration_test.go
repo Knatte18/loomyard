@@ -165,7 +165,7 @@ func (f *loomRunFixture) runLym(t *testing.T, args ...string) (map[string]any, i
 	return env, code
 }
 
-// childLoopSpec returns the spec of a loop whose children are real `lym shed step` processes over the fixture's run.
+// childLoopSpec returns the spec of a loop whose children are real `lym loom step` processes over the fixture's run.
 func (f *loomRunFixture) childLoopSpec() *shedverbs.Spec {
 	loc, run := f.loc, shedrun.SelfRunID
 	return &shedverbs.Spec{
@@ -237,13 +237,13 @@ func TestLoopIntegration_ArmingRefusalStopsAsBootstrap(t *testing.T) {
 				// The parent changes directory, so the trace file check after the rows still runs in the worktree.
 				t.Chdir(f.worktree)
 				root := &cobra.Command{Use: "lym"}
-				shed := &cobra.Command{Use: "shed"}
-				shed.AddCommand(shedverbs.StepCmdForTest(f.childLoopSpec()))
-				root.AddCommand(shed)
+				loom := &cobra.Command{Use: "loom"}
+				loom.AddCommand(shedverbs.StepCmdForTest(f.childLoopSpec()))
+				root.AddCommand(loom)
 				var out bytes.Buffer
 				// The loop runs in this process, so the bound kills its step child, which ends the loop.
 				bound := time.AfterFunc(shedverbs.LoopStepBoundForTest, f.killStepChild)
-				code := clihelp.Execute(root, &out, []string{"shed", "step", shedrun.SelfRunID, "--" + shedverbs.UntilStopFlag, "--" + shedverbs.LoopDetachedFlag + "=loop-int-1"})
+				code := clihelp.Execute(root, &out, []string{"loom", "step", shedrun.SelfRunID, "--" + shedverbs.UntilStopFlag, "--" + shedverbs.LoopDetachedFlag + "=loop-int-1"})
 				if !bound.Stop() {
 					sub.Fatalf("the step child did not end within %s; the loop printed %q\n%s", shedverbs.LoopStepBoundForTest, out.String(), f.stuckStepEvidence())
 				}
@@ -257,22 +257,10 @@ func TestLoopIntegration_ArmingRefusalStopsAsBootstrap(t *testing.T) {
 		},
 		{
 			name: "the loop's keeper refuses while arming",
-			run: func(t *testing.T) (map[string]any, int) {
-				return runKeeperRefusal(t, "loop-int-2", "shed", "step", shedrun.SelfRunID)
-			},
+			run:  func(t *testing.T) (map[string]any, int) { return runKeeperRefusal(t, "loop-int-2", "loom", "step") },
 		},
 		{
-			name: "the loom surface's keeper refuses while arming",
-			run:  func(t *testing.T) (map[string]any, int) { return runKeeperRefusal(t, "loop-int-3", "loom", "step") },
-		},
-		{
-			name: "the driver's own invocation of shed step",
-			run: func(t *testing.T) (map[string]any, int) {
-				return f.runLym(t, "shed", "step", shedrun.SelfRunID, "--"+shedverbs.UntilStopFlag)
-			},
-		},
-		{
-			name: "the loom surface",
+			name: "the waiting invocation refuses while arming",
 			run: func(t *testing.T) (map[string]any, int) {
 				return f.runLym(t, "loom", "step", "--"+shedverbs.UntilStopFlag)
 			},

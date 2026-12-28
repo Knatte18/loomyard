@@ -42,7 +42,7 @@ func TestRun_RerouteCapHaltsOnFourthRerouteAndResumeGrantsThreeMore(t *testing.T
 		wantClause string
 	}{
 		{"told way forward", "run \"lym batten land\" again", "way forward: run \"lym batten land\" again"},
-		{"fallback way forward", "", "way forward: \"lym shed step\" resumes the row and grants it 3 more reroutes"},
+		{"fallback way forward", "", "way forward: \"lym loom step\" resumes the row and grants it 3 more reroutes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			shed, a := rerouteShed(t, []rerouteOutcome{callReroute})

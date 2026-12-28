@@ -185,11 +185,11 @@ func TestNewDarn_Routing(t *testing.T) {
 		}
 	})
 
-	t.Run("New refuses the batten recipe naming lym shed", func(t *testing.T) {
+	t.Run("New refuses the batten recipe naming lym batten", func(t *testing.T) {
 		env, paths := testEnv(t)
 		_, err := New(shedrun.RecipeBatten, env, paths)
-		if err == nil || !strings.Contains(err.Error(), "lym shed") {
-			t.Errorf("New(batten) error = %v; want a refusal naming lym shed", err)
+		if err == nil || !strings.Contains(err.Error(), "lym batten") {
+			t.Errorf("New(batten) error = %v; want a refusal naming lym batten", err)
 		}
 	})
 

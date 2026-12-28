@@ -56,11 +56,11 @@ const (
 )
 
 // doneActionOf chooses what the done wait for a driver to end does next.
-// known is whether the liveness read succeeded;
-// a failed read never finishes on the driver's account.
+// ended is whether the driver is known to have ended;
+// a check that did not read it, or failed to, never finishes on the driver's account.
 // seen is when the child was first seen done, and is consulted only when seenRead.
-func doneActionOf(known, alive, seenRead bool, seen, now time.Time, grace time.Duration) doneAction {
-	if known && !alive {
+func doneActionOf(ended, seenRead bool, seen, now time.Time, grace time.Duration) doneAction {
+	if ended {
 		return doneFinish
 	}
 	if !seenRead {

@@ -30,13 +30,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
@@ -162,118 +160,22 @@ func seedLoomConfig(t *testing.T, anchorPath string, values map[string]string) {
 	}
 }
 
-// stubDriverHandle is a minimal driverHandle with a fixed GUID and run directory.
-type stubDriverHandle struct {
-	guid   string
-	runDir string
-}
-
-func (h stubDriverHandle) StrandGUID() string { return h.guid }
-func (h stubDriverHandle) RunDir() string     { return h.runDir }
-
-// fakeDriverStarter records the spec it was started with and returns a canned handle or error.
-type fakeDriverStarter struct {
-	gotSpec  shuttleengine.Spec
-	called   bool
-	handle   driverHandle
-	startErr error
-}
-
-// EngineName names the choice's own engine, and claude for a choice naming none.
-func (f *fakeDriverStarter) EngineName(choice shuttleengine.ModelChoice) string {
-	if choice.Engine == "" {
-		return "claude"
+// countDriverSpawns gives c a driver spawn that starts nothing and answers this process's pid.
+// It returns the count of the calls.
+func countDriverSpawns(c *loomCLI) *int {
+	spawns := 0
+	c.spawnGoDriver = func() (int, error) {
+		spawns++
+		return os.Getpid(), nil
 	}
-	return choice.Engine
-}
-
-func (f *fakeDriverStarter) StartDriver(spec shuttleengine.Spec) (driverHandle, error) {
-	f.called = true
-	f.gotSpec = spec
-	if f.startErr != nil {
-		return nil, f.startErr
-	}
-	return f.handle, nil
-}
-
-// orderingStarter wraps a fakeDriverStarter and additionally appends to a shared order slice.
-// A test can then assert relative ordering against a second seam's own recorded calls.
-type orderingStarter struct {
-	starter *fakeDriverStarter
-	order   *[]string
-}
-
-func (o orderingStarter) EngineName(choice shuttleengine.ModelChoice) string {
-	return o.starter.EngineName(choice)
-}
-
-// StartDriver appends "start" to the order slice and returns what the wrapped starter answers.
-func (o orderingStarter) StartDriver(spec shuttleengine.Spec) (driverHandle, error) {
-	*o.order = append(*o.order, "start")
-	return o.starter.StartDriver(spec)
-}
-
-// fakeDriverSender records SendDriver calls and answers each with repeatErr, nil when unset.
-// A non-nil events takes a "wake" per send.
-type fakeDriverSender struct {
-	texts     []string
-	repeatErr error
-	events    *[]string
-}
-
-func (f *fakeDriverSender) SendDriver(guid, text string) error {
-	if f.events != nil {
-		*f.events = append(*f.events, "wake")
-	}
-	f.texts = append(f.texts, text)
-	return f.repeatErr
-}
-
-// fakeDriverPaneProbe is a configurable driverPaneProbe that records its removals.
-// A nil strandsFn answers no strand.
-type fakeDriverPaneProbe struct {
-	strandsFn    func() ([]reedengine.StrandStatus, error)
-	removeErr    error
-	removeCalled bool
-	removeGUID   string
-	order        *[]string
-}
-
-func (f *fakeDriverPaneProbe) Strands() ([]reedengine.StrandStatus, error) {
-	if f.strandsFn == nil {
-		return nil, nil
-	}
-	return f.strandsFn()
-}
-
-// RemoveDriverStrand records guid, appends "remove" to a non-nil order slice and returns removeErr.
-func (f *fakeDriverPaneProbe) RemoveDriverStrand(guid string) error {
-	f.removeCalled = true
-	f.removeGUID = guid
-	if f.order != nil {
-		*f.order = append(*f.order, "remove")
-	}
-	return f.removeErr
-}
-
-// noStrands returns an empty, error-free slice, the common "nothing tracked yet" answer.
-func noStrands() ([]reedengine.StrandStatus, error) { return nil, nil }
-
-// fakeDriverDirectory answers DriverRow with a canned row.
-type fakeDriverDirectory struct {
-	row   reedengine.DirectoryRow
-	found bool
-}
-
-func (f fakeDriverDirectory) DriverRow() (reedengine.DirectoryRow, bool, error) {
-	return f.row, f.found, nil
+	return &spawns
 }
 
 // newDriverReceiver returns a receiver for the driver start, arm and resume paths of the pair worktree's self run,
 // and the bootstrap lock path to spawn and wait for its driver with.
 // Its hub is a temp directory holding the seeded stencils, its merge probe is clean and its resume wait returns at once.
-// c.reed stays nil, so a call into reed panics.
-func newDriverReceiver(t *testing.T, starter driverStarter, probe driverPaneProbe) (*loomCLI, string) {
+// c.reed and c.spawnGoDriver stay nil, so a call into reed and a driver spawn panic.
+func newDriverReceiver(t *testing.T) (*loomCLI, string) {
 	t.Helper()
 	dir := t.TempDir()
 	// Not shedrun.ScratchDir(loc, "self"): the mkdir-failure case occupies that exact path with a blocker file.
@@ -285,14 +187,12 @@ func newDriverReceiver(t *testing.T, starter driverStarter, probe driverPaneProb
 	seedStencilCopies(t, stencilsDir)
 	stencilkit.SeedEngineBlockCopies(t, stencilsDir, "fake")
 	c := &loomCLI{
-		location:        &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."},
-		runDeps:         weaverengine.RunDeps{Geom: weaverengine.Geometry{StencilsDir: stencilsDir}},
-		runID:           "self",
-		parentName:      "hub:orch",
-		cfg:             loomengine.Config{},
-		registry:        modelspec.Registry{},
-		driverStarter:   starter,
-		driverPaneProbe: probe,
+		location:   &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."},
+		runDeps:    weaverengine.RunDeps{Geom: weaverengine.Geometry{StencilsDir: stencilsDir}},
+		runID:      "self",
+		parentName: "hub:orch",
+		cfg:        loomengine.Config{},
+		registry:   modelspec.Registry{},
 		midMerge: func(*lymcwd.Location) (fabriclayout.MidMergeState, error) {
 			return fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}, nil
 		},
@@ -303,14 +203,6 @@ func newDriverReceiver(t *testing.T, starter driverStarter, probe driverPaneProb
 		},
 	}
 	return c, filepath.Join(dir, "bootstrap.lock")
-}
-
-// putParkMarker writes the park marker of the receiver's run and returns its path.
-func putParkMarker(t *testing.T, c *loomCLI) string {
-	t.Helper()
-	marker := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
-	writeConfigFile(t, marker, "")
-	return marker
 }
 
 // newCardVerbReceiver returns a receiver for the card and parts verbs over anchor and the code tree at worktreeRoot.

@@ -51,11 +51,6 @@ var ErrDisagreeingChildSeed = errors.New("battenshed: task worktree already seed
 // The refusal means the live driver has halted the run at a hand-back but has not parked yet.
 var ErrChildNotParked = errors.New("battenshed: the task worktree's driver has not parked yet")
 
-// ErrChildDriverBusy is the sentinel a spawn closure wraps when the child's bootstrap is refused.
-// The refusal means the parked driver's pane holds a draft, an active operator or another busy reading.
-// The resume line was therefore not typed.
-var ErrChildDriverBusy = errors.New("battenshed: the task worktree's driver pane is busy")
-
 // ErrChildDriverStarting is the sentinel a spawn closure wraps when the child's bootstrap is refused.
 // The refusal means the spawned driver is still alive but did not take its driver lock within the bootstrap's wait.
 // It is a yield with no spawn recorded; a later pass adopts the driver once it holds its lock.
@@ -142,13 +137,12 @@ type InnerRunDeps struct {
 	// That follows the Live-Substrate Spawn Observability invariant.
 	// Spawn must never put a second driver to work beside a live one:
 	// a bootstrap killed after its driver came up but before it returned is spawned again.
-	// A Go driver that holds no driver lock yet may get a second driver process started,
+	// A driver that holds no driver lock yet may get a second driver process started,
 	// and the one that loses the lock exits.
 	//
 	// A bootstrap refused because the child's live driver has not parked yet returns an error wrapping ErrChildNotParked.
 	// Spawn must ask for that refusal at once rather than wait out the park,
 	// since waiting would hold every other row of the tick.
-	// A bootstrap refused because the parked driver's pane is busy returns an error wrapping ErrChildDriverBusy.
 	// A bootstrap may be refused because its driver is alive but has not taken its driver lock.
 	// That refusal returns an error wrapping ErrChildDriverStarting.
 	// A bootstrap refused because the run is parked at a dependency wait row returns an error wrapping ErrChildParked.
@@ -164,17 +158,13 @@ type InnerRunDeps struct {
 	// A nil PauseRequested resolves to reporting false in NewInnerRun; an error is warned about and reads as not paused.
 	PauseRequested func() (bool, error)
 	// Pause reads what the hub's pause record says about this run's slug.
-	// While it reports covered, the check spawns, resumes and revives nothing.
+	// While it reports covered, the check spawns and resumes nothing.
 	// A nil Pause resolves to never covered in NewInnerRun; an error is warned about and reads as not covered.
 	Pause func() (pauserecord.Coverage, error)
 	// NoticeProbe is the minimum interval between a check's costly steps, each a process or multiplexer round trip.
 	// Those steps are the driver and review reads, the parent lock step and notice delivery.
 	// The interval holds across passes; zero makes every check a probe.
 	NoticeProbe time.Duration
-	// DriverAlive reports whether the child's driver strand is live.
-	// It is called once the child is done, at most once per notice probe, to await the stop report before teardown.
-	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
-	DriverAlive func(ctx context.Context) (bool, error)
 	// Now is the clock the driver-exit grace reads.
 	// A nil Now resolves to time.Now in NewInnerRun.
 	Now func() time.Time
@@ -214,18 +204,12 @@ type InnerRunDeps struct {
 	// PairDir returns the task worktree directory a notice renders its paths relative to.
 	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
 	PairDir func() (string, error)
-	// DriverStrand reports the child's driver strand in its reed state.
-	// It is called for a running child whose spawn this process did not confirm, to tell a live driver from none.
-	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
-	// A nil DriverStrand resolves to a function reporting ChildDriverNone in NewInnerRun.
-	DriverStrand func(ctx context.Context) (ChildDriverStrand, error)
 	// ChildRunLockHeld reports whether the child's run lock is held.
-	// A held lock means a driver is working even when no strand says so.
+	// A held lock means a driver is working.
 	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
 	// A nil ChildRunLockHeld resolves to a function reporting false in NewInnerRun.
 	ChildRunLockHeld func() (bool, error)
-	// ChildDriverLockHeld reports whether the child's Go driver lock is held, meaning a driver works between steps.
-	// A held lock means a driver works even when no strand says so.
+	// ChildDriverLockHeld reports whether the child's driver lock is held, which a driver holds between steps too.
 	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
 	// A nil ChildDriverLockHeld resolves to a function reporting false in NewInnerRun.
 	ChildDriverLockHeld func() (bool, error)
@@ -250,12 +234,6 @@ type InnerRunDeps struct {
 	// A halted child is re-stepped on a new build only when it lists none; an error is warned about and skips that check.
 	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
 	ChildDirtyPaths func() ([]string, error)
-	// ReviveStrands brings back the strands of the child's pair through reed resume, which relaunches the dead driver.
-	// It is called at most once per halt episode per process, for a halted or awaiting child whose driver strand is dead;
-	// it starts no run step and sends no resume line.
-	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
-	// A nil ReviveStrands resolves to a function returning an error that says no revive is wired, in NewInnerRun.
-	ReviveStrands func(ctx context.Context) error
 	// MarkWatched writes or removes the task run's batten-watched marker and reports whether this batten now holds it.
 	// The marker is held while this batten's notices go to the driver's parent, so the driver leaves stops to batten.
 	// It is called at the start of Call, and the last answer governs the awaiting notice rule; an error reads as not held.
@@ -300,23 +278,8 @@ type ChildParentLock struct {
 	KeepsLock func() (bool, error)
 }
 
-// ChildDriverStrand is the state of a child's driver strand in its reed state.
-type ChildDriverStrand int
-
-const (
-	// ChildDriverNone means the child's reed state holds no driver strand,
-	// or the child's worktree is absent.
-	ChildDriverNone ChildDriverStrand = iota
-	// ChildDriverLive means the driver strand's pane is alive.
-	ChildDriverLive
-	// ChildDriverRetiring means the driver strand's pane is alive and marked retiring: someone already asked to remove it.
-	ChildDriverRetiring
-	// ChildDriverDead means the reed state holds a driver strand whose pane is gone.
-	ChildDriverDead
-)
-
 // SeedChildDeps carries every told value and injected closure NewSeedChild needs, and no paths of its own.
-// The closures read the Board task's type and the child's driver.
+// The closures read the Board task's type.
 // They encode and write the child's seed, then commit and push it.
 // Every field is a seam; the seed encoding stays behind those seams,
 // and this type never imports internal/shedrun.
@@ -324,10 +287,6 @@ type SeedChildDeps struct {
 	// ReadBoardType returns the non-empty recipe the Board task runs: its own recipe field, else board.default_recipe.
 	// Each call evaluates it afresh, so a recipe corrected after prime was seeded is still honoured.
 	ReadBoardType func(ctx context.Context) (string, error)
-	// ChildDriver returns the driver for the resolved recipe.
-	// It is the prime seed's child_driver, else the recipe's driver_kind, else shed.driver_kind.
-	// It is called after the local overrides are written, so shed.driver_kind is read from the layer just written.
-	ChildDriver func(recipe string) (string, error)
 	// ReadRunSettings returns the Board task's run profile and settings, read afresh each call; SeedChild sets the Recipe.
 	ReadRunSettings func(ctx context.Context) (RunSettings, error)
 	// PrepareRunSettings returns each module's local-layer document, the task's keys laid over the profile's block.
@@ -351,13 +310,13 @@ type SeedChildDeps struct {
 	// While the settings name its module, it keeps that writer's keys and gains the settings' other keys.
 	// An open map or whole entry it holds stays whole.
 	RemoveLocalOverrides func(ctx context.Context, modules []string) (removed []string, err error)
-	// WriteSeed resolves the child's seed path and encodes recipe and driver into it.
+	// WriteSeed resolves the child's seed path and encodes recipe into it.
 	// An error wrapping ErrUnknownRecipe means recipe names no recipe the encoder knows;
 	// one wrapping ErrUnsupportedChildRecipe means the task worktree cannot bootstrap it;
 	// one wrapping ErrDisagreeingChildSeed means a pre-existing child seed disagrees with the one written.
 	// All three are business judgments that go to Stuck.
 	// Any other error is a path-resolution or write failure and is a hard error.
-	WriteSeed func(ctx context.Context, recipe, driver string) error
+	WriteSeed func(ctx context.Context, recipe string) error
 	// CommitSeed commits the just-written seed file.
 	// A non-nil error is Stuck: it names why the commit failed, a condition a human can act on.
 	CommitSeed func(ctx context.Context) error
@@ -366,7 +325,7 @@ type SeedChildDeps struct {
 	// an offline machine must not halt a run, and the next push on this pair catches the branch up.
 	PushSeed func(ctx context.Context) error
 	// MarkWatched writes or removes the batten-watched marker of the task run and reports whether batten now holds it.
-	// It is called once the seed is committed, so the first driver launch already renders the watched rule.
+	// It is called once the seed is committed, so the child's first driver already reads itself as watched.
 	// An error is warned about and never changes SeedChild's verdict; a nil MarkWatched reports not held.
 	MarkWatched func(ctx context.Context) (held bool, err error)
 }

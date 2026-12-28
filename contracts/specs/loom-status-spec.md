@@ -94,7 +94,7 @@ every other field is `Shed`'s, documented in `internal/shedengine`'s own package
   the board owns durable title/description, not this file.
 - **`product.start_sha`** — the repo `HEAD` stamped when Weave begins, so Raddle can diff `start_sha..HEAD`.
   It is `null` until Weave starts.
-- **`pause_before` / `pause_after`** — stop conditions an outside actor records through `lym loom pause --before|--after` or `lym shed pause --before|--after`.
+- **`pause_before` / `pause_after`** — stop conditions an outside actor records through `lym loom pause --before|--after`.
   Those are the loom pause verb's only forms, and both keys are absent when empty.
   `pause_before` fires when `current_producer` equals it, before that producer is called.
   `pause_after` fires when the named producer returns a routed running outcome, pausing at the routed row;
@@ -147,16 +147,6 @@ and for a stop at any row whose reason opens with the decision-halt prefix, `she
 A true key marks a halt that goes to the orch, so every driver hands it back instead of routing it.
 A fixer's escalate halt on every recipe `lym loom` serves opens with the landing-escalate prefix.
 `landingshed.EscalateHalt` answers true for it, and the key stays false: the halt goes to the arbiter first.
-
-## The `restep_hold` key
-
-`lym loom status` carries a top-level `restep_hold` key, and the loop's stop envelope carries `loop.restep_hold`.
-Both are true only when the run is blocked and the recipe's told check answers true.
-The check reads the status's `current_producer` and `error`; with no check told, both are false.
-For every recipe `lym loom` serves the check is `landingshed.EscalateHalt`:
-a blocked stop at Finalize whose reason opens with the landing-escalate prefix.
-A true key marks a halt the LLM driver's own build re-launch and binary watch leave alone;
-it still goes to the arbiter first, and only the arbiter's `resume` or the orch's `lym loom resume` moves it.
 
 ## The `deliberate_stop` key
 

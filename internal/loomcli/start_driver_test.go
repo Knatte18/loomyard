@@ -1,4 +1,5 @@
-// start_driver_test.go tests the start of a run's driver on the llm and go arms: spawn, resume and refusal.
+// start_driver_test.go tests the start of a run's driver: the spawn, a driver left at work, and the refusals.
+// It also tests the end of the driver sessions an earlier lym left in reed.
 
 package loomcli
 
@@ -7,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,97 +17,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
-	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
-	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-//testtiming:keep pins the llm arm composing the started spec and addressing the run by slug, rendering the prompt for the engine the starter resolves, and naming the driver key on a requirements refusal; the covering tests drive the arm through the whole bootstrap without asserting the spec
-func TestStartLLMDriverArm(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	// The literal "self" never reaches the prompt.
-	// It resolves to the worktree slug for both the prompt and the report path.
-	t.Run("no corpse composes the spec, addresses the run by slug and starts", func(t *testing.T) {
-		starter := &fakeDriverStarter{handle: stubDriverHandle{guid: "g-new", runDir: "/run/dir"}}
-		probe := &fakeDriverPaneProbe{}
-		c, _ := newDriverReceiver(t, starter, probe)
-
-		handle, err := c.startLLMDriverArm(driverStrandNone, "", shedrun.SelfRunID)
-		if err != nil {
-			t.Fatalf("startLLMDriverArm() error = %v; want nil", err)
-		}
-		if !starter.called {
-			t.Fatal("startLLMDriverArm() did not call the driverStarter seam")
-		}
-		if probe.removeCalled {
-			t.Error("startLLMDriverArm() called RemoveDriverStrand with no corpse to remove (driverStrandNone); want it untouched")
-		}
-		if starter.gotSpec.NameOverride != driverStrandDisplayName {
-			t.Errorf("started spec.NameOverride = %q; want %q", starter.gotSpec.NameOverride, driverStrandDisplayName)
-		}
-		if len(starter.gotSpec.OutputFiles) != 1 {
-			t.Fatalf("started spec.OutputFiles = %v; want a single-entry slice", starter.gotSpec.OutputFiles)
-		}
-		if handle.StrandGUID() != "g-new" {
-			t.Errorf("startLLMDriverArm() handle.StrandGUID() = %q; want %q", handle.StrandGUID(), "g-new")
-		}
-		prompt := starter.gotSpec.Prompt
-		if !strings.Contains(prompt, "run `pair`") {
-			t.Errorf("prompt = %q; want it to name the slug run-id \"pair\"", prompt)
-		}
-		if strings.Contains(prompt, `"self"`) || strings.Contains(prompt, string(filepath.Separator)+"self"+string(filepath.Separator)) {
-			t.Errorf("prompt = %q; want no literal self run-id or report path segment", prompt)
-		}
-		if !strings.Contains(prompt, "lym reed remove --name driver --detach") {
-			t.Errorf("prompt = %q; want the teardown command", prompt)
-		}
-	})
-
-	// The prompt and the spec follow the engine the starter resolves the choice to.
-	t.Run("a codex choice renders the codex prompt and names the codex engine", func(t *testing.T) {
-		starter := &fakeDriverStarter{handle: stubDriverHandle{guid: "g-new", runDir: "/run/dir"}}
-		c, _ := newDriverReceiver(t, starter, &fakeDriverPaneProbe{})
-		c.cfg.Driver = "codex-driver"
-		c.registry = modelspec.Registry{"codex-driver": {Engine: "codex", Model: "gpt-5"}}
-
-		if _, err := c.startLLMDriverArm(driverStrandNone, "", shedrun.SelfRunID); err != nil {
-			t.Fatalf("startLLMDriverArm() error = %v; want nil", err)
-		}
-		if starter.gotSpec.PromptEngine != "codex" {
-			t.Errorf("started spec.PromptEngine = %q; want %q", starter.gotSpec.PromptEngine, "codex")
-		}
-		stencilkit.RequireEditDirectiveOf(t, c.runDeps.Geom.StencilsDir, starter.gotSpec.Prompt, "codex", "claude")
-	})
-
-	// An engine that meets no requirement is refused before any pane exists.
-	// The message names the loom.driver key in place of the generic way forward.
-	t.Run("a requirements refusal names the driver key and adds no strand", func(t *testing.T) {
-		reed := &shuttlefake.Reed{}
-		root := t.TempDir()
-		runner := shuttleengine.NewRunner(reed, shuttlefake.EngineSet(&shuttlefake.Engine{}), root, root, shuttleengine.Config{RunDir: t.TempDir(), RunTimeoutMin: 60, StartupTimeoutS: 30, Agents: shuttlefake.Agents(t)})
-		c, _ := newDriverReceiver(t, runnerDriverStarter{runner: runner}, &fakeDriverPaneProbe{})
-
-		_, err := c.startLLMDriverArm(driverStrandNone, "", "self")
-		if !errors.Is(err, shuttleengine.ErrRequirementsUnmet) {
-			t.Fatalf("startLLMDriverArm() error = %v; want errors.Is(err, ErrRequirementsUnmet)", err)
-		}
-		for _, want := range []string{`engine "fake"`, "driver", "lym config loom"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("startLLMDriverArm() error = %q; want it to contain %q", err, want)
-			}
-		}
-		if len(reed.AddedSpecs) != 0 {
-			t.Errorf("reed AddStrand calls = %d; want none before the refusal", len(reed.AddedSpecs))
-		}
-	})
-}
 
 // acquireTestBootstrapLock acquires the bootstrap lock at path and returns it held.
 func acquireTestBootstrapLock(t *testing.T, path string) *lock.FileLock {
@@ -134,141 +49,13 @@ func assertBootstrapLockReleased(t *testing.T, path string) {
 	_ = fl.Release()
 }
 
-// noopLockHeld reports false.
-// It is a placeholder for the llm arm, which never consults it.
-func noopLockHeld() (bool, error) { return false, nil }
+// driverLockTaken reports the driver lock held, as the wait for a spawned driver reads it once the driver is up.
+func driverLockTaken() (bool, error) { return true, nil }
 
-func TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	deadStrand := func() ([]reedengine.StrandStatus, error) {
-		return []reedengine.StrandStatus{{GUID: "g-dead", Name: driverStrandDisplayName, Live: false}}, nil
-	}
-	retiringStrand := func() ([]reedengine.StrandStatus, error) {
-		return []reedengine.StrandStatus{{GUID: "g-retiring", Name: driverStrandDisplayName, PaneID: "%0", Live: true, Retiring: true}}, nil
-	}
-	// rerunStart is the retry clause as the JSON envelope escapes it.
-	const rerunStart = `re-run \"lym loom start\"`
-	tests := []struct {
-		name string
-		// strands, removeErr and startErr configure the probe and starter seams; a nil strands answers no strands.
-		strands   func() ([]reedengine.StrandStatus, error)
-		removeErr error
-		startErr  error
-		// mutate breaks the receiver, or the disk it works on, before the call.
-		mutate            func(t *testing.T, c *loomCLI)
-		wantRemoveCalled  bool
-		wantStarterCalled bool
-		wantOutput        string
-	}{
-		{
-			// A model spec with whitespace does not parse.
-			name:   "driver settings resolution",
-			mutate: func(_ *testing.T, c *loomCLI) { c.cfg.Driver = "bad spec with a space" },
-		},
-		{
-			// A directory where the lock file belongs makes the probe fail.
-			name:       "run-lock probe",
-			mutate:     func(t *testing.T, c *loomCLI) { c.shedPaths.LockPath = t.TempDir() },
-			wantOutput: rerunStart,
-		},
-		{
-			name:       "strand read",
-			strands:    func() ([]reedengine.StrandStatus, error) { return nil, errors.New("strand read failed") },
-			wantOutput: rerunStart,
-		},
-		{
-			name:             "retiring strand removal",
-			strands:          retiringStrand,
-			removeErr:        errors.New("remove failed"),
-			wantRemoveCalled: true,
-			wantOutput:       rerunStart,
-		},
-		{
-			// A non-empty directory where the park marker belongs makes its removal fail.
-			name: "stale park marker removal",
-			mutate: func(t *testing.T, c *loomCLI) {
-				marker := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
-				if err := os.MkdirAll(filepath.Join(marker, "blocker"), 0o755); err != nil {
-					t.Fatalf("mkdir blocker under the marker path: %v", err)
-				}
-			},
-			wantOutput: rerunStart,
-		},
-		{
-			// The corpse removal happens before the run start when the strand action is dead,
-			// so the starter must never be reached when the removal itself fails.
-			name:             "corpse removal",
-			strands:          deadStrand,
-			removeErr:        errors.New("remove failed"),
-			wantRemoveCalled: true,
-		},
-		{
-			// A plain file where shedrun.DriveReportsDir belongs makes os.MkdirAll fail with "not a directory".
-			name: "report directory mkdir",
-			mutate: func(t *testing.T, c *loomCLI) {
-				scratchDir := shedrun.DriveReportsDir(c.location, c.runID)
-				if err := os.MkdirAll(filepath.Dir(scratchDir), 0o755); err != nil {
-					t.Fatalf("mkdir scratch dir's parent: %v", err)
-				}
-				if err := os.WriteFile(scratchDir, []byte("blocker"), 0o644); err != nil {
-					t.Fatalf("write blocker file at %q: %v", scratchDir, err)
-				}
-			},
-		},
-		{
-			name:              "run start",
-			startErr:          errors.New("start failed"),
-			wantStarterCalled: true,
-		},
-		{
-			// A not-ready provider surfaces as an ordinary starter-seam error;
-			// the failed-start refusal reports it on the envelope unchanged.
-			name:              "not-ready start",
-			startErr:          errors.New("shuttle: start: the provider never became ready (run dir /run/dir, strand g-run)"),
-			wantStarterCalled: true,
-			wantOutput:        "shuttle: start: the provider never became ready (run dir /run/dir, strand g-run)",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			strands := tt.strands
-			if strands == nil {
-				strands = noStrands
-			}
-			starter := &fakeDriverStarter{startErr: tt.startErr}
-			probe := &fakeDriverPaneProbe{strandsFn: strands, removeErr: tt.removeErr}
-			c, bootstrapLockPath := newDriverReceiver(t, starter, probe)
-			if tt.mutate != nil {
-				tt.mutate(t, c)
-			}
-
-			bootstrapLock := acquireTestBootstrapLock(t, bootstrapLockPath)
-			var out bytes.Buffer
-			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
-
-			if ok {
-				t.Error("runDriverSpawnAndWait() = true; want false")
-			}
-			if probe.removeCalled != tt.wantRemoveCalled {
-				t.Errorf("corpse removal attempted = %v; want %v", probe.removeCalled, tt.wantRemoveCalled)
-			}
-			if starter.called != tt.wantStarterCalled {
-				t.Errorf("starter seam reached = %v; want %v", starter.called, tt.wantStarterCalled)
-			}
-			if !strings.Contains(out.String(), tt.wantOutput) {
-				t.Errorf("envelope output = %q; want it to contain %q", out.String(), tt.wantOutput)
-			}
-			assertBootstrapLockReleased(t, bootstrapLockPath)
-		})
-	}
-}
-
-// parkedStrands answers a table holding one driver strand, live or dead.
-func parkedStrands(live bool) func() ([]reedengine.StrandStatus, error) {
-	return func() ([]reedengine.StrandStatus, error) {
-		return []reedengine.StrandStatus{{GUID: "g-drv", Name: driverStrandDisplayName, Live: live}}, nil
-	}
+// markerExists reports whether the file at marker exists.
+func markerExists(marker string) bool {
+	_, err := os.Stat(marker)
+	return err == nil
 }
 
 // voucherOnDisk reads the handoff voucher the receiver's location names, reporting whether one exists.
@@ -284,46 +71,109 @@ func voucherOnDisk(t *testing.T, c *loomCLI) (handoffVoucher, bool) {
 	return voucher, found
 }
 
-//testtiming:keep pins the llm arm never consulting the run-lock handshake, a live parked driver resumed without a spawn or voucher, and a dead strand's stale park marker removed before a fresh spawn; the covering tests assert the refusal paths
-func TestRunDriverSpawnAndWait_LLMArmPutsADriverToWork(t *testing.T) {
+func TestRunDriverSpawnAndWait_ReleasesLockOnFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	retiring := func() ([]reedengine.StrandStatus, error) {
-		return []reedengine.StrandStatus{{GUID: "g-retiring", Name: driverStrandDisplayName, PaneID: "%0", Live: true, Retiring: true}}, nil
+	// rerunStart is the retry clause as the JSON envelope escapes it.
+	const rerunStart = `re-run \"lym loom start\"`
+	tests := []struct {
+		name string
+		// mutate breaks the receiver, or the disk it works on, before the call.
+		mutate     func(t *testing.T, c *loomCLI)
+		spawnErr   error
+		wantSpawns int
+		wantOutput string
+	}{
+		{
+			// A directory where the lock file belongs makes the probe fail.
+			name:       "run-lock probe",
+			mutate:     func(t *testing.T, c *loomCLI) { c.shedPaths.LockPath = t.TempDir() },
+			wantOutput: rerunStart,
+		},
+		{
+			name: "the end of a leftover driver session",
+			mutate: func(_ *testing.T, c *loomCLI) {
+				c.endLeftoverDrivers = func() error { return errors.New("remove failed") }
+			},
+			wantOutput: rerunStart,
+		},
+		{
+			// A non-empty directory where the park marker belongs makes its removal fail.
+			name: "stale park marker removal",
+			mutate: func(t *testing.T, c *loomCLI) {
+				marker := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
+				if err := os.MkdirAll(filepath.Join(marker, "blocker"), 0o755); err != nil {
+					t.Fatalf("mkdir blocker under the marker path: %v", err)
+				}
+			},
+			wantOutput: rerunStart,
+		},
+		{name: "the spawn", spawnErr: errors.New("no such binary"), wantSpawns: 1, wantOutput: "no such binary"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, bootstrapLockPath := newDriverReceiver(t)
+			spawns := 0
+			c.spawnGoDriver = func() (int, error) {
+				spawns++
+				return os.Getpid(), tt.spawnErr
+			}
+			if tt.mutate != nil {
+				tt.mutate(t, c)
+			}
+
+			bootstrapLock := acquireTestBootstrapLock(t, bootstrapLockPath)
+			var out bytes.Buffer
+			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, bootstrapLock, driverLockTaken, nil)
+
+			if ok {
+				t.Error("runDriverSpawnAndWait() = true; want false")
+			}
+			if spawns != tt.wantSpawns {
+				t.Errorf("driver spawns = %d; want %d", spawns, tt.wantSpawns)
+			}
+			if !strings.Contains(out.String(), tt.wantOutput) {
+				t.Errorf("envelope output = %q; want it to contain %q", out.String(), tt.wantOutput)
+			}
+			assertBootstrapLockReleased(t, bootstrapLockPath)
+		})
+	}
+}
+
+func TestRunDriverSpawnAndWait_PutsADriverToWork(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
 	running := shedengine.Status{State: shedengine.StateRunning, History: []shedengine.HistoryEntry{{Producer: "plan"}, {Producer: "implement"}}}
 	tests := []struct {
-		name    string
-		strands func() ([]reedengine.StrandStatus, error)
+		name string
 		// tierTwoOn sets a friction directory, and priorVouch records an earlier voucher before the call.
 		tierTwoOn, priorVouch bool
 		// status, when set, is the persisted run status.
 		status *shedengine.Status
-		// marker and resumeReport leave the park marker and a stale resume-report file on disk.
-		marker, resumeReport bool
-		wantRemoveGUID       string
-		// wantOrder is the strand removals, driver starts and resume lines in call order.
-		wantOrder []string
+		// marker leaves the park marker on disk.
+		marker bool
 		// wantVoucher wants a voucher of the running status's history length.
 		wantVoucher bool
 	}{
-		{name: "a live retiring driver is removed then replaced", strands: retiring, wantRemoveGUID: "g-retiring", wantOrder: []string{"remove", "start"}},
-		{name: "nothing alive starts a driver", strands: noStrands, wantOrder: []string{"start"}},
-		{name: "tier 2 on writes the voucher", strands: noStrands, tierTwoOn: true, status: &running, wantOrder: []string{"start"}, wantVoucher: true},
-		{name: "tier 2 on replaces an earlier voucher", strands: noStrands, tierTwoOn: true, priorVouch: true, status: &running, wantOrder: []string{"start"}, wantVoucher: true},
-		{name: "tier 2 off writes none", strands: noStrands, status: &running, wantOrder: []string{"start"}},
-		{name: "a live parked driver is resumed, not spawned", strands: parkedStrands(true), tierTwoOn: true, status: &shedengine.Status{State: shedengine.StateAwaiting}, marker: true,
-			wantOrder: []string{"wake"}},
-		{name: "a dead driver with a stale marker is removed and replaced", strands: parkedStrands(false), marker: true, resumeReport: true,
-			wantRemoveGUID: "g-drv", wantOrder: []string{"remove", "start"}},
+		{name: "nothing alive starts a driver"},
+		{name: "tier 2 on writes the voucher", tierTwoOn: true, status: &running, wantVoucher: true},
+		{name: "tier 2 on replaces an earlier voucher", tierTwoOn: true, priorVouch: true, status: &running, wantVoucher: true},
+		{name: "tier 2 off writes none", status: &running},
+		{name: "a stale marker is removed", marker: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var order []string
-			probe := &fakeDriverPaneProbe{strandsFn: tt.strands, order: &order}
-			starter := &fakeDriverStarter{handle: stubDriverHandle{guid: "g-new", runDir: "/run/dir"}}
-			c, lockPath := newDriverReceiver(t, orderingStarter{starter: starter, order: &order}, probe)
-			c.driverSender = &fakeDriverSender{events: &order}
+			c, lockPath := newDriverReceiver(t)
+			c.endLeftoverDrivers = func() error {
+				order = append(order, "end leftovers")
+				return nil
+			}
+			c.spawnGoDriver = func() (int, error) {
+				order = append(order, "spawn")
+				holdTestLock(t, shedrun.DriverLock(c.location, c.runID))
+				return os.Getpid(), nil
+			}
 			if tt.tierTwoOn {
 				c.frictionDir = t.TempDir()
 			}
@@ -333,41 +183,21 @@ func TestRunDriverSpawnAndWait_LLMArmPutsADriverToWork(t *testing.T) {
 			if tt.priorVouch {
 				recordHandoffVoucher(loomengine.LoomHandoffVoucher(c.location), loomengine.LoomHandoffVoucherLock(c.location), 99, shedengine.StateFailed)
 			}
-			var stale []string
+			marker := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
 			if tt.marker {
-				stale = append(stale, putParkMarker(t, c))
-			}
-			if tt.resumeReport {
-				resumeReport := shedrun.ResumeReport(c.location, shedrun.ResolveRunID(c.location, c.runID))
-				if err := os.WriteFile(resumeReport, []byte("\nstale-report.md\n"), 0o644); err != nil {
-					t.Fatalf("write resume report: %v", err)
-				}
-				stale = append(stale, resumeReport)
-			}
-			lockHeldCalls := 0
-			countingLockHeld := func() (bool, error) {
-				lockHeldCalls++
-				return true, nil
+				writeConfigFile(t, marker, "")
 			}
 
 			var out bytes.Buffer
 			bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-			ok, putToWork, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, countingLockHeld, nil)
+			ok, putToWork, _ := c.runDriverSpawnAndWait(context.Background(), &out, bootstrapLock, c.driverLockHeld, nil)
 			_ = bootstrapLock.Release()
 
 			if !ok || !putToWork || out.Len() != 0 {
 				t.Fatalf("runDriverSpawnAndWait() = %v, %v, output %q; want a driver put to work and no output", ok, putToWork, out.String())
 			}
-			// No path on the llm arm consults the go arm's run-lock handshake;
-			// a refactor that unifies the arms would reintroduce the race the handshake avoids.
-			if lockHeldCalls != 0 {
-				t.Errorf("the go arm's lockHeld seam was consulted %d time(s) on the llm arm; want 0", lockHeldCalls)
-			}
-			if !slices.Equal(order, tt.wantOrder) {
-				t.Errorf("call order = %v; want %v", order, tt.wantOrder)
-			}
-			if probe.removeGUID != tt.wantRemoveGUID {
-				t.Errorf("RemoveDriverStrand called with guid %q; want %q", probe.removeGUID, tt.wantRemoveGUID)
+			if want := []string{"end leftovers", "spawn"}; !slices.Equal(order, want) {
+				t.Errorf("call order = %v; want %v", order, want)
 			}
 			voucher, found := voucherOnDisk(t, c)
 			if found != tt.wantVoucher {
@@ -376,17 +206,15 @@ func TestRunDriverSpawnAndWait_LLMArmPutsADriverToWork(t *testing.T) {
 			if tt.wantVoucher && (voucher.HistoryLength != len(running.History) || voucher.State != string(shedengine.StateRunning)) {
 				t.Errorf("voucher = %+v; want history length %d, state %q", voucher, len(running.History), shedengine.StateRunning)
 			}
-			for _, path := range stale {
-				if markerExists(path) {
-					t.Errorf("%s still on disk after the driver was put to work", path)
-				}
+			if markerExists(marker) {
+				t.Errorf("%s still on disk after the driver was put to work", marker)
 			}
 		})
 	}
 }
 
-//testtiming:keep pins a live working driver, running or halted at hand-back, never reaching the mid-merge probe
-func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
+//testtiming:keep pins a working driver, over a running run or one halted at hand-back, never reaching the mid-merge probe
+func TestRunDriverSpawnAndWait_LeavesAWorkingDriverAlone(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	notParked := []string{"not parked yet", "lym loom start"}
@@ -405,7 +233,7 @@ func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
 		{name: "no status file"},
 		{name: "running run is a no-op", runState: shedengine.StateRunning},
 		{name: "undecodable status file is a no-op", statusBody: malformedStatusBody},
-		// An awaiting, blocked, paused or failed run is handed back to the driver:
+		// The driver of an awaiting, blocked, paused or failed run settles the stop:
 		// the call is refused retryably until the driver parks.
 		{name: "awaiting run refuses retryably", runState: shedengine.StateAwaiting, wantKind: shedrun.StartNotParkedKind, wantIn: notParked},
 		{name: "blocked run refuses retryably", runState: shedengine.StateBlocked, wantKind: shedrun.StartNotParkedKind, wantIn: notParked},
@@ -413,195 +241,117 @@ func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
 		{name: "failed run refuses retryably", runState: shedengine.StateFailed, wantKind: shedrun.StartNotParkedKind, wantIn: notParked},
 		{name: "unreadable status file names the failure and the retry", statusUnreadable: true, wantIn: []string{state.ErrRead.Error(), `re-run "lym loom start"`}},
 	}
-	for _, liveness := range []string{"live strand", "driver lock"} {
-		driverLock := liveness == "driver lock"
-		for _, tt := range tests {
-			t.Run(liveness+"/"+tt.name, func(t *testing.T) {
-				starter := &fakeDriverStarter{}
-				sender := &fakeDriverSender{}
-				probe := &fakeDriverPaneProbe{strandsFn: parkedStrands(true)}
-				if driverLock {
-					probe.strandsFn = noStrands
-				}
-				c, lockPath := newDriverReceiver(t, starter, probe)
-				c.driverSender = sender
-				midMerge := &fakeMidMerge{state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked}}
-				c.midMerge = midMerge.probe
-				if driverLock {
-					driverLockPath := shedrun.DriverLock(c.location, c.runID)
-					if err := os.MkdirAll(filepath.Dir(driverLockPath), 0o755); err != nil {
-						t.Fatalf("mkdir driver lock dir: %v", err)
-					}
-					held, acquired, err := lock.TryAcquireWriteLock(driverLockPath)
-					if err != nil || !acquired {
-						t.Fatalf("test could not take the driver lock: acquired %t, %v", acquired, err)
-					}
-					t.Cleanup(func() { _ = held.Release() })
-				}
-				if tt.runState != "" {
-					c.frictionDir = t.TempDir()
-					writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: tt.runState})
-				}
-				if tt.statusBody != "" {
-					writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, tt.statusBody)
-				}
-				if tt.statusUnreadable {
-					if err := os.MkdirAll(c.shedPaths.StatusPath, 0o755); err != nil {
-						t.Fatal(err)
-					}
-				}
-
-				var out bytes.Buffer
-				bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-				ok, putToWork, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
-
-				if len(sender.texts) != 0 || starter.called || probe.removeCalled {
-					t.Errorf("sent %d line(s), starter called = %v, strand removed = %v; want none", len(sender.texts), starter.called, probe.removeCalled)
-				}
-				if midMerge.calls != 0 {
-					t.Errorf("mid-merge probe calls = %d; want 0", midMerge.calls)
-				}
-				if _, found := voucherOnDisk(t, c); found {
-					t.Error("the live-strand call wrote a handoff voucher")
-				}
-				if tt.wantIn == nil {
-					if !ok || putToWork || out.Len() != 0 {
-						t.Errorf("runDriverSpawnAndWait() = %v, %v, output %q; want true, false and no output", ok, putToWork, out.String())
-					}
-					_ = bootstrapLock.Release()
-					return
-				}
-				if ok {
-					t.Fatal("runDriverSpawnAndWait() = true; want a refusal while the driver has not parked")
-				}
-				var envelope struct {
-					OK    bool   `json:"ok"`
-					Kind  string `json:"kind"`
-					Error string `json:"error"`
-				}
-				if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
-					t.Fatalf("envelope %q: %v", out.String(), err)
-				}
-				if envelope.OK || envelope.Kind != tt.wantKind {
-					t.Errorf("envelope = %+v; want ok=false kind=%q", envelope, tt.wantKind)
-				}
-				for _, want := range tt.wantIn {
-					if !strings.Contains(envelope.Error, want) {
-						t.Errorf("error = %q; want substring %q", envelope.Error, want)
-					}
-				}
-				assertBootstrapLockReleased(t, lockPath)
-			})
-		}
-	}
-}
-
-//testtiming:keep pins the go and empty driver values selecting the detached-spawn arm
-func TestRunDriverSpawnAndWait_GoArm(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name     string
-		driver   string
-		spawnErr error
-		wantOK   bool
-	}{
-		{name: "nothing alive spawns once and succeeds on the driver lock", driver: shedrun.DriverGo, wantOK: true},
-		{name: "an empty driver takes the go arm", driver: "", wantOK: true},
-		{name: "a failing spawn refuses and releases the bootstrap lock", driver: shedrun.DriverGo, spawnErr: errors.New("no such binary")},
-	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c, lockPath := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{strandsFn: noStrands})
-			spawns := 0
-			c.spawnGoDriver = func() (int, error) {
-				spawns++
-				if tt.spawnErr != nil {
-					return 0, tt.spawnErr
+			c, lockPath := newDriverReceiver(t)
+			spawns := countDriverSpawns(c)
+			midMerge := &fakeMidMerge{state: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked}}
+			c.midMerge = midMerge.probe
+			holdTestLock(t, shedrun.DriverLock(c.location, c.runID))
+			if tt.runState != "" {
+				c.frictionDir = t.TempDir()
+				writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: tt.runState})
+			}
+			if tt.statusBody != "" {
+				writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, tt.statusBody)
+			}
+			if tt.statusUnreadable {
+				if err := os.MkdirAll(c.shedPaths.StatusPath, 0o755); err != nil {
+					t.Fatal(err)
 				}
-				driverLockPath := shedrun.DriverLock(c.location, c.runID)
-				if err := os.MkdirAll(filepath.Dir(driverLockPath), 0o755); err != nil {
-					t.Fatalf("mkdir driver lock dir: %v", err)
-				}
-				held, acquired, err := lock.TryAcquireWriteLock(driverLockPath)
-				if err != nil || !acquired {
-					t.Fatalf("the fake driver could not take the driver lock: acquired %t, %v", acquired, err)
-				}
-				t.Cleanup(func() { _ = held.Release() })
-				return os.Getpid(), nil
 			}
 
 			var out bytes.Buffer
 			bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, tt.driver, bootstrapLock, c.driverLockHeld, nil)
+			ok, putToWork, _ := c.runDriverSpawnAndWait(context.Background(), &out, bootstrapLock, driverLockTaken, nil)
 
-			if spawns != 1 {
-				t.Errorf("spawnGoDriver called %d times; want 1", spawns)
+			if *spawns != 0 {
+				t.Errorf("driver spawns = %d; want none", *spawns)
 			}
-			if ok != tt.wantOK {
-				t.Fatalf("runDriverSpawnAndWait() = %v; want %v (output %q)", ok, tt.wantOK, out.String())
+			if midMerge.calls != 0 {
+				t.Errorf("mid-merge probe calls = %d; want 0", midMerge.calls)
 			}
-			if ok {
+			if _, found := voucherOnDisk(t, c); found {
+				t.Error("the call over a working driver wrote a handoff voucher")
+			}
+			if tt.wantIn == nil {
+				if !ok || putToWork || out.Len() != 0 {
+					t.Errorf("runDriverSpawnAndWait() = %v, %v, output %q; want true, false and no output", ok, putToWork, out.String())
+				}
 				_ = bootstrapLock.Release()
 				return
 			}
-			if !strings.Contains(out.String(), tt.spawnErr.Error()) {
-				t.Errorf("output = %q; want it to name the spawn failure %q", out.String(), tt.spawnErr)
+			if ok {
+				t.Fatal("runDriverSpawnAndWait() = true; want a refusal while the driver has not parked")
+			}
+			var envelope struct {
+				OK    bool   `json:"ok"`
+				Kind  string `json:"kind"`
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+				t.Fatalf("envelope %q: %v", out.String(), err)
+			}
+			if envelope.OK || envelope.Kind != tt.wantKind {
+				t.Errorf("envelope = %+v; want ok=false kind=%q", envelope, tt.wantKind)
+			}
+			for _, want := range tt.wantIn {
+				if !strings.Contains(envelope.Error, want) {
+					t.Errorf("error = %q; want substring %q", envelope.Error, want)
+				}
 			}
 			assertBootstrapLockReleased(t, lockPath)
 		})
 	}
 }
 
-func TestRunDriverSpawnAndWait_ARefusedResumeLineKeepsTheMarker(t *testing.T) {
+func TestEndDriverStrands(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	boom := errors.New("boom")
+	live := reedengine.DirectoryRow{Name: loomengine.LoomDriverStrandName, GUID: "g-live", Live: true}
+	dead := reedengine.DirectoryRow{Name: loomengine.LoomDriverStrandName, GUID: "g-dead"}
+	other := reedengine.DirectoryRow{Name: "ly:task:plan", GUID: "g-other", Live: true}
 	tests := []struct {
-		name     string
-		sendErr  error
-		wantKind string
-		wantIn   []string
+		name                          string
+		directoryErr, stopErr, remErr error
+		rows                          []reedengine.DirectoryRow
+		// want is the calls made, in order.
+		want    []string
+		wantErr error
 	}{
-		{"LineNeverLanded", notLanded(), "", []string{"lym loom start"}},
-		{"BusyPane", fmt.Errorf("the input box holds a draft: %w", shuttleengine.ErrSessionBusy), shedrun.StartDriverBusyKind, []string{"draft", `"lym loom start" again`}},
-		{"PaneAPauseHolds", &shuttleengine.PausedError{Slug: "pair", Err: shuttleengine.ErrPaused}, shedrun.StartPausedKind, []string{"lym tender resume", `"lym loom start" again`}},
+		{name: "no driver strand ends nothing", rows: []reedengine.DirectoryRow{other}},
+		// The fake stop takes a live strand out of the directory and leaves a dead one, as reed's does.
+		{name: "a live and a dead one both end", rows: []reedengine.DirectoryRow{other, live, dead}, want: []string{"stop g-live", "stop g-dead", "remove g-dead"}},
+		{name: "a directory failure is passed through", directoryErr: boom, wantErr: boom},
+		{name: "a stop failure is passed through", rows: []reedengine.DirectoryRow{live}, stopErr: boom, want: []string{"stop g-live"}, wantErr: boom},
+		{name: "a removal failure is passed through", rows: []reedengine.DirectoryRow{dead}, remErr: boom, want: []string{"stop g-dead", "remove g-dead"}, wantErr: boom},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			starter := &fakeDriverStarter{}
-			c, lockPath := newDriverReceiver(t, starter, &fakeDriverPaneProbe{strandsFn: parkedStrands(true)})
-			c.driverSender = &fakeDriverSender{repeatErr: tt.sendErr}
-			marker := putParkMarker(t, c)
+			t.Parallel()
+			rows := tt.rows
+			var calls []string
 
-			var out bytes.Buffer
-			bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+			err := endDriverStrands(
+				func() ([]reedengine.DirectoryRow, error) { return slices.Clone(rows), tt.directoryErr },
+				func(guid string) error {
+					calls = append(calls, "stop "+guid)
+					rows = slices.DeleteFunc(slices.Clone(rows), func(row reedengine.DirectoryRow) bool { return row.GUID == guid && row.Live })
+					return tt.stopErr
+				},
+				func(guid string) error {
+					calls = append(calls, "remove "+guid)
+					return tt.remErr
+				},
+			)
 
-			if ok {
-				t.Error("runDriverSpawnAndWait() = true; want a refusal")
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("endDriverStrands() error = %v; want %v", err, tt.wantErr)
 			}
-			if starter.called {
-				t.Error("the starter was called despite a live driver")
+			if !slices.Equal(calls, tt.want) {
+				t.Errorf("calls = %q; want %q", calls, tt.want)
 			}
-			var env struct {
-				Kind  string `json:"kind"`
-				Error string `json:"error"`
-			}
-			if err := json.Unmarshal(out.Bytes(), &env); err != nil {
-				t.Fatalf("envelope %q: %v", out.String(), err)
-			}
-			if env.Kind != tt.wantKind {
-				t.Errorf("kind = %q; want %q", env.Kind, tt.wantKind)
-			}
-			for _, want := range tt.wantIn {
-				if !strings.Contains(env.Error, want) {
-					t.Errorf("error %q lacks %q", env.Error, want)
-				}
-			}
-			if !markerExists(marker) {
-				t.Error("park marker was removed despite the refusal")
-			}
-			assertBootstrapLockReleased(t, lockPath)
 		})
 	}
 }

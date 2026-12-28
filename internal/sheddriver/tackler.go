@@ -57,6 +57,8 @@ type TacklerDeps struct {
 	MarkerPath string
 	// Producers is the run's producer list, for goto checks.
 	Producers []shedengine.ProducerDef
+	// Commands is the command group whose verbs act on the run, named in a goto refusal; empty reads as `lym loom`.
+	Commands string
 	// Snapshot reads the worktree state a tackler must leave as it found it.
 	// It is nil for a recipe that keeps no tamper comparison;
 	// the call then records an empty snapshot.
@@ -261,7 +263,7 @@ func (c *TacklerCall) resumePrecondition(verdict TacklerVerdict) string {
 	if rows := c.gotoRows(); !slices.Contains(rows, verdict.Goto) {
 		return fmt.Sprintf("a tackler goto names only %s, and %q is none of them", formatGotoRows(rows), verdict.Goto)
 	}
-	if err := shedengine.CheckGotoTarget(c.deps.Producers, c.status, verdict.Goto, c.in.RunID); err != nil {
+	if err := shedengine.CheckGotoTarget(c.deps.Producers, c.status, verdict.Goto, shedengine.RunCommand(c.deps.Commands, "status", c.in.RunID)); err != nil {
 		return err.Error()
 	}
 	if c.deps.GotoGuard != nil {

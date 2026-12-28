@@ -384,7 +384,7 @@ func TestInstallPauseGate_HoldsOnlyARunsOwnVerbs(t *testing.T) {
 		{[]string{"board", "get"}, false},
 		{[]string{"machine", "name"}, false},
 		{[]string{"beam", "start"}, false},
-		{[]string{"shed", "step"}, true},
+		{[]string{"loom", "step"}, true},
 		{[]string{"beam", "dobby"}, true},
 	}
 	root := newRoot()

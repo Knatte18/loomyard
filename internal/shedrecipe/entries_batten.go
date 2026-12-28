@@ -24,7 +24,7 @@ const defaultInnerRunNoticeProbeS = 30
 
 // defaultInnerRunDriverExitGraceS is the driver_exit_grace_s default, used when the configured value is zero.
 // It matches the value the batten recipe sets explicitly.
-// It is the longest a done child's live driver strand is waited for before teardown ends it.
+// It is the longest a done child's live driver is waited for before teardown ends it.
 const defaultInnerRunDriverExitGraceS = 900
 
 // worktreeCreateEntry is the constructor for the "WorktreeCreate" registry row.
@@ -143,9 +143,6 @@ func innerRunEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 	if err := requireSeam("InnerRun", "InnerRun.ReadStatus", env.InnerRun.ReadStatus); err != nil {
 		return nil, err
 	}
-	if err := requireSeam("InnerRun", "InnerRun.DriverAlive", env.InnerRun.DriverAlive); err != nil {
-		return nil, err
-	}
 	deps := env.InnerRun
 	deps.NoticeProbe = time.Duration(noticeProbeS) * time.Second
 	return battenshed.NewInnerRun(row.Name, env.Slug, deps, time.Duration(pollIntervalS)*time.Second, env.ScratchDir, time.Duration(driverExitGraceS)*time.Second), nil
@@ -164,9 +161,6 @@ func seedChildEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduc
 		return nil, err
 	}
 	if err := requireSeam("SeedChild", "SeedChild.ReadBoardType", env.SeedChild.ReadBoardType); err != nil {
-		return nil, err
-	}
-	if err := requireSeam("SeedChild", "SeedChild.ChildDriver", env.SeedChild.ChildDriver); err != nil {
 		return nil, err
 	}
 	if err := requireSeam("SeedChild", "SeedChild.WriteSeed", env.SeedChild.WriteSeed); err != nil {

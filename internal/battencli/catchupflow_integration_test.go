@@ -52,9 +52,9 @@ func emptyLooseObject(t *testing.T, dir, sha string) {
 	}
 }
 
-// requireArmAtJudgesAgainstOrigin asserts a step armed through ArmAt refuses slug's run, whose task branch it diverges.
+// requireStepJudgesAgainstOrigin asserts an armed step refuses slug's run, whose task branch it diverges.
 // The pair of slug stays diverged from origin, and the run's record is removed again.
-func requireArmAtJudgesAgainstOrigin(t *testing.T, h *hubforge.Hub, slug string) {
+func requireStepJudgesAgainstOrigin(t *testing.T, h *hubforge.Hub, slug string) {
 	t.Helper()
 	boardkit.InstallReplay(t)
 	worktree, branch := h.PairCodeWorktree(slug), pairBranch(t, h, slug)
@@ -63,9 +63,9 @@ func requireArmAtJudgesAgainstOrigin(t *testing.T, h *hubforge.Hub, slug string)
 	gitkit.Git(t, worktree, "reset", "--hard", "HEAD~1")
 	gitkit.CommitFile(t, worktree, "clash.txt", "local\n", "this side")
 	plantBattenRun(t, h, slug)
-	spec, err := ArmAt(h.Location, "step", slug)
+	spec, err := newBattenCLI().armAt(h.Location, slug, true, "step")
 	if err != nil {
-		t.Fatalf("ArmAt() = %v; want nil", err)
+		t.Fatalf("armAt() = %v; want nil", err)
 	}
 
 	_, err = spec.Hooks.PreStep(context.Background())
@@ -158,7 +158,7 @@ func TestHubCatchUpFlow_PushesTheScopeAndHandsOwedPushesToThePusher(t *testing.T
 		}
 	})
 
-	requireArmAtJudgesAgainstOrigin(t, h, "gamma")
+	requireStepJudgesAgainstOrigin(t, h, "gamma")
 
 	t.Run("An_unreachable_origin_returns_ErrOriginUnreachable_and_pushes_nothing", func(t *testing.T) {
 		gitkit.CommitFile(t, alphaRecords, "alpha-unreachable.txt", "alpha\n", "alpha transition")

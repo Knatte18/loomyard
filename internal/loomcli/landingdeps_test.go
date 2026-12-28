@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/parentlock"
@@ -85,7 +84,6 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 			cfg,
 			"parent-session",
 			languageSkills,
-			func(string, time.Time) error { return nil },
 			func() (string, error) { return "", nil },
 			planVerifySource(loc),
 			lock,
@@ -290,62 +288,6 @@ func TestHoldsParentLock(t *testing.T) {
 	}
 	if got := strings.Count(buf.String(), "the parent locks cannot be listed"); got != 1 {
 		t.Errorf("warnings over two calls = %d; want 1", got)
-	}
-}
-
-func TestDriverWaitMark(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	start := time.Date(2026, 10, 3, 9, 15, 0, 0, time.UTC)
-	driver := func(live, retiring bool) reedengine.StrandStatus {
-		return reedengine.StrandStatus{GUID: "driver-guid", Name: loomengine.LoomDriverStrandName, Live: live, Retiring: retiring}
-	}
-	other := reedengine.StrandStatus{GUID: "other-guid", Name: "someone:else", Live: true}
-	markErr := errors.New("tmux gone")
-	statusErr := errors.New("reed down")
-
-	tests := []struct {
-		name      string
-		strands   []reedengine.StrandStatus
-		statusErr error
-		markErr   error
-		wantGUID  string
-		wantErr   error
-	}{
-		{name: "live driver is marked", strands: []reedengine.StrandStatus{other, driver(true, false)}, wantGUID: "driver-guid"},
-		{name: "gone driver is a no-op", strands: []reedengine.StrandStatus{other}},
-		{name: "dead driver is a no-op", strands: []reedengine.StrandStatus{driver(false, false)}},
-		{name: "retiring driver is a no-op", strands: []reedengine.StrandStatus{driver(true, true)}},
-		{name: "mark failure is passed through", strands: []reedengine.StrandStatus{driver(true, false)}, markErr: markErr, wantGUID: "driver-guid", wantErr: markErr},
-		{name: "status failure is passed through", statusErr: statusErr, wantErr: statusErr},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var gotGUID, gotLabel string
-			var gotStart time.Time
-			mark := driverWaitMark(
-				func() (reedengine.StatusResult, error) {
-					return reedengine.StatusResult{Strands: tt.strands}, tt.statusErr
-				},
-				func(guid, label string, started time.Time) error {
-					gotGUID, gotLabel, gotStart = guid, label, started
-					return tt.markErr
-				},
-			)
-			err := mark("verify Publish", start)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("err = %v, want %v", err, tt.wantErr)
-			}
-			if gotGUID != tt.wantGUID {
-				t.Fatalf("marked strand = %q, want %q", gotGUID, tt.wantGUID)
-			}
-			if tt.wantGUID != "" && (gotLabel != "verify Publish" || !gotStart.Equal(start)) {
-				t.Errorf("mark = (%q, %v), want (%q, %v)", gotLabel, gotStart, "verify Publish", start)
-			}
-		})
 	}
 }
 

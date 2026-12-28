@@ -253,7 +253,7 @@ func TestInnerRun_UnparseableDoneSeenMarkerRestartsTheGrace(t *testing.T) {
 	scratchDir := t.TempDir()
 	clock := &fakeClock{}
 	_, _, deps := newInnerRunDeps(t, nil, nil, doneStatus(), clock)
-	deps.DriverAlive = func(ctx context.Context) (bool, error) { return true, nil }
+	deps.ChildDriverLockHeld = func() (bool, error) { return true, nil }
 	markerPath := doneSeenFile(scratchDir, "innerrun")
 	if err := os.WriteFile(markerPath, nil, 0o644); err != nil {
 		t.Fatal(err)

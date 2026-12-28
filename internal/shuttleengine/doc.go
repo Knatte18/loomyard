@@ -308,7 +308,7 @@
 // Output files are consulted first only among the output-derived states,
 // so a finished run can read dead.
 // The first consumer that acts on dead applies PATTERN-shuttle-provider-seam's output check.
-// ReadAgentActivity, ReadStrandSessionWrites, ReadSessionStates, ReadDialogWaits and ReadAgentWaits read files only,
+// ReadAgentActivity, ReadSessionStates, ReadDialogWaits and ReadAgentWaits read files only,
 // so a process that runs no shuttle may call them.
 // ReadRunOutputs does too: it gives an agent the output paths its run's record holds.
 //

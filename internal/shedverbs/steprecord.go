@@ -1,4 +1,4 @@
-// steprecord.go holds the record helpers behind `lym shed step`'s own per-invocation record: an
+// steprecord.go holds the record helpers behind the step verb's own per-invocation record: an
 // in-flight file written before the producer call and the full envelope written before stdout is
 // printed, both under Spec.StepsDir, plus the last_step summary status reads back from them.
 //

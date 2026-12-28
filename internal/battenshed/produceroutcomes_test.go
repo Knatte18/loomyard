@@ -471,15 +471,14 @@ func TestSeedChild_Outcomes(t *testing.T) {
 		profileWay   = "way forward: correct the task's profile or run_settings with `lym board upsert`, or the profile itself with `lym config profiles` from the hub's prime worktree, then `lym batten run myslug`"
 		overrideWay  = "way forward: correct that local override file or the task's run_settings, then `lym batten run myslug`"
 	)
-	seeded := []string{"driver", "seed", "commit", "push", "mark"}
+	seeded := []string{"seed", "commit", "push", "mark"}
 	invalid := fmt.Errorf("%w: run_settings for module %q: key %q is execute-closed", ErrInvalidRunSettings, "darn", "verify")
 	moved := fmt.Errorf("%w: run_settings for module %q: key loom.code_max_bounces was moved to loom.code.max_bounces", ErrInvalidRunSettings, "loom")
 	badFile := fmt.Errorf("%w: loom.local.yaml: key \"x\" is not in the loom template", ErrInvalidRunSettings)
 	unknown := fmt.Errorf("recipe %q: %w", "bogus", ErrUnknownRecipe)
 	unsupported := fmt.Errorf("%w: only loom can", ErrUnsupportedChildRecipe)
-	disagreeing := fmt.Errorf("%w: run \"self\" is already seeded with a different driver", ErrDisagreeingChildSeed)
+	disagreeing := fmt.Errorf("%w: run \"self\" is already seeded with a different recipe", ErrDisagreeingChildSeed)
 	pathErr := errors.New("resolve seed path failed")
-	driverErr := errors.New("driver read failed")
 	diskFull := errors.New("disk full")
 	marshalErr := errors.New("marshal failed")
 	oneModule := map[string]any{"loom": map[string]any{"a": 1}}
@@ -490,7 +489,6 @@ func TestSeedChild_Outcomes(t *testing.T) {
 		boardType string
 		wiredType string
 		boardErr  error
-		driverErr error
 		writeErr  error
 		commitErr error
 		pushErr   error
@@ -505,41 +503,32 @@ func TestSeedChild_Outcomes(t *testing.T) {
 		wantReason  []string
 		wantEvents  []string
 	}{
-		{name: "the recipe comes from the board and the driver from the child driver", boardType: "batten", wantOutcome: shedengine.Done, wantEvents: seeded},
+		{name: "the recipe comes from the board", boardType: "batten", wantOutcome: shedengine.Done, wantEvents: seeded},
 		{name: "a board type corrected after wiring is honoured", wiredType: "tapestry", boardType: "batten", wantOutcome: shedengine.Done, wantEvents: seeded},
 		{name: "an unreadable board", boardErr: errors.New("board decode failed"), wantOutcome: shedengine.Stuck,
 			wantReason: []string{"read Board task type failed: board decode failed"}},
 		{name: "an unknown recipe", boardType: "bogus", writeErr: unknown, wantOutcome: shedengine.Stuck,
-			wantReason: []string{`unknown recipe name "bogus": ` + unknown.Error()}, wantEvents: []string{"driver", "seed"}},
+			wantReason: []string{`unknown recipe name "bogus": ` + unknown.Error()}, wantEvents: []string{"seed"}},
 		{name: "a recipe the task worktree cannot run", boardType: "batten", writeErr: unsupported, wantOutcome: shedengine.Stuck,
-			wantReason: []string{`Board task type "batten" cannot be the task worktree's own run: ` + unsupported.Error()}, wantEvents: []string{"driver", "seed"}},
+			wantReason: []string{`Board task type "batten" cannot be the task worktree's own run: ` + unsupported.Error()}, wantEvents: []string{"seed"}},
 		{name: "a disagreeing child seed", boardType: "tapestry", writeErr: disagreeing, wantOutcome: shedengine.Stuck,
-			wantReason: []string{"the task worktree already has its own seed, and it disagrees with the one Seed-Child would write: " + disagreeing.Error()}, wantEvents: []string{"driver", "seed"}},
-		{name: "any other seed write failure is an error", boardType: "batten", writeErr: pathErr, wantErr: pathErr, wantEvents: []string{"driver", "seed"}},
-		{name: "a child driver failure is an error", boardType: "batten", driverErr: driverErr, wantErr: driverErr, wantEvents: []string{"driver"}},
+			wantReason: []string{"the task worktree already has its own seed, and it disagrees with the one Seed-Child would write: " + disagreeing.Error()}, wantEvents: []string{"seed"}},
+		{name: "any other seed write failure is an error", boardType: "batten", writeErr: pathErr, wantErr: pathErr, wantEvents: []string{"seed"}},
 		{name: "a failed commit", boardType: "batten", commitErr: errors.New("commit failed"), wantOutcome: shedengine.Stuck,
-			wantReason: []string{"commit seed failed: commit failed"}, wantEvents: []string{"driver", "seed", "commit"}},
+			wantReason: []string{"commit seed failed: commit failed"}, wantEvents: []string{"seed", "commit"}},
 		{name: "a failed push warns and is done", boardType: "batten", pushErr: errors.New("push failed: offline"), wantOutcome: shedengine.Done, wantEvents: seeded},
 		{name: "a failing watched marker is done", boardType: "batten", markErr: errors.New("task worktree gone"), wantOutcome: shedengine.Done, wantEvents: seeded},
 		{name: "a context cancelled before the call", boardType: "batten", cancelBefore: true, wantErr: context.Canceled},
-		{name: "a cancel during a child driver failure", boardType: "batten", wantErr: context.Canceled, wantErrText: cancelledRun, wantEvents: []string{"driver"},
+		{name: "a cancel during a seed write failure", boardType: "batten", wantErr: context.Canceled, wantErrText: cancelledRun, wantEvents: []string{"seed"},
 			arrange: func(calls *seedChildCalls, deps *SeedChildDeps, cancel context.CancelFunc) {
-				deps.ChildDriver = func(string) (string, error) {
-					calls.events = append(calls.events, "driver")
-					cancel()
-					return "", driverErr
-				}
-			}},
-		{name: "a cancel during a seed write failure", boardType: "batten", wantErr: context.Canceled, wantErrText: cancelledRun, wantEvents: []string{"driver", "seed"},
-			arrange: func(calls *seedChildCalls, deps *SeedChildDeps, cancel context.CancelFunc) {
-				deps.WriteSeed = func(context.Context, string, string) error {
+				deps.WriteSeed = func(context.Context, string) error {
 					calls.events = append(calls.events, "seed")
 					cancel()
 					return pathErr
 				}
 			}},
 
-		{name: "named modules are written before the driver is read", boardType: "darn",
+		{name: "named modules are written before the seed", boardType: "darn",
 			arrange:     runSettings(map[string]any{"loom": map[string]any{"a": 1}, "darn": map[string]any{"b": 2}}, nil, nil, nil, nil),
 			wantOutcome: shedengine.Done, wantEvents: slices.Concat([]string{"prepare darn", "write darn", "write loom", "remove []"}, seeded)},
 		{name: "absent settings on a first call remove no file", boardType: "tapestry", arrange: runSettings(nil, nil, nil, nil, nil),
@@ -566,7 +555,7 @@ func TestSeedChild_Outcomes(t *testing.T) {
 			if tt.cancelBefore {
 				cancel()
 			}
-			calls, deps := newSeedChildDeps("", tt.boardErr, "claude", tt.driverErr, tt.writeErr, tt.commitErr, tt.pushErr)
+			calls, deps := newSeedChildDeps("", tt.boardErr, tt.writeErr, tt.commitErr, tt.pushErr)
 			currentType := tt.wiredType
 			deps.ReadBoardType = func(context.Context) (string, error) { return currentType, tt.boardErr }
 			if tt.arrange != nil {
@@ -598,11 +587,8 @@ func TestSeedChild_Outcomes(t *testing.T) {
 			if !slices.Equal(calls.events, tt.wantEvents) {
 				t.Errorf("events = %v; want %v", calls.events, tt.wantEvents)
 			}
-			if outcome == shedengine.Done {
-				if calls.driverRecipe != tt.boardType || calls.writeRecipe != tt.boardType || calls.writeDriver != "claude" {
-					t.Errorf("driver recipe, seed recipe, seed driver = %q, %q, %q; want %q, %q, \"claude\"",
-						calls.driverRecipe, calls.writeRecipe, calls.writeDriver, tt.boardType, tt.boardType)
-				}
+			if outcome == shedengine.Done && calls.writeRecipe != tt.boardType {
+				t.Errorf("seed recipe = %q; want %q", calls.writeRecipe, tt.boardType)
 			}
 			if outcome == shedengine.Stuck {
 				reason := readStuckFile(t, scratchDir, "seedchild", ptr)
@@ -622,7 +608,7 @@ func TestSeedChild_Outcomes(t *testing.T) {
 		layer := map[string][]byte{"operator": []byte("operator: x\n"), "beam": []byte("kept: y\n")}
 		current := map[string]any{"loom": map[string]any{"a": 1}, "beam": map[string]any{"c": 3}}
 		failRemoval := true
-		_, deps := newSeedChildDeps("tapestry", nil, "claude", nil, nil, nil, nil)
+		_, deps := newSeedChildDeps("tapestry", nil, nil, nil, nil)
 		deps.ReadRunSettings = func(context.Context) (RunSettings, error) { return RunSettings{Settings: current}, nil }
 		deps.PrepareRunSettings = func(settings RunSettings) (map[string][]byte, error) {
 			documents := map[string][]byte{}
@@ -664,7 +650,7 @@ func TestSeedChild_Outcomes(t *testing.T) {
 
 		layer := map[string][]byte{}
 		failWrite := true
-		_, deps := newSeedChildDeps("tapestry", nil, "claude", nil, nil, nil, nil)
+		_, deps := newSeedChildDeps("tapestry", nil, nil, nil, nil)
 		deps.PrepareRunSettings = func(RunSettings) (map[string][]byte, error) {
 			return map[string][]byte{"darn": []byte("darn: doc\n"), "loom": []byte("loom: doc\n")}, nil
 		}

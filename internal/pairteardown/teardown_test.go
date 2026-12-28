@@ -168,7 +168,7 @@ func (f *fakeSubstrates) teardown() *Teardown {
 	}
 }
 
-var busy = quietState{driver: "tst:slug:driver"}
+var busy = quietState{goDriver: true}
 
 // errScripted is the error a row scripts into a substrate whose failure must come back.
 var errScripted = errors.New("scripted failure")

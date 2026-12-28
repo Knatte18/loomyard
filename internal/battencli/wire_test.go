@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -25,87 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func TestDriverAliveFrom(t *testing.T) {
-	tiergate.Require(t, 0)
-	boom := errors.New("boom")
-	status := func(res reedengine.StatusResult, err error) func() (reedengine.StatusResult, error) {
-		return func() (reedengine.StatusResult, error) { return res, err }
-	}
-	strands := func(ss ...reedengine.StrandStatus) reedengine.StatusResult {
-		return reedengine.StatusResult{Strands: ss}
-	}
-	tests := []struct {
-		name    string
-		present bool
-		status  func() (reedengine.StatusResult, error)
-		want    bool
-		wantErr error
-	}{
-		{"WorktreeAbsentSkipsStatus", false, func() (reedengine.StatusResult, error) {
-			t.Error("status read although the task worktree is absent")
-			return reedengine.StatusResult{}, nil
-		}, false, nil},
-		{"NoSessionIsNotLive", true, status(reedengine.StatusResult{}, fmt.Errorf("wrapped: %w", reedengine.ErrNoSession)), false, nil},
-		{"OtherErrorReturned", true, status(reedengine.StatusResult{}, boom), false, boom},
-		{"LiveDriver", true, status(strands(reedengine.StrandStatus{Name: loomengine.LoomDriverStrandName, Live: true}), nil), true, nil},
-		{"LiveFullNameDriver", true, status(strands(reedengine.StrandStatus{Name: "ly:task:driver", Live: true}), nil), true, nil},
-		{"DeadDriver", true, status(strands(reedengine.StrandStatus{Name: loomengine.LoomDriverStrandName}), nil), false, nil},
-		{"OtherStrandLiveOnly", true, status(strands(reedengine.StrandStatus{Name: "other", Live: true}), nil), false, nil},
-		{"NoStrands", true, status(reedengine.StatusResult{}, nil), false, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := driverAliveFrom(tt.present, tt.status)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("driverAliveFrom() error = %v; want %v", err, tt.wantErr)
-			}
-			if got != tt.want {
-				t.Errorf("driverAliveFrom() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestDriverStrandFrom(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	boom := errors.New("boom")
-	rows := func(rs ...reedengine.DirectoryRow) func() ([]reedengine.DirectoryRow, error) {
-		return func() ([]reedengine.DirectoryRow, error) { return rs, nil }
-	}
-	tests := []struct {
-		name      string
-		present   bool
-		directory func() ([]reedengine.DirectoryRow, error)
-		want      battenshed.ChildDriverStrand
-		wantErr   error
-	}{
-		{"WorktreeAbsentSkipsTheDirectory", false, func() ([]reedengine.DirectoryRow, error) {
-			t.Error("directory read although the task worktree is absent")
-			return nil, nil
-		}, battenshed.ChildDriverNone, nil},
-		{"DirectoryErrorReturned", true, func() ([]reedengine.DirectoryRow, error) { return nil, boom }, battenshed.ChildDriverNone, boom},
-		{"NoRows", true, rows(), battenshed.ChildDriverNone, nil},
-		{"NoDriverRow", true, rows(reedengine.DirectoryRow{Name: "other", Live: true}), battenshed.ChildDriverNone, nil},
-		{"LiveDriver", true, rows(reedengine.DirectoryRow{Name: loomengine.LoomDriverStrandName, Live: true}), battenshed.ChildDriverLive, nil},
-		{"LiveFullNameDriver", true, rows(reedengine.DirectoryRow{Name: "ly:task:driver", Live: true}), battenshed.ChildDriverLive, nil},
-		{"RetiringDriver", true, rows(reedengine.DirectoryRow{Name: loomengine.LoomDriverStrandName, Live: true, Retiring: true}), battenshed.ChildDriverRetiring, nil},
-		{"DeadDriver", true, rows(reedengine.DirectoryRow{Name: loomengine.LoomDriverStrandName}), battenshed.ChildDriverDead, nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := driverStrandFrom(tt.present, tt.directory)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("driverStrandFrom() error = %v; want %v", err, tt.wantErr)
-			}
-			if got != tt.want {
-				t.Errorf("driverStrandFrom() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
 
 func TestArbiterInFlightFrom(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -158,134 +76,6 @@ func TestArbiterInFlightFrom(t *testing.T) {
 	}
 }
 
-func TestStopDeadArbiterStrands(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	boom := errors.New("boom")
-	tests := []struct {
-		name     string
-		rows     []reedengine.DirectoryRow
-		stopErr  error
-		wantStop []string
-		wantErr  error
-	}{
-		{"DeadArbiterStopped", []reedengine.DirectoryRow{{Name: "ly:task:arbiter", GUID: "g1"}}, nil, []string{"g1"}, nil},
-		{"NumberedArbiterStopped", []reedengine.DirectoryRow{{Name: "ly:task:arbiter-2", GUID: "g2"}}, nil, []string{"g2"}, nil},
-		{"LiveArbiterAndDriverUntouched", []reedengine.DirectoryRow{
-			{Name: "ly:task:arbiter", GUID: "g1", Live: true},
-			{Name: "ly:task:driver", GUID: "g3"},
-			{Name: "ly:task:driver", GUID: "g4", Live: true},
-		}, nil, nil, nil},
-		{"EveryDeadArbiterStopped", []reedengine.DirectoryRow{
-			{Name: "ly:task:arbiter", GUID: "g1"},
-			{Name: "ly:task:arbiter-2", GUID: "g2"},
-		}, nil, []string{"g1", "g2"}, nil},
-		{"StopErrorReturnedAtOnce", []reedengine.DirectoryRow{
-			{Name: "ly:task:arbiter", GUID: "g1"},
-			{Name: "ly:task:arbiter-2", GUID: "g2"},
-		}, boom, []string{"g1"}, boom},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var stopped []string
-			err := stopDeadArbiterStrands(tt.rows, func(guid string) error {
-				stopped = append(stopped, guid)
-				return tt.stopErr
-			})
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("stopDeadArbiterStrands() error = %v; want %v", err, tt.wantErr)
-			}
-			if !slices.Equal(stopped, tt.wantStop) {
-				t.Errorf("stopped = %v; want %v", stopped, tt.wantStop)
-			}
-		})
-	}
-}
-
-func TestChildDriverFrom(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	kind := func(value string) func() (string, error) {
-		return func() (string, error) { return value, nil }
-	}
-	resolveErr := errors.New("loom config unreadable")
-	failing := func() (string, error) { return "", resolveErr }
-	recordedLLM := shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo, Params: map[string]string{"child_driver": shedrun.DriverLLM}}
-	recordsNone := shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}
-
-	tests := []struct {
-		name        string
-		seed        shedrun.Seed
-		found       bool
-		resolveKind func() (string, error)
-		want        string
-		wantErr     error
-	}{
-		{"RecordedParamWinsOverKind", recordedLLM, true, kind(shedrun.DriverGo), shedrun.DriverLLM, nil},
-		{"SeedRecordingNoneTakesKindGo", recordsNone, true, kind(shedrun.DriverGo), shedrun.DriverGo, nil},
-		{"SeedRecordingNoneTakesKindLLM", recordsNone, true, kind(shedrun.DriverLLM), shedrun.DriverLLM, nil},
-		{"NoSeedTakesKindGo", shedrun.Seed{}, false, kind(shedrun.DriverGo), shedrun.DriverGo, nil},
-		{"NoSeedTakesKindLLM", shedrun.Seed{}, false, kind(shedrun.DriverLLM), shedrun.DriverLLM, nil},
-		{"ResolveKindErrorIsReturned", recordsNone, true, failing, "", resolveErr},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := childDriverFrom(tt.seed, tt.found, tt.resolveKind)
-			if !errors.Is(err, tt.wantErr) {
-				t.Fatalf("childDriverFrom() error = %v; want %v", err, tt.wantErr)
-			}
-			if got != tt.want {
-				t.Errorf("childDriverFrom() = %q; want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestWire_ChildDriverDelegatesToChildDriverOf(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name   string
-		params map[string]string
-		want   string
-	}{
-		{"ExplicitLLM", map[string]string{"child_driver": shedrun.DriverLLM}, shedrun.DriverLLM},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := &battenCLI{}
-			location := &lymcwd.Location{
-				RepoName:     "example",
-				HubPath:      t.TempDir(),
-				WorktreeName: "hub-repo",
-				AnchorRel:    ".",
-			}
-			if err := c.wire(location, "some-slug"); err != nil {
-				t.Fatalf("wire() error = %v; want nil", err)
-			}
-			seed := shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo, Params: tt.params}
-			if err := shedrun.WriteSeed(location, "some-slug", seed); err != nil {
-				t.Fatalf("shedrun.WriteSeed = %v; want nil", err)
-			}
-
-			got, err := c.env.SeedChild.ChildDriver(shedrun.RecipeTapestry)
-			if err != nil {
-				t.Fatalf("ChildDriver() error = %v; want nil", err)
-			}
-			if got != tt.want {
-				t.Errorf("ChildDriver() = %q; want %q", got, tt.want)
-			}
-			// The two must agree, so that the comparison on an adopted seed and the value Seed-Child writes never drift.
-			if want, _ := childDriverOf(seed); got != want {
-				t.Errorf("ChildDriver() = %q; want it to equal childDriverOf(seed) = %q", got, want)
-			}
-		})
-	}
-}
-
 func TestWire_WriteSeedRefusesANonLoomChildBeforeTouchingTheWorktree(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := &battenCLI{}
@@ -299,7 +89,7 @@ func TestWire_WriteSeedRefusesANonLoomChildBeforeTouchingTheWorktree(t *testing.
 		t.Fatalf("wire() error = %v; want nil", err)
 	}
 
-	err := c.env.SeedChild.WriteSeed(context.Background(), shedrun.RecipeBatten, shedrun.DriverGo)
+	err := c.env.SeedChild.WriteSeed(context.Background(), shedrun.RecipeBatten)
 	if !errors.Is(err, battenshed.ErrUnsupportedChildRecipe) {
 		t.Fatalf("WriteSeed(batten) error = %v; want it to wrap ErrUnsupportedChildRecipe", err)
 	}
@@ -309,7 +99,7 @@ func TestWire_WriteSeedRefusesANonLoomChildBeforeTouchingTheWorktree(t *testing.
 		}
 	}
 
-	err = c.env.SeedChild.WriteSeed(context.Background(), "no-such-recipe", shedrun.DriverGo)
+	err = c.env.SeedChild.WriteSeed(context.Background(), "no-such-recipe")
 	if !errors.Is(err, battenshed.ErrUnknownRecipe) {
 		t.Errorf("WriteSeed(unknown) error = %v; want it to wrap ErrUnknownRecipe", err)
 	}
@@ -317,7 +107,7 @@ func TestWire_WriteSeedRefusesANonLoomChildBeforeTouchingTheWorktree(t *testing.
 	// The location has no task worktree, so an admitted recipe reaches the absent-pair refusal,
 	// which spawns no git and keeps this file in Tier 1.
 	for _, admitted := range []string{shedrun.RecipeTapestry, shedrun.RecipeMotif, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler} {
-		err = c.env.SeedChild.WriteSeed(context.Background(), admitted, shedrun.DriverGo)
+		err = c.env.SeedChild.WriteSeed(context.Background(), admitted)
 		if errors.Is(err, battenshed.ErrUnsupportedChildRecipe) || errors.Is(err, battenshed.ErrUnknownRecipe) {
 			t.Fatalf("WriteSeed(%s) error = %v; want the child admitted past the recipe checks", admitted, err)
 		}
@@ -363,9 +153,9 @@ func TestChildSeedFor_CarriesRecipeDriverAndParams(t *testing.T) {
 	params := map[string]string{"parent": "main"}
 
 	for _, recipe := range []string{shedrun.RecipeTapestry, shedrun.RecipeMotif} {
-		got := childSeedFor(recipe, shedrun.DriverLLM, params)
-		if got.Recipe != recipe || got.Driver != shedrun.DriverLLM || got.Params["parent"] != "main" {
-			t.Errorf("childSeedFor(%s) = %+v; want the given recipe, driver and params", recipe, got)
+		got := childSeedFor(recipe, params)
+		if got.Recipe != recipe || got.Driver != shedrun.DriverGo || got.Params["parent"] != "main" {
+			t.Errorf("childSeedFor(%s) = %+v; want the given recipe and params under the Go driver", recipe, got)
 		}
 	}
 }
@@ -399,7 +189,6 @@ func TestChildSpawnError(t *testing.T) {
 	runErr := errors.New("exit status 1")
 	longOutput := strings.Repeat("x", maxChildOutputInError+50)
 	notParkedLine := `{"error":"loom: the driver has not parked yet","kind":"` + shedrun.StartNotParkedKind + `","ok":false}`
-	driverBusyLine := `{"error":"loom: the input box holds a draft","kind":"` + shedrun.StartDriverBusyKind + `","ok":false}`
 	shedBusyLine := `{"error":"shedengine: another run holds the run lock","kind":"` + shedengine.ShedBusyKind + `","ok":false}`
 
 	tests := []struct {
@@ -408,7 +197,6 @@ func TestChildSpawnError(t *testing.T) {
 		childOutput   string
 		wantNil       bool
 		wantNotParked bool
-		wantBusy      bool
 		wantStarting  bool
 		wantParked    bool
 		wantRunBusy   bool
@@ -429,13 +217,6 @@ func TestChildSpawnError(t *testing.T) {
 			childOutput: "log noise\n" + `{"error":"loom: this run is owned by machine","kind":"` + shedrun.StartOwnedElsewhereKind + `","ok":false,"owner":"laptop"}` + "\n",
 			wantOwner:   "laptop",
 			wantSubstr:  []string{"exit status 1", "owned by machine"},
-		},
-		{
-			name:        "driver_busy_refusal_wraps_its_own_sentinel_and_not_the_not_parked_one",
-			runErr:      runErr,
-			childOutput: driverBusyLine,
-			wantBusy:    true,
-			wantSubstr:  []string{"exit status 1", "holds a draft"},
 		},
 		{
 			name:         "driver_starting_refusal_wraps_its_own_sentinel",
@@ -459,9 +240,9 @@ func TestChildSpawnError(t *testing.T) {
 			wantSubstr:  []string{"exit status 1", "run lock"},
 		},
 		{
-			name:        "a_busy_kind_on_a_success_envelope_wraps_neither",
+			name:        "a_refusal_kind_on_a_success_envelope_wraps_no_sentinel",
 			runErr:      runErr,
-			childOutput: `{"kind":"` + shedrun.StartDriverBusyKind + `","ok":true}`,
+			childOutput: `{"kind":"` + shedrun.StartDriverStartingKind + `","ok":true}`,
 			wantSubstr:  []string{"exit status 1"},
 		},
 		{
@@ -547,9 +328,6 @@ func TestChildSpawnError(t *testing.T) {
 			}
 			if errors.Is(got, battenshed.ErrChildNotParked) != tt.wantNotParked {
 				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildNotParked) = %v, want %v", got, !tt.wantNotParked, tt.wantNotParked)
-			}
-			if errors.Is(got, battenshed.ErrChildDriverBusy) != tt.wantBusy {
-				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildDriverBusy) = %v, want %v", got, !tt.wantBusy, tt.wantBusy)
 			}
 			if errors.Is(got, battenshed.ErrChildDriverStarting) != tt.wantStarting {
 				t.Errorf("childSpawnError(...) = %v; errors.Is(ErrChildDriverStarting) = %v, want %v", got, !tt.wantStarting, tt.wantStarting)

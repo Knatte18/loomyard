@@ -63,8 +63,7 @@ var ErrRunRunning = errors.New("the run is running and unpaused")
 // and it returns the processes it ended.
 // It reads only local state, and ends them when a live pause entry covers the slug, the slug's board entry reads done,
 // the status history holds a Finalize Done with no registered batten alive, or the run is not running:
-// no Go-driver lock is held, the loop lock is free, no live unparked driver strand exists,
-// and no registered batten is alive.
+// no Go-driver lock is held, the loop lock is free and no registered batten is alive.
 // For a run judged parked from its committed park mark, only a registered batten process counts as a batten alive.
 // It first waits, bounded, for the run lock;
 // a holder that a pause or a network-gate wait leaves behind passes at once.
@@ -105,7 +104,6 @@ func (t *Teardown) EndBeforeSessionDown(ctx context.Context, slug string) ([]run
 // or when it is not running, a parked run included.
 // A parked run's batten state still reads running between the passes of a live dobby.
 // For a parked run, only a registered batten process therefore counts as a batten alive.
-// A driver strand that wrote its park marker is not live work; one without the marker is.
 func (t *Teardown) settledForSessionDown(slug string) (bool, error) {
 	status, found, err := t.readClaim(slug)
 	if err != nil {
@@ -143,7 +141,7 @@ func (t *Teardown) settledForSessionDown(slug string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return !state.goDriver && !state.loop && state.driver == "", nil
+	return !state.goDriver && !state.loop, nil
 }
 
 // pausedIn reports whether a live entry of the hub's pause record covers the slug,

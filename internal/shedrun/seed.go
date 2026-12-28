@@ -27,7 +27,7 @@ var ErrDisagreeingSeed = errors.New("shedrun: disagreeing seed")
 type Seed struct {
 	// Recipe is the recipe name this run was seeded to arm: one of RecipeNames().
 	Recipe string `json:"recipe"`
-	// Driver is the driver this run's child uses: one of DriverGo or DriverLLM.
+	// Driver is the driver that drives the run: DriverGo.
 	Driver string `json:"driver"`
 	// Params carries the run's seed-time parameters, keyed by name.
 	// It is omitted from the encoded JSON entirely when empty.
@@ -37,24 +37,18 @@ type Seed struct {
 	StartedAt string `json:"started_at,omitempty"`
 }
 
-// The closed driver vocabulary a Seed's Driver field may hold.
-const (
-	// DriverGo is the shipped driver: a Go-implemented producer arming the run's child directly.
-	DriverGo = "go"
-	// DriverLLM names a loom driver session inside the run's own worktree, booted by the recipe's bootstrap verb.
-	// Whether a given recipe can honour it depends on that recipe's bootstrap-verb capability,
-	// which ValidateDriver does not check.
-	DriverLLM = "llm"
-)
+// DriverGo is the one driver a Seed's Driver field may hold: the driver implemented in Go.
+const DriverGo = "go"
 
-// ValidateDriver reports whether driver is a legal Seed.Driver value.
+// formerDriverLLM is the removed driver that a seed written before its removal may name.
+const formerDriverLLM = "llm"
+
+// ValidateDriver returns an error unless driver is a legal Seed.Driver value.
 func ValidateDriver(driver string) error {
-	switch driver {
-	case DriverGo, DriverLLM:
-		return nil
-	default:
-		return fmt.Errorf("shedrun: unknown driver %q; must be %q or %q", driver, DriverGo, DriverLLM)
+	if driver != DriverGo {
+		return fmt.Errorf("shedrun: unknown driver %q; must be %q", driver, DriverGo)
 	}
+	return nil
 }
 
 // The closed recipe-name vocabulary a Seed's Recipe field may hold.
@@ -119,7 +113,7 @@ func ValidateRecipe(name string) error {
 // ReadSeed reads the seed for runID under l, returning (Seed{}, false, nil) when no seed has been written yet.
 // It accepts an unknown key, which WriteSeed never rewrites away.
 // It reads a recipe stored under a recipe's former name under its current name.
-// It defaults an absent or empty Driver to DriverGo.
+// It reads an absent or empty Driver, and the removed driver's name, as DriverGo.
 // A seed it finds has a legal Driver and no empty Params key.
 func ReadSeed(l *lymcwd.Location, runID string) (Seed, bool, error) {
 	if err := ValidateRunID(ResolveRunID(l, runID)); err != nil {
@@ -144,7 +138,7 @@ func ReadSeed(l *lymcwd.Location, runID string) (Seed, bool, error) {
 // ParseSeed decodes data, the bytes of a seed.json read elsewhere, such as from a git tree.
 // It accepts an unknown key, which WriteSeed never rewrites away.
 // It reads a recipe stored under a recipe's former name under its current name.
-// It defaults an absent or empty Driver to DriverGo.
+// It reads an absent or empty Driver, and the removed driver's name, as DriverGo.
 // A seed it returns without an error has a legal Driver and no empty Params key.
 func ParseSeed(data []byte) (Seed, error) {
 	seed, err := decodeSeed(data)
@@ -153,9 +147,6 @@ func ParseSeed(data []byte) (Seed, error) {
 	}
 
 	seed.Recipe = CurrentRecipeName(seed.Recipe)
-	if seed.Driver == "" {
-		seed.Driver = DriverGo
-	}
 	if err := ValidateDriver(seed.Driver); err != nil {
 		return Seed{}, err
 	}
@@ -170,10 +161,14 @@ func ParseSeed(data []byte) (Seed, error) {
 
 // decodeSeed decodes data as a Seed, accepting a JSON key Seed does not declare.
 // The recipe is decoded as written.
+// An absent or empty driver, and the removed driver's name, are decoded as DriverGo.
 func decodeSeed(data []byte) (Seed, error) {
 	var seed Seed
 	if err := json.Unmarshal(data, &seed); err != nil {
 		return Seed{}, err
+	}
+	if seed.Driver == "" || seed.Driver == formerDriverLLM {
+		seed.Driver = DriverGo
 	}
 	return seed, nil
 }
@@ -220,19 +215,24 @@ func WriteSeed(l *lymcwd.Location, runID string, seed Seed) error {
 		if decodeErr != nil {
 			return fmt.Errorf("shedrun: decode existing seed for run %q: %w", runID, decodeErr)
 		}
-		if existingSeed.Driver == "" {
-			existingSeed.Driver = DriverGo
-		}
 		if existingSeed.Recipe == seed.Recipe && existingSeed.Driver == seed.Driver && paramsEqual(existingSeed.Params, seed.Params) {
 			return nil
 		}
-		return fmt.Errorf("%w: run %q is already seeded with %+v; refusing to overwrite with %+v; way forward: keep the existing seed and drive it (\"lym shed status %s\" shows it), or address a different run-id", ErrDisagreeingSeed, runID, existingSeed, seed, runID)
+		return fmt.Errorf("%w: run %q is already seeded with %+v; refusing to overwrite with %+v; way forward: keep the existing seed and drive it (\"%s status %s\" shows it), or address a different run-id", ErrDisagreeingSeed, runID, existingSeed, seed, commandsOf(existingSeed.Recipe), runID)
 	}
 
 	if err := os.WriteFile(path, encoded, 0o644); err != nil {
 		return fmt.Errorf("shedrun: write seed for run %q: %w", runID, err)
 	}
 	return nil
+}
+
+// commandsOf returns the command group whose verbs drive a run of recipe.
+func commandsOf(recipe string) string {
+	if recipe == RecipeBatten {
+		return "lym batten"
+	}
+	return "lym loom"
 }
 
 // paramsEqual reports whether a and b hold the same set of key-value pairs.

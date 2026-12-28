@@ -57,7 +57,7 @@ func resolveReviewTarget(group, verb string, location *lymcwd.Location, slug str
 	}
 	switch serviceOfRecipe(recipe) {
 	case recipeNotLoom:
-		return nil, fmt.Errorf("loom: %s %s: run recipe %q is not a loom recipe, so it has no decision record or review perch this verb acts on; way forward: %s", group, verb, recipe, shedVerbsWayForward)
+		return nil, fmt.Errorf("loom: %s %s: run recipe %q is not a loom recipe, so it has no decision record or review perch this verb acts on; way forward: %s", group, verb, recipe, battenVerbsWayForward)
 	case recipeUnknown:
 		return nil, fmt.Errorf("loom: %s %s: run recipe %q names no recipe this lym knows; way forward: %s", group, verb, recipe, reseedWayForward)
 	}

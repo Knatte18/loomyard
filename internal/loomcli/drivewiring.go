@@ -58,18 +58,18 @@ func (c *loomCLI) driveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "drive",
 		Hidden:      true,
-		Short:       "drive this worktree's go-seeded run, settling its stops by rule (spawned by lym loom start)",
+		Short:       "drive this worktree's run, settling its stops by rule (spawned by lym loom start)",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `drive is the Go driver of a go-seeded run, spawned by lym loom start, by
+		Long: `drive is the Go driver of a run, spawned by lym loom start, by
 lym loom resume and by a hand-over from a driver of an older build. It steps the
 run through the --until-stop loop, settles each stop by a closed rule table, asks
 a cold tackler agent about a stop no rule settles, and hands everything it cannot
 settle back to the run's parent in a stop report.
 
 It holds the run's driver lock for its whole life, so a second driver refuses at
-once. It removes the park marker and the resume report on start. When the run
-ended or paused at its own condition, it closes the worktree's tmux session,
-unless an agent is left in it or a pause covers the run.`,
+once. It removes the park marker on start. When the run ended or paused at its
+own condition, it closes the worktree's tmux session, unless an agent is left in
+it or a pause covers the run.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -78,10 +78,9 @@ unless an agent is left in it or a pause covers the run.`,
 			// Windows keeps the loop process.
 			// A teardown there ends a loop only through the loop's named job, and releasing that job ends the process holding it.
 			c.spec.Loop.InProcess = runtime.GOOS != "windows"
-			stale := []string{shedrun.ParkMarker(c.location, c.runID), shedrun.ResumeReport(c.location, c.runID)}
 			driveLock := sheddriver.DriveLock{
 				Path:        shedrun.DriverLock(c.location, c.runID),
-				Stale:       stale,
+				Stale:       []string{shedrun.ParkMarker(c.location, c.runID)},
 				Refusal:     driveRefusal,
 				RetryClause: "re-run lym loom drive or lym loom start",
 			}
@@ -475,4 +474,17 @@ func driveEnviron(environ []string, runHub string) []string {
 		return nil
 	}
 	return slices.DeleteFunc(slices.Clone(environ), named)
+}
+
+// driverWatched reports whether a live batten watches the run.
+// markerPath names the run's batten-watched marker.
+// An absent or unreadable marker, one that does not parse and one whose batten no longer runs are all unwatched,
+// so the marker a batten left behind when it died never silences a fresh driver.
+func driverWatched(markerPath string) bool {
+	data, err := os.ReadFile(markerPath)
+	if err != nil {
+		return false
+	}
+	watch, err := shedrun.ParseBattenWatched(data)
+	return err == nil && proc.RecordedProcessRuns(watch.PID, watch.StartTime)
 }

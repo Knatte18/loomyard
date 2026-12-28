@@ -21,7 +21,6 @@ func TestWriteSeed_ReadSeed_RoundTrip(t *testing.T) {
 		seed Seed
 	}{
 		{"go driver with params", Seed{Recipe: RecipeBatten, Driver: DriverGo, Params: map[string]string{"slug": "example"}}},
-		{"llm driver", Seed{Recipe: RecipeTapestry, Driver: DriverLLM}},
 		{"a given start stamp is kept verbatim", Seed{Recipe: RecipeTapestry, Driver: DriverGo, StartedAt: "2026-01-02T03:04:05Z"}},
 	}
 	for _, tt := range tests {
@@ -80,28 +79,33 @@ func TestReadSeed_Absent(t *testing.T) {
 	}
 }
 
-func TestReadSeed_AbsentDriverDefaultsToGo(t *testing.T) {
+func TestReadSeed_AnOlderSeedReadsAsGo(t *testing.T) {
 	tiergate.Require(t, 0)
-	l := syntheticLocation(t)
-	if err := os.MkdirAll(RunDir(l, "self"), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"no driver", `{"recipe":"tapestry"}`},
+		{"the removed llm driver", `{"recipe":"tapestry","driver":"llm"}`},
 	}
-	if err := os.WriteFile(SeedFile(l, "self"), []byte(`{"recipe":"tapestry"}`), 0o644); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
+	for _, tt := range tests {
+		l := syntheticLocation(t)
+		writeLegacySeedFile(t, l, tt.body)
 
-	got, found, err := ReadSeed(l, "self")
-	if err != nil {
-		t.Fatalf("ReadSeed() error = %v; want nil", err)
-	}
-	if !found {
-		t.Fatalf("ReadSeed() found = false; want true")
-	}
-	if got.Driver != DriverGo {
-		t.Errorf("ReadSeed() Driver = %q; want %q", got.Driver, DriverGo)
-	}
-	if got.StartedAt != "" {
-		t.Errorf("ReadSeed() StartedAt = %q; want none for a seed written before the field existed", got.StartedAt)
+		got, found, err := ReadSeed(l, "self")
+		if err != nil || !found {
+			t.Fatalf("ReadSeed() of a seed naming %s = (found=%v, err=%v); want (true, nil)", tt.name, found, err)
+		}
+		if got.Driver != DriverGo {
+			t.Errorf("ReadSeed() of a seed naming %s: Driver = %q; want %q", tt.name, got.Driver, DriverGo)
+		}
+		if got.StartedAt != "" {
+			t.Errorf("ReadSeed() of a seed naming %s: StartedAt = %q; want none for a seed written before the field existed", tt.name, got.StartedAt)
+		}
+		if err := WriteSeed(l, "self", Seed{Recipe: RecipeTapestry, Driver: DriverGo}); err != nil {
+			t.Errorf("WriteSeed() over a seed naming %s = %v; want nil for the same recipe", tt.name, err)
+		}
 	}
 }
 
@@ -114,8 +118,7 @@ func TestValidateDriver(t *testing.T) {
 		wantErr bool
 	}{
 		{"go", DriverGo, false},
-		{"llm", DriverLLM, false},
-		{"unknown names both legal values", "rust", true},
+		{"unknown", "rust", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,8 +127,8 @@ func TestValidateDriver(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("ValidateDriver(%q) = %v; want error = %v", tt.driver, err, tt.wantErr)
 			}
-			if tt.wantErr && (!strings.Contains(err.Error(), DriverGo) || !strings.Contains(err.Error(), DriverLLM)) {
-				t.Errorf("ValidateDriver(%q) error = %q; want it to name both %q and %q", tt.driver, err.Error(), DriverGo, DriverLLM)
+			if tt.wantErr && !strings.Contains(err.Error(), DriverGo) {
+				t.Errorf("ValidateDriver(%q) error = %q; want it to name %q", tt.driver, err.Error(), DriverGo)
 			}
 		})
 	}
@@ -283,8 +286,8 @@ func TestWriteSeed_RefusesDisagreeingSeed(t *testing.T) {
 	if !strings.Contains(err.Error(), RecipeTapestry) || !strings.Contains(err.Error(), RecipeBatten) {
 		t.Errorf("WriteSeed() error = %q; want it to name both the existing (%q) and incoming (%q) recipe", err.Error(), RecipeTapestry, RecipeBatten)
 	}
-	if !strings.Contains(err.Error(), "way forward:") || !strings.Contains(err.Error(), "lym shed status self") {
-		t.Errorf("WriteSeed() error = %q; want a way forward naming lym shed status for the run", err.Error())
+	if !strings.Contains(err.Error(), "way forward:") || !strings.Contains(err.Error(), "lym loom status self") {
+		t.Errorf("WriteSeed() error = %q; want a way forward naming lym loom status for the run", err.Error())
 	}
 
 	// The way forward taken: driving the existing seed means re-writing it unchanged, which is idempotent.

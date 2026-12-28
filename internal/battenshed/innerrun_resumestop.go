@@ -43,11 +43,11 @@ func resumeRestepOwed(spawned bool, attempts int) bool {
 // resumeRestep re-steps a failed child once per stop when deps.ResumeStop marks its status.
 // Such a status records a loop lym ended for the run's next driver.
 // A status file written again at the same halt is a new stop.
-// It spawns unless the child's run lock or driver lock is held; a driver strand alone never holds it back.
+// It spawns unless the child's run lock or driver lock is held.
 // It spawns nothing while another machine owns the run,
 // and a spawn refused as owned elsewhere holds the run for the owner.
 // A refused or failed spawn is retried up to a cap, at intervals that double from the notice probe to a ceiling.
-// A refusal because the driver has not parked or is busy is retried with no limit, since that driver clears on its own.
+// A refusal because the driver has not parked is retried with no limit, since that driver clears on its own.
 // It never fails the row.
 // It reports whether a spawn returned success in this check, which leaves the child to the driver that spawn started.
 // A nil deps.ResumeStop switches the re-step off.
@@ -82,11 +82,11 @@ func (p *innerRunProducer) resumeRestep(ctx context.Context, w *childWait) (bool
 			p.ownedElsewhere(ctx, w, owner, "")
 			return false, nil
 		}
-		notParked, busy := errors.Is(spawnErr, ErrChildNotParked), errors.Is(spawnErr, ErrChildDriverBusy)
-		if !notParked && !busy {
+		notParked := errors.Is(spawnErr, ErrChildNotParked)
+		if !notParked {
 			p.resume.Attempts++
 		}
-		logger.Warn("battenshed: the failed child's resume re-step was refused; retrying at the next due check", "producer", p.name, "slug", p.slug, "attempt", p.resume.Attempts, "cap", resumeRestepAttemptCap, "refused_as_not_parked", notParked, "refused_as_busy", busy, "error", spawnErr)
+		logger.Warn("battenshed: the failed child's resume re-step was refused; retrying at the next due check", "producer", p.name, "slug", p.slug, "attempt", p.resume.Attempts, "cap", resumeRestepAttemptCap, "refused_as_not_parked", notParked, "error", spawnErr)
 		return false, nil
 	}
 	p.resume.Spawned = true

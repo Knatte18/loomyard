@@ -84,7 +84,6 @@ func TestInnerRun_RespawnCapStopsWithoutProgress(t *testing.T) {
 			t.Fatalf("after %d passes: spawns = %d; want %d", respawnCap, *h.spawns, respawnCap)
 		}
 
-		h.driverUp = false
 		h.pass()
 		h.pass()
 
@@ -121,13 +120,13 @@ func TestInnerRun_RespawnCapStopsWithoutProgress(t *testing.T) {
 		}
 	})
 
-	t.Run("ALiveDriverStrandBetweenTwoRespawnsDoesNotResetTheCount", func(t *testing.T) {
+	t.Run("ALiveDriverBetweenTwoRespawnsDoesNotResetTheCount", func(t *testing.T) {
 		t.Parallel()
 		h := newRespawnHarness(t)
 		h.pass()
-		h.strand = ChildDriverLive
+		h.driverLock = true
 		h.pass()
-		h.strand = ChildDriverNone
+		h.driverLock = false
 		h.pass()
 		h.pass()
 		h.pass()

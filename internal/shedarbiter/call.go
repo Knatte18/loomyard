@@ -90,6 +90,9 @@ type Deps struct {
 	Now func() time.Time
 	// RelaunchRunID is the run id the re-launch line names.
 	RelaunchRunID string
+	// Commands is the command group whose verbs act on the run, named in the re-launch line and the goto refusals.
+	// Empty reads as `lym loom`.
+	Commands string
 	// HandBackWayForward is the clause every refusal of the call ends with, naming how the run's parent finds the stop.
 	// Empty takes the default hand-back clause.
 	HandBackWayForward string
@@ -291,7 +294,7 @@ func (c *Call) conclude(attempt sheddriver.Attempt) (loomengine.ArbiterEnvelope,
 		Commits:     edits.commits,
 	}
 	if verdict.Verdict == loomengine.ArbiterVerdictResume {
-		envelope.Relaunch = fmt.Sprintf("lym shed step %s --until-stop --arbiter-attempt %d", c.deps.RelaunchRunID, attempt.Number)
+		envelope.Relaunch = fmt.Sprintf("%s --until-stop --arbiter-attempt %d", shedengine.RunCommand(c.deps.Commands, "step", c.deps.RelaunchRunID), attempt.Number)
 		envelope.Rulings = verdict.Rulings
 	}
 	return envelope, nil
@@ -325,7 +328,7 @@ func (c *Call) resumePrecondition(verdict loomengine.ArbiterVerdict, commits []s
 		}
 	}
 	if verdict.Goto != "" {
-		if err := shedengine.CheckGotoTarget(c.deps.Producers, c.status, verdict.Goto, c.in.RunID); err != nil {
+		if err := shedengine.CheckGotoTarget(c.deps.Producers, c.status, verdict.Goto, shedengine.RunCommand(c.deps.Commands, "status", c.in.RunID)); err != nil {
 			return err.Error()
 		}
 		if c.deps.GotoGuard != nil {

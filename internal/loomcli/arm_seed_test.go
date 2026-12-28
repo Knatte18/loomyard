@@ -70,7 +70,7 @@ func TestResolveRunID(t *testing.T) {
 					t.Fatalf("seed a bare status.json with no seed beside it: %v", err)
 				}
 			}
-			c, _ := newDriverReceiver(t, nil, nil)
+			c, _ := newDriverReceiver(t)
 			c.runID = ""
 
 			err := c.resolveRunID(loc, tt.verb, tt.args)
@@ -145,7 +145,7 @@ func TestResolveRecipe(t *testing.T) {
 					t.Fatalf("shedrun.WriteSeed() = %v; want nil", err)
 				}
 			}
-			c, _ := newDriverReceiver(t, nil, nil)
+			c, _ := newDriverReceiver(t)
 			c.runID = tt.runID
 
 			if err := c.resolveRecipe(loc); err != nil {
@@ -200,7 +200,7 @@ func TestArmAt_RefusesOffLoomRecipes(t *testing.T) {
 		want       string
 		wayForward string
 	}{
-		{"BattenIsNotALoomRecipe", shedrun.RecipeBatten, "status", notLoom, "lym shed status"},
+		{"BattenIsNotALoomRecipe", shedrun.RecipeBatten, "status", notLoom, "lym batten status"},
 		{"BeamNamesNoRecipe", "beam", "status", unknown, "seed the run again"},
 		{"DarnValidatePlan", shedrun.RecipeDarn, "validate-plan", noPlan, "lym loom validate-discussion"},
 		{"DarnInsertCard", shedrun.RecipeDarn, "insert-card", noPlan, "lym loom validate-discussion"},
@@ -218,7 +218,6 @@ func TestArmAt_RefusesOffLoomRecipes(t *testing.T) {
 			t.Parallel()
 			loc := seeded(t, tt.recipe)
 			c := newLoomCLI()
-			c.loomPath = true
 
 			_, err := c.armAt(loc, tt.verb, nil)
 
@@ -238,15 +237,4 @@ func TestArmAt_RefusesOffLoomRecipes(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("ArmAtNeverRefusesAnUnservedRecipe", func(t *testing.T) {
-		t.Parallel()
-		loc := seeded(t, shedrun.RecipeBatten)
-
-		_, err := ArmAt(loc, "status", shedrun.SelfRunID)
-
-		if err != nil && strings.Contains(err.Error(), notLoom) {
-			t.Errorf("ArmAt(status) on a batten seed = %v; want lym shed's arming never to refuse it", err)
-		}
-	})
 }

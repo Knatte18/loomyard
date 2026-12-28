@@ -21,8 +21,6 @@ import (
 
 // The refusal-kind vocabulary step reports on the envelope's "kind" field.
 // This set is closed at six.
-// The driver stencil (contracts/stencils/shed/shed-template-driver.md) is the single place a driver's
-// disposition per kind is stated.
 const (
 	// KindBusy means the run is held and step leaves it to its holder:
 	// the run lock held by a live driver or another `step` invocation,

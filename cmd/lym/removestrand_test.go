@@ -23,7 +23,7 @@ import (
 var removeStrandAllowlist = []scankit.Entry{
 	{Key: "internal/reedcli/", Why: "reed's own remove verb"},
 	{Key: "internal/shuttleengine/", Why: "the stop verb settles the run's record before it removes the strand"},
-	{Key: "internal/loomcli/", Why: "removes the loom driver's strand, which no attach probe or Wait reads"},
+	{Key: "internal/loomcli/", Why: "removes a driver strand an earlier lym left, which no attach probe or Wait reads"},
 	{Key: "internal/orchcli/", Why: "removes the orch strand, which no attach probe or Wait reads"},
 }
 

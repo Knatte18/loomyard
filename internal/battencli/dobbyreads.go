@@ -36,7 +36,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -257,7 +256,7 @@ type runActs struct {
 // A parked run with a dependency pending takes no slot.
 // A parked run also carries whether its child's driver lock is held.
 // A running run carries whether its child drives.
-// Such a child's status reads running and its Go driver lock or its run lock is held.
+// Such a child's status reads running and its driver lock or its run lock is held.
 // No parent lock record names its run, and its batten-watched marker is as a pass would leave it.
 // A halted run carries whether its child's halt is quiet.
 // Such a child is blocked or failed, and the record batten's Run-Shed row keeps shows nothing for a pass to do yet.
@@ -474,9 +473,8 @@ var unreadableChildHalt logger.EpisodeSet
 
 // childDriving reports whether the child in pair of slug's run, in state run, drives at now.
 // It does when the run is running, the child's status in records reads running,
-// and the child's Go driver lock or its run lock is held, or its driver records are live.
-// A step of an llm driver holds the run lock.
-// The records are live while a loop waiter runs or the llm driver session writes, and for the stale window after.
+// and the child's driver lock or its run lock is held, or its loop waiter's beat is live.
+// The beat is live while a loop waiter runs, and for the stale window after.
 // No parent lock record in locks may name its run, and the run's batten-watched marker must be in step.
 // A child that drives needs no batten pass until a status write, since a pass would only find it at work.
 func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Records, locks *parentlock.Store, pair *lymcwd.Location, slug string, now time.Time) (bool, error) {
@@ -496,7 +494,7 @@ func childDriving(prime *lymcwd.Location, run runfsm.State, records runfsm.Recor
 		}
 	}
 	if !facts.lockHeld {
-		live, err := battenshed.DriverLive(childDriverRecords(pair), now)
+		live, err := battenshed.DriverLive(shedrun.DriverBeat(pair, shedrun.SelfRunID), now)
 		if err != nil || !live {
 			return false, err
 		}
@@ -518,26 +516,11 @@ func childHaltQuiet(prime *lymcwd.Location, run runfsm.State, records runfsm.Rec
 	if run != runfsm.Halted || !records.ChildFound {
 		return false, nil
 	}
-	quiet, err := battenshed.HaltQuiet(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, records.Child, childModified, childDriverRecords(pair), now)
+	quiet, err := battenshed.HaltQuiet(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, records.Child, childModified, now)
 	if err != nil || !quiet {
 		return false, err
 	}
 	return passWatchesNothing(prime, locks, pair, slug)
-}
-
-// childDriverRecords returns the records the driver of the child in pair writes:
-// its loop waiter's beat, and the run files the pair's driver strand sessions write.
-func childDriverRecords(pair *lymcwd.Location) battenshed.DriverRecords {
-	return battenshed.DriverRecords{
-		Beat: shedrun.DriverBeat(pair, shedrun.SelfRunID),
-		Session: func() (time.Time, bool, error) {
-			cfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(pair), shuttleengine.ConfigSpec().Name)
-			if err != nil {
-				return time.Time{}, false, err
-			}
-			return shuttleengine.ReadStrandSessionWrites(cfg, pair.AnchorPath(), loomengine.IsDriverStrand)
-		},
-	}
 }
 
 // passWatchesNothing reports whether a pass of slug's run, whose child is in pair, has no lock record or marker to tend.

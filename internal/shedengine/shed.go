@@ -39,17 +39,22 @@ type Shed struct {
 	// It runs only on a producer's returned error, never on a verdict.
 	Transient func(error) TransientClass
 	// RunID is the run-id that the verbs address this run by.
-	// Every way-forward text naming a shed verb names it, so a slug-addressed run stays reachable.
+	// Every way-forward text naming a verb names it, so a slug-addressed run stays reachable.
 	// The caller supplies it;
 	// the empty string names the run-id-less form, which addresses self.
 	RunID string
+	// Commands is the command group whose verbs act on this run, such as `lym batten`.
+	// Every way-forward text naming a verb names the one of this group.
+	// The caller supplies it;
+	// the empty string falls back to `lym loom`.
+	Commands string
 	// MissingStatusWayForward is the trailing "way forward:" clause for a missing status file.
 	// The caller supplies it;
 	// the empty string falls back to a generic clause.
 	MissingStatusWayForward string
 	// PauseWayForward is the command a busy refusal names to stop the run at a producer boundary.
 	// The caller supplies it;
-	// the empty string falls back to `lym shed pause <run-id> --after <current_producer>`.
+	// the empty string falls back to the pause verb of Commands with `--after <current_producer>`.
 	PauseWayForward string
 	// RerouteCapWayForward is the trailing "way forward:" clause of a reroute-cap halt.
 	// The caller supplies it;

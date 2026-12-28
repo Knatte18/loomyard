@@ -29,7 +29,7 @@ You will see these kinds:
 - Agent-written friction notes, one per agent invocation that chose to write one.
 - Go-written halt notes (`loom-halt*`), written when a run halted as `blocked` or `failed`; each names its anomaly kind.
 - Go-written crash-resume notes (`loom-crash-resume*`), written when a `lym loom step` entry found a run that was last stopped without a clean handoff.
-- The loom driver's repair and re-step records.
+- Go-written paused notes (`go-driver-paused*`), written when a run paused with no reason given.
 
 Some runs will have written very little — a run with one short note is a normal outcome, not a failure of this pass.
 
@@ -52,11 +52,10 @@ A `build-skew` halt is dropped too: the run's lym was older than a board stencil
 which is a binary to update and not a lym defect;
 the driver hands such a run to a fresh driver when a newer build is on disk.
 A `transient-stop` halt is dropped too: an infrastructure failure that lym classed transient, which a re-step can clear.
-A step loop re-steps it once, except a board-claim, agent-start or strand-lost failure of a Go-driven run.
-The Go driver settles those within its bound.
+A step loop re-steps it once, except a board-claim, agent-start or strand-lost failure.
+The driver settles those within its bound.
 It re-steps a git-transport or GitHub API stop with waits, for as long as it stays network-class.
-It sends every other class to the tackler;
-the prompt-driven driver repairs what outlasts the loop's re-step under its repair cap.
+It sends every other class to the tackler.
 File one only when the notes show such halts at one row that the re-steps never cleared,
 or a failure classed transient that no retry could fix.
 A dropped event stays recoverable: the run's records archive keeps its notes, status and history, and the operator can still file through `lym selfreport create`.

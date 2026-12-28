@@ -4,7 +4,6 @@ package battenshed
 
 import (
 	_ "embed"
-	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -33,7 +32,6 @@ type Config struct {
 }
 
 // ShedOverride returns the tackler and arbiter keys of batten.yaml as the override of shed.yaml's.
-// DriverKind stays empty: batten's own driver is always go, so batten.yaml holds no driver_kind.
 func (c Config) ShedOverride() sheddriver.Override {
 	return sheddriver.Override{
 		Tackler:           c.Tackler,
@@ -76,6 +74,7 @@ func ConfigSpec() configengine.Spec {
 			"arbiter_timeout_min": configengine.CategoryNone,
 			"arbiter_max_spawns":  configengine.CategoryNone,
 		},
+		RetiredKeys: map[string]configengine.Category{"driver_kind": configengine.CategoryNone},
 		HubView: configengine.HubViewKeys{Writable: []string{
 			"open_window", "seed_ide", "open_ide", "close_window",
 			"tackler", "tackler_timeout_min", "tackler_max_spawns", "arbiter", "arbiter_timeout_min", "arbiter_max_spawns",
@@ -89,13 +88,6 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
 		return Config{}, err
-	}
-	keys, err := configengine.Decode[map[string]any](ConfigSpec().Name, resolved)
-	if err != nil {
-		return Config{}, err
-	}
-	if _, present := keys["driver_kind"]; present {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q: batten's own driver is always go, so batten.yaml holds no such key; remove the key from batten.yaml", configengine.KeyName("batten", "driver_kind")))
 	}
 	cfg, err := configengine.Decode[Config](ConfigSpec().Name, resolved)
 	if err != nil {

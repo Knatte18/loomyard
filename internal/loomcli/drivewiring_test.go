@@ -1,5 +1,5 @@
-// drivewiring_test.go tests the seams loom hands the shed driver: park, arbiter, step and goto,
-// and the environment a detached driver starts with.
+// drivewiring_test.go tests the seams loom hands the shed driver: park, arbiter, step, goto and whether a batten watches.
+// It also tests the environment a detached driver starts with.
 
 package loomcli
 
@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -200,6 +202,43 @@ func TestGotoWiring_HandsTheGotoPathsThePRReviewResetHook(t *testing.T) {
 			t.Parallel()
 			if tt.hook == nil {
 				t.Errorf("%s carries no Admitted hook; want the PR-Review reset", tt.name)
+			}
+		})
+	}
+}
+
+func TestDriverWatched(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	self := strconv.Itoa(os.Getpid())
+	start, _ := proc.StartTime(os.Getpid())
+	cases := []struct {
+		name string
+		// content is the marker's content; empty writes no marker.
+		content string
+		want    bool
+	}{
+		{"live pid", self + "\n", true},
+		{"live pid with a scratch directory and a row name", self + "\n/hub/.lym/batten\nRun-Shed\n", true},
+		{"live pid with its start time", self + "\n/hub/.lym/batten\nRun-Shed\n" + start + "\n", true},
+		{"a later process under the pid", self + "\n/hub/.lym/batten\nRun-Shed\n1\n", false},
+		// A pid beyond any pid_max is never alive.
+		{"dead pid", "2147483000\n", false},
+		{"garbage", "not a pid\n", false},
+		{"absent marker", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			marker := filepath.Join(t.TempDir(), "batten-watched")
+			if tc.content != "" {
+				if err := os.WriteFile(marker, []byte(tc.content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := driverWatched(marker); got != tc.want {
+				t.Errorf("driverWatched() = %v; want %v", got, tc.want)
 			}
 		})
 	}

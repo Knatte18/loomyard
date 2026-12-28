@@ -1,5 +1,5 @@
 // config_test.go pins batten.yaml's load.
-// It covers the tackler override keys carried over from shed.yaml, and the refusal of a driver_kind key.
+// It covers the tackler override keys carried over from shed.yaml, and a file that still holds the retired driver_kind.
 
 package battenshed
 
@@ -95,32 +95,16 @@ func TestLoadConfig(t *testing.T) {
 		}
 	})
 
-	t.Run("a local driver_kind is refused naming the key", func(t *testing.T) {
+	t.Run("a base layer and a local layer that still hold driver_kind load", func(t *testing.T) {
 		t.Parallel()
 		board, anchor := t.TempDir(), t.TempDir()
-		writeBattenLayer(t, configengine.ConfigFile(board, "batten"), ConfigTemplate())
+		writeBattenLayer(t, configengine.ConfigFile(board, "batten"), ConfigTemplate()+"driver_kind: llm\n")
 		if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) = %v; want nil", configengine.ConfigDir(anchor), err)
 		}
-		writeBattenLayer(t, configengine.LocalFile(anchor, "batten"), "driver_kind: go\n")
-		_, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board})
-		if err == nil || !strings.Contains(err.Error(), "driver_kind") {
-			t.Errorf("LoadConfig() = _, %v; want a refusal naming driver_kind", err)
-		}
-	})
-
-	t.Run("a base-layer driver_kind is refused naming the key and the way forward", func(t *testing.T) {
-		t.Parallel()
-		board := t.TempDir()
-		writeBattenLayer(t, configengine.ConfigFile(board, "batten"), ConfigTemplate()+"driver_kind: go\n")
-		_, err := LoadConfig(configengine.Dirs{Board: board})
-		if err == nil {
-			t.Fatal("LoadConfig() = _, nil; want a refusal")
-		}
-		for _, want := range []string{`config key "batten.driver_kind"`, "always go", "remove the key from batten.yaml"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("LoadConfig() error = %q; want it to contain %q", err.Error(), want)
-			}
+		writeBattenLayer(t, configengine.LocalFile(anchor, "batten"), "driver_kind: llm\n")
+		if _, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}); err != nil {
+			t.Errorf("LoadConfig() = _, %v; want nil error", err)
 		}
 	})
 }

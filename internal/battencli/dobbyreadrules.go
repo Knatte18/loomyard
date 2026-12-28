@@ -15,9 +15,9 @@ import (
 type driveFacts struct {
 	// running reports that the run is running, and childRunning that the child's status is found and reads running.
 	running, childRunning bool
-	// lockHeld reports that the child's Go driver lock or its run lock, which an llm driver's step holds, is held.
+	// lockHeld reports that the child's driver lock or its run lock is held.
 	lockHeld bool
-	// driverLive reports that the child's driver records are live: its waiter's beat or its llm driver session's writes.
+	// driverLive reports that the beat of the child's loop waiter is live.
 	driverLive bool
 	// watchesNothing reports that no parent lock record names the run and its batten-watched marker is in step.
 	watchesNothing bool

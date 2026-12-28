@@ -37,7 +37,7 @@ func TestEndBeforeSessionDown(t *testing.T) {
 			wantCalls: reads + ",quiet,awaitOrPass,endOwned",
 		},
 		{
-			name:    "AParkedRunWithAnUnparkedDriverStrandIsRefused",
+			name:    "AParkedRunWithALiveDriverIsRefused",
 			fakes:   fakeSubstrates{parked: true, quiets: []quietState{busy}},
 			wantErr: ErrRunRunning, wantCalls: reads + ",quiet",
 		},
@@ -52,18 +52,13 @@ func TestEndBeforeSessionDown(t *testing.T) {
 			wantErr: ErrRunRunning, wantCalls: reads,
 		},
 		{
-			name:    "ALiveDriverStrandIsRefused",
-			fakes:   fakeSubstrates{quiets: []quietState{busy}},
-			wantErr: ErrRunRunning, wantCalls: reads + ",quiet",
-		},
-		{
 			name:    "ALiveLoopIsRefused",
 			fakes:   fakeSubstrates{quiets: []quietState{{loop: true}}},
 			wantErr: ErrRunRunning, wantCalls: reads + ",quiet",
 		},
 		{
 			name:    "AHeldDriverLockIsRefused",
-			fakes:   fakeSubstrates{quiets: []quietState{{goDriver: true}}},
+			fakes:   fakeSubstrates{quiets: []quietState{busy}},
 			wantErr: ErrRunRunning, wantCalls: reads + ",quiet",
 		},
 		{

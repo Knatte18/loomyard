@@ -26,9 +26,6 @@
 // batten.yaml also holds the entry gates and commands of the rows that open, seed and close the task's windows.
 // No row closes an IDE window, since VS Code's command line offers no way to close one.
 //
-// A driver that finishes normally leaves its strand and its run directory behind, by design.
-// Only the whole-worktree teardown row cleans up, by removing the worktree they live in.
-//
 // The package never imports fabric, so the create closure its caller provides alone builds a PreconditionError.
 // It keeps its own copy of its context-error and stuck-report helpers, as each producer-owning package does,
 // so that no package depends on another only to share them.

@@ -274,7 +274,7 @@ func readerVerb(cmd *cobra.Command) bool {
 
 // sandboxedRoleRefusal returns the refusal text when strandName names a sandboxed role running a verb it must not.
 // It returns "" when the invocation may go on.
-// A sandboxed role is a name that parses with a slug and a role other than the driver and the orch.
+// A sandboxed role is a name that parses with a slug and a role other than the orch.
 // An unset, empty, unparseable or slug-free name passes.
 // The hidden teardown child of a removal passes, and so does a push by hand, which the shell guard refuses instead.
 // A merge task's writer and a sampler session pass on the merge verbs.
@@ -288,7 +288,7 @@ func sandboxedRoleRefusal(cmd *cobra.Command, strandName string) string {
 	if err != nil || name.Slug == "" {
 		return ""
 	}
-	if agentname.MatchesRole(name.Role, agentname.RoleDriver) || agentname.MatchesRole(name.Role, agentname.RoleOrch) {
+	if agentname.MatchesRole(name.Role, agentname.RoleOrch) {
 		return ""
 	}
 	// The hidden teardown child inherits the strand name of the removal that spawned it.

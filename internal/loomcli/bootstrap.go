@@ -1,5 +1,5 @@
-// bootstrap.go holds the session bootstrap's pure decisions about spawning a driver and waiting for it.
-// It also holds the strand lookups and actions, the status strand's command and spec, and the envelope fields.
+// bootstrap.go holds the session bootstrap's pure decisions about waiting for the driver it spawned.
+// It also holds the status strand's lookup, action, command and spec, and the envelope fields.
 
 package loomcli
 
@@ -34,27 +34,11 @@ func statusStrandAddSpec(cmd, title string) reedengine.AddSpec {
 	}
 }
 
-// driverStrandDisplayName is the stable identity of the loom driver session's own strand.
-// Its value must never vary.
-const driverStrandDisplayName = loomengine.LoomDriverStrandName
-
-// mustSpawnDriver reports whether the bootstrap must spawn a new driver.
-// It needs all three signals, or a second driver can start beside a live one.
-// `lym loom step` typed by hand against an `llm`-seeded run holds the run lock but has no driver strand.
-// A live loom driver session holds no run lock between two `lym shed step` commands.
-// A Go driver holds the driver lock for its whole life but the run lock only inside a step,
-// so the driver lock alone tells a settling Go driver from a dead one.
-// Probe both locks without blocking and release them at once:
-// a lock held here cannot be told from the driver it checks for.
-func mustSpawnDriver(runLockHeld, driverLockHeld, driverStrandLive bool) bool {
-	return !runLockHeld && !driverLockHeld && !driverStrandLive
-}
-
 // startEnvelopeFields builds the success envelope `lym loom start` prints:
 // the run's driver, slug, resolved run id, and status file.
-func startEnvelopeFields(driver, slug, runID, statusFile string) map[string]any {
+func startEnvelopeFields(slug, runID, statusFile string) map[string]any {
 	return map[string]any{
-		"driver":      driver,
+		"driver":      shedrun.DriverGo,
 		"slug":        slug,
 		"run_id":      runID,
 		"status_file": statusFile,
@@ -151,16 +135,6 @@ func findStatusStrand(strands []reedengine.StrandStatus, name string) (reedengin
 	return reedengine.StrandStatus{}, false
 }
 
-// findDriverStrand returns the first loom driver strand.
-func findDriverStrand(strands []reedengine.StrandStatus) (reedengine.StrandStatus, bool) {
-	for _, s := range strands {
-		if loomengine.IsDriverStrand(s.Name) {
-			return s, true
-		}
-	}
-	return reedengine.StrandStatus{}, false
-}
-
 // statusStrandAction is what the bootstrap must do about the status strand.
 type statusStrandAction int
 
@@ -189,40 +163,6 @@ func resolveStatusStrandAction(strands []reedengine.StrandStatus, sidecar *statu
 		return statusStrandKeep, strand.GUID
 	default:
 		return statusStrandReplace, strand.GUID
-	}
-}
-
-// driverStrandAction is what the bootstrap must do about the loom driver session's own strand.
-type driverStrandAction int
-
-const (
-	// driverStrandNone means no strand carries the driver strand's name: nothing to remove.
-	driverStrandNone driverStrandAction = iota
-	// driverStrandLive means a strand carries the name and is live: a driver is already running,
-	// so a second one must not be launched.
-	driverStrandLive
-	// driverStrandDead means a strand carries the name but is not live:
-	// the corpse must be removed before a relaunch, since it still holds the role the relaunch's add needs.
-	driverStrandDead
-	// driverStrandRetiring means a strand carries the name, is live and is marked retiring:
-	// `reed remove --detach` already asked to remove it, so it is to be replaced, not adopted.
-	driverStrandRetiring
-)
-
-// resolveDriverStrandAction decides what the bootstrap owes the driver strand, from reed's tracked strands.
-// It returns the action and the matched strand's GUID, empty for driverStrandNone.
-// It removes nothing.
-func resolveDriverStrandAction(strands []reedengine.StrandStatus) (driverStrandAction, string) {
-	strand, found := findDriverStrand(strands)
-	switch {
-	case !found:
-		return driverStrandNone, ""
-	case strand.Live && strand.Retiring:
-		return driverStrandRetiring, strand.GUID
-	case strand.Live:
-		return driverStrandLive, strand.GUID
-	default:
-		return driverStrandDead, strand.GUID
 	}
 }
 

@@ -1,5 +1,5 @@
 // innerrun_binaryrestep.go implements the halted arm's binary re-step.
-// After its Go driver hands back and exits, a deploy of a new lym re-steps the halted child once.
+// After its driver hands back and exits, a deploy of a new lym re-steps the halted child once.
 // The re-step lands a fix without a parent turn.
 
 package battenshed
@@ -54,12 +54,11 @@ func restepStopKey(status shedengine.Status) string {
 	return fmt.Sprintf("%s|%s|%d", status.State, status.CurrentProducer, len(status.History))
 }
 
-// binaryRestep re-steps w's halted driverless go child once per halt and build.
+// binaryRestep re-steps w's halted driverless child once per halt and build.
 // It returns how the wait ends, or nil when the wait goes on.
 // It acts only when every condition holds:
 // the child is blocked or failed;
 // its halt is not a hand-back halt;
-// it has no driver strand;
 // neither its run lock nor its driver lock is held;
 // the on-disk build differs from the child's last step's,
 // and the task pair has no uncommitted path outside the run's records;
@@ -97,14 +96,6 @@ func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *wait
 	p.restep.NextAt = now.Add(p.restep.Interval)
 	p.restep.Interval = min(2*p.restep.Interval, binaryRestepCeiling)
 
-	strand, err := p.deps.DriverStrand(ctx)
-	if err != nil {
-		return p.restepSkipped(ctx, failRestepDriverStrand, err)
-	}
-	p.seamRecovered(failRestepDriverStrand)
-	if strand != ChildDriverNone {
-		return nil
-	}
 	atWork, err := p.driverAtWork(ctx)
 	if err != nil {
 		return p.restepSkipped(ctx, failRestepLocks, err)
@@ -156,7 +147,7 @@ func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *wait
 			return nil
 		}
 		p.restep.Attempts++
-		logger.Warn("battenshed: the halted child's re-step was refused; retrying at the next due check", "producer", p.name, "slug", p.slug, "build", build, "attempt", p.restep.Attempts, "cap", binaryRestepAttemptCap, "refused_as_not_parked", errors.Is(spawnErr, ErrChildNotParked), "refused_as_busy", errors.Is(spawnErr, ErrChildDriverBusy), "error", spawnErr)
+		logger.Warn("battenshed: the halted child's re-step was refused; retrying at the next due check", "producer", p.name, "slug", p.slug, "build", build, "attempt", p.restep.Attempts, "cap", binaryRestepAttemptCap, "refused_as_not_parked", errors.Is(spawnErr, ErrChildNotParked), "error", spawnErr)
 		return nil
 	}
 	recordSpawnConfirmed(p.name, p.slug, p.scratchDir, SpawnConfirmedFile(p.scratchDir, p.name))

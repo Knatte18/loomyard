@@ -33,7 +33,6 @@ const (
 	RoleDiscussionAdvisor Role = "discussion-advisor"
 	RoleDriftExpect       Role = "drift-expect"
 	RoleDriftJudge        Role = "drift-judge"
-	RoleDriver            Role = "driver"
 	RoleFixReview         Role = "fix-review"
 	RoleFriction          Role = "friction"
 	RoleGateFixer         Role = "gate-fixer"
@@ -54,7 +53,7 @@ const (
 var roles = []Role{
 	RoleAgent, RoleAheadCheck, RoleAnswerer, RoleArbiter, RoleBoardTidy, RoleBouncerJudge, RoleBouncerSeed, RoleBurler, RoleConflictResolver,
 	RoleDarn, RoleDescriber, RoleDiscussion, RoleDiscussionAdvisor, RoleDriftExpect, RoleDriftJudge,
-	RoleDriver, RoleFixReview, RoleFriction, RoleGateFixer, RoleIntake, RoleMergeFixer, RoleOrch, RolePiecer, RolePlan,
+	RoleFixReview, RoleFriction, RoleGateFixer, RoleIntake, RoleMergeFixer, RoleOrch, RolePiecer, RolePlan,
 	RolePRReviewer, RoleRaddle, RoleSampler, RoleTackler, RoleTriage, RoleWeaver,
 }
 

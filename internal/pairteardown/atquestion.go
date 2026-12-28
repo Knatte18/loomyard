@@ -7,7 +7,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
@@ -45,15 +44,12 @@ func (t *Teardown) sessionReadings(slug string) ([]shuttleengine.RunSessionState
 // A session is at a question when it asks one or its turn ended without the run's output files.
 // The latter is how an agent with no dialog to open puts its question.
 // Another session is not working when it is dead.
-// Neither is the loom driver when it has parked or only waits on background work, such as its step loop.
 func allAtQuestion(readings []shuttleengine.RunSessionState) bool {
 	asking := false
 	for _, reading := range readings {
 		state := reading.State
-		driverWaits := loomengine.IsDriverStrand(reading.StrandName) &&
-			(state.Name == shuttleengine.SessionIdleDone || (state.Name == shuttleengine.SessionBusy && state.Cause == shuttleengine.SessionCauseBackground))
 		switch {
-		case state.Name == shuttleengine.SessionDead, driverWaits:
+		case state.Name == shuttleengine.SessionDead:
 		case state.Name == shuttleengine.SessionAsking,
 			state.Name == shuttleengine.SessionIdleStalled && state.Cause == shuttleengine.SessionCauseNoOutput:
 			asking = true

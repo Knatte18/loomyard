@@ -294,7 +294,6 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("InnerRun.Spawn", func(e *Env) { e.InnerRun.Spawn = nil }),
 			envFailure("InnerRun.ResolveStatus", func(e *Env) { e.InnerRun.ResolveStatus = nil }),
 			envFailure("InnerRun.ReadStatus", func(e *Env) { e.InnerRun.ReadStatus = nil }),
-			envFailure("InnerRun.DriverAlive", func(e *Env) { e.InnerRun.DriverAlive = nil }),
 		)},
 		"Land": {env: newTestEnv, cfg: emptyConfig, failures: lifecycleFailures(
 			envFailure("PrimeLock.Acquire", func(e *Env) { e.PrimeLock.Acquire = nil }),
@@ -311,7 +310,6 @@ func minimalEntries() map[string]minimalEntry {
 		)},
 		"SeedChild": {env: newTestEnvWithSeedChild, cfg: emptyConfig, failures: lifecycleFailures(
 			envFailure("SeedChild.ReadBoardType", func(e *Env) { e.SeedChild.ReadBoardType = nil }),
-			envFailure("SeedChild.ChildDriver", func(e *Env) { e.SeedChild.ChildDriver = nil }),
 			envFailure("SeedChild.WriteSeed", func(e *Env) { e.SeedChild.WriteSeed = nil }),
 			envFailure("SeedChild.CommitSeed", func(e *Env) { e.SeedChild.CommitSeed = nil }),
 			envFailure("SeedChild.PushSeed", func(e *Env) { e.SeedChild.PushSeed = nil }),

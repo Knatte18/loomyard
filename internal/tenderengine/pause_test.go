@@ -744,12 +744,12 @@ func TestPause(t *testing.T) {
 		{"a background session holds no grace, gets no Esc, is not recorded and is listed with its tasks", func(t *testing.T) {
 			p := newPair("p1", "a")
 			p.busy["g-a"] = []bool{false}
-			p.background["g-a"] = []string{"sleep 600", "lym shed step"}
+			p.background["g-a"] = []string{"sleep 600", "lym loom step"}
 			e := newEnv(t, p)
 
 			report := e.pause("", 10*time.Second)
 
-			want := []BackgroundSession{{Strand: "a", Slug: "p1", Tasks: []string{"sleep 600", "lym shed step"}}}
+			want := []BackgroundSession{{Strand: "a", Slug: "p1", Tasks: []string{"sleep 600", "lym loom step"}}}
 			if !reflect.DeepEqual(report.Background, want) || len(p.interrupts) != 0 || e.clock.elapsed() != 0 {
 				t.Errorf("report %+v, interrupts %v, clock %s; want the background listed, no Esc and no grace", report, p.interrupts, e.clock.elapsed())
 			}

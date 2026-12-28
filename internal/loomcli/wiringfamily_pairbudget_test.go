@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -113,7 +112,7 @@ tree_scope: {"docs": "", "tools": "./tools/..."}
 	}
 
 	landing := landingDeps(loc, shedrun.RecipeHardener, c.runDeps.Geom, "task/"+slug, "main", true, c.registry, c.runner, c.landingCfg, c.parentName, c.languageSkills,
-		func(string, time.Time) error { return nil }, func() (string, error) { return "", nil }, c.verifySource(), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
+		func() (string, error) { return "", nil }, c.verifySource(), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
 	if landing.Reap == nil {
 		t.Error("landingDeps(...).Reap is nil for the hardener wiring; want the sandbox reap")
 	}

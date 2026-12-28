@@ -194,8 +194,7 @@ func newInnerRunDeps(t *testing.T, spawnErr error, resolveErr error, statuses []
 			r := statuses[idx]
 			return r.status, r.found, r.err
 		},
-		Now:         clock.Now,
-		DriverAlive: func(ctx context.Context) (bool, error) { return false, nil },
+		Now: clock.Now,
 	}
 	return &readCalls, &spawnCalls, deps
 }
@@ -255,7 +254,6 @@ type restepHarness struct {
 	clock      *fakeClock
 	status     shedengine.Status
 
-	strand     ChildDriverStrand
 	runLock    bool
 	driverLock bool
 	build      string
@@ -286,7 +284,6 @@ func newRestepHarness(t *testing.T) *restepHarness {
 		t:          t,
 		scratchDir: t.TempDir(),
 		clock:      &fakeClock{},
-		strand:     ChildDriverNone,
 		build:      "build-1",
 		changed:    true,
 		probe:      2 * time.Second,
@@ -314,7 +311,6 @@ func (h *restepHarness) producer() shedengine.ShedProducer {
 			h.spawnErrs = h.spawnErrs[1:]
 			return err
 		}
-		deps.DriverStrand = func(context.Context) (ChildDriverStrand, error) { return h.strand, nil }
 		deps.ChildRunLockHeld = func() (bool, error) { return h.runLock, nil }
 		deps.ChildDriverLockHeld = func() (bool, error) { return h.driverLock, nil }
 		deps.ChildBuildChanged = func() (string, bool, error) {
@@ -501,16 +497,15 @@ type respawnHarness struct {
 	scratchDir string
 	spawns     *int
 	deps       InnerRunDeps
-	// driverUp is what the fake driver liveness reads, and strand what the fake driver strand reads.
-	driverUp bool
-	strand   ChildDriverStrand
-	notified []string
+	// driverLock is what the fake ChildDriverLockHeld seam reports.
+	driverLock bool
+	notified   []string
 }
 
 // newRespawnHarness builds a harness whose spawn rewrites the child's status file.
 func newRespawnHarness(t *testing.T) *respawnHarness {
 	t.Helper()
-	h := &respawnHarness{t: t, clock: &fakeClock{}, scratchDir: t.TempDir(), driverUp: true, strand: ChildDriverNone}
+	h := &respawnHarness{t: t, clock: &fakeClock{}, scratchDir: t.TempDir()}
 	_, spawns, deps := newInnerRunDeps(t, nil, nil, []statusResult{{status: shedengine.Status{State: shedengine.StateRunning}, found: true}}, h.clock)
 	h.spawns = spawns
 	deps.NoticeProbe = time.Second
@@ -519,8 +514,7 @@ func newRespawnHarness(t *testing.T) *respawnHarness {
 		h.clock.bumpStatus()
 		return nil
 	}
-	deps.DriverAlive = func(context.Context) (bool, error) { return h.driverUp, nil }
-	deps.DriverStrand = func(context.Context) (ChildDriverStrand, error) { return h.strand, nil }
+	deps.ChildDriverLockHeld = func() (bool, error) { return h.driverLock, nil }
 	deps.Notify = func(_ context.Context, line string) (bool, error) {
 		h.notified = append(h.notified, line)
 		return true, nil
@@ -564,7 +558,8 @@ type noticeHarness struct {
 	statusPath string
 	clock      *fakeClock
 	status     shedengine.Status
-	alive      bool
+	// alive is what the fake ChildDriverLockHeld seam reports.
+	alive bool
 	// touched is the status file's modification time as the test last set it.
 	touched time.Time
 
@@ -588,9 +583,7 @@ type noticeHarness struct {
 	arbiterStop    ChildArbiterStop
 	arbiterStopErr error
 
-	// driverLock is what the fake ChildDriverLockHeld seam reports;
 	// tackler and tacklerFound are what the fake TacklerInFlight seam reports.
-	driverLock   bool
 	tackler      ChildArbiter
 	tacklerFound bool
 
@@ -666,7 +659,6 @@ func (h *noticeHarness) newProducer() shedengine.ShedProducer {
 		PauseRequested: h.clock.pauseRequested,
 		Pause:          func() (pauserecord.Coverage, error) { return pauserecord.Coverage{}, nil },
 		NoticeProbe:    h.probe,
-		DriverAlive:    func(context.Context) (bool, error) { return h.alive, nil },
 		Notify: func(_ context.Context, line string) (bool, error) {
 			h.notifyTimes = append(h.notifyTimes, h.clock.Now())
 			if h.notifyErr != nil {
@@ -689,7 +681,7 @@ func (h *noticeHarness) newProducer() shedengine.ShedProducer {
 		ArbiterStop: func(context.Context, shedengine.Status) (ChildArbiterStop, error) {
 			return h.arbiterStop, h.arbiterStopErr
 		},
-		ChildDriverLockHeld: func() (bool, error) { return h.driverLock, nil },
+		ChildDriverLockHeld: func() (bool, error) { return h.alive, nil },
 		TacklerInFlight: func(context.Context) (ChildArbiter, bool, error) {
 			return h.tackler, h.tacklerFound, nil
 		},
@@ -1130,12 +1122,8 @@ func recordingPrimeLock(rec *teardownCallRecorder) PrimeLock {
 }
 
 // seedChildCalls records what each closure of a SeedChildDeps received.
-// It keeps the two-source split (recipe from the Board, driver from ChildDriver);
-// never record the two as a single combined value, which would hide the split.
 type seedChildCalls struct {
-	driverRecipe string
-	writeRecipe  string
-	writeDriver  string
+	writeRecipe string
 	// events records the run-settings closures and WriteSeed in call order.
 	events []string
 }
@@ -1154,20 +1142,14 @@ func withNoRunSettings(deps SeedChildDeps) SeedChildDeps {
 
 // newSeedChildDeps returns seed-child seams that answer with the given values and report no run settings,
 // along with the record of what they received.
-func newSeedChildDeps(boardType string, boardErr error, driver string, driverErr error, writeErr error, commitErr error, pushErr error) (*seedChildCalls, SeedChildDeps) {
+func newSeedChildDeps(boardType string, boardErr error, writeErr error, commitErr error, pushErr error) (*seedChildCalls, SeedChildDeps) {
 	calls := &seedChildCalls{}
 	deps := SeedChildDeps{
 		ReadBoardType: func(ctx context.Context) (string, error) {
 			return boardType, boardErr
 		},
-		ChildDriver: func(recipe string) (string, error) {
-			calls.driverRecipe = recipe
-			calls.events = append(calls.events, "driver")
-			return driver, driverErr
-		},
-		WriteSeed: func(ctx context.Context, recipe, drv string) error {
+		WriteSeed: func(ctx context.Context, recipe string) error {
 			calls.writeRecipe = recipe
-			calls.writeDriver = drv
 			calls.events = append(calls.events, "seed")
 			return writeErr
 		},

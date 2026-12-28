@@ -16,7 +16,7 @@ func TestLoomSeedFor(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	got := loomSeedFor(shedrun.RecipeTapestry, "main", shedrun.DriverGo)
+	got := loomSeedFor(shedrun.RecipeTapestry, "main")
 
 	want := shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo, Params: map[string]string{"parent": "main"}}
 	if !reflect.DeepEqual(got, want) {
@@ -28,7 +28,7 @@ func TestNoStoredRecordStartRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	got := noStoredRecordStartRefusal("t1", "/hub/t1/_lym/shed/self/seed.json", "go", "main").Error()
+	got := noStoredRecordStartRefusal("t1", "/hub/t1/_lym/shed/self/seed.json", "main").Error()
 
 	// Both ways forward must run as typed: the batten pair's cancel and re-run, and any other pair's re-seed.
 	want := `loom: t1 runs the arras recipe, which builds from a stored decision record, and it holds none; ` +

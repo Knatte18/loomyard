@@ -35,7 +35,7 @@ func intPointer(value int) *int {
 func TestLoadConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	templateDefaults := Config{DriverKind: "go", Tackler: "haiku", TacklerTimeoutMin: 10, TacklerMaxSpawns: 4, Arbiter: "opus[high]", ArbiterTimeoutMin: 30, ArbiterMaxSpawns: 3}
+	templateDefaults := Config{Tackler: "haiku", TacklerTimeoutMin: 10, TacklerMaxSpawns: 4, Arbiter: "opus[high]", ArbiterTimeoutMin: 30, ArbiterMaxSpawns: 3}
 
 	tests := []struct {
 		name    string
@@ -45,11 +45,11 @@ func TestLoadConfig(t *testing.T) {
 	}{
 		{name: "no layer reads the template defaults", want: templateDefaults},
 		{
-			name: "a base value is read",
+			name: "a base value is read, and the retired driver_kind beside it is not",
 			base: "driver_kind: llm\ntackler: sonnet[low]\ntackler_timeout_min: 7\ntackler_max_spawns: 0\narbiter: sonnet[low]\narbiter_timeout_min: 5\narbiter_max_spawns: 0\n",
-			want: Config{DriverKind: "llm", Tackler: "sonnet[low]", TacklerTimeoutMin: 7, TacklerMaxSpawns: 0, Arbiter: "sonnet[low]", ArbiterTimeoutMin: 5, ArbiterMaxSpawns: 0},
+			want: Config{Tackler: "sonnet[low]", TacklerTimeoutMin: 7, TacklerMaxSpawns: 0, Arbiter: "sonnet[low]", ArbiterTimeoutMin: 5, ArbiterMaxSpawns: 0},
 		},
-		{name: "an invalid value is refused", base: "driver_kind: fast\n", wantErr: `config key "shed.driver_kind"`},
+		{name: "an invalid value is refused", base: "tackler_timeout_min: -1\n", wantErr: `config key "shed.tackler_timeout_min"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -88,9 +88,7 @@ func TestCheckOverride(t *testing.T) {
 		wantKey string
 	}{
 		{name: "all inherit", module: "loom"},
-		{name: "go driver kind", module: "darn", override: Override{DriverKind: "go"}},
 		{name: "zero spawn budgets", module: "batten", override: Override{TacklerMaxSpawns: intPointer(0), ArbiterMaxSpawns: intPointer(0)}},
-		{name: "unknown driver kind", module: "loom", override: Override{DriverKind: "fast"}, wantKey: "loom.driver_kind"},
 		{name: "unparseable tackler", module: "batten", override: Override{Tackler: "not a spec["}, wantKey: "batten.tackler"},
 		{name: "negative timeout", module: "darn", override: Override{TacklerTimeoutMin: -1}, wantKey: "darn.tackler_timeout_min"},
 		{name: "negative spawn budget", module: "shed", override: Override{TacklerMaxSpawns: intPointer(-1)}, wantKey: "shed.tackler_max_spawns"},
@@ -141,21 +139,6 @@ func TestResolveTackler(t *testing.T) {
 			t.Fatalf("reg.Resolve(%q) = _, %v; want nil error", text, err)
 		}
 		return TacklerSettings{ModelChoice: shuttleengine.NewModelChoice(resolved)}
-	}
-
-	for _, tt := range []struct {
-		name     string
-		cfg      Config
-		override Override
-		want     string
-	}{
-		{name: "override set wins", cfg: Config{DriverKind: "llm"}, override: Override{DriverKind: "go"}, want: "go"},
-		{name: "empty override takes shed.yaml's", cfg: Config{DriverKind: "go"}, want: "go"},
-		{name: "both empty takes llm", want: "llm"},
-	} {
-		if got := ResolveDriverKind(tt.cfg, tt.override); got != tt.want {
-			t.Errorf("%s: ResolveDriverKind(%+v, %+v) = %q; want %q", tt.name, tt.cfg, tt.override, got, tt.want)
-		}
 	}
 
 	tests := []struct {

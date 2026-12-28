@@ -390,7 +390,7 @@ github.com/Knatte18/loomyard/
 ├── internal/shedbuild/           the recipe file format's loader and builder — decodes a recipe document and assembles the producer-definition list the shed engine already consumes
 ├── internal/shedverbs/           the generic step/status/pause/goto cobra verb bodies shared by every module that arms a `*shedengine.Shed` onto a CLI subtree
 ├── internal/sheddriver/          the shed layer's Go driver: its settle loop, rule table and hand-back, the tackler agent call, and the `shed` config module, told its paths and seams by the arming module
-├── internal/shedcli/             the `lym shed` subtree: a named-recipe arming table for the tapestry, arras, motif, raddle, darn, pawl, sampler, hardener and batten recipes plus the three CLI seams that register it under the lym root
+├── internal/shedcli/             the `lym shed` subtree, whose one verb `seed` writes a run's first seed
 ├── internal/runpusher/           the background pusher of one push target: its start conditions, spawn or in-process host, push loop, parent step and exit protocol
 ├── internal/pusherspawn/         the one start of a detached pusher process, shared by `internal/runpusher`, `internal/fabricengine` and `internal/boardengine`: detached, registered under the hub's owner, its standard error in the target's stderr file
 ├── internal/pushledger/          the machine-local ledger of owed pushes and unpushed landings, one entry per push target
@@ -1096,7 +1096,7 @@ User-facing modules each get one `lym <module>` namespace:
   so a session started by hand in the worktree runs at it.
   The engine sets the prompt-cache TTL per role on launch, resume and open
   from `claude.prompt_cache_ttl` and `claude.prompt_cache_ttl_roles`
-  (template: 5 minutes for `driver`, 1 hour for `orch`, 5 minutes for every other role).
+  (template: 1 hour for `orch`, 5 minutes for every other role).
   `claude.keep_warm_cap` (template 250s) and `claude.keep_warm_cap_roles` set the per-role keep-warm cap beside them.
   Subagent, fork and helper requests take the role's TTL too, so a fork reads its parent's cache.
   Claude Code backgrounds a subagent's foreground Bash call after 180 seconds unless its cache is one hour,
@@ -2181,14 +2181,13 @@ User-facing modules each get one `lym <module>` namespace:
   `lym loom start` never rewrites a recorded recipe.
   The `lym loom` verbs serve loom runs only:
   a recipe declaring `contract: loom` is served, among them tapestry, arras, motif, raddle, darn, pawl and sampler.
-  A run of any other recipe is refused, naming the `lym shed` verbs;
+  A run of any other recipe is refused, naming the `lym batten` verbs;
   a seed naming no recipe this lym knows is refused, naming the re-seed.
   A verb that applies to some loom recipes refuses on the others by the recipe's rows, never its name:
   `validate-plan`, `insert-card`, `remove-card` and `restore-renumber` refuse on a recipe with no Plan-Write row;
   such a recipe has no plan.
   `validate-parts` refuses on a recipe with no Parts-Write row, which writes no parts file.
   `join-parts` refuses on a recipe with no Parts-Plan-Write row, which has no parts to join.
-  `lym shed`'s arming of the same runs never carries these refusals.
   A darn run takes its verify command and attempt budget from the hub-wide `darn.yaml` (`internal/darnengine`).
   The verify gates of the writer and of `Code-Burler-Fix` both use them.
   The writer's gate halts the run for the parent once the budget is spent.
@@ -2201,24 +2200,16 @@ User-facing modules each get one `lym <module>` namespace:
   It ensures the worktree's tmux session is up, and it keeps or adds the status strand.
   The status strand runs the hidden `lym loom checklist` verb in an overview window named for the run's recipe.
   The window is opened with the worktree's console title,
-  the recipe standing where the slug does, as in `T4 [ly:P3] tapestry`, on either driver.
+  the recipe standing where the slug does, as in `T4 [ly:P3] tapestry`.
   In a beam's session the window sits right after the `runs` strand's.
   It then spawns the per-hub watchdog daemon, best-effort.
-  It reads this run's seed and, unless a driver is already alive, spawns the driver the recorded choice selects:
-  the detached Go driver, `internal/sheddriver` mounted by `lym loom drive`, whose driver lock the handshake waits for;
-  or a Claude strand running the loom driver in this worktree's own reed session.
-  That strand has a window of its own after the overview and before the shell.
+  With both the run lock and the driver lock free, it spawns the detached Go driver,
+  `internal/sheddriver` mounted by `lym loom drive`, whose driver lock the handshake waits for.
+  Before that spawn it ends any driver session an earlier lym left in the worktree's reed session.
   It prints the success envelope and never attaches a tmux client (`lym reed attach` shows the session);
   the operator's terminal is Selvage, not a strand.
-  `start` and `resume` are the sites that read a recorded seed's driver value.
-  The `internal/loomcli` package documentation covers this.
-  `start` resumes a parked loom driver by typing one line into its pane.
-  It returns once the line's delivery is verified.
-  It waits a bounded time for a busy or not-ready pane and then refuses.
-  A line not seen to land is not sent again, since the driver may have received it.
-  A live driver over a run halted at a hand-back with no park marker yet is still writing its stop report,
-  a driver holding the run lock over such a run is finishing its post-run work,
-  and a Go driver holding its driver lock is still settling the stop,
+  A driver holding the run lock over a run halted at a hand-back is finishing its post-run work,
+  and one holding its driver lock is still settling the stop,
   so `start` and `resume` wait for the park or the lock's release, up to the caller's keep-warm cap, and then act;
   past the cap, or at once with `--no-wait`, they refuse with the retryable kind `driver_not_parked`.
   A Go driver waiting out a network failure is answered at once, naming the wait.
@@ -2228,23 +2219,20 @@ User-facing modules each get one `lym <module>` namespace:
   Such a driver is alive but holds no driver lock when the handshake's wait ends.
   Batten's Inner-Run then yields, and adopts that driver on a later pass once it holds the lock.
   `start` refuses with the non-retryable kind `merge_in_progress` over a pair with an unfinished merge.
-  The refusal applies when `start` would spawn or resume a driver.
+  The refusal applies when `start` would spawn a driver.
   It lists the conflicted paths under `conflicts` and names the remedy.
   A parked fabric `merge-in` of the run's own parent branch does not stop a run at Finalize.
   That row aborts and redoes the merge.
   `lym loom resume` makes the same exception.
   `start` and `resume` refuse a run a live pause covers with the retryable kind `paused`,
   which batten records as a stop the pause caused.
-  `lym loom resume` wakes a halted run's live, parked driver through the same branch.
-  A run awaiting at a review segment's Bouncer row with a pending circling decision takes that branch too:
+  `lym loom resume` spawns a driver for a halted run that has none.
+  A run awaiting at a review segment's Bouncer row with a pending circling decision is resumed the same way:
   its driver's step re-calls the Bouncer, which acts on the decision.
-  `lym loom resume` never spawns an LLM driver.
   `start` and `resume` refuse a run parked at a dependency wait row with the retryable kind `parked`,
   unless the dobby's `--resume-parked` pass starts it.
   Batten's Inner-Run yields on that refusal, and the dobby resumes the run once its dependencies land.
-  It spawns a Go driver for a halted go-seeded run that has none.
-  Before it spawns or wakes a driver it brings reed up and restores the run's status strand, as `start` does.
-  It reads the driver strand from reed's sessionless directory.
+  Before `resume` spawns a driver it brings reed up and restores the run's status strand, as `start` does.
   It refuses every other state with its way forward.
   [refusal-spec.md](../contracts/specs/refusal-spec.md) defines a way forward.
   `step` bootstraps idempotently, as `start` does, but never adds or removes the status strand.
@@ -2263,7 +2251,7 @@ User-facing modules each get one `lym <module>` namespace:
   The note names the producer, what it waits on and for how long.
   The envelope carries `run_id`, `progress` and `last_step`.
   `progress` is the main-line position and bounce count over the recipe's producer graph.
-  `last_step` is the record `lym shed step` keeps under `.lym`.
+  `last_step` is the record the `step` verb keeps under `.lym`.
   It also carries the build identity (`vcs_revision`, `vcs_modified`) of the `lym` that ran that step.
   `binary_changed` is true when the running `lym` is a different known build.
   `idle_gaps`, an `idle` line each in the human view,
@@ -2434,8 +2422,7 @@ User-facing modules each get one `lym <module>` namespace:
   `commit-records` commits the run's records through fabric and starts the pair's pusher,
   which pushes them and the task branch.
   The records are the status file, the review round record, friction notes and drive reports.
-  The loom driver's end-of-session command runs it after the driver writes its stop report.
-  A loom-launched driver runs it at a hand-back, before it parks until `lym loom start` resumes it.
+  The driver commits them itself at a hand-back, before it leaves the park marker the next `lym loom start` clears.
   A tree with nothing to commit succeeds without a commit.
   Friction notes live under `_lym/loom/friction/`.
   Drive reports live under `_lym/shed/<slug>/drive-reports/`.
@@ -2444,7 +2431,7 @@ User-facing modules each get one `lym <module>` namespace:
   A task's first one clears the directory first.
   Besides the agents' notes, the friction directory holds the Go-written halt notes, which name their anomaly kind.
   It holds the crash-resume notes written at a `step` entry too.
-  The driver's repair records are there as well.
+  So are the driver's `go-driver-paused` notes, written when a run paused with no reason given.
   `lym loom start` writes a handoff voucher before it spawns a driver,
   so a deliberate resume never reads as a crash.
   A tapestry run's tail is:
@@ -2507,7 +2494,6 @@ User-facing modules each get one `lym <module>` namespace:
   A re-entry on a review not ended, with the pull request open, halts on it before any push.
   Any other ending is Stuck.
   A pause that covers the run holds it.
-  The driver strand's mark reads `PR #<n>`.
   `Finalize` merges the parent's tip into the task in place with no parent lock held.
   It runs its owner checks before that merge, and again under the lock.
   It resolves a conflict with the conflict session,
@@ -2760,7 +2746,7 @@ User-facing modules each get one `lym <module>` namespace:
   `internal/shedadapters` holds the engine adapters with their shared context and archive helpers:
   the `Weaver` adapter, the Burler review row and fix row producers and `MultiLLMProducer` over `seatengine`.
   The Bouncer, the generic review-gate producer, is not a wrapper over an engine.
-  The engine has no `lym shed` verb:
+  The engine has no verb of its own:
   a product's own CLI constructs a `Shed` with its own producer list and calls `Step`.
   `internal/testkit/shedcheckkit` is the structural checker over an assembled producer list,
   and a `go test` invariant enforces it over loom's own list.
@@ -2769,15 +2755,14 @@ User-facing modules each get one `lym <module>` namespace:
   The recipe file format and the loader/builder are `internal/shedbuild`.
   Loom's own recipe is `contracts/recipes/tapestry-recipe.yaml`.
   `internal/loomrecipe` assembles it into the `*shedengine.Shed` that `internal/loomcli` runs.
-  `internal/shedverbs` holds the `step`/`status`/`pause` cobra bodies
+  `internal/shedverbs` holds the `step`/`status`/`pause`/`goto` cobra bodies
   every arming module builds its own subtree from.
   It owns no path of its own and derives nothing.
-  The named-recipe `lym shed` subtree, `internal/shedcli`, arms `tapestry`, `darn` or `batten` by run-id.
-  Each verb, `lym shed step|status|pause [<run-id>]`, defaults to run-id `self`.
-  It reads the addressed run's own `seed.json` and looks its `recipe` field up in the table.
-  `lym shed seed <run-id> --recipe <name> [--driver <name>] [--param k=v]` writes that first seed.
-  The driver defaults to `llm` for a recipe that has a bootstrap verb, and to `go` for one that does not.
-  Tapestry and darn have a bootstrap verb, and their unseeded `start` records `llm` too; batten has none.
+  `lym loom` arms them for every recipe but `batten`, and `lym batten` for that one.
+  `lym shed seed <run-id> --recipe <name> [--driver <name>] [--param k=v]`, in `internal/shedcli`,
+  writes a run's first seed without starting it.
+  `go` is the one driver there is, and the default.
+  A seed written by an earlier lym that names the removed `llm` driver reads as `go`.
   The seed verb refuses fabric's own checkouts, the Board checkout and a pair's other side, where no run is ever driven.
   It also refuses a recipe's seed wherever that recipe's own verbs would refuse to drive it:
   a batten seed anywhere but the hub's prime worktree.
@@ -2788,26 +2773,13 @@ User-facing modules each get one `lym <module>` namespace:
   see the `internal/logger` package documentation.
   The full envelope holds the run's `friction_dir` and `scratch_dir`.
   `status` names `trace_dir`, and fabric writes every recorded mutation to that trace.
-  The driver stencil is `contracts/stencils/shed/shed-template-driver.md`.
-  It launches a session that drives any seeded run recipe-blind.
-  The session drives through one background job, `lym shed step <run-id> --until-stop`,
-  and reads only the job's envelope at a stop.
-  At an `error` or `interrupted` stop the driver spawns exactly one fork of itself.
-  The fork reads the traces and the repair guide.
-  The guide is `contracts/stencils/shed/shed-template-driver-guide.md`, deployed beside the stencils.
-  It writes the stop report and repair records, and it returns one action for the driver to run.
-  An orchestrator session forks one driver loop per run.
-  A message asking for a stop at a point becomes `lym shed pause <run-id> --before|--after <producer>`.
-  At a stop it cannot settle, the driver runs `lym loom arbiter`.
-  That verb spawns a cold arbiter agent and returns a verdict the driver applies or hands on.
+  At a stop it cannot settle, the driver spawns a cold arbiter agent, whose verdict it applies or hands on.
   While the task worktree exists, the arbiter may make one fix of its own, committed on the task branch.
   A resume after its commits names a goto, so the run's own rows check the fix.
   A tackler's own hand-back reaches the arbiter before the run's parent.
   The arbiter takes the tackler's recommended option, or its own, where the call stays within the entry's goal and record.
   It then records the call with `lym loom decision add --by arbiter` and resumes the run.
   Otherwise it hands the stop on, and the parent's question ends with the tackler's.
-  The driver re-launches the loop once after a deployed `lym`.
-  A loom-launched driver parks at a hand-back until `lym loom start` resumes it.
   `internal/shedrun` is the sole builder of the run-directory paths under the `shed` segment.
   The segment is `_lym/shed/<run-id>/` durable and `.lym/shed/<run-id>/` ephemeral.
   It also declares the run-id vocabulary, including the default literal `self`, and the `seed.json` contract:
@@ -3038,21 +3010,15 @@ User-facing modules each get one `lym <module>` namespace:
   The operator resumes the child from inside the task worktree with `lym loom resume`, and the watch carries on.
   The watch warns once per halt episode.
   Batten logs the reason and writes it to the row's stuck-reason file.
-  The reason names `lym loom start` too when no driver can be woken.
   `lym batten status` does not show the reason while the child is halted.
   `lym batten pause <slug>` stops the wait within one check.
-  If a halted or awaiting child's reed state holds a dead driver strand, batten revives the pair's strands.
-  It revives them through reed resume, once per halt episode, also across a restart of batten.
-  That brings the parked driver back with its own session and leaves the run halted and the park marker in place,
-  so a later `lym loom resume` wakes that driver.
-  A retiring strand is left to `lym loom start`.
   `Run-Shed` spawns the child's bootstrap while the task worktree has no status file,
   and again while that status is `running` and this batten process has not confirmed the spawn.
   A restarted batten thus retries a bootstrap that failed or was killed after seeding.
-  A running child with a live or retiring driver strand in its reed state, or a held run lock, is adopted instead.
+  A running child whose run lock or driver lock is held is adopted instead.
   Batten records the confirmation for itself and spawns nothing.
-  The bootstrap itself launches no driver beside a live driver strand, a held run lock or a held driver lock.
-  A live Go driver that holds neither lock yet may get a second driver process started beside it,
+  The bootstrap itself launches no driver beside a held run lock or a held driver lock.
+  A live driver that holds neither lock yet may get a second driver process started beside it,
   and the one that loses the driver lock exits.
   `Worktree-Teardown` is idempotent: re-entered after its removal succeeded, it finds the pair gone and reports done.
   Fabric removes the task worktree before its sibling,
@@ -3093,12 +3059,7 @@ User-facing modules each get one `lym <module>` namespace:
   `step` drives exactly one producer forward from the run's persisted current producer,
   seeding a fresh run first when none is persisted yet.
   `lym loom step` is the single-producer primitive of the same shape over a run that is already seeded.
-  `run` and `step` carry `--driver` and `--child-driver`.
-  `--driver` is batten's own and `go`-only: batten has no bootstrap verb, so `llm` is refused by name.
-  `--child-driver` is the driver the task worktree's own inner run uses, `llm` or `go`;
-  unset, it is `shed.driver_kind`, `go` by default.
-  `--driver` is recorded into the run's write-once seed at first seeding, and `--child-driver` only when typed.
-  An explicitly typed flag that disagrees with an already-seeded run is refused rather than silently dropped.
+  `run` and `step` carry `--driver`, which takes only `go`.
   `Run-Shed` checks its child once per call, and a call that ends nothing yields instead of waiting.
   The scheduling dobby runs the next pass.
   A pass returns a verdict only for a state change, an arm event, a pause or a failed status stat,
@@ -3638,21 +3599,17 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   so the review machinery runs unchanged over any registered engine.
 - **the bootstrap** — `lym loom start` brings up the worktree's tmux session.
   It also spawns the per-hub watchdog daemon (best-effort).
-  On either driver it keeps or adds the `lym loom checklist` status strand.
+  It keeps or adds the `lym loom checklist` status strand.
   The strand sits in an overview window named for the run's recipe.
   The window is titled with the worktree's console title, the recipe standing where the slug does,
   and in a beam's session it opens right after the `runs` strand's window.
   The strand shows the recipe's rows in order with their visit lines under them, then the state and wait lines.
   Bootstrap replaces the strand in its slot when the live one was launched from a different `lym` build.
-  It spawns the driver the run's own seed selects:
-  the Go driver **detached** (via `proc`, no TTY),
-  or, for the `llm` driver, a Claude strand running the loom driver in this same reed session.
-  When the `llm` driver is live and parked at a hand-back, bootstrap spawns nothing
-  and types one resume line into that driver's pane instead.
+  It spawns the Go driver **detached** (via `proc`, no TTY).
   It then returns the success envelope and never attaches or switches a tmux client;
   `lym reed attach` shows the session.
   Selvage is the operator's terminal, not a strand.
-  A Go-driven tapestry run runs in the background;
+  A tapestry run runs in the background;
   the reed view takes the foreground.
   As its driver exits over a run that is done or paused at its own pause condition, it closes the worktree's session,
   with or without batten.

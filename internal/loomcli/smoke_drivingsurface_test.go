@@ -131,7 +131,7 @@ func requireNoStatusStrandAfter(t *testing.T, exe string, loc *lymcwd.Location, 
 }
 
 // runStepVerbsThenResume drives the step verbs and a resume over one go-seeded pair, in this order:
-// a genuine first step, a re-entry step beside a pre-existing status strand, a shed step, then a resume.
+// a genuine first step, a re-entry step beside a pre-existing status strand, then a resume.
 // Each step builds on the state the one before left.
 //
 // The wiring guards of the friction clear and the handoff voucher need the real verb:
@@ -188,13 +188,6 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 	})
 
 	var addedGUID string
-	assertOnlyAddedStrand := func(t *testing.T, eng *reedengine.Engine, after string) {
-		t.Helper()
-		strands := statusStrands(t, eng)
-		if len(strands) != 1 || strands[0].GUID != addedGUID {
-			t.Errorf("status strands after %s = %+v; want exactly %s, the one added before the step", after, strands, addedGUID)
-		}
-	}
 
 	// The second step is an ErrSeedExists re-entry over the same task.
 	// A resume's notes are the ones most worth reading, so this branch must leave them exactly where they are.
@@ -222,16 +215,9 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 		if tracked := gitkit.LsFiles(t, fabricengine.RecordsWorktree(loc), "--", resumeSpec); len(tracked) != 1 {
 			t.Errorf("tracked entries for the resume note %s after a re-entry = %v; want it committed by the bootstrap's commit step", resumeSpec, tracked)
 		}
-		assertOnlyAddedStrand(t, eng, "loom step")
-	})
-
-	t.Run("shed step adds no status strand beside a pre-existing one", func(t *testing.T) {
-		eng := probeReedEngine(t, loc)
-		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, verbSmokeTimeout, "shed", "step")
-		if err != nil {
-			t.Fatalf("lym shed step: %v; output: %s", err, out)
+		if strands := statusStrands(t, eng); len(strands) != 1 || strands[0].GUID != addedGUID {
+			t.Errorf("status strands after loom step = %+v; want exactly %s, the one added before the step", strands, addedGUID)
 		}
-		assertOnlyAddedStrand(t, eng, "shed step")
 	})
 
 	// The step subtests leave the go-seeded run with no driver, so a resume takes the wake path and spawns one.
@@ -317,23 +303,23 @@ func runStepVerbsThenResume(t *testing.T, exe string, loc *lymcwd.Location, work
 	})
 }
 
-// runLLMSeededStart drives the step verbs and two starts over one llm-seeded pair.
-// No step may add a status strand, whatever driver the run was seeded with,
-// and each start must leave exactly one and turn follow on, even when its driver launch fails.
-// The second start runs beside a runs strand, over an older build's status strand in a window of its own.
+// runOlderRunStart drives a step and three starts over one pair whose seed names the removed llm driver.
+// The step may add no status strand, and each start must leave exactly one and turn follow on.
+// The first two starts find the driver lock held, so the run's window is all they change.
+// The second of them runs beside a runs strand, over an older build's status strand in a window of its own.
 // It must replace that strand with one in an overview window of its own, right after the runs strand's.
-func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
+// The last start finds the locks free and a driver session the earlier lym left, which must end for a Go driver.
+func runOlderRunStart(t *testing.T, exe string, loc *lymcwd.Location, worktree string) {
 	env := flowVerbEnv(t)
 	registerPairTeardown(t, loc, worktree)
-	seedLLMDriver(t, loc)
+	seedOlderRun(t, loc)
 
 	t.Run("loom step adds no status strand", func(t *testing.T) {
 		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "loom step", "loom", "step")
 	})
 
-	t.Run("shed step adds no status strand", func(t *testing.T) {
-		requireNoStatusStrandAfter(t, exe, loc, worktree, env, "shed step", "shed", "step")
-	})
+	// A driver spawned here would start agents, whose windows take the viewer.
+	driverLock := holdTestLock(t, shedrun.DriverLock(loc, shedrun.SelfRunID))
 
 	t.Run("start leaves exactly one status strand", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
@@ -349,27 +335,24 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		// A second run in a reused pair starts over a session whose viewer turned follow off.
 		setFollow(t, eng, "off")
 
-		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, loomStartTimeout, "loom", "start")
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, loomStartTimeout, "loom", "start", "--"+shedrun.NoWaitFlag)
 		if err != nil {
 			t.Fatalf("lym loom start: %v; output: %s", err, out)
 		}
 
 		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
-			t.Errorf("status strands after an llm-seeded start = %d; want 1; output: %s", count, out)
+			t.Errorf("status strands after the start = %d; want 1; output: %s", count, out)
 		}
 		if got := readFollow(t, eng); got != "on" {
 			t.Errorf("@lym_follow after the start = %q; want on; output: %s", got, out)
 		}
-		// The providerless driver launch leaves no live agent, so the relevant window is the overview holding the status strand.
+		// The start spawned nothing, so the relevant window is the overview holding the status strand.
 		if got, want := windowID(t, eng, "="+eng.SessionName()+":"), windowID(t, eng, statusStrandPane(t, eng)); got != want {
 			t.Errorf("current window after the start = %s; want the status strand's window %s; output: %s", got, want, out)
 		}
 	})
 
 	t.Run("start replaces an older status strand and leaves exactly one beside the runs strand", func(t *testing.T) {
-		// The launches of the starts above hold the account's room in their state directory,
-		// so this start takes a fresh one rather than waiting for that room.
-		env := flowVerbEnv(t)
 		eng := probeReedEngine(t, loc)
 		if _, err := eng.Up(); err != nil {
 			t.Fatalf("reed up: %v", err)
@@ -406,7 +389,7 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		// A second run in a reused pair starts over a session whose viewer turned follow off.
 		setFollow(t, eng, "off")
 
-		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, loomStartTimeout, "loom", "start")
+		out, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, loomStartTimeout, "loom", "start", "--"+shedrun.NoWaitFlag)
 		if err != nil {
 			t.Fatalf("lym loom start: %v; output: %s", err, out)
 		}
@@ -457,6 +440,37 @@ func runLLMSeededStart(t *testing.T, exe string, loc *lymcwd.Location, worktree 
 		}
 		if statusIndex != runsIndex+1 {
 			t.Errorf("status window index = %d; want %d, one above the runs window; output: %s", statusIndex, runsIndex+1, out)
+		}
+	})
+
+	t.Run("start ends the driver session an earlier lym left and spawns a Go driver", func(t *testing.T) {
+		eng := probeReedEngine(t, loc)
+		if _, err := eng.Up(); err != nil {
+			t.Fatalf("reed up: %v", err)
+		}
+		_, err := eng.AddStrand(reedengine.AddSpec{
+			NameOverride: loomengine.LoomDriverStrandName,
+			Cmd:          "sleep 3600",
+			Display:      render.Display{Anchor: render.AnchorOwnWindow},
+		})
+		if err != nil {
+			t.Fatalf("add the driver strand: %v", err)
+		}
+		if count := driverStrandCount(t, eng); count != 1 {
+			t.Fatalf("driver strands before start = %d; want 1", count)
+		}
+		_ = driverLock.Release()
+
+		out, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, loomStartTimeout, "loom", "start")
+		if err != nil || exit != 0 {
+			t.Fatalf("lym loom start: exit %d, err %v; output: %s", exit, err, out)
+		}
+
+		if count := driverStrandCount(t, eng); count != 0 {
+			t.Errorf("driver strands after the start = %d; want 0; output: %s", count, out)
+		}
+		if _, err := os.Stat(loomengine.LoomDriverLog(loc)); err != nil {
+			t.Errorf("stat the Go driver's log after the start: %v; want the spawned driver's; output: %s", err, out)
 		}
 	})
 }

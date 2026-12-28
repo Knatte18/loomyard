@@ -31,7 +31,7 @@ func TestInnerRunFlow_SpawnsRunsHaltsAwaitsAndEnds(t *testing.T) {
 	clock.watchReason(scratchDir)
 
 	var status shedengine.Status
-	found, alive := false, true
+	found, driverLock := false, false
 	spawns := 0
 	spawnErrs := []error{fmt.Errorf("%w: exit status 1", ErrChildDriverStarting)}
 	deps.NoticeProbe = time.Second
@@ -48,14 +48,7 @@ func TestInnerRunFlow_SpawnsRunsHaltsAwaitsAndEnds(t *testing.T) {
 		}
 		return nil
 	}
-	strand, revives := ChildDriverNone, 0
-	deps.DriverStrand = func(context.Context) (ChildDriverStrand, error) { return strand, nil }
-	deps.ReviveStrands = func(context.Context) error {
-		revives++
-		strand = ChildDriverLive
-		return nil
-	}
-	deps.DriverAlive = func(context.Context) (bool, error) { return alive, nil }
+	deps.ChildDriverLockHeld = func() (bool, error) { return driverLock, nil }
 	deps.ChildBuildChanged = func() (string, bool, error) { return "build-1", true, nil }
 	deps.ChildDirtyPaths = func() ([]string, error) { return nil, nil }
 	deps.HandBack = func(shedengine.Status) bool { return false }
@@ -113,30 +106,25 @@ func TestInnerRunFlow_SpawnsRunsHaltsAwaitsAndEnds(t *testing.T) {
 
 	setStatus(haltedStatus(shedengine.StateBlocked, 2).status)
 	pass("halt seen", shedengine.Stuck, 2, "child running → blocked at loom-side-producer")
-	pass("halted on a changed build", shedengine.Yield, 3, `"lym loom start" in the task worktree when no driver can be woken`)
+	pass("halted on a changed build", shedengine.Yield, 3, `run "lym loom resume" in the task worktree to resume it; this run then keeps watching`)
 	requireFile("re-step", binaryRestepFile(scratchDir, "innerrun"), "blocked|loom-side-producer|2\nbuild-1\n")
 	requireFile("halt warned", haltWarnedFile(scratchDir, "innerrun"), "2\n")
 	pass("still halted", shedengine.Yield, 3, "inner shed run is blocked")
 
 	setStatus(awaitingStatus()[0].status)
 	pass("awaiting seen", shedengine.Stuck, 3, "child blocked → awaiting at Publish")
-	strand = ChildDriverDead
 	pass("still awaiting", shedengine.Yield, 3,
 		`awaiting a human hand-off (waiting on review); at a review segment's escalation run "lym loom circling accept <slug>" `+
 			`or "lym loom circling continue <slug>" and then "lym loom resume" in the task worktree`)
-	strand = ChildDriverDead
-	pass("driver dead again", shedengine.Yield, 3, "awaiting a human hand-off")
-	if revives != 1 {
-		t.Errorf("revives of a dead driver over one episode = %d; want 1", revives)
-	}
 
+	driverLock = true
 	setStatus(doneStatus()[0].status)
 	pass("done seen", shedengine.Stuck, 3, "child awaiting → done")
 	pass("driver still live", shedengine.Yield, 3, "waiting for its driver to finish its stop report")
 	if _, err := os.Stat(doneSeenFile(scratchDir, "innerrun")); err != nil {
 		t.Errorf("done-seen marker: %v; want it written", err)
 	}
-	alive = false
+	driverLock = false
 	pass("driver exited", shedengine.Done, 3, "")
 	if _, err := os.Stat(doneSeenFile(scratchDir, "innerrun")); !os.IsNotExist(err) {
 		t.Errorf("done-seen marker after Done: %v; want it removed", err)

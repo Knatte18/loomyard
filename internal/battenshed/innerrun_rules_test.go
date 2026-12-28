@@ -39,19 +39,18 @@ func TestInnerRunRules(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 		tests := []struct {
-			name                   string
-			known, alive, seenRead bool
-			seen                   time.Time
-			want                   doneAction
+			name            string
+			ended, seenRead bool
+			seen            time.Time
+			want            doneAction
 		}{
-			{name: "a dead driver", known: true, seenRead: true, seen: now, want: doneFinish},
-			{name: "a live driver", known: true, alive: true, seenRead: true, seen: now.Add(-30 * time.Second), want: doneWait},
-			{name: "a liveness error", seenRead: true, seen: now, want: doneWait},
-			{name: "past the grace", known: true, alive: true, seenRead: true, seen: now.Add(-time.Minute), want: doneFinishLate},
-			{name: "an unparseable marker", known: true, alive: true, want: doneRestartGrace},
+			{name: "an ended driver", ended: true, seenRead: true, seen: now, want: doneFinish},
+			{name: "a driver not known to have ended", seenRead: true, seen: now.Add(-30 * time.Second), want: doneWait},
+			{name: "past the grace", seenRead: true, seen: now.Add(-time.Minute), want: doneFinishLate},
+			{name: "an unparseable marker", want: doneRestartGrace},
 		}
 		for _, tt := range tests {
-			if got := doneActionOf(tt.known, tt.alive, tt.seenRead, tt.seen, now, time.Minute); got != tt.want {
+			if got := doneActionOf(tt.ended, tt.seenRead, tt.seen, now, time.Minute); got != tt.want {
 				t.Errorf("%s: doneActionOf = %v; want %v", tt.name, got, tt.want)
 			}
 		}

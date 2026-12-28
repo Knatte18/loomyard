@@ -106,17 +106,10 @@ type battenCLI struct {
 	// and is filled in place, since the verbs hold the pointer before the pre-run first runs.
 	spec *shedverbs.Spec
 	// driverFlag carries the --driver value of "run" and "step".
-	// Empty means "unset", which resolves to the Go driver.
 	driverFlag string
-	// childDriverFlag carries the --child-driver value.
-	// The auto-seeded seed records it as params.child_driver, and only when childDriverFlagSet is true.
-	// Empty means "unset": the child then takes its recipe's driver_kind, then shed.driver_kind.
-	childDriverFlag string
 	// driverFlagSet records whether the operator typed --driver, rather than cobra filling in the default.
 	// The value alone cannot carry that distinction, since the default is itself a legal driver name.
 	driverFlagSet bool
-	// childDriverFlagSet records whether the operator typed --child-driver.
-	childDriverFlagSet bool
 	// parentOwner names the machine, other than this one, that owns the worktree parent on the board.
 	// The empty parent is the prime. The result is empty when no other machine owns it.
 	// Nil selects the board's owners through the owner seams.
@@ -440,19 +433,14 @@ Example:
 	pauseVerb.Args = cobra.MaximumNArgs(1)
 	gotoVerb.Args = cobra.MaximumNArgs(1)
 
-	// --driver names the process the operator typed; batten has no bootstrap verb, so "llm" is refused there.
-	// --child-driver names the driver the task worktree's own bootstrap will honour.
-	// That is a fact about the worktree's recipe, not batten's, so both "go" and "llm" are accepted.
-	runVerb.Flags().StringVar(&c.driverFlag, "driver", shedrun.DriverGo, "the run's own driver (batten has no bootstrap verb, so \"llm\" is refused)")
-	runVerb.Flags().StringVar(&c.childDriverFlag, "child-driver", "", "the driver the task worktree's own inner run uses; unset, "+childDriverFallback())
+	runVerb.Flags().StringVar(&c.driverFlag, "driver", shedrun.DriverGo, "the run's own driver; only \"go\" is taken")
 	runVerb.Flags().BoolVar(&c.continuePass, "continue-pass", false, "run the continue pass dobby schedules into a run it already drives: skip the origin reconcile, the Open-Window re-run and the pause refusal, and refuse a run that is not one dobby may continue")
 	runVerb.Flags().BoolVar(&c.noReopen, "no-reopen", false, "skip the Open-Window re-run of a resumed run")
 	_ = runVerb.Flags().MarkHidden("continue-pass")
 	_ = runVerb.Flags().MarkHidden("no-reopen")
 	runVerb.Flags().BoolVar(&c.resumeParked, shedrun.ResumeParkedFlag, false, "run the dobby's resume pass of a parked run: set the park aside, pass the flag to the child's start, and refuse a run the parent's dobby does not drive")
 	_ = runVerb.Flags().MarkHidden(shedrun.ResumeParkedFlag)
-	stepVerb.Flags().StringVar(&c.driverFlag, "driver", shedrun.DriverGo, "the run's own driver (batten has no bootstrap verb, so \"llm\" is refused)")
-	stepVerb.Flags().StringVar(&c.childDriverFlag, "child-driver", "", "the driver the task worktree's own inner run uses; unset, "+childDriverFallback())
+	stepVerb.Flags().StringVar(&c.driverFlag, "driver", shedrun.DriverGo, "the run's own driver; only \"go\" is taken")
 	stepVerb.Flags().BoolVar(&c.resumeParked, shedrun.ResumeParkedFlag, false, "run one step of the dobby's resume pass of a parked run, as run's flag does for the whole pass")
 	_ = stepVerb.Flags().MarkHidden(shedrun.ResumeParkedFlag)
 
@@ -475,7 +463,6 @@ func (c *battenCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) e
 	// Recorded here because arm never sees the *cobra.Command.
 	// Changed reports false for a flag the command does not declare, so status and pause are unaffected.
 	c.driverFlagSet = cmd.Flags().Changed("driver")
-	c.childDriverFlagSet = cmd.Flags().Changed("child-driver")
 
 	cwd, err := lymcwd.CwdFrom(ctx)
 	if err != nil {
@@ -527,9 +514,6 @@ func (c *battenCLI) startFirstPass(cmd *cobra.Command) error {
 	passArgs := []string{"batten", "run", c.slug}
 	if c.driverFlagSet {
 		passArgs = append(passArgs, "--driver", c.driverFlag)
-	}
-	if c.childDriverFlagSet {
-		passArgs = append(passArgs, "--child-driver", c.childDriverFlag)
 	}
 	spawnPass := c.passSpawn
 	if spawnPass == nil {

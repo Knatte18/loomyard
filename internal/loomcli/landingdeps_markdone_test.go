@@ -32,7 +32,7 @@ func markDoneFixtureDir(t *testing.T) (deps landingshed.Deps, boardDir string) {
 
 	location := &lymcwd.Location{HubPath: boardkit.HubWithBoardConfig(t), WorktreeName: "markdone", AnchorRel: "."}
 	deps = landingDeps(location, shedrun.RecipeTapestry, weaverengine.Geometry{}, "task", "main",
-		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
+		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
 	return deps, fabriclayout.BoardDir(location.HubPath)
 }
 

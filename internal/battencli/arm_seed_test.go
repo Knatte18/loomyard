@@ -17,32 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestArmSeed_OwnDriverLLMRefusesTheSameWayOnASeededRun(t *testing.T) {
-	tiergate.Require(t, 0)
-	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "code", AnchorRel: "."}
-	if err := shedrun.WriteSeed(loc, "some-slug", shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
-		t.Fatalf("shedrun.WriteSeed = %v; want nil", err)
-	}
-
-	c := &battenCLI{driverFlag: shedrun.DriverLLM, driverFlagSet: true}
-	err := c.armSeed(loc, "some-slug", "run")
-	if err == nil {
-		t.Fatal("armSeed() with driverFlag=llm against a seeded run = nil; want a refusal")
-	}
-	// The refusal names the impossibility, the missing bootstrap verb, not a disagreement with the seed.
-	// A disagreement reads as "not now", inviting the operator to delete the seed.
-	// Re-seeding with that value would not help, since batten can never honour it.
-	if !strings.Contains(err.Error(), "no bootstrap verb") {
-		t.Errorf("armSeed() error = %q; want it to name the missing bootstrap verb", err.Error())
-	}
-	if strings.Contains(err.Error(), "cannot change a seeded run") {
-		t.Errorf("armSeed() error = %q; want the impossibility, not the seeded-value disagreement", err.Error())
-	}
-	if records := listRunRecords(t, loc, "some-slug"); len(records) != 0 {
-		t.Errorf("records after the refused armSeed = %+v; want none", records)
-	}
-}
-
 // listRunRecords returns the process records of slug's run under loc's hub.
 func listRunRecords(t *testing.T, loc *lymcwd.Location, slug string) []runproc.Record {
 	t.Helper()
@@ -104,79 +78,29 @@ func TestArmSeed_NoSeedGivesTheListingRefusal_SeedPresentWithNoStatusGivesFoundF
 
 func TestRefuseAdoptedSeed(t *testing.T) {
 	tiergate.Require(t, 0)
-	battenSeedGoChild := shedrun.Seed{
-		Recipe: shedrun.RecipeBatten,
-		Driver: shedrun.DriverGo,
-		Params: map[string]string{"child_driver": shedrun.DriverGo},
-	}
-	battenSeedLLMChild := shedrun.Seed{
-		Recipe: shedrun.RecipeBatten,
-		Driver: shedrun.DriverGo,
-		Params: map[string]string{"child_driver": shedrun.DriverLLM},
-	}
-	battenSeedNoChildParam := shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}
-	loomSeed := shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo}
-
 	tests := []struct {
-		name            string
-		seed            shedrun.Seed
-		driverFlag      string
-		driverSet       bool
-		childDriverFlag string
-		childDriverSet  bool
-		wantSubstr      string
+		name       string
+		seed       shedrun.Seed
+		wantSubstr string
 	}{
 		{
-			name: "agreeing_batten_seed_with_no_typed_flags_is_left_alone",
-			seed: battenSeedGoChild,
+			name: "a_batten_seed_is_left_alone",
+			seed: shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo},
 		},
 		{
-			name:            "defaulted_flags_never_contradict_an_llm_child_run",
-			seed:            battenSeedLLMChild,
-			driverFlag:      shedrun.DriverGo,
-			childDriverFlag: shedrun.DriverGo,
+			name: "a_batten_seed_of_an_older_lym_recording_a_child_driver_is_left_alone",
+			seed: shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo, Params: map[string]string{"child_driver": "llm"}},
 		},
 		{
 			name:       "a_loom_seed_is_refused_naming_the_verb_that_would_honour_it",
-			seed:       loomSeed,
+			seed:       shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo},
 			wantSubstr: `already seeded with recipe "tapestry"`,
-		},
-		{
-			name:       "a_typed_driver_that_cannot_take_effect_is_refused",
-			seed:       battenSeedGoChild,
-			driverFlag: shedrun.DriverLLM,
-			driverSet:  true,
-			wantSubstr: `--driver "llm" cannot change a seeded run's recorded driver`,
-		},
-		{
-			name:            "a_typed_child_driver_that_cannot_take_effect_is_refused",
-			seed:            battenSeedLLMChild,
-			childDriverFlag: shedrun.DriverGo,
-			childDriverSet:  true,
-			wantSubstr:      `already seeded with child driver "llm"`,
-		},
-		{
-			name:            "a_typed_child_driver_over_a_seed_recording_none_is_refused_with_both_ways_forward",
-			seed:            battenSeedNoChildParam,
-			childDriverFlag: shedrun.DriverLLM,
-			childDriverSet:  true,
-			wantSubstr:      "delete the run's seed to re-seed it with the flag, or drop the flag to take the child recipe's driver_kind, then shed.driver_kind",
-		},
-		{
-			name: "an_untyped_child_driver_passes_a_seed_recording_none",
-			seed: battenSeedNoChildParam,
-		},
-		{
-			name:            "a_typed_child_driver_that_agrees_is_accepted",
-			seed:            battenSeedLLMChild,
-			childDriverFlag: shedrun.DriverLLM,
-			childDriverSet:  true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := refuseAdoptedSeed(tt.seed, "some-slug", tt.driverFlag, tt.driverSet, tt.childDriverFlag, tt.childDriverSet)
+			err := refuseAdoptedSeed(tt.seed, "some-slug")
 			if tt.wantSubstr == "" {
 				if err != nil {
 					t.Fatalf("refuseAdoptedSeed(...) = %v; want nil", err)

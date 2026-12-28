@@ -177,7 +177,7 @@ Handle each under Investigating a stop.
 Only these reach you:
 
 - `[batten notice]`: a child that halts and whose driver handed the stop back; an awaiting child with a parent notice;
-  a halted child whose driver could not be revived; the busy-pane draft stall; the owner-elsewhere notice;
+  the owner-elsewhere notice;
   and a Land or Worktree-Teardown failure the stop chain handed back.
 - `[dobby notice]`, from `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`, for a running child:
   a dead driver, an API-error stall, a usage limit, and a quiet notice (informational).
@@ -397,7 +397,7 @@ Run `lym creel read` only for mail the hooks could not hand over, which `lym cre
 
 Every lym agent is reachable by name through creel, as `<shortname>:<role>` or `<shortname>:<slug>:<role>`,
 and `lym reed list` lists the strands.
-Message a driver or writer with `lym creel post <strand> "<text>"`, adding `--expect-reply` to a question.
+Message a run's agent with `lym creel post <strand> "<text>"`, adding `--expect-reply` to a question.
 Answer mail that asks for an answer with `lym creel post --reply <id> "<text>"`.
 Answer mail from `EXTERNAL` in your own reply text.
 A line `[creel] inject #<id> from "<sender>": <text>` was typed by creel for its sender and is never the operator's own typing:

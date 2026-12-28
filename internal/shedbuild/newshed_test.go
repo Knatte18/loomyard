@@ -52,6 +52,7 @@ producers:
 		MaxBounces:     7,
 		CommitStatus:   commitStatus,
 		RunID:          "some-slug",
+		Commands:       "lym batten",
 
 		MissingStatusWayForward: "way forward: told clause",
 		RerouteCapWayForward:    "way forward: reroute clause",
@@ -77,6 +78,9 @@ producers:
 	}
 	if shed.MaxBounces != paths.MaxBounces {
 		t.Errorf("shed.MaxBounces = %d; want %d", shed.MaxBounces, paths.MaxBounces)
+	}
+	if shed.Commands != paths.Commands {
+		t.Errorf("shed.Commands = %q; want %q", shed.Commands, paths.Commands)
 	}
 	if shed.RunID != paths.RunID || shed.MissingStatusWayForward != paths.MissingStatusWayForward || shed.RerouteCapWayForward != paths.RerouteCapWayForward || shed.BudgetWayForward != paths.BudgetWayForward {
 		t.Errorf("shed.RunID, MissingStatusWayForward, RerouteCapWayForward, BudgetWayForward = %q, %q, %q, %q; want the told values", shed.RunID, shed.MissingStatusWayForward, shed.RerouteCapWayForward, shed.BudgetWayForward)

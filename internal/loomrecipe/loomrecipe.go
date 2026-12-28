@@ -38,7 +38,7 @@ func New(recipe string, env shedrecipe.Env, paths shedbuild.ShedPaths) (*shedeng
 		return nil, err
 	}
 	if parsed.Contract != loomContract {
-		return nil, fmt.Errorf("loomrecipe: recipe %q does not declare contract: %s; way forward: drive the recipe with \"lym shed\"", recipe, loomContract)
+		return nil, fmt.Errorf("loomrecipe: recipe %q does not declare contract: %s; way forward: drive the recipe with \"lym batten\"", recipe, loomContract)
 	}
 
 	gatedRows := verifyGatedRows(parsed)

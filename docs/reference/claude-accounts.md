@@ -246,7 +246,7 @@ the task's run profile and run settings are its local layer, as Seed-Child write
 and the prime's local files do not count.
 It reserves with no kind or model, and the rate is the account's own measurements, in these cases:
 
-- the run may first launch a session whose model it cannot tell from one setting, such as a review's, an llm driver's,
+- the run may first launch a session whose model it cannot tell from one setting, such as a review's
   or the plan-ahead check of a run with an unlanded dependency;
 - that row's model-spec setting is empty, or names a model of an engine that keeps no accounts;
 - the first session cannot be read, which is logged and never refuses the start.

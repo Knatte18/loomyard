@@ -120,7 +120,7 @@ func TestStartAndResume_RefuseARunOwnedElsewhere(t *testing.T) {
 			t.Run(verb+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{strandsFn: noStrands})
+				c, _ := newDriverReceiver(t)
 				calls := 0
 				c.ownerOf = func(*lymcwd.Location, string) (ownerVerdict, error) {
 					calls++

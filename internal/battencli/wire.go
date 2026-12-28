@@ -41,7 +41,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -67,90 +66,6 @@ import (
 // spawnPairPush launches the detached push of a task pair.
 // Tests replace it, since a detached push forks the running binary.
 var spawnPairPush = fabricengine.SpawnPairPush
-
-// driverAliveFrom reports whether the child's driver strand is live.
-// An absent task worktree reports false without reading status.
-// An absent reed session reports false too, since no session means no driver.
-func driverAliveFrom(present bool, status func() (reedengine.StatusResult, error)) (bool, error) {
-	if !present {
-		return false, nil
-	}
-	res, err := status()
-	if errors.Is(err, reedengine.ErrNoSession) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	for _, s := range res.Strands {
-		if loomengine.IsDriverStrand(s.Name) && s.Live {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// childDriverAlive reports whether the driver strand of slug's child is live.
-// An absent task worktree reports false.
-func childDriverAlive(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) (bool, error) {
-	present, err := taskWorktreePresent(prime, slug)
-	if err != nil {
-		return false, err
-	}
-	return driverAliveFrom(present, func() (reedengine.StatusResult, error) {
-		taskLocation, err := locateTask()
-		if err != nil {
-			return reedengine.StatusResult{}, err
-		}
-		reed, _, err := hubgeom.ReedEngine(taskLocation)
-		if err != nil {
-			return reedengine.StatusResult{}, err
-		}
-		return reed.Status()
-	})
-}
-
-// driverStrandFrom reports the child's driver strand from reed's sessionless directory.
-// An absent task worktree and a directory with no driver row are none;
-// a live row is retiring when its Retiring is set and live otherwise;
-// a row that is not live is dead.
-func driverStrandFrom(present bool, directory func() ([]reedengine.DirectoryRow, error)) (battenshed.ChildDriverStrand, error) {
-	if !present {
-		return battenshed.ChildDriverNone, nil
-	}
-	rows, err := directory()
-	if err != nil {
-		return battenshed.ChildDriverNone, err
-	}
-	for _, row := range rows {
-		if !loomengine.IsDriverStrand(row.Name) {
-			continue
-		}
-		switch {
-		case !row.Live:
-			return battenshed.ChildDriverDead, nil
-		case row.Retiring:
-			return battenshed.ChildDriverRetiring, nil
-		default:
-			return battenshed.ChildDriverLive, nil
-		}
-	}
-	return battenshed.ChildDriverNone, nil
-}
-
-// stopDeadArbiterStrands calls stop with the guid of every arbiter row that is not live.
-// A live arbiter row is left alone: it keeps working, and its verdict waits for the revived driver.
-func stopDeadArbiterStrands(rows []reedengine.DirectoryRow, stop func(guid string) error) error {
-	for _, row := range rows {
-		if !loomengine.IsArbiterStrand(row.Name) || row.Live {
-			continue
-		}
-		if err := stop(row.GUID); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 // runLockHeld reports whether the run lock at lockPath is held, without keeping it.
 // The lock's directory is created first, since a child that never started has none.
@@ -496,10 +411,10 @@ func childSeedParams(recipe string, childLocation *lymcwd.Location) (map[string]
 	return map[string]string{loomshed.SeedParentParam: origin.ParentBranch}, nil
 }
 
-// childSeedFor builds the seed written into the task worktree from the given recipe, driver and params.
+// childSeedFor builds the seed written into the task worktree from the given recipe and params, for the Go driver.
 // It records no parent: the pair's parent is resolved from fabric's origin record when the seed is used.
-func childSeedFor(recipe, driver string, params map[string]string) shedrun.Seed {
-	return shedrun.Seed{Recipe: recipe, Driver: driver, Params: params}
+func childSeedFor(recipe string, params map[string]string) shedrun.Seed {
+	return shedrun.Seed{Recipe: recipe, Driver: shedrun.DriverGo, Params: params}
 }
 
 // noticesReachDriversParent reports whether batten's notices reach the task worktree driver's parent.
@@ -1191,26 +1106,6 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return planAheadModTime(taskLocation)
 			},
-			DriverAlive: func(ctx context.Context) (bool, error) {
-				return childDriverAlive(location, slug, locateTask)
-			},
-			DriverStrand: func(ctx context.Context) (battenshed.ChildDriverStrand, error) {
-				present, err := taskWorktreePresent(location, slug)
-				if err != nil {
-					return battenshed.ChildDriverNone, err
-				}
-				return driverStrandFrom(present, func() ([]reedengine.DirectoryRow, error) {
-					taskLocation, err := locateTask()
-					if err != nil {
-						return nil, err
-					}
-					reed, _, err := hubgeom.ReedEngine(taskLocation)
-					if err != nil {
-						return nil, err
-					}
-					return reed.Directory()
-				})
-			},
 			// ArbiterInFlight reads the task worktree's arbiter marker, against the pair's reed directory once it names a strand.
 			ArbiterInFlight: func(ctx context.Context) (battenshed.ChildArbiter, bool, error) {
 				present, err := taskWorktreePresent(location, slug)
@@ -1244,51 +1139,6 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					},
 					readReedDirectory)
 			},
-			// ReviveStrands ends the pair's dead arbiter strands, then resumes the task worktree's reed session.
-			// The resume relaunches the dead driver strand and every other non-live strand of the pair.
-			// A dead arbiter is stopped rather than relaunched: its attempt reads as hand-on.
-			ReviveStrands: func(ctx context.Context) error {
-				taskLocation, err := locateTask()
-				if err != nil {
-					return err
-				}
-				reedEngine, reedGeom, err := hubgeom.ReedEngine(taskLocation)
-				if err != nil {
-					return err
-				}
-				shuttleCfg, err := shuttleengine.LoadConfig(fabricengine.ConfigDirs(taskLocation), "shuttle")
-				if err != nil {
-					return err
-				}
-				reedEngine.SetRevival(shuttleengines.CurrentSessionRevival(fabricengine.ConfigDirs(taskLocation), reedGeom.AnchorPath, orchengine.RevivalFilter(fabricengine.ConfigDirs(taskLocation))))
-				rows, err := reedEngine.Directory()
-				if err != nil {
-					return err
-				}
-				engines, err := shuttleengines.NewForWorktree(shuttleCfg, fabricengine.ConfigDirs(taskLocation), hubgeom.EngineWorktree(taskLocation))
-				if err != nil {
-					return err
-				}
-				runner := shuttleengine.NewRunner(reedEngine, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
-				pauseGeom, err := hubgeom.PauseGeometry(taskLocation)
-				if err != nil {
-					return err
-				}
-				runner.SetPause(pauseGeom)
-				shedadapters.TrackSessionUsage(runner, taskLocation, hubgeom.UsageHistoryPath(taskLocation), shuttleengines.RecordReaders(fabricengine.ConfigDirs(taskLocation)))
-				if err := stopDeadArbiterStrands(rows, runner.StopStrand); err != nil {
-					logger.Warn("battencli: stopping the task worktree's dead arbiter strands failed", "slug", slug, "error", err)
-					return err
-				}
-				logger.Info("battencli: reviving the task worktree's strands through reed resume", "slug", slug)
-				res, err := reedEngine.Resume()
-				if err != nil {
-					logger.Warn("battencli: reed resume of the task worktree failed", "slug", slug, "error", err)
-					return err
-				}
-				logger.Info("battencli: reed resume of the task worktree finished", "slug", slug, "resumed", res.Resumed, "dropped", res.Dropped, "held", res.Held)
-				return nil
-			},
 			ChildRunLockHeld: func() (bool, error) {
 				taskLocation, err := locateTask()
 				if err != nil {
@@ -1296,7 +1146,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return runLockHeld(shedrun.RunLock(taskLocation, shedrun.SelfRunID))
 			},
-			// ChildDriverLockHeld probes the Go driver's lock, which the driver holds for life.
+			// ChildDriverLockHeld probes the driver's lock, which the driver holds for life.
 			// The run lock is free between the child's steps.
 			ChildDriverLockHeld: func() (bool, error) {
 				taskLocation, err := locateTask()
@@ -1380,23 +1230,6 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return boardRecipe(b, task), nil
 			},
-			// ChildDriver returns the "child_driver" param of prime's own seed when the operator typed one.
-			// Otherwise it returns the child recipe's resolved driver_kind.
-			// The kind is read from the task worktree's config layers.
-			// A shed.driver_kind from the run settings is seen only once that worktree's local layer is written.
-			ChildDriver: func(recipe string) (string, error) {
-				seed, found, err := shedrun.ReadSeed(location, slug)
-				if err != nil {
-					return "", err
-				}
-				return childDriverFrom(seed, found, func() (string, error) {
-					taskLocation, err := locateTask()
-					if err != nil {
-						return "", err
-					}
-					return childDriverKind(fabricengine.ConfigDirs(taskLocation), recipe)
-				})
-			},
 			// ReadRunSettings returns the task's profile and run_settings, read from the Board fresh on every call.
 			ReadRunSettings: func(ctx context.Context) (battenshed.RunSettings, error) {
 				b := boardengine.New(boardengine.Config{Path: fabriclayout.BoardDir(location.HubPath)})
@@ -1446,7 +1279,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			//
 			// A seed missing a param that the child's own bootstrap writes is refused by that bootstrap,
 			// so the seed must carry them all.
-			WriteSeed: func(ctx context.Context, recipe, driver string) error {
+			WriteSeed: func(ctx context.Context, recipe string) error {
 				if err := shedrun.ValidateRecipe(recipe); err != nil {
 					return fmt.Errorf("%w: %s", battenshed.ErrUnknownRecipe, err.Error())
 				}
@@ -1465,7 +1298,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err != nil {
 					return err
 				}
-				if err := shedrun.WriteSeed(childLocation, shedrun.SelfRunID, childSeedFor(recipe, driver, params)); err != nil {
+				if err := shedrun.WriteSeed(childLocation, shedrun.SelfRunID, childSeedFor(recipe, params)); err != nil {
 					if errors.Is(err, shedrun.ErrDisagreeingSeed) {
 						return fmt.Errorf("%w: %s", battenshed.ErrDisagreeingChildSeed, err.Error())
 					}
@@ -1505,7 +1338,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	// A recipe row's entry gate checks its setting operands at build.
 	// Build needs no task worktree, and the gate's evaluation errors name the resume command.
 	env.SettingKnown = configreg.CheckSettingKey
-	env.Resume, env.GotoVerb = fmt.Sprintf("lym batten run %s", slug), fmt.Sprintf("lym shed goto %s", slug)
+	env.Resume, env.GotoVerb = fmt.Sprintf("lym batten run %s", slug), shedengine.RunCommand(battenCommands, "goto", slug)
 	env.Command = c.commandDeps(location, slug, executable, locateTask)
 
 	c.beam = hubLandingSeams(location, slug)
@@ -1544,6 +1377,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		CommitStatus: c.commitStatus,
 
 		RunID:                   slug,
+		Commands:                battenCommands,
 		MissingStatusWayForward: fmt.Sprintf("way forward: \"lym batten run %s\" creates the lifecycle's status file", slug),
 		PauseWayForward:         fmt.Sprintf("lym batten pause %s", slug),
 		BudgetWayForward:        fmt.Sprintf("run \"lym batten run %s\": the resume grants the row one more budget", slug),

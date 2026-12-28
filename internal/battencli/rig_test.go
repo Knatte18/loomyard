@@ -123,13 +123,11 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 			ReadStatus: func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 				return shedengine.Status{State: shedengine.StateDone}, true, nil
 			},
-			DriverAlive: func(context.Context) (bool, error) { return false, nil },
 		},
 		// A run resumed from a status file already past Seed-Child calls none of the SeedChild seams.
 		// Some are still filled because the recipe registry requires them non-nil.
 		SeedChild: battenshed.SeedChildDeps{
 			ReadBoardType:      func(ctx context.Context) (string, error) { return "", nil },
-			ChildDriver:        func(string) (string, error) { return "", nil },
 			ReadRunSettings:    func(ctx context.Context) (battenshed.RunSettings, error) { return battenshed.RunSettings{}, nil },
 			PrepareRunSettings: func(settings battenshed.RunSettings) (map[string][]byte, error) { return nil, nil },
 			LayLocalOverride: func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
@@ -137,7 +135,7 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 			},
 			WriteLocalOverride:   func(ctx context.Context, module string, document []byte) error { return nil },
 			RemoveLocalOverrides: func(ctx context.Context, modules []string) ([]string, error) { return nil, nil },
-			WriteSeed:            func(ctx context.Context, recipe, driver string) error { return nil },
+			WriteSeed:            func(ctx context.Context, recipe string) error { return nil },
 			CommitSeed:           func(ctx context.Context) error { return nil },
 			PushSeed:             func(ctx context.Context) error { return nil },
 		},

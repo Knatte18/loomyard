@@ -245,7 +245,6 @@ func TestKeepWarmCaps(t *testing.T) {
 		wantCap         time.Duration
 		wantErrContains []string
 	}{
-		{name: "template_driver", role: "driver", claude: templateConfig(t), wantCap: 250 * time.Second},
 		{name: "template_orch", role: "orch", claude: templateConfig(t), wantCap: 250 * time.Second},
 		{name: "template_unmapped_role", role: "implementer", claude: templateConfig(t), wantCap: 250 * time.Second},
 		{name: "role_entry_replaces_default", role: "orch", claude: keepWarmConfig(t, "250s", map[string]string{"orch": "20m"}), wantCap: 20 * time.Minute},
@@ -319,7 +318,6 @@ func TestPrepare_ThreadsSpecIntoLaunchCmds(t *testing.T) {
 		{name: "permission_autonomous_empty", spec: shuttleengine.Spec{PermissionMode: "", Interactive: false}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{skipPermissions}}},
 		{name: "permission_autonomous_bypass", spec: shuttleengine.Spec{PermissionMode: "bypass", Interactive: false}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{skipPermissions}}},
 		{name: "permission_interactive_prompt", spec: shuttleengine.Spec{PermissionMode: "prompt", Interactive: true}, claude: templateConfig(t), onBothLines: flagExpectation{absent: []string{skipPermissions}}},
-		{name: "ttl_driver_gets_five_minutes", spec: shuttleengine.Spec{Role: "driver"}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},
 		{name: "ttl_orch_gets_one_hour", spec: shuttleengine.Spec{Role: "orch"}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("1h")}}},
 		{name: "ttl_unmapped_role_gets_default", spec: shuttleengine.Spec{Role: "implementer"}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},
 		{name: "ttl_empty_role_gets_default", spec: shuttleengine.Spec{}, claude: templateConfig(t), onBothLines: flagExpectation{present: []string{promptCacheTTLAssignment("5m")}}},

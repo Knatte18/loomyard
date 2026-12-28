@@ -40,6 +40,7 @@ func RunGoto(ctx context.Context, spec *Spec, target, by string) (shedengine.Sta
 		By:             by,
 
 		RunID:                   spec.RunID,
+		Commands:                spec.Commands,
 		MissingStatusWayForward: spec.MissingStatusWayForward,
 		PauseWayForward:         spec.PauseWayForward,
 		Guard:                   spec.GotoGuard,

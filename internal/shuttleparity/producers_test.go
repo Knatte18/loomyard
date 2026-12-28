@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/landingshed"
-	"github.com/Knatte18/loomyard/internal/loomcli"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/operatoragent"
@@ -93,7 +92,6 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		{"internal/samplerengine#SessionSpec", buildSampler},
 		{"internal/operatoragent#SessionSpec", buildOperatorAgent},
 		{"internal/landingshed#PRReview.sessionSpec", buildPRReview},
-		{"internal/loomcli#driverSpec", buildDriver},
 		{"internal/dobbyengine#TidySpec", buildBoardTidy},
 		{"internal/dobbyengine#BeamDescribeSpec", buildBeamDescribe},
 		{"internal/dobbyengine#PiecerSpec", buildPiecer},
@@ -252,21 +250,6 @@ func buildPRReview(fx parityFixture, engine string) (shuttleengine.Spec, error) 
 	}), nil
 }
 
-// buildDriver returns the run driver's spec on engine, built from fx's stand-ins.
-func buildDriver(fx parityFixture, engine string) (shuttleengine.Spec, error) {
-	env := fx.env
-	prompt, err := loomcli.RenderDriverPrompt(env.StencilsDir, env.ParentName, "run", standInPath(env, "driver-report.md"), false, engine)
-	if err != nil {
-		return shuttleengine.Spec{}, err
-	}
-	return promptSpec(engine, prompt, shuttleengine.Spec{
-		ConfigRole:    agentconfig.RoleDriver,
-		ForkSubagents: true,
-		Requires:      []shuttleengine.Requirement{shuttleengine.RequirementBackgroundWake},
-		Role:          string(agentconfig.RoleDriver),
-	}), nil
-}
-
 // buildBoardTidy returns the board tidy's spec on engine, built from fx's stand-ins.
 func buildBoardTidy(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 	env := fx.env
@@ -331,7 +314,7 @@ func buildPiecer(fx parityFixture, engine string) (shuttleengine.Spec, error) {
 		Slug:        env.Slug,
 		PairDir:     standInPath(env, "pair"),
 		Class:       "a run notice",
-		Line:        "[dobby notice] stand-in: running at Plan-Write; driver strand is dead",
+		Line:        "[dobby notice] stand-in: running at Plan-Write; driver is dead",
 		Verbs:       "- `resume`: the stand-in verb",
 		VerbNames:   "`resume`, `none`",
 		VerdictPath: standInPath(env, "piecer-verdict.yaml"),

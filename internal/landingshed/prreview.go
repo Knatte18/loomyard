@@ -510,15 +510,12 @@ type prWaitState struct {
 // While the review is open, it halts once that session is no longer live.
 // Nothing else would end a review whose agent is gone.
 func (p *PRReview) wait(ctx context.Context, api pullrequest.API, rec pullrequest.Record, entryStatus *pullrequest.Status, entryReadAt time.Time, keepsSession bool) *ending {
-	label := fmt.Sprintf("PR #%d", rec.Number)
-	p.gate.markWait(label)
-	defer p.gate.markWait("")
 	changes, stopWatch := p.deps.PullRequest.RecordChanges()
 	defer stopWatch()
 
 	state := prWaitState{continueSeen: rec.Continue, pending: entryStatus, lastPoll: entryReadAt, keepsSession: keepsSession}
 	for {
-		if end := p.wake(ctx, api, &state, label); end != nil {
+		if end := p.wake(ctx, api, &state); end != nil {
 			return end
 		}
 		if _, err := pacedwait.Pause(ctx, p.deps.PullRequest.pacer(), state.interval, state.wokeAt, changes); err != nil {
@@ -532,7 +529,7 @@ func (p *PRReview) wait(ctx context.Context, api pullrequest.API, rec pullreques
 // A head whose gate failure was mailed is not gated again until `lym loom pr-continue` clears it.
 // A wake that reads the status and leaves the review open halts when the session the call keeps is no longer live.
 // It returns nil when the wait goes on, and otherwise how the call ends.
-func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitState, label string) *ending {
+func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitState) *ending {
 	pr := p.deps.PullRequest
 	state.wokeAt = pr.Now()
 	if err := cancelErr(ctx, p.name); err != nil {
@@ -571,7 +568,7 @@ func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitS
 		// A failure is mailed only while the call keeps a session and the review goes on with it.
 		// A pull request closed with no continue flag halts at this wake, and a mailed head would not be gated again.
 		mailable := state.keepsSession && !rec.ReviewEnded && (status.State != pullrequest.StateClosed || rec.Continue)
-		if end := p.gateHead(ctx, head, rec, label, mailable); end != nil {
+		if end := p.gateHead(ctx, head, rec, mailable); end != nil {
 			return end
 		}
 		moved = true
@@ -695,9 +692,8 @@ func gateRefusalReason(number int, head, reason string) string {
 // Its reason names the packages.
 // A head moved or a tree dirtied during the gate discards the verdict.
 // It returns nil when the wait goes on.
-func (p *PRReview) gateHead(ctx context.Context, head string, rec pullrequest.Record, label string, mailable bool) *ending {
+func (p *PRReview) gateHead(ctx context.Context, head string, rec pullrequest.Record, mailable bool) *ending {
 	reason, halting, err := p.gate.checkHead(ctx, p.name)
-	p.gate.markWait(label)
 	if err != nil {
 		return &ending{err: err}
 	}

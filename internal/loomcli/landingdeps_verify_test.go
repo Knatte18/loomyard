@@ -49,7 +49,7 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 	}
 	deps := landingDeps(loc, shedrun.RecipeTapestry, weaverengine.Geometry{StencilsDir: "/stencils"}, "task/foo",
 		"main", true,
-		modelspec.Registry{"claude/sonnet-5": {}}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(loc), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
+		modelspec.Registry{"claude/sonnet-5": {}}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, planVerifySource(loc), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
 
 	readers := map[string]func() (string, error){
 		"VerifyCommand": func() (string, error) { return deps.VerifyCommand("finalize") },

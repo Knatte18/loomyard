@@ -76,7 +76,7 @@ func prReviewGateFailureMailRows(t *testing.T, h *hubforge.Hub, pair *lymcwd.Loc
 	}
 	gitkit.Git(t, pair.WorktreePath(), "remote", "set-url", "origin", "https://github.com/acme/widgets.git")
 	wired := landingDeps(pair, shedrun.RecipeTapestry, weaverengine.Geometry{}, slug, "main",
-		false, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(pair), parentLockDeps(pair, shedrun.SelfRunID, "", ""))
+		false, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, planVerifySource(pair), parentLockDeps(pair, shedrun.SelfRunID, "", ""))
 	// The row reads whether the task branch holds a commit its parent branch lacks.
 	head := gitkit.CommitFile(t, pair.WorktreePath(), "task.txt", "task work\n", "task: work")
 

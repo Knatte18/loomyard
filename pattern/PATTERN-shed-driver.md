@@ -34,7 +34,7 @@ which steps through `shedverbs`' `--until-stop` and goto bodies and restates nei
 it exposes no `Command()`, only `Verbs(texts, spec)`.
 
 `shedverbs` derives no path and imports no resolver: no `lymcwd`, no `os.Getwd`, no `git rev-parse`.
-Nor does it import a `<module>cli`, which keeps `internal/shedcli`'s imports acyclic.
+Nor does it import a `<module>cli`, which keeps the imports of the modules that arm it acyclic.
 Every run-state path is told through `Spec`, and the loop's through `Spec.Loop`;
 the loop reads and copies only the paths it is told there.
 `logger.TraceFile` and `logger.TraceDir` are the only path sources admitted:
@@ -42,14 +42,8 @@ their results are reported verbatim, never joined, read, written or used to loca
 Its non-standard-library imports are the closed `shedverbsAllowedImports`.
 Held by the tests in `internal/shedverbs/seam_enforcement_test.go`.
 
-Neither `shedverbs` nor `shedcli` joins the told-geometry bound list in `PATTERN-cwd-resolution`,
+`shedverbs` does not join the told-geometry bound list in `PATTERN-cwd-resolution`,
 which binds engines.
-`shedcli` alone of the two resolves, because it reads a seed before it knows which recipe to arm;
-every path it touches comes from an `internal/shedrun` constructor, none derived locally.
-
-The `lym shed` recipe table lives in `internal/shedcli` alone, as one map literal reached through accessors.
-Every name is armed by exactly one arming function, with no `init()` self-registration.
-Held by `internal/shedcli/table_test.go`.
 
 The `step` refusal-kind vocabulary (`shedverbs.StepKinds`) and the full and short envelopes' key sets are closed.
 Held by `internal/shedverbs/step_test.go` and `steprecord_test.go`.

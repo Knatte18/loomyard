@@ -48,9 +48,6 @@ func TestLoop_RunsUntilStopAndPrintsOneEnvelope(t *testing.T) {
 		// wantHandBack is the loop's hand_back under a told check that answers true for the producer B,
 		// where every halting script leaves the run.
 		wantHandBack bool
-		// wantRestepHold is the loop's restep_hold under a told check that answers true for the producer B,
-		// true for the blocked row only.
-		wantRestepHold bool
 		// wantStatusLeftAtA is whether the status file must still read running at the row the run was seeded on.
 		wantStatusLeftAtA bool
 		// wantRestep is whether the loop object reports a re-step.
@@ -62,7 +59,7 @@ func TestLoop_RunsUntilStopAndPrintsOneEnvelope(t *testing.T) {
 			wantStop: LoopStopHalted, wantRestep: true, wantStatus: shedengine.StateDone},
 		{name: "failure", scripts: []childScript{failing(KindProducer, "", "boom")}, wantStop: LoopStopError, wantExit: 1, wantStatus: shedengine.StateFailed},
 		{name: "yield", scripts: []childScript{yielding()}, wantStop: LoopStopHalted, wantStatusLeftAtA: true},
-		{name: "blocked", scripts: []childScript{continuing("B", 1), halting(shedengine.StateBlocked, shedengine.ReasonBounceBudgetExhausted, 2)}, wantStop: LoopStopHalted, wantHandBack: true, wantRestepHold: true},
+		{name: "blocked", scripts: []childScript{continuing("B", 1), halting(shedengine.StateBlocked, shedengine.ReasonBounceBudgetExhausted, 2)}, wantStop: LoopStopHalted, wantHandBack: true},
 		{name: "awaiting", scripts: []childScript{halting(shedengine.StateAwaiting, "", 1)}, wantStop: LoopStopHalted},
 		{name: "done", scripts: []childScript{continuing("B", 1), halting(shedengine.StateDone, "", 2)}, wantStop: LoopStopHalted},
 		{name: "bare pause", scripts: []childScript{halting(shedengine.StatePaused, "", 1)}, wantStop: LoopStopHalted},
@@ -80,7 +77,6 @@ func TestLoop_RunsUntilStopAndPrintsOneEnvelope(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fx := newLoopFixture(t, tt.scripts...)
 			fx.spec.HandBack = func(producer, _ string) bool { return producer == "B" }
-			fx.spec.RestepHold = func(producer, _ string) bool { return producer == "B" }
 			startCalls, childrenAtStart := 0, -1
 			fx.spec.Loop.OnStart = func() {
 				startCalls++
@@ -106,9 +102,6 @@ func TestLoop_RunsUntilStopAndPrintsOneEnvelope(t *testing.T) {
 			}
 			if loop["hand_back"] != tt.wantHandBack {
 				t.Errorf("loop hand_back = %v; want %v", loop["hand_back"], tt.wantHandBack)
-			}
-			if loop["restep_hold"] != tt.wantRestepHold {
-				t.Errorf("loop restep_hold = %v; want %v", loop["restep_hold"], tt.wantRestepHold)
 			}
 
 			if st := fx.readStatus(); tt.wantStatusLeftAtA && (st.State != shedengine.StateRunning || st.CurrentProducer != "A") {
@@ -244,7 +237,7 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 		if !reflect.DeepEqual(orphaned, []string{id}) {
 			t.Errorf("OnStepOrphaned trace ids = %v; want one call with the child's trace id %s", orphaned, id)
 		}
-		wantText := "shedverbs: step A interrupted (exited: exit status 3; command: lym-fake; stopped shuttle runs: a:1:plan); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop"
+		wantText := "shedverbs: step A interrupted (exited: exit status 3; command: lym-fake; stopped shuttle runs: a:1:plan); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym loom step run-1 --until-stop"
 		recordPath := filepath.Join(fx.stepsDir, id+".json")
 		if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantText || env["transient"] != "" || env["run_id"] != "run-1" {
 			t.Errorf("exit/kind/error/transient/run_id = %d/%v/%v/%v/%v; want 1/%s/%q/empty/run-1", code, env["kind"], env["error"], env["transient"], env["run_id"], KindInterrupted, wantText)
@@ -328,7 +321,7 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 
 		env, code := fx.execute()
 
-		wantText := "shedverbs: step A interrupted (loop-panicked: boom); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop"
+		wantText := "shedverbs: step A interrupted (loop-panicked: boom); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym loom step run-1 --until-stop"
 		if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantText || cause != "loop-panicked: boom" {
 			t.Errorf("exit/kind/error/hook cause = %d/%v/%v/%q; want the interrupted loop-panicked stop", code, env["kind"], env["error"], cause)
 		}
@@ -433,7 +426,7 @@ func TestLoop_InterruptedChildFillsTheErrorForm(t *testing.T) {
 		env, code := fx.execute()
 
 		text := fmt.Sprint(env["error"])
-		for _, want := range []string{"status-unreadable: read lock unavailable", "way forward: re-run lym shed step run-1 --until-stop"} {
+		for _, want := range []string{"status-unreadable: read lock unavailable", "way forward: re-run lym loom step run-1 --until-stop"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("error %q lacks %q", text, want)
 			}
@@ -616,7 +609,7 @@ func TestLoop_FailureStopLeavesStatusFailedUnlessBusy(t *testing.T) {
 
 		text := fmt.Sprint(env["error"])
 		wantPrefix := "shedverbs: could not record the failed stop of run run-1, so status file " + fx.paths.StatusPath + " does not record it: shedengine: read status file "
-		wantSuffix := "; unrecorded stop: boom; way forward: report the stop to the run's parent with the status file and the loop log " + fx.spec.Loop.LogPath + " before any re-run of lym shed step run-1 --until-stop"
+		wantSuffix := "; unrecorded stop: boom; way forward: report the stop to the run's parent with the status file and the loop log " + fx.spec.Loop.LogPath + " before any re-run of lym loom step run-1 --until-stop"
 		if !strings.HasPrefix(text, wantPrefix) || !strings.HasSuffix(text, wantSuffix) {
 			t.Errorf("error = %q; want it to open with %q and end with %q", text, wantPrefix, wantSuffix)
 		}
@@ -947,7 +940,7 @@ func TestLoop_WatchdogKillsAnIdleChild(t *testing.T) {
 			if len(kills) != 1 || kills[0].TraceID != fx.childIDs()[0] || kills[0].Window != max(tt.idleTimeout, time.Minute) || kills[0].Idle.String() != tt.wantIdle || !kills[0].LastActivity.Equal(clock.start) {
 				t.Errorf("OnWatchdogKill calls = %+v; want one with the child's trace id, the window, idle %s and the clock's start as last activity", kills, tt.wantIdle)
 			}
-			wantText := "shedverbs: step A interrupted (" + wantCause + "); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop"
+			wantText := "shedverbs: step A interrupted (" + wantCause + "); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym loom step run-1 --until-stop"
 			_, wantStderr := fx.spec.Loop.StopFiles(fx.childIDs()[0])
 			if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantText {
 				t.Errorf("exit/kind/error = %d/%v/%v; want the interrupted watchdog stop %q", code, env["kind"], env["error"], wantText)

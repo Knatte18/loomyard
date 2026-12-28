@@ -21,11 +21,10 @@ const maxChildOutputInError = 2000
 // so the returned error carries the child's diagnosis rather than only its exit status.
 // It returns nil for a nil runErr and runErr unchanged when the child said nothing.
 // Long output is truncated with an explicit marker.
-// The returned error also wraps the error that matches the refusal the output carries:
-// battenshed.ErrChildNotParked for not-parked, battenshed.ErrChildDriverBusy for busy-pane,
-// battenshed.ErrChildDriverStarting for late-driver, battenshed.ErrChildParked for park,
-// battenshed.ErrChildRunBusy for a held run lock,
-// and a *battenshed.ChildOwnedElsewhereError, naming the owner the refusal carries, for owned-elsewhere.
+// The returned error also wraps the error that matches the refusal the output carries.
+// That is battenshed.ErrChildNotParked for not-parked and battenshed.ErrChildDriverStarting for late-driver.
+// It is battenshed.ErrChildParked for park and battenshed.ErrChildRunBusy for a held run lock.
+// For owned-elsewhere it is a *battenshed.ChildOwnedElsewhereError, naming the owner the refusal carries.
 // For the pause refusal it is instead marked shedengine.RefusalPause, as a stop the covering pause caused.
 func childSpawnError(runErr error, childOutput string) error {
 	if runErr == nil {
@@ -43,8 +42,6 @@ func childSpawnError(runErr error, childOutput string) error {
 	switch kind {
 	case shedrun.StartNotParkedKind:
 		return fmt.Errorf("%w: %w: %s", battenshed.ErrChildNotParked, runErr, trimmed)
-	case shedrun.StartDriverBusyKind:
-		return fmt.Errorf("%w: %w: %s", battenshed.ErrChildDriverBusy, runErr, trimmed)
 	case shedrun.StartDriverStartingKind:
 		return fmt.Errorf("%w: %w: %s", battenshed.ErrChildDriverStarting, runErr, trimmed)
 	case shedrun.StartParkedKind:

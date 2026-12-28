@@ -6,7 +6,6 @@ package loomcli
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -52,7 +51,6 @@ func wiringTreeScope(t *testing.T, hub *hubforge.Hub, location *lymcwd.Location)
 		landingshed.Config{},
 		"parent-session",
 		nil,
-		func(string, time.Time) error { return nil },
 		func() (string, error) { return "", nil },
 		c.verifySource(),
 		parentLockDeps(location, shedrun.SelfRunID, "", ""),

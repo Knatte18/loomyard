@@ -1,5 +1,5 @@
 // innerrun_halted_test.go covers the inner-run watch's halted arm:
-// the end of the revive episode, the binary and resume re-steps, and the record a quiet halt is read from.
+// the binary and resume re-steps, and the record a quiet halt is read from.
 
 package battenshed
 
@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -16,51 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// driverStrandScript returns a driver-strand reading that answers with the next entry of strands on each call,
-// holding on the last.
-func driverStrandScript(strands ...ChildDriverStrand) func(context.Context) (ChildDriverStrand, error) {
-	calls := 0
-	return func(context.Context) (ChildDriverStrand, error) {
-		i := calls
-		calls++
-		if i >= len(strands) {
-			i = len(strands) - 1
-		}
-		return strands[i], nil
-	}
-}
-
-func TestInnerRun_ARunningChildEndsTheReviveEpisode(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	scratchDir := t.TempDir()
-	statuses := []statusResult{
-		haltedStatus(shedengine.StateBlocked, 2),
-		{status: shedengine.Status{State: shedengine.StateRunning}, found: true},
-	}
-	_, _, deps := newInnerRunDeps(t, nil, nil, statuses, &fakeClock{})
-	deps.DriverStrand = driverStrandScript(ChildDriverDead, ChildDriverLive)
-	deps.ReviveStrands = func(context.Context) error { return nil }
-	if err := os.WriteFile(SpawnConfirmedFile(scratchDir, "innerrun"), pidMarker(os.Getpid()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	producer := NewInnerRun("innerrun", "myslug", deps, time.Millisecond, scratchDir, testGrace)
-
-	if _, _, err := producer.Call(context.Background()); err != nil {
-		t.Fatalf("halted Call() error = %v", err)
-	}
-	if _, err := os.Stat(revivedFile(scratchDir, "innerrun")); err != nil {
-		t.Fatalf("revived marker after the halted Call: %v; want it written", err)
-	}
-	if _, _, err := producer.Call(context.Background()); err != nil {
-		t.Fatalf("running Call() error = %v", err)
-	}
-	if _, err := os.Stat(revivedFile(scratchDir, "innerrun")); !os.IsNotExist(err) {
-		t.Errorf("revived marker after the running Call: stat err %v; want it removed", err)
-	}
-}
 
 func TestInnerRun_BinaryChangeRestepsADriverlessGoChild(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -112,8 +66,6 @@ func TestInnerRun_BinaryChangeRestepsADriverlessGoChild(t *testing.T) {
 	}{
 		{name: "FailedChildQualifies", configure: func(h *restepHarness) { h.status.State = shedengine.StateFailed }, wantSpawns: 1},
 		{name: "PausedChildDoesNot", configure: func(h *restepHarness) { h.status.State = shedengine.StatePaused }},
-		{name: "DeadDriverStrandDoesNot", configure: func(h *restepHarness) { h.strand = ChildDriverDead }},
-		{name: "LiveDriverStrandDoesNot", configure: func(h *restepHarness) { h.strand = ChildDriverLive }},
 		{name: "HeldRunLockDoesNot", configure: func(h *restepHarness) { h.runLock = true }},
 		{name: "HeldDriverLockDoesNot", configure: func(h *restepHarness) { h.driverLock = true }},
 		{name: "DirtyTreeDoesNot", configure: func(h *restepHarness) { h.dirty = []string{"src/a.go"} }},
@@ -154,7 +106,7 @@ func TestInnerRun_BinaryChangeRestepsADriverlessGoChild(t *testing.T) {
 }
 
 // resumeStopError is the error a dead loop's stop writes when lym ended the loop for the run's next driver.
-const resumeStopError = "shedverbs: step B interrupted (loop-ended-by-lym-for-resume); way forward: lym ended the loop for the run's next driver, which re-steps it; re-run lym shed step run-1 --until-stop only when no driver does"
+const resumeStopError = "shedverbs: step B interrupted (loop-ended-by-lym-for-resume); way forward: lym ended the loop for the run's next driver, which re-steps it; re-run lym loom step run-1 --until-stop only when no driver does"
 
 // configureResumeStop makes the harness's child a failed resume stop on an unchanged build.
 // Only the resume re-step then spawns.
@@ -193,31 +145,6 @@ func TestInnerRun_ResumeStopRestepsAFailedChild(t *testing.T) {
 		}
 	})
 
-	t.Run("ADeadDriverStrandIsReplacedBeforeAnyRevive", func(t *testing.T) {
-		t.Parallel()
-		h := newRestepHarness(t)
-		configureResumeStop(h)
-		h.strand = ChildDriverDead
-		h.producer()
-		revives := 0
-		spawn := h.deps.Spawn
-		h.deps.Spawn = func(ctx context.Context) error {
-			h.strand = ChildDriverLive
-			return spawn(ctx)
-		}
-		h.deps.ReviveStrands = func(context.Context) error {
-			revives++
-			h.strand = ChildDriverLive
-			return nil
-		}
-
-		h.call(6)
-
-		if h.spawns != 1 || revives != 0 {
-			t.Errorf("spawns = %d, revives = %d; want 1 and 0", h.spawns, revives)
-		}
-	})
-
 	refusals := []struct {
 		name    string
 		refusal error
@@ -250,16 +177,14 @@ func TestInnerRun_ResumeStopRestepsAFailedChild(t *testing.T) {
 	}
 
 	tests := []struct {
-		name       string
-		configure  func(h *restepHarness)
-		wantSpawns int
+		name      string
+		configure func(h *restepHarness)
 	}{
 		{name: "UnwiredCheckDoesNot", configure: func(h *restepHarness) { h.resumeStop = nil }},
 		{name: "AnotherFailureDoesNot", configure: func(h *restepHarness) {
 			h.status.Error = "shedverbs: step B interrupted (loop-ended-by-lym); way forward: x"
 		}},
 		{name: "BlockedChildDoesNot", configure: func(h *restepHarness) { h.status.State = shedengine.StateBlocked }},
-		{name: "LiveDriverStrandIsLeftToTheBootstrap", configure: func(h *restepHarness) { h.strand = ChildDriverLive }, wantSpawns: 1},
 		{name: "HeldRunLockDoesNot", configure: func(h *restepHarness) { h.runLock = true }},
 		{name: "HeldDriverLockDoesNot", configure: func(h *restepHarness) { h.driverLock = true }},
 	}
@@ -272,8 +197,8 @@ func TestInnerRun_ResumeStopRestepsAFailedChild(t *testing.T) {
 
 			h.call(6)
 
-			if h.spawns != tt.wantSpawns {
-				t.Errorf("spawns = %d; want %d", h.spawns, tt.wantSpawns)
+			if h.spawns != 0 {
+				t.Errorf("spawns = %d; want none", h.spawns)
 			}
 		})
 	}
@@ -281,15 +206,13 @@ func TestInnerRun_ResumeStopRestepsAFailedChild(t *testing.T) {
 
 // TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep runs passes over a blocked child with a new producer each.
 // It then reads the record they leave as a reader outside the row does.
-// A halt is quiet once a pass saw it, spent its revive and sent its notices.
+// A halt is quiet once a pass saw it and sent its notice.
 // It stays quiet until its binary or resume re-step is due or a failed resume stop is written again.
-// A revive spent by finding no driver strand stays spent only until a driver record is written after that finding.
 func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name     string
-		strand   ChildDriverStrand
 		handBack bool
 		unsent   bool
 		// refusedResume makes the child a failed resume stop whose re-step spawn is refused.
@@ -301,30 +224,17 @@ func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 		rewritten bool
 		// read changes the child status the record is read against.
 		read func(status *shedengine.Status)
-		// beatAt, when non-zero, dates a driver beat this far from the wall clock at the read.
-		beatAt time.Duration
-		// sessionAt, when non-zero, dates a write of a driver session this far from the wall clock at the read.
-		sessionAt time.Duration
-		// sessionErr is what the reading of the driver session fails with.
-		sessionErr error
-		want       bool
+		want bool
 	}{
 		{name: "ASpentHaltBeforeItsReStepIsQuiet", passes: 1, want: true},
 		{name: "AHaltWhoseReStepIsDueIsNot", passes: 1, after: 2 * time.Second},
 		{name: "AHandBackHaltHasNoReStepToWaitFor", handBack: true, passes: 1, after: time.Hour, want: true},
-		{name: "ALiveDriverStrandLeavesTheReviveUnspent", strand: ChildDriverLive, passes: 1},
 		{name: "AnUnsentNoticeIsNot", unsent: true, passes: 1},
-		{name: "AFailedReviveOwesItsDriverDeadNotice", strand: ChildDriverDead, passes: 1},
-		{name: "AFailedReviveWithBothNoticesSentIsQuiet", strand: ChildDriverDead, passes: 2, want: true},
 		{name: "ALongerHistoryIsANewHalt", passes: 1, read: func(s *shedengine.Status) { s.History = append(s.History, shedengine.HistoryEntry{}) }},
 		{name: "AChildBackRunningIsNot", passes: 1, read: func(s *shedengine.Status) { s.State = shedengine.StateRunning }},
 		{name: "ARefusedResumeReStepNotYetDueIsQuiet", handBack: true, refusedResume: true, passes: 1, want: true},
 		{name: "ARefusedResumeReStepDueIsNot", handBack: true, refusedResume: true, passes: 1, after: 2 * time.Second},
 		{name: "AResumeStopWrittenAgainIsNot", handBack: true, refusedResume: true, passes: 1, rewritten: true},
-		{name: "ADriverBeatBeforeTheNoStrandFindingLeavesItQuiet", passes: 1, beatAt: -time.Hour, want: true},
-		{name: "ADriverBeatAfterTheNoStrandFindingUnspendsTheRevive", passes: 1, beatAt: time.Hour},
-		{name: "ADriverSessionWriteAfterTheNoStrandFindingUnspendsTheRevive", passes: 1, beatAt: -time.Hour, sessionAt: time.Hour},
-		{name: "ADriverBeatThatDecidesIsNotHiddenByAnUnreadableSession", passes: 1, beatAt: time.Hour, sessionErr: errors.New("session unreadable")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -334,7 +244,7 @@ func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 				configureResumeStop(h)
 				h.spawnErrs = []error{fmt.Errorf("%w: not parked", ErrChildNotParked)}
 			}
-			h.strand, h.changed = tt.strand, false
+			h.changed = false
 			if tt.handBack {
 				h.handBack = func(shedengine.Status) bool { return true }
 			}
@@ -362,24 +272,8 @@ func TestHaltQuiet_ReadsWhetherAHaltsPassHasWorkBeforeItsReStep(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			beat := filepath.Join(t.TempDir(), "driver.beat")
-			if tt.beatAt != 0 {
-				// The revived marker carries the wall clock's time, so the beat is dated against it.
-				if err := os.WriteFile(beat, nil, 0o644); err != nil {
-					t.Fatal(err)
-				}
-				at := time.Now().Add(tt.beatAt)
-				if err := os.Chtimes(beat, at, at); err != nil {
-					t.Fatal(err)
-				}
-			}
 
-			session := func() (time.Time, bool, error) {
-				return time.Now().Add(tt.sessionAt), tt.sessionAt != 0, tt.sessionErr
-			}
-			driver := DriverRecords{Beat: beat, Session: session}
-
-			got, err := HaltQuiet(h.scratchDir, "innerrun", child, info.ModTime(), driver, h.clock.Now().Add(tt.after))
+			got, err := HaltQuiet(h.scratchDir, "innerrun", child, info.ModTime(), h.clock.Now().Add(tt.after))
 
 			if err != nil || got != tt.want {
 				t.Errorf("HaltQuiet() = %v, %v; want %v, nil", got, err, tt.want)

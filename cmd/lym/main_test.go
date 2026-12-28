@@ -182,7 +182,6 @@ func checkRunCommandMarks(t *testing.T) {
 		{[]string{"batten", "run"}, true},
 		{[]string{"batten", "step"}, true},
 		{[]string{"loom", "step"}, true},
-		{[]string{"shed", "step"}, true},
 		{[]string{"beam", "dobby"}, true},
 	}
 	for _, tt := range tests {
@@ -499,7 +498,7 @@ func checkOwnJSONFlags(t *testing.T) {
 	})
 	sort.Strings(got)
 
-	want := []string{"batten status", "loom status", "shed status"}
+	want := []string{"batten status", "loom status"}
 	if !slices.Equal(got, want) {
 		t.Errorf("commands declaring their own --json = %q; want %q", got, want)
 	}

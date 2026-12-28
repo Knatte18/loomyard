@@ -324,11 +324,9 @@ func TestInnerRun_AdoptsARunningChildWithADriver(t *testing.T) {
 	t.Parallel()
 
 	running := statusResult{status: shedengine.Status{State: shedengine.StateRunning}, found: true}
-	seamErr := errors.New("reed state unreadable")
+	seamErr := errors.New("lock file unreadable")
 	tests := []struct {
 		name           string
-		strand         ChildDriverStrand
-		strandErr      error
 		lockHeld       bool
 		lockErr        error
 		driverLockHeld bool
@@ -338,13 +336,9 @@ func TestInnerRun_AdoptsARunningChildWithADriver(t *testing.T) {
 		wantAdopt bool
 		wantErr   error
 	}{
-		{name: "LiveStrandIsAdopted", strand: ChildDriverLive, wantAdopt: true},
-		{name: "RetiringStrandIsAdopted", strand: ChildDriverRetiring, wantAdopt: true},
-		{name: "HeldRunLockIsAdopted", strand: ChildDriverNone, lockHeld: true, wantAdopt: true},
-		{name: "HeldDriverLockIsAdopted", strand: ChildDriverNone, driverLockHeld: true, wantAdopt: true},
-		{name: "NoStrandWithAFreeLockSpawns", strand: ChildDriverNone, wantSpawns: 1},
-		{name: "DeadStrandWithAFreeLockSpawns", strand: ChildDriverDead, wantSpawns: 1},
-		{name: "StrandReadErrorIsAHardError", strandErr: seamErr, wantErr: seamErr},
+		{name: "HeldRunLockIsAdopted", lockHeld: true, wantAdopt: true},
+		{name: "HeldDriverLockIsAdopted", driverLockHeld: true, wantAdopt: true},
+		{name: "FreeLocksSpawn", wantSpawns: 1},
 		{name: "LockReadErrorIsAHardError", lockErr: seamErr, wantErr: seamErr},
 	}
 	for _, tt := range tests {
@@ -355,7 +349,6 @@ func TestInnerRun_AdoptsARunningChildWithADriver(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, spawnCalls, deps := newInnerRunDeps(t, nil, nil, []statusResult{running}, &fakeClock{})
-			deps.DriverStrand = func(context.Context) (ChildDriverStrand, error) { return tt.strand, tt.strandErr }
 			deps.ChildRunLockHeld = func() (bool, error) { return tt.lockHeld, tt.lockErr }
 			deps.ChildDriverLockHeld = func() (bool, error) { return tt.driverLockHeld, nil }
 

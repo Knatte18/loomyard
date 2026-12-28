@@ -102,33 +102,6 @@ func providerlessPairsRegistration(key string, reedConfig func(testing.TB) strin
 	}
 }
 
-// verbsStubClaudeEnv names the variable a stub-provider hub's claude config reads its binary path from.
-// A test sets it to its own stub script, so the template holds no test's path.
-const verbsStubClaudeEnv = "LYM_SHUTTLE_CLAUDE"
-
-// verbsStubProviderRegistration returns the template of a real fabric hub that holds the pair slug.
-// The hub carries reed's and weaver's shipped config, a claude config whose binary comes from verbsStubClaudeEnv,
-// and the modules extraConfig returns, which may replace the first two.
-// A test that launches the stub provider sets verbsStubClaudeEnv to its script.
-func verbsStubProviderRegistration(key, slug string, extraConfig func(testing.TB) map[string]string) *hubforge.Registration {
-	return &hubforge.Registration{
-		Key:  key,
-		Base: hubforge.Shape{Anchor: "."},
-		Build: func(tb testing.TB, h *hubforge.Hub) {
-			configs := map[string]string{
-				"claude": claudeConfigWithBinary("${env:" + verbsStubClaudeEnv + ":-}"),
-				"reed":   reedengine.ConfigTemplate(),
-				"weaver": weaverengine.ConfigTemplate(),
-			}
-			for module, content := range extraConfig(tb) {
-				configs[module] = content
-			}
-			seedPushedBoltConfig(tb, h, configs)
-			hubforge.AddPair(tb, h, slug)
-		},
-	}
-}
-
 // seedPushedBoltConfig writes each module's config into h's Bolt checkout, the default layer every pair stacks,
 // then pushes the commit, since a hub template's build requires the board to sit at its branch's tip in the bare.
 func seedPushedBoltConfig(tb testing.TB, h *hubforge.Hub, configByModule map[string]string) {
@@ -185,7 +158,7 @@ const providerlessBinary = "/nonexistent/lym-smoke-has-no-provider"
 // A launch on this config runs that executable rather than the real claude on PATH.
 // The account_letters line is left out, since a worktree's own file may not set the hub's letters.
 func claudeConfigWithBinary(binary string) string {
-	const binaryValue = "binary: ${env:" + verbsStubClaudeEnv + ":-}"
+	const binaryValue = "binary: ${env:LYM_SHUTTLE_CLAUDE:-}"
 	template := claudeengine.ConfigTemplate()
 	if !strings.Contains(template, binaryValue) {
 		panic("claude config template drift: " + binaryValue + " not found")
@@ -282,23 +255,18 @@ func seedAndCommitStatus(t *testing.T, loc *lymcwd.Location, slug string) {
 	}
 }
 
-// seedLLMDriver writes loc's self-run seed.json for the llm driver, uncommitted.
+// seedOlderRun writes loc's self-run seed file as an earlier lym left it, naming the removed llm driver.
+// It turns the tackler and the arbiter off for loc.
 // loc's origin record must already be committed: params.parent is its parent branch.
-// The seed's Params agree byte-for-byte with what the first "lym loom start" against loc writes.
-func seedLLMDriver(t *testing.T, loc *lymcwd.Location) {
+func seedOlderRun(t *testing.T, loc *lymcwd.Location) {
 	t.Helper()
 	recorded, found, err := fabricengine.ReadOrigin(loc)
 	if err != nil || !found {
-		t.Fatalf("ReadOrigin before seeding the llm driver: found=%v err=%v", found, err)
+		t.Fatalf("ReadOrigin before seeding the older run: found=%v err=%v", found, err)
 	}
-	seed := shedrun.Seed{
-		Recipe: shedrun.RecipeTapestry,
-		Driver: shedrun.DriverLLM,
-		Params: map[string]string{"parent": recorded.ParentBranch},
-	}
-	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {
-		t.Fatalf("WriteSeed(llm driver): %v", err)
-	}
+	writeConfigFile(t, shedrun.SeedFile(loc, shedrun.SelfRunID),
+		`{"recipe":"tapestry","driver":"llm","params":{"parent":"`+recorded.ParentBranch+`"}}`)
+	turnStopAgentsOff(t, loc)
 }
 
 // lymVerbTimeout is a time limit for one lym verb run as a subprocess.

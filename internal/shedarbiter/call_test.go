@@ -1364,7 +1364,7 @@ func TestSeam_JudgeRulings(t *testing.T) {
 				t.Fatalf("Judge() resume, cause = %v, %q; want the arbiter's own resume", outcome.Resume, outcome.Cause)
 			}
 			saved, _, err := sheddriver.ReadAttemptEnvelope[loomengine.ArbiterEnvelope](f.attemptDir(1))
-			if wantRelaunch := "lym shed step " + testRun + " --until-stop --arbiter-attempt 1"; err != nil || saved.Relaunch != wantRelaunch {
+			if wantRelaunch := "lym loom step " + testRun + " --until-stop --arbiter-attempt 1"; err != nil || saved.Relaunch != wantRelaunch {
 				t.Errorf("envelope.json relaunch = %q, %v; want %q", saved.Relaunch, err, wantRelaunch)
 			}
 			if len(outcome.Notes) != 1 {
@@ -1454,13 +1454,13 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			name: "a valid resume carries its relaunch line", producer: "Plan-Write", state: shedengine.StateFailed,
 			verdict: resumeVerdict, setup: func(f *callFixture) { f.stopEnvelope = `{"kind":"producer"}` },
 			wantVerdict:  loomengine.ArbiterVerdictResume,
-			wantRelaunch: "lym shed step " + testRun + " --until-stop --arbiter-attempt 1",
+			wantRelaunch: "lym loom step " + testRun + " --until-stop --arbiter-attempt 1",
 		},
 		{
 			name: "a resume at a blocked stop with a goto target", producer: loomshed.NameFinalize, state: shedengine.StateBlocked,
 			verdict:     "verdict: resume\nreason: go back\ngoto: Plan-Write\n",
 			wantVerdict: loomengine.ArbiterVerdictResume, wantGoto: "Plan-Write",
-			wantRelaunch: "lym shed step " + testRun + " --until-stop --arbiter-attempt 1",
+			wantRelaunch: "lym loom step " + testRun + " --until-stop --arbiter-attempt 1",
 		},
 		{
 			name: "a resume at an escalation with its decision recorded", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
@@ -1470,7 +1470,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 				f.circlingPending = true
 			},
 			wantVerdict:  loomengine.ArbiterVerdictResume,
-			wantRelaunch: "lym shed step " + testRun + " --until-stop --arbiter-attempt 1",
+			wantRelaunch: "lym loom step " + testRun + " --until-stop --arbiter-attempt 1",
 		},
 		{
 			name: "a resume recording an accept the rules close hands on as a precondition", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
@@ -1537,7 +1537,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 				f.escalateOverBudget(deferredBlockingRound(shedadapters.CirclingAccept))
 			},
 			wantVerdict:  loomengine.ArbiterVerdictResume,
-			wantRelaunch: "lym shed step " + testRun + " --until-stop --arbiter-attempt 1",
+			wantRelaunch: "lym loom step " + testRun + " --until-stop --arbiter-attempt 1",
 		},
 		{
 			name: "a resume at a budget escalation whose facts do not read hands on as a precondition", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,

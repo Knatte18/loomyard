@@ -132,8 +132,8 @@ func TestGotoCmd_RefusesHeldRunLock(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("exit code = %d; want 1", code)
 	}
-	if msg, _ := env["error"].(string); !strings.Contains(msg, "lym shed pause run-1 --after <current_producer>") {
-		t.Errorf("error %q does not name lym shed pause run-1 --after <current_producer>", msg)
+	if msg, _ := env["error"].(string); !strings.Contains(msg, "lym loom pause run-1 --after <current_producer>") {
+		t.Errorf("error %q does not name lym loom pause run-1 --after <current_producer>", msg)
 	}
 	if kind, _ := env["kind"].(string); kind != shedengine.ShedBusyKind {
 		t.Errorf("kind = %q; want %q", kind, shedengine.ShedBusyKind)

@@ -45,7 +45,7 @@ func newRecordSeedFixture(t *testing.T, stored []byte, discussionRow string) *re
 		SeedPath:      filepath.Join(root, "seed.json"),
 		ReadSeed: func() (ReseedValues, error) {
 			fixture.seedReads++
-			return ReseedValues{Recipe: "tapestry", Driver: "llm", Parent: "main"}, nil
+			return ReseedValues{Recipe: "tapestry", Driver: "go", Parent: "main"}, nil
 		},
 	}
 	return fixture
@@ -121,7 +121,7 @@ func TestRecordSeed_Call(t *testing.T) {
 					`"lym board upsert '{"slug":"my-task","recipe":"tapestry"}'", ` +
 					`"lym board set-status '{"slug":"my-task","status":null}'", then "lym batten run my-task".`,
 				`For any other pair, from its task worktree: "rm '`,
-				`seed.json'", "lym shed seed self --recipe tapestry --driver llm --param parent=main", ` +
+				`seed.json'", "lym shed seed self --recipe tapestry --driver go --param parent=main", ` +
 					`"lym loom goto --to Discussion-Write", "lym loom start", then "lym loom resume"`,
 			},
 		},

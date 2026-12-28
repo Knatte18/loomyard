@@ -18,11 +18,6 @@ func TestAllAtQuestion(t *testing.T) {
 	reading := func(name shuttleengine.SessionStateName, cause string) shuttleengine.RunSessionState {
 		return shuttleengine.RunSessionState{State: shuttleengine.SessionState{Name: name, Cause: cause}}
 	}
-	driver := func(cause string) shuttleengine.RunSessionState {
-		state := reading(shuttleengine.SessionBusy, cause)
-		state.StrandName = "hub:slug:driver"
-		return state
-	}
 	asking := reading(shuttleengine.SessionAsking, shuttleengine.SessionCauseAsk)
 	noOutput := reading(shuttleengine.SessionIdleStalled, shuttleengine.SessionCauseNoOutput)
 	dead := reading(shuttleengine.SessionDead, shuttleengine.SessionCauseProcessGone)
@@ -36,9 +31,6 @@ func TestAllAtQuestion(t *testing.T) {
 		{name: "OneStillWorking", readings: []shuttleengine.RunSessionState{asking, reading(shuttleengine.SessionBusy, shuttleengine.SessionCauseTurn)}},
 		{name: "BackgroundWork", readings: []shuttleengine.RunSessionState{asking, reading(shuttleengine.SessionBusy, shuttleengine.SessionCauseBackground)}},
 		{name: "Unknown", readings: []shuttleengine.RunSessionState{asking, reading(shuttleengine.SessionUnknown, shuttleengine.SessionCauseNoSignal)}},
-		{name: "DriverWaitingOnItsLoop", readings: []shuttleengine.RunSessionState{asking, driver(shuttleengine.SessionCauseBackground)}, want: true},
-		{name: "DriverInATurn", readings: []shuttleengine.RunSessionState{asking, driver(shuttleengine.SessionCauseTurn)}},
-		{name: "DriverWaitingWithNoAgentAsking", readings: []shuttleengine.RunSessionState{driver(shuttleengine.SessionCauseBackground)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

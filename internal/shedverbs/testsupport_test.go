@@ -745,9 +745,9 @@ func assertLoopExited(t *testing.T, w *waitWorld, env map[string]any, code int) 
 func assertLoopStop(t *testing.T, w *waitWorld, env map[string]any, code int, cause string) {
 	t.Helper()
 	deliberate := cause == "loop-ended-by-lym"
-	wayForward := "read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop"
+	wayForward := "read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym loom step run-1 --until-stop"
 	if deliberate {
-		wayForward = "lym ended the loop on purpose, so re-run lym shed step run-1 --until-stop only when the run is meant to go on"
+		wayForward = "lym ended the loop on purpose, so re-run lym loom step run-1 --until-stop only when the run is meant to go on"
 	}
 	// The teardown's mark stays in the pid file,
 	// and no re-run steps such a run.

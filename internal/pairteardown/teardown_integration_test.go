@@ -1,6 +1,6 @@
 //go:build !windows
 
-// teardown_integration_test.go drives the composite on real hub pairs with real reed sessions and a stub driver strand.
+// teardown_integration_test.go drives the composite on real hub pairs with real reed sessions and a stub strand.
 // The tests cover refused teardowns, and the ending and removal of pairs.
 // Each test runs over its own hub and tmux server, so the tests run in parallel.
 
@@ -46,7 +46,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// livePair is a hub pair with a reed session in its task worktree and a stub driver strand in it.
+// livePair is a hub pair with a reed session in its task worktree and a stub strand in it.
 type livePair struct {
 	h     *hubforge.Hub
 	td    *pairteardown.Teardown
@@ -75,7 +75,7 @@ func liveHub(t *testing.T) (*hubforge.Hub, string) {
 	return h, cfg.Tmux
 }
 
-// addLivePair adds a pair to h and starts a session with a stub strand named by the driver role.
+// addLivePair adds a pair to h and starts a session with a stub strand.
 func addLivePair(t *testing.T, h *hubforge.Hub, tmuxBinary, slug string) *livePair {
 	t.Helper()
 
@@ -83,7 +83,7 @@ func addLivePair(t *testing.T, h *hubforge.Hub, tmuxBinary, slug string) *livePa
 	return startLivePair(t, h, tmuxBinary, slug)
 }
 
-// startLivePair starts a session with a stub strand named by the driver role in the pair slug that h already holds.
+// startLivePair starts a session with a stub strand in the pair slug that h already holds.
 // Each pair gets its own Teardown and reed engine; the session ends when the calling test finishes.
 func startLivePair(t *testing.T, h *hubforge.Hub, tmuxBinary, slug string) *livePair {
 	t.Helper()
@@ -98,7 +98,7 @@ func startLivePair(t *testing.T, h *hubforge.Hub, tmuxBinary, slug string) *live
 	}
 	t.Cleanup(func() { _, _ = eng.Down() })
 
-	strand, err := eng.AddStrand(reedengine.AddSpec{Role: "driver", Cmd: "sleep 300", Display: render.Display{Anchor: render.AnchorOwnWindow}})
+	strand, err := eng.AddStrand(reedengine.AddSpec{Role: "plan", Cmd: "sleep 300", Display: render.Display{Anchor: render.AnchorOwnWindow}})
 	if err != nil {
 		t.Fatalf("AddStrand: %v", err)
 	}
@@ -124,7 +124,7 @@ func (p *livePair) sessionUp(t *testing.T) bool {
 	return false
 }
 
-// requireUntouched fails the test unless the pair's session is up and its stub driver strand is still live.
+// requireUntouched fails the test unless the pair's session is up and its stub strand is still live.
 func (p *livePair) requireUntouched(t *testing.T) {
 	t.Helper()
 	if !p.sessionUp(t) {
@@ -139,7 +139,7 @@ func (p *livePair) requireUntouched(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("stub driver strand %s is not live: %+v", p.guid, res.Strands)
+	t.Fatalf("stub strand %s is not live: %+v", p.guid, res.Strands)
 }
 
 // removeFile removes the file at path.
@@ -283,21 +283,11 @@ func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 			}
 			removeFile(t, stray)
 		}},
-		{"ALiveDriverStrandRefusesACallerThatRefusesABusyPair", func(t *testing.T) {
-			_, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug, RefuseWhenBusy: true})
-			if !errors.Is(err, pairteardown.ErrDriverBusy) || !strings.Contains(err.Error(), "driver strand") {
-				t.Fatalf("Run error = %v; want ErrDriverBusy naming the driver strand", err)
-			}
-			p.requireUntouched(t)
-		}},
-		{"EachHeldLockRefusesAParkedPair", func(t *testing.T) {
+		{"EachHeldLockRefusesThePair", func(t *testing.T) {
 			task, err := lymcwd.NamedWorktree(h.Path, p.slug)
 			if err != nil {
 				t.Fatalf("NamedWorktree: %v", err)
 			}
-			// A park marker takes the driver strand out of the reading, so only the held lock is left to refuse.
-			marker := shedrun.ParkMarker(task, shedrun.SelfRunID)
-			filekit.Write(t, marker, "")
 			realSleep := p.td.SleepForTest()
 			p.td.SetSleepForTest(func(context.Context, time.Duration) error { return nil })
 			t.Cleanup(func() { p.td.SetSleepForTest(realSleep) })
@@ -333,7 +323,6 @@ func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 					t.Fatalf("release %s: %v", lockPath, err)
 				}
 			}
-			removeFile(t, marker)
 		}},
 		{"AnOwedLandingRefusesEveryVerb", func(t *testing.T) {
 			for _, owed := range []struct {
@@ -406,8 +395,8 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			if !res.Session.Ended || !res.Session.DriverWasLive {
-				t.Errorf("session result = %+v, want Ended and DriverWasLive for a zero-wait run over a live driver", res.Session)
+			if !res.Session.Ended || res.Session.DriverWasLive {
+				t.Errorf("session result = %+v, want Ended and no live driver, since no lock is held", res.Session)
 			}
 			if p.sessionUp(t) {
 				t.Error("session is still up after Run")
@@ -446,17 +435,25 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 			gitkit.MustRun(t, sibling, "git", "add", rel)
 			gitkit.MustRun(t, sibling, "git", "commit", "-m", "stop report")
 
-			var marked bool
+			driverLockPath := shedrun.DriverLock(task, shedrun.SelfRunID)
+			if err := os.MkdirAll(filepath.Dir(driverLockPath), 0o755); err != nil {
+				t.Fatalf("create the driver lock directory: %v", err)
+			}
+			driverLock, ok, err := lock.TryAcquireWriteLock(driverLockPath)
+			if err != nil || !ok {
+				t.Fatalf("take the driver lock: ok = %v, err = %v", ok, err)
+			}
+			var exited bool
 			realSleep := p.td.SleepForTest()
 			p.td.SetSleepForTest(func(ctx context.Context, d time.Duration) error {
-				if !marked {
-					marked = true
+				if !exited {
+					exited = true
 					// The run's Finalize ends during the wait, since a run already landed skips the wait.
 					writeStatus(t, task, shedrun.SelfRunID, shedengine.Status{
 						State: shedengine.StateDone, History: []shedengine.HistoryEntry{{Producer: loomshed.NameFinalize, Outcome: shedengine.Done}},
 					})
-					if err := p.eng.MarkRetiring(p.guid, true); err != nil {
-						t.Errorf("MarkRetiring: %v", err)
+					if err := driverLock.Release(); err != nil {
+						t.Errorf("release the driver lock: %v", err)
 					}
 				}
 				return realSleep(ctx, d)
@@ -466,11 +463,11 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
-			if !marked {
-				t.Error("the quiet wait never slept, so the driver was never marked retiring during it")
+			if !exited {
+				t.Error("the quiet wait never slept, so the driver never exited during it")
 			}
 			if res.Session.DriverWasLive {
-				t.Error("DriverWasLive = true, want false once the driver was marked retiring")
+				t.Error("DriverWasLive = true, want false once the driver exited")
 			}
 			if res.Removal.ArchiveTag == "" {
 				t.Fatal("Removal.ArchiveTag is empty")

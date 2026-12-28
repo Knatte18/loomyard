@@ -33,7 +33,7 @@ import (
 // seamDeps builds the landing deps of the run named branch at location, landing on parentBranch, with no agent wired.
 func seamDeps(location *lymcwd.Location, recipe, branch, parentBranch string) landingshed.Deps {
 	return landingDeps(location, recipe, weaverengine.Geometry{}, branch, parentBranch,
-		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
+		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
 }
 
 // readsLandingSeamsStep asserts the seams the template pair's landing deps read over h.

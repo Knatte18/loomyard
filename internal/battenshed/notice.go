@@ -46,13 +46,8 @@ const noticeRelayWait = 10 * time.Minute
 // noticeMaxAttempts is how many times a notice that was not posted is tried before it is dropped.
 const noticeMaxAttempts = 3
 
-// The conditions a notice reports.
-const (
-	// noticeStateChanged is the child's state changing away from running.
-	noticeStateChanged = "state-changed"
-	// noticeDriverDead is the driver strand of a halted or awaiting child that a revive failed to bring back.
-	noticeDriverDead = "driver-dead"
-)
+// noticeStateChanged is the condition a notice reports: the child's state changing away from running.
+const noticeStateChanged = "state-changed"
 
 // noticeEpisodeFile returns the path of the marker holding one episode key per line.
 func noticeEpisodeFile(scratchDir, producer string) string {
@@ -80,7 +75,7 @@ type noticeLine struct {
 	status    shedengine.Status
 	// since is when the child's current state episode began.
 	since time.Time
-	// report is the report clause of a parked stop's state-changed notice, empty for every other notice.
+	// report is the notice's report clause.
 	report string
 	// pairDir is the task worktree directory every path in the notice is rendered relative to.
 	pairDir string
@@ -171,15 +166,6 @@ func keepEpisode(keys []string, state shedengine.State, sinceNanos int64) []stri
 	return kept
 }
 
-// noticeFinding is the condition the child is in and the stamp of its episode key.
-// The text holds the words replacing the condition's fixed text, when it carries any.
-// A zero condition means the child is in none.
-type noticeFinding struct {
-	condition string
-	stamp     int64
-	text      string
-}
-
 // noticeDelivery is the record of the attempts to send one notice.
 // It is stored between passes, so a changed JSON name loses what a run in flight has sent.
 type noticeDelivery struct {
@@ -231,30 +217,17 @@ func (p *innerRunProducer) noticeStep(ctx context.Context, w *childWait) {
 	}
 	status := w.status
 	old := readNoticeKeys(noticeEpisodeFile(p.scratchDir, p.name))
-	finding := p.noticeCondition(w, old)
-	kept := keepEpisode(old, status.State, p.episode.Since.UnixNano())
-
-	condition := finding.condition
-	if condition == "" {
+	stamp := p.episode.Since.UnixNano()
+	kept := keepEpisode(old, status.State, stamp)
+	key := noticeKey(noticeStateChanged, status.State, stamp)
+	if !p.noticeOwed(status) || slices.Contains(kept, key) {
 		p.saveEpisode(kept, old)
 		return
 	}
-	key := noticeKey(condition, status.State, finding.stamp)
-	for _, k := range kept {
-		if k == key {
-			p.saveEpisode(kept, old)
-			return
-		}
-	}
-
-	var report string
-	if condition == noticeStateChanged {
-		ready, clause := p.stateChangeReady(ctx, w)
-		if !ready {
-			p.saveEpisode(kept, old)
-			return
-		}
-		report = clause
+	ready, report := p.stateChangeReady(ctx, w)
+	if !ready {
+		p.saveEpisode(kept, old)
+		return
 	}
 	pairDir, err := p.deps.PairDir()
 	if err != nil {
@@ -262,32 +235,23 @@ func (p *innerRunProducer) noticeStep(ctx context.Context, w *childWait) {
 		return
 	}
 	p.seamRecovered(failPairDirectory)
-	line := renderNotice(noticeLine{slug: p.slug, condition: conditionText(finding, status), status: status, since: p.episode.Since, report: report, pairDir: pairDir})
-	if p.deliver(ctx, key, condition, line) {
+	line := renderNotice(noticeLine{slug: p.slug, condition: haltText(status), status: status, since: p.episode.Since, report: report, pairDir: pairDir})
+	if p.deliver(ctx, key, noticeStateChanged, line) {
 		kept = append(kept, key)
 	}
 	p.saveEpisode(kept, old)
 }
 
-// noticeCondition returns the condition the child is in, with the stamp of its episode key.
-// A done or running child is in no condition here, and a done child sends no notice.
-// A halted or awaiting child reports its state change first.
-// Once that notice is among sent, it reports the driver-dead condition.
-// It does so when a revive of its driver strand failed in the episode.
-// A child paused as a trial or the receiving orch asked reports no state change, and the driver-dead condition at once.
-func (p *innerRunProducer) noticeCondition(w *childWait, sent []string) noticeFinding {
-	if w.status.State == shedengine.StateDone || w.status.State == shedengine.StateRunning {
-		return noticeFinding{}
+// noticeOwed reports whether a child in status calls for a state-changed notice.
+// A halted or awaiting child does, except one paused as a trial or the receiving orch asked.
+func (p *innerRunProducer) noticeOwed(status shedengine.Status) bool {
+	switch status.State {
+	case shedengine.StateDone, shedengine.StateRunning:
+		return false
+	case shedengine.StatePaused:
+		return !shedverbs.PausedAsAsked(status.PauseReason, p.noticeOrch())
 	}
-	stamp := p.episode.Since.UnixNano()
-	asked := w.status.State == shedengine.StatePaused && shedverbs.PausedAsAsked(w.status.PauseReason, p.noticeOrch())
-	if (asked || slices.Contains(sent, noticeKey(noticeStateChanged, w.status.State, stamp))) && p.reviveFailed() {
-		return noticeFinding{condition: noticeDriverDead, stamp: stamp, text: driverNotRevivedText}
-	}
-	if asked {
-		return noticeFinding{}
-	}
-	return noticeFinding{condition: noticeStateChanged, stamp: stamp}
+	return true
 }
 
 // noticeOrch returns the strand name of the orch the notices go to, empty when it does not read.
@@ -301,26 +265,12 @@ func (p *innerRunProducer) noticeOrch() string {
 	return name
 }
 
-// loomStartRemedy is the step the operator takes to bring a driver back.
-// `lym loom resume` does not: it never spawns an LLM driver.
-const loomStartRemedy = `run "lym loom start" in the task worktree to bring a driver back`
-
-// driverNotRevivedText is the driver-dead condition text of a halted or awaiting child.
-// It applies when a revive of the child's driver strand failed to bring it back.
-const driverNotRevivedText = "driver strand could not be revived; " + loomStartRemedy
-
-// reviveFailed reports whether the revive of the episode's driver strand failed.
-func (p *innerRunProducer) reviveFailed() bool {
-	result, _ := readReviveResult(p.scratchDir, p.name)
-	return result == reviveResultFailed
-}
-
 // stateChangeReady reports whether the state-changed notice may go now, and returns its report clause.
 // The notice of a parked stop goes once a stop report written at or after the episode's since exists,
-// the driver strand has ended, or the report wait has passed since the episode's since.
+// the driver has ended, or the report wait has passed since the episode's since.
 // An older report never qualifies, and a notice that goes without one says `report none yet`.
 // While this batten holds the watched marker, an awaiting child with a parent notice is left to its driver's own relay:
-// its notice goes only when the driver strand has ended, the report wait has passed with no report,
+// its notice goes only when the driver has ended, the report wait has passed with no report,
 // or the relay wait has passed since the report.
 // A live arbiter or tackler in flight holds the notice of a halted or awaiting child
 // until its deadline plus the report wait has passed.
@@ -341,8 +291,7 @@ func (p *innerRunProducer) stateChangeReady(ctx context.Context, w *childWait) (
 	if holding {
 		return false, clause
 	}
-	alive, known := p.driverAlive(ctx, w)
-	ended := known && !alive
+	ended := p.driverEnded(ctx, w)
 	waited := now.Sub(laterOf(p.episode.Since, holdEnd)) >= noticeReportWait
 
 	if status.State == shedengine.StateAwaiting && status.ParentNotice != "" && p.watched {
@@ -435,16 +384,6 @@ func (p *innerRunProducer) deliver(ctx context.Context, key, condition, line str
 		logger.Warn("battenshed: notice dropped", "producer", p.name, "slug", p.slug, "condition", condition, "attempts", d.Attempts)
 	}
 	return false
-}
-
-// conditionText renders the condition as the words a notice carries.
-// A state change reads as what the child's state says happened;
-// every other condition leads with that state, then `; `, then its own text.
-func conditionText(finding noticeFinding, status shedengine.Status) string {
-	if finding.text == "" {
-		return haltText(status)
-	}
-	return haltText(status) + "; " + finding.text
 }
 
 // saveEpisode writes keys to the marker unless they equal old.

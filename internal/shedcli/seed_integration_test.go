@@ -1,4 +1,4 @@
-// seed_integration_test.go proves the batten entry's seed-location rule against a real hub.
+// seed_integration_test.go proves the batten recipe's seed-location rule against a real hub.
 // The rule needs a git worktree listing, which the Test Tier Purity Invariant bars from untagged files.
 
 package shedcli
@@ -7,28 +7,38 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seedBattenRefusedOutsidePrime asserts a batten seed is written in the hub's prime worktree.
-// In a task worktree, where every batten verb refuses too, it is refused and leaves no run directory behind.
-func seedBattenRefusedOutsidePrime(t *testing.T, f *parityFixture) {
-	if _, err := writeSeed(f.hub.Location, "some-run", shedrun.RecipeBatten, "", nil); err != nil {
+func TestWriteSeed_BattenIsSeededInThePrimeAlone(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, hub, "seeded")
+	task, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree("seeded"))
+	if err != nil {
+		t.Fatalf("resolve the task worktree: %v", err)
+	}
+
+	if err := writeSeed(hub.Location, "some-run", shedrun.RecipeBatten, shedrun.DriverGo, nil); err != nil {
 		t.Fatalf("writeSeed(prime, batten) = %v; want nil", err)
 	}
 
-	_, err := writeSeed(f.location, "some-run", shedrun.RecipeBatten, "", nil)
+	err = writeSeed(task, "some-run", shedrun.RecipeBatten, shedrun.DriverGo, nil)
 	if err == nil {
 		t.Fatal("writeSeed(task worktree, batten) = nil; want the prime-only refusal")
 	}
 	if !strings.Contains(err.Error(), "prime worktree only") {
 		t.Errorf("writeSeed(task worktree, batten) = %q; want the prime-only wording", err.Error())
 	}
-	if _, found, readErr := shedrun.ReadSeed(f.location, "some-run"); readErr != nil || found {
+	if _, found, readErr := shedrun.ReadSeed(task, "some-run"); readErr != nil || found {
 		t.Errorf("ReadSeed in the task worktree after the refusal = (found=%v, err=%v); want (false, nil)", found, readErr)
 	}
 
-	if _, err := writeSeed(f.location, "some-run", shedrun.RecipeTapestry, "", nil); err != nil {
-		t.Errorf("writeSeed(task worktree, loom) = %v; want nil: loom seeds wherever its verbs drive", err)
+	if err := writeSeed(task, "some-run", shedrun.RecipeTapestry, shedrun.DriverGo, nil); err != nil {
+		t.Errorf("writeSeed(task worktree, tapestry) = %v; want nil: a loom recipe is seeded wherever its verbs drive", err)
 	}
 }

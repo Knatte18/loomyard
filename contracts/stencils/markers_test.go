@@ -174,8 +174,6 @@ func TestStencils_MarkerPositions(t *testing.T) {
 		{"discussion self check", "loom-template-discussion", "## Step 6 — Self-check before ending your turn", "{{.self_check}}"},
 		{"discussion decision record path", "loom-template-discussion", "## Step 5 — Write the three output files", "{{.decision_record_path}}"},
 		{"discussion support log path", "loom-template-discussion", "## Step 5 — Write the three output files", "{{.support_log_path}}"},
-		{"driver parent notify", "shed-template-driver", "## Notifying the parent", "{{.parent_notify}}"},
-		{"driver arbiter command", "shed-template-driver", "## Arbiter", "{{.arbiter_command}}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

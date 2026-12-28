@@ -86,7 +86,7 @@ func (o ReconcileOptions) sleepFor(d time.Duration) {
 }
 
 // OriginSeams carries what a reconcile reaches only by injection.
-// LivePair reports whether slug's driver strand, run lock, loop lock or hub pause is live.
+// LivePair reports whether slug's driver lock, run lock, loop lock or hub pause is live.
 // PrimeParentLockFree reads once whether the prime branch's parent lock record is free.
 // Teardown removes the local pair of an ended entry.
 // OwnerOf answers whether another machine owns an entry; nil reads every entry as owned here.

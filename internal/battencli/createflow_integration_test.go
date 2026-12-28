@@ -722,7 +722,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			{"acct-alias", `"recipe":"darn","run_settings":{"models":{"opus":{"engine":"claude","model":"fable"}}}`, "Darn-Write", "fable"},
 			{"acct-no-writer", `"recipe":"darn","run_settings":{"darn":{"writer":""}}`, "", ""},
 			{"acct-codex", `"recipe":"darn","run_settings":{"darn":{"writer":"sol"}}`, "", ""},
-			{"acct-llm-driver", `"recipe":"darn","run_settings":{"shed":{"driver_kind":"llm"}}`, "", ""},
+			{"acct-driver-kind", `"recipe":"darn","run_settings":{"shed":{"driver_kind":"llm"}}`, "Darn-Write", "opus"},
 			{"acct-unreadable", `"recipe":"darn","run_settings":{"nonesuch":{"key":1}}`, "", ""},
 			{"acct-no-record", `"recipe":"tapestry","discussed":true`, "Discussion-Write", "opus"},
 			{"acct-dependent", `"recipe":"arras","depends_on":["acct-darn"]`, "", ""},

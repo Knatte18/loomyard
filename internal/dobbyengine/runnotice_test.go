@@ -41,7 +41,7 @@ func TestRunNotice_Conditions(t *testing.T) {
 				h.advance(driverStartGrace)
 				f.child.Error, f.child.HistoryLen = "waits on /wt/task/_lym/x.md", 4
 			},
-			want:  []string{"[dobby notice] task: running at Plan-Write; driver strand is dead; waiting: waits on _lym/x.md; since 2026-10-25T12:00:00Z; history 4"},
+			want:  []string{"[dobby notice] task: running at Plan-Write; driver is dead; waiting: waits on _lym/x.md; since 2026-10-25T12:00:00Z; history 4"},
 			exact: true,
 		},
 		{
@@ -51,7 +51,7 @@ func TestRunNotice_Conditions(t *testing.T) {
 				h.advance(driverStartGrace)
 				f.child.RespawnCap = 3
 			},
-			want: []string{`running at Plan-Write; driver strand is dead; respawned 3 times without progress; run "lym loom start" in the task worktree`},
+			want: []string{`running at Plan-Write; driver is dead; respawned 3 times without progress; run "lym loom start" in the task worktree`},
 		},
 		{
 			name: "AJustStartedChildWithNoDriverLockYetSendsNothing",
@@ -98,7 +98,7 @@ func TestRunNotice_Conditions(t *testing.T) {
 				h.fake.runs[0].State = "failed"
 				h.advance(driverStartGrace)
 			},
-			want: []string{"running at Plan-Write; driver strand is dead"},
+			want: []string{"running at Plan-Write; driver is dead"},
 		},
 		{
 			name: "ARunWhoseBattenStateIsPausedReadsItsRunningChildWhereNoPauseCoversIt",
@@ -107,7 +107,7 @@ func TestRunNotice_Conditions(t *testing.T) {
 				h.fake.runs[0].State = runStatePaused
 				h.advance(driverStartGrace)
 			},
-			want: []string{"running at Plan-Write; driver strand is dead"},
+			want: []string{"running at Plan-Write; driver is dead"},
 		},
 		{
 			name: "ARunWithACancelMarkerSendsNothing",

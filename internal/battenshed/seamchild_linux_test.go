@@ -32,7 +32,7 @@ func TestSeedChild_AFailedRecordWriteKeepsTheFilesItMadeItsOwn(t *testing.T) {
 	scratchDir := t.TempDir()
 	layer := map[string][]byte{}
 	current := map[string]any{"loom": map[string]any{"a": 1}}
-	_, deps := newSeedChildDeps("tapestry", nil, "claude", nil, nil, nil, nil)
+	_, deps := newSeedChildDeps("tapestry", nil, nil, nil, nil)
 	deps.ReadRunSettings = func(context.Context) (RunSettings, error) { return RunSettings{Settings: current}, nil }
 	deps.PrepareRunSettings = func(settings RunSettings) (map[string][]byte, error) {
 		documents := map[string][]byte{}

@@ -94,7 +94,6 @@ var qualifiedPrefixes = []string{".", "%", "--set ", "--set '", `--set "`, "--se
 // bareKeyNameAllowlist holds the literals that write a template key's name for something other than the key.
 // Each entry is `<file>: <name>: <literal text>`.
 var bareKeyNameAllowlist = []scankit.Entry{
-	{Key: "internal/battencli/keynames.go: driver_kind: the child recipe's driver_kind, then ", Why: "names the recipe's own driver_kind field, which comes before the shed key the literal names in full"},
 	{Key: "internal/shedbuild/parse.go: max_bounces: shedbuild: producer %d %q: max_bounces must not be negative, got %d", Why: "names a recipe row's max_bounces field"},
 	{Key: "internal/shedbuild/loomcontract.go: tree_scope: the recipe sets no verify_source; way forward: set verify_source to plan or tree_scope", Why: "names tree_scope as a value of a recipe's verify_source field"},
 	{Key: "internal/gatecli/tierrun.go: timeout_min: the timeout_min bound passed", Why: "names the minute bound of a gate tier or of the gate build step, a field of an open map's entry"},

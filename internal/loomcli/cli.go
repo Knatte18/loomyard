@@ -135,9 +135,6 @@ type loomCLI struct {
 	// recipe is the name of the recipe that the run's seed records.
 	// It is shedrun.RecipeTapestry until the run has a seed.
 	recipe string
-	// loomPath is true when the `lym loom` subtree armed the receiver, which serves loom runs only.
-	// The arming `lym shed` shares leaves it false.
-	loomPath bool
 	// caller is the caller label classified from the strand variable;
 	// empty on a hand-populated receiver, which records none.
 	caller string
@@ -147,20 +144,9 @@ type loomCLI struct {
 	// routing is the recipe's producer-graph projection.
 	// It is zero on a hand-populated receiver, which reports no progress.
 	routing shedengine.Routing
-	// driverStarter is the seam that starts the loom driver session's shuttle run.
-	// It wraps a *shuttleengine.Runner.
-	// The seam exists because *shuttleengine.Runner is a concrete type.
-	// The Test Tier Purity Invariant bars a real spawn from an untagged file.
-	driverStarter driverStarter
-	// driverSender is the seam that types the resume line into a parked, live driver's pane.
-	driverSender driverSender
-	// driverPaneProbe is the seam that reads and removes driver strands.
-	// It wraps the *reedengine.Engine that c.reed holds.
-	// The engine is a concrete type, and the Test Tier Purity Invariant bars a real reed call from an untagged file.
-	// The seam lets a test substitute a fake.
-	driverPaneProbe driverPaneProbe
-	// driverDirectory is the seam that reads the driver strand from reed's sessionless directory.
-	driverDirectory driverDirectoryProbe
+	// endLeftoverDrivers ends every driver session a run started by an earlier lym left in reed.
+	// Nil ends nothing, which only a hand-populated receiver has.
+	endLeftoverDrivers func() error
 	// bouncerSubdir is the seam that reads a row's run subdirectory and whether it is a Bouncer row.
 	// It is loomrecipe.BouncerRunSubdir in production and a test substitutes a canned answer.
 	bouncerSubdir func(row string) (subdir string, isBouncer bool, err error)
@@ -340,11 +326,11 @@ never writes a seed itself. With one, it runs the seed-agreement,
 status-seeding and commit block "lym loom start" runs, then drives exactly one
 producer through shedengine.Shed's own Step.
 
-Two routes write the seed: "lym loom start", which seeds and spawns the LLM
+Two routes write the seed: "lym loom start", which seeds and spawns the
 driver, and "lym shed seed self --recipe tapestry --driver go --param
-parent=<parent-branch>", which writes a driverless seed; <parent-branch> is the
+parent=<parent-branch>", which writes the seed alone; <parent-branch> is the
 pair's recorded parent branch, "parent_branch" in fabric's origin record. After
-a driverless seed the first driving call is "lym loom step", whose bootstrap
+a seed written alone the first driving call is "lym loom step", whose bootstrap
 seeds the status file; later step calls drive on from there.
 
 step spawns no detached driver and loops over nothing: it is the single-producer primitive an external supervisor

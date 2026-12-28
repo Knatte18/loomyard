@@ -12,6 +12,8 @@ outcome: >-
   of cut 7, "not initialized" is no longer found by its text (`cuts-config-loading`),
   and the other copies are made one (`cuts-run-wiring`), while the unused field named under them stands;
   of the operator's choices, C, D and F are made, but for the `Stub` row, which stays (`cuts-run-verbs-and-rows`);
+  the language-model driver of A and the verbs of B are gone too (`cuts-llm-driver`),
+  while the detached step loop of A stays, since every `lym batten run` goes through it;
   the missing event of a goto through `lym shed`, met on the way, is fixed (`shed-goto-records-no-event`),
   and the other cuts stand as written.
 ```

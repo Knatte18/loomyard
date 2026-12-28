@@ -52,7 +52,7 @@ func TestBurlerFixProducer_Call_RefusesARoundWithNoAcceptedReview(t *testing.T) 
 		gotoVerb, resumeVerb, wantWayForward string
 	}{
 		{name: "an empty run directory", setup: func(t *testing.T, runDir string) {}},
-		{name: "a batten-driven run names the verbs that serve it", setup: func(t *testing.T, runDir string) {}, gotoVerb: "lym shed goto my-run", resumeVerb: "lym batten run my-run", wantWayForward: `way forward: run "lym shed goto my-run --to burler-review", then "lym batten run my-run"`},
+		{name: "a batten-driven run names the verbs that serve it", setup: func(t *testing.T, runDir string) {}, gotoVerb: "lym batten goto my-run", resumeVerb: "lym batten run my-run", wantWayForward: `way forward: run "lym batten goto my-run --to burler-review", then "lym batten run my-run"`},
 		{name: "a review with no record", setup: func(t *testing.T, runDir string) { writeRoundFile(t, roundReviewPath(runDir, 1)) }},
 	}
 	for _, tt := range tests {

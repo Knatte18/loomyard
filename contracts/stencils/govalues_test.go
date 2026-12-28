@@ -11,7 +11,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -37,7 +36,7 @@ func yamlKey(t *testing.T, field string) string {
 //lym:guard
 //lym:watch contracts/stencils/*.go contracts/stencils/*.md contracts/stencils/*/*.md contracts/stencils/*/*/*.md
 //lym:watch contracts/stencils/*/*/*/*.md contracts/orchrole/* internal/stencil/*.go internal/stencilstore/*.go
-//lym:watch internal/shuttleengine/*.go internal/shedrun/*.go internal/runplan/*.go internal/editdirective/*.go
+//lym:watch internal/shuttleengine/*.go internal/runplan/*.go internal/editdirective/*.go
 func TestStencils_NameGoValues(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -49,9 +48,6 @@ func TestStencils_NameGoValues(t *testing.T) {
 		value   string
 	}{
 		{"orch-role", shuttleengine.MessageTail},
-		{"shed-template-driver-notify", shuttleengine.MessageTail},
-		{"shed-template-driver-notify-watched", shuttleengine.MessageTail},
-		{"shed-template-driver", "`" + shedrun.ParkMarkerFileName + "`"},
 		{"implementer-fragment-report-fields", yamlKey(t, "Status")},
 		{"implementer-fragment-report-fields", yamlKey(t, "HeadSHA")},
 		{stencilstore.EngineBlockName("claude", editdirective.EngineBlock), outputPathsCommand},

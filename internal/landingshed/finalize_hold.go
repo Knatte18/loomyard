@@ -86,7 +86,6 @@ func (w *holdWait) show(hold landingHold) (changed bool) {
 	if err := parentlock.WriteWait(w.fz.guard.lock.WaitPath, w.record); err != nil {
 		logger.Warn("landingshed: could not write the record of the wait for a held landing", "producer", finalizeName, "cause", err)
 	}
-	w.fz.guard.markWait("landing held by "+w.record.Hold, w.record.Started)
 	return true
 }
 
@@ -109,7 +108,6 @@ func (w *holdWait) end() {
 	if err := parentlock.RemoveWait(w.fz.guard.lock.WaitPath); err != nil {
 		logger.Warn("landingshed: could not remove the record of the wait for a held landing", "producer", finalizeName, "cause", err)
 	}
-	w.fz.guard.markWait("", time.Time{})
 	logger.Info("landingshed: the wait for a held landing ended", "producer", finalizeName, "waited", time.Since(w.record.Started).Round(time.Second).String())
 }
 

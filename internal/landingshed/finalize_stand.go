@@ -208,19 +208,18 @@ func (fz *Finalize) waitBehindQueue(ctx context.Context) *ending {
 	}
 }
 
-// showStandWait marks the run as waiting for its turn at the parent lock, and returns the function that clears the mark.
-// A failed write is logged, since the wait goes on without the mark.
+// showStandWait records the run as waiting for its turn at the parent lock.
+// It returns the function that ends the record.
+// A failed write is logged, since the wait goes on without the record.
 func (fz *Finalize) showStandWait() (clearWait func()) {
 	path := fz.guard.lock.WaitPath
 	if err := parentlock.WriteWait(path, parentlock.NewWait(fz.deps.ParentBranch, "")); err != nil {
 		logger.Warn("landingshed: could not write the parent lock wait record", "producer", finalizeName, "cause", err)
 	}
-	fz.guard.markWait("parent lock "+fz.deps.ParentBranch, time.Now())
 	return func() {
 		if err := parentlock.RemoveWait(path); err != nil {
 			logger.Warn("landingshed: could not remove the parent lock wait record", "producer", finalizeName, "cause", err)
 		}
-		fz.guard.markWait("", time.Time{})
 	}
 }
 

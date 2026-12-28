@@ -23,7 +23,7 @@ const dirtyPathsShown = 10
 // verifyGate holds the told values of one gate.
 // The dirty, verify and now fields are in-package seams for fakes.
 // A nil dirty seam skips the clean-tree check, and a nil command skips the landing verify.
-// A nil baseCommand names no base command, and a nil waitMark marks nothing.
+// A nil baseCommand names no base command.
 type verifyGate struct {
 	// key is the gate key of the row the gate belongs to: the key command renders and the kind a failure record carries.
 	key string
@@ -32,8 +32,7 @@ type verifyGate struct {
 	baseCommand func() (string, error)
 	// tiers lists the tier numbers of a named gate key;
 	// a failure record takes the highest of them for a log that names no failing tier.
-	tiers    func(gate string) ([]int, error)
-	waitMark func(label string, start time.Time) error
+	tiers func(gate string) ([]int, error)
 	// hold is the told pause hold the verifies run under; nil holds nothing.
 	hold *verifytree.PauseHold
 	// gateConfig is the told reader of the gate config the verifies run under; nil reads none.
@@ -196,7 +195,6 @@ func newVerifyGate(deps Deps) verifyGate {
 		command:     deps.VerifyCommand,
 		baseCommand: deps.BaseCommand,
 		tiers:       deps.GateTiers,
-		waitMark:    deps.VerifyWaitMark,
 		hold:        deps.VerifyHold,
 		gateConfig:  deps.GateConfig,
 		paths:       paths,
@@ -224,21 +222,6 @@ func (g verifyGate) keyRunsWhole(producer string) bool {
 		logger.Info("landingshed: the gate key's scope is not all, so the gate runs its call as it is", "producer", producer, "gate", g.key)
 	}
 	return whole
-}
-
-// markWait sets the driver strand's pane mark to label, started now, and clears it when label is empty.
-// A failure is logged and changes nothing else: the mark is display only.
-func (g verifyGate) markWait(label string) {
-	if g.waitMark == nil {
-		return
-	}
-	var start time.Time
-	if label != "" {
-		start = g.now()
-	}
-	if err := g.waitMark(label, start); err != nil {
-		logger.Warn("landingshed: could not set the verify wait mark", "label", label, "cause", err)
-	}
 }
 
 // clean checks that the task worktree has no uncommitted changes at point, a phrase such as "before the merge-in".
@@ -315,26 +298,17 @@ func (g verifyGate) gateCall(producer, skipped string, fields ...any) (command s
 	return command, site, true, nil
 }
 
-// runMarked runs command at site with the driver strand's pane mark showing the verify of producer.
-// It clears the mark once the verify ends.
-func (g verifyGate) runMarked(ctx context.Context, producer string, site verifytree.Site, command string) (verifytree.Result, error) {
-	g.markWait("verify " + producer)
-	result, err := g.verify(ctx, g.paths, site, command)
-	g.markWait("")
-	return result, err
-}
-
 // runJudged runs command at site for producer, and returns the result to judge.
 // A run that judged no code because its gate config did not load runs once more, and the rerun's result comes back.
 // So does a run that lost its prebuilt lym binary while its tests used it:
 // its tests failed on the missing binary whatever the code.
 func (g verifyGate) runJudged(ctx context.Context, producer string, site verifytree.Site, command string) (verifytree.Result, error) {
-	result, err := g.runMarked(ctx, producer, site, command)
+	result, err := g.verify(ctx, g.paths, site, command)
 	if err != nil || result.Status != verifytree.StatusFailed || !result.ConfigRefused && !result.PrebuiltLost {
 		return result, err
 	}
 	logger.Warn("landingshed: the verify judged no code, as its gate config did not load or its prebuilt lym binary vanished; it runs once more before the row is judged", "producer", producer, "detail", result.Detail, "log", result.Log)
-	return g.runMarked(ctx, producer, site, command)
+	return g.verify(ctx, g.paths, site, command)
 }
 
 // checkResult runs the call of the row's gate key for producer after a merge of parentBranch.
@@ -362,7 +336,6 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 	if !ok {
 		return "", false, result, err
 	}
-	g.markWait("")
 	if result, err = g.runJudged(ctx, producer, site, command); err != nil {
 		return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
 	}
@@ -413,7 +386,7 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 		g.onRerun(gateFailures{tests: tests, overBudget: first.BudgetFindings != "", log: first.Log})
 	}
 	logger.Warn("landingshed: the verify failed in its test runs; its failed tests run once more on the same head before any fixer", "producer", producer, "failures", strings.Join(failures, "; "), "log", first.Log, "rerun", rerun)
-	second, err := g.runMarked(ctx, producer, site, rerun)
+	second, err := g.verify(ctx, g.paths, site, rerun)
 	if err != nil {
 		return verifytree.Result{}, err
 	}
@@ -493,7 +466,7 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 	if !ok {
 		return verifytree.Result{}, nil, err
 	}
-	result, err = g.runMarked(ctx, producer, site, probe.call)
+	result, err = g.verify(ctx, g.paths, site, probe.call)
 	if err != nil {
 		return result, nil, fmt.Errorf("landingshed: %s: %w", producer, err)
 	}
@@ -519,7 +492,6 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 
 // checkHead runs the pr-review gate over the commits made in the task worktree while the review waits:
 // the call of the row's gate key over the task head for producer.
-// The wait mark shows the verify of producer while the call runs.
 // It skips when no command is configured, and it writes no landing failure record.
 // A call whose gate config did not load or whose run lost its prebuilt lym binary runs once more,
 // and the rerun's result is judged.
@@ -537,7 +509,6 @@ func (g verifyGate) checkHead(ctx context.Context, producer string) (reason stri
 	if !ok {
 		return "", false, err
 	}
-	g.markWait("")
 	result, err := g.runJudged(ctx, producer, site, command)
 	if err != nil {
 		return "", false, fmt.Errorf("landingshed: %s: %w", producer, err)

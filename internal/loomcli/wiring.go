@@ -1119,10 +1119,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	c.runner = runner
 	c.landingCfg = landingCfg
 	c.frictionDir = frictionDir
-	c.driverStarter = runnerDriverStarter{runner: runner}
-	c.driverSender = runnerDriverStarter{runner: runner}
-	c.driverPaneProbe = newReedDriverPaneProbe(reedEngine)
-	c.driverDirectory = newReedDriverDirectory(reedEngine)
+	c.endLeftoverDrivers = leftoverDriverEnder(reedEngine, runner)
 	c.bouncerSubdir = loomrecipe.BouncerRunSubdir
 	c.restoreStatusPane = func() error {
 		if _, err := reedEngine.Up(); err != nil {

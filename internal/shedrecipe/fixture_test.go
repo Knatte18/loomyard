@@ -407,7 +407,6 @@ func newTestEnv(t *testing.T) Env {
 			ReadStatus: func(string, string) (shedengine.Status, bool, error) {
 				return shedengine.Status{}, false, nil
 			},
-			DriverAlive: func(context.Context) (bool, error) { return false, nil },
 		},
 		Teardown: battenshed.TeardownDeps{
 			Shutdown: func(context.Context) (string, error) { return "", nil },
@@ -806,7 +805,6 @@ func newTestEnvWithSeedChild(t *testing.T) Env {
 	env := newTestEnv(t)
 	env.SeedChild = battenshed.SeedChildDeps{
 		ReadBoardType:      func(context.Context) (string, error) { return "loom", nil },
-		ChildDriver:        func(string) (string, error) { return "claude", nil },
 		ReadRunSettings:    func(context.Context) (battenshed.RunSettings, error) { return battenshed.RunSettings{}, nil },
 		PrepareRunSettings: func(battenshed.RunSettings) (map[string][]byte, error) { return nil, nil },
 		LayLocalOverride: func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
@@ -814,7 +812,7 @@ func newTestEnvWithSeedChild(t *testing.T) Env {
 		},
 		WriteLocalOverride:   func(context.Context, string, []byte) error { return nil },
 		RemoveLocalOverrides: func(context.Context, []string) ([]string, error) { return nil, nil },
-		WriteSeed:            func(context.Context, string, string) error { return nil },
+		WriteSeed:            func(context.Context, string) error { return nil },
 		CommitSeed:           func(context.Context) error { return nil },
 		PushSeed:             func(context.Context) error { return nil },
 	}

@@ -19,11 +19,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -123,8 +121,6 @@ type Result struct {
 // quietState is one quiet probe's answer.
 type quietState struct {
 	quiet bool
-	// driver names the live driver strand blocking quiet; empty when no driver strand blocks.
-	driver string
 	// loop is true when the pair's loop lock is held, so a detached step loop is live or starting.
 	loop bool
 	// goDriver is true when the Go driver's lock is held, so a detached Go driver is live between its steps.
@@ -656,7 +652,7 @@ func (t *Teardown) waitQuiet(ctx context.Context, req Request) (driverWasLive bo
 			if req.RefuseWhenBusy {
 				return false, t.busyError(req.Slug, st)
 			}
-			logger.Warn("pairteardown: ending a driver that is not quiet", "slug", req.Slug, "driver", st.driver)
+			logger.Warn("pairteardown: ending a driver that is not quiet", "slug", req.Slug)
 			return true, nil
 		}
 		if err := t.sleep(ctx, t.interval); err != nil {
@@ -669,8 +665,6 @@ func (t *Teardown) waitQuiet(ctx context.Context, req Request) (driverWasLive bo
 func (t *Teardown) busyError(slug string, st quietState) error {
 	blocker := "the run lock is held"
 	switch {
-	case st.driver != "":
-		blocker = fmt.Sprintf("driver strand %q is live", st.driver)
 	case st.loop:
 		blocker = "the loop is live"
 	case st.goDriver:
@@ -683,7 +677,7 @@ func (t *Teardown) busyError(slug string, st quietState) error {
 	attach := fmt.Sprintf("lym reed attach, run from %s", anchor)
 	wayForward := fmt.Sprintf("retry once the driver has written its report, or pause the run with `lym tender pause %s` and run the removal again, which the pause lets through", slug)
 	if st.loop {
-		wayForward = fmt.Sprintf("pause the run with `lym shed pause %s --after <current_producer>`, or retry once the loop stops; %s", slug, wayForward)
+		wayForward = fmt.Sprintf("pause the run with `lym loom pause %s --after <current_producer>`, or retry once the loop stops; %s", slug, wayForward)
 	}
 	return fmt.Errorf("%w: %s in pair %q%s; attach with %s; %s", ErrDriverBusy, blocker, slug, t.ownedProcessesText(slug), attach, wayForward)
 }
@@ -853,8 +847,7 @@ func (t *Teardown) taskLocation(slug string) (*lymcwd.Location, error) {
 }
 
 // probeQuiet answers whether the present task worktree's driver is quiet:
-// the run lock, the loop lock and the Go-driver lock are free,
-// and the driver strand is absent, dead, retiring or parked.
+// the run lock, the loop lock and the Go-driver lock are free.
 func (t *Teardown) probeQuiet(slug string) (quietState, error) {
 	task, err := t.taskLocation(slug)
 	if err != nil {
@@ -875,24 +868,7 @@ func (t *Teardown) probeQuiet(slug string) (quietState, error) {
 		return quietState{}, err
 	}
 
-	var driver string
-	if !fileExists(shedrun.ParkMarker(task, shedrun.SelfRunID)) {
-		eng, _, err := hubgeom.ReedEngine(task)
-		if err != nil {
-			return quietState{}, err
-		}
-		status, err := eng.Status()
-		if err != nil && !errors.Is(err, reedengine.ErrNoSession) {
-			return quietState{}, err
-		}
-		for _, s := range status.Strands {
-			if loomengine.IsDriverStrand(s.Name) && s.Live && !s.Retiring {
-				driver = s.Name
-				break
-			}
-		}
-	}
-	return quietState{quiet: !runLockHeld && !loopLockHeld && !driverLockHeld && driver == "", driver: driver, loop: loopLockHeld, goDriver: driverLockHeld}, nil
+	return quietState{quiet: !runLockHeld && !loopLockHeld && !driverLockHeld, loop: loopLockHeld, goDriver: driverLockHeld}, nil
 }
 
 // killPairCapture terminates the pair's drift capture job and reports whether one existed.

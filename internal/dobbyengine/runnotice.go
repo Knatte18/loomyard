@@ -49,8 +49,7 @@ const childStateDone = "done"
 // so a dead reading inside this grace is a driver still starting.
 const driverStartGrace = time.Minute
 
-// loomStartRemedy is the step the operator takes to bring a child's driver back, which `lym loom resume` does not:
-// it never spawns an LLM driver.
+// loomStartRemedy is the step the operator takes to bring a child's driver back.
 const loomStartRemedy = `run "lym loom start" in the task worktree to bring a driver back`
 
 // The conditions a run notice reports.
@@ -122,7 +121,7 @@ type RunNoticeDeps struct {
 	// ReadChild reads the child of the run slug; found is false while the child has no status file.
 	// The reading then holds PairDir alone, which is empty while the task worktree is absent.
 	ReadChild func(slug string) (child ChildReading, found bool, err error)
-	// DriverAlive reports whether the child has a live driver: a driver strand, or a held driver, run or bootstrap lock.
+	// DriverAlive reports whether the child has a live driver: a held driver, run or bootstrap lock.
 	DriverAlive func(ctx context.Context, slug string) (bool, error)
 	// Agents reads the child's agent runs, and whether a Go-side wait, such as a verify, is live.
 	// workLive is true when that wait is work of the run itself: a verify no pause holds or a live gate process.
@@ -343,9 +342,9 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 		if pauserecord.AwakeSince(memory.Since, now, sleeps, pause.Intervals) < driverStartGrace {
 			return noticeFinding{}, activityStamp{}
 		}
-		finding := noticeFinding{condition: conditionDriverDead, stamp: memory.Since.UnixNano(), text: "driver strand is dead"}
+		finding := noticeFinding{condition: conditionDriverDead, stamp: memory.Since.UnixNano(), text: "driver is dead"}
 		if child.RespawnCap > 0 {
-			finding.text = fmt.Sprintf("driver strand is dead; respawned %d times without progress; %s", child.RespawnCap, loomStartRemedy)
+			finding.text = fmt.Sprintf("driver is dead; respawned %d times without progress; %s", child.RespawnCap, loomStartRemedy)
 		}
 		return finding, activityStamp{}
 	}

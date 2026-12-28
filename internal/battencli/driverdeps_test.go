@@ -134,7 +134,7 @@ func TestBattenDriverDeps(t *testing.T) {
 	if want := shedrun.DriverLock(c.location, c.slug); driveLock.Path != want {
 		t.Errorf("drive lock Path = %q; want %q", driveLock.Path, want)
 	}
-	if want := []string{shedrun.ParkMarker(c.location, c.slug), shedrun.ResumeReport(c.location, c.slug)}; !slices.Equal(driveLock.Stale, want) {
+	if want := []string{shedrun.ParkMarker(c.location, c.slug)}; !slices.Equal(driveLock.Stale, want) {
 		t.Errorf("drive lock Stale = %v; want %v", driveLock.Stale, want)
 	}
 	if !strings.Contains(driveLock.Refusal, battenDriveRefusal) || !strings.Contains(driveLock.Refusal, "lym batten status "+c.slug) {

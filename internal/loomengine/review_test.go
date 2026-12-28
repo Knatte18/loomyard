@@ -35,9 +35,6 @@ func TestResolveModelsAndTimeouts(t *testing.T) {
 	motifKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "motif", Key: key} }
 	tapestryKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "arras", Key: key} }
 
-	driver := func(spec string) func() (any, error) {
-		return func() (any, error) { return ResolveDriver(Config{Driver: spec}, reg) }
-	}
 	review := func(cfg Config) func() (any, error) {
 		return func() (any, error) { return ResolveReview(cfg, reg) }
 	}
@@ -153,11 +150,6 @@ func TestResolveModelsAndTimeouts(t *testing.T) {
 		want    any
 		wantErr []string
 	}{
-		{name: "ResolveDriver resolves alias, effort and version", resolve: driver("alpha[effort=high,v=1]"), want: shuttleengine.ModelChoice{Engine: "claude", Model: "alpha-model", Effort: "high", Version: "1"}},
-		{name: "ResolveDriver takes an empty driver as the zero choice", resolve: driver(""), want: zero},
-		{name: "ResolveDriver refuses an unknown alias", resolve: driver("not-a-real-alias"), wantErr: []string{"driver", "not-a-real-alias"}},
-		{name: "ResolveDriver refuses a malformed spec", resolve: driver("alpha[effort"), wantErr: []string{"driver"}},
-
 		{name: "ResolveReview falls each segment list back on its own, with keys and timeout", resolve: review(segmented), want: segmentedWant},
 		{name: "ResolveReview changes no model for a set fan key", resolve: review(fanned), want: segmentedWant},
 		{

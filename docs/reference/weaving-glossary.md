@@ -37,7 +37,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 | loom | vevstol, vev | sv vävstol; da væv; fr métier à tisser; de Webstuhl | the frame that holds the warp and weaves it | module | Taken: `loom`, the module (`lym loom`) that drives one task's phase machine over a per-worktree status file, on the generic shed engine. It walks the producer rows from Discussion through Plan and Weave to Finalize. |
 | warp | renning, varp | sv varp; da kæde; fr chaîne; de Kette | the lengthwise threads held under tension | module, artifact | Taken: `warp`, the code-repository half of a fabric pair. Every warp worktree has a weft worktree beside it. |
 | weft | veft, innslag, islett † | sv inslag; da islæt; fr trame; de Schuss | the crosswise thread woven through the warp | module, artifact | Taken: `weft`, the records-repository half of a fabric pair, kept in the `-weft` sibling directory of each warp worktree. |
-| shed | skille, trådskille | sv fack; da fag; fr pas; de Fach | the opening between raised and lowered warp threads | module | Taken: `shed`, the phase-machine layer (`lym shed`) that drives an addressed run through the generic step, status, pause and goto verbs. Its recipes live in `contracts/recipes`. |
+| shed | skille, trådskille | sv fack; da fag; fr pas; de Fach | the opening between raised and lowered warp threads | module | Taken: `shed`, the phase-machine layer under `lym loom` and `lym batten`, which drives an addressed run through the generic step, status, pause and goto verbs. Its recipes live in `contracts/recipes`. |
 | shuttle | skyttel | sv skyttel; da skyttel; fr navette; de Schützen, Webschiffchen | carries the weft through the shed | module | Taken: `shuttle`, the module (`lym shuttle`) that drives one LLM agent through a single run: a prompt goes in, and the agent's output files and a classified outcome come out. The provider behind it is swappable. |
 | reed | vevskje | sv vävsked; da vevskje †; fr peigne, ros; de Webblatt, Riet | the comb that spaces the warp and beats the weft in | module | Taken: `reed`, the module (`lym reed`) that drives a per-hub tmux server with one strand per pane. It adds, removes, resumes and attaches strands and renders their layout. |
 | heddle | hovel | sv solv; da solv; fr lisse; de Litze | the eye on a shaft that lifts one warp thread | module | Taken: `heddle`, the module (`lym heddle`) that delivers the instruction text agents get from two layers: the entries lym ships in its binary and the repository's own `heddle.json` in the Bolt checkout. |
@@ -107,7 +107,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 | finisher | etterbehandler † | fr apprêteur; de Appreteur | applies the finishing steps | agent role | – |
 | tackler | – † | – | the overseer of looms in a mill; also the one who rigs a loom | agent role | Taken: `tackler`, the cold agent the shed driver asks about a stop that no rule in its closed rule table settles. It is the second stage of a shed run's stop chain. |
 | loom fixer, tuner | – † | – | keeps mill looms running | agent role | Close: `fixer`, the seat that repairs the findings of a burler or landing review. |
-| driver | – | – | not a weaving term | – | Taken: `driver`, the session that drives one seeded shed run through the detached `lym shed step --until-stop` loop. |
+| driver | – | – | not a weaving term | – | Taken: `driver`, the Go process that drives one seeded shed run, step after step, until it stops. |
 
 ## Structures and weaves
 

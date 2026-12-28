@@ -34,13 +34,13 @@ func (s *Shed) enter(st Status, def ProducerDef) (ProducerDef, *StepResult, erro
 			return def, nil, nil
 		}
 		if len(chain) >= len(s.Producers) {
-			failErr := fmt.Errorf("shedengine: the entry gates skipped %s and reached %q again, so the skips form a chain longer than the producer list; way forward: fix the settings the entry gates read, or move the run with %s, then resume it", strings.Join(chain, ", "), def.Name, gotoCommand(s.RunID, "<producer>"))
+			failErr := fmt.Errorf("shedengine: the entry gates skipped %s and reached %q again, so the skips form a chain longer than the producer list; way forward: fix the settings the entry gates read, or move the run with %s, then resume it", strings.Join(chain, ", "), def.Name, s.address().gotoRow("<producer>"))
 			return def, nil, s.failEntry(def.Name, st.History, failErr)
 		}
 
 		holds, gateReason, err := def.EntryGate()
 		if err != nil {
-			failErr := fmt.Errorf("shedengine: the entry gate of %q could not be evaluated: %w; way forward: fix what the gate reads, then resume the run with %s", def.Name, err, runVerb("run", s.RunID))
+			failErr := fmt.Errorf("shedengine: the entry gate of %q could not be evaluated: %w; way forward: fix what the gate reads, then resume the run with %s", def.Name, err, s.address().verb("step"))
 			return def, nil, s.failEntry(def.Name, st.History, failErr)
 		}
 		if holds {

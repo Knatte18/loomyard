@@ -1,6 +1,6 @@
 // commitrecords.go implements the `commit-records` loom verb: it commits the run's records and starts the pair's pusher.
-// It serves a driver stop: no transition commit can capture a stop report written after the last `lym shed step`,
-// and the Fabric Git Invariant forbids an agent committing it itself.
+// It also holds the park of a driver, which commits the same records:
+// no transition commit can capture a stop report written after the run's last step.
 
 package loomcli
 
@@ -8,16 +8,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/sheddriver"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/spf13/cobra"
 )
 
@@ -49,8 +42,6 @@ func commitRecordsVerb(out io.Writer, d commitStatusDeps) int {
 }
 
 // writeParkMarker writes the driver park marker at markerPath, holding reportPath, creating its directory.
-// `lym loom start` needs the marker to resume a parked driver, so a park without it silently stalls the run;
-// Go writes it so that this does not depend on the driving agent.
 func writeParkMarker(markerPath, reportPath string) error {
 	if err := os.MkdirAll(filepath.Dir(markerPath), 0o755); err != nil {
 		return err
@@ -59,74 +50,35 @@ func writeParkMarker(markerPath, reportPath string) error {
 }
 
 // commitAndPark commits the run's records over d, then writes the park marker at markerPath holding reportPath.
-// The marker is written whatever the commit's outcome, because the session parks either way.
+// The marker is written whatever the commit's outcome, because the driver parks either way.
 // It returns the exit code and prints the envelope to out.
 func commitAndPark(out io.Writer, d commitStatusDeps, markerPath, reportPath string) int {
 	code := commitRecordsVerb(out, d)
 	if err := writeParkMarker(markerPath, reportPath); err != nil {
-		code = output.Err(out, "loom: commit-records: write park marker "+markerPath+": "+err.Error()+"; way forward: transient, re-run lym loom commit-records --park "+reportPath)
+		code = output.Err(out, "loom: write park marker "+markerPath+": "+err.Error()+"; way forward: fix the file or directory the message names, then run \""+retryResume+"\"")
 	}
 	return code
 }
 
-// recordParkHandBack records, at the time at, that the halted run runID at location was handed to its parent.
-// A run with no status, or one that is running or done, records nothing.
-// A failure is only logged.
-func recordParkHandBack(location *lymcwd.Location, runID string, at time.Time) {
-	status, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(location, runID), shedrun.StatusLock(location, runID))
-	if err != nil {
-		logger.Warn("loomcli: the status is unreadable; the park records no hand-back", "run", runID, "error", err)
-		return
-	}
-	if !found || status.State == shedengine.StateRunning || status.State == shedengine.StateDone {
-		return
-	}
-	record := sheddriver.SettleRecord{
-		StopKey: sheddriver.StopKeyOf(status), Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack,
-		Outcome: "the driver parked the run", At: at,
-	}
-	if err := sheddriver.AppendSettleRecord(shedrun.SettleRecords(location, runID), record); err != nil {
-		logger.Warn("loomcli: recording the park's hand-back failed", "run", runID, "error", err)
-	}
-}
-
 // commitRecordsCmd builds the `commit-records` subcommand.
 func (c *loomCLI) commitRecordsCmd() *cobra.Command {
-	var park string
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:         "commit-records",
 		Short:       "commit the run's records and start the pair's pusher: status, reviews, friction notes and drive reports",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
 		Long: `commit-records commits the run's records and starts the pair's pusher, which pushes them to
 origin: the status file, the review round record, the friction notes under _lym/loom/friction/ and
-the drive reports under _lym/shed/<slug>/drive-reports/. The loom driver's end-of-session command
-runs it after the driver writes its stop report. It is safe to run by hand in a task worktree
-before resuming a batten run whose teardown refused uncommitted run records. A tree with nothing
-to commit succeeds without adding a commit. The envelope's pusher_started tells whether a pusher
+the drive reports under _lym/shed/<slug>/drive-reports/. Run it by hand in a task worktree before
+resuming a batten run whose teardown refused uncommitted run records. A tree with nothing to
+commit succeeds without adding a commit. The envelope's pusher_started tells whether a pusher
 started.
 
-With --park <report>, a parking driver's command: for a halted run it first records in the run's
-settle records that the stop was handed to the run's parent, so a later stop at the same row is
-judged afresh. After the commit, whatever its outcome, it writes the driver park marker holding
-the stop report's path, which lym loom start needs to resume the parked session.
-
 Example:
-  lym loom commit-records
-  lym loom commit-records --park _lym/shed/<slug>/drive-reports/<report>.md`,
+  lym loom commit-records`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			deps := loomCommitStatusDeps(c.location, c.runID)
-			var code int
-			if park != "" {
-				recordParkHandBack(c.location, c.runID, time.Now())
-				code = commitAndPark(cmd.OutOrStdout(), deps, shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID)), park)
-			} else {
-				code = commitRecordsVerb(cmd.OutOrStdout(), deps)
-			}
-			clihelp.SetExit(cmd.Context(), code)
+			clihelp.SetExit(cmd.Context(), commitRecordsVerb(cmd.OutOrStdout(), loomCommitStatusDeps(c.location, c.runID)))
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&park, "park", "", "park on this stop report path: record a halted stop's hand-back, commit, then write the park marker")
-	return cmd
 }

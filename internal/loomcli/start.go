@@ -18,16 +18,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/loomcore"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/spf13/cobra"
 )
@@ -39,60 +36,6 @@ const (
 	bootstrapHandshakePollInterval = 100 * time.Millisecond
 	bootstrapHandshakeAttempts     = 300
 )
-
-// mustUseLLMDriverArm reports whether the run takes the llm arm, a strand launch,
-// rather than the go arm, a detached spawn, from the run's recorded driver.
-// Any value other than shedrun.DriverLLM, empty included, selects the go arm.
-func mustUseLLMDriverArm(driver string) bool {
-	return driver == shedrun.DriverLLM
-}
-
-// startLLMDriverArm launches the run's driver on the llm arm and returns once that driver is ready.
-// driverAction and driverGUID describe the driver strand found before the launch, and runID names the run.
-// It removes a dead driver strand before it launches the new one.
-// It returns the started run's handle for the caller to log.
-func (c *loomCLI) startLLMDriverArm(driverAction driverStrandAction, driverGUID string, runID string) (driverHandle, error) {
-	choice, err := loomengine.ResolveDriver(c.cfg, c.registry)
-	if err != nil {
-		return nil, err
-	}
-
-	// The dead strand is removed before the relaunch:
-	// starting first and removing second would leave two strands under one name,
-	// and reed's add has no upsert semantics to reconcile them.
-	if driverAction == driverStrandDead {
-		if err := c.driverPaneProbe.RemoveDriverStrand(driverGUID); err != nil {
-			return nil, err
-		}
-	}
-
-	// The session addresses its run by slug, never the literal "self": the prompt and the report path
-	// both carry the resolved run-id.
-	resolvedRunID := shedrun.ResolveRunID(c.location, runID)
-	reportPath := sheddriver.NewReportPath(shedrun.DriveReportsDir(c.location, resolvedRunID), time.Now())
-	if err := os.MkdirAll(filepath.Dir(reportPath), 0o755); err != nil {
-		return nil, err
-	}
-
-	watched := driverWatched(shedrun.BattenWatchedMarker(c.location, resolvedRunID))
-	engine := c.driverStarter.EngineName(choice)
-	prompt, err := RenderDriverPrompt(c.runDeps.Geom.StencilsDir, c.parentName, resolvedRunID, reportPath, watched, engine)
-	if err != nil {
-		return nil, err
-	}
-	spec := driverSpec(prompt, engine, reportPath, choice)
-
-	// Never tear down a strand only because reed could not answer the readiness check:
-	// that says nothing about the agent, and it could kill a working driver.
-	run, err := c.driverStarter.StartDriver(spec)
-	if err != nil {
-		return nil, shuttleengine.ModelKey{Module: "loom", Key: "driver"}.Wrap(err)
-	}
-	// The spawn is logged the way the Live-Substrate Spawn Observability invariant requires.
-	// The driver is ready by now, so this one line records both the spawn and the ready observation.
-	logger.Info("loom: driver strand is ready", "guid", run.StrandGUID(), "runDir", run.RunDir())
-	return run, nil
-}
 
 // readRunStatus reads the run's status file, reporting found false when the file is absent or does not decode.
 // An undecodable file is logged rather than refused: its diagnosis belongs in the driver log,
@@ -134,7 +77,7 @@ func (c *loomCLI) runHaltedAtHandBack() (shedengine.State, error) {
 	return "", nil
 }
 
-// retryStart and retryResume are the two verbs that put a parked or dead driver back to work.
+// retryStart and retryResume are the two verbs that put a driver to work on a halted run.
 // A refusal message names one of them for the caller's retry.
 const (
 	retryStart  = "lym loom start"
@@ -252,38 +195,59 @@ func (c *loomCLI) vouchForSpawnedResume() {
 	recordHandoffVoucher(loomengine.LoomHandoffVoucher(c.location), loomengine.LoomHandoffVoucherLock(c.location), len(st.History), st.State)
 }
 
-// runDriverSpawnAndWait spawns a driver when the bootstrap needs one, on the arm driver names,
-// or resumes a parked one.
-//
-// Before any spawn it removes a stale park marker (shedrun.ParkMarker).
-// When no spawn is needed and the driver strand is live with the marker present, the driver is parked,
-// so it spawns nothing and resumes that driver instead.
-// Over a run halted at a hand-back, some cases are refused with the shedrun.StartNotParkedKind kind.
-// One is a live strand with no marker.
-// Another is a parked driver whose run lock is held.
-// The others are a held run lock or driver lock with no live strand.
-// That driver has not parked yet, is finishing its post-run work, or its Go driver is still settling.
-// When waiter lets the call wait, it writes no refusal and its third result reports the park pending instead.
-// A Go driver holding its driver lock with a standing wait record waits out a network failure:
+// leaveDriverAtWork answers a start over a run whose run lock or driver lock is held, and spawns no driver.
+// Over a running run it proceeds, since the driver is working.
+// Over a run halted at a hand-back, the driver finishes its post-run work or still settles the stop:
+// that is refused with the shedrun.StartNotParkedKind kind.
+// When waiter lets the call wait, it writes no refusal and reports the park pending instead.
+// A driver holding its driver lock with a standing wait record waits out a network failure:
 // that is answered at once with a success envelope naming the wait, and the driver is left waiting.
-// Over a running run it is a no-op, since the driver is working.
 //
-// On the spawn path only, when Tier 2 is on, it writes the handoff voucher for the status file as it stands.
-// The parked-driver resume, the live-strand no-op and every refusal write no voucher.
+// Unless it proceeds, it has released bootstrapLock, and has written out's envelope unless the park is pending.
+func (c *loomCLI) leaveDriverAtWork(ctx context.Context, out io.Writer, bootstrapLock *lock.FileLock, driverLockHeld bool, waiter *parkWaiter) (proceeded, parkPending bool) {
+	handBack, err := c.runHaltedAtHandBack()
+	if err != nil {
+		_ = bootstrapLock.Release()
+		clihelp.SetExit(ctx, output.Err(out, statusReadFailedMessage(err)))
+		return false, false
+	}
+	if handBack == "" {
+		return true, false
+	}
+	_ = bootstrapLock.Release()
+	if wait, driving := c.drivingDriverWait(driverLockHeld); driving {
+		fields := c.startSuccessFields(seedSlug(c.location.WorktreeName), false)
+		fields["message"] = drivingMessage(wait, "start put no driver to work and left it waiting")
+		fields["waiting"] = wait
+		output.Ok(out, fields)
+		return false, false
+	}
+	if waiter.mayWait() {
+		return false, true
+	}
+	message := "loom: a driver still holds the run lock and is finishing its post-run work; retry `" + retryStart + "` in a few seconds"
+	if driverLockHeld {
+		message = driverNotParkedMessage(handBack, retryStart)
+	}
+	clihelp.SetExit(ctx, output.ErrFields(out, message, map[string]any{"kind": shedrun.StartNotParkedKind}))
+	return false, false
+}
+
+// runDriverSpawnAndWait spawns a driver when neither the run lock nor the driver lock is held.
+// Otherwise it leaves the driver that holds one at work.
 //
-// When this invocation would put a driver to work, by a spawn or by resuming a parked driver,
-// an unfinished merge is refused with the shedrun.StartMergeInProgressKind kind before either happens.
-// A live strand with no marker is never checked for a merge,
-// so a working driver is attached to without a merge-state read.
+// Before a spawn it ends any driver session an earlier lym left in reed and removes a stale park marker.
+// It also writes the handoff voucher for the status file as it stands, when Tier 2 is on.
+// An unfinished merge is refused with the shedrun.StartMergeInProgressKind kind before any of that,
+// and a working driver is left alone without a merge-state read.
 //
-// lockHeld must report whether the driver lock is held; it is consulted only on the go arm.
+// lockHeld must report whether the driver lock is held; the wait for the spawned driver reads it.
 //
 // Every return whose first result is false has released bootstrapLock, which must not be released again;
 // unless its third result reports the park pending, it has also written out's envelope.
 // On success it returns true and leaves bootstrapLock held for the caller to release.
-// Its second result reports whether this invocation put a driver to work, by a spawn or by waking a parked driver.
-// It is false for a working driver left alone.
-func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driver string, bootstrapLock *lock.FileLock, lockHeld func() (bool, error), waiter *parkWaiter) (bool, bool, bool) {
+// Its second result reports whether this invocation spawned a driver.
+func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, bootstrapLock *lock.FileLock, lockHeld func() (bool, error), waiter *parkWaiter) (bool, bool, bool) {
 	runLockHeld, err := c.runLockHeld()
 	if err != nil {
 		_ = bootstrapLock.Release()
@@ -297,186 +261,104 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 		return false, false, false
 	}
 
-	// One read of the strand table serves both the spawn predicate below and, on the llm arm, the corpse check.
-	strands, err := c.driverPaneProbe.Strands()
+	// A driver holds the driver lock for its whole life but the run lock only inside a step,
+	// and a step typed by hand holds the run lock alone, so a free pair of locks is needed for a spawn.
+	if runLockHeld || driverLockHeld {
+		proceeded, parkPending := c.leaveDriverAtWork(ctx, out, bootstrapLock, driverLockHeld, waiter)
+		return proceeded, false, parkPending
+	}
+
+	producer, err := c.currentProducer()
 	if err != nil {
+		_ = bootstrapLock.Release()
+		clihelp.SetExit(ctx, output.Err(out, statusReadFailedMessage(err)))
+		return false, false, false
+	}
+	if !c.refuseOverUnfinishedMerge(ctx, out, bootstrapLock, retryStart, producer) {
+		return false, false, false
+	}
+	if err := c.clearFormerDriver(); err != nil {
 		_ = bootstrapLock.Release()
 		clihelp.SetExit(ctx, output.Err(out, rerunMessage(err, retryStart)))
 		return false, false, false
 	}
-	driverAction, driverGUID := resolveDriverStrandAction(strands)
-	if driverAction == driverStrandRetiring {
-		// The detached remover of the old strand no-ops against the fresh strand's new guid.
-		if err := c.driverPaneProbe.RemoveDriverStrand(driverGUID); err != nil {
-			_ = bootstrapLock.Release()
-			clihelp.SetExit(ctx, output.Err(out, rerunMessage(err, retryStart)))
-			return false, false, false
-		}
-		driverAction, driverGUID = driverStrandNone, ""
-	}
-	strandLive := driverAction == driverStrandLive
-	facts := loomcore.StartStrandFacts{
-		MustSpawn:      mustSpawnDriver(runLockHeld, driverLockHeld, strandLive),
-		RunLockHeld:    runLockHeld,
-		DriverLockHeld: driverLockHeld,
-		StrandLive:     strandLive,
-	}
+	c.vouchForSpawnedResume()
 
-	// The resume branch reads only strand liveness and the park marker;
-	// it never reads the seed's driver value a second time (Driver Choice Single-Site Invariant).
-	markerPath := shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID))
-	_, markerStatErr := os.Stat(markerPath)
-	facts.MarkerPresent = markerStatErr == nil
-	mustSpawn, parkedLive := facts.MustSpawn, facts.ParkedLive()
+	// The seam reaps the child in the background.
+	// That matters for a driver that exits within milliseconds, such as a precondition failure on a fresh task.
+	// proc.IsAlive would read a zombie as alive, and the handshake would spin its whole deadline.
+	childPID, err := c.spawnGoDriver()
+	if err != nil {
+		_ = bootstrapLock.Release()
+		clihelp.SetExit(ctx, output.Err(out, err.Error()))
+		return false, false, false
+	}
+	if !c.awaitSpawnedDriver(ctx, out, bootstrapLock, childPID, lockHeld) {
+		return false, false, false
+	}
+	return true, true, false
+}
 
-	// A live strand with no marker, and a held driver lock, are judged further down.
-	if facts.PostRunWorkHolds() {
-		handBack, err := c.runHaltedAtHandBack()
-		if err != nil {
-			_ = bootstrapLock.Release()
-			clihelp.SetExit(ctx, output.Err(out, statusReadFailedMessage(err)))
-			return false, false, false
-		}
-		if handBack != "" {
-			_ = bootstrapLock.Release()
-			if waiter.mayWait() {
-				return false, false, true
-			}
-			clihelp.SetExit(ctx, output.ErrFields(out, "loom: a driver still holds the run lock and is finishing its post-run work; retry `"+retryStart+"` in a few seconds", map[string]any{"kind": shedrun.StartNotParkedKind}))
-			return false, false, false
+// clearFormerDriver ends any driver session an earlier lym left in reed and removes the run's stale park marker.
+func (c *loomCLI) clearFormerDriver() error {
+	if c.endLeftoverDrivers != nil {
+		if err := c.endLeftoverDrivers(); err != nil {
+			return err
 		}
 	}
-
-	if facts.PutsDriverToWork() {
-		producer, err := c.currentProducer()
-		if err != nil {
-			_ = bootstrapLock.Release()
-			clihelp.SetExit(ctx, output.Err(out, statusReadFailedMessage(err)))
-			return false, false, false
-		}
-		if !c.refuseOverUnfinishedMerge(ctx, out, bootstrapLock, retryStart, producer) {
-			return false, false, false
-		}
+	err := os.Remove(shedrun.ParkMarker(c.location, shedrun.ResolveRunID(c.location, c.runID)))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
 	}
-	if mustSpawn {
-		for _, stale := range []string{markerPath, shedrun.ResumeReport(c.location, shedrun.ResolveRunID(c.location, c.runID))} {
-			if err := os.Remove(stale); err != nil && !errors.Is(err, os.ErrNotExist) {
-				_ = bootstrapLock.Release()
-				clihelp.SetExit(ctx, output.Err(out, rerunMessage(err, retryStart)))
-				return false, false, false
-			}
+	return err
+}
+
+// awaitSpawnedDriver waits for the driver spawned as childPID to take the lock lockHeld reads.
+// It reports whether the bootstrap proceeds.
+// When it does not, it has released bootstrapLock and written out's envelope.
+func (c *loomCLI) awaitSpawnedDriver(ctx context.Context, out io.Writer, bootstrapLock *lock.FileLock, childPID int, lockHeld func() (bool, error)) bool {
+	alive := func() bool { return proc.IsAlive(childPID) }
+	// Only the machine's own persisted state separates these two cases:
+	// a wedged spawn, and a finished pass whose driver still does post-run bookkeeping once the run lock is released.
+	// A read failure, and a status file that is not there at all, both report false:
+	// neither is evidence the machine halted, so neither may shortcut the handshake.
+	// The deadline stays the arbiter in that case.
+	halted := func() bool {
+		st, found, readErr := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
+		if readErr != nil || !found {
+			return false
 		}
-		c.vouchForSpawnedResume()
-	} else if parkedLive {
-		if _, err := c.resumeParkedDriver(driverGUID, retryStart); err != nil {
-			_ = bootstrapLock.Release()
-			if errors.Is(err, shuttleengine.ErrSessionBusy) {
-				clihelp.SetExit(ctx, output.ErrFields(out, driverBusyMessage(err, retryStart), map[string]any{"kind": shedrun.StartDriverBusyKind}))
-				return false, false, false
-			}
-			if errors.Is(err, shuttleengine.ErrPaused) {
-				clihelp.SetExit(ctx, output.ErrFields(out, err.Error(), map[string]any{"kind": shedrun.StartPausedKind}))
-				return false, false, false
-			}
-			clihelp.SetExit(ctx, output.Err(out, err.Error()))
-			return false, false, false
-		}
-	} else if facts.DriverAtWork() {
-		// A running run's driver is working, so there is nothing to do;
-		// a silent success over a run halted at a hand-back would resume nothing.
-		handBack, err := c.runHaltedAtHandBack()
-		if err != nil {
-			_ = bootstrapLock.Release()
-			clihelp.SetExit(ctx, output.Err(out, statusReadFailedMessage(err)))
-			return false, false, false
-		}
-		if handBack != "" {
-			_ = bootstrapLock.Release()
-			if wait, driving := c.drivingDriverWait(driverLockHeld); driving {
-				fields := c.startSuccessFields(driver, seedSlug(c.location.WorktreeName), false)
-				fields["message"] = drivingMessage(wait, "start put no driver to work and left it waiting")
-				fields["waiting"] = wait
-				output.Ok(out, fields)
-				return false, false, false
-			}
-			if waiter.mayWait() {
-				return false, false, true
-			}
-			clihelp.SetExit(ctx, output.ErrFields(out, driverNotParkedMessage(handBack, retryStart), map[string]any{"kind": shedrun.StartNotParkedKind}))
-			return false, false, false
-		}
+		return st.State != shedengine.StateRunning
 	}
+	wait := func() { time.Sleep(bootstrapHandshakePollInterval) }
 
-	var childPID int
-	if mustSpawn && mustUseLLMDriverArm(driver) {
-		_, err = c.startLLMDriverArm(driverAction, driverGUID, c.runID)
-		if err != nil {
-			_ = bootstrapLock.Release()
-			clihelp.SetExit(ctx, output.Err(out, err.Error()))
-			return false, false, false
-		}
-	} else if mustSpawn {
-		// The seam reaps the child in the background.
-		// That matters for a driver that exits within milliseconds, such as a precondition failure on a fresh task.
-		// proc.IsAlive would read a zombie as alive, and the handshake below would spin its whole deadline.
-		pid, err := c.spawnGoDriver()
-		if err != nil {
-			_ = bootstrapLock.Release()
-			clihelp.SetExit(ctx, output.Err(out, err.Error()))
-			return false, false, false
-		}
-		childPID = pid
+	result, err := awaitRunLock(lockHeld, alive, halted, wait, bootstrapHandshakeAttempts)
+	if err != nil {
+		_ = bootstrapLock.Release()
+		clihelp.SetExit(ctx, output.Err(out, err.Error()))
+		return false
 	}
-
-	// Step 6, go arm, with the bootstrap lock still held.
-	// The handshake stays the go path's alone.
-	// This block never runs on the llm arm, is never widened to cover it,
-	// and is never moved into a shared helper that reaches it.
-	if mustSpawn && !mustUseLLMDriverArm(driver) {
-		alive := func() bool { return proc.IsAlive(childPID) }
-		// Only the machine's own persisted state separates these two cases:
-		// a wedged spawn, and a finished pass whose driver still does post-run bookkeeping once the run lock is released.
-		// A read failure, and a status file that is not there at all, both report false:
-		// neither is evidence the machine halted, so neither may shortcut the handshake.
-		// The deadline stays the arbiter in that case.
-		halted := func() bool {
-			st, found, readErr := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
-			if readErr != nil || !found {
-				return false
-			}
-			return st.State != shedengine.StateRunning
-		}
-		wait := func() { time.Sleep(bootstrapHandshakePollInterval) }
-
-		result, err := awaitRunLock(lockHeld, alive, halted, wait, bootstrapHandshakeAttempts)
-		if err != nil {
-			_ = bootstrapLock.Release()
-			clihelp.SetExit(ctx, output.Err(out, err.Error()))
-			return false, false, false
-		}
-		driverLogPath := loomengine.LoomDriverLog(c.location)
-		if dispositionForHandshake(result) == handshakeRefuse {
-			_ = bootstrapLock.Release()
-			message, fields := driverStartingRefusal(driverLogPath)
-			clihelp.SetExit(ctx, output.ErrFields(out, message, fields))
-			return false, false, false
-		}
-		if result == awaitRunLockChildDied {
-			// Not a failure: the driver ran to completion and exited before the handshake's first poll.
-			// Every fast-halting run does this.
-			// The bootstrap still reports success, because the run's status file and the driver log hold the outcome.
-			logger.Info("loom: driver exited before the handshake observed the run lock; its outcome is recorded in the driver log", "pid", childPID, "log", driverLogPath)
-		}
-		if result == awaitRunLockHalted {
-			// This line records which handshake path the bootstrap took when the machine is already halted.
-			// On every resume of an already-halted run this arm fires on the handshake's first poll.
-			// The driver has not done anything by then, so without this line the log holds no evidence of that path.
-			// That also covers a child wedged before its first persist, not only one doing post-run bookkeeping.
-			logger.Info("loom: driver is alive with the machine already halted; proceeding to the success envelope while it finishes post-run bookkeeping", "pid", childPID, "log", driverLogPath)
-		}
+	driverLogPath := loomengine.LoomDriverLog(c.location)
+	if dispositionForHandshake(result) == handshakeRefuse {
+		_ = bootstrapLock.Release()
+		message, fields := driverStartingRefusal(driverLogPath)
+		clihelp.SetExit(ctx, output.ErrFields(out, message, fields))
+		return false
 	}
-
-	return true, mustSpawn || parkedLive, false
+	if result == awaitRunLockChildDied {
+		// Not a failure: the driver ran to completion and exited before the handshake's first poll.
+		// Every fast-halting run does this.
+		// The bootstrap still reports success, because the run's status file and the driver log hold the outcome.
+		logger.Info("loom: driver exited before the handshake observed the run lock; its outcome is recorded in the driver log", "pid", childPID, "log", driverLogPath)
+	}
+	if result == awaitRunLockHalted {
+		// This line records which handshake path the bootstrap took when the machine is already halted.
+		// On every resume of an already-halted run this arm fires on the handshake's first poll.
+		// The driver has not done anything by then, so without this line the log holds no evidence of that path.
+		// That also covers a child wedged before its first persist, not only one doing post-run bookkeeping.
+		logger.Info("loom: driver is alive with the machine already halted; proceeding to the success envelope while it finishes post-run bookkeeping", "pid", childPID, "log", driverLogPath)
+	}
+	return true
 }
 
 // spawnOrAwaitPark puts a driver to work as the bootstrap needs,
@@ -489,9 +371,9 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 // a failed restore is only logged.
 // It releases the lock on every path out and reports whether the start proceeded and whether it put a driver to work.
 // A start that did not proceed has written its envelope.
-func (c *loomCLI) spawnOrAwaitPark(ctx context.Context, out io.Writer, driver, bootstrapLockPath string, bootstrapLock *lock.FileLock, waiter *parkWaiter) (bool, bool) {
+func (c *loomCLI) spawnOrAwaitPark(ctx context.Context, out io.Writer, bootstrapLockPath string, bootstrapLock *lock.FileLock, waiter *parkWaiter) (bool, bool) {
 	for {
-		proceeded, putDriverToWork, parkPending := c.runDriverSpawnAndWait(ctx, out, driver, bootstrapLock, c.driverLockHeld, waiter)
+		proceeded, putDriverToWork, parkPending := c.runDriverSpawnAndWait(ctx, out, bootstrapLock, c.driverLockHeld, waiter)
 		if !parkPending {
 			if proceeded {
 				_ = bootstrapLock.Release()
@@ -514,8 +396,8 @@ func (c *loomCLI) spawnOrAwaitPark(ctx context.Context, out io.Writer, driver, b
 // startSuccessFields returns the fields of `start`'s success envelope.
 // Only when this start put a driver to work do they list the stencils changed since the run started.
 // Only then may it warn the parent orch of them, so the parent gets no duplicate notice.
-func (c *loomCLI) startSuccessFields(driver, slug string, putDriverToWork bool) map[string]any {
-	fields := startEnvelopeFields(driver, slug, shedrun.ResolveRunID(c.location, c.runID), c.shedPaths.StatusPath)
+func (c *loomCLI) startSuccessFields(slug string, putDriverToWork bool) map[string]any {
+	fields := startEnvelopeFields(slug, shedrun.ResolveRunID(c.location, c.runID), c.shedPaths.StatusPath)
 	if !putDriverToWork {
 		return fields
 	}
@@ -538,28 +420,25 @@ func (c *loomCLI) startCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:         "start",
-		Short:       "bootstrap this worktree's task and launch its driver session",
+		Short:       "bootstrap this worktree's task and launch its driver",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `start bootstraps this worktree's task and launches its driver: it seeds
 the status file and commits it into the fabric when absent, brings up the
-worktree's tmux session, and spawns the driver the run's seed records, the
-detached Go runner or a Claude strand running the loom driver. With a driver
-already alive it ensures the substrate instead of spawning a second one, and
-a live loom driver parked at a hand-back is resumed in its own pane.
+worktree's tmux session, and spawns the driver, a detached Go process. With a
+driver already alive it ensures the substrate instead of spawning a second one.
 
 Reach for it in a task worktree to begin the task, and again after any
 hand-back that waits on start to carry the run on.
 
 It returns once the driver is up and never attaches to the session; watch it
 with "lym reed attach". A run's first start pins the installed stencils; a
-later start that spawns or wakes a driver lists under "stencils_changed" each
-one that changed since.
+later start that spawns a driver lists under "stencils_changed" each one that
+changed since.
 
 It refuses with the kind "merge_in_progress" while the worktree holds an
 unfinished merge, naming the conflicted paths and the remedy.
-While the driver of a halted run finishes its post-run work, a Go driver still
-settles the stop, or a live loom driver has not parked yet, start waits for it
-and then acts. The wait lasts at most the keep-warm cap of the caller's role;
+While the driver of a halted run finishes its post-run work or still settles
+the stop, start waits for it and then acts. The wait lasts at most the keep-warm cap of the caller's role;
 past it, or at once with --no-wait, start refuses with the kind
 "driver_not_parked"; retry that one a few seconds later. A Go driver waiting
 out a network failure drives the run: start answers at once, naming the wait,
@@ -595,9 +474,7 @@ Example:
 
 			// The stage this helper returns is discarded here:
 			// any failure gets the same envelope, whichever sub-step produced it.
-			// This call is the only read of the driver: seedAndCommitBootstrap has just written or found this run's seed,
-			// so a second shedrun.ReadSeed here would re-read a value already in hand.
-			_, driver, _, err := c.seedAndCommitBootstrap(slug, parentFlag)
+			_, _, err := c.seedAndCommitBootstrap(slug, parentFlag)
 			if err != nil {
 				clihelp.SetExit(ctx, output.Err(out, err.Error()))
 				return nil
@@ -639,15 +516,15 @@ Example:
 			}
 
 			// The watchdog spawn is best-effort: a failure is only logged, and nothing is reported on the envelope.
-			// It runs on every invocation, on both arms:
+			// It runs on every invocation:
 			// the daemon is per-hub and reconciles a session that exists,
 			// and the detached driver still spawns agent strands that need reconciling.
 			// The bootstrap lock is still held here, so this call must never wait: a wait would extend the hold.
 			// Never release the lock ahead of this call: it serialises the driver-spawn and handshake steps that follow.
 			c.spawnWatchdog(c.location.HubPath, c.reed.TmuxPath(), c.reed.ShellPath(), c.suppressWatchdogSpawn)
 
-			// The go arm's handshake seam is the real driver lock, which `lym loom drive` takes first and holds for life.
-			proceeded, putDriverToWork := c.spawnOrAwaitPark(ctx, out, driver, bootstrapLockPath, bootstrapLock, c.startParkWaiter(cmd))
+			// The handshake seam is the real driver lock, which `lym loom drive` takes first and holds for life.
+			proceeded, putDriverToWork := c.spawnOrAwaitPark(ctx, out, bootstrapLockPath, bootstrapLock, c.startParkWaiter(cmd))
 			if !proceeded {
 				return nil
 			}
@@ -655,7 +532,7 @@ Example:
 			// Step 7: the bootstrap lock is released by now.
 			// The verb never attaches or switches a tmux client;
 			// attaching is `lym reed attach`.
-			output.Ok(out, c.startSuccessFields(driver, slug, putDriverToWork))
+			output.Ok(out, c.startSuccessFields(slug, putDriverToWork))
 			return nil
 		},
 	}

@@ -36,7 +36,7 @@ func (s *Shed) rerouteCapWayForward() string {
 	if s.RerouteCapWayForward != "" {
 		return s.RerouteCapWayForward
 	}
-	return fmt.Sprintf("%s resumes the row and grants it %d more reroutes", runVerb("step", s.RunID), rerouteCap)
+	return fmt.Sprintf("%s resumes the row and grants it %d more reroutes", s.address().verb("step"), rerouteCap)
 }
 
 // rerouteStuck carries out the chosen arm of a Stuck verdict of def that carries OutputPointer.Reroute.

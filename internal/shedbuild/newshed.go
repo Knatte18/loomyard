@@ -33,6 +33,9 @@ type ShedPaths struct {
 	// RunID is copied onto the built shed.
 	// It is not checked here.
 	RunID string
+	// Commands is copied onto the built shed.
+	// It is not checked here.
+	Commands string
 	// MissingStatusWayForward is copied onto the built shed.
 	// It is not checked here.
 	MissingStatusWayForward string
@@ -95,6 +98,7 @@ func NewShedFrom(recipe Recipe, env shedrecipe.Env, paths ShedPaths) (*shedengin
 		Transient:      shedtransient.Class,
 
 		RunID:                   paths.RunID,
+		Commands:                paths.Commands,
 		MissingStatusWayForward: paths.MissingStatusWayForward,
 		PauseWayForward:         paths.PauseWayForward,
 		RerouteCapWayForward:    paths.RerouteCapWayForward,

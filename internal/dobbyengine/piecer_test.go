@@ -216,17 +216,17 @@ func TestPiecer_RunNotice(t *testing.T) {
 	}{
 		{
 			name:    "ASettledVerdictRecordsThePiecersCallAsABatchedLymSettle",
-			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died; lym loom start brought it back\n",
+			verdict: "verdict: settled\nverb: respawn\nwhy: the driver had died; lym loom start brought it back\n",
 			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
 		},
 		{
 			name:    "AVerdictWhoseUnquotedWhyHoldsAColonIsRead",
-			verdict: "verdict: settled\nverb: respawn\nwhy: the driver strand had died: lym loom start brought it back\n",
+			verdict: "verdict: settled\nverb: respawn\nwhy: the driver had died: lym loom start brought it back\n",
 			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
 		},
 		{
 			name:    "ABrokenVerdictsYAMLWordsAreDecodedAndALaterKeyLineKeepsTheFirst",
-			verdict: "verdict: \"settled\" # done\nverb: |-\n  respawn\nwhy: the driver strand had died: lym loom start brought it back\nverb: was dead\n",
+			verdict: "verdict: \"settled\" # done\nverb: |-\n  respawn\nwhy: the driver had died: lym loom start brought it back\nverb: was dead\n",
 			started: 1, events: []string{"settle/piecer/lym-settle/batched"},
 		},
 		{
@@ -266,7 +266,7 @@ func TestPiecer_RunNotice(t *testing.T) {
 			}
 			if tt.started > 0 {
 				spec := p.shuttle.started[0]
-				if spec.Role != PiecerRole || !strings.Contains(spec.Prompt, "[dobby notice] task: running at Plan-Write; driver strand is dead") {
+				if spec.Role != PiecerRole || !strings.Contains(spec.Prompt, "[dobby notice] task: running at Plan-Write; driver is dead") {
 					t.Errorf("piecer spec role %q, prompt naming the notice %v; want %q and true", spec.Role, strings.Contains(spec.Prompt, "[dobby notice]"), PiecerRole)
 				}
 				// Half of the harness piecer's ten minutes is above its four-minute keep-warm cap, so the nudge verb waits four.

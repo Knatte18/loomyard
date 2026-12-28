@@ -28,7 +28,7 @@ type SessionInfo struct {
 type Pair interface {
 	// Slug returns the pair's slug.
 	Slug() string
-	// Sessions lists the pair's live shuttle-run strands, the loom driver included.
+	// Sessions lists the pair's live shuttle-run strands.
 	// An error wrapping reedengine.ErrNoSession means the pair has no reed session.
 	Sessions() ([]SessionInfo, error)
 	// State returns the session's state, the zero state when the strand has none.

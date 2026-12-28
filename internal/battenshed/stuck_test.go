@@ -48,7 +48,7 @@ func TestStuckReport_LevelFollowsCause(t *testing.T) {
 			name: "a Seed-Child board read failure", level: "WARN", reason: "board decode failed",
 			run: func(t *testing.T) (string, string) {
 				scratchDir := t.TempDir()
-				_, deps := newSeedChildDeps("", errors.New("board decode failed"), "claude", nil, nil, nil, nil)
+				_, deps := newSeedChildDeps("", errors.New("board decode failed"), nil, nil, nil)
 				shedfake.RequireOutcome(t, NewSeedChild("seedchild", "myslug", deps, scratchDir), shedengine.Stuck)
 				return scratchDir, "seedchild"
 			},

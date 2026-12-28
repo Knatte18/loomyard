@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/contracts/stencils"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
@@ -78,8 +77,6 @@ func TestResumeVerb_NamesStencilsChangedSinceTheRunStarted(t *testing.T) {
 		pin  bool
 		// edit changes one stencil by hand, and refresh rewrites another as a lym update does.
 		edit, refresh bool
-		// parked resumes a parked live driver instead of spawning a Go driver.
-		parked bool
 		// notifyErr is what the parent post returns.
 		notifyErr error
 		want      []string
@@ -91,19 +88,13 @@ func TestResumeVerb_NamesStencilsChangedSinceTheRunStarted(t *testing.T) {
 		{name: "EditedStencilWarnsTheParent", pin: true, edit: true, want: []string{edited}, wantCounts: oneByHand},
 		{name: "StencilRefreshedByAnUpdateIsOnlyListed", pin: true, refresh: true, want: []string{refreshed}},
 		{name: "EditBesideAnUpdateCountsBoth", pin: true, edit: true, refresh: true, want: both, wantCounts: "changed since the run started: 2, by hand: 1"},
-		{name: "ParkedDriverWakeWarnsOfTheEditedStencil", pin: true, edit: true, parked: true, want: []string{edited}, wantCounts: oneByHand},
 		{name: "FailedParentPostStillListsTheEditedStencil", pin: true, edit: true, notifyErr: errors.New("creel is down"), want: []string{edited}, wantCounts: oneByHand},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			directory := fakeDriverDirectory{}
-			if tt.parked {
-				directory = fakeDriverDirectory{found: true, row: reedengine.DirectoryRow{Name: driverStrandDisplayName, GUID: "g-drv", Live: true}}
-			}
-			c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{})
-			c.driverSender, c.driverDirectory, c.bouncerSubdir = &fakeDriverSender{}, directory, fakeBouncerSubdir
-			c.spawnGoDriver = func() (int, error) { return 4242, nil }
+			c, _ := newDriverReceiver(t)
+			countDriverSpawns(c)
 			var notices []string
 			c.notifyParent = func(line string) error {
 				notices = append(notices, line)
@@ -113,9 +104,6 @@ func TestResumeVerb_NamesStencilsChangedSinceTheRunStarted(t *testing.T) {
 				t.Fatalf("write seed: %v", err)
 			}
 			writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: shedengine.StateBlocked})
-			if tt.parked {
-				putParkMarker(t, c)
-			}
 			if tt.pin {
 				c.writeStencilPins()
 			}
@@ -129,7 +117,7 @@ func TestResumeVerb_NamesStencilsChangedSinceTheRunStarted(t *testing.T) {
 			env, code := runResume(t, c)
 
 			if !env.OK || code != 0 {
-				t.Fatalf("resume envelope ok = %v, exit code = %d (%s); want a spawned or woken driver", env.OK, code, env.Error)
+				t.Fatalf("resume envelope ok = %v, exit code = %d (%s); want a spawned driver", env.OK, code, env.Error)
 			}
 			if !reflect.DeepEqual(env.StencilsChanged, tt.want) {
 				t.Errorf("stencils_changed = %v; want %v", env.StencilsChanged, tt.want)
@@ -159,7 +147,7 @@ func TestStartSuccessFields(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{strandsFn: noStrands})
+			c, _ := newDriverReceiver(t)
 			var notices []string
 			c.notifyParent = func(line string) error {
 				notices = append(notices, line)
@@ -170,7 +158,7 @@ func TestStartSuccessFields(t *testing.T) {
 				editInstalledStencil(t, c.runDeps.Geom.StencilsDir, edited)
 			}
 
-			fields := c.startSuccessFields("go", "pair", tt.putDriverToWork)
+			fields := c.startSuccessFields("pair", tt.putDriverToWork)
 
 			got, listed := fields[stencilsChangedField]
 			if tt.want == nil && listed {

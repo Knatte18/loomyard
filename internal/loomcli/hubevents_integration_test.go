@@ -1,5 +1,5 @@
 // hubevents_integration_test.go proves over one real hub pair that the built lym's writing verbs record hub events.
-// It covers a board write, a config change and a stop-settling decision call.
+// It covers a board write, a config change, a stop-settling decision call and a goto of a loom and of a batten run.
 // It also pins that a run's own status write records no event.
 
 package loomcli
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubevents"
@@ -147,4 +148,29 @@ func TestHubEvents_WritingVerbsRecordOneEventEach(t *testing.T) {
 		t.Fatalf("SetRunStatus(%s): %v", entrySlug, err)
 	}
 	requireNewHubEvents(t, hubPath, base+3, 0, "SetRunStatus")
+
+	// A goto by hand records its reason, and one without a reason records an empty one.
+	const battenSlug = "hub-events-batten"
+	if err := shedrun.WriteSeed(hub.Location, battenSlug, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatalf("WriteSeed(%s): %v", battenSlug, err)
+	}
+	writeStatusFixture(t, shedrun.StatusFile(hub.Location, battenSlug), shedrun.StatusLock(hub.Location, battenSlug), shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: battenrecipe.NameRunShed})
+	for i, move := range []struct {
+		cwd, slug, target, why string
+		args                   []string
+	}{
+		{worktree, runSlug, loomshed.NameDiscussionWrite, "the row must run again",
+			[]string{"loom", "goto", "--to", loomshed.NameDiscussionWrite, "--why", "the row must run again"}},
+		{hub.PrimeWorktree(), battenSlug, battenrecipe.NameRunShed, "",
+			[]string{"batten", "goto", battenSlug, "--to", battenrecipe.NameRunShed}},
+	} {
+		if out, code := runLymVerb(t, exe, move.cwd, move.args...); code != 0 {
+			t.Fatalf("lym %s = %d; want 0; output: %s", strings.Join(move.args, " "), code, out)
+		}
+		got := requireNewHubEvents(t, hubPath, base+3+i, 1, strings.Join(move.args, " "))[0]
+		if got.Kind != hubevents.KindSettle || got.Entry.Slug != move.slug || got.What != "goto "+move.target || got.Why != move.why {
+			t.Errorf("goto event = kind %q slug %q what %q why %q; want kind %q slug %q what %q why %q",
+				got.Kind, got.Entry.Slug, got.What, got.Why, hubevents.KindSettle, move.slug, "goto "+move.target, move.why)
+		}
+	}
 }

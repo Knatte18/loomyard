@@ -47,8 +47,9 @@ outcome: >-
   the second record of a farm machine (`cuts-farm-machine-records`),
   both menus, `--if-absent` and `--unless-name` of `lym reed add`, `lym config --set` without a hub,
   two settings of `reed.yaml` and the `cautious` batcher profile (`cuts-config-and-reed-options`),
-  and `lym loom run`, `lym shed run`, `lym loom validate-plan --rework`, the `MultiLLM` row,
-  the recipe keys no recipe sets and the merge record's overlap block (`cuts-run-verbs-and-rows`);
+  `lym loom run`, `lym shed run`, `lym loom validate-plan --rework`, the `MultiLLM` row,
+  the recipe keys no recipe sets and the merge record's overlap block (`cuts-run-verbs-and-rows`),
+  and the language-model driver with every verb of `lym shed` but `seed` (`cuts-llm-driver`);
   `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;
   nothing has yet acted on the rest of the plan.
 ```

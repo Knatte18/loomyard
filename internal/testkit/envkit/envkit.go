@@ -111,7 +111,6 @@ var nilLegal = map[string]bool{
 	"InnerRun.HandBack":               true,
 	"InnerRun.ResumeStop":             true,
 	"Landing.VerifyCommand":           true,
-	"Landing.VerifyWaitMark":          true,
 	"Landing.FailingTests":            true,
 	"Landing.TraceFailure":            true,
 	"Landing.Registry":                true,
@@ -741,13 +740,8 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			ReadStatus: func(string, string) (shedengine.Status, bool, error) {
 				return shedengine.Status{}, false, nil
 			},
-			DriverAlive: func(context.Context) (bool, error) { return false, nil },
-			DriverStrand: func(context.Context) (battenshed.ChildDriverStrand, error) {
-				return battenshed.ChildDriverNone, nil
-			},
 			ChildRunLockHeld: func() (bool, error) { return false, nil },
 			ChildProgress:    func() (time.Time, error) { return time.Time{}, nil },
-			ReviveStrands:    func(context.Context) error { return nil },
 			ArbiterInFlight: func(context.Context) (battenshed.ChildArbiter, bool, error) {
 				return battenshed.ChildArbiter{}, false, nil
 			},
@@ -809,7 +803,6 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		},
 		SeedChild: battenshed.SeedChildDeps{
 			ReadBoardType:      func(context.Context) (string, error) { return "loom", nil },
-			ChildDriver:        func(string) (string, error) { return "claude", nil },
 			ReadRunSettings:    func(context.Context) (battenshed.RunSettings, error) { return battenshed.RunSettings{}, nil },
 			PrepareRunSettings: func(battenshed.RunSettings) (map[string][]byte, error) { return nil, nil },
 			LayLocalOverride: func(context.Context, string, []byte, [][]byte) ([]byte, []byte, bool, error) {
@@ -817,7 +810,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			},
 			WriteLocalOverride:   func(context.Context, string, []byte) error { return nil },
 			RemoveLocalOverrides: func(context.Context, []string) ([]string, error) { return nil, nil },
-			WriteSeed:            func(context.Context, string, string) error { return nil },
+			WriteSeed:            func(context.Context, string) error { return nil },
 			CommitSeed:           func(context.Context) error { return nil },
 			PushSeed:             func(context.Context) error { return nil },
 			MarkWatched:          func(context.Context) (bool, error) { return false, nil },

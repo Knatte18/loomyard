@@ -162,7 +162,7 @@ func TestWiring_SeamsReadConfigAndRecordsOverAPairHub(t *testing.T) {
 
 	t.Run("DriftVerdictRendersTheScopeRecord", func(t *testing.T) {
 		deps := landingDeps(location, shedrun.RecipeTapestry, weaverengine.Geometry{}, "task", "main",
-			true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
+			true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, planVerifySource(location), parentLockDeps(location, shedrun.SelfRunID, "", ""))
 
 		if got, err := deps.DriftVerdict(); err != nil || got != "" {
 			t.Fatalf("DriftVerdict() with no scope record = %q, %v; want an empty section and nil", got, err)
@@ -512,7 +512,7 @@ func wiringRunOwnerVerdict(t *testing.T) {
 		t.Fatalf("register another machine as %q: %v", here.Name, err)
 	}
 	landing := landingDeps(taskLocation, shedrun.RecipeTapestry, weaverengine.Geometry{}, "task", "main",
-		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(taskLocation), parentLockDeps(taskLocation, shedrun.SelfRunID, "", ""))
+		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, planVerifySource(taskLocation), parentLockDeps(taskLocation, shedrun.SelfRunID, "", ""))
 	owner, subject, elsewhere, err := landing.OwnedElsewhere()
 	if err != nil || owner != here.Name || subject != "root" || !elsewhere {
 		t.Errorf("OwnedElsewhere() under a reused machine name = %q, %q, %t, %v; want %q, %q, true, nil", owner, subject, elsewhere, err, here.Name, "root")

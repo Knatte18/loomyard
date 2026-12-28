@@ -24,7 +24,7 @@ func TestGotoAdmitted_SetsAsideInterruptedRuns(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			calls := 0
-			c, _ := newDriverReceiver(t, nil, nil)
+			c, _ := newDriverReceiver(t)
 			c.retireRuns = func() (int, error) {
 				calls++
 				return 1, tt.retireErr

@@ -46,7 +46,7 @@ import (
 const (
 	// RoleOrch is the role other processes address the orchestrator strand by.
 	RoleOrch = "orch"
-	// RoleDriver is the role other processes address a run's driver strand by.
+	// RoleDriver is the role of a driver strand that an earlier lym left.
 	RoleDriver = "driver"
 	// RoleArbiter is the role of a run's arbiter strand, which takes calls on the run's content and scope.
 	RoleArbiter = "arbiter"

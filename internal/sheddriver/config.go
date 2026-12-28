@@ -1,5 +1,5 @@
 // config.go declares the shed config module, shed.yaml.
-// It holds the driver, tackler and arbiter defaults that every shed-driven recipe inherits.
+// It holds the tackler and arbiter defaults that every shed-driven recipe inherits.
 // It also holds the Override a module's keys set over those defaults, and the pure resolvers.
 
 package sheddriver
@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/modelspec"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -47,8 +46,6 @@ const arbiterDefaultTimeout = 30 * time.Minute
 
 // Config is the resolved shed.yaml: the defaults a module's Override sits over.
 type Config struct {
-	// DriverKind is the driver a run is seeded with when nothing typed one: llm or go.
-	DriverKind string `yaml:"driver_kind"`
 	// Tackler is the model-spec of the tackler role;
 	// empty takes the default model-spec.
 	Tackler string `yaml:"tackler"`
@@ -70,12 +67,11 @@ type Config struct {
 }
 
 // Override is a module's override of the shed.yaml keys.
-// An empty DriverKind, Tackler or Arbiter, and a zero TacklerTimeoutMin or ArbiterTimeoutMin, inherit shed.yaml.
+// An empty Tackler or Arbiter, and a zero TacklerTimeoutMin or ArbiterTimeoutMin, inherit shed.yaml.
 // A nil TacklerMaxSpawns or ArbiterMaxSpawns inherits shed.yaml;
 // a set one wins, 0 included.
 // Setting one to 0 turns that role off.
 type Override struct {
-	DriverKind        string
 	Tackler           string
 	TacklerTimeoutMin int
 	TacklerMaxSpawns  *int
@@ -91,7 +87,6 @@ func ConfigSpec() configengine.Spec {
 		Name:     configModule,
 		Template: []byte(ConfigTemplate()),
 		Categories: map[string]configengine.Category{
-			"driver_kind":         configengine.CategoryNone,
 			"tackler":             configengine.CategoryNone,
 			"tackler_timeout_min": configengine.CategoryNone,
 			"tackler_max_spawns":  configengine.CategoryNone,
@@ -99,8 +94,8 @@ func ConfigSpec() configengine.Spec {
 			"arbiter_timeout_min": configengine.CategoryNone,
 			"arbiter_max_spawns":  configengine.CategoryNone,
 		},
+		RetiredKeys: map[string]configengine.Category{"driver_kind": configengine.CategoryNone},
 		HubView: configengine.HubViewKeys{Writable: []string{
-			"driver_kind",
 			"tackler", "tackler_timeout_min", "tackler_max_spawns", "arbiter", "arbiter_timeout_min", "arbiter_max_spawns",
 		}},
 	}
@@ -118,7 +113,6 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, err
 	}
 	override := Override{
-		DriverKind:        cfg.DriverKind,
 		Tackler:           cfg.Tackler,
 		TacklerTimeoutMin: cfg.TacklerTimeoutMin,
 		TacklerMaxSpawns:  &cfg.TacklerMaxSpawns,
@@ -139,16 +133,10 @@ func ValidateLocalValues(document []byte) error {
 }
 
 // CheckOverride refuses any key the override sets outside its bounds.
-// A driver_kind must be empty, llm or go.
 // A tackler or arbiter must be a model-spec when set,
 // and the timeout and spawn-budget keys must not be negative.
 // Each refusal names the module, the key, the bound and how to set the key.
 func CheckOverride(module string, o Override) error {
-	if o.DriverKind != "" {
-		if err := shedrun.ValidateDriver(o.DriverKind); err != nil {
-			return fmt.Errorf("config key %q: %w; set it to llm or go in %s.yaml or the task's run_settings%s", configengine.KeyName(module, "driver_kind"), err, module, inheritClause(module))
-		}
-	}
 	if o.Tackler != "" {
 		if _, err := modelspec.Parse(o.Tackler); err != nil {
 			return fmt.Errorf("config key %q: %w; set it to a model-spec in %s.yaml or the task's run_settings%s", configengine.KeyName(module, "tackler"), err, module, inheritClause(module))
@@ -187,7 +175,6 @@ func inheritClause(module string) string {
 // A refusal is marked configengine.ErrInvalid.
 func CheckLocalOverride(module string, document []byte) error {
 	var set struct {
-		DriverKind        *string `yaml:"driver_kind"`
 		Tackler           *string `yaml:"tackler"`
 		TacklerTimeoutMin *int    `yaml:"tackler_timeout_min"`
 		TacklerMaxSpawns  *int    `yaml:"tackler_max_spawns"`
@@ -199,9 +186,6 @@ func CheckLocalOverride(module string, document []byte) error {
 		return configengine.MarkInvalid(fmt.Errorf("unmarshal %s local values: %w", module, err))
 	}
 	override := Override{TacklerMaxSpawns: set.TacklerMaxSpawns, ArbiterMaxSpawns: set.ArbiterMaxSpawns}
-	if set.DriverKind != nil {
-		override.DriverKind = *set.DriverKind
-	}
 	if set.Tackler != nil {
 		override.Tackler = *set.Tackler
 	}
@@ -218,18 +202,6 @@ func CheckLocalOverride(module string, document []byte) error {
 		return configengine.MarkInvalid(err)
 	}
 	return nil
-}
-
-// ResolveDriverKind returns the driver an unseeded run is seeded with when nothing typed one:
-// the override's driver kind, else shed.driver_kind, else shedrun.DriverLLM.
-func ResolveDriverKind(cfg Config, o Override) string {
-	if o.DriverKind != "" {
-		return o.DriverKind
-	}
-	if cfg.DriverKind != "" {
-		return cfg.DriverKind
-	}
-	return shedrun.DriverLLM
 }
 
 // ResolveTackler parses and resolves the tackler role's model-spec through reg.

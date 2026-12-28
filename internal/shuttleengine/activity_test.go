@@ -29,8 +29,6 @@ type activityRun struct {
 	engine string
 	// stampWritten, when set, writes the run's activity stamp with that modification time.
 	stampWritten time.Time
-	// beatWritten, when set, writes the run's session beat with that modification time.
-	beatWritten time.Time
 	// relaunchingAt is the RFC 3339 relaunching mark the record carries; empty leaves none.
 	relaunchingAt string
 }
@@ -542,75 +540,8 @@ func TestReadNewestRunEnd(t *testing.T) {
 	})
 }
 
-func TestReadStrandSessionWrites(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	created := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
-	eventsWritten := created.Add(10 * time.Minute)
-	driver := func(strandName string) bool { return strandName == "hub:task:driver" }
-	other := activityRun{outcome: runOutcomeRunning, strandName: "hub:task:writer", events: "STOP:turn\n", stampWritten: created.Add(time.Hour)}
-	tests := []struct {
-		name      string
-		runs      map[string]activityRun
-		wantAt    time.Time
-		wantFound bool
-	}{
-		{
-			name: "TheNewestEventsFileOrStampOfTheStrandsRunsWinsWhateverTheirOutcome",
-			runs: map[string]activityRun{
-				"run-a": {outcome: runOutcomeRunning, strandName: "hub:task:driver", events: "STOP:turn\n", stampWritten: created.Add(5 * time.Minute)},
-				"run-b": {outcome: string(OutcomeDone), strandName: "hub:task:driver", noEventsFile: true, stampWritten: created.Add(30 * time.Minute)},
-				"run-c": other,
-			},
-			wantAt:    created.Add(30 * time.Minute),
-			wantFound: true,
-		},
-		{
-			name:      "AnEventsFileNewerThanTheStampWins",
-			runs:      map[string]activityRun{"run-a": {outcome: runOutcomeRunning, strandName: "hub:task:driver", events: "STOP:turn\n", stampWritten: created.Add(time.Minute)}},
-			wantAt:    eventsWritten,
-			wantFound: true,
-		},
-		{
-			name: "ASessionBeatDuringALongToolCallWins",
-			runs: map[string]activityRun{
-				"run-a": {outcome: runOutcomeRunning, strandName: "hub:task:driver", events: "STOP:turn\n", stampWritten: created.Add(15 * time.Minute), beatWritten: created.Add(40 * time.Minute)},
-			},
-			wantAt:    created.Add(40 * time.Minute),
-			wantFound: true,
-		},
-		{
-			name: "OnlyRunsOfAnotherStrandReadNone",
-			runs: map[string]activityRun{"run-c": other},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			for name, run := range tt.runs {
-				writeActivityRun(t, root, name, run, created, eventsWritten)
-			}
-
-			at, found, err := ReadStrandSessionWrites(Config{RunDir: root}, t.TempDir(), driver)
-
-			if err != nil || found != tt.wantFound || !at.Equal(tt.wantAt) {
-				t.Errorf("ReadStrandSessionWrites() = %v, %v, %v; want %v, %v, nil", at, found, err, tt.wantAt, tt.wantFound)
-			}
-		})
-	}
-
-	t.Run("AnAbsentRootReadsNone", func(t *testing.T) {
-		t.Parallel()
-		at, found, err := ReadStrandSessionWrites(Config{RunDir: filepath.Join(t.TempDir(), "missing")}, t.TempDir(), driver)
-		if err != nil || found || !at.IsZero() {
-			t.Errorf("ReadStrandSessionWrites() = %v, %v, %v; want the zero time, false, nil", at, found, err)
-		}
-	})
-}
-
 // writeActivityRun writes a run directory named name under root.
-// It writes run.json, the activity stamp and the session beat when the run sets them, and the events file.
+// It writes run.json, the activity stamp when the run sets it, and the events file.
 // The events file is stamped with eventsWritten unless the run has none.
 func writeActivityRun(t *testing.T, root, name string, run activityRun, created, eventsWritten time.Time) {
 	t.Helper()
@@ -627,15 +558,12 @@ func writeActivityRun(t *testing.T, root, name string, run activityRun, created,
 	if err := saveRunState(runDir, state); err != nil {
 		t.Fatal(err)
 	}
-	for fileName, written := range map[string]time.Time{ActivityStampFileName: run.stampWritten, SessionBeatFileName: run.beatWritten} {
-		if written.IsZero() {
-			continue
-		}
-		path := filepath.Join(runDir, fileName)
+	if !run.stampWritten.IsZero() {
+		path := filepath.Join(runDir, ActivityStampFileName)
 		if err := os.WriteFile(path, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chtimes(path, written, written); err != nil {
+		if err := os.Chtimes(path, run.stampWritten, run.stampWritten); err != nil {
 			t.Fatal(err)
 		}
 	}

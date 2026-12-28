@@ -147,25 +147,9 @@ func (s *Shed) preflight() error {
 }
 
 // busyWayForward returns the trailing clause of an ErrShedBusy refusal.
-// It addresses the run by runID when one is told and names pauseCommand as the command that halts the live driver.
-func busyWayForward(runID, pauseCommand string) string {
-	return fmt.Sprintf("way forward: %q halts the live driver at its next producer boundary; check the holder with %s, then retry", pauseCommand, runVerb("status", runID))
-}
-
-// pauseCommandFor returns the command a way forward names to stop the run at a producer boundary.
-// It is the told command when one is set, and otherwise the default `lym shed pause <run-id> --after <producer>`.
-// The run-id is omitted when none is told, and an empty producer reads `<current_producer>`.
-func pauseCommandFor(told, runID, producer string) string {
-	if told != "" {
-		return told
-	}
-	if producer == "" {
-		producer = "<current_producer>"
-	}
-	if runID == "" {
-		return "lym shed pause --after " + producer
-	}
-	return "lym shed pause " + runID + " --after " + producer
+// It names toldPause as the command that halts the live driver, or the run's own pause verb when none is told.
+func busyWayForward(run runAddress, toldPause string) string {
+	return fmt.Sprintf("way forward: %q halts the live driver at its next producer boundary; check the holder with %s, then retry", run.pauseAfter(toldPause, ""), run.verb("status"))
 }
 
 // missingStatusWayForward is the trailing clause of a refusal for a missing status file.
@@ -179,20 +163,9 @@ func MissingStatusClause(told string) string {
 	return missingStatusWayForward
 }
 
-// runVerb renders a quoted `lym shed <verb> [<run-id>]` command for a way-forward text.
-func runVerb(verb, runID string) string {
-	if runID == "" {
-		return fmt.Sprintf("\"lym shed %s\"", verb)
-	}
-	return fmt.Sprintf("\"lym shed %s %s\"", verb, runID)
-}
-
-// gotoCommand renders the quoted goto command a way-forward text names, addressing the run by run-id when one is told.
-func gotoCommand(runID, target string) string {
-	if runID == "" {
-		return fmt.Sprintf("\"lym shed goto --to %s\"", target)
-	}
-	return fmt.Sprintf("\"lym shed goto %s --to %s\"", runID, target)
+// address returns how a way-forward text addresses the run.
+func (s *Shed) address() runAddress {
+	return runAddress{commands: s.Commands, runID: s.RunID}
 }
 
 // budgetWayForward returns the trailing clause of a bounce-budget-exhausted halt,
@@ -201,7 +174,7 @@ func (s *Shed) budgetWayForward() string {
 	if s.BudgetWayForward != "" {
 		return s.BudgetWayForward
 	}
-	return fmt.Sprintf("%s resumes the row and grants it one more budget", runVerb("step", s.RunID))
+	return fmt.Sprintf("%s resumes the row and grants it one more budget", s.address().verb("step"))
 }
 
 // stepLocked runs one iteration of the loop body and reports it as a StepResult.
@@ -243,7 +216,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		for i, p := range s.Producers {
 			names[i] = p.Name
 		}
-		return StepResult{}, fmt.Errorf("shedengine: current_producer %q in %q names no producer in the list; the producer list has changed since the file was last written; way forward: %s moves the run onto a row that exists; valid producers: %s", st.CurrentProducer, s.StatusPath, gotoCommand(s.RunID, "<producer>"), strings.Join(names, ", "))
+		return StepResult{}, fmt.Errorf("shedengine: current_producer %q in %q names no producer in the list; the producer list has changed since the file was last written; way forward: %s moves the run onto a row that exists; valid producers: %s", st.CurrentProducer, s.StatusPath, s.address().gotoRow("<producer>"), strings.Join(names, ", "))
 	}
 
 	// An operator's Ctrl-C and a parent deadline are operational stops, not failures.
@@ -536,7 +509,7 @@ func (s *Shed) Step(ctx context.Context) (StepResult, error) {
 		return StepResult{}, fmt.Errorf("shedengine: acquire run lock %q: %w", s.LockPath, err)
 	}
 	if !locked {
-		return StepResult{}, fmt.Errorf("%w: %q; %s", ErrShedBusy, s.LockPath, busyWayForward(s.RunID, pauseCommandFor(s.PauseWayForward, s.RunID, "")))
+		return StepResult{}, fmt.Errorf("%w: %q; %s", ErrShedBusy, s.LockPath, busyWayForward(s.address(), s.PauseWayForward))
 	}
 	defer runLock.Release()
 

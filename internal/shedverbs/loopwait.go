@@ -115,7 +115,7 @@ type loopWaitResult struct {
 // It rewrites the waiter's beat while it runs.
 func runUntilStop(ctx context.Context, spec *Spec, argv []string, out io.Writer) int {
 	loop := spec.Loop
-	rerun := fmt.Sprintf("lym shed step %s --until-stop", spec.RunID)
+	rerun := spec.loopCommand()
 	if err := os.MkdirAll(filepath.Dir(loop.EnvelopePath), 0o755); err != nil {
 		return output.Err(out, fmt.Sprintf("shedverbs: create the loop directory: %v; way forward: re-run %s", err, rerun))
 	}
@@ -857,7 +857,7 @@ func loopExitedEarlyStop(ctx context.Context, spec *Spec, loopID string, out io.
 func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, cause, detail string) (envelope []byte, busy bool) {
 	before, _ := readStatusFile(spec)
 	producer := cmp.Or(before.CurrentProducer, rec.CurrentProducer)
-	message, wayForward := interruptedError(spec.RunID, producer, cause)
+	message, wayForward := interruptedError(spec.loopCommand(), producer, cause)
 	if rec.LoopID == TeardownLoopID {
 		wayForward = "no re-run steps the run, since no loop runs until the pair is removed"
 	}
@@ -906,7 +906,7 @@ func loopExitStop(ctx context.Context, spec *Spec, rec LoopPIDRecord, cause, det
 
 	var buf bytes.Buffer
 	if failed.Busy {
-		text := fmt.Sprintf("shedverbs: the run lock is held, so the dead loop of run %s is not yet stopped; way forward: re-run lym shed step %s --until-stop once the holder ends", spec.RunID, spec.RunID)
+		text := fmt.Sprintf("shedverbs: the run lock is held, so the dead loop of run %s is not yet stopped; way forward: re-run %s once the holder ends", spec.RunID, spec.loopCommand())
 		// A busy stop stopped nothing, so it is no deliberate stop and no stop to resume.
 		obj.Stop, obj.Detail, obj.DeliberateStop, obj.ResumeStop = LoopStopBusy, text, false, false
 		step := map[string]any{"kind": KindBusy, "transient": "", "refusal": "", "run_id": spec.RunID, "trace_file": logger.TraceFile(), "envelope_path": ""}

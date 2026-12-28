@@ -1,4 +1,4 @@
-// goto.go declares the status-file mutations behind `lym shed goto` and the re-launch of a halted run.
+// goto.go declares the status-file mutations behind the goto verb and the re-launch of a halted run.
 
 package shedengine
 
@@ -22,14 +22,14 @@ type GotoGuard func(target string) (refusal string, err error)
 
 // checkGuard runs guard for target and returns the refusal when it refuses or cannot decide.
 // A nil guard admits every target.
-// runID is the run-id the way-forward text names.
-func checkGuard(guard GotoGuard, target, runID string) error {
+// run is the run the way-forward text addresses.
+func checkGuard(guard GotoGuard, target string, run runAddress) error {
 	if guard == nil {
 		return nil
 	}
 	refusal, err := guard(target)
 	if err != nil {
-		return fmt.Errorf("shedengine: goto target %q could not be checked: %w; way forward: re-run goto as %s", target, err, gotoCommand(runID, target))
+		return fmt.Errorf("shedengine: goto target %q could not be checked: %w; way forward: re-run goto as %s", target, err, run.gotoRow(target))
 	}
 	if refusal != "" {
 		return fmt.Errorf("shedengine: goto target %q refused: %s", target, refusal)
@@ -48,6 +48,8 @@ type GotoRequest struct {
 	Target         string
 	// RunID is the run-id the goto texts name.
 	RunID string
+	// Commands is the command group whose verbs the goto texts name; empty reads as `lym loom`.
+	Commands string
 	// MissingStatusWayForward is the way-forward text a missing-status error names.
 	MissingStatusWayForward string
 	// PauseWayForward is the command the busy and running-run refusals name to pause the run at a boundary.
@@ -68,6 +70,11 @@ type GotoRequest struct {
 	// An error it returns comes back as the call's error with the move already written.
 	// A nil Admitted calls nothing.
 	Admitted func(target string) error
+}
+
+// address returns how the goto texts address the run.
+func (r GotoRequest) address() runAddress {
+	return runAddress{commands: r.Commands, runID: r.RunID}
 }
 
 // Goto moves a halted run, or a running run the recipe's AdmitRunning admits, onto the Target row.
@@ -91,7 +98,7 @@ func Goto(req GotoRequest) (Status, error) {
 		return Status{}, fmt.Errorf("shedengine: acquire run lock %q: %w", req.LockPath, err)
 	}
 	if !locked {
-		return Status{}, fmt.Errorf("%w: %q; %s", ErrShedBusy, req.LockPath, busyWayForward(req.RunID, pauseCommandFor(req.PauseWayForward, req.RunID, "")))
+		return Status{}, fmt.Errorf("%w: %q; %s", ErrShedBusy, req.LockPath, busyWayForward(req.address(), req.PauseWayForward))
 	}
 	defer runLock.Release()
 
@@ -126,17 +133,17 @@ func Goto(req GotoRequest) (Status, error) {
 				defer release()
 			}
 			if err != nil {
-				return Status{}, fmt.Errorf("shedengine: whether goto may move this running run could not be checked: %w; way forward: re-run goto as %s", err, gotoCommand(req.RunID, req.Target))
+				return Status{}, fmt.Errorf("shedengine: whether goto may move this running run could not be checked: %w; way forward: re-run goto as %s", err, req.address().gotoRow(req.Target))
 			}
 		}
 		if !admitted {
-			return Status{}, fmt.Errorf("shedengine: goto moves only a halted run, and this run is running; way forward: %q then %s leaves the run paused at its next producer boundary, then re-run goto", pauseCommandFor(req.PauseWayForward, req.RunID, st.CurrentProducer), runVerb("step", req.RunID))
+			return Status{}, fmt.Errorf("shedengine: goto moves only a halted run, and this run is running; way forward: %q then %s leaves the run paused at its next producer boundary, then re-run goto", req.address().pauseAfter(req.PauseWayForward, st.CurrentProducer), req.address().verb("step"))
 		}
 	}
-	if err := CheckGotoTarget(req.Producers, st, req.Target, req.RunID); err != nil {
+	if err := CheckGotoTarget(req.Producers, st, req.Target, RunCommand(req.Commands, "status", req.RunID)); err != nil {
 		return Status{}, err
 	}
-	if err := checkGuard(req.Guard, req.Target, req.RunID); err != nil {
+	if err := checkGuard(req.Guard, req.Target, req.address()); err != nil {
 		return Status{}, err
 	}
 
@@ -181,8 +188,8 @@ func Goto(req GotoRequest) (Status, error) {
 // Otherwise it returns a refusal that names the rows to choose from.
 // A goto only moves a run back, so it never skips a row's own work or a review or approval row:
 // a target past the current row is refused.
-// It reads and writes no file; runID is the run-id the refusal texts name.
-func CheckGotoTarget(producers []ProducerDef, st Status, target, runID string) error {
+// It reads and writes no file; statusCommand is the command that shows the run, which a refusal may name.
+func CheckGotoTarget(producers []ProducerDef, st Status, target, statusCommand string) error {
 	if _, ok := findProducer(producers, target); !ok {
 		names := make([]string, len(producers))
 		for i, def := range producers {
@@ -195,7 +202,7 @@ func CheckGotoTarget(producers []ProducerDef, st Status, target, runID string) e
 		return nil
 	}
 	if st.State == StateAwaiting {
-		return fmt.Errorf("shedengine: goto target %q is not before the row %q the run is awaiting at; goto only moves a run back, so it never skips a row's own work or a review or approval row; %s shows the hand-off the run waits on; way forward: re-run goto with --to naming one of: %s", target, reference, runVerb("status", runID), strings.Join(admitted, ", "))
+		return fmt.Errorf("shedengine: goto target %q is not before the row %q the run is awaiting at; goto only moves a run back, so it never skips a row's own work or a review or approval row; %q shows the hand-off the run waits on; way forward: re-run goto with --to naming one of: %s", target, reference, statusCommand, strings.Join(admitted, ", "))
 	}
 	return fmt.Errorf("shedengine: goto target %q lies past the run's current row %q; goto only moves a run back, so it never skips a row's own work or a review or approval row; way forward: re-run goto with --to naming one of: %s", target, reference, strings.Join(admitted, ", "))
 }
@@ -210,6 +217,8 @@ type RelaunchRequest struct {
 	Producers      []ProducerDef
 	// RunID is the run-id the refusal texts name.
 	RunID string
+	// Commands is the command group whose verbs the refusal texts name; empty reads as `lym loom`.
+	Commands string
 	// MissingStatusWayForward is the way-forward text a missing-status error names.
 	MissingStatusWayForward string
 	// Target is the row to move the run onto; empty leaves the run where it is.
@@ -226,6 +235,11 @@ type RelaunchRequest struct {
 	// An error it returns comes back as the call's error with the move already written.
 	// A nil Admitted calls nothing.
 	Admitted func(target string) error
+}
+
+// address returns how the refusal texts address the run.
+func (r RelaunchRequest) address() runAddress {
+	return runAddress{commands: r.Commands, runID: r.RunID}
 }
 
 // Relaunch updates the status file for the re-launch of a halted run and returns the status written.
@@ -251,7 +265,7 @@ func Relaunch(req RelaunchRequest) (Status, error) {
 		return Status{}, fmt.Errorf("shedengine: acquire run lock %q: %w", req.LockPath, err)
 	}
 	if !locked {
-		return Status{}, fmt.Errorf("%w: %q; %s", ErrShedBusy, req.LockPath, busyWayForward(req.RunID, pauseCommandFor("", req.RunID, "")))
+		return Status{}, fmt.Errorf("%w: %q; %s", ErrShedBusy, req.LockPath, busyWayForward(req.address(), ""))
 	}
 	defer runLock.Release()
 
@@ -268,13 +282,13 @@ func Relaunch(req RelaunchRequest) (Status, error) {
 			return Status{}, fmt.Errorf("shedengine: status file %q is done; relaunch never re-opens a finished run; way forward: seed a new run", req.StatusPath)
 		}
 		if cur.State == StateRunning {
-			return Status{}, fmt.Errorf("shedengine: status file %q is running; another loop owns this run; way forward: %s shows the stop that loop reaches, and the re-launch runs only from a halted stop", req.StatusPath, runVerb("status", req.RunID))
+			return Status{}, fmt.Errorf("shedengine: status file %q is running; another loop owns this run; way forward: %s shows the stop that loop reaches, and the re-launch runs only from a halted stop", req.StatusPath, req.address().verb("status"))
 		}
 		if req.Target != "" {
-			if err := CheckGotoTarget(req.Producers, cur, req.Target, req.RunID); err != nil {
+			if err := CheckGotoTarget(req.Producers, cur, req.Target, RunCommand(req.Commands, "status", req.RunID)); err != nil {
 				return Status{}, err
 			}
-			if err := checkGuard(req.Guard, req.Target, req.RunID); err != nil {
+			if err := checkGuard(req.Guard, req.Target, req.address()); err != nil {
 				return Status{}, err
 			}
 		}

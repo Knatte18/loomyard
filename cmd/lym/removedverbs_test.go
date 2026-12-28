@@ -31,6 +31,10 @@ var removedVerbs = []string{
 	"lym gate farm start",
 	"lym loom run",
 	"lym shed run",
+	"lym shed step",
+	"lym shed status",
+	"lym shed pause",
+	"lym shed goto",
 }
 
 // removedVerbHits returns one "line N: verb" entry per line of content that names a removed verb.

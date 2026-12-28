@@ -648,28 +648,6 @@ var FrictionDirectiveInterview []byte
 //go:embed friction/friction-template-reflection.md
 var FrictionTemplateReflection []byte
 
-// ShedTemplateDriver is the shed driver's shipped-default launch prompt:
-// the whole procedure of the session that drives one seeded run.
-//
-//go:embed shed/shed-template-driver.md
-var ShedTemplateDriver []byte
-
-// ShedTemplateDriverGuide is the driver's shipped-default repair guide:
-// the reference for the one-shot fork a driver spawns at an error or interrupted stop.
-//
-//go:embed shed/shed-template-driver-guide.md
-var ShedTemplateDriverGuide []byte
-
-// ShedTemplateDriverNotify is the driver's shipped-default parent-notification rule for a run no batten watches.
-//
-//go:embed shed/shed-template-driver-notify.md
-var ShedTemplateDriverNotify []byte
-
-// ShedTemplateDriverNotifyWatched is the driver's shipped-default parent-notification rule for a run a batten watches.
-//
-//go:embed shed/shed-template-driver-notify-watched.md
-var ShedTemplateDriverNotifyWatched []byte
-
 // ShedTemplateTackler is the shed tackler's shipped-default opening prompt:
 // the cold session that settles one stop the shed driver's rules could not.
 // It escalates a stop it cannot settle to a stronger agent or the run's parent.
@@ -1428,10 +1406,6 @@ var entries = []registryEntry{
 	{"friction-directive-review-fix", &FrictionDirectiveReviewFix},
 	{"friction-directive-interview", &FrictionDirectiveInterview},
 	{"friction-template-reflection", &FrictionTemplateReflection},
-	{"shed-template-driver", &ShedTemplateDriver},
-	{"shed-template-driver-guide", &ShedTemplateDriverGuide},
-	{"shed-template-driver-notify", &ShedTemplateDriverNotify},
-	{"shed-template-driver-notify-watched", &ShedTemplateDriverNotifyWatched},
 	{"shed-template-tackler", &ShedTemplateTackler},
 	{"parent-directive-parent", &ParentDirectiveParent},
 	{"parent-directive-operator-ban", &ParentDirectiveOperatorBan},
@@ -1540,7 +1514,6 @@ var entries = []registryEntry{
 // A key names a role with any segment prefix left off: a review segment's session carries `<prefix>-<key>`.
 // Each stencil carries both the parent directive marker and the edit directive marker.
 var roleOpeningStencils = map[string][]string{
-	"driver":               {"shed-template-driver"},
 	"arbiter":              {"loom-template-arbiter"},
 	"tackler":              {"shed-template-tackler"},
 	"discussion":           {"loom-template-discussion-chair"},

@@ -75,8 +75,8 @@ func ConfigOpenMaps() []string {
 // darn.tree_scope picks which diffs run the narrower targets, so it is a guard key and closed to the local layer;
 // no task run_settings sets it.
 // darn.no_change is open to the local layer, which is where a run profile's value lands.
-// verify, tree_scope_verify and pr_review are retired keys.
-// The driver, tackler and arbiter keys are retired too, and shed.yaml alone holds them.
+// verify, tree_scope_verify, pr_review and driver_kind are retired keys.
+// The tackler and arbiter keys are retired too, and shed.yaml alone holds them.
 // They are closed to the local layer.
 func ConfigSpec() configengine.Spec {
 	categories := map[string]configengine.Category{
@@ -95,6 +95,7 @@ func ConfigSpec() configengine.Spec {
 		"verify":            configengine.CategoryExecutable,
 		"tree_scope_verify": configengine.CategoryExecutable,
 		"pr_review":         configengine.CategoryNone,
+		"driver_kind":       configengine.CategoryNone,
 	}
 	wayForward := map[string]string{}
 	for _, key := range shedOnlyKeys {
@@ -121,9 +122,8 @@ func ConfigSpec() configengine.Spec {
 	}
 }
 
-// shedOnlyKeys are the driver, tackler and arbiter keys that live in shed.yaml alone.
+// shedOnlyKeys are the tackler and arbiter keys that live in shed.yaml alone.
 var shedOnlyKeys = []string{
-	"driver_kind",
 	"tackler", "tackler_timeout_min", "tackler_max_spawns",
 	"arbiter", "arbiter_timeout_min", "arbiter_max_spawns",
 }

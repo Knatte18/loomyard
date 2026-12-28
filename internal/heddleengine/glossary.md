@@ -74,4 +74,4 @@ A term in everyday use also has a one-clause line in the core every orch prompt 
 - **release**: the signed build a production deploy on the machine holding the release key makes, which the farm carries to every linked machine. Never: package, bundle.
 - **pusher**: the background process that brings one worktree's run commits to origin in order.
 - **move note**: what a cancelled run learned, written for the fresh run that replaces it. Never: hand-back, handoff.
-- **parked run**: a run held at a dependency wait row until its dependencies land, holding no run place, session or window; a halted run whose live driver waits for the resume line has a parked driver and is not one. Never: sleeping run, suspended run, parked run for a halted run.
+- **parked run**: a run held at a dependency wait row until its dependencies land, holding no run place, session or window. Never: sleeping run, suspended run, parked run for a halted run.

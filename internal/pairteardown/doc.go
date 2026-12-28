@@ -229,11 +229,9 @@
 //
 // # Quiet rule
 //
-// A pair is quiet when its run lock and its loop lock are free,
-// and its driver strand is absent, dead, retiring or parked.
+// A pair is quiet when its Go-driver lock, its run lock and its loop lock are free.
 // With Request.QuietAtQuestion, a pair is also quiet when at least one agent is idle at a question.
 // Every other agent of the pair must then be dead.
-// The one exception is a loom driver that has parked or only waits on background work.
 // An agent is at a question when it asks one, or when its turn ended without its run's output files.
 // A busy driver's refusal names the slug's live owned processes by role and pid.
 // It also names the way forward:
@@ -251,7 +249,6 @@
 // It passes when all of these hold.
 // No batten process is registered.
 // No Go-driver lock is held and the loop lock is free.
-// No driver strand without a park marker is live.
 // It then ends the slug's registered processes, sparing the dobby, the orch and teardown children.
 // The dobby is spared because a beam's dobby serves its member runs.
 // A running, unpaused run is refused with an error wrapping ErrRunRunning and nothing ended.

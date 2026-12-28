@@ -141,10 +141,10 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 			},
 		},
 		{
-			name: "the driver liveness read", message: "driver liveness read failed",
-			status: shedengine.Status{State: shedengine.StateDone},
+			name: "the driver liveness read", message: "child lock read failed; treating the driver as live",
+			status: blocked, recent: true,
 			wire: func(deps *InnerRunDeps, fail func() error) {
-				deps.DriverAlive = func(context.Context) (bool, error) { return true, fail() }
+				deps.ChildDriverLockHeld = func() (bool, error) { return false, fail() }
 			},
 		},
 		{
@@ -158,7 +158,7 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 			name: "the arbiter marker read", message: "arbiter marker unreadable",
 			status: blocked, recent: true,
 			wire: func(deps *InnerRunDeps, fail func() error) {
-				deps.DriverAlive = func(context.Context) (bool, error) { return true, nil }
+				deps.ChildDriverLockHeld = func() (bool, error) { return true, nil }
 				deps.ArbiterInFlight = func(context.Context) (ChildArbiter, bool, error) { return ChildArbiter{}, false, fail() }
 			},
 		},
@@ -166,7 +166,7 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 			name: "the stop report read", message: "stop report unreadable",
 			status: blocked, recent: true,
 			wire: func(deps *InnerRunDeps, fail func() error) {
-				deps.DriverAlive = func(context.Context) (bool, error) { return true, nil }
+				deps.ChildDriverLockHeld = func() (bool, error) { return true, nil }
 				deps.StopReport = func() (string, time.Time, bool, error) { return "", time.Time{}, false, fail() }
 			},
 		},
@@ -175,17 +175,6 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 			status: blocked,
 			wire: func(deps *InnerRunDeps, fail func() error) {
 				deps.OrchStrandRecorded = func() (bool, error) { return true, fail() }
-			},
-		},
-		{
-			name: "the re-step check's driver strand read", message: "re-step check skipped; could not read the child's driver strand",
-			status: restepBlocked,
-			wire: func(deps *InnerRunDeps, fail func() error) {
-				wireRestepSeams(deps)
-				// The revive reads the strand before the re-step check on every tick.
-				// Six failing calls therefore fail the check three times.
-				failBoth := failFirstCalls(6)
-				deps.DriverStrand = func(context.Context) (ChildDriverStrand, error) { return ChildDriverNone, failBoth() }
 			},
 		},
 		{

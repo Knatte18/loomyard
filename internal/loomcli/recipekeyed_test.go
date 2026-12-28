@@ -87,7 +87,7 @@ func TestRecipeKeyedWiring(t *testing.T) {
 			}
 
 			deps := landingDeps(loc, tt.recipe, weaverengine.Geometry{}, "task", "main",
-				true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(loc), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
+				true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, planVerifySource(loc), parentLockDeps(loc, shedrun.SelfRunID, "", ""))
 			if (deps.TraceFailure != nil) != tt.hasPlan {
 				t.Errorf("landingDeps(%s).TraceFailure set = %t; want %t, set exactly when the recipe has a Plan-Write row", tt.recipe, deps.TraceFailure != nil, tt.hasPlan)
 			}

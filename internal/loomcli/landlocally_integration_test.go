@@ -62,7 +62,7 @@ func (f *parentFixture) finalize(slug string, squash bool) (*landingshed.Finaliz
 	cfg := landingshed.Config{Squash: squash, Conflict: "claude:test-model", ConflictTimeoutMin: 1}
 	statusFile, statusLock := shedrun.StatusFile(pair, shedrun.SelfRunID), shedrun.StatusLock(pair, shedrun.SelfRunID)
 	deps := landingDeps(pair, shedrun.RecipeTapestry, weaverengine.Geometry{StencilsDir: f.t.TempDir()}, f.branches[slug], f.branch,
-		false, modelspec.Registry{}, &shuttleengine.Runner{}, cfg, "", nil, nil, nil, planVerifySource(pair), parentLockDeps(pair, shedrun.SelfRunID, statusFile, statusLock))
+		false, modelspec.Registry{}, &shuttleengine.Runner{}, cfg, "", nil, nil, planVerifySource(pair), parentLockDeps(pair, shedrun.SelfRunID, statusFile, statusLock))
 	deps.GateKey = "finalize"
 	deps.VerifyCommand = nil
 	deps.EnginesRun = nil

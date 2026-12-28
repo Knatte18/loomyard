@@ -152,7 +152,7 @@ func (a *awaitHub) row(name, phase string) shedengine.ShedProducer {
 // landing returns the run's real landing deps.
 func (a *awaitHub) landing() landingshed.Deps {
 	return landingDeps(a.location, shedrun.RecipeArras, hubgeom.WeaverGeometry(a.location), a.taskBranch, a.parentBranch,
-		false, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(a.location),
+		false, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, planVerifySource(a.location),
 		parentLockDeps(a.location, shedrun.SelfRunID, "", ""))
 }
 

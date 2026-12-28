@@ -13,11 +13,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/parentlock"
 )
 
-// parentGuard holds the lock seams, the parent branch and the wait mark one row takes the lock through.
+// parentGuard holds the lock seams and the parent branch one row takes the lock through.
 type parentGuard struct {
 	lock         ParentLockDeps
 	parentBranch string
-	waitMark     func(label string, start time.Time) error
 	// sleep replaces the queue wait's timer; nil waits on the real one.
 	sleep func(ctx context.Context, d time.Duration) error
 	// onWaitEnd, when set, is told each stretch of a lock wait as it ends: its landing wait kind and its bounds.
@@ -29,14 +28,13 @@ func newParentGuard(deps Deps) parentGuard {
 	return parentGuard{
 		lock:         deps.Lock,
 		parentBranch: deps.ParentBranch,
-		waitMark:     deps.VerifyWaitMark,
 		sleep:        deps.Lock.Sleep,
 	}
 }
 
 // ensure takes the parent lock for the run, waiting in the queue while another run holds it.
 // When front is set, the run waits at the front of the queue.
-// While it waits it keeps the run's wait record and the driver strand's pane mark, and removes both on every way out.
+// While it waits it keeps the run's wait record, and removes it on every way out.
 // It logs the wait's start, each change of holder and the wait's end.
 // The end line carries the wall-clock and the awake time waited.
 // A gap between them points to a wall-clock step, or to a host suspend where the monotonic clock pauses in suspend.
@@ -59,7 +57,6 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 		return "", fmt.Errorf("landingshed: %s: resolve the parent lock owner: %w", producer, err)
 	}
 
-	label := "parent lock " + g.parentBranch
 	var waiting bool
 	var waitStarted time.Time
 	var holderSlug string
@@ -87,7 +84,6 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 			if err := parentlock.WriteWait(g.lock.WaitPath, parentlock.NewWait(g.parentBranch, holderSlug)); err != nil {
 				logger.Warn("landingshed: could not write the parent lock wait record", "cause", err)
 			}
-			g.markWait(label, time.Now())
 		},
 		Paused: func() bool { return g.pauseRequested(&pauseFailures) },
 		Sleep:  g.sleep,
@@ -104,7 +100,6 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 		if removeErr := parentlock.RemoveWait(g.lock.WaitPath); removeErr != nil {
 			logger.Warn("landingshed: could not remove the parent lock wait record", "cause", removeErr)
 		}
-		g.markWait("", time.Time{})
 	}
 
 	switch {
@@ -188,15 +183,4 @@ func (g parentGuard) pauseRequested(failures *logger.Episode) bool {
 	}
 	failures.Recover("landingshed: the pause flag reads again during the parent lock wait")
 	return paused
-}
-
-// markWait sets the driver strand's pane mark to label, started at start, and clears it when label is empty.
-// A failure is logged: the mark is display only.
-func (g parentGuard) markWait(label string, start time.Time) {
-	if g.waitMark == nil {
-		return
-	}
-	if err := g.waitMark(label, start); err != nil {
-		logger.Warn("landingshed: could not set the parent lock wait mark", "label", label, "cause", err)
-	}
 }

@@ -1167,7 +1167,7 @@ func TestRecordSeedDeps_ReadsTheRunsSeed(t *testing.T) {
 	t.Parallel()
 
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-	seed := shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverLLM, Params: map[string]string{"parent": "feature-x"}}
+	seed := shedrun.Seed{Recipe: shedrun.RecipeArras, Driver: shedrun.DriverGo, Params: map[string]string{"parent": "feature-x"}}
 	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {
 		t.Fatalf("WriteSeed() = %v; want nil", err)
 	}
@@ -1176,7 +1176,7 @@ func TestRecordSeedDeps_ReadsTheRunsSeed(t *testing.T) {
 	deps := recordSeedDeps(loc, runRecord{}, shedrun.SelfRunID, "")
 
 	got, err := deps.ReadSeed()
-	want := loomshed.ReseedValues{Recipe: "motif", Driver: "llm", Parent: "feature-x"}
+	want := loomshed.ReseedValues{Recipe: "motif", Driver: "go", Parent: "feature-x"}
 	if err != nil || got != want {
 		t.Errorf("ReadSeed() = %+v, %v; want %+v, nil", got, err, want)
 	}

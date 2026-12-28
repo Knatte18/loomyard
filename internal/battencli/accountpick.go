@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
@@ -111,7 +110,6 @@ func AdmitTaskStart(prime *lymcwd.Location, slug string) (dobbyengine.StartAdmis
 // and the settings and model aliases as the task worktree will have them:
 // the entry's run profile and run settings are the local layer, and none of prime's local files count.
 // Both are empty when, before that session, the run may launch one whose model it cannot tell from one setting.
-// An llm driver's session is such a one.
 // Both are empty too when that row's model-spec setting is empty or not a string.
 // The same holds when the setting names a model of an engine that keeps no accounts.
 // Both are empty with an error.
@@ -137,10 +135,6 @@ func firstSessionKindAndModel(prime *lymcwd.Location, slug string) (kind, model 
 	held := configengine.LocalDocuments(documents)
 	dirs.Local = &held
 	setting := configreg.SettingLookup(dirs)
-	driver, err := firstRunDriver(prime, slug, recipe, dirs)
-	if err != nil || driver == shedrun.DriverLLM {
-		return "", "", err
-	}
 	// A flagged entry with no stored record still enters Discussion, so the record answers, not the flag.
 	_, discussed, err := board.DecisionRecord(slug)
 	if err != nil {
@@ -181,16 +175,6 @@ func firstSessionKindAndModel(prime *lymcwd.Location, slug string) (kind, model 
 		return "", "", nil
 	}
 	return session.Row, choice.Model, nil
-}
-
-// firstRunDriver returns the driver the run of the task slug is seeded with.
-// It is the child driver prime's own seed of the run records, else the driver kind of recipe under dirs.
-func firstRunDriver(prime *lymcwd.Location, slug, recipe string, dirs configengine.Dirs) (string, error) {
-	seed, found, err := shedrun.ReadSeed(prime, slug)
-	if err != nil {
-		return "", err
-	}
-	return childDriverFrom(seed, found, func() (string, error) { return childDriverKind(dirs, recipe) })
 }
 
 // renderAccountPick renders a pick as `<letter> [<number>]`, leaving out the letter when it is empty.

@@ -229,7 +229,7 @@ func TestNotice_EligibleStopHold(t *testing.T) {
 			},
 		},
 		{
-			name: "the driver strand ending holds nothing during the hold and sends at the backstop", status: parked(shedengine.StateBlocked),
+			name: "the driver ending holds nothing during the hold and sends at the backstop", status: parked(shedengine.StateBlocked),
 			steps: []holdStep{
 				{at: minutes(10), mutate: func(s *holdScenario) { s.h.alive = false }, wantSent: 0},
 				{at: minutes(34), wantSent: 1},

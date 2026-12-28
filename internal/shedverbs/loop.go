@@ -353,7 +353,7 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 		if after, found := readStatusFile(spec); found && !res.statusStop && after.CurrentProducer != "" {
 			lastKnown = after.CurrentProducer
 		}
-		message, wayForward := interruptedError(spec.RunID, lastKnown, res.cause)
+		message, wayForward := interruptedError(spec.loopCommand(), lastKnown, res.cause)
 		errText = message + "; way forward: " + wayForward
 		if res.statusStop {
 			errText = fmt.Sprintf("%s; status file %s, loop log %s; %s", message, spec.StatusPath, loop.LogPath, statusStopWayForward(spec, res.statusErr))
@@ -414,7 +414,6 @@ func runLoop(ctx context.Context, spec *Spec, loopID string, argv []string, out 
 	obj.HistoryLength = len(after.History)
 	obj.State = string(after.State)
 	obj.HandBack = spec.handsBack(after)
-	obj.RestepHold = spec.restepHolds(after)
 	obj.PauseReason = after.PauseReason
 	obj.StatusMoved = before.CurrentProducer != after.CurrentProducer || len(before.History) != len(after.History)
 	if spec.Hooks.InterruptPolicyFor != nil {
@@ -825,6 +824,11 @@ func readStatusAt(statusPath, statusLockPath string) (shedengine.Status, bool, e
 	return st, true, nil
 }
 
+// loopCommand returns the command that steps the run until its next stop.
+func (s *Spec) loopCommand() string {
+	return shedengine.RunCommand(s.Commands, "step", s.RunID) + " --" + UntilStopFlag
+}
+
 // statusStopWayForward returns the trailing `way forward:` clause of a stop on an absent or unreadable status file.
 // A nil readErr is an absent file, which the recipe's own reseed answers;
 // a decode error and any other read error each get their own clause.
@@ -833,17 +837,17 @@ func statusStopWayForward(spec *Spec, readErr error) string {
 	case readErr == nil:
 		return shedengine.MissingStatusClause(spec.MissingStatusWayForward)
 	case errors.Is(readErr, state.ErrDecode):
-		return fmt.Sprintf("way forward: re-run lym shed step %s --until-stop with a lym binary that decodes the status file, as after a version skew where an older loop binary cannot decode a file a newer one wrote; otherwise report the stop to the run's parent with the status file and the loop log", spec.RunID)
+		return fmt.Sprintf("way forward: re-run %s with a lym binary that decodes the status file, as after a version skew where an older loop binary cannot decode a file a newer one wrote; otherwise report the stop to the run's parent with the status file and the loop log", spec.loopCommand())
 	default:
-		return fmt.Sprintf("way forward: re-run lym shed step %s --until-stop", spec.RunID)
+		return "way forward: re-run " + spec.loopCommand()
 	}
 }
 
 // unrecordedStopError returns the error of a failed stop that could not be written into the status file.
 // stopText is the error the status file would have recorded.
 func unrecordedStopError(spec *Spec, stopText string, writeErr error) string {
-	return fmt.Sprintf("shedverbs: could not record the failed stop of run %s, so status file %s does not record it: %v; unrecorded stop: %s; way forward: report the stop to the run's parent with the status file and the loop log %s before any re-run of lym shed step %s --until-stop",
-		spec.RunID, spec.StatusPath, writeErr, stopText, spec.Loop.LogPath, spec.RunID)
+	return fmt.Sprintf("shedverbs: could not record the failed stop of run %s, so status file %s does not record it: %v; unrecorded stop: %s; way forward: report the stop to the run's parent with the status file and the loop log %s before any re-run of %s",
+		spec.RunID, spec.StatusPath, writeErr, stopText, spec.Loop.LogPath, spec.loopCommand())
 }
 
 // stderrExcerptLines caps the lines of a child's stderr an interrupted cause carries.

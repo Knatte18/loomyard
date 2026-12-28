@@ -46,7 +46,6 @@ type loopObject struct {
 	Detail          string
 	StatusMoved     bool
 	HandBack        bool
-	RestepHold      bool
 	Restep          *loopRestep
 	CurrentProducer string
 	HistoryLength   int
@@ -70,7 +69,6 @@ func (o loopObject) fields() map[string]any {
 		"detail":           o.Detail,
 		"status_moved":     o.StatusMoved,
 		"hand_back":        o.HandBack,
-		"restep_hold":      o.RestepHold,
 		"current_producer": o.CurrentProducer,
 		"history_length":   o.HistoryLength,
 		"state":            o.State,
@@ -105,16 +103,16 @@ func loopEnvelope(step map[string]any, loop loopObject) map[string]any {
 // For DeliberateStopCause the way forward says lym ended the loop on purpose,
 // so the run is stepped again only when it is meant to go on.
 // For ResumeStopCause it says the run's next driver re-steps the run.
-func interruptedError(runID, producer, cause string) (string, string) {
+// rerun is the command that steps the run on.
+func interruptedError(rerun, producer, cause string) (string, string) {
 	message := fmt.Sprintf("shedverbs: step %s %s", producer, interruptedCauseText(cause))
 	switch cause {
 	case DeliberateStopCause:
-		return message, fmt.Sprintf("lym ended the loop on purpose, so re-run lym shed step %s --until-stop only when the run is meant to go on", runID)
+		return message, fmt.Sprintf("lym ended the loop on purpose, so re-run %s only when the run is meant to go on", rerun)
 	case ResumeStopCause:
-		return message, fmt.Sprintf("lym ended the loop for the run's next driver, which re-steps it; re-run lym shed step %s --until-stop only when no driver does", runID)
+		return message, fmt.Sprintf("lym ended the loop for the run's next driver, which re-steps it; re-run %s only when no driver does", rerun)
 	}
-	wayForward := fmt.Sprintf("read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step %s --until-stop", runID)
-	return message, wayForward
+	return message, "read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run " + rerun
 }
 
 // interruptedCauseText renders the clause of an interrupted stop's error that names its cause.

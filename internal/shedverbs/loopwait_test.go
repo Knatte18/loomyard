@@ -391,7 +391,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 
 		env, code := w.wait()
 
-		const wantError = "shedverbs: step B interrupted (loop-ended-by-lym); way forward: lym ended the loop on purpose, so re-run lym shed step run-1 --until-stop only when the run is meant to go on"
+		const wantError = "shedverbs: step B interrupted (loop-ended-by-lym); way forward: lym ended the loop on purpose, so re-run lym loom step run-1 --until-stop only when the run is meant to go on"
 		loop := loopOf(t, env)
 		if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantError || loop["stop"] != string(LoopStopInterrupted) || loop["deliberate_stop"] != true {
 			t.Errorf("exit/kind/error/stop/deliberate_stop = %d/%v/%v/%v/%v; want the interrupted deliberate stop", code, env["kind"], env["error"], loop["stop"], loop["deliberate_stop"])
@@ -416,7 +416,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 
 		env, code := w.wait()
 
-		const wantError = "shedverbs: step B interrupted (loop-ended-by-lym-for-resume); way forward: lym ended the loop for the run's next driver, which re-steps it; re-run lym shed step run-1 --until-stop only when no driver does"
+		const wantError = "shedverbs: step B interrupted (loop-ended-by-lym-for-resume); way forward: lym ended the loop for the run's next driver, which re-steps it; re-run lym loom step run-1 --until-stop only when no driver does"
 		loop := loopOf(t, env)
 		if code != 1 || env["kind"] != KindInterrupted || env["error"] != wantError || loop["stop"] != string(LoopStopInterrupted) {
 			t.Errorf("exit/kind/error/stop = %d/%v/%v/%v; want the interrupted resume stop", code, env["kind"], env["error"], loop["stop"])
@@ -751,7 +751,7 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 
 		env, code := w.wait()
 
-		wantError := "shedverbs: the run lock is held, so the dead loop of run run-1 is not yet stopped; way forward: re-run lym shed step run-1 --until-stop once the holder ends"
+		wantError := "shedverbs: the run lock is held, so the dead loop of run run-1 is not yet stopped; way forward: re-run lym loom step run-1 --until-stop once the holder ends"
 		if code != 1 || env["error"] != wantError || loopOf(t, env)["stop"] != string(LoopStopBusy) {
 			t.Errorf("exit/error/stop = %d/%v/%v; want the busy stop", code, env["error"], loopOf(t, env)["stop"])
 		}
@@ -779,8 +779,8 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 
 		text := fmt.Sprint(env["error"])
 		wantPrefix := "shedverbs: could not record the failed stop of run run-1, so status file " + w.paths.StatusPath + " does not record it: shedengine: read status file "
-		wantSuffix := "; unrecorded stop: shedverbs: step A interrupted (loop-exited); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym shed step run-1 --until-stop" +
-			"; way forward: report the stop to the run's parent with the status file and the loop log " + w.spec.Loop.LogPath + " before any re-run of lym shed step run-1 --until-stop"
+		wantSuffix := "; unrecorded stop: shedverbs: step A interrupted (loop-exited); way forward: read loop.trace_copy and loop.stderr_path, apply the interrupted rule under loop.interrupt_policy, then re-run lym loom step run-1 --until-stop" +
+			"; way forward: report the stop to the run's parent with the status file and the loop log " + w.spec.Loop.LogPath + " before any re-run of lym loom step run-1 --until-stop"
 		if !strings.HasPrefix(text, wantPrefix) || !strings.HasSuffix(text, wantSuffix) {
 			t.Errorf("error = %q; want it to open with %q and end with %q", text, wantPrefix, wantSuffix)
 		}
@@ -855,6 +855,35 @@ func TestUntilStop_DeadLoopStopsLoopExited(t *testing.T) {
 		}
 		if got := w.readStatus(); got.Error != armed.Error {
 			t.Errorf("status error = %q; want the refusal's text, with no second write", got.Error)
+		}
+	})
+
+	t.Run("an arming refusal over a held loop lock leaves the status running and stops busy", func(t *testing.T) {
+		w := newWaitWorld(t)
+		w.setStatus("A", shedengine.StateRunning, 0)
+		w.startLiveLoop("live-1")
+		stop := ArmStop{
+			RunID:          "run-1",
+			StatusPath:     w.paths.StatusPath,
+			RunLockPath:    w.paths.LockPath,
+			StatusLockPath: w.paths.StatusLockPath,
+			LoopLockPath:   w.spec.Loop.LockPath,
+			PIDPath:        w.spec.Loop.PIDPath,
+			EnvelopePath:   w.spec.Loop.EnvelopePath,
+		}
+
+		var printed bytes.Buffer
+		ReportLoopArmError(&printed, stop, errors.New("config broken"))
+
+		var env map[string]any
+		if err := json.Unmarshal(printed.Bytes(), &env); err != nil {
+			t.Fatalf("decode the refusal %q: %v", printed.String(), err)
+		}
+		if got := loopOf(t, env)["stop"]; got != string(LoopStopBusy) {
+			t.Errorf("loop stop = %v; want busy", got)
+		}
+		if st := w.readStatus(); st.State != shedengine.StateRunning {
+			t.Errorf("status state = %s; want running, untouched", st.State)
 		}
 	})
 

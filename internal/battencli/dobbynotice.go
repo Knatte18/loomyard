@@ -48,7 +48,7 @@ func DobbyRunNotices(prime *lymcwd.Location, geom dobbyengine.Geometry, pauseRec
 			return readNoticeChild(prime, slug, locate(slug), noticeReceiver(prime, geom.WorktreeName))
 		},
 		DriverAlive: func(_ context.Context, slug string) (bool, error) {
-			return noticeDriverAlive(prime, slug, locate(slug))
+			return noticeDriverAlive(slug, locate(slug))
 		},
 		Agents: func(_ context.Context, slug string) ([]dobbyengine.AgentRun, bool, bool, error) {
 			taskLocation, err := locate(slug)()
@@ -336,14 +336,9 @@ func recordedHalt(slug, recordPath, lockPath string, status shedengine.Status) (
 	return dobbyengine.HaltReading{Class: facts.Class, Settle: facts.Settle, HaltsAtRow: facts.HaltsAtRow, Key: facts.Halt}, false
 }
 
-// noticeDriverAlive reports whether the child of slug has a live driver:
-// a live driver strand, or a held driver, run or bootstrap lock.
+// noticeDriverAlive reports whether the child of slug has a live driver: a held driver, run or bootstrap lock.
 // A lock that cannot be read reads as held, since a lock read must not make a working driver look dead.
-func noticeDriverAlive(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) (bool, error) {
-	alive, err := childDriverAlive(prime, slug, locateTask)
-	if err != nil || alive {
-		return alive, err
-	}
+func noticeDriverAlive(slug string, locateTask func() (*lymcwd.Location, error)) (bool, error) {
 	taskLocation, err := locateTask()
 	if err != nil {
 		return false, err

@@ -14,7 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -24,13 +23,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/runfsm"
-	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
 )
+
+// battenCommands is the command group whose verbs act on a batten run.
+const battenCommands = "lym batten"
 
 // resolveBattenRunID returns the run-id a verb addresses: args[0] when present, shedrun.SelfRunID otherwise.
 // It also reports whether the operator supplied the argument, which tells an omitted argument from an explicit "self".
@@ -71,83 +72,17 @@ func battenAutoSeedVerbs(verb string) bool {
 	}
 }
 
-// battenDriver returns flagVal, or shedrun.DriverGo when flagVal is empty.
-// Batten has no bootstrap verb, so go is its only drivable default.
-func battenDriver(flagVal string) string {
-	if flagVal == "" {
-		return shedrun.DriverGo
-	}
-	return flagVal
-}
-
-// refuseAdoptedSeed refuses a seed at runID that does not describe the run the operator asked batten to drive.
+// refuseAdoptedSeed refuses a seed at runID that names another recipe than batten's.
 // A found seed is authoritative and never overwritten here; a disagreement is refused, not silently adopted.
-//
 // A seed with another recipe would leave one run directory driven by two recipes, depending on the verb typed.
-// A driver the operator typed cannot take effect on a seeded run, so it is refused rather than dropped.
-// A driver left at its cobra default carries no intent to contradict, so it is ignored.
-// A typed --child-driver is refused against a seed that records a different child driver or none.
-// An untyped one passes a seed that records none: the child then takes its recipe's driver_kind, then shed.driver_kind.
-func refuseAdoptedSeed(seed shedrun.Seed, runID string, driverFlag string, driverSet bool, childDriverFlag string, childDriverSet bool) error {
+func refuseAdoptedSeed(seed shedrun.Seed, runID string) error {
 	if seed.Recipe != shedrun.RecipeBatten {
 		return fmt.Errorf(
-			"battencli: run %q is already seeded with recipe %q, not %q; batten refuses to drive it -- drive it with \"lym shed step %s --until-stop\", or delete its seed to re-seed it as a batten run",
+			"battencli: run %q is already seeded with recipe %q, not %q; batten refuses to drive it -- drive it with \"lym loom step %s --until-stop\", or delete its seed to re-seed it as a batten run",
 			runID, seed.Recipe, shedrun.RecipeBatten, runID,
 		)
 	}
-	if driverSet && driverFlag != seed.Driver {
-		return fmt.Errorf(
-			"battencli: run %q is already seeded with driver %q; --driver %q cannot change a seeded run's recorded driver",
-			runID, seed.Driver, driverFlag,
-		)
-	}
-	if childDriverSet {
-		recorded, has := childDriverOf(seed)
-		if !has {
-			return fmt.Errorf(
-				"battencli: run %q is already seeded with no child driver; --child-driver %q cannot be recorded on a seeded run -- delete the run's seed to re-seed it with the flag, or drop the flag to take %s",
-				runID, childDriverFlag, childDriverFallback(),
-			)
-		}
-		if childDriverFlag != recorded {
-			return fmt.Errorf(
-				"battencli: run %q is already seeded with child driver %q; --child-driver %q cannot change a seeded run's recorded child driver",
-				runID, recorded, childDriverFlag,
-			)
-		}
-	}
 	return nil
-}
-
-// childDriverOf reports the child driver the seed records and whether it records one.
-// An absent or empty params.child_driver records none.
-func childDriverOf(seed shedrun.Seed) (driver string, recorded bool) {
-	if driver, ok := seed.Params["child_driver"]; ok && driver != "" {
-		return driver, true
-	}
-	return "", false
-}
-
-// childDriverFrom returns the driver of a child run.
-// It is the child_driver the prime seed records when it records one.
-// Otherwise it returns the result of resolveKind, error included.
-func childDriverFrom(seed shedrun.Seed, found bool, resolveKind func() (string, error)) (string, error) {
-	if found {
-		if driver, recorded := childDriverOf(seed); recorded {
-			return driver, nil
-		}
-	}
-	return resolveKind()
-}
-
-// childDriverKind resolves the driver of a child run from the config layers under dirs.
-// It reads shed.driver_kind, else llm, regardless of the child's recipe.
-func childDriverKind(dirs configengine.Dirs, _ string) (string, error) {
-	shed, err := sheddriver.LoadConfig(dirs)
-	if err != nil {
-		return "", err
-	}
-	return sheddriver.ResolveDriverKind(shed, sheddriver.Override{}), nil
 }
 
 // anchorParam is the seed param that holds the anchor a beam project's first pass names.
@@ -157,26 +92,13 @@ const anchorParam = "anchor"
 // It leaves a found seed untouched, and writes a missing seed for "run" and "step" only.
 //
 // A written seed carries recipe "batten", never the Board task's own type.
-// A seed with that type would make "lym shed status <slug>" from prime use the wrong recipe on the wrong worktree.
-//
-// Its driver comes from --driver, which names batten's own process.
-// Its child_driver comes from --child-driver only when it was typed.
-// --child-driver names the driver that the task worktree's bootstrap honours, not batten's own;
-// whether the child's recipe can run that driver is not checked here.
+// A seed with that type would let "lym loom status <slug>" from prime use the wrong recipe on the wrong worktree.
 //
 // It must run before wiring, because wiring reads the seed and a first run has none until then.
 // Each successful return registers the run as batten, whether it found the seed or wrote it.
 func (c *battenCLI) armSeed(location *lymcwd.Location, runID, verb string) error {
 	if c.driverFlagSet {
 		if err := shedrun.ValidateDriver(c.driverFlag); err != nil {
-			return err
-		}
-		if err := refuseBattenOwnDriverLLM(c.driverFlag); err != nil {
-			return err
-		}
-	}
-	if c.childDriverFlagSet {
-		if err := shedrun.ValidateDriver(c.childDriverFlag); err != nil {
 			return err
 		}
 	}
@@ -186,7 +108,7 @@ func (c *battenCLI) armSeed(location *lymcwd.Location, runID, verb string) error
 		return err
 	}
 	if found {
-		if err := refuseAdoptedSeed(seed, runID, c.driverFlag, c.driverFlagSet, c.childDriverFlag, c.childDriverFlagSet); err != nil {
+		if err := refuseAdoptedSeed(seed, runID); err != nil {
 			return err
 		}
 		c.registerSeededRun(location, runID, verb)
@@ -201,27 +123,11 @@ func (c *battenCLI) armSeed(location *lymcwd.Location, runID, verb string) error
 		return errors.New(shedrun.MissingSeedMessage("battencli", runID, existing, `run "lym batten run <slug>" first`))
 	}
 
-	driver := battenDriver(c.driverFlag)
-	if err := shedrun.ValidateDriver(driver); err != nil {
-		return err
-	}
-	if err := refuseBattenOwnDriverLLM(driver); err != nil {
-		return err
-	}
-
 	// The run-id is the slug; no param repeats it.
-	// child_driver is recorded only when the operator typed it;
-	// Seed-Child resolves the rest from the child recipe's driver_kind, then shed.driver_kind.
 	// anchor is recorded only by a first pass that names one, and Worktree-Create reads it back.
 	var params map[string]string
-	if c.childDriverFlagSet {
-		params = map[string]string{"child_driver": c.childDriverFlag}
-	}
 	if c.firstPassAnchor != "" {
-		if params == nil {
-			params = map[string]string{}
-		}
-		params[anchorParam] = c.firstPassAnchor
+		params = map[string]string{anchorParam: c.firstPassAnchor}
 	}
 	// A cancel that began while the start was pulling the board writes no seed.
 	if err := c.refuseCancelMarker(); err != nil {
@@ -229,22 +135,13 @@ func (c *battenCLI) armSeed(location *lymcwd.Location, runID, verb string) error
 	}
 	if err := shedrun.WriteSeed(location, runID, shedrun.Seed{
 		Recipe: shedrun.RecipeBatten,
-		Driver: driver,
+		Driver: shedrun.DriverGo,
 		Params: params,
 	}); err != nil {
 		return err
 	}
 	c.registerSeededRun(location, runID, verb)
 	return nil
-}
-
-// refuseBattenOwnDriverLLM refuses driver when it is shedrun.DriverLLM and BootstrapVerb is empty.
-// Do not read the bootstrap verb from `internal/shedcli`: importing it here would create an import cycle.
-func refuseBattenOwnDriverLLM(driver string) error {
-	if driver != shedrun.DriverLLM || BootstrapVerb != "" {
-		return nil
-	}
-	return fmt.Errorf("battencli: batten has no bootstrap verb, so it cannot be driven by an LLM")
 }
 
 // arm returns the Spec for verb, for the run that cwd and args address.
@@ -356,6 +253,7 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 		LockPath:       c.shedPaths.LockPath,
 		StatusLockPath: c.shedPaths.StatusLockPath,
 
+		Commands:                battenCommands,
 		MissingStatusWayForward: c.shedPaths.MissingStatusWayForward,
 		PauseWayForward:         c.shedPaths.PauseWayForward,
 		// The status file is durable, but its lock is ephemeral.
@@ -437,12 +335,6 @@ func battenInterruptPolicy(row string) string {
 		return shedverbs.InterruptPolicyReinvoke
 	}
 	return shedverbs.InterruptPolicyHandback
-}
-
-// ArmAt returns the Spec for verb, for a location the caller has already resolved and a runID.
-// A resume through it is judged against origin.
-func ArmAt(location *lymcwd.Location, verb string, runID string) (shedverbs.Spec, error) {
-	return newBattenCLI().armAt(location, runID, true, verb)
 }
 
 // checkRunStatus reports whether the run has a status file, and refuses a done slug and a cancelled one.

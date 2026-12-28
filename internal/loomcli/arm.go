@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -71,12 +70,12 @@ func (c *loomCLI) resolveRunID(location *lymcwd.Location, verb string, args []st
 	if err != nil {
 		return err
 	}
-	// A driverless seed gives status, pause and goto nothing to act on.
+	// A seed alone gives status, pause and goto nothing to act on.
 	// The bootstrap's seed-agreement check reads and writes only the self seed.
-	// So only step on the self run-id gets the seed-without-driver remedy.
+	// So only step on the self run-id gets the remedy that writes the seed alone.
 	remedy := `run "lym loom start" first to bootstrap this task`
 	if verb == "step" && runID == shedrun.SelfRunID {
-		remedy = `run "lym loom start" first to bootstrap this task, or seed it without a driver with "lym shed seed self --recipe tapestry --driver go --param ` + loomshed.SeedParentParam + `=<parent-branch>" (<parent-branch> is the pair's recorded parent branch) and then run "lym loom step"`
+		remedy = `run "lym loom start" first to bootstrap this task, or seed it without spawning a driver with "lym shed seed self --recipe tapestry --driver go --param ` + loomshed.SeedParentParam + `=<parent-branch>" (<parent-branch> is the pair's recorded parent branch) and then run "lym loom step"`
 	}
 	// The shared renderer words this refusal identically to every other seed refusal.
 	// The refusal is kind-less on step too.
@@ -124,16 +123,16 @@ func serviceOfRecipe(recipe string) recipeService {
 // reseedWayForward is the way forward of a seed that records a recipe name no embedded recipe carries.
 const reseedWayForward = `remove the run's seed.json and seed the run again with "lym loom start" or "lym shed seed <run-id> --recipe <recipe>"`
 
-// shedVerbsWayForward is the way forward of a run of an embedded recipe `lym loom` does not serve.
-const shedVerbsWayForward = `drive the run with the lym shed verbs, "lym shed status <run-id>", "lym shed step <run-id>" and "lym shed goto <run-id>"`
+// battenVerbsWayForward is the way forward of a run of an embedded recipe `lym loom` does not serve.
+const battenVerbsWayForward = `drive the run with the lym batten verbs, "lym batten status <run-id>", "lym batten step <run-id>" and "lym batten goto <run-id>"`
 
 // refuseUnservedRecipe refuses a run whose recipe `lym loom` does not serve, and answers nil for one it does.
-// It names the lym shed verbs for an embedded recipe that loom does not serve.
+// It names the lym batten verbs for an embedded recipe that loom does not serve.
 // It names the re-seed for a name that selects no embedded recipe.
 func refuseUnservedRecipe(recipe string) error {
 	switch serviceOfRecipe(recipe) {
 	case recipeNotLoom:
-		return fmt.Errorf("loom: run recipe %q is not a loom recipe, and lym loom serves loom runs only; way forward: %s", recipe, shedVerbsWayForward)
+		return fmt.Errorf("loom: run recipe %q is not a loom recipe, and lym loom serves loom runs only; way forward: %s", recipe, battenVerbsWayForward)
 	case recipeUnknown:
 		return fmt.Errorf("loom: run recipe %q names no recipe this lym knows; way forward: %s", recipe, reseedWayForward)
 	default:
@@ -185,13 +184,6 @@ func refuseVerbOffRecipe(verb, recipe string) error {
 // A verb that acts on the worktree's files also accepts a cwd below the anchor or in the records sibling.
 // For such a verb, a relative path it is given names a file from where the caller stands.
 func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, error) {
-	return c.armServing(cwd, verb, args, true)
-}
-
-// armServing returns the shed spec for a verb run from cwd with the raw positional args.
-// servesLoomOnly turns the loom-only recipe refusals on or off;
-// pass false to arm the engine stack for a run of any recipe.
-func (c *loomCLI) armServing(cwd string, verb string, args []string, servesLoomOnly bool) (shedverbs.Spec, error) {
 	location, err := cwdResolver(verb)(cwd)
 	if err != nil {
 		// lymcwd's resolve errors are already self-describing, the "not a git repository" sentinel among them;
@@ -200,7 +192,6 @@ func (c *loomCLI) armServing(cwd string, verb string, args []string, servesLoomO
 	}
 	// Recorded before armAt so a refusal from any later arming stage finds the location set.
 	c.location = location
-	c.loomPath = servesLoomOnly
 
 	spec, err := c.armAt(location, verb, args)
 	if err == nil && verbActsOnWorktreeFiles(verb) {
@@ -239,6 +230,7 @@ func cwdResolver(verb string) func(cwd string) (*lymcwd.Location, error) {
 
 // armAt resolves and records the addressed run-id.
 // It wires the receiver's engine stack and returns the filled Spec.
+// It refuses a run whose recipe `lym loom` does not serve, and a verb whose row the recipe lacks.
 //
 // The caller passes in a location that is already resolved.
 //
@@ -251,15 +243,12 @@ func (c *loomCLI) armAt(location *lymcwd.Location, verb string, args []string) (
 	if err := c.resolveRecipe(location); err != nil {
 		return shedverbs.Spec{}, err
 	}
-	// Only the `lym loom` subtree serves loom runs alone;
-	// the refusals come before any wiring, so a refused verb writes nothing.
-	if c.loomPath {
-		if err := refuseUnservedRecipe(c.recipe); err != nil {
-			return shedverbs.Spec{}, shedverbs.KindlessRefusal{Err: err}
-		}
-		if err := refuseVerbOffRecipe(verb, c.recipe); err != nil {
-			return shedverbs.Spec{}, shedverbs.KindlessRefusal{Err: err}
-		}
+	// The refusals come before any wiring, so a refused verb writes nothing.
+	if err := refuseUnservedRecipe(c.recipe); err != nil {
+		return shedverbs.Spec{}, shedverbs.KindlessRefusal{Err: err}
+	}
+	if err := refuseVerbOffRecipe(verb, c.recipe); err != nil {
+		return shedverbs.Spec{}, shedverbs.KindlessRefusal{Err: err}
 	}
 
 	cwd := location.AnchorPath()
@@ -510,10 +499,6 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 		spec.GotoAdmitted = c.gotoAdmitted()
 		spec.RecordGoto = c.recordGoto
 	}
-	if recipeIsLoom(c.recipe) {
-		// A fixer escalate halt goes to the arbiter first on a loom run, so a driver's build re-launch leaves it alone.
-		spec.RestepHold = landingshed.EscalateHalt
-	}
 	spec.Routing = c.routing
 
 	// status and pause never call BuildShed.
@@ -522,16 +507,6 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 	}
 
 	return spec
-}
-
-// ArmAt resolves the shed spec for a verb at a Location the caller has already resolved.
-// It takes a Location rather than a working directory, because a caller reads a seed before it knows the recipe:
-// resolving the anchor a second time would cost another "git rev-parse" on every call.
-// The runID is passed as the verb's only argument, so it must already be resolved and non-empty.
-// insert-card and remove-card ignore it and address shedrun.SelfRunID.
-func ArmAt(location *lymcwd.Location, verb string, runID string) (shedverbs.Spec, error) {
-	c := newLoomCLI()
-	return c.armAt(location, verb, []string{runID})
 }
 
 // noteCrashResumeAtEntry observes the run at the entry of a step.
@@ -552,9 +527,8 @@ func (c *loomCLI) noteCrashResumeAtEntry() {
 // It bootstraps the task and brings up reed, and it pairs each returned error with its refusal kind.
 // On success it also takes the run's entry observation for a crash-resume.
 //
-// Step never adds or removes the status strand:
-// removal needs the driver, which step must not read,
-// and an unconditional removal would strip the band from a halted go run an operator steps by hand.
+// Step never adds or removes the status strand.
+// A removal would strip the band from a halted run an operator steps by hand.
 //
 // Every returned error carries the transient mark, the bootstrap boundary of the Transient Stop Invariant.
 // No bootstrap sub-step makes a remote call today (the seed-and-commit stage commits without pushing),
@@ -592,8 +566,7 @@ func (c *loomCLI) loomPreStepUnmarked(ctx context.Context) (string, error) {
 	}
 
 	slug := seedSlug(c.location.WorktreeName)
-	// step spawns no driver, so nothing could act on the driver this call returns, and it is discarded.
-	_, _, stage, err := c.seedAndCommitBootstrap(slug, c.parentFlag)
+	_, stage, err := c.seedAndCommitBootstrap(slug, c.parentFlag)
 	if err != nil {
 		return stepKindForBootstrapStage(stage), err
 	}

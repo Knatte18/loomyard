@@ -71,8 +71,7 @@ const arbiterMarkerFileName = "arbiter-inflight.json"
 
 // ParkMarkerFileName is the filename of the driver park marker.
 // The file's content is the path of the stop report the driver parked on.
-// For a loom-launched driver, it is written at a hand-back and removed before a self-initiated re-step;
-// `lym loom start` removes it when it resumes the driver, or before it spawns a fresh one.
+// The driver writes it at a hand-back, and it is removed before the run gets a fresh driver.
 const ParkMarkerFileName = "driver-parked"
 
 // BattenWatchedFileName is the filename of the batten-watched marker.
@@ -120,10 +119,10 @@ func ParseBattenWatched(data []byte) (BattenWatch, error) {
 }
 
 // StartNotParkedKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
-// It fires for a live driver whose run has halted at a hand-back but whose park marker is not written yet.
+// It fires for a driver that still holds the run lock or its driver lock while its run has halted at a hand-back.
 // That refusal is retryable.
-// The driver is still writing its stop report and committing its records, and parks within seconds.
-// Both verbs wait for the park before they refuse, unless they are called with NoWaitFlag.
+// The driver is still writing its stop report and committing its records, and lets go within seconds.
+// Both verbs wait for that before they refuse, unless they are called with NoWaitFlag.
 // Recognise the refusal by this declared value, not by its message text.
 const StartNotParkedKind = "driver_not_parked"
 
@@ -135,12 +134,6 @@ const NoWaitFlag = "no-wait"
 // `lym batten run` and `lym loom start` take it.
 // It sets the park aside.
 const ResumeParkedFlag = "resume-parked"
-
-// StartDriverBusyKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
-// It is for a parked driver whose pane would not take the resume line:
-// the send was held on a draft, an active operator or another busy reading.
-// That refusal is retryable once the draft is cleared or sent.
-const StartDriverBusyKind = "driver_busy"
 
 // StartDriverStartingKind is the envelope "kind" of the `lym loom start` refusal.
 // It is for a spawned Go driver that is still alive but did not take its driver lock within the bootstrap's wait.
@@ -163,13 +156,8 @@ const StartPausedKind = "paused"
 // That refusal is no failure: the parent worktree's dobby resumes the run once the dependencies land.
 const StartParkedKind = "parked"
 
-// ResumeReportFileName is the filename of the resume-report file.
-// The file holds the park marker's content on its first line.
-// On its second line it holds the stop-report path picked for resuming that park.
-const ResumeReportFileName = "driver-resume-report"
-
 // StartMergeInProgressKind is the envelope "kind" of the `lym loom start` refusal.
-// It is for a start that would spawn or resume a driver over a pair carrying an unfinished merge.
+// It is for a start that would spawn a driver over a pair carrying an unfinished merge.
 // That refusal is NOT retryable: the operator must resolve, conclude or abort the merge first.
 const StartMergeInProgressKind = "merge_in_progress"
 
@@ -246,7 +234,7 @@ func MergeInBaseFile(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchDir(l, runID), mergeInBaseFileName)
 }
 
-// StepsDir returns the path to the ephemeral directory of a run's `lym shed step` records.
+// StepsDir returns the path to the ephemeral directory of a run's step records.
 // It sits under the run's scratch directory.
 func StepsDir(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchDir(l, runID), "steps")
@@ -324,13 +312,6 @@ func LastCommitMarker(l *lymcwd.Location, runID string) string {
 // It sits in the directory that the step record in the full step envelope reports as scratch_dir.
 func ParkMarker(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchDir(l, runID), ParkMarkerFileName)
-}
-
-// ResumeReport returns the path to the ephemeral resume-report file, under the run's scratch directory.
-// It keeps the stop-report path picked for the current park,
-// so every rerun against that park types the same resume line.
-func ResumeReport(l *lymcwd.Location, runID string) string {
-	return filepath.Join(ScratchDir(l, runID), ResumeReportFileName)
 }
 
 // BattenWatchedMarker returns the path to the ephemeral batten-watched marker.
@@ -633,8 +614,6 @@ func LoopEnvelope(l *lymcwd.Location, runID string) string {
 // DriverBeat returns the path to driver.beat under the run's steps directory,
 // the beat the run's --until-stop waiter rewrites.
 // A fresh beat shows, to a reader that spawns no process, that a process ran the waiter within the stale window.
-// For an llm driver that process is its session.
-// A Go driver runs the waiter in its own process.
 func DriverBeat(l *lymcwd.Location, runID string) string {
 	return filepath.Join(StepsDir(l, runID), "driver.beat")
 }

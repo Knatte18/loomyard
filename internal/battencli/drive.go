@@ -74,7 +74,7 @@ const battenDriveRefusal = "battencli: a batten driver already drives this run"
 func battenDriveLock(location *lymcwd.Location, slug string) sheddriver.DriveLock {
 	return sheddriver.DriveLock{
 		Path:        shedrun.DriverLock(location, slug),
-		Stale:       []string{shedrun.ParkMarker(location, slug), shedrun.ResumeReport(location, slug)},
+		Stale:       []string{shedrun.ParkMarker(location, slug)},
 		Refusal:     battenDriveRefusal + fmt.Sprintf("; way forward: `lym batten status %s` shows the run, and the live batten driver settles it", slug),
 		RefusalExit: dobbyengine.PassExitDriverLive,
 		RetryClause: fmt.Sprintf("re-run lym batten run %s", slug),
@@ -338,6 +338,7 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 				StatusLockPath:          c.shedPaths.StatusLockPath,
 				Producers:               c.routing.Producers,
 				RunID:                   runID,
+				Commands:                battenCommands,
 				MissingStatusWayForward: c.shedPaths.MissingStatusWayForward,
 			})
 		},
@@ -433,6 +434,7 @@ func (c *battenCLI) tacklerDepsFor(settings sheddriver.TacklerSettings, shuttle 
 		AttemptDir:     func(number int) string { return shedrun.TacklerAttemptDir(location, slug, number) },
 		MarkerPath:     shedrun.TacklerMarker(location, slug),
 		Producers:      c.routing.Producers,
+		Commands:       battenCommands,
 		PausedWithin:   c.pauseSeams().Within,
 		Recipe:         battenTacklerRecipe,
 		GotoRoutedFrom: false,
@@ -579,6 +581,7 @@ func (c *battenCLI) loadedArbiterDeps() (shedarbiter.Deps, error) {
 		Shuttle:            shuttle,
 		Now:                time.Now,
 		RelaunchRunID:      shedrun.ResolveRunID(location, slug),
+		Commands:           battenCommands,
 		HandBackWayForward: arbiterstop.BattenHandBackWayForward,
 	}, nil
 }
@@ -617,6 +620,7 @@ func (c *battenCLI) battenConsumeAttempt(_ context.Context, attempt string) erro
 		StatusLockPath:          c.shedPaths.StatusLockPath,
 		Producers:               c.routing.Producers,
 		RunID:                   shedrun.ResolveRunID(c.location, c.slug),
+		Commands:                battenCommands,
 		MissingStatusWayForward: c.shedPaths.MissingStatusWayForward,
 	})
 }

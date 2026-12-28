@@ -40,6 +40,5 @@ var repeatedLineList = map[string]int{
 	"plugins/ly/skills/distill/SKILL.md + plugins/ly/skills/refresh/SKILL.md":                                                                 1,
 	"seat-directive-assistant + seat-directive-assistant-fanned":                                                                              2,
 	"seat-directive-chair + seat-directive-writer-chair":                                                                                      1,
-	"shed-template-driver-notify + shed-template-driver-notify-watched":                                                                       2,
 	"twill-writer-fork + twill-writer-fork-gated":                                                                                             8,
 }

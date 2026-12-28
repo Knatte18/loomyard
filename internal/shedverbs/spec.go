@@ -140,12 +140,15 @@ type Spec struct {
 	// RunID is the resolved run-id the arming module addressed, reported as run_id on the status and
 	// every step envelope. The empty string means the arming module supplied none.
 	RunID string
+	// Commands is the command group whose verbs act on this run, such as `lym batten`, named in the way-forward texts.
+	// The empty string falls back to `lym loom`.
+	Commands string
 	// MissingStatusWayForward is the told trailing "way forward:" clause for a missing status file,
 	// used by goto and by the loop's status-missing stop.
 	// The empty string falls back to the generic clause.
 	MissingStatusWayForward string
 	// PauseWayForward is the told command goto's refusals name to stop the run at a boundary.
-	// The empty string falls back to the `lym shed pause` default.
+	// The empty string falls back to the pause verb of Commands.
 	PauseWayForward string
 	// Routing is the told projection of the recipe's producer graph that the envelopes' progress key
 	// is derived from. The zero value (no producers) means no progress is known, and progress is
@@ -220,21 +223,10 @@ type Spec struct {
 	// The loop's stop envelope and status report it as hand_back for a blocked status;
 	// nil marks nothing.
 	HandBack func(producer, reason string) bool
-	// RestepHold is the recipe's told check of a blocked stop that a driver's own build re-launch must leave alone,
-	// answering for a producer and the error its blocked stop persists.
-	// The loop's stop envelope and status report it as restep_hold for a blocked status;
-	// nil marks nothing.
-	RestepHold func(producer, reason string) bool
 }
 
 // handsBack reports whether st is a blocked stop the told HandBack check answers true for,
 // by the status's current producer and error.
 func (s *Spec) handsBack(st shedengine.Status) bool {
 	return s.HandBack != nil && st.State == shedengine.StateBlocked && s.HandBack(st.CurrentProducer, st.Error)
-}
-
-// restepHolds reports whether st is a blocked stop the told RestepHold check answers true for,
-// by the status's current producer and error.
-func (s *Spec) restepHolds(st shedengine.Status) bool {
-	return s.RestepHold != nil && st.State == shedengine.StateBlocked && s.RestepHold(st.CurrentProducer, st.Error)
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
-	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -469,31 +468,4 @@ func TestSpecFor(t *testing.T) {
 		f.c.specFor("step").Hooks.AfterInterrupt(t.Context(), "Plan-Write", "watchdog", "/logs/child.log")
 		f.requireNoNotes(t)
 	})
-
-	// The escalate-halt check is RestepHold for every loom recipe, and an empty recipe reads as tapestry.
-	escalate := landingshed.EscalateStopPrefix + "the fixer needs a decision"
-	restepHolds := []struct {
-		recipe string
-		reason string
-		want   bool
-	}{
-		{shedrun.RecipeTapestry, escalate, true},
-		{shedrun.RecipeTapestry, "a plain reason", false},
-		{shedrun.RecipeDarn, escalate, true},
-		{shedrun.RecipeDarn, "a plain reason", false},
-		{shedrun.RecipePawl, escalate, true},
-		{"", escalate, true},
-	}
-	for _, tt := range restepHolds {
-		t.Run("RestepHold/"+tt.recipe+"/"+tt.reason, func(t *testing.T) {
-			t.Parallel()
-			spec := (&loomCLI{runID: shedrun.SelfRunID, recipe: tt.recipe}).specFor("status")
-			if spec.RestepHold == nil {
-				t.Fatal("specFor(status).RestepHold = nil; want the escalate-halt check")
-			}
-			if got := spec.RestepHold("Finalize", tt.reason); got != tt.want {
-				t.Errorf("RestepHold(Finalize, %q) = %v; want %v", tt.reason, got, tt.want)
-			}
-		})
-	}
 }

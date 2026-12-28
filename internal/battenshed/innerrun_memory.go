@@ -67,8 +67,6 @@ type innerRunMemory struct {
 	// PauseWarned and CoverageWarned are the pause-flag and pause-record read errors last warned about.
 	PauseWarned    string `json:"pause_warned"`
 	CoverageWarned string `json:"coverage_warned"`
-	// StartFallback is the revive's mark that the halted reason also names `lym loom start`.
-	StartFallback bool `json:"start_fallback"`
 	// Respawns counts the respawns of the running child with no write to its status file or progress record in between.
 	// RespawnStatusTime is the later of two modification times of the last respawn.
 	// They are the status file's after it and the progress record's before it.
@@ -113,7 +111,6 @@ func (p *innerRunProducer) applyMemory(memory innerRunMemory) {
 	w.lastProbe = memory.LastProbe
 	w.reason, w.reasonKeys = memory.Reason, memory.ReasonKeys
 	w.pauseWarned, w.coverageWarned = memory.PauseWarned, memory.CoverageWarned
-	w.revival = driverRevival{startFallback: memory.StartFallback}
 }
 
 // saveMemory writes what the producer and the current wait remember to the memory record.
@@ -139,7 +136,6 @@ func (p *innerRunProducer) saveMemory() {
 		ReasonKeys:     w.reasonKeys,
 		PauseWarned:    w.pauseWarned,
 		CoverageWarned: w.coverageWarned,
-		StartFallback:  w.revival.startFallback,
 	}
 	if w.lock.idle != nil {
 		memory.IdleWatching = true

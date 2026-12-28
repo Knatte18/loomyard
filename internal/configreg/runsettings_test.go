@@ -252,8 +252,8 @@ func TestPrepareRunSettings(t *testing.T) {
 		},
 		{
 			name:        "mapping where the template holds a scalar",
-			settings:    map[string]any{"loom": map[string]any{"driver": map[string]any{"a": "b"}}},
-			wantRefusal: "driver",
+			settings:    map[string]any{"loom": map[string]any{"step_idle_timeout_min": map[string]any{"a": "b"}}},
+			wantRefusal: "step_idle_timeout_min",
 			wantModule:  "loom",
 			wantInvalid: true,
 		},
@@ -297,12 +297,14 @@ func TestPrepareRunSettings(t *testing.T) {
 			wantDocs: map[string]string{"drift": "skip:\n    - t\nverify_max_runs: 3\n"},
 		},
 		{
-			name:             "a loom driver_kind is retired and refused with the shed way forward",
-			settings:         map[string]any{"loom": map[string]any{"driver_kind": "go"}},
-			wantRefusal:      "driver_kind",
-			wantModule:       "loom",
-			wantInvalid:      true,
-			wantWayForwardOf: "driver_kind",
+			name: "a retired driver_kind is admitted in every module that held or refused it",
+			settings: map[string]any{
+				"shed": map[string]any{"driver_kind": "llm"}, "loom": map[string]any{"driver_kind": "llm"},
+				"darn": map[string]any{"driver_kind": "llm"}, "batten": map[string]any{"driver_kind": "llm"},
+			},
+			wantDocs: map[string]string{
+				"shed": "driver_kind: llm\n", "loom": "driver_kind: llm\n", "darn": "driver_kind: llm\n", "batten": "driver_kind: llm\n",
+			},
 		},
 		{
 			name:             "a darn arbiter is retired and refused with the shed way forward",
@@ -338,18 +340,6 @@ func TestPrepareRunSettings(t *testing.T) {
 			settings:    map[string]any{"drift": map[string]any{"volatile_keys": []any{"captured_at"}}},
 			wantRefusal: "key \"drift.volatile_keys\" is set only in the hub's config; way forward: set it in the hub's drift.yaml",
 			wantModule:  "drift",
-			wantInvalid: true,
-		},
-		{
-			name:     "shed's driver_kind go is open to run settings",
-			settings: map[string]any{"shed": map[string]any{"driver_kind": "go"}},
-			wantDocs: map[string]string{"shed": "driver_kind: go\n"},
-		},
-		{
-			name:        "a batten driver_kind is refused naming the key",
-			settings:    map[string]any{"batten": map[string]any{"driver_kind": "go"}},
-			wantRefusal: "driver_kind",
-			wantModule:  "batten",
 			wantInvalid: true,
 		},
 		{

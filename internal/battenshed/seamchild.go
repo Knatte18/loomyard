@@ -51,9 +51,8 @@ func NewSeedChild(name, slug string, deps SeedChildDeps, scratchDir string) shed
 // and then writes, commits and pushes the seed, in that order.
 // The Board task's type is read fresh at each Call, never a value captured at wiring time,
 // so a type corrected after prime was seeded is still honoured.
-// The driver is read after the overrides are written, so a shed.driver_kind in those settings is seen.
 // It also writes or removes the batten-watched marker,
-// so the child's first driver launch already renders the watched rule.
+// so the child's first driver already reads itself as watched.
 //
 // It returns Done once the seed is written and committed.
 // A failed push is only logged and still returns Done:
@@ -84,15 +83,7 @@ func (p *seedChildProducer) Call(ctx context.Context) (shedengine.Outcome, shede
 		return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
 	}
 
-	driver, err := p.deps.ChildDriver(recipe)
-	if err != nil {
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return "", shedengine.OutputPointer{}, cerr
-		}
-		return "", shedengine.OutputPointer{}, fmt.Errorf("battenshed: %s: read child driver: %w", p.name, err)
-	}
-
-	if err := p.deps.WriteSeed(ctx, recipe, driver); err != nil {
+	if err := p.deps.WriteSeed(ctx, recipe); err != nil {
 		if reason, refused := childRecipeRefusal(recipe, err); refused {
 			if cerr := cancelErr(ctx, p.name); cerr != nil {
 				return "", shedengine.OutputPointer{}, cerr

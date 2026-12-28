@@ -13,7 +13,7 @@ import (
 func TestSeedChoice(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	// A recorded value must win, so that `lym loom start` never writes a recipe or driver over an existing seed.
+	// A recorded value must win, so that `lym loom start` never writes a recipe over an existing seed.
 	tests := []struct {
 		name     string
 		recorded string
@@ -21,10 +21,9 @@ func TestSeedChoice(t *testing.T) {
 		unseeded string
 		want     string
 	}{
-		{"UnseededTakesTheDefault", "", false, "llm", "llm"},
-		{"ARecordedValueWinsOverTheDefault", "go", true, "llm", "go"},
+		{"UnseededTakesTheDefault", "", false, "tapestry", "tapestry"},
 		{"ARecordedRecipeIsKept", "darn", true, "tapestry", "darn"},
-		{"AnEmptyRecordedValueIsKept", "", true, "llm", ""},
+		{"AnEmptyRecordedValueIsKept", "", true, "tapestry", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

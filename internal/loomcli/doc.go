@@ -21,11 +21,10 @@
 // The driver hands such a run to a fresh driver when a newer build is on disk.
 // A failed halt whose status records a transient class carries `transient-stop`:
 // an infrastructure failure classed transient, which a re-step can clear and which is no producer defect.
-// A step loop re-steps it once, except a board-claim, agent-start or strand-lost failure of a Go-driven run.
-// The Go driver settles those within its bound.
+// A step loop re-steps it once, except a board-claim, agent-start or strand-lost failure.
+// The driver settles those within its bound.
 // It re-steps a git-transport or GitHub API stop with waits, for as long as it stays network-class.
-// It sends every other class to the tackler;
-// the prompt-driven driver repairs what outlasts the loop's re-step under its repair cap.
+// It sends every other class to the tackler.
 //
 // The `lym loom` verbs serve loom runs only.
 // `armAt` refuses a recipe that does not declare the loom contract.
@@ -33,7 +32,6 @@
 // It also refuses the plan verbs on a recipe with no Plan-Write row;
 // it refuses `validate-parts` on a recipe with no Parts-Write row;
 // it refuses `join-parts` on a recipe with no Parts-Plan-Write row.
-// `ArmAt`, which `lym shed` shares, never refuses a recipe.
 // `lym loom checklist` is exempt, being a read-only pane the pre-run never arms.
 //
 // A run's decision record follows its recipe's rows:
@@ -103,8 +101,6 @@
 //
 // `lym loom start` resolves the recorded parent branch, seeds the status file when absent and commits the seed.
 // A first seed clears the friction directory and pins the body hash of every installed registry stencil.
-// An unseeded run is seeded with the driver `shed.driver_kind` resolves to, `llm` by default;
-// a seeded run keeps its recorded driver, and no flag chooses one.
 // A first start is one with no status file.
 // Some recipes build only from a stored decision record.
 // A first start of such a recipe refuses an entry that holds none.
@@ -116,29 +112,23 @@
 // Start and resume refuse, before anything else, a run whose status file another machine owns:
 // the kind is `owned_elsewhere` and the message names `lym adopt <subject>`.
 // A run a live pause covers is refused with the retryable kind `paused`, and the message names `lym tender resume`.
-// So is a resume line that a pause keeps out of a parked driver's pane.
 // A run parked at a dependency wait row is refused with the kind `parked`, unless the dobby's resume pass starts it.
-// Before spawning or resuming a driver they refuse an unfinished merge with `merge_in_progress`.
+// Before spawning a driver they refuse an unfinished merge with `merge_in_progress`.
 // A run at Finalize is the exception, since it redoes its own parent merge-in.
-// A live loom driver parked at a hand-back is resumed by typing one line into its pane.
-// A pane holding a draft or an active operator is refused with the retryable kind `driver_busy`.
-// A Go driver `start` spawned may still be alive without its driver lock when the handshake's wait ends.
+// A driver `start` spawned may still be alive without its driver lock when the handshake's wait ends.
 // That start is refused with the retryable kind `driver_starting`, and the driver is left running.
-// A halted run whose driver has not yet written its park marker is waited for, and acted on once the driver parks;
-// the wait wakes at most once a second and backs off while the driver stays unparked.
-// A halted run whose run lock or Go driver lock is still held is waited for the same way, until the lock is released.
+// A halted run whose run lock or driver lock is still held is waited for, and acted on once the lock is released;
+// the wait wakes at most once a second and backs off while the lock stays held.
 // Each further attempt first repeats the pause, owner and act checks.
 // The wait ends at the caller's keep-warm cap.
 // Past the cap, or at once under `--no-wait`, the run is refused with `driver_not_parked`.
-// Each attempt gives up the bootstrap lock before it pauses, so a Go driver's own step is never held off.
-// A Go driver that holds its driver lock and waits out a network failure is answered at once, naming the wait.
-// A live driver over a running run is left working.
-// A loom driver strand reed marked retiring is never adopted: start removes it and spawns a fresh driver.
+// Each attempt gives up the bootstrap lock before it pauses, so a driver's own step is never held off.
+// A driver that holds its driver lock and waits out a network failure is answered at once, naming the wait.
+// A driver at work on a running run is left working.
+// An earlier lym drove a run from an agent session with a strand of the driver role.
+// Such a strand drives nothing any more: start and resume end it before they spawn the driver.
 //
-// start returns once the driver's readiness signal confirms it is up.
-// For the Go driver the signal is the driver lock being taken, which the driver holds for life.
-// For a loom driver it is the provider TUI coming up within `shuttle.startup_timeout_s`.
-// A loom driver's readiness refusal removes the driver strand, so the next start spawns a fresh one.
+// start returns once the driver has taken its driver lock, which it holds for life.
 // The success envelope carries the run's driver, slug, run id and status file.
 //
 // # Resume
@@ -149,21 +139,17 @@
 //   - done: a no-op success.
 //   - awaiting at a Bouncer row: handled as a halted run when a circling decision is recorded, otherwise refused.
 //   - awaiting at any other row: refused, naming the verb the run's waiting note names.
-//   - running: a no-op success when the driver is live or a lock is held, otherwise handled as halted.
-//   - halted with a lock held or an unparked live driver: waited for as start waits, then refused with `driver_not_parked`.
-//   - halted with the Go driver waiting out a network failure: answered at once, naming the wait, with nothing changed.
-//   - halted with a live parked driver: resumed, or refused with `merge_in_progress`, `driver_busy` or `paused`.
-//   - halted with no live driver and a Go-driver seed: a Go driver is spawned and the envelope names its pid.
-//   - halted with no live driver otherwise: refused, naming `lym batten run <slug>` or `lym loom start`.
+//   - running: a no-op success when a lock is held, otherwise refused, naming `lym loom start`.
+//   - halted with a lock held: waited for as start waits, then refused with `driver_not_parked`.
+//   - halted with the driver waiting out a network failure: answered at once, naming the wait, with nothing changed.
+//   - halted with no driver: a driver is spawned and the envelope names its pid, or refused with `merge_in_progress`.
 //
-// The driver strand is read from reed's directory, never from the run's seed.
 // As start does, a resume brings reed up and keeps, replaces or adds the status strand.
-// It does so before it spawns or wakes a driver, so a run resumed after a reboot gets its status pane back.
+// It does so before it spawns a driver, so a run resumed after a reboot gets its status pane back.
 // A failed restore never fails the resume: the envelope's `status_pane` names it and `lym loom start`.
-// Resume spawns no LLM driver and adds no other strand.
+// Resume adds no other strand.
 // It moves a viewer only when the restore replaces the status strand whose window they are viewing.
-// Waking a parked driver removes the park marker, and the envelope names the stop-report path.
-// A start or resume that spawns or wakes a driver compares the run's stencil pins with the installed stencils.
+// A start or resume that spawns a driver compares the run's stencil pins with the installed stencils.
 // The envelope lists each changed or missing stencil under `stencils_changed`.
 // When any was changed by hand, one notice to the run's parent orch gives the counts, never the names.
 // Changes that a lym update alone made send no notice.
@@ -322,7 +308,7 @@
 // An applied `resume` whose stop key is unchanged is refused, since the run stopped at the same place again.
 // A `resume` the verb finds unsound reads `hand-on` with cause `precondition`.
 // The verb moves no run itself:
-// the verdict's goto is performed by `lym shed step <run-id> --until-stop --arbiter-attempt <N>`.
+// the verdict's goto is performed by `lym loom step <run-id> --until-stop --arbiter-attempt <N>`.
 // A guard refusal inside that re-launch refuses the attempt, and the driver hands back with the refusal text.
 //
 // The told goto guard refuses a goto onto Finalize while the parent's code checkout holds tracked dirt,
@@ -333,17 +319,16 @@
 //
 // # Go driver
 //
-// `lym loom drive` is the hidden role verb that drives a go-seeded run, spawned by start, resume and a hand-over.
+// `lym loom drive` is the hidden role verb that drives a run, spawned by start, resume and a hand-over.
 // It mounts `internal/sheddriver` with loom's seams, whose loop, rule table, hand-back and tackler govern it.
 // It holds the run's driver lock for its whole life, so a settling driver reads as live and a second driver refuses.
 // Except on Windows, the step loop it starts runs in the driver's own process,
-// so a Go-driven run keeps no keeper or loop process beside its driver.
+// so a run keeps no keeper or loop process beside its driver.
 // The driver's detached stdout and stderr go to the driver log, never to start's output.
 // As it exits over a run that is done or paused at its own pause condition, the driver closes the worktree's session.
 // The session stays while a strand other than the status strand is live, held or not placed, or a pause covers the run.
 // It stays at every other stop too, since someone goes on with the run or must look at it.
 // The next start opens a session again, and resume does so for a paused run.
-// A run on the `llm` driver keeps its session, whose driver strand is an agent.
 // A driver spawned by a session of another hub, as a run session of a sandbox's owning hub is, gets no strand name.
 // So the driver acts as no session of that other hub; a driver spawned from the run's own hub keeps its spawner's.
 //
@@ -389,7 +374,6 @@
 // A hand-back leaves a Go-authored stop report and writes the park marker.
 // `lym loom commit-records` commits the pair's records and starts the pair's pusher, which pushes them;
 // its ok envelope carries `committed` and `pusher_started`.
-// With `--park` over a halted run it also records in the settle records that the stop was handed to the run's parent.
 //
 // The pair's pusher passes the pre-push origin reconcile before each push.
 // The landing's commits and pushes and the pull-request record's commits pass it too.
@@ -497,23 +481,9 @@
 // a `loom.code` value the loom config load would refuse, such as a budget that is no bounce count;
 // a hard cap left below the soft one.
 //
-// # The recorded driver's one reading site
-//
-// A recorded seed driver value is read only in a recipe's bootstrap verbs:
-// loom's start and resume, and `lym loom drive`'s own package.
-// Each branch on it selects the run's driving surface and nothing else.
-// No producer, generic verb or engine reads it.
-// A second reader would let what a run is doing diverge silently from what it was seeded as.
-//
-// One carve-out: a CLI verb may compare a driver value the operator typed against the addressed run's recorded one.
-// It may refuse when they disagree.
-// A refusal decided by the recorded value alone stays barred.
+// # Settlement events
 //
 // The verbs that settle a run's stop record one event in the hub's event record once their effect is done:
 // `circling continue` and `accept`, `decision add` and `replace`, `resume` and `goto`.
 // Each but `decision add`, whose `--rationale` is the why, takes `--why` for the reason recorded with it.
-//
-// `bootstrap_test.go` is a tripwire, not a completeness proof:
-// it fails when a production file outside `internal/shedrun` reads the seed's driver field.
-// This package and the functions in its `driverFieldReadCarveOuts` are exempt.
 package loomcli

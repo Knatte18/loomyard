@@ -62,7 +62,6 @@ func landingDeps(
 	cfg landingshed.Config,
 	parentName string,
 	languageSkills []string,
-	verifyWaitMark func(label string, start time.Time) error,
 	stopConflictSession func() (string, error),
 	verify verifySource,
 	lock landingshed.ParentLockDeps,
@@ -308,7 +307,6 @@ func landingDeps(
 		FailingTests:         failingTestsOf,
 		TraceFailure:         traceFailure,
 		VerifyDir:            verifytree.Dir(l.AnchorPath()),
-		VerifyWaitMark:       verifyWaitMark,
 		VerifyHold:           verifytree.NewPauseHold(runner.PauseGeometry(), holdsParentLock(lock.Store, l.WorktreeName)),
 		Shuttle:              runner,
 		EnginesRun:           runner.EnginesRun,
@@ -448,7 +446,7 @@ func memberLandingDeps(l *lymcwd.Location, cfg landingshed.Config, registry mode
 		}
 		lock := parentLockDeps(member, shedrun.SelfRunID, shedrun.StatusFile(member, shedrun.SelfRunID), shedrun.StatusLock(member, shedrun.SelfRunID))
 		deps := landingDeps(member, resolveSeedRecipe(seed, found), hubgeom.WeaverGeometry(member), taskBranch, parentBranch,
-			fabricengine.EnvSyncOptions().SkipPush, registry, runner, cfg, "", nil, nil, nil, planVerifySource(member), lock)
+			fabricengine.EnvSyncOptions().SkipPush, registry, runner, cfg, "", nil, nil, planVerifySource(member), lock)
 		deps.Reconcile = judgeOnlyReconciler(member, seedSlug(member.WorktreeName))
 		return deps, nil
 	}

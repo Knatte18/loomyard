@@ -453,7 +453,7 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 // dobbyFlowParkedSlotRounds reads what a parked run's slot and a running run's child rest on.
 // It reads a pending dependency off the entry's current depends_on, and no slot for a parked run that waits on one.
 // It reads the child driver lock of a parked run only.
-// It reads a running run's child as driving under its held driver lock, or under the run lock an llm driver's step holds.
+// It reads a running run's child as driving under its held driver lock, or under the run lock a step holds.
 // That holds only while no parent lock record names its run and its batten-watched marker is in step.
 func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 	// reading is the part of a run's view a round compares.
@@ -464,7 +464,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 	type role struct {
 		parked          bool
 		childDriverHeld bool
-		// childRunHeld holds the child's run lock, as a step of its llm driver does.
+		// childRunHeld holds the child's run lock, as a step of the child does.
 		childRunHeld bool
 		// lockNamed writes a parent lock record naming the run's child.
 		lockNamed bool
@@ -492,7 +492,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 			},
 		},
 		{
-			name: "RunsBarredByALockRecordAMarkerOrALlmStep",
+			name: "RunsBarredByALockRecordOrAMarkerAndAStepAtWork",
 			board: `{"version":1,"entries":[` +
 				`{"id":0,"slug":"alpha","title":"L","kind":"task","labels":["bug"],"status":"running · Weaver"},` +
 				`{"id":1,"slug":"beta","title":"U","kind":"task","labels":["bug"],"status":"running · Weaver"},` +

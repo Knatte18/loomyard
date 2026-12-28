@@ -140,7 +140,6 @@ const (
 	reviewAssistTimeoutMinKey        = areaReview + "." + leafAssistTimeoutMin
 	reviewCirclingCheckpointKey      = areaReview + "." + leafCirclingCheckpoint
 	reviewStalemateRoundsKey         = areaReview + "." + leafStalemateRounds
-	driverKey                        = "driver"
 	stepIdleTimeoutMinKey            = "step_idle_timeout_min"
 	// subagentModelKey names the writers' lookup subagent model; its value fills the stencil marker of the same name.
 	subagentModelKey = "subagent_model"

@@ -17,7 +17,6 @@ skills:  # the skills each role lym starts loads in its first turn, in order, ke
   discussion-advisor: [scribe:prose]
   drift-expect: [scribe:prose]
   drift-judge: [scribe:prose]
-  driver: []
   fix-review: [scribe:prose, scribe:code-quality, scribe:testing]
   friction: [scribe:prose]
   gate-fixer: [scribe:prose, scribe:code-quality, scribe:testing]

@@ -380,8 +380,7 @@ type Config struct {
 	Plan       PlanConfig       `yaml:"-"`
 	Parts      PartsConfig      `yaml:"-"`
 
-	Driver             string `yaml:"driver"`
-	StepIdleTimeoutMin int    `yaml:"step_idle_timeout_min"`
+	StepIdleTimeoutMin int `yaml:"step_idle_timeout_min"`
 
 	// SubagentModel is the model the writers on Claude give the fresh subagents they hand lookups to.
 	// A writer on Codex runs them on its own model.
@@ -602,7 +601,6 @@ func ConfigSpec() configengine.Spec {
 			"friction.model":                     none,
 			"friction.timeout_min":               none,
 			frictionReflectEveryKey:              none,
-			"driver":                             none,
 			"step_idle_timeout_min":              none,
 			"review.circling_checkpoint":         none,
 			"review.stalemate_rounds":            none,
@@ -620,6 +618,9 @@ func ConfigSpec() configengine.Spec {
 			"pr_review_ask_parent":         none,
 			"pr_review_parent_timeout_min": none,
 			"pr_review_small_max":          none,
+			// Go is the only driver, so no key chooses one or names a model for it.
+			"driver":      none,
+			"driver_kind": none,
 			// The split area is gone; each of its keys keeps the category it held.
 			"split.reviewer_model":   none,
 			"split.fixer_model":      none,
@@ -635,7 +636,7 @@ func ConfigSpec() configengine.Spec {
 		MovedAway:         loomMovedAway(),
 		HubView: configengine.HubViewKeys{
 			Writable: []string{
-				"raddle.model", subagentModelKey, "driver", "step_idle_timeout_min", "notify_parent_on",
+				"raddle.model", subagentModelKey, "step_idle_timeout_min", "notify_parent_on",
 				"review.reviewer_model", "review.fixer_model", "review.assist_reviewer_timeout_min", "review.judge", "review.seed",
 				"review.timeout_min", "review.circling_checkpoint", "review.stalemate_rounds",
 				reviewbudget.RunHardKey,
@@ -672,10 +673,9 @@ func ConfigSpec() configengine.Spec {
 	return spec
 }
 
-// shedOnlyKeys are the driver, tackler and arbiter keys that live in shed.yaml alone.
+// shedOnlyKeys are the tackler and arbiter keys that live in shed.yaml alone.
 // loom.yaml does not read them, and a local file, profile block or run_settings object that sets one is refused.
 var shedOnlyKeys = []string{
-	"driver_kind",
 	"tackler", "tackler_timeout_min", "tackler_max_spawns",
 	"arbiter", "arbiter_timeout_min", "arbiter_max_spawns",
 }
@@ -856,14 +856,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 	if cfg.Friction.Model != "" {
 		if _, err := modelspec.Parse(cfg.Friction.Model); err != nil {
 			return Config{}, fmt.Errorf("config key %q: %w", FullKeyName(frictionModelKey), err)
-		}
-	}
-
-	// An empty loom.driver means "defer to the engine default".
-	// It must load cleanly, not be forced to name a literal alias.
-	if cfg.Driver != "" {
-		if _, err := modelspec.Parse(cfg.Driver); err != nil {
-			return Config{}, fmt.Errorf("config key %q: %w", FullKeyName(driverKey), err)
 		}
 	}
 

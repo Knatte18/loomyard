@@ -29,13 +29,8 @@ func waitOrCancel(ctx context.Context, d time.Duration) {
 
 // haltedWaitReason renders the stuck reason of a halted child's wait,
 // which names the operator's resume command and says this run keeps watching.
-// startFallback adds `lym loom start`, for a child with no driver strand to wake or whose revive failed.
-func haltedWaitReason(status shedengine.Status, startFallback bool) string {
-	resume := `run "lym loom resume" in the task worktree to resume it`
-	if startFallback {
-		resume = `run "lym loom resume" in the task worktree to resume it, or "lym loom start" in the task worktree when no driver can be woken`
-	}
-	return fmt.Sprintf("inner shed run is %s: error=%q current_producer=%q; %s; this run then keeps watching", status.State, status.Error, status.CurrentProducer, resume)
+func haltedWaitReason(status shedengine.Status) string {
+	return fmt.Sprintf(`inner shed run is %s: error=%q current_producer=%q; run "lym loom resume" in the task worktree to resume it; this run then keeps watching`, status.State, status.Error, status.CurrentProducer)
 }
 
 // haltWarnedFileSuffix is the fixed suffix of the marker recording the child's history length at the last halt Warn.
@@ -44,15 +39,6 @@ const haltWarnedFileSuffix = "-halt-warned"
 // haltWarnedFile returns the path of the marker holding the child's history length, in decimal, at the last halt Warn.
 func haltWarnedFile(scratchDir, producer string) string {
 	return filepath.Join(scratchDir, producer+haltWarnedFileSuffix)
-}
-
-// revivedFileSuffix is the fixed suffix of the marker recording that the driver revive of this halt episode is spent.
-// It holds the writing process's pid and the result, `ok`, `failed` or `none` for no strand to revive, on one line.
-const revivedFileSuffix = "-revived"
-
-// revivedFile returns the path of the revive once-marker.
-func revivedFile(scratchDir, producer string) string {
-	return filepath.Join(scratchDir, producer+revivedFileSuffix)
 }
 
 // doneSeenFileSuffix is the fixed suffix of the marker recording when the child was first seen done.
@@ -85,7 +71,7 @@ type innerRunProducer struct {
 	// episode is the child's current state episode and the delivery of its notices, across Calls.
 	episode    noticeEpisode
 	scratchDir string
-	// driverExitGrace bounds how long a done child's live driver strand is waited for.
+	// driverExitGrace bounds how long a done child's live driver is waited for.
 	driverExitGrace time.Duration
 	// notices is true when the caller wired a Notify, before a nil one resolves to a no-op.
 	notices bool
@@ -134,8 +120,6 @@ const (
 	failLockRecordUnreadable  = "battenshed: parent lock record unreadable; leaving it alone"
 	failAgentStatesUnreadable = "battenshed: the child's agent states are unreadable; keeping its parent lock"
 	failLockRelease           = "battenshed: could not release the child's parent lock"
-	failDriverStrandRead      = "battenshed: could not read the child's driver strand; skipping the revive"
-	failDriverLiveness        = "battenshed: driver liveness read failed; treating the driver as live"
 	failChildLockRead         = "battenshed: child lock read failed; treating the driver as live"
 	failPairDirectory         = "battenshed: notice skipped; pair directory unresolved"
 	failArbiterMarker         = "battenshed: arbiter marker unreadable; holding nothing"
@@ -143,7 +127,6 @@ const (
 	failStopReport            = "battenshed: stop report unreadable; reading it as none"
 	failOrchStateUnreadable   = "battenshed: notice held back; the orch state is unreadable"
 	failNoticeOrchUnreadable  = "battenshed: the orch the notices go to is unreadable; telling it of an orch's pause"
-	failRestepDriverStrand    = "battenshed: binary re-step check skipped; could not read the child's driver strand"
 	failRestepLocks           = "battenshed: binary re-step check skipped; could not read the child's locks"
 	failRestepBuild           = "battenshed: binary re-step check skipped; could not read the on-disk build"
 	failRestepDirtyPaths      = "battenshed: binary re-step check skipped; could not read the task pair's uncommitted paths"
@@ -162,17 +145,15 @@ func logAttempt(first bool, msg string, args ...any) {
 // NewInnerRun returns a shedengine.ShedProducer that spawns the inner shed run through deps.Spawn and watches it.
 // A pollInterval below one second draws one Warn naming poll_interval_s, and no wait reads it.
 //
-// driverExitGrace bounds the wait for a done child's driver strand to end before the row returns Done anyway.
+// driverExitGrace bounds the wait for a done child's driver to end before the row returns Done anyway.
 //
 // A nil deps.Now resolves to time.Now.
 // A nil deps.Notify resolves to a no-op and switches the notice step off.
 // A nil deps.OrchStrandRecorded resolves to reporting a strand recorded.
 // A nil deps.NoticeOrch resolves to an orch that is not known.
 // A nil deps.StopReport resolves to reporting no stop report.
-// A nil deps.DriverStrand resolves to reporting no driver strand.
 // A nil deps.ChildRunLockHeld or deps.ChildDriverLockHeld resolves to reporting no held lock.
 // A nil deps.ChildProgress resolves to reporting no progress record.
-// A nil deps.ReviveStrands resolves to a revive that fails as not wired.
 // A nil deps.TacklerInFlight resolves to reporting no tackler.
 // A nil deps.ChildBuildChanged or deps.ChildDirtyPaths switches the binary re-step off.
 // A nil deps.ResumeStop switches the resume re-step off.
@@ -224,9 +205,6 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 	if deps.PairDir == nil {
 		deps.PairDir = func() (string, error) { return "", errors.New("no pair directory wired") }
 	}
-	if deps.DriverStrand == nil {
-		deps.DriverStrand = func(context.Context) (ChildDriverStrand, error) { return ChildDriverNone, nil }
-	}
 	if deps.ChildRunLockHeld == nil {
 		deps.ChildRunLockHeld = func() (bool, error) { return false, nil }
 	}
@@ -238,9 +216,6 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 	}
 	if deps.TacklerInFlight == nil {
 		deps.TacklerInFlight = func(context.Context) (ChildArbiter, bool, error) { return ChildArbiter{}, false, nil }
-	}
-	if deps.ReviveStrands == nil {
-		deps.ReviveStrands = func(context.Context) error { return errors.New("no strand revive wired") }
 	}
 	if deps.ParentHoldsTaskWork == nil {
 		deps.ParentHoldsTaskWork = func() (bool, error) { return false, nil }
@@ -273,8 +248,7 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 // A spawn refused with ErrChildDriverStarting or ErrChildParked confirms nothing and yields, counted as a respawn.
 // The former left a live driver that has not taken its driver lock yet, which a later Call adopts once it holds it.
 // The latter found the run parked at a dependency wait row, and reports the park as the wait reason.
-// An unconfirmed running child is adopted, not spawned, when deps.DriverStrand reports a live or retiring driver.
-// It is also adopted when deps.ChildRunLockHeld or deps.ChildDriverLockHeld reports a held lock.
+// An unconfirmed running child is adopted when deps.ChildRunLockHeld or deps.ChildDriverLockHeld reports a held lock.
 // Re-spawning a running child with no driver at work is safe:
 // a second driver process may start beside one that holds no lock yet, but at most one of them drives the run.
 // Such a child gets a capped number of respawns while its status file is unwritten.
@@ -298,15 +272,13 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 //
 // A running child's wait reason names the reviewer the child waits on when there is one.
 //
-// An awaiting child is never spawned or resumed.
-// A dead driver strand is revived once per episode, and the wait reason names the hand-off.
+// An awaiting child is never spawned or resumed, and the wait reason names the hand-off.
 //
-// A done child returns Done once the driver strand is gone or the driver-exit grace has elapsed since first sight;
+// A done child returns Done once the driver is gone or the driver-exit grace has elapsed since first sight;
 // until then the wait is for the driver to finish its stop report.
 //
 // A blocked, paused or failed child is never spawned or resumed, except for the binary re-step and the resume re-step.
-// A dead driver strand is revived once per halt episode,
-// and the wait reason gives the child's State, Error and CurrentProducer and the resume command.
+// The wait reason gives the child's State, Error and CurrentProducer and the resume command.
 // A done child is never re-spawned.
 //
 // When batten's own status carries pause_requested, Call returns a Stuck whose Path is `pause requested at <time>`.
@@ -368,7 +340,7 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 			recordSpawnConfirmed(p.name, p.slug, p.scratchDir, confirmedPath)
 		} else {
 			// A later write to the status file or the progress record is progress.
-			// A live driver strand or a held lock alone is not.
+			// A held lock alone is not.
 			progress, err := p.progressTime(baseline)
 			if err != nil {
 				return "", shedengine.OutputPointer{}, err
@@ -462,16 +434,6 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 		}
 	}
 
-	switch status.State {
-	case shedengine.StateBlocked, shedengine.StatePaused, shedengine.StateFailed, shedengine.StateAwaiting:
-	default:
-		// A child seen out of a halted or awaiting state ends the episode,
-		// so the next halt revives afresh.
-		if err := os.Remove(revivedFile(p.scratchDir, p.name)); err != nil && !os.IsNotExist(err) {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("battenshed: %s: clear revived marker: %w", p.name, err)
-		}
-	}
-
 	begun := status.State
 	if p.episode.Known {
 		begun = p.episode.State
@@ -522,18 +484,9 @@ func (p *innerRunProducer) progressTime(statusTime time.Time) (time.Time, error)
 	return statusTime, nil
 }
 
-// driverAtWork reports whether the child already has a driver at work:
-// a live or retiring driver strand, a held child run lock, or a held Go driver lock.
-// A retiring strand counts as live, since someone already asked to remove it and `lym loom start` replaces it.
-// A held driver lock is a Go driver settling between steps, when the run lock is free.
+// driverAtWork reports whether the child already has a driver at work: a held child run lock, or a held driver lock.
+// A held driver lock alone is a driver settling between steps, when the run lock is free.
 func (p *innerRunProducer) driverAtWork(ctx context.Context) (bool, error) {
-	strand, err := p.deps.DriverStrand(ctx)
-	if err != nil {
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return false, cerr
-		}
-		return false, fmt.Errorf("battenshed: %s: read child driver strand: %w", p.name, err)
-	}
 	held, err := p.deps.ChildRunLockHeld()
 	if err != nil {
 		if cerr := cancelErr(ctx, p.name); cerr != nil {
@@ -548,7 +501,7 @@ func (p *innerRunProducer) driverAtWork(ctx context.Context) (bool, error) {
 		}
 		return false, fmt.Errorf("battenshed: %s: read child driver lock: %w", p.name, err)
 	}
-	return strand == ChildDriverLive || strand == ChildDriverRetiring || held || driverLockHeld, nil
+	return held || driverLockHeld, nil
 }
 
 // childWait is the state of one Call's check of the child.
@@ -574,12 +527,9 @@ type childWait struct {
 	pause          pauserecord.Coverage
 	coverageWarned string
 
-	// revival is the halted arm's newest reading of the child's driver strand.
-	revival driverRevival
-	// alive is the newest strand reading; aliveKnown is whether it succeeded; aliveStale is true on a probe until read.
-	alive      bool
-	aliveKnown bool
-	aliveStale bool
+	// driverGone is whether this Call read that no driver runs; driverUnread is true on a probe until that read.
+	driverGone   bool
+	driverUnread bool
 
 	// lock is the parent lock step's state across checks.
 	lock lockWatch
@@ -663,7 +613,7 @@ func (p *innerRunProducer) once(ctx context.Context, w *childWait, step armStep)
 	w.probeDue = w.lastProbe.IsZero() || now.Sub(w.lastProbe) >= p.noticeProbe
 	if w.probeDue {
 		w.lastProbe = now
-		w.aliveStale = true
+		w.driverUnread = true
 	}
 	if end := p.check(ctx, w, step, now); end != nil {
 		return end.results()
@@ -765,10 +715,10 @@ func (p *innerRunProducer) runningStep(ctx context.Context, w *childWait) *waitE
 }
 
 // haltedStep is the halted arm for a blocked, paused or failed child.
-// Each halt episode gets one Info log line and one revival attempt for a dead driver strand.
+// Each halt episode gets one Info log line.
 // It reports the resume command the operator runs.
 // It never spawns or resumes the child, bar two re-steps.
-// One re-steps a driverless go child on a new lym build.
+// One re-steps a driverless child on a new lym build.
 // The other re-steps a failed child whose loop lym ended for the run's next driver.
 // The child is waited on until its state changes.
 func (p *innerRunProducer) haltedStep(ctx context.Context, w *childWait) *waitEnd {
@@ -778,13 +728,10 @@ func (p *innerRunProducer) haltedStep(ctx context.Context, w *childWait) *waitEn
 	if spawned, end := p.resumeRestep(ctx, w); spawned || end != nil {
 		return end
 	}
-	if w.probeDue {
-		w.revival = p.reviveDeadDriver(ctx)
-	}
 	if end := p.binaryRestep(ctx, w); end != nil {
 		return end
 	}
-	p.reportState(w, haltedWaitReason(w.status, w.revival.startFallback))
+	p.reportState(w, haltedWaitReason(w.status))
 	return nil
 }
 
@@ -811,27 +758,20 @@ func (p *innerRunProducer) warnHaltEpisode(status shedengine.Status) error {
 	if err := os.WriteFile(markerPath, []byte(strconv.Itoa(historyLen)+"\n"), 0o644); err != nil {
 		return fmt.Errorf("battenshed: %s: write halt-warned marker: %w", p.name, err)
 	}
-	// A new halt episode is a new chance to revive, however the episode was told apart from the last one.
-	if err := os.Remove(revivedFile(p.scratchDir, p.name)); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("battenshed: %s: clear revived marker: %w", p.name, err)
-	}
 	return nil
 }
 
 // awaitingStep is the awaiting arm for a child halted at a human hand-off.
-// It revives a dead driver strand and reports the hand-off; the wait goes on until the child leaves awaiting.
-func (p *innerRunProducer) awaitingStep(ctx context.Context, w *childWait) *waitEnd {
-	if w.probeDue {
-		p.reviveDeadDriver(ctx)
-	}
+// It reports the hand-off; the wait goes on until the child leaves awaiting.
+func (p *innerRunProducer) awaitingStep(_ context.Context, w *childWait) *waitEnd {
 	p.reportState(w, fmt.Sprintf("inner shed run is awaiting a human hand-off (%s); %s", w.status.Error, awaitingHandOff))
 	return nil
 }
 
-// doneStep is the done arm: it ends the wait with Done when the driver strand has ended.
+// doneStep is the done arm: it ends the wait with Done when the driver has ended.
 // It also ends it once the grace window, counted from first sight, has elapsed.
 // Otherwise it reports the wait for the driver's stop report.
-// The driver strand is read on the probe checks only, and the grace is judged on every check.
+// The driver is read on the probe checks only, and the grace is judged on every check.
 func (p *innerRunProducer) doneStep(ctx context.Context, w *childWait) *waitEnd {
 	markerPath := doneSeenFile(p.scratchDir, p.name)
 	now := p.deps.Now()
@@ -869,12 +809,12 @@ func (p *innerRunProducer) doneStep(ctx context.Context, w *childWait) *waitEnd 
 		return &waitEnd{outcome: shedengine.Done}
 	}
 
-	alive, known := p.driverAlive(ctx, w)
+	ended := p.driverEnded(ctx, w)
 	if cerr := cancelErr(ctx, p.name); cerr != nil {
 		return hardEnd(cerr)
 	}
 	elapsed := now.Sub(firstSeen)
-	switch doneActionOf(known, alive, !fresh, firstSeen, now, p.driverExitGrace) {
+	switch doneActionOf(ended, !fresh, firstSeen, now, p.driverExitGrace) {
 	case doneFinish:
 		return finish()
 	case doneFinishLate:
@@ -888,26 +828,15 @@ func (p *innerRunProducer) doneStep(ctx context.Context, w *childWait) *waitEnd 
 	return nil
 }
 
-// driverAlive reports whether the child has a live driver: a live driver strand, or a held driver lock or run lock.
-// The answer may date from the last probe check.
-// known is false when the strand read failed.
-// A lock read error reads as alive.
-// A failed strand or lock read warns once per episode.
-func (p *innerRunProducer) driverAlive(ctx context.Context, w *childWait) (alive, known bool) {
-	if w.aliveStale {
-		w.aliveStale = false
-		a, err := p.deps.DriverAlive(ctx)
-		w.alive, w.aliveKnown = a, err == nil
-		if err == nil {
-			p.seamRecovered(failDriverLiveness)
-		} else if ctx.Err() == nil {
-			p.seamFailed(failDriverLiveness, err)
-		}
-		if !w.alive && w.aliveKnown {
-			w.alive = p.driverLocksHeld(ctx)
-		}
+// driverEnded reports whether the child is known to have no driver: neither its driver lock nor its run lock is held.
+// The locks are read at most once per probe check, and any other check answers false.
+// A lock read error answers false too, and warns once per episode.
+func (p *innerRunProducer) driverEnded(ctx context.Context, w *childWait) bool {
+	if w.driverUnread {
+		w.driverUnread = false
+		w.driverGone = !p.driverLocksHeld(ctx)
 	}
-	return w.alive, w.aliveKnown
+	return w.driverGone
 }
 
 // driverLocksHeld reports whether the child's driver lock or run lock is held.

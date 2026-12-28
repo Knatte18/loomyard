@@ -27,11 +27,6 @@ const (
 	hookEventPostToolBatch = "PostToolBatch"
 )
 
-// SessionStartupPayloadFixture is the payload line Claude's SessionStart hook records when a fresh session starts,
-// for a stubbed provider standing in for claude.
-// Appended to a run's events file, it reads as the session start a real launch records.
-const SessionStartupPayloadFixture = `{"hook_event_name":"` + hookEventSessionStart + `","source":"startup"}`
-
 // askUserQuestionToolName is the tool whose PreToolUse payload is an ask.
 const askUserQuestionToolName = "AskUserQuestion"
 

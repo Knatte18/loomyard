@@ -34,7 +34,7 @@ record the call first, take the verb the escalation brief or the case names, the
   a call that refuses names its way forward.
 - **An exhausted bounce budget at a producer:** `lym loom resume` in the task worktree grants the row one more budget.
   A goto keeps the spent budget and grants none;
-  use `lym loom goto` or `lym shed goto`, naming the producer, to move a run back, then `lym loom resume`.
+  use `lym loom goto`, or `lym batten goto` on a batten run, naming the producer, to move a run back, then `lym loom resume`.
 - **A converged Bouncer that stops after its verdict**, such as on a failed commit, with its budget spent:
   never take the goto the error suggests.
   Settle it with `lym loom circling accept <slug>` and `lym loom resume` in the task worktree;
@@ -74,10 +74,11 @@ Make that checkout a worktree of its own, and never plan or grant a call that de
 ## Fixing a run
 
 You diagnose; the run's own agents change the run.
-Say how in a message to the run's live agent, usually the driver or the producing strand;
+Say how in a message to the run's live agent, the producing strand;
 `lym loom goto` is for when no agent of the run is alive to take it.
-To stop a run at a point, message its driver with the producer name and whether to stop before or after it.
-A go-driven run has no driver: address it through `lym loom` and `lym shed` verbs (pause, goto, decision, resume).
+To stop a run at a point, run `lym loom pause --before <row>` or `--after <row>` in the task worktree.
+The run's driver is a process that takes no messages:
+address it through the `lym loom` verbs (pause, goto, decision, resume).
 A scope correction on a run whose decision record exists goes through `lym loom decision add <slug> --by parent`,
 even while an agent of the run is alive, with no message of your own.
 Record a design call that amends the approved plan with `lym loom decision add <slug> --by parent … --amends-plan`.
@@ -117,6 +118,5 @@ An instruction outside a role's limits goes to the party in the right column, ne
 | Role | Limits its stencil sets | Who carries out an instruction outside them |
 |---|---|---|
 | Weaver's implementer | builds its batch's cards, never pushes, writes only its report under `_lym/weaver` | you, once it reports `NEEDS_PARENT` |
-| Driver | drives one run through `lym shed step`, edits no source | you, by message |
 | Review judge | reads and judges, edits no target | the producer it sent back |
 | Discussion, Plan, Rework | write their own output files only | you, through a decision or a goto |

@@ -246,16 +246,16 @@ func TestStep_ErrShedBusy(t *testing.T) {
 	if !errors.Is(err, ErrShedBusy) {
 		t.Fatalf("Step(...) error = %v; want errors.Is(err, ErrShedBusy)", err)
 	}
-	if !strings.Contains(err.Error(), "way forward:") || !strings.Contains(err.Error(), `"lym shed pause --after <current_producer>"`) || !strings.Contains(err.Error(), "lym shed status") {
-		t.Errorf("Step(...) error = %q; want a way forward naming lym shed pause --after <current_producer> and lym shed status", err.Error())
+	if !strings.Contains(err.Error(), "way forward:") || !strings.Contains(err.Error(), `"lym loom pause --after <current_producer>"`) || !strings.Contains(err.Error(), "lym loom status") {
+		t.Errorf("Step(...) error = %q; want a way forward naming lym loom pause --after <current_producer> and lym loom status", err.Error())
 	}
 	shed.RunID = "some-slug"
-	if _, err := shed.Step(context.Background()); err == nil || !strings.Contains(err.Error(), `"lym shed pause some-slug --after <current_producer>"`) || !strings.Contains(err.Error(), `"lym shed status some-slug"`) {
+	if _, err := shed.Step(context.Background()); err == nil || !strings.Contains(err.Error(), `"lym loom pause some-slug --after <current_producer>"`) || !strings.Contains(err.Error(), `"lym loom status some-slug"`) {
 		t.Errorf("Step(...) on a Shed told RunID error = %v; want the pause and status verbs addressing some-slug", err)
 	}
 	shed.PauseWayForward = "lym batten pause some-slug"
-	if _, err := shed.Step(context.Background()); err == nil || !strings.Contains(err.Error(), `"lym batten pause some-slug"`) || strings.Contains(err.Error(), "lym shed pause") {
-		t.Errorf("Step(...) on a Shed told PauseWayForward error = %v; want the told command in place of the shed default", err)
+	if _, err := shed.Step(context.Background()); err == nil || !strings.Contains(err.Error(), `"lym batten pause some-slug"`) || strings.Contains(err.Error(), "lym loom pause") {
+		t.Errorf("Step(...) on a Shed told PauseWayForward error = %v; want the told command in place of the default", err)
 	}
 	shed.RunID, shed.PauseWayForward = "", ""
 
@@ -312,7 +312,7 @@ func TestStep_StuckReasonPersistence(t *testing.T) {
 
 func TestStep_ToldRunIDNamesGotoWithRunID(t *testing.T) {
 	tiergate.Require(t, 0)
-	const want = "lym shed goto some-slug --to"
+	const want = "lym loom goto some-slug --to"
 
 	shed, _, _ := gotoShed(t)
 	shed.RunID = "some-slug"

@@ -188,7 +188,6 @@ var templateDefaults = map[string]any{
 	"Friction.Model":                    "sonnet[medium]",
 	"Friction.TimeoutMin":               30,
 	"Friction.ReflectEvery":             5,
-	"Driver":                            "haiku[medium]",
 	"StepIdleTimeoutMin":                60,
 	"Review.CirclingCheckpoint":         3,
 	"Review.StalemateRounds":            2,
@@ -379,7 +378,7 @@ func TestLoadConfig_Loads(t *testing.T) {
 		}
 	})
 
-	// legacyContents is a file without the friction, driver, judge, parent-review and review-budget keys.
+	// legacyContents is a file without the friction, judge, parent-review and review-budget keys.
 	const legacyContents = `review:
   reviewer_model: opus[effort=high]
   timeout_min: 240
@@ -594,19 +593,8 @@ func TestLoadConfig_Loads(t *testing.T) {
 			},
 		},
 		{
-			name:   "valid driver spec",
-			values: map[string]string{"driver": "opus[effort=high]"},
-			mutate: func(c *Config) { c.Driver = "opus[effort=high]" },
-		},
-		{
-			name:   "bare driver key is null",
-			values: map[string]string{"driver": ""},
-			mutate: func(c *Config) { c.Driver = "" },
-		},
-		{
-			name:   "empty driver string",
-			values: map[string]string{"driver": `""`},
-			mutate: func(c *Config) { c.Driver = "" },
+			name:    "a file that still holds the retired driver keys loads",
+			hubBase: "driver: haiku[medium]\ndriver_kind: llm\n",
 		},
 		{
 			name:   "explicit step_idle_timeout_min",
@@ -1030,7 +1018,6 @@ func TestLoadConfig_Refuses(t *testing.T) {
 		{"malformed code.seed spec", "code.seed", `"opus[effort"`, nil, ""},
 		{"malformed discussion.gate_fixer spec", "discussion.gate_fixer", `"opus[effort"`, []string{"lym config motif"}, ""},
 		{"malformed friction spec", "friction.model", `"opus[effort"`, nil, ""},
-		{"malformed driver spec", "driver", `"opus[effort"`, nil, ""},
 		{"zero review.circling_checkpoint", "review.circling_checkpoint", "0", []string{positiveIntegerForward}, ""},
 		{"negative review.circling_checkpoint", "review.circling_checkpoint", "-1", []string{positiveIntegerForward}, ""},
 		{"negative review.stalemate_rounds", "review.stalemate_rounds", "-1", []string{"must not be negative", "set it to 0 to turn the check off", "lym config loom --set review.stalemate_rounds=<n>", "in the task worktree"}, ""},

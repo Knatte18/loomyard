@@ -93,7 +93,6 @@ func TestRunShedFlow_FollowsOneChildFromRunningToItsArchivedTeardown(t *testing.
 		return status, true, nil
 	})
 	spawns := 0
-	c.env.InnerRun.DriverAlive = func(ctx context.Context) (bool, error) { return false, nil }
 	c.env.InnerRun.Spawn = func(ctx context.Context) error {
 		spawns++
 		return nil

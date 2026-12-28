@@ -1,5 +1,5 @@
-// resume_test.go pins each outcome of `lym loom resume` over fakes for the driver directory, merge probe and sender.
-// Real status, run-lock and park-marker files in a temp directory back the verb.
+// resume_test.go pins each outcome of `lym loom resume` over fakes for the merge probe and the driver spawn.
+// Real seed, status and lock files in a temp directory back the verb.
 // It also pins that the verb takes the bootstrap lock before reading anything.
 
 package loomcli
@@ -22,24 +22,21 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // resumeEnvelope is the envelope fields the verb's outcomes are asserted on.
 type resumeEnvelope struct {
-	OK         bool      `json:"ok"`
-	Error      string    `json:"error"`
-	Kind       string    `json:"kind"`
-	Message    string    `json:"message"`
-	StopReport string    `json:"stop_report"`
-	Conflicts  *[]string `json:"conflicts"`
+	OK        bool      `json:"ok"`
+	Error     string    `json:"error"`
+	Kind      string    `json:"kind"`
+	Message   string    `json:"message"`
+	Conflicts *[]string `json:"conflicts"`
 	// StencilsChanged lists the stencils changed since the run started.
 	StencilsChanged []string `json:"stencils_changed"`
 	// StatusPane is the warning of a status-pane restore that failed.
@@ -127,10 +124,7 @@ func TestResumeVerb(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	liveDriver := fakeDriverDirectory{found: true, row: reedengine.DirectoryRow{Name: driverStrandDisplayName, GUID: "g-drv", Live: true}}
-	deadDriver := fakeDriverDirectory{found: true, row: reedengine.DirectoryRow{Name: driverStrandDisplayName, GUID: "g-drv"}}
-	retiringDriver := fakeDriverDirectory{found: true, row: reedengine.DirectoryRow{Name: driverStrandDisplayName, GUID: "g-drv", Live: true, Retiring: true}}
-	noDriver := fakeDriverDirectory{}
+	const spawned = "a Go driver was spawned"
 	mergeParked := fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Conflicts: []string{"a.go"}}
 
 	tests := []struct {
@@ -148,16 +142,14 @@ func TestResumeVerb(t *testing.T) {
 		bouncerRun bool
 		// lookupErr makes the Bouncer-row lookup fail.
 		lookupErr error
-		directory fakeDriverDirectory
 		runLock   bool
 		// driverLock makes the test hold the real driver lock, as a settling Go driver does.
 		driverLock bool
-		// seedDriver is the driver the run's seed records;
+		// seedDriver is the driver the run's seed file names;
 		// empty writes no seed.
 		seedDriver string
 		// wantSpawns is how many times the Go-driver spawn seam is reached.
 		wantSpawns int
-		marker     bool
 		// covered records a live pause entry covering the run before the verb runs.
 		covered bool
 		// noScratch points the lock paths at a directory that does not exist, as on a pair re-created from its branch.
@@ -169,92 +161,74 @@ func TestResumeVerb(t *testing.T) {
 		wantKind string
 		// wantIn holds substrings of the envelope's message or error.
 		wantIn []string
-		// wantSent is whether the resume line was typed and the driver woken.
-		wantSent bool
-		// sendErr makes every send fail;
-		// the line is then attempted but never lands.
-		sendErr error
 		// verdict is the act rule's answer a fake runVerdict gives, and verdictErr fails the read;
 		// with neither set the seam stays nil and checks nothing.
 		verdict    *runfsm.Verdict
 		verdictErr error
 		// refusedByAct is true when the act rule refuses before the bootstrap lock is taken.
 		refusedByAct bool
-		// ordered makes the row assert wantEvents, the pusher starts and driver wakes in call order.
+		// ordered makes the row assert wantEvents, the seams the verb reached in call order.
 		ordered    bool
 		wantEvents []string
-		// paneErr makes the status-pane restore fail.
-		paneErr error
+		// paneErr makes the status-pane restore fail, and leftoverErr the end of an earlier lym's driver session.
+		paneErr, leftoverErr error
 		// wantPaneIn holds substrings of the envelope's status_pane warning;
 		// empty means the envelope carries none.
 		wantPaneIn []string
 	}{
 		{name: "no status file", wantIn: []string{`"lym loom start"`, "task worktree"}},
-		{name: "done is a no-op success", runState: shedengine.StateDone, directory: noDriver, wantOK: true, wantIn: []string{"done"}, ordered: true},
-		{name: "awaiting at a Bouncer row with a pending decision wakes the parked driver", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, bouncerRun: true, decision: pendingAcceptDecision, directory: liveDriver, marker: true, wantOK: true, wantSent: true, wantIn: []string{"woken"}},
-		{name: "awaiting at a Bouncer row with a pending decision and no park marker is refused", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, bouncerRun: true, decision: pendingAcceptDecision, directory: liveDriver, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"has not parked yet"}},
-		{name: "awaiting at a Bouncer row with no decision names the circling verbs and resume", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, bouncerRun: true, directory: liveDriver, marker: true, wantIn: []string{"lym loom circling accept <slug>", "lym loom circling continue <slug>", `"lym loom resume"`}},
-		{name: "awaiting at a Bouncer row with a malformed decision file names the file and its way forward", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, bouncerRun: true, decision: "accept\n", directory: liveDriver, marker: true, wantIn: []string{"round-1-circling-decision.md", "delete it", "lym loom circling accept <slug>", `re-run "lym loom resume"`}},
-		{name: "awaiting with a failing recipe lookup names the rebuild", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, lookupErr: errors.New("loomrecipe: parse failed"), directory: liveDriver, marker: true, wantIn: []string{"loomrecipe: parse failed", "rebuild or reinstall lym", `re-run "lym loom resume"`}},
-		{name: "running with a live driver is a no-op", runState: shedengine.StateRunning, directory: liveDriver, wantOK: true, wantIn: []string{"already running"}},
-		{name: "running with the run lock held is a no-op", runState: shedengine.StateRunning, directory: noDriver, runLock: true, wantOK: true, wantIn: []string{"already running"}},
-		{name: "running with the scratch directory absent answers from the run's state", runState: shedengine.StateRunning, directory: liveDriver, noScratch: true, wantOK: true, wantIn: []string{"already running"}},
-		{name: "running with no live driver is refused", runState: shedengine.StateRunning, directory: noDriver},
-		{name: "halted with the run lock held is refused", runState: shedengine.StateBlocked, directory: liveDriver, runLock: true, marker: true, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"post-run work", `"lym loom resume"`}},
-		{name: "halted live driver without a marker is refused", runState: shedengine.StatePaused, directory: liveDriver, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"has not parked yet", "`lym loom resume`"}},
-		{name: "halted live driver without a marker is not probed for a merge", runState: shedengine.StateFailed, directory: liveDriver, merge: mergeParked, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"has not parked yet"}},
-		{name: "blocked parked driver is woken", runState: shedengine.StateBlocked, directory: liveDriver, marker: true, wantOK: true, wantSent: true, wantIn: []string{"woken"}},
-		{name: "parked driver whose pane holds a draft is refused as busy", runState: shedengine.StateBlocked, directory: liveDriver, marker: true, sendErr: fmt.Errorf("the input box holds a draft: %w", shuttleengine.ErrSessionBusy), wantKind: shedrun.StartDriverBusyKind, wantIn: []string{"draft", `"lym loom resume" again`, "lym batten run <slug>"}},
-		{name: "paused parked driver is woken", runState: shedengine.StatePaused, directory: liveDriver, marker: true, wantOK: true, wantSent: true, wantIn: []string{"woken"},
-			ordered: true, wantEvents: []string{"pusher", "pane", "wake"}},
-		{name: "parked driver whose pane a pause holds is refused as paused", runState: shedengine.StateBlocked, directory: liveDriver, marker: true, sendErr: &shuttleengine.PausedError{Slug: "pair", Err: shuttleengine.ErrPaused}, wantKind: shedrun.StartPausedKind, wantIn: []string{"lym tender resume", `"lym loom resume" again`}},
-		{name: "failed parked driver is woken", runState: shedengine.StateFailed, directory: liveDriver, marker: true, wantOK: true, wantSent: true, wantIn: []string{"woken"}},
-		{name: "parked driver over an unfinished merge is refused", runState: shedengine.StateBlocked, directory: liveDriver, marker: true, merge: mergeParked, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{`"lym loom resume"`, "lym fabric merge"}},
-		{name: "no live driver over an unfinished merge is refused", runState: shedengine.StateBlocked, directory: deadDriver, merge: mergeParked, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{`"lym loom resume"`}},
-		{name: "parked driver at Finalize over the own leftover is woken", runState: shedengine.StateBlocked, producer: loomshed.NameFinalize, directory: liveDriver, marker: true, merge: ownLeftoverState, wantOK: true, wantSent: true, wantIn: []string{"woken"}},
-		{name: "a parked driver under a pause is refused and not woken", runState: shedengine.StateBlocked, directory: liveDriver, marker: true, covered: true, wantKind: shedrun.StartPausedKind, wantIn: []string{"lym tender resume", `"lym loom resume" again`}, ordered: true},
-		{name: "no live driver at Finalize over the own leftover is refused with no merge refusal", runState: shedengine.StateBlocked, producer: loomshed.NameFinalize, directory: deadDriver, merge: ownLeftoverState},
-		{name: "own leftover at another row keeps the merge refusal", runState: shedengine.StateBlocked, producer: loomshed.NameCodeBouncer, directory: liveDriver, marker: true, merge: ownLeftoverState, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{"lym fabric merge"}},
-		{name: "parked merge of another source at Finalize keeps the merge refusal", runState: shedengine.StateBlocked, producer: loomshed.NameFinalize, directory: liveDriver, marker: true, merge: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge-in", Source: "other", Conflicts: []string{"a.go"}}, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{"lym fabric merge"}},
-		{name: "a retiring driver strand is refused and keeps the marker", runState: shedengine.StateBlocked, directory: retiringDriver, marker: true},
-		{name: "no driver strand is refused", runState: shedengine.StateBlocked, directory: noDriver},
-		{name: "a resume line that cannot be delivered names status and resume", runState: shedengine.StateBlocked, directory: liveDriver, marker: true, sendErr: notLanded(),
-			wantIn: []string{`"lym loom status"`, `"lym loom resume" again`}},
-		{name: "a held driver lock over a blocked run is refused as not parked", runState: shedengine.StateBlocked, directory: noDriver, driverLock: true, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"Go driver", "settling", `"lym loom resume" again`}},
-		{name: "a held driver lock over a running run is the already-running success", runState: shedengine.StateRunning, directory: noDriver, driverLock: true, wantOK: true, wantIn: []string{"already running"}},
-		{name: "a go-seeded blocked run with no strand spawns a Go driver once", runState: shedengine.StateBlocked, directory: noDriver, seedDriver: shedrun.DriverGo, wantOK: true, wantSpawns: 1, wantIn: []string{"a Go driver was spawned"},
-			ordered: true, wantEvents: []string{"pusher", "pane", "wake"}},
-		{name: "a failed status-pane restore still spawns the Go driver and names start", runState: shedengine.StateBlocked, directory: noDriver, seedDriver: shedrun.DriverGo, paneErr: errors.New("reed up failed"),
-			wantOK: true, wantSpawns: 1, wantIn: []string{"a Go driver was spawned"}, wantPaneIn: []string{"reed up failed", `"lym loom start"`}},
-		{name: "a go-seeded run under an unfinished merge is refused with no spawn", runState: shedengine.StateBlocked, directory: noDriver, seedDriver: shedrun.DriverGo, merge: mergeParked, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{"lym fabric merge"}},
-		{name: "an llm-seeded blocked run with no strand is refused with no spawn", runState: shedengine.StateBlocked, directory: noDriver, seedDriver: shedrun.DriverLLM},
-		{name: "a go-seeded running run with no driver is refused with no spawn", runState: shedengine.StateRunning, directory: noDriver, seedDriver: shedrun.DriverGo},
-		{name: "a cancelling run is refused naming the cancel", runState: shedengine.StateRunning, directory: liveDriver, refusedByAct: true,
+		{name: "done is a no-op success", runState: shedengine.StateDone, wantOK: true, wantIn: []string{"done"}, ordered: true},
+		{name: "awaiting at a Bouncer row with a pending decision spawns a driver", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, bouncerRun: true, decision: pendingAcceptDecision, seedDriver: shedrun.DriverGo, wantOK: true, wantSpawns: 1, wantIn: []string{spawned}},
+		{name: "awaiting at a Bouncer row with a pending decision and a settling driver is refused", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, bouncerRun: true, decision: pendingAcceptDecision, driverLock: true, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"settling"}},
+		{name: "awaiting at a Bouncer row with no decision names the circling verbs and resume", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, bouncerRun: true, wantIn: []string{"lym loom circling accept <slug>", "lym loom circling continue <slug>", `"lym loom resume"`}},
+		{name: "awaiting at a Bouncer row with a malformed decision file names the file and its way forward", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, bouncerRun: true, decision: "accept\n", wantIn: []string{"round-1-circling-decision.md", "delete it", "lym loom circling accept <slug>", `re-run "lym loom resume"`}},
+		{name: "awaiting with a failing recipe lookup names the rebuild", runState: shedengine.StateAwaiting, producer: loomshed.NamePlanBouncer, lookupErr: errors.New("loomrecipe: parse failed"), wantIn: []string{"loomrecipe: parse failed", "rebuild or reinstall lym", `re-run "lym loom resume"`}},
+		{name: "running with the run lock held is a no-op", runState: shedengine.StateRunning, runLock: true, wantOK: true, wantIn: []string{"already running"}},
+		{name: "running with the scratch directory absent answers from the run's state", runState: shedengine.StateRunning, driverLock: true, noScratch: true, wantOK: true, wantIn: []string{"already running"}},
+		{name: "halted with the run lock held is refused", runState: shedengine.StateBlocked, runLock: true, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"post-run work", `"lym loom resume"`}},
+		{name: "a held driver lock over a halted run is refused as not parked without a merge probe", runState: shedengine.StateBlocked, driverLock: true, merge: mergeParked, wantKind: shedrun.StartNotParkedKind, wantIn: []string{"Go driver", "settling", `"lym loom resume" again`}},
+		{name: "a held driver lock over a running run is the already-running success", runState: shedengine.StateRunning, driverLock: true, wantOK: true, wantIn: []string{"already running"}},
+		{name: "a blocked run with no driver spawns one once", runState: shedengine.StateBlocked, seedDriver: shedrun.DriverGo, wantOK: true, wantSpawns: 1, wantIn: []string{spawned},
+			ordered: true, wantEvents: []string{"pusher", "pane", "end leftovers", "spawn"}},
+		// A run in progress whose seed names the removed llm driver goes on under the Go driver.
+		{name: "a paused run seeded by an older lym spawns a Go driver", runState: shedengine.StatePaused, seedDriver: "llm", wantOK: true, wantSpawns: 1, wantIn: []string{spawned}},
+		{name: "a failed run spawns a driver", runState: shedengine.StateFailed, seedDriver: shedrun.DriverGo, wantOK: true, wantSpawns: 1, wantIn: []string{spawned}},
+		{name: "a leftover driver session that does not end never stops the resume", runState: shedengine.StateBlocked, seedDriver: shedrun.DriverGo, leftoverErr: errors.New("strand busy"), wantOK: true, wantSpawns: 1, wantIn: []string{spawned}},
+		{name: "a failed status-pane restore still spawns the driver and names start", runState: shedengine.StateBlocked, seedDriver: shedrun.DriverGo, paneErr: errors.New("reed up failed"),
+			wantOK: true, wantSpawns: 1, wantIn: []string{spawned}, wantPaneIn: []string{"reed up failed", `"lym loom start"`}},
+		{name: "an unfinished merge is refused with no spawn", runState: shedengine.StateBlocked, seedDriver: shedrun.DriverGo, merge: mergeParked, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{`"lym loom resume"`, "lym fabric merge"}},
+		{name: "the own leftover at Finalize spawns a driver", runState: shedengine.StateBlocked, producer: loomshed.NameFinalize, seedDriver: shedrun.DriverGo, merge: ownLeftoverState, wantOK: true, wantSpawns: 1, wantIn: []string{spawned}},
+		{name: "own leftover at another row keeps the merge refusal", runState: shedengine.StateBlocked, producer: loomshed.NameCodeBouncer, seedDriver: shedrun.DriverGo, merge: ownLeftoverState, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{"lym fabric merge"}},
+		{name: "parked merge of another source at Finalize keeps the merge refusal", runState: shedengine.StateBlocked, producer: loomshed.NameFinalize, seedDriver: shedrun.DriverGo, merge: fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeParked, Verb: "merge-in", Source: "other", Conflicts: []string{"a.go"}}, wantKind: shedrun.StartMergeInProgressKind, wantIn: []string{"lym fabric merge"}},
+		{name: "a halted run under a pause is refused with no spawn", runState: shedengine.StateBlocked, seedDriver: shedrun.DriverGo, covered: true, wantKind: shedrun.StartPausedKind, wantIn: []string{"lym tender resume", `"lym loom resume" again`}, ordered: true},
+		{name: "a halted run with no seed is refused with no spawn", runState: shedengine.StateBlocked, wantIn: []string{`"lym loom start"`}},
+		{name: "a running run with no driver is refused with no spawn", runState: shedengine.StateRunning, seedDriver: shedrun.DriverGo, wantIn: []string{`"lym loom start"`}},
+		{name: "a cancelling run is refused naming the cancel", runState: shedengine.StateRunning, refusedByAct: true,
 			verdict: &runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonCancelling, State: runfsm.Cancelling, CancelMachine: "there"},
 			wantIn:  []string{"a cancel started on machine there has not finished", "lym batten cancel pair"}},
-		{name: "a cancelled run is refused naming the removing cancel", runState: shedengine.StateRunning, directory: liveDriver, refusedByAct: true,
+		{name: "a cancelled run is refused naming the removing cancel", runState: shedengine.StateRunning, refusedByAct: true,
 			verdict: &runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonTerminal, State: runfsm.Cancelled},
 			wantIn:  []string{"was cancelled", "lym batten cancel pair --remove"}},
-		{name: "a failed state read is refused naming the cause and the re-run", runState: shedengine.StateRunning, directory: liveDriver, refusedByAct: true,
+		{name: "a failed state read is refused naming the cause and the re-run", runState: shedengine.StateRunning, refusedByAct: true,
 			verdictErr: errors.New("origin read exploded"),
 			wantIn:     []string{"origin read exploded", `run "lym loom resume" again`}},
-		{name: "a record that does not decode goes on for the driver to diagnose", runState: shedengine.StateDone, directory: noDriver,
+		{name: "a record that does not decode goes on for the driver to diagnose", runState: shedengine.StateDone,
 			verdictErr: fmt.Errorf("read the child run record of pair: %w", state.ErrDecode), wantOK: true, wantIn: []string{"done"}},
-		{name: "an act verdict goes on to the state read", runState: shedengine.StateDone, directory: noDriver,
+		{name: "an act verdict goes on to the state read", runState: shedengine.StateDone,
 			verdict: &runfsm.Verdict{Answer: runfsm.AnswerAct}, wantOK: true, wantIn: []string{"done"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sender := &fakeDriverSender{repeatErr: tt.sendErr}
-			starter, probe := &fakeDriverStarter{}, &fakeDriverPaneProbe{}
-			c, _ := newDriverReceiver(t, starter, probe)
-			c.driverDirectory, c.bouncerSubdir = tt.directory, fakeBouncerSubdir
+			c, _ := newDriverReceiver(t)
+			c.bouncerSubdir = fakeBouncerSubdir
 			c.midMerge = func(*lymcwd.Location) (fabriclayout.MidMergeState, error) { return tt.merge, nil }
 			c.recordedParentBranch = parentBranchSeam(nil)
 			var events []string
 			c.startPusher = func() { events = append(events, "pusher") }
-			sender.events = &events
-			c.driverSender = sender
+			c.endLeftoverDrivers = func() error {
+				events = append(events, "end leftovers")
+				return tt.leftoverErr
+			}
 			paneRestores := 0
 			c.restoreStatusPane = func() error {
 				paneRestores++
@@ -264,24 +238,14 @@ func TestResumeVerb(t *testing.T) {
 			spawns := 0
 			c.spawnGoDriver = func() (int, error) {
 				spawns++
-				events = append(events, "wake")
+				events = append(events, "spawn")
 				return 4242, nil
 			}
 			if tt.seedDriver != "" {
-				if err := shedrun.WriteSeed(c.location, c.runID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: tt.seedDriver}); err != nil {
-					t.Fatalf("write seed: %v", err)
-				}
+				writeConfigFile(t, shedrun.SeedFile(c.location, c.runID), `{"recipe":"tapestry","driver":"`+tt.seedDriver+`"}`)
 			}
 			if tt.driverLock {
-				driverLockPath := shedrun.DriverLock(c.location, c.runID)
-				if err := os.MkdirAll(filepath.Dir(driverLockPath), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				held, acquired, err := lock.TryAcquireWriteLock(driverLockPath)
-				if err != nil || !acquired {
-					t.Fatalf("test could not take the driver lock: acquired %t, %v", acquired, err)
-				}
-				t.Cleanup(func() { _ = held.Release() })
+				holdTestLock(t, shedrun.DriverLock(c.location, c.runID))
 			}
 			if tt.producer != "" {
 				if err := state.WriteJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: tt.runState, CurrentProducer: tt.producer}); err != nil {
@@ -303,10 +267,6 @@ func TestResumeVerb(t *testing.T) {
 			}
 			if tt.runLock {
 				holdRunLock(t, c)
-			}
-			marker := ""
-			if tt.marker {
-				marker = putParkMarker(t, c)
 			}
 			if tt.covered {
 				coverRun(t, c)
@@ -342,18 +302,12 @@ func TestResumeVerb(t *testing.T) {
 			if tt.wantKind == shedrun.StartMergeInProgressKind && (env.Conflicts == nil || len(*env.Conflicts) == 0) {
 				t.Errorf("merge refusal carries no conflicts: %+v", env)
 			}
-			if starter.called || probe.removeCalled {
-				t.Errorf("the verb spawned (%v) or removed (%v) a strand", starter.called, probe.removeCalled)
-			}
 			if spawns != tt.wantSpawns {
 				t.Errorf("Go driver spawns = %d; want %d", spawns, tt.wantSpawns)
 			}
-			wantPaneRestores := 0
-			if tt.wantSpawns > 0 || tt.wantSent || tt.sendErr != nil {
-				wantPaneRestores = 1
-			}
-			if paneRestores != wantPaneRestores {
-				t.Errorf("status-pane restores = %d; want %d", paneRestores, wantPaneRestores)
+			// The verb restores the pane once before each spawn, and only then.
+			if paneRestores != tt.wantSpawns {
+				t.Errorf("status-pane restores = %d; want %d", paneRestores, tt.wantSpawns)
 			}
 			if len(tt.wantPaneIn) == 0 && env.StatusPane != "" {
 				t.Errorf("status_pane = %q; want none", env.StatusPane)
@@ -364,22 +318,7 @@ func TestResumeVerb(t *testing.T) {
 				}
 			}
 			if tt.ordered && !slices.Equal(events, tt.wantEvents) {
-				t.Errorf("pusher starts and driver wakes = %v; want %v", events, tt.wantEvents)
-			}
-			if sent := len(sender.texts) > 0; sent != (tt.wantSent || tt.sendErr != nil) {
-				t.Errorf("resume line typed = %v, want %v", sent, tt.wantSent)
-			}
-			if tt.wantSent {
-				if env.StopReport == "" || !strings.Contains(sender.texts[0], env.StopReport) {
-					t.Errorf("stop_report %q is not the path the typed line %q names", env.StopReport, sender.texts)
-				}
-				if _, err := os.Stat(marker); !os.IsNotExist(err) {
-					t.Errorf("park marker still on disk after the wake (stat err %v)", err)
-				}
-			} else if tt.marker {
-				if _, err := os.Stat(marker); err != nil {
-					t.Errorf("park marker removed by a refused resume: %v", err)
-				}
+				t.Errorf("seams reached = %v; want %v", events, tt.wantEvents)
 			}
 			// A covered run and a run the act rule refuses are refused before the bootstrap lock is taken,
 			// so there is no lock to release.
@@ -397,8 +336,7 @@ func TestResumeVerb_BlocksOnTheBootstrapLockThenReadsState(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	c, _ := newDriverReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbe{})
-	c.driverSender, c.driverDirectory = &fakeDriverSender{}, fakeDriverDirectory{}
+	c, _ := newDriverReceiver(t)
 	lockPath := loomengine.LoomBootstrapLock(c.location)
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 		t.Fatal(err)

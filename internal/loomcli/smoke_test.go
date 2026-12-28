@@ -56,7 +56,7 @@ import (
 // Scenarios that differ in either get a pair each.
 const (
 	flowStepSlug            = "flow-step"
-	flowLLMSlug             = "flow-llm"
+	flowOlderRunSlug        = "flow-older-run"
 	flowRecordSeedSlug      = "flow-record-seed"
 	flowRecordSeedArrasSlug = "flow-record-seed-arras"
 	flowStandInSlug         = "flow-stand-in"
@@ -71,7 +71,7 @@ var providerlessHubRegistration = providerlessPairsRegistration("loomcli-provide
 
 // flowScenarioSlugs are the pairs the flow scenarios other than the lifecycle add to their copy of the providerless hub.
 // The hub's other users run on wiredPairSlug alone, so the template builds none of them.
-var flowScenarioSlugs = []string{flowStepSlug, flowLLMSlug, flowRecordSeedSlug, flowRecordSeedArrasSlug, flowStandInSlug, flowConditionPauseSlug}
+var flowScenarioSlugs = []string{flowStepSlug, flowOlderRunSlug, flowRecordSeedSlug, flowRecordSeedArrasSlug, flowStandInSlug, flowConditionPauseSlug}
 
 // resolveFlowPair returns the location and the worktree path of the pair slug in h.
 func resolveFlowPair(t *testing.T, h *hubforge.Hub, slug string) (*lymcwd.Location, string) {
@@ -111,7 +111,7 @@ func TestSmokeProviderlessHubFlows(t *testing.T) {
 	}{
 		{"bootstrap lifecycle", wiredPairSlug, runBootstrapLifecycle},
 		{"step verbs then resume", flowStepSlug, runStepVerbsThenResume},
-		{"llm-seeded start", flowLLMSlug, runLLMSeededStart},
+		{"start of an older lym's run", flowOlderRunSlug, runOlderRunStart},
 		{"record-seed resume", flowRecordSeedSlug, runRecordSeedResume},
 		{"record-seed resume of a re-seeded arras run", flowRecordSeedArrasSlug, runReseededArrasResume},
 		// The stand-in producers share one pair, since no two of them declare the same output file.

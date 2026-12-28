@@ -1,17 +1,15 @@
 // resume.go implements the `resume` loom verb.
-// It wakes a halted run's live, parked driver with the resume line.
-// It spawns a Go driver for a halted go-seeded run that has none, and refuses everything else with a way forward.
+// It spawns a driver for a halted run that has none, and refuses everything else with a way forward.
 // A run awaiting at a review segment's Bouncer row with a pending circling decision takes the halted path.
 // Its driver's step re-calls the Bouncer, which acts on the decision.
-// Before it spawns or wakes a driver it brings reed up and restores the status strand, as start does.
-// It spawns no LLM driver and adds no other strand.
+// Before it spawns a driver it brings reed up and restores the status strand, as start does.
+// It adds no other strand.
 // It moves a viewer only when the restore replaces the status strand whose window they are viewing.
 
 package loomcli
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -28,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -41,7 +38,7 @@ type resumeRefusal struct {
 
 // resumeFromRunState answers `lym loom resume` for the run's persisted state.
 // It must be called holding bootstrapLock, and releases it exactly once on every path out.
-// Once it has read a found status that is not done, it starts the run's pusher, before any driver wake.
+// Once it has read a found status that is not done, it starts the run's pusher, before any driver spawn.
 // A run whose driver has not parked, or whose lock a driver's post-run work holds, is refused with `driver_not_parked`.
 // When waiter lets it wait, it instead writes nothing and reports parkPending, and the caller tries again.
 // A halted run whose Go driver holds its driver lock and waits out a network failure is answered at once.
@@ -62,18 +59,6 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 	succeed := func(fields map[string]any) {
 		_ = bootstrapLock.Release()
 		output.Ok(out, fields)
-	}
-	// paneWarning is the status-pane restore's failure, empty when the pane was restored or no restore ran.
-	paneWarning := ""
-	// succeedAfterWake reports a run whose driver this call put to work.
-	// It releases the bootstrap lock before the stencil check, so the notice's post never runs under the lock.
-	succeedAfterWake := func(fields map[string]any) {
-		_ = bootstrapLock.Release()
-		c.recordSettle("resume", why)
-		if paneWarning != "" {
-			fields["status_pane"] = paneWarning
-		}
-		output.Ok(out, withChangedStencils(fields, c.warnChangedStencils()))
 	}
 
 	// The status lock lives in the ephemeral scratch directory.
@@ -113,12 +98,6 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 		refuse(resumeRefusal{message: err.Error()})
 		return
 	}
-	driver, driverFound, err := c.driverDirectory.DriverRow()
-	if err != nil {
-		refuse(resumeRefusal{message: err.Error()})
-		return
-	}
-	driverLive := driverFound && driver.Live && !driver.Retiring
 	driverLockHeld, err := c.driverLockHeld()
 	if err != nil {
 		refuse(resumeRefusal{message: err.Error()})
@@ -127,7 +106,6 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 
 	facts := loomcore.ResumeFacts{
 		Running:        status.State == shedengine.StateRunning,
-		DriverLive:     driverLive,
 		RunLockHeld:    runLockHeld,
 		DriverLockHeld: driverLockHeld,
 	}
@@ -154,59 +132,41 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 			kind:    shedrun.StartNotParkedKind,
 		})
 		return
-	case loomcore.ResumeNoLiveDriver:
-		if !c.refuseOverUnfinishedMerge(ctx, out, bootstrapLock, retryResume, status.CurrentProducer) {
-			return
-		}
-		if status.State != shedengine.StateRunning {
-			seed, seedFound, err := shedrun.ReadSeed(c.location, c.runID)
-			if err != nil {
-				refuse(resumeRefusal{message: err.Error()})
-				return
-			}
-			if seedFound && seed.Driver == shedrun.DriverGo {
-				paneWarning = c.restoreStatusPaneBeforeWake()
-				c.vouchForSpawnedResume()
-				pid, err := c.spawnGoDriver()
-				if err != nil {
-					refuse(resumeRefusal{message: err.Error()})
-					return
-				}
-				succeedAfterWake(map[string]any{"run_id": runID, "state": string(status.State), "message": "a Go driver was spawned", "pid": pid})
-				return
-			}
-		}
-		refuse(resumeRefusal{message: loomcore.NoLiveDriverRefusal(driverFound, driver.Retiring, retryStart, retryResume)})
-		return
 	}
 
-	markerPath := shedrun.ParkMarker(c.location, runID)
-	if _, err := os.Stat(markerPath); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			refuse(resumeRefusal{message: err.Error()})
-			return
-		}
-		refuse(resumeRefusal{message: driverNotParkedMessage(status.State, retryResume), kind: shedrun.StartNotParkedKind})
-		return
-	}
 	if !c.refuseOverUnfinishedMerge(ctx, out, bootstrapLock, retryResume, status.CurrentProducer) {
 		return
 	}
-	paneWarning = c.restoreStatusPaneBeforeWake()
-	reportPath, err := c.resumeParkedDriver(driver.GUID, retryResume)
+	_, seedFound, err := shedrun.ReadSeed(c.location, c.runID)
 	if err != nil {
-		if errors.Is(err, shuttleengine.ErrSessionBusy) {
-			refuse(resumeRefusal{message: driverBusyMessage(err, retryResume), kind: shedrun.StartDriverBusyKind})
-			return
-		}
-		if errors.Is(err, shuttleengine.ErrPaused) {
-			refuse(resumeRefusal{message: err.Error(), kind: shedrun.StartPausedKind})
-			return
-		}
 		refuse(resumeRefusal{message: err.Error()})
 		return
 	}
-	succeedAfterWake(map[string]any{"run_id": runID, "state": string(status.State), "message": "the parked driver was woken", "stop_report": reportPath})
+	if facts.Running || !seedFound {
+		refuse(resumeRefusal{message: `loom resume: the run has no driver at work, and resume starts one only for a halted run with a seed; run "` + retryStart + `" in the task worktree`})
+		return
+	}
+	paneWarning := c.restoreStatusPaneBeforeWake()
+	if c.endLeftoverDrivers != nil {
+		// Such a session drives nothing, so one that stays costs a pane and never the resume.
+		if err := c.endLeftoverDrivers(); err != nil {
+			logger.Warn("loom: could not end a driver session an earlier lym left; the run goes on without it", "cause", err)
+		}
+	}
+	c.vouchForSpawnedResume()
+	pid, err := c.spawnGoDriver()
+	if err != nil {
+		refuse(resumeRefusal{message: err.Error()})
+		return
+	}
+	// The lock is released before the stencil check, so the notice's post never runs under it.
+	_ = bootstrapLock.Release()
+	c.recordSettle("resume", why)
+	fields := map[string]any{"run_id": runID, "state": string(status.State), "message": "a Go driver was spawned", "pid": pid}
+	if paneWarning != "" {
+		fields["status_pane"] = paneWarning
+	}
+	output.Ok(out, withChangedStencils(fields, c.warnChangedStencils()))
 	return
 }
 
@@ -278,30 +238,28 @@ func (c *loomCLI) resumeCmd() *cobra.Command {
 	var why string
 	cmd := &cobra.Command{
 		Use:         "resume",
-		Short:       "wake this task's halted loom driver and restore its status pane",
+		Short:       "put a driver back to work on this task's halted run and restore its status pane",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `resume wakes a halted run's live, parked driver by typing the resume line into
-its pane. For a halted go-seeded run with no driver at all it spawns a Go
-driver, which re-steps the run. It never spawns an LLM driver. Before either it
-brings the worktree's tmux session up, also one closed when the run paused at
-its own condition, and restores the run's status pane; a restore that fails
-never fails the resume, and the envelope's "status_pane" names the failure.
+		Long: `resume spawns a driver for a halted run that has none, and the driver re-steps
+the run. Before that it brings the worktree's tmux session up, also one closed
+when the run paused at its own condition, and restores the run's status pane; a
+restore that fails never fails the resume, and the envelope's "status_pane"
+names the failure.
 
 Reach for it in the task worktree after "lym loom circling accept" or
 "lym loom circling continue", or whenever a run halted at a hand-back should
-carry on with the driver it already has. A done run, and a running run whose
-driver is live, are a no-op success.
+carry on. A done run, and a running run whose driver is at work, are a no-op
+success.
 
-While the driver finishes its post-run work, a Go driver still settles the
-stop, or a live driver over a halted run has not parked yet, resume waits for
-it and then acts. The wait lasts at most the keep-warm cap of the caller's
-role; past it, or at once with --no-wait, resume refuses with the kind
+While the driver finishes its post-run work or still settles the stop, resume
+waits for it and then acts. The wait lasts at most the keep-warm cap of the
+caller's role; past it, or at once with --no-wait, resume refuses with the kind
 "driver_not_parked", whose way forward is a retry. A Go driver waiting out a
 network failure drives the run: resume answers at once, naming the wait, and
 changes nothing.
 
-Each refusal names its way forward: "lym loom start" when no run or no usable
-driver strand exists, the circling verbs at a review segment awaiting a
+Each refusal names its way forward: "lym loom start" when there is no run, or
+a running one has no driver, the circling verbs at a review segment awaiting a
 decision, the verb the run's waiting note names at any other awaiting row,
 and a retry for the kind "driver_not_parked". An unfinished merge in the
 worktree is refused with the kind "merge_in_progress", and a run another

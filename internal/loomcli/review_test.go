@@ -63,10 +63,10 @@ func TestResolveReviewTarget(t *testing.T) {
 					t.Fatalf("got %v, %v; want task-pawl", got, err)
 				}
 			})
-			t.Run("a batten target is refused naming the lym shed verbs", func(t *testing.T) {
+			t.Run("a batten target is refused naming the lym batten verbs", func(t *testing.T) {
 				_, err := resolveReviewTarget(group, "notify", atPrime, "task-batten", d)
-				if err == nil || !strings.Contains(err.Error(), "loom: "+group+" notify: run recipe \"batten\" is not a loom recipe") || !strings.Contains(err.Error(), "way forward:") || !strings.Contains(err.Error(), "lym shed") {
-					t.Fatalf("err = %v; want the not-a-loom-recipe refusal naming %s and the lym shed verbs", err, group)
+				if err == nil || !strings.Contains(err.Error(), "loom: "+group+" notify: run recipe \"batten\" is not a loom recipe") || !strings.Contains(err.Error(), "way forward:") || !strings.Contains(err.Error(), "lym batten step") {
+					t.Fatalf("err = %v; want the not-a-loom-recipe refusal naming %s and the lym batten verbs", err, group)
 				}
 			})
 			t.Run("a target naming no embedded recipe is refused naming the re-seed", func(t *testing.T) {

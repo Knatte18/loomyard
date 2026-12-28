@@ -499,7 +499,7 @@ func taskPairStepStatusFlag(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// taskPairStepWriteSeedRewrap asserts WriteSeed refuses a real child seed that disagrees with the driver it writes.
+// taskPairStepWriteSeedRewrap asserts WriteSeed refuses a real child seed that disagrees with the one it writes.
 // The refusal wraps battenshed.ErrDisagreeingChildSeed and leaves no child-recipe record.
 // The planted seed is removed as the step ends.
 func taskPairStepWriteSeedRewrap(t *testing.T, h *hubforge.Hub) {
@@ -511,12 +511,13 @@ func taskPairStepWriteSeedRewrap(t *testing.T, h *hubforge.Hub) {
 
 	childLocation := taskPairChildLocation(t, h)
 	// The planted seed stands for an operator's hand-seeded or otherwise pre-existing child seed,
-	// which might disagree on the driver in the same way.
-	if err := shedrun.WriteSeed(childLocation, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverLLM}); err != nil {
+	// which might disagree on its params in the same way.
+	planted := shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo, Params: map[string]string{"parent": "another-branch"}}
+	if err := shedrun.WriteSeed(childLocation, shedrun.SelfRunID, planted); err != nil {
 		t.Fatalf("plant a disagreeing child seed: %v", err)
 	}
 
-	err := c.env.SeedChild.WriteSeed(context.Background(), shedrun.RecipeTapestry, shedrun.DriverGo)
+	err := c.env.SeedChild.WriteSeed(context.Background(), shedrun.RecipeTapestry)
 	if !errors.Is(err, battenshed.ErrDisagreeingChildSeed) {
 		t.Fatalf("WriteSeed() error = %v; want it to wrap battenshed.ErrDisagreeingChildSeed", err)
 	}

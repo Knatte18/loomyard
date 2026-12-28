@@ -27,7 +27,7 @@ Adding a CLI module: a cobra subtree under one root in `cmd/lym/main.go`.
 - The global `--json` flag prints a command's help as JSON and never runs it,
   and the global `--envelope` flag keeps the full JSON envelope where an operator verb would print a readable summary,
   and the whole log line where it would print a warning short.
-  A command's own local flag of either name shadows the global one, as in `lym shed status --json`.
+  A command's own local flag of either name shadows the global one, as in `lym loom status --json`.
 
 `cmd/lym/clitree_test.go` checks the audience, `Use`, `Short` and `Long` form, bare-group listing
 and unknown-subcommand refusal of every command under `newRoot()`,
@@ -50,7 +50,7 @@ Review holds that lym is the one program; no test enforces it.
 The exception to JSON output is narrow and per command, covering:
 
 - `lym reed attach` and `lym reed watchdog`.
-- `lym loom status --watch`, `lym shed status --watch` and `lym batten status --watch`.
+- `lym loom status --watch` and `lym batten status --watch`.
 - The `status` verbs' terminal rendering.
 
 ### Package naming

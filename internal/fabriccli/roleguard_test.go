@@ -167,7 +167,7 @@ func TestSandboxedRoleGuard(t *testing.T) {
 		conflict = "ly:slug:conflict"
 	)
 	// passingNames are the strand names the guard lets run every verb.
-	passingNames := []string{"ly:slug:driver", "ly:slug:driver-2", "ly:slug:orch", "ly:orch", "ly:slug", "not a name", ""}
+	passingNames := []string{"ly:slug:orch", "ly:orch", "ly:slug", "not a name", ""}
 
 	t.Run("every subcommand is a pinned reader or refused", func(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, weaver)

@@ -414,15 +414,6 @@ type Deps struct {
 	// It is read at each narrowing decision the key's scope allows.
 	// Nil, false or an error keeps the gate's call as it is.
 	GateNarrowingTrusted func(paths []string) (bool, error)
-	// VerifyWaitMark sets or clears the pane mark of the run's driver strand around the post-merge verify.
-	// It lets the wait show on screen.
-	// The mark is cleared before each verify.
-	// It is set with the label `verify <producer>` and the verify's start time immediately before the verify runs.
-	// It is cleared on every path out of the verify; an empty label clears it.
-	// The mark is display only: a returned error is logged and changes no Stuck reason, error return or verify outcome.
-	//
-	// Nil means "no strand to mark", so a run with no driver strand gets the status note only.
-	VerifyWaitMark func(label string, start time.Time) error
 	// FailingTests parses a failed verify's log into the failing tests the failure record names.
 	// It is told so this package stays free of the module that owns the log format.
 	// Nil records no tests.

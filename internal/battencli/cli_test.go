@@ -1,4 +1,4 @@
-// cli_test.go covers batten's driver flags over the seed, the bare-group git-free guard and the detached first pass.
+// cli_test.go covers batten's driver flag over the seed, the bare-group git-free guard and the detached first pass.
 
 package battencli
 
@@ -32,38 +32,27 @@ func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 	tests := []struct {
 		name string
 		// verb is the arming verb, "" reading as "run".
-		verb            string
-		strandName      string
-		driverFlag      string
-		childDriverFlag string
-		childUntyped    bool
+		verb       string
+		strandName string
+		// driverFlag is the typed flag's value, "" reading as an untyped flag.
+		driverFlag string
 		// seeded writes a batten seed before the arming.
 		seeded     bool
 		wantErr    bool
 		wantSubstr string
 	}{
-		{name: "BothGo", driverFlag: shedrun.DriverGo, childDriverFlag: shedrun.DriverGo},
-		{name: "ChildDriverLLMAccepted", driverFlag: shedrun.DriverGo, childDriverFlag: shedrun.DriverLLM},
-		{name: "ChildDriverUntypedWritesNoParam", driverFlag: shedrun.DriverGo, childUntyped: true},
-		{name: "UnsetFlagsUnderAStrandName", strandName: "ab:hub", childUntyped: true},
-		{name: "UnsetFlagsOnStep", verb: "step", childUntyped: true},
-		{name: "UnsetFlagsOnStepUnderAStrandName", verb: "step", strandName: "ab:hub", childUntyped: true},
-		// Batten has no bootstrap verb, so the driver it seeds itself with is the process the operator typed.
-		// There is no spawn seam to branch on a seed's driver, so the refusal names the missing bootstrap verb.
-		// Lifting both refusals for symmetry is the likeliest regression.
-		// Only a case asserting that the batten driver flag still refuses catches it.
-		{name: "OwnDriverLLMRefused", driverFlag: shedrun.DriverLLM, childDriverFlag: shedrun.DriverGo, wantErr: true, wantSubstr: "no bootstrap verb"},
-		{name: "BothLLMRefusedByOwnDriver", driverFlag: shedrun.DriverLLM, childDriverFlag: shedrun.DriverLLM, wantErr: true, wantSubstr: "no bootstrap verb"},
-		{name: "OwnDriverUnknownRefused", driverFlag: "rust", childDriverFlag: shedrun.DriverGo, wantErr: true},
-		{name: "ChildDriverUnknownRefused", driverFlag: shedrun.DriverGo, childDriverFlag: "rust", wantErr: true},
-		// An unknown value on a seeded run is refused as an unknown driver, not as a disagreement.
-		{name: "ChildDriverUnknownOnASeededRunRefused", childDriverFlag: "bogus", seeded: true, wantErr: true, wantSubstr: `unknown driver "bogus"`},
+		{name: "OwnDriverGo", driverFlag: shedrun.DriverGo},
+		{name: "UnsetFlagsUnderAStrandName", strandName: "ab:hub"},
+		{name: "UnsetFlagsOnStep", verb: "step"},
+		{name: "UnsetFlagsOnStepUnderAStrandName", verb: "step", strandName: "ab:hub"},
+		{name: "OwnDriverUnknownRefused", driverFlag: "llm", wantErr: true, wantSubstr: `unknown driver "llm"`},
+		{name: "OwnDriverUnknownOnASeededRunRefused", driverFlag: "bogus", seeded: true, wantErr: true, wantSubstr: `unknown driver "bogus"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv(agentname.StrandNameEnv, tt.strandName)
 			loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "code", AnchorRel: "."}
-			c := &battenCLI{driverFlag: tt.driverFlag, childDriverFlag: tt.childDriverFlag, childDriverFlagSet: !tt.childUntyped}
+			c := &battenCLI{driverFlag: tt.driverFlag, driverFlagSet: tt.driverFlag != ""}
 			if tt.seeded {
 				if err := shedrun.WriteSeed(loc, "some-slug", shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
 					t.Fatalf("shedrun.WriteSeed = %v; want nil", err)
@@ -76,14 +65,11 @@ func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 
 			err := c.armSeed(loc, "some-slug", verb)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("armSeed(driver=%q, childDriver=%q) error = %v; want error = %v", tt.driverFlag, tt.childDriverFlag, err, tt.wantErr)
+				t.Fatalf("armSeed(driver=%q) error = %v; want error = %v", tt.driverFlag, err, tt.wantErr)
 			}
 			if tt.wantErr {
 				if !strings.Contains(err.Error(), tt.wantSubstr) {
-					t.Errorf("armSeed(driver=%q, childDriver=%q) error = %q; want it to contain %q", tt.driverFlag, tt.childDriverFlag, err.Error(), tt.wantSubstr)
-				}
-				if strings.Contains(err.Error(), "roadmap") {
-					t.Errorf("armSeed(driver=%q, childDriver=%q) error = %q; want it to no longer name a roadmap item", tt.driverFlag, tt.childDriverFlag, err.Error())
+					t.Errorf("armSeed(driver=%q) error = %q; want it to contain %q", tt.driverFlag, err.Error(), tt.wantSubstr)
 				}
 				return
 			}
@@ -95,8 +81,8 @@ func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 			if seed.Recipe != shedrun.RecipeBatten || seed.Driver != shedrun.DriverGo {
 				t.Errorf("seed recipe, driver = %q, %q; want %q, %q", seed.Recipe, seed.Driver, shedrun.RecipeBatten, shedrun.DriverGo)
 			}
-			if _, present := seed.Params["slug"]; present {
-				t.Errorf("seed.Params carries %q; the run-id is the slug and nothing reads a copy", "slug")
+			if len(seed.Params) != 0 {
+				t.Errorf("seed.Params = %v; want none: the run-id is the slug, and nothing reads a copy", seed.Params)
 			}
 			records := listRunRecords(t, loc, "some-slug")
 			if verb == "run" && (len(records) != 1 || records[0].Role != runproc.RoleBatten || records[0].PID != os.Getpid()) {
@@ -104,16 +90,6 @@ func TestArmSeed_DriverFlagMatrix(t *testing.T) {
 			}
 			if verb == "step" && len(records) != 0 {
 				t.Errorf("step records = %+v; want none", records)
-			}
-			got, present := seed.Params["child_driver"]
-			if tt.childUntyped {
-				if present {
-					t.Errorf("seed.Params[\"child_driver\"] = %q; want no param for an untyped flag", got)
-				}
-				return
-			}
-			if got != tt.childDriverFlag {
-				t.Errorf("seed.Params[\"child_driver\"] = %q; want %q", got, tt.childDriverFlag)
 			}
 		})
 	}
@@ -151,7 +127,6 @@ func TestStartFirstPass(t *testing.T) {
 		pauseCovers  bool
 		verdict      *runfsm.Verdict
 		driverSet    bool
-		childSet     bool
 		beamParent   bool
 		dobbyLive    bool
 		pairStartErr error
@@ -178,10 +153,9 @@ func TestStartFirstPass(t *testing.T) {
 			wantParent:   "hub-repo",
 		},
 		{
-			name:           "TypedDriversAreCarriedThrough",
+			name:           "ATypedDriverIsCarriedThrough",
 			driverSet:      true,
-			childSet:       true,
-			wantPassArgs:   []string{"batten", "run", "some-slug", "--driver", "go", "--child-driver", "go"},
+			wantPassArgs:   []string{"batten", "run", "some-slug", "--driver", "go"},
 			wantPairStarts: 1,
 			wantParent:     "hub-repo",
 		},
@@ -285,8 +259,7 @@ func TestStartFirstPass(t *testing.T) {
 			if tt.status != "" {
 				writeStatus(t, c, shedengine.Status{CurrentProducer: battenrecipe.NameWorktreeTeardown, State: tt.status})
 			}
-			c.driverFlag, c.childDriverFlag = "go", "go"
-			c.driverFlagSet, c.childDriverFlagSet = tt.driverSet, tt.childSet
+			c.driverFlag, c.driverFlagSet = "go", tt.driverSet
 			if tt.anchor != "" {
 				// Arming the run writes the seed before the pass starts.
 				c.firstPassAnchor = tt.anchor

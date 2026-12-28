@@ -123,19 +123,19 @@ func TestGoto_RunLockHeldRefusesAndLeavesFile(t *testing.T) {
 	if !errors.Is(err, ErrShedBusy) {
 		t.Fatalf("Goto(...) error = %v; want ErrShedBusy", err)
 	}
-	for _, want := range []string{`"lym shed pause --after <current_producer>"`, "lym shed status"} {
+	for _, want := range []string{`"lym loom pause --after <current_producer>"`, "lym loom status"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not name %q", err, want)
 		}
 	}
 	req := gotoRequest(shed, "A")
 	req.RunID = "some-slug"
-	if _, err := Goto(req); err == nil || !strings.Contains(err.Error(), `"lym shed pause some-slug --after <current_producer>"`) || !strings.Contains(err.Error(), `"lym shed status some-slug"`) {
+	if _, err := Goto(req); err == nil || !strings.Contains(err.Error(), `"lym loom pause some-slug --after <current_producer>"`) || !strings.Contains(err.Error(), `"lym loom status some-slug"`) {
 		t.Errorf("Goto(...) told RunID error = %v; want the pause and status verbs addressing some-slug", err)
 	}
-	req.PauseWayForward = "lym batten pause some-slug"
-	if _, err := Goto(req); err == nil || !strings.Contains(err.Error(), `"lym batten pause some-slug"`) || strings.Contains(err.Error(), "lym shed pause") {
-		t.Errorf("Goto(...) told PauseWayForward error = %v; want the told command in place of the shed default", err)
+	req.Commands, req.PauseWayForward = "lym batten", "lym tender pause some-slug"
+	if _, err := Goto(req); err == nil || !strings.Contains(err.Error(), `"lym tender pause some-slug"`) || !strings.Contains(err.Error(), `"lym batten status some-slug"`) || strings.Contains(err.Error(), "lym loom") {
+		t.Errorf("Goto(...) told Commands and PauseWayForward error = %v; want the told pause command and the status verb of lym batten", err)
 	}
 	if after := readStatus(t, shed.StatusPath, shed.StatusLockPath); !reflect.DeepEqual(before, after) {
 		t.Errorf("status file changed on a busy refusal: %+v -> %+v", before, after)
@@ -236,7 +236,7 @@ func TestStep_UnknownCurrentProducerNamesGoto(t *testing.T) {
 	if err == nil {
 		t.Fatal("Step(...) = nil error; want a refusal")
 	}
-	for _, want := range []string{"lym shed goto", "A, B"} {
+	for _, want := range []string{"lym loom goto", "A, B"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not contain %q", err, want)
 		}
@@ -269,8 +269,8 @@ func TestStep_BudgetHaltResumeGrantsOneBudget(t *testing.T) {
 		configure    func(*Shed)
 		wantContains string
 	}{
-		{"fallback names the step verb", func(*Shed) {}, `"lym shed step" resumes the row`},
-		{"told run-id is addressed", func(s *Shed) { s.RunID = "some-slug" }, `"lym shed step some-slug" resumes the row`},
+		{"fallback names the step verb", func(*Shed) {}, `"lym loom step" resumes the row`},
+		{"told run-id is addressed", func(s *Shed) { s.RunID = "some-slug" }, `"lym loom step some-slug" resumes the row`},
 		{"told clause replaces the fallback", func(s *Shed) { s.BudgetWayForward = "told resume clause" }, "way forward: told resume clause"},
 	}
 	for _, tt := range reasonTests {
@@ -435,13 +435,13 @@ func TestGoto_AwaitingRefusesFinalizeAndAdmitsEarlierRow(t *testing.T) {
 			t.Errorf("admitted list %q names %s", list, bad)
 		}
 	}
-	if !strings.Contains(msg, "lym shed status") {
-		t.Errorf("error %q does not name lym shed status", msg)
+	if !strings.Contains(msg, "lym loom status") {
+		t.Errorf("error %q does not name lym loom status", msg)
 	}
 	told := gotoRequest(shed, "Finalize")
 	told.RunID = "some-slug"
-	if _, err := Goto(told); err == nil || !strings.Contains(err.Error(), `"lym shed status some-slug"`) {
-		t.Errorf("Goto(...) told RunID error = %v; want lym shed status addressing some-slug", err)
+	if _, err := Goto(told); err == nil || !strings.Contains(err.Error(), `"lym loom status some-slug"`) {
+		t.Errorf("Goto(...) told RunID error = %v; want lym loom status addressing some-slug", err)
 	}
 
 	got, err := Goto(gotoRequest(shed, "Publish"))
@@ -457,7 +457,7 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 	tiergate.Require(t, 0)
 	shed := tailShed(t, "Describe", StateRunning, nil)
 	err := assertGotoRefused(t, shed, "Weaver")
-	for _, want := range []string{"lym shed pause --after Describe", "lym shed step"} {
+	for _, want := range []string{"lym loom pause --after Describe", "lym loom step"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not name %q", err, want)
 		}
@@ -487,7 +487,7 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 		wantAdmitted int
 	}{
 		{name: "an admitted running run is moved and left paused", admit: true, wantAdmitted: 1},
-		{name: "a running run the admission declines keeps the running refusal", wantErr: []string{"goto moves only a halted run, and this run is running", "lym shed pause --after Describe"}},
+		{name: "a running run the admission declines keeps the running refusal", wantErr: []string{"goto moves only a halted run, and this run is running", "lym loom pause --after Describe"}},
 		{name: "an admission that cannot decide refuses", admitErr: errors.New("lock probe failed"), wantErr: []string{"whether goto may move this running run could not be checked", "lock probe failed", "way forward: re-run goto as"}},
 	}
 	for _, tt := range admitTests {
@@ -561,7 +561,7 @@ func TestRelaunch(t *testing.T) {
 		wantAdmitted int
 		check        func(t *testing.T, got Status)
 	}{
-		{name: "run lock held", seed: seedWith(StateBlocked, "B"), holdLock: true, target: "A", wantBusy: true, wantErr: `"lym shed pause --after <current_producer>"`},
+		{name: "run lock held", seed: seedWith(StateBlocked, "B"), holdLock: true, target: "A", wantBusy: true, wantErr: `"lym loom pause --after <current_producer>"`},
 		{name: "status file absent", target: "A", wantErr: "way forward: told clause"},
 		{name: "done run", seed: seedWith(StateDone, "B"), target: "A", wantErr: "relaunch never re-opens a finished run; way forward: seed a new run"},
 		{name: "running run", seed: seedWith(StateRunning, "B"), target: "A", wantErr: "another loop owns this run; way forward:"},

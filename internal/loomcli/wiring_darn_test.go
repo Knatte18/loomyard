@@ -785,7 +785,6 @@ func TestWire_RecipeSeams(t *testing.T) {
 				landingshed.Config{Squash: true},
 				"parent-session",
 				nil,
-				func(string, time.Time) error { return nil },
 				func() (string, error) { return "", nil },
 				planVerifySource(loc),
 				lock,
