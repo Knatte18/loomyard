@@ -67,8 +67,8 @@ start starts the intake agent, which triages every open issue in its own window.
 		Use:         "list",
 		Short:       "list the hub repository's open issues no board entry records, to triage them",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `List the open issues of the hub's repository that no board entry records, pull requests excluded.
-Takes no payload.
+		Long: `Can be used to find the hub issues still to be triaged.
+Pull requests are excluded. Takes no payload.
 
 Prints {"issues":[...]} with the number and title of each issue.
 With --full, each issue also carries body, labels, url, comments and created_at.
@@ -103,7 +103,8 @@ Examples:
 		Use:         "import {issue, slug|into, title?, brief?, labels?, vetted_comments?, reread_since?}",
 		Short:       "import a hub repository issue as a note or fold it into an entry, then close it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Record an open issue of the hub's repository on the board, then comment on it and close it as completed.
+		Long: `Can be used to get what a hub issue asks for onto the board, where it can be worked on.
+The issue is commented on and closed as completed.
 
 Fields:
   "issue"  integer — issue number (required)
@@ -116,9 +117,9 @@ Fields:
   "reread_since"    string  — the time a refusal for an edit printed
 
 A new note carries the issue's configured labels and needs exactly one type label. A fold appends the
-issue to the entry's body and issues list. Either way the issue's comments, oldest first and without
-lym's own import pointers, are carried in the body. An issue an entry already records is a no-op that prints the
-recording entries and touches nothing on GitHub. A success prints slug, issue, labels and dropped.
+issue to the entry's body and issues list. Either way the body carries the issue's comments, oldest first.
+An issue already recorded only prints the recording entries, leaving GitHub untouched.
+A success prints slug, issue, labels and dropped.
 The board is written before GitHub; when the comment or close then fails,
 the error carries the printout and the "close" payload to run.
 An issue or comment by an account neither the hub's own nor in ` + boardKeyName(boardengine.IntakeTrustedLoginsKey) + ` is refused until the
@@ -157,10 +158,10 @@ Examples:
 		Use:         "close {issue, reason, completed?}",
 		Short:       "close a hub repository issue that is noise or already fixed, with a stated reason",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Comment on an open issue of the hub's repository with the reason and close it.
+		Long: `Can be used to clear away an issue that asks for no work, such as noise or one already fixed.
 It writes nothing to the board and never edits the issue's content. A pull request and an
 already closed issue are refused. It also closes an issue left open by a failed import close.
-From the intake agent's strand only an issue of the strand's listing is closed,
+From the intake agent's strand only a listed issue is closed,
 and none that waits for the operator's vetting.
 
 Fields:
@@ -193,7 +194,8 @@ Examples:
 		Use:         "start {leave_out?, named_waiting?}",
 		Short:       "start the intake agent over every open issue of the hub repository",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator, clihelp.SharedTraceAnnotation: clihelp.SharedTracePerCommand},
-		Long: `Start the intake agent in its own window over every open issue of the hub's repository that no entry records.
+		Long: `Can be used to have the hub's open issues triaged by an agent while the caller does other work.
+The agent runs in its own window over the open issues no entry records.
 
 Optional payload fields:
   "leave_out" array     — issue numbers left out while they stand open, such as those an earlier agent reported failed
@@ -201,12 +203,11 @@ Optional payload fields:
 
 The agent takes each issue to a new note, a fold into a note, a close as noise or a close as already fixed,
 writes its report under the prime's ` + lymdirs.DotLymDirName + `/` + lymdirs.BeamDirName + `/` + lymdirs.IntakeReportDirName + `/ directory, its last line done,
-and sends no message. The intake record names its strand and its issues while it runs,
-and the board refuses every write of the strand those outcomes do not need.
+and sends no message. The board refuses every write of the strand those outcomes do not need.
 An issue written to by an account that is neither the hub's own GitHub account nor one
 ` + boardKeyName(boardengine.IntakeTrustedLoginsKey) + ` lists is left open, kept off the board
 and reported as waiting for the operator's vetting.
-Refused while the record names a live strand, and on any machine but the one that owns the prime.
+Refused while an intake agent is live, and on any machine but the one that owns the prime.
 
 Prints {"strand":...,"report":...,"issues":[...],"waiting":[...],"waiting_summary":...,"left_out":[...]},
 "waiting" naming the issues that wait for vetting, "waiting_summary" them by count and first numbers,

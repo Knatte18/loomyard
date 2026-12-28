@@ -91,8 +91,9 @@ func addWeftVerbs(cmd *cobra.Command) {
 		Args:        cobra.NoArgs,
 		Short:       "show unified warp+weft uncommitted-change status",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Reports every currently-uncommitted path across both sides of the
-warp<->weft pair, each labelled with which side (warp or weft) it changed on.
+		Long: `Can be used to check what is uncommitted, refused by origin or unfinished before going on.
+
+It reports every uncommitted path of both sides, each labelled warp or weft.
 
 status also reports merge_in_progress: whether THIS pair has a fabric merge
 parked awaiting "lym fabric merge --continue" or "lym fabric merge --abort".
@@ -100,12 +101,12 @@ It does NOT report whether some other pair in the hub is mid-merge on this
 pair's branch, so "lym fabric remove" refusing on that hub-wide condition can
 coexist with merge_in_progress being false here.
 
-status also reports failed_pushes: every push origin refused that this machine
+failed_pushes lists every push origin refused that this machine
 still holds a record of, hub-wide, each with its repository side, branch, class,
 last error, first and last seen, count and the way forward for its class.
 An empty list means no push is outstanding.
 
-status also reports pending_teardowns: every remote teardown, hub-wide, whose
+pending_teardowns lists every remote teardown, hub-wide, whose
 detached child ended before its job did, such as one killed outright, or whose
 remote step failed. Either can leave the pair's branches on origin. Each names
 what finishes it: the push of an archive tag this machine alone holds, where
@@ -147,7 +148,7 @@ one is owed, and then the re-run.`,
 		Args:        cobra.NoArgs,
 		Short:       "commit weft changes",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Stages changes in the configured pathspec and commits them to the weft worktree.
+		Long: `Can be used to save changes to the records in git without sending them anywhere.
 
 The commit message is always the fixed string "weft sync" — it is not generated
 from changed files and cannot be customized with a flag.
@@ -155,8 +156,7 @@ from changed files and cannot be customized with a flag.
 Every fabric weft commit carries a trailing "Warp-SHA: <sha>" trailer naming the
 paired warp repo's current HEAD.
 
-Staging is scoped to the durable structural directory (_lym -- code-injected, never listed
-in the fabric config) plus whatever the fabric config's optional pathspec adds (default:
+Staging is scoped to the durable structural directory (_lym) plus whatever the fabric config's optional pathspec adds (default:
 none). The machine-local scratch directory (.lym) is NEVER staged or committed -- a path
 under it in a commit request is refused, not silently dropped.
 
@@ -184,10 +184,11 @@ Related commands:
 		Args:        cobra.NoArgs,
 		Short:       "commit weft changes and push both sides (records only in the prime)",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Commit weft changes exactly as "lym fabric commit" does, then push the unpushed
+		Long: `Can be used to get a pair's work to origin now and learn at once whether origin took it.
+
+Commit weft changes exactly as "lym fabric commit" does, then push the unpushed
 commits of both the warp branch and the weft branch in the same process.
-The push is plain and rebase-free, never a force, and waits for a push already
-running under fabric's push lock.
+The push never rebases or forces, and waits for a push already running.
 A side the remote rejects is reported as an error naming that side, after the
 other side has been pushed.
 A push of either branch is refused when a commit origin lacks adds a line with a
@@ -200,11 +201,7 @@ branch is the operator's parent branch: when it has unpushed commits the
 envelope carries code_push_skipped, naming the branch, and the operator pushes it.
 While a removal, an add or a discard of the pair holds its teardown lock, nothing
 is pushed and the envelope is ok with push_skipped naming the reason: the commits
-stay local for the pair's next push.
-
-Related commands:
-  lym fabric commit — commit only
-  lym fabric sync   — commit then push in the background`,
+stay local for the pair's next push.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
@@ -248,7 +245,9 @@ Related commands:
 		Args:        cobra.NoArgs,
 		Short:       "pull warp and weft, reconciling a rebased warp",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Pulls both sides of the pair. Weft is brought level with origin first:
+		Long: `Can be used to bring a pair up to date with work pushed elsewhere, also after code history was rewritten.
+
+Weft is brought level with origin first:
 fast-forwarded when it can be, and otherwise its local commits are replayed
 onto origin's, the commits of a run origin has ended being kept under a local
 tag instead. A weft with no upstream yet, as on a freshly bootstrapped hub, is
@@ -275,8 +274,7 @@ fetched and inspected against its upstream tracking ref:
     past commits this checkout holds (the refusal names the two ways to settle
     it).
   - A warp worktree with uncommitted tracked changes is refused before warp
-    is moved at all — commit or stash, then re-run. Advancing warp goes
-    through a hard reset that would silently discard those changes.`,
+    is moved at all — commit or stash, then re-run.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 			result, err := fab.Pull(fabricengine.EnvSyncOptions())
@@ -294,16 +292,14 @@ fetched and inspected against its upstream tracking ref:
 		Args:        cobra.NoArgs,
 		Short:       "commit weft changes and async-push both sides (records only in the prime)",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Commit weft changes exactly as "lym fabric commit" does, then start the
+		Long: `Can be used to save records and send the pair's work to origin without waiting on the network.
+
+Commit weft changes exactly as "lym fabric commit" does, then start the
 worktree's background pusher and return immediately. The pusher pushes the
 weft branch and then the warp branch, and retries a push that cannot reach
 origin on its own interval.
 In the hub's prime only the weft branch is pushed, because the prime's
-code branch is the operator's parent branch to push.
-
-Related commands:
-  lym fabric commit — commit only
-  lym fabric push   — commit then push in the same process`,
+code branch is the operator's parent branch to push.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 			rec := fabricengine.NewMutations(l.HubPath)
@@ -335,8 +331,9 @@ Related commands:
 		Use:         "diff <since-warp-sha>",
 		Short:       "show unified warp+weft diff since a warp SHA",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Reports what changed on both sides of the warp<->weft pair since the given
-warp SHA: warp-side changes are <since-warp-sha>..HEAD in the warp repo, and
+		Long: `Can be used to review what changed in code and records since a given code commit.
+
+Warp-side changes are <since-warp-sha>..HEAD in the warp repo;
 weft-side changes start at the weft commit whose Warp-SHA trailer names
 that warp SHA, or else its nearest named first-parent ancestor.
 

@@ -69,14 +69,14 @@ func farmReplaceListenerCmd() *cobra.Command {
 		Use:         farmlisten.ReplaceListenerVerb,
 		Short:       "start the hub's farm listener on the installed lym",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `replace-listener brings the farm listener of the working directory's hub onto the installed lym.
+		Long: `Can be used to move the hub's farm onto a newly installed lym without cutting off a run in progress.
+It acts on the farm listener of the working directory's hub.
 It does nothing while the farm is off or unpaired, and starts a listener when none is live.
 A live listener of another lym binary, token or list of live peers is ended and another started,
 unless it records an active run: it is then left to drain, and the next gate call starts the new one.
-A live listener that records a farm lacking only a release of this machine's own lym is replaced the same way,
-so the farm connects again and is offered that release; with an active run it is left as it is.
-It never waits on an active run.
-It leaves the listener too when another start still holds the start lock after the time a start may take.
+One whose farm lacks only a release of this machine's own lym is replaced the same way,
+so the farm is offered it on reconnecting; with an active run it is left as it is.
+It also leaves it when another start holds the start lock longer than a start may take.
 It prints under listener what it did: nothing, start, end-and-start or leave.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -287,15 +287,15 @@ func farmListenCmd() *cobra.Command {
 		Use:         "listen",
 		Short:       "serve the hub's farms on its unix socket until interrupted",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `listen answers on a unix socket in the hub's farm directory, and it opens no TCP port.
-This machine's peer service connects a farm there, over the link it holds to that farm's machine.
+		Long: `Can be used to let gate calls run their tiers on other machines, the hub's farms.
+It answers on a unix socket in the hub's farm directory, opening no TCP port.
+This machine's peer service connects a farm there.
 Each farm must prove that it holds the hub's token, and a connection that fails the proof is closed and told nothing.
 It makes the token when the hub holds none.
 It holds one farm for each live peer of the hub, the chosen peer's first, and refuses a second of the same peer.
 A gate call weighs the farm of every connected live peer for its runs.
 Every linked peer that runs tier runs for this machine is live, in the order of their machine names.
 It drains once the hub's live peers change.
-It relays gate calls' runs over another unix socket in the hub.
 It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config, a changed token,
 or a toolchain of one of the hub's languages that resolves to another version in its anchor worktree than the one it provisions.
 ` + "`lym gate status`" + ` shows the listener and that farm.`,

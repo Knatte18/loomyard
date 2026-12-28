@@ -482,7 +482,13 @@ func checkCmd() *cobra.Command {
 		Short:       "run the hub's adopt gate in a subject's worktree and report each tier to its orch",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Args:        cobra.ExactArgs(1),
+		Long: `Can be used to check an unfinished adopt again, as after a fix, so that its hold can clear.
+
+It checks every subject of this machine's hold, <subject> first; with no hold it
+ends no_hold, and a <subject> outside it is refused. All green clears the hold and
+brings the subjects up; a failure files a fix task unless the envelope's lines
+say why none was filed.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()

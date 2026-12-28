@@ -51,14 +51,13 @@ func (c *reedCLI) buttonCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "button",
 		Short: "run a clicked status-bar button of a tmux session",
-		Long: `button runs the status-bar button that the told range names in the told
-session: it reads the session's rendered button spec, asks the entry's
-ask prompt and then its confirm prompt when it has them, runs the entry's
-command in the current anchor of the worktree holding the session's run
+		Long: `Can be used to make a click on a session's status bar run the action of the button clicked.
+
+button asks the button's ask prompt and then its confirm prompt when it has
+them, runs its command in the anchor of the worktree holding the session's run
 directory, logs it and shows a failure on the clicking client.
-It reads no working directory, no config and no reed state, and prints
-nothing: the status bar's click binding and a button's prompts call it
-through tmux's run-shell.
+It reads no working directory, config or reed state, and prints nothing:
+the status bar and a button's prompts call it through tmux's run-shell.
 
 Example:
   lym reed button --socket /tmp/tmux-1000/default --tmux /usr/bin/tmux --session my-worktree --range lymbtn0 --client /dev/pts/3`,

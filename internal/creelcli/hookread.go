@@ -31,13 +31,15 @@ func hookReadCmd() *cobra.Command {
 		Short:       "print the caller strand's unread mail as the engine's hook output and mark it read (run by the hook)",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `hook-read reads the engine's hook input from standard input and, for the
-after-tool-call or the turn-end event of the session's main thread, claims the
-caller strand's unread mail, oldest first, and prints it as the named engine's
-hook output, one [creel] #<id> from "<sender>": <body> line per message, which
-the provider hands to the session as additional context and, after a tool call,
-shows to the operator as the system message. The messages are marked read once
-the output is written. With nothing to claim it prints nothing.
+		Long: `Can be used to hand a working agent its mail without the agent asking for it.
+
+For the after-tool-call or turn-end event of the session's main thread, read as
+hook input on standard input, it claims the caller strand's unread mail, oldest
+first, and prints it as the engine's hook output, one
+[creel] #<id> from "<sender>": <body> line per message, which the provider gives
+the session as context and, after a tool call, shows the operator as the system
+message. Messages are marked read once written. With nothing to claim it prints
+nothing.
 A hold limits it to the holder's mail, a pause to none.
 
 A strand whose idle wake already handed it mail is owed an echo of those lines.
@@ -48,9 +50,8 @@ not read them twice; they are dropped once the output is written.
 A call from a subagent or fork claims and prints nothing, so the mail stays for
 the main thread. After a tool call the exit code is 0. On a turn end it is 0
 exactly when mail was written and 1 otherwise, an echo alone included, which the
-merged turn-end command reads as "record the turn end" and keeps the printed
-echo as the hook's output. An input of any other event is refused on standard
-error with exit 1.`,
+merged turn-end command reads as "record the turn end", keeping a printed echo.
+Any other event is refused on standard error with exit 1.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			event, wrote, err := hookRead(cmd, args[0])

@@ -86,9 +86,8 @@ func goalCommand(board func() *boardengine.Board) *cobra.Command {
 		Use:         "goal {slug|id|handle}",
 		Short:       "print a project's goal, its checks and what is used of its budget",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Print the goal and the checks a project's body states, with its budget and its approval. Writes nothing.
-It is an error when the body states no goal in the form "lym board policy goal" gives, which makes it
-the check to run after writing one.
+		Long: `Can be used to see how far a project is from its goal, or to check that a goal just written can be read.
+Writes nothing. It is an error when the body states no goal in the form "lym board policy goal" gives.
 For a task or a note it prints the approved goal the entry stands under, and is an error when there is none.
 
 Prints {"project", "goal", "checks", "budget", "end_pull_request", "approved", "level", "used", "reached",
@@ -186,14 +185,14 @@ func approveGoalCommand(board func() *boardengine.Board) *cobra.Command {
 		Use:         "approve-goal {slug|id|handle, level?, why?}",
 		Short:       "record the operator's approval of a project's goal, checks, budget and level",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Record the operator's approval of the goal, the checks and the budget of a project.
-Only the operator gives it, in a shell outside any lym session; every lym session is refused.
+		Long: `Can be used to let lym work toward a project's goal, within its budget, without a yes for each step.
+Give it in a shell outside any lym session: every lym session is refused.
 
 The project's body must state the goal in the form "lym board policy goal" gives, and its "budget" must be set.
 From the approval on, the budget counts, and only the operator changes the goal, its checks, the budget
 or "end_pull_request".
-"level" is the level the project's beam is worked at, "manual", "auto" or "full auto", the default.
-"lym board policy levels" explains them.
+"level" is the level the project's beam is worked at, "manual", "auto" or "full auto", the default;
+see "lym board policy levels".
 While the approval stands, it is the operator's yes to each feature task and note in the project.
 --withdraw takes the approval back, and its level with it. An approval after that counts the budget from zero.
 Prints {"task"}, the project.
@@ -245,7 +244,7 @@ func answerGoalCommand(board func() *boardengine.Board) *cobra.Command {
 		Use:         "answer-goal {answers, why?}",
 		Short:       "record an evaluation's answer to each check of the approved goal",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `Record the answers an evaluation gives the checks of the approved goal its task stands under.
+		Long: `Can be used to hand in what an evaluation found, which settles how far the goal is reached.
 Only the run of a task with "evaluation" set may, and it answers every check "lym board goal" lists, once each.
 A second call replaces the run's first answers.
 
@@ -286,7 +285,7 @@ func acceptCheckCommand(board func() *boardengine.Board) *cobra.Command {
 		Use:         "accept-check {slug|id|handle, check, reason, agreed_by, why?}",
 		Short:       "accept a should of a project's approved goal as good enough",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Record that a should of a project's approved goal is good enough as it stands, for the final report.
+		Long: `Can be used to let a goal be reached over a should that is met well enough, though not in full.
 Only the operator or an orch may, and never on a must. "lym board goal" lists what is accepted.
 
 Fields, beside the project's slug, id or handle:

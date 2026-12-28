@@ -28,17 +28,18 @@ func (c *loomCLI) lintCommentsCmd() *cobra.Command {
 		Use:         "lint-comments",
 		Short:       "find fixed-column-wrapped breaks and over-long lines in the comments the current change creates",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `lint-comments runs commentlint.Lint over the current worktree -- the check
-a gate key's comments lint step also runs inside lym gate test -- and reports the result as one JSON
-envelope. It lints the working tree, uncommitted edits and untracked source
-files included, so a fix is checked before it is committed: against HEAD without
+		Long: `Can be used to find badly broken or over-long comment lines before the change is committed.
+
+It is the check a gate key's comments lint step also runs inside lym gate test.
+It lints the working tree, uncommitted edits and untracked source
+files included: against HEAD without
 --base, and against that commit with --base. It reads the source files of the
 hub's language that takes Go's gate extras, and none on a hub with no such language; a clean
 answer that read no file carries a "linted" field saying so. A finding is
 a line of a // comment block that a new break leaves ending in the middle of
 a sentence, or a new or changed line whose text reaches the comment
-line-length limit; the envelope lists each as file:line: rule: text. It
-takes no arguments. It runs from the worktree's anchored directory, any
+line-length limit; the envelope lists each as file:line: rule: text.
+It runs from the worktree's anchored directory, any
 directory below it, or anywhere in the worktree's records sibling, and lints
 the same worktree from each, which a clean answer and a findings answer name in
 their "worktree" field.

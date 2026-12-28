@@ -216,16 +216,17 @@ it.`,
 		Use:         "start",
 		Short:       "ready this machine to link and serve: record its mode and SSH port, write its units, start its processes",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `start readies a machine that lym peer join opted in; before that it refuses,
-writing and starting nothing. It records on its first run how this machine serves:
-under its own user, or under the farm user when it has one. It records the SSH
+		Long: `Can be used to get a joined machine's peer processes running, or to see which root steps it lacks.
+
+start refuses before lym peer join, writing and starting nothing. Its first run
+records the serving mode: the farm user when there is one, else the operator's.
+It records the SSH
 port it names to its peers: --ssh-port, else the recorded one, else 2222 in a WSL
 distribution and 22 elsewhere. It writes the root-step scripts, keeps lingering
 and the systemd user units, and starts the peer service and, in own-user mode on a
 machine that runs tier runs, the farm server; on a machine that runs none it
 disables the farm server's unit, and an own-user server then stops once its runs
-have ended and its disk root is empty. The peer service starts the farm user's
-server. A release whose farm server failed to start is tried once more. It prints
+have ended and its disk root is empty. A release whose farm server failed to start is tried once more. It prints
 each root step the machine still lacks with its command. A WSL distribution with neither a farm user nor a recorded
 mode records no mode, and names the Windows script as a missing root step while
 that script has not run. Run again, it changes nothing that holds, and it never
@@ -247,8 +248,9 @@ Example:
 		Use:         "slots <count>",
 		Short:       "change this machine's pool of run slots, which every peer's runs share",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `slots sets the pool of run slots this machine's farm server offers, which every
-peer's runs share. It shows the old and the new pool and this machine's hardware
+		Long: `Can be used to set how much test work this machine takes on at once, to fit what it can carry.
+
+slots shows the old and the new pool and this machine's hardware
 threads, and asks for one yes at a terminal. --yes answers that question, so the
 operator's own login with no terminal can run it. It refuses in a process whose
 environment names a lym strand, --yes or not: run it from a shell outside any
@@ -271,8 +273,10 @@ Example:
 		Use:         "ram-root [<size-mb>]",
 		Short:       "show or set the size of the RAM root of this machine's farm server",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `ram-root shows the size of the RAM root of this machine's farm server, with the
-memory, run slots and set size it follows. The root holds the files of the hubs
+		Long: `Can be used to trade a farm's memory for room for run files, as when runs run out of room.
+
+With no argument it shows the size, with the memory, slots and set size
+it follows. The root holds the files of the hubs
 whose gate.farm.storage is ram, and of every hub while the machine allows no
 disk. It also holds the temporary files of runs on disk while it has room for
 them. The size is the machine's memory less what the slots' test processes and
@@ -286,11 +290,11 @@ verb names that script as lacking while its RAM root differs from a set size,
 or by more than 256 MB from the size the memory calls for, and lym peer start
 writes the script anew. An own-user machine in WSL gets no Windows script:
 WSL's memory, which .wslconfig memory sets and which defaults to half the
-host's, bounds the root, and a larger memory there grows it.
+host's, bounds the root.
 
 It refuses a size under the least size. Except on a farm-user machine in WSL,
-it also refuses one above the machine's memory less what the slots' test
-processes and the machine's own processes take, though never the least size.
+it also refuses one above the memory those processes leave free, though never the
+least size.
 On a farm-user machine in WSL the Windows script fails instead at a set size
 above the memory WSL has.
 
@@ -314,18 +318,18 @@ Example:
 		Use:         "disk-root [<change>]",
 		Short:       "show, set or empty what this machine's farm server keeps on disk",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `disk-root shows whether this machine's farm server may keep files on disk and
-the bound set for them. A hub whose gate.farm.storage is disk has its caches,
+		Long: `Can be used to limit, stop or reclaim the disk space a farm takes.
+
+With no argument it shows if disk is allowed, and the bound. A hub whose gate.farm.storage is disk has its caches,
 stores and run files there, within the bound, and what no run has used for a
 day goes. A run's temporary files lie in the RAM root instead while that has
 room.
 
 off keeps every hub in RAM and empties the disk root once its runs end, and on
 allows disk again. A number of MB sets the bound, and auto drops it, so the
-default holds: 204800 MB, or half of the disk's free space where that is less.
+default holds: 204800 MB, or half the disk's free space if less.
 empty has the farm server empty the disk root, except what an active run holds.
-A running farm server takes each change at its next lease or within about a
-minute, with no restart.
+A running farm server takes each change within about a minute, with no restart.
 
 It refuses a bound under 1 MB. On a farm-user machine with no policy directory
 yet it changes the peer record alone and says so.
@@ -350,14 +354,15 @@ Example:
 		Use:         "gaming",
 		Short:       "show or set how many threads a WSL farm may use, and which programs lower that while they run",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `gaming shows this farm machine's thread count and gaming mode, with the program
+		Long: `Can be used to leave CPU for whatever else a farm machine is doing, always or while programs run.
+
+With no flag it shows the thread count and gaming mode, with the program
 that has it on as running. overridden is true while a count chosen since that
 program started stands in place of gaming mode's CPUs; its slot limit still
 holds. Each flag sets one value and leaves the others.
 
---threads is how many threads the farm may use from now on, 0 for every one; the
-farm window's keys set the same count. It means whole cores, one last-level cache
-after another, from the highest CPU number down. --cpu-order names another order.
+--threads means whole cores, one last-level cache after another, from the
+highest CPU number down; --cpu-order names another order.
 
 Gaming mode lowers that while a listed program runs, and never raises it.
 --program names a program by its file name, or a folder for every program under
@@ -393,15 +398,13 @@ Example:
 		Use:         "join [<machine>]",
 		Short:       "opt this machine in and set its role, or link it with a machine on its local network",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `join opts this machine in. With no flag on its first run it gives the machine no
-role. --send lets its hubs send tier runs to farms, and --farm-for has it run
-tier runs for every linked sender or for the machines named. --relay has it
-connect two of its peers that have no link of their own. --slots sets the pool of
-run slots, --trust-orch names the linked machines whose orch's mail carries an
-orch's authority, and --own-user serves under the operator's own user. A later
-join changes only what its flags name: --send=false, --relay=false, --farm-for
-none and --trust-orch none drop a part, and each list flag replaces its list. A
-machine named there is linked already, or found by this join.
+		Long: `Can be used to let your machines share the work of running gate tiers, by opting each one in.
+
+With no flag, a first join gives the machine no role. A later join changes only
+what its flags name: --send=false, --relay=false, --farm-for none and
+--trust-orch none drop a part, and each list flag replaces its list. A trusted
+orch's mail carries an orch's authority. A machine a list flag names is linked
+already, or found by this join.
 
 Before its question the join asks every machine of the operator's tailnet user
 who it is. On a machine that trusts no release key, the one key those machines
@@ -451,8 +454,9 @@ Example:
 		Use:         "admit <machine>",
 		Short:       "record the machine that joins over this SSH login; lym peer join --ssh runs it, not an operator",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `admit is the far end of lym peer join --ssh, which runs it through the
-operator's SSH login on this machine. It prints this machine's name, its key for
+		Long: `Can be used to let another machine link to this one over SSH, by answering its join from here.
+
+It prints this machine's name, its key for
 the caller, its role and its release key as one line, and records nothing until
 the caller's line arrives after the operator's yes. It refuses under a strand,
 outside an SSH login, on a machine that has not joined, for a blocked machine and
@@ -472,12 +476,14 @@ Example:
 		Use:         "leave",
 		Short:       "opt this machine out: end every link and stop its peer processes",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `leave opts this machine out. It drops the join, the role and every peer, removes
-their relay key lines from the operator's authorized_keys, and stops and disables
-the units of the peer service and the farm server. Blocks, kept-off rows, the pool
-and the gaming settings stay, and so do this machine's keys. On a machine with the
-farm user it names the root command that ends the farm server. lym peer join opts
-the machine in again. Run again, it finishes a stop or a disable that failed.
+		Long: `Can be used to end this machine's part in sharing gate tier runs with other machines.
+
+leave drops the join, the role and every peer, removes their relay key lines
+from the operator's authorized_keys, and stops and disables the units of the
+peer service and the farm server. Blocks, kept-off rows, the pool, gaming
+settings and this machine's keys stay. With a farm user it names
+the root command that ends the farm server. Run again, it finishes a stop or a
+disable that failed.
 
 Example:
   lym peer leave`,
@@ -493,11 +499,12 @@ Example:
 		Use:         "block <machine>",
 		Short:       "drop a machine and keep it out",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `block drops machine's entry, removes its relay key line and keeps it out: no
-lease to or from it starts after, and a run already granted finishes. The peers
-known through that machine as a relay alone go with it. A machine with no entry
-is blocked by its name, whichever relay introduces it. --remove lifts the block, and the machine is
-learned anew; it refuses in a process whose environment names a lym strand.
+		Long: `Can be used to shut out a machine that should no longer send or run work, such as a distrusted one.
+
+It drops the machine's entry and relay key line: no lease to or from it starts
+after, and a granted run finishes. Peers known only through it as a relay go too.
+A machine with no entry is blocked by name. After --remove it is learned anew;
+--remove refuses in a process whose environment names a lym strand.
 
 Example:
   lym peer block laptop
@@ -516,10 +523,11 @@ Example:
 		Use:         "forget <machine>",
 		Short:       "drop a machine with no block, as for one that was reinstalled",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `forget drops machine's entry and removes its relay key line, and records nothing,
-so the machine may be learned again. The peers known through that machine as a
-relay alone go with it. It refuses in a process whose environment names a lym
-strand: run it from a shell outside any lym session.
+		Long: `Can be used to clear what is held on a changed machine, so it can be learned afresh.
+
+It drops the entry, its relay key line and the peers known only through it
+as a relay. It refuses in a process whose environment names a lym strand:
+run it from a shell outside any lym session.
 
 Example:
   lym peer forget laptop`,
@@ -535,9 +543,11 @@ Example:
 		Use:         "keep-off <row>",
 		Short:       "never run the gates of a language row on this machine, for its own hubs and its peers' alike",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `keep-off records in the peer record, and in the policy file, a language row whose
-gates never run on this machine, for its own hubs and its peers' alike. The row
-is a name of the language table; all covers every row. A server refuses a lease
+		Long: `Can be used to spare this machine a language's gates that it cannot or should not run.
+
+<row> is a name of the language table; all covers every row. keep-off writes
+the peer record and the policy file. It holds for this machine's own hubs and
+its peers' alike, with the exceptions below. A server refuses a lease
 for a tier of a kept-off row and takes the hub's other tiers; a hub whose caller
 runs an earlier lym may be judged by one of its rows. --remove lets the named
 row run here again. keep-off never moves a hub's runs of that row off this
@@ -562,16 +572,16 @@ Example:
 		Use:         "list",
 		Short:       "list the peers with their links and possible runs, and the machines found but not linked",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `list shows whether this machine joined, its role, pool, blocks and the language
-rows kept off it. For each peer it shows the SSH destination, the hubs it named,
+		Long: `Can be used to find out why tier runs do or do not pass between machines, and what to do about it.
+
+list shows whether this machine joined, its role, pool, blocks and kept-off
+language rows. For each peer it shows the SSH destination, the hubs it named,
 its role, the link (tailnet, ssh, via a relay or away) and whether tier runs may
 go there and run here, with the cause and way forward of each that may not. A machine that has
 not joined lists no peer. It shows each machine found on the local network that
 is not linked, and why this one cannot be found there. It names a release this machine's farm server refused or
 failed to start on, with the cause. While a row is kept off, it names each hub
-and beam whose runs keep-off does not move off this machine: a hub with the farm
-off or no linked peer to run its tier runs, and a beam whose beam.gate_host is
-local.
+and beam whose runs of it stay here all the same.
 
 Example:
   lym peer list`,
@@ -587,10 +597,11 @@ Example:
 		Use:         "link <machine>",
 		Short:       "relay an admitted peer's session to the peer service; sshd runs it, not an operator",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `link is the forced command of the key of a machine admitted over SSH. The login
-asks for the command peer, and link relays the session to the running peer
-service. It refuses any other command, refuses outside a login, and refuses a
-machine this machine admitted no login of.
+		Long: `Can be used to give a machine linked over SSH the peer service and no shell.
+
+As the forced command of that machine's key, it relays a login asking for
+the command peer. It refuses any other command, refuses outside a login,
+and a machine this one admitted no login of.
 
 Example:
   lym peer link laptop`,

@@ -47,20 +47,18 @@ func accountRegisterCmd() *cobra.Command {
 		Use:         "register <n>",
 		Short:       "register a Claude account number on this machine, with its desktop launcher",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `register adds account n to this machine's account registry, for every hub, and
-writes its desktop launcher, which runs lym claude login n. Account n is the login
-in ~/.claude-account<n>. When that directory is absent it is created. Each of
+		Long: `Can be used to add a further Claude login, so that work can go on when another reaches its limit.
+
+The account is for every hub, and its launcher runs lym claude login n. It is the
+login in ~/.claude-account<n>, created when absent. Each of
 settings.json, plugins and CLAUDE.md that ~/.claude holds and that directory lacks
-is linked into it, and an entry already there is never replaced. On Windows a
+is linked into it, never replacing an entry. On Windows a
 file cannot be linked, so register refuses while that directory lacks
 settings.json or CLAUDE.md and ~/.claude holds it; copy the file into
 ~/.claude-account<n> by hand, then run register again. It refuses a
 number whose directory resolves to ~/.claude or is no directory. A launcher that
 does not write is a warning. A dev build registers the account and leaves the
-launchers as they stand, with a warning.
-
-Example:
-  lym claude account register 3`,
+launchers as they stand, with a warning.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withMachineKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
@@ -83,13 +81,11 @@ func accountUnregisterCmd() *cobra.Command {
 		Use:         "unregister <n>",
 		Short:       "remove a Claude account number from this machine, with its desktop launcher",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `unregister removes account n from this machine's account registry and removes its
-desktop launcher. It leaves ~/.claude-account<n> and its login as they are, so
-registering n again needs no new login. A launcher that does not go is a warning.
-A dev build leaves the launcher standing, with a warning.
+		Long: `Can be used to stop sessions on this machine from running on an account you no longer want used.
 
-Example:
-  lym claude account unregister 3`,
+It leaves ~/.claude-account<n> and its login, so registering n again needs no new
+login. A launcher that does not go is a warning, and a dev build leaves it
+standing with one.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withMachineKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
@@ -155,18 +151,16 @@ func loginCmd() *cobra.Command {
 		Use:         "login [<account>]",
 		Short:       "start Claude on a registered account in this terminal, to log it in",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `login starts Claude in this terminal on an account, with its directory exported as
-CLAUDE_CONFIG_DIR, so you type /login there; lym types nothing. The account is a
+		Long: `Can be used to sign in to a new account, or again to one whose login has run out.
+
+Type /login in the session; lym types nothing. The session's CLAUDE_CONFIG_DIR
+is the account's directory. The account is a
 letter of the hub, which this machine maps to its number through
-claude.account_numbers, or an account number n. It starts an account that holds
-no login, since logging in is its purpose. Given no account it lists the
+claude.account_numbers, or an account number n. An account with no login starts
+too. Given no account it lists the
 registered accounts, each with the hub letters that map to it and whether it holds
 a login, and asks which one; on a standard input that is no terminal it refuses.
-It refuses an account whose number this machine does not register.
-
-Example:
-  lym claude login B
-  lym claude login 3`,
+It refuses an account whose number this machine does not register.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runOperatorSession(cmd, "login", args, nil, false)
@@ -180,8 +174,9 @@ func runCmd() *cobra.Command {
 		Use:         "run [<account>] [<claude-arg>...]",
 		Short:       "start your own Claude session on a registered account in this terminal",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `run starts your own Claude session in this terminal on an account, with its
-directory exported as CLAUDE_CONFIG_DIR, and passes the words after -- to claude.
+		Long: `Can be used to work in Claude yourself on an account of your choosing.
+
+The words after -- go to claude, whose CLAUDE_CONFIG_DIR is the account's.
 The account is a letter of the hub, which this machine maps to its number through
 claude.account_numbers, or an account number n. It refuses an account that holds
 no login, naming lym claude login. Given no account it lists the registered
@@ -189,7 +184,6 @@ accounts and asks which one; on a standard input that is no terminal it refuses.
 It refuses an account whose number this machine does not register.
 
 Example:
-  lym claude run B
   lym claude run 2 -- --continue`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if before := accountArgs(cmd, args); len(before) > 1 {

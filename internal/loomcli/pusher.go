@@ -43,13 +43,12 @@ func (c *loomCLI) pusherCmd() *cobra.Command {
 		Hidden:      true,
 		Short:       "bring one worktree's records, the board or the landing target to origin (started by commits and resumes)",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled, clihelp.SharedTraceAnnotation: clihelp.SharedTracePerCommand},
-		Long: `pusher is the background process that brings one target's commits to origin in order.
+		Long: `Can be used to get committed work onto origin in the background, so that no caller waits on the network.
 A commit of a run's records, a board write and a resume start it, never an operator.
 It takes the target's pusher lock and exits at once when another pusher holds it,
 unless that pusher left the owed push overdue for over an hour:
 then it ends that pusher, if registered with the hub, and takes over.
 With --board or --landing the target is the hub's, and --worktree names any directory directly in the hub.
-With --push-now it first marks the target to push without waiting out the interval.
 A pair's pusher runs the pre-push check before each push, under a pause of its run too; the others run none.
 Where origin cannot take a pair's branch, as one that diverged or that origin ended, the check pushes the tips
 of both the pair's branches to rescue branches on origin instead, pauses nothing and alarms the orch once per rescue branch.

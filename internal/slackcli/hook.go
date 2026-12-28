@@ -49,8 +49,10 @@ func (c *slackCLI) hookCmd() *cobra.Command {
 		Short:       "keep an orch's away state in step with its prompts and forward its Slack answers (run by the hook)",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `hook is what an orch session's prompt and turn-end hooks run, never an operator.
-It reads the named engine's hook input on standard input.
+		Long: `Can be used to keep an orch's away state right as the operator types, and get its answers into Slack.
+
+An orch session's prompt and turn-end hooks run it, never an operator, with the
+engine's hook input on standard input.
 
 A prompt that opens with %lym is a command to lym: the hook runs %lym away, back
 and status, and no other. The rest happens only while the operator is away.
@@ -61,10 +63,8 @@ that beam alone, until away is next set above it. The away stays on in a beam
 that works towards an approved goal at full auto. On any other prompt it prints the
 hook output that says the operator is away: a slash command, a prompt the
 provider submits by itself, a line of the launch, and a line that opens [creel]
-or [lym. A message sent through the provider's remote control is such a prompt
-too, since the operator who sends it is not at the machine. So is any message
-taken in during a turn while remote control is connected, since the provider
-does not tell where it came from. When the session's transcript does not hold
+or [lym. So are a message sent through the provider's remote control and any
+message taken in during a turn while remote control is connected. When the session's transcript does not hold
 the message yet, the hook leaves the away on and decides at the turn's end, or
 at the next prompt when that comes first. Only a
 call from the orch's pane decides, and a Slack message the operator writes

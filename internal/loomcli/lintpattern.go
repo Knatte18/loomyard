@@ -17,13 +17,14 @@ func (c *loomCLI) lintPatternCmd() *cobra.Command {
 		Use:         "lint-pattern",
 		Short:       "find growth of the PATTERN overview past its headroom line in the current change",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `lint-pattern runs patternlint.Lint over the current worktree -- the check
-a gate key's pattern lint step also runs inside lym gate test -- and reports the result as one JSON
-envelope. It compares the working tree's PATTERN.md with HEAD's, or with that
+		Long: `Can be used to find out before a commit whether a change grew the PATTERN overview too far.
+
+It is the check a gate key's pattern lint step also runs inside lym gate test.
+It compares the working tree's PATTERN.md with HEAD's, or with that
 of the --base commit. A finding is an overview that grew past the headroom
 line below its size cap; the envelope lists it with the bytes to cut. An
 overview that stays above the line or shrinks passes. With --base, the size a
-merge of the parent left passes too, up to the size cap. It takes no arguments.
+merge of the parent left passes too, up to the size cap.
 
 Example:
   lym loom lint-pattern

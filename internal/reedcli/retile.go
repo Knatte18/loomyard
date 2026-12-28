@@ -89,12 +89,13 @@ func (c *reedCLI) retileCmd() *cobra.Command {
 		Use:         retileVerbName,
 		Short:       "put the hub's terminal windows back into tiles of their home desktops",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `retile puts every open terminal window of this hub that window placement
+		Long: `Can be used to tidy the hub's terminal windows after they have drifted from their places.
+
+retile puts every open terminal window of this hub that window placement
 remembers back on its home desktop, into a free tile of the tiling that
 stands there, and returns once KWin has been told. It never changes a
-desktop's tiling, which is set in KWin, and never creates a desktop. It
-takes the lock window placement takes, so it waits for a placement that
-is under way. A window already in a tile of its home stays in it; the
+desktop's tiling and never creates a desktop. It waits for a window
+placement that is under way. A window already in a tile of its home stays; the
 others homed on a desktop take its free tiles in their remembered order,
 but a window takes the tile it stands over when no other is left for it.
 A tile is free when no open window that is not minimized sits in it. Nor
@@ -113,9 +114,9 @@ Last, each of the hub's windows that sits in no tile goes
 into the first free tile of the desktop it is on or a later one, and stays
 where it is when none has one.
 
-The envelope lists the windows "retiled", the windows "in_place", the
-windows "not_placed" with the reason for each, and under "seated" the
-untiled windows put into a free tile. It runs only from a
+The envelope lists the windows "retiled", "in_place", "not_placed" with the
+reason for each, and "seated", the untiled ones put into a free tile.
+It runs only from a
 terminal of the KDE Plasma 6 Wayland session the windows are on.
 
 Example:

@@ -16,9 +16,8 @@ const timedHostRuleVerb = "timed-host-rule"
 func timedHostRuleCmd() *cobra.Command {
 	return specverb.Command(timedHostRuleVerb,
 		"print the rule on the --host value of the gate calls whose times a run compares",
-		`Print the hub's copy of the rule on the host of timed gate calls: which --host value
-the calls of one comparison pass, and which of their runs compare.
-The rule is the spec `+specs.GateTimedHostSpecName+`, read at call time from the hub's specs directory.
+		`Can be used to learn how to make the times of several gate calls comparable.
+It reads the spec `+specs.GateTimedHostSpecName+` from the hub's specs directory at call time.
 It prints as markdown, not JSON; an error prints as JSON. It runs from any worktree of the hub and writes nothing.
 
 Example:

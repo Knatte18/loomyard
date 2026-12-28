@@ -311,15 +311,17 @@ func startGoalCmd() *cobra.Command {
 		Use:         "start-goal <slug>",
 		Short:       "make a project with an approved goal ready to run by itself: its own beam, dobby and orch, at the approved level",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Makes the project <slug>, whose goal the operator has approved, a self-driven beam
+		Long: `Can be used to let a project pursue its approved goal by itself, with as much freedom as was granted.
+
+Makes the project <slug>, whose goal the operator has approved, a self-driven beam
 with a dobby and an orch, at the level the operator approved the goal at: manual, auto
 or full auto. It sets auto and away of that level on the beam itself, so the beam
 follows no change above it. "lym board policy levels" explains the levels.
 
 It runs from the beam's parent worktree, as "lym beam create" does, and takes the
 same steps, but the beam is self-driven from the start, and a root-driven beam is
-made self-driven. The beam's run then sets the level and starts the dobby and orch
-at its Beam-Up row. For a beam already brought up, the verb does both itself. A
+made self-driven. The beam's run sets the level and starts them at its Beam-Up
+row; for a beam already up, the verb does. A
 step whose result stands is skipped, so run it again after a stop halfway.
 
 It refuses, each naming its way forward, what "lym beam create" refuses, and:
@@ -331,13 +333,13 @@ It refuses, each naming its way forward, what "lym beam create" refuses, and:
     level, on the beam itself or by inheriting another value after the level was
     set: only the operator's shell sets the level again
 
-The beam's dobby turns auto and away off when the goal is reached, when a limit of the
-budget is reached, and when the approval is withdrawn. Once the work may go on, run
+The beam's dobby turns auto and away off when the goal or a limit of the budget
+is reached, or the approval is withdrawn. Once the work may go on, run
 the verb again.
 
-"end_pull_request" on the project says whether the beam lands through a pull request
-the operator approves. With it or without, the beam lands only on the operator's
-word, through "lym beam ready" or "lym beam land"; this verb flags nothing.
+The project's "end_pull_request" says whether the beam lands through a pull
+request the operator approves. Either way it lands only on the operator's word;
+this verb flags nothing.
 
 Example:
   lym beam start-goal payments`,

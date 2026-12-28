@@ -20,9 +20,10 @@ func newExpandCmd(root func() string) *cobra.Command {
 		Use:         "expand <glyph>",
 		Short:       "report a type glyph's own head plus every member whose owner chain begins with it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `expand answers target -- the type's own head plus every member whose owner chain
-begins with it -- and emits quarry's own JSON rendering unchanged when target is
-found. A target that is not found, is ambiguous, is rejected by the glyph grammar,
+		Long: `Can be used to see a type with all its members without reading the files they are spread over.
+
+It emits quarry's own JSON rendering unchanged when target is found.
+A target that is not found, is ambiguous, is rejected by the glyph grammar,
 or does not name a type fails the whole invocation with a JSON error envelope and
 a non-zero exit.
 

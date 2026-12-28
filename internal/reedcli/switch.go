@@ -39,11 +39,10 @@ func (c *reedCLI) switchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "switch",
 		Short: "switch a tmux client to the next or previous session of the server",
-		Long: `switch moves the told client to the next or previous session of the
-server listening on the told socket, in numeric session-id order and
-wrapping at either end. It reads no working directory, no config and no
-state, and prints nothing on success: the Alt-key bindings call it through
-tmux's run-shell.
+		Long: `Can be used to move between worktrees' sessions by key press, without detaching.
+
+It goes in numeric session-id order, wrapping at either end, and prints
+nothing on success: the Alt-key bindings call it through tmux's run-shell.
 
 Example:
   lym reed switch --next --socket /tmp/tmux-1000/default --client /dev/pts/3 --tmux /usr/bin/tmux`,

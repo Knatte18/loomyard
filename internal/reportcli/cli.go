@@ -91,7 +91,9 @@ func convergenceCommand() *cobra.Command {
 		Use:         "convergence",
 		Short:       "report what woke the orch, what stopped runs and how landings fared, per run and per week",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `convergence reads the hub's finished runs and the parent branch's landings and
+		Long: `Can be used to judge whether the orch's work converges or the same trouble keeps coming back.
+
+convergence reads the hub's finished runs and the parent branch's landings and
 reports, per run and per ISO week, the answers to four board questions:
 do orch wakes per run fall, do the same stop and failure classes recur, does the
 share of fixes that repair freshly landed code fall, and do review rounds per
@@ -100,12 +102,6 @@ It also reports, per stop class, how many stops handed back to the orch it
 settled, how many of those took longer than the chase threshold, which is the
 prime worktree's beam.halt_chase_min, and the median settle time (the
 "orch_settles" list).
-
-  --since <date>      UTC date (YYYY-MM-DD) before which a run is left out
-                      (default: twelve weeks ago)
-  --fresh-days <n>    days a fix may trail the landing it repairs and still
-                      count as repairing fresh code; at least 1 (default 3)
-  --format <form>     json (default) or markdown
 
 It runs from the hub's prime worktree only and reads git history, with the
 archive tags the records repository or its origin holds, fetching the commits

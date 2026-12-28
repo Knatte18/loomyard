@@ -18,9 +18,10 @@ func newResolveCmd(root func() string) *cobra.Command {
 		Use:         "resolve <glyph>...",
 		Short:       "check whether one or more copied glyph spellings name something real",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `resolve resolves one or more glyphs, positionally, in one call against the current
-worktree, and answers each glyph separately with quarry's own JSON rendering,
-unchanged, in argument order.
+		Long: `Can be used to check that a glyph names something real before relying on it.
+
+It answers each glyph separately, in argument order, with quarry's own JSON
+rendering, unchanged.
 A glyph that is not found, ambiguous, or rejected by the grammar gets its own answer
 (carrying "status", or "error" and "reason" for a grammar rejection) and makes the exit non-zero,
 but every answer is still printed.

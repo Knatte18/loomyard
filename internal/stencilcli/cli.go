@@ -75,6 +75,7 @@ Examples:
 		Use:         "list",
 		Short:       "list every registered stencil and deployed spec, its board-copy path, and its edit state",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long:        `Can be used to find the board file of a prompt or spec and see whether it was edited.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
@@ -92,6 +93,8 @@ Examples:
 		Use:         "validate",
 		Short:       "report marker mismatches between each board copy and its shipped default",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Can be used to catch a stencil edit that would break it or drop content, before a run reads it.
+A marker the shipped default lacks is an error and exits 1; a missing one is a warning.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 			stencilsDir := fabriclayout.StencilsDir(l.HubPath)
@@ -131,6 +134,8 @@ Examples:
 		Use:         "sync",
 		Short:       "force-refresh every stencil and deployed spec against the shipped registry, even from an unstamped build, and from a -dev build in its sandbox hubs alone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Can be used to bring unedited stencils and specs up to this lym when they were not refreshed on their own.
+It leaves an edited copy as it is, and commits what it writes on the board.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 			if err := sandboxhub.RefuseDevBuild(l.HubPath); err != nil {

@@ -91,13 +91,13 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		Use:         "test [<targets>...]",
 		Short:       "run the hub's test tiers once their gate slots are free",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `test runs the tiers of gate.tiers in ascending order, going on past a failed one unless --stop-on-fail.
---gate K runs the tiers and the scope that key K of ` + keyName(gatesKey) + ` names.
+		Long: `Can be used to prove that a change passes the hub's tests without overloading the machine.
+It runs the tiers of gate.tiers in ascending order, going on past a failed one.
 Scope card needs --card <id> per card, all runs every tier whole bar --diff, --tier0-base, ` + tierKeyName("<tier>", tierDiffOnlyLeaf) + ` and, on ` + gateslot.FinalizeGateKey + `, a change inside ` + gateslot.RiskLowPathsKeyName() + `, diff the diff scope, own the changed packages and the readers of a changed embed.
 Scope marked runs only the key's //lym:only tests.
 A --gate call skips other keys' //lym:only tests of its Go tiers, bar one whose name another package's test shares.
 <targets> beside --gate replace the scope, or narrow scope marked.
-Each tier takes the gate slots it asks for, bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
+Each tier is bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
 Without --wait, an agent strand's call runs in a detached runner it starts or joins and answers done false with exit 75 once its keep-warm cap passes:
 run the same command again in a turn that does nothing else; it then prints the result.
 After an edit a running run is joined, its result for the earlier tree, unless --restart; an ended one starts over.

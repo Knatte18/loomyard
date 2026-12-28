@@ -27,6 +27,8 @@ func newPromoteCmd(loc func() *lymcwd.Location) *cobra.Command {
 		Use:         "promote <name>",
 		Short:       "copy a board-copy edit back into this worktree's contracts/stencils/ source tree",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Can be used to keep a prompt edit tried on the board, by taking it into the source to be landed.
+It overwrites the source file, without the stamp line, and commits nothing.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			l := loc()
 			out := cmd.OutOrStdout()

@@ -54,8 +54,11 @@ func statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "show the dobby and the orch of the prime and of every local beam",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Prints, once, what a beam's window draws for a dobby, for the hub's prime and
-for every local beam: whether the dobby is alive with its ` + maxRunsName() + ` and ` + hubMaxRunsName() + `, each run it
+		Long: `Can be used to see at a glance what runs on this machine and why a released task has not started.
+
+Prints, once, what a beam's window draws for a dobby, for the hub's prime and
+for every local self-driven beam: whether the dobby is alive with its
+` + maxRunsName() + ` and ` + hubMaxRunsName() + `, each run it
 drives with its state, stage and batches, and each released task it has not
 started with what the task waits on. Each entry carries the structured view and
 its rendered lines, and the beam's orch: whether its strand and watcher are live
@@ -65,15 +68,14 @@ accounts on this machine.
 The adopt_checks and adopt sections hold the hub's lym adopt check items and adopt
 hold, and machine_refused the refusal that keeps every dobby of this machine from
 starting; each is absent when there is none.
-It starts nothing; it writes only the empty orch directory its watcher probe
-creates, and what reading the accounts writes.
+It starts nothing, and writes only an empty orch directory and what reading the
+accounts writes.
 
 A live dobby's runs are drawn from the listing record the dobby saved, and no run is
 read; any other dobby's runs are listed from the run files. Each view's runs_from
 field says which, "saved" or "built", and runs_listed_at when the dobby wrote the
-record; with -vv a debug line names the same and a stamped record's age. With
---` + buildListingFlag + ` every dobby's runs are listed from the run files, which is the
-read to time or debug the run listing.
+record; -vv logs both and the record's age.
+--` + buildListingFlag + ` is the read to time or debug the run listing.
 
 It runs from the prime and from any beam.
 

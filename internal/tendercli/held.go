@@ -21,12 +21,13 @@ func heldCmd() *cobra.Command {
 		Annotations: map[string]string{
 			clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled,
 		},
-		Long: `held prints the pause or hold that covers this worktree, with its reason and the
-command that lifts it, and waits until none does. It prints a new line when the
-pause changes. In the prime it shows a hub-wide pause alone.
+		Long: `Can be used to see why a paused worktree stands still and how to let it go on.
 
-lym runs it in the "paused" window a paused run gets when the hub starts. It
-starts no agent and changes nothing.
+It prints the covering pause or hold, its reason and the command that lifts it,
+and waits until none does, printing each change.
+In the prime it shows a hub-wide pause alone.
+
+lym runs it in a paused run's "paused" window. It changes nothing.
 
 Example:
   lym tender held`,

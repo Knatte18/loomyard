@@ -256,14 +256,14 @@ func (c *slackCLI) loginCmd() *cobra.Command {
 		Use:         "login",
 		Short:       "store the Slack app's bot and app-level tokens on this machine",
 		Annotations: operatorAnnotations(),
-		Long: `login reads two tokens in one run, the app's Bot User OAuth Token (xoxb-...)
-and its app-level token (xapp-...), never from an argument. It files each by its
-prefix, checks both with Slack and only then stores them in this machine's
-credential file, private to the user. Slack rejecting a token, or tokens of two
-different apps, stores nothing. On a terminal it prompts for each token and
-reads one line with echo off, so a token never shows; otherwise it reads
-standard input to its end and splits it at white space, so a script can pipe
-both in. Replacing a stored token ends the relay of each live hub of this
+		Long: `Can be used to let this machine's hubs talk to Slack through your Slack app.
+
+It reads the app's Bot User OAuth Token (xoxb-...) and app-level token (xapp-...)
+in one run, never from an argument, checks both with Slack and only then stores
+them in this machine's credential file, private to the user. Slack rejecting a
+token, or tokens of two different apps, stores nothing. On a terminal it prompts
+for each with echo off; otherwise it reads standard input to its end, split at
+white space, so a script can pipe both in. Replacing a stored token ends the relay of each live hub of this
 machine; run lym slack start in each to bring it back.
 
 Make the Slack app from the manifest in docs/slack-app.md: the bot scopes
@@ -468,11 +468,11 @@ func (c *slackCLI) setupCmd() *cobra.Command {
 		Use:         "setup --operator <user-id>",
 		Short:       "name the hub's Slack operator",
 		Annotations: operatorAnnotations(),
-		Long: `setup checks the operator with Slack and only then records them for this hub.
-lym makes one channel per orch, so setup names only the operator, and the relay
-forwards only the messages of that one operator. A running relay takes up a new
-operator at its next wake, with no restart. Copy the operator's Slack user id
-from their profile, under More, Copy member ID.
+		Long: `Can be used to say whose Slack messages this hub's relay forwards to its orchs.
+
+It records the operator only once Slack confirms the user. A running relay takes
+up a new one at its next wake, with no restart. Copy the member id from the
+operator's Slack profile, under More, Copy member ID.
 
 Run it from the operator's terminal; a strand refuses.
 
@@ -540,11 +540,11 @@ func (c *slackCLI) startCmd() *cobra.Command {
 		Use:         "start",
 		Short:       "start the hub's Slack relay when it is down",
 		Annotations: operatorAnnotations(),
-		Long: `start brings up the hub's relay, which runs out of every pane, and reports
-whether it started or was already live. It needs login and setup first, and it
-starts nothing while no orch of the hub has its slack button on, reporting
-forwarding-off. The operator's terminal and an orch's pane may run it; any
-other strand refuses.
+		Long: `Can be used to get Slack messages flowing again after the relay went down.
+
+It reports started or already live. It needs login and setup, and starts
+nothing, reporting forwarding-off, while no orch's slack button is on. The
+operator's terminal and an orch's pane may run it; any other strand refuses.
 
 Example:
   lym slack start`,
@@ -576,11 +576,12 @@ func (c *slackCLI) stopCmd() *cobra.Command {
 		Use:         "stop",
 		Short:       "end the hub's Slack relay until it is started again",
 		Annotations: operatorAnnotations(),
-		Long: `stop ends the hub's relay and keeps it down: no tick of the prime's dobby starts
-it again until start, away in an orch whose button is on, a press of a slack
-button, a bring-up of the prime or a move of the hub's anchor does. It changes no
-orch's away state. If ending the relay fails, run it again. The operator's
-terminal and an orch's pane may run it; any other strand refuses.
+		Long: `Can be used to take a hub off Slack for a while.
+
+No tick of the prime's dobby starts the relay again until start, away in an orch
+whose button is on, a press of a slack button, a bring-up of the prime or a move
+of the hub's anchor does. No away state changes. If ending it fails, run stop
+again. Only the operator's terminal and an orch's pane may run it.
 
 Example:
   lym slack stop`,
@@ -612,15 +613,15 @@ func (c *slackCLI) awayCmd() *cobra.Command {
 		Use:         "away",
 		Short:       "tell this worktree's orch that the operator is away",
 		Annotations: operatorAnnotations(),
-		Long: `away sets the operator away from the orch of this worktree, the prime's or a
-beam's, and so from each orch below it that has no away of its own. Each orch
-that changes gets a mail. It needs no Slack setup. When the orch's slack button
-is on, it then starts the hub's relay if it is down and waits for its first creel
-read. A relay that cannot read its mail fails the verb, naming why, with the
-operator away all the same; running it again repeats the relay steps and mails no
-second notice. Only the operator's terminal may run it, and every strand refuses.
-The operator's message %lym away does the same, in the orch's Slack channel or
-its session.
+		Long: `Can be used to have the orchs settle what they may themselves while the operator is gone.
+
+It reaches this worktree's orch, the prime's or a beam's, and each orch below it
+with no away of its own, mails each that changes and needs no Slack setup. With
+the orch's slack button on, it also starts the relay if down and waits for its
+first creel read; a relay that cannot read its mail fails the verb, naming why,
+with the operator away all the same, and a re-run repeats the relay steps and
+mails no second notice. Only the operator's terminal may run it. %lym away, in
+the orch's Slack channel or session, does the same.
 
 Example:
   lym slack away`,
@@ -691,18 +692,17 @@ func (c *slackCLI) backCmd() *cobra.Command {
 		Use:         "back",
 		Short:       "tell this worktree's orch that the operator is back",
 		Annotations: operatorAnnotations(),
-		Long: `back ends the operator's away from the orch of this worktree, and from each orch
-below it that has no away of its own. Each orch that changes gets a mail, and the
-relay is left running. In a beam it holds whatever is set above, until away or
+		Long: `Can be used to have the orchs ask the operator again after an away.
+
+It ends the away of this worktree's orch and of each orch below it with none of
+its own, mails each that changes and leaves the relay running. In a beam it holds whatever is set above, until away or
 inherit is run there. The operator's terminal and an orch's pane may run it; any
 other strand refuses. The operator's message %lym back does the same, in the
 orch's Slack channel or its session. A line the operator types in the orch's
 pane ends the away too, with no mail to that orch, until away is next set there
 or above; it does not in a beam that works towards an approved goal at full
-auto. A slash command typed there ends none, since the orch's prompt hook cannot
-tell the operator's from one lym or lym creel inject typed. Nor does a line
-taken in during the orch's turn while its remote control is connected, since the
-hook cannot tell it from a message sent through remote control.
+auto. A slash command typed there ends none, nor does a line taken in during the
+orch's turn while its remote control is connected.
 
 Example:
   lym slack back`,
@@ -731,11 +731,11 @@ func (c *slackCLI) inheritCmd() *cobra.Command {
 		Use:         verbOfAwaySetting[slackengine.AwayInherit],
 		Short:       "let this beam's orch follow the away state of the orch above it",
 		Annotations: operatorAnnotations(),
-		Long: `inherit takes the away state this beam set for itself, so its orch follows the
-orch above it again, as a new beam does. Each orch that changes gets a mail. When
-the operator is then away and the orch's slack button is on, it starts the hub's
-relay as away does. The prime has no orch above it and refuses. Only the
-operator's terminal may run it, and every strand refuses.
+		Long: `Can be used to let a beam follow the orch above again after it set its own away.
+
+Each orch that changes gets a mail. When the operator is then away and the orch's
+slack button is on, it starts the hub's relay as away does. The prime has no orch
+above it and refuses. Only the operator's terminal may run it.
 
 Example:
   lym slack inherit`,
@@ -752,11 +752,13 @@ func (c *slackCLI) statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "show the orchs the operator is away from, the relay and the hub's Slack setup",
 		Annotations: operatorAnnotations(),
-		Long: `status prints the hub's orchs the operator is away from, by their own away or an
-inherited one, whether the hub's relay is live, whether a relay holds the machine's Slack connection, the hub's orchs
-whose slack button is on, whether a pause covers the prime orch, the operator the setup
-names, the hub's channels, one per orch with its name, id and whether it is
-archived, and when the relay was last healthy. Any process may run it.
+		Long: `Can be used to find out why Slack is quiet, or whom the operator is away from.
+
+It prints those orchs, by own or inherited away, whether the relay is live,
+whether a relay holds the machine's Slack connection, the orchs whose slack
+button is on, whether a pause covers the prime orch, the setup's operator, each
+orch's channel with name, id and whether it is archived, and when the relay was
+last healthy. Any process may run it.
 
 Example:
   lym slack status`,
@@ -836,11 +838,10 @@ func (c *slackCLI) relayCmd() *cobra.Command {
 		Short:       "run the Slack relay of one hub",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `relay is what the start of the relay runs, never an operator. With --fork it is
-the double fork's intermediate: it starts the relay detached and exits at once.
-Otherwise it is the relay: with --after it first waits until the process
-that started it has exited, then it serves the hub at --hub-path until a signal
-ends it.`,
+		Long: `Can be used to let the operator talk with the hub's orchs over Slack.
+
+Starting the relay runs it, never an operator. With --after it first waits for
+its starter to exit. It serves the hub until a signal ends it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return c.runVerb(cmd, func() (map[string]any, error) {

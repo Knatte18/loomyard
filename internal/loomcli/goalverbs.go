@@ -252,11 +252,11 @@ func (c *loomCLI) goalVerbCmd(use, short, long string, verb func(io.Writer, goal
 
 // goalProposeCmd builds the `goal-propose` subcommand.
 func (c *loomCLI) goalProposeCmd() *cobra.Command {
-	return c.goalVerbCmd("goal-propose", "check a goal interview's record and note that it is put to the operator", `goal-propose runs the discussion check over the decision record of a goal
-interview, the form of its goal, checks, budget and level included, and notes the
-record as the one put to the operator. The Goal-Approval session runs it
-before it shows the operator the record, and again after each change.
-Findings come back in the envelope. It takes no arguments, and is refused
+	return c.goalVerbCmd("goal-propose", "check a goal interview's record and note that it is put to the operator", `Can be used to make sure a goal record is well formed before the operator is asked to approve it.
+
+It runs the discussion check over a goal interview's decision record and notes
+the record as the one put to the operator. The Goal-Approval session runs it
+again after each change. Findings come back in the envelope. It is refused
 while the run stands at another row.
 
 Example:
@@ -265,12 +265,13 @@ Example:
 
 // goalApproveCmd builds the `goal-approve` subcommand.
 func (c *loomCLI) goalApproveCmd() *cobra.Command {
-	return c.goalVerbCmd("goal-approve", "write the goal the operator approved to its project", `goal-approve writes the goal, the checks and the budget of the decision
-record to the project of the run's task, with the operator's approval at the level
-the record states. The Goal-Approval session runs it in the turn the operator starts by typing
-`+"`"+loomengine.GoalApprovalPhrase+"`"+` as a message of its own. It reads who started that turn, so
-it is refused on anyone else's word, on any other text, and when the record
-has changed since lym loom goal-propose. It takes no arguments.
+	return c.goalVerbCmd("goal-approve", "write the goal the operator approved to its project", `Can be used to set a project's goal to the one the operator approved in a goal interview.
+
+It writes the record's goal, checks and budget to the task's project, with the
+approval at the level the record states. The Goal-Approval session runs it in the turn the operator starts by typing
+`+"`"+loomengine.GoalApprovalPhrase+"`"+` as a message of its own. It is refused
+on anyone else's word, on other text, and when the record changed since
+lym loom goal-propose.
 
 Example:
   lym loom goal-approve`, goalApproveVerb)

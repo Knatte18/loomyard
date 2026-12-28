@@ -34,17 +34,15 @@ func (c *loomCLI) outputPathsCmd() *cobra.Command {
 		Use:         shuttleengine.OutputPathsVerb,
 		Short:       "print the output files of the caller's run as absolute paths, by name",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `output-paths prints the files the current row's agent writes, each by its file
-name with its absolute path, read from lym's own record of the run. An agent
-runs it right before it writes an output file, instead of remembering the path.
+		Long: `Can be used to get the exact path of an output file right before writing it, instead of remembering it.
 
 Run by an agent, it prints that agent's own run. Run by anyone else, it prints
 every agent run of the row in progress. Each entry of "runs" names its
 "strand", its "outputs" and, as "prompt_path", the file holding the prompt the
 agent started with.
 
-It runs from any directory of the worktree or of its records sibling, takes no
-arguments and changes nothing. It refuses when the worktree has no such run, and
+It runs from any directory of the worktree or of its records sibling and
+changes nothing. It refuses when the worktree has no such run, and
 when a strand with no readable record of its own meets a record that does not
 read, since that record may be its own.
 

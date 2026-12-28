@@ -50,18 +50,17 @@ func hubsCmd() *cobra.Command {
 		Use:         "hubs",
 		Short:       "list the other hubs of this machine that creel mail can reach",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `hubs lists the hubs recorded on this machine whose shortname record still reads
-the shortname they recorded, as
-{"hubs":[{shortname, hub_path, repository, daemon_answers, trusted}]}.
-repository is the hub's GitHub repository, owner/repo, read from its origin
-remote; a hub with none shows no_repository, the reason, instead, and is never
-trusted. daemon_answers says whether the hub's daemon
-answers on its socket; the verb never starts a daemon and writes no record.
-trusted says whether this hub's creel.trusted_hubs lists the repository,
-so its orch's mail is obeyed here.
+		Long: `Can be used to find the name to mail another hub's agent by, and whether its mail is obeyed here.
 
-To mail a strand of another hub, post to its full name, as lym creel post
-<shortname>:orch "<text>" does.
+It prints {"hubs":[{shortname, hub_path, repository, daemon_answers, trusted}]}
+for the machine's recorded hubs whose shortname record still reads the shortname
+they recorded. repository is the GitHub owner/repo of the hub's origin remote; a
+hub with none shows no_repository, the reason, instead, and is never trusted.
+daemon_answers says whether its daemon answers on its socket; the verb starts
+none and writes no record. trusted says whether this hub's creel.trusted_hubs
+lists the repository.
+
+Mail a strand of one by its full name: lym creel post <shortname>:orch "<text>".
 
 Example:
   lym creel hubs`,

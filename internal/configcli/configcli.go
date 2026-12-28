@@ -641,11 +641,11 @@ func buildConfigLong() string {
 			hubWide = append(hubWide, mod.Name)
 		}
 	}
-	return "config edits a module's config in _lym/config/ and syncs fabric on\n" +
+	return "Can be used when a hub, a worktree or this machine needs other behavior than it has now.\n\n" +
+		"config edits a module's config in _lym/config/ and syncs fabric on\n" +
 		"success. A hub-wide module (" + strings.Join(hubWide, ", ") + ") is edited at the\n" +
 		"hub's board dir and committed in " + fabriclayout.BoltDirName + ". With no argument it lists\n" +
-		"modules and verbs; with a module\n" +
-		"name it edits it.\n" +
+		"modules and verbs.\n" +
 		"The editor is $VISUAL, then $EDITOR, then `code --wait` if on PATH,\n" +
 		"then notepad on Windows, nano or vi elsewhere.\n\n" +
 		"--set key=value (repeatable) writes with no editor in a hub's worktree, e.g.\n" +
@@ -660,12 +660,9 @@ func buildConfigLong() string {
 		"\"lym config reconcile --apply\" removes them, --layer default from the prime.\n\n" +
 		"--unset key (repeatable) removes a key or a map entry, e.g.\n" +
 		"  lym config gate --unset gates.harden-live-copies\n\n" +
-		"--layer default|worktree|machine|local picks the file; default is committed from the prime,\n" +
-		"local is untracked.\n\n" +
+		"--layer picks the file; default is committed from the prime, local is untracked.\n\n" +
 		configengine.KeyName("shuttle", string(shellguard.SwitchDenyPython)) + "=false allows Python, bar hubs of only non-python source languages, drops its notice; from prime:\n" +
 		"  lym config shuttle --layer default --set " + string(shellguard.SwitchDenyPython) + "=false\n\n" +
-		"--resolved <module> prints the merged result, each unit with its layer:\n" +
-		"template, default, worktree, machine or local.\n\n" +
 		"Known modules: " + strings.Join(configreg.Names(), ", ") + "."
 }
 
@@ -762,12 +759,13 @@ func Command() *cobra.Command {
 		Use:         "reconcile",
 		Short:       "reconcile module configs against templates",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `reconcile compares all module configuration files in _lym/config/ against
-their live templates, reporting added keys (new in template) and removed keys
-(deleted from template). By default it is a dry-run: no files are written.
+		Long: `Can be used to bring config files up to date after lym gains, renames or retires settings.
+
+It reports each module file's added and removed keys against its live template.
+By default it is a dry-run that writes nothing.
 A per-name map entry holding the template's value is reported under "dropped"
 and left out of the written file.
-Pass --apply to write the reconciled files to disk atomically;
+Pass --apply to write the reconciled files;
 a file is rewritten when the reconcile adds, removes or drops anything.
 Hub-wide modules (fabric, board) have no worktree file, so only their local
 override files are reconciled here.

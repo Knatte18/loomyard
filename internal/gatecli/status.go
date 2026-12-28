@@ -26,13 +26,14 @@ func statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "show which gate slots are held, by which run and tier, and since when",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `status shows the hub's gate-slot pool: its slot count, whether a run that needs several slots holds the drain, which makes new single-slot runs wait even while a slot is free, and one entry per held slot with its slot number, the host it is on, the holding worktree, site and tier, its pid and when it took the slot.
-Its waits list holds this worktree's runs that wait for slots, each with its site, pid, start and host, the farm's machine for a run queued on the farm.
+		Long: `Can be used to find out why a gate run is waiting or does not reach the farm.
+It shows the hub's gate-slot pool: its slot count, whether a run that needs several slots holds the drain, which makes new single-slot runs wait even while a slot is free, and one entry per held slot with its slot number, host, worktree, site, tier, pid and when it was taken.
+Its waits list holds this worktree's runs that wait for slots, each with site, pid, start and host, the farm's machine for a run queued on the farm.
 Its farm object holds whether a farm listener is live, bind_cause when it could not bind, socket_cause when gate calls cannot reach it, and each connected farm's machine, slots and build_id.
 It also holds up, and when the farm is not up its reason with the way forward, and refused when a second farm was turned away.
 A farm that is up adds its slots, its holders with host, worktree, tier, started and expected_seconds, and queue, the count of queued requests.
-It adds ram_root, the size_mb and free_mb of the farm's RAM root and the bound_mb its caches keep within, as the farm's last queue report read them, when the farm reports them.
-It adds disk_root, the size_mb and free_mb of the disk the farm keeps files on, with the bound_mb the farm keeps within and the held_mb it holds now, when the farm machine allows disk.
+When the farm reports them, it adds ram_root, its RAM root, with size_mb, free_mb and the bound_mb its caches keep within, as its last queue report read them.
+When the farm machine allows disk, it adds disk_root, the disk it keeps files on, with size_mb, free_mb, the bound_mb it keeps within and the held_mb it holds now.
 A listener of more than one peer adds others, one entry per further peer with its peer, up and reason.
 A farm that takes no run of some language rows adds row_refusals, the cause of each by row, on the farm object or that peer's entry.
 It takes no slot and changes nothing.

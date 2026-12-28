@@ -79,14 +79,14 @@ func landedCommand() *cobra.Command {
 		Use:         "landed",
 		Short:       "list the archived runs with their kept records, and extract one run's kept records into a directory",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `landed lists every archived run of the hub's records repository, a run with an
+		Long: `Can be used to look into how an earlier run was decided, planned and reviewed.
+
+landed lists every archived run of the hub's records repository, a run with an
 index row first and then newest tag first. A line shows the slug, the tag, the
 tag's time, the landing time and commit from the index row or its reason, and
 which kept records the run holds. A tag with no row whose history ended
 Finalize as Done is marked derived, and any other is marked not landed.
 
-  --slug <slug>       list that slug's runs with their full index rows
-  --tag <tag>         with --slug, the one archive tag of that slug to list or extract
   --extract <dir>     with --slug, write the first run, or the --tag run, into
                       <dir>: its decision record, plan, reviews, landing, drift
                       and kept records at their _lym-relative paths

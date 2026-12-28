@@ -66,12 +66,12 @@ func (c *loomCLI) commitRecordsCmd() *cobra.Command {
 		Use:         "commit-records",
 		Short:       "commit the run's records and start the pair's pusher: status, reviews, friction notes and drive reports",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `commit-records commits the run's records and starts the pair's pusher, which pushes them to
-origin: the status file, the review round record, the friction notes under _lym/loom/friction/ and
-the drive reports under _lym/shed/<slug>/drive-reports/. Run it by hand in a task worktree before
-resuming a batten run whose teardown refused uncommitted run records. A tree with nothing to
-commit succeeds without adding a commit. The envelope's pusher_started tells whether a pusher
-started.
+		Long: `Can be used to save a run's uncommitted records, such as before resuming a batten run whose teardown refused them.
+Run it in a task worktree. It commits the run's records and starts the pair's pusher,
+which pushes them to origin. The records are the status file, the review round record,
+the friction notes under _lym/loom/friction/ and the drive reports under _lym/shed/<slug>/drive-reports/.
+A tree with nothing to commit succeeds without adding a commit.
+The envelope's pusher_started tells whether a pusher started.
 
 Example:
   lym loom commit-records`,

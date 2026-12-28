@@ -81,12 +81,13 @@ func (c *orchCLI) moveAccountCmd() *cobra.Command {
 		Short:       "relaunch the orch with a resume on the account its setting resolves to now",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `move-account waits for the --after-pid process to exit, then relaunches the live
-orch strand with a resume on the account the orch's beam.account resolves to now,
-carrying the session's transcript there. An orch already on that account, or with
-no live strand, is left alone, and so is an orch when the --after-pid process still
-runs after the wait, since removing the orch's strand from inside that process would
-end it before the relaunch. With --on-failed-check only an orch whose account
+		Long: `Can be used to have a running orch take up a changed account setting and keep its session.
+
+It waits for the --after-pid process to exit, then relaunches the live orch with a
+resume on the account its beam.account resolves to now, carrying the transcript there.
+An orch already on that account, or with no live strand, is left alone, and so is one
+whose --after-pid process still runs after the wait.
+With --on-failed-check only an orch whose account
 fails the check against its setting is relaunched. lym claude account set starts
 it detached, and so does lym beam start run inside the orch's own pane.`,
 		Args: cobra.NoArgs,

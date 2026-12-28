@@ -38,14 +38,15 @@ func cardVerifyCmd(seams detachSeams) *cobra.Command {
 		Use:         "card-verify <card-id>",
 		Short:       "run one plan card's **Verify:** line",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `card-verify reads the plan in this worktree, finds the card named by its number or its N-slug id, and runs the card's **Verify:** line.
+		Long: `Can be used to check a finished plan card with the command the plan names for it.
+<card-id> is the card's number or its N-slug id.
 A line that is one "lym gate test --wait" call runs as written, taking its own slots.
 Any other line takes one gate slot of the hub's pool, waiting for it without a cap, and runs under the runner's timeout with the slot's environment.
 Outside every hub the line runs unslotted.
 An agent strand's call runs the line in a detached runner it starts or joins and answers done false with exit 75, no failure, once its keep-warm cap passes:
-run the same command again in a turn that does nothing else, so the prompt cache stays warm; it prints the line's result once the line ended.
+run the same command again in a turn that does nothing else; it prints the line's result once the line ended.
 That call joins a run still going even after an edit to the tree, and says the result is for the tree the run started over;
---restart abandons such a run instead and starts a fresh one over the current tree; it joins a run over the current tree.
+--restart abandons such a run instead, but joins a run over the current tree.
 Once a run has ended, a call over a changed tree starts a fresh one.
 With no strand the line runs in this process.
 The line's output passes through, and the exit code is the line's own; a line that timed out or could not start exits 1.

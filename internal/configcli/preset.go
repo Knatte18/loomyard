@@ -28,13 +28,12 @@ func presetCommand() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Args:        cobra.ExactArgs(1),
 		ValidArgs:   languages,
-		Long: "preset writes the hub config a new hub of one language starts from,\n" +
-			"or adds the language to a hub that has others:\n" +
-			"the preset of the language's row in the language table, such as its entry in\n" +
+		Long: "Can be used to give a hub a language's usual gate, tests and review settings in one step.\n\n" +
+			"It writes the language's preset, such as its entry in\n" +
 			"gate.languages with the shared build, a test tier, the inert paths, the refused\n" +
-			"raw test runs and the review lens set. Each module's keys are written into the hub's default\n" +
-			"layer as `lym config <module> --layer default --set` writes them, replacing\n" +
-			"the value a key held, and committed in " + fabriclayout.BoltDirName + ".\n" +
+			"raw test runs and the review lens set. Each key goes into the hub's default\n" +
+			"layer as `lym config <module> --layer default --set` writes it, replacing\n" +
+			"its value, and is committed in " + fabriclayout.BoltDirName + ".\n" +
 			"In a hub that has another language, the language joins gate.languages with its\n" +
 			"build and gets a tier of its own, which each gate key that runs the\n" +
 			"lowest tier, itself or through a tier that covers it, then lists too. The\n" +

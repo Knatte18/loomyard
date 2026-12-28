@@ -38,17 +38,14 @@ func stretchCommand() *cobra.Command {
 		Use:         "stretch",
 		Short:       "report what the hub did in a stretch of time, hour by hour, and which hours stand out",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `stretch computes what the hub did in one stretch of time from the records lym
+		Long: `Can be used to find what held the hub's work back over a while, and which hours to look into.
+
+stretch computes what the hub did in one stretch of time from the records lym
 writes: the stops by class, hold and settler, the orch's turns by what started
 them, the gate's slots and queue, the runs in flight against the places, the
 starts held or refused, the fixes the installed build lacks, the events that
 woke the orch, and the calls the orch recorded. It marks the hours that stand out from the hours around them. A
 record the hub lacks is named, never shown as zero. No message text is printed.
-
-  --since <when>      an RFC 3339 time, or a duration back from now such as 8h
-                      (needed)
-  --until <when>      the same, for the end of the stretch (default: now)
-  --format <form>     json (default) or markdown
 
 It runs from any worktree of the hub and reads the prime's records. It reads git
 history, fetching the archive tags' commits only origin holds.

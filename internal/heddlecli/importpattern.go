@@ -20,18 +20,17 @@ func (c *heddleCLI) importPatternCmd() *cobra.Command {
 		Use:         "import-pattern",
 		Short:       "copy PATTERN.md and its background files into heddle, for a PATTERN kept out of git",
 		Annotations: operatorAnnotation,
-		Long: `Copies every entry of the current worktree's PATTERN.md, with its topic and its
-background file under pattern/, into the repository's store, aimed at
-` + heddleengine.PatternFileTarget + `. The entries render into ` + heddleengine.PatternLocalFile + ` at every worktree's anchor,
-which git excludes. An entry heddle already holds takes the imported text.
+		Long: `Can be used to keep agents' PATTERN entries for a repository that must not commit them.
+
+It copies each entry of this worktree's PATTERN.md, with its topic and its file
+under pattern/, into the store, aimed at ` + heddleengine.PatternFileTarget + `. They render into the
+git-excluded ` + heddleengine.PatternLocalFile + ` at every worktree's anchor.
+An entry heddle already holds takes the imported text.
 Prose outside the entry lines is not copied.
 
-The verb changes no file of the repository. Remove PATTERN.md and pattern/ in a
-commit of your own afterwards; until a worktree holds that commit, its
-committed entries are the ones agents read.
-
-Example:
-  lym heddle import-pattern`,
+It changes no file of the repository, so remove PATTERN.md and pattern/ in a
+commit of your own; a worktree without that commit still reads its committed
+entries.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			entries, err := pattern.CommittedEntries(c.location.AnchorPath(), c.location.WorktreePath())

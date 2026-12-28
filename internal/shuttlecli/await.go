@@ -57,17 +57,17 @@ func (c *shuttleCLI) awaitCmd() *cobra.Command {
 		Use:         awaitVerb + " <path>...",
 		Short:       "wait, capped, for one of the given files to exist",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `await polls the given paths and returns as soon as one of them exists,
-printing ok with ready true, the absolute path that was met and every path it
-watched. When --cap elapses first it prints ok with ready false and exits 0,
-telling the caller to run the command again. It is read-only and needs no hub
-or git repository. Without --cap the call waits the keep-warm cap of the caller's
-role from claude.yaml inside a git worktree, and 250s elsewhere.
+		Long: `Can be used to wait for another agent's or process's file while keeping the prompt cache warm.
 
-A marker is a path like any other: the condition is "this file appears",
-whoever writes it. Run the command with a shell command timeout of 3600000 ms
-and re-run it in a turn that does nothing else, so the prompt
-cache stays warm between calls.
+It returns as soon as one of the paths exists, printing ok with ready true, the
+absolute path that was met and every path it watched. When --cap elapses first
+it prints ok with ready false and exits 0; run it again then. It is read-only
+and needs no hub or git repository. Without --cap the call waits the keep-warm
+cap of the caller's role from claude.yaml inside a git worktree, and 250s
+elsewhere.
+
+Run it with a shell command timeout of 3600000 ms, and re-run it in a turn that
+does nothing else.
 
 Example:
   lym shuttle await .lym/ready/marker

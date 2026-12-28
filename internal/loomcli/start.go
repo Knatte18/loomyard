@@ -422,13 +422,11 @@ func (c *loomCLI) startCmd() *cobra.Command {
 		Use:         "start",
 		Short:       "bootstrap this worktree's task and launch its driver",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `start bootstraps this worktree's task and launches its driver: it seeds
-the status file and commits it into the fabric when absent, brings up the
+		Long: `Can be used to begin a task in its worktree, and to carry the run on after a hand-back that waits on start.
+
+start seeds the status file and commits it into the fabric when absent, brings up the
 worktree's tmux session, and spawns the driver, a detached Go process. With a
 driver already alive it ensures the substrate instead of spawning a second one.
-
-Reach for it in a task worktree to begin the task, and again after any
-hand-back that waits on start to carry the run on.
 
 It returns once the driver is up and never attaches to the session; watch it
 with "lym reed attach". A run's first start pins the installed stencils; a

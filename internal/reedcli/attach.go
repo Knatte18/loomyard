@@ -26,22 +26,16 @@ func (c *reedCLI) attachCmd() *cobra.Command {
 		Use:         attachVerb,
 		Short:       "attach the operator's terminal to the reed session in place",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `attach hands the operator's own terminal over to tmux attach-session, in
-place — no new window is spawned (never wt.exe). On Unix attach replaces
-itself with tmux, so no lym process outlives the handover; on Windows it runs
-tmux as a child with the terminal inherited. attach boots
-this worktree's session when none is up, rather than refusing. It refuses
+		Long: `Can be used to watch and type into what is running in this worktree, from the terminal you are in.
+
+attach hands this terminal over to tmux attach-session and opens no new
+window. It boots this worktree's session when none is up. It refuses
 a directory that is no worktree of the hub, such as the hub's Bolt checkout
-or a pair's records sibling, and names the hub to run it from instead. Every
-fallible step (checking that tmux is at or above lym's minimum version, then
-booting the session if it is cold, then checking that the server/session is
-up) runs pre-flight and reports through the normal JSON
-envelope; once the terminal handover begins, stdio belongs to tmux and
-nothing further is written to it, even on success.
-The handover also asks tmux to apply a layout computed for this terminal's
-own size, chained onto the attach; when no terminal size is readable (a
-piped stdout, no controlling terminal), the attach proceeds exactly as
-before, with no chained layout.
+or a pair's records sibling, and names the hub to run it from instead.
+A failure before the handover, such as a tmux below lym's minimum version,
+reports on the JSON envelope; from the handover on, stdio belongs to tmux and
+lym writes nothing more, even on success. The layout is computed for this
+terminal's size, when that is readable.
 
 With reed.mouse on, text marked with the mouse in a pane whose program does
 not take the mouse itself is in the system's clipboard once the button is let

@@ -34,6 +34,10 @@
 //
 //   - Every command has a non-empty Short: one line with a lower-case first letter and no final period.
 //     Its Long stays within the byte cap that `lym loom lint-limits` checks without a test run.
+//   - The Long of every invocable command opens with one general sentence on what it can be used for,
+//     such as "Can be used to ...", before any detail.
+//     The sentence names no single case, product or engine as the purpose.
+//     A flag whose name does not show its use says it in its own help text.
 //   - Every invocable command carries an audience annotation from the closed set Audiences.
 //     A hidden one is internal, and a non-invocable group carries none.
 //     Invocable decides which commands are invocable.

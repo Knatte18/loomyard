@@ -681,9 +681,10 @@ Example:
 		return cmd
 	}
 
-	accept := verb(shedadapters.CirclingAccept, "accept the escalated review loop as it stands and let the run proceed", `accept records the parent's acceptance of the round the Bouncer escalated,
-whether a circling, hard-cap, budget, decision or stalemate escalation. On resume the Bouncer
-settles the segment as approved and the run proceeds to the next row. The
+	accept := verb(shedadapters.CirclingAccept, "accept the escalated review loop as it stands and let the run proceed", `Can be used to let a run move past a review that will not settle, taking the work as it stands.
+
+It accepts the round the Bouncer escalated, whatever the cause. On resume the
+segment is settled as approved and the run goes on. The
 perch's hard cap never refuses it, and neither does an open BLOCKING finding,
 a red live gate or an input that could not be read.
 It resumes nothing itself: run "lym loom resume" in the task worktree.
@@ -697,9 +698,9 @@ it, and on resume Finalize lands the fixer's change as it stands.
 Example:
   lym loom circling accept <slug>`)
 
-	cont := verb(shedadapters.CirclingContinue, "run another review round after an escalation", `continue records the parent's decision to keep reviewing after the Bouncer
-escalated a round, whether a circling, hard-cap, budget, decision or stalemate
-escalation. On resume the Bouncer sends the segment back for another round. It runs one more
+	cont := verb(shedadapters.CirclingContinue, "run another review round after an escalation", `Can be used to give an escalated review more rounds when its work is not yet good enough to accept.
+
+It records the parent's decision on an escalated round of any cause. On resume the Bouncer sends the segment back for another round. It runs one more
 round only below the perch's hard cap, which a granted extra round raises to one past the granted round in the generation that granted it, and is refused at or past it, where
 "accept" or raising the hard cap is the way forward. It resumes nothing
 itself: run "lym loom resume" in the task worktree.
@@ -711,9 +712,7 @@ already asks for, so the next round carries it as fixer work. It is
 refused on any other cause, unless the segment holds its extra round past
 the hard cap, and for an id the review holds no such finding under.
 
---extra-round grants the segment its one extra round past the perch's hard
-cap before the continue, which then runs below the raised cap. It is open
-only on an undecided round at or past the hard cap with an open BLOCKING
+--extra-round is open only on an undecided round at or past the hard cap with an open BLOCKING
 finding and every input read, in a segment that holds no grant yet.
 A grant the round already holds stands, and the flag then goes on to the continue.
 

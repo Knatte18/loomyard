@@ -46,15 +46,16 @@ Example:
 		Use:         "add [<slug>]",
 		Short:       "append decisions to the decision record and commit them",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `add appends an entry under an "Added after Discussion" heading, carrying the
+		Long: `Can be used to record a call made after the Discussion, so that the run's agents and reviewers hold the work to it.
+
+add appends an entry under an "Added after Discussion" heading, carrying the
 --by label and today's date, to the record's Decisions section, re-runs the
 discussion check and commits.
 Past Discussion approval it also copies the record onto the run's board entry;
 a failed copy is "record_store_error" and never fails the verb.
 It then notifies the run's other live agents.
 
---by is parent, operator, arbiter (only from the run's arbiter strand) or
-answerer (only from the run relay).
+--by arbiter is only for the run's arbiter strand, answerer for the run relay.
 --title, --decision and --rationale are required without --from.
 Callers other than an orch on the run's beam chain, the arbiter, the run relay
 or the sampler session (--by operator only) are refused, as is any call while Discussion-Write
@@ -73,11 +74,10 @@ From the first Code-Review round until Finalize only a bug's "No test seam" or
 with "decision rule" (at Describe only with --no-change), or rule an asked-for
 finding in with "lym loom circling continue --in-scope <id>".
 
---amends-plan also records the title in the plan amendment record; it needs an
-approved plan. Then run "lym loom goto --to Plan-Burler-Review", then resume.
+--amends-plan needs an approved plan.
+Then run "lym loom goto --to Plan-Burler-Review", then resume.
 
---pattern-entry PATTERN-<id>, --pattern-action adds|changes|removes and, for
-adds or changes, --pattern-text write a "## PATTERN changes" bullet.
+The --pattern-* flags write a "## PATTERN changes" bullet;
 --pattern-action withdraws strikes the declared one and takes no text.
 
 Example:
@@ -103,15 +103,16 @@ Example:
 		Use:         "store [<slug>]",
 		Short:       "copy the committed decision record onto the run's board entry",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `store copies the decision record as committed at HEAD onto the run's board
-entry, the same copy "decision add" makes after its commit. It is idempotent:
-a record the entry already holds is not written again. It takes no flags and
-changes nothing in the run: no commit, no routing and no notice.
+		Long: `Can be used to bring the board entry's copy of the decision record up to date, such as after a copy failed.
+
+It copies the record committed at HEAD, as "decision add" does after its
+commit. A record the entry already holds is not written again. It changes
+nothing in the run: no commit, no routing and no notice.
 
 It works once the run is past its Discussion approval, or, on a recipe with
 no Discussion approval, when the run's entry carries a stored record. It
 refuses a run still inside Discussion-Review, a record HEAD does not hold,
-an entry that has landed, which keeps the record it last stored, and a raddle
+a landed entry, which keeps its stored record, and a raddle
 run whose filing is done. The operator's own unnamed shell, the run's own
 arbiter strand and every orch on the run's beam chain may run it.
 
@@ -128,10 +129,11 @@ Example:
 		Use:         "replace [<slug>]",
 		Short:       "write a whole checked decision record from a file and commit it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `replace writes the --from file as the run's decision record and commits it
+		Long: `Can be used to change, withdraw or tidy up earlier decisions in the record itself.
+
+replace writes the --from file as the run's decision record and commits it
 with a Lym-Record-Replaced trailer, from which on the record's dropped-entry
-check reads its history. It changes or withdraws an earlier decision, and
-folds "Added after Discussion" entries into the main decisions.
+check reads its history.
 
 --base-sha256 is the sha256 of the record the file was built from; the call
 is refused when the record committed at HEAD differs, or the working copy

@@ -16,15 +16,14 @@ func (c *reedCLI) statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "show this worktree's tracked strands and their live/dead state",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `status cross-references the live pane set and reports every strand
+		Long: `Can be used to check whether this worktree's work is still running, and how to address it.
+
+status reports every strand
 tracked for this worktree's session: guid, name, pane id, whether its
 pane is currently alive, its elsewhere placement (session:window, when its
 pane sits in another session of reed's server, else empty), and whether it
 is retiring (a "reed remove --detach" asked for its removal). It is read-only — it never kills dead panes,
 rewrites bindings, or re-applies the layout; the next mutating verb does.
-
-v1 reports only the current worktree's session — enumerating stray servers
-across the hub is deferred.
 
 Example:
   lym reed status`,

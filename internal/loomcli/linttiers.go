@@ -17,16 +17,17 @@ func (c *loomCLI) lintTiersCmd() *cobra.Command {
 		Use:         "lint-tiers",
 		Short:       "find the test files the current change touches that break the test tier rule",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `lint-tiers runs tierlint.Lint over the current worktree -- the check
-a gate key's tiers lint step also runs inside lym gate test -- and reports the result as one JSON
-envelope. It lints the _test.go files the working tree changes, uncommitted
-edits and untracked files included, so a fix is checked before it is
-committed: against HEAD without --base, and against that commit with --base.
+		Long: `Can be used to find a test that breaks the test tier rule before the change is committed.
+
+It is the check a gate key's tiers lint step also runs inside lym gate test.
+It lints the _test.go files the working tree changes, uncommitted
+edits and untracked files included: against HEAD without --base, and against
+that commit with --base.
 A finding is a changed test file with a test function that does not open
 with tiergate.Require naming its tier (tiercheck.Require in the network
 module), test functions naming two tiers, an Example function, or a build
 constraint naming a tier tag; the envelope lists each as the file's path and
-the break. It takes no arguments.
+the break.
 
 Example:
   lym loom lint-tiers

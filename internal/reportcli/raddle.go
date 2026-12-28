@@ -18,9 +18,10 @@ func raddleCommand() *cobra.Command {
 		Use:         "raddle",
 		Short:       "report each filed Sketch's predicted cost against what its filed parts cost",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `raddle reads the raddle store on the board branch, and from the branch's history
-every store a board prune removed, and reports, per Sketch a
-raddle run filed, the cost its approved proposal predicted, the summed session
+		Long: `Can be used to check how far to trust the costs predicted when a Sketch is split.
+
+raddle reads the board branch's raddle stores, pruned ones from its history,
+and reports, per Sketch a raddle run filed, the cost its approved proposal predicted, the summed session
 cost of its filed parts' runs, the parts not yet landed and whether the approved
 proposal differs from the cold one. An actual cost that leaves out a session of
 unknown cost is marked partial.
@@ -32,14 +33,9 @@ new store then takes its filing time. Any other store takes the commit time of
 the group that added it as its filing time. A store added in the baseline has
 none, so it counts every tag before the next store of the part was filed.
 
-  --format <form>     json (default) or markdown
-
 It runs from the hub's prime worktree only and reads git history, with the
 archive tags the records repository or its origin holds, fetching the commits
-only origin holds.
-
-Example:
-  lym report raddle --format markdown`,
+only origin holds.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

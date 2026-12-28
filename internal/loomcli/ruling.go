@@ -195,23 +195,24 @@ func decisionRuleCmd(st *decisionState) *cobra.Command {
 		Use:         "rule [<slug>]",
 		Short:       "record a ruling on how the run goes on",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `rule records a call on how the run goes on, such as keeping a change,
-reverting one or accepting a gap, once its task's scope closed at its first
-Code-Review round, or with --no-change at the Describe row.
+		Long: `Can be used to settle how a run goes on once its scope is closed, without widening the task.
+
+rule records a call such as keeping a change, reverting one or accepting a gap,
+once the task's scope closed at its first Code-Review round, or with --no-change
+at the Describe row.
 It writes the call as a block of the decision record's
 "## Rulings" section, which the run's agents and reviewers read, and commits
 the record. It then sends the run's live agents a notice quoting the ruling,
 and refuses a --call too long for that notice.
 
 A ruling sets no scope: work it leaves outside the run is a board note in the
-task's project, titled by the work, with the module labels of what it changes;
---follow-up names that note in the ruling. A second call with the same --by,
---finding and --call rewrites the first.
+task's project, titled by the work, with the module labels of what it changes.
+A second call with the same --by, --finding and --call rewrites the first.
 
 At the Describe row no agent can change the work any more, so the call is
-refused: a change to the work is a board note for a new task. --no-change says
-the call asks for no change, such as accepting a gap; at Describe it is then
-recorded and no agent is notified. At every other row the flag changes nothing.
+refused: a change to the work is a board note for a new task. With --no-change
+it is recorded and no agent is notified. At every other row the flag changes
+nothing.
 
 It refuses while the scope is open, where "decision add" records the call,
 except at the Describe row, which answers as above whether or not the scope

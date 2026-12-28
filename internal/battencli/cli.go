@@ -215,15 +215,14 @@ var battenRunText = shedverbs.VerbText{
 	Use:      "run [<run-id>]",
 	Audience: clihelp.AudienceOperator,
 	Short:    "run one pass of a task worktree's whole lifecycle run, to its next halt or yield",
-	Long: `run drives the pair's create/run/teardown lifecycle one pass, to its next
+	Long: `Can be used to start a task's run by hand, or to take up a run that stopped once its cause is mended.
+
+run drives the pair's create/run/teardown lifecycle one pass, to its next
 halt or yield: done, blocked, paused, or a yield while the child's own run goes
 on. A run is one pass after another, started by its parent worktree's dobby or
-by hand; after its pass, run makes sure that dobby is live. Invoked against a
-slug with no persisted status, it starts a fresh run. Invoked against one
-already in progress, it resumes
-silently from the persisted current producer -- there is no re-seed flag,
-because every operator-fixable refusal this task raises lands as blocked,
-which is the everyday resume path. The dobby of the run's parent worktree
+by hand; after its pass, run makes sure that dobby is live. It starts a fresh
+run for a slug with no persisted status, and resumes one in progress
+from its persisted current producer. The dobby of the run's parent worktree
 removes a done run's record once its landing and run watch are settled.
 Before it drives anything it asks whether the run may act:
 a covering pause, a paused run, a cancel under way and another machine's
@@ -243,8 +242,7 @@ done, before Land, and by default detaches every terminal from the task
 worktree's reed session; ` + battenKeyName("close_window") + ` gates it. Land first copies the
 task's friction notes into the hub's friction directory when the task's
 ` + frictionModelName() + ` is set and ` + selfreportconfig.KeyName() + ` is not off.
-No Close-IDE row exists: VS Code's command line cannot close a window. The
-battenshed package doc covers row settings and window reopening.
+No Close-IDE row exists: VS Code's command line cannot close a window.
 
 Example:
   lym batten run some-slug`,
@@ -260,9 +258,11 @@ var battenVerbTexts = shedverbs.VerbTexts{
 		Use:      "status [<run-id>]",
 		Audience: clihelp.AudienceOperator,
 		Short:    "report a task worktree's persisted lifecycle status",
-		Long: `status reports a slug's persisted lifecycle status: the current producer, the
-state, the error field, "pause_reason" (why a paused run is paused), the activity, and the history, plus the resolved
-status path so an operator can find the file. A slug with no seed at all
+		Long: `Can be used to find out where a task's run stands, and why it is not moving.
+
+status reports a slug's persisted lifecycle status: the current producer, the
+state, the error field, "pause_reason" (why a paused run is paused), the activity, the history
+and the status file's path. A slug with no seed at all
 refuses, listing the seeded run-ids; a seeded slug whose status file is
 absent -- hand-seeded, or never stepped yet -- is reported as a determined
 answer on the success envelope, not as an error. While a pause covers the
@@ -271,13 +271,10 @@ slug, the envelope also carries "paused_since" (when the pause began, RFC
 A running run whose child run has an agent waiting on a dialog carries
 "waiting", which names the child's row, the agent and the minutes waited.
 
-With --watch, it performs the same read once as a pre-flight, then tails
-the file and never exits, printing a line only when the composed activity
-actually changes rather than once per poll.
+With --watch, it reads once, then tails the file and never exits,
+printing a line only when the composed activity changes.
 
-The run-id positional is required in practice, even though cobra accepts
-its absence: prime hosts many slug-addressed batten runs, so an omitted
-run-id refuses by name rather than defaulting to "self".
+An omitted run-id refuses by name rather than defaulting to "self".
 
 Example:
   lym batten status some-slug
@@ -287,9 +284,10 @@ Example:
 		Use:      "pause [<run-id>]",
 		Audience: clihelp.AudienceOperator,
 		Short:    "request a pause at a task worktree's next lifecycle producer boundary",
-		Long: `pause sets a request the running lifecycle consumes at its next producer
-boundary. It does not kill anything -- the machine itself clears the flag
-in the persist that records the paused state.
+		Long: `Can be used to hold one run back at a safe point, while somebody looks into it or mends what it needs.
+
+pause sets a request the running lifecycle consumes at its next producer
+boundary. It kills nothing.
 
 --by <label> records a free-text caller label, such as operator or the orch's
 strand name, beside the request. The label is recorded in the paused run's
@@ -298,9 +296,7 @@ pause_reason; shed is reserved for lym's own automatic steps and refused.
 A paused run stays held until "lym batten run <slug>" resumes it: the dobby
 gives it no pass, even when its work already reached its parent.
 
-The run-id positional is required in practice, even though cobra accepts
-its absence: prime hosts many slug-addressed batten runs, so an omitted
-run-id refuses by name rather than defaulting to "self".
+An omitted run-id refuses by name rather than defaulting to "self".
 
 Example:
   lym batten pause some-slug`,
@@ -310,10 +306,11 @@ Example:
 		Audience:    clihelp.AudienceOperator,
 		SharesTrace: true,
 		Short:       "drive a task worktree's lifecycle one producer forward",
-		Long: `step drives the pair's create/run/teardown lifecycle exactly one producer
+		Long: `Can be used to drive a run one piece at a time, checking each outcome before it goes further.
+
+step drives the pair's create/run/teardown lifecycle exactly one producer
 forward from its persisted current producer, seeding a fresh run first when
-none is persisted yet -- the single-producer primitive an external
-supervisor drives one call at a time.
+none is persisted yet.
 With --until-stop, step runs the step loop to the run's next stop, the entry
 "lym batten run" drives.
 
@@ -321,9 +318,7 @@ After a step that succeeds, the printed trace_file may be gone. Its lines are
 then in trace-shared-<day>-batten-step-<slug>.log in the same directory, under
 the trace id in the old file's name.
 
-The run-id positional is required in practice, even though cobra accepts
-its absence: prime hosts many slug-addressed batten runs, so an omitted
-run-id refuses by name rather than defaulting to "self".
+An omitted run-id refuses by name rather than defaulting to "self".
 
 Example:
   lym batten step some-slug`,
@@ -332,21 +327,21 @@ Example:
 		Use:      "goto [<run-id>]",
 		Audience: clihelp.AudienceOperator,
 		Short:    "move a halted lifecycle onto a named row, paused, keeping its spent budget",
-		Long: `goto moves a halted lifecycle onto the row named by --to and leaves it
-paused. It keeps the segment's spent bounce budget, and resets only what the
+		Long: `Can be used to make a halted run redo work it has passed, instead of going on from where it stopped.
+
+goto leaves the run paused on the row named by --to.
+It keeps the segment's spent bounce budget, and resets only what the
 target row needs to run: the error, the transient mark, a pending resume label
 and the pause conditions. It records a "goto" history entry and itself as the
 run's pause reason. A bounce-budget-exhausted halt is lifted only by
-"lym batten run", never by goto. It refuses while a driver holds the run lock and on a done run,
-and never re-opens a finished run. goto moves a halted run only back, to a row at or before its current row (strictly before when the run is awaiting), and refuses a running run.
+"lym batten run", never by goto. It refuses while a driver holds the run lock, on a done run
+and on a running one. It moves a run only back, to a row at or before its current row (strictly before when the run is awaiting).
 Worktree-Teardown is reachable only once the child run is done.
 
 A paused run stays held until "lym batten run <slug>" resumes it: the dobby
 gives it no pass, even when its work already reached its parent.
 
-The run-id positional is required in practice, even though cobra accepts
-its absence: prime hosts many slug-addressed batten runs, so an omitted
-run-id refuses by name rather than defaulting to "self".
+An omitted run-id refuses by name rather than defaulting to "self".
 
 Example:
   lym batten goto some-slug --to Run-Shed`,

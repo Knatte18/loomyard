@@ -35,19 +35,19 @@ func (c *shuttleCLI) manifestCmd() *cobra.Command {
 		Short:       "print what each engine gives one seat's session, and fail when Codex lacks an item of Claude's",
 		Args:        cobra.ExactArgs(1),
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `manifest prepares the named seat of the seat catalog on each engine and prints the launch
-manifest each engine writes: one item per skill, standing passage, instruction file, guard, hook and
-directive the session is given. It exits non-zero when the Codex manifest lacks a compared item of
-Claude's, naming each as <channel> <key>.
-A seat an engine cannot start, such as a fork seat on Codex, is compared like any other; the output
-names that engine with its unmet requirements, and they never fail the verb.
+		Long: `Can be used to check that an agent is given the same instructions, skills and guards whichever engine runs it.
 
-It starts no session and runs no plugin hook or sandbox probe. It writes nothing outside its
-temporary directory but the Codex home a Codex Prepare readies (its links, trust record and
-config.toml), and keeps no manifest copy, since it never launches.
-Plugin contexts are listed by plugin and hook as unrun: only a run's own record says whether one was
-delivered. The developer-instructions size check leaves plugin contexts out, so a seat it passes can
-still be refused at a real launch.
+It prints each engine's manifest for the named seat of the seat catalog, one item
+per skill, passage, instruction file, guard, hook and directive. A compared item
+of Claude's that Codex lacks is named as <channel> <key>, and the exit is non-zero.
+A seat an engine cannot start, such as a fork seat on Codex, is compared too;
+that engine's unmet requirements are listed and never fail the verb.
+
+It starts no session and runs no plugin hook or sandbox probe. Outside its
+temporary directory it writes only the Codex home's links, trust record and
+config.toml. Plugin contexts are listed as unrun: only a run's record says
+whether one was delivered. The developer-instructions size check leaves them out,
+so a seat it passes can still be refused at launch.
 
 Example:
   lym shuttle manifest darn`,

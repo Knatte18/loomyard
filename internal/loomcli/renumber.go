@@ -252,10 +252,11 @@ func (c *loomCLI) insertCardCmd() *cobra.Command {
 		Use:         "insert-card <position> <slug> --intent <intent>",
 		Short:       "insert a heading-only card at position N and renumber the cards after it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `insert-card adds a card numbered N and moves every card from N up by one:
+		Long: `Can be used to add a card inside a plan without renumbering the later cards and their references by hand.
+
+It adds a card numbered N and moves every card from N up by one:
 its file name prefix, its heading number, its explicit Commit: prefix and its
-Card Index number. The new card is a heading-only stub the agent fills in,
-and its Card Index line carries --intent. A card id naming a
+Card Index number. A card id naming a
 moved card, <N>-<slug> or its zero-padded file form, and a bare reference
 naming one, such as "card 4", "cards 4-6" or "cards 1, 4 to 6 and 9", are
 rewritten to the new number in the overview and every card file and reported
@@ -300,9 +301,10 @@ func (c *loomCLI) removeCardCmd() *cobra.Command {
 		Use:         "remove-card <position>",
 		Short:       "remove card N and renumber the cards after it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `remove-card deletes card N and moves every later card down by one: its file
-name prefix, its heading number, its explicit Commit: prefix and its Card Index
-number. A card id naming a moved card, <N>-<slug> or its zero-padded file
+		Long: `Can be used to drop a card from a plan without renumbering the later cards and their references by hand.
+
+It deletes card N and moves every later card down by one, in its file name,
+heading, Commit: prefix and Card Index. A card id naming a moved card, <N>-<slug> or its zero-padded file
 form, and a bare reference naming one, such as "card 5", "cards 5-7" or
 "cards 1, 5 to 7 and 9", are rewritten to the new number in the overview and
 every card file and reported under rewritten_refs. So are the numbers in a
@@ -318,12 +320,10 @@ a table cell whose number may or may not name a card: one beside other text in
 a card column, one under another header that says card, or numbers alone under
 any other header.
 
-Once a batch has begun, validate-plan refuses an edit to a done card's file or
-to the overview outside its Card Index. A reference there keeps the numbering
-it was written with, which an earlier call may have left behind the plan's.
-The lines this call would otherwise have rewritten or reported appear under
-frozen_mentions, so a line an earlier call left stale can be missing:
-leave those lines as they are.
+Once a batch has begun, a done card's file and the overview outside its Card
+Index are frozen. The lines there that this call would have rewritten or
+reported appear under frozen_mentions: leave them as they are.
+A line an earlier call left stale can be missing from that list.
 
 N runs from first_card to the last card, must come after the last card Weaver
 has begun, and cannot be the plan's only card. The call is journaled, and an
@@ -346,12 +346,12 @@ func (c *loomCLI) restoreRenumberCmd() *cobra.Command {
 		Use:         "restore-renumber",
 		Short:       "undo an interrupted insert-card or remove-card from its journal",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `restore-renumber undoes an insert-card or remove-card that was interrupted:
-it removes every file the call created, writes every file it rewrote or
-deleted back whole, and removes the journal last. It discards any edit made
-to those files since the interrupted call, the heading-only stub's body
-included. A re-run after a failed restore completes it. It never commits and
-never approves.
+		Long: `Can be used to repair a plan after a card insert or removal was cut off.
+
+It removes every file the cut-off insert-card or remove-card created,
+restores every file it rewrote or deleted, and removes the journal.
+Edits made to those files since, the new stub's body included, are lost.
+A re-run after a failed restore completes it. It never commits or approves.
 
 Example:
   lym loom restore-renumber`,

@@ -161,13 +161,15 @@ func accountSetCmd() *cobra.Command {
 		Use:         "set <account>",
 		Short:       "set this worktree's Claude account: a task's pin, or the orch's account in the prime or a beam",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `set with a letter pins a task worktree to that letter on this machine: its
-account row is marked as a pin, which wins over the task's board entry and every
-beam.task_account and beam.account above it. The letter's number, through
+		Long: `Can be used to move a task or an orch to another Claude account, as when its own nears its limit.
+
+In a task worktree, a letter pins it on this machine, and the pin wins over the
+task's board entry and every beam.task_account and beam.account above it.
+The letter's number, through
 claude.account_numbers, must be registered on this machine and hold a login.
 set auto clears the pin, so the task takes its account from the hub again: its
 entry's account, else the nearest beam.task_account, else the nearest
-beam.account. A row without the pin only records the account a launch took.
+beam.account.
 The change takes effect at the worktree's next Claude launch, which carries the
 session's transcript over; a session already running keeps its account.
 
@@ -185,7 +187,6 @@ refuses a session of a task's own run, and a prime or beam whose local override
 file holds a key set would write, which would win over that write.
 
 Example:
-  lym claude account set B
   env -C <anchored directory of the task worktree> lym claude account set auto`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -234,7 +235,9 @@ func accountShowCmd() *cobra.Command {
 		Use:         "show",
 		Short:       "show this worktree's Claude account and each registered account's usage and forecast",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `show prints the worktree's account row, the account setting it follows and the place
+		Long: `Can be used to see how much each account has left, and why sessions land on the one they do.
+
+show prints the worktree's account row, the account setting it follows and the place
 that set it, the account number each of the hub's letters maps to on this machine,
 and each registered account by its hub letters and number, such as A, B [1], with its
 directory, whether it admits one more session or why not, and the time its current
@@ -250,12 +253,7 @@ auto session would take now, and why.
 With --explain it prints instead the latest account picks on this machine, newest
 first: each pick's time and the session's kind and model, then each account it
 weighed in its order, whether it was chosen and admitted, its total, and each
-factor's score, weight and inputs, so you can see why an account was chosen and
-tune claude.pacing.
-
-Example:
-  lym claude account show
-  lym claude account show --explain`,
+factor's score, weight and inputs, to tune claude.pacing by.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
@@ -287,18 +285,17 @@ func statuslineCmd() *cobra.Command {
 			clihelp.AudienceAnnotation:        clihelp.AudienceInternal,
 			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,
 		},
-		Long: `statusline reads Claude Code's status line payload on standard input and records the
-usage windows it reports for a registered account number in this machine's usage
-record, from a worktree of any hub or from outside every hub. A session with no answer
+		Long: `Can be used to keep this machine's record of each account's usage current, for account picks.
+
+It records the usage windows the status line payload on standard input reports
+for a registered account number in this machine's usage record, from a worktree of any hub or from outside every hub. A session with no answer
 since the account's last reading from the usage endpoint records no window. With
 --launch it also stamps the launch in the machine's session ledger with its account,
 hub, kind, model and last activity, and samples the account's windows and the launches
 active on it.
 The last activity is the --activity stamp's modification time, or without one the
-newest write of the session's transcripts. With --launch it then caches the line it
-prints for a span shorter than the status line's refresh interval, and the status
-line command a launch sets prints that cached line without running lym until it
-falls due. A call on default records
+newest write of the session's transcripts. With --launch it also caches the line
+it prints, for the status line to reuse. A call on default records
 nothing and shows the reading. It prints the status bar's line, the account named
 by the hub letters that map to it and its number, such as
 Account A [1]: [5h: 1%] [7d: 88%], or by its number alone outside every hub, such

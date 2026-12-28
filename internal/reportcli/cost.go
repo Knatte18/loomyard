@@ -21,7 +21,9 @@ func costCommand() *cobra.Command {
 		Use:         "cost",
 		Short:       "report what landed runs cost in dollars and hours, per recipe, profile and stored record, with a fixed cost and a cost per 100 changed lines, and the spend split by role and model",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `cost reads the usage records every run keeps and reports, per recipe, profile
+		Long: `Can be used to learn what landed work costs, so as to budget work ahead and see where the spend goes.
+
+cost reads the usage records every run keeps and reports, per recipe, profile
 and stored-record flag, what the landed runs cost: the mean dollars and hours,
 and, over the runs that landed code, a least-squares fit of a fixed cost plus a
 cost per 100 changed lines, in dollars and in hours, with each fit's correlation.
@@ -41,10 +43,6 @@ than the cells over the same window. A part of unknown cost adds no dollars
 and counts its session as unpriced. Each model with unpriced sessions gives a
 warning: the price table lacks the model, its engine prices no message or a
 transcript was not read.
-
-  --since <date>      UTC date (YYYY-MM-DD) the window opens at
-                      (default: seven days ago)
-  --format <form>     json (default) or markdown
 
 It runs from the hub's prime worktree only and reads git history, with the
 archive tags the records repository or its origin holds, fetching the commits

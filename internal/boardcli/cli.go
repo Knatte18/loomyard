@@ -177,11 +177,11 @@ requiring a git repo.
 		Use:         "promote {slug|id|handle, depends_on?, why?}",
 		Short:       "turn a note into a task once it is ready to be claimed",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Turn a note into a task. A task is returned unchanged, and nothing is written.
+		Long: `Can be used to move an idea or observation on the board into work that a run can take on.
+
+A task is returned unchanged, and nothing is written.
 The promoted entry drops the note's priority and handle, and takes the lowest free T handle.
---recipe <name> sets the task's recipe in the same write.
---account <value> sets the task's Claude account in the same write, judged as an upsert's "account" is,
-or the task keeps the note's own account.
+--account is judged as an upsert's "account" is; without it the task keeps the note's own.
 The task keeps the note's own depends_on, and a "depends_on" in the payload replaces it.
 A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe
 raddle, which keeps its record and releases the task so its raddle run starts: a promote with no
@@ -252,9 +252,9 @@ Examples:
 		Use:         "rename {slug|id|handle, to, why?}",
 		Short:       "change an entry's slug in one write, keeping every other field and rewriting depends_on",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Change an entry's slug in one atomic write. The entry keeps its id, handle, position, body, kind, labels,
-priority, issues, dates, status and every other field, and every other entry's depends_on names the
-new slug in place of the old one. No entry's revised date changes.
+		Long: `Can be used to give an entry a better name without filing it anew or losing the waits on it.
+The write is atomic: the entry keeps its id and every other field, no revised date changes,
+and every other entry's depends_on names the new slug.
 Refused, with nothing written, for an absent entry, an entry held by a run, and a target that is
 empty, too long or already an entry's slug.
 Body and brief text is never rewritten: "mentions" lists the entries whose body or brief still name
@@ -313,10 +313,10 @@ Example:
 		Use:         "prune",
 		Short:       "remove the done tasks, clearing finished work off the board",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Without --apply, prune is a read-only dry run: it prints the slugs it would remove and changes nothing.
-With --apply it removes every task whose status is done, which a task's landing sets, strips the removed slugs from the remaining tasks' depends_on, and prints the removed slugs. A done action is kept for 7 days after it settled.
-It also removes the raddle store of every Sketch whose own entry and filed entries are all off the board, and prints those Sketches as "raddle_stores".
-Takes no payload. The output carries "applied": true or false.
+		Long: `Can be used to clear finished work off the board, after seeing what would go.
+Without --apply it is a dry run: it prints the slugs it would remove and changes nothing.
+With --apply it removes the done entries, strips their slugs from other depends_on, and prints them under "removed". A done project that a kept entry names stays, and a done action stays 7 days after it settled.
+It also removes, as "raddle_stores", the store of each Sketch that is off the board with all it filed. "applied" is true or false.
 
 Example:
   lym board prune
@@ -342,12 +342,12 @@ Example:
 		Use:         "find <text>...",
 		Short:       "find tasks whose slug, title, brief or body contains the text",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Find tasks whose slug, title, brief or body contains the text, done tasks included.
-The arguments are joined with single spaces into one search text. At least one argument is required.
-Prints the same tasks array as "lym board list", in an envelope without prime_owner; with --text it prints the compact one-line-per-task
+		Long: `Can be used to see whether work or an idea is on the board already, or to find a forgotten slug.
+
+Done tasks are searched too, and the arguments are joined with single spaces into one search text.
+Prints the same tasks array as "lym board list", in an envelope without prime_owner; with --text it prints the compact
 listing instead (errors stay JSON); its columns are handle, kind, priority, age, time since last revision, slug, title, labels and, when set, [status].
---label <name> keeps only entries carrying that label; repeat it to require several (AND).
-A label that is in neither ` + boardKeyName("types") + ` nor ` + boardKeyName("labels") + ` and that no entry carries is refused.
+A --label that is in neither ` + boardKeyName("types") + ` nor ` + boardKeyName("labels") + ` and that no entry carries is refused.
 
 Examples:
   lym board find retry backoff
@@ -369,9 +369,9 @@ Examples:
 		Use:         "raddle <slug>",
 		Short:       "print the approved raddle proposal that filed a Sketch or one of its entries",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Print the approved proposal.yaml of the raddle run that split a Sketch, verbatim, with no envelope.
-The slug is the Sketch's own or any slug its run filed, a project's included. It reads only.
-The raddle store stays until prune leaves neither the Sketch nor any entry it filed on the board, so the lookup works after the run's landing pruned the Sketch, and on another machine once its board pulled the store commit.
+		Long: `Can be used to see how a Sketch was split into entries, also after the Sketch has left the board.
+Prints its raddle run's approved proposal.yaml, verbatim, with no envelope; the slug is the Sketch's or any its run filed.
+It works until prune has removed the Sketch and all it filed, and on another machine once its board pulled the store.
 An error for a slug the store does not hold: "lym report raddle" lists the stored Sketches and the removed ones the board's history still shows.
 
 Example:
@@ -396,6 +396,7 @@ Example:
 		Use:         "rerender",
 		Short:       "rebuild the board's rendered files from board.json",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long:        `Can be used to bring the board's rendered files up to date when a change has not reached them.`,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			return runRerender(out, b)
 		}),
@@ -405,6 +406,7 @@ Example:
 		Use:         "sync",
 		Short:       "commit and push pending board changes to the remote",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long:        `Can be used to get board changes held only on this machine to the remote, as after a failed push.`,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if err := b.Sync(); err != nil {
 				return outputError(out, err.Error())
@@ -417,12 +419,13 @@ Example:
 		Use:         "queue {slug|id|handle, before|after|to, why?}",
 		Short:       "move a released task to another place in the queue its worktree starts tasks in",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Move a released task, a task with no status, to another place in its parent's release queue.
+		Long: `Can be used to have urgent work start ahead of other released tasks, or less urgent work wait.
+
+A released task is one with no status; its queue is its parent's.
 A parent's dobby starts its released tasks in queue order: its front task first, then the oldest release first. A fast-lane project with no run going has its ready tasks start ahead of the rest, after an open front task and never past the cap on runs.
 "lym board list" shows each released task's place as "queue", counted within its parent_beam.
 A task a dependency, an owner or a hold keeps waiting keeps its place, and starts ahead of later releases once nothing holds it.
-"before" or "after" names the task to stand next to, by slug, handle or id, from the same queue; "to" is "first" or "last".
-The move rewrites release stamps alone, so no entry's scope or dates change, and a move that changes nothing writes nothing.
+The move changes no entry's scope or dates, and a move that changes nothing writes nothing.
 Refused for an entry that is not released, a front task, an anchor outside the task's queue,
 and every agent session but the orch's: only the operator orders the queue, or the orch: on the operator's word, or where the autonomy table gives it the move.
 
@@ -586,30 +589,29 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 		Use:         "upsert {slug, title?, brief?, body?, depends_on?, touches?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?, parked?, triage_skip?, motif_reason?, recur?, recur_at?, script?, holds?, origin_branch?, review_pull_request?, budget?, end_pull_request?, evaluation?, goal_need?, followup_off?, why?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `A "notice" names siblings to chain or to give touches; a "warning" lists operator or orch steps.
+		Long: `Can be used to add work or an idea to the board, or change an entry.
+A "notice" names siblings to chain or give touches, a "warning" operator or orch steps.
 
-Required field:
-  "slug"       string — unique id
-
-Optional fields:
-  "title", "brief", "body", "status" string — title, one-line summary, markdown body, status
+Fields:
+  "slug"       string — unique id, required
+  "title", "brief", "body", "status" string — brief is one line, body markdown
   "depends_on" array  — slugs waited on; <hub shortname>:<slug> for a hub in lym creel hubs
-  "touches"    array  — paths the change touches; [] clears
+  "touches"    array  — paths it changes; [] clears
   "isolated", "followup_off" bool — no dependencies by design, no follow-up note
   "kind"      string — "task", "note", "project" or "action", default "note"
   "labels"     array  — replaces the list; a task needs a type label, a note exactly one
   "recipe"    string — "darn", "tapestry", "hardener" or "motif"; default ` + boardKeyName("default_recipe") + `
   "priority"   string — a note's "high", "normal" or "low"; "normal" clears
-  "short_name" string — display label; default the slug
-  "issues"     array  — hub issue numbers
+  "short_name" string — label; default the slug
+  "issues"     array  — hub issues
   "created", "revised" string — RFC 3339 creation and scope change
-  "run_settings" object — module name to config keys; {} clears; beam.pull_request, beam.land_notice,
+  "run_settings" object — config keys per module; {} clears; beam.pull_request, beam.land_notice,
     beam.autonomy, beam.run_watch, beam.window_placement, beam.plan_ahead and beam.gate_host are per task
   "profile"    string — a "lym board profiles" name; "" clears
   "account"    string — "auto" or a letter of claude.account_letters; "" clears
   "project"    string — its open project; "" for none
   "order"      array  — a project's member slugs
-  "lane"       string — "fast" starts a project's tasks first; "" clears
+  "lane"       string — "fast" starts its tasks first; "" clears
   "parked", "triage_skip", "motif_reason" string — a reason; "" clears
   "recur", "recur_at" string — daily, weekly or monthly, at "Monday 06:00"; "" clears
   "script", "holds" — an action's script and held slugs
@@ -676,12 +678,13 @@ Example:
 		Use:         "upsert-batch {tasks: [<task>], why?}",
 		Short:       "create or update several tasks in one atomic write",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Create or update multiple tasks in one atomic write.
+		Long: `Can be used to file or change entries that belong together, so that all are written or none.
+
 An absent or empty "tasks" array is an error. Each task element uses the same fields as
-"lym board upsert" ("slug" required per element).
+"lym board upsert".
 The "notice" names the project chosen for a run agent's new note, and siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names, per task, steps left to the operator or orch.
 
-Required wrapper field:
+Field:
   "tasks" array — one or more task objects (each with "slug" required)
 
 Example:
@@ -747,15 +750,15 @@ Example:
 		Use:         "set-status {slug|id|handle, status, why?}",
 		Short:       "set the status of a task, or release it with null",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Set the lifecycle status of a task. A new task is "draft"; null releases it, leaving it with no status, and an empty string on a task gives "draft" again. An entry that has a run refuses "draft", naming the pause and the cancel.
-Null on a project with no status also releases its draft member tasks in the same write, and the notice names them.
-Null on a project with a run status or done is refused, naming the release of each draft member.
+		Long: `Can be used to release a task so its work may start, hold it back, or record where it stands.
+A new task is "draft"; null releases it, leaving no status, and "" gives "draft" again. An entry that has a run refuses "draft", naming the pause and the cancel.
+Null on a project with no status also releases its draft member tasks, named in the notice. Null on a project with a run status or done is refused, naming the release of each draft member.
 Null also releases a draft or failed action, and "draft" holds back a released one; no other status write on an action passes.
 Fields:
   "slug"   string      — task slug (one of slug, id or handle)
   "id"     integer     — numeric task ID (one of slug, id or handle)
   "handle" string      — task handle, such as T4 (one of slug, id or handle)
-  "status" string|null — new status value; null releases a draft task
+  "status" string|null — new value; null releases a draft task
 
 Examples:
   lym board set-status '{"slug":"my-task","status":"active"}'
@@ -798,8 +801,8 @@ Examples:
 		Use:         "remove {slug|id|handle, why?}",
 		Short:       "remove a task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Remove a task by slug, numeric ID or handle. Errors if the task is not found.
-Its handle's number is free for the next entry of its letter.
+		Long: `Can be used to drop an entry filed by mistake or no longer wanted.
+Errors if the task is not found, and its handle's number is freed.
 Removing a project is refused while a member not done names it, naming each; upsert kind changes are judged alike.
 A project removed before it landed stays in its waiters' depends_on, and they start only once set-deps takes it out.
 
@@ -836,19 +839,18 @@ Examples:
 		Use:         "get {slug|id|handle}",
 		Short:       "fetch a single task, or its body or decision record alone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Fetch a single task by slug, numeric ID or handle. Returns {"task":null} if not found (not an error).
-The result is the envelope {"task": {...}}, which the discussion stencil reads.
+		Long: `Can be used to read an entry in full before acting on it, or to take its body out to edit as a file.
+The result is the envelope {"task": {...}}, and {"task":null} if not found (not an error).
 A task's "owner_machine" is the machine that owns it: the owner it reads as through its beam, or through root.
 A chore also has "recur_text", its line, and "recur_next", its next filing (RFC 3339), if it will file one.
 A project's envelope also carries "members", the entries whose project is this one, in README order:
 "open" holds those not done and "done" the done ones, each member as its handle, slug, kind and status.
---body writes the entry's body alone, verbatim, with no envelope; an empty body writes nothing.
-With --body a target that does not exist is an error, since there is no task:null to print.
+--body writes nothing for an empty body, and errors for an absent target: there is no task:null to print.
 A task whose run's Discussion was approved carries "discussed": true, and --record writes its stored
 decision record alone, verbatim, with no envelope. --record is an error for an absent entry, an entry
 that is not discussed, a discussed entry whose record file is missing, and beside --body.
-Editing a body as a file: lym board get ... --body > body.md, edit it, then feed it back with
-upsert --body-file body.md (merge --body-file takes the same file for a merged entry).
+To edit a body: lym board get ... --body > body.md, edit, then
+upsert --body-file body.md (merge --body-file takes it too).
 
 Fields:
   "slug"   string  — task slug (one of slug, id or handle)
@@ -938,7 +940,8 @@ Examples:
 		Use:         "list",
 		Short:       "list all tasks with computed fields",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `List all tasks in README order with their computed fields (layer, has_proposal),
+		Long: `Can be used to see what stands on the board and pick what to work on next.
+Entries come in README order with computed fields (layer, has_proposal),
 beside "prime_owner", the machine that owns the hub's prime ("" when none is recorded).
 A task's "owner_machine" is its effective owner, its beam's or root's; only a beam project records one.
 With --text, print a "prime owner: <machine>" line ("none" when none is recorded),
@@ -949,12 +952,9 @@ A released task's "queue" is its 1-based place in its parent's release queue; "l
 An entry's "pending" lists its dependencies not yet met, a note's included, and its "project" is the slug of its project, absent when it has none.
 Its "parked" is the reason of the park it stands under, its own or its project's, and "parked_by" the entry carrying that park; a --text row ends with either.
 An entry's "parent_beam" is the slug of the beam above it, "root" when the prime is its parent.
---project <slug> keeps only that project's members, open and done, and refuses a slug that names no project;
---project root keeps the entries under no project or a project not on the board.
---label <name> keeps only entries carrying that label; repeat it to require several (AND).
-A label that is in neither ` + boardKeyName("types") + ` nor ` + boardKeyName("labels") + ` and that no entry carries is refused.
---sort age lists the oldest entries first, --sort revised the longest unrevised first;
-an entry without the date goes last, and entries that tie keep README order.
+--project keeps done members too, and refuses a slug that names no project.
+A --label that is in neither ` + boardKeyName("types") + ` nor ` + boardKeyName("labels") + ` and that no entry carries is refused.
+Under --sort an entry without the date goes last, and ties keep README order.
 
 Examples:
   lym board list
@@ -1008,6 +1008,7 @@ Examples:
 		Use:         "list-full",
 		Short:       "list all tasks as stored in board.json",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long:        `Can be used to filter or script over fields of the entries that "lym board list" leaves out.`,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			tasks, err := board().ListTasksFull()
 			if err != nil {
@@ -1022,8 +1023,9 @@ Examples:
 		Use:         "merge {remove_slugs?, upsert: <task>, set_status?: {slug|id|handle, status}, why?}",
 		Short:       "remove tasks, upsert one and set a status in one atomic write, to fold entries together",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Remove tasks, upsert a task, and optionally set status in one atomic write.
-The "notice" names the project chosen for a run agent's new note, and siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
+		Long: `Can be used to fold entries that cover the same work into one, without losing their issues or waits.
+
+It removes the tasks, upserts one and sets the status in one atomic write. The "notice" names the project chosen for a run agent's new note, and siblings sharing a new depends_on and paths, or labels where touches are missing; a "warning" names steps left to the operator or orch.
 
 Fields:
   "remove_slugs" array  — slug strings to remove (optional)
@@ -1036,11 +1038,9 @@ Fields:
 
 A task the merge creates is "draft", and a "set_status" of null releases it. The upserted entry takes over the removed entries' issues, after its own, whether or not the payload names "issues". An open entry's unmet wait on a removed entry moves to it, bar a running action's, and a move that closes a cycle is refused. An action's hold on a removed open task moves to the upserted entry too, a running action's included; the merge is refused when the upserted entry is then no open task, or is a front task, unless the merge removes the action too.
 
-Flag:
-  --body-file <path>  read the upsert's "body" from the file, or from stdin when the path is "-"; every other field still comes from the payload.
-                      Refused when the payload's "upsert" also carries "body",
-                      and when the payload argument is itself "-" (stdin can feed only one of them),
-                      and when the file holds a CLI error envelope line outside a code block fenced at most three spaces in (a failed verb's captured output).
+--body-file is refused when the payload's "upsert" also carries "body", when the payload argument is itself "-"
+(stdin can feed only one of them), and when the file holds a CLI error envelope line outside a code block
+fenced at most three spaces in (a failed verb's captured output). Every other field still comes from the payload.
 
 Example:
   lym board merge '{"remove_slugs":["old"],"upsert":{"slug":"new","title":"New"},"set_status":{"slug":"new","status":"active"}}'` + slugLimitNote(),
@@ -1145,10 +1145,10 @@ Example:
 		Use:         "set-deps {slug|id|handle, depends_on, why?}",
 		Short:       "replace an entry's depends_on list",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Replace the full depends_on list of an entry wholesale; an action takes no wait on an entry inside an open beam, and no change while it runs or once it is done.
-A note's depends_on names what it waits for on the board; promote keeps it. An entry that waits on a note waits until the note becomes a task and lands, or is removed; a note of type user and a setup step each also meet the wait once their status is done.
-An absent "depends_on" is an error; an explicit [] clears the list.
-The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing.
+		Long: `Can be used to add or drop what an entry waits for, so its work starts only once that is there.
+An action takes no wait on an entry inside an open beam, and no change while it runs or once it is done.
+A note's depends_on survives promote. An entry waiting on a note waits until the note becomes a task and lands, or is removed; a note of type user and a setup step each also meet the wait once their status is done.
+An absent "depends_on" is an error; an explicit [] clears the list. The "notice" names siblings sharing a new depends_on and paths, or labels where touches are missing.
 
 Fields:
   "slug"       string  — task slug (one of slug, id or handle)

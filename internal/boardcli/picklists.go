@@ -25,8 +25,8 @@ func pickListCommands(config *boardengine.Config, profiles func() (runprofile.Pr
 		Use:         "labels",
 		Short:       "print the configured types and labels with their descriptions, to pick an entry's labels",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Print the type labels and the other labels configured in board.yaml, each list in file order
-with its descriptions. An empty list prints as []. Takes no payload.
+		Long: `Can be used to pick the labels of an entry being filed or changed.
+Both lists of board.yaml keep file order; an empty one prints as []. Takes no payload.
 Every board also has the types user, for a step or decision only the operator can take, chore, which every note with recur takes,
 and sketch and dossier, which only lym writes.
 Add a label with "lym config board --set labels.<name>=<description>", or edit both maps with "lym config board".
@@ -49,9 +49,10 @@ Example:
 		Use:         "profiles",
 		Short:       "print the hub's run profiles with their settings and each recipe's default, to pick a task's profile",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Print every run profile in the hub's profiles.yaml, in name order, with its settings:
-one block per recipe, each module name to config keys, the shape of a task's run_settings. An empty list prints as [].
-Seed-Child writes only the task recipe's block; defaults maps a recipe to the profile its task takes naming none, a discussed task taking light instead.
+		Long: `Can be used to choose the settings a task's run works under.
+Profiles come in name order, their settings one block per recipe, module name to config keys,
+the shape of a task's run_settings. An empty list prints as [].
+A task gets only its recipe's block. defaults names the profile a recipe's task takes naming none, but light for a discussed one.
 docs, research, groundwork, driver and evaluation are darn-only; "lym board entry-types" says when to choose each profile.
 Takes no payload. Edit the profiles with "lym config profiles".
 
@@ -76,9 +77,7 @@ Example:
 
 	entryTypesCmd := specverb.Command("entry-types",
 		"print the rule set for each entry type's task, recipe and profile, and for paths and waits",
-		`Print the hub's copy of the rule set for what a board entry of each type becomes as a task:
-its recipe and profile, the profiles to choose from, how notes bundle into tasks,
-and when one task waits on another over the paths both change.
+		`Can be used to decide what an entry becomes as a task, before making, bundling or changing one.
 Every session that makes, promotes, bundles or changes a task follows it.
 The rule set is the spec `+specs.BoardEntryTypesSpecName+`, read at call time from the hub's specs directory.
 It prints as markdown, not JSON; an error prints as JSON. Takes no payload.

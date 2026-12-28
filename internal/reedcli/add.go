@@ -30,20 +30,20 @@ func (c *reedCLI) addCmd() *cobra.Command {
 		Use:         "add",
 		Short:       "add a new strand to the reed layout",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `add registers a new strand and, unless --anchor hidden, gives it a window
+		Long: `Can be used to run a program in this worktree's session, where it can be watched, listed and stopped by name.
+
+add registers a new strand and, unless --anchor hidden, gives it a window
 of its own and runs --cmd in it.
 
 The strand's name is formed by reed as <shortname>:<slug>:<role> in a task
 worktree, <shortname>:<role> in the prime and in a standalone run. The role is
 --role (default "strand"), numbered -2, -3 when this worktree already holds
 it. --name gives an explicit role segment or full name instead; it is never
-renumbered, and an add naming one another strand holds is refused. The
-generated guid and formed name are printed on success so a later --parent or
-"lym reed remove" can reference this strand.
+renumbered, and an add naming one another strand holds is refused. It prints
+the guid and name, for a later --parent or "lym reed remove".
 
-add runs --cmd verbatim. An agent session is not opened through add: use
-lym shuttle open --role <role>, which launches it under its strand name and
-session id in its engine's bypass mode.
+add runs --cmd verbatim. Do not open an agent session through add: use
+lym shuttle open --role <role>.
 
 Example:
   lym reed add --cmd "htop" --role monitor`,
@@ -88,7 +88,7 @@ Example:
 	cmd.Flags().StringVar(&role, "role", "", "role segment of the strand's name, numbered -2, -3 when taken (default strand)")
 	cmd.Flags().StringVar(&name, "name", "", "explicit role segment or full name, never renumbered; refused when another strand holds it")
 	cmd.Flags().StringVar(&resumeCmd, "resume-cmd", "", `command "lym reed resume" replays instead of --cmd`)
-	cmd.Flags().StringVar(&parent, "parent", "", "parent strand's guid")
+	cmd.Flags().StringVar(&parent, "parent", "", "guid of the strand this one belongs under; removing that strand then needs --recursive, which removes this one too")
 	cmd.Flags().StringVar(&anchor, "anchor", string(render.AnchorOwnWindow), "placement: own-window|hidden")
 	cmd.Flags().BoolVar(&focus, "focus", false, "give this strand tmux input focus")
 	if err := cmd.MarkFlagRequired("cmd"); err != nil {
