@@ -504,6 +504,12 @@ func TestAPI(t *testing.T) {
 				wantRate: time.Second,
 			},
 			{
+				name:     "RateLimitedCodeOfAPostIsARateLimit",
+				reply:    func(w http.ResponseWriter) { answerJSON(w, `{"ok":false,"error":"rate_limited"}`) },
+				call:     func(api *slackengine.API) error { return api.PostAs(ctx, "C1", "x", slackengine.Sender{}) },
+				wantRate: time.Second,
+			},
+			{
 				name:     "MsgTooLongIsAnAPIError",
 				reply:    func(w http.ResponseWriter) { answerJSON(w, `{"ok":false,"error":"msg_too_long"}`) },
 				call:     func(api *slackengine.API) error { return api.PostAs(ctx, "C1", "x", slackengine.Sender{}) },

@@ -29,7 +29,14 @@ const (
 	defaultRetryAfter = time.Second
 	// rateLimitedCode is the error code Slack answers a rate-limited call with.
 	rateLimitedCode = "ratelimited"
+	// messageRateLimitedCode is the error code Slack answers a post with when the app has posted too many messages.
+	messageRateLimitedCode = "rate_limited"
+	// postMessageMethod is the Web API method that posts a message.
+	postMessageMethod = "chat.postMessage"
 )
+
+// MissingScopeCode is the error code Slack answers a call the token's scopes do not cover with.
+const MissingScopeCode = "missing_scope"
 
 // API calls Slack's Web API with one token: the bot token, or the app-level token for OpenConnection.
 type API struct {
@@ -232,7 +239,7 @@ func (a *API) call(ctx context.Context, method string, form url.Values) ([]byte,
 	if answer.OK {
 		return body, nil
 	}
-	if answer.Error == rateLimitedCode {
+	if answer.Error == rateLimitedCode || answer.Error == messageRateLimitedCode {
 		return nil, &RateLimitError{Method: method, RetryAfter: retryAfter(httpResponse)}
 	}
 	return nil, &APIError{Method: method, Code: answer.Error}
@@ -442,7 +449,7 @@ func (a *API) Latest(ctx context.Context, channel string) (string, bool, error) 
 // It returns nil once Slack accepted the post.
 // It reads nothing more of the answer, so a post Slack accepted never reads as a failure that would post it again.
 func (a *API) PostAs(ctx context.Context, channel, text string, sender Sender) error {
-	_, err := a.call(ctx, "chat.postMessage", postForm(channel, text, sender))
+	_, err := a.call(ctx, postMessageMethod, postForm(channel, text, sender))
 	return err
 }
 
@@ -450,12 +457,11 @@ func (a *API) PostAs(ctx context.Context, channel, text string, sender Sender) e
 // A Sender field left empty is not sent.
 // It returns the timestamp Slack gave the posted message.
 func (a *API) PostTimestamped(ctx context.Context, channel, text string, sender Sender) (string, error) {
-	const method = "chat.postMessage"
-	body, err := a.call(ctx, method, postForm(channel, text, sender))
+	body, err := a.call(ctx, postMessageMethod, postForm(channel, text, sender))
 	if err != nil {
 		return "", err
 	}
-	answer, err := decodeAnswer[postAnswer](method, body)
+	answer, err := decodeAnswer[postAnswer](postMessageMethod, body)
 	if err != nil {
 		return "", err
 	}
@@ -466,7 +472,7 @@ func (a *API) PostTimestamped(ctx context.Context, channel, text string, sender 
 func (a *API) PostThreadReply(ctx context.Context, channel, thread, text string) error {
 	form := postForm(channel, text, Sender{})
 	form.Set("thread_ts", thread)
-	_, err := a.call(ctx, "chat.postMessage", form)
+	_, err := a.call(ctx, postMessageMethod, form)
 	return err
 }
 

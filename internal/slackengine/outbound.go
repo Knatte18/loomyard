@@ -49,6 +49,28 @@ var errReadBudget = errors.New("slack: the posting budget of one read ended; the
 // The message waits unhandled and is delivered again in a later read.
 var errNoOpenChannel = errors.New("slack: the beam has no open channel while its listing is unread")
 
+// slackWideCodes holds Slack's error codes that concern the token, the workspace or Slack's service, and no one channel.
+var slackWideCodes = map[string]bool{
+	"not_authed":                true,
+	"invalid_auth":              true,
+	"account_inactive":          true,
+	"token_revoked":             true,
+	"token_expired":             true,
+	"not_allowed_token_type":    true,
+	"two_factor_setup_required": true,
+	"app_access_restricted":     true,
+	"team_access_not_granted":   true,
+	"enterprise_is_restricted":  true,
+	"org_login_required":        true,
+	"team_added_to_org":         true,
+	"accesslimited":             true,
+	"message_limit_exceeded":    true,
+	"internal_error":            true,
+	"fatal_error":               true,
+	"service_unavailable":       true,
+	"request_timeout":           true,
+}
+
 // outboxRecord is the outbox file's content.
 // Handled holds the IDs of the messages a read has handled and not yet acknowledged.
 // Refusals counts how often Slack refused each message that is not yet handled.
@@ -213,6 +235,12 @@ func (out *outbound) reportStale(ctx context.Context, record *outboxRecord) erro
 // A message whose first line is a knock-off header mentions the configured operator, whoever sent it.
 // It mentions no one when a post with the same slug and key mentioned the operator less than the mention window ago;
 // a keyless post meets only an earlier keyless post of its slug.
+// A refused message stays unhandled.
+// So does one whose beam has no open channel.
+// So does one whose channel a failed local read or write keeps from being made, judged or recorded.
+// So do the later messages of its orch, while the mail of the other orchs is posted.
+// The joined errors of such messages are returned at the end.
+// Any other failure ends the posting at once.
 func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, messages []creelengine.Message) error {
 	forwarding, err := readForwardingIn(out.geom)
 	if err != nil {
@@ -222,12 +250,16 @@ func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, mes
 	messages = slices.Clone(messages)
 	slices.SortFunc(messages, func(a, b creelengine.Message) int { return cmp.Compare(a.ID, b.ID) })
 	started := out.clock.Now()
-	waiting := false
+	blocked := map[string]bool{}
+	var failures []error
 	for _, message := range messages {
 		if slices.Contains(record.Handled, message.ID) {
 			continue
 		}
 		if out.clock.Now().Sub(started) >= postingBudget {
+			if len(failures) > 0 {
+				return errors.Join(failures...)
+			}
 			return errReadBudget
 		}
 		if out.clock.Now().Sub(message.Posted) > staleMailAge {
@@ -236,6 +268,8 @@ func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, mes
 			logger.Warn("slackengine: dropped mail from a sender the relay does not post", "id", message.ID, "from", message.From)
 		} else if !sortedContains(forwarding, orch) {
 			logger.Info("slackengine: dropped mail of an orch whose slack button is off", "id", message.ID, "from", message.From, "orch", orch)
+		} else if blocked[orch] {
+			continue
 		} else {
 			text := slackEscape.Replace(message.Body)
 			slug, key, knockOff := knockOffHeader(message.Body)
@@ -243,11 +277,13 @@ func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, mes
 			if mention {
 				text = mentionText(out.operator, text)
 			}
-			if err := out.postTo(ctx, record, message, orch, text, sender); errors.Is(err, errNoOpenChannel) {
-				waiting = true
+			if err := out.postTo(ctx, record, message, orch, text, sender); err != nil {
+				failures = append(failures, err)
+				if !errors.Is(err, errNoOpenChannel) && !errors.Is(err, errChannelUnjudged) && !isRefusal(err) {
+					return errors.Join(failures...)
+				}
+				blocked[orch] = true
 				continue
-			} else if err != nil {
-				return err
 			}
 			if mention {
 				out.mentions.record(slug, key, out.clock.Now(), window)
@@ -257,10 +293,23 @@ func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, mes
 		delete(record.Refusals, message.ID)
 		out.save(*record)
 	}
-	if waiting {
-		return errNoOpenChannel
+	return errors.Join(failures...)
+}
+
+// isRefusal reports whether err is a refusal of one message or its channel.
+// Such an error holds an error code of Slack's or a refused channel, and no rate limit.
+// A code that concerns the token, the workspace or Slack's service is no refusal of a message.
+// An error that also holds a failed local read or write for the channel is none either.
+func isRefusal(err error) bool {
+	if _, limited := isRateLimit(err); limited || errors.Is(err, errChannelUnjudged) {
+		return false
 	}
-	return nil
+	refusal, refused := isAPIError(err)
+	// A missing scope stops all posting only when a post answers it; another call's says nothing about posting.
+	if refused && (slackWideCodes[refusal.Code] || refusal.Method == postMessageMethod && refusal.Code == MissingScopeCode) {
+		return false
+	}
+	return refused || errors.Is(err, errChannelRefused)
 }
 
 // outboundRoute names the orch whose channel the message is posted to and the sender it is posted under.
@@ -356,22 +405,25 @@ func (out *outbound) postRecovered(ctx context.Context, orch, text string, sende
 	var recoverErr error
 	switch refusal.Code {
 	case isArchivedCode:
-		recoverErr = updateChannelEntry(out.geom, orch, entry.ID, func(current *ChannelEntry) { current.Archived = true })
-		if recoverErr == nil {
+		if err := updateChannelEntry(out.geom, orch, entry.ID, func(current *ChannelEntry) { current.Archived = true }); err != nil {
+			recoverErr = fmt.Errorf("%w: %w", errChannelUnjudged, err)
+		} else {
 			entry, recoverErr = out.keeper.ensure(ctx, orch)
 		}
 	case notInChannelCode:
 		recoverErr = out.keeper.join(ctx, orch)
 	case channelNotFoundCode:
-		recoverErr = out.dropEntry(orch, entry.ID)
-		if recoverErr == nil {
+		if err := out.dropEntry(orch, entry.ID); err != nil {
+			recoverErr = fmt.Errorf("%w: %w", errChannelUnjudged, err)
+		} else {
 			entry, recoverErr = out.keeper.ensure(ctx, orch)
 		}
 	default:
 		return postErr
 	}
 	if recoverErr != nil {
-		return errors.Join(postErr, recoverErr)
+		// The post's refusal stays text, so that the failure of the recovery alone decides what the error counts as.
+		return fmt.Errorf("slack: recover the channel of %s after %s: %w", orch, refusal.Code, recoverErr)
 	}
 	return out.slack.PostAs(ctx, entry.ID, text, sender)
 }
@@ -387,13 +439,14 @@ func (out *outbound) dropEntry(orch, channelID string) error {
 }
 
 // refused counts Slack's refusal of message in the record and saves it.
-// A refusal is a post Slack refused with an error code or a channel the keeper refused;
-// a failure that is neither, a transport failure, a server error or a rate limit, counts toward no cap.
+// A refusal is a post Slack refused with an error code or a channel the keeper refused.
+// A failure that is neither counts toward no cap: a transport failure, a server error, a rate limit,
+// or a code that concerns the token, the workspace or Slack's service.
 // Once the count reaches refusalCap, it posts one line naming the message and reports that it drops the message.
 // The line goes to channel, the message's channel, or to the prime's channel when channel is empty.
-// Otherwise it returns err so the read is released with the message queued.
+// Otherwise it returns err, and the message stays queued.
 func (out *outbound) refused(ctx context.Context, channel string, record *outboxRecord, message creelengine.Message, err error) (bool, error) {
-	if _, ok := isAPIError(err); !ok && !errors.Is(err, errChannelRefused) {
+	if !isRefusal(err) {
 		return false, err
 	}
 	if record.Refusals == nil {

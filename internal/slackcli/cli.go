@@ -36,8 +36,6 @@ const (
 	// noTokenMessage is the refusal of a verb that needs the machine's tokens when none is stored.
 	noTokenMessage = "slack: no Slack tokens on this machine; way forward: run `lym slack login` from the operator's terminal " +
 		"and give the " + botTokenKind + " and the " + appTokenKind + " in one run"
-	// missingScopeCode is the error code Slack answers a call the token's scopes do not cover with.
-	missingScopeCode = "missing_scope"
 	// tokenPrompt is what `login` prints on a terminal before it reads each token with echo off.
 	tokenPrompt = "Paste one Slack token, the bot token (xoxb-…) or the app-level token (xapp-…), and press Enter: "
 	// botTokenKind and appTokenKind name the two kinds of token `login` takes.
@@ -451,7 +449,7 @@ func tokenRefusal(kind string, err error) error {
 	if !errors.As(err, &refused) {
 		return fmt.Errorf("slack: the %s could not be checked: %w; way forward: check the network and run `lym slack login` again", kind, err)
 	}
-	if refused.Code == missingScopeCode {
+	if refused.Code == slackengine.MissingScopeCode {
 		return scopeRefusal("lym slack login")
 	}
 	source := "copy the app's Bot User OAuth Token (`xoxb-…`) from its OAuth & Permissions page"
@@ -523,7 +521,7 @@ func userRefusal(command, operator string, err error) error {
 	switch refused.Code {
 	case "user_not_found":
 		return fmt.Errorf("slack: Slack knows no user %s (user_not_found); way forward: copy the operator's member id from their Slack profile, under More, Copy member ID, and run `%s` again", operator, command)
-	case missingScopeCode:
+	case slackengine.MissingScopeCode:
 		return scopeRefusal(command)
 	}
 	return fmt.Errorf("slack: Slack refused the check of user %s with %s; way forward: fix what that code names, then run `%s` again", operator, refused.Code, command)
@@ -531,7 +529,7 @@ func userRefusal(command, operator string, err error) error {
 
 // scopeRefusal returns the refusal of a check the token's scopes do not cover, with the command to run again.
 func scopeRefusal(command string) error {
-	return fmt.Errorf("slack: the token lacks a scope (%s); way forward: give the app %s on its OAuth & Permissions page, reinstall the app, then run `%s` again", missingScopeCode, botScopes, command)
+	return fmt.Errorf("slack: the token lacks a scope (%s); way forward: give the app %s on its OAuth & Permissions page, reinstall the app, then run `%s` again", slackengine.MissingScopeCode, botScopes, command)
 }
 
 // startCmd returns the `slack start` verb.

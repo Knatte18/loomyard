@@ -61,9 +61,9 @@ func newSocketServer(t *testing.T, openReply *string, serve func(ctx context.Con
 	return fake
 }
 
-// dialer returns a Dialer for the server with the app-level token xapp-secret and the given hello bound.
-func (fake *socketServer) dialer(helloTimeout time.Duration) slackengine.Dialer {
-	return slackengine.NewDialer(fake.server.URL+"/", "xapp-secret", fake.server.Client(), helloTimeout)
+// dialer returns a Dialer for the server with the app-level token xapp-secret and the given bound of a dial.
+func (fake *socketServer) dialer(timeout time.Duration) slackengine.Dialer {
+	return slackengine.NewDialer(fake.server.URL+"/", "xapp-secret", fake.server.Client(), timeout)
 }
 
 // drain reads from conn until it fails, which keeps the connection answering pings and close frames.
@@ -161,11 +161,27 @@ func TestSocketClient(t *testing.T) {
 		}
 	})
 
-	t.Run("DialFailsWhenNoHelloComesWithinTheBound", func(t *testing.T) {
+	t.Run("DialFailsWithinTheBoundWhenTheServerStaysSilent", func(t *testing.T) {
 		t.Parallel()
-		fake := newSocketServer(t, nil, drain)
-		if _, _, err := fake.dialer(50 * time.Millisecond)(ctx); err == nil {
-			t.Error("dial = nil error; want a failure once the hello bound passed")
+		silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+		t.Cleanup(silent.Close)
+		silentReply := `{"ok":true,"url":"ws://` + silent.Listener.Addr().String() + `"}`
+		tests := []struct {
+			name string
+			// openReply is what apps.connections.open answers; nil names a WebSocket that is accepted.
+			openReply *string
+		}{
+			{"NoHello", nil},
+			{"NoAnswerToTheUpgrade", &silentReply},
+		}
+		for _, tt := range tests {
+			// awaitTimeout ends a dial that has no bound of its own.
+			dialCtx, cancel := context.WithTimeout(ctx, awaitTimeout)
+			t.Cleanup(cancel)
+			fake := newSocketServer(t, tt.openReply, drain)
+			if _, _, err := fake.dialer(50 * time.Millisecond)(dialCtx); err == nil || dialCtx.Err() != nil {
+				t.Errorf("%s: dial = %v with the caller's context %v; want a failure once the dial's own bound passed", tt.name, err, dialCtx.Err())
+			}
 		}
 	})
 }

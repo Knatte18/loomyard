@@ -32,6 +32,9 @@ var errChannelRefused = errors.New("slack: the channel was refused")
 // errForwardingOff marks an orch whose slack button is off and that holds no open channel.
 var errForwardingOff = errors.New("slack: the orch's slack button is off, so it gets no channel")
 
+// errChannelUnjudged marks a channel that a failed local read or write keeps from being made, judged or recorded.
+var errChannelUnjudged = errors.New("slack: the channel could not be judged")
+
 // channelKeeper keeps the Slack channel of each orch of one hub.
 // It is safe for concurrent use.
 // One orch's channel is ensured by one goroutine at a time.
@@ -149,7 +152,7 @@ func (k *channelKeeper) create(ctx context.Context, orch string) (ChannelEntry, 
 	}
 	handle, project, err := k.hub.Project(slug)
 	if err != nil {
-		return ChannelEntry{}, fmt.Errorf("slack: name the project of %s for its channel: %w", orch, err)
+		return ChannelEntry{}, fmt.Errorf("slack: name the project of %s for its channel: %w: %w", orch, errChannelUnjudged, err)
 	}
 	name := ChannelName(k.geom.Machine, k.geom.Shortname, handle, project)
 	info, err := k.slack.CreateChannel(ctx, name)
@@ -175,14 +178,18 @@ func (k *channelKeeper) create(ctx context.Context, orch string) (ChannelEntry, 
 
 // record stores entry as the orch's entry in the channel map.
 func (k *channelKeeper) record(orch string, entry ChannelEntry) error {
-	return UpdateChannelMap(k.geom.ChannelMapPath, func(channelMap *ChannelMap) error {
+	err := UpdateChannelMap(k.geom.ChannelMapPath, func(channelMap *ChannelMap) error {
 		channelMap.Channels[orch] = entry
 		return nil
 	})
+	if err != nil {
+		return fmt.Errorf("%w: %w", errChannelUnjudged, err)
+	}
+	return nil
 }
 
 // adopt takes over the channel called name for orch and records it in the channel map.
-// It does so when the channel is not archived, this machine's bot made it, and no other orch or hub holds it.
+// It does so when the channel is public and not archived, this machine's bot made it, and no other orch or hub holds it.
 // The bot joins it first when it is no member.
 // The entry's cursor and thread floor start at the channel's newest message,
 // or at the current time when it has none.
@@ -192,10 +199,12 @@ func (k *channelKeeper) adopt(ctx context.Context, orch, name string) (ChannelEn
 	if err != nil {
 		return ChannelEntry{}, fmt.Errorf("slack: look up the taken channel %s: %w", name, err)
 	}
-	if !found {
-		return ChannelEntry{}, fmt.Errorf("slack: the channel name %s is taken but the channel list does not show it; the next trigger tries again", name)
-	}
 	refusalKey := refusalNoticeKey(orch)
+	if !found {
+		return ChannelEntry{}, k.refuse(refusalKey, name, fmt.Sprintf(
+			"the channel name %s is taken, but Slack's list of public channels does not show it, so a private channel may hold it; "+
+				"way forward: rename that channel in Slack, which frees the name", name))
+	}
 	if info.IsArchived {
 		return ChannelEntry{}, k.refuse(refusalKey, name, fmt.Sprintf(
 			"the channel %s (%s) is archived, and the relay never unarchives; way forward: rename that channel in Slack, which frees the name", name, info.ID))
@@ -210,7 +219,7 @@ func (k *channelKeeper) adopt(ctx context.Context, orch, name string) (ChannelEn
 	}
 	holder, err := k.heldElsewhere(orch, info.ID)
 	if err != nil {
-		return ChannelEntry{}, err
+		return ChannelEntry{}, fmt.Errorf("%w: %w", errChannelUnjudged, err)
 	}
 	switch {
 	case strings.HasPrefix(holder, heldByHubPrefix):
@@ -319,7 +328,7 @@ func (k *channelKeeper) join(ctx context.Context, orch string) error {
 	}
 	holder, err := k.heldElsewhere(orch, entry.ID)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errChannelUnjudged, err)
 	}
 	refusalKey := refusalNoticeKey(orch)
 	if holder != "" {

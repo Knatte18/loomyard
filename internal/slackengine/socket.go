@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	// HelloTimeout is how long a dial waits for the `hello` message that opens a new connection.
-	HelloTimeout = 10 * time.Second
+	// DialTimeout is how long a dial may take, from the request for its URL to the `hello` that opens the connection.
+	DialTimeout = 10 * time.Second
 	// socketReadLimit bounds one Socket Mode message, which carries a whole event payload.
 	socketReadLimit = 1 << 20
 	// socketQueueLength is how many decoded envelopes wait for Read before the reader stops taking messages.
@@ -77,10 +77,12 @@ type wireEnvelope struct {
 }
 
 // NewDialer returns a Dialer that opens Socket Mode connections with the app-level token.
-// It waits at most helloTimeout for the `hello` of each connection.
-func NewDialer(baseURL, appToken string, client *http.Client, helloTimeout time.Duration) Dialer {
+// Each dial ends within timeout, which does not bound the connection it returns.
+func NewDialer(baseURL, appToken string, client *http.Client, timeout time.Duration) Dialer {
 	api := NewAPI(baseURL, appToken, client)
 	return func(ctx context.Context) (Socket, string, error) {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
 		connectionURL, err := api.OpenConnection(ctx)
 		if err != nil {
 			return nil, "", err
@@ -90,7 +92,7 @@ func NewDialer(baseURL, appToken string, client *http.Client, helloTimeout time.
 			return nil, "", fmt.Errorf("slack: dial the Socket Mode connection: %w", err)
 		}
 		conn.SetReadLimit(socketReadLimit)
-		hello, err := readHello(ctx, conn, helloTimeout)
+		hello, err := readHello(ctx, conn)
 		if err != nil {
 			_ = conn.CloseNow()
 			return nil, "", err
@@ -99,10 +101,8 @@ func NewDialer(baseURL, appToken string, client *http.Client, helloTimeout time.
 	}
 }
 
-// readHello reads the first message of conn, which must be a `hello`, within timeout.
-func readHello(ctx context.Context, conn *websocket.Conn, timeout time.Duration) (wireEnvelope, error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+// readHello reads the first message of conn, which must be a `hello`, before ctx ends.
+func readHello(ctx context.Context, conn *websocket.Conn) (wireEnvelope, error) {
 	_, data, err := conn.Read(ctx)
 	if err != nil {
 		return wireEnvelope{}, fmt.Errorf("slack: read the Socket Mode hello: %w", err)

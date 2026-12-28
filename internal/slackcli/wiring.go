@@ -129,7 +129,7 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 	c.pane = func() paneCaller { return hubPaneCaller(location.HubPath) }
 	c.newSlack = func(baseURL, token string) slackChecks { return slackengine.NewAPI(baseURL, token, &http.Client{}) }
 	c.newDialer = func(baseURL, appToken string) slackengine.Dialer {
-		return slackengine.NewDialer(baseURL, appToken, &http.Client{}, slackengine.HelloTimeout)
+		return slackengine.NewDialer(baseURL, appToken, &http.Client{}, slackengine.DialTimeout)
 	}
 	c.liveHubs = liveHubGeometries
 	c.postNotice = NoticePoster(prime)
@@ -351,7 +351,7 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 	deps := slackengine.RelayDeps{
 		Mailbox: mailbox,
 		Slack:   slackengine.NewAPI(slackengine.DefaultBaseURL, credentials.BotToken, client),
-		Dial:    slackengine.NewDialer(slackengine.DefaultBaseURL, credentials.AppToken, client, slackengine.HelloTimeout),
+		Dial:    slackengine.NewDialer(slackengine.DefaultBaseURL, credentials.AppToken, client, slackengine.DialTimeout),
 		Hub: slackengine.Hub{
 			Beams: func() ([]string, error) { return beamSlugs(prime) },
 			Paused: func(receiver string) (bool, error) {

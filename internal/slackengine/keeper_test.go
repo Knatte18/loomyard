@@ -141,7 +141,6 @@ func TestChannelKeeper(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	const primeOrch, paymentsOrch = "ly:orch", "ly:payments:orch"
-	nameTaken := func(method string) error { return &slackengine.APIError{Method: method, Code: "name_taken"} }
 
 	t.Run("ANewOrchGetsItsChannelBeforeTheOperatorIsInvited", func(t *testing.T) {
 		t.Parallel()
@@ -275,9 +274,6 @@ func TestChannelKeeper(t *testing.T) {
 				k.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: primeChannelName, Creator: "UBOT"})
 				k.slack.failNext("AuthTest", errors.New("auth is down"))
 			}, "auth is down"},
-			{"TheTakenNameIsNoLongerListed", func(k *keeperHarness) {
-				k.slack.failNext("CreateChannel", nameTaken("conversations.create"))
-			}, primeChannelName},
 		}
 		for _, row := range rows {
 			t.Run(row.name, func(t *testing.T) {
@@ -369,6 +365,9 @@ func TestChannelKeeper(t *testing.T) {
 			}, []string{primeChannelName, "rename that channel in Slack"}},
 			{"AnotherUsersChannel", func(k *keeperHarness) {
 				k.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: primeChannelName, Creator: "UOTHER", IsMember: true})
+			}, []string{primeChannelName, "rename that channel in Slack"}},
+			{"PrivateChannelTheListDoesNotShow", func(k *keeperHarness) {
+				k.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: primeChannelName, Creator: "UOTHER", IsPrivate: true})
 			}, []string{primeChannelName, "rename that channel in Slack"}},
 			{"ChannelOfTheSecondHubsMap", func(k *keeperHarness) {
 				k.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: primeChannelName, Creator: "UBOT", IsMember: true})

@@ -251,30 +251,121 @@ func TestOutboundRead(t *testing.T) {
 		h.wantAcks([]int64{1})
 	})
 
-	t.Run("BeamWithNoOpenChannelWhileTheListingFailsHoldsOnlyItsOwnMail", func(t *testing.T) {
+	t.Run("BeamWhoseChannelCannotBeMadeOrJudgedHoldsOnlyItsOwnMail", func(t *testing.T) {
 		t.Parallel()
-		h := newOutboundHarness(t)
-		h.hub.set(func(h *fakeHub) { h.beamsErr = errors.New("board unreadable") })
-		h.setButton("ly:other:orch", true)
-		batch := []creelengine.Message{
-			h.mailFrom(1, "ly:other:orch", "first"), h.mailFrom(2, primeOrch, "second"), h.mailFrom(3, paymentsOrch, "third"),
+		unread := errors.New("board unreadable")
+		// paymentsBeforePrime is mail of the payments orch, which has no entry, ahead of mail of the hub's orch.
+		paymentsBeforePrime := func(h *outboundHarness) []creelengine.Message {
+			return []creelengine.Message{h.mailFrom(1, paymentsOrch, "first"), h.mailFrom(2, primeOrch, "second")}
 		}
-		h.mailbox.scriptReadWait(readStep{messages: batch}, readStep{messages: batch}, readStep{messages: batch})
-		for i := range 2 {
-			if _, err := h.read(); err == nil || !strings.Contains(err.Error(), "no open channel") {
-				t.Fatalf("Read #%d = %v; want the error that the beam has no open channel", i+1, err)
-			}
+		// failLiveHubs gives the harness a keeper that cannot read the live hubs until the returned call.
+		failLiveHubs := func(h *outboundHarness) func() {
+			liveErr := unread
+			liveHubs := func() ([]slackengine.Geometry, error) { return nil, liveErr }
+			h.keeper = slackengine.NewChannelKeeper(h.geom, h.slack, h.hub.hub(), liveHubs, h.mailbox, h.clock)
+			h.out = slackengine.NewOutbound(h.geom, h.mailbox, h.slack, h.clock, h.keeper, h.hub.hub())
+			return func() { liveErr = nil }
 		}
-		want := []postedText{
-			{testChannel, "second", orchSender(primeOrch)},
-			{paymentsChannel, "third", orchSender(paymentsOrch)},
+		primeSecond := []postedText{{testChannel, "second", orchSender(primeOrch)}}
+		paymentsFirst := func(h *outboundHarness) postedText {
+			return postedText{h.entryOf(paymentsOrch).ID, "first", orchSender(paymentsOrch)}
 		}
-		h.wantPosted(want...)
-		h.wantAcks()
-		h.hub.set(func(h *fakeHub) { h.beamsErr = nil })
-		h.mustRead()
-		h.wantPosted(append(want, postedText{testChannel, "first", orchSender("ly:other:orch")})...)
-		h.wantAcks([]int64{1, 2, 3})
+		tests := []struct {
+			name string
+			// fail makes the first message's channel unusable and returns what makes it usable again.
+			fail    func(h *outboundHarness) (heal func())
+			batch   func(h *outboundHarness) []creelengine.Message
+			wantErr string
+			// wantOthers are the posts made while the first message is held.
+			wantOthers []postedText
+			wantHeld   func(h *outboundHarness) postedText
+			wantAcks   []int64
+		}{
+			{
+				name: "ListingFails",
+				fail: func(h *outboundHarness) func() {
+					h.hub.set(func(h *fakeHub) { h.beamsErr = unread })
+					h.setButton("ly:other:orch", true)
+					return func() { h.hub.set(func(h *fakeHub) { h.beamsErr = nil }) }
+				},
+				batch: func(h *outboundHarness) []creelengine.Message {
+					return []creelengine.Message{
+						h.mailFrom(1, "ly:other:orch", "first"), h.mailFrom(2, primeOrch, "second"), h.mailFrom(3, paymentsOrch, "third"),
+					}
+				},
+				wantErr:    "no open channel",
+				wantOthers: append(primeSecond[:1:1], postedText{paymentsChannel, "third", orchSender(paymentsOrch)}),
+				wantHeld: func(*outboundHarness) postedText {
+					return postedText{testChannel, "first", orchSender("ly:other:orch")}
+				},
+				wantAcks: []int64{1, 2, 3},
+			},
+			{
+				name: "ProjectUnread",
+				fail: func(h *outboundHarness) func() {
+					h.dropEntry(paymentsOrch)
+					h.hub.set(func(h *fakeHub) { h.projectErr = unread })
+					return func() { h.hub.set(func(h *fakeHub) { h.projectErr = nil }) }
+				},
+				batch:      paymentsBeforePrime,
+				wantErr:    unread.Error(),
+				wantOthers: primeSecond,
+				wantHeld:   paymentsFirst,
+				wantAcks:   []int64{1, 2},
+			},
+			{
+				name: "LiveHubsUnreadWhileAdoptingTheTakenName",
+				fail: func(h *outboundHarness) func() {
+					h.dropEntry(paymentsOrch)
+					h.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: paymentsChannelName, Creator: "UBOT", IsMember: true})
+					return failLiveHubs(h)
+				},
+				batch:      paymentsBeforePrime,
+				wantErr:    unread.Error(),
+				wantOthers: primeSecond,
+				wantHeld:   paymentsFirst,
+				wantAcks:   []int64{1, 2},
+			},
+			{
+				name: "LiveHubsUnreadWhileJoiningTheChannel",
+				fail: func(h *outboundHarness) func() {
+					notInChannel := &slackengine.APIError{Method: "chat.postMessage", Code: "not_in_channel"}
+					// The payments post is refused in each of the two reads, and the prime's post between them is accepted.
+					h.slack.failPosts(notInChannel, nil, notInChannel)
+					return failLiveHubs(h)
+				},
+				batch:      paymentsBeforePrime,
+				wantErr:    unread.Error(),
+				wantOthers: primeSecond,
+				wantHeld: func(*outboundHarness) postedText {
+					return postedText{paymentsChannel, "first", orchSender(paymentsOrch)}
+				},
+				wantAcks: []int64{1, 2},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newOutboundHarness(t)
+				heal := tt.fail(h)
+				batch := tt.batch(h)
+				h.mailbox.scriptReadWait(readStep{messages: batch}, readStep{messages: batch}, readStep{messages: batch})
+				for i := range 2 {
+					if _, err := h.read(); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+						t.Fatalf("Read #%d = %v; want an error holding %q", i+1, err, tt.wantErr)
+					}
+				}
+				h.wantPosted(tt.wantOthers...)
+				h.wantAcks()
+				if got := h.refusalCount("1"); got != 0 {
+					t.Errorf("refusals counted = %d; want none for a failed local read", got)
+				}
+				heal()
+				h.mustRead()
+				h.wantPosted(append(tt.wantOthers[:len(tt.wantOthers):len(tt.wantOthers)], tt.wantHeld(h))...)
+				h.wantAcks(tt.wantAcks)
+			})
+		}
 	})
 
 	t.Run("PostSlackRefusesRecoversOnceAndIsAcknowledged", func(t *testing.T) {
@@ -313,17 +404,30 @@ func TestOutboundRead(t *testing.T) {
 		}
 	})
 
-	t.Run("RefusalFollowedByARefusedJoinCountsOnceTowardTheCap", func(t *testing.T) {
+	t.Run("RefusalFollowedByAFailedJoinCountsOnlyWhenSlackRefusedTheJoin", func(t *testing.T) {
 		t.Parallel()
-		h := newOutboundHarness(t)
-		h.slack.failPosts(&slackengine.APIError{Method: "chat.postMessage", Code: "not_in_channel"})
-		h.slack.failNext("Join", &slackengine.APIError{Method: "conversations.join", Code: "missing_scope"})
-		h.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{h.mailFrom(1, primeOrch, "x")}})
-		if _, err := h.read(); err == nil {
-			t.Fatalf("Read = nil; want the refused post")
+		tests := []struct {
+			name    string
+			joinErr error
+			want    int
+		}{
+			{"RefusedJoin", &slackengine.APIError{Method: "conversations.join", Code: "missing_scope"}, 1},
+			{"TransportFailure", errors.New("slack: call conversations.join: connection reset"), 0},
 		}
-		if got := h.refusalCount("1"); got != 1 {
-			t.Errorf("refusals counted = %d; want 1", got)
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newOutboundHarness(t)
+				h.slack.failPosts(&slackengine.APIError{Method: "chat.postMessage", Code: "not_in_channel"})
+				h.slack.failNext("Join", tt.joinErr)
+				h.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{h.mailFrom(1, primeOrch, "x")}})
+				if _, err := h.read(); !errors.Is(err, tt.joinErr) {
+					t.Fatalf("Read = %v; want the failed join", err)
+				}
+				if got := h.refusalCount("1"); got != tt.want {
+					t.Errorf("refusals counted = %d; want %d", got, tt.want)
+				}
+			})
 		}
 	})
 
@@ -360,7 +464,7 @@ func TestOutboundRead(t *testing.T) {
 				refusal := &slackengine.APIError{Method: "chat.postMessage", Code: "msg_too_long"}
 				h.slack.failPosts(refusal, refusal, refusal, refusal, refusal, tt.replacementFailure)
 				for range 5 {
-					h.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{h.mailFrom(7, primeOrch, "huge")}})
+					h.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{h.mailFrom(7, primeOrch, "huge"), h.mailFrom(8, primeOrch, "next")}})
 				}
 				for i := range 4 {
 					if _, err := h.read(); !errors.Is(err, refusal) {
@@ -368,8 +472,13 @@ func TestOutboundRead(t *testing.T) {
 					}
 				}
 				h.wantAcks()
+				h.wantPosted()
 				h.mustRead()
 				posted := h.slack.postedTexts()
+				if len(posted) == 0 || posted[len(posted)-1].Text != "next" {
+					t.Fatalf("posts = %+v; want the orch's later message last, once the refused one is dropped", posted)
+				}
+				posted = posted[:len(posted)-1]
 				switch {
 				case tt.wantLine && (len(posted) != 1 || posted[0].Channel != testChannel || posted[0].Sender != programSender("ly:SLACK") ||
 					!strings.Contains(posted[0].Text, "message 7") || !strings.Contains(posted[0].Text, primeOrch) || !strings.Contains(posted[0].Text, logCommand)):
@@ -377,9 +486,9 @@ func TestOutboundRead(t *testing.T) {
 				case !tt.wantLine && len(posted) != 0:
 					t.Errorf("posts = %+v; want none, the replacement line failed", posted)
 				}
-				h.wantAcks([]int64{7})
-				if calls := len(h.slack.logged("PostAs")); calls != 6 {
-					t.Errorf("chat.postMessage calls = %d; want 6, five refusals and one try of the replacement line, so the message is not retried", calls)
+				h.wantAcks([]int64{7, 8})
+				if calls := len(h.slack.logged("PostAs")); calls != 7 {
+					t.Errorf("chat.postMessage calls = %d; want 7, five refusals, one try of the replacement line and the later message, so the refused one is not retried", calls)
 				}
 				record, err := os.ReadFile(h.geom.OutboxPath)
 				if err != nil || strings.Contains(string(record), "refusals") {
@@ -389,27 +498,36 @@ func TestOutboundRead(t *testing.T) {
 		}
 	})
 
-	t.Run("ListedBeamWhoseChannelIsRefusedCountsPerReadAndDropsAtTheCap", func(t *testing.T) {
+	t.Run("ListedBeamWhoseChannelIsRefusedHoldsOnlyItsOwnMailAndDropsItAtTheCap", func(t *testing.T) {
 		t.Parallel()
+		const otherOrch, otherChannel = "ly:other:orch", "C9"
 		tests := []struct {
-			name         string
+			name string
+			// private makes the channel that holds the beam's name a private one.
+			private      bool
 			primeRefused bool
 		}{
-			{"LineReachesThePrimesChannel", false},
-			{"PrimeRefusedTooSoTheLineReachesTheOrchAsANotice", true},
+			{"LineReachesThePrimesChannel", false, false},
+			{"PrimeRefusedTooSoTheLineReachesTheOrchAsANotice", false, true},
+			{"PrivateChannelTheListDoesNotShowHoldsTheName", true, false},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 				h := newOutboundHarness(t)
 				h.dropEntry(paymentsOrch)
-				h.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: paymentsChannelName, Creator: "UOTHER", IsMember: true})
+				h.slack.seedChannel(slackengine.ChannelInfo{ID: "CX", Name: paymentsChannelName, Creator: "UOTHER", IsMember: !tt.private, IsPrivate: tt.private})
+				h.hub.set(func(h *fakeHub) { h.beams = []string{"other", "payments"} })
+				h.setButton(otherOrch, true)
+				h.updateEntry(otherOrch, func(entry *slackengine.ChannelEntry) {
+					*entry = slackengine.ChannelEntry{ID: otherChannel, Name: "neve-ly-p1-other", Operator: testOperator}
+				})
 				if tt.primeRefused {
 					h.dropEntry(primeOrch)
 					h.slack.seedChannel(slackengine.ChannelInfo{ID: "CY", Name: primeChannelName, Creator: "UOTHER", IsMember: true})
 				}
 				for range 5 {
-					h.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{h.mailFrom(7, paymentsOrch, "x")}})
+					h.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{h.mailFrom(7, paymentsOrch, "x"), h.mailFrom(9, otherOrch, "unblocked")}})
 				}
 				for i := range 4 {
 					if _, err := h.read(); !errors.Is(err, slackengine.ErrChannelRefused) {
@@ -418,10 +536,11 @@ func TestOutboundRead(t *testing.T) {
 					if got := h.refusalCount("7"); got != i+1 {
 						t.Errorf("refusals counted after read #%d = %d; want %d", i+1, got, i+1)
 					}
+					h.wantPosted(postedText{otherChannel, "unblocked", orchSender(otherOrch)})
 				}
 				h.mustRead()
-				h.wantAcks([]int64{7})
-				posted := h.slack.postedTexts()
+				h.wantAcks([]int64{7, 9})
+				posted := h.slack.postedTexts()[1:]
 				if tt.primeRefused {
 					if len(posted) != 0 {
 						t.Errorf("posts = %+v; want none while both channels are refused", posted)
@@ -462,7 +581,7 @@ func TestOutboundRead(t *testing.T) {
 		h.wantAcks([]int64{5})
 	})
 
-	t.Run("TransportFailureAndServerErrorNeverCapOutAMessage", func(t *testing.T) {
+	t.Run("RevokedTokenTransportFailureAndServerErrorNeverCapOutAMessage", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
@@ -470,6 +589,8 @@ func TestOutboundRead(t *testing.T) {
 		}{
 			{"TransportFailure", errors.New("slack: call chat.postMessage: connection reset")},
 			{"ServerError", errors.New("slack: chat.postMessage answered HTTP 500")},
+			{"RevokedToken", &slackengine.APIError{Method: "chat.postMessage", Code: "token_revoked"}},
+			{"PostWithoutTheScope", &slackengine.APIError{Method: "chat.postMessage", Code: "missing_scope"}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

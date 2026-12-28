@@ -106,6 +106,7 @@ func newSocketHolder(geom Geometry, dial Dialer, liveHubs LiveHubs, mailbox Mail
 // A connection that fails is dialed again after a wait that starts at one second and doubles up to a ceiling.
 // A connection that served for at least a minute resets the wait to one second.
 // A refused app, or a disconnect that says the link is disabled, mails the hub's orch one notice per episode.
+// It returns only once every event it took up is done with, also one acknowledged at its time limit.
 func (h *socketHolder) run(ctx context.Context) {
 	h.ctx = ctx
 	defer h.wg.Wait()
@@ -305,7 +306,12 @@ func (h *socketHolder) ping(ctx context.Context, socket Socket) error {
 // A route that answers false leaves the event unacknowledged, so Slack sends it again.
 func (h *socketHolder) handleEnvelope(ctx context.Context, socket Socket, envelope Envelope) {
 	answered := make(chan bool, 1)
-	go func() { answered <- h.route(envelope) }()
+	// A route that outlives its time limit still writes, so run waits for it too.
+	h.wg.Add(1)
+	go func() {
+		defer h.wg.Done()
+		answered <- h.route(envelope)
+	}()
 	acknowledge := false
 	select {
 	case acknowledge = <-answered:

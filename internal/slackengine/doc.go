@@ -52,5 +52,10 @@
 // The relay posts each message of its mailbox to the channel of its sender's orch,
 // under the sender's name in the form `<machine>::<sender>`.
 // It drops the mail of an orch whose button is off.
+// A message Slack refuses, or whose channel cannot be made, holds back only the later mail of its own orch,
+// and is dropped with a line that names it after a fixed number of refusals.
+// A channel a failed local read or write keeps from being made, judged or recorded holds back that orch's mail alone.
+// Such a failure drops no message.
+// A Slack answer about the token, the workspace or its service ends the read of that mail and counts toward no drop.
 // A channel is archived only when its orch retires, not by `lym slack stop` or a button switched off.
 package slackengine

@@ -593,14 +593,14 @@ func (s *fakeSlack) CreateChannel(_ context.Context, name string) (slackengine.C
 	return info, nil
 }
 
-// FindChannel finds a created or seeded channel by name, archived ones included.
+// FindChannel finds a created or seeded public channel by name, archived ones included.
 func (s *fakeSlack) FindChannel(_ context.Context, name string) (slackengine.ChannelInfo, bool, error) {
 	if err := s.begin(slackCall{Method: "FindChannel", Arg: name}); err != nil {
 		return slackengine.ChannelInfo{}, false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if i := s.indexByName(name); i >= 0 {
+	if i := s.indexByName(name); i >= 0 && !s.directory[i].IsPrivate {
 		return s.directory[i], true, nil
 	}
 	return slackengine.ChannelInfo{}, false, nil
