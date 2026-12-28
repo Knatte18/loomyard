@@ -468,25 +468,24 @@ func TestRunSession(t *testing.T) {
 			t.Parallel()
 			printed := filepath.Join(t.TempDir(), "printed")
 			mustDo(t, os.WriteFile(printed, []byte(tt.line+"\n"), 0o644))
-			session := newLeasedSession(t, scriptRunner(t,
-				fmt.Sprintf(`cat %s; printf '{"started":true,"exit_code":%d}' >&3`, printed, tt.exit)))
-			session.stores = t.TempDir()
-			session.freeMB = func() (int64, error) { return tt.free, nil }
-			cache := filepath.Join(session.stores, netdirs.FarmGoCacheDirName, "ab")
+			stores := t.TempDir()
+			cache := filepath.Join(stores, netdirs.FarmGoCacheDirName, "ab")
 			mustDo(t, os.MkdirAll(cache, 0o755))
 			earlier := time.Now().Add(-time.Hour)
-			for _, entry := range []struct {
-				name, object string
-				written      time.Time
-			}{
-				{"empty", emptyObject, earlier},
-				{"old", otherObject, earlier},
-				{"new", strings.Repeat("cd", 32), time.Now()},
+			for _, entry := range []struct{ name, object string }{
+				{"empty", emptyObject},
+				{"old", otherObject},
+				{"new", strings.Repeat("cd", 32)},
 			} {
 				line := fmt.Sprintf("v1 %s %s %20d %20d\n", strings.Repeat("0", 64), entry.object, 0, 0)
 				mustDo(t, os.WriteFile(filepath.Join(cache, entry.name+"-a"), []byte(line), 0o644))
-				mustDo(t, os.Chtimes(filepath.Join(cache, entry.name+"-a"), entry.written, entry.written))
+				mustDo(t, os.Chtimes(filepath.Join(cache, entry.name+"-a"), earlier, earlier))
 			}
+			// The runner itself dates the new entry, so its time falls in the run however long the run takes to start.
+			session := newLeasedSession(t, scriptRunner(t, fmt.Sprintf(`touch %s; cat %s; printf '{"started":true,"exit_code":%d}' >&3`,
+				filepath.Join(cache, "new-a"), printed, tt.exit)))
+			session.stores = stores
+			session.freeMB = func() (int64, error) { return tt.free, nil }
 
 			got := session.runWithin(t, context.Background(), sessionDeadline, session.requestOf("true"), tarOf(t))
 

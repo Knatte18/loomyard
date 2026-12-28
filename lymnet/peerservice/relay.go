@@ -653,6 +653,7 @@ func (d *Discovery) openOnward(ctx context.Context, from, to string) (*relayLeg,
 
 // joinLegs passes the bytes of two legs to each other until either ends, and then ends both.
 // Once both have ended it gives back the connection counted for the peer of a.
+// Legs joined on a machine that no longer relays end at once.
 // It returns at once.
 func (d *Discovery) joinLegs(ctx context.Context, a, b *relayLeg) {
 	d.relayMu.Lock()
@@ -661,6 +662,11 @@ func (d *Discovery) joinLegs(ctx context.Context, a, b *relayLeg) {
 	end := func() {
 		d.endLeg(a)
 		d.endLeg(b)
+	}
+	// A relay role withdrawn while the legs opened missed them, since they carried nothing yet.
+	if !d.readRecordForRecheck().Relay {
+		// Closing an SSH session can wait for its end.
+		d.linkWork.Go(end)
 	}
 	netlog.Info("peerservice: a relayed connection opened", "from", a.peer, "to", b.peer)
 	d.linkWork.Go(func() {
@@ -715,13 +721,20 @@ func (d *Discovery) endOf(ctx context.Context, leg *relayLeg) net.Conn {
 }
 
 // holdLeg counts leg as one this machine holds, so that it ends once its peer is dropped.
+// A leg whose peer the record no longer holds ends at once.
 func (d *Discovery) holdLeg(leg *relayLeg) {
 	d.relayMu.Lock()
-	defer d.relayMu.Unlock()
 	if d.legs == nil {
 		d.legs = map[*relayLeg]bool{}
 	}
 	d.legs[leg] = true
+	d.relayMu.Unlock()
+	// A peer dropped while the leg opened had its legs ended before this one was held.
+	// Only this one is checked, so a record that fails to read now ends no other.
+	if _, held := heldPeer(d.readRecordForRecheck(), leg.peer, leg.publicKey); !held {
+		// Closing an SSH session can wait for its end.
+		d.linkWork.Go(func() { _ = leg.conn.Close() })
+	}
 }
 
 // endLeg closes leg and stops counting it.

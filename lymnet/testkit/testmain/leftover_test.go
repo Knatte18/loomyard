@@ -28,11 +28,27 @@ func runLeftoverRole() int {
 		if err := sleeper.Start(); err != nil {
 			panic(err)
 		}
+		awaitCommandLine(sleeper)
 		return 0
 	})
 	// Reaped here, so the process is gone once this one exits.
 	_ = sleeper.Wait()
 	return code
+}
+
+// awaitCommandLine waits until the started command's process shows its arguments, and panics when it never does.
+func awaitCommandLine(cmd *exec.Cmd) {
+	// Start returns when the exec closes its pipe, before the kernel has set up the new program's arguments.
+	want := strings.Join(cmd.Args, "\x00") + "\x00"
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		got, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", cmd.Process.Pid))
+		if string(got) == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			panic(fmt.Sprintf("the command line of process %d reads %q, %v; want %q", cmd.Process.Pid, got, err, want))
+		}
+	}
 }
 
 func TestALeftProcessFailsThePackage(t *testing.T) {

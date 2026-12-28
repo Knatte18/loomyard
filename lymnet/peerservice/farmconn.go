@@ -459,7 +459,8 @@ func sendsTo(record peerengine.Record, hub Hub, peer peerengine.Peer) bool {
 }
 
 // carryFarm holds carried as the farm connection of key, in place of any other, and relays it until it ends.
-// It returns at once, and closes both ends of carried once the relay ends.
+// It does not wait for that end, and closes both ends of carried once the relay ends.
+// A connection whose peer the record no longer holds ends at once.
 func (d *Discovery) carryFarm(ctx context.Context, key farmKey, carried *farmConnection) {
 	carried.done = make(chan struct{})
 	d.farmMu.Lock()
@@ -488,6 +489,21 @@ func (d *Discovery) carryFarm(ctx context.Context, key farmKey, carried *farmCon
 		close(carried.done)
 		d.settleFarm(key, time.Since(began))
 	})
+	// A peer dropped while the connection opened had its connections ended before this one was held.
+	// Only this one is checked, so a record that fails to read now ends no other.
+	if _, held := heldPeer(d.readRecordForRecheck(), key.peer, carried.publicKey); !held {
+		d.linkWork.Go(carried.end)
+	}
+}
+
+// readRecordForRecheck returns the peer record for the check of a connection just opened.
+// A record that does not read is logged and returned as the zero record, which holds no peer and relays nothing.
+func (d *Discovery) readRecordForRecheck() peerengine.Record {
+	record, err := peerengine.ReadRecord(d.Dirs)
+	if err != nil {
+		netlog.Warn("peerservice: the peer record is not read, so a connection just opened ends", "err", err)
+	}
+	return record
 }
 
 // end closes both ends of the connection, which frees a read or write blocked on either.

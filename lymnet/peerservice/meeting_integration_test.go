@@ -133,6 +133,28 @@ func (e *lateFarmEnd) ConnectFarm(ctx context.Context, pairing farmwire.Pairing)
 	return nil, errors.New("the listener has not started")
 }
 
+// holdingFarmEnd is a pipeFarmEnd that answers a connection of one hub only once it is released.
+type holdingFarmEnd struct {
+	pipeFarmEnd
+	hub      string
+	released chan struct{}
+}
+
+// ConnectFarm connects as pipeFarmEnd does, and for the held hub returns only after the release.
+func (e holdingFarmEnd) ConnectFarm(ctx context.Context, pairing farmwire.Pairing) (net.Conn, error) {
+	local, err := e.pipeFarmEnd.ConnectFarm(ctx, pairing)
+	if err != nil || pairing.Hub != e.hub {
+		return local, err
+	}
+	select {
+	case <-e.released:
+		return local, nil
+	case <-ctx.Done():
+		_ = local.Close()
+		return nil, ctx.Err()
+	}
+}
+
 // wantBytes fails the test unless the next bytes of from are want.
 func wantBytes(t *testing.T, from io.Reader, want string) {
 	t.Helper()
@@ -999,7 +1021,8 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 	t.Run("AStartedListenerGetsItsFarmConnectionAtOnceAndABlockedPeerLosesAllAndStaysOut", func(t *testing.T) {
 		t.Parallel()
 		alpha, beta := machine(t, "alpha"), machine(t, "beta")
-		listener, twin, tokenless, server := newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd()
+		listener, twin, tokenless := newPipeFarmEnd(), newPipeFarmEnd(), newPipeFarmEnd()
+		server := holdingFarmEnd{pipeFarmEnd: newPipeFarmEnd(), hub: "late", released: make(chan struct{})}
 		const token = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 		facts := &mutableFacts{hubs: []peerservice.Hub{
 			{Origin: firstHub, Name: "one", Row: "go", OtherRows: []string{"python"}, Token: token, Listener: listener},
@@ -1072,10 +1095,12 @@ func TestJoinedMachinesLinkAndNoOtherDoes(t *testing.T) {
 			<-p.exchanges
 		}
 
+		// The late hub's connection is still opening when alpha ends the ones of the peer it blocked.
 		if _, _, err := peerengine.BlockPeer(alpha, "beta", true); err != nil {
 			t.Fatal(err)
 		}
 		p.fire(t)
+		close(server.released)
 
 		for side, far := range map[string]net.Conn{
 			"the listener": taken.far, "the farm server": served.far, "the farm server for the late hub": lateServed.far,
