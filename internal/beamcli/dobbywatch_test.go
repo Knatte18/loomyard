@@ -1,11 +1,14 @@
-// dobbywatch_test.go pins that dobby's file watch reports which runs changed, over real directories.
+// dobbywatch_test.go pins which runs dobby's file watch reports as changed.
+// Its real directories include ones that leave the listing or are removed and made again.
 
 package beamcli
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,12 +20,25 @@ func TestOpenDobbyWatch_ReportsTheRunsThatChanged(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	runDir, boardDir := t.TempDir(), t.TempDir()
+	runDir, finishedDir, boardDir := filepath.Join(t.TempDir(), "run"), t.TempDir(), t.TempDir()
+	if err := os.Mkdir(runDir, 0o755); err != nil {
+		t.Fatalf("make the run's directory: %v", err)
+	}
+	dirs := map[string]watchedDir{
+		runDir:      {names: []string{"status.json"}, slug: "a"},
+		finishedDir: {names: []string{"status.json"}, slug: "finished"},
+		boardDir:    {names: []string{"board.json"}},
+	}
+	var mu sync.Mutex
+	listings := make(chan struct{}, 1)
 	events, take, closeWatch, err := openDobbyWatch(func() map[string]watchedDir {
-		return map[string]watchedDir{
-			runDir:   {names: []string{"status.json"}, slug: "a"},
-			boardDir: {names: []string{"board.json"}},
+		mu.Lock()
+		defer mu.Unlock()
+		select {
+		case listings <- struct{}{}:
+		default:
 		}
+		return maps.Clone(dirs)
 	})
 	if err != nil {
 		t.Fatalf("openDobbyWatch() error = %v; want none", err)
@@ -73,5 +89,51 @@ func TestOpenDobbyWatch_ReportsTheRunsThatChanged(t *testing.T) {
 	boardChange := awaitChanges(t, func(c dobbyengine.WatchChanges) bool { return c.All })
 	if len(boardChange.Slugs) != 0 {
 		t.Errorf("changes after the board write = %+v; want no run, as the run's change was taken before", boardChange)
+	}
+
+	// changeBoard replaces the board file and returns what the watch reports up to that change.
+	changeBoard := func(t *testing.T) dobbyengine.WatchChanges {
+		t.Helper()
+		replaceFile(t, filepath.Join(boardDir, "board.json"))
+		return awaitChanges(t, func(c dobbyengine.WatchChanges) bool { return c.All })
+	}
+
+	mu.Lock()
+	delete(dirs, finishedDir)
+	select {
+	case <-listings:
+	default:
+	}
+	mu.Unlock()
+	// The second listing without the directory starts only once the watch is done with the first.
+	for range 2 {
+		changeBoard(t)
+		select {
+		case <-listings:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the watch listed no directories after a change")
+		}
+	}
+	replaceFile(t, filepath.Join(finishedDir, "status.json"))
+	for range 3 {
+		if change := changeBoard(t); slices.Contains(change.Slugs, "finished") {
+			t.Errorf("changes after a write in a directory no longer listed = %+v; want its watcher closed", change)
+		}
+	}
+
+	if err := os.RemoveAll(runDir); err != nil {
+		t.Fatalf("remove the run's directory: %v", err)
+	}
+	awaitChanges(t, func(c dobbyengine.WatchChanges) bool { return slices.Contains(c.Slugs, "a") })
+	if err := os.Mkdir(runDir, 0o755); err != nil {
+		t.Fatalf("make the run's directory again: %v", err)
+	}
+	seen := false
+	for deadline := time.Now().Add(10 * time.Second); !seen && time.Now().Before(deadline); {
+		replaceFile(t, filepath.Join(runDir, "status.json"))
+		seen = slices.Contains(changeBoard(t).Slugs, "a")
+	}
+	if !seen {
+		t.Error("the watch reported no change of the run a after its directory was removed and made again; want one")
 	}
 }

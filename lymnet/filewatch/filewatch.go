@@ -24,6 +24,7 @@ type Event struct {
 type Watcher struct {
 	watcher   *fsnotify.Watcher
 	events    chan Event
+	removed   chan struct{}
 	done      chan struct{}
 	finished  chan struct{}
 	closeOnce sync.Once
@@ -49,16 +50,24 @@ func Watch(dir string, names ...string) (*Watcher, error) {
 	w := &Watcher{
 		watcher:  inner,
 		events:   make(chan Event),
+		removed:  make(chan struct{}),
 		done:     make(chan struct{}),
 		finished: make(chan struct{}),
 	}
-	go w.forward(wanted)
+	go w.forward(filepath.Clean(dir), wanted)
 	return w, nil
 }
 
 // Events returns the channel of matching events, closed by Close.
 func (w *Watcher) Events() <-chan Event {
 	return w.events
+}
+
+// Removed returns a channel that is closed once the watched directory itself is removed or renamed.
+// Every event before that has then been received from Events, and none follows, also when the directory is made again.
+// The watcher still holds its platform resources until Close.
+func (w *Watcher) Removed() <-chan struct{} {
+	return w.removed
 }
 
 // Close stops the watcher, closes the Events channel and returns once no goroutine of the watcher is left.
@@ -73,11 +82,12 @@ func (w *Watcher) Close() error {
 }
 
 // forward delivers on the Events channel each event of an entry whose base name is in wanted,
-// or of any entry when wanted is empty.
+// or of any entry when wanted is empty, and closes the Removed channel after the event that ends the directory dir.
 // It returns when the watcher closes, and then closes the Events channel and finished.
-func (w *Watcher) forward(wanted map[string]struct{}) {
+func (w *Watcher) forward(dir string, wanted map[string]struct{}) {
 	defer close(w.finished)
 	defer close(w.events)
+	removed := false
 	for {
 		select {
 		case raw, ok := <-w.watcher.Events:
@@ -89,13 +99,16 @@ func (w *Watcher) forward(wanted map[string]struct{}) {
 				continue
 			}
 			name := filepath.Base(raw.Name)
-			if _, ok := wanted[name]; len(wanted) > 0 && !ok {
-				continue
+			if _, named := wanted[name]; named || len(wanted) == 0 {
+				select {
+				case w.events <- Event{Name: name, Op: op}:
+				case <-w.done:
+					return
+				}
 			}
-			select {
-			case w.events <- Event{Name: name, Op: op}:
-			case <-w.done:
-				return
+			if !removed && raw.Name == dir && (raw.Has(fsnotify.Remove) || raw.Has(fsnotify.Rename)) {
+				removed = true
+				close(w.removed)
 			}
 		case _, ok := <-w.watcher.Errors:
 			// The error is received so the platform watcher never blocks on it, and is then dropped.

@@ -1,5 +1,5 @@
 // dobbywatch.go opens dobby's file watch over the directories of interest.
-// The watch keeps which runs changed, and takes in runs as they appear.
+// The watch keeps which runs changed, takes in runs as they appear and lets go of them as they end.
 
 package beamcli
 
@@ -34,7 +34,13 @@ type watchedDir struct {
 // and the hibernate request's directory.
 // A run's directory and its pair's status directory name the run; every other directory names none.
 // The request's directory is left out when hibernateRequestPath is empty.
+// While the runs cannot be read, it lists those of its last call that could.
+// While a run's pair cannot be located, it lists the status directory the last call listed for that pair, if it did.
+// The returned function is not safe for concurrent use.
 func dobbyWatchDirs(prime *lymcwd.Location, pauseRecordPath, boardDir, hibernateRequestPath string) func() map[string]watchedDir {
+	var lastSlugs []string
+	// lastChildStatuses is the child's status file of each run whose pair the last call listed.
+	lastChildStatuses := map[string]string{}
 	return func() map[string]watchedDir {
 		dirs := map[string]watchedDir{
 			shedrun.RunsRoot(prime):       {},
@@ -46,26 +52,34 @@ func dobbyWatchDirs(prime *lymcwd.Location, pauseRecordPath, boardDir, hibernate
 		}
 		slugs, err := shedrun.List(prime)
 		if err != nil {
-			logger.Debug("beamcli: listing the runs for the watch failed", "error", err)
-			return dirs
+			logger.Debug("beamcli: listing the runs for the watch failed; the last listed runs stand", "error", err)
+			slugs = lastSlugs
 		}
+		lastSlugs = slugs
+		childStatuses := map[string]string{}
 		for _, slug := range slugs {
 			battenStatus := shedrun.StatusFile(prime, slug)
 			dirs[filepath.Dir(battenStatus)] = watchedDir{names: []string{filepath.Base(battenStatus)}, slug: slug}
-			pair, err := pairLocation(prime, slug)
-			if err != nil {
-				logger.Warn("beamcli: locating a pair for the watch failed; the pair is left out", "slug", slug, "error", err)
+			childStatus, located := lastChildStatuses[slug]
+			if pair, err := pairLocation(prime, slug); err != nil {
+				logger.Warn("beamcli: locating a pair for the watch failed; its last located status directory, if any, stands",
+					"slug", slug, "error", err)
+			} else {
+				childStatus, located = shedrun.StatusFile(pair, shedrun.SelfRunID), true
+			}
+			if !located {
 				continue
 			}
-			childStatus := shedrun.StatusFile(pair, shedrun.SelfRunID)
+			childStatuses[slug] = childStatus
 			dirs[filepath.Dir(childStatus)] = watchedDir{names: []string{filepath.Base(childStatus)}, slug: slug}
 		}
+		lastChildStatuses = childStatuses
 		return dirs
 	}
 }
 
 // watchSet is a watch over many directories that signals their changes on one channel and keeps what changed until taken.
-// It takes in each listed directory as it appears.
+// It takes in each listed directory as it appears, and holds no watcher of one that is removed or no longer listed.
 type watchSet struct {
 	list    func() map[string]watchedDir
 	out     chan struct{}
@@ -85,7 +99,7 @@ type watchSet struct {
 // openDobbyWatch watches every directory that list returns and that exists.
 // It returns the merged event channel, the function that takes what changed since its last call,
 // and the function that releases the watch.
-// A directory that does not exist yet, or that cannot be watched, is tried again at the next event.
+// A listed directory that does not exist, or that cannot be watched, is tried again at the next event.
 func openDobbyWatch(list func() map[string]watchedDir) (<-chan struct{}, func() dobbyengine.WatchChanges, func(), error) {
 	set := &watchSet{
 		list:        list,
@@ -95,7 +109,11 @@ func openDobbyWatch(list func() map[string]watchedDir) (<-chan struct{}, func() 
 		watchers:    map[string]*fswatch.Watcher{},
 		changedRuns: map[string]bool{},
 	}
-	if err := set.sync(); err != nil && len(set.watchers) == 0 {
+	err := set.sync()
+	set.mu.Lock()
+	open := len(set.watchers)
+	set.mu.Unlock()
+	if err != nil && open == 0 {
 		return nil, nil, nil, err
 	}
 	set.workers.Add(1)
@@ -103,10 +121,13 @@ func openDobbyWatch(list func() map[string]watchedDir) (<-chan struct{}, func() 
 	return set.out, set.take, set.close, nil
 }
 
-// sync opens a watcher for every listed directory that has none, and returns the last failure to open one.
+// sync closes the watcher of every directory no longer listed and opens one for every listed directory that has none.
+// It returns the last failure to open one.
 func (s *watchSet) sync() error {
+	listed := s.list()
+	s.releaseUnlisted(listed)
 	var last error
-	for dir, watched := range s.list() {
+	for dir, watched := range listed {
 		s.mu.Lock()
 		_, open := s.watchers[dir]
 		closed := s.closed
@@ -128,32 +149,78 @@ func (s *watchSet) sync() error {
 		s.watchers[dir] = watcher
 		s.mu.Unlock()
 		s.workers.Add(1)
-		go s.forward(watcher, watched.slug)
+		go s.forward(dir, watcher, watched.slug)
 	}
 	return last
+}
+
+// releaseUnlisted closes and forgets the watcher of every directory that listed does not hold.
+func (s *watchSet) releaseUnlisted(listed map[string]watchedDir) {
+	unlisted := map[string]*fswatch.Watcher{}
+	s.mu.Lock()
+	for dir, watcher := range s.watchers {
+		if _, ok := listed[dir]; !ok {
+			unlisted[dir] = watcher
+		}
+	}
+	s.mu.Unlock()
+	for dir, watcher := range unlisted {
+		s.release(dir, watcher)
+	}
+}
+
+// release closes watcher, and forgets it unless dir has another watcher by now.
+func (s *watchSet) release(dir string, watcher *fswatch.Watcher) {
+	s.mu.Lock()
+	if s.watchers[dir] == watcher {
+		delete(s.watchers, dir)
+	}
+	s.mu.Unlock()
+	_ = watcher.Close()
 }
 
 // forward records each event of watcher as a change of the run slug, or of every run for an empty slug.
 // It then sends one signal on the merged channel and one re-sync request.
 // The change is recorded before the signal, so whoever the signal wakes can take it.
-func (s *watchSet) forward(watcher *fswatch.Watcher, slug string) {
+// Once dir is removed, it releases watcher and requests a re-sync, which watches a directory made again at that path.
+func (s *watchSet) forward(dir string, watcher *fswatch.Watcher, slug string) {
 	defer s.workers.Done()
-	for range watcher.Events() {
-		s.mu.Lock()
-		if slug == "" {
-			s.changedAll = true
-		} else {
-			s.changedRuns[slug] = true
-		}
-		s.mu.Unlock()
+	for {
 		select {
-		case s.out <- struct{}{}:
-		default:
+		case _, open := <-watcher.Events():
+			if !open {
+				return
+			}
+			s.recordChange(slug)
+			select {
+			case s.out <- struct{}{}:
+			default:
+			}
+			s.requestResync()
+		case <-watcher.Removed():
+			s.release(dir, watcher)
+			s.requestResync()
+			return
 		}
-		select {
-		case s.resync <- struct{}{}:
-		default:
-		}
+	}
+}
+
+// recordChange keeps a change of the run slug, or of every run for an empty slug, until it is taken.
+func (s *watchSet) recordChange(slug string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if slug == "" {
+		s.changedAll = true
+	} else {
+		s.changedRuns[slug] = true
+	}
+}
+
+// requestResync asks for a re-sync, unless one is already asked for.
+func (s *watchSet) requestResync() {
+	select {
+	case s.resync <- struct{}{}:
+	default:
 	}
 }
 
@@ -171,7 +238,7 @@ func (s *watchSet) take() dobbyengine.WatchChanges {
 	return changes
 }
 
-// resyncLoop opens the watchers a new directory needs, once per request, until the set is closed.
+// resyncLoop fits the watchers to the listed directories, once per request, until the set is closed.
 func (s *watchSet) resyncLoop() {
 	defer s.workers.Done()
 	for {

@@ -65,6 +65,20 @@ func TestWatch_DeliversNamedEntryChanges(t *testing.T) {
 	if got := receive(t, w); got != (filewatch.Event{Name: "wanted", Op: "remove"}) {
 		t.Fatalf("remove event = %+v", got)
 	}
+
+	select {
+	case <-w.Removed():
+		t.Fatal("Removed closed while the directory stands")
+	default:
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-w.Removed():
+	case <-time.After(eventTimeout):
+		t.Fatal("Removed not closed after the directory was removed")
+	}
 }
 
 func TestWatch_NoNamesDeliversEveryEntry(t *testing.T) {
