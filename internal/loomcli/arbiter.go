@@ -199,6 +199,7 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 			return scopeClosedAt(location, c.recipe, producer)
 		},
 		RecordRulings: arbiterRulingRecorder(location, record),
+		PausedWithin:  c.pausedWithin,
 		Prompt: shedarbiter.PromptInput{
 			Recipe:             arbiterRecipeDescription(c.recipe, weaverengine.ArbiterNote(location.AnchorPath())),
 			ParentName:         c.parentName,

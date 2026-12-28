@@ -467,23 +467,13 @@ func (c *battenCLI) tacklerDepsFor(settings sheddriver.TacklerSettings, shuttle 
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
 			return sheddriver.HandedBackSince(settlePath, key, spawned)
 		},
-		ReadStatus: c.readRunStatus,
-		Settings:   settings,
-		TacklerDir: shedrun.TacklerDir(location, slug),
-		AttemptDir: func(number int) string { return shedrun.TacklerAttemptDir(location, slug, number) },
-		MarkerPath: shedrun.TacklerMarker(location, slug),
-		Producers:  c.routing.Producers,
-		PausedWithin: func(from, to time.Time) (time.Duration, error) {
-			geometry, err := hubgeom.PauseGeometry(location)
-			if err != nil {
-				return 0, err
-			}
-			coverage, err := pauserecord.ReadCoverage(geometry.RecordPath, slug, to)
-			if err != nil {
-				return 0, err
-			}
-			return pauserecord.Excluded(coverage.Intervals, from, to), nil
-		},
+		ReadStatus:     c.readRunStatus,
+		Settings:       settings,
+		TacklerDir:     shedrun.TacklerDir(location, slug),
+		AttemptDir:     func(number int) string { return shedrun.TacklerAttemptDir(location, slug, number) },
+		MarkerPath:     shedrun.TacklerMarker(location, slug),
+		Producers:      c.routing.Producers,
+		PausedWithin:   c.pausedWithin,
 		Recipe:         battenTacklerRecipe,
 		GotoRoutedFrom: false,
 		Prompt: sheddriver.TacklerPromptInput{
@@ -497,6 +487,19 @@ func (c *battenCLI) tacklerDepsFor(settings sheddriver.TacklerSettings, shuttle 
 		Shuttle:     shuttle,
 		Now:         time.Now,
 	}
+}
+
+// pausedWithin returns how long the hub's pause record covered the run's task inside the window from to.
+func (c *battenCLI) pausedWithin(from, to time.Time) (time.Duration, error) {
+	geometry, err := hubgeom.PauseGeometry(c.location)
+	if err != nil {
+		return 0, err
+	}
+	coverage, err := pauserecord.ReadCoverage(geometry.RecordPath, c.slug, to)
+	if err != nil {
+		return 0, err
+	}
+	return pauserecord.Excluded(coverage.Intervals, from, to), nil
 }
 
 // loadedTacklerDeps returns the dependencies of the tackler call, built from the config directories.
@@ -604,14 +607,15 @@ func (c *battenCLI) loadedArbiterDeps() (shedarbiter.Deps, error) {
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
 			return sheddriver.HandedBackSince(shedrun.SettleRecords(location, slug), key, spawned)
 		},
-		ReadStatus: c.readRunStatus,
-		Settings:   settings,
-		ArbiterDir: shedrun.ArbiterDir(location, slug),
-		AttemptDir: func(number int) string { return shedrun.ArbiterAttemptDir(location, slug, number) },
-		MarkerPath: shedrun.ArbiterMarker(location, slug),
-		Producers:  c.routing.Producers,
-		GotoGuard:  c.haltedRowGuard(),
-		Stop:       arbiterstop.NewBattenReaders(),
+		ReadStatus:   c.readRunStatus,
+		Settings:     settings,
+		ArbiterDir:   shedrun.ArbiterDir(location, slug),
+		AttemptDir:   func(number int) string { return shedrun.ArbiterAttemptDir(location, slug, number) },
+		MarkerPath:   shedrun.ArbiterMarker(location, slug),
+		Producers:    c.routing.Producers,
+		GotoGuard:    c.haltedRowGuard(),
+		Stop:         arbiterstop.NewBattenReaders(),
+		PausedWithin: c.pausedWithin,
 		Prompt: shedarbiter.PromptInput{
 			Recipe:     battenArbiterRecipe,
 			ParentName: c.promptParentName(),

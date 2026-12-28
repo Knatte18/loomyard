@@ -257,24 +257,14 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
 			return sheddriver.HandedBackSince(settlePath, key, spawned)
 		},
-		ReadStatus: readStatus,
-		Settings:   tacklerSettings,
-		TacklerDir: shedrun.TacklerDir(location, c.runID),
-		AttemptDir: func(number int) string { return shedrun.TacklerAttemptDir(location, c.runID, number) },
-		MarkerPath: shedrun.TacklerMarker(location, c.runID),
-		Producers:  c.routing.Producers,
-		Snapshot:   func() (sheddriver.WorktreeSnapshot, error) { return shedworktree.Snapshot(location) },
-		PausedWithin: func(from, to time.Time) (time.Duration, error) {
-			geometry, err := pauseGeometry()
-			if err != nil {
-				return 0, err
-			}
-			coverage, err := pauserecord.ReadCoverage(geometry.RecordPath, geometry.Slug, to)
-			if err != nil {
-				return 0, err
-			}
-			return pauserecord.Excluded(coverage.Intervals, from, to), nil
-		},
+		ReadStatus:     readStatus,
+		Settings:       tacklerSettings,
+		TacklerDir:     shedrun.TacklerDir(location, c.runID),
+		AttemptDir:     func(number int) string { return shedrun.TacklerAttemptDir(location, c.runID, number) },
+		MarkerPath:     shedrun.TacklerMarker(location, c.runID),
+		Producers:      c.routing.Producers,
+		Snapshot:       func() (sheddriver.WorktreeSnapshot, error) { return shedworktree.Snapshot(location) },
+		PausedWithin:   c.pausedWithin,
 		Recipe:         tacklerRecipe,
 		GotoRoutedFrom: true,
 		GotoGuard:      gotoGuard,
@@ -495,6 +485,19 @@ func spawnDetachedDrive(l *lymcwd.Location, exe string) (int, error) {
 	_ = logFile.Close()
 	go func() { _ = driveCmd.Wait() }()
 	return pid, nil
+}
+
+// pausedWithin returns how long the hub's pause record covered the run inside the window from to.
+func (c *loomCLI) pausedWithin(from, to time.Time) (time.Duration, error) {
+	geometry, err := hubgeom.PauseGeometry(c.location)
+	if err != nil {
+		return 0, err
+	}
+	coverage, err := pauserecord.ReadCoverage(geometry.RecordPath, geometry.Slug, to)
+	if err != nil {
+		return 0, err
+	}
+	return pauserecord.Excluded(coverage.Intervals, from, to), nil
 }
 
 // driveEnviron returns the environment of the detached driver of a run in the hub whose shortname is runHub.

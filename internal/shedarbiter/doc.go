@@ -24,8 +24,12 @@
 // a resume's precondition fails; the run's parent overrode the attempt.
 // A run that ends on an API error ends as a hand-on with cause `api-error`,
 // and the hand-on's question names the error, so the stop reaches the run's parent at once rather than at the deadline.
-// The attempt's deadline counts no time the arbiter's run waited at usage limits.
+// The attempt's deadline counts neither the time a pause covered the run nor the time the run waited at usage limits.
 // A run that timed out before that deadline is attached again.
+// Once the call reads a verdict file, it ends the arbiter's strand;
+// a strand that fails to end is logged and the verdict stands.
+// When no arbiter is live for an attempt, the call also stops the attempt's recorded strand;
+// with no verdict to conclude, a stop that fails is an error and nothing is handed on.
 //
 // # An overridden attempt
 //

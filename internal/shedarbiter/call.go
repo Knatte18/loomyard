@@ -75,6 +75,8 @@ type Deps struct {
 	// RecordRulings writes each ruling into the run's decision record and commits the record;
 	// it is called only for a resume that carries rulings.
 	RecordRulings func(rulings []discussionparser.Ruling) error
+	// PausedWithin reports how long a pause covered the run inside the window from to.
+	PausedWithin func(from, to time.Time) (time.Duration, error)
 	// Prompt holds the prompt inputs that do not vary per attempt; StencilsDir is where the arbiter stencil is read from.
 	Prompt      PromptInput
 	StencilsDir string
@@ -179,20 +181,22 @@ func (c *Call) settleExisting(attempt loomengine.ArbiterAttempt) (loomengine.Arb
 	if applied {
 		return loomengine.ArbiterEnvelope{}, refusal(c.deps, "an applied resume left the stop key unchanged: attempt %d was applied and the run stopped at the same place", attempt.Number)
 	}
-	verdictPath := loomengine.ArbiterVerdictPath(attempt.Dir)
-	if _, found, verdictErr := loomengine.ReadArbiterVerdict(verdictPath); found || verdictErr != nil {
-		return c.conclude(attempt)
-	}
-	marker, markerFound, err := loomengine.ReadArbiterMarker(c.deps.MarkerPath)
-	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
+	marker, markerFound, markerErr := loomengine.ReadArbiterMarker(c.deps.MarkerPath)
 	// A marker with no strand was written before a start that never recorded its strand,
 	// so it tells nothing the attempt record does not.
-	markerOwned := markerFound && marker.Attempt == attempt.Number && marker.StrandGUID != ""
+	markerOwned := markerErr == nil && markerFound && marker.Attempt == attempt.Number && marker.StrandGUID != ""
 	guid := attempt.StrandGUID
 	if markerOwned {
 		guid = marker.StrandGUID
+	}
+	if _, found, verdictErr := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir)); found || verdictErr != nil {
+		if guid == "" {
+			return c.conclude(attempt)
+		}
+		return c.stopAndConclude(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
+	}
+	if markerErr != nil {
+		return loomengine.ArbiterEnvelope{}, markerErr
 	}
 	// The run's parent settled the stop while this attempt's strand ran, so the strand is stopped rather than waited on.
 	overridden, err := loomengine.ArbiterOverridden(attempt.Dir)
@@ -228,12 +232,30 @@ func (c *Call) settleExisting(attempt loomengine.ArbiterAttempt) (loomengine.Arb
 func (c *Call) attachAndConclude(attempt loomengine.ArbiterAttempt, guid string, remaining time.Duration, absentCause string) (loomengine.ArbiterEnvelope, error) {
 	result, found, err := c.attach(attempt, remaining)
 	if err == nil && !found {
-		return c.handOn(attempt, absentCause, "no arbiter is live for the attempt and it left no verdict")
+		return c.concludeUnattached(attempt, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid, absentCause)
 	}
 	if guid == "" {
 		guid = result.StrandGUID
 	}
 	return c.concludeWait(attempt, result, err, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
+}
+
+// concludeUnattached concludes attempt when there is no live arbiter to wait on.
+// A verdict on disk wins, else the attempt reads as a hand-on with absentCause.
+// The strand guid names is stopped through stop either way; an empty guid stops nothing.
+func (c *Call) concludeUnattached(attempt loomengine.ArbiterAttempt, stop func() error, guid, absentCause string) (loomengine.ArbiterEnvelope, error) {
+	const detail = "no arbiter is live for the attempt and it left no verdict"
+	_, found, verdictErr := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir))
+	hasVerdict := found || verdictErr != nil
+	switch {
+	case hasVerdict && guid != "":
+		return c.stopAndConclude(attempt, stop, guid)
+	case hasVerdict:
+		return c.conclude(attempt)
+	case guid != "":
+		return c.stopRunAndHandOn(attempt, stop, guid, absentCause, detail)
+	}
+	return c.handOn(attempt, absentCause, detail)
 }
 
 // attach waits on a live arbiter of attempt for at most remaining.
@@ -244,22 +266,29 @@ func (c *Call) attach(attempt loomengine.ArbiterAttempt, remaining time.Duration
 	return c.deps.Shuttle.AttachIfLive(spec, VerdictGate(verdictPath))
 }
 
-// extendDeadline moves attempt's deadline out by the time the run of strand guid waited at usage limits since the spawn.
-// The arbiter's working time, not the wall time, then bounds its run.
-// A wait that cannot be read is only logged and counts as none; an empty guid has no wait to read.
+// extendDeadline moves attempt's deadline out so the arbiter's working time, not the wall time, bounds its run.
+// The time since the spawn that a pause covered the run counts toward no deadline.
+// Neither does the time the run of strand guid waited at usage limits.
+// A paused time or usage-limit wait that cannot be read counts as none and is only logged;
+// an empty guid has no wait to read.
 // It reports false and changes nothing when the extended deadline is not later than the current deadline or than now.
 // Otherwise it rewrites the attempt record with the new deadline, and with writeMarker the in-flight marker too.
 func (c *Call) extendDeadline(attempt *loomengine.ArbiterAttempt, guid string, writeMarker bool) (bool, error) {
-	if guid == "" {
-		return false, nil
-	}
 	now := c.deps.Now()
-	waited, err := c.deps.Shuttle.UsageLimitWaitWithin(guid, attempt.SpawnedAt, now)
+	paused, err := c.deps.PausedWithin(attempt.SpawnedAt, now)
 	if err != nil {
-		logger.Warn("loom: arbiter usage-limit wait unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
-		return false, nil
+		logger.Warn("loom: arbiter paused time unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
+		paused = 0
 	}
-	deadline := attempt.SpawnedAt.Add(c.deps.Settings.Timeout + waited)
+	var waited time.Duration
+	if guid != "" {
+		waited, err = c.deps.Shuttle.UsageLimitWaitWithin(guid, attempt.SpawnedAt, now)
+		if err != nil {
+			logger.Warn("loom: arbiter usage-limit wait unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
+			waited = 0
+		}
+	}
+	deadline := attempt.SpawnedAt.Add(c.deps.Settings.Timeout + paused + waited)
 	if !deadline.After(attempt.Deadline) || !deadline.After(now) {
 		return false, nil
 	}
@@ -412,14 +441,14 @@ func (c *Call) recordStartedArbiter(dir string, attempt loomengine.ArbiterAttemp
 }
 
 // concludeWait concludes attempt after a wait ended with result and waitErr.
-// A verdict on disk wins whatever the wait reported.
-// A timeout extends the deadline by the time the run waited at usage limits;
+// A verdict on disk wins whatever the wait reported, and the strand is stopped through stop.
+// A timeout extends the deadline by the time a pause covered the run and the time the run waited at usage limits;
 // when that moves it past now, the arbiter gets the remainder.
 // Otherwise a run that did not finish is stopped through stop and reads as a hand-on.
 func (c *Call) concludeWait(attempt loomengine.ArbiterAttempt, result shuttleengine.Result, waitErr error, stop func() error, guid string) (loomengine.ArbiterEnvelope, error) {
 	for {
 		if _, found, verdictErr := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir)); found || verdictErr != nil {
-			return c.conclude(attempt)
+			return c.stopAndConclude(attempt, stop, guid)
 		}
 		switch {
 		case waitErr != nil:
@@ -435,7 +464,7 @@ func (c *Call) concludeWait(attempt loomengine.ArbiterAttempt, result shuttleeng
 			var found bool
 			result, found, waitErr = c.attach(attempt, attempt.Deadline.Sub(c.deps.Now()))
 			if waitErr == nil && !found {
-				return c.handOn(attempt, sheddriver.CauseMissing, "no arbiter is live for the attempt and it left no verdict")
+				return c.concludeUnattached(attempt, stop, guid, sheddriver.CauseMissing)
 			}
 			if guid == "" {
 				guid = result.StrandGUID
@@ -465,6 +494,16 @@ func (c *Call) stopRunAndHandOn(attempt loomengine.ArbiterAttempt, stop func() e
 		return loomengine.ArbiterEnvelope{}, fmt.Errorf("arbiter: stop the arbiter strand %s: %w; %s", guid, err, wayForward(c.deps))
 	}
 	return c.handOn(attempt, cause, detail)
+}
+
+// stopAndConclude runs stop to end the strand guid names, then concludes attempt from its verdict file.
+// An arbiter that wrote its verdict has no work left, and its idle session would otherwise stand until removed by hand.
+// A stop that fails is logged and the verdict still stands, since the strand then stays as it would without the stop.
+func (c *Call) stopAndConclude(attempt loomengine.ArbiterAttempt, stop func() error, guid string) (loomengine.ArbiterEnvelope, error) {
+	if err := stop(); err != nil {
+		logger.Warn("loom: arbiter strand not ended after its verdict", "run", c.in.RunID, "attempt", attempt.Number, "strand", guid, "error", err)
+	}
+	return c.conclude(attempt)
 }
 
 // conclude validates the attempt's verdict file and finishes the call with it.

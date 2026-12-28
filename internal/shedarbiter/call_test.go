@@ -34,11 +34,13 @@ import (
 // It runs onStart inside Start, where the real arbiter may already run its first commands.
 // Every usage-limit wait read answers usageLimitWait and usageLimitWaitErr, whatever the strand and window.
 type fakeShuttle struct {
-	starts       []shuttleengine.Spec
-	attaches     []shuttleengine.Spec
-	gates        []shuttleengine.GateSpec
+	starts   []shuttleengine.Spec
+	attaches []shuttleengine.Spec
+	gates    []shuttleengine.GateSpec
+	// stoppedGUIDs lists the strand of every stop, whether made by guid or through a started run's handle.
 	stoppedGUIDs []string
-	runStops     int
+	// stopErr is what every stop fails with.
+	stopErr error
 
 	onStart    func(spec shuttleengine.Spec)
 	startErr   error
@@ -96,7 +98,7 @@ func (f *fakeShuttle) AttachIfLive(spec shuttleengine.Spec, gate shuttleengine.G
 
 func (f *fakeShuttle) StopStrand(guid string) error {
 	f.stoppedGUIDs = append(f.stoppedGUIDs, guid)
-	return nil
+	return f.stopErr
 }
 
 func (f *fakeShuttle) UsageLimitWaitWithin(_ string, _, _ time.Time) (time.Duration, error) {
@@ -122,10 +124,7 @@ func (r *fakeRun) Wait() (shuttleengine.Result, error) {
 	return result, r.fake.waitErr
 }
 
-func (r *fakeRun) Stop() error {
-	r.fake.runStops++
-	return nil
-}
+func (r *fakeRun) Stop() error { return r.fake.StopStrand(r.fake.runGUID) }
 
 func (r *fakeRun) StrandGUID() string { return r.fake.runGUID }
 
@@ -153,6 +152,8 @@ type callFixture struct {
 	circlingPending bool
 	// handedBack answers whether an earlier attempt was already handed to the run's parent.
 	handedBack bool
+	// paused is how long a pause covered the run, whatever the window.
+	paused time.Duration
 	// withdrawErr is what withdrawing the circling decision fails with.
 	withdrawErr      error
 	settings         sheddriver.ArbiterSettings
@@ -324,6 +325,7 @@ func (f *callFixture) deps() Deps {
 			return nil
 		},
 		ScopeClosed:        func(string) (bool, error) { return f.scopeClosed, nil },
+		PausedWithin:       func(_, _ time.Time) (time.Duration, error) { return f.paused, nil },
 		Prompt:             prompt,
 		StencilsDir:        stencilsDir,
 		AmendmentTarget:    amendmentTarget,
@@ -754,6 +756,8 @@ func TestCall_Rerun(t *testing.T) {
 		wantAttachAfter time.Duration
 		// usageLimitWait is how long the attempt's run waited at a usage limit.
 		usageLimitWait time.Duration
+		// paused is how long a pause covered the attempt's run.
+		paused time.Duration
 		// wantExtendedDeadline, when non-zero, is the deadline from now that the attempt record carries at the attach.
 		wantExtendedDeadline time.Duration
 		// wantExtendedMarker expects the in-flight marker to carry that deadline at the attach.
@@ -769,7 +773,7 @@ func TestCall_Rerun(t *testing.T) {
 				f.fake.attachFound = true
 				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
 			},
-			wantAttaches: 1, wantAttachAfter: 20 * time.Minute, wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantAttaches: 1, wantAttachAfter: 20 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
 			name: "a marker past its deadline stops the strand without attaching", deadlineIn: -time.Minute,
@@ -793,7 +797,21 @@ func TestCall_Rerun(t *testing.T) {
 				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
 			},
 			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute, wantExtendedMarker: true,
-			wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
+		},
+		{
+			name: "a marker past its deadline whose run a pause covered attaches for the extended remainder", deadlineIn: -time.Minute,
+			paused: 5 * time.Minute,
+			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "old-guid", Deadline: attempt.Deadline}
+				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+				f.fake.attachFound = true
+				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
+			},
+			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute, wantExtendedMarker: true,
+			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
 			name: "an attempt with no marker past its deadline whose run waited at a usage limit attaches for the extended remainder", deadlineIn: -time.Minute,
@@ -803,7 +821,7 @@ func TestCall_Rerun(t *testing.T) {
 				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
 			},
 			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute,
-			wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
 			name: "a strandless marker past its deadline whose run waited at a usage limit is extended with the attempt", deadlineIn: -time.Minute,
@@ -817,7 +835,7 @@ func TestCall_Rerun(t *testing.T) {
 				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
 			},
 			wantAttaches: 1, wantAttachAfter: 4 * time.Minute, wantExtendedDeadline: 4 * time.Minute, wantExtendedMarker: true,
-			wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
 			name: "an attach error stops the strand and reads died", deadlineIn: 20 * time.Minute,
@@ -838,7 +856,7 @@ func TestCall_Rerun(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			wantAttaches: 1, wantAttachAfter: 20 * time.Minute, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseDied,
+			wantAttaches: 1, wantAttachAfter: 20 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseDied,
 		},
 		{
 			name: "an attempt with no marker whose strand is live attaches and waits", deadlineIn: 5 * time.Minute,
@@ -846,7 +864,7 @@ func TestCall_Rerun(t *testing.T) {
 				f.fake.attachFound = true
 				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
 			},
-			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
 			name: "a live attempt is attached under the codex engine", deadlineIn: 5 * time.Minute,
@@ -855,12 +873,12 @@ func TestCall_Rerun(t *testing.T) {
 				f.fake.attachFound = true
 				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, attempt.Dir, handOnVerdict) }
 			},
-			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
 			name: "an attempt with no marker, no live strand and no verdict reads missing", deadlineIn: 5 * time.Minute,
 			setup:        func(f *callFixture, attempt loomengine.ArbiterAttempt) {},
-			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseMissing,
+			wantAttaches: 1, wantAttachAfter: 5 * time.Minute, wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseMissing,
 		},
 		{
 			name: "an attempt past its deadline with no marker reads missing without attaching", deadlineIn: -time.Minute,
@@ -872,7 +890,18 @@ func TestCall_Rerun(t *testing.T) {
 			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
 				writeVerdictFile(t, attempt.Dir, handOnVerdict)
 			},
-			wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
+		},
+		{
+			name: "a finished verdict stops the strand its marker names over the one its attempt records", deadlineIn: 20 * time.Minute,
+			setup: func(f *callFixture, attempt loomengine.ArbiterAttempt) {
+				marker := loomengine.ArbiterMarker{Attempt: 1, StrandGUID: "marker-guid", Deadline: attempt.Deadline}
+				if err := loomengine.WriteArbiterMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+				writeVerdictFile(t, attempt.Dir, handOnVerdict)
+			},
+			wantStopped: []string{"marker-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
 			name: "an overridden attempt hands on as overridden over its arbiter's resume", deadlineIn: -time.Minute,
@@ -882,7 +911,7 @@ func TestCall_Rerun(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseOverridden,
+			wantStopped: []string{"old-guid"}, wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseOverridden,
 		},
 		{
 			name: "an overridden attempt whose strand is live stops it without attaching", deadlineIn: 20 * time.Minute,
@@ -917,7 +946,7 @@ func TestCall_Rerun(t *testing.T) {
 				}
 				f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(2), handOnVerdict) }
 			},
-			wantStarts: 1, wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantStarts: 1, wantStopped: []string{"guid-1"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
 			name: "an attempt handed to the parent does not settle a later stop at the same key", deadlineIn: -time.Minute,
@@ -926,7 +955,7 @@ func TestCall_Rerun(t *testing.T) {
 				f.handedBack = true
 				f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(2), handOnVerdict) }
 			},
-			wantStarts: 1, wantVerdict: loomengine.ArbiterVerdictHandOn,
+			wantStarts: 1, wantStopped: []string{"guid-1"}, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 	}
 	for _, tt := range tests {
@@ -935,6 +964,7 @@ func TestCall_Rerun(t *testing.T) {
 			f := newCallFixture(t, "Plan-Write", shedengine.StateBlocked)
 			attempt := f.priorAttempt(1, tt.deadlineIn)
 			f.fake.usageLimitWait = tt.usageLimitWait
+			f.paused = tt.paused
 			tt.setup(f, attempt)
 			var attachedAttempt loomengine.ArbiterAttempt
 			var attachedMarker loomengine.ArbiterMarker
@@ -1542,7 +1572,8 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 		wantCause    string
 		wantGoto     string
 		wantRelaunch string
-		wantRunStops int
+		// wantNoStop is set for a run that ended by itself with no verdict; every other started strand is stopped once.
+		wantNoStop bool
 		// wantAttachTimeouts is the timeout of each attach the call makes after the wait ends.
 		wantAttachTimeouts []time.Duration
 		// wantReason is a substring of the settled reason, and wantQuestion of its question, each asserted when non-empty.
@@ -1563,7 +1594,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 					}
 				}
 			},
-			wantError: true, wantRunStops: 1,
+			wantError: true,
 		},
 		{
 			name: "a valid resume carries its relaunch line", producer: "Plan-Write", state: shedengine.StateFailed,
@@ -1610,7 +1641,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			setup: func(f *callFixture) {
 				f.escalateOverBudget(redGateRound(shedadapters.CirclingAccept))
 			},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout, wantRunStops: 1, wantWithdrawn: true,
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout, wantWithdrawn: true,
 		},
 		{
 			name: "an overridden attempt's hand-on keeps a decision the rules close", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
@@ -1622,7 +1653,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 					}
 				}
 			},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseOverridden, wantRunStops: 1,
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseOverridden,
 			wantQuestion: "resume the run on your recorded decision",
 		},
 		{
@@ -1669,8 +1700,13 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			verdict: handOnVerdict, wantVerdict: loomengine.ArbiterVerdictHandOn,
 		},
 		{
+			name: "a verdict stands when its strand fails to end", producer: "Plan-Write", state: shedengine.StateBlocked,
+			verdict: handOnVerdict, setup: func(f *callFixture) { f.fake.stopErr = errors.New("reed unreachable") },
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantQuestion: "should the parent widen the task?",
+		},
+		{
 			name: "no verdict file reads missing", producer: "Plan-Write", state: shedengine.StateBlocked,
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseMissing,
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseMissing, wantNoStop: true,
 		},
 		{
 			name: "an unparseable verdict reads unparseable", producer: "Plan-Write", state: shedengine.StateBlocked,
@@ -1702,7 +1738,7 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 		{
 			name: "a timeout stops the run and reads hand-on", producer: "Plan-Write", state: shedengine.StateBlocked,
 			waitResult:  shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout, wantRunStops: 1,
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout,
 		},
 		{
 			name: "a timeout after a usage-limit wait attaches again for the remainder and concludes from that attach", producer: "Plan-Write", state: shedengine.StateBlocked,
@@ -1721,23 +1757,32 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseMissing, wantAttachTimeouts: []time.Duration{40 * time.Minute},
 		},
 		{
+			name: "a verdict written by an arbiter the attach no longer finds live is concluded", producer: "Plan-Write", state: shedengine.StateBlocked,
+			waitResult: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
+			setup: func(f *callFixture) {
+				f.fake.usageLimitWait = 10 * time.Minute
+				f.fake.onAttach = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(1), handOnVerdict) }
+			},
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantAttachTimeouts: []time.Duration{40 * time.Minute},
+		},
+		{
 			name: "a timeout whose usage-limit wait cannot be read stops the run and reads timeout", producer: "Plan-Write", state: shedengine.StateBlocked,
 			waitResult: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout},
 			setup: func(f *callFixture) {
 				f.fake.usageLimitWait = 10 * time.Minute
 				f.fake.usageLimitWaitErr = errors.New("reed unreachable")
 			},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout, wantRunStops: 1,
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseTimeout,
 		},
 		{
 			name: "a died run stops and reads hand-on", producer: "Plan-Write", state: shedengine.StateBlocked,
 			waitResult:  shuttleengine.Result{Outcome: shuttleengine.OutcomeDied},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseDied, wantRunStops: 1,
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseDied,
 		},
 		{
 			name: "a run ended on an API error stops and reads hand-on naming the error", producer: "Plan-Write", state: shedengine.StateBlocked,
 			waitResult:  shuttleengine.Result{Outcome: shuttleengine.OutcomeAPIError, APIError: "server_error"},
-			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseAPIError, wantRunStops: 1,
+			wantVerdict: loomengine.ArbiterVerdictHandOn, wantCause: sheddriver.CauseAPIError,
 			wantReason: "server_error", wantQuestion: "server_error",
 		},
 	}
@@ -1761,12 +1806,16 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			if withdrawn := recorded && !f.circlingPending; withdrawn != tt.wantWithdrawn {
 				t.Errorf("circling decision withdrawn = %v; want %v", withdrawn, tt.wantWithdrawn)
 			}
+			wantStopped := []string{"guid-1"}
+			if tt.wantNoStop {
+				wantStopped = nil
+			}
+			if !slices.Equal(f.fake.stoppedGUIDs, wantStopped) {
+				t.Errorf("stopped strands = %q; want %q", f.fake.stoppedGUIDs, wantStopped)
+			}
 			if tt.wantError {
 				if err == nil {
 					t.Fatalf("Settle() error = nil, envelope %+v; want an error", envelope)
-				}
-				if f.fake.runStops != tt.wantRunStops {
-					t.Errorf("run stops = %d; want %d", f.fake.runStops, tt.wantRunStops)
 				}
 				return
 			}
@@ -1790,9 +1839,6 @@ func TestCall_VerdictOutcomes(t *testing.T) {
 			}
 			if tt.wantVerdict == loomengine.ArbiterVerdictHandOn && envelope.Question == "" {
 				t.Error("hand-on question is empty; want the question for the parent")
-			}
-			if f.fake.runStops != tt.wantRunStops {
-				t.Errorf("run stops = %d; want %d", f.fake.runStops, tt.wantRunStops)
 			}
 			var attachTimeouts []time.Duration
 			for _, spec := range f.fake.attaches {
