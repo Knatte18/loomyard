@@ -1057,7 +1057,7 @@ Fields:
     "handle" string      — task handle, such as T4 (one of slug, id or handle)
     "status" string|null — new status; null releases a draft task
 
-A task the merge creates is "draft", and a "set_status" of null releases it. The upserted entry takes over the removed entries' issues, after its own, whether or not the payload names "issues".
+A task the merge creates is "draft", and a "set_status" of null releases it. The upserted entry takes over the removed entries' issues, after its own, whether or not the payload names "issues". An open entry's unmet wait on a removed entry moves to it, bar a running action's, and a move that closes a cycle is refused.
 
 Flag:
   --body-file <path>  read the upsert's "body" from the file, or from stdin when the path is "-"; every other field still comes from the payload.

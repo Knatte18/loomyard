@@ -5,6 +5,7 @@ package boardengine_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -244,6 +245,18 @@ func actionReleaseRows() []actionRow {
 			_, err := b.Rename("t", "renamed")
 			return err
 		}, stamp: "deploy", script: "deploy"},
+		{name: "a run agent's merge of a wait moves it and keeps the release", seed: []string{
+			actionEntry("null", stamped+`,"depends_on":["t"]`), taskEntry("t", "null", ""), taskEntry("u", "null", ""),
+		}, strand: actionRunAgent, write: func(b *boardengine.Board) error {
+			if _, _, err := b.MergeTasks([]string{"t"}, map[string]any{"slug": "u"}, nil); err != nil {
+				return err
+			}
+			moved, _, err := b.GetTask("a")
+			if err != nil || strings.Join(moved.DependsOn, ",") != "u" {
+				return fmt.Errorf("the action waits on %v, %v; want u", moved.DependsOn, err)
+			}
+			return nil
+		}, stamp: "deploy", script: "deploy"},
 		{name: "a parked action is not released", seed: []string{actionEntry(`"draft"`, `,"parked":"later"`)}, write: setActionStatus(nil), refusal: `action "a" is parked`},
 	}
 }
@@ -254,6 +267,12 @@ func actionWaitRows() []actionRow {
 		{name: "a wait inside a beam is refused naming the outermost beam", seed: []string{
 			actionEntry(`"draft"`, ""), beamEntry("outer", ""), beamEntry("inner", "outer"), taskEntry("t", "null", `,"project":"inner"`),
 		}, write: actionUpsert(map[string]any{"depends_on": []string{"t"}}), refusal: `name "outer" in depends_on`},
+		{name: "a merge that moves a wait inside a beam is refused naming the beam", seed: []string{
+			actionEntry(`"draft"`, `,"depends_on":["t"]`), taskEntry("t", "null", ""), beamEntry("outer", ""), taskEntry("u", "null", `,"project":"outer"`),
+		}, write: func(b *boardengine.Board) error {
+			_, _, err := b.MergeTasks([]string{"t"}, map[string]any{"slug": "u"}, nil)
+			return err
+		}, refusal: `name "outer" in depends_on`},
 		{name: "a wait on the outermost beam is accepted", seed: []string{actionEntry(`"draft"`, ""), beamEntry("outer", "")},
 			write: actionUpsert(map[string]any{"depends_on": []string{"outer"}}), status: "draft", script: "deploy"},
 		{name: "a front task that waits on an open action is refused", seed: []string{actionEntry(`"draft"`, "")}, write: func(b *boardengine.Board) error {

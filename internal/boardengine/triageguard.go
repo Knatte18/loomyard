@@ -301,7 +301,7 @@ func (b *Board) judgeTriageMark(prior, task Task, goalApproved bool) error {
 // It reports false when createdSlug is empty.
 func isMergeOrderRewrite(prior, task Task, removedSlugs []string, createdSlug string) bool {
 	return createdSlug != "" && slices.Equal(changedFields(prior, task), []string{"order"}) &&
-		slices.Equal(task.Order, mergedOrder(prior.Order, removedSlugs, createdSlug))
+		slices.Equal(task.Order, mergedSlugs(prior.Order, removedSlugs, createdSlug))
 }
 
 // sameIssues reports whether got and want hold the same issue numbers, in any order and counting each once.

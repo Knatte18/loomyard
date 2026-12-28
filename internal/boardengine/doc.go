@@ -27,6 +27,10 @@
 // Removing an entry, like pruning a done one, strips its slug from every other entry's depends_on.
 // A project removed before it landed is the exception: its slug stays, and the wait is never met.
 // Dependencies.RemovedWait gives the refusal of a start that waits on such a project, with the way forward.
+// A merge instead moves each unmet wait of an open entry on a removed entry, a project too, to the upserted entry.
+// The moved wait is named once, and the upserted entry never waits on itself.
+// A running action is the exception: its wait on a removed entry is not moved.
+// A merge whose moved wait closes a cycle is refused.
 //
 // A task or a note may also depend on an entry of another hub's board, written `<hub shortname>:<slug>`.
 // `ten:standing-approval` is one; a slug holds no colon, so no dependency on this board's own entries reads as one.
@@ -123,6 +127,7 @@
 // A payload naming the stamp is refused as an unknown field.
 //
 // A write that adds a wait on an entry inside an open beam is refused, naming the outermost open beam to wait on instead.
+// So is a merge that moves a wait there.
 // In the cycle check, an action that is not done also waits for every front task of the prime not done or abandoned.
 // The rules on scripts, writers, releases, added waits and added holds run only on a direct write;
 // the locks of a running and a done action hold in the replay too.
@@ -133,7 +138,8 @@
 // A write that adds a slug is refused when the script lacks `holds_landings`.
 // So is one that adds a front task or a slug that is no open task.
 // A slug already listed is not judged again, but a new script must have `holds_landings` while any is listed.
-// Every strip and rewrite of depends_on treats `holds` alike, bar the move a raddle filing makes.
+// Every strip and rewrite of depends_on treats `holds` alike, bar the moves a raddle filing and a merge make.
+// A merge strips each removed slug from `holds`.
 // In the cycle check a held open task waits for the action, and nothing else reads that edge, so no task's start waits.
 // A replay refuses the removal of an entry that an action on origin's board still holds.
 //
@@ -710,6 +716,7 @@
 // A raddle task waits on nothing, since its run only splits the record into tasks and reads the board as it stands:
 // a write giving an open raddle task a depends_on slug it did not hold before is refused,
 // and the filed parts carry the waits.
+// A merge that moves a wait the task already held passes.
 // PromoteTo warns, and still promotes, a Sketch whose body no longer matches its `record_body_sha256`.
 // Two write rules close every other way.
 // A write that makes a discussed note with a record file a task must carry:
@@ -889,6 +896,7 @@
 // The record of other hubs' entries merges by dependency: what the commit added or changed lands on origin's.
 // A wait origin holds as landed stays done unless the commit itself reopened it.
 // A removal or a change of a project's kind is refused while an open entry names the project as its project.
+// A change to an entry that a check refuses is tried again after the commit's other adds and changes.
 // Removals and those kind changes apply after the other entry changes, so their order in the commit decides nothing.
 // A removal that lands drops the removed slug from every ahead_of and order.
 // The promotion, park, task-creation and raddle store rules run only on a direct write.

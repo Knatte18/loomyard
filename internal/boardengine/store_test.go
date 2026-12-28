@@ -238,14 +238,71 @@ func TestRemoveTaskStripsTheSlugFromDependsOn(t *testing.T) {
 		}
 	})
 
-	t.Run("a merge that upserts a removed slug again keeps the dependencies on it", func(t *testing.T) {
-		s := seed(t)
-		if _, err := s.MergeTasks([]string{"gone", "stays"}, map[string]any{"slug": "gone", "kind": "task"}, nil); err != nil {
+	t.Run("a merge moves the dependencies on a removed slug to the upserted one", func(t *testing.T) {
+		done := "done"
+		for _, tt := range []struct {
+			name string
+			// goneStatus is the status of the entry gone before the merge, nil for none.
+			goneStatus         *string
+			remove             []string
+			upsert             map[string]any
+			wantTask, wantNote []string
+			refusal            string
+		}{
+			{name: "into a new entry", remove: []string{"gone"}, upsert: map[string]any{"slug": "taker", "kind": "task"},
+				wantTask: []string{"taker", "stays"}, wantNote: []string{"stays", "taker"}},
+			{name: "two into one, named once", remove: []string{"gone", "stays"}, upsert: map[string]any{"slug": "taker", "kind": "task"},
+				wantTask: []string{"taker"}, wantNote: []string{"taker"}},
+			{name: "into a removed slug upserted again", remove: []string{"gone", "stays"}, upsert: map[string]any{"slug": "gone", "kind": "task"},
+				wantTask: []string{"gone"}, wantNote: []string{"gone"}},
+			{name: "into an entry that waited on the removed one, which never waits on itself", remove: []string{"gone"}, upsert: map[string]any{"slug": "waiting-task"},
+				wantTask: []string{"stays"}, wantNote: []string{"stays", "waiting-task"}},
+			{name: "a wait already met is dropped", goneStatus: &done, remove: []string{"gone"}, upsert: map[string]any{"slug": "taker", "kind": "task"},
+				wantTask: []string{"stays"}, wantNote: []string{"stays"}},
+			{name: "a moved wait that closes a cycle is refused", remove: []string{"gone"}, upsert: map[string]any{"slug": "taker", "kind": "task", "depends_on": []string{"waiting-task"}},
+				wantTask: []string{"gone", "stays"}, wantNote: []string{"stays", "gone"}, refusal: "cycle detected"},
+		} {
+			s := seed(t)
+			if err := s.SetStatus("gone", tt.goneStatus); err != nil {
+				t.Fatalf("%s: SetStatus(gone) error = %v; want nil", tt.name, err)
+			}
+			_, err := s.MergeTasks(tt.remove, tt.upsert, nil)
+			if (err != nil) != (tt.refusal != "") || (err != nil && !stringContains(err.Error(), tt.refusal)) {
+				t.Errorf("%s: MergeTasks() error = %v; want a refusal holding %q, or nil when that is empty", tt.name, err, tt.refusal)
+			}
+			for slug, want := range map[string][]string{"waiting-task": tt.wantTask, "waiting-note": tt.wantNote} {
+				if got, _ := s.GetTask(slug); !slices.Equal(got.DependsOn, want) {
+					t.Errorf("%s: GetTask(%s) depends_on = %v; want %v", tt.name, slug, got.DependsOn, want)
+				}
+			}
+		}
+
+		// The member goes before its project, and the upserted entry waits on a project removed before it landed.
+		s := boardengine.NewStore("")
+		for _, fields := range []map[string]any{
+			{"slug": "other", "kind": "project"},
+			{"slug": "lost", "kind": "project"},
+			{"slug": "landed", "kind": "project"},
+			{"slug": "member", "kind": "task", "project": "landed"},
+			{"slug": "taker", "kind": "task", "project": "other", "depends_on": []string{"lost"}},
+			{"slug": "waiter", "kind": "task", "depends_on": []string{"landed"}},
+		} {
+			if _, err := s.UpsertTask(fields); err != nil {
+				t.Fatalf("seed %v: %v", fields["slug"], err)
+			}
+		}
+		if err := s.RemoveTask("lost"); err != nil {
+			t.Fatalf("RemoveTask(lost) error = %v; want nil", err)
+		}
+		if err := s.SetStatus("member", &done); err != nil {
+			t.Fatalf("SetStatus(member) error = %v; want nil", err)
+		}
+		if _, err := s.MergeTasks([]string{"member", "landed", "lost"}, map[string]any{"slug": "taker"}, nil); err != nil {
 			t.Fatalf("MergeTasks() error = %v; want nil", err)
 		}
-		for slug, want := range map[string][]string{"waiting-task": {"gone"}, "waiting-note": {"gone"}} {
+		for slug, want := range map[string][]string{"waiter": {}, "taker": {"lost"}} {
 			if got, _ := s.GetTask(slug); !slices.Equal(got.DependsOn, want) {
-				t.Errorf("GetTask(%s) depends_on = %v; want %v, the merged-away stays stripped", slug, got.DependsOn, want)
+				t.Errorf("GetTask(%s) depends_on = %v; want %v", slug, got.DependsOn, want)
 			}
 		}
 	})

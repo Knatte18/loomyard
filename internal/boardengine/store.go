@@ -767,6 +767,9 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 // Its creation time is the oldest known among the upserted and removed entries.
 // An upserted entry with no project of its own takes the project of the first removed entry the store holds.
 // Every order that names a removed slug names the upserted slug once, in its place.
+// So does every depends_on, bar that of a done entry or a running action.
+// A wait already met is dropped instead, and the upserted entry never waits on itself.
+// A moved wait must close no cycle.
 // A merge may remove a project only when no surviving entry names it in project.
 // A removed entry the merge upserts again keeps its park unless the upsert names parked.
 // A nil setStatus skips the status update.
@@ -813,6 +816,8 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 	if !ok || slugStr == "" {
 		return Task{}, fmt.Errorf("slug must be a non-empty string")
 	}
+
+	moveWaits(projected, s.tasks, removeSlugs, slugStr)
 
 	var incoming Task
 	var err error
@@ -863,6 +868,7 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 		upsert[parkedKey] = removedEntry.Parked
 	}
 
+	moveWaits(s.tasks, s.tasks, removeSlugs, slugStr)
 	for _, slug := range removeSlugs {
 		s.removeEntry(slug, slug != slugStr)
 	}

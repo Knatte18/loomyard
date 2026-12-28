@@ -887,6 +887,34 @@ func TestFabricReplay(t *testing.T) {
 			wantEntries: map[string]string{"a": "a", "t": "", "u": "t"},
 		},
 		{
+			name:        "AMergeIntoANewEntryMovesTheWaitOfAnEarlierEntry",
+			base:        []Task{replayEntry("a", withDependsOn("t")), replayEntry("t")},
+			origin:      []Task{replayEntry("a", withDependsOn("t")), replayEntry("t"), replayEntry("c")},
+			parent:      []Task{replayEntry("a", withDependsOn("t")), replayEntry("t")},
+			commit:      []Task{replayEntry("a", withDependsOn("u")), replayEntry("u")},
+			wantEntries: map[string]string{"a": "a", "t": "", "u": "u", "c": "c"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if !slices.Equal(got["a"].DependsOn, []string{"u"}) {
+					t.Errorf("depends_on of a = %v; want [u], the entry that took over t", got["a"].DependsOn)
+				}
+			},
+		},
+		{
+			name: "AMergeIntoAnExistingEntryMovesAWaitThatEntrysOwnChangeUnblocks",
+			base: []Task{replayEntry("a", withDependsOn("t2")), replayEntry("t2"), replayEntry("t1", withDependsOn("a")), replayEntry("u", withDependsOn("t1"))},
+			origin: []Task{replayEntry("a", withDependsOn("t2")), replayEntry("t2"), replayEntry("t1", withDependsOn("a")),
+				replayEntry("u", withDependsOn("t1"))},
+			parent: []Task{replayEntry("a", withDependsOn("t2")), replayEntry("t2"), replayEntry("t1", withDependsOn("a")),
+				replayEntry("u", withDependsOn("t1"))},
+			commit:      []Task{replayEntry("a", withDependsOn("u")), replayEntry("u")},
+			wantEntries: map[string]string{"a": "a", "t1": "", "t2": "", "u": "u"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if !slices.Equal(got["a"].DependsOn, []string{"u"}) {
+					t.Errorf("depends_on of a = %v; want [u]", got["a"].DependsOn)
+				}
+			},
+		},
+		{
 			name:        "RemovalOfATaskAnActionOnOriginHoldsIsRefused",
 			base:        []Task{replayEntry("t")},
 			origin:      []Task{replayEntry("t"), replayEntry("a", asAction(StatusDraft), withHolds("t"))},

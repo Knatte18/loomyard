@@ -1,5 +1,5 @@
 // merge.go — what a merge carries from the entries it removes onto the entry it upserts:
-// the outsider mark, the issues, the creation date, the project and each project order naming a removed slug.
+// the outsider mark, the issues, the creation date, the project, and each wait and project order naming a removed slug.
 // It also holds the refusal of a merge that removes a project a surviving entry still names.
 
 package boardengine
@@ -94,22 +94,57 @@ func (s *Store) checkRemovedProjectsUnnamed(projected []Task, incoming Task, rem
 // An upserted slug that also appears in removeSlugs is not removed, so an order naming it keeps it.
 func (s *Store) mergeOrders(removeSlugs []string, into string) {
 	for i := range s.tasks {
-		s.tasks[i].Order = mergedOrder(s.tasks[i].Order, removeSlugs, into)
+		s.tasks[i].Order = mergedSlugs(s.tasks[i].Order, removeSlugs, into)
 	}
 }
 
-// mergedOrder returns the order a merge that removes removeSlugs and keeps into leaves of order.
-// An order naming a removed slug names into once, in place of the first removed slug;
-// an order naming none is returned as it is.
-// A slug of removeSlugs equal to into is not removed.
-func mergedOrder(order, removeSlugs []string, into string) []string {
-	removed := slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool { return slug == into })
-	if !slices.ContainsFunc(order, func(slug string) bool { return slices.Contains(removed, slug) }) {
-		return order
+// moveWaits rewrites the depends_on of the entries of tasks as a merge that removes removeSlugs and keeps into does.
+// standing holds the entries before the merge.
+// A wait on a removed entry becomes one on into, named once, and a wait already met is dropped instead.
+// The entry into itself loses its waits on the removed entries, so it never waits on itself.
+// A done entry and a running action keep their depends_on as it is.
+// The old depends_on slices are left unchanged.
+func moveWaits(tasks, standing []Task, removeSlugs []string, into string) {
+	dependencies := NewDependencies(standing)
+	// A slug the board does not hold names no entry this merge removes.
+	removed := slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool {
+		_, held := dependencies.bySlug[slug]
+		return !held
+	})
+	var met, unmet []string
+	for _, slug := range removed {
+		switch {
+		case !dependencies.met(slug):
+			unmet = append(unmet, slug)
+		case slug != into:
+			met = append(met, slug)
+		}
 	}
-	placed := slices.Contains(order, into)
+	for i, t := range tasks {
+		switch {
+		case t.Slug == into:
+			tasks[i].DependsOn = slices.DeleteFunc(slices.Clone(t.DependsOn), func(slug string) bool { return slices.Contains(removed, slug) })
+		case !isDone(t) && !isRunningAction(t):
+			// A met wait goes now: removing a project's members first would leave the project reading as unmet.
+			tasks[i].DependsOn = slices.DeleteFunc(slices.Clone(mergedSlugs(t.DependsOn, unmet, into)), func(slug string) bool {
+				return slices.Contains(met, slug)
+			})
+		}
+	}
+}
+
+// mergedSlugs returns the list a merge that removes removeSlugs and keeps into leaves of slugs.
+// A list naming a removed slug names into once, in place of the first removed slug;
+// a list naming none is returned as it is.
+// A slug of removeSlugs equal to into is not removed.
+func mergedSlugs(slugs, removeSlugs []string, into string) []string {
+	removed := slices.DeleteFunc(slices.Clone(removeSlugs), func(slug string) bool { return slug == into })
+	if !slices.ContainsFunc(slugs, func(slug string) bool { return slices.Contains(removed, slug) }) {
+		return slugs
+	}
+	placed := slices.Contains(slugs, into)
 	var merged []string
-	for _, slug := range order {
+	for _, slug := range slugs {
 		switch {
 		case !slices.Contains(removed, slug):
 			merged = append(merged, slug)

@@ -479,6 +479,8 @@ func (r *replayRun) changeRegistry() {
 // so origin never holds a done marker without the entries it marks.
 // The request's directory holds origin's board.json and the board config.
 // It applies each change against its parent on its own, on the board as earlier kept changes left it.
+// A change to an entry that a check refuses is tried again after the commit's other adds and changes.
+// One that needs another of them thereby still lands.
 // Removals and the changes that take a project to another kind apply after the other entry changes.
 // Their order in the commit decides nothing: one that another of them unblocks still lands.
 // The hub's prime_owner record replays like an entry field, reported lost under the entry name prime.
@@ -591,25 +593,29 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 
 	// The hold check runs before any board.json change, so an adopt commit lands all or nothing.
 	if !run.refuseOverAnotherMachinesNewHold() {
-		inCommit := make(map[string]bool, len(commitTasks))
-		var departures []replayStep
+		inCommit := tasksBySlug(commitTasks)
+		var retries, departures []replayStep
 		run.ownWait = replayedOwnWaits(parentTasks, commitTasks, run.origin)
 		for _, commit := range commitTasks {
-			inCommit[commit.Slug] = true
 			before, existed := parent[commit.Slug]
+			change := replayStep{commit.Slug, func() (string, error) { return run.changeEntry(before, commit) }}
 			switch {
 			case !existed:
 				run.addEntry(commit)
 			case before.Kind == KindProject && commit.Kind != KindProject:
-				departures = append(departures, replayStep{commit.Slug, func() (string, error) { return run.changeEntry(before, commit) }})
+				departures = append(departures, change)
 			default:
-				if field, err := run.changeEntry(before, commit); err != nil {
-					run.refuse(commit.Slug, field, err)
+				mark := len(run.result.Lost)
+				if _, err := change.apply(); err != nil {
+					// The retry records the change's losses again.
+					run.result.Lost = run.result.Lost[:mark]
+					retries = append(retries, change)
 				}
 			}
 		}
+		run.settle(retries)
 		for _, before := range parentTasks {
-			if !inCommit[before.Slug] {
+			if _, kept := inCommit[before.Slug]; !kept {
 				departures = append(departures, replayStep{before.Slug, func() (string, error) { return "", run.removeEntry(before) }})
 			}
 		}
@@ -807,7 +813,7 @@ func (r *replayRun) changePrimeOwner(base, before, commit string) {
 	r.applied = true
 }
 
-// replayStep is one change of a commit that takes an entry, or a project's kind, off the board.
+// replayStep is one change of a commit to an entry origin may hold: a change of its fields or its removal.
 // apply makes the change, or returns the refused fields and the reason, having changed no entry.
 type replayStep struct {
 	slug  string

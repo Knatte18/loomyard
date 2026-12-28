@@ -264,6 +264,20 @@ func (w actionWrite) checkAddedWaits(before []string, now Task) error {
 	return nil
 }
 
+// checkMovedWaits checks that no dependency an action has in after but not in loaded lands inside an open beam.
+func checkMovedWaits(loaded, after []Task) error {
+	before, write := tasksBySlug(loaded), actionWrite{after: tasksBySlug(after)}
+	for _, now := range after {
+		if now.Kind != KindAction {
+			continue
+		}
+		if err := write.checkAddedWaits(before[now.Slug].DependsOn, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // stamp gives the action now the stamp of the operator's release the write leaves it with.
 // The operator's release stamps the script's name, and any other session's release clears the stamp.
 // A release also clears the facts of the last run.

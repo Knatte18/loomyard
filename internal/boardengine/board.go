@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/actionconfig"
@@ -263,7 +264,16 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		return nil, "", err
 	}
 	released = append(released, unparked...)
-	if err := b.settleActions(loaded, store.tasks, isFiling, renamedTo); err != nil {
+	// A merge moves waits by itself, so the rules on who changes a wait judge the entries with those waits moved.
+	waitsMoved := loaded
+	if merge, ok := result.(mergeResult); ok {
+		waitsMoved = slices.Clone(loaded)
+		moveWaits(waitsMoved, loaded, merge.removed, merge.task.Slug)
+		if err := checkMovedWaits(loaded, store.tasks); err != nil {
+			return nil, "", err
+		}
+	}
+	if err := b.settleActions(waitsMoved, store.tasks, isFiling, renamedTo); err != nil {
 		return nil, "", err
 	}
 	applyDraftRule(loaded, store.tasks, released)
@@ -322,7 +332,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	if err := checkDiscussedPromotion(loaded, store.Tasks(), b.recordStored); err != nil {
 		return nil, "", err
 	}
-	if err := checkRaddleWaits(loaded, store.Tasks()); err != nil {
+	if err := checkRaddleWaits(waitsMoved, store.Tasks()); err != nil {
 		return nil, "", err
 	}
 	if err := checkForeignWaits(loaded, store.Tasks(), b.foreignHub); err != nil {
@@ -627,7 +637,7 @@ func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 			}
 		}
 		task, err := store.MergeTasks(removeSlugs, upsert, setStatus)
-		return mergeResult{task: task}, err
+		return mergeResult{task: task, removed: removeSlugs}, err
 	}, upsert)
 	if err != nil {
 		return Task{}, WriteReport{}, err
@@ -636,8 +646,11 @@ func (b *Board) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 }
 
 // mergeResult is a merge's result inside the write section.
-// It holds the entry the merge upserted, which every entry the merge removed was folded into.
-type mergeResult struct{ task Task }
+// It holds the entry the merge upserted, which every entry the merge removed was folded into, and the slugs it removed.
+type mergeResult struct {
+	task    Task
+	removed []string
+}
 
 // SetDeps replaces the depends_on of the task identified by selector under the write lock.
 // It returns the write's report: the siblings it created and the warning of a render that failed after its save.
