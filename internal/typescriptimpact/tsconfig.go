@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/importimpact"
+	"github.com/Knatte18/loomyard/internal/jsonc"
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
@@ -270,71 +271,5 @@ func readJSONC(file string, into any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(dropTrailingCommas(dropComments(bytes.TrimPrefix(data, utf8BOM))), into)
-}
-
-// dropComments returns data with its `//` and `/* */` comments outside strings removed.
-func dropComments(data []byte) []byte {
-	out := make([]byte, 0, len(data))
-	for i := 0; i < len(data); {
-		switch {
-		case data[i] == '"':
-			end := stringEnd(data, i)
-			out = append(out, data[i:end]...)
-			i = end
-		case bytes.HasPrefix(data[i:], []byte("//")):
-			end := bytes.IndexByte(data[i:], '\n')
-			if end < 0 {
-				return out
-			}
-			i += end
-		case bytes.HasPrefix(data[i:], []byte("/*")):
-			end := bytes.Index(data[i+2:], []byte("*/"))
-			if end < 0 {
-				return out
-			}
-			out = append(out, ' ')
-			i += 2 + end + 2
-		default:
-			out = append(out, data[i])
-			i++
-		}
-	}
-	return out
-}
-
-// dropTrailingCommas returns data with each comma outside strings that only whitespace parts from a bracket removed.
-func dropTrailingCommas(data []byte) []byte {
-	out := make([]byte, 0, len(data))
-	for i := 0; i < len(data); {
-		switch data[i] {
-		case '"':
-			end := stringEnd(data, i)
-			out = append(out, data[i:end]...)
-			i = end
-		case ',':
-			next := bytes.TrimLeft(data[i+1:], " \t\r\n")
-			if len(next) == 0 || next[0] != '}' && next[0] != ']' {
-				out = append(out, ',')
-			}
-			i++
-		default:
-			out = append(out, data[i])
-			i++
-		}
-	}
-	return out
-}
-
-// stringEnd returns the index just past the JSON string that opens at data[start], or len(data) for one left open.
-func stringEnd(data []byte, start int) int {
-	for i := start + 1; i < len(data); i++ {
-		switch data[i] {
-		case '\\':
-			i++
-		case '"':
-			return i + 1
-		}
-	}
-	return len(data)
+	return json.Unmarshal(jsonc.Strip(data), into)
 }

@@ -252,10 +252,8 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	exe.request.runsLive = gatecore.RunsLive(gatecore.LiveFacts{NoCarry: request.noCarry, Copies: request.copies, GateKeySet: request.gate != "", KeyReuses: cfg.Gates[request.gate].Reuses()})
 
-	// A plain worktree's tiers run on this machine, so its call starts no farm listener.
 	exe.paired = inHub && FarmPaired(location)
-	listener := farmcore.ListenerFacts{InHub: inHub, Plain: plainRoot != "", FarmEnabled: cfg.Farm.Enabled, Paired: exe.paired}
-	if farmcore.MayStartListener(listener) {
+	if exe.mayStartListener() {
 		exe.placeOn = gateHost(location, request)
 		if exe.placeOn != beamsetting.GateHostLocal {
 			if err := ensureFarmListener(location); err != nil {

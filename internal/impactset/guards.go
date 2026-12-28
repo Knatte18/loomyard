@@ -8,15 +8,11 @@ import (
 	"fmt"
 	"go/ast"
 	"go/build/constraint"
-	"go/parser"
-	"go/scanner"
 	"go/token"
-	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -24,10 +20,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-const (
-	guardMarker       = "//lym:guard"
-	testtimingKeepTag = "//testtiming:keep"
-)
+// guardLine is the `//lym:guard` marker, which is the whole comment.
+var guardLine = marker{text: "//lym:guard",
+	misplaced: "is not directly above a top-level func Test line; way forward: move the marker directly above its func Test line"}
 
 // RequireImportPath is the import path of the test kit whose Require call opens every test function with its tier.
 // A test of the network module opens with `tiercheck.Require` instead.
@@ -81,35 +76,6 @@ func (e *GuardScanError) Error() string { return e.message }
 func IsGuardScanError(err error) bool {
 	var scanErr *GuardScanError
 	return errors.As(err, &scanErr)
-}
-
-// FindGuardTests returns, per package directory, the tests marked `//lym:guard` in its `_test.go` files.
-// Each directory's tests are sorted by name, and each test carries the tier of its file.
-// The caller passes the package directories, worktree-relative and slash-separated.
-func FindGuardTests(worktree string, dirs []string) (map[string][]GuardTest, error) {
-	guards := map[string][]GuardTest{}
-	for _, dir := range dirs {
-		entries, err := os.ReadDir(filepath.Join(worktree, filepath.FromSlash(dir)))
-		if err != nil {
-			return nil, fmt.Errorf("impactset: read %s: %w", dir, err)
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
-				continue
-			}
-			rel := dir + "/" + entry.Name()
-			if dir == "." {
-				rel = entry.Name()
-			}
-			found, err := guardNamesInFile(filepath.Join(worktree, filepath.FromSlash(rel)), rel)
-			if err != nil {
-				return nil, err
-			}
-			guards[dir] = append(guards[dir], found...)
-		}
-		sort.Slice(guards[dir], func(i, j int) bool { return guards[dir][i].Name < guards[dir][j].Name })
-	}
-	return guards, nil
 }
 
 // moduleDirsFormat is the `go list -f` template for one NUL-terminated record per package.
@@ -175,57 +141,32 @@ func modulePackageDirs(ctx context.Context, moduleDir string) (string, []string,
 	return absolute, dirs, nil
 }
 
-// guardNamesInFile returns the tests marked in one file, each with the file's tier;
-// rel names the file in an error.
-func guardNamesInFile(path, rel string) ([]GuardTest, error) {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
-	if err != nil {
-		parseLine := 0
-		var positions scanner.ErrorList
-		if errors.As(err, &positions) && len(positions) > 0 {
-			parseLine = positions[0].Pos.Line
-		}
-		return nil, &GuardScanError{File: rel, Kind: GuardParse, Line: parseLine, message: fmt.Sprintf("impactset: parse %s: %v", rel, err)}
-	}
-
-	tier := FileTier(file)
-	var names []GuardTest
-	firstMarkerLine := 0
-	placed := map[*ast.Comment]bool{}
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Doc == nil {
-			continue
-		}
-		for i, comment := range fn.Doc.List {
-			if comment.Text != guardMarker {
-				continue
+// FindGuardTests returns, per package directory, the tests marked `//lym:guard` in its `_test.go` files.
+// Each directory's tests are sorted by name, and each test carries the tier of its file.
+// The caller passes the package directories, worktree-relative and slash-separated.
+func FindGuardTests(worktree string, dirs []string) (map[string][]GuardTest, error) {
+	return findMarkedTests(worktree, dirs, func(test GuardTest) string { return test.Name }, func(file testFile) ([]GuardTest, error) {
+		tier := FileTier(file.syntax)
+		var guards []GuardTest
+		firstLine := 0
+		err := file.eachMarkedTest(guardLine, func(test string, placed []placedMarker) error {
+			if firstLine == 0 {
+				firstLine = placed[0].line
 			}
-			if fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || !onlyDirectiveLinesAfter(fn.Doc.List[i+1:]) {
-				continue
+			for range placed {
+				guards = append(guards, GuardTest{Name: test, Tier: tier})
 			}
-			placed[comment] = true
-			if firstMarkerLine == 0 {
-				firstMarkerLine = fset.Position(comment.Pos()).Line
-			}
-			names = append(names, GuardTest{Name: fn.Name.Name, Tier: tier})
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
-	}
-
-	for _, group := range file.Comments {
-		for _, comment := range group.List {
-			if comment.Text != guardMarker || placed[comment] {
-				continue
-			}
-			markerLine := fset.Position(comment.Pos()).Line
-			return nil, &GuardScanError{File: rel, Kind: GuardMisplaced, Line: markerLine, message: fmt.Sprintf("impactset: %s:%d: %s is not directly above a top-level func Test line; way forward: move the marker directly above its func Test line", rel, markerLine, guardMarker)}
+		if len(guards) > 0 && tier > 1 {
+			return nil, file.scanError(GuardWrongTier, firstLine,
+				fmt.Sprintf("%s marks a guard test in a tier%d file; a guard test lives in a tier0 or tier1 file", guardLine.text, tier))
 		}
-	}
-	if len(names) > 0 && tier > 1 {
-		return nil, &GuardScanError{File: rel, Kind: GuardWrongTier, Line: firstMarkerLine, message: fmt.Sprintf("impactset: %s:%d: %s marks a guard test in a tier%d file; a guard test lives in a tier0 or tier1 file", rel, firstMarkerLine, guardMarker, tier)}
-	}
-	return names, nil
+		return guards, nil
+	})
 }
 
 // FileTier returns the tier of a test file.

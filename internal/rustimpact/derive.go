@@ -46,24 +46,14 @@ func (s Scope) Targets() []string {
 // rules tells which changed files do not count; a foreign file that a member owns still counts for that member.
 // A fallback is the Whole Scope with its reason and is no error.
 func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.Row, rules impactset.PathRules) (Scope, error) {
-	if base == "" {
-		return wholeScope("no base commit to diff from"), nil
-	}
-	if err := ctx.Err(); err != nil {
+	diff, fallback, err := impactset.DiffFrom(ctx, worktree, base)
+	if err != nil {
 		return Scope{}, err
 	}
-	resolved, ancestor := impactset.AncestorBase(worktree, base)
-	if !ancestor {
-		return wholeScope(fmt.Sprintf("base %s is not an ancestor of HEAD", base)), nil
+	if fallback != "" {
+		return wholeScope(fallback), nil
 	}
-	changed, err := impactset.ChangedPaths(ctx, worktree, resolved)
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return Scope{}, ctxErr
-		}
-		return wholeScope(fmt.Sprintf("read failed: %v", err)), nil
-	}
-	return deriveFromWorkspace(ctx, worktree, dir, changed, row, rules)
+	return deriveFromWorkspace(ctx, worktree, dir, diff.Changed, row, rules)
 }
 
 // DeriveCards derives the Scope of a plan's seeds, each a file a card names, taken as a diff's changed files.

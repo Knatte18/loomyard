@@ -28,20 +28,14 @@ var skippedDirs = []string{"bin", "obj", ".scratch", ".git", "_lym", ".lym"}
 // the one error is a cancelled context.
 func DeriveDiff(ctx context.Context, worktree, dir, base string, inert func(rel string) bool) (Scope, error) {
 	dir = path.Clean(filepath.ToSlash(dir))
-	if base == "" {
-		return wholeScope("no base commit to diff from"), nil
-	}
-	if err := ctx.Err(); err != nil {
+	diff, fallback, err := impactset.DiffFrom(ctx, worktree, base)
+	if err != nil {
 		return Scope{}, err
 	}
-	resolved, ancestor := impactset.AncestorBase(worktree, base)
-	if !ancestor {
-		return wholeScope(fmt.Sprintf("base %s is not an ancestor of HEAD", base)), nil
+	if fallback != "" {
+		return wholeScope(fallback), nil
 	}
-	changed, err := impactset.ChangedPaths(ctx, worktree, resolved)
-	if err != nil {
-		return readFallback(ctx, err)
-	}
+	resolved, changed := diff.Base, diff.Changed
 
 	var files []string
 	for _, changedPath := range changed {

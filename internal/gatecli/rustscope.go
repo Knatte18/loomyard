@@ -4,45 +4,24 @@ package gatecli
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/rustimpact"
 )
 
-// deriveRustScope returns the scope of a call over the crates of a Rust workspace.
-// A computed or --base scope covers the crates that a change from each base reaches.
-// A --card scope covers the crates that a change to the files the named cards seed reaches.
-// A --card call whose plan seeds nothing on the kind's row runs whole and names the reason.
-// A derivation that cannot narrow gives its tiers a whole share, naming the reason on the call's stderr.
-// The scope plans no guard step and no vet step.
-func deriveRustScope(ctx context.Context, call scopeCall) (scope, error) {
-	seeds, whole := cardSeeds(call)
-	if whole {
-		return scope{form: call.form, whole: true}, nil
-	}
-	if call.form == scopeCard {
-		shares := map[int]tierScope{}
-		for _, group := range groupByDir(call.cfg, hubKeptTiers(call.cfg, call.request)) {
-			derived, err := rustimpact.DeriveCards(ctx, call.root, group.dir, seeds, call.cfg.Language(), folderPathRules(call.cfg, call.root, group.dir, call.request.stderr))
-			if err != nil {
-				return scope{}, fmt.Errorf("gate test: cannot derive the crates of the cards: %w; way forward: re-run the same command", err)
-			}
-			assignShare(shares, group, rustShare(group.dir, derived), call.request)
-		}
-		return scope{form: call.form, tiers: shares}, nil
-	}
-	return diffScopeByDir(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		return rustDiffShare(ctx, call.cfg, call.root, dir, base, folderPathRules(call.cfg, call.root, dir, call.request.stderr))
-	})
-}
-
-// rustDiffShare returns the share of the tiers that run in dir from the crates the diff from base reaches.
-// The derivation passes over the files rules names.
-func rustDiffShare(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
-	derived, err := rustimpact.DeriveDiff(ctx, root, dir, base, cfg.Language(), rules)
-	return rustShare(dir, derived), err
+// rustShares derives the shares of the rust scoper: the crates of a Rust workspace that a change reaches.
+var rustShares = dirShares{
+	noun: "crates",
+	cards: func(ctx context.Context, cfg gateslot.Config, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
+		derived, err := rustimpact.DeriveCards(ctx, root, dir, seeds, cfg.Language(), rules)
+		return rustShare(dir, derived), err
+	},
+	diff: func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
+		derived, err := rustimpact.DeriveDiff(ctx, root, dir, base, cfg.Language(), rules)
+		return rustShare(dir, derived), err
+	},
 }
 
 // rustShare returns the share of the tiers that run in dir, from a crate derivation.

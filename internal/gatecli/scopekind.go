@@ -73,15 +73,60 @@ type scopeKind struct {
 var scopeKinds = map[langtable.ScopeKind]scopeKind{
 	langtable.ScopeWhole:               {derive: deriveWholeScope, guardsRefusalIsConfig: true, namesUnrunNestedModules: true},
 	langtable.ScopeGoPackages:          {derive: deriveGoPackagesScope, narrowsAllForm: true, vetsCardTagTiers: true, readsTierTests: true},
-	langtable.ScopeDotnetProjects:      {derive: deriveDotnetScope, diffShare: dotnetDiffShare, wholeAcrossProjects: true, oneTargetPerInvocation: true, closingLines: unrunProjectLines},
+	langtable.ScopeDotnetProjects:      {derive: dotnetShares.derive, diffShare: dotnetShares.diff, wholeAcrossProjects: true, oneTargetPerInvocation: true, closingLines: unrunProjectLines},
 	langtable.ScopePythonTestFiles:     importScopeKind(importDerivations{cards: pythonimpact.DeriveCards, diff: pythonimpact.DeriveDiff}),
 	langtable.ScopeTypeScriptTestFiles: importScopeKind(importDerivations{cards: typescriptimpact.DeriveCards, diff: typescriptimpact.DeriveDiff}),
-	langtable.ScopeRustCrates:          {derive: deriveRustScope, diffShare: rustDiffShare},
+	langtable.ScopeRustCrates:          {derive: rustShares.derive, diffShare: rustShares.diff},
 }
 
 // importScopeKind returns the gate's code for a scope kind that narrows by import closure through derivations.
 func importScopeKind(derivations importDerivations) scopeKind {
-	return scopeKind{derive: deriveImportScope(derivations), diffShare: importDiffShare(derivations.diff)}
+	shares := importShares(derivations)
+	return scopeKind{derive: shares.derive, diffShare: shares.diff}
+}
+
+// dirShares are a scope kind's derivations of the share of the tiers that run in one directory.
+// Both pass over the files rules names.
+type dirShares struct {
+	// noun names in an error what the shares select, such as "crates".
+	noun string
+	// cards derives the share from the seeds of a plan's cards.
+	cards func(ctx context.Context, cfg gateslot.Config, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error)
+	// diff derives the share from the diff from base to the working tree.
+	diff func(ctx context.Context, cfg gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error)
+}
+
+// derive returns the scope of a computed, --base or --card call.
+// The --card form derives from the seeds of the named cards;
+// the computed and --base forms derive from the diff from each tier's base.
+// A --card call whose plan seeds nothing on the kind's row runs whole and names the reason.
+// An empty seed list would run no test.
+// A tier whose derivation cannot narrow runs whole, and the reason is named on the call's stderr.
+// A tier with no base to diff from runs whole too.
+// A tier whose derivation finds no test gets a share that selects none.
+// The scope plans no guard step and no vet step.
+func (s dirShares) derive(ctx context.Context, call scopeCall) (scope, error) {
+	seeds, whole := cardSeeds(call)
+	if whole {
+		return scope{form: call.form, whole: true}, nil
+	}
+	rulesOf := func(dir string) impactset.PathRules {
+		return folderPathRules(call.cfg, call.root, dir, call.request.stderr)
+	}
+	if call.form != scopeCard {
+		return diffScopeByDir(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, func(ctx context.Context, dir, base string) (derivedShare, error) {
+			return s.diff(ctx, call.cfg, call.root, dir, base, rulesOf(dir))
+		})
+	}
+	shares := map[int]tierScope{}
+	for _, group := range groupByDir(call.cfg, hubKeptTiers(call.cfg, call.request)) {
+		derived, err := s.cards(ctx, call.cfg, call.root, group.dir, seeds, rulesOf(group.dir))
+		if err != nil {
+			return scope{}, fmt.Errorf("gate test: cannot derive the %s of the cards: %w; way forward: re-run the same command", s.noun, err)
+		}
+		assignShare(shares, group, derived, call.request)
+	}
+	return scope{form: call.form, tiers: shares}, nil
 }
 
 // scopeKindOf returns the gate's code for the scope kind of cfg's own language row.
@@ -124,17 +169,6 @@ func deriveGoPackagesScope(ctx context.Context, call scopeCall) (scope, error) {
 		cardModules = planparser.CardPackages(call.plan, call.cards, call.root)
 	}
 	return goPackagesScope(ctx, call.cfg, call.location, call.root, call.request, call.form, call.green, cardModules)
-}
-
-// deriveDotnetScope returns the scope over the .NET test projects and classes a change, or a --card call's cards, reach.
-// A --card call whose plan seeds nothing on the kind's row runs whole and names the reason.
-// An empty seed list would run no test.
-func deriveDotnetScope(ctx context.Context, call scopeCall) (scope, error) {
-	seeds, whole := cardSeeds(call)
-	if whole {
-		return scope{form: call.form, whole: true}, nil
-	}
-	return dotnetScope(ctx, call.cfg, call.location, call.root, call.request, call.form, seeds, call.green)
 }
 
 // cardSeeds returns the seeds a --card call's cards give the call config's own row, and nil for a call of another form.

@@ -1,6 +1,6 @@
-// redfirstcheckout.go runs a diff's changed tests in a checkout of the diff's base,
-// for each red-first kind whose tier runs write JUnit files.
-// There the changed test-side files keep their working-tree text, and the worktree's installed packages are linked in.
+// redfirstcheckout.go makes the checkout of a diff's base that a red-first run tests in.
+// It also runs a diff's changed tests there, for each red-first kind whose tier runs write JUnit files:
+// the changed test-side files keep their working-tree text, and the worktree's installed packages are linked in.
 
 package gatecli
 
@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -17,48 +18,71 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// checkoutRedFirstCall is one run of a diff's changed tests in a checkout of its base, once the diff is resolved.
+// checkoutRedFirstCall is one run of a diff's changed tests in a checkout of its base.
 type checkoutRedFirstCall struct {
-	request redFirstRequest
-	cfg     gateslot.Config
-	// tiers are the tier numbers of the gate key.
-	tiers []int
-	// root is the worktree root.
-	root string
-	// location is the worktree's place in its hub, whose gate slots the build in the worktree holds.
-	location *lymcwd.Location
-	// hubEnv holds the hub's environment variables, which the build in the worktree gets.
-	hubEnv envconfig.Config
-	// base is the commit whose code the tests run on.
-	base string
-	// changed are the worktree-relative slash paths that differ between base and the working tree.
-	changed []string
-	// baseTree reads the files of the base commit.
-	baseTree sourceTree
+	redFirstDiff
 	// exportBase writes every file of the base commit under its directory.
 	exportBase func(dest string) error
-	// runTiers runs the changed tests through one tier and returns the exit code.
+	// runTiers runs changed tests through the tiers of a request and returns the exit code.
 	runTiers func(ctx context.Context, out io.Writer, request testRequest) int
 }
 
 // checkoutCallOf returns the checkout run of diff's changed tests, which runs them on the real tiers.
 func checkoutCallOf(diff redFirstDiff) checkoutRedFirstCall {
 	return checkoutRedFirstCall{
-		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
-		location: diff.location, hubEnv: diff.hubEnv,
-		exportBase: func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
-		runTiers:   runTest,
+		redFirstDiff: diff,
+		exportBase:   func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
+		runTiers:     runTest,
 	}
+}
+
+// baseCheckout is a checkout of a base commit in which some changed files have their working-tree text.
+type baseCheckout struct {
+	// dir is the temporary directory that holds the checkout; whoever holds the value removes it.
+	dir string
+	// checkout is the directory of the base's files, under dir.
+	checkout string
+	// kept is how many changed files were given their working-tree text, a removed file among them.
+	kept int
+}
+
+// checkOutBase makes a checkout of the base in a temporary directory of its own.
+// Each changed file that keepsText admits, by worktree-relative slash path, has its working-tree text there.
+// Such a file is gone from the checkout when the working tree no longer holds it.
+// Every other file has the base's text.
+// refusal is why no checkout was made, or "" when one was; a refused call leaves no directory.
+func (c checkoutRedFirstCall) checkOutBase(keepsText func(rel string) bool) (base baseCheckout, refusal string) {
+	dir, err := lymtemp.MkdirTemp("red-first-")
+	if err != nil {
+		return baseCheckout{}, fmt.Sprintf("cannot make the checkout directory: %v; way forward: re-run the same command", err)
+	}
+	defer func() {
+		if refusal != "" {
+			os.RemoveAll(dir)
+		}
+	}()
+	base = baseCheckout{dir: dir, checkout: filepath.Join(dir, "base")}
+	if err := c.exportBase(base.checkout); err != nil {
+		return baseCheckout{}, fmt.Sprintf("cannot check out the base %s: %v; way forward: re-run the same command", c.base, err)
+	}
+	for _, rel := range c.changed {
+		if !keepsText(rel) {
+			continue
+		}
+		if err := keepWorkingTreeText(c.root, base.checkout, rel); err != nil {
+			return baseCheckout{}, fmt.Sprintf("%v; way forward: re-run the same command", err)
+		}
+		base.kept++
+	}
+	return base, ""
 }
 
 // checkoutLanguage holds the parts of a checkout run that differ between red-first kinds.
@@ -115,28 +139,19 @@ func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, language
 	if len(tiers) == 0 {
 		return redFirstCannotJudge(fmt.Sprintf(language.noFitReason, c.request.gate))
 	}
-	stderr := c.request.run.stderr
-	if stderr == nil {
-		stderr = io.Discard
-	}
+	stderr := c.stderr()
 	dirs := c.packageDirs(tiers)
 	if refusal := c.ensurePackages(ctx, &lockedWriter{w: stderr}, tiers, dirs, language); refusal != "" {
 		return redFirstRefusal("%s", refusal)
 	}
 
-	dir, err := lymtemp.MkdirTemp("red-first-")
-	if err != nil {
-		return redFirstRefusal("cannot make the checkout directory: %v; way forward: re-run the same command", err)
+	row := c.cfg.Language()
+	base, refusal := c.checkOutBase(func(rel string) bool { return language.testSide(row, rel) })
+	if refusal != "" {
+		return redFirstRefusal("%s", refusal)
 	}
-	defer os.RemoveAll(dir)
-	checkout := filepath.Join(dir, "base")
-	if err := c.exportBase(checkout); err != nil {
-		return redFirstRefusal("cannot check out the base %s: %v; way forward: re-run the same command", c.base, err)
-	}
-	kept, err := c.keepHeadTestSide(checkout, language)
-	if err != nil {
-		return redFirstRefusal("%v; way forward: re-run the same command", err)
-	}
+	defer os.RemoveAll(base.dir)
+	checkout := base.checkout
 	links, err := c.linkPackages(checkout, dirs, language)
 	defer removeLinks(links)
 	if err != nil {
@@ -145,7 +160,7 @@ func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, language
 
 	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s in a checkout of it; "+
 		"%d changed test-side files keep their working-tree text, and %d worktree directories link their %s in",
-		redFirstVerb, strings.Join(labels, ", "), c.base, kept, len(links), language.packagesDir))
+		redFirstVerb, strings.Join(labels, ", "), c.base, base.kept, len(links), language.packagesDir))
 
 	runCtx, caught, stop := catchTerminatingSignals(ctx)
 	defer stop()
@@ -160,7 +175,7 @@ func (c checkoutRedFirstCall) run(ctx context.Context, labels []string, language
 			continue
 		}
 		sink := &lockedWriter{w: stderr}
-		junitPath := filepath.Join(dir, tierName(number)+".xml")
+		junitPath := filepath.Join(base.dir, tierName(number)+".xml")
 		run := c.request.run
 		run.tiers = []int{number}
 		run.targets = targets
@@ -338,25 +353,6 @@ func (c checkoutRedFirstCall) buildInWorktree(ctx context.Context, stderr io.Wri
 	return ""
 }
 
-// keepHeadTestSide puts the working-tree text of each changed test-side file into checkout.
-// It removes from checkout such a file the working tree no longer holds.
-// Every other file keeps the base's text there.
-// It returns how many files it wrote or removed.
-func (c checkoutRedFirstCall) keepHeadTestSide(checkout string, language checkoutLanguage) (int, error) {
-	row := c.cfg.Language()
-	kept := 0
-	for _, rel := range c.changed {
-		if !language.testSide(row, rel) {
-			continue
-		}
-		if err := keepWorkingTreeText(c.root, checkout, rel); err != nil {
-			return 0, err
-		}
-		kept++
-	}
-	return kept, nil
-}
-
 // linkPackages links into checkout language's directory of installed packages from each of dirs in the worktree.
 // A directory that holds none, or whose checkout already holds the name, gets no link.
 // It returns every link it made.
@@ -403,4 +399,28 @@ func exitCodeOf(runErr error) int {
 		return code
 	}
 	return 1
+}
+
+// keepWorkingTreeText puts the working-tree text of rel, a worktree-relative slash path under root, into checkout.
+// The copy lies at the same path there.
+// It removes rel from checkout when the working tree no longer holds it.
+func keepWorkingTreeText(root, checkout, rel string) error {
+	target := filepath.Join(checkout, filepath.FromSlash(rel))
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("remove %s from the base's checkout: %w", rel, err)
+		}
+	case err != nil:
+		return fmt.Errorf("read %s: %w", rel, err)
+	default:
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
+		}
+		if err := os.WriteFile(target, data, 0o644); err != nil {
+			return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
+		}
+	}
+	return nil
 }

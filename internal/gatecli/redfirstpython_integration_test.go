@@ -269,9 +269,11 @@ func TestPythonRedFirstCallRun_RunsTheChangedTestsInACheckoutOfTheBase(t *testin
 			}
 			runs := &pythonTierRuns{t: t, fixture: tt.fixture, recordings: tt.recordings, exit: tt.tierExit, wantTests: tt.wantTests}
 			call := checkoutRedFirstCall{
-				request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
-				tiers: tiers, root: prime, location: h.Location, base: base, changed: tt.fixture.changed(),
-				baseTree:   commitTree{fabric: fabric, rev: base},
+				redFirstDiff: redFirstDiff{
+					request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
+					tiers: tiers, root: prime, location: h.Location, base: base, changed: tt.fixture.changed(),
+					baseTree: commitTree{fabric: fabric, rev: base},
+				},
 				exportBase: func(dest string) error { return fabric.ExportCodeTreeAt(exportRev, dest) },
 				runTiers:   runs.run,
 			}

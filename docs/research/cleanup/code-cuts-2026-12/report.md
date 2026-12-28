@@ -19,6 +19,7 @@ outcome: >-
   cut 11, loom paths that can no longer occur (`cuts-loom-dead-paths`),
   cut 12, one wiring of the driver for batten and loom (`cuts-run-wiring`),
   cut 14, one reading of a gate run's result (`cuts-gate-reports`),
+  cut 15, the repeated rules for what a gate runs (`cuts-gate-scopes`),
   cut 16, shared steps for a farm's releases and languages (`cuts-farm-releases`),
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),

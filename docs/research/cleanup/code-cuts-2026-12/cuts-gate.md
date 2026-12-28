@@ -11,6 +11,8 @@ outcome: >-
   cut 4, one builder for reed and runner access over a worktree, is made (`cuts-launch-wiring`);
   cuts 3, 5 and 8, one reading each of the test counters, the failure report and the verify log, are made,
   and so is cut 10 but for the peer record and the start of the watcher (`cuts-gate-reports`);
+  cuts 1, 2, 6, 7 and 9 are made too: the farm decisions with one caller, the scan for the `//lym:` markers,
+  the JSONC stripper, the card-and-diff flow and the shared parts of the red-first runners (`cuts-gate-scopes`);
   of the operator's choices, the farm machine records are gone, with the farm files of earlier builds
   but for the retired fetch directory,
   and the read of an earlier `machine.json` that tells whose throttle a record with no key is

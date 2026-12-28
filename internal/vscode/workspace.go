@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/jsonc"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -80,7 +81,7 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[stri
 // Settings holding no JSON value yield the look's keys alone;
 // settings that do not decode as a JSONC object are returned unchanged with a warning.
 func WorkspaceSettings(settings []byte, title string) ([]byte, error) {
-	value := stripJSONC(settings)
+	value := jsonc.Strip(settings)
 	decoded := map[string]any{}
 	if holdsValue(value) {
 		if err := json.Unmarshal(value, &decoded); err != nil || decoded == nil {
@@ -104,7 +105,7 @@ func WorkspaceSettings(settings []byte, title string) ([]byte, error) {
 // Settings holding no value yield nil.
 // Settings that do not decode as a JSONC object yield nil too.
 func RelativeSettingKeys(settings []byte) []string {
-	value := stripJSONC(settings)
+	value := jsonc.Strip(settings)
 	if !holdsValue(value) {
 		return nil
 	}
@@ -124,73 +125,6 @@ func RelativeSettingKeys(settings []byte) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-// stripJSONC returns a JSONC document without its leading byte order mark, comments and trailing commas.
-// String contents are left untouched.
-func stripJSONC(b []byte) []byte {
-	b = bytes.TrimPrefix(b, utf8BOM)
-	out := make([]byte, 0, len(b))
-	for i := 0; i < len(b); {
-		switch {
-		case b[i] == '"':
-			j := i + 1
-			for j < len(b) && b[j] != '"' {
-				if b[j] == '\\' {
-					j++
-				}
-				j++
-			}
-			if j >= len(b) {
-				j = len(b) - 1
-			}
-			out = append(out, b[i:j+1]...)
-			i = j + 1
-		case bytes.HasPrefix(b[i:], []byte("//")):
-			end := bytes.IndexByte(b[i:], '\n')
-			if end < 0 {
-				return out
-			}
-			i += end
-		case bytes.HasPrefix(b[i:], []byte("/*")):
-			end := bytes.Index(b[i+2:], []byte("*/"))
-			if end < 0 {
-				return out
-			}
-			i += 2 + end + 2
-		case b[i] == ',' && trailingComma(b[i+1:]):
-			i++
-		default:
-			out = append(out, b[i])
-			i++
-		}
-	}
-	return out
-}
-
-// trailingComma reports whether the first significant byte of rest, skipping whitespace and comments, closes an object or array.
-func trailingComma(rest []byte) bool {
-	for i := 0; i < len(rest); {
-		switch {
-		case rest[i] == ' ' || rest[i] == '\t' || rest[i] == '\r' || rest[i] == '\n':
-			i++
-		case bytes.HasPrefix(rest[i:], []byte("//")):
-			end := bytes.IndexByte(rest[i:], '\n')
-			if end < 0 {
-				return false
-			}
-			i += end + 1
-		case bytes.HasPrefix(rest[i:], []byte("/*")):
-			end := bytes.Index(rest[i+2:], []byte("*/"))
-			if end < 0 {
-				return false
-			}
-			i += 2 + end + 2
-		default:
-			return rest[i] == '}' || rest[i] == ']'
-		}
-	}
-	return false
 }
 
 // holdsValue reports whether b has any byte outside whitespace and JSONC comments.

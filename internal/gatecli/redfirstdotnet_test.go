@@ -292,12 +292,14 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 				base[rel] = []byte(text)
 			}
 			var gotRuns []tierRunWant
-			call := dotnetRedFirstCall{
-				request: redFirstRequest{gate: "rf"},
-				cfg:     gateslot.Config{Tiers: map[string]gateslot.Tier{"tier0": {Command: command, Dir: "."}}},
-				tiers:   []int{0}, root: root, base: "abc123",
-				changed:  append([]string{"Calc/Calc.cs", "Calc.Tests/CalcTests.cs", "Calc.Tests/data.json"}, tt.extraChanged...),
-				baseTree: base,
+			call := checkoutRedFirstCall{
+				redFirstDiff: redFirstDiff{
+					request: redFirstRequest{gate: "rf"},
+					cfg:     gateslot.Config{Tiers: map[string]gateslot.Tier{"tier0": {Command: command, Dir: "."}}},
+					tiers:   []int{0}, root: root, base: "abc123",
+					changed:  append([]string{"Calc/Calc.cs", "Calc.Tests/CalcTests.cs", "Calc.Tests/data.json"}, tt.extraChanged...),
+					baseTree: base,
+				},
 				exportBase: func(dest string) error {
 					if tt.exportFails {
 						return errors.New("the object store is unreadable")
@@ -337,7 +339,7 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 				},
 			}
 			var out bytes.Buffer
-			code := call.run(context.Background()).print(&out)
+			code := call.runDotnet(context.Background()).print(&out)
 			if code != tt.wantExit {
 				t.Errorf("run() = exit %d, output %q; want exit %d", code, out.String(), tt.wantExit)
 			}

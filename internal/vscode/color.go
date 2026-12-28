@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/jsonc"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -153,7 +154,7 @@ func barColors(dir string) (title, activity string) {
 		return "", ""
 	}
 	var settings map[string]any
-	if err := json.Unmarshal(stripJSONC(content), &settings); err != nil {
+	if err := json.Unmarshal(jsonc.Strip(content), &settings); err != nil {
 		return "", ""
 	}
 	customizations, _ := settings[colorCustomizationsKey].(map[string]any)

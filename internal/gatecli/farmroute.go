@@ -47,76 +47,52 @@ func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, prin
 	if kind, declared := run.tier.CounterKind(); declared {
 		counted = kind.Declaration()
 	}
-	bar := farmcore.RunBar(farmcore.RunFacts{
-		FarmEnabled:                 cfg.Farm.Enabled,
-		Paired:                      e.paired,
-		FarmLanguage:                language != "",
-		HostLocal:                   e.placeOn == beamsetting.GateHostLocal,
-		Overlay:                     slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }),
-		Checkout:                    e.request.checkoutRoot != "",
-		Plain:                       e.plain,
-		InHub:                       e.pool != nil,
-		Inherited:                   e.inherited,
-		Copies:                      e.request.copies != 0,
-		ResultsFile:                 run.tier.ResultsFormat() != langtable.ResultsNone,
-		CountsPerInvocation:         counted.CountsPerInvocation,
-		ResultsFileStaysLocal:       counted.ResultsFileStaysLocal,
-		OneInvocationPerResultsFile: counted.OneInvocationPerResultsFile,
-		Invocations:                 len(run.invocations),
-		BuildOnly:                   run.buildOnly,
-		MemoryCap:                   run.tier.MemoryMB != 0,
-		KeptOffFarm:                 run.tier.NoFarm,
-		FarmAsked:                   e.request.host == beamsetting.GateHostFarm || upkeepOnFarm(e.request),
-		Peer:                        e.peer.Bar,
-	})
-	switch bar {
-	case farmcore.BarNone:
-		if e.holdsNoTierTest(run) {
-			return fmt.Sprintf("no package of the run holds a %s test, so no command of it is left to run", tier), false
-		}
-		// A cancelled call kills the toolchain's programs, so its failed read says nothing of the toolchain.
-		if _, err := e.worktreeToolchain(language); err != nil && e.ctx.Err() == nil {
-			build := languageBuildLine(cfg, row, e.location.AnchorRel, ".")
-			return farmcaller.UnreadToolchainCause(gateslot.FarmFacts(cfg.Languages), language, "the worktree "+e.request.root, build, err), true
-		}
-		return e.dependencyCause(run), false
-	case farmcore.BarFarmOff:
+	resultsFile, invocations := run.tier.ResultsFormat() != langtable.ResultsNone, len(run.invocations)
+	switch {
+	case !cfg.Farm.Enabled:
 		return keyName(gateslot.FarmEnabledKey) + " is false", false
-	case farmcore.BarNoPeer:
+	case e.peer.Bar != farmcore.PeerChosen:
 		return peerCause(e.peer), false
-	case farmcore.BarUnpaired:
+	case !e.paired:
 		return "the hub holds no farm token, which the hub's next gate call with a chosen peer makes", false
-	case farmcore.BarNoFarmLanguage:
+	case language == "":
 		return fmt.Sprintf("the %s scoper names no farm language, so its tier runs stay on this machine", row), false
-	case farmcore.BarHostLocal:
+	case e.placeOn == beamsetting.GateHostLocal:
 		return "the call's host is local", false
-	case farmcore.BarOverlay:
+	case slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" }):
 		return "the call holds an -overlay flag, whose files are on this machine alone", false
-	case farmcore.BarCheckout:
+	case e.request.checkoutRoot != "":
 		return "the call runs on a temp checkout, which only this machine holds", false
-	case farmcore.BarPlainWorktree:
+	case e.plain:
 		return "the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine", false
-	case farmcore.BarOutsideHub:
+	case e.pool == nil:
 		return "the call runs outside a hub", false
-	case farmcore.BarInheritedSlot:
+	case e.inherited:
 		return "the call runs inside the slot an enclosing gate run holds", false
-	case farmcore.BarCopies:
+	case e.request.copies != 0:
 		return "the call runs --copies", false
-	case farmcore.BarResultsFile:
+	case counted.ResultsFileStaysLocal && resultsFile:
 		return tierKeyName(tier, tierResultsLeaf) + " asks for a results file, which no farm run can write or send back", false
-	case farmcore.BarCountedInvocations:
-		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", len(run.invocations)), false
-	case farmcore.BarResultsInvocations:
-		return fmt.Sprintf("the run has %d invocations, and one results file would hold the runs of every invocation", len(run.invocations)), false
-	case farmcore.BarBuildOnly:
+	case counted.CountsPerInvocation && invocations > 1:
+		return fmt.Sprintf("the run has %d invocations, and the farm counts the output of every invocation together", invocations), false
+	case counted.OneInvocationPerResultsFile && resultsFile && invocations > 1:
+		return fmt.Sprintf("the run has %d invocations, and one results file would hold the runs of every invocation", invocations), false
+	case run.buildOnly:
 		return "the run builds only, since its scope selected no test class, and the build alone runs on this machine", false
-	case farmcore.BarMemoryCap:
+	case run.tier.MemoryMB != 0:
 		return tierKeyName(tier, tierMemoryMBLeaf) + " is set, and a tier with a memory cap runs on this machine alone", false
-	case farmcore.BarKeptOffFarm:
+	case run.tier.NoFarm && e.request.host != beamsetting.GateHostFarm && !upkeepOnFarm(e.request):
 		return fmt.Sprintf("%s is false, which only the call's own --%s %s, or the %q gate key with no --%s, overrides",
 			tierKeyName(tier, tierFarmLeaf), hostFlag, beamsetting.GateHostFarm, gateslot.UpkeepGateKey, hostFlag), false
+	case e.holdsNoTierTest(run):
+		return fmt.Sprintf("no package of the run holds a %s test, so no command of it is left to run", tier), false
 	}
-	panic(fmt.Sprintf("gate test: farm bar %d has no cause", bar))
+	// A cancelled call kills the toolchain's programs, so its failed read says nothing of the toolchain.
+	if _, err := e.worktreeToolchain(language); err != nil && e.ctx.Err() == nil {
+		build := languageBuildLine(cfg, row, e.location.AnchorRel, ".")
+		return farmcaller.UnreadToolchainCause(gateslot.FarmFacts(cfg.Languages), language, "the worktree "+e.request.root, build, err), true
+	}
+	return e.dependencyCause(run), false
 }
 
 // upkeepOnFarm reports whether request is an upkeep call that names no host.
@@ -295,6 +271,13 @@ func lookupGateHost(location *lymcwd.Location) (string, error) {
 		return "", err
 	}
 	return dobbyengine.LookupGateHost(chain)
+}
+
+// mayStartListener reports whether the call may start its hub's farm listener.
+// The hub must hold a farm token and have the farm turned on.
+// A call in a plain git worktree may not, since its tiers run on this machine.
+func (e *execution) mayStartListener() bool {
+	return e.paired && !e.plain && e.cfg.Farm.Enabled
 }
 
 // ensureFarmListener starts the farm listener of the hub of location unless one is live.

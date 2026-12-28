@@ -22,33 +22,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
 // csharpCompileError matches an MSBuild line that reports a C# compile error.
 // Group 1 is the file, and group 2 the error's code and text.
 // The line reads `<file>.cs(<line>,<column>): error CS<number>: <text>`, often followed by ` [<project>]`.
 var csharpCompileError = regexp.MustCompile(`^\s*(.+?\.cs)\(\d+,\d+\): error (CS\d+: .*?)(?:\s+\[[^\]]*\])?\s*$`)
-
-// dotnetRedFirstCall is one run of a C# diff's changed tests on its base, once the diff is resolved.
-type dotnetRedFirstCall struct {
-	request redFirstRequest
-	cfg     gateslot.Config
-	// tiers are the tier numbers of the gate key.
-	tiers []int
-	// root is the worktree root.
-	root string
-	// base is the commit whose code the tests run on.
-	base string
-	// changed are the worktree-relative slash paths that differ between base and the working tree.
-	changed []string
-	// baseTree reads the files of the base commit.
-	baseTree sourceTree
-	// exportBase writes every file of the base commit under dest.
-	exportBase func(dest string) error
-	// runTiers runs one test project's tests through the tiers and returns the exit code.
-	runTiers func(ctx context.Context, out io.Writer, request testRequest) int
-}
 
 // projectTests are the changed tests of one test project.
 type projectTests struct {
@@ -57,7 +36,7 @@ type projectTests struct {
 	tests   []dotnetimpact.ChangedTest
 }
 
-// run selects the changed test methods and runs them once per test project in a checkout of the base.
+// runDotnet selects the changed C# test methods and runs them once per test project in a checkout of the base.
 // A diff with no changed test method exits gateslot.RedFirstNoTestExit.
 // It exits gateslot.RedFirstUnjudgedExit when no changed test can be selected by name, as one of an abstract class.
 // It exits so too when a test file's project cannot be told.
@@ -65,8 +44,8 @@ type projectTests struct {
 // It exits so too when a project's tier run discovered no test, as its filter selected none or a restore or build failed.
 // A run that started tests and judged none of them exits 1.
 // The tier runs' output and failure reports go to the verb's stderr as they come.
-func (c dotnetRedFirstCall) run(ctx context.Context) redFirstReport {
-	tests, err := c.changedTests()
+func (c checkoutRedFirstCall) runDotnet(ctx context.Context) redFirstReport {
+	tests, err := c.changedDotnetTests()
 	if err != nil {
 		return redFirstRefusal("find the tests the diff changes: %v; way forward: re-run the same command", err)
 	}
@@ -81,32 +60,25 @@ func (c dotnetRedFirstCall) run(ctx context.Context) redFirstReport {
 	if len(tiers) == 0 {
 		return redFirstCannotJudge(fmt.Sprintf("no tier of --gate %q holds {targets}, so no tier can run a test project of the base's checkout", c.request.gate))
 	}
-	groups, reason := c.byProject(selectable)
+	groups, reason := dotnetTestsByProject(c.root, selectable)
 	if reason != "" {
 		return redFirstCannotJudge(reason)
 	}
 
-	dir, err := lymtemp.MkdirTemp("red-first-")
-	if err != nil {
-		return redFirstRefusal("cannot make the checkout directory: %v; way forward: re-run the same command", err)
+	base, refusal := c.checkOutBase(func(rel string) bool {
+		project, reason := dotnetimpact.NearestProject(c.root, rel)
+		return reason == "" && slices.ContainsFunc(groups, func(group projectTests) bool { return group.project == project })
+	})
+	if refusal != "" {
+		return redFirstRefusal("%s", refusal)
 	}
-	defer os.RemoveAll(dir)
-	checkout := filepath.Join(dir, "base")
-	if err := c.exportBase(checkout); err != nil {
-		return redFirstRefusal("cannot check out the base %s: %v; way forward: re-run the same command", c.base, err)
-	}
-	kept, err := c.keepHeadProjectFiles(checkout, groups)
-	if err != nil {
-		return redFirstRefusal("%v; way forward: re-run the same command", err)
-	}
+	defer os.RemoveAll(base.dir)
+	checkout := base.checkout
 
-	stderr := c.request.run.stderr
-	if stderr == nil {
-		stderr = io.Discard
-	}
+	stderr := c.stderr()
 	labels := dotnetLabels(selectable)
 	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s in a checkout of it; %d changed files of the test projects keep their working-tree text",
-		redFirstVerb, strings.Join(labels, ", "), c.base, kept))
+		redFirstVerb, strings.Join(labels, ", "), c.base, base.kept))
 
 	runCtx, caught, stop := catchTerminatingSignals(ctx)
 	defer stop()
@@ -168,8 +140,8 @@ func crashSignalOf(exitCode int) string {
 	return gaterun.CrashSignals[syscall.Signal(exitCode-128)]
 }
 
-// changedTests returns the test methods the working tree adds or changes against the base, in the changed `.cs` files.
-func (c dotnetRedFirstCall) changedTests() ([]dotnetimpact.ChangedTest, error) {
+// changedDotnetTests returns the test methods of the changed `.cs` files that the working tree adds or changes.
+func (c checkoutRedFirstCall) changedDotnetTests() ([]dotnetimpact.ChangedTest, error) {
 	baseFiles, headFiles := map[string][]byte{}, map[string][]byte{}
 	for _, rel := range c.changed {
 		if !strings.HasSuffix(rel, ".cs") {
@@ -194,7 +166,7 @@ func (c dotnetRedFirstCall) changedTests() ([]dotnetimpact.ChangedTest, error) {
 }
 
 // targetTiers returns the tiers of the call whose command takes {targets}, which alone can run one test project.
-func (c dotnetRedFirstCall) targetTiers() []int {
+func (c checkoutRedFirstCall) targetTiers() []int {
 	var numbers []int
 	for _, number := range c.tiers {
 		if tier, err := c.cfg.Tier(number); err == nil && gateslot.HoldsTargets(tier.Command) {
@@ -204,12 +176,13 @@ func (c dotnetRedFirstCall) targetTiers() []int {
 	return numbers
 }
 
-// byProject groups tests by the test project that holds each one's file, in the order of each project's first test.
+// dotnetTestsByProject groups tests by the test project under the worktree root that holds each one's file.
+// The groups come in the order of each project's first test.
 // The second result is the reason the grouping failed, and is empty when it succeeded.
-func (c dotnetRedFirstCall) byProject(tests []dotnetimpact.ChangedTest) ([]projectTests, string) {
+func dotnetTestsByProject(root string, tests []dotnetimpact.ChangedTest) ([]projectTests, string) {
 	var groups []projectTests
 	for _, test := range tests {
-		project, reason := dotnetimpact.NearestProject(c.root, test.File)
+		project, reason := dotnetimpact.NearestProject(root, test.File)
 		if reason != "" {
 			return nil, reason
 		}
@@ -221,49 +194,6 @@ func (c dotnetRedFirstCall) byProject(tests []dotnetimpact.ChangedTest) ([]proje
 		groups[index].tests = append(groups[index].tests, test)
 	}
 	return groups, ""
-}
-
-// keepHeadProjectFiles puts the working-tree text of each changed file whose project is one of groups' into checkout.
-// It removes from checkout such a file the working tree no longer holds.
-// Every other file keeps the base's text there.
-// It returns how many files it wrote or removed.
-func (c dotnetRedFirstCall) keepHeadProjectFiles(checkout string, groups []projectTests) (int, error) {
-	kept := 0
-	for _, rel := range c.changed {
-		project, reason := dotnetimpact.NearestProject(c.root, rel)
-		if reason != "" || !slices.ContainsFunc(groups, func(group projectTests) bool { return group.project == project }) {
-			continue
-		}
-		if err := keepWorkingTreeText(c.root, checkout, rel); err != nil {
-			return 0, err
-		}
-		kept++
-	}
-	return kept, nil
-}
-
-// keepWorkingTreeText puts the working-tree text of rel, a worktree-relative slash path under root, into checkout.
-// The copy lies at the same path there.
-// It removes rel from checkout when the working tree no longer holds it.
-func keepWorkingTreeText(root, checkout, rel string) error {
-	target := filepath.Join(checkout, filepath.FromSlash(rel))
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("remove %s from the base's checkout: %w", rel, err)
-		}
-	case err != nil:
-		return fmt.Errorf("read %s: %w", rel, err)
-	default:
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
-		}
-		if err := os.WriteFile(target, data, 0o644); err != nil {
-			return fmt.Errorf("write %s into the base's checkout: %w", rel, err)
-		}
-	}
-	return nil
 }
 
 // dotnetVerdict is the judgement of a run of one test project's changed tests on the base.

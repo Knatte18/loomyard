@@ -27,24 +27,14 @@ var skippedDirs = []string{".git", lymdirs.LymDirName, lymdirs.DotLymDirName, ".
 // inert reports whether a worktree-relative path is inert.
 // A fallback is the Whole Scope with its reason and is no error.
 func DeriveDiff[S any](ctx context.Context, worktree, dir, base string, row langtable.Row, reader Reader[S], inert func(rel string) bool) (Scope, error) {
-	if base == "" {
-		return wholeScope("no base commit to diff from"), nil
-	}
-	if err := ctx.Err(); err != nil {
+	diff, fallback, err := impactset.DiffFrom(ctx, worktree, base)
+	if err != nil {
 		return Scope{}, err
 	}
-	resolved, ancestor := impactset.AncestorBase(worktree, base)
-	if !ancestor {
-		return wholeScope(fmt.Sprintf("base %s is not an ancestor of HEAD", base)), nil
+	if fallback != "" {
+		return wholeScope(fallback), nil
 	}
-	changed, err := impactset.ChangedPaths(ctx, worktree, resolved)
-	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return Scope{}, ctxErr
-		}
-		return wholeScope(fmt.Sprintf("read failed: %v", err)), nil
-	}
-	return DeriveChanges(worktree, dir, changed, row, reader, inert), nil
+	return DeriveChanges(worktree, dir, diff.Changed, row, reader, inert), nil
 }
 
 // DeriveChanges derives the Scope of the changed worktree-relative paths over the files of worktree.

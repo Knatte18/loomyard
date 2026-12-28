@@ -201,11 +201,19 @@ type redFirstDiff struct {
 	// changed are the worktree-relative slash paths that differ between base and the working tree.
 	changed []string
 	// baseTree reads the files of the base commit.
-	baseTree commitTree
+	baseTree sourceTree
 	fabric   *fabricengine.Fabric
 	// location is the worktree's place in its hub, and hubEnv the hub env module's variables.
 	location *lymcwd.Location
 	hubEnv   envconfig.Config
+}
+
+// stderr returns the verb's stderr, or a writer that discards when it has none.
+func (d redFirstDiff) stderr() io.Writer {
+	if d.request.run.stderr == nil {
+		return io.Discard
+	}
+	return d.request.run.stderr
 }
 
 // redFirstKinds holds the gate's code for each red-first kind the language table declares.
@@ -242,37 +250,21 @@ func runGoOverlayRedFirst(ctx context.Context, diff redFirstDiff) redFirstReport
 	if len(tests) == 0 {
 		return redFirstNoTest(diff.base)
 	}
-	return redFirstCall{
-		request: diff.request, tiers: diff.tiers, root: diff.root, module: module, base: diff.base, changed: diff.changed, tests: tests, baseTree: diff.baseTree,
-		runTiers: runTest,
-	}.run(ctx)
+	return redFirstCall{redFirstDiff: diff, module: module, tests: tests, runTiers: runTest}.run(ctx)
 }
 
 // runDotnetCheckoutRedFirst runs the C# test methods diff adds or changes in a checkout of the base.
 func runDotnetCheckoutRedFirst(ctx context.Context, diff redFirstDiff) redFirstReport {
-	return dotnetRedFirstCall{
-		request: diff.request, cfg: diff.cfg, tiers: diff.tiers, root: diff.root, base: diff.base, changed: diff.changed, baseTree: diff.baseTree,
-		exportBase: func(dest string) error { return diff.fabric.ExportCodeTreeAt(diff.base, dest) },
-		runTiers:   runTest,
-	}.run(ctx)
+	return checkoutCallOf(diff).runDotnet(ctx)
 }
 
-// redFirstCall is one run of a diff's changed tests on its base, once the diff is resolved.
+// redFirstCall is one run of a diff's changed Go tests on its base.
 type redFirstCall struct {
-	request redFirstRequest
-	// tiers are the tier numbers of the gate key, which run the tests.
-	tiers []int
-	// root is the worktree root and module the Go module the tests belong to, or are nested in.
-	root   string
+	redFirstDiff
+	// module is the Go module the tests belong to, or are nested in.
 	module goModule
-	// base is the commit whose production code the tests run on.
-	base string
-	// changed are the worktree-relative slash paths that differ between base and the working tree.
-	changed []string
 	// tests are the tests the diff adds or changes, at least one.
 	tests []testreach.ChangedTest
-	// baseTree reads the files of the base commit.
-	baseTree sourceTree
 	// runTiers runs one package's tests through the gate key's tiers and returns the exit code.
 	runTiers func(ctx context.Context, out io.Writer, request testRequest) int
 }
@@ -300,10 +292,7 @@ func (c redFirstCall) run(ctx context.Context) redFirstReport {
 		return redFirstRefusal("cannot write the overlay: %v; way forward: re-run the same command", err)
 	}
 
-	stderr := c.request.run.stderr
-	if stderr == nil {
-		stderr = io.Discard
-	}
+	stderr := c.stderr()
 	labels := testLabels(c.tests)
 	printLine(&lockedWriter{w: stderr}, fmt.Sprintf("%s: running %s on the code of %s; the overlay replaces %d files", redFirstVerb, strings.Join(labels, ", "), c.base, len(replace)))
 

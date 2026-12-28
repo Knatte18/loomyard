@@ -29,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/lymnet/farmcaller"
-	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 )
@@ -729,21 +728,18 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		logBuffer.WriteString(fmt.Sprintf("gate test: %s on the farm reused the build an earlier run of this call left there\n", tierName(run.number)))
 	}
 
+	// noVerdict is why the end of the attempt judges no code, or "" when the farm's result judges it.
 	var noVerdict string
-	attemptEnd := farmcore.AttemptEndOf(farmcore.AttemptFacts{
-		Finished: finished, LowFreeSpace: result.LowFreeSpace, CacheFault: result.CacheFault != "", Refused: result.Refusal != "",
-		ResultsFile: results != nil, ResultsWhole: resultsWhole,
-		DeadlinePassed: expired, Cancelled: ctx.Err() != nil, Failed: err != nil,
-	})
-	switch attemptEnd {
-	case farmcore.EndVerdict:
-	case farmcore.EndLowFreeSpace:
+	resultsMissing := false
+	switch {
+	case finished && result.LowFreeSpace:
 		noVerdict = "the farm ran short of free space during the run"
-	case farmcore.EndCacheFault:
+	case finished && result.CacheFault != "":
 		noVerdict = "a build step read a damaged file of the farm's own build cache: " + result.CacheFault
-	case farmcore.EndRefused:
+	case finished && result.Refusal != "":
 		noVerdict = "the farm could not run it: " + result.Refusal
-	case farmcore.EndNoResultsFile:
+	case finished && results != nil && !resultsWhole:
+		resultsMissing = true
 		noVerdict = fmt.Sprintf("the farm sent back no JUnit XML file of at most %d MiB", farmwire.MaxResultsFileBytes>>20)
 		if result.ExitCode != 0 {
 			noVerdict += fmt.Sprintf(", and the run exited with code %d", result.ExitCode)
@@ -751,20 +747,22 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 				noVerdict += fmt.Sprintf("; the last line of its output: %q", lastLine)
 			}
 		}
-	case farmcore.EndDeadline:
+	case finished:
+	case expired:
 		noVerdict = fmt.Sprintf("the farm sent no result within %s of the tree", allowance)
-	case farmcore.EndCancelled:
+	case ctx.Err() != nil:
 		noVerdict = "the call was cancelled"
-	case farmcore.EndFallback:
+	case err != nil:
+		// The farm ran nothing, so the tier runs on this machine and the attempt keeps no record.
 		return tierResult{fallback: err.Error()}
-	case farmcore.EndNoResult:
+	default:
 		noVerdict = "the farm run ended with no result"
 	}
 
 	var farm tierResult
 	if noVerdict != "" {
 		farm = noVerdictResult(run, request, counter, commands, granted, noVerdict, &logBuffer)
-		farm.failedWithoutResults = attemptEnd == farmcore.EndNoResultsFile && failedOfItsOwn(result, farm.log)
+		farm.failedWithoutResults = resultsMissing && failedOfItsOwn(result, farm.log)
 		if finished {
 			farm.record.GuardKills = killedBinaries(farmGuardKills(result))
 		}

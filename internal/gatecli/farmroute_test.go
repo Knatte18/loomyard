@@ -33,7 +33,10 @@ func TestFarmBar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse() error = %v; want nil", err)
 	}
-	const unpairedRow = "a hub with no farm token stays local"
+	const (
+		unpairedRow   = "a hub with no farm token stays local"
+		outsideHubRow = "a call outside a hub stays local"
+	)
 	farmOn := gateslot.FarmConfig{Enabled: true}
 	on := gateslot.Config{Scoper: "go", Languages: langtable.Shipped(), Farm: farmOn}
 	extraHub := gateslot.Config{Scoper: "extra", Languages: extraTable, Farm: farmOn}
@@ -89,6 +92,7 @@ func TestFarmBar(t *testing.T) {
 		{"a run on a temp checkout stays local", on, nil, "/tmp/checkout", false, goJSON, 1, false, "", "", "", false, 0, nil, none, "the call runs on a temp checkout, which only this machine holds", false},
 		{"a call in a plain worktree stays local", on, nil, "", true, goJSON, 1, false, "", "", "", false, 0, nil, none,
 			"the call runs in a plain git worktree of the hub's repository, whose tier runs stay on this machine", false},
+		{outsideHubRow, on, nil, "", false, goJSON, 1, false, "", "", "", false, 0, nil, none, "the call runs outside a hub", false},
 		{"a call inside an enclosing run's slot stays local", on, nil, "", false, goJSON, 1, false, "", "", "", true, 0, nil, none,
 			"the call runs inside the slot an enclosing gate run holds", false},
 		{"a call that runs copies stays local", on, nil, "", false, goJSON, 1, false, "", "", "", false, 1, nil, none, "the call runs --copies", false},
@@ -143,6 +147,9 @@ func TestFarmBar(t *testing.T) {
 			exe := &execution{cfg: tt.cfg, pool: &gateslot.Pool{}, plain: tt.plain, inherited: tt.inherited, placeOn: tt.host, peer: tt.peer,
 				ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."}, paired: tt.name != unpairedRow,
 				request: testRequest{root: root, args: tt.args, checkoutRoot: tt.checkout, host: tt.hostFlag, gate: tt.gate, copies: tt.copies}}
+			if tt.name == outsideHubRow {
+				exe.pool = nil
+			}
 			// The call's one read of the worktree's toolchain is settled here, so no row starts a toolchain program.
 			reads := exe.farmReads.of(farmLanguage(tt.cfg, tt.tier))
 			reads.toolchainOnce.Do(func() {

@@ -18,6 +18,7 @@ outcome: >-
   cut 3, one decode step for module config, is made (`cuts-config-loading`);
   cut 5, one atomic file write, is made (`cuts-one-atomic-write`),
   and so is cut 6, one polling helper in tests (`cuts-test-repeats`);
+  the copy of `HubOfCwd` in `gatecli` is gone (`cuts-gate-scopes`);
   the other cuts stand as written.
 ```
 

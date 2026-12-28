@@ -3,13 +3,9 @@
 package gatecli
 
 import (
-	"context"
-	"fmt"
-
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/contracts/specs"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/specverb"
 )
 
@@ -27,18 +23,5 @@ It prints as markdown, not JSON; an error prints as JSON. It runs from any workt
 
 Example:
   lym gate timed-host-rule`,
-		specs.GateTimedHostSpecName, hubOfCwd)
-}
-
-// hubOfCwd resolves the hub that holds the command's cwd.
-func hubOfCwd(ctx context.Context) (string, error) {
-	cwd, err := lymcwd.CwdFrom(ctx)
-	if err != nil {
-		return "", err
-	}
-	location, err := lymcwd.Resolve(cwd)
-	if err != nil {
-		return "", fmt.Errorf("%w; way forward: run it inside a worktree of the hub", err)
-	}
-	return location.HubPath, nil
+		specs.GateTimedHostSpecName, specverb.HubOfCwd)
 }

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -198,7 +199,22 @@ func TestListener(t *testing.T) {
 		callFarm   = "listenerLeaser.Farm"
 		callReread = "rereadListenerConfig"
 		callDrain  = "listenerDrainCause"
+		callStart  = "mayStartListener"
+		callToken  = "listenerToken"
 	)
+	// hubDirs returns a hub's config directories, whose hub layer's file holds text.
+	hubDirs := func(t *testing.T, text string) configengine.Dirs {
+		t.Helper()
+		dirs := configengine.Dirs{Anchor: t.TempDir(), Board: t.TempDir()}
+		hubFile := configengine.ConfigFile(dirs.Board, configModule)
+		if err := os.MkdirAll(filepath.Dir(hubFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hubFile, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dirs
+	}
 	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
 	template := gateslot.FarmConfig{
 		Enabled: false, Packages: []string{"gcc", "git", "tmux", "jq"}, Toolchains: []string{}, Storage: "disk", TierParallel: map[string]map[string]int{},
@@ -230,7 +246,7 @@ func TestListener(t *testing.T) {
 		queue *farmwire.QueueReport
 		// readAfter is how long after the listener started the reading is taken.
 		readAfter time.Duration
-		// wantErr is what the error holds.
+		// wantErr is what the error or the refusal holds, where {token} stands for the path of the token file.
 		// wantPending says it wraps errListenerPending,
 		// and otherwise wantExpected says it wraps errFarmExpected.
 		wantErr                   []string
@@ -253,7 +269,34 @@ func TestListener(t *testing.T) {
 		// wantCause is what the drain cause names;
 		// empty means no drain.
 		wantCause string
+
+		// unpaired says the call's hub holds no farm token, or the call runs outside a hub.
+		// plain says the call runs in a plain git worktree of the hub's repository.
+		unpaired, plain bool
+		wantStart       bool
+
+		// tokenText is what the token file holds before the call, empty for no file.
+		// tokenDir puts a directory at the token path.
+		tokenText string
+		tokenDir  bool
+		// wantNoToken says no file stands at the token path after the call.
+		wantNoToken bool
 	}{
+		{name: "ACallInAPairedHubMayStartTheListener", call: callStart, cfg: paired, wantStart: true},
+		{name: "ACallInAnUnpairedHubStartsNone", call: callStart, cfg: paired, unpaired: true},
+		{name: "ACallWithTheFarmOffStartsNone", call: callStart, cfg: disabled},
+		{name: "ACallInAPlainWorktreeStartsNone", call: callStart, cfg: paired, plain: true},
+
+		{name: "AHubWithTheFarmOnServes", call: callToken, hubFile: gateslot.ConfigTemplate(), cfg: paired},
+		{name: "AnEmptyConfigFileRefusesToListen", call: callToken, cfg: paired, wantNoToken: true,
+			wantErr: []string{"is empty, as while it is being written"}},
+		{name: "TheFarmOffRefusesToListen", call: callToken, hubFile: gateslot.ConfigTemplate(), cfg: disabled, wantNoToken: true,
+			wantErr: []string{"gate.farm.enabled is false"}},
+		{name: "ATokenThatCannotBeReadRefusesToListen", call: callToken, hubFile: gateslot.ConfigTemplate(), cfg: paired, tokenDir: true,
+			wantErr: []string{"cannot read or make the hub's farm token"}},
+		{name: "AFileThatHoldsNoTokenRefusesToListen", call: callToken, hubFile: gateslot.ConfigTemplate(), cfg: paired, tokenText: "11",
+			wantErr: []string{"gate farm listen: {token} holds no farm token"}},
+
 		{name: "AFreshListenerAwaitsItsFirstDialOfAnyPeer", call: callFarm, asksForFarm: true,
 			wantErr: []string{"the farm listener started at"}, wantExpected: true},
 		{name: "ACallThatDoesNotAskForTheFarmFindsNoFarm", call: callFarm, wantErr: []string{"no farm is connected"}},
@@ -308,6 +351,10 @@ func TestListener(t *testing.T) {
 			peers: []string{"farm-b"}, boundPeers: []string{"farm-a"}, wantCause: "live peers are now farm-b"},
 		{name: "AFurtherLivePeer", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
 			peers: []string{"farm-a", "farm-b"}, boundPeers: []string{"farm-a"}, wantCause: "live peers are now farm-a, farm-b"},
+		{name: "TheSameLivePeer", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
+			peers: []string{"farm-a"}, boundPeers: []string{"farm-a"}},
+		{name: "TheLivePeersInAnotherOrder", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
+			peers: []string{"farm-b", "farm-a"}, boundPeers: []string{"farm-a", "farm-b"}, wantCause: "live peers are now farm-b, farm-a"},
 		{name: "NoLivePeerNow", call: callDrain, cfg: paired, digest: "a", provisioned: current, anchor: unread,
 			boundPeers: []string{"farm-a"}},
 	}
@@ -368,14 +415,7 @@ func TestListener(t *testing.T) {
 					t.Errorf("Farm() error = %v; want it to wrap errFarmExpected: %v", err, tt.wantExpected)
 				}
 			case callReread:
-				dirs := configengine.Dirs{Anchor: t.TempDir(), Board: t.TempDir()}
-				hubFile := configengine.ConfigFile(dirs.Board, configModule)
-				if err := os.MkdirAll(filepath.Dir(hubFile), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(hubFile, []byte(tt.hubFile), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				dirs := hubDirs(t, tt.hubFile)
 				if tt.machineFile != "" {
 					machineFile := configengine.MachineFile(dirs.Board, configModule)
 					if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
@@ -393,6 +433,40 @@ func TestListener(t *testing.T) {
 				drains, cause := listenerDrainCause(tt.replaced, tt.cfg, tt.boundPeers, tt.peers, "a", tt.digest, tt.provisioned, tt.anchor)
 				if drains != (tt.wantCause != "") || !strings.Contains(cause, tt.wantCause) || (tt.wantCause == "" && cause != "") {
 					t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.wantCause)
+				}
+			case callStart:
+				e := &execution{cfg: tt.cfg, paired: !tt.unpaired, plain: tt.plain}
+				if got := e.mayStartListener(); got != tt.wantStart {
+					t.Errorf("mayStartListener() = %v; want %v", got, tt.wantStart)
+				}
+			case callToken:
+				tokenPath := filepath.Join(t.TempDir(), "token")
+				if tt.tokenDir {
+					if err := os.Mkdir(tokenPath, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tt.tokenText != "" {
+					if err := os.WriteFile(tokenPath, []byte(tt.tokenText), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				token, refusal := listenerToken(hubDirs(t, tt.hubFile), tt.cfg, tokenPath)
+
+				for _, want := range tt.wantErr {
+					if want = strings.ReplaceAll(want, "{token}", tokenPath); !strings.Contains(refusal, want) {
+						t.Errorf("listenerToken() refusal = %q; want it to hold %q", refusal, want)
+					}
+				}
+				if tt.wantErr == nil {
+					data, err := os.ReadFile(tokenPath)
+					if refusal != "" || err != nil || len(token) != farmTokenBytes || hex.EncodeToString(token) != string(data) {
+						t.Errorf("listenerToken() = %x, %q; want the token of the file, which holds %q, %v", token, refusal, data, err)
+					}
+				}
+				if _, err := os.Stat(tokenPath); tt.wantNoToken && !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("stat of the token file = %v; want no file", err)
 				}
 			}
 		})
@@ -640,10 +714,18 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 		}
 	}
 
-	// A replacing start ends a listener of the installed build while a further peer's farm awaits that build's release.
+	// A replacing start ends a listener of another build or config.
+	// It also ends one of the installed build while a further peer's farm awaits that build's release.
+	// It leaves such a listener while a run is active.
 	token := make([]byte, farmTokenBytes)
-	if err := os.WriteFile(farmTokenPath(location), []byte(hex.EncodeToString(token)), 0o600); err != nil {
+	unlistened := &lymcwd.Location{HubPath: filepath.Join(dir, "unlistened")}
+	if err := os.MkdirAll(filepath.Dir(farmTokenPath(unlistened)), 0o700); err != nil {
 		t.Fatal(err)
+	}
+	for _, hub := range []*lymcwd.Location{location, unlistened} {
+		if err := os.WriteFile(farmTokenPath(hub), []byte(hex.EncodeToString(token)), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	lym := filepath.Join(dir, "lym")
 	if err := os.WriteFile(lym, []byte("the installed lym"), 0o700); err != nil {
@@ -653,19 +735,40 @@ func TestAConnectedFarmThatTakesNoRun(t *testing.T) {
 	if record.BinarySHA256, err = lymrelease.FileSHA256(lym); err != nil {
 		t.Fatal(err)
 	}
-	cfg := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true}}
-	for _, further := range []struct {
-		awaits bool
-		want   farmcore.Replace
-	}{{true, farmcore.ReplaceEndAndStart}, {false, farmcore.ReplaceStart}} {
+	installed, served := record.BinarySHA256, record.TokenSHA256
+	const otherDigest = "another digest"
+	for _, tt := range []struct {
+		name           string
+		hub            *lymcwd.Location
+		farmOff        bool
+		binary, served string
+		awaits         bool
+		activeRuns     int
+		want           listenerReplace
+	}{
+		{"the farm off", location, true, otherDigest, served, false, 0, replaceNothing},
+		{"no farm token", &lymcwd.Location{HubPath: filepath.Join(dir, "unpaired")}, false, otherDigest, served, false, 0, replaceNothing},
+		{"no live listener", unlistened, false, "", "", false, 0, replaceStart},
+		{"the installed build", location, false, installed, served, false, 0, replaceStart},
+		{"the installed build and an active run", location, false, installed, served, false, 1, replaceStart},
+		{"another build", location, false, otherDigest, served, false, 0, replaceEndAndStart},
+		{"no build recorded", location, false, "", served, false, 0, replaceEndAndStart},
+		{"another token", location, false, installed, otherDigest, false, 0, replaceEndAndStart},
+		{"a further farm awaiting the release", location, false, installed, served, true, 0, replaceEndAndStart},
+		{"another build and an active run", location, false, otherDigest, served, false, 1, replaceLeave},
+		{"another token and an active run", location, false, installed, otherDigest, false, 1, replaceLeave},
+		{"a further farm awaiting the release and an active run", location, false, installed, served, true, 1, replaceLeave},
+	} {
+		record.BinarySHA256, record.TokenSHA256, record.ActiveRuns = tt.binary, tt.served, tt.activeRuns
 		record.Farms[0].AwaitsOwnRelease = false
-		record.Others = []farmlisten.Link{{Peer: "farm-c", Farms: []farmlisten.Farm{{Machine: "farm-two", AwaitsOwnRelease: further.awaits}}}}
+		record.Others = []farmlisten.Link{{Peer: "farm-c", Farms: []farmlisten.Farm{{Machine: "farm-two", AwaitsOwnRelease: tt.awaits}}}}
 		if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
 			t.Fatal(err)
 		}
-		got, err := decideListenerReplace(location, cfg, farmcore.PeerChoice{}, func() (string, error) { return lym, nil })
-		if err != nil || got != further.want {
-			t.Errorf("decideListenerReplace() with a further farm awaiting the release %v = %d, %v; want %d", further.awaits, got, err, further.want)
+		cfg := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: !tt.farmOff}}
+		got, err := decideListenerReplace(tt.hub, cfg, farmcore.PeerChoice{}, func() (string, error) { return lym, nil })
+		if err != nil || got != tt.want {
+			t.Errorf("decideListenerReplace() with %s = %d, %v; want %d", tt.name, got, err, tt.want)
 		}
 	}
 }

@@ -39,11 +39,28 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	requireRefusal(t, lym, t.TempDir(), "listen", "from a directory inside the hub's worktrees")
 	requireRefusal(t, lym, prime, "listen", "lym config gate --set farm.enabled=true")
 	setGateKey(t, h, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
+	hubFile := gateslot.ConfigFiles(configDirs(h.Location, true))[0]
+	written, err := os.ReadFile(hubFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hubFile, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	requireRefusal(t, lym, prime, "listen", "is empty, as while it is being written")
+	if err := os.WriteFile(hubFile, written, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	token := strings.Repeat("11", 32)
 	wrongToken := strings.Repeat("22", 32)
 	tokenPath := farmTokenPath(h.Location)
-	if err := os.MkdirAll(filepath.Dir(tokenPath), 0o700); err != nil {
+	// A directory stands where the token goes, so no token can be read or made there.
+	if err := os.MkdirAll(tokenPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	requireRefusal(t, lym, prime, "listen", "cannot read or make the hub's farm token")
+	if err := os.Remove(tokenPath); err != nil {
 		t.Fatal(err)
 	}
 	for _, corrupt := range []string{"11", strings.Repeat("zz", 32)} {

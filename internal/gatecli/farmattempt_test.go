@@ -6,6 +6,7 @@ package gatecli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -81,6 +82,8 @@ type endedLease struct {
 	missing []farmwire.Dependency
 	output  string
 	result  farmwire.RunResult
+	// end replaces how the run ends, under the run's own context; nil ends it with result and no error.
+	end func(ctx context.Context) (result farmwire.RunResult, finished bool, err error)
 }
 
 // Answer returns the septim machine, whose tree is `/farm/tree`, with the lease's missing dependencies.
@@ -88,13 +91,18 @@ func (l endedLease) Answer() farmwire.LeaseAnswer {
 	return farmwire.LeaseAnswer{Machine: "septim", Tree: "/farm/tree", MissingDependencies: l.missing}
 }
 
-// Run writes the lease's output to output and returns its result, with true.
-func (l endedLease) Run(_ context.Context, _ farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
+// Run writes the lease's output to output and returns its result, with true, or ends as the lease's end does.
+func (l endedLease) Run(ctx context.Context, _ farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error) {
 	if err := tree(io.Discard); err != nil {
 		return farmwire.RunResult{}, false, err
 	}
-	_, err := io.WriteString(output, l.output)
-	return l.result, true, err
+	if _, err := io.WriteString(output, l.output); err != nil {
+		return farmwire.RunResult{}, false, err
+	}
+	if l.end != nil {
+		return l.end(ctx)
+	}
+	return l.result, true, nil
 }
 
 // checkNoVerdict checks a result that judged no code on machine and names cause.
@@ -131,8 +139,36 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		farmDependencies time.Duration
 		// junit makes the tier one whose counts come from a JUnit file, which the lease sends none of.
 		junit bool
+		// end ends the run in the lease's place, and may cancel the call; nil ends it as the lease does.
+		end func(ctx context.Context, cancelCall func()) (farmwire.RunResult, bool, error)
+		// unit is the tier's timeout and each allowance beside it; 0 means a minute.
+		unit  time.Duration
 		check func(t *testing.T, got tierResult, stderr string)
 	}{
+		{
+			name: "a result judges the code whatever ended the run after it",
+			end: func(_ context.Context, cancelCall func()) (farmwire.RunResult, bool, error) {
+				cancelCall()
+				return farmwire.RunResult{Started: true}, true, errors.New("the connection closed after the result")
+			},
+			check: func(t *testing.T, got tierResult, _ string) {
+				if got.noVerdict != "" || got.fallback != "" || got.record.Host != "septim" {
+					t.Errorf("noVerdict = %q, fallback %q, record %+v; want neither and a record on septim", got.noVerdict, got.fallback, got.record)
+				}
+			},
+		},
+		{
+			name: "a passed deadline is named ahead of a later cancel and error",
+			unit: time.Millisecond,
+			end: func(ctx context.Context, cancelCall func()) (farmwire.RunResult, bool, error) {
+				<-ctx.Done()
+				cancelCall()
+				return farmwire.RunResult{}, false, ctx.Err()
+			},
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "the farm sent no result within")
+			},
+		},
 		{
 			name: "a failed command that sent no results file failed of its own and is named with its last line of output",
 			lease: endedLease{
@@ -157,6 +193,21 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 				if got.failedWithoutResults {
 					t.Errorf("failedWithoutResults = true; want false")
 				}
+			},
+		},
+		{
+			name:  "a refused run judges nothing",
+			lease: endedLease{result: farmwire.RunResult{Refusal: "it holds no such toolchain"}},
+			junit: true,
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "the farm could not run it: it holds no such toolchain")
+			},
+		},
+		{
+			name:  "a farm short of free space judges nothing, whatever else its result says",
+			lease: endedLease{result: farmwire.RunResult{LowFreeSpace: true, CacheFault: "a damaged file", Refusal: "it holds no such toolchain"}},
+			check: func(t *testing.T, got tierResult, stderr string) {
+				checkNoVerdict(t, got, stderr, "septim", "the farm ran short of free space during the run")
 			},
 		},
 		{
@@ -281,12 +332,19 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			if tt.junit {
 				run.tier.Command, run.tier.Counter, run.tier.Results = "true; : {targets} {args}", counterPytest, resultsJUnit
 			}
+			unit := cmp.Or(tt.unit, time.Minute)
 			request := testRequest{
 				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},
-				timeoutUnit: time.Minute, farmGrace: time.Minute, farmSetup: time.Minute, farmDependencies: tt.farmDependencies, goNotices: true,
+				timeoutUnit: unit, farmGrace: unit, farmSetup: unit, farmDependencies: tt.farmDependencies, goNotices: true,
+			}
+			ctx, cancelCall := context.WithCancel(t.Context())
+			t.Cleanup(cancelCall)
+			lease := tt.lease
+			if tt.end != nil {
+				lease.end = func(runCtx context.Context) (farmwire.RunResult, bool, error) { return tt.end(runCtx, cancelCall) }
 			}
 
-			got := runFarmAttempt(t.Context(), &out, run, tt.env, request, farmBuildStep{}, tt.lease, tree)
+			got := runFarmAttempt(ctx, &out, run, tt.env, request, farmBuildStep{}, lease, tree)
 
 			tt.check(t, got, stderr.String())
 		})

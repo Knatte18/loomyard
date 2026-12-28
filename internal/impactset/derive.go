@@ -33,6 +33,38 @@ func AncestorBase(worktree, base string) (string, bool) {
 	return resolved, true
 }
 
+// Diff is the difference between a base commit and the working tree.
+type Diff struct {
+	// Base is the base's commit hash.
+	Base string
+	// Changed are the worktree-relative, slash-separated paths that differ, untracked files included.
+	Changed []string
+}
+
+// DiffFrom returns the diff between base, a commit name, and the working tree in worktree.
+// fallback says why no scope can be derived from that diff, "" when one can, and is no error;
+// the one error is a cancelled context.
+func DiffFrom(ctx context.Context, worktree, base string) (diff Diff, fallback string, err error) {
+	if base == "" {
+		return Diff{}, "no base commit to diff from", nil
+	}
+	if err := ctx.Err(); err != nil {
+		return Diff{}, "", err
+	}
+	resolved, ancestor := AncestorBase(worktree, base)
+	if !ancestor {
+		return Diff{}, fmt.Sprintf("base %s is not an ancestor of HEAD", base), nil
+	}
+	changed, err := ChangedPaths(ctx, worktree, resolved)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Diff{}, "", ctxErr
+		}
+		return Diff{}, fmt.Sprintf("read failed: %v", err), nil
+	}
+	return Diff{Base: resolved, Changed: changed}, "", nil
+}
+
 // diffEntry is one entry of a name-status diff: its status letter and its path, or both paths of a rename or copy.
 type diffEntry struct {
 	status byte

@@ -109,31 +109,46 @@ func runFarmReplaceListener(ctx context.Context, out io.Writer) int {
 	return output.Ok(out, map[string]any{"listener": replaceDecisionName(decision)})
 }
 
+// listenerReplace is what a replacing start of the farm listener does.
+type listenerReplace int
+
+// The decisions of a replacing start.
+const (
+	// replaceNothing starts and ends nothing, since the farm is off.
+	replaceNothing listenerReplace = iota
+	// replaceStart is an ordinary start, which starts a listener only when none is live.
+	replaceStart
+	// replaceEndAndStart ends the live listener and starts another.
+	replaceEndAndStart
+	// replaceLeave leaves the live listener as it is and starts none.
+	replaceLeave
+)
+
 // replaceFarmListener brings the farm listener of the hub of location onto the installed lym and config.
 // It returns what it did.
 // A started listener must be bound within bound.
-func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmcore.Replace, error) {
+func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (listenerReplace, error) {
 	cfg, err := gateslot.LoadConfig(configDirs(location, true))
 	if err != nil {
-		return farmcore.ReplaceNothing, fmt.Errorf("read the hub's gate config: %w", err)
+		return replaceNothing, fmt.Errorf("read the hub's gate config: %w", err)
 	}
 	peer := choosePeerFarm()
 	// Decided first without the start lock, which a start that waits on an active run holds as long as that run lasts.
 	decision, err := decideListenerReplace(location, cfg, peer, selfexec.LymBinary)
-	if err != nil || decision == farmcore.ReplaceNothing || decision == farmcore.ReplaceLeave {
+	if err != nil || decision == replaceNothing || decision == replaceLeave {
 		return decision, err
 	}
 	lockPath, err := farmListenerStartLockPath(location)
 	if err != nil {
-		return farmcore.ReplaceNothing, err
+		return replaceNothing, err
 	}
 	starting, locked, err := lock.AcquireWriteLockWithin(lockPath, bound)
 	if err != nil {
-		return farmcore.ReplaceNothing, fmt.Errorf("lock the farm listener's start: %w", err)
+		return replaceNothing, fmt.Errorf("lock the farm listener's start: %w", err)
 	}
 	// A start that holds the lock past the bound is left to finish.
 	if !locked {
-		return farmcore.ReplaceLeave, nil
+		return replaceLeave, nil
 	}
 	defer starting.Release()
 	// Decided again under the lock, so no listener another start wrote meanwhile is ended on the earlier reading.
@@ -142,9 +157,9 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 		return decision, err
 	}
 	switch decision {
-	case farmcore.ReplaceNothing, farmcore.ReplaceLeave:
+	case replaceNothing, replaceLeave:
 		return decision, nil
-	case farmcore.ReplaceEndAndStart:
+	case replaceEndAndStart:
 		if _, err := runproc.EndRole(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
 			return decision, fmt.Errorf("end the farm listener: %w", err)
 		}
@@ -158,47 +173,55 @@ func replaceFarmListener(location *lymcwd.Location, bound time.Duration) (farmco
 // decideListenerReplace returns the step the farm listener of the hub of location needs, as it records itself now.
 // The step brings it onto the installed lym, the gate config cfg and the hub's live peers in peer.
 // It also has a farm that awaits a release of the installed lym connect again.
+// A listener with an active run is left instead, so no run in flight is cut.
 // A hub with no live peer leaves the listener's peers as they are.
 // lymBinary names the installed lym.
 func decideListenerReplace(location *lymcwd.Location, cfg gateslot.Config, peer farmcore.PeerChoice,
-	lymBinary func() (string, error)) (farmcore.Replace, error) {
-	facts := farmcore.ReplaceFacts{FarmOn: cfg.Farm.Enabled && FarmPaired(location)}
-	if facts.FarmOn {
-		lym, err := lymBinary()
-		if err != nil {
-			return farmcore.ReplaceNothing, err
-		}
-		// Hashed before the record is read, so the record is read right before it is acted on.
-		if facts.InstalledBinary, err = lymrelease.FileSHA256(lym); err != nil {
-			return farmcore.ReplaceNothing, fmt.Errorf("hash the installed lym: %w", err)
-		}
-		record, live, err := readListener(farmPaths(location))
-		if err != nil {
-			return farmcore.ReplaceNothing, fmt.Errorf("read the farm listener's state: %w", err)
-		}
-		if live {
-			token, err := readFarmToken(farmTokenPath(location))
-			if err != nil {
-				return farmcore.ReplaceNothing, err
-			}
-			facts.Live, facts.RecordedBinary, facts.ActiveRuns = true, record.BinarySHA256, record.ActiveRuns
-			facts.ServesConfig = record.TokenSHA256 == farmlisten.TokenDigest(token) && servesPeers(record, peer)
-			facts.AwaitsOwnRelease = slices.ContainsFunc(record.HeldFarms(), func(farm farmlisten.Farm) bool { return farm.AwaitsOwnRelease })
-		}
+	lymBinary func() (string, error)) (listenerReplace, error) {
+	if !cfg.Farm.Enabled || !FarmPaired(location) {
+		return replaceNothing, nil
 	}
-	return farmcore.ReplaceListener(facts), nil
+	lym, err := lymBinary()
+	if err != nil {
+		return replaceNothing, err
+	}
+	// Hashed before the record is read, so the record is read right before it is acted on.
+	installed, err := lymrelease.FileSHA256(lym)
+	if err != nil {
+		return replaceNothing, fmt.Errorf("hash the installed lym: %w", err)
+	}
+	record, live, err := readListener(farmPaths(location))
+	if err != nil {
+		return replaceNothing, fmt.Errorf("read the farm listener's state: %w", err)
+	}
+	if !live {
+		return replaceStart, nil
+	}
+	token, err := readFarmToken(farmTokenPath(location))
+	if err != nil {
+		return replaceNothing, err
+	}
+	servesConfig := record.TokenSHA256 == farmlisten.TokenDigest(token) && servesPeers(record, peer)
+	awaitsOwnRelease := slices.ContainsFunc(record.HeldFarms(), func(farm farmlisten.Farm) bool { return farm.AwaitsOwnRelease })
+	switch {
+	case servesConfig && record.BinarySHA256 == installed && !awaitsOwnRelease:
+		return replaceStart, nil
+	case record.ActiveRuns > 0:
+		return replaceLeave, nil
+	}
+	return replaceEndAndStart, nil
 }
 
 // replaceDecisionName returns the word `lym gate farm replace-listener` prints for decision.
-func replaceDecisionName(decision farmcore.Replace) string {
+func replaceDecisionName(decision listenerReplace) string {
 	switch decision {
-	case farmcore.ReplaceNothing:
+	case replaceNothing:
 		return "nothing"
-	case farmcore.ReplaceStart:
+	case replaceStart:
 		return "start"
-	case farmcore.ReplaceEndAndStart:
+	case replaceEndAndStart:
 		return "end-and-start"
-	case farmcore.ReplaceLeave:
+	case replaceLeave:
 		return "leave"
 	}
 	panic(fmt.Sprintf("gate farm: replace decision %d has no name", decision))
@@ -294,44 +317,21 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v; way forward: re-run the same command", err))
 	}
-	facts := farmcore.ListenFacts{InHub: inHub}
-	var dirs configengine.Dirs
-	var cfg gateslot.Config
-	var emptyFile string
-	var peer farmcore.PeerChoice
-	var token []byte
-	if inHub {
-		dirs = configDirs(location, true)
-		if cfg, err = gateslot.LoadConfig(dirs); err != nil {
-			return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err))
-		}
-		peer = choosePeerFarm()
-		emptyFile, facts.ConfigEmpty = emptyGateConfigFile(dirs)
-		facts.FarmEnabled = cfg.Farm.Enabled
-		// A farm that is off, or a config being written, makes no token.
-		if facts.FarmEnabled && !facts.ConfigEmpty {
-			token, err = ensureFarmToken(farmTokenPath(location), rand.Reader)
-			switch {
-			case errors.Is(err, errInvalidFarmToken):
-				facts.Token = farmcore.TokenInvalid
-			case err != nil:
-				facts.Token = farmcore.TokenUnreadable
-			}
-		}
-	}
-	switch farmcore.ListenRefusal(facts) {
-	case farmcore.ListenServes:
-	case farmcore.ListenOutsideHub:
+
+	if !inHub {
 		return output.Err(out, fmt.Sprintf("gate farm listen: no hub contains %s; way forward: run it from a directory inside the hub's worktrees", cwd))
-	case farmcore.ListenConfigEmpty:
-		return output.Err(out, fmt.Sprintf("gate farm listen: %s is empty, as while it is being written; way forward: re-run the same command, and when it stays empty write a key or a comment line into it", emptyFile))
-	case farmcore.ListenFarmOff:
-		return output.Err(out, fmt.Sprintf("gate farm listen: %s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause))
-	case farmcore.ListenTokenUnreadable:
-		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read or make the hub's farm token: %v; way forward: fix what the error names, then re-run the same command", err))
-	case farmcore.ListenTokenInvalid:
-		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
+	dirs := configDirs(location, true)
+	cfg, err := gateslot.LoadConfig(dirs)
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err))
+	}
+	peer := choosePeerFarm()
+	token, refusal := listenerToken(dirs, cfg, farmTokenPath(location))
+	if refusal != "" {
+		return output.Err(out, refusal)
+	}
+
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	binary := selfexec.New()
@@ -406,6 +406,29 @@ func runFarmListen(ctx context.Context, out io.Writer) int {
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
 	return output.Ok(out, map[string]any{"socket": string(paths.Farms)})
+}
+
+// listenerToken returns the token a listener serves under the config cfg, read from dirs,
+// or the text that refuses to serve.
+// The token stands in hex in the file at tokenPath, which is written when it is missing and the listener may serve.
+// Exactly one of token and refusal is set.
+func listenerToken(dirs configengine.Dirs, cfg gateslot.Config, tokenPath string) (token []byte, refusal string) {
+	// A config being written reads as the template, whose farm is off, so an empty file is refused first.
+	if emptyFile, empty := emptyGateConfigFile(dirs); empty {
+		return nil, fmt.Sprintf("gate farm listen: %s is empty, as while it is being written; way forward: re-run the same command, and when it stays empty write a key or a comment line into it", emptyFile)
+	}
+	if !cfg.Farm.Enabled {
+		return nil, fmt.Sprintf("gate farm listen: %s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause)
+	}
+	// A farm that is off, or a config being written, makes no token.
+	token, err := ensureFarmToken(tokenPath, rand.Reader)
+	switch {
+	case errors.Is(err, errInvalidFarmToken):
+		return nil, fmt.Sprintf("gate farm listen: %v", err)
+	case err != nil:
+		return nil, fmt.Sprintf("gate farm listen: cannot read or make the hub's farm token: %v; way forward: fix what the error names, then re-run the same command", err)
+	}
+	return token, ""
 }
 
 // anchorProvision returns what the runs of the hub under cfg need on a farm.
@@ -547,32 +570,23 @@ func listenerDrainCause(replaced bool, cfg gateslot.Config, boundPeers, peers []
 	if at := slices.IndexFunc(anchors, moved); at >= 0 {
 		held, anchor = toolchainOf(provisioned, anchors[at].Language), anchors[at]
 	}
-	drain := farmcore.ListenerDrain(farmcore.DrainFacts{
-		Replaced: replaced, FarmEnabled: cfg.Farm.Enabled,
-		Peers: peers, BoundPeers: boundPeers,
-		BoundTokenDigest: boundTokenDigest, TokenDigest: tokenDigest,
-		Provisioned: farmcore.Toolchain{Language: string(held.Language), Version: held.Version},
-		Anchor:      farmcore.Toolchain{Language: string(anchor.Language), Version: anchor.Version},
-	})
-	switch drain {
-	case farmcore.DrainNone:
-		return false, ""
-	case farmcore.DrainReplaced:
+	switch {
+	case replaced:
 		return true, "the lym binary was replaced"
-	case farmcore.DrainFarmOff:
+	case !cfg.Farm.Enabled:
 		return true, keyName(gateslot.FarmEnabledKey) + " is false"
-	case farmcore.DrainPeerMoved:
+	case len(peers) > 0 && !slices.Equal(peers, boundPeers):
 		return true, fmt.Sprintf("the hub's live peers are now %s, not the ones whose farms the listener holds, %s", namesOrNone(peers), namesOrNone(boundPeers))
-	case farmcore.DrainTokenChanged:
+	case tokenDigest != boundTokenDigest:
 		return true, "the farm token in " + filepath.Join(lymdirs.DotLymDirName, lymdirs.FarmDirName, lymdirs.FarmTokenFileName) + " changed"
-	case farmcore.DrainToolchainUnread:
+	case anchor.Language == "" || anchor.Language == held.Language && anchor.Version == held.Version:
+		return false, ""
+	case held.Version == "":
 		return true, fmt.Sprintf("the hub's anchor worktree now resolves its %s toolchain to %s, which the listener did not read as it started",
 			anchor.Language, anchor.Version)
-	case farmcore.DrainToolchainMoved:
-		return true, fmt.Sprintf("the hub's anchor worktree now resolves its %s toolchain to %s, not to the %q the listener provisions",
-			anchor.Language, anchor.Version, held.Version)
 	}
-	panic(fmt.Sprintf("gate farm listen: drain %d has no cause", drain))
+	return true, fmt.Sprintf("the hub's anchor worktree now resolves its %s toolchain to %s, not to the %q the listener provisions",
+		anchor.Language, anchor.Version, held.Version)
 }
 
 // namesOrNone returns names joined in order, or "none" for no name.

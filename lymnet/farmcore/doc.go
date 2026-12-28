@@ -1,8 +1,4 @@
 // Package farmcore holds the hub side's decisions about the gate farm as functions from plain facts to a result.
-// It decides whether a tier run may go to the farm and when a gate call may start the farm listener.
-// It also decides whether `lym gate farm listen` serves and whether a running listener drains.
-// It decides as well what the end of a farm attempt makes of its tier run.
-// It decides what a replacing start of the listener does: start it, end and start it, or leave it as it is.
 // It decides which linked peers are live for a hub, the first of them being the one its farm paths go to.
 // A machine that has not joined, or may not send, has none.
 // Nor is a peer live that blocks the machine or runs no tier run for it.

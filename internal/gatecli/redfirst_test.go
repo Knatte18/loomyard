@@ -387,8 +387,9 @@ func TestRedFirstCallRun_JudgesTheTierRunsOfTheChangedTestsOnTheBase(t *testing.
 				test.Package, wantDir = nestedPkg, filepath.Join(root, "nested")
 			}
 			call := redFirstCall{
-				module: goModule{dir: root, rel: ".", path: "example.com/m"}, root: root, base: "abc123",
-				tests: []testreach.ChangedTest{test}, baseTree: memoryTree{},
+				redFirstDiff: redFirstDiff{root: root, base: "abc123", baseTree: memoryTree{}},
+				module:       goModule{dir: root, rel: ".", path: "example.com/m"},
+				tests:        []testreach.ChangedTest{test},
 				runTiers: func(_ context.Context, out io.Writer, request testRequest) int {
 					if request.dir != wantDir || !slices.Equal(request.targets, []string{"./calc"}) {
 						t.Errorf("tier run of %s in %q; want ./calc in %q", request.targets, request.dir, wantDir)

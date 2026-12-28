@@ -237,9 +237,11 @@ func TestTypeScriptRedFirstCallRun_RunsTheChangedTestFilesInACheckoutOfTheBase(t
 
 			runs := &typescriptTierRuns{t: t, fixture: tt.fixture, recording: tt.recording, exit: tt.tierExit, wantTargets: wantTargets, packagesUnder: tt.packagesUnder}
 			call := checkoutRedFirstCall{
-				request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
-				tiers: tiers, root: prime, location: h.Location, base: base, changed: tt.fixture.changed(),
-				baseTree:   commitTree{fabric: fabric, rev: base},
+				redFirstDiff: redFirstDiff{
+					request: redFirstRequest{gate: "rf", run: testRequest{timeoutUnit: time.Minute}}, cfg: cfg,
+					tiers: tiers, root: prime, location: h.Location, base: base, changed: tt.fixture.changed(),
+					baseTree: commitTree{fabric: fabric, rev: base},
+				},
 				exportBase: func(dest string) error { return fabric.ExportCodeTreeAt(base, dest) },
 				runTiers:   runs.run,
 			}

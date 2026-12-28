@@ -4,21 +4,17 @@
 package impactset
 
 import (
-	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/scanner"
-	"go/token"
-	"os"
 	"path"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 )
 
 const watchMarker = "//lym:watch"
+
+// watchLine is the `//lym:watch` marker.
+var watchLine = argumentMarker(watchMarker, "it scopes")
 
 // WatchMalformed is a `//lym:watch` line that names no pattern, or a pattern `path.Match` rejects.
 const WatchMalformed GuardScanKind = "watch-malformed"
@@ -38,29 +34,22 @@ type WatchedTest struct {
 // Each directory's tests are sorted by name.
 // The caller passes the package directories, worktree-relative and slash-separated.
 func FindWatchedTests(worktree string, dirs []string) (map[string][]WatchedTest, error) {
-	watched := map[string][]WatchedTest{}
-	for _, dir := range dirs {
-		entries, err := os.ReadDir(filepath.Join(worktree, filepath.FromSlash(dir)))
-		if err != nil {
-			return nil, fmt.Errorf("impactset: read %s: %w", dir, err)
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
-				continue
+	return findMarkedTests(worktree, dirs, func(test WatchedTest) string { return test.Name }, func(file testFile) ([]WatchedTest, error) {
+		var tests []WatchedTest
+		err := file.eachMarkedTest(watchLine, func(test string, placed []placedMarker) error {
+			var patterns []string
+			for _, line := range placed {
+				if bad := malformedWatch(line.arguments); bad != "" {
+					return file.scanError(WatchMalformed, line.line,
+						fmt.Sprintf("%s; way forward: write the marker as `%s <pattern>...` with `path.Match` patterns", bad, watchMarker))
+				}
+				patterns = append(patterns, line.arguments...)
 			}
-			rel := dir + "/" + entry.Name()
-			if dir == "." {
-				rel = entry.Name()
-			}
-			found, err := watchedTestsInFile(filepath.Join(worktree, filepath.FromSlash(rel)), rel)
-			if err != nil {
-				return nil, err
-			}
-			watched[dir] = append(watched[dir], found...)
-		}
-		sort.Slice(watched[dir], func(i, j int) bool { return watched[dir][i].Name < watched[dir][j].Name })
-	}
-	return watched, nil
+			tests = append(tests, WatchedTest{Name: test, File: file.rel, Patterns: patterns})
+			return nil
+		})
+		return tests, err
+	})
 }
 
 // UnwatchedTests returns, per package directory of watched, the sorted names of its tests that changedPaths leave alone.
@@ -98,60 +87,6 @@ func (w WatchedTest) watches(changed string) bool {
 	return false
 }
 
-// watchedTestsInFile returns the tests marked in one file;
-// rel names the file in a test and an error.
-func watchedTestsInFile(filePath, rel string) ([]WatchedTest, error) {
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filePath, nil, parser.ParseComments)
-	if err != nil {
-		parseLine := 0
-		var positions scanner.ErrorList
-		if errors.As(err, &positions) && len(positions) > 0 {
-			parseLine = positions[0].Pos.Line
-		}
-		return nil, &GuardScanError{File: rel, Kind: GuardParse, Line: parseLine, message: fmt.Sprintf("impactset: parse %s: %v", rel, err)}
-	}
-
-	var tests []WatchedTest
-	placed := map[*ast.Comment]bool{}
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Doc == nil {
-			continue
-		}
-		var patterns []string
-		for i, comment := range fn.Doc.List {
-			if !isWatchLine(comment.Text) {
-				continue
-			}
-			if fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || !onlyDirectiveLinesAfter(fn.Doc.List[i+1:]) {
-				continue
-			}
-			placed[comment] = true
-			fields := strings.Fields(strings.TrimPrefix(comment.Text, watchMarker))
-			if bad := malformedWatch(fields); bad != "" {
-				line := fset.Position(comment.Pos()).Line
-				return nil, &GuardScanError{File: rel, Kind: WatchMalformed, Line: line, message: fmt.Sprintf("impactset: %s:%d: %s; way forward: write the marker as `%s <pattern>...` with `path.Match` patterns", rel, line, bad, watchMarker)}
-			}
-			patterns = append(patterns, fields...)
-		}
-		if len(patterns) > 0 {
-			tests = append(tests, WatchedTest{Name: fn.Name.Name, File: rel, Patterns: patterns})
-		}
-	}
-
-	for _, group := range file.Comments {
-		for _, comment := range group.List {
-			if !isWatchLine(comment.Text) || placed[comment] {
-				continue
-			}
-			line := fset.Position(comment.Pos()).Line
-			return nil, &GuardScanError{File: rel, Kind: GuardMisplaced, Line: line, message: fmt.Sprintf("impactset: %s:%d: %s is not in the comment block directly above a top-level func Test line; way forward: move the `%s` line into the comment block directly above the `func Test…` line of the test it scopes", rel, line, watchMarker, watchMarker)}
-		}
-	}
-	return tests, nil
-}
-
 // malformedWatch returns what is wrong with a marker's patterns, or "" when there is at least one and each is valid.
 func malformedWatch(patterns []string) string {
 	if len(patterns) == 0 {
@@ -163,10 +98,4 @@ func malformedWatch(patterns []string) string {
 		}
 	}
 	return ""
-}
-
-// isWatchLine reports whether a comment is a `//lym:watch` marker line, with or without patterns.
-func isWatchLine(text string) bool {
-	rest, found := strings.CutPrefix(text, watchMarker)
-	return found && (rest == "" || rest[0] == ' ' || rest[0] == '\t')
 }

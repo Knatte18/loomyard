@@ -28,34 +28,17 @@ type dirGroup struct {
 	tiers []int
 }
 
-// dotnetScope returns the scope of a call under the dotnet scoper, in the computed, --base or --card form.
-// The --card form derives from the seeds of the named cards;
-// the computed and --base forms derive from the diff from each tier's base.
-// A tier whose derivation cannot narrow runs whole, and the reason is named on request.stderr.
-// A tier whose derivation finds no test class gets a share that selects no test.
-// The scope plans no guard step and no vet step.
-func dotnetScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, seeds []planparser.Seed, green *greenRun) (scope, error) {
-	shares := map[int]tierScope{}
-	if form == scopeCard {
-		for _, group := range groupByDir(cfg, hubKeptTiers(cfg, request)) {
-			derived, err := dotnetimpact.DeriveCards(ctx, root, group.dir, seeds, folderPathRules(cfg, root, group.dir, request.stderr).Skips)
-			if err != nil {
-				return scope{}, fmt.Errorf("gate test: cannot derive the test projects of the cards: %w; way forward: re-run the same command", err)
-			}
-			assignShare(shares, group, dotnetShare(group.dir, derived), request)
-		}
-		return scope{form: form, tiers: shares}, nil
-	}
-	return diffScopeByDir(ctx, cfg, location, root, request, form, green, func(ctx context.Context, dir, base string) (derivedShare, error) {
-		return dotnetDiffShare(ctx, cfg, root, dir, base, folderPathRules(cfg, root, dir, request.stderr))
-	})
-}
-
-// dotnetDiffShare returns the share of the tiers that run in dir from the dotnet derivation of the diff from base.
-// The derivation passes over the files rules names.
-func dotnetDiffShare(ctx context.Context, _ gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
-	derived, err := dotnetimpact.DeriveDiff(ctx, root, dir, base, rules.Skips)
-	return dotnetShare(dir, derived), err
+// dotnetShares derives the shares of the dotnet scoper.
+var dotnetShares = dirShares{
+	noun: "test projects",
+	cards: func(ctx context.Context, _ gateslot.Config, root, dir string, seeds []planparser.Seed, rules impactset.PathRules) (derivedShare, error) {
+		derived, err := dotnetimpact.DeriveCards(ctx, root, dir, seeds, rules.Skips)
+		return dotnetShare(dir, derived), err
+	},
+	diff: func(ctx context.Context, _ gateslot.Config, root, dir, base string, rules impactset.PathRules) (derivedShare, error) {
+		derived, err := dotnetimpact.DeriveDiff(ctx, root, dir, base, rules.Skips)
+		return dotnetShare(dir, derived), err
+	},
 }
 
 // dotnetShare returns the share of the tiers that run in dir, from a dotnet derivation.

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/jsonc"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -105,7 +106,7 @@ func writeSettings(settingsPath string, look Look, renderMarkdown bool) error {
 	case err != nil:
 		return err
 	default:
-		if err := json.Unmarshal(stripJSONC(content), &settings); err != nil || settings == nil {
+		if err := json.Unmarshal(jsonc.Strip(content), &settings); err != nil || settings == nil {
 			logger.Warn("vscode: settings.json is not a JSON object; leaving its title and colours as they are", "path", settingsPath, "error", err)
 			return nil
 		}
