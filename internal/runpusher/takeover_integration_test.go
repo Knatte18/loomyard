@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,10 @@ func TestLockOrTakeOver_EndsOnlyAStalledHolderProcess(t *testing.T) {
 			if tt.recorded {
 				child.Env = append(child.Env, recordHolderEnv+"=1")
 			}
-			stderr, err := openStderrFile(stderrPath(target))
+			if err := os.MkdirAll(filepath.Dir(stderrPath(target)), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			stderr, err := os.OpenFile(stderrPath(target), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 			if err != nil {
 				t.Fatalf("open the holder's stderr file: %v", err)
 			}

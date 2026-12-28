@@ -4,12 +4,10 @@ package runpusher
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 )
 
@@ -92,12 +90,16 @@ func TargetOf(l *lymcwd.Location, slug string) (Target, error) {
 // LockPath returns the lock file of the pusher of t.
 // It is one file per target, under the hub's never-tracked directory.
 func LockPath(t Target) string {
-	var name string
-	switch t.Kind {
-	case KindBoard, KindLanding:
-		name = string(t.Kind)
-	default:
-		name = filepath.Base(fabricengine.RecordsWorktree(t.Location))
+	return fabriclayout.PusherStatePath(t.Location.HubPath, pusherFlags(t), pusherLockSuffix)
+}
+
+// pusherFlags returns the flags of the detached pusher that serves t.
+func pusherFlags(t Target) fabriclayout.PusherFlags {
+	return fabriclayout.PusherFlags{
+		Worktree:    t.Location.WorktreePath(),
+		Slug:        t.Slug,
+		Board:       t.Kind == KindBoard,
+		Landing:     t.Kind == KindLanding,
+		RoundWindow: true,
 	}
-	return filepath.Join(fabriclayout.HubScratchDir(t.Location.HubPath), lymdirs.PusherDirName, name+pusherLockSuffix)
 }

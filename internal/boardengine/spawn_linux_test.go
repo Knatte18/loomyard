@@ -1,4 +1,5 @@
-// spawn_linux_test.go — tests the registration of the detached board sync child in the owner record.
+// spawn_linux_test.go tests the registration of the detached board sync child in the owner record.
+// It also tests where the child writes its standard error.
 
 package boardengine
 
@@ -11,22 +12,25 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 	// Not parallel: it replaces package variables, sets the environment and captures the process-wide logger.
 	tiergate.Require(t, 0)
-	truePath, err := exec.LookPath("true")
+	// ls refuses the pusher's flags on its standard error and exits.
+	refusing, err := exec.LookPath("ls")
 	if err != nil {
-		t.Skip("no true binary on PATH")
+		t.Skip("no ls binary on PATH")
 	}
 	previous := syncExecutable
-	syncExecutable = func() (string, error) { return truePath, nil }
+	syncExecutable = func() (string, error) { return refusing, nil }
 	spawnUnderTest = true
 	t.Cleanup(func() { syncExecutable, spawnUnderTest = previous, false })
 
@@ -96,7 +100,7 @@ func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 				if err := SpawnSync(board); err != nil {
 					t.Fatalf("SpawnSync() = %v; want nil", err)
 				}
-				if got := strings.Count(buf.String(), "board pusher not registered"); got != 1 {
+				if got := strings.Count(buf.String(), "the pusher is not registered"); got != 1 {
 					t.Errorf("log = %q; want one registration warning", buf.String())
 				}
 				return
@@ -131,6 +135,16 @@ func TestSpawnSync_RegistersUnderTheHubOwner(t *testing.T) {
 			wantArgs := []string{"loom", "pusher", "--worktree", board, "--board", "--round-window"}
 			if len(rec.Argv) == 0 || !slices.Equal(rec.Argv[1:], wantArgs) {
 				t.Errorf("record argv = %q; want %q after the binary", rec.Argv, wantArgs)
+			}
+			stderrPath := filepath.Join(fabriclayout.HubScratchDir(hub), "pusher", "board.stderr")
+			var content []byte
+			var readErr error
+			written := pollkit.Until(10*time.Second, 5*time.Millisecond, func() bool {
+				content, readErr = os.ReadFile(stderrPath)
+				return strings.Contains(string(content), fabriclayout.PusherWorktreeFlag)
+			})
+			if !written {
+				t.Errorf("stderr file = %q, %v; want the child's refusal of the pusher's flags", content, readErr)
 			}
 		})
 	}

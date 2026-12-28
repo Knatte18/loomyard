@@ -40,6 +40,9 @@ func (s *SnapshotReaderForTest) HeadCommit(dir string) (string, error) {
 // OriginArchiveTagDeleteBatchForTest is how many tags one leased delete of the origin archive tag expiry carries.
 const OriginArchiveTagDeleteBatchForTest = originArchiveTagDeleteBatch
 
+// StartDetachedPushForTest starts the pusher of a push request from the binary at a path.
+var StartDetachedPushForTest = startDetachedPush
+
 // PostCheckoutScriptForTest is the post-checkout hook fabric installs.
 var PostCheckoutScriptForTest = postCheckoutScript
 

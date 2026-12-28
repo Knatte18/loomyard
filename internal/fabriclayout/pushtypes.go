@@ -204,7 +204,7 @@ type PairPush struct {
 // TeardownSlug is the pair whose teardown the child yields to, empty when no teardown can remove what the child pushes.
 // ParentLocked reports that the pair's parent lock was held when the child was spawned;
 // the child never exits for a pause covering it.
-// WorkDir is the directory the child starts in.
+// WorkDir is the hub's Bolt directory, which the child starts in.
 type PushSpawn struct {
 	WarpPath     string
 	WeftPath     string

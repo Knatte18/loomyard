@@ -23,7 +23,7 @@ var boardGuardBannedImports = map[string]bool{
 
 // boardGuardExecSpawnTokens identify an exec.Command or exec.CommandContext call.
 // A spawn token counts only on the same line as the quoted "git" argument.
-// So the self-relaunch call in internal/boardengine/spawn.go passes, because its line never mentions git.
+// So a relaunch of the running binary passes, because its line never mentions git.
 var boardGuardExecSpawnTokens = []string{"exec.Command", "exec.CommandContext"}
 
 // boardGuardMinScannedFiles is the vacuous-scan floor for this guard's single-directory walk of internal/boardengine.

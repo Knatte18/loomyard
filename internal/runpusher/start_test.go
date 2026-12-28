@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pusherspawn"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -35,7 +36,7 @@ type startFake struct {
 	// failing names the read that fails: gone, lock, stands, paused, marked, ahead or spawn.
 	failing string
 	reads   []string
-	spawned []spawnRequest
+	spawned []pusherspawn.Request
 }
 
 var errFakeRead = errors.New("fake read failed")
@@ -103,7 +104,7 @@ func TestStart(t *testing.T) {
 		}
 	}
 	// request builds the spawn the named target of hub asks for.
-	request := func(hub, name string) spawnRequest {
+	request := func(hub, name string) pusherspawn.Request {
 		args := map[string][]string{
 			"pair":    {"loom", "pusher", "--worktree", filepath.Join(hub, "pair-slug"), "--slug", "pair-slug", "--round-window"},
 			"prime":   {"loom", "pusher", "--worktree", filepath.Join(hub, "prime"), "--round-window"},
@@ -120,7 +121,7 @@ func TestStart(t *testing.T) {
 			"board":   "board.stderr",
 			"landing": "landing.stderr",
 		}[name]
-		return spawnRequest{
+		return pusherspawn.Request{
 			Args:       args,
 			Dir:        filepath.Join(hub, lymcwd.BoltDirName),
 			RunProcDir: filepath.Join(hub, lymcwd.BoltDirName, ".lym", "runproc"),
@@ -245,9 +246,9 @@ func TestStart(t *testing.T) {
 			if spawned != tt.wantSpawn {
 				t.Errorf("start() = %v; want %v", spawned, tt.wantSpawn)
 			}
-			var wantSpawned []spawnRequest
+			var wantSpawned []pusherspawn.Request
 			if tt.wantSpawn {
-				wantSpawned = []spawnRequest{request(hub, tt.target)}
+				wantSpawned = []pusherspawn.Request{request(hub, tt.target)}
 			}
 			if !reflect.DeepEqual(f.spawned, wantSpawned) {
 				t.Errorf("spawns = %+v; want %+v", f.spawned, wantSpawned)

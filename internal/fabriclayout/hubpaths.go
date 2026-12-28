@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
 // BoardWriteLockFile is the name of the lock file that serialises every write to the board directory.
@@ -161,6 +162,27 @@ func LogArchiveDir(hub string) string {
 // It is never tracked.
 func RunProcDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.RunProcDirName)
+}
+
+// PusherStderrSuffix ends the name of the file a target's detached pushers append their standard error to.
+const PusherStderrSuffix = ".stderr"
+
+// PusherStatePath returns the file ending in suffix that belongs to the target of the pusher flags name.
+// Every such file of one target shares its name up to the suffix: `board`, `landing`,
+// or the name of the records worktree paired with the code worktree in flags.
+// It lies in `pusher` in the Bolt checkout's `.lym`.
+// It is never tracked.
+func PusherStatePath(hub string, flags PusherFlags, suffix string) string {
+	var name string
+	switch {
+	case flags.Board:
+		name = "board"
+	case flags.Landing:
+		name = "landing"
+	default:
+		name = filepath.Base(flags.Worktree) + weftname.Suffix
+	}
+	return filepath.Join(HubScratchDir(hub), lymdirs.PusherDirName, name+suffix)
 }
 
 // HubPath returns the absolute path to the hub container directory for the given repo name inside parent.

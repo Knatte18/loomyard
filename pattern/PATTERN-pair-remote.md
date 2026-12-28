@@ -11,6 +11,9 @@ A teardown's push of a weft branch it archives and deletes goes with no code bra
 - A pair's records push carries the code branch rebase-free under fabric's absorbing push lock,
   in `lym fabric push` too (`coalescePushSides`).
 - The push is never left to an agent, no transition waits for it, and no detached push spawn pushes in its own flow.
+- Every detached pusher process starts through `internal/pusherspawn`, which sends its standard error to the target's
+  stderr file, so a takeover of a stalled pusher finds its goroutine stacks whoever started it.
+  Review holds this.
 - Every remote git call of a pusher, and its every unbounded wait for a push lock, the push round lock
   or the remote-refs lock, ends with the context the pusher runs under.
 - Nothing but another machine's ownership of the run, or a secret in an unpushed commit,

@@ -6,15 +6,13 @@ package fabricengine
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/pusherspawn"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 )
@@ -61,29 +59,10 @@ func InstallHostedPusher(start func(flags fabriclayout.PusherFlags) error) (unin
 }
 
 // startDetachedPush starts the pusher of req from exe and registers it in the hub's owner record.
-// A registration failure is logged and never fails the spawn, since the pusher is already running.
+// The request's working directory must be the hub's Bolt directory.
 func startDetachedPush(exe string, req fabriclayout.PushSpawn) error {
-	args, dir, owner := pushSpawnCommand(req)
-	cmd := exec.Command(exe, args...)
-	cmd.Dir = dir
-	proc.Detach(cmd)
-	if err := cmd.Start(); err != nil {
-		logger.Warn("fabricengine: spawn detached push failed", "exe", exe, "args", args, "dir", dir, "error", err)
-		return err
-	}
-	proc.Reap(cmd)
-	pid := cmd.Process.Pid
-	logger.Info("fabricengine: spawned detached push", "exe", exe, "args", args, "dir", dir, "pid", pid)
-	if err := runproc.Register(fabriclayout.RunProcDir(filepath.Dir(dir)), owner, runproc.ChildRecord(pid, runproc.RolePush, args)); err != nil {
-		logger.Warn("fabricengine: detached push not registered", "owner", owner, "pid", pid, "error", err)
-	}
-	return nil
-}
-
-// pushSpawnCommand returns the arguments, working directory and owner of the pusher req describes.
-// The owner is the hub, so no run's teardown, cancel or hand-over ends a pusher.
-func pushSpawnCommand(req fabriclayout.PushSpawn) (args []string, dir, owner string) {
-	return fabriclayout.PusherCommand(pushSpawnFlags(req)), req.WorkDir, runproc.HubOwner
+	hub := filepath.Dir(req.WorkDir)
+	return pusherspawn.Start(exe, pusherspawn.NewRequest(hub, pushSpawnFlags(req), runproc.RolePush))
 }
 
 // pushSpawnFlags returns the flags of the pusher req describes.

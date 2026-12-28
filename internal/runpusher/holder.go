@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -25,8 +24,6 @@ import (
 const (
 	// holderSuffix ends the name of the file that records the process holding a target's pusher lock.
 	holderSuffix = ".holder.json"
-	// stderrSuffix ends the name of the file a spawned pusher of a target appends its standard error to.
-	stderrSuffix = ".stderr"
 	// stalledStderrSuffix ends the name of the file a takeover keeps a stalled holder's standard error in.
 	// The holder's goroutine stacks end that file.
 	// For a hosted holder the file holds the goroutine stacks of its host alone.
@@ -69,20 +66,12 @@ func holderPath(t Target) string {
 
 // stderrPath returns the file the spawned pushers of t append their standard error to.
 func stderrPath(t Target) string {
-	return strings.TrimSuffix(LockPath(t), pusherLockSuffix) + stderrSuffix
+	return fabriclayout.PusherStatePath(t.Location.HubPath, pusherFlags(t), fabriclayout.PusherStderrSuffix)
 }
 
 // stalledStderrPath returns the file a takeover keeps the goroutine stacks of the stalled holder of t in.
 func stalledStderrPath(t Target) string {
 	return strings.TrimSuffix(LockPath(t), pusherLockSuffix) + stalledStderrSuffix
-}
-
-// openStderrFile opens the stderr file at path for appending, creating it and its directory when absent.
-func openStderrFile(path string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
-	}
-	return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 }
 
 // readHolder reads the holder record of t, reporting false when there is none.

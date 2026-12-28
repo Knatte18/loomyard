@@ -6,17 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/pusherspawn"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -24,22 +22,6 @@ import (
 
 // restartEpisodes keeps one failure episode per key, so a start that keeps failing warns once.
 var restartEpisodes logger.EpisodeSet
-
-// spawnRequest is one detached pusher process to start.
-type spawnRequest struct {
-	// Args is the command line after the lym binary.
-	Args []string
-	// Dir is the directory the process starts in.
-	Dir string
-	// RunProcDir is the directory of the owner records the process is registered in.
-	RunProcDir string
-	// Owner is the owner the process is registered under.
-	Owner string
-	// Role is the role the process is registered as.
-	Role string
-	// Stderr is the file the process appends its standard error to.
-	Stderr string
-}
 
 // starter carries the reads and the spawn a start decides over.
 type starter struct {
@@ -287,57 +269,18 @@ func declineStart(ledger Deps, reason string) error {
 }
 
 // pusherRequest returns the detached process that serves t.
-// It starts in the hub's Bolt directory, outside the pair, so a removal of the pair leaves it standing.
-// It is registered under the hub's owner, so no run's teardown, cancel or hand-over reaches it.
-// Its standard error goes to the target's stderr file, so a takeover finds the stacks it prints on SIGQUIT there.
-func pusherRequest(t Target) spawnRequest {
-	args := fabriclayout.PusherCommand(fabriclayout.PusherFlags{
-		Worktree:    t.Location.WorktreePath(),
-		Slug:        t.Slug,
-		Board:       t.Kind == KindBoard,
-		Landing:     t.Kind == KindLanding,
-		RoundWindow: true,
-	})
-	return spawnRequest{
-		Args:       args,
-		Dir:        fabriclayout.BoltDir(t.Location.HubPath),
-		RunProcDir: fabriclayout.RunProcDir(t.Location.HubPath),
-		Owner:      runproc.HubOwner,
-		Role:       runproc.RolePush,
-		Stderr:     stderrPath(t),
-	}
+func pusherRequest(t Target) pusherspawn.Request {
+	return pusherspawn.NewRequest(t.Location.HubPath, pusherFlags(t), runproc.RolePush)
 }
 
 // spawnPusher starts the detached process req describes and registers it.
 // Under go test, where the lym binary is the test binary, it starts nothing.
-// A failed registration is logged and never fails the spawn, since the pusher is already running.
-// A stderr file that cannot be opened is logged too, and the process starts with its standard error discarded.
-func spawnPusher(req spawnRequest) error {
+func spawnPusher(req pusherspawn.Request) error {
 	exe, err := selfexec.LymBinary()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, req.Args...)
-	cmd.Dir = req.Dir
-	if stderr, err := openStderrFile(req.Stderr); err != nil {
-		logger.Warn("runpusher: the pusher's standard error is discarded, so a takeover captures no goroutine stacks of it",
-			"path", req.Stderr, "error", err)
-	} else {
-		defer stderr.Close()
-		cmd.Stderr = stderr
-	}
-	proc.Detach(cmd)
-	if err := cmd.Start(); err != nil {
-		logger.Warn("runpusher: spawn the pusher failed", "exe", exe, "args", req.Args, "dir", req.Dir, "error", err)
-		return fmt.Errorf("runpusher: spawn the pusher: %w", err)
-	}
-	proc.Reap(cmd)
-	pid := cmd.Process.Pid
-	logger.Info("runpusher: spawned the pusher", "exe", exe, "args", req.Args, "dir", req.Dir, "pid", pid)
-	if err := runproc.Register(req.RunProcDir, req.Owner, runproc.ChildRecord(pid, req.Role, req.Args)); err != nil {
-		logger.Warn("runpusher: the pusher is not registered", "owner", req.Owner, "pid", pid, "error", err)
-	}
-	return nil
+	return pusherspawn.Start(exe, req)
 }
 
 // tryLock takes the pusher lock at path without waiting.
