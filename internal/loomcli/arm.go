@@ -514,6 +514,7 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 		spec.GotoGuard = c.gotoGuardEndingFixers(c.settledGuard())
 		spec.GotoAdmitRunning = c.parkedGotoAdmission()
 		spec.GotoAdmitted = c.gotoAdmitted()
+		spec.RecordGoto = c.recordGoto
 	}
 	if recipeIsLoom(c.recipe) {
 		// A fixer escalate halt goes to the arbiter first on a loom run, so a driver's build re-launch leaves it alone.

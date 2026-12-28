@@ -11,6 +11,8 @@
 // pause requests a pause at the next producer boundary,
 // and its --before and --after flags record a stop condition at a producer.
 //
+// goto takes an optional --why and hands it with the target of a written move to Spec.RecordGoto.
+//
 // step prints a short envelope by default and writes the full one to its record under Spec.StepsDir.
 // The short envelope names that record as "envelope_path", and --full prints the full envelope instead.
 // step's refusal-kind vocabulary is closed: busy, unseeded, ownership, bootstrap, producer and interrupted.

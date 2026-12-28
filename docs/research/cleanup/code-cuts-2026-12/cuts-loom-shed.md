@@ -6,7 +6,9 @@ commit: 30636220d
 by: cuts-loom-shed, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the first two differences in cut 1's table are fixed (tackler-arbiter-fix-each-lacks),
+  as is the missing event of a goto through lym shed, met on the way (shed-goto-records-no-event),
+  and no numbered cut is made.
 ```
 
 What can go from the packages that carry a task's run, with the same behaviour left.

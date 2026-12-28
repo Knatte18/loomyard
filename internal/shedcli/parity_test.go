@@ -1,6 +1,7 @@
 // parity_test.go asserts byte-identical envelopes from the same fixture across the two invocation paths.
 // The paths are "lym <module> <verb> [<run-id>]" and "lym shed <verb> [<run-id>]", for every verb/recipe pair.
-// It also holds the lightweight-wiring proof and the config reconcile a shed verb runs before its recipe arms.
+// It also holds the lightweight-wiring proof, the config reconcile a shed verb runs before its recipe arms,
+// and the hub event each "lym shed goto" records.
 //
 // Every case here is tier 2.
 // clihelp.ExecuteIn reaches each module's PersistentPreRunE and therefore lymcwd.Resolve.
@@ -31,15 +32,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/battencli"
+	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomcli"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -329,6 +334,74 @@ func parityLoomPauseSeeded(t *testing.T, f *parityFixture) {
 	)
 }
 
+// shedGotoRecordsAnEventPerMove moves a halted loom run and a halted batten run with "lym shed goto".
+// Each move must append one settle event to the hub's event record:
+// the loom move with the reason it was given, the batten move with an empty one.
+func shedGotoRecordsAnEventPerMove(t *testing.T, f *parityFixture) {
+	const battenSlug = "shed-goto-batten"
+	prime := f.hub.PrimeWorktree()
+	seedRunForTest(t, prime, battenSlug, shedrun.RecipeBatten)
+
+	runs := []struct {
+		recipe   string
+		cwd      string
+		location *lymcwd.Location
+		runID    string
+		haltedAt string
+		target   string
+		whyArgs  []string
+		wantSlug string
+		wantWhy  string
+	}{
+		{shedrun.RecipeTapestry, f.cwd, f.location, shedrun.SelfRunID, loomshed.NamePlanWrite, loomshed.NameDiscussionWrite,
+			[]string{"--why", "the row must run again"}, parityPair, "the row must run again"},
+		{shedrun.RecipeBatten, prime, f.hub.Location, battenSlug, battenrecipe.NameRunShed, battenrecipe.NameRunShed,
+			nil, battenSlug, ""},
+	}
+	for _, run := range runs {
+		statusLockPath := shedrun.StatusLock(run.location, run.runID)
+		if err := os.MkdirAll(filepath.Dir(statusLockPath), 0o755); err != nil {
+			t.Fatalf("MkdirAll(%s): %v", filepath.Dir(statusLockPath), err)
+		}
+		if err := state.WriteJSON(shedrun.StatusFile(run.location, run.runID), statusLockPath, shedengine.Status{
+			CurrentProducer: run.haltedAt,
+			State:           shedengine.StateBlocked,
+			History:         []shedengine.HistoryEntry{},
+		}); err != nil {
+			t.Fatalf("seed %s status: %v", run.recipe, err)
+		}
+
+		before := len(readHubEvents(t, f.hub))
+		args := append([]string{"goto", run.runID, "--to", run.target}, run.whyArgs...)
+		var out bytes.Buffer
+		if code := clihelp.ExecuteIn(Command(), run.cwd, &out, args); code != 0 {
+			t.Errorf("%s: shed %q exit code = %d; want 0; output: %s", run.recipe, args, code, out.String())
+			continue
+		}
+
+		added := readHubEvents(t, f.hub)[before:]
+		if len(added) != 1 {
+			t.Errorf("%s: shed %q recorded %d events; want 1: %+v", run.recipe, args, len(added), added)
+			continue
+		}
+		got := added[0]
+		if got.Kind != hubevents.KindSettle || got.Entry.Slug != run.wantSlug || got.What != "goto "+run.target || got.Why != run.wantWhy {
+			t.Errorf("%s: event = kind %q slug %q what %q why %q; want kind %q slug %q what %q why %q", run.recipe,
+				got.Kind, got.Entry.Slug, got.What, got.Why, hubevents.KindSettle, run.wantSlug, "goto "+run.target, run.wantWhy)
+		}
+	}
+}
+
+// readHubEvents returns every event in h's event record, in time order.
+func readHubEvents(t *testing.T, h *hubforge.Hub) []hubevents.Event {
+	t.Helper()
+	span, err := hubevents.ReadSpan(h.BoardDir(), time.Time{})
+	if err != nil {
+		t.Fatalf("read the hub's event record: %v", err)
+	}
+	return span.Events
+}
+
 // parityBattenRunStateDone drives "lym batten run <slug>" and "lym shed run <slug>" over a batten-seeded slug.
 // The slug's persisted status is StateDone, which refuses in batten's pre-run, before the substrate.
 func parityBattenRunStateDone(t *testing.T, f *parityFixture) {
@@ -433,6 +506,7 @@ func TestParity_Scenario(t *testing.T) {
 		{"batten step with the run lock busy", parityBattenStepRunLockBusy},
 		{"loom status seeded", parityLoomStatusSeeded},
 		{"loom pause seeded", parityLoomPauseSeeded},
+		{"shed goto records an event per move", shedGotoRecordsAnEventPerMove},
 		{"batten run in state done", parityBattenRunStateDone},
 		{"batten seed is refused outside prime", seedBattenRefusedOutsidePrime},
 		{"lightweight wiring lets status succeed when run refuses", parityLightweightWiringStatusSucceedsWhenRunRefuses},

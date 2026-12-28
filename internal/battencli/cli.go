@@ -422,7 +422,6 @@ Example:
 	statusVerb.Args = cobra.MaximumNArgs(1)
 	pauseVerb.Args = cobra.MaximumNArgs(1)
 	gotoVerb.Args = cobra.MaximumNArgs(1)
-	c.addGotoWhy(gotoVerb)
 
 	// --driver names the process the operator typed; batten has no bootstrap verb, so "llm" is refused there.
 	// --child-driver names the driver the task worktree's own bootstrap will honour.

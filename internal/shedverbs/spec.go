@@ -228,6 +228,11 @@ type Spec struct {
 	// GotoAdmitted is the recipe's told hook called with the target once a goto the verbs run is written.
 	// Nil calls nothing.
 	GotoAdmitted func(target string) error
+	// RecordGoto records a written move of the goto verb, with its target and the call's reason.
+	// The reason is empty when the caller gave none.
+	// A driver's in-process move does not call it.
+	// Nil records nothing.
+	RecordGoto func(target, why string)
 	// HandBack is the recipe's told check of a stop that goes to the orch whatever driver reads it,
 	// answering for a producer and the error its blocked stop persists.
 	// The loop's stop envelope and status report it as hand_back for a blocked status;

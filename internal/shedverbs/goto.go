@@ -48,6 +48,23 @@ func RunGoto(ctx context.Context, spec *Spec, target, by string) (shedengine.Sta
 	})
 }
 
+// recordingGoto returns a copy of s whose written goto is also recorded with the reason why.
+// The move is recorded even when the recipe's own GotoAdmitted hook fails, since it is already written.
+func (s *Spec) recordingGoto(why string) *Spec {
+	recording := *s
+	if s.RecordGoto == nil {
+		return &recording
+	}
+	recording.GotoAdmitted = func(target string) error {
+		s.RecordGoto(target, why)
+		if s.GotoAdmitted == nil {
+			return nil
+		}
+		return s.GotoAdmitted(target)
+	}
+	return &recording
+}
+
 // gotoCmd builds the generic `goto` subcommand.
 // spec.BuildShed may be nil.
 func gotoCmd(texts VerbTexts, spec *Spec) *cobra.Command {
@@ -79,7 +96,8 @@ func gotoCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 				return nil
 			}
 
-			st, err := RunGoto(ctx, spec, target, by)
+			why, _ := cmd.Flags().GetString("why")
+			st, err := RunGoto(ctx, spec.recordingGoto(why), target, by)
 			if err != nil {
 				if errors.Is(err, shedengine.ErrShedBusy) {
 					clihelp.SetExit(ctx, output.ErrFields(out, err.Error(), map[string]any{"kind": shedengine.ShedBusyKind}))
@@ -99,6 +117,7 @@ func gotoCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 		},
 	}
 	cmd.Flags().String("to", "", "the producer row to move the run onto")
+	cmd.Flags().String("why", "", "the reason for this call, recorded in the hub's event record")
 	cmd.Flags().String("by", "", "the caller label lym's own automatic steps record; accepts "+shedengine.CallerShed+" alone")
 	_ = cmd.Flags().MarkHidden("by")
 	return cmd

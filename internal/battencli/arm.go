@@ -412,6 +412,7 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 	}
 
 	spec.Caller = c.caller
+	spec.RecordGoto = c.recordGoto
 	// Batten carries no agent friction directory, so FrictionDir stays empty.
 	if c.location != nil {
 		spec.ScratchDir = shedrun.ScratchDir(c.location, c.slug)
