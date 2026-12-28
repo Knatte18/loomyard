@@ -69,6 +69,8 @@ type AttemptState struct {
 	Cause string `json:"cause,omitempty"`
 	// Uncommitted holds the paths the attempt left uncommitted, which a reset counts as the run's own.
 	// It holds none of DirtyAtStart, and is empty for a lost attempt with no recorded strand.
+	// When a resume finds the recorded strand gone, it holds the paths uncommitted at the resume.
+	// An edit made between the crash and the resume is then among them, and a reset discards it.
 	Uncommitted []string `json:"uncommitted,omitempty"`
 	// DirtyAtStart holds the paths uncommitted before the attempt started that no earlier attempt left.
 	DirtyAtStart []string `json:"dirtyAtStart,omitempty"`

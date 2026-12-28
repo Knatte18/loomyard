@@ -73,13 +73,13 @@ type recordOutcome struct {
 	Cause string
 }
 
-// endAttempt ends one attempt, whatever its verdict, and saves the run records that show its end and commits them.
-// The verdict's report is journaled when one parsed.
-// The journal append runs before the state save, so a crash between them re-appends nothing.
+// endAttempt ends one attempt, whatever its verdict: it journals a parsed report, saves the run records and commits them.
 // A recordable verdict ends done only when every check on it passes;
 // a finding fails the attempt instead.
-// Whatever the outcome, the paths the attempt left uncommitted are recorded with it.
-// A path already uncommitted when the attempt began is not one of them.
+// Paths uncommitted at this call are recorded as its own, less those it began with that no earlier attempt left.
+// A lost attempt with no recorded strand records none.
+// An attempt whose recorded strand a resume finds gone ends at that resume,
+// so an edit made between the crash and the resume counts as the attempt's own, and a later reset discards it.
 // A failed read of those paths ends a recordable attempt as a fault, and any other keeps its outcome with no paths.
 // A done batch also clears the run's stop record.
 // The outcome is returned beside the error, as far as it was recorded.
@@ -136,6 +136,7 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 		if out.Outcome != outcomeDone {
 			in.Record.EarlierSignatureChanges = runplan.MergeSignatureChanges(in.Record.EarlierSignatureChanges, report.SignatureChanges)
 		}
+		// The append runs before the state save, so a crash between them re-appends nothing.
 		if err := AppendJournal(JournalPath(in.Geom.RunDir), JournalHeading(in.Label, in.Attempt.Number), JournalEntry(*report)); err != nil {
 			return out, errors.Join(checkErr, err)
 		}
@@ -150,7 +151,7 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 }
 
 // readUncommitted returns every uncommitted path of the worktree as dirty.
-// It returns as left those of them that were not already uncommitted when attempt began.
+// It returns as left those of them that are not in attempt's DirtyAtStart.
 func readUncommitted(geom Geometry, attempt *AttemptState) (dirty, left []string, err error) {
 	dirty, err = checkCleanTree(geom.git(), geom.WorktreeRoot)
 	if err != nil {
