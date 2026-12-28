@@ -182,9 +182,9 @@ func (c *loomCLI) checklistPoll(location *lymcwd.Location, waiting func(st shede
 			waitErr  error
 		)
 		// A hook error is drawn in the frame and never ends it.
-		if waiting != nil && poll.Found && poll.Status.State == shedengine.StateRunning {
+		if waiting != nil && poll.Found && poll.Value.State == shedengine.StateRunning {
 			var note shedverbs.WaitNote
-			note, waitErr = waiting(poll.Status)
+			note, waitErr = waiting(poll.Value)
 			waitNote = note.Text
 		}
 		now := time.Now()
@@ -244,7 +244,7 @@ func readChecklistPaused(recordPath, slug string, now time.Time) []pauserecord.I
 func renderChecklist(in checklistInput, now time.Time) statuspane.Frame {
 	stateLine := shedverbs.UnavailableLine(checklistLabel)
 	if in.poll.Found {
-		quiet := in.poll.Status
+		quiet := in.poll.Value
 		quiet.Activity.Wait = ""
 		stateLine = shedverbs.RenderStatusLine(checklistLabel, quiet)
 	}
@@ -252,7 +252,7 @@ func renderChecklist(in checklistInput, now time.Time) statuspane.Frame {
 
 	var status shedengine.Status
 	if in.poll.Found {
-		status = in.poll.Status
+		status = in.poll.Value
 	}
 	blockRows := map[string]bool{}
 	for _, row := range in.rows {
@@ -835,7 +835,7 @@ func checklistWaitLine(poll statuspane.StatusPoll, waitNote string, waitErr erro
 	if !poll.Found {
 		return checklistWaitNothing
 	}
-	status := poll.Status
+	status := poll.Value
 	switch status.State {
 	case shedengine.StateRunning:
 		switch {

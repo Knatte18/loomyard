@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -198,9 +197,6 @@ func TestDobbyGeometry(t *testing.T) {
 						t.Errorf("PawlPaths(%q).%s = %q; want it directly under the dobby's directory %q", tt.worktree, name, path, beamDir)
 					}
 				}
-			}
-			if want := shedrun.RunsRoot(prime); got.PrimeRunsDir != want {
-				t.Errorf("DobbyGeometry(%q).PrimeRunsDir = %q; want %q, under the prime", tt.worktree, got.PrimeRunsDir, want)
 			}
 			if got.LymExecutable == "" || !filepath.IsAbs(got.LymExecutable) {
 				t.Errorf("DobbyGeometry(%q).LymExecutable = %q; want an absolute path", tt.worktree, got.LymExecutable)

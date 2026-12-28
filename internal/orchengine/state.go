@@ -34,7 +34,6 @@ type Paths struct {
 
 	RolePath         string // Role file rendered from the orch role before every delivery.
 	NoteTemplatePath string // Note template file rendered before every note request.
-	PrimeRoot        string // The prime's worktree root, which a relative note path resolves against.
 
 	// Away is the hub's record of the orchs the operator is away from.
 	// A record with no path leaves the pointers without the line that says where the operator is.
@@ -113,7 +112,6 @@ type State struct {
 	ExitRelaunch bool `json:"exit_relaunch"`
 
 	Phase             Phase     `json:"phase"`               // Persisted cycle phase.
-	PhaseStrand       string    `json:"phase_strand"`        // Strand the phase belongs to.
 	PhaseEnteredAt    time.Time `json:"phase_entered_at"`    // When the phase was entered.
 	PhaseEventsOffset int64     `json:"phase_events_offset"` // Events-file position at phase entry.
 	PhaseInjected     bool      `json:"phase_injected"`      // Whether the phase's step was sent and its inject typed.

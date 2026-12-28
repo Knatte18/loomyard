@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentprompt"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
+	"github.com/Knatte18/loomyard/internal/forwardfile"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -291,7 +292,7 @@ func (m *Relay) startAnswerer(now time.Time, item Item, orch string) error {
 	}
 	verdictPath := filepath.Join(dir, answererVerdictFile)
 	prompt, err := AnswererPrompt(m.deps.StencilsDir, engine, AnswererPromptInput{
-		Slug: item.Slug, Run: run, Question: quote(item.Sender, item.Line), VerdictPath: verdictPath, Parent: orch,
+		Slug: item.Slug, Run: run, Question: forwardfile.Quote(item.Sender, item.Line), VerdictPath: verdictPath, Parent: orch,
 	})
 	if err != nil {
 		return err
@@ -459,7 +460,7 @@ func (m *Relay) relayAnswer(ctx context.Context, now time.Time, entry answererEn
 	if err != nil {
 		return fmt.Errorf("read the answerer's reply instruction: %w", err)
 	}
-	text := strings.TrimSpace(stencil.StripLeadingComment(string(instruction))) + "\n\n" + quote(answererLabel, answer)
+	text := strings.TrimSpace(stencil.StripLeadingComment(string(instruction))) + "\n\n" + forwardfile.Quote(answererLabel, answer)
 	if _, err := m.deps.Creel.Reply(entry.OriginalID, text); err != nil {
 		if !creelengine.IsDaemonRefusal(err) {
 			return fmt.Errorf("reply to #%d for %s: %w", entry.OriginalID, entry.Asker, err)

@@ -50,8 +50,8 @@ func stamp(t time.Time) string {
 // foundStatus returns a found poll of a status in state, on producer, with the given history.
 func foundStatus(state shedengine.State, producer string, history ...shedengine.HistoryEntry) statuspane.StatusPoll {
 	return statuspane.StatusPoll{
-		Found:  true,
-		Status: shedengine.Status{State: state, CurrentProducer: producer, History: history},
+		Found: true,
+		Value: shedengine.Status{State: state, CurrentProducer: producer, History: history},
 	}
 }
 
@@ -294,21 +294,21 @@ func TestOverviewLabeledOrchLine(t *testing.T) {
 	tests := []struct {
 		name       string
 		label      string
-		orch       orchStatePoll
+		orch       statuspane.Poll[orchengine.State]
 		thresholds overviewThresholds
 		want       string
 		wantShown  bool
 	}{
 		{
 			name:       "a found idle state draws its line, tokens rounded down to thousands",
-			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212999, LastContextKnown: true, CycleCount: 3}},
+			orch:       statuspane.Poll[orchengine.State]{Found: true, Value: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212999, LastContextKnown: true, CycleCount: 3}},
 			thresholds: orchThresholds,
 			want:       "orch  212k / soft 300k / hard 400k  idle  cycles 3",
 			wantShown:  true,
 		},
 		{
 			name:       "the thresholds a running watcher recorded win over the told ones",
-			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212999, LastContextKnown: true, CycleCount: 3, WatcherSoftThresholdTokens: 120000, WatcherThresholdTokens: 160000}},
+			orch:       statuspane.Poll[orchengine.State]{Found: true, Value: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212999, LastContextKnown: true, CycleCount: 3, WatcherSoftThresholdTokens: 120000, WatcherThresholdTokens: 160000}},
 			thresholds: orchThresholds,
 			want:       "orch  212k / soft 120k / hard 160k  idle  cycles 3",
 			wantShown:  true,
@@ -316,48 +316,48 @@ func TestOverviewLabeledOrchLine(t *testing.T) {
 		{
 			name:       "a beam's line carries its label",
 			label:      "b",
-			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212999, LastContextKnown: true, CycleCount: 3}},
+			orch:       statuspane.Poll[orchengine.State]{Found: true, Value: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212999, LastContextKnown: true, CycleCount: 3}},
 			thresholds: orchThresholds,
 			want:       "orch b  212k / soft 300k / hard 400k  idle  cycles 3",
 			wantShown:  true,
 		},
 		{
 			name:       "an unknown reading draws - for the tokens and the phase as persisted",
-			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseCompacting}},
+			orch:       statuspane.Poll[orchengine.State]{Found: true, Value: orchengine.State{Phase: orchengine.PhaseCompacting}},
 			thresholds: orchThresholds,
 			want:       "orch  - / soft 300k / hard 400k  compacting  cycles 0",
 			wantShown:  true,
 		},
 		{
 			name:       "999 tokens draw plain",
-			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 999, LastContextKnown: true}},
+			orch:       statuspane.Poll[orchengine.State]{Found: true, Value: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 999, LastContextKnown: true}},
 			thresholds: orchThresholds,
 			want:       "orch  999 / soft 300k / hard 400k  idle  cycles 0",
 			wantShown:  true,
 		},
 		{
 			name:       "1000 tokens draw as 1k",
-			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 1000, LastContextKnown: true}},
+			orch:       statuspane.Poll[orchengine.State]{Found: true, Value: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 1000, LastContextKnown: true}},
 			thresholds: orchThresholds,
 			want:       "orch  1k / soft 300k / hard 400k  idle  cycles 0",
 			wantShown:  true,
 		},
 		{
 			name:       "an exited watcher ends the line with watcher down",
-			orch:       orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212500, LastContextKnown: true, CycleCount: 3, WatcherExit: "bye"}},
+			orch:       statuspane.Poll[orchengine.State]{Found: true, Value: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212500, LastContextKnown: true, CycleCount: 3, WatcherExit: "bye"}},
 			thresholds: orchThresholds,
 			want:       "orch  212k / soft 300k / hard 400k  idle  cycles 3  watcher down",
 			wantShown:  true,
 		},
 		{
 			name:      "unknown thresholds draw -",
-			orch:      orchStatePoll{Found: true, State: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212500, LastContextKnown: true, CycleCount: 3}},
+			orch:      statuspane.Poll[orchengine.State]{Found: true, Value: orchengine.State{Phase: orchengine.PhaseIdle, LastContextTokens: 212500, LastContextKnown: true, CycleCount: 3}},
 			want:      "orch  212k / soft - / hard -  idle  cycles 3",
 			wantShown: true,
 		},
 		{
 			name:       "an unreadable state draws the broken line",
-			orch:       orchStatePoll{Unreadable: true},
+			orch:       statuspane.Poll[orchengine.State]{Unreadable: true},
 			thresholds: orchThresholds,
 			want:       "orch  state unreadable",
 			wantShown:  true,

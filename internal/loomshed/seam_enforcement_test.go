@@ -103,6 +103,9 @@ var loomshedAllowedImports = []string{
 	// internal/rowsession keeps the Sampler-Session row's agent session through the seams it is told.
 	// It resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/rowsession",
+	// internal/markdownquote fences the entry body the decision record quotes.
+	// It imports only the standard library and resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/markdownquote",
 }
 
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {

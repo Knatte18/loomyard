@@ -41,10 +41,6 @@ var errCompactWithdrawHeld = errors.New("orch: withdrawing the queued compact is
 // The compacting phase keeps its boundary and the pending step for the next tick.
 var errCompactInFlight = errors.New("orch: the queued compact is in a creel delivery attempt")
 
-// errResetPending reports that a phase belonging to another strand could not be reset because a creel call failed;
-// the next tick runs the reset again.
-var errResetPending = errors.New("orch: resetting a phase of another strand is held by a creel failure")
-
 // Session is the seam between the cycle machine and the live orchestrator session.
 type Session interface {
 	// StrandPresence reports whether the strand guid is live, exited in its pane, or down.
@@ -250,9 +246,6 @@ func (w *Watcher) tick() (done bool, err error) {
 
 	if !w.started || w.strand != st.Strand {
 		if st, err = w.initCursor(st); err != nil {
-			if errors.Is(err, errResetPending) {
-				return false, nil
-			}
 			return false, err
 		}
 	}
@@ -688,7 +681,6 @@ func (w *Watcher) turnEndAfterSending(sendingAt time.Time) (shuttleengine.Event,
 }
 
 // initCursor sets the read cursor from st on the watcher's first tick for a strand.
-// A phase that belongs to another strand is reset to idle, which withdraws the watcher's queued injects and unread mail.
 // A Stuck that neither a pending step, a creel failure nor a recorded fresh-launch failure owns is cleared.
 // Only an earlier watcher's hold bookkeeping could have left it.
 func (w *Watcher) initCursor(st State) (State, error) {
@@ -700,62 +692,14 @@ func (w *Watcher) initCursor(st State) (State, error) {
 	if staleStuck {
 		st.Stuck = ""
 	}
-	switch {
-	case st.Phase == PhaseIdle:
+	if st.Phase == PhaseIdle {
 		w.cursor = st.LastInjectionOffset
 		if staleStuck {
 			return st, w.save(st)
 		}
 		return st, nil
-	case st.PhaseStrand != st.Strand:
-		return w.resetForOtherStrand(st)
 	}
 	w.cursor = st.PhaseEventsOffset
-	return st, w.save(st)
-}
-
-// resetForOtherStrand resets a phase that belongs to another strand to idle.
-// It withdraws the watcher's queued injects and unread mail to the orch strand.
-// It then releases the hold and drops the pending ids.
-// The resume-noticed mark of each pause entry whose resume line the withdraw removed is cleared,
-// so a continued session gets the line posted again.
-// A failed withdraw or release leaves the watcher unbound and saves no reset.
-// The next tick runs the reset again and then answers errResetPending.
-func (w *Watcher) resetForOtherStrand(st State) (State, error) {
-	held := func(err error) (State, error) {
-		w.started = false
-		if saveErr := w.creelFailed(&st, err); saveErr != nil {
-			return st, saveErr
-		}
-		return st, errResetPending
-	}
-	name, err := w.orchName(st)
-	if err != nil {
-		return held(err)
-	}
-	withdrawn, err := w.creel.Withdraw(name)
-	if err != nil {
-		return held(err)
-	}
-	if w.pause != nil {
-		if st.ResumeLineWithdrawn {
-			withdrawn = append(withdrawn, CreelWithdrawn{Subject: pauserecord.ResumeLine})
-		}
-		if err := ClearResumeNoticed(w.pause.RecordPath, st.Strand, withdrawn, w.clock.Now()); err != nil {
-			// The withdraw removed the line for good; keep that fact so the next tick's reset still clears the mark.
-			st.ResumeLineWithdrawn = slices.ContainsFunc(withdrawn, func(message CreelWithdrawn) bool { return message.Subject == pauserecord.ResumeLine })
-			w.started = false
-			if saveErr := w.save(st); saveErr != nil {
-				return st, saveErr
-			}
-			return st, err
-		}
-	}
-	if err := w.creel.Release(name); err != nil {
-		return held(err)
-	}
-	st = ResetForFreshLaunch(st, st.Strand, w.clock.Now())
-	w.cursor = 0
 	return st, w.save(st)
 }
 
@@ -788,7 +732,6 @@ func (w *Watcher) toIdle(st State, abortReason string) error {
 // enter persists a new non-idle phase before its first step is sent.
 func (w *Watcher) enter(st State, phase Phase, now time.Time) (State, error) {
 	st.Phase = phase
-	st.PhaseStrand = st.Strand
 	st.PhaseEnteredAt = now
 	st.PhaseEventsOffset = w.cursor
 	st.PhaseInjected, st.CompactSendingAt, st.RestAfterAbort = false, time.Time{}, false
@@ -926,7 +869,6 @@ func (w *Watcher) tickIdle(st State, now time.Time) error {
 	// The phase fields below are saved with the request marker's removal,
 	// so a withdrawn or replaced request is never consumed.
 	st.Phase = PhaseHandoffRequested
-	st.PhaseStrand = st.Strand
 	st.PhaseEnteredAt = now
 	st.PhaseEventsOffset = w.cursor
 	st.PhaseInjected, st.CompactSendingAt, st.RestAfterAbort = false, time.Time{}, false

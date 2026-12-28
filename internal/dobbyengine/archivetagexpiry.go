@@ -1,5 +1,5 @@
 // archivetagexpiry.go implements the prime dobby's daily expiry of the records store's archive tags on origin.
-// It decides when an attempt is due, runs the fabric verb off the tick and records each changed outcome.
+// It names the outcomes of an attempt and answers whether one may still delete.
 
 package dobbyengine
 
@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/hubevents"
-	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // The outcomes of one archive tag expiry attempt.
@@ -46,94 +45,35 @@ type ArchiveTagExpiryReport struct {
 	Deleted, Kept, Refused int
 }
 
-// ArchiveTagExpiryState is the memory of the expiry attempts.
-// A restarted dobby reads it, so it attempts no sooner than due.
-type ArchiveTagExpiryState struct {
-	// LastAttempt is when the last attempt started, zero before the first.
-	LastAttempt time.Time `json:"last_attempt,omitzero"`
-	// DoneDay is the UTC day, as a date, of the start of the last attempt that listed origin's tags and branches.
-	DoneDay string `json:"done_day,omitempty"`
-	// Outcome is the last attempt's outcome and OutcomeDay the UTC day, as a date, that attempt started on.
-	Outcome    string `json:"outcome,omitempty"`
-	OutcomeDay string `json:"outcome_day,omitempty"`
-}
-
-// archiveTagExpiryOutcome is what one attempt returned, with the time it started.
-type archiveTagExpiryOutcome struct {
-	report  ArchiveTagExpiryReport
-	err     error
-	started time.Time
-}
-
-// archiveTagExpiryDue reports whether an attempt is due at now.
-// It is not due once an attempt listed origin's tags and branches on now's UTC day.
-// Otherwise it is due when no attempt ran yet.
-// It is also due when the last attempt started on an earlier UTC day or boltSquashRetry has passed since it started.
-func archiveTagExpiryDue(expiry ArchiveTagExpiryState, now time.Time) bool {
-	day := boltSquashDay(now)
-	if expiry.DoneDay == day {
-		return false
-	}
-	return expiry.LastAttempt.IsZero() || boltSquashDay(expiry.LastAttempt) != day || now.Sub(expiry.LastAttempt) >= boltSquashRetry
-}
-
-// expireArchiveTags finishes the attempt in flight once it ended, and starts the next attempt once one is due.
-// It starts none while an attempt is still in flight, and without a verb to run it does nothing.
-// A due attempt starts only with the origin retention on, the root not owned by another machine and no hub pause.
-// It records the attempt's start and does not wait for the attempt, so the attempt's network steps hold no tick.
+// expireArchiveTags runs the daily expiry of origin's archive tags as due at now; without a verb to run it does nothing.
+// An attempt that listed origin's tags and branches and was not stopped ends the UTC day.
 // A hub pause that begins mid-attempt stops its deletes.
 func (d *daemon) expireArchiveTags(ctx context.Context, now time.Time) error {
 	deps := d.deps.ArchiveTagExpiry
 	if deps.Expire == nil {
 		return nil
 	}
-	if d.archiveTagExpiry != nil {
-		select {
-		case outcome := <-d.archiveTagExpiry:
-			d.archiveTagExpiry = nil
-			if err := d.finishArchiveTagExpiry(outcome); err != nil {
-				return err
+	return d.runDailyJob(ctx, now, dailyJob{
+		name:      "archive tag expiry",
+		eventKind: hubevents.KindArchiveTagExpiry,
+		flight:    &d.archiveTagExpiry,
+		state:     func(s *State) *DailyJobState { return &s.ArchiveTagExpiry },
+		enabled:   deps.Enabled,
+		attempt: func(ctx context.Context, now time.Time) dailyJobResult {
+			report, err := deps.Expire(ctx, now, func() error { return d.proceedWithArchiveTagDeletes(ctx) })
+			listed := report.Listed && !report.Stopped
+			outcome := ArchiveTagExpiryFailed
+			if listed {
+				outcome = ArchiveTagExpiryListed
 			}
-		default:
-			return nil
-		}
-	}
-	current, _, err := ReadState(d.geom.StatePath)
-	if err != nil || !archiveTagExpiryDue(current.ArchiveTagExpiry, now) {
-		return err
-	}
-	if deps.Enabled == nil {
-		return nil
-	}
-	enabled, err := deps.Enabled()
-	if err != nil || !enabled {
-		return err
-	}
-	if d.deps.Owner != nil {
-		_, elsewhere, err := d.deps.Owner()
-		if err != nil || elsewhere {
-			return err
-		}
-	}
-	if d.deps.PauseCovers != nil {
-		paused, err := d.deps.PauseCovers("")
-		if err != nil || paused {
-			return err
-		}
-	}
-	if err := UpdateState(d.geom.StatePath, func(s *State) error {
-		s.ArchiveTagExpiry.LastAttempt = now
-		return nil
-	}); err != nil {
-		return err
-	}
-	done := make(chan archiveTagExpiryOutcome, 1)
-	d.archiveTagExpiry = done
-	go func() {
-		report, err := deps.Expire(ctx, now, func() error { return d.proceedWithArchiveTagDeletes(ctx) })
-		done <- archiveTagExpiryOutcome{report: report, err: err, started: now}
-	}()
-	return nil
+			return dailyJobResult{
+				outcome: outcome,
+				endsDay: listed,
+				detail:  fmt.Sprintf("; deleted %d, kept %d, refused %d", report.Deleted, report.Kept, report.Refused),
+				err:     err,
+			}
+		},
+	})
 }
 
 // proceedWithArchiveTagDeletes answers whether an attempt may delete tags now.
@@ -153,46 +93,4 @@ func (d *daemon) proceedWithArchiveTagDeletes(ctx context.Context) error {
 		return errors.New("a hub pause is standing")
 	}
 	return nil
-}
-
-// finishArchiveTagExpiry settles one finished attempt.
-// An attempt that listed origin's tags and branches and was not stopped ends the UTC day.
-// It records one event when the outcome differs from the last attempt's or that one started on another day,
-// and it writes one dobby log line.
-func (d *daemon) finishArchiveTagExpiry(outcome archiveTagExpiryOutcome) error {
-	report := outcome.report
-	result := ArchiveTagExpiryFailed
-	if report.Listed && !report.Stopped {
-		result = ArchiveTagExpiryListed
-	}
-	day := boltSquashDay(outcome.started)
-	var changed bool
-	err := UpdateState(d.geom.StatePath, func(s *State) error {
-		expiry := &s.ArchiveTagExpiry
-		if result == ArchiveTagExpiryListed {
-			expiry.DoneDay = day
-		}
-		changed = expiry.Outcome != result || expiry.OutcomeDay != day
-		expiry.Outcome, expiry.OutcomeDay = result, day
-		return nil
-	})
-	if changed || err != nil {
-		d.recordEvent(hubevents.KindArchiveTagExpiry, "", archiveTagExpiryWhat(result, report, outcome.err))
-	}
-	line := "archive tag expiry: " + result
-	if outcome.err != nil {
-		logger.Warn("dobbyengine: the archive tag expiry reported an error", "worktree", d.geom.WorktreeName, "outcome", result, "error", outcome.err)
-		line += ": " + oneLine(outcome.err.Error())
-	}
-	d.logLine(outcome.started, line)
-	return err
-}
-
-// archiveTagExpiryWhat renders the event line of one attempt: its outcome, the tag counts and the error's text.
-func archiveTagExpiryWhat(result string, report ArchiveTagExpiryReport, err error) string {
-	what := fmt.Sprintf("archive tag expiry: %s; deleted %d, kept %d, refused %d", result, report.Deleted, report.Kept, report.Refused)
-	if err != nil {
-		what += "; error: " + oneLine(err.Error())
-	}
-	return what
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/markdownquote"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/selfreportengine"
@@ -126,7 +127,7 @@ func proposalSlug(proposed report) string {
 // proposalBody returns the text of the note slug, in which the agent strandName proposes proposed.
 func proposalBody(slug, strandName string, proposed report) string {
 	command := createCommandLine(proposed)
-	fence := codeFence(command)
+	fence := markdownquote.Fence(command)
 	return fmt.Sprintf("The agent `%s` proposes an issue on the public GitHub repository %s. Nothing has been sent there.\n\n"+
 		"Read the title and the text in the command below, since all of it becomes public.\n"+
 		"To file the issue, run the command from a shell outside any lym session:\n\n"+

@@ -4,17 +4,14 @@
 package battencli
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchengine"
+	"github.com/Knatte18/loomyard/internal/statuspane"
 )
 
 const (
@@ -24,77 +21,12 @@ const (
 	overviewTokensSuffix = "k"
 )
 
-// orchStatePoll is the result of one poll of the orch state file.
-type orchStatePoll struct {
-	// State is the decoded orch state, the last good one while a first failure is being tolerated.
-	State orchengine.State
-	// Found reports that State holds a state; false for an absent file and for an unreadable one.
-	Found bool
-	// Unreadable reports that the file has failed to read or decode at two polls in a row;
-	// it is also true at a later poll of the same failed modification time.
-	Unreadable bool
-}
-
-// orchStateCache polls the orch state file, keeping the last good decode.
-// It takes no lock and creates nothing, and is not safe for concurrent use.
-type orchStateCache struct {
-	modTime   time.Time
-	state     orchengine.State
-	haveState bool
-	// failures counts the failed polls in a row;
-	// failedModTime is the modification time of the last failed read, when it got that far.
-	failures       int
-	failedModTime  time.Time
-	failedModKnown bool
-}
-
-// Poll reads the orch state at paths.StatePath.
-// While the file's modification time matches the last good decode's, it returns that decode's state.
-// An absent file is Found false and no failure.
-// The first failure in a row returns the last good state, with Found false when there was none.
-// A second failure in a row, or a later poll of the same failed modification time, returns Unreadable.
-// The next good decode clears the count.
-func (c *orchStateCache) Poll(paths orchengine.Paths) orchStatePoll {
-	info, err := os.Stat(paths.StatePath)
-	var modTime time.Time
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		// PeekState's not-found result below is the one absent branch, which also covers a file removed after this stat.
-	case err != nil:
-		return c.fail(time.Time{}, false, err)
-	default:
-		modTime = info.ModTime()
-		if c.failedModKnown && modTime.Equal(c.failedModTime) {
-			return c.fail(modTime, true, errors.New("state file unchanged since its failed read"))
-		}
-		if c.haveState && modTime.Equal(c.modTime) {
-			return orchStatePoll{State: c.state, Found: true}
-		}
-	}
-
-	state, found, err := orchengine.PeekState(paths)
-	if err != nil {
-		return c.fail(modTime, !modTime.IsZero(), err)
-	}
-	if !found {
-		*c = orchStateCache{}
-		return orchStatePoll{}
-	}
-
-	c.state, c.haveState, c.modTime = state, true, modTime
-	c.failures, c.failedModKnown = 0, false
-	return orchStatePoll{State: state, Found: true}
-}
-
-// fail records one failed poll, whose modification time is modTime when known, and answers it.
-func (c *orchStateCache) fail(modTime time.Time, known bool, err error) orchStatePoll {
-	logger.Debug("batten: polling the orch state for the overview failed", "err", err)
-	c.failures++
-	c.failedModTime, c.failedModKnown = modTime, known
-	if c.failures >= 2 {
-		return orchStatePoll{Unreadable: true}
-	}
-	return orchStatePoll{State: c.state, Found: c.haveState}
+// newOrchStateCache returns an empty cache of the orch state file paths locates, which logs each failed poll.
+func newOrchStateCache(paths orchengine.Paths) *statuspane.Cache[orchengine.State] {
+	return statuspane.NewCache(
+		func(string) (orchengine.State, bool, error) { return orchengine.PeekState(paths) },
+		func(err error) { logger.Debug("batten: polling the orch state for the overview failed", "err", err) },
+	)
 }
 
 // overviewThresholds is the orch config's context thresholds, as the overview draws them.
@@ -128,7 +60,7 @@ func loadOverviewThresholds(location *lymcwd.Location) overviewThresholds {
 // The prime's line reads `orch  <tokens> / soft <soft> / hard <hard>  <phase>  cycles <n>`.
 // A beam's line reads `orch <label>  ...`.
 // The line ends with `  watcher down` once the watcher has exited.
-func overviewLabeledOrchLine(label string, orch orchStatePoll, thresholds overviewThresholds) (string, bool) {
+func overviewLabeledOrchLine(label string, orch statuspane.Poll[orchengine.State], thresholds overviewThresholds) (string, bool) {
 	prefix := overviewOrchModule
 	if label != "" {
 		prefix += " " + label
@@ -141,18 +73,18 @@ func overviewLabeledOrchLine(label string, orch orchStatePoll, thresholds overvi
 	}
 
 	tokens, soft, hard := overviewUnknown, overviewUnknown, overviewUnknown
-	if orch.State.LastContextKnown {
-		tokens = overviewTokens(orch.State.LastContextTokens)
+	if orch.Value.LastContextKnown {
+		tokens = overviewTokens(orch.Value.LastContextTokens)
 	}
 	switch {
-	case orch.State.WatcherExit == "" && orch.State.WatcherThresholdTokens > 0:
-		soft, hard = overviewTokens(orch.State.WatcherSoftThresholdTokens), overviewTokens(orch.State.WatcherThresholdTokens)
+	case orch.Value.WatcherExit == "" && orch.Value.WatcherThresholdTokens > 0:
+		soft, hard = overviewTokens(orch.Value.WatcherSoftThresholdTokens), overviewTokens(orch.Value.WatcherThresholdTokens)
 	case thresholds.Known:
 		soft, hard = overviewTokens(thresholds.Soft), overviewTokens(thresholds.Hard)
 	}
 	var line strings.Builder
-	fmt.Fprintf(&line, "%s  %s / soft %s / hard %s  %s  cycles %d", prefix, tokens, soft, hard, orch.State.Phase, orch.State.CycleCount)
-	if orch.State.WatcherExit != "" {
+	fmt.Fprintf(&line, "%s  %s / soft %s / hard %s  %s  cycles %d", prefix, tokens, soft, hard, orch.Value.Phase, orch.Value.CycleCount)
+	if orch.Value.WatcherExit != "" {
 		line.WriteString(overviewColumnGap + overviewWatcherDown)
 	}
 	return line.String(), true

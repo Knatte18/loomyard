@@ -27,7 +27,6 @@ func testPaths(t *testing.T) Paths {
 		WatchLogPath:     filepath.Join(dir, "watch.log"),
 		RolePath:         filepath.Join(dir, "role.md"),
 		NoteTemplatePath: filepath.Join(dir, "note-template.md"),
-		PrimeRoot:        filepath.Dir(dir),
 	}
 }
 
@@ -45,7 +44,6 @@ func TestSaveLoadState_RoundTrip(t *testing.T) {
 	want := State{
 		Strand:              "g1",
 		Phase:               PhaseResuming,
-		PhaseStrand:         "g1",
 		PhaseEnteredAt:      time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 		PhaseEventsOffset:   11,
 		PhaseInjected:       true,

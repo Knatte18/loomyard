@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/markdownquote"
 )
 
 // OverviewFileName is the file at the Bolt checkout's root that indexes the files heddle renders beside it.
@@ -36,9 +37,6 @@ const overviewIntro = "What heddle delivers to every worktree and session in thi
 	"- **derived** — rendered from this hub's config, such as `agents.yaml`.\n" +
 	"\n" +
 	"An entry marked with a glob renders only where the repository tracks a file matching it.\n"
-
-// minimumFence is the shortest code fence the overview opens.
-const minimumFence = 3
 
 // overviewGroup is one source group of a text place's entries, in the order the overview shows the groups.
 // A collapsed group shows each entry's text folded under a one-line summary.
@@ -438,23 +436,8 @@ func codeList(names []string) string {
 	return strings.Join(spans, ", ")
 }
 
-// fenced renders body as a fenced block in language, the fence one backtick longer than body's longest backtick run.
+// fenced renders body as a fenced block in language, whose fence no line of body can close.
 func fenced(language, body string) string {
-	fence := strings.Repeat("`", max(minimumFence, longestBacktickRun(body)+1))
+	fence := markdownquote.Fence(body)
 	return fence + language + "\n" + body + "\n" + fence + "\n"
-}
-
-// longestBacktickRun returns the length of the longest run of backticks in text,
-// so a fence one longer can enclose it.
-func longestBacktickRun(text string) int {
-	longest, run := 0, 0
-	for _, r := range text {
-		if r != '`' {
-			run = 0
-			continue
-		}
-		run++
-		longest = max(longest, run)
-	}
-	return longest
 }

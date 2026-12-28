@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/markdownquote"
 )
 
 // renderManifestFile is the name of the sidecar that records the filenames the last render produced.
@@ -521,10 +522,10 @@ func (b boardView) projectFacts(project Task) string {
 		parts = append(parts, "Age "+age)
 	}
 	if project.Account != "" {
-		parts = append(parts, accountLabel+" "+codeSpan(project.Account))
+		parts = append(parts, accountLabel+" "+markdownquote.CodeSpan(project.Account))
 	}
 	if project.Lane != "" {
-		parts = append(parts, laneLabel+" "+codeSpan(project.Lane))
+		parts = append(parts, laneLabel+" "+markdownquote.CodeSpan(project.Lane))
 	}
 	if park := b.parkText(project); park != "" {
 		parts = append(parts, park)
@@ -765,7 +766,7 @@ func primeOwnerText(primeOwner string) string {
 	if primeOwner == "" {
 		return "none recorded"
 	}
-	return codeSpan(primeOwner)
+	return markdownquote.CodeSpan(primeOwner)
 }
 
 // layerHeading returns the section heading of a computed dependency layer.
@@ -849,10 +850,10 @@ func ageCell(t Task, now time.Time) string {
 func (b boardView) entryCell(t Task) string {
 	cell := "**" + cellText(t.Title) + "**"
 	if park := b.parkText(t); park != "" {
-		cell = codeSpan("parked") + " " + cell + cellBullet + park
+		cell = markdownquote.CodeSpan("parked") + " " + cell + cellBullet + park
 	}
 	if isDraft(t) {
-		cell = codeSpan(StatusDraft) + " " + cell
+		cell = markdownquote.CodeSpan(StatusDraft) + " " + cell
 	}
 	if t.Brief != "" {
 		cell += cellBullet + cellText(t.Brief)
@@ -861,7 +862,7 @@ func (b boardView) entryCell(t Task) string {
 		cell += cellBullet + cellText(filing)
 	}
 	for _, line := range append(runFieldLines(t), settingLines(t.RunSettings)...) {
-		cell += cellBullet + codeSpan(cellText(line))
+		cell += cellBullet + markdownquote.CodeSpan(cellText(line))
 	}
 	return cell
 }
@@ -895,7 +896,7 @@ func (b boardView) accountCell(t Task) string {
 	case account.Unread:
 		return cellText(account.Cell())
 	}
-	return codeSpan(account.Cell())
+	return markdownquote.CodeSpan(account.Cell())
 }
 
 // accountText returns the account a running t runs on as board.html shows it, as plain text.
@@ -914,25 +915,6 @@ func (b boardView) listedAccount(t Task) (ListedAccount, bool) {
 	}
 	account, found := b.modes.Accounts[t.Slug]
 	return account, found
-}
-
-// codeSpan wraps s in a code span whose backtick fence is longer than any backtick run in s.
-// It pads s with a space on each side when s starts or ends with a backtick.
-func codeSpan(s string) string {
-	longest, run := 0, 0
-	for _, r := range s {
-		if r == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
-		}
-	}
-	fence := strings.Repeat("`", longest+1)
-	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
-		s = " " + s + " "
-	}
-	return fence + s + fence
 }
 
 // recipeCell returns the recipe the task runs, followed by the run profile it names, if any.

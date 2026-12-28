@@ -14,12 +14,11 @@ import (
 // allowedImports lists the repository packages the module may import.
 var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentname",
+	"github.com/Knatte18/loomyard/internal/forwardfile",
 	"github.com/Knatte18/loomyard/internal/hubevents",
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/lymdirs",
 	"github.com/Knatte18/loomyard/internal/state",
-	"github.com/Knatte18/loomyard/internal/stencil",
-	"github.com/Knatte18/loomyard/internal/stencilstore",
 	"github.com/Knatte18/loomyard/internal/stopclass",
 }
 

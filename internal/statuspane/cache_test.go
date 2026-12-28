@@ -61,9 +61,9 @@ func TestStatusCache_Poll(t *testing.T) {
 	for _, step := range steps {
 		step.do()
 		got := cache.Poll(path)
-		if got.Found != step.wantFound || got.Unreadable != step.wantUnread || got.Status.CurrentProducer != step.wantProducer {
+		if got.Found != step.wantFound || got.Unreadable != step.wantUnread || got.Value.CurrentProducer != step.wantProducer {
 			t.Errorf("%s: Poll = {found %v, unreadable %v, producer %q}, want {found %v, unreadable %v, producer %q}",
-				step.name, got.Found, got.Unreadable, got.Status.CurrentProducer, step.wantFound, step.wantUnread, step.wantProducer)
+				step.name, got.Found, got.Unreadable, got.Value.CurrentProducer, step.wantFound, step.wantUnread, step.wantProducer)
 		}
 	}
 }

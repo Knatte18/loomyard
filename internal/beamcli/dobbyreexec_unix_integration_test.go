@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -36,7 +37,8 @@ func TestDobby_ReexecsOntoAReplacedBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DobbyGeometry() = %v; want nil", err)
 	}
-	for _, dir := range []string{filepath.Dir(geom.LogPath), geom.PrimeRunsDir} {
+	runsDir := shedrun.RunsRoot(prime)
+	for _, dir := range []string{filepath.Dir(geom.LogPath), runsDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("MkdirAll(%s) = %v; want nil", dir, err)
 		}
@@ -127,7 +129,7 @@ func TestDobby_ReexecsOntoAReplacedBinary(t *testing.T) {
 	tick := 0
 	reexeced := waitUntil(reexecDeadline, func() bool {
 		tick++
-		if err := os.WriteFile(filepath.Join(geom.PrimeRunsDir, "wake"), []byte{byte(tick)}, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(runsDir, "wake"), []byte{byte(tick)}, 0o644); err != nil {
 			t.Fatalf("WriteFile(wake) = %v; want nil", err)
 		}
 		text := fileText(geom.LogPath)

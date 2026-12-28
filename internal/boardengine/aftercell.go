@@ -2,7 +2,11 @@
 
 package boardengine
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/markdownquote"
+)
 
 // unmetDependencies returns t's dependencies that are not met, in depends_on order.
 // A project dependency is judged by its landing members too, and another hub's entry by the record of those entries.
@@ -38,7 +42,7 @@ func (b boardView) handlesOf(deps []string) []string {
 		if name, handle := b.waitName(dep); handle {
 			handles = append(handles, cellText(name))
 		} else {
-			handles = append(handles, codeSpan(name))
+			handles = append(handles, markdownquote.CodeSpan(name))
 		}
 	}
 	return handles

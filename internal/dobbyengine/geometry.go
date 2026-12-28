@@ -92,8 +92,6 @@ type Geometry struct {
 	PiecerDir string
 	// TriageRecord is the triage agent's record under the worktree's `.lym/beam/`, which bounds the agent's board writes.
 	TriageRecord string
-	// TriageAgentDir is the triage agents' attempts directory under the worktree's `.lym/beam/`, one directory per attempt.
-	TriageAgentDir string
 	// HubFrictionRunsDir is the hub friction directory's runs directory, one directory per run slug of its handed-on notes.
 	// Every dobby of the machine shares it; empty runs no friction reflection.
 	HubFrictionRunsDir string
@@ -106,8 +104,6 @@ type Geometry struct {
 	// FrictionReflectDir is the friction reflection attempts directory under the worktree's `.lym/beam/`.
 	// It holds one directory per attempt, each named by its UTC timestamp.
 	FrictionReflectDir string
-	// PrimeRunsDir is the prime's batten runs directory.
-	PrimeRunsDir string
 	// LymExecutable is the absolute path of the lym binary dobby re-executes and spawns passes with.
 	LymExecutable string
 	// MoveRecords are the paths of the anchor-move records whose standing keeps this dobby from scheduling.
@@ -115,6 +111,4 @@ type Geometry struct {
 	MoveRecords []string
 	// IntakeRecord is the intake agent's record under the prime's `.lym/beam/` directory.
 	IntakeRecord string
-	// IntakeReports is the directory of the intake agent's reports under the prime's `.lym/beam/` directory.
-	IntakeReports string
 }

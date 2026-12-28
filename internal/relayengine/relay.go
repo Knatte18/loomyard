@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/forwardfile"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stencil"
@@ -190,7 +191,7 @@ func (m *Relay) relay(_ context.Context, now time.Time, reply creelengine.Messag
 	if err != nil {
 		return err
 	}
-	text := instruction + "\n\n" + quote(reply.From, reply.Body)
+	text := instruction + "\n\n" + forwardfile.Quote(reply.From, reply.Body)
 	if _, err := m.deps.Creel.Reply(entry.OriginalID, text); err != nil {
 		if !creelengine.IsDaemonRefusal(err) {
 			return fmt.Errorf("reply to #%d for %s: %w", entry.OriginalID, entry.Asker, err)

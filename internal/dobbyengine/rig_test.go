@@ -124,10 +124,8 @@ func withIntake(level AutonomyLevel) rigOption {
 		from := h.d
 		h.d = r.d
 
-		r.d.geom.IntakeRecord, r.d.geom.IntakeReports = from.geom.IntakeRecord, from.geom.IntakeReports
-		root := r.t.TempDir()
-		r.d.geom.TriageRecord = filepath.Join(root, "triage.json")
-		r.d.geom.TriageAgentDir = filepath.Join(root, TriageAgentDirName)
+		r.d.geom.IntakeRecord = from.geom.IntakeRecord
+		r.d.geom.TriageRecord = filepath.Join(r.t.TempDir(), "triage.json")
 		r.d.deps.StencilsDir = from.deps.StencilsDir
 		r.d.deps.NearestOrch = from.deps.NearestOrch
 		r.d.deps.Intake = from.deps.Intake
@@ -495,12 +493,19 @@ type loopLogCall struct {
 // loopStartTicks is the start ticks the harness tells the dobby.
 const loopStartTicks = "4242"
 
+// loopTick is what the dobby owed at one tick: every run a full pass, and a probe.
+type loopTick struct {
+	owesAll, probeDue bool
+}
+
 // loopHarness runs the loop and stops it on the tick named by stopAt.
 type loopHarness struct {
-	clock  *loopClock
-	geom   Geometry
-	deps   Deps
-	ticks  []TickInput
+	clock *loopClock
+	geom  Geometry
+	deps  Deps
+	// d is the dobby of the running loop, and ticks what it owed at each tick.
+	d      *daemon
+	ticks  []loopTick
 	cancel context.CancelFunc
 	stopAt int
 	// perTick runs inside the tick seam with the 1-based tick count,
@@ -601,8 +606,8 @@ func newLoopHarness(t *testing.T, stopAt int) *loopHarness {
 		Runs:          func() ([]RunView, error) { return nil, nil },
 		LoadConfig:    func() (Config, error) { return Config{}, nil },
 		Tasks:         func() ([]TaskView, error) { return nil, nil },
-		Tick: func(_ context.Context, in TickInput) (bool, error) {
-			h.ticks = append(h.ticks, in)
+		Tick: func(context.Context, TickInput) (bool, error) {
+			h.ticks = append(h.ticks, loopTick{owesAll: h.d.owesAll, probeDue: h.d.probeDue})
 			var err error
 			if h.perTick != nil {
 				err = h.perTick(len(h.ticks))
@@ -622,7 +627,8 @@ func (h *loopHarness) run(t *testing.T) error {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	ctx, h.cancel = context.WithCancel(ctx)
-	return Run(ctx, h.geom, h.deps)
+	h.d = newDaemon(h.geom, h.deps)
+	return h.d.serve(ctx)
 }
 
 // holdLoopLock takes the harness's dobby lock until the test ends.
@@ -1190,10 +1196,9 @@ func newIntakeHarness(t *testing.T, intervalMin int) *intakeHarness {
 	stencilkit.SeedInto(t, stencils)
 	root := t.TempDir()
 	h.d = h.daemonOver(Geometry{
-		WorktreeName:  "prime",
-		StatePath:     filepath.Join(root, StateFileName),
-		IntakeRecord:  filepath.Join(root, "intake.json"),
-		IntakeReports: filepath.Join(root, "intake"),
+		WorktreeName: "prime",
+		StatePath:    filepath.Join(root, StateFileName),
+		IntakeRecord: filepath.Join(root, "intake.json"),
 	}, stencils)
 	return h
 }
@@ -1339,7 +1344,7 @@ func (h *intakeHarness) startAgent(at time.Time, issues ...intakeagent.ListedIss
 		issues = []intakeagent.ListedIssue{{Number: 5}}
 	}
 	_, err := intakeagent.Start(h.shuttle, intakeagent.StartRequest{
-		RecordPath: h.d.geom.IntakeRecord, ReportDir: h.d.geom.IntakeReports, StencilsDir: h.d.deps.StencilsDir,
+		RecordPath: h.d.geom.IntakeRecord, ReportDir: filepath.Join(filepath.Dir(h.d.geom.IntakeRecord), "intake"), StencilsDir: h.d.deps.StencilsDir,
 		Parent: "ly:orch", Model: shuttleengine.ModelChoice{Engine: intakeKitEngine, Model: "sonnet"}, Starter: "operator",
 		Issues: issues, Now: at,
 	})
@@ -1495,7 +1500,7 @@ func (f *triageAgentFake) hand(h *intakeHarness, line autonomyengine.Line) auton
 		notes[i] = note.TriageNote()
 	}
 	_, err := triageagent.Start(f.shuttle, triageagent.StartRequest{
-		RecordPath: h.d.geom.TriageRecord, AttemptsDir: h.d.geom.TriageAgentDir, StencilsDir: h.d.deps.StencilsDir,
+		RecordPath: h.d.geom.TriageRecord, AttemptsDir: filepath.Join(filepath.Dir(h.d.geom.TriageRecord), TriageAgentDirName), StencilsDir: h.d.deps.StencilsDir,
 		Model: shuttleengine.ModelChoice{Engine: "claude"}, Timeout: 20 * time.Minute, Level: level,
 		Notes: notes, New: fresh, Due: due, Sweep: payload.Sweep, Releases: TriageReleases(taken), Now: h.now,
 	})
@@ -1516,9 +1521,7 @@ func newTriageAgentHarness(t *testing.T) (*intakeHarness, *triageAgentFake) {
 	t.Helper()
 	h := newIntakeHarness(t, 60)
 	h.level = AutonomyOn
-	root := t.TempDir()
-	h.d.geom.TriageRecord = filepath.Join(root, "triage.json")
-	h.d.geom.TriageAgentDir = filepath.Join(root, TriageAgentDirName)
+	h.d.geom.TriageRecord = filepath.Join(t.TempDir(), "triage.json")
 	f := &triageAgentFake{shuttle: &triageAgentShuttleFake{tidyShuttleFake: &tidyShuttleFake{}}}
 	f.wire(h)
 	triageTick(h, triageMinute(0))
@@ -1750,7 +1753,7 @@ func (h *archiveTagExpiryHarness) step() {
 		return
 	}
 	outcome := <-h.d.archiveTagExpiry
-	kept := make(chan archiveTagExpiryOutcome, 1)
+	kept := make(chan dailyJobResult, 1)
 	kept <- outcome
 	h.d.archiveTagExpiry = kept
 	if err := h.d.expireArchiveTags(context.Background(), h.now); err != nil {
@@ -1819,7 +1822,7 @@ func (h *boltSquashHarness) step() {
 		return
 	}
 	outcome := <-h.d.boltSquash
-	kept := make(chan boltSquashOutcome, 1)
+	kept := make(chan dailyJobResult, 1)
 	kept <- outcome
 	h.d.boltSquash = kept
 	if err := h.d.squashBoard(context.Background(), h.now); err != nil {

@@ -112,9 +112,9 @@ type State struct {
 	// CacheTrim is the prime's dobby's memory of its build cache trims.
 	CacheTrim CacheTrimState `json:"cache_trim,omitzero"`
 	// BoltSquash is the prime's dobby's memory of its daily squash attempts of the board branch.
-	BoltSquash BoltSquashState `json:"bolt_squash,omitzero"`
+	BoltSquash DailyJobState `json:"bolt_squash,omitzero"`
 	// ArchiveTagExpiry is the prime's dobby's memory of its daily expiry attempts of the records store's archive tags.
-	ArchiveTagExpiry ArchiveTagExpiryState `json:"archive_tag_expiry,omitzero"`
+	ArchiveTagExpiry DailyJobState `json:"archive_tag_expiry,omitzero"`
 	// Logins is the prime's dobby's memory of the login notices it posted.
 	Logins LoginsState `json:"logins,omitzero"`
 	// FarmThreads is the prime's dobby's memory of the thread count of each farm.

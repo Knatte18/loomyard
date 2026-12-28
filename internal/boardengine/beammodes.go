@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/durfmt"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/markdownquote"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -291,7 +292,7 @@ func (b boardView) settingsSection() []string {
 	lines = append(lines, tableRow(header), tableRow(slices.Repeat([]string{"---"}, len(header))))
 	hubMaxRuns := unreadText
 	if !b.modes.Hub.MaxRuns.Unread {
-		hubMaxRuns = codeSpan(b.modes.Hub.MaxRuns.Value)
+		hubMaxRuns = markdownquote.CodeSpan(b.modes.Hub.MaxRuns.Value)
 	}
 	for _, project := range append(b.openBeams(rootProject), rootProject) {
 		row := append([]string{cellText(project.Handle)}, b.settingCells(project)...)
@@ -305,7 +306,7 @@ func (b boardView) machineText() string {
 	if b.modes.Machine == "" {
 		return unnamedMachineText
 	}
-	return codeSpan(b.modes.Machine)
+	return markdownquote.CodeSpan(b.modes.Machine)
 }
 
 // openBeams returns the open beams under project, depth first in the order the README's sections stand.
@@ -355,13 +356,13 @@ func (b boardView) hubSettingsTable() []string {
 	hub := b.modes.Hub
 	slots := unreadText
 	if !hub.GateSlots.Unread {
-		slots = codeSpan(hub.GateSlots.Value)
+		slots = markdownquote.CodeSpan(hub.GateSlots.Value)
 	}
 	rows := [][]string{
 		{gateSlotsLabel, slots},
 		{farmLabel, b.settingText(hub.Farm, RootSubject)},
 		{intakeLabel, b.intakeText()},
-		{defaultRecipeLabel, codeSpan(b.out.DefaultRecipe)},
+		{defaultRecipeLabel, markdownquote.CodeSpan(b.out.DefaultRecipe)},
 		{defaultProfilesLabel, b.defaultProfilesText()},
 		{loginLabel, b.loginsText()},
 	}
@@ -381,10 +382,10 @@ func (b boardView) intakeText() string {
 	hub := b.modes.Hub
 	interval, wait, mode := "interval "+unreadText, "triage wait "+unreadText, intakeManualText
 	if !hub.IntakeIntervalMin.Unread {
-		interval = "every " + codeSpan(hub.IntakeIntervalMin.Value) + " min"
+		interval = "every " + markdownquote.CodeSpan(hub.IntakeIntervalMin.Value) + " min"
 	}
 	if !hub.TriageWaitH.Unread {
-		wait = "triage wait " + codeSpan(hub.TriageWaitH.Value) + " h"
+		wait = "triage wait " + markdownquote.CodeSpan(hub.TriageWaitH.Value) + " h"
 	}
 	// Never pass a value that is no level to Decide, which panics on one.
 	switch root := b.modes.Root.Autonomy; {
@@ -416,7 +417,7 @@ func (b boardView) defaultProfilesText() string {
 	}
 	var named []string
 	for _, recipe := range slices.Sorted(maps.Keys(hub.DefaultProfiles)) {
-		named = append(named, cellText(recipe)+" "+codeSpan(hub.DefaultProfiles[recipe]))
+		named = append(named, cellText(recipe)+" "+markdownquote.CodeSpan(hub.DefaultProfiles[recipe]))
 	}
 	if len(named) == 0 {
 		return noProfilesText
@@ -442,7 +443,7 @@ func (b boardView) loginsText() string {
 		default:
 			text = durfmt.FormatTwoUnits(login.EndsAt.Sub(b.now)) + " left, until " + login.EndsAt.UTC().Format(resetTimeLayout)
 		}
-		named = append(named, codeSpan(login.Name)+" "+text)
+		named = append(named, markdownquote.CodeSpan(login.Name)+" "+text)
 	}
 	if len(named) == 0 {
 		return noAccountsText
@@ -509,7 +510,7 @@ func (b boardView) modeLines(project Task, withSettings bool) []string {
 		}
 	}
 	if mode.ParentBranch != "" {
-		parts = append(parts, parentBranchLabel+" "+codeSpan(mode.ParentBranch))
+		parts = append(parts, parentBranchLabel+" "+markdownquote.CodeSpan(mode.ParentBranch))
 	}
 	if mode.PullRequestNumber > 0 {
 		parts = append(parts, fmt.Sprintf("%s [#%d](%s)", beamPRLabel, mode.PullRequestNumber, mode.PullRequestURL))
@@ -549,5 +550,5 @@ func (b boardView) sourceText(setBy string) string {
 	if entry, found := b.bySlug[setBy]; found && entry.Handle != "" {
 		return cellText(entry.Handle)
 	}
-	return codeSpan(setBy)
+	return markdownquote.CodeSpan(setBy)
 }

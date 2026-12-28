@@ -130,7 +130,7 @@ type RunCells struct {
 // Otherwise the stage is batten's own current producer.
 // The state is batten's own word; DobbyRunCells.Of turns it into the word the board shows.
 func overviewRunCells(run overviewRun, now time.Time) RunCells {
-	inRunShed := run.Batten.Found && run.Batten.Status.CurrentProducer == battenrecipe.NameRunShed
+	inRunShed := run.Batten.Found && run.Batten.Value.CurrentProducer == battenrecipe.NameRunShed
 	if run.Batten.Unreadable || (inRunShed && run.Child.Unreadable) {
 		return RunCells{Unreadable: true}
 	}
@@ -139,16 +139,16 @@ func overviewRunCells(run overviewRun, now time.Time) RunCells {
 	var stageStarted time.Time
 	var batches []string
 	if run.Batten.Found {
-		status := run.Batten.Status
+		status := run.Batten.Value
 		state, stage = string(status.State), overviewStage(run.Recipe, status.CurrentProducer)
 		stageStarted, _ = lastEntryEnd(status)
 		if inRunShed && run.Child.Found {
 			stage = overviewChildStage(run)
-			if childStarted, ok := lastEntryEnd(run.Child.Status); ok {
+			if childStarted, ok := lastEntryEnd(run.Child.Value); ok {
 				stageStarted = childStarted
 			}
 			if len(run.ChildWeave.Batches) > 0 {
-				batches = overviewBatchLines(run.ChildWeave, run.Child.Status.State, now)
+				batches = overviewBatchLines(run.ChildWeave, run.Child.Value.State, now)
 			}
 		}
 	}
@@ -344,12 +344,12 @@ func overviewStage(recipe, row string) string {
 // the row alone when either number cannot be read.
 // The child's implementer follows the row when it is known: `6.17 Weave · Weaver`.
 func overviewChildStage(run overviewRun) string {
-	row := run.Child.Status.CurrentProducer
+	row := run.Child.Value.CurrentProducer
 	if run.ChildImplementer != "" {
 		row += overviewImplementerSeparator + run.ChildImplementer
 	}
 	parent, parentOK := overviewEntryNumber(run.Recipe, battenrecipe.NameRunShed)
-	child, childOK := overviewEntryNumber(run.ChildRecipe, run.Child.Status.CurrentProducer)
+	child, childOK := overviewEntryNumber(run.ChildRecipe, run.Child.Value.CurrentProducer)
 	if !parentOK || !childOK {
 		return row
 	}
@@ -483,8 +483,8 @@ func (r *DobbyRunCells) Of(runs []dobbyengine.ViewRun, now time.Time) map[string
 			run.PausedAt = entry.PausedAt
 		}
 		runCells := overviewRunCells(run, now)
-		if run.Batten.Found && runCells.State == string(run.Batten.Status.State) {
-			runCells.State = overviewState(run.Batten.Status)
+		if run.Batten.Found && runCells.State == string(run.Batten.Value.State) {
+			runCells.State = overviewState(run.Batten.Value)
 		}
 		if !runCells.Unreadable {
 			runCells.Owes = runOwes(viewRun)
@@ -626,17 +626,17 @@ func (r *DobbyRunCells) poll(slug string, now time.Time) overviewRun {
 	}
 
 	run.Batten = cacheFor(r.battenCaches, slug).Poll(shedrun.StatusFile(r.prime, slug))
-	if run.Batten.Found && run.Batten.Status.CurrentProducer == battenrecipe.NameRunShed {
+	if run.Batten.Found && run.Batten.Value.CurrentProducer == battenrecipe.NameRunShed {
 		path, err := r.childStatus(slug)
 		if err != nil {
 			logger.Debug("batten: resolving a task worktree for the overview failed", "slug", slug, "err", err)
 		} else {
 			run.Child = cacheFor(r.childCaches, slug).Poll(path)
 		}
-		if run.Child.Found && run.Child.Status.CurrentProducer == loomshed.NameWeave {
+		if run.Child.Found && run.Child.Value.CurrentProducer == loomshed.NameWeave {
 			run.ChildImplementer, run.ChildWeave = r.childImplementer(slug, now)
 		}
-		if run.Child.Found && run.Child.Status.State == shedengine.StateRunning {
+		if run.Child.Found && run.Child.Value.State == shedengine.StateRunning {
 			run.ChildDialogSince, run.ChildOnDialog = r.childDialog(slug, now)
 		}
 		recipe, err := r.resolveChildRecipe(slug)
@@ -673,7 +673,7 @@ type overviewSource struct {
 	// orchs returns the paths of the orchs the window shows, with the slug label of each, empty for the prime.
 	orchs func() ([]orchengine.Paths, []string, error)
 	// orchCaches holds one state cache per orch, by state file path.
-	orchCaches map[string]*orchStateCache
+	orchCaches map[string]*statuspane.Cache[orchengine.State]
 	thresholds overviewThresholds
 	// dobby renders the lines of the window's dobby at now; nil draws no dobby section.
 	dobby func(now time.Time) []string
@@ -696,7 +696,7 @@ func newOverviewSource(prime, worktree *lymcwd.Location, thresholds overviewThre
 		orchs: func() ([]orchengine.Paths, []string, error) {
 			return windowOrchPaths(prime, worktree.WorktreeName, parents.Of)
 		},
-		orchCaches: map[string]*orchStateCache{},
+		orchCaches: map[string]*statuspane.Cache[orchengine.State]{},
 		thresholds: thresholds,
 	}
 }
@@ -781,10 +781,10 @@ func (s *overviewSource) orchLines() []string {
 	for i, orchPaths := range paths {
 		cache, ok := s.orchCaches[orchPaths.StatePath]
 		if !ok {
-			cache = &orchStateCache{}
+			cache = newOrchStateCache(orchPaths)
 			s.orchCaches[orchPaths.StatePath] = cache
 		}
-		if line, ok := overviewLabeledOrchLine(labels[i], cache.Poll(orchPaths), s.thresholds); ok {
+		if line, ok := overviewLabeledOrchLine(labels[i], cache.Poll(orchPaths.StatePath), s.thresholds); ok {
 			lines = append(lines, line)
 		}
 	}

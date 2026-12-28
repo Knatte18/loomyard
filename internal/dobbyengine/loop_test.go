@@ -149,8 +149,8 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 				if err := h.run(t); err != nil {
 					t.Fatalf("Run() = %v; want nil", err)
 				}
-				if h.ticks[0].OwesAll != tt.wantOwe {
-					t.Errorf("first tick OwesAll = %v; want %v", h.ticks[0].OwesAll, tt.wantOwe)
+				if h.ticks[0].owesAll != tt.wantOwe {
+					t.Errorf("first tick owesAll = %v; want %v", h.ticks[0].owesAll, tt.wantOwe)
 				}
 			})
 		}
@@ -172,8 +172,8 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		if err != nil || !found || record.PID != os.Getpid() || record.StartTicks != loopStartTicks {
 			t.Errorf("ReadState() = %+v, %v, %v; want the pid and start ticks recorded again", record, found, err)
 		}
-		if h.ticks[1].OwesAll || !h.ticks[2].OwesAll {
-			t.Errorf("OwesAll on ticks two and three = %v, %v; want false, true", h.ticks[1].OwesAll, h.ticks[2].OwesAll)
+		if h.ticks[1].owesAll || !h.ticks[2].owesAll {
+			t.Errorf("owesAll on ticks two and three = %v, %v; want false, true", h.ticks[1].owesAll, h.ticks[2].owesAll)
 		}
 	})
 
@@ -196,7 +196,7 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 			t.Fatalf("Run() = %v; want nil", err)
 		}
 		record, _, err := ReadState(h.geom.StatePath)
-		if err != nil || record.StartTicks != loopStartTicks || !h.ticks[0].OwesAll {
+		if err != nil || record.StartTicks != loopStartTicks || !h.ticks[0].owesAll {
 			t.Errorf("record, first tick = %+v, %+v; want this process's ticks and a full pass owed (err %v)", record, h.ticks[0], err)
 		}
 		if _, ok := h.loggedLine(fmt.Sprintf("start fresh pid %d", os.Getpid())); !ok {
@@ -568,9 +568,9 @@ func TestRun_PassExitWakesTheLoop(t *testing.T) {
 			if len(h.ticks) != tt.stopAt || !slices.Equal(continued, tt.wantContinue) {
 				t.Errorf("ticks, continue flags of the passes = %d, %v; want %d, %v", len(h.ticks), continued, tt.stopAt, tt.wantContinue)
 			}
-			for i, in := range h.ticks[1:] {
-				if in.ProbeDue {
-					t.Errorf("tick %d ProbeDue = true; want a tick the pass exit woke within the probe interval", i+2)
+			for i, tick := range h.ticks[1:] {
+				if tick.probeDue {
+					t.Errorf("tick %d probeDue = true; want a tick the pass exit woke within the probe interval", i+2)
 				}
 			}
 			if want := slices.Repeat([]time.Duration{time.Second}, tt.stopAt-1); !slices.Equal(h.clock.waits, want) {

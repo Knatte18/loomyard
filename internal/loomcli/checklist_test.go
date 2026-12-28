@@ -172,7 +172,7 @@ func gotoEntry(producer string, atMinute int) shedengine.HistoryEntry {
 func checklistStatus(state shedengine.State, current string, history ...shedengine.HistoryEntry) statuspane.StatusPoll {
 	return statuspane.StatusPoll{
 		Found: true,
-		Status: shedengine.Status{
+		Value: shedengine.Status{
 			CurrentProducer: current,
 			State:           state,
 			Activity:        shedengine.Activity{Now: "working"},
@@ -183,7 +183,7 @@ func checklistStatus(state shedengine.State, current string, history ...shedengi
 
 // withActivityWait returns poll with its activity's wait set.
 func withActivityWait(poll statuspane.StatusPoll, wait string) statuspane.StatusPoll {
-	poll.Status.Activity.Wait = wait
+	poll.Value.Activity.Wait = wait
 	return poll
 }
 
@@ -205,10 +205,10 @@ func TestRenderChecklist(t *testing.T) {
 	foldedBuild.Repeats = 2
 
 	awaitingPlanBouncer := checklistStatus(shedengine.StateAwaiting, "Plan-Bouncer")
-	awaitingPlanBouncer.Status.ParentNotice = "the plan needs a decision"
+	awaitingPlanBouncer.Value.ParentNotice = "the plan needs a decision"
 	awaitingPlanBouncer = withActivityWait(awaitingPlanBouncer, "waiting for the parent")
 	pausedReview := checklistStatus(shedengine.StatePaused, "Review", doneEntry("Plan", 5))
-	pausedReview.Status.PauseReason = "operator pause"
+	pausedReview.Value.PauseReason = "operator pause"
 	longReason := "halted: " + strings.Repeat("a reason longer than any terminal is wide ", 8)
 
 	darnRows, err := loomrecipe.Rows(shedrun.RecipeDarn)

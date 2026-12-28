@@ -5,6 +5,8 @@ package boardengine
 import (
 	"slices"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/markdownquote"
 )
 
 // actionsHeading is the section that holds the actions, outside every project.
@@ -59,7 +61,7 @@ func (b boardView) actionsSection() []string {
 			waitingNames[i] += heldMark(twl.Task, slug)
 		}
 		rows = append(rows, tableRow([]string{
-			cellText(twl.Handle), b.entryCell(twl.Task), slugColumnCell(twl.Task, b.out.DesignPrefix), codeSpan(cellText(twl.Script)),
+			cellText(twl.Handle), b.entryCell(twl.Task), slugColumnCell(twl.Task, b.out.DesignPrefix), markdownquote.CodeSpan(cellText(twl.Script)),
 			b.afterCell(twl.Task), strings.Join(waitingNames, cellBreak), status,
 		}))
 	}

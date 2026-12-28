@@ -33,7 +33,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/statuspane"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
-	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -697,17 +696,6 @@ func TestExitRelaunch_RestartsCarryTheExitNote(t *testing.T) {
 }
 
 const recordedTestSessionID = "11111111-2222-3333-4444-555555555555"
-
-func TestPrimePaths_JoinsPrimeRoot(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	hub := t.TempDir()
-	got := PrimePaths(locationkit.Location(hub, "main", "sub/dir"))
-	if want := filepath.Join(hub, "main"); got.PrimeRoot != want {
-		t.Errorf("PrimePaths().PrimeRoot = %q; want %q", got.PrimeRoot, want)
-	}
-}
 
 func TestStart_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)

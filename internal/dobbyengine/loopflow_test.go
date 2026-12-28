@@ -115,7 +115,7 @@ func TestLoopFlow_LocksWakesReexecsCatchesUpAndExits(t *testing.T) {
 		}
 		wait()
 
-		if len(h.ticks) != 1 || h.ticks[0].OwesAll {
+		if len(h.ticks) != 1 || h.ticks[0].owesAll {
 			t.Errorf("ticks = %+v; want one tick owing no full pass", h.ticks)
 		}
 		if _, ok := h.loggedLine(fmt.Sprintf("start re-exec pid %d", os.Getpid())); !ok {
@@ -165,7 +165,7 @@ func TestLoopFlow_LocksWakesReexecsCatchesUpAndExits(t *testing.T) {
 		wait()
 
 		record, _, err := ReadState(h.geom.StatePath)
-		if err != nil || record.StartTicks != loopStartTicks || !h.ticks[0].OwesAll {
+		if err != nil || record.StartTicks != loopStartTicks || !h.ticks[0].owesAll {
 			t.Errorf("record, first tick = %+v, %+v; want this process's ticks and a full pass owed (err %v)", record, h.ticks[0], err)
 		}
 	})
@@ -215,8 +215,8 @@ func TestLoopFlow_LocksWakesReexecsCatchesUpAndExits(t *testing.T) {
 			if got := record.Sleeps[0].End.Sub(record.Sleeps[0].Start); got < 4*time.Minute || got > 5*time.Minute {
 				t.Errorf("recorded sleep = %v; want about five minutes", got)
 			}
-			if owes := []bool{h.ticks[0].OwesAll, h.ticks[1].OwesAll, h.ticks[2].OwesAll}; !slices.Equal(owes, []bool{true, true, false}) {
-				t.Errorf("OwesAll over three ticks = %v; want true (start), true (the sleep), false", owes)
+			if owes := []bool{h.ticks[0].owesAll, h.ticks[1].owesAll, h.ticks[2].owesAll}; !slices.Equal(owes, []bool{true, true, false}) {
+				t.Errorf("owesAll over three ticks = %v; want true (start), true (the sleep), false", owes)
 			}
 		})
 
@@ -329,12 +329,12 @@ func TestLoopFlow_LocksWakesReexecsCatchesUpAndExits(t *testing.T) {
 // awaitDailyJobs waits for each daily job in flight and leaves its outcome for the next tick to read.
 func awaitDailyJobs(r *rig) {
 	if r.d.archiveTagExpiry != nil {
-		kept := make(chan archiveTagExpiryOutcome, 1)
+		kept := make(chan dailyJobResult, 1)
 		kept <- <-r.d.archiveTagExpiry
 		r.d.archiveTagExpiry = kept
 	}
 	if r.d.boltSquash != nil {
-		kept := make(chan boltSquashOutcome, 1)
+		kept := make(chan dailyJobResult, 1)
 		kept <- <-r.d.boltSquash
 		r.d.boltSquash = kept
 	}

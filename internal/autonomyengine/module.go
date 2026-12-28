@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/forwardfile"
 	"github.com/Knatte18/loomyard/internal/hubevents"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -99,7 +100,7 @@ func (m *Module) Tick(ctx context.Context, in TickInput) (TickOutcome, error) {
 	return TickOutcome{OwesTriageLine: owes}, errors.Join(
 		m.noteStep("offer the draft tasks", m.offerDrafts(ctx, in.Now)),
 		m.noteStep("run the intake timer", intakeErr),
-		m.noteStep("prune the forwards", pruneForwards(m.deps.Paths.ForwardsDir, in.Now)),
+		m.noteStep("prune the forwards", forwardfile.Prune(m.deps.Paths.ForwardsDir, nil, in.Now)),
 		m.noteStep("forget the settled tidy reports", m.forgetSettledTidies()),
 	)
 }

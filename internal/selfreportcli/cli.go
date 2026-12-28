@@ -39,6 +39,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/markdownquote"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/selfreportconfig"
 	"github.com/Knatte18/loomyard/internal/selfreportengine"
@@ -326,40 +327,10 @@ func appendAttachments(body *string, attachments []attachment) (*string, error) 
 }
 
 // attachmentSection renders one attached file as a heading naming it and its contents in a code fence.
-// The fence is longer than any backtick run in the contents, so the contents cannot close it early.
-// The name is a code span delimited by more backticks than any run in the name, so the name cannot close it early.
+// Neither the name nor the contents can close the quote it stands in.
 func attachmentSection(name, content string) string {
-	fence := codeFence(content)
-	return fmt.Sprintf("## Attached %s\n\n%s\n%s\n%s", codeSpan(name), fence, strings.TrimRight(content, "\n"), fence)
-}
-
-// codeFence returns a markdown code fence longer than any backtick run in content.
-func codeFence(content string) string {
-	return strings.Repeat("`", max(3, longestBacktickRun(content)+1))
-}
-
-// longestBacktickRun returns the length of the longest run of consecutive backticks in text.
-func longestBacktickRun(text string) int {
-	longestRun, run := 0, 0
-	for _, r := range text {
-		if r != '`' {
-			run = 0
-			continue
-		}
-		run++
-		longestRun = max(longestRun, run)
-	}
-	return longestRun
-}
-
-// codeSpan renders text as a markdown code span whose delimiter is longer than any backtick run in text.
-// It pads text with a space on each side when text starts or ends with a backtick, which a delimiter would merge with.
-func codeSpan(text string) string {
-	delimiter := strings.Repeat("`", longestBacktickRun(text)+1)
-	if strings.HasPrefix(text, "`") || strings.HasSuffix(text, "`") {
-		text = " " + text + " "
-	}
-	return delimiter + text + delimiter
+	fence := markdownquote.Fence(content)
+	return fmt.Sprintf("## Attached %s\n\n%s\n%s\n%s", markdownquote.CodeSpan(name), fence, strings.TrimRight(content, "\n"), fence)
 }
 
 // existingFileNamedBy reports whether bodyText is one line naming an existing regular file.

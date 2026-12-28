@@ -1,5 +1,5 @@
 // Package statuspane provides the mechanics of a status pane:
-// a redraw-in-place pane loop and a status-file reader.
+// a redraw-in-place pane loop and a cache of a polled state file.
 // It takes every path and size it works on as values.
 //
 // A pane redraws only when the text or the terminal size changed.

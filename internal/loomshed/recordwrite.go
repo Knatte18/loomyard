@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/markdownquote"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -76,10 +77,9 @@ var recordSections = []string{
 // BoardRecord renders the decision record of a run whose task is body.
 // The Goal section holds body verbatim in one fenced markdown block,
 // and the other required sections follow empty.
-// The fence is one backtick longer than the longest backtick run in body, and never shorter than three.
-// So no line of body, a heading or a fence of its own included, opens or closes a section of the record.
+// No line of body, a heading or a fence of its own included, opens or closes a section of the record.
 func BoardRecord(body string) []byte {
-	fence := strings.Repeat("`", max(3, longestBacktickRun(body)+1))
+	fence := markdownquote.Fence(body)
 
 	var record strings.Builder
 	record.WriteString("## Goal\n\n")
@@ -96,21 +96,6 @@ func BoardRecord(body string) []byte {
 	}
 
 	return []byte(record.String())
-}
-
-// longestBacktickRun returns the length of the longest run of consecutive backticks in text.
-func longestBacktickRun(text string) int {
-	longest, current := 0, 0
-	for _, r := range text {
-		if r != '`' {
-			current = 0
-			continue
-		}
-		current++
-		longest = max(longest, current)
-	}
-
-	return longest
 }
 
 // supportLogWithInterview renders a support log with no review rounds, whose Interview section holds the line interview.

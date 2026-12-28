@@ -226,7 +226,6 @@
 // and the watcher holds the orch strand in creel while a cycle runs.
 // A creel failure, an unreachable daemon or a refusal is recorded in State.Stuck and holds the cycle;
 // it never ends the watcher.
-// A phase belonging to another strand is reset to idle, withdrawing the watcher's queued items to the orch strand.
 // A start withdraws around a fresh launch;
 // State.FreshLaunchFailure keeps a failed release or second round, and the watcher retries it before anything else.
 // A watcher that dies mid-cycle leaves a hold that lapses within `cycleHoldDuration`.

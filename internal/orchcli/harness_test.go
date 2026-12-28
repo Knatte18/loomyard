@@ -121,7 +121,6 @@ func newTestCLI(t *testing.T, fake *fakeStrands) *orchCLI {
 			WatchLockPath:    filepath.Join(dir, "watch.lock"),
 			StartLockPath:    filepath.Join(dir, "start.lock"),
 			CycleRequestPath: filepath.Join(dir, "cycle-request"),
-			PrimeRoot:        filepath.Dir(dir),
 		},
 	}
 }

@@ -873,7 +873,7 @@ func TestWatcher_CycleFlow(t *testing.T) {
 					if step.check != nil {
 						step.check(e)
 					}
-					if st.Phase == PhaseHandoffRequested && (st.Pending != nil || st.RequestID != e.c.posts[0].ID || !st.PhaseInjected || st.PhaseStrand != "s1" || st.PhaseEventsOffset != 1) {
+					if st.Phase == PhaseHandoffRequested && (st.Pending != nil || st.RequestID != e.c.posts[0].ID || !st.PhaseInjected || st.PhaseEventsOffset != 1) {
 						t.Errorf("step %d: state = %+v, want the request's id saved and nothing pending", i, st)
 					}
 					if st.Phase != PhaseIdle && (tt.trigger == TriggerRequested) == st.CycleRequestedAt.IsZero() {
@@ -2461,100 +2461,6 @@ func TestWatcher_ResumePointerSentAgainStatesTheCurrentAwayState(t *testing.T) {
 	want = "send:" + e.state().PendingResume + " The operator is away since 2026-01-02 03:06 +00:00: ask nothing you may settle yourself."
 	if e.s.count("send:") != 3 || e.s.calls[len(e.s.calls)-1] != want {
 		t.Errorf("calls = %q, want the expired pointer sent again as %q", e.s.calls, want)
-	}
-}
-
-func TestWatcher_PhaseForDifferentStrandIsReset(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		run  func(t *testing.T, e *watchEnv)
-	}{
-		{"the reset withdraws, releases the old hold and clears the mark of an entry whose resume line was withdrawn", func(t *testing.T, e *watchEnv) {
-			e.noticedResumedEntry()
-			e.c.withdrawn = []CreelWithdrawn{{ID: 5, Subject: pauserecord.ResumeLine}}
-			e.tick()
-			st := e.state()
-			if st.Phase != PhaseIdle || !strings.Contains(st.LastAbortReason, "resuming") || st.Pending != nil || st.RequestID != 0 {
-				t.Fatalf("state = %+v", st)
-			}
-			if e.c.count("withdraw:") != 1 || e.c.count("release:") != 1 {
-				t.Errorf("creel calls = %v, want one withdraw and one release", e.c.calls)
-			}
-			// The cleared mark has the watcher post the withdrawn line again on the same tick, and mark it noticed once more.
-			if bodies := e.c.postBodies(fakeOrchStrandName); !slices.Equal(bodies, []string{pauserecord.ResumeLine}) {
-				t.Errorf("posts to the orch = %v, want the resume line posted again", bodies)
-			}
-			if sessions := e.orchSessions(); len(sessions) != 1 || !sessions[0].ResumeNoticed {
-				t.Errorf("orch sessions = %+v, want the line noticed again", sessions)
-			}
-		}},
-		{"an entry is left alone when the withdrawn message is not the resume line", func(t *testing.T, e *watchEnv) {
-			e.noticedResumedEntry()
-			e.c.withdrawn = []CreelWithdrawn{{ID: 5, Subject: "some other mail"}}
-			e.tick()
-			if st := e.state(); st.Phase != PhaseIdle {
-				t.Fatalf("state = %+v", st)
-			}
-			if sessions := e.orchSessions(); len(sessions) != 1 || !sessions[0].ResumeNoticed {
-				t.Errorf("orch sessions = %+v, want the mark kept", sessions)
-			}
-			e.assertNoCalls()
-		}},
-		{"a reset whose mark clear fails after the withdraw removed the resume line still clears the mark on the next tick", func(t *testing.T, e *watchEnv) {
-			e.noticedResumedEntry()
-			e.c.withdrawn = []CreelWithdrawn{{ID: 5, Subject: pauserecord.ResumeLine}}
-			lock := e.pausePath + ".lock"
-			if err := os.Remove(lock); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Mkdir(lock, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			e.tickErr()
-			if st := e.state(); st.Phase != PhaseResuming || !st.ResumeLineWithdrawn {
-				t.Fatalf("state = %+v, want the phase kept and the withdrawn line recorded", st)
-			}
-			if err := os.Remove(lock); err != nil {
-				t.Fatal(err)
-			}
-			e.c.withdrawn = nil
-			e.tick()
-			if st := e.state(); st.Phase != PhaseIdle || st.ResumeLineWithdrawn {
-				t.Fatalf("state = %+v, want the reset done and the record cleared", st)
-			}
-			if bodies := e.c.postBodies(fakeOrchStrandName); !slices.Equal(bodies, []string{pauserecord.ResumeLine}) {
-				t.Errorf("posts to the orch = %v, want the resume line posted again", bodies)
-			}
-		}},
-		{"a reset whose withdraw fails saves no reset and runs again on the next tick", func(t *testing.T, e *watchEnv) {
-			e.c.failNext("withdraw", errBoom)
-			e.tick()
-			st := e.state()
-			if st.Phase != PhaseResuming || st.PhaseStrand != "old" || st.Stuck != errBoom.Error() || !st.StuckByCreel {
-				t.Fatalf("state = %+v, want the phase kept with the failure recorded", st)
-			}
-			e.tick()
-			if st := e.state(); st.Phase != PhaseIdle || st.Stuck != "" || e.c.count("withdraw:") != 2 {
-				t.Fatalf("state = %+v creel calls = %v, want the reset run again and the failure cleared", st, e.c.calls)
-			}
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			e := newWatchEnv(t)
-			e.setState(func(s *State) {
-				s.Phase = PhaseResuming
-				s.PhaseStrand = "old"
-				s.PendingResume = "resume"
-				s.Pending = &PendingStep{Command: "clear", ID: 9}
-				s.RequestID = 4
-			})
-			tt.run(t, e)
-		})
 	}
 }
 
