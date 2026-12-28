@@ -4,6 +4,7 @@
 package reviewtask_test
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -105,6 +106,29 @@ func TestFile(t *testing.T) {
 	}
 	if reviews := len(tasks); reviews != 2 {
 		t.Errorf("board entries after the refusals = %d; want the two filed reviews alone", reviews)
+	}
+
+	const takenSlug, takenTitle, takenBody = "taken", "Rework the login form", "The operator's own draft."
+	overtaken := deps
+	// Origin is asked after the board was read, so an entry filed there is filed beside the review.
+	overtaken.Standing.OnOrigin = func(string) (bool, error) {
+		_, err := board.UpsertTask(map[string]any{
+			"slug": takenSlug, "title": takenTitle, "brief": "New form", "kind": boardengine.KindTask, "labels": []string{"enhancement"}, "body": takenBody,
+		})
+		return true, err
+	}
+	filed, err := reviewtask.File(t.Context(), reviewtask.Request{Target: "hanf/login", Slug: takenSlug}, overtaken)
+	var stale *boardengine.StaleEntryError
+	if !errors.As(err, &stale) || stale.Slug != takenSlug {
+		t.Errorf("ASlugTakenWhileOriginIsAsked: File() = %+v, %v; want a refusal naming the entry %s", filed, err, takenSlug)
+	}
+	draft, found, err := board.GetTask(takenSlug)
+	if err != nil || !found {
+		t.Fatalf("ASlugTakenWhileOriginIsAsked: GetTask(%s) = found %v, %v; want the operator's entry", takenSlug, found, err)
+	}
+	if draft.Title != takenTitle || draft.Body != takenBody || boardengine.Queued(draft) {
+		t.Errorf("ASlugTakenWhileOriginIsAsked: entry = title %q, body %q, queued %v; want %q, %q and still a draft",
+			draft.Title, draft.Body, boardengine.Queued(draft), takenTitle, takenBody)
 	}
 
 	standing := reviewtask.HubStanding(h.Location)

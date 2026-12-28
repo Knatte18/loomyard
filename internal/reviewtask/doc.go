@@ -10,6 +10,7 @@
 // Its slug defaults to the branch name's last segment, made fit for a slug.
 // Its body says what the operator was asked to review, with the pull request's title and description.
 // File releases the task to be started ahead of the release queue.
+// It never changes an entry that already holds the slug, also one filed while File runs.
 //
 // # Standing
 //

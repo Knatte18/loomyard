@@ -4,6 +4,7 @@ package reviewtask
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -67,8 +68,9 @@ type Filed struct {
 }
 
 // File files the review req asks for as a released sampler task and returns what it filed.
-// Every refusal comes before the first write, and each names its way forward.
-// A release that fails leaves the task a draft, which the error says.
+// A refused request writes nothing, and each refusal names its way forward.
+// An entry another writer changed or removed before its release is not released.
+// The error of a failed release says what became of the task.
 func File(ctx context.Context, req Request, deps Deps) (Filed, error) {
 	if req.Model != "" {
 		if _, err := modelspec.Parse(req.Model); err != nil {
@@ -101,11 +103,19 @@ func File(ctx context.Context, req Request, deps Deps) (Filed, error) {
 		return Filed{}, err
 	}
 
-	if _, err := deps.Board.UpsertTask(taskFields(req, filed, head)); err != nil {
+	// Another writer can take the slug while origin is asked, so the write itself expects no entry of it.
+	created, err := deps.Board.Expecting(filed.Slug, "").UpsertTask(taskFields(req, filed, head))
+	if err != nil {
 		return Filed{}, fmt.Errorf("file the review task %s: %w", filed.Slug, err)
 	}
 	// A new task has the draft status, so releasing it takes a second write.
-	if err := deps.Board.SetStatus(filed.Slug, nil); err != nil {
+	// Another writer can get in between the two, so the release expects the entry as it was created.
+	if err := deps.Board.Expecting(filed.Slug, boardengine.EntryRevision(created)).SetStatus(filed.Slug, nil); err != nil {
+		var stale *boardengine.StaleEntryError
+		if errors.As(err, &stale) {
+			// The refusal's own text tells an editor to send the edit again, which is wrong advice here.
+			return Filed{}, fmt.Errorf("another writer changed or removed the entry %s before its release, so nothing was released; read it with `lym board get` and release it with `lym board set-status` and a null status only if it is still the review, or else file the review again with another --slug", filed.Slug)
+		}
 		return Filed{}, fmt.Errorf("the review task %s was filed but not released and stands as a draft with no run; release it with `lym board set-status` and a null status: %w", filed.Slug, err)
 	}
 	return filed, nil
