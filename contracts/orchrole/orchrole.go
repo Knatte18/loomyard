@@ -1,6 +1,5 @@
 // Package orchrole holds the orch role: the hub orchestrator's procedure, and its on-demand files.
-// The procedure is one text for every orch in every repository and at every autonomy level.
-// Each orch's copy renders from what its worktree's config has active, which holds no autonomy level.
+// The procedure is one text for every orch in every repository, whatever its config and autonomy level.
 // What a level asks of the orch reaches it as the autonomy module's mail, never as role text.
 // The role and its on-demand files are rendered from these embedded bytes alone and never seeded to a board copy.
 // So no hub can edit them; a repository's own orch rules reach the orch through heddle instead.
@@ -10,8 +9,6 @@ package orchrole
 import _ "embed"
 
 // Role is the orch role's text: a leading comment, then the procedure with the `decision_note_title` marker its render fills.
-// It also holds one condition per request mail, which renders the pointer to that mail's on-demand file.
-// Its `request_unpointed` condition renders the line for a request mail no pointer names.
 //
 //go:embed orch-role.md
 var Role []byte

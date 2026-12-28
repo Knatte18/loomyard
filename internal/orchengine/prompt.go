@@ -41,45 +41,6 @@ func WithPresence(p Paths, pointer string) string {
 	return pointer + " The " + away.Line() + "."
 }
 
-// RoleRequest names a request mail the orch is sent only while a config key turns its feature on.
-// Its value is the role's marker that renders the pointer to the on-demand file handling that mail.
-type RoleRequest string
-
-// The request mails, each with an on-demand file the role points to.
-const (
-	// RequestDiscussionReview is the `[discussion-review request]` mail, on under motif.discussion.review_ask_parent.
-	RequestDiscussionReview RoleRequest = "discussion_review"
-	// RequestCodeReview is the `[code-review request]` mail, on under loom.code.review_ask_parent.
-	RequestCodeReview RoleRequest = "code_review"
-	// RequestDriftJudge is the `[drift-judge request]` mail, on under drift.judge_ask_parent.
-	RequestDriftJudge RoleRequest = "drift_judge"
-	// RequestRowReached is the `[row reached]` mail, on while loom.notify_parent_on names a row.
-	RequestRowReached RoleRequest = "row_reached"
-)
-
-// RoleRequests returns every request mail, in a fixed order.
-func RoleRequests() []RoleRequest {
-	return []RoleRequest{RequestDiscussionReview, RequestCodeReview, RequestDriftJudge, RequestRowReached}
-}
-
-// requestsOf returns, per request mail, whether it can reach the orch, read from p.Requests;
-// a nil seam reads every request as one that can.
-func requestsOf(p Paths) map[RoleRequest]bool {
-	if p.Requests != nil {
-		return p.Requests()
-	}
-	return everyRequest()
-}
-
-// everyRequest reads every request mail as one that can reach the orch.
-func everyRequest() map[RoleRequest]bool {
-	all := make(map[RoleRequest]bool, len(RoleRequests()))
-	for _, request := range RoleRequests() {
-		all[request] = true
-	}
-	return all
-}
-
 const (
 	// roleName names the orch role in a render error.
 	roleName        = "orch role"
@@ -111,17 +72,10 @@ var removedRoleFiles = []string{
 // decisionNoteTitleMarker is the role's marker that the decision-note title form fills.
 const decisionNoteTitleMarker = "decision_note_title"
 
-// requestUnpointedMarker is the role's condition that is set while a request mail has no pointer.
-// It renders the line that sends the session to the on-demand files for a mail from a run released after the render.
-const requestUnpointedMarker = "request_unpointed"
-
 // RenderRoleFile renders the orch role to p.RolePath and each of its on-demand files beside it, creating the directory.
 // The texts come from the bytes built into the binary, never from a board copy, so no hub can change them.
-// Each render reflects what the orch's worktree has active at that time, so a config change reaches the next render.
-// The role points to a request mail's on-demand file only for a request p.Requests reports as able to reach the orch.
-// While any request has no pointer, the role also says what to read for a mail from a run released after the render.
 // The role gives the decision-note title form for the placeholder slug "<slug>".
-// The render is the same at every autonomy level, and every on-demand file renders with no values.
+// The render is the same for every orch, whatever its config and autonomy level.
 // A copy an earlier render left beside the role of an on-demand file no release renders now is deleted.
 // The role never names an on-demand file that is not yet there.
 // A reader never sees a partial file when two renders overlap.
@@ -138,25 +92,14 @@ func RenderRoleFile(p Paths) error {
 			return fmt.Errorf("orch: remove the stale role file %s: %w", name, err)
 		}
 	}
-	_, err := writeFilled(roleName, orchrole.Role, p.RolePath, roleValues(requestsOf(p)))
+	_, err := writeFilled(roleName, orchrole.Role, p.RolePath, roleValues())
 	return err
 }
 
 // roleValues returns the values the role renders with.
 // The decision-note title marker holds the title form for the placeholder slug "<slug>".
-// Each request mail's condition is set when requests reports the mail as able to reach the orch.
-// The unpointed condition is set while any request cannot.
-func roleValues(requests map[RoleRequest]bool) map[string]string {
-	values := map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>"), requestUnpointedMarker: ""}
-	for _, request := range RoleRequests() {
-		values[string(request)] = ""
-		if requests[request] {
-			values[string(request)] = "on"
-		} else {
-			values[requestUnpointedMarker] = "on"
-		}
-	}
-	return values
+func roleValues() map[string]string {
+	return map[string]string{decisionNoteTitleMarker: DecisionNoteTitle("<slug>")}
 }
 
 // SideFile is one on-demand file the role lists, with the event the role names for reading it.
@@ -165,13 +108,11 @@ type SideFile struct {
 	Event string
 }
 
-// HubRole returns the orch role's text as it renders for an orch that every request mail can reach.
-// Its leading comment is dropped, and the text is the view of the whole hub rather than of one orch's session:
-// one orch's own copy points to a request mail's on-demand file only while that mail can reach it.
+// HubRole returns the orch role's text as every orch reads it, with its leading comment dropped.
 // HubRole also returns the on-demand files the role lists, in the role's order.
 // Each comes with the event that sends the orch to it.
 func HubRole() (role string, sideFiles []SideFile, err error) {
-	role, err = fill(roleName, orchrole.Role, roleValues(everyRequest()), nil, false)
+	role, err = fill(roleName, orchrole.Role, roleValues(), nil, false)
 	if err != nil {
 		return "", nil, err
 	}

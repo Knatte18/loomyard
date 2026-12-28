@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -98,99 +97,51 @@ func TestRenderFiles_WriteWithoutLeadingComment(t *testing.T) {
 	}
 }
 
-func TestRenderRoleFile_RendersWhatTheWorktreeHasActive(t *testing.T) {
+func TestRenderRoleFile_NamesEveryOnDemandFileBesideIt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	requestFiles := map[RoleRequest]string{
-		RequestDiscussionReview: "role-review-request.md",
-		RequestCodeReview:       "role-review-request.md",
-		RequestDriftJudge:       "role-review-request.md",
-		RequestRowReached:       "role-row-reached.md",
-	}
-	requestsOfFile := make(map[string][]RoleRequest, len(requestFiles))
-	for request, file := range requestFiles {
-		requestsOfFile[file] = append(requestsOfFile[file], request)
-	}
-	everyRequest := map[RoleRequest]bool{}
-	for request := range requestFiles {
-		everyRequest[request] = true
-	}
 	removedFiles := []string{
 		"role-autonomy.md", "role-autonomy-levels.md", "role-cold-agents.md",
 		"role-record-review.md", "role-code-review.md", "role-drift-judge.md",
 	}
-	tests := []struct {
-		name     string
-		requests map[RoleRequest]bool
-		// nilSeams leaves the request seam nil, which reads every request on.
-		nilSeams bool
-	}{
-		{name: "NoRequest", requests: map[RoleRequest]bool{}},
-		{name: "CodeReview", requests: map[RoleRequest]bool{RequestCodeReview: true}},
-		{name: "DriftAndRows", requests: map[RoleRequest]bool{RequestDriftJudge: true, RequestRowReached: true}},
-		{name: "NilSeamsReadEveryRequest", requests: everyRequest, nilSeams: true},
+	dir := t.TempDir()
+	path := filepath.Join(dir, "role.md")
+	for _, name := range removedFiles {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("# a copy an earlier render left\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "orch", "role.md")
-			p := Paths{RolePath: path}
-			if !tt.nilSeams {
-				p.Requests = func() map[RoleRequest]bool { return tt.requests }
-			}
-			for _, name := range removedFiles {
-				stale := filepath.Join(filepath.Dir(path), name)
-				if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(stale, []byte("# a copy an earlier render left\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if err := RenderRoleFile(p); err != nil {
-				t.Fatal(err)
-			}
-			role, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantUnpointedLine := false
-			for request := range requestFiles {
-				wantUnpointedLine = wantUnpointedLine || !tt.requests[request]
-			}
-			if got := strings.Contains(string(role), "that no line above names"); got != wantUnpointedLine {
-				t.Errorf("role carries the line for a request mail with no pointer = %v; want %v", got, wantUnpointedLine)
-			}
-			for name := range orchrole.OnDemand {
-				data, err := os.ReadFile(filepath.Join(filepath.Dir(path), name))
-				if err != nil {
-					t.Errorf("on-demand file %s: %v", name, err)
-					continue
-				}
-				if !strings.HasPrefix(strings.TrimSpace(string(data)), "# ") {
-					t.Errorf("on-demand file %s = %q; want it to open with its heading", name, data)
-				}
-				if strings.Contains(string(data), "{{") {
-					t.Errorf("on-demand file %s keeps an unfilled marker", name)
-				}
-				wantNamed := true
-				if requests, isRequestFile := requestsOfFile[name]; isRequestFile {
-					wantNamed = slices.ContainsFunc(requests, func(request RoleRequest) bool { return tt.requests[request] })
-				}
-				if named := strings.Contains(string(role), "`"+name+"`"); named != wantNamed {
-					t.Errorf("role names %s = %v; want %v", name, named, wantNamed)
-				}
-			}
-			for _, name := range removedFiles {
-				if _, err := os.Stat(filepath.Join(filepath.Dir(path), name)); !errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("removed on-demand file %s is still beside the role: %v", name, err)
-				}
-				if _, kept := orchrole.OnDemand[name]; kept {
-					t.Errorf("orchrole.OnDemand still holds %s", name)
-				}
-			}
-		})
+	if err := RenderRoleFile(Paths{RolePath: path}); err != nil {
+		t.Fatal(err)
+	}
+	role, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range orchrole.OnDemand {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Errorf("on-demand file %s: %v", name, err)
+			continue
+		}
+		if !strings.HasPrefix(strings.TrimSpace(string(data)), "# ") {
+			t.Errorf("on-demand file %s = %q; want it to open with its heading", name, data)
+		}
+		if strings.Contains(string(data), "{{") {
+			t.Errorf("on-demand file %s keeps an unfilled marker", name)
+		}
+		if !strings.Contains(string(role), "`"+name+"`") {
+			t.Errorf("role does not name %s", name)
+		}
+	}
+	for _, name := range removedFiles {
+		if _, err := os.Stat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("removed on-demand file %s is still beside the role: %v", name, err)
+		}
+		if _, kept := orchrole.OnDemand[name]; kept {
+			t.Errorf("orchrole.OnDemand still holds %s", name)
+		}
 	}
 }
 

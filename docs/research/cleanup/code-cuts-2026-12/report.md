@@ -21,7 +21,8 @@ outcome: >-
   cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`),
   and cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
-  and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`);
+  and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`)
+  and the choice of which request instructions the orch's role text names (`cuts-orch-instructions`);
   `lym rewrite reflow` and `lym rewrite swap` now do what `tools/mdreflow` and `tools/wordswap` did;
   nothing has yet acted on the rest of the plan.
 ```

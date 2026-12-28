@@ -1,6 +1,5 @@
 <!-- This is the orch role's on-demand file for the mails in which lym asks a run's parent to review one step of the run:
      a Discussion-Review round's record, a Code-Review round's change and a drift judge's proposed rulings.
-     The role points to it while any of the three mails can reach the orch.
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
 # Answering a request to review
 

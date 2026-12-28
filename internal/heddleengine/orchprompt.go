@@ -21,8 +21,7 @@ const orchPromptIntro = "What an orch session of this hub reads at its launch, i
 	"- **Orch role** — the procedure the session's first message sends it to read. It ships with lym: change it through a task on lym.\n" +
 	"- **Side files** — the files beside the role, each read on the event the role names. They ship with the role.\n" +
 	"\n" +
-	"The system prompt also carries the entries `" + SessionPromptsFileName + "` shows for every session of the orch's engine, and lym's own launch text.\n" +
-	"The role points to every request mail's side file here; one orch's own copy points to one only while that mail can reach it.\n"
+	"The system prompt also carries the entries `" + SessionPromptsFileName + "` shows for every session of the orch's engine, and lym's own launch text.\n"
 
 // OrchSideFile is one file beside the orch role, with the event the role names for reading it.
 type OrchSideFile struct {

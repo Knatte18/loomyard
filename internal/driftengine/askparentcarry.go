@@ -54,8 +54,8 @@ func DropJudgeAskParentFalse(existing []byte, worktrees []configengine.HubWorktr
 			flagged = append(flagged, fmt.Sprintf("sets %s: true, %s; way forward: to have the judge rule with the parent, run `lym config drift --set %s=false` from the prime",
 				keyName(keyJudgeInteractive), judgeInteractiveMeaning, keyJudgeInteractive))
 		}
-		if dropFalseKey(root, KeyJudgeAskParent) {
-			rewrote = append(rewrote, keyName(KeyJudgeAskParent)+": false "+askParentDropped)
+		if dropFalseKey(root, keyJudgeAskParent) {
+			rewrote = append(rewrote, keyName(keyJudgeAskParent)+": false "+askParentDropped)
 			if rewritten, err = encodeDriftDocument(&document); err != nil {
 				return nil, nil, nil, err
 			}
@@ -100,10 +100,10 @@ func DropProfileJudgeAskParentFalse(existing []byte, _ []configengine.HubWorktre
 				continue
 			}
 			settings := mappingValue(block, ConfigModule)
-			if settings == nil || settings.Kind != yaml.MappingNode || !dropFalseKey(settings, KeyJudgeAskParent) {
+			if settings == nil || settings.Kind != yaml.MappingNode || !dropFalseKey(settings, keyJudgeAskParent) {
 				continue
 			}
-			rewrote = append(rewrote, fmt.Sprintf("%s.%s %s: false %s", profiles.Content[i].Value, recipes.Content[j].Value, keyName(KeyJudgeAskParent), askParentDropped))
+			rewrote = append(rewrote, fmt.Sprintf("%s.%s %s: false %s", profiles.Content[i].Value, recipes.Content[j].Value, keyName(keyJudgeAskParent), askParentDropped))
 		}
 	}
 	if len(rewrote) == 0 {
@@ -120,14 +120,14 @@ func DropProfileJudgeAskParentFalse(existing []byte, _ []configengine.HubWorktre
 // settings with none come back as they were.
 func DropRunSettingsJudgeAskParentFalse(settings map[string]any) (map[string]any, []string) {
 	drift, isMapping := settings[ConfigModule].(map[string]any)
-	if !isMapping || drift[KeyJudgeAskParent] != false {
+	if !isMapping || drift[keyJudgeAskParent] != false {
 		return settings, nil
 	}
-	delete(drift, KeyJudgeAskParent)
+	delete(drift, keyJudgeAskParent)
 	if len(drift) == 0 {
 		delete(settings, ConfigModule)
 	}
-	return settings, []string{keyName(KeyJudgeAskParent) + ": false " + askParentDropped}
+	return settings, []string{keyName(keyJudgeAskParent) + ": false " + askParentDropped}
 }
 
 // CarryJudgeAskParentDefault removes drift.judge_ask_parent: false from the local drift files of the told worktrees.
@@ -140,23 +140,23 @@ func CarryJudgeAskParentDefault(worktrees []configengine.HubWorktree) (carried, 
 		path := configengine.LocalFile(worktree.Anchor, ConfigModule)
 		values, err := readLocalValues(path)
 		if err != nil {
-			flagged = append(flagged, fmt.Sprintf("%s could not be read for %s: %v; way forward: fix the file the error names", path, keyName(KeyJudgeAskParent), err))
+			flagged = append(flagged, fmt.Sprintf("%s could not be read for %s: %v; way forward: fix the file the error names", path, keyName(keyJudgeAskParent), err))
 			continue
 		}
-		if values[KeyJudgeAskParent] != false {
+		if values[keyJudgeAskParent] != false {
 			continue
 		}
-		unset := fmt.Sprintf("lym config drift --layer local --unset %s", KeyJudgeAskParent)
+		unset := fmt.Sprintf("lym config drift --layer local --unset %s", keyJudgeAskParent)
 		if worktree.Main {
 			flagged = append(flagged, fmt.Sprintf("%s sets %s: false, which the carry leaves in the prime; it now keeps the judge from asking the run's parent at both autonomy levels; way forward: to let it ask, run `%s` in the prime",
-				path, keyName(KeyJudgeAskParent), unset))
+				path, keyName(keyJudgeAskParent), unset))
 			continue
 		}
-		if err := configengine.Unset(configengine.Dirs{Anchor: worktree.Anchor}, ConfigSpec(), configengine.LayerLocal, []string{KeyJudgeAskParent}); err != nil {
+		if err := configengine.Unset(configengine.Dirs{Anchor: worktree.Anchor}, ConfigSpec(), configengine.LayerLocal, []string{keyJudgeAskParent}); err != nil {
 			flagged = append(flagged, fmt.Sprintf("%s could not be rewritten: %v; way forward: run `%s` in the worktree %s", path, err, unset, worktree.Name))
 			continue
 		}
-		carried = append(carried, path+" "+keyName(KeyJudgeAskParent)+": false "+askParentDropped)
+		carried = append(carried, path+" "+keyName(keyJudgeAskParent)+": false "+askParentDropped)
 	}
 	return carried, flagged
 }

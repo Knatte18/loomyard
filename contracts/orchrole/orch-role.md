@@ -1,16 +1,12 @@
 <!-- This is the orch role: the hub orchestrator's whole procedure.
      RenderRoleFile (internal/orchengine/prompt.go) renders it and its on-demand role-*.md files from the embedded bytes,
-     for each orch from what its worktree's config and its released tasks have active.
+     the same for every orch whatever its config.
      The session reads the rendered files through one-line pointers; no board copy exists, so no hub can edit them.
      A repository's own orch rules reach the session through heddle's orch-prompt target instead.
      It is the same at every autonomy level: what a level asks of the orch reaches it as the run relay's or the autonomy module's mail,
      or the orch reads it from the table `lym beam autonomy` prints at the level in force.
      It holds what an orch needs in most sessions; what only a rarer event needs is in an on-demand file it lists.
      It carries one marker: decision_note_title, filled with the decision-note title form for the placeholder slug <slug>.
-     It holds one condition per request mail, discussion_review, code_review, drift_judge and row_reached,
-     each set when that mail can reach the orch, which renders the pointer to the mail's on-demand file;
-     the three review requests share one file, pointed to while any of them is set.
-     Its condition request_unpointed is set when any of them is not, which renders the line for a mail no pointer names.
      It names no denied recovery command and asks no agent to load a skill.
      After `/clear` or a compaction lym loads the orch's skills in their own turn;
      after a compaction the session-start hook may deliver the pointer before that turn. -->
@@ -54,17 +50,9 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 - `role-slack.md`: on mail from `<shortname>:SLACK`, and before you send anything to Slack yourself.
 - `role-chases.md`: on a line opening `[dobby chase]`.
 - `role-triage.md`: on any `[dobby triage]` or `[dobby triage-agent]` line, and for the settings that decide when one goes.
-{{- if or .discussion_review .code_review .drift_judge}}
 - `role-review-request.md`: on mail from `<shortname>:LOOM` that opens `[discussion-review request]`,
   `[code-review request]` or `[drift-judge request]`.
-{{- end}}
-{{- if .row_reached}}
 - `role-row-reached.md`: on mail from `<shortname>:LOOM` whose text holds `[row reached]`.
-{{- end}}
-{{- if .request_unpointed}}
-- A request mail from `<shortname>:LOOM` that no line above names comes from a run released after this file rendered:
-  read the `role-*.md` file beside this one whose opening lines name that mail.
-{{- end}}
 
 ## The run relay's and the autonomy module's mail
 

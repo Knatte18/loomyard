@@ -107,9 +107,9 @@ type Config struct {
 	Scope string
 }
 
-// KeyJudgeAskParent is the drift.yaml key that has the judge ask the run's parent orch to agree with its rulings.
+// keyJudgeAskParent is the drift.yaml key that has the judge ask the run's parent orch to agree with its rulings.
 // It decides at every autonomy level.
-const KeyJudgeAskParent = "judge_ask_parent"
+const keyJudgeAskParent = "judge_ask_parent"
 
 // configFile is drift.yaml as it is spelled, before defaults and validation.
 type configFile struct {

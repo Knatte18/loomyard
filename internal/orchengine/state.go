@@ -41,12 +41,6 @@ type Paths struct {
 	Away slackengine.AwayRecord
 	// CreelName is the orch's creel name, by which Away knows it.
 	CreelName string
-
-	// Requests answers, per request mail, whether it can reach the orch:
-	// the orch's own config or a released task's run settings turn it on.
-	// Its answers may differ from one render of the role to the next.
-	// nil reads every request mail as one that can.
-	Requests func() map[RoleRequest]bool
 }
 
 // PendingStep is one post or inject to creel, persisted before it is sent.
