@@ -105,17 +105,17 @@ func (c *loomCLI) checklistCmd() *cobra.Command {
 		Short:       "draw this worktree's gate checklist in a pane (run by the loom-status strand)",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `checklist draws the run's frame, redrawing in place until it is signalled:
-one line per recipe row in recipe order with its box, the time spent in it and
-its visit count, each visited row's visit lines under it with no output path
-and each gate line opening with its UTC start, then the state line, and last
+		Long: `Can be used to watch at a glance how far a run has come and why it waits.
+It redraws in place until signalled: one line per recipe row in recipe order with
+its box, the time spent in it and its visit count, each visited row's visit lines
+under it with no output path and each gate line opening with its UTC start, then the state line, and last
 the wait line with the full reason the run waits, or the row a running run
 runs when no wait is recorded. The wait line also names a failed wait read, and
 says that a paused run waits on a resume, as does a blocked or failed run with
 no wait text. A blocked or failed run whose driver waits out a network failure
-names that wait, since the driver steps again by itself. Every line is drawn uncut, so a short terminal scrolls the top
-away and keeps the state and wait lines in view. The loom-status strand runs
-it. It reads files only.`,
+names that wait, since the driver steps again by itself. Lines are never cut,
+so a short terminal scrolls the top away, not the state and wait lines.
+It reads files only.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

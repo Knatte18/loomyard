@@ -20,15 +20,13 @@ func fixersCommand() *cobra.Command {
 		Use:         "fixers",
 		Short:       "report each archived run's gate fixers: how many ran, how they ended, how long they took and how many the gate handed back",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `fixers reads the gate fixer records every archived run keeps and reports, per
+		Long: `Can be used to judge whether gate fixers earn their time or mostly hand the work back.
+
+fixers reads the gate fixer records every archived run keeps and reports, per
 run and row, how many fixers ran, how many replied and how many ended without a
 reply, with the timeouts and interruptions among them, how many the gate then
 passed over and how many it handed back to the writer, and the fixers' summed
 time. A total over every run follows.
-
-  --since <date>      UTC date (YYYY-MM-DD) the window opens at
-                      (default: seven days ago)
-  --format <form>     json (default) or markdown
 
 It runs from the hub's prime worktree only and reads git history, with the
 archive tags the records repository or its origin holds, fetching the commits

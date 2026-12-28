@@ -693,9 +693,11 @@ func (c *battenCLI) cleanupCmd() *cobra.Command {
 		Use:         "cleanup",
 		Short:       "remove done runs' records and their scratch, and aged orphan scratch",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Without --apply, cleanup is a read-only dry run: it lists what --apply would remove and changes nothing.
-With --apply it removes the records run directory of every done run and commits the removal
-on the records side, empties that run's scratch beside its lock files, empties the scratch of
+		Long: `Can be used to clear away what finished runs leave behind.
+
+Without --apply it is a dry run that changes nothing.
+With --apply it removes the records run directory of every done run and commits the removal,
+empties that run's scratch, empties the scratch of
 any orphan (a scratch directory with no records run directory, untouched for a day), and then
 spawns the push of the records. A cancelled run is removed the same way once its pair is gone,
 here and on origin; while its pair stands it is skipped, naming the step that removes the pair.

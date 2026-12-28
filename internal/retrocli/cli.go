@@ -48,7 +48,9 @@ func Command() *cobra.Command {
 		Use:         "retro [<slug>...]",
 		Short:       "file and release a darn task that audits landed runs from their transcripts and proposes fixes",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: fmt.Sprintf(`retro files one darn task that audits landed runs, and releases it.
+		Long: fmt.Sprintf(`Can be used to learn from finished work what agents should be told or given differently.
+
+retro files one darn task that audits landed runs, and releases it.
 With no slug it covers the runs landed since the last retro: the newest stamp
 among the report directories under %[1]s and the retro tasks on
 the board. With no earlier retro it covers the last %[2]d days. Named slugs
@@ -59,19 +61,12 @@ and transcripts, reads what the figures point at, and writes a stamped report
 of proposals, most severe first, under %[1]s. It files nothing
 on the board.
 
-  --since <date>     UTC date (YYYY-MM-DD) after which a run is covered, in
-                     place of the last retro; not with slugs
-  --until <date>     UTC date (YYYY-MM-DD) up to which a run is covered
-                     (default: now); not with slugs
-  --max-runs <n>     the most runs one retro covers (default %[5]d); past it the
-                     oldest are kept and the next retro starts after them
+--since and --until bound the window and are not taken with slugs.
+Past --max-runs the oldest runs are kept and the next retro starts after them.
 
-It runs from the hub's prime worktree only.
-
-Example:
-  lym retro`,
+It runs from the hub's prime worktree only.`,
 			retroengine.ReportDirRel, int(retroengine.DefaultWindow.Hours()/24), int(retroengine.NamedLookback.Hours()/24),
-			retroengine.ToolsDirRel, retroengine.DefaultMaxRuns),
+			retroengine.ToolsDirRel),
 		Args: cobra.ArbitraryArgs,
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
 			window, err := parseWindow(args, since, until, maxRuns, time.Now().UTC())

@@ -36,9 +36,10 @@ func newReencodeCmd(root func() string, location func() *lymcwd.Location) *cobra
 		Use:         "reencode <file> --from <encoding>",
 		Short:       "convert a file to UTF-8 from the encoding you name, without loss",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `reencode rewrites one file of the worktree as UTF-8, so a file the edit tools
-refuse for its encoding can be edited. It reads the bytes itself: never retype
-such a file or write it again from what you read.
+		Long: `Can be used to edit a file the edit tools refuse for its encoding, without retyping it.
+
+It rewrites one file of the worktree as UTF-8 from its bytes: never write it
+again from what you read.
 
 file is a repository-relative path of any kind of text file. --from names the
 encoding the file is in now, by a name IANA registers, such as iso-8859-1,

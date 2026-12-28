@@ -407,8 +407,9 @@ func (c *orchCLI) remoteControlOnCmd() *cobra.Command {
 		Use:         remoteControlOnVerb,
 		Short:       "turn on Remote Control for an agent, under the name " + orchKeyName("remote_control_name") + " forms",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `rc-on --strand <name> turns on Remote Control for the agent of the strand
-<name>, given in full as ` + "`lym reed list`" + ` shows it. It queues creel's
+		Long: `Can be used to follow and steer a running agent from another device.
+
+--strand takes the name as ` + "`lym reed list`" + ` shows it. rc-on queues creel's
 remote-control command into that agent under the name ` + orchKeyName("remote_control_name") + `
 forms, whether or not ` + orchKeyName("remote_control") + ` is on, and the pane is marked so the RC
 button shows lit once the session records its remote control connecting.
@@ -429,10 +430,8 @@ queued. A session whose remote control was turned off inside Claude Code takes
 /remote-control typed by hand in its pane.
 
 A click on reed's RC button runs the verb with the hidden --socket, --tmux and
---client flags, from the clicked session's run directory, for the agent of the
-clicking client's active pane. It returns once the command is queued, then
-redraws the clicking client's status bar, showing the refusal there first when
-the click failed.`,
+--client flags, for the agent of the clicking client's active pane.
+It returns once the command is queued and shows a refusal in that client's status bar.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

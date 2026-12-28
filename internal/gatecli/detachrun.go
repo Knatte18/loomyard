@@ -277,8 +277,10 @@ func runnerCmd(gateTree func() *cobra.Command, seams detachSeams) *cobra.Command
 		Short:       "run a gate call a front started, until its lease passes",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `run-detached runs the request a lym gate call wrote into its run directory, in this process, and stops at the run's lease.
-It is started by lym gate test and lym gate card-verify and refuses a run directory that holds no live lease, so a hand call adds at most one run, bounded by the lease it found.`,
+		Long: `Can be used to keep a gate run going after the call that started it has returned.
+It runs the request in <run-dir> until the run's lease lapses.
+lym gate test and lym gate card-verify start it; it refuses a directory with no live lease,
+so a hand call adds at most one run.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clihelp.SetExit(cmd.Context(), runDetached(cmd.Context(), cmd.OutOrStdout(), args[0], gateTree, seams))

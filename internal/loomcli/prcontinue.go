@@ -94,14 +94,14 @@ func (c *loomCLI) prContinueCmd() *cobra.Command {
 		Use:         "pr-continue",
 		Short:       "end the pull request's review on the operator's word, so the run goes on to merge it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `pr-continue sets the run's continue flag in its pull request record. It
-ends the review of the run's pull request on the operator's word: the operator
-runs it in the task worktree, or the run's PR-Review session or an orch runs it
-when the operator says so. The PR-Review row then ends the review and leaves
+		Long: `Can be used to let a run merge its pull request without an approval on GitHub.
+
+It sets the continue flag in the run's pull request record. The operator runs
+it in the task worktree, or the run's PR-Review session or an orch on the
+operator's word. The PR-Review row then ends the review and leaves
 the pull request open, and the run goes on through Finalize, which merges it on
 GitHub under its own gate. An approval or a merge on GitHub ends the review
-too. It takes no arguments, and is refused until the PR-Review row has opened
-the pull request.
+too. It is refused until the PR-Review row has opened the pull request.
 
 Run after a gate failure of the PR-Review row, it makes the row gate the same
 head again, for a failure that lies outside the change. It also ends the review

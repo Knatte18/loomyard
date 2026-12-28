@@ -321,10 +321,11 @@ var loomVerbTexts = shedverbs.VerbTexts{
 		Use:      "step [<run-id>]",
 		Audience: clihelp.AudienceRole,
 		Short:    "drive exactly one producer of a seeded run, reporting a JSON envelope",
-		Long: `step needs a seed at the addressed run-id and refuses without one, since it
-never writes a seed itself. With one, it runs the seed-agreement,
-status-seeding and commit block "lym loom start" runs, then drives exactly one
-producer through shedengine.Shed's own Step.
+		Long: `Can be used to drive a run one producer at a time, under a supervisor that decides after each step what comes next.
+
+step needs a seed at the addressed run-id and never writes one itself. With one,
+it runs the seed check, status-seeding and commit block "lym loom start" runs,
+then drives exactly one producer.
 
 Two routes write the seed: "lym loom start", which seeds and spawns the
 driver, and "lym shed seed self --recipe tapestry --driver go --param
@@ -333,8 +334,8 @@ pair's recorded parent branch, "parent_branch" in fabric's origin record. After
 a seed written alone the first driving call is "lym loom step", whose bootstrap
 seeds the status file; later step calls drive on from there.
 
-step spawns no detached driver and loops over nothing: it is the single-producer primitive an external supervisor
-drives, one invocation at a time. The printed envelope is short: its
+Without --until-stop, step spawns no detached driver and does not loop.
+The printed envelope is short: its
 "continue" field says whether to step again, and it names "trace_file" (the
 durable trace this invocation wrote) and "envelope_path" (the full
 envelope, holding "friction_dir", "scratch_dir" and
@@ -358,7 +359,7 @@ Example:
 		Use:      "status [<run-id>]",
 		Audience: clihelp.AudienceOperator,
 		Short:    "report loom's current phase, once or as a live-tailed watch",
-		Long: `status reports the current phase-machine state.
+		Long: `Can be used to see where a run stands, and why it has stopped or waits, without changing it.
 
 Without --watch, it reads the status file once and emits a single JSON
 envelope carrying the current producer, state, error text, pause flag,
@@ -372,10 +373,7 @@ With --watch, it performs the same read once as a pre-flight, then tails
 the file and never exits, printing a line only when the composed activity
 actually CHANGES rather than once per poll: the row, the state, or a wait's
 kind or detail, never a wait's elapsed time alone. A quiet pane thus means the
-current producer is still working, not that the tail has stopped. This is
-the one documented interactive-handoff exception on this verb, taken
-narrowly on the tail only, after every fallible step has already run
-pre-flight.
+current producer is still working, not that the tail has stopped.
 
 An optional run-id positional addresses a run other than this worktree's
 own default ("self"); status refuses when no seed already exists at that
@@ -391,8 +389,9 @@ Example:
 		Use:      "pause [<run-id>]",
 		Audience: clihelp.AudienceOperator,
 		Short:    "record a stop condition that pauses loom at a named producer boundary",
-		Long: `pause records a stop condition the running phase machine fires at a named
-producer boundary. It does not kill anything.
+		Long: `Can be used to stop a run at a chosen point, so that somebody can look or change something before it goes on.
+
+pause records a condition the run fires at a producer boundary. It kills nothing.
 
 --before <producer> pauses the run before that producer runs. --after
 <producer> pauses after that producer returns a routed running outcome, at
@@ -400,14 +399,11 @@ the row it routed to. Either replaces a recorded one. --clear removes both
 conditions, and refuses beside --before or --after. A Go-driven run a
 condition paused closes its tmux session when no agent is left in it.
 
---by <label> records a free-text caller label, such as operator or the orch's
-strand name, beside the condition it accompanies. The label is recorded in
-the paused run's pause_reason; shed is reserved for lym's own automatic steps
-and refused.
+--by <label> names the caller, such as operator or the orch's strand name;
+shed is reserved for lym's own automatic steps and refused.
 
-A bare pause, with no flag, refuses for a run: it no longer stops
-anything. The refusal names the two ways forward: "lym tender pause <slug>"
-stops the run's agents now, and "--after <current_producer>" halts the run at
+A bare pause refuses for a run; the refusal names two ways forward:
+"lym tender pause <slug>" stops the run's agents now, and "--after <current_producer>" halts the run at
 its next producer boundary.
 
 --after naming a row that waits for the parent lock, or for an action that
@@ -428,15 +424,17 @@ Example:
 		Use:      "goto [<run-id>]",
 		Audience: clihelp.AudienceOperator,
 		Short:    "move a halted run onto a named row, paused, keeping its settled reviews and spent budget",
-		Long: `goto moves a halted run onto the row named by --to and leaves it paused.
-It keeps the segment's settled verdicts and spent bounce budget,
-and resets only what the target row needs to run:
+		Long: `Can be used to have a halted run redo work from an earlier row without starting the run over.
+
+goto moves it onto the row named by --to and leaves it paused.
+It keeps every settled review verdict and spent bounce budget.
+It resets only what the target row needs to run:
 the error, the transient mark, a pending resume label and the pause conditions.
 It records a "goto" history entry and itself as the run's pause reason.
 It is refused onto a review or fix row of a review segment whose verdict has settled.
 A bounce-budget-exhausted halt is lifted only by "lym loom resume", never by goto.
-It refuses while a driver holds the run lock and on a done run, and
-never re-opens a finished run. goto moves a run only back, to a row at or before its current row (strictly before when the run is awaiting).
+It refuses while a driver holds the run lock and on a done run.
+It moves a run only back, to a row at or before its current row (strictly before when the run is awaiting).
 It refuses a running run, except one parked on a pending dependency while no driver and no batten pass is at work on it:
 that run is moved, left paused and unparked.
 

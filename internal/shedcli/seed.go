@@ -87,13 +87,13 @@ func newSeedCommand() *cobra.Command {
 		Use:         "seed <run-id> --recipe <name>",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Short:       "write the first seed for a run, naming its recipe, driver, and parameters",
-		Long: `seed writes run-id's seed.json, naming the recipe the run's verbs read: those
-of "lym batten" for the batten recipe, and those of "lym loom" for every
-other one. It starts nothing.
+		Long: `Can be used to choose which recipe a run follows before anything starts it.
 
---recipe is required and must name a recipe this lym knows. --driver takes
-only "go", its default. --param is repeatable and sets a seed parameter as
-key=value.
+It writes run-id's seed.json and starts nothing; "lym batten" drives the batten
+recipe and "lym loom" every other one.
+
+--recipe must name a recipe this lym knows. --param is repeatable and sets a
+seed parameter as key=value.
 
 seed is idempotent against a byte-identical existing seed and refuses a
 disagreeing one. A recipe's own bootstrap verb writes the seed it expects

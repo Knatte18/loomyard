@@ -15,15 +15,14 @@ func (c *orchCLI) withdrawCmd() *cobra.Command {
 		Use:         "withdraw",
 		Short:       "withdraw the pending cycle request",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `withdraw removes the pending cycle request of either mode, in any phase, and
-answers withdrawn true. It removes only the request marker, never a cycle that
-already started: a request present during a cycle has not started, so a true
-answer means no cycle started from it.
+		Long: `Can be used to call off a refresh or distill that is no longer wanted, before it starts.
+
+It removes a pending request of either mode, in any phase, and answers
+withdrawn true: no cycle started from it. It never undoes a started cycle.
 With no request pending it answers withdrawn false with phase, the persisted
 cycle phase, and with cycle_trigger, the trigger of the running cycle, unless
 the phase is idle or resuming, where an earlier cycle's trigger may remain.
-It never refuses, so a caller whose request a cycle start consumed first learns
-which cycle runs instead of reading a failed command.`,
+It never refuses.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

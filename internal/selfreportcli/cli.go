@@ -84,8 +84,9 @@ func Command() *cobra.Command {
 		Use:         "create <title>",
 		Short:       "file a self-report issue on the LoomYard repository via the GitHub API",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `create files a new issue on the ` + selfreportengine.TargetRepo + ` GitHub repository via the GitHub REST API.
-The repository is public. An agent's session is refused unless its hub's
+		Long: `Can be used to tell lym's maintainers about a bug or a wish, so that it gets fixed for everyone.
+
+The issue goes to ` + selfreportengine.TargetRepo + `, which is public. An agent's session is refused unless its hub's
 ` + selfreportconfig.KeyName() + ` is "send"; the default is "off".
 
 Before you write a report, read what it may hold: ` + contentRuleCommand + `
@@ -113,10 +114,7 @@ Examples:
       A body the attachments push past GitHub's issue body limit is refused: attach an excerpt.
 
   lym selfreport create "Add dark mode" --label enhancement
-      Create an enhancement issue; --label replaces the default "bug" label.
-
-  lym selfreport create "Panic on nil pointer"
-      Create a bug issue with no body; the default "bug" label is applied automatically.`,
+      Create an enhancement issue; --label replaces the default "bug" label.`,
 		Args: cobra.ExactArgs(1),
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
 			return runCreate(ctx, out, args, createCmd)

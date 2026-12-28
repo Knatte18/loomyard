@@ -33,13 +33,13 @@ func (c *reedCLI) copyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "copy",
 		Short: "put standard input into the copying tmux client's clipboard",
-		Long: `copy puts its standard input into the clipboard of the tmux client that
---client names, or of the server's most recently active client without it.
-It sends the text to that client's terminal as a clipboard sequence (OSC 52),
-and writes the clipboard of a local desktop through wl-copy, xclip or xsel.
+		Long: `Can be used to get text copied in a pane into the clipboard of whoever copied it.
+
+The client is --client, else the server's most recently active one.
+copy sends the text to its terminal as a clipboard sequence (OSC 52),
+and writes a local desktop's clipboard through wl-copy, xclip or xsel.
 A client attached over SSH, or with none of these tools, gets the sequence
-only, with no error. It reads no config and no state, and prints nothing on
-success: tmux runs it for text copied in a pane.
+only, with no error. tmux runs it, and it prints nothing on success.
 
 Example:
   lym reed copy --socket /tmp/tmux-1000/default --tmux /usr/bin/tmux`,

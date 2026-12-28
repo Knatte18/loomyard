@@ -23,7 +23,7 @@ func releaseOffersCommand(board func() *boardengine.Board, config *boardengine.C
 		Use:         "release-offers",
 		Short:       "print the draft releases the worktree's autonomy module offers the orch",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Print the releases of draft tasks the autonomy module of the worktree the verb runs in offers the orch.
+		Long: `Can be used to see which draft tasks are ready for the orch to release, and what each would wait on.
 Takes no payload, and writes nothing.
 
 A draft task under the worktree's beam qualifies when it stands under no park, the raddle store lists it

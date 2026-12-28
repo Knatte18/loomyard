@@ -49,14 +49,14 @@ Example:
 		Use:         "clone <weft-url> [<warp-url>]",
 		Short:       "bootstrap a new hub, wiring the entire topology in one shot",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `clone creates a new hub directory, <warp-name>-LYMHUB, holding the warp
+		Long: `Can be used to start working on a project on this machine, or to rebuild an existing hub from its remotes.
+
+clone creates a new hub directory, <warp-name>-LYMHUB, holding the warp
 prime (<warp-name>), the weft prime (<warp-name>` + weftname.Suffix + `) and the ` + fabriclayout.BoltDirName + ` worktree,
 and wires the junctions and configs; no follow-up step is needed.
 
-Reach for it to start working on a repository pair on this machine, or with
---reset to rebuild an existing hub from its remotes. --reset refuses a hub
-that holds a pair, an unfinished teardown, or work origin lacks, and names
-it: unpushed code, records or board commits, uncommitted changes, stashes, and
+--reset refuses a hub that holds a pair, an unfinished teardown, or work
+origin lacks, and names it: unpushed code, records or board commits, uncommitted changes, stashes, and
 ignored files lym did not write in the code store, the records store or ` + fabriclayout.BoltDirName + `.
 --` + fabricengine.DiscardWorkFlag + ` with --reset accepts the loss of that work; a pair or an
 unfinished teardown still refuses.
@@ -114,12 +114,11 @@ Example:
 		Args:        cobra.MaximumNArgs(1),
 		Short:       "create a dual warp+weft worktree pair",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Create a new paired warp and weft git worktree for the given slug.
+		Long: `Can be used to start a separate line of work without disturbing what is checked out.
 
 The new weft branch is forked from the HEAD of the worktree you run
 "lym fabric add" from — that worktree's current checked-out branch, not main
-and not prime's branch. This makes the new pair an exact continuation of
-the context you were working in. The weft branch name is always the warp
+and not prime's branch. The weft branch name is always the warp
 branch's name with fabric's uniform suffix appended.
 
 A pair whose weft branch already exists, locally or on origin, is adopted
@@ -162,11 +161,9 @@ Example:
 		Args:        cobra.NoArgs,
 		Short:       "list warp worktrees (use 'lym fabric pairs' for full pair geometry)",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `List all warp worktrees registered in the current hub.
+		Long: `Can be used to find where a hub's code worktrees are and what each has checked out.
 
-This command outputs warp worktree paths only. For the full warp↔weft pair
-geometry view — including weft pairing, branch drift, and junction health —
-use "lym fabric pairs".`,
+For weft pairing, branch drift and junction health, use "lym fabric pairs".`,
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int { return runList(ctx, out, args) }),
 	})
 
@@ -176,13 +173,15 @@ use "lym fabric pairs".`,
 		Args:        cobra.MaximumNArgs(1),
 		Short:       "destroy a dual warp+weft worktree pair",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `remove tears down a warp+weft worktree pair: both worktrees, the warp
-junctions (_lym, .lym), its reed session and its weft branch. The local task branch goes too once its
+		Long: `Can be used to clear away a task's worktrees and branches once the task is landed or abandoned.
+
+It removes both worktrees, the warp
+junctions (_lym, .lym), the pair's reed session and its weft branch. The local task branch goes too once its
 work is pushed or landed on the parent branch recorded at "lym fabric add";
 otherwise it is kept, the reason in code_branch_kept_reason, and the
 command still exits 0.
 
-Reach for it when a task is landed or abandoned. It waits up to two minutes for
+It waits up to two minutes for
 the pair's loom driver to go quiet and refuses while the driver stays busy.
 
 It first reconciles <slug>'s run against origin. A run whose entry origin reads
@@ -197,8 +196,6 @@ left to do skips the quiet wait, as does one not removed locally whose agents
 are idle at a question. Its registered processes are ended and each
 {pid, role} is listed in ended_processes. The removal's network calls pass
 under any pause.
-
-<slug> names the pair, as given to "lym fabric add".
 
 A pair with uncommitted changes, commits on no branch or unpushed submodule
 work is refused; --force discards them, and never overrides the task branch
@@ -227,7 +224,9 @@ Example:
 		Args:        cobra.MaximumNArgs(1),
 		Short:       "coordinated branch switch across warp+weft with junction re-point",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Switch the warp worktree to <branch> and its weft sibling to the
+		Long: `Can be used to move a worktree to another branch without leaving its code and records out of step.
+
+Switch the warp worktree to <branch> and its weft sibling to the
 suffix-paired weft branch, re-pointing junctions in the same operation.
 
 When no branch is given, the current warp branch is re-resolved and used as
@@ -235,13 +234,11 @@ the target — this performs an in-place re-checkout that re-points junctions
 and re-syncs the weft side.
 
 The command refuses before switching anything if the WEFT worktree has
-uncommitted tracked changes: a half-switched pair is the one state this verb
-must never produce, so commit or stash the weft side first. A dirty WARP
+uncommitted tracked changes, so commit or stash the weft side first. A dirty WARP
 worktree is not refused — git carries those changes across the switch, as it
 would for a plain "git switch".
 
-The switch is all-or-nothing: on any weft-side or junction failure the warp
-switch is rolled back so the pair is never left half-switched.
+On any weft-side or junction failure the warp switch is rolled back.
 
 Example:
   lym fabric checkout my-branch`,
@@ -253,15 +250,13 @@ Example:
 		Args:        cobra.NoArgs,
 		Short:       "show full warp↔weft pair geometry with drift and junction-health fields",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Show every warp↔weft pair's branch, in-sync verdict, junction health, and
-warp-pollution scan.
+		Long: `Can be used to find what is wrong with a hub's pairs before repairing it.
 
 junction_healthy and junction_reason cover BOTH warp junctions (_lym and
-.lym): a pair is only healthy when every junction resolves to its own
-weft directory, and junction_reason names the first unhealthy one by name
-when it is not. The pollution scan likewise covers _lym paths accidentally
-tracked in the warp index; every match carries an automated git rm --cached
-remedy.`,
+.lym): a pair is healthy only when each resolves to its own weft directory,
+and junction_reason names the first that does not. The warp-pollution scan
+covers _lym paths tracked in the warp index; every match carries a
+git rm --cached remedy.`,
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int { return runPairs(ctx, out, args) }),
 	})
 
@@ -270,15 +265,14 @@ remedy.`,
 		Args:        cobra.NoArgs,
 		Short:       "repair a managed pair whose weft side drifted or broke",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Reconcile walks every warp worktree and applies the minimal corrective
-action needed to restore a valid paired topology: recreate a missing weft
+		Long: `Can be used to repair a hub whose worktrees, links or shared config are missing or broken.
+
+It walks every warp worktree and applies the smallest fix: recreate a missing weft
 worktree, re-point a broken junction, adopt a raw (non-lym) warp worktree, or
 report an unmanaged branch untouched.
 
 Junction repair covers BOTH warp junctions (_lym and .lym): if either is
-missing, not a link, or points elsewhere, this re-wires every junction for
-that pair in one call — a pair with only one junction broken is repaired,
-not reported already-healthy.
+missing, not a link, or points elsewhere, every junction of the pair is re-wired.
 
 It also heals every hub-wide config file, such as fabric.yaml or gate.yaml, at
 the hub's board dir: an absent board.yaml is seeded from the prime worktree's copy
@@ -300,26 +294,25 @@ template, which carries no custom types or labels, under warnings.`,
 		Args:        cobra.NoArgs,
 		Short:       "identify and optionally remove stale or orphaned warp↔weft pairs",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Prune scans for on-disk pair debris in two passes: a registered pair whose
+		Long: `Can be used to clear away what is left of pairs whose worktrees were deleted or only partly removed.
+
+It scans in two passes: a registered pair whose
 warp worktree directory is gone (stale), and a weft worktree with no warp
 sibling at all (orphaned).
 
-By default this is a dry run: every stale or orphaned pair is reported and
-nothing is removed. With --apply, each entry's weft worktree is removed and
+By default it is a dry run that reports and removes nothing. With --apply, each entry's weft worktree is removed and
 stale worktree registrations are pruned on both repos. Branches are never deleted
 here — orphaned weft branches are "lym fabric cleanup"'s job.
 
 The weft worktree is removed forcefully, so an entry whose weft worktree
 still carries uncommitted tracked changes is reported "protected": true and
 skipped. Use --force to remove it anyway, discarding those changes. Untracked
-files are not a reason to protect an entry — they are the ordinary residue of
-an abandoned pair — and they go with the worktree when it is removed.
+files protect no entry and go with the worktree.
 
 The orphan pass enumerates by directory NAME alone, so an ordinary directory —
 or a wholly unrelated git clone — parked in the hub under a name ending in the
 weft suffix is reported too. Such an entry is flagged "unowned": true and is
-never removed, in any mode: --force does not apply to it, because the question
-it answers is not "is this work worth keeping" but "is this fabric's at all".
+never removed, in any mode, --force included.
 Only a path the hub's weft repo registers as a linked worktree is removable.
 
 A dry run computes the same protected and unowned verdicts the matching --apply
@@ -352,11 +345,12 @@ Example:
 		Args:        cobra.NoArgs,
 		Short:       "delete weft branches whose warp sibling is gone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `cleanup finds weft branches whose warp worktree sibling is gone, and with
+		Long: `Can be used to delete the branches that removed pairs left behind, on this machine and on the remotes.
+
+It finds weft branches whose warp worktree sibling is gone, and with
 --apply deletes them from the hub's weft repo.
 
-Reach for it after pairs were removed by hand, or to clear weft branches left
-behind on the remote. Without --apply it is a dry run whose "protected"
+Without --apply it is a dry run whose "protected"
 verdicts match what --apply would do, so "protected": false means "--apply
 would delete this".
 
@@ -369,8 +363,7 @@ remote, irreversibly and visibly to every other clone, and sweeps leftover
 task branches on the warp origin: a fabric-managed branch that is not the
 default branch, not checked out in the hub, has no open pull request and
 carries no work the default branch lacks. A branch whose tip is the head commit
-of a merged pull request counts as landed. Without --apply, --remote reports
-what it would delete.
+of a merged pull request counts as landed.
 
 --remote also lists each weft branch that only the weft remote holds, marked
 "origin_only": true, and --apply archives its tip and deletes it there. A branch
@@ -405,15 +398,15 @@ Example:
 		Args:        cobra.NoArgs,
 		Short:       "fully deactivate fabric wiring for this worktree",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Without --apply, unwire only reports what it would remove and changes
-nothing. With --apply it is a full per-warp-worktree deactivation: it removes
-every warp junction present (_lym, .lym) and their warp .git/info/exclude
-entries. It leaves every weft-side directory intact — weft-side content is
-never deleted by unwire.
+		Long: `Can be used to take lym's links out of a code worktree without losing any of its records.
 
-This is distinct from "lym fabric reconcile", which converges wiring toward
-the repo-wide pathspec (adding or re-pointing junctions as needed); unwire
-always tears wiring down. It leaves the repo-wide weft:main records intact
+Without --apply, unwire only reports what it would remove and changes
+nothing. With --apply it removes
+every warp junction present (_lym, .lym) and their warp .git/info/exclude
+entries, and leaves every weft-side directory intact.
+
+Unlike "lym fabric reconcile", which converges wiring toward
+the repo-wide pathspec, unwire only tears it down. It leaves the repo-wide weft:main records intact
 (the .lym-warp binding and fabric.yaml) and every worktree's .lym-anchor
 marker at its weft root, so a later "lym fabric reconcile" can re-wire this
 worktree.
@@ -434,14 +427,14 @@ Example:
 		Args:        cobra.MaximumNArgs(1),
 		Short:       "print or record the hub's shortname",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Print the hub's shortname, or record one.
+		Long: `Can be used to read or set the short name that a hub's agent names carry.
 
-With no argument it prints the recorded shortname. With one argument it records the
+With one argument it records the
 shortname in ` + fabriclayout.ShortnameFileName + ` on weft:main when the hub has none, committing and
 pushing it; the shortname is 2-6 characters matching [a-z][a-z0-9]{1,5}.
 
-Recording the shortname a hub already has is a no-op. A different shortname is refused:
-changing it would orphan every agent name already in use.
+Recording the shortname a hub already has is a no-op. A different one is refused:
+it would orphan every agent name in use.
 
 Example:
   lym fabric shortname

@@ -209,7 +209,9 @@ func pauseCmd() *cobra.Command {
 		Use:         "pause [<slug>]",
 		Short:       "pause the hub or one pair: hold agent and network work and interrupt running turns",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `pause records a pause, waits a short grace for busy agent sessions and network
+		Long: `Can be used to halt work that should not go on for now, and take it up later where it stopped.
+
+pause records a pause, waits a short grace for busy agent sessions and network
 operations to finish, interrupts every covered session still in a running turn
 with Esc, and holds every path that would start agent or network work until
 "lym tender resume".
@@ -224,8 +226,6 @@ With no slug it covers the whole hub; with a slug it covers that pair. A repeate
 pause adds no entry and interrupts only the sessions in a running turn now. The
 orchestrator is interrupted by its own watcher at the grace end, not by pause.
 
---grace sets the grace in seconds, 0 to 60.
-
 --hold <reason> makes a slug's pause a hold: the entry carries the reason, a
 resume with no slug leaves it standing, and the dobby never resumes the run when
 it lifts. A slug that already has an entry gets the reason on that entry.
@@ -233,9 +233,6 @@ it lifts. A slug that already has an entry gets the reason on that entry.
 With a slug, the pause is also recorded, with any hold reason, as the run's pause
 intent in its batten record, which is committed and pushed with the run's other
 records. A run another machine owns is refused, naming that machine.
-
-Lift it with "lym tender resume", which gives each interrupted session one
-line to carry on.
 
 Example:
   lym tender pause
@@ -313,7 +310,9 @@ func resumeCmd() *cobra.Command {
 		Use:         "resume [<slug>]",
 		Short:       "lift a pause and give each interrupted session one line to carry on",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `resume lifts the live pause entries. With no slug it lifts every entry but
+		Long: `Can be used to set paused work going again once the reason for the pause is gone.
+
+It lifts the live pause entries. With no slug it lifts every entry but
 the holds "lym tender pause <slug> --hold" set; with a slug it lifts that pair's
 own entry, a hold included. A slug covered only by a hub-wide pause is
 refused: run "lym tender resume" to lift the hub pause. A resume with nothing
@@ -340,8 +339,7 @@ A resume also sends each line still owed from an earlier resume or lift, with a
 slug only those of that pair.
 
 A lift also spawns the background pusher of each pair the lifted entries covered
-that holds commits origin lacks, which a hub pause, a Bolt hold or a stop of its
-pre-push check may have held back, and the prime's records push and the board
+that holds commits origin lacks, and the prime's records push and the board
 sync. A pair a live entry still covers, one another machine owns and one that is
 gone is not pushed. The report's "spawned" lists the spawns
 and "spawn_failed" the ones that failed; neither fails the resume.
@@ -409,9 +407,10 @@ func reviveCmd() *cobra.Command {
 		Use:         "revive [<slug>]",
 		Short:       "give one carry-on line to each session stalled on an API error",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `revive types one fixed carry-on line into each session whose last turn stopped
-on an API error, the case a network outage without a machine sleep leaves
-behind. A session in any other state is skipped with the state read, and a
+		Long: `Can be used to get work moving again after a passing fault.
+
+revive types one fixed carry-on line into each session whose last turn stopped
+on an API error. A session in any other state is skipped with the state read, and a
 session a live pause covers is left to "lym tender resume". A pair with no reed
 session, as after a crash, is reported under "skipped" and the revive goes on.
 
@@ -473,9 +472,9 @@ func statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "print the live pause entries, the network operations in flight, the parent locks held, every live session, the processes running a replaced binary, the processes registered to runs and each pair's owner",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `status prints the live pause entries, the network operations in flight and the
-parent locks held, then every live session in the hub with its state, cause and
-whether an entry covers it, and the lym processes running a replaced binary.
+		Long: `Can be used to see what is running or held in the hub before acting on it, and what needs a hand.
+
+Each live session is listed with its state, cause and whether a pause entry covers it.
 skipped lists each pair, the prime included, with no reed session, whose sessions are not read.
 processes lists every live process registered to a run, by owner, with its role,
 pid and age and whether it is an orphan: its owner has no pair and no live batten,
@@ -530,11 +529,12 @@ func reapCmd() *cobra.Command {
 		Use:         "reap",
 		Short:       "end the run processes whose run is gone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `reap takes one fresh reading of the processes part of "lym tender status" and
-ends exactly the orphans it lists: every process of an owner with no pair and no
+		Long: `Can be used to free what processes left by dead or removed runs still take up.
+
+reap ends exactly the orphans a fresh "lym tender status" lists:
+every process of an owner with no pair and no
 live batten, each by SIGTERM and then SIGKILL, and each lym process in a deleted
-directory of the hub that no record owns. A process is signalled only while its
-start time still matches the reading, so a reused pid is left alone.
+directory of the hub that no record owns. A reused pid is left alone.
 
 It never ends a process of the hub owner, of a pair that exists, of a run whose
 batten is running, or one working inside a registered worktree; the pair's own

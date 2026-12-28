@@ -99,14 +99,16 @@ func (c *loomCLI) arbiterCmd() *cobra.Command {
 		Use:         "arbiter <run-id>",
 		Short:       "settle a stop the run's driver cannot, through a cold arbiter agent",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `arbiter is run only by the run's driver, at a stop it cannot settle. It spawns
-a cold arbiter agent, waits for its verdict file and prints the validated verdict:
+		Long: `Can be used to get a run past a stop its driver cannot settle, without waiting for its parent.
+
+Only the run's driver runs it. It spawns a cold arbiter agent and prints its
+validated verdict:
 verdict (resume or hand-on), reason, question, goto, verbs, cause (empty for the
 agent's own verdict), attempt, attempt_dir, verdict_path, commits and, on a
 resume only, the relaunch line the driver runs next.
 
-The arbiter may make one fix of its own, committed on the task branch; commits
-lists those commits. A resume after them needs a goto, so the run's own rows
+The arbiter may make one fix of its own, committed on the task branch and listed
+in commits. A resume after them needs a goto, so the run's own rows
 check the fix.
 
 A resume that accepts a round past its spent budget with BLOCKING findings open,
@@ -114,8 +116,8 @@ at a row where the task's scope is closed, files them as a board note first.
 A resume that carries rulings records each in the decision record's "## Rulings"
 section, and files each ruling's follow-up as a board note in the task's project.
 
-A re-run for a stop an arbiter already judged, and not yet handed to the run's
-parent, spawns nothing: it returns that verdict, or waits on the arbiter still
+A re-run for a judged stop not yet handed to the run's
+parent spawns nothing: it returns that verdict, or waits on the arbiter still
 running. Each refusal names its way forward, the hand-back to the run's parent.
 
 Example:

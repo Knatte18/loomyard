@@ -19,20 +19,19 @@ func (c *shuttleCLI) stateCmd() *cobra.Command {
 		Use:         "state",
 		Short:       "show what each running shuttle run's agent session is doing",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `state lists, for every run of this worktree whose record reads running, the
-state of its agent session, read from the run's files alone: the strand name
-and guid, the state, its cause, the detail (an API error's text), the
-outstanding background tasks of a busy session, since when (RFC 3339), the
-history of states the reading passed through, and whether the run is being
-relaunched (relaunching), in which case its state is unknown.
+		Long: `Can be used to find out why a run has not finished, such as an agent waiting on an answer or gone.
+
+It lists, for every run of this worktree whose record reads running, its
+session's state from the run's files alone: strand name and guid, state, cause,
+detail (an API error's text), a busy session's outstanding background tasks,
+since when (RFC 3339), the history of states the reading passed through, and
+whether the run is being relaunched (relaunching), when its state is unknown.
 
 The states are busy, idle-done, idle-stalled, idle-fresh, asking, dead and unknown.
-The state model is in shadow mode: it is read here and logged while a run
-waits, and no stop, notice or return depends on it yet.
+The state model is in shadow mode: it is logged while a run waits, and no stop,
+notice or return depends on it yet.
 
---strand narrows the list to the run whose strand name or guid equals the
-value; a value that matches no running run prints an empty list, since a
-finished run is not an error.
+A --strand that matches no running run prints an empty list, not an error.
 
 Example:
   lym shuttle state --strand hub:task:driver`,

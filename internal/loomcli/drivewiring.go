@@ -60,11 +60,12 @@ func (c *loomCLI) driveCmd() *cobra.Command {
 		Hidden:      true,
 		Short:       "drive this worktree's run, settling its stops by rule (spawned by lym loom start)",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `drive is the Go driver of a run, spawned by lym loom start, by
-lym loom resume and by a hand-over from a driver of an older build. It steps the
-run through the --until-stop loop, settles each stop by a closed rule table, asks
-a cold tackler agent about a stop no rule settles, and hands everything it cannot
-settle back to the run's parent in a stop report.
+		Long: `Can be used to carry a run forward unattended, waking its parent only for stops it cannot settle.
+
+drive is the Go driver of a run, also spawned by lym loom resume and by a
+hand-over from a driver of an older build. It settles each stop by rule, asks a
+cold tackler agent where no rule does, and hands the rest back to the
+run's parent in a stop report.
 
 It holds the run's driver lock for its whole life, so a second driver refuses at
 once. It removes the park marker on start. When the run ended or paused at its

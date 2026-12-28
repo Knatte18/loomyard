@@ -23,10 +23,11 @@ func reflowCommand() *cobra.Command {
 		Use:         "reflow <path>...",
 		Short:       "put the prose of Markdown files on one sentence per line",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `reflow puts each sentence of the paragraphs and list items of Markdown files on
-a line of its own. It also breaks after a semicolon, and after a comma before
-and, but or or when the word opens a clause with its own subject, and joins
-lines broken anywhere else. Headings, tables, block quotes, code blocks, HTML
+		Long: `Can be used to make Markdown easy to diff, so that a changed sentence changes only its own line.
+
+In paragraphs and list items it breaks after a sentence or a semicolon, and after
+a comma before and, but or or when the word opens a clause with its own subject, and
+joins lines broken anywhere else. Headings, tables, block quotes, code blocks, HTML
 blocks, front matter and hard line breaks stay as written.
 
 It changes line breaks only. A file whose words or structure would change is
@@ -37,7 +38,6 @@ than *, so let git list a whole tree. No other verb runs reflow: a repository
 may lay out its Markdown another way.
 
 Example:
-  lym rewrite reflow --dry-run README.md 'docs/*.md'
   lym rewrite reflow $(git ls-files '*.md')`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
@@ -56,8 +56,9 @@ func swapCommand() *cobra.Command {
 		Use:         "swap <from> <to> <path>...",
 		Short:       "replace one word by another in files of any language and keep its case",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `swap replaces the word <from> by the word <to> in identifiers, comments, strings
-and prose. host, Host and HOST each keep their case, also as a part of an
+		Long: `Can be used to rename a term throughout a codebase without editing each place by hand.
+
+It replaces <from> by <to> in identifiers, comments, strings and prose. host, Host and HOST each keep their case, also as a part of an
 identifier, such as hostPath, myHost and HOST_PATH. <to> takes the case of
 each place, so capitals inside it are lost. A part of a longer word, such as
 host in ghost, is no match.
@@ -73,11 +74,10 @@ A file that is not UTF-8, or whose swap cannot be undone byte for byte, is left
 untouched and named in refused, and the call then fails.
 
 Each path is a file or a glob, from the current directory. ** matches no deeper
-than *, so let git list a whole tree. No other verb runs swap.
+than *, so let git list a whole tree.
 
 Example:
-  lym rewrite swap host pair --dry-run --skip 'hostname' 'internal/*/*.go'
-  lym rewrite swap host pair $(git ls-files)`,
+  lym rewrite swap host pair --dry-run --skip 'hostname' 'internal/*/*.go'`,
 		Args: cobra.MinimumNArgs(3),
 		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
 			var skips []*regexp.Regexp

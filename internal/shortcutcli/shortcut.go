@@ -120,9 +120,11 @@ func newShortcutCmd(s Shortcut, newRoot func() *cobra.Command) *cobra.Command {
 	for i, argv := range s.Argvs {
 		expansions[i] = "lym " + strings.Join(argv, " ")
 	}
+	short := "shortcut: " + strings.Join(expansions, ", then ")
 	return &cobra.Command{
 		Use:                s.Name + " [<args>...]",
-		Short:              "shortcut: " + strings.Join(expansions, ", then "),
+		Short:              short,
+		Long:               "Can be used to save typing on what is run often, one command or several in turn.\n\n" + short,
 		GroupID:            GroupID,
 		DisableFlagParsing: true,
 		Args:               cobra.ArbitraryArgs,

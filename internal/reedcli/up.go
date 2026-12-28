@@ -26,21 +26,19 @@ func (c *reedCLI) upCmd() *cobra.Command {
 		Use:         "up",
 		Short:       "boot the reed substrate (server + session) for this worktree",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `up ensures this hub's named tmux server and this worktree's session
-exist (booting them if absent, a no-op if already up), then reconciles dead
-panes and re-applies the current strand layout.
+		Long: `Can be used to get a worktree's session ready for work, or to repair its layout.
 
-Before booting, up verifies the configured multiplexer binary meets the
-pinned minimum version and exposes the required command surface, failing
-loud with a JSON error ({"ok":false,"error":...}) if it does not.
+up boots this hub's tmux server and this worktree's session when absent,
+then reconciles dead panes and re-applies the strand layout.
+It fails before booting when the configured multiplexer is below the minimum
+version or lacks a required command.
 
 up refuses a directory that is no worktree of the hub, such as the hub's
 Bolt checkout or a pair's records sibling, and names the hub to run it from
 instead.
 
-up is substrate-only: it never launches or relaunches a strand command.
-Bringing strand content back after a server restart is "lym reed resume"'s
-job, not up's.
+up never launches or relaunches a strand command: "lym reed resume" brings
+strands back after a server restart.
 
 Setting ` + reedKeyName("debug_log") + ` (or LYM_REED_DEBUG=1) enables server verbose
 logging to <hub>/` + fabriclayout.BoltDirName + `/.lym/logs/, as forensics for unexplained server deaths; it
@@ -173,13 +171,14 @@ func (c *reedCLI) downCmd() *cobra.Command {
 		Use:         "down",
 		Short:       "kill this worktree's reed session and clear its strand state",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `down kills this worktree's tmux session and deletes its persisted
+		Long: `Can be used to free what a worktree's session holds once its work is finished or paused.
+
+down kills this worktree's tmux session and deletes its persisted
 strand state. Sibling worktrees sharing the hub's server are untouched;
-when this was the server's last session, the now-empty server is shut down
-too (down waits until the server process has actually exited). When down
-ends the hub's server it also asks the watchdog daemon to stop and waits up
+after the server's last session, down shuts the server down too and waits
+for it to exit. It then also asks the watchdog daemon to stop and waits up
 to ten seconds for the daemon to leave, warning and still succeeding on
-timeout. down is idempotent: calling it again with no session up still
+timeout. With no session up it still
 succeeds. It fails, and keeps the strand state, only when the hub's server
 does not answer while it may still be running: the error names the way forward.
 
@@ -197,9 +196,8 @@ brought down as before.
 When this worktree's state was recorded against a DIFFERENT session that is
 still running on the hub's server — after the worktree directory was renamed,
 or a .lym directory was copied here from another worktree — down does not kill
-that session (it may be a sibling worktree's live work) but reports it as
-"abandonedSession", because deleting the state file removes the only record
-naming it. Tear it down by hand if it is not one you need.
+that session but reports it as "abandonedSession", which no record names
+afterwards. Tear it down by hand if it is not one you need.
 
 Example:
   lym reed down`,

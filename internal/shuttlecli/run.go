@@ -64,10 +64,10 @@ func (c *shuttleCLI) runCmd() *cobra.Command {
 		Use:         "run",
 		Short:       "run one agent turn and block until it reaches a classified outcome",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `run starts one shuttle agent, blocks until it reaches a classified
-outcome (done/died/timeout), and prints it as one JSON envelope.
-A run's output files ARE its return value: "done" means every
---output-file entry now exists.
+		Long: `Can be used to hand one task to a fresh agent and get its result back as files.
+
+The outcome, such as done, died or timeout, is printed as one JSON envelope;
+"done" means every --output-file entry now exists.
 A turn end without them holds the run: it waits until the outputs exist,
 the pane dies or the deadline passes; an interactive run is answered in
 its pane.
@@ -77,10 +77,6 @@ shell or an orch starts it.
 A run's strand opens in a detached window of its own; --focus=false keeps
 the viewer where it is, unless they stand on the paused window, or on the
 shell window having typed nothing there.
-
-An --output-file entry is absolute or relative to the WORKTREE ROOT, not
-the shell's cwd. The run is refused when one already exists at its start,
-since a stale file would satisfy the contract at once.
 
 Example (autonomous):
   lym shuttle run --prompt "review this diff" --output-file review.md --output-file findings.json
@@ -213,7 +209,7 @@ advisor tool; codex refuses it.`,
 	cmd.Flags().BoolVar(&interactive, "interactive", false, "run interactively (the agent may ask questions); default is autonomous")
 	cmd.Flags().StringVar(&role, "role", "", "role token used to fill the strand-name template")
 	cmd.Flags().StringVar(&round, "round", "", "round token used to fill the strand-name template")
-	cmd.Flags().StringVar(&parent, "parent", "", "parent strand's guid")
+	cmd.Flags().StringVar(&parent, "parent", "", "guid of the strand this one belongs under; removing that strand then needs --recursive, which removes this one too")
 	cmd.Flags().StringVar(&anchor, "anchor", string(render.AnchorOwnWindow), "placement: own-window; hidden is refused, since reed starts no command for a hidden strand")
 	cmd.Flags().BoolVar(&focus, "focus", true, "give this strand tmux input focus; false moves the viewer to its window only from a paused or untouched shell window")
 	cmd.Flags().DurationVar(&timeout, "timeout", 0, "wall-clock deadline before an in-progress run is classified as timed out (0 = config default)")

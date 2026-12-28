@@ -57,10 +57,10 @@ location.`,
 func triageRulesCmd() *cobra.Command {
 	return specverb.Command("triage-rules",
 		"print the one triage instruction the triage agent and the orch follow to make tasks of a triage line's notes",
-		`Print the hub's copy of the triage instruction: how the notes of a [dobby triage] line or sweep line become tasks,
-with sections for every reader and one each for the triage agent and the orch.
-What each entry type becomes is the rule set "lym board entry-types" prints.
-The instruction is the spec `+specs.BeamTriageSpecName+`, read at call time from the hub's specs directory.
+		`Can be used to sort a batch of open notes into tasks the same way, whoever does the sorting.
+
+Prints the hub's copy of `+specs.BeamTriageSpecName+`: how the notes of a [dobby triage]
+or sweep line become tasks. "lym board entry-types" says what each entry type becomes.
 It prints as markdown, not JSON; an error prints as JSON. It runs from any worktree of the hub and writes nothing.
 
 Example:
@@ -92,14 +92,15 @@ func prOpenCmd() *cobra.Command {
 		Use:         "open <slug>",
 		Short:       "open the pull request from a beam's branch into its parent and record it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Pushes the beam <slug>'s branch, then finds the open pull request from it into
+		Long: `Can be used to put a beam's work up for review on GitHub before it merges into its parent.
+
+Pushes the beam <slug>'s branch, then finds the open pull request from it into
 its parent or creates one with the title and body of the change description, marks
-a draft it finds ready for review without editing its text, and records the pull
-request in the beam's landing record. A pull request the record names is checked
+a draft it finds ready for review without editing its text, and records it in
+the beam's landing record. A pull request the record names is checked
 instead: one GitHub reports open answers already and commits the record, a closed
-one is reopened and a merged one is left as it is. The beam's dobby lands a beam
-merged into its parent with every beam commit. The orch runs it when the operator
-says so, and never merges the pull request.
+one is reopened and a merged one is left as it is. A merge with every beam commit
+lands the beam. The orch runs it on the operator's word, and never merges.
 
 It runs anywhere in the hub and refuses, each naming its way forward:
   - an entry that is not an open beam project, or a beam with no pair here
@@ -111,10 +112,10 @@ It runs anywhere in the hub and refuses, each naming its way forward:
   - an origin that is not on GitHub, or a parent branch with no upstream, or a push skip
   - a beam whose merge task is not done, "lym batten status <task>" follows the task
   - a beam that conflicts with its parent branch, "lym beam merge-parent <slug>" settles it
-  - a failed push or GitHub call, which names its cause
+  - a failed push or GitHub call
 
-Both the merge task and the conflict are checked before a push or a reopen,
-and a beam only behind its parent still opens.
+The merge task and conflict checks run before any push or reopen;
+a beam only behind its parent still opens.
 
 Example:
   lym beam pr open payments`,
@@ -132,13 +133,14 @@ func prUpdateCmd() *cobra.Command {
 		Use:         "update <slug>",
 		Short:       "push a beam's branch and bring its recorded pull request up to date",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Pushes the beam <slug>'s branch, sets the title and body of its recorded pull
-request from the change description, marks a draft ready for review and records
-the pushed head. "lym beam describe <slug>" runs this update itself after it
-records a changed description. The orch runs it when the operator says so, and
-never merges the pull request.
+		Long: `Can be used to bring what reviewers see on a beam's pull request up to date.
 
-It runs anywhere in the hub and refuses what "lym beam pr open" refuses of the
+Pushes the beam <slug>'s branch, sets its recorded pull request's title and body
+from the change description, marks a draft ready for review and records the
+pushed head. "lym beam describe" runs it too. The orch runs it on the operator's
+word, and never merges.
+
+From anywhere in the hub, it refuses what "lym beam pr open" refuses of the
 entry, the owners, the run and the ready record, a beam with no pull request
 recorded, naming "lym beam pr open <slug>", an origin a pull request is not
 possible on, and a failed push or GitHub call.
@@ -159,15 +161,16 @@ func prStatusCmd() *cobra.Command {
 		Use:         "status <slug>",
 		Short:       "read whether a beam's recorded pull request can merge now and what stops it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Reads the pull request the landing record of the beam <slug> names and prints
-its state, whether it is a draft, its head, GitHub's mergeable_state, whether a
-review approves it, each required check of the parent branch with its conclusion
-and mergeable_now: whether GitHub would merge it now with the beam's head. When it
-would not, causes names each reason. A mergeable_state GitHub has not yet computed
-is read again for up to a minute first. It is the read "lym beam ready <slug>"
-judges by, and it changes nothing.
+		Long: `Can be used to see what stands between a beam's pull request and its merge.
 
-It answers at any row of the beam's run up to Beam-Down. With no pull request
+Prints, for the pull request the beam <slug>'s landing record names, its state,
+draft, head, GitHub's mergeable_state, review approval, each required check of the
+parent branch with its conclusion, and mergeable_now: whether GitHub would merge
+it now with the beam's head, else causes says why. A mergeable_state GitHub has not
+computed is read again for up to a minute first. "lym beam ready" judges by it;
+nothing changes.
+
+It answers at any row of the beam's run up to Beam-Down. With none
 recorded it answers recorded false, naming "lym beam pr open <slug>" while the run
 waits at Beam-Await and, at a later row, that Finalize decides the landing's pull
 request by the parent's rules. It refuses an entry that is not an open beam
@@ -190,18 +193,18 @@ func prCloseCmd() *cobra.Command {
 		Use:         "close <slug>",
 		Short:       "close a beam's recorded pull request so the beam lands without it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Closes the pull request the landing record of the beam <slug> names, with one
+		Long: `Can be used when the operator decides that a beam should land without a pull request.
+
+Closes the pull request the landing record of the beam <slug> names, with one
 comment, and drops it from the record. An open pull request is closed; one GitHub
 reports closed or merged is only dropped. The comment says the operator chose to
-land without a pull request when the parent's rules let the beam land without one,
-and otherwise only that it was closed; the answer says what follows, naming
+land without one where the parent's rules allow that, else only that it closed; the answer says what follows, naming
 "lym beam pr open <slug>" when "lym beam ready <slug>" refuses until one is recorded
 again.
 
-The orch closes a pull request only to land without one, never to add work, since
-work lands into the beam while the pull request stays open.
+Never close one to add work: work lands into the beam while it stays open.
 
-It runs anywhere in the hub and refuses what "lym beam pr open" refuses of the
+From anywhere in the hub, it refuses what "lym beam pr open" refuses of the
 entry, the owners, the run and the ready record, a beam with no pull request
 recorded, naming "lym beam pr open <slug>", an origin a pull request is not
 possible on, and a failed GitHub call.
@@ -232,24 +235,24 @@ func describeCmdOver(run func(cmd *cobra.Command, slug string, draft bool) (*map
 		Use:         "describe <slug>",
 		Short:       "record the change description the orch wrote for a beam, which its pull request carries",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Records the change description of the beam <slug>: summary.md in the beam
+		Long: `Can be used to tell the reviewers of a beam's pull request what the beam ends up changing.
+
+Records the change description of the beam <slug>: summary.md in the beam
 worktree's _lym/landing directory, which the beam's orch writes. Under autonomy the
 orch runs it as the run relay's mail says. A heading line is
 the pull request's title and the text under it its body. The verb validates the
 file, stamps the landing record and commits the two together. When a pull request
 is recorded it then runs "lym beam pr update <slug>", so the pull request carries
-the text. The orch and the operator change the text at any time by editing the file
-and running the verb again; nothing at or after landing rewrites it.
+the text. Edit the file and run it again to change it; nothing at or after
+landing rewrites it.
 
 With --draft it writes a starting point to summary.md instead and records
 nothing: the entry's title and brief, then every commit the beam adds, each member
 pull request by its number, title and merge time. The draft ends with a Merge danger
 section whose door and blast radius are placeholders; call both before recording.
-Edit the draft before recording.
 
-The description states what the beam ended up with, never the way there, and lists
-every member pull request so a reader can follow each step to that result. It
-never lists the decisions made along the way.
+The description states what the beam ended up with, never the way there or its
+decisions, and lists every member pull request.
 
 It runs anywhere in the hub and refuses, each naming its way forward:
   - an entry that is not an open beam project, or a beam with no pair here
@@ -282,18 +285,18 @@ func mergeParentCmd() *cobra.Command {
 		Use:         "merge-parent <slug>",
 		Short:       "file a task in a beam that merges the beam's parent branch into it",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Files a darn task in the project of the beam <slug> whose run merges the beam's
+		Long: `Can be used to bring what the parent branch gained into a beam, so that the beam can be landed.
+
+Files a darn task in the project of the beam <slug> whose run merges the beam's
 parent branch into the beam: its writer runs "lym fabric merge-in <parent branch>"
 in the task's own worktree, settles the conflicts and the gate failures. When the
-merge stops on a conflict, the task's Code-Review perch, turned on through its
-run_settings, reviews the merge alone; for any other merge, a beam only behind its
-parent included, the run_settings turn the perch off. Its landing brings the merge
+merge stops on a conflict, the task's Code-Review perch reviews the merge alone;
+any other merge, a beam only behind its parent included, has it off.
+Its landing brings the merge
 into the beam as a true merge, with no pull request, whatever the beam's own
-` + pullRequestName() + `, so the beam keeps the parent's commit as an ancestor. The beam's own pull request
-reviews the merge again. The
-beam's dobby starts it as any member, at any time. The orch runs it before
-"lym beam ready", which refuses while the parent holds changes the beam lacks;
-Finalize merges the parent in again at landing.
+` + pullRequestName() + `, so the beam keeps the parent's commit as an ancestor; its own pull request
+reviews the merge again. The beam's dobby starts it as any member. The orch runs
+it before "lym beam ready"; Finalize merges the parent in again at landing.
 
 The task's slug is the beam's slug and "-merge-in", numbered from -2 when a board
 entry, a batten run directory or a task branch holds that slug, and it carries the
@@ -349,18 +352,19 @@ func startCmd() *cobra.Command {
 		Use:         "start [<slug>]",
 		Short:       "bring a beam up: its dobby and its orch",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Brings a beam up: its dobby, the daemon that starts the beam's released tasks and
-drives their batten runs, and its orch, the session that works the beam with the
-operator. With no slug it acts on the worktree it runs in, the prime or a beam; the slug
+		Long: `Can be used to get work on a beam going, for the first time or again after it was taken down.
+
+Brings up the beam's dobby, the daemon that starts its released tasks and drives
+their batten runs, and its orch, the session that works it with the operator.
+With no slug it acts on the worktree it runs in, the prime or a beam; the slug
 "root" names the prime, and any other slug names that beam from anywhere in the hub.
-With --all it acts on the prime and on every local self-driven beam this machine owns.
 
 The orch resumes the session it recorded, else starts from the last handoff, else
 from a fresh prompt. A dobby that is live already is left alone, and so is a live orch
 whose account fits its setting, so the verb is idempotent. A live orch whose account no
 longer fits is relaunched with a resume on the account the setting resolves to now.
-Run from the orch's own pane, the verb hands that check and relaunch to a detached
-process that runs once the verb exits, so the relaunch never ends its own caller.
+Run from the orch's own pane, that check and relaunch happen in a detached
+process once the verb exits.
 A verb still running when that process gives up waiting leaves the orch on its old
 account, and the watch log says so; run the verb again from outside the orch's pane.
 Before anything starts it reconciles the hub's config once after a binary change and the
@@ -487,8 +491,10 @@ func stopCmd() *cobra.Command {
 		Use:         "stop [<slug>]",
 		Short:       "take a beam down: its orch and its dobby; with --all, the whole hub on this machine",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Takes a beam down: removes its orch strand, after which the orch's watcher exits on
-its own, ends its dobby, and last ends the orch session's registered Claude process.
+		Long: `Can be used to free the machine of a beam's processes, or of the whole hub's, and resume later.
+
+Takes a beam down: removes its orch strand, ends its dobby, and last ends the orch
+session's registered Claude process.
 With no slug it acts on the worktree it runs in, the prime or a beam; the slug "root"
 names the prime, and any other slug names that beam from anywhere in the hub. Each part
 stops only when it is live, so a second call stops nothing, and the next
@@ -498,9 +504,10 @@ end with it, and the next dobby of the beam resumes those runs.
 It refuses a task pair, naming the beam it belongs to, and a slug with no pair here.
 It prints what it stopped.
 
-With --all it takes down everything of the hub on this machine, whoever owns each
-worktree, and writes no tracked record. It re-starts itself detached in the prime and
-prints that process's pid, so the end of the session it was run from does not cut it.
+With --all it takes down the hub, whoever owns each worktree, and writes no
+tracked record.
+It re-starts itself detached in the prime, printing that pid, so ending
+the calling session does not cut it.
 The detached process pauses the hub and waits for hibernate's confirmation that every
 session is idle, no network call is in flight and no land lock is held; past
 hibernate's wait it goes on and names what was still busy. It then downs each task
@@ -588,8 +595,9 @@ func dobbyCmd() *cobra.Command {
 		Short:       "run the dobby daemon of the worktree at <worktree-root>",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.RunProcessAnnotation: clihelp.AnnotationEnabled, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `Runs the dobby of the hub's prime or of a local beam until it is signalled or another
-machine owns the beam. It is launched by "lym beam start", never by hand.`,
+		Long: `Can be used to keep a worktree's released tasks moving unattended.
+lym starts it, never you; it runs until signalled
+or another machine owns the beam.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
@@ -743,22 +751,23 @@ func createCmd() *cobra.Command {
 		Use:         "create <slug>",
 		Short:       "make a project entry a beam: record its owner and start its pawl run",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Turns the board's project entry <slug> into a beam. Make the
+		Long: `Can be used to group a project's tasks on a branch of their own that merges back as one.
+
+Turns the board's project entry <slug> into a beam. Make the
 project first with "lym board upsert".
 
 It runs from the beam's parent worktree, the prime or a nested beam's parent beam,
 and refuses elsewhere naming that path and the same command there.
 
-A new beam starts with beam.pull_request off, whatever its parent sets.
-It starts with no beam.autonomy of its own, so it inherits the level above it.
+A new beam starts with beam.pull_request off, whatever its parent sets, and
+inherits beam.autonomy.
 
 Steps, in order, each skipped when its result is there, so a re-run finishes a
 stopped create:
   1. claim the root for this machine when the board records no root owner
   2. record this machine as the project's owner with the beam flag and the pawl recipe
-  3. start the beam's pawl run as a detached first pass, which its parent's dobby
-     drives on: its Worktree-Create makes the pair, and its Beam-Up marks it and
-     starts a self-driven beam's dobby and orch
+  3. start the beam's pawl run, detached, which its parent's dobby drives on: it
+     makes the pair and starts a self-driven beam's dobby and orch
 
 Before step 3 it removes a done batten run under the same slug whose pair is gone and
 whose child ran motif, reported as "motif_run_cleared". Any other done run is refused,
@@ -802,9 +811,10 @@ func landCmd() *cobra.Command {
 		Use:         "land <slug>",
 		Short:       "merge a beam into its parent now, through its pawl run, ending any wait for review",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Asks the pawl run of the beam <slug> to land it: the verb writes a land request
-naming that run into the beam worktree's .lym/beam directory, which the run's
-Beam-Await row consumes. The run then lands what the orch described: it merges the
+		Long: `Can be used to stop waiting for review and merge a ready beam on the operator's say-so.
+
+Asks the pawl run of the beam <slug> to land it, by a land request written into
+the beam worktree's .lym/beam directory. The run merges the
 beam into its parent worktree's branch, through the beam's recorded pull request
 on GitHub when there is one, and removes the beam's pair, whose board entry is
 then done. Follow the landing with "lym batten status <slug>".
@@ -842,13 +852,15 @@ func readyCmd() *cobra.Command {
 		Use:         "ready <slug>",
 		Short:       "flag a beam ready to be merged into its parent, so its dobby lands it, under review once the operator approves",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Flags the beam <slug> ready to be merged into its parent: the verb writes a
-ready record into the beam worktree's _lym/landing directory and commits it. The
-flag is final: no verb removes it, and a member filed after it never starts. Once
+		Long: `Can be used to declare a beam's work finished, so that it gets merged and its pair cleared away.
+
+Writes a ready record for the beam <slug> into its worktree's _lym/landing
+directory and commits it.
+The flag is final: no verb removes it, and a member filed after it never starts. Once
 it is set and nothing works under the beam, the beam's dobby asks its pawl run to
-land it, and the landing merges the beam into its parent and removes its pair.
-Without the flag the dobby lands the beam only once its recorded pull request is
-merged on GitHub into its parent with every beam commit; it then sets the flag.
+land it; the landing merges the beam and removes its pair.
+Without it the dobby lands the beam only once its pull request is merged on
+GitHub into its parent with every beam commit, and then sets the flag.
 
 When the landing merges follows the beam's ` + pullRequestName() + `:
   - trail and off: the dobby asks for the landing at once, which merges the
@@ -858,7 +870,7 @@ When the landing merges follows the beam's ` + pullRequestName() + `:
     or merges it on GitHub; "lym beam land <slug>", run on the operator's word,
     ends that wait
 
-The beam's orch runs it with the operator, only when the operator is satisfied.
+The beam's orch runs it, only once the operator is satisfied.
 It runs anywhere in the hub and refuses, naming the way forward:
   - an entry that is not an open beam project with a pair here
   - a beam another machine owns, or whose parent it owns, flagged or not

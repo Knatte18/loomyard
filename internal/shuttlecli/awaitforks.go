@@ -29,13 +29,13 @@ func (c *shuttleCLI) awaitForksCmd() *cobra.Command {
 		Use:         awaitForksVerb,
 		Short:       "wait, capped, until every fork the calling session spawned has finished",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `await-forks waits until every fork the calling agent session spawned has
-finished, printing ok with ready true. Every fork result that arrived during
-the wait reaches the session together when the command returns, so the
-session takes all of them in one turn instead of waking once per fork.
-When --cap elapses first it prints ok with ready false and the forks still
-running, and exits 0, telling the caller to run the command again;
-a fork that never reports keeps it answering ready false, so the caller bounds its re-runs.
+		Long: `Can be used to take every fork's result in one turn instead of waking once per fork.
+
+It waits until every fork the calling agent session spawned has finished, then
+prints ok with ready true, and the results that arrived meanwhile reach the
+session together. When --cap elapses first it prints ok with ready false and the
+forks still running, and exits 0; run it again then. A fork that never reports
+keeps it answering ready false, so bound the re-runs.
 
 Run it from the session that spawned the forks, in a message after the one
 that spawned them, with a shell command timeout above --cap (300000 ms), and

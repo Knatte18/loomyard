@@ -82,13 +82,12 @@ func addMergeVerbs(cmd *cobra.Command, fabric func() *fabricengine.Fabric, loc f
 		Args:        cobra.ExactArgs(1),
 		Short:       "merge a branch into this worktree, surfacing conflicts",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `merge-in merges <branch> into this pair's own warp and weft checkouts and
-surfaces any conflicts here for resolution.
+		Long: `Can be used to bring another branch's work into a task and resolve the conflicts where that task's work is.
 
-Reach for it in the task worktree, before "lym fabric merge", to bring the
-parent branch in and resolve its conflicts where the work lives.
+It merges <branch> into this pair's own warp and weft checkouts and surfaces
+any conflicts here; run it in the task worktree before "lym fabric merge".
 
-A conflict leaves the pair mid-merge. Resolve it in three steps, none optional:
+A conflict leaves the pair mid-merge. Resolve it in three steps:
 
   1. edit each path the "conflicts" array listed, removing its markers
   2. lym fabric merge-stage <those same paths>
@@ -125,13 +124,12 @@ Example:
 		Use:         "merge [<branch>]",
 		Short:       "merge a branch into this worktree, or continue/abort a merge",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `merge merges <branch> into the pair this worktree opens, and expects no
+		Long: `Can be used to take in a branch that will not conflict here, or to conclude or abandon a merge in progress.
+
+merge merges <branch> into the pair this worktree opens, and expects no
 conflict. It brings the target up to date with its own upstream
 first, and aborts itself on any conflict: resolve conflicts in the source
 branch's own worktree with "lym fabric merge-in", then retry merge here.
-
-Reach for it to bring a branch whose conflicts are already resolved into this
-worktree's pair, or to conclude or abandon a merge left in progress.
 
 Two forms take no <branch>, only one of two mutually exclusive flags:
 
@@ -186,11 +184,9 @@ Example:
 		Args:        cobra.MinimumNArgs(1),
 		Short:       "mark conflicted paths resolved so a merge can continue",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `merge-stage (the engine's MergeStageResolved) marks conflicted paths as
-resolved, taking the same worktree-relative paths the "conflicts" array of a
-merge-in or merge envelope reported.
+		Long: `Can be used to mark a merge conflict resolved, including one in the records that git add cannot stage.
 
-It is a required step, not a convenience. "lym fabric merge --continue" gates on
+"lym fabric merge --continue" gates on
 the git INDEX, not on file content, so editing a conflicted file to remove its
 markers does not by itself let the merge conclude — the path has to be marked
 resolved. For a path in the ordinary source tree "git add" does that. For a path

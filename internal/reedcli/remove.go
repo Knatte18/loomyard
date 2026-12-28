@@ -122,12 +122,11 @@ func (c *reedCLI) removeCmd() *cobra.Command {
 		Use:         "remove [<guid>]",
 		Short:       "remove a strand from the reed layout",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `remove deletes the strand identified by <guid> or by --name (exactly one
-of the two); --name takes a role segment (driver) or a full name
-(shortname:slug:driver). Removing a strand that has children requires --recursive,
-which cascades the removal through the strand's whole descendant subtree;
-without --recursive a non-leaf remove is rejected outright, so children are
-never silently orphaned.
+		Long: `Can be used to stop a strand that is no longer needed and take its pane out of the session.
+
+remove takes <guid> or --name (exactly one); --name takes a role segment
+(driver) or a full name (shortname:slug:driver). A strand that has children
+needs --recursive, which removes its whole subtree.
 
 --name resolves the guid among this worktree's strands and refuses an unknown
 or ambiguous name. --detach (with --name) lets a strand remove itself: it

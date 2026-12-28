@@ -80,19 +80,21 @@ func autonomyCmd() *cobra.Command {
 		Use:         "autonomy",
 		Short:       "print this worktree's autonomy level and the resolved table of what each level lets the orch decide",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Prints the worktree's ` + autonomyName() + ` level, read as a run reads it, and the
+		Long: `Can be used to find out what this worktree's orch may decide itself and what waits for the operator.
+
+Prints the worktree's ` + autonomyName() + ` level and the
 resolved settlement table's action rows: one row per kind of decision, one column per
 level. A cell names who takes the action: the operator, the orch or the
-autonomy module. A run's stops have no row, since the orch
-settles those of the runs it parents at every level. A cell reading
-"orch, reports" has the orch take the action and report it to the operator
-afterwards. A cell an override set names the place that set it and its shipped
+autonomy module. A run's stops have no row: the orch
+settles those of its runs at every level.
+"orch, reports" has the orch act and then report to the operator.
+A cell an override set names the place that set it and its shipped
 verdict, and a cell narrowed because a place did not read names that place.
 A refused override and an unread place are listed after the table with their ways
 forward. The last column names what enforces each row: code, or the text that
 holds it. A level that did not read prints off with read false.
-"inherited" says whether the level comes from above the worktree or is its own,
-and "from" names the place it comes from. It writes nothing.
+"inherited" says whether the level comes from above the worktree, "from" from where.
+It writes nothing.
 
 It runs from the prime or a beam.
 

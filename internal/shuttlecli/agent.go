@@ -33,13 +33,13 @@ func (c *shuttleCLI) agentCmd() *cobra.Command {
 		Use:         "agent",
 		Short:       "start an agent session for the operator that knows its hub, worktree and board entry",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `agent starts one interactive agent session in a focused window of its own
-and returns once the session has taken its opening prompt.
-The prompt tells the agent what it is, the hub and worktree it sits in, and the
-board entry the worktree serves or that it is the prime.
-The session starts as a run session does: it gets the same settings, shell
-guards, standing passages and skills, the agents.yaml list of the agent role
-followed by the hub's language skills.
+		Long: `Can be used to get an agent to talk to about a worktree without writing it a prompt.
+
+The session opens in a focused window of its own, and the call returns once it
+has taken its opening prompt, which tells it what it is, its hub and worktree,
+and the board entry the worktree serves or that it is the prime.
+It gets a run session's settings, shell guards, standing passages and skills:
+the agents.yaml list of the agent role, then the hub's language skills.
 Its window closes when the session exits. It is refused under a pause.
 
 --name names the strand, ` + agentname.RoleRule + `;

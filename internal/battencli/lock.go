@@ -29,8 +29,6 @@ func lockCommand() *cobra.Command {
 		Short: "see and free the parent locks of the hub's runs",
 		Long: `lock shows the parent locks the hub's runs hold on parent branches, and frees one
 whose owner is alive but wedged. Both verbs run from the hub's prime worktree and from any beam.
-A release frees the record and never stops a run: the released run takes the lock
-again at its next lock-taking row and reroutes if the parent moved meanwhile.
 
 Example:
   lym batten lock list
@@ -39,15 +37,23 @@ Example:
 		RunE: clihelp.GroupRunE,
 	}
 	list := &cobra.Command{
-		Use:         "list",
-		Short:       "list every parent lock with its owner, age and queued waiters",
+		Use:   "list",
+		Short: "list every parent lock with its owner, age and queued waiters",
+		Long: `Can be used to find out which run holds a parent branch that others wait for.
+
+It runs from the prime and from any beam.`,
 		Annotations: operator,
 		Args:        cobra.NoArgs,
 		RunE:        runLockList,
 	}
 	release := &cobra.Command{
-		Use:         "release [<parent-branch>]",
-		Short:       "force-release the parent lock of a branch, or every lock with --all",
+		Use:   "release [<parent-branch>]",
+		Short: "force-release the parent lock of a branch, or every lock with --all",
+		Long: `Can be used to unblock waiting runs when a parent lock's owner is alive but wedged.
+
+It never stops a run: the released run takes the lock again at its next lock-taking row
+and reroutes if the parent moved meanwhile.
+It runs from the prime and from any beam.`,
 		Annotations: operator,
 		Args:        cobra.MaximumNArgs(1),
 		RunE:        runLockRelease,

@@ -349,16 +349,17 @@ Example:
 		Use:         parentReviewAnswerName + " [<slug>]",
 		Short:       "record the parent orch's answer to the run's latest parent-review ask",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `answer writes the parent's report for the ask --ask names and sets the ask
-done. --ask is required, with exactly one of --satisfied, which writes a report
-with no findings, or --findings-file <path>, a YAML file holding a "findings"
-list. Each item has a required "change", naming what to change and where, and
+		Long: `Can be used to tell a run that asked its parent for a review what to change, or that nothing needs changing.
+
+It writes the parent's report and sets the ask done. --ask is required, with
+exactly one of --satisfied or --findings-file, whose YAML file holds a
+"findings" list. Each item has a required "change", naming what to change and where, and
 an optional "severity" (BLOCKING, MEDIUM, LOW or NIT) and "class" (design,
 scope, decision or consistency). The report numbers the items P1, P2 and so on
 in the file's order.
 
 It answers only the run's latest ask while that ask is pending-post or open
-and before its deadline; an ask at or past its deadline is set timeout and the
+and before its deadline; at or past it the ask is set timeout and the
 answer refused. A call the parent still wants made after a refusal goes in with
 "lym loom decision add <slug> --by parent"; once the task's scope is closed, as
 from Code-Review on, it is recorded instead as a ruling with "lym loom decision
@@ -366,9 +367,9 @@ rule <slug> --by parent", and only work the run does not do is filed as a board
 note in the task's project. At the Describe row "decision rule" takes only a
 call with --no-change, and a change to the work is a board note for a new task.
 
-The callers are every orch on the run's beam chain, read at call time, the
+The callers are every orch on the run's beam chain, the
 orch strand the ask went to, and the operator's own unnamed shell; the strand
-name is not verified. It edits no tracked file and never the decision record.
+name is not verified. It edits no tracked file.
 
 Example:
   lym loom parent-review answer <slug> --ask 2 --findings-file findings.yaml`,
@@ -386,14 +387,14 @@ Example:
 		Use:         parentReviewAwaitName + " [<slug>]",
 		Short:       "wait, capped, until the run's latest parent-review ask has ended",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `await waits until the run's latest parent-review ask has ended, and prints ok
-with ready true, the ask's state, the reason of a not-sent or undelivered ask
-and the report of a done one. An ask still pending-post or open at or past its deadline is set
-timeout, which ends it. When the calling session's keep-warm cap elapses first
+		Long: `Can be used to hold an agent's turn until its parent has answered, so that it goes on with that answer.
+
+It prints ok with ready true, the ask's state, the reason of a not-sent or
+undelivered ask and the report of a done one. An ask still pending-post or open
+at or past its deadline is set timeout. When the calling session's keep-warm cap elapses first
 it prints ok with ready false and exits 0: run it again, in a turn that does
 nothing else, with a shell command timeout above the cap. A run with no ask is
-refused. Any caller may run it; it writes only timeout, and only to an ask at
-or past its deadline.
+refused. Any caller may run it; it writes nothing but that timeout.
 
 Example:
   lym loom parent-review await <slug>`,

@@ -102,10 +102,10 @@ func (c *burlerCLI) runCmd() *cobra.Command {
 		Use:         "run",
 		Short:       "run one review+fix round from a profile YAML file",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `run reads a profile YAML file describing one review+fix round — what to
-review, what to judge it against, and how the round is allowed to write its
-fixes — drives the round through the real shuttle substrate, and prints its
-result as a single JSON envelope.
+		Long: `Can be used to have an artifact reviewed against a source of truth and fixed, without a whole run around it.
+
+It drives the one round a profile YAML file describes and prints a JSON
+envelope.
 
 The round runs two sessions one after the other. A reviewer (role
 burler-review) writes the review file. Once lym has accepted the review,

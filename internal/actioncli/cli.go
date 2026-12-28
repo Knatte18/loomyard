@@ -47,12 +47,13 @@ func runnerCommand() *cobra.Command {
 		Short:       "run one started action's script in the prime and record how it ended",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
-		Long: `run is the detached runner of one run of an action's script, started by the
-prime's dobby, never by hand. It takes the land lock and then the parent lock of
-the prime's branch, brings the prime level with origin, runs the script and
-records the outcome beside the script's log. It writes no board: the dobby reads
-the outcome and settles the action. A run already claimed is refused, and a run
-the board no longer names ends without its script.`,
+		Long: `Can be used to run a board action's script so that it outlives whoever started it.
+
+The prime's dobby starts it, detached; never run it by hand. It takes the land
+lock and the prime branch's parent lock, levels the prime with origin, runs the
+script and records the outcome beside its log. It writes no board: the dobby
+settles the action. A claimed run is refused, and one the board no longer names
+ends without its script.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clihelp.SetExit(cmd.Context(), runRunner(cmd.Context(), cmd.OutOrStdout(), args[0], args[1]))

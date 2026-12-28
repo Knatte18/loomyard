@@ -33,17 +33,18 @@ func (c *shuttleCLI) openCmd() *cobra.Command {
 		Use:         "open",
 		Short:       "open a named llm session with no prompt in its own window",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `open starts one interactive LLM session in a detached window of its own and
-returns at once. --role is required and names the strand,
-in ` + agentname.RoleRule + `;
-its words are joined with dashes and lowered,
-so "My Agent" names my-agent, and a second open of the same role is numbered
-by reed.
-The session takes no turn and writes no run record, so lym shuttle state never
-lists it. Each --skill, repeatable, is loaded in the order given in the
-session's one first turn; an engine that cannot load skills refuses the open. Its window closes when the session exits. It is refused under a pause.
+		Long: `Can be used to get an agent session to work with by hand, on the model you pick, with no task given.
 
---model chooses the engine, model and effort as a model spec, in one of two forms:
+The session opens in a detached window of its own, and the call returns at once.
+--role is required and names the strand, in ` + agentname.RoleRule + `;
+its words are joined with dashes and lowered,
+so "My Agent" names my-agent, and a second open of a role is numbered by reed.
+It takes no turn but the --skill load, and writes no run record, so lym shuttle
+state never lists it. Each --skill is loaded, in order, in its one first turn; an
+engine that cannot load skills refuses the open. Its window closes when the
+session exits. It is refused under a pause.
+
+--model takes a model spec in one of two forms:
   <alias>[<effort>]               an alias from the model registry, e.g. opus or opus[high]
   <engine>:<model-id>[<effort>]   an engine and a provider model id, e.g. claude:claude-opus-5-5[max]
 The bracket is optional and overrides the alias's default effort; the engine
@@ -51,8 +52,6 @@ validates the effort. Without --model the session gets the default engine and
 the provider's default model and effort. An engine that cannot open a session
 with no prompt is refused before anything is created; a codex session opens
 with no shell guard and no creel hooks.
---list-models prints the registry's aliases with their engine, model and
-default effort, and opens nothing.
 The output names the engine, model and effort the session got, an empty model
 or effort meaning the provider default.
 

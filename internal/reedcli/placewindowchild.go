@@ -56,7 +56,9 @@ func (c *reedCLI) placeWindowCmd() *cobra.Command {
 		Short:       "place a just-opened terminal window, or run the machine's window command for it",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Args:        cobra.NoArgs,
+		Long: `Can be used to get a new window into its place without making the command that opened it wait.
+A window it cannot place stays where it opened: the log says why, and the command still succeeds.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

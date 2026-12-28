@@ -79,17 +79,17 @@ func captureCmd() *cobra.Command {
 		Use:         "capture",
 		Short:       "capture the baseline in a detached process",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `capture takes the suite's profile on the task's branch point. It runs at
-Drift-Baseline or Dependency-Await, or at a Drift-Await halt, with HEAD on the
-branch point and a clean tracked tree, starts the capture in a detached process
-that outlives this call, and returns once its record reads running; lym drift
-status shows it. A capture queued for a gate slot past the caller's keep-warm
-cap is left to queue, and the call returns with state queued; lym drift status
-shows when its capture runs. Another capture holding the lock is refused. A capture that
-has already ended failed when the call returns, such as one that exited 0 with
-no baseline file, fails the call with its reason: the directory the command ran
-in, its last output and the ways forward. One that fails later records the same
-reason, which lym drift status shows and the Drift-Await halt carries.
+		Long: `Can be used to record how the code behaved before a task changed it, so that
+later changes can be judged against it.
+It takes the suite's profile on the branch point, at Drift-Baseline,
+Dependency-Await or a Drift-Await halt, with HEAD on that point and a clean
+tracked tree, and returns once the detached capture's record reads running. A
+capture queued for a gate slot past the caller's keep-warm cap returns state
+queued; lym drift status shows when it runs. Another capture holding the lock is
+refused. One already failed when the call returns, such as an exit 0 with no
+baseline file, fails the call with its reason: the directory the command ran in,
+its last output and the ways forward. A later failure records the same reason,
+which lym drift status shows and the Drift-Await halt carries.
 
 Example:
   lym drift capture`,
@@ -106,11 +106,10 @@ func checkCmd() *cobra.Command {
 		Use:         "check",
 		Short:       "run the drift gate's check on the current code and print what it found",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `check runs the check the drift gate runs: it captures the current code, diffs
-the capture against the baseline and prints whether the gate would pass, the
-cells the sealed expectation does not cover, and the faults the check found.
-Run it after a change to see what the gate will say before the gate does.
-It decides nothing, since Drift-Verify repeats the check, and writes no
+		Long: `Can be used to see what the drift gate will say about a change before it does.
+It captures the current code, diffs the capture against the baseline and prints
+whether the gate would pass, the cells the sealed expectation does not cover,
+and the faults the check found. It decides nothing, since Drift-Verify repeats the check, and writes no
 tracked record, only a scratch capture directory. Before Drift-Expect has
 passed no expectation is sealed, and it prints that and checks nothing.
 
@@ -217,12 +216,13 @@ func captureChildCmd() *cobra.Command {
 		Short:       "run the main capture of the detached child",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `capture-child is the body of the process "lym drift capture" spawns detached.
-It holds the capture's named job, runs the main capture under the capture lock,
-re-checking the precondition under the lock, and releases the job as its last
-act. A capture that ends failed is written to its log as an error envelope
-with the capture's reason, under the lock, and the process exits non-zero.
-It writes nothing to its log once the capture has returned.`,
+		Long: `Can be used to let a baseline capture run on after the call that started it
+has returned.
+"lym drift capture" spawns it detached. It holds the capture's named job and
+runs the main capture under the capture lock, re-checking the precondition
+there. A failed capture is written to its log as an error envelope with the
+reason, and it exits non-zero. It writes nothing to its log once the capture
+has returned.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			runCaptureChild(cmd)
@@ -293,8 +293,9 @@ func deferCmd() *cobra.Command {
 		Use:         "defer [<slug>]",
 		Short:       "settle the baseline wait with no baseline taken",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `defer sets the baseline as awaited with none taken, so the run goes on to
-code changes; run lym loom resume after it. It settles a Drift-Await halt, a
+		Long: `Can be used to let a halted run go on when its drift baseline cannot be had.
+It sets the baseline as awaited with none taken;
+run lym loom resume after it. It settles a Drift-Await halt, a
 Drift-Baseline or Dependency-Await capture halt, and a halt of Drift-Expect,
 the writer, Drift-Verify or Drift-Recheck whose reason names it or whose
 baseline check fails. It is refused while a capture or a lym drift check holds
@@ -303,8 +304,7 @@ and the verdict states it, so only an orch on the run's beam chain above the
 pair, the operator's own shell, or a run session of a hub that owns this hub as
 a sandbox runs it.
 
-With a slug it acts on that task's worktree, so the parent need not stand in
-the run's worktree.
+With a slug it acts on that task's worktree.
 
 Example:
   lym drift defer
@@ -342,11 +342,10 @@ func statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "print the scope and capture records, the locks and the diff mode",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `status prints the scope record, the capture record, whether the capture lock
-and the compare marker are held, and the diff mode, the one the scope record
-holds or drift.yaml's while none is recorded. Under lines it also prints
-compare_ignored: true, since the compare command never runs under that mode.
-It changes nothing.
+		Long: `Can be used to find out why a run's drift capture or compare has not finished.
+The diff mode is the scope record's, or drift.yaml's while none is recorded.
+Under lines it also prints compare_ignored: true, since the compare command
+never runs under that mode. It changes nothing.
 
 Example:
   lym drift status`,

@@ -34,16 +34,16 @@ func (c *burlerCLI) validateReviewCmd() *cobra.Command {
 		Use:         validateReviewVerb + " <review-file>",
 		Short:       "check that a review file passes the checks a round's review gate runs",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
-		Long: `validate-review runs the checks a burler round's review gate runs on its
-review file. It first runs the parse (burlerengine.CheckReviewFile, over
-ParseCurrentReview): YAML frontmatter carrying a legal verdict and well-formed
+		Long: `Can be used to find what the round's gate would refuse in a review file before it is handed in.
+
+It first runs the parse: YAML frontmatter carrying a legal verdict and well-formed
 findings, each with a non-empty fix key. The frontmatter's top-level keys are
 verdict, findings and prior, and the body holds exactly one "### [SEVERITY]"
 prose block per finding, matching the frontmatter's count per severity.
 
 When the file is a round-<n>-review.md in a run directory under the review
 runs of the worktree the current directory resolves to, it then runs the round
-checks (burlerengine.CheckReviewRound) against the round before it: the prior
+checks against the round before it: the prior
 list, the carries links and the BLOCKING bound of an incremental round. The
 round before is read from the run directory, and the decision record is read as
 it stands, so an entry added while the reviewer works counts here and not in

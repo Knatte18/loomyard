@@ -38,10 +38,11 @@ func (c *orchCLI) resumeContextCmd() *cobra.Command {
 		Short:       "print the resume pointer as session-start hook context (run by the hook)",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `resume-context renders the resume pointer from the persisted state and prints it as
-the provider's additional-context JSON, which the session-start hook adds to the session
-after a compaction. It records a delivery mark after a successful render, so the watcher
-does not type the same pointer again.`,
+		Long: `Can be used to give an orch session its bearings again after a compaction.
+
+It prints the provider's additional-context JSON for the session-start hook.
+A successful render records a delivery mark, so the watcher does not type
+the same pointer again.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

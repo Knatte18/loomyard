@@ -18,9 +18,10 @@ func newTOCCmd(root func() string) *cobra.Command {
 		Use:         "toc <path>",
 		Short:       "report the table-of-contents structure under a repository-relative path",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `toc answers a table-of-contents query for path -- a repository-relative directory or
-file path, with "" and "." both meaning the repository root -- and emits quarry's
-own JSON rendering unchanged.
+		Long: `Can be used to learn what a file or directory holds without reading it.
+
+path is a repository-relative directory or file, with "" and "." the root.
+The answer is quarry's own JSON, unchanged.
 
 Example:
   lym quarry toc internal/planglyph`,

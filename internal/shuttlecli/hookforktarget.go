@@ -16,12 +16,12 @@ func hookForkTargetCmd() *cobra.Command {
 	return hookCommand(&cobra.Command{
 		Use:   shuttleengine.ForkTargetHookVerb + " <engine> <run-dir> <target-dir>",
 		Short: "mark the git state of the forks' target before the fork on standard input starts (run by the hook)",
-		Long: `hook-fork-target reads the engine's before-tool hook input from standard
-input. When the call is the session forking itself, it records in the run
-directory what the git worktree at the target directory holds: HEAD, the index,
-the working tree, the local branches, tags and stash, and the branch's head on
-origin. Forks spawned before the run's next wait on its forks share the first
-one's record. Any other call records nothing, a fork that a subagent or a fork
+		Long: `Can be used to check later that forks left a worktree as they found it.
+
+When the before-tool hook input on standard input is the session forking itself,
+it records in the run directory the target directory's git worktree: HEAD, index, working tree, local branches, tags, stash and the branch's
+head on origin. Forks spawned before the run's next wait on its forks share the
+first record. Any other call records nothing, a fork that a subagent or fork
 spawns included. It prints nothing on success; a failure goes to standard error,
 and the exit code is always 0.`,
 		Args: cobra.ExactArgs(3),

@@ -59,6 +59,8 @@ func Command() *cobra.Command {
 		Use:         "spawn <slug>",
 		Short:       "spawn a worktree in VS Code",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Can be used to start working on a worktree in an editor window of its own, easy to tell apart.
+It first writes what "lym ide seed" writes.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 1 {
 				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), "usage: lym ide spawn <slug>"))
@@ -85,6 +87,9 @@ func Command() *cobra.Command {
 		func(l *lymcwd.Location, slug string) (map[string]any, error) {
 			return nil, ideengine.OpenTask(l, slug)
 		})
+	seedCmd.Long = `Can be used to prepare a worktree's editor setup before anyone opens it.
+It overwrites an untracked .vscode/tasks.json, and leaves .vscode/ alone when that file is tracked.`
+	openCmd.Long = `Can be used to get back into a task's files in the editor without rewriting its setup.`
 
 	cmd.AddCommand(spawnCmd, seedCmd, openCmd)
 	return cmd

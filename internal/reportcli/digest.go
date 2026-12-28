@@ -39,22 +39,15 @@ func digestCommand() *cobra.Command {
 		Use:         "digest",
 		Short:       "summarize a span of the hub's event record, grouped by entry",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `digest reads the hub's event record and the board and prints a short summary of
+		Long: `Can be used to catch up on what happened in the hub, and what waits for you, after time away.
+
+digest reads the hub's event record and the board and prints a short summary of
 a span, grouped by entry: what landed, what runs or stands halted and at which
 row, what was chosen and why, and what waits for the operator: the span's posts
 of a knock-off, a held run or a beam ready to merge whose entry is still open on
 the board. Events with no entry, such as config changes, form a group of their
 own. A span that opens before the record's earliest event shows what the record
 holds and says where it starts.
-
-  --since <when>      an RFC 3339 time, or a duration back from now such as 8h
-                      (default 12h)
-  --important         show only the important events: knock-offs, landings,
-                      run starts, refused releases, and the calls of the
-                      operator, the orch, the arbiter, the tackler, the
-                      piecer and the triage agent, and the agents that
-                      settle stops alone
-  --format <form>     json (default) or markdown
 
 The digest also counts, per event class, the events that woke the orch, the
 events left for the batched report and how many of those a report mail named

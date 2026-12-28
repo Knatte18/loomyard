@@ -841,7 +841,9 @@ func (c *battenCLI) overviewCmd() *cobra.Command {
 		Short:       "draw a beam's window: its dobby and its orchs (run by the runs strand of the prime and of each beam)",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `overview draws the window of the worktree it runs in, the prime or a beam.
+		Long: `Can be used to follow at a glance what runs under a worktree, what waits and what it costs.
+
+It draws the window of the prime or the beam it runs in.
 First comes the worktree's dobby: whether it is alive, its ` + maxRunsName() + `, each
 run it drives with its state, stage, time in the stage and last pass, and each
 released task it has not started with what the task waits on; a run that asks
@@ -860,8 +862,7 @@ orch line per orch -- the session's context reading against the soft and hard
 thresholds, its cycle phase and cycle count -- for the worktree's own orch and
 the orch of every beam below it; the prime's window shows every orch. It redraws
 in place until it is signalled.
-The runs strand runs it, and every line is drawn uncut. It reads files and
-probes locks for an instant, and runs from the prime and from any beam.`,
+It runs from the prime and from any beam.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

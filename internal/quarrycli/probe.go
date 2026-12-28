@@ -44,9 +44,10 @@ func newProbeCmd() *cobra.Command {
 			clihelp.AudienceAnnotation:        clihelp.AudienceInternal,
 			clihelp.SkipStencilSeedAnnotation: clihelp.AnnotationEnabled,
 		},
-		Long: `probe parses a Go source file the binary carries and compares the result with the
-table of contents that file declares. It prints the build's commit on a match and
-exits non-zero otherwise. It needs no git repository.`,
+		Long: `Can be used to check that a built binary works on this machine.
+
+It prints the build's commit when a parse of a carried file matches, else exits
+non-zero. It needs no git repository.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			clihelp.SetExit(cmd.Context(), runProbe(cmd.OutOrStdout()))

@@ -173,7 +173,9 @@ func (c *orchCLI) statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "report the orchestrator strand, watcher and cycle state",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `status prints one JSON envelope: the recorded strand and whether it is live,
+		Long: `Can be used to find out whether the orch is up and cycling as it should, and if not, why.
+
+It prints the recorded strand and whether it is live,
 whether a watcher holds its lock, the latest context reading against the soft
 threshold (` + orchKeyName("soft_threshold_tokens") + `) and the hard cap (` + orchKeyName("threshold_tokens") + `), and the
 persisted cycle phase (idle, handoff-requested, clearing, resuming or compacting), count, trigger (cycle_trigger), last handoff, abort reason
@@ -186,11 +188,11 @@ session_id is the orch session's recorded provider id, which "lym beam start"
 resumes; it is empty when none is recorded.
 cycle_request is null while no cycle request is pending, else an object with the
 request's mode, requested_at (RFC 3339 UTC, null for a marker that does not parse)
-and held_by_pause, true while a hub pause holds the watcher's cycle machine, so
-the request waits for the resume. "lym orch withdraw" removes a pending request.
-A live strand whose watcher is dead gets a new watcher from status, spawned under
-start.lock so it never races a start or a stop; watcher_restarted is true only
-when this call spawned one, and watcher_live keeps what the probe found. While a
+and held_by_pause, true while a hub pause makes the request wait for the resume.
+"lym orch withdraw" removes a pending request.
+A live strand whose watcher is dead gets a new watcher from status;
+watcher_restarted is true only when this call spawned one,
+and watcher_live keeps what the probe found. While a
 start, a stop or an orch relaunch holds the lock nothing is restarted and a hint
 says to rerun status. A dead strand gets no watcher: "lym beam start" relaunches strand and
 watcher together. strand_elsewhere names the session:window of the strand's pane

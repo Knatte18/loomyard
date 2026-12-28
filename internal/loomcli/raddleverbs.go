@@ -193,12 +193,12 @@ func (c *loomCLI) raddleVerbCmd(use, short, long string, verb func(io.Writer, ra
 
 // raddleProposeCmd builds the `raddle-propose` subcommand.
 func (c *loomCLI) raddleProposeCmd() *cobra.Command {
-	return c.raddleVerbCmd("raddle-propose", "check the raddle proposal and mark it ready for approval", `raddle-propose runs the checks of the raddle gate over the proposal file
-in the run's raddle directory. The raddle agent runs it in the task
-worktree once the proposal is complete, before it puts the proposal to its
-parent. On a pass it stores the run's first passing proposal as the cold
+	return c.raddleVerbCmd("raddle-propose", "check the raddle proposal and mark it ready for approval", `Can be used to find a raddle proposal's faults before the parent is asked to approve it.
+
+It runs the raddle gate's checks over the run's proposal file. The raddle agent
+runs it in the task worktree once the proposal is complete. On a pass it stores the run's first passing proposal as the cold
 proposal and records the session as proposed. Findings come back in the
-envelope. It takes no arguments, and is refused while the run stands at
+envelope. It is refused while the run stands at
 another row or its recipe has no Raddle-Write row.
 
 Example:
@@ -207,13 +207,14 @@ Example:
 
 // raddleApproveCmd builds the `raddle-approve` subcommand.
 func (c *loomCLI) raddleApproveCmd() *cobra.Command {
-	return c.raddleVerbCmd("raddle-approve", "record the approval of the raddle proposal", `raddle-approve records the approval of the proposal file as it stands. The
+	return c.raddleVerbCmd("raddle-approve", "record the approval of the raddle proposal", `Can be used to make sure a run files only the proposal its parent approved.
+
+It records the approval of the proposal file as it stands. The
 raddle agent runs it only on the explicit approval of its parent. It is
 refused until a raddle-propose has passed in the current Raddle-Write session,
 while the proposal fails a check, and when the board moved since the proposal
-was checked; the refusal names what to fix. On success it records the hash of
-the proposal with the session and names the board entries that landed since the
-proposal read them. It takes no arguments.
+was checked; the refusal names what to fix. On success it names the board
+entries that landed since the proposal read them.
 
 Example:
   lym loom raddle-approve`, raddleApproveVerb)

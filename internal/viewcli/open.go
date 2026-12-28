@@ -56,13 +56,11 @@ func openCommand() *cobra.Command {
 		Use:         "open",
 		Short:       "open the hub view in the default browser, starting its server when none runs",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `Make sure the hub view server runs, hand it the hub this is run from, then open that hub's page
-in the default browser. Run it from a worktree of a hub.
-The browser opens a launcher page in the server's state directory, which carries the page's access token;
-the printed address does not.
+		Long: `Can be used to follow and act on what goes on in this machine's hubs, from a browser.
 
-With --dev the server is in dev mode on the files of that directory, and takes no action.
-A server running in another mode is ended first, once no action is in flight.
+It opens the page of the hub it is run from: run it from a worktree of a hub.
+The launcher page the browser opens carries the access token; the printed address does not.
+A server running in another mode, with or without --dev, is ended first, once no action is in flight.
 
 Output:
   {"ok":true,"address":"http://127.0.0.1:<port>/","launcher":"<path>","started":true}

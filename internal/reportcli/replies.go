@@ -34,16 +34,13 @@ func repliesCommand() *cobra.Command {
 		Use:         "replies",
 		Short:       "report, per receiver role, the replies creel was asked for, the replies it got, its chases and the messages left unanswered",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `replies reads the creel journal, which keeps seven days, and counts per
-receiver role the posts that expected a reply, the replies the role sent, the
-chases creel sent it and the messages it left unanswered, so the stencils of the
-roles that often need chasing can be tuned.
+		Long: `Can be used to find which roles' stencils need tuning because their replies must be chased.
+
+It counts per receiver role, over the creel journal's seven days, the posts that
+expected a reply, the replies sent, the chases and the messages left unanswered.
 
 It runs from the hub's prime worktree only, as an operator's terminal or an orch
-pane, reads the journal and writes nothing.
-
-Example:
-  lym report replies`,
+pane, and writes nothing.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()

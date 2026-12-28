@@ -50,11 +50,10 @@ func newCommand(d deps) *cobra.Command {
 		Use:         "version",
 		Short:       "print the running lym's build and the release serial this machine holds",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `version prints the running lym's build: its commit, shortened and marked when the
-tree was modified, the full revision, the modified flag, the commit time and the
-channel the deploy tool stamped. It also prints the serial of the release this
-machine holds, or a note that it holds none. It changes nothing and runs from
-any directory.
+		Long: `Can be used to check which lym a machine runs, as when two machines behave differently.
+It prints the build's commit label, full revision, modified flag, commit time and
+deploy channel, and the release serial or a note that none is held.
+It changes nothing and runs from any directory.
 
 Example:
   lym version`,

@@ -149,9 +149,10 @@ func (c *reedCLI) windowCmd() *cobra.Command {
 		Use:         "window <worktree-dir>",
 		Short:       "open a desktop terminal window attached to a worktree's reed session",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `window opens one desktop terminal window whose shell runs
-"lym reed attach" in the told worktree directory, and returns once the
-launcher process has started, so the window outlives this command. When
+		Long: `Can be used to bring a worktree's session on screen when no terminal shows it.
+
+window opens one terminal window running "lym reed attach" in the told
+directory, and returns once the launcher has started; the window stays. When
 the machine names a window command in desktop.yaml, it runs it next, after
 the configured wait, and a failure of that command only warns. Under
 placement, the window's desktop is planned before its launch, so it opens
@@ -162,8 +163,8 @@ checkout that belongs to no hub is not placed, and its window command runs
 as without placement. The
 title defaults to the console title of the worktree holding the
 directory, read from the hub's board: "<T#> [<hub shortname>:<P#>] <slug>"
-for a task, and "ORCH [<hub shortname>:<P#>] <slug>" for a beam, whose
-sessions hold an orch. The prime's names the root project, as
+for a task, and "ORCH [<hub shortname>:<P#>] <slug>" for a beam.
+The prime's names the root project, as
 "ORCH [<hub shortname>:P0] root". A part that does not exist is left out. A directory in no worktree
 takes its base name. A directory that does not exist is refused before
 any launcher runs, and a machine with no terminal launcher reports why

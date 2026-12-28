@@ -77,8 +77,9 @@ func (c *slackCLI) toggleCmd() *cobra.Command {
 		Short:       "flip an orch's slack button or its away state, as a click on reed's toggle asks",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `toggle is what a click on one of reed's Slack toggles runs, from the clicked
-session's worktree.
+		Long: `Can be used to switch an orch's Slack forwarding or away state with a click on the status bar.
+
+A click on one of reed's Slack toggles runs it in that session's worktree.
 
 toggle slack flips the slack button of the orch that runs in that worktree, the
 prime's or a beam's. Switched on, it needs login and setup, and it starts the
@@ -92,12 +93,11 @@ from off to on, and from on to inherited in a beam and to off in the prime. Off
 is what back does, on what away does, and inherited what inherit does. It needs
 no Slack setup.
 
-It then asks reed's watchdog to push the new state into the bars at once,
-and redraws the clicking client's status bar on the server at --socket.
-The click discards what the verb prints, so a toggle that failed, or a refusal
-before it started such as a directory that is no worktree, is shown on that bar
-first. A click run in a lym worktree also writes the refusal to that worktree's
-trace log.`,
+It then has reed's watchdog push the new state into the bars and redraws the
+clicking client's bar. The click discards what the verb prints, so a failed
+toggle, or a refusal before it started such as a directory that is no worktree,
+is shown on that bar first. In a lym worktree the refusal also goes to the trace
+log.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return c.runVerb(cmd, func() (map[string]any, error) {
