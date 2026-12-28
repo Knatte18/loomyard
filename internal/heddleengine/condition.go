@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/lymnet/jsonkeep"
 )
 
 // Condition narrows the repositories an entry renders in.
@@ -22,7 +23,7 @@ type Condition struct {
 	Unknown map[string]json.RawMessage
 }
 
-// conditionKeys is the set of JSON keys Condition declares.
+// conditionKeys is the set of lower-cased JSON keys Condition declares.
 var conditionKeys = map[string]bool{"tracks": true}
 
 // conditionWire is the known part of Condition's JSON form.
@@ -36,7 +37,7 @@ func (c Condition) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return appendUnknown(object, c.Unknown)
+	return jsonkeep.AppendUnknown(object, c.Unknown)
 }
 
 // UnmarshalJSON decodes the known keys and keeps every other key raw.
@@ -45,11 +46,7 @@ func (c *Condition) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &known); err != nil {
 		return err
 	}
-	unknown, err := unknownKeys(data, conditionKeys)
-	if err != nil {
-		return err
-	}
-	*c = Condition{Tracks: known.Tracks, Unknown: unknown}
+	*c = Condition{Tracks: known.Tracks, Unknown: jsonkeep.UnknownMembers(data, conditionKeys)}
 	return nil
 }
 

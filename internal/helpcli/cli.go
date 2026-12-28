@@ -51,9 +51,6 @@ func completeCommandNames(cmd *cobra.Command, args []string, toComplete string) 
 
 // runHelp prints the help of the command the words of args reach from the root.
 func runHelp(cmd *cobra.Command, args []string) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	target := cmd.Root()
 	for _, word := range args {
 		next := childNamed(target, word)
@@ -90,9 +87,6 @@ The default audience is operator.`,
 		},
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			if !slices.Contains(clihelp.Audiences, audience) {
 				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), fmt.Sprintf("unknown audience %q; want one of %s", audience, strings.Join(clihelp.Audiences, ", "))))
 				return nil

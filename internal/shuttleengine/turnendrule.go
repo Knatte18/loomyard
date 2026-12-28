@@ -22,13 +22,13 @@ type turnEndFacts struct {
 	filesExist bool
 	// turnEndRecorded reports that the waiting turn end is on record, so that it can be held.
 	turnEndRecorded bool
-	// shellsPastBound reports that every outstanding task is a non-awaited shell outstanding for the shell wait bound.
+	// shellsPastBound reports that every outstanding task is a shell outstanding for the shell wait bound.
 	shellsPastBound bool
 }
 
 // chooseTurnEnd returns what to do with a waiting turn end.
 // An ungated run counts it as a Done at once whenever every output file exists, whatever is outstanding.
-// Otherwise it expires only once every outstanding task is a non-awaited shell past the bound:
+// Otherwise it expires only once every outstanding task is a shell past the bound:
 // an ungated run with an output file missing then holds a recorded turn end,
 // and a gated run with every output file present then counts it as a Done.
 // Any other gated turn end is never an arrival.

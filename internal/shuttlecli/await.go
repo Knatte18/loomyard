@@ -75,9 +75,6 @@ Example:
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if clihelp.ShouldAbort(ctx) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			cwd, err := lymcwd.CwdFrom(ctx)

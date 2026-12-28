@@ -242,9 +242,6 @@ Example:
   lym tender pause my-task --grace 5`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			fail := func(err error) error {
@@ -354,9 +351,6 @@ Example:
   lym tender resume my-task`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			fail := func(err error) error {
@@ -435,9 +429,6 @@ Example:
   lym tender revive my-task`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			fail := func(err error) error {
@@ -501,9 +492,6 @@ Example:
   lym tender status`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			fail := func(err error) error {
@@ -559,9 +547,6 @@ Example:
   lym tender reap`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			fail := func(err error) error {

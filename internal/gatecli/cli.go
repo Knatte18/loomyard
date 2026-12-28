@@ -117,9 +117,6 @@ Examples:
   lym gate test ./... -- -run TestSomething`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			request := testRequest{
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
 				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup, slotPoll: seams.slotPoll, hostLoad: seams.hostLoad,

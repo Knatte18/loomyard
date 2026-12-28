@@ -7,7 +7,7 @@ package farmserve
 import (
 	"time"
 
-	"github.com/Knatte18/lymnet/internal/watch"
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netlog"
 )
@@ -34,8 +34,8 @@ func (u *updater) followInstalled() {
 // A change of dir sets the wait back to its first value.
 // It returns once take reports true or the server ends.
 func (u *updater) followRelease(dir string, take func() bool) {
-	var watcher *watch.Watcher
-	var events <-chan watch.Event
+	var watcher *filewatch.Watcher
+	var events <-chan filewatch.Event
 	defer func() {
 		if watcher != nil {
 			_ = watcher.Close()
@@ -45,7 +45,7 @@ func (u *updater) followRelease(dir string, take func() bool) {
 	for {
 		// The directory may not exist before the machine's first release, so each pass tries to watch it.
 		if watcher == nil {
-			opened, err := watch.Watch(dir)
+			opened, err := filewatch.Watch(dir)
 			if err != nil {
 				netlog.Debug("farmserve: the release directory is not watched", "dir", dir, "err", err)
 			} else {

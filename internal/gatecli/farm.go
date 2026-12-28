@@ -80,9 +80,6 @@ It leaves the listener too when another start still holds the start lock after t
 It prints under listener what it did: nothing, start, end-and-start or leave.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runFarmReplaceListener(cmd.Context(), cmd.OutOrStdout()))
 			return nil
 		},
@@ -281,9 +278,6 @@ or a toolchain of one of the hub's languages that resolves to another version in
 ` + "`lym gate status`" + ` shows the listener and that farm.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runFarmListen(cmd.Context(), cmd.OutOrStdout()))
 			return nil
 		},

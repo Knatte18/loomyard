@@ -75,9 +75,6 @@ Example:
   lym loom validate-discussion`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			findings, err := loomshed.ValidateDiscussion(c.discussionCheck())
@@ -121,9 +118,6 @@ Example:
   lym loom validate-description`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			var forbidden []*regexp.Regexp
@@ -222,9 +216,6 @@ Example:
   EOF`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			defer c.progress.start(cmd.ErrOrStderr(), out)()
 
@@ -442,9 +433,6 @@ Example:
   lym loom validate-parts`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			tapestry, err := loomengine.LoadTapestryConfig(fabricengine.ConfigDirs(c.location), loomengine.ArrasModule)

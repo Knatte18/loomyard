@@ -269,9 +269,6 @@ is gone or it is signalled. start launches it detached with its output in watch.
 A second watcher finding the first alive reports already_running and exits.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			c.reapInherited()
 

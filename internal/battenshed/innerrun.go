@@ -59,50 +59,12 @@ func revivedFile(scratchDir, producer string) string {
 	return filepath.Join(scratchDir, producer+revivedFileSuffix)
 }
 
-// decisionActedFileSuffix is the fixed suffix of the marker recording the decision the child was last resumed on.
-const decisionActedFileSuffix = "-decision-acted"
-
 // doneSeenFileSuffix is the fixed suffix of the marker recording when the child was first seen done.
 const doneSeenFileSuffix = "-done-seen"
-
-// decisionActedFile returns the path of the marker holding the identity of the last decision resumed on.
-// The marker also holds the child's history length at that resume.
-func decisionActedFile(scratchDir, producer string) string {
-	return filepath.Join(scratchDir, producer+decisionActedFileSuffix)
-}
 
 // doneSeenFile returns the path of the marker holding the RFC 3339 time the child was first seen done.
 func doneSeenFile(scratchDir, producer string) string {
 	return filepath.Join(scratchDir, producer+doneSeenFileSuffix)
-}
-
-// decisionIdentity renders a decision as the line the decision-acted marker holds.
-// The kind leads, so an approval and a rejection at the same head within the same second never share an identity.
-func decisionIdentity(d ChildDecision) string {
-	return d.Kind + " " + d.At + " " + d.HeadSHA + "\n"
-}
-
-// decisionActedContent renders the decision-acted marker: the identity line, then the child's history length in decimal.
-// The length rides beside the identity, never inside it,
-// so identity comparison alone decides whether a decision is new.
-func decisionActedContent(identity string, historyLen int) string {
-	return identity + strconv.Itoa(historyLen) + "\n"
-}
-
-// parseDecisionActed splits a marker into its identity line (through the first newline) and the recorded history length.
-// hasLen is false for a one-line marker, an unparseable or negative length (a torn write), and input with no newline;
-// such input is returned whole as identity, so it never matches a real identity line.
-func parseDecisionActed(raw string) (identity string, historyLen int, hasLen bool) {
-	i := strings.IndexByte(raw, '\n')
-	if i < 0 {
-		return raw, 0, false
-	}
-	identity = raw[:i+1]
-	n, err := strconv.Atoi(strings.TrimSpace(raw[i+1:]))
-	if err != nil || n < 0 {
-		return identity, 0, false
-	}
-	return identity, n, true
 }
 
 // awaitingHandOff is the operator instruction an awaiting child's wait carries.
@@ -124,8 +86,6 @@ type innerRunProducer struct {
 	// watched is whether the batten holds the marker, per deps.MarkWatched; watchedAnswer is how it was reached.
 	watched       bool
 	watchedAnswer watchedAnswer
-	// driverBusyNoticed is whether the orch was noticed of the current busy-driver stall; a resume that lands clears it.
-	driverBusyNoticed bool
 	// episode is the child's current state episode and the delivery of its notices, across Calls.
 	episode    noticeEpisode
 	scratchDir string
@@ -185,7 +145,6 @@ const (
 	failArbiterMarker         = "battenshed: arbiter marker unreadable; holding nothing"
 	failTacklerMarker         = "battenshed: tackler marker unreadable; holding nothing"
 	failStopReport            = "battenshed: stop report unreadable; reading it as none"
-	failNoticeDecision        = "battenshed: decision unreadable for the notice step; reading it as decided"
 	failOrchStateUnreadable   = "battenshed: notice held back; the orch state is unreadable"
 	failRestepDriverStrand    = "battenshed: binary re-step check skipped; could not read the child's driver strand"
 	failRestepLocks           = "battenshed: binary re-step check skipped; could not read the child's locks"
@@ -306,7 +265,7 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 
 // Call implements shedengine.ShedProducer.
 //
-// Apart from resumes and re-steps, it spawns only when the child's status is absent,
+// Apart from re-steps, it spawns only when the child's status is absent,
 // or is running with no spawn confirmed by this batten process and no driver at work,
 // since a running status does not show that a driver was started.
 // A spawn is confirmed only once deps.Spawn returns success.
@@ -338,16 +297,8 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 //
 // A running child's wait reason names the reviewer the child waits on when there is one.
 //
-// An awaiting child gets a dead driver strand revived once per episode, and with no decision record the hand-off is reported.
-// A decision not yet acted on spawns the child's driver again, which resumes an approved or rejected run.
-// The decision counts as acted on only once the spawn succeeded, and the wait goes on until the child leaves awaiting.
-// A spawn refused with `ErrChildNotParked` records nothing and is retried at most once per notice probe,
-// until the driver parks or the state changes.
-// A spawn refused with `ErrChildDriverBusy` is retried the same way and posts one orch notice per stall.
-// An acted-on decision does not spawn again.
-// While the child's history is unchanged since that resume,
-// the wait reason says that the resume was delivered and the child's driver has not re-stepped yet.
-// When the history is longer, or the record of the resume is in the old layout, it says to decide again.
+// An awaiting child is never spawned or resumed.
+// A dead driver strand is revived once per episode, and the wait reason names the hand-off.
 //
 // A done child returns Done once the driver strand is gone or the driver-exit grace has elapsed since first sight;
 // until then the wait is for the driver to finish its stop report.
@@ -521,8 +472,8 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 	}
 
 	begun := status.State
-	if p.episode.known {
-		begun = p.episode.state
+	if p.episode.Known {
+		begun = p.episode.State
 	}
 	p.observeState(status.State, baseline)
 
@@ -628,15 +579,6 @@ type childWait struct {
 	alive      bool
 	aliveKnown bool
 	aliveStale bool
-	// resumeRetryAt is when the awaiting arm may try a resume again after the child's driver refused one as not parked yet.
-	// notParkedLogged is whether that refusal was logged already.
-	resumeRetryAt   time.Time
-	notParkedLogged bool
-	// busyLogged is whether a busy-pane refusal was logged already; busyReason is that refusal's report, empty otherwise.
-	// busyKey is busyReason without its spawn-error tail, which carries the driver pane's draft text.
-	busyLogged bool
-	busyReason string
-	busyKey    string
 
 	// lock is the parent lock step's state across checks.
 	lock lockWatch
@@ -876,130 +818,13 @@ func (p *innerRunProducer) warnHaltEpisode(status shedengine.Status) error {
 }
 
 // awaitingStep is the awaiting arm for a child halted at a human hand-off.
-// It reports the hand-off while no decision exists, and it resumes the child once per decision.
-// The wait goes on after a resume until the child leaves awaiting.
+// It revives a dead driver strand and reports the hand-off; the wait goes on until the child leaves awaiting.
 func (p *innerRunProducer) awaitingStep(ctx context.Context, w *childWait) *waitEnd {
 	if w.probeDue {
 		p.reviveDeadDriver(ctx)
 	}
-	decision, found, err := p.deps.ReadDecision()
-	if err != nil {
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return hardEnd(cerr)
-		}
-		return hardEnd(fmt.Errorf("battenshed: %s: read decision: %w", p.name, err))
-	}
-	markerPath := decisionActedFile(p.scratchDir, p.name)
-	facts := awaitingFacts{decided: found, historyLen: len(w.status.History)}
-	if found {
-		facts.identity = decisionIdentity(decision)
-		acted, err := os.ReadFile(markerPath)
-		if err != nil && !os.IsNotExist(err) {
-			return hardEnd(fmt.Errorf("battenshed: %s: read decision-acted marker: %w", p.name, err))
-		}
-		if err == nil {
-			facts.actedIdentity, facts.actedLen, facts.hasActedLen = parseDecisionActed(string(acted))
-		}
-	}
-	switch awaitingActionOf(facts) {
-	case awaitingHandsOff:
-		p.reportState(w, fmt.Sprintf("inner shed run is awaiting a human hand-off (%s); %s", w.status.Error, awaitingHandOff))
-		return nil
-	case awaitingDelivered:
-		p.reportState(w, fmt.Sprintf("the %s at %s was acted on and the resume was delivered, but the child's driver has not re-stepped yet; if this persists, inspect a live driver in its pane, or run \"lym loom start\" in the task worktree if the driver has ended", decision.Kind, decision.At))
-		return nil
-	case awaitingDecideAgain:
-		p.reportState(w, fmt.Sprintf("the %s at %s was already acted on and the child is awaiting again; decide again: %s", decision.Kind, decision.At, awaitingHandOff))
-		return nil
-	}
-
-	resumed, end := p.resumeAwaitingChild(ctx, w, fmt.Sprintf("the %s at %s", decision.Kind, decision.At))
-	if end != nil || !resumed {
-		return end
-	}
-	if err := os.MkdirAll(p.scratchDir, 0o755); err != nil {
-		return hardEnd(fmt.Errorf("battenshed: %s: create scratch directory for decision-acted marker: %w", p.name, err))
-	}
-	if err := os.WriteFile(markerPath, []byte(decisionActedContent(facts.identity, len(w.status.History))), 0o644); err != nil {
-		return hardEnd(fmt.Errorf("battenshed: %s: write decision-acted marker: %w", p.name, err))
-	}
-	p.reportState(w, fmt.Sprintf("the %s at %s was acted on: the child was resumed; watching it", decision.Kind, decision.At))
+	p.reportState(w, fmt.Sprintf("inner shed run is awaiting a human hand-off (%s); %s", w.status.Error, awaitingHandOff))
 	return nil
-}
-
-// resumeAwaitingChild resumes an awaiting child, and reports whether the resume landed.
-// subject names what the resume answers, for the wait reasons ("the approve at <time>").
-// A spawn refused because the child is not parked or its driver is busy leaves subject unacted:
-// it is retried at most once per notice probe, reporting the refusal as the wait reason.
-// A resume that landed has recorded the spawn and opened the terminal window once,
-// and it leaves the wait reason to the caller.
-func (p *innerRunProducer) resumeAwaitingChild(ctx context.Context, w *childWait, subject string) (resumed bool, end *waitEnd) {
-	if p.ownedBy != "" {
-		p.reportState(w, p.ownerHoldReason())
-		return false, nil
-	}
-	notParkedReason := fmt.Sprintf("%s is not acted on yet: the child's driver has not parked; retrying the resume", subject)
-	if now := p.deps.Now(); now.Before(w.resumeRetryAt) {
-		if w.busyReason != "" {
-			p.report(w, w.busyReason, w.busyKey)
-			return false, nil
-		}
-		p.reportState(w, notParkedReason)
-		return false, nil
-	}
-
-	first := !w.notParkedLogged && !w.busyLogged
-	logAttempt(first, "battenshed: resuming awaiting inner shed run", "producer", p.name, "slug", p.slug, "subject", subject)
-	spawnErr := p.deps.Spawn(ctx)
-	logAttempt(first, "battenshed: inner shed run wait complete", "producer", p.name, "slug", p.slug)
-	if spawnErr != nil {
-		if cerr := cancelErr(ctx, p.name); cerr != nil {
-			return false, hardEnd(cerr)
-		}
-		owner, owned := spawnOwnedElsewhere(spawnErr)
-		kind := resumeOtherError
-		switch {
-		case owned:
-			kind = resumeOwnedElsewhere
-		case errors.Is(spawnErr, ErrChildNotParked):
-			kind = resumeNotParked
-		case errors.Is(spawnErr, ErrChildDriverBusy):
-			kind = resumeDriverBusy
-		}
-		retry, hold := resumeFailureEnd(kind)
-		if hold {
-			p.ownedElsewhere(ctx, w, owner, "")
-			return false, nil
-		}
-		if !retry {
-			return false, hardEnd(fmt.Errorf("battenshed: %s: resume awaiting inner shed run (resuming this run retries the spawn): %w", p.name, spawnErr))
-		}
-		w.resumeRetryAt = p.deps.Now().Add(p.noticeProbe)
-		if kind == resumeNotParked {
-			// The child's driver is between its stop and its park.
-			w.busyReason, w.busyKey = "", ""
-			if !w.notParkedLogged {
-				w.notParkedLogged = true
-				logger.Info("battenshed: child driver has not parked yet; retrying the resume until it does", "producer", p.name, "slug", p.slug, "error", spawnErr)
-			}
-			p.reportState(w, notParkedReason)
-			return false, nil
-		}
-		// A draft or an active operator in the parked driver's pane only delays the resume.
-		w.busyKey = fmt.Sprintf("%s is not acted on yet: the child's driver pane holds a draft or the operator is typing in it; clear the draft in the driver's pane and batten resumes it", subject)
-		w.busyReason = fmt.Sprintf("%s (%s)", w.busyKey, oneLine(spawnErr.Error(), noticeErrorMax))
-		if !w.busyLogged {
-			w.busyLogged = true
-			logger.Info("battenshed: child driver pane is busy; retrying the resume until it is clear", "producer", p.name, "slug", p.slug, "error", spawnErr)
-		}
-		p.noticeDriverBusy(ctx, w, spawnErr)
-		p.report(w, w.busyReason, w.busyKey)
-		return false, nil
-	}
-	p.driverBusyNoticed = false
-	w.busyReason, w.busyKey = "", ""
-	recordSpawnConfirmed(p.name, p.slug, p.scratchDir, SpawnConfirmedFile(p.scratchDir, p.name))
-	return true, nil
 }
 
 // doneStep is the done arm: it ends the wait with Done when the driver strand has ended.

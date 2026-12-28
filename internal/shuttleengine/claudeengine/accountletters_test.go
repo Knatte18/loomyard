@@ -35,9 +35,12 @@ func TestClaude_ResolveAccount_ReadsEveryFormOfTheSetting(t *testing.T) {
 		list string
 		// machine is the machine-layer claude.yaml.
 		machine string
-		value   string
+		// value is the setting to resolve; empty asks which account an auto pick takes next.
+		value string
 		// wantPick is the letter and number the value resolves to; unused for a refusal.
 		wantPick shuttleengine.AccountPick
+		// wantNext is the account the overview names next, checked when value is empty.
+		wantNext string
 		// wantErr lists the texts the refusal holds; empty means the value resolves.
 		wantErr []string
 		// wantShown lists lines the account report holds.
@@ -49,19 +52,18 @@ func TestClaude_ResolveAccount_ReadsEveryFormOfTheSetting(t *testing.T) {
 		wantListed  bool
 	}{
 		{
-			name: "AutoTakesTheFirstLoggedInAccountWhenNoneHasUsage", value: "auto", wantPick: shuttleengine.AccountPick{Letter: "A", Number: 1},
+			name: "AutoTakesTheFirstLoggedInAccountWhenNoneHasUsage", wantNext: "A [1]",
 			wantLetters: []string{"A", "B"},
 		},
 		{
-			name: "WithNoListAnUnregisteredNumbersLetterIsLeftOutOfTheHubsLetters", value: "auto", registered: registeredOne, wantPick: shuttleengine.AccountPick{Letter: "A", Number: 1},
+			name: "WithNoListAnUnregisteredNumbersLetterIsLeftOutOfTheHubsLetters", registered: registeredOne, wantNext: "A [1]",
 			wantLetters: []string{"A"},
 		},
 		{
-			name: "AListIsTheHubsLettersInOrderWhateverIsRegistered", list: "[C, A]", value: "auto", wantPick: shuttleengine.AccountPick{Letter: "A", Number: 1},
+			name: "AListIsTheHubsLettersInOrderWhateverIsRegistered", list: "[C, A]", wantNext: "A [1]",
 			wantLetters: []string{"A", "C"}, wantListed: true,
 		},
-		{name: "TheLegacyDefaultReadsAsAuto", value: "default", wantPick: shuttleengine.AccountPick{Letter: "A", Number: 1}},
-		{name: "AutoTakesItsCandidatesFromTheHubsList", list: "[B]", value: "auto", wantPick: shuttleengine.AccountPick{Letter: "B", Number: 2}},
+		{name: "AutoTakesItsCandidatesFromTheHubsList", list: "[B]", wantNext: "B [2]"},
 		{name: "ALetterWithNoMapEntryTakesItsPosition", value: "B", wantPick: shuttleengine.AccountPick{Letter: "B", Number: 2}},
 		{name: "ALetterTakesItsMapEntry", machine: "account_numbers:\n  C: 2\n", value: "C", wantPick: shuttleengine.AccountPick{Letter: "C", Number: 2}},
 		{
@@ -84,20 +86,27 @@ func TestClaude_ResolveAccount_ReadsEveryFormOfTheSetting(t *testing.T) {
 			}
 			engine := lettersEngine(t, tt.machine, tt.list, registered...)
 
-			got, err := engine.ResolveAccount(tt.value)
-			if len(tt.wantErr) > 0 {
-				if err == nil {
-					t.Fatalf("ResolveAccount(%q) = %+v, nil; want a refusal holding %q", tt.value, got, tt.wantErr)
+			if tt.value == "" {
+				overview, err := engine.AccountOverview()
+				if err != nil || overview.Next != tt.wantNext {
+					t.Errorf("AccountOverview().Next = %q, %v; want %q", overview.Next, err, tt.wantNext)
 				}
-				for _, want := range tt.wantErr {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("ResolveAccount(%q) error = %v; want it to hold %q", tt.value, err, want)
+			} else {
+				got, err := engine.ResolveAccount(tt.value)
+				if len(tt.wantErr) > 0 {
+					if err == nil {
+						t.Fatalf("ResolveAccount(%q) = %+v, nil; want a refusal holding %q", tt.value, got, tt.wantErr)
 					}
+					for _, want := range tt.wantErr {
+						if !strings.Contains(err.Error(), want) {
+							t.Errorf("ResolveAccount(%q) error = %v; want it to hold %q", tt.value, err, want)
+						}
+					}
+					return
 				}
-				return
-			}
-			if err != nil || got != tt.wantPick {
-				t.Errorf("ResolveAccount(%q) = %+v, %v; want %+v", tt.value, got, err, tt.wantPick)
+				if err != nil || got != tt.wantPick {
+					t.Errorf("ResolveAccount(%q) = %+v, %v; want %+v", tt.value, got, err, tt.wantPick)
+				}
 			}
 			if tt.wantLetters != nil {
 				letters, listed, err := engine.HubLetters()

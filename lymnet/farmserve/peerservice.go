@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/internal/filelock"
-	"github.com/Knatte18/lymnet/internal/watch"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
@@ -103,8 +103,8 @@ func RunPeerService(ctx context.Context, service PeerService) error {
 		recheck = peerServiceRecheck
 	}
 
-	var events <-chan watch.Event
-	watcher, err := watch.Watch(peersDir, filepath.Base(service.Dirs.RecordPath()))
+	var events <-chan filewatch.Event
+	watcher, err := filewatch.Watch(peersDir, filepath.Base(service.Dirs.RecordPath()))
 	if err != nil {
 		netlog.Debug("farmserve: the peer record is not watched", "dir", peersDir, "err", err)
 	} else {

@@ -53,9 +53,6 @@ echo as the hook's output. An input of any other event is refused on standard
 error with exit 1.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			event, wrote, err := hookRead(cmd, args[0])
 			code, printErr := hookReadExit(event, wrote, err)
 			clihelp.SetExit(cmd.Context(), code)

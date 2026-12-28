@@ -39,8 +39,7 @@ const noticeEpisodeFileSuffix = "-notice-episode"
 const noticeReportWait = 3 * time.Minute
 
 // noticeRelayWait is how long an awaiting child's notice waits for its driver's relay to the run's parent.
-// The wait counts from the stop report;
-// once it passes with no decision record, the notice goes anyway.
+// The wait counts from the stop report; once it passes, the notice goes anyway.
 const noticeRelayWait = 10 * time.Minute
 
 // noticeMaxAttempts is how many times a notice that was not posted is tried before it is dropped.
@@ -53,9 +52,6 @@ const (
 	// noticeDriverDead is the driver strand of a halted or awaiting child that a revive failed to bring back.
 	noticeDriverDead = "driver-dead"
 )
-
-// noticeDriverBusyCondition is the condition text of the notice for a resume held back by a busy driver pane.
-const noticeDriverBusyCondition = "driver pane busy: clear the draft in the driver's pane; batten resumes the child"
 
 // noticeEpisodeFile returns the path of the marker holding one episode key per line.
 func noticeEpisodeFile(scratchDir, producer string) string {
@@ -184,40 +180,43 @@ type noticeFinding struct {
 }
 
 // noticeDelivery is the record of the attempts to send one notice.
+// It is stored between passes, so a changed JSON name loses what a run in flight has sent.
 type noticeDelivery struct {
-	attempts int
-	lastTry  time.Time
-	// strandWarned is true once the missing orch strand was warned about for this notice.
-	strandWarned bool
-	// dropped is true once the notice was given up on, after its attempts or its last chance.
-	dropped bool
+	Attempts int       `json:"attempts"`
+	LastTry  time.Time `json:"last_try"`
+	// StrandWarned is true once the missing orch strand was warned about for this notice.
+	StrandWarned bool `json:"strand_warned"`
+	// Dropped is true once the notice was given up on, after its attempts or its last chance.
+	Dropped bool `json:"dropped"`
 }
 
 // noticeEpisode is the producer's record of the child's current state episode and of the delivery of its notices.
-// It outlives a pass, and ends when the child's state changes.
+// It ends when the child's state changes.
+// It is stored between passes, so a changed JSON name loses it for a run in flight.
 type noticeEpisode struct {
-	known bool
-	state shedengine.State
-	// since is the status file's modification time at the first sight of the child in this state.
+	Known bool             `json:"known"`
+	State shedengine.State `json:"state"`
+	// Since is the status file's modification time at the first sight of the child in this state.
 	// A rewrite of the file in the same state does not move it;
 	// only a batten start reads it from the file.
-	since time.Time
-	// arbiterOffAt is when a pass first saw the arbiter off while the stop was eligible in this episode; zero until then.
-	arbiterOffAt time.Time
-	deliveries   map[string]*noticeDelivery
+	Since time.Time `json:"since"`
+	// ArbiterOffAt is when a pass first saw the arbiter off while the stop was eligible in this episode; zero until then.
+	ArbiterOffAt time.Time `json:"arbiter_off_at"`
+	// Deliveries holds each notice's delivery by its episode key.
+	Deliveries map[string]noticeDelivery `json:"deliveries"`
 }
 
 // observeState records a sight of the child in state, with the status file's modification time at that sight.
 // A state the producer has not seen yet starts a new episode whose since is that time;
 // a sight of the same state moves nothing.
 func (p *innerRunProducer) observeState(state shedengine.State, at time.Time) {
-	if p.episode.known && p.episode.state == state {
+	if p.episode.Known && p.episode.State == state {
 		return
 	}
 	if at.IsZero() {
 		at = p.deps.Now()
 	}
-	p.episode = noticeEpisode{known: true, state: state, since: at, deliveries: map[string]*noticeDelivery{}}
+	p.episode = noticeEpisode{Known: true, State: state, Since: at, Deliveries: map[string]noticeDelivery{}}
 	// A reason is logged at Info once per state of the child, so a new episode forgets the keys logged.
 	p.cur.reasonKeys = nil
 }
@@ -232,7 +231,7 @@ func (p *innerRunProducer) noticeStep(ctx context.Context, w *childWait) {
 	status := w.status
 	old := readNoticeKeys(noticeEpisodeFile(p.scratchDir, p.name))
 	finding := p.noticeCondition(w, old)
-	kept := keepEpisode(old, status.State, p.episode.since.UnixNano())
+	kept := keepEpisode(old, status.State, p.episode.Since.UnixNano())
 
 	condition := finding.condition
 	if condition == "" {
@@ -262,34 +261,11 @@ func (p *innerRunProducer) noticeStep(ctx context.Context, w *childWait) {
 		return
 	}
 	p.seamRecovered(failPairDirectory)
-	line := renderNotice(noticeLine{slug: p.slug, condition: conditionText(finding, status), status: status, since: p.episode.since, report: report, pairDir: pairDir})
+	line := renderNotice(noticeLine{slug: p.slug, condition: conditionText(finding, status), status: status, since: p.episode.Since, report: report, pairDir: pairDir})
 	if p.deliver(ctx, key, condition, line) {
 		kept = append(kept, key)
 	}
 	p.saveEpisode(kept, old)
-}
-
-// noticeDriverBusy posts one orch notice as creel mail per stall on a busy driver pane.
-// It does nothing once one is posted, or when no Notify was wired.
-// The notice carries the fixed condition, the child's own status, then cause: the spawn error that refused the resume.
-// cause is put on one line and cut to the length limit of a child error, so the box text it quotes reaches the orch.
-// A failure is only logged as a warning, and a refused attempt is tried again on the next refusal.
-func (p *innerRunProducer) noticeDriverBusy(ctx context.Context, w *childWait, cause error) {
-	if !p.notices || p.driverBusyNoticed {
-		return
-	}
-	pairDir, err := p.deps.PairDir()
-	if err != nil {
-		p.seamFailed(failPairDirectory, err)
-		return
-	}
-	p.seamRecovered(failPairDirectory)
-	condition := haltText(w.status) + "; " + noticeDriverBusyCondition + " (" + oneLine(cause.Error(), noticeErrorMax) + ")"
-	line := renderNotice(noticeLine{slug: p.slug, condition: condition, status: w.status, since: p.episode.since, pairDir: pairDir})
-	key := noticeKey(noticeDriverBusyCondition, w.status.State, p.episode.since.UnixNano())
-	if p.deliver(ctx, key, noticeDriverBusyCondition, line) {
-		p.driverBusyNoticed = true
-	}
 }
 
 // noticeCondition returns the condition the child is in, with the stamp of its episode key.
@@ -301,7 +277,7 @@ func (p *innerRunProducer) noticeCondition(w *childWait, sent []string) noticeFi
 	if w.status.State == shedengine.StateDone || w.status.State == shedengine.StateRunning {
 		return noticeFinding{}
 	}
-	stamp := p.episode.since.UnixNano()
+	stamp := p.episode.Since.UnixNano()
 	if slices.Contains(sent, noticeKey(noticeStateChanged, w.status.State, stamp)) && p.reviveFailed() {
 		return noticeFinding{condition: noticeDriverDead, stamp: stamp, text: driverNotRevivedText}
 	}
@@ -328,7 +304,7 @@ func (p *innerRunProducer) reviveFailed() bool {
 // An older report never qualifies, and a notice that goes without one says `report none yet`.
 // While this batten holds the watched marker, an awaiting child with a parent notice is left to its driver's own relay:
 // its notice goes only when the driver strand has ended, the report wait has passed with no report,
-// or the relay wait has passed since the report with no decision record.
+// or the relay wait has passed since the report.
 // A live arbiter or tackler in flight holds the notice of a halted or awaiting child
 // until its deadline plus the report wait has passed.
 // After that, the eligible-stop hold holds the notice of an arbiter-eligible blocked or awaiting child
@@ -339,7 +315,7 @@ func (p *innerRunProducer) stateChangeReady(ctx context.Context, w *childWait) (
 	status := w.status
 	now := p.deps.Now()
 	path, at, found := p.stopReport()
-	qualifies := found && !at.Before(p.episode.since)
+	qualifies := found && !at.Before(p.episode.Since)
 	clause = reportClause(path, qualifies)
 	if p.arbiterHolds(ctx, now) {
 		return false, clause
@@ -350,7 +326,7 @@ func (p *innerRunProducer) stateChangeReady(ctx context.Context, w *childWait) (
 	}
 	alive, known := p.driverAlive(ctx, w)
 	ended := known && !alive
-	waited := now.Sub(laterOf(p.episode.since, holdEnd)) >= noticeReportWait
+	waited := now.Sub(laterOf(p.episode.Since, holdEnd)) >= noticeReportWait
 
 	if status.State == shedengine.StateAwaiting && status.ParentNotice != "" && p.watched {
 		switch {
@@ -358,10 +334,8 @@ func (p *innerRunProducer) stateChangeReady(ctx context.Context, w *childWait) (
 			return true, clause
 		case !qualifies:
 			return waited, clause
-		case now.Sub(at) >= noticeRelayWait:
-			return p.undecided(), clause
 		default:
-			return false, clause
+			return now.Sub(at) >= noticeRelayWait, clause
 		}
 	}
 	return qualifies || ended || waited, clause
@@ -403,36 +377,21 @@ func (p *innerRunProducer) stopReport() (path string, at time.Time, found bool) 
 	return path, at, found
 }
 
-// undecided reports whether the awaiting child has no decision record yet.
-// A read error warns once per episode and reads as decided, so the notice waits rather than going on a guess.
-func (p *innerRunProducer) undecided() bool {
-	_, found, err := p.deps.ReadDecision()
-	if err != nil {
-		p.seamFailed(failNoticeDecision, err)
-		return false
-	}
-	p.seamRecovered(failNoticeDecision)
-	return !found
-}
-
 // deliver makes one attempt to send line, honouring the retry spacing, the missing orch strand and the attempt cap.
 // It reports whether the notice was posted as creel mail.
 // The attempts are spaced by the notice probe;
 // a notice still not posted at the attempt cap is dropped with a Warn.
 func (p *innerRunProducer) deliver(ctx context.Context, key, condition, line string) bool {
-	d := p.episode.deliveries[key]
-	if d == nil {
-		d = &noticeDelivery{}
-		p.episode.deliveries[key] = d
-	}
-	if d.dropped {
+	d := p.episode.Deliveries[key]
+	if d.Dropped {
 		return false
 	}
 	now := p.deps.Now()
-	if !d.lastTry.IsZero() && now.Sub(d.lastTry) < p.noticeProbe {
+	if !d.LastTry.IsZero() && now.Sub(d.LastTry) < p.noticeProbe {
 		return false
 	}
-	d.lastTry = now
+	d.LastTry = now
+	defer func() { p.episode.Deliveries[key] = d }()
 
 	recorded, err := p.deps.OrchStrandRecorded()
 	if err != nil {
@@ -441,8 +400,8 @@ func (p *innerRunProducer) deliver(ctx context.Context, key, condition, line str
 	}
 	p.seamRecovered(failOrchStateUnreadable)
 	if !recorded {
-		if !d.strandWarned {
-			d.strandWarned = true
+		if !d.StrandWarned {
+			d.StrandWarned = true
 			logger.Warn("battenshed: notice held back; no orch strand is recorded to receive it", "producer", p.name, "slug", p.slug, "condition", condition)
 		}
 		return false
@@ -452,11 +411,11 @@ func (p *innerRunProducer) deliver(ctx context.Context, key, condition, line str
 	if err == nil && queued {
 		return true
 	}
-	d.attempts++
-	logger.Warn("battenshed: notice not delivered", "producer", p.name, "slug", p.slug, "condition", condition, "queued", queued, "attempt", d.attempts, "error", err)
-	if d.attempts >= noticeMaxAttempts {
-		d.dropped = true
-		logger.Warn("battenshed: notice dropped", "producer", p.name, "slug", p.slug, "condition", condition, "attempts", d.attempts)
+	d.Attempts++
+	logger.Warn("battenshed: notice not delivered", "producer", p.name, "slug", p.slug, "condition", condition, "queued", queued, "attempt", d.Attempts, "error", err)
+	if d.Attempts >= noticeMaxAttempts {
+		d.Dropped = true
+		logger.Warn("battenshed: notice dropped", "producer", p.name, "slug", p.slug, "condition", condition, "attempts", d.Attempts)
 	}
 	return false
 }

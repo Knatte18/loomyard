@@ -30,9 +30,6 @@ Example:
   lym loom lint-pattern --base 1a2b3c4`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			finding, found, err := patternlint.Lint(c.env.WorktreeRoot, c.env.AnchorPath, base)

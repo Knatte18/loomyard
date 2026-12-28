@@ -36,10 +36,6 @@ func newDiffCmd(loc func() *lymcwd.Location) *cobra.Command {
 		Short:       "show upstream changes not yet taken, or (--all) board edits not yet ported back",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			l := loc()
 			out := cmd.OutOrStdout()
 

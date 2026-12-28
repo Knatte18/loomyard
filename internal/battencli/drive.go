@@ -85,9 +85,6 @@ func battenDriveLock(location *lymcwd.Location, slug string) sheddriver.DriveLoc
 // driveRun runs the run verb's body: it drives the run under the driver lock and prints the run envelope.
 // A cancel of the run stops an in-process pass.
 func (c *battenCLI) driveRun(cmd *cobra.Command) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	if c.inProcess != nil {

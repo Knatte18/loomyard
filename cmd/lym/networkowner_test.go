@@ -26,7 +26,7 @@ const (
 	networkRecordsOwner = scankit.NetworkModuleDir + "/internal/records"
 	networkLockOwner    = scankit.NetworkModuleDir + "/internal/filelock"
 	networkTempOwner    = scankit.NetworkModuleDir + "/internal/tempdir"
-	networkWatchOwner   = scankit.NetworkModuleDir + "/internal/watch"
+	networkWatchOwner   = scankit.NetworkModuleDir + "/filewatch"
 	networkSpawnOwner   = scankit.NetworkModuleDir + "/spawn"
 	networkGitOwner     = scankit.NetworkModuleDir + "/internal/gitstore"
 )

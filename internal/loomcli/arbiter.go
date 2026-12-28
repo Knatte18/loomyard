@@ -122,9 +122,6 @@ Example:
   lym loom arbiter <run-id> --envelope <stop-envelope> --report <stop-report>`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			deps, err := c.arbiterDepsFor()
 			if err != nil {

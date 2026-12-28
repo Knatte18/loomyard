@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/lymnet/jsonkeep"
 )
 
 const (
@@ -45,7 +46,7 @@ func (e MachineEntry) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return appendUnknown(object, e.Unknown)
+	return jsonkeep.AppendUnknown(object, e.Unknown)
 }
 
 // UnmarshalJSON decodes the known fields and keeps every other key in Unknown.
@@ -56,7 +57,7 @@ func (e *MachineEntry) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*e = MachineEntry(decoded)
-	e.Unknown = unknownMembers(data, machineEntryKeys)
+	e.Unknown = jsonkeep.UnknownMembers(data, machineEntryKeys)
 	return nil
 }
 
@@ -138,7 +139,7 @@ func (h Hold) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return appendUnknown(object, h.Unknown)
+	return jsonkeep.AppendUnknown(object, h.Unknown)
 }
 
 // UnmarshalJSON decodes the known fields and keeps every other key in Unknown.
@@ -149,7 +150,7 @@ func (h *Hold) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*h = Hold(decoded)
-	h.Unknown = unknownMembers(data, holdKeys)
+	h.Unknown = jsonkeep.UnknownMembers(data, holdKeys)
 	return nil
 }
 

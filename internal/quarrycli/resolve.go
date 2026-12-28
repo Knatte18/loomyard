@@ -31,9 +31,6 @@ Example:
   lym quarry resolve internal/planglyph#Validate internal/planglyph#Repo`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			targets, err := repositoryGlyphs(root(), args)

@@ -55,14 +55,8 @@ type Shuttle struct {
 	AttachCalled  bool
 	GotAttachSpec shuttleengine.Spec
 
-	// GotGateSpec and GotAttachGateSpec record the GateSpec RunGated and AttachGated last received.
-	GotGateSpec       shuttleengine.GateSpec
-	GotAttachGateSpec shuttleengine.GateSpec
-
 	// GateAttempts is stamped onto the GateOutcome a gated call builds once the gate was consulted.
 	GateAttempts int
-	// GateReason is stamped onto the GateOutcome as Reason when the gate did not pass in RunGated.
-	GateReason string
 }
 
 // EngineName names the choice's own engine, and claude for a choice naming none.
@@ -111,15 +105,11 @@ func (f *Shuttle) AttachIfLive(spec shuttleengine.Spec) (shuttleengine.Result, b
 	return f.Attach(spec)
 }
 
-// RunGated records gate, answers as Run does, then evaluates the gate once.
+// RunGated answers as Run does, then evaluates the gate once.
 // The gate is consulted only when it is non-empty and Run's outcome is OutcomeDone,
 // and its verdict is stamped onto the Result as a GateOutcome.
 // No re-prompt loop is simulated.
 func (f *Shuttle) RunGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (shuttleengine.Result, error) {
-	f.mu.Lock()
-	f.GotGateSpec = gate
-	f.mu.Unlock()
-
 	result, err := f.Run(spec)
 	if err != nil || len(gate) == 0 || result.Outcome != shuttleengine.OutcomeDone {
 		return result, err
@@ -130,19 +120,12 @@ func (f *Shuttle) RunGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec)
 		return result, gerr
 	}
 	result.Gate = &shuttleengine.GateOutcome{Passed: passed, Attempts: f.GateAttempts}
-	if !passed {
-		result.Gate.Reason = f.GateReason
-	}
 	return result, nil
 }
 
-// AttachGated records gate, answers the scripted attach result, then evaluates the gate once.
+// AttachGated answers the scripted attach result, then evaluates the gate once.
 // The gate is consulted only when the attach was found, the gate is non-empty and the outcome is OutcomeDone.
 func (f *Shuttle) AttachGated(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (shuttleengine.Result, bool, error) {
-	f.mu.Lock()
-	f.GotAttachGateSpec = gate
-	f.mu.Unlock()
-
 	result, found, err := f.Attach(spec)
 	if err != nil || !found || len(gate) == 0 || result.Outcome != shuttleengine.OutcomeDone {
 		return result, found, err
@@ -179,7 +162,7 @@ func evalGateList(gate shuttleengine.GateSpec) (bool, error) {
 // Once a slice is exhausted, its last entry repeats.
 // ProbeReview, ResumeReview, ProbeFix and ResumeFix answer their own scripted slices the same way.
 // An unscripted probe answers a half that is gone.
-// Every method counts its invocations and records the profile, options and digest it received.
+// Every method counts its invocations, and the Got* fields hold the inputs that are recorded.
 type BurlerHalfRunner struct {
 	mu sync.Mutex
 
@@ -210,12 +193,11 @@ type BurlerHalfRunner struct {
 	ResumeFixCalls    int
 
 	// GotReviewProfiles and GotReviewOpts hold Review's inputs;
-	// the other Got*Opts fields hold the other verbs' RunOpts.
+	// GotProbeReviewOpts and GotProbeFixOpts hold the probes' RunOpts.
 	GotReviewProfiles  []burlerengine.Profile
 	GotReviewOpts      []burlerengine.RunOpts
 	GotProbeReviewOpts []burlerengine.RunOpts
 	GotProbeFixOpts    []burlerengine.RunOpts
-	GotResumeFixOpts   []burlerengine.RunOpts
 	// GotProbeReviewProfiles and GotResumeReviewProfiles hold Profiles given to ProbeReview and ResumeReview, in order.
 	GotProbeReviewProfiles  []burlerengine.Profile
 	GotResumeReviewProfiles []burlerengine.Profile
@@ -224,9 +206,8 @@ type BurlerHalfRunner struct {
 	GotFixOpts          []burlerengine.RunOpts
 	GotFixDigests       []string
 	GotResumeFixDigests []string
-	// GotLiveReviews and GotLiveFixes hold every LiveHalf handed to ResumeReview and ResumeFix.
-	GotLiveReviews []burlerengine.LiveHalf
-	GotLiveFixes   []burlerengine.LiveHalf
+	// GotLiveFixes holds every LiveHalf handed to ResumeFix.
+	GotLiveFixes []burlerengine.LiveHalf
 
 	// DuringReview and DuringFix run before Review and Fix answer, with the zero-based index of the invocation.
 	DuringReview func(callIndex int)
@@ -258,13 +239,12 @@ func (f *BurlerHalfRunner) ProbeReview(p burlerengine.Profile, opts burlerengine
 	return scripted(f.LiveReviews, i), scripted(f.ProbeReviewErrs, i)
 }
 
-// ResumeReview counts the call, records p and live and answers the scripted ReviewResult and error for this invocation.
-func (f *BurlerHalfRunner) ResumeReview(p burlerengine.Profile, _ burlerengine.RunOpts, live burlerengine.LiveHalf) (burlerengine.ReviewResult, error) {
+// ResumeReview counts the call, records p and answers the scripted ReviewResult and error for this invocation.
+func (f *BurlerHalfRunner) ResumeReview(p burlerengine.Profile, _ burlerengine.RunOpts, _ burlerengine.LiveHalf) (burlerengine.ReviewResult, error) {
 	f.mu.Lock()
 	i := f.ResumeReviewCalls
 	f.ResumeReviewCalls++
 	f.GotResumeReviewProfiles = append(f.GotResumeReviewProfiles, p)
-	f.GotLiveReviews = append(f.GotLiveReviews, live)
 	f.mu.Unlock()
 	return scripted(f.ResumeReviewResults, i), scripted(f.ResumeReviewErrs, i)
 }
@@ -294,13 +274,12 @@ func (f *BurlerHalfRunner) ProbeFix(_ burlerengine.Profile, opts burlerengine.Ru
 	return scripted(f.LiveFixes, i), scripted(f.ProbeFixErrs, i)
 }
 
-// ResumeFix counts the call and records opts, digest and live.
+// ResumeFix counts the call and records digest and live.
 // It answers the scripted FixResult and error for this invocation.
-func (f *BurlerHalfRunner) ResumeFix(_ burlerengine.Profile, opts burlerengine.RunOpts, digest string, live burlerengine.LiveHalf) (burlerengine.FixResult, error) {
+func (f *BurlerHalfRunner) ResumeFix(_ burlerengine.Profile, _ burlerengine.RunOpts, digest string, live burlerengine.LiveHalf) (burlerengine.FixResult, error) {
 	f.mu.Lock()
 	i := f.ResumeFixCalls
 	f.ResumeFixCalls++
-	f.GotResumeFixOpts = append(f.GotResumeFixOpts, opts)
 	f.GotResumeFixDigests = append(f.GotResumeFixDigests, digest)
 	f.GotLiveFixes = append(f.GotLiveFixes, live)
 	f.mu.Unlock()
@@ -348,16 +327,13 @@ type SeatRunner struct {
 	Calls       int
 	ProbeCalls  int
 	ResumeCalls int
-	// GotTables, GotProbeTables and GotResumeTables record every Table, in order, and GotLive every LiveTable.
+	// GotTables, GotProbeTables and GotResumeTables record every Table, in order.
 	GotTables       []seatengine.Table
 	GotProbeTables  []seatengine.Table
 	GotResumeTables []seatengine.Table
-	GotLive         []seatengine.LiveTable
 
 	// GateAttempts is stamped onto the GateOutcome a gated Run or Resume builds.
-	// GateReason is stamped onto it as Reason when the gate did not pass.
 	GateAttempts int
-	GateReason   string
 }
 
 // stampGate evaluates table's gate once and stamps the verdict onto result.Chair as a GateOutcome.
@@ -372,9 +348,6 @@ func (f *SeatRunner) stampGate(table seatengine.Table, result seatengine.Result,
 		return result, gerr
 	}
 	result.Chair.Gate = &shuttleengine.GateOutcome{Passed: passed, Attempts: f.GateAttempts}
-	if !passed {
-		result.Chair.Gate.Reason = f.GateReason
-	}
 	return result, nil
 }
 
@@ -405,13 +378,12 @@ func (f *SeatRunner) Probe(table seatengine.Table) (seatengine.LiveTable, error)
 	return scripted(f.LiveTables, i), scripted(f.ProbeErrs, i)
 }
 
-// Resume counts the call, records table and live, then answers ResumeFn, else the scripted Result and error.
+// Resume counts the call, records table, then answers ResumeFn, else the scripted Result and error.
 func (f *SeatRunner) Resume(table seatengine.Table, live seatengine.LiveTable) (seatengine.Result, error) {
 	f.mu.Lock()
 	i := f.ResumeCalls
 	f.ResumeCalls++
 	f.GotResumeTables = append(f.GotResumeTables, table)
-	f.GotLive = append(f.GotLive, live)
 	f.mu.Unlock()
 	if f.ResumeFn != nil {
 		result, err := f.ResumeFn(table, live)

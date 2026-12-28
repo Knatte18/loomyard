@@ -147,9 +147,6 @@ Example:
   lym loom autorun-approve`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			l := c.location
 			code := autorunApproveVerb(cmd.OutOrStdout(), autorunApproveSeams{
 				strand:       os.Getenv(agentname.StrandNameEnv),

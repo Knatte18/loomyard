@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/spf13/cobra"
@@ -35,9 +34,6 @@ Example:
   lym heddle import-pattern`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			entries, err := pattern.CommittedEntries(c.location.AnchorPath(), c.location.WorktreePath())
 			if err != nil {
 				return c.fail(cmd, fmt.Errorf("heddle: %w", err))

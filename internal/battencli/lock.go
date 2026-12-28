@@ -84,9 +84,6 @@ func lockStore(ctx context.Context) (*parentlock.Store, error) {
 // It also shows the age since the lock was acquired and the queued waiters, oldest first.
 // A record that cannot be read shows its branch and the error.
 func runLockList(cmd *cobra.Command, args []string) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	out := cmd.OutOrStdout()
 	store, err := openLockStore(cmd.Context())
 	if err != nil {
@@ -135,9 +132,6 @@ func runLockList(cmd *cobra.Command, args []string) error {
 
 // runLockRelease force-releases the record of the one branch args names, or every record under --all.
 func runLockRelease(cmd *cobra.Command, args []string) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	out := cmd.OutOrStdout()
 	all, err := cmd.Flags().GetBool("all")
 	if err != nil {

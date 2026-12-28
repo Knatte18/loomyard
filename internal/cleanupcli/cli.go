@@ -61,9 +61,6 @@ Example:
   lym cleanup --apply`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 

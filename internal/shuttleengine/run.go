@@ -495,9 +495,8 @@ type Run struct {
 // The run directory's fixed artifact file names.
 // Every Engine.Prepare implementation must write to these same names.
 const (
-	promptFileName   = "prompt.md"
-	settingsFileName = "settings.json"
-	eventsFileName   = "events.jsonl"
+	promptFileName = "prompt.md"
+	eventsFileName = "events.jsonl"
 	// sentTextsFileName is where every verified send appends the text it types, one JSON string per line,
 	// so the run's turn starts can be told apart from instructions an operator typed.
 	sentTextsFileName = "sent-texts.jsonl"
@@ -732,7 +731,6 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		Interactive:          spec.Interactive,
 		OutputFiles:          spec.OutputFiles,
 		PromptPath:           filepath.Join(runDir, promptFileName),
-		SettingsPath:         filepath.Join(runDir, settingsFileName),
 		EventsPath:           filepath.Join(runDir, eventsFileName),
 		CreatedAt:            time.Now().UTC().Format(time.RFC3339),
 		SessionStartedAt:     resumedSessionStart(spec),

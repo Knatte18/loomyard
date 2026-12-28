@@ -55,9 +55,6 @@ existing one keeps its order. The envelope
 carries slug and cleared, and a warning when the sync did not start.`, orchRulesSlug, heddleengine.OrchPromptTarget, orchRulesSlug, legacyOrchRulesSlug, orchRulesOrder),
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			cwd, err := lymcwd.CwdFrom(cmd.Context())
 			if err != nil {
 				clihelp.Abort(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))

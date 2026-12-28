@@ -61,9 +61,6 @@ The fixer tally fetches the commits only the records repository's origin holds.
 It takes no slot and changes no branch or tag.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			var sinceTime time.Time
 			if since != "" {
 				parsed, err := time.Parse(sinceLayout, since)

@@ -166,11 +166,6 @@ type Spec struct {
 	// KeepPane, when true, leaves the strand and its pane alive after a "done" outcome.
 	// Without it, the default removes the strand and cleans up the run directory.
 	KeepPane bool
-	// AwaitedShellPrefixes names the background shells the run waits on, the way it waits on a fork.
-	// A shell whose label starts with one of them stays out of the background-shell wait marker.
-	// Such a shell also keeps a gated waiting turn end waiting, with no nudge and no expiry.
-	// It likewise keeps an ungated wait from expiring.
-	AwaitedShellPrefixes []string
 	// ConfigRole, when non-empty, names the agents.yaml role the session runs as.
 	// The role's skill list goes ahead of Skills, with repeats dropped.
 	// The role's efforts apply to the launch and to the subagents the session spawns.

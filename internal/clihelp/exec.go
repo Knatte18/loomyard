@@ -5,6 +5,8 @@
 // It holds the per-invocation exit state.
 // Its Execute and ExecuteIn seams run a module's command tree in process over an io.Writer.
 // It also holds the RunE wrapper for legacy handlers, and it wraps Cobra errors in the JSON envelope.
+// A pre-run that aborts the invocation keeps the command's RunE from running, so no command checks for it.
+// A group that uses the shared group handler still prints its help.
 //
 // It owns the global --json flag (InstallJSONHelp).
 // Under it, every command, leaf or group, prints its help as structured JSON and exits 0, and no command runs.
@@ -28,6 +30,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -104,9 +107,8 @@ func SetExit(ctx context.Context, code int) {
 }
 
 // Abort records code as the exit code of the invocation carried by ctx and marks that invocation aborted.
-// Call it on a fatal setup error:
-// subsequent RunE bodies that check ShouldAbort then short-circuit without executing,
-// so no leaf command runs against an uninitialised environment.
+// Call it on a fatal setup error, after writing the error response:
+// a command whose pre-run aborted never runs against an uninitialised environment.
 // It is a no-op when code is zero or when ctx carries no exit state.
 func Abort(ctx context.Context, code int) {
 	if code == 0 {
@@ -120,9 +122,7 @@ func Abort(ctx context.Context, code int) {
 	es.abort = true
 }
 
-// ShouldAbort reports whether Abort was called on the exit state carried by ctx.
-// A RunE body should return nil at its start when this reports true:
-// the code that aborted has already written the error response and recorded the exit code.
+// ShouldAbort reports whether the invocation carried by ctx was marked aborted.
 func ShouldAbort(ctx context.Context) bool {
 	es := exitStateFromCtx(ctx)
 	if es == nil {
@@ -132,15 +132,10 @@ func ShouldAbort(ctx context.Context) bool {
 }
 
 // WrapRun adapts a legacy handler function with signature func(io.Writer, []string) int into a cobra RunE.
-// The returned RunE skips fn and returns nil when Abort was called on the command's context.
-// Otherwise it records fn's exit code for the invocation.
+// The returned RunE records fn's exit code for the invocation.
 // It always returns nil, so cobra does not double-print over JSON output the handler already wrote.
 func WrapRun(fn func(out io.Writer, args []string) int) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		// The code that aborted has already written the error response and recorded the exit code.
-		if ShouldAbort(cmd.Context()) {
-			return nil
-		}
 		SetExit(cmd.Context(), fn(cmd.OutOrStdout(), args))
 		return nil
 	}
@@ -148,24 +143,39 @@ func WrapRun(fn func(out io.Writer, args []string) int) func(*cobra.Command, []s
 
 // WrapRunCtx adapts a handler with signature func(context.Context, io.Writer, []string) int into a cobra RunE.
 // The handler receives cmd.Context() as its first argument, so it can read an injected cwd through lymcwd.CwdFrom.
-// The returned RunE skips fn and returns nil when Abort was called on the command's context.
-// Otherwise it records fn's exit code for the invocation.
+// The returned RunE records fn's exit code for the invocation.
 // It always returns nil, so cobra does not double-print over JSON output the handler already wrote.
 func WrapRunCtx(fn func(ctx context.Context, out io.Writer, args []string) int) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		// The code that aborted has already written the error response and recorded the exit code.
-		if ShouldAbort(cmd.Context()) {
-			return nil
-		}
 		SetExit(cmd.Context(), fn(cmd.Context(), cmd.OutOrStdout(), args))
 		return nil
 	}
 }
 
+// skipRunEAfterAbort makes the RunE of cmd and of every command below it do nothing once the invocation is aborted.
+// A group that uses the shared group handler keeps its RunE as it is.
+func skipRunEAfterAbort(cmd *cobra.Command) {
+	for _, child := range cmd.Commands() {
+		skipRunEAfterAbort(child)
+	}
+	run := cmd.RunE
+	if run == nil || reflect.ValueOf(run).Pointer() == reflect.ValueOf(GroupRunE).Pointer() {
+		return
+	}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		// The code that aborted has already written the error response and recorded the exit code.
+		if ShouldAbort(cmd.Context()) {
+			return nil
+		}
+		return run(cmd, args)
+	}
+}
+
 // RunRootCtx runs cmd under a fresh exit state derived from ctx, and returns the exit code.
+// A command whose pre-run aborted the invocation never runs its RunE, unless that is the shared group handler.
 // It silences cobra's error and usage output.
 // On a cobra error it writes the JSON error envelope to out and returns 1.
-// Otherwise it returns the exit code recorded by SetExit.
+// Otherwise it returns the exit code recorded for the invocation.
 // Callers configure cmd's output writers and args before the call.
 func RunRootCtx(ctx context.Context, cmd *cobra.Command, out io.Writer) int {
 	// The JSON envelope replaces cobra's own error printing, so callers get a parseable error shape.
@@ -174,6 +184,8 @@ func RunRootCtx(ctx context.Context, cmd *cobra.Command, out io.Writer) int {
 	// On error paths the command path already names the problem,
 	// and a usage block dump bloats test snapshots.
 	cmd.SilenceUsage = true
+
+	skipRunEAfterAbort(cmd.Root())
 
 	execCtx, es := NewExitContext(ctx)
 	err := cmd.ExecuteContext(execCtx)

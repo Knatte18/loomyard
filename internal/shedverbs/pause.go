@@ -96,9 +96,6 @@ func pauseCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 		Long:        texts.Pause.Long,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: texts.Pause.Audience},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 

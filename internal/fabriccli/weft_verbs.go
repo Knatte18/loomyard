@@ -144,9 +144,6 @@ remote step failed. Either can leave the pair's branches on origin. Each names
 what finishes it: the push of an archive tag this machine alone holds, where
 one is owed, and then the re-run.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			entries, err := fab.Status()
 			if err != nil {
@@ -205,9 +202,6 @@ Related commands:
   lym fabric push   — commit then push in the same process
   lym fabric sync   — commit then push in the background`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			res, err := fab.Commit(pathspec, fabriclayout.DefaultCommitMessage, nil, fabricengine.EnvSyncOptions())
 			if err != nil {
@@ -246,9 +240,6 @@ Related commands:
   lym fabric commit — commit only
   lym fabric sync   — commit then push in the background`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			if bypass {
@@ -367,9 +358,6 @@ fetched and inspected against its upstream tracking ref:
 
 --hub pulls the whole hub instead and reports each side under "sides".`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			if hub, _ := cmd.Flags().GetBool("hub"); hub {
 				clihelp.SetExit(cmd.Context(), runHubPull(cmd.Context(), out, l))
@@ -401,9 +389,6 @@ Related commands:
   lym fabric commit — commit only
   lym fabric push   — commit then push in the same process`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			rec := fabricengine.NewMutations(l.HubPath)
 			commitRes, err := fab.Commit(pathspec, fabriclayout.DefaultCommitMessage, nil, fabricengine.EnvSyncOptions())
@@ -446,9 +431,6 @@ Example:
   lym fabric diff abc1234`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			res, err := fab.Diff(args[0])
 			if err != nil {

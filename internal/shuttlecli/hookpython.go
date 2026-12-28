@@ -40,9 +40,6 @@ cannot ask keeps denying. It prints nothing on standard output; a failure goes t
 standard error as a JSON error object.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			allowed, err := pythonAllowed(cmd.Context())
 			if err != nil {
 				output.Err(cmd.ErrOrStderr(), "shuttle: "+err.Error())

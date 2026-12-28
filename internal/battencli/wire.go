@@ -523,24 +523,13 @@ func noticesReachDriversParent(prime, taskLocation *lymcwd.Location) (bool, erro
 	return runParentRecorded(prime, taskLocation.WorktreeName)
 }
 
-// battenHistoryLen returns the length of batten's own status history for slug, 0 when the status file is absent.
-func battenHistoryLen(location *lymcwd.Location, slug string) (int, error) {
-	status, found, err := state.ReadJSON[shedengine.Status](StatusFile(location, slug), StatusLock(location, slug))
-	if err != nil || !found {
-		return 0, err
-	}
-	return len(status.History), nil
-}
-
-// rowNotices returns the notice seams of the rows after Run-Shed: notices go to the nearest live orch above the run,
-// and an episode is told apart by batten's own history length.
+// rowNotices returns the notice seams of the rows after Run-Shed: notices go to the nearest live orch above the run.
 func rowNotices(location *lymcwd.Location, slug string) battenshed.RowNoticeDeps {
 	return battenshed.RowNoticeDeps{
 		Notify: func(ctx context.Context, line string) (bool, error) {
 			return notifyRunParent(location, slug, line)
 		},
 		OrchStrandRecorded: func() (bool, error) { return runParentRecorded(location, slug) },
-		BattenHistoryLen:   func() (int, error) { return battenHistoryLen(location, slug) },
 	}
 }
 
@@ -1215,11 +1204,6 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					return time.Time{}, err
 				}
 				return planAheadModTime(taskLocation)
-			},
-			// ReadDecision reports no decision: no verb writes an approval or rejection record,
-			// so an awaiting child is never resumed on an operator decision.
-			ReadDecision: func() (battenshed.ChildDecision, bool, error) {
-				return battenshed.ChildDecision{}, false, nil
 			},
 			DriverAlive: func(ctx context.Context) (bool, error) {
 				return childDriverAlive(location, slug, locateTask)

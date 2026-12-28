@@ -56,9 +56,6 @@ Example:
   lym adopt --here
   lym adopt --archives root`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			location, prime, err := resolveCall(ctx)

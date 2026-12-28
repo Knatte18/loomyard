@@ -55,9 +55,6 @@ the outcome and settles the action. A run already claimed is refused, and a run
 the board no longer names ends without its script.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runRunner(cmd.Context(), cmd.OutOrStdout(), args[0], args[1]))
 			return nil
 		},

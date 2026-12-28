@@ -44,9 +44,6 @@ lym gate report shows each rise with its task and reason.`,
 			gateslot.FinalizeGateKey, keyName(gateslot.PackageBudgetSecKey), int(gateslot.BaselineRaiseHold.Hours()/24)),
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, packages []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runBaselineRaise(cmd.Context(), cmd.OutOrStdout(), packages, reason, time.Now()))
 			return nil
 		},

@@ -49,9 +49,6 @@ Example:
 		},
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			if err := validateCopyFlags(socketPath, tmuxPath); err != nil {

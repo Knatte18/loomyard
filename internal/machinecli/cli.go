@@ -265,9 +265,6 @@ Example:
   lym machine start ly`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			shortname := ""
 			if len(args) == 1 {
 				shortname = args[0]
@@ -305,9 +302,6 @@ Example:
   lym machine setup --language rust`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			languages, _ := cmd.Flags().GetStringArray(machinesetup.LanguageFlag)
 			clihelp.SetExit(cmd.Context(), runSetup(cmd.OutOrStdout(), d, languages))
 			return nil
@@ -351,9 +345,6 @@ Example:
   lym machine name --forget-former old-laptop`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			forgetName, _ := cmd.Flags().GetString(forgetFormerFlag)
 			forgetting := cmd.Flags().Changed(forgetFormerFlag)
@@ -405,9 +396,6 @@ Example:
   lym machine release key`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runReleaseKey(cmd.OutOrStdout(), d))
 			return nil
 		},
@@ -426,9 +414,6 @@ Example:
   lym machine release trust --clear`,
 		Args: cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			clear, _ := cmd.Flags().GetBool(clearPinFlag)
 			switch {

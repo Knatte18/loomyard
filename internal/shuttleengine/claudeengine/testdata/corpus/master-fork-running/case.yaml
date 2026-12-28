@@ -9,7 +9,7 @@ what_went_wrong: >-
   Nothing in the first four turn ends: each lists the running batch fork in background_tasks and reads waiting.
   The last turn end lists only a shell the batch 10 fork left running after it returned;
   the old code counted that turn end once the shell passed background_shell_wait_min and read it as asking, the outcome the run directory still records.
-  A gated run judges a turn end that waits only on a shell no awaited prefix names as a plain turn end,
+  A gated run with an output file missing judges a turn end that waits only on shells as a plain turn end,
   so with Master's output files missing it is held at once and the parent is notified once;
   only the run deadline, the liveness check or a stop then ends the run.
 events_reconstructed: false

@@ -58,9 +58,6 @@ Example:
   lym beam root-drive payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := rootDrive(cmd, args[0])
 			return finishVerb(cmd, result, err)
 		},

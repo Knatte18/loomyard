@@ -158,10 +158,6 @@ type SetupScreenGuide interface {
 type Engine interface {
 	// Prepare writes provider-specific artifacts (prompt file, settings/hooks) and returns opaque Launch command strings.
 	Prepare(runDir string, spec Spec, cfg Config) (Launch, error)
-	// PromptCacheLifetime returns how long the provider keeps a session's prompt cache warm while idle.
-	// The lifetime is for a session started from spec under cfg.
-	// Zero means the provider knows no warm lifetime, so nothing is kept warm.
-	PromptCacheLifetime(spec Spec, cfg Config) (time.Duration, error)
 	// KeepWarmCaps returns two caps for a role:
 	// capWait, the longest keep-warm wait a session of that role blocks;
 	// longCap, the long cap a long gate wait uses.

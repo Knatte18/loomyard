@@ -48,9 +48,6 @@ Example:
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			if clihelp.ShouldAbort(ctx) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			deps, err := c.resetDepsFor(c.loc)
 			if err != nil {

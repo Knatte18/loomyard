@@ -135,14 +135,6 @@ func TestClaude_SelfTakenReading(t *testing.T) {
 			SelfReadAt: now.Unix(), EndpointReadAt: now.Unix(),
 		}
 	}
-	reserve := func(engine *Claude) error {
-		_, err := engine.ReserveAccount("build", "opus")
-		return err
-	}
-	admit := func(engine *Claude) error {
-		_, err := engine.AdmitAccount(1, "build", "opus")
-		return err
-	}
 
 	tests := []struct {
 		name   string
@@ -151,20 +143,18 @@ func TestClaude_SelfTakenReading(t *testing.T) {
 		tokenExpiresIn time.Duration
 		// unreachable points the engine at an endpoint that refuses every connection.
 		unreachable  bool
-		judge        func(*Claude) error
 		want         usageRecord
 		wantRequests int
 	}{
-		{name: "AReservationTakesAStaleReadingAfresh", stored: stale, tokenExpiresIn: time.Hour, judge: reserve, want: taken(time.Hour), wantRequests: 1},
-		{name: "AnAdmissionTakesAStaleReadingAfresh", stored: stale, tokenExpiresIn: time.Hour, judge: admit, want: taken(time.Hour), wantRequests: 1},
+		{name: "AReservationTakesAStaleReadingAfresh", stored: stale, tokenExpiresIn: time.Hour, want: taken(time.Hour), wantRequests: 1},
 		{
 			name:   "AReadingAStatusLineJustRefreshedIsStillTakenAndFallsToTheEndpointsFigure",
-			stored: statusLineRead, tokenExpiresIn: time.Hour, judge: reserve, want: taken(time.Minute), wantRequests: 1,
+			stored: statusLineRead, tokenExpiresIn: time.Hour, want: taken(time.Minute), wantRequests: 1,
 		},
-		{name: "AReadingTriedWithinTheSpanSendsNoRequest", stored: triedEarlier, tokenExpiresIn: time.Hour, judge: reserve, want: triedEarlier},
-		{name: "ATokenAboutToExpireSendsNoRequestAndMarksNoTry", stored: stale, tokenExpiresIn: 30 * time.Second, judge: reserve, want: stale},
-		{name: "ALoginWithNoTokenSendsNoRequestAndMarksNoTry", stored: stale, judge: reserve, want: stale},
-		{name: "AnUnreachableEndpointLeavesTheReadingAndMarksTheTry", stored: stale, tokenExpiresIn: time.Hour, unreachable: true, judge: reserve, want: triedNow},
+		{name: "AReadingTriedWithinTheSpanSendsNoRequest", stored: triedEarlier, tokenExpiresIn: time.Hour, want: triedEarlier},
+		{name: "ATokenAboutToExpireSendsNoRequestAndMarksNoTry", stored: stale, tokenExpiresIn: 30 * time.Second, want: stale},
+		{name: "ALoginWithNoTokenSendsNoRequestAndMarksNoTry", stored: stale, want: stale},
+		{name: "AnUnreachableEndpointLeavesTheReadingAndMarksTheTry", stored: stale, tokenExpiresIn: time.Hour, unreachable: true, want: triedNow},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,8 +175,8 @@ func TestClaude_SelfTakenReading(t *testing.T) {
 				engine.usageEndpoint = closed.URL
 			}
 
-			if err := tt.judge(engine); err != nil {
-				t.Fatalf("judge the accounts: %v", err)
+			if _, err := engine.ReserveAccount("build", "opus"); err != nil {
+				t.Fatalf("ReserveAccount() error: %v", err)
 			}
 			got, err := readCacheRecord[usageRecord](usageFilePath(machineDirOf(t, engine), "1"))
 			if err != nil || !reflect.DeepEqual(got, tt.want) {

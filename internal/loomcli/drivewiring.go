@@ -70,9 +70,6 @@ It holds the run's driver lock for its whole life, so a second driver refuses at
 once. It removes the park marker and the resume report on start.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			registerRunProcess(c.location, c.location.WorktreeName, runproc.RoleDriver)
 			// The driver is a detached process of the run, so the loop it steps runs in it, with no keeper or loop process.

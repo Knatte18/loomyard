@@ -17,20 +17,21 @@ import (
 const resumeRestepAttemptCap = 5
 
 // resumeRestepWatch is the resume re-step's state across the checks and Calls of one producer.
+// It is stored between passes, so a changed JSON name loses it for a run in flight.
 type resumeRestepWatch struct {
-	// stop is the stop key of the failed halt the re-step is for, empty while the child stands at no such halt.
-	stop string
-	// written is the child status file's modification time at that halt.
+	// Stop is the stop key of the failed halt the re-step is for, empty while the child stands at no such halt.
+	Stop string `json:"stop"`
+	// Written is the child status file's modification time at that halt.
 	// It tells apart two stops that leave the same stop key.
-	written time.Time
-	// spawned reports that a spawn for this stop returned success.
-	spawned bool
-	// attempts counts this stop's refused or failed spawns that count toward the cap.
-	attempts int
-	// interval is the wait after the next check,
-	// and nextAt is when that check is due.
-	interval time.Duration
-	nextAt   time.Time
+	Written time.Time `json:"written"`
+	// Spawned reports that a spawn for this stop returned success.
+	Spawned bool `json:"spawned"`
+	// Attempts counts this stop's refused or failed spawns that count toward the cap.
+	Attempts int `json:"attempts"`
+	// Interval is the wait after the next check,
+	// and NextAt is when that check is due.
+	Interval time.Duration `json:"interval"`
+	NextAt   time.Time     `json:"next_at"`
 }
 
 // resumeRestepOwed reports whether a stop the resume re-step is for still owes a spawn:
@@ -56,21 +57,21 @@ func (p *innerRunProducer) resumeRestep(ctx context.Context, w *childWait) (bool
 		p.resume = resumeRestepWatch{}
 		return false, nil
 	}
-	if stop := restepStopKey(status); stop != p.resume.stop || !w.baseline.Equal(p.resume.written) {
-		p.resume = resumeRestepWatch{stop: stop, written: w.baseline, interval: p.noticeProbe}
+	if stop := restepStopKey(status); stop != p.resume.Stop || !w.baseline.Equal(p.resume.Written) {
+		p.resume = resumeRestepWatch{Stop: stop, Written: w.baseline, Interval: p.noticeProbe}
 	}
 	now := p.deps.Now()
-	if !resumeRestepOwed(p.resume.spawned, p.resume.attempts) || p.ownedBy != "" || now.Before(p.resume.nextAt) {
+	if !resumeRestepOwed(p.resume.Spawned, p.resume.Attempts) || p.ownedBy != "" || now.Before(p.resume.NextAt) {
 		return false, nil
 	}
-	p.resume.nextAt = now.Add(p.resume.interval)
-	p.resume.interval = min(2*p.resume.interval, binaryRestepCeiling)
+	p.resume.NextAt = now.Add(p.resume.Interval)
+	p.resume.Interval = min(2*p.resume.Interval, binaryRestepCeiling)
 
 	if p.driverLocksHeld(ctx) {
 		return false, nil
 	}
 
-	logger.Info("battenshed: re-stepping the failed child whose loop lym ended for its next driver", "producer", p.name, "slug", p.slug, "stop", p.resume.stop)
+	logger.Info("battenshed: re-stepping the failed child whose loop lym ended for its next driver", "producer", p.name, "slug", p.slug, "stop", p.resume.Stop)
 	spawnErr := p.deps.Spawn(ctx)
 	logger.Info("battenshed: inner shed run wait complete", "producer", p.name, "slug", p.slug)
 	if spawnErr != nil {
@@ -83,12 +84,12 @@ func (p *innerRunProducer) resumeRestep(ctx context.Context, w *childWait) (bool
 		}
 		notParked, busy := errors.Is(spawnErr, ErrChildNotParked), errors.Is(spawnErr, ErrChildDriverBusy)
 		if !notParked && !busy {
-			p.resume.attempts++
+			p.resume.Attempts++
 		}
-		logger.Warn("battenshed: the failed child's resume re-step was refused; retrying at the next due check", "producer", p.name, "slug", p.slug, "attempt", p.resume.attempts, "cap", resumeRestepAttemptCap, "refused_as_not_parked", notParked, "refused_as_busy", busy, "error", spawnErr)
+		logger.Warn("battenshed: the failed child's resume re-step was refused; retrying at the next due check", "producer", p.name, "slug", p.slug, "attempt", p.resume.Attempts, "cap", resumeRestepAttemptCap, "refused_as_not_parked", notParked, "refused_as_busy", busy, "error", spawnErr)
 		return false, nil
 	}
-	p.resume.spawned = true
+	p.resume.Spawned = true
 	recordSpawnConfirmed(p.name, p.slug, p.scratchDir, SpawnConfirmedFile(p.scratchDir, p.name))
 	p.reportState(w, "inner shed run failed where lym ended its loop for the run's next driver; it was re-stepped and this run keeps watching")
 	return true, nil

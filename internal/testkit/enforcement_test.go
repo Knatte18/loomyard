@@ -67,7 +67,8 @@ func kitMayImport(kit, ip string) bool {
 
 // testmainClosure maps each package every test binary links through testmain to its allowed imports.
 // Those are the imports outside the standard library that its non-test files may carry.
-// lymtemp and fswatch are left out, since their own leaf tests hold their imports.
+// lymtemp and fswatch are left out, since their own leaf tests hold their imports;
+// the watcher fswatch wraps is in, since it has no such test.
 var testmainClosure = map[string][]string{
 	"internal/testkit/testmain": {
 		modulePath + "internal/fswatch",
@@ -83,8 +84,9 @@ var testmainClosure = map[string][]string{
 		modulePath + "internal/proc",
 		modulePath + "internal/testcost",
 	},
-	"internal/testcost":         nil,
-	"internal/testkit/tiergate": nil,
+	"internal/testcost":                     nil,
+	"internal/testkit/tiergate":             nil,
+	scankit.NetworkModuleDir + "/filewatch": {"github.com/fsnotify/fsnotify"},
 }
 
 // isTestkitPath reports whether p is the import path of testkit or of a package under it.
@@ -223,7 +225,7 @@ func TestEnforcement_PermkitStdlibOnly(t *testing.T) {
 // the set keeps lym's directory names and logger out of it.
 //
 //lym:guard
-//lym:watch internal/testkit/testmain/*.go internal/lock/oslock/*.go internal/proc/*.go internal/testkit/costkit/*.go internal/testcost/*.go internal/testkit/tiergate/*.go
+//lym:watch internal/testkit/testmain/*.go internal/lock/oslock/*.go internal/proc/*.go internal/testkit/costkit/*.go internal/testcost/*.go internal/testkit/tiergate/*.go lymnet/filewatch/*.go
 func TestEnforcement_TestmainClosureReachesNoDirectoryNames(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

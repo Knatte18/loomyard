@@ -192,24 +192,6 @@ func (c *Claude) registryDirs() []string {
 	return registries
 }
 
-// registryHoldsLiveEntry reports whether the registry in registryDir holds an entry for sessionID whose process is alive.
-// An unreadable registry or entry holds none, nor does an entry whose process could not be looked up.
-func registryHoldsLiveEntry(registryDir, sessionID string) bool {
-	records, err := readRegistry(registryDir)
-	if err != nil {
-		return false
-	}
-	for _, record := range records {
-		if record.ReadErr != nil || record.DecodeErr != nil || record.Entry.SessionID != sessionID {
-			continue
-		}
-		if _, held, _, _ := liveHolder(record.Entry, proc.IsAlive, proc.StartTime); held {
-			return true
-		}
-	}
-	return false
-}
-
 // checkResumable refuses a resume unless sessionID is well-formed and has a transcript under projectDir.
 // A missing transcript refuses with an error wrapping shuttleengine.ErrNoTranscript.
 // It also refuses while a live process in any of registryDirs holds the session, with a *shuttleengine.SessionHeldError.

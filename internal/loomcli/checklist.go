@@ -118,9 +118,6 @@ away and keeps the state and wait lines in view. The loom-status strand runs
 it. It reads files only.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			cwd, err := lymcwd.CwdFrom(cmd.Context())

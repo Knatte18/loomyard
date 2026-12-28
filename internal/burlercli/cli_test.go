@@ -385,7 +385,7 @@ func TestRunVerb_AbortedPreRunEmitsOneEnvelopeNotTwo(t *testing.T) {
 // Reaching decodeProfile's own "profile YAML" error prefix proves os.ReadFile succeeded.
 // That proves the relative --profile resolved against c.cwd.
 // A negative assertion alone would pass vacuously, because the invocation can end earlier:
-// RunE checks clihelp.ShouldAbort before the read, and an aborted pre-run returns nil there,
+// an aborted pre-run keeps RunE from running at all,
 // so a negative check passes without exercising the resolution this case exists to pin.
 // wiring runs in PersistentPreRunE, ahead of RunE, so the pre-run must succeed for this case to mean anything.
 //

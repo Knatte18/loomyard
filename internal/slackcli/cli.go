@@ -219,9 +219,6 @@ func (c *slackCLI) preRun(cmd *cobra.Command, args []string) error {
 // runVerb runs body and prints the fields it returns as the success envelope, or its error as a refusal that exits 1.
 func (c *slackCLI) runVerb(cmd *cobra.Command, body func() (map[string]any, error)) error {
 	ctx := cmd.Context()
-	if clihelp.ShouldAbort(ctx) {
-		return nil
-	}
 	fields, err := body()
 	if err != nil {
 		clihelp.SetExit(ctx, output.Err(cmd.OutOrStdout(), err.Error()))

@@ -37,9 +37,7 @@ func innerRunMemoryLockFile(scratchDir, producer string) string {
 // A missing record reads as empty, and so does one that does not decode.
 type innerRunMemory struct {
 	// Episode is the child's current state episode and the delivery of its notices.
-	Episode memoryEpisode `json:"episode"`
-	// DriverBusyNoticed is whether the orch was noticed of the current stall on a busy driver pane.
-	DriverBusyNoticed bool `json:"driver_busy_noticed"`
+	Episode noticeEpisode `json:"episode"`
 	// OwnedBy, OwnedSubject, OwnerNoticed, OwnerDue and OwnerCovered are the owner trigger's state.
 	OwnedBy      string `json:"owned_by"`
 	OwnedSubject string `json:"owned_subject"`
@@ -49,9 +47,9 @@ type innerRunMemory struct {
 	// Failures is each open seam-failure episode's failed-tick count, by the episode's key.
 	Failures map[string]int `json:"failures"`
 	// Restep is the binary re-step's interval and last reading.
-	Restep memoryRestep `json:"restep"`
+	Restep restepWatch `json:"restep"`
 	// ResumeRestep is the resume re-step's stop, attempts and interval.
-	ResumeRestep memoryResumeRestep `json:"resume_restep"`
+	ResumeRestep resumeRestepWatch `json:"resume_restep"`
 	// WatchedAnswer is how the watched marker was last answered.
 	WatchedAnswer int `json:"watched_answer"`
 
@@ -61,12 +59,6 @@ type innerRunMemory struct {
 	IdleOwner    parentlock.Owner         `json:"idle_owner"`
 	IdleWaiting  map[string]time.Duration `json:"idle_waiting"`
 
-	// ResumeRetryAt, NotParkedLogged, BusyLogged, BusyReason and BusyKey are the awaiting arm's resume-retry state.
-	ResumeRetryAt   time.Time `json:"resume_retry_at"`
-	NotParkedLogged bool      `json:"not_parked_logged"`
-	BusyLogged      bool      `json:"busy_logged"`
-	BusyReason      string    `json:"busy_reason"`
-	BusyKey         string    `json:"busy_key"`
 	// LastProbe is when a pass last did the work that costs a process or a multiplexer round trip.
 	LastProbe time.Time `json:"last_probe"`
 	// Reason and ReasonKeys are the wait reason last written and the keys it was logged under.
@@ -82,45 +74,6 @@ type innerRunMemory struct {
 	// They are the status file's after it and the progress record's before it.
 	Respawns          int       `json:"respawns"`
 	RespawnStatusTime time.Time `json:"respawn_status_time"`
-}
-
-// memoryEpisode is the record's form of the child's current state episode and its notice deliveries.
-type memoryEpisode struct {
-	Known        bool                      `json:"known"`
-	State        shedengine.State          `json:"state"`
-	Since        time.Time                 `json:"since"`
-	ArbiterOffAt time.Time                 `json:"arbiter_off_at"`
-	Deliveries   map[string]memoryDelivery `json:"deliveries"`
-}
-
-// memoryDelivery is the record's form of one notice's delivery state.
-type memoryDelivery struct {
-	Attempts     int       `json:"attempts"`
-	LastTry      time.Time `json:"last_try"`
-	StrandWarned bool      `json:"strand_warned"`
-	Dropped      bool      `json:"dropped"`
-}
-
-// memoryRestep is the record's form of the binary re-step's watch state.
-type memoryRestep struct {
-	Stop        string        `json:"stop"`
-	Build       string        `json:"build"`
-	Interval    time.Duration `json:"interval"`
-	NextAt      time.Time     `json:"next_at"`
-	Attempts    int           `json:"attempts"`
-	DirtyLogged []string      `json:"dirty_logged"`
-	// Off reports that the re-step never acts on the halt Stop names.
-	Off bool `json:"off"`
-}
-
-// memoryResumeRestep is the record's form of the resume re-step's watch state.
-type memoryResumeRestep struct {
-	Stop     string        `json:"stop"`
-	Written  time.Time     `json:"written"`
-	Spawned  bool          `json:"spawned"`
-	Attempts int           `json:"attempts"`
-	Interval time.Duration `json:"interval"`
-	NextAt   time.Time     `json:"next_at"`
 }
 
 // loadMemory reads the memory record into the producer and into a fresh wait state for the Call.
@@ -144,17 +97,12 @@ func (p *innerRunProducer) loadMemory() error {
 
 // applyMemory sets the producer's and the current wait's remembered state from memory.
 func (p *innerRunProducer) applyMemory(memory innerRunMemory) {
-	deliveries := make(map[string]*noticeDelivery, len(memory.Episode.Deliveries))
-	for key, d := range memory.Episode.Deliveries {
-		deliveries[key] = &noticeDelivery{attempts: d.Attempts, lastTry: d.LastTry, strandWarned: d.StrandWarned, dropped: d.Dropped}
+	p.episode, p.restep, p.resume = memory.Episode, memory.Restep, memory.ResumeRestep
+	if p.episode.Deliveries == nil {
+		p.episode.Deliveries = map[string]noticeDelivery{}
 	}
-	p.episode = noticeEpisode{known: memory.Episode.Known, state: memory.Episode.State, since: memory.Episode.Since, arbiterOffAt: memory.Episode.ArbiterOffAt, deliveries: deliveries}
-	p.driverBusyNoticed = memory.DriverBusyNoticed
 	p.ownedBy, p.ownedSubject, p.ownerNoticed, p.ownerDue, p.ownerCovered = memory.OwnedBy, memory.OwnedSubject, memory.OwnerNoticed, memory.OwnerDue, memory.OwnerCovered
 	p.failures.Restore(memory.Failures)
-	p.restep = restepWatch{stop: memory.Restep.Stop, build: memory.Restep.Build, interval: memory.Restep.Interval, nextAt: memory.Restep.NextAt, attempts: memory.Restep.Attempts, dirtyLogged: memory.Restep.DirtyLogged, off: memory.Restep.Off}
-	resume := memory.ResumeRestep
-	p.resume = resumeRestepWatch{stop: resume.Stop, written: resume.Written, spawned: resume.Spawned, attempts: resume.Attempts, interval: resume.Interval, nextAt: resume.NextAt}
 	p.watchedAnswer = watchedAnswer(memory.WatchedAnswer)
 	p.respawns, p.respawnStatusTime = memory.Respawns, memory.RespawnStatusTime
 
@@ -162,8 +110,6 @@ func (p *innerRunProducer) applyMemory(memory innerRunMemory) {
 	if memory.IdleWatching && p.deps.ParentLock != nil {
 		w.lock = lockWatch{idle: parentlock.RestoreIdleWatch(p.deps.ParentLock.IdleBound, memory.IdleWaiting), idleOwner: memory.IdleOwner}
 	}
-	w.resumeRetryAt, w.notParkedLogged = memory.ResumeRetryAt, memory.NotParkedLogged
-	w.busyLogged, w.busyReason, w.busyKey = memory.BusyLogged, memory.BusyReason, memory.BusyKey
 	w.lastProbe = memory.LastProbe
 	w.reason, w.reasonKeys = memory.Reason, memory.ReasonKeys
 	w.pauseWarned, w.coverageWarned = memory.PauseWarned, memory.CoverageWarned
@@ -175,35 +121,25 @@ func (p *innerRunProducer) applyMemory(memory innerRunMemory) {
 func (p *innerRunProducer) saveMemory() {
 	w := p.cur
 	memory := innerRunMemory{
-		Episode: memoryEpisode{Known: p.episode.known, State: p.episode.state, Since: p.episode.since, ArbiterOffAt: p.episode.arbiterOffAt, Deliveries: map[string]memoryDelivery{}},
-
-		DriverBusyNoticed: p.driverBusyNoticed,
+		Episode:           p.episode,
 		OwnedBy:           p.ownedBy,
 		OwnedSubject:      p.ownedSubject,
 		OwnerNoticed:      p.ownerNoticed,
 		OwnerDue:          p.ownerDue,
 		OwnerCovered:      p.ownerCovered,
 		Failures:          p.failures.Ticks(),
-		Restep:            memoryRestep{Stop: p.restep.stop, Build: p.restep.build, Interval: p.restep.interval, NextAt: p.restep.nextAt, Attempts: p.restep.attempts, DirtyLogged: p.restep.dirtyLogged, Off: p.restep.off},
-		ResumeRestep:      memoryResumeRestep{Stop: p.resume.stop, Written: p.resume.written, Spawned: p.resume.spawned, Attempts: p.resume.attempts, Interval: p.resume.interval, NextAt: p.resume.nextAt},
+		Restep:            p.restep,
+		ResumeRestep:      p.resume,
 		WatchedAnswer:     int(p.watchedAnswer),
 		Respawns:          p.respawns,
 		RespawnStatusTime: p.respawnStatusTime,
 
-		ResumeRetryAt:   w.resumeRetryAt,
-		NotParkedLogged: w.notParkedLogged,
-		BusyLogged:      w.busyLogged,
-		BusyReason:      w.busyReason,
-		BusyKey:         w.busyKey,
-		LastProbe:       w.lastProbe,
-		Reason:          w.reason,
-		ReasonKeys:      w.reasonKeys,
-		PauseWarned:     w.pauseWarned,
-		CoverageWarned:  w.coverageWarned,
-		StartFallback:   w.revival.startFallback,
-	}
-	for key, d := range p.episode.deliveries {
-		memory.Episode.Deliveries[key] = memoryDelivery{Attempts: d.attempts, LastTry: d.lastTry, StrandWarned: d.strandWarned, Dropped: d.dropped}
+		LastProbe:      w.lastProbe,
+		Reason:         w.reason,
+		ReasonKeys:     w.reasonKeys,
+		PauseWarned:    w.pauseWarned,
+		CoverageWarned: w.coverageWarned,
+		StartFallback:  w.revival.startFallback,
 	}
 	if w.lock.idle != nil {
 		memory.IdleWatching = true

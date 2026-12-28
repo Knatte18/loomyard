@@ -33,18 +33,20 @@ func binaryRestepFile(scratchDir, producer string) string {
 }
 
 // restepWatch is the binary re-step's state across the checks and Calls of one producer.
+// It is stored between passes, so a changed JSON name loses it for a run in flight.
 type restepWatch struct {
-	// stop is the stop key of the halt last seen, and build the on-disk build label last read for it.
-	stop  string
-	build string
-	// interval is the wait between build checks; nextAt is the next due check; attempts counts refused or failed spawns.
-	interval time.Duration
-	nextAt   time.Time
-	attempts int
-	// dirtyLogged is the uncommitted-path list last logged at Info for this halt and build, so an unchanged list logs at Debug.
-	dirtyLogged []string
-	// off reports that the re-step never acts on this halt: it is not wired, or the halt is a hand-back halt.
-	off bool
+	// Stop is the stop key of the halt last seen, and Build the on-disk build label last read for it.
+	Stop  string `json:"stop"`
+	Build string `json:"build"`
+	// Interval is the wait between build checks; NextAt is the next due check; Attempts counts refused or failed spawns.
+	Interval time.Duration `json:"interval"`
+	NextAt   time.Time     `json:"next_at"`
+	Attempts int           `json:"attempts"`
+	// DirtyLogged is the uncommitted-path list last logged at Info for this halt and build.
+	// An unchanged list logs at Debug.
+	DirtyLogged []string `json:"dirty_logged"`
+	// Off reports that the re-step never acts on this halt: it is not wired, or the halt is a hand-back halt.
+	Off bool `json:"off"`
 }
 
 // restepStopKey identifies one halt of the child: its state, its row and the length of its history.
@@ -79,21 +81,21 @@ func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *wait
 	}
 	stop := restepStopKey(status)
 	if !p.restepOn || p.deps.HandBack(status) {
-		p.restep = restepWatch{stop: stop, off: true}
+		p.restep = restepWatch{Stop: stop, Off: true}
 		return nil
 	}
 	if p.ownedBy != "" {
 		return nil
 	}
-	if stop != p.restep.stop || p.restep.off {
-		p.restep = restepWatch{stop: stop, interval: p.noticeProbe}
+	if stop != p.restep.Stop || p.restep.Off {
+		p.restep = restepWatch{Stop: stop, Interval: p.noticeProbe}
 	}
 	now := p.deps.Now()
-	if now.Before(p.restep.nextAt) {
+	if now.Before(p.restep.NextAt) {
 		return nil
 	}
-	p.restep.nextAt = now.Add(p.restep.interval)
-	p.restep.interval = min(2*p.restep.interval, binaryRestepCeiling)
+	p.restep.NextAt = now.Add(p.restep.Interval)
+	p.restep.Interval = min(2*p.restep.Interval, binaryRestepCeiling)
 
 	strand, err := p.deps.DriverStrand(ctx)
 	if err != nil {
@@ -117,13 +119,13 @@ func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *wait
 		return p.restepSkipped(ctx, failRestepBuild, err)
 	}
 	p.seamRecovered(failRestepBuild)
-	if p.restep.build != "" && build != p.restep.build {
-		p.restep.interval = p.noticeProbe
-		p.restep.nextAt = now.Add(p.restep.interval)
-		p.restep.attempts = 0
-		p.restep.dirtyLogged = nil
+	if p.restep.Build != "" && build != p.restep.Build {
+		p.restep.Interval = p.noticeProbe
+		p.restep.NextAt = now.Add(p.restep.Interval)
+		p.restep.Attempts = 0
+		p.restep.DirtyLogged = nil
 	}
-	p.restep.build = build
+	p.restep.Build = build
 	recorded := changed && p.restepRecorded(stop, build)
 
 	var dirty []string
@@ -133,10 +135,10 @@ func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *wait
 		}
 		p.seamRecovered(failRestepDirtyPaths)
 	}
-	switch binaryRestepAction(changed, recorded, len(dirty) > 0, p.restep.attempts) {
+	switch binaryRestepAction(changed, recorded, len(dirty) > 0, p.restep.Attempts) {
 	case restepDirtyTree:
-		logAttempt(!slices.Equal(dirty, p.restep.dirtyLogged), "battenshed: not re-stepping the halted child on the new build; the task pair has uncommitted paths", "producer", p.name, "slug", p.slug, "build", build, "paths", dirty)
-		p.restep.dirtyLogged = dirty
+		logAttempt(!slices.Equal(dirty, p.restep.DirtyLogged), "battenshed: not re-stepping the halted child on the new build; the task pair has uncommitted paths", "producer", p.name, "slug", p.slug, "build", build, "paths", dirty)
+		p.restep.DirtyLogged = dirty
 		return nil
 	case restepUnchanged, restepAlreadyDone, restepSpent:
 		return nil
@@ -153,8 +155,8 @@ func (p *innerRunProducer) binaryRestep(ctx context.Context, w *childWait) *wait
 			p.ownedElsewhere(ctx, w, owner, "")
 			return nil
 		}
-		p.restep.attempts++
-		logger.Warn("battenshed: the halted child's re-step was refused; retrying at the next due check", "producer", p.name, "slug", p.slug, "build", build, "attempt", p.restep.attempts, "cap", binaryRestepAttemptCap, "refused_as_not_parked", errors.Is(spawnErr, ErrChildNotParked), "refused_as_busy", errors.Is(spawnErr, ErrChildDriverBusy), "error", spawnErr)
+		p.restep.Attempts++
+		logger.Warn("battenshed: the halted child's re-step was refused; retrying at the next due check", "producer", p.name, "slug", p.slug, "build", build, "attempt", p.restep.Attempts, "cap", binaryRestepAttemptCap, "refused_as_not_parked", errors.Is(spawnErr, ErrChildNotParked), "refused_as_busy", errors.Is(spawnErr, ErrChildDriverBusy), "error", spawnErr)
 		return nil
 	}
 	recordSpawnConfirmed(p.name, p.slug, p.scratchDir, SpawnConfirmedFile(p.scratchDir, p.name))

@@ -60,9 +60,6 @@ Example:
   lym version`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runVersion(cmd.OutOrStdout(), d))
 			return nil
 		},

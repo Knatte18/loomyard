@@ -1,4 +1,5 @@
 // innerrun_wait_test.go covers the inner-run's one check per pass: what ends it, what it ignores, and when it decodes the child's status file.
+// It also covers a done-seen marker that does not parse.
 // The subtest that captures log output replaces the process-global logger output, so the test does not run in parallel.
 
 package battenshed
@@ -245,4 +246,38 @@ func TestInnerRun_RecordsWhetherItHoldsTheWatchedMarker(t *testing.T) {
 			t.Error("recorded held = true with no seam; want false")
 		}
 	})
+}
+
+func TestInnerRun_UnparseableDoneSeenMarkerRestartsTheGrace(t *testing.T) {
+	tiergate.Require(t, 0)
+	scratchDir := t.TempDir()
+	clock := &fakeClock{}
+	_, _, deps := newInnerRunDeps(t, nil, nil, doneStatus(), clock)
+	deps.DriverAlive = func(ctx context.Context) (bool, error) { return true, nil }
+	markerPath := doneSeenFile(scratchDir, "innerrun")
+	if err := os.WriteFile(markerPath, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	producer := clock.passes(func() shedengine.ShedProducer {
+		return NewInnerRun("innerrun", "myslug", deps, time.Millisecond, scratchDir, testGrace)
+	}, time.Second)
+
+	// The first pass rewrites the marker, and the run then sleeps, which advances the clock past the written time.
+	written := clock.Now().Format(time.RFC3339)
+	outcome, _, err := producer.Call(context.Background())
+	if err != nil || outcome != shedengine.Stuck {
+		t.Fatalf("Call() over an empty marker = %v %v; want an exempt Stuck, not a hard error", outcome, err)
+	}
+	raw, err := os.ReadFile(markerPath)
+	if err != nil {
+		t.Fatalf("read done-seen marker: %v", err)
+	}
+	if got, want := strings.TrimSpace(string(raw)), written; got != want {
+		t.Errorf("done-seen marker = %q; want it rewritten with the current time %q", got, want)
+	}
+
+	clock.advance(testGrace)
+	if outcome, _, err := producer.Call(context.Background()); err != nil || outcome != shedengine.Done {
+		t.Errorf("Call() a full grace later = %v %v; want Done", outcome, err)
+	}
 }

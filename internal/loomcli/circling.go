@@ -670,9 +670,6 @@ Example:
 			Long:        long,
 			Args:        cobra.MaximumNArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				if clihelp.ShouldAbort(cmd.Context()) {
-					return nil
-				}
 				deps := st.deps
 				deps.why = why
 				deps.extraRound = extraRound

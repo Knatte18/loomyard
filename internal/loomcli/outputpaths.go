@@ -52,9 +52,6 @@ Example:
   lym loom output-paths`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			cwd, err := lymcwd.CwdFrom(cmd.Context())

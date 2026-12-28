@@ -7,7 +7,6 @@ package battenshed
 import (
 	"context"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -216,10 +215,8 @@ func TestInnerRun_OwnerCheck(t *testing.T) {
 
 	t.Run("a spawn refused as owned elsewhere brings no subject, so its notice names the slug", func(t *testing.T) {
 		t.Parallel()
-		h := newLockHarness(t, awaitingAt("Plan-Bouncer"))
-		h.decision = &ChildDecision{Kind: DecisionApprove, At: "2026-01-01T10:00:00Z", HeadSHA: "abc"}
+		h := newLockHarness(t, running)
 		h.spawnErr = &ChildOwnedElsewhereError{Owner: "m2"}
-		h.verdict = elsewhereVerdict
 
 		h.runChecks(6)
 
@@ -238,26 +235,6 @@ func TestInnerRun_OwnerCheck(t *testing.T) {
 
 		if outcome != shedengine.Done || h.clock.sleepCalls != 5 {
 			t.Errorf("Call() = %q after %d checks; want Done once the coverage cleared at check 5", outcome, h.clock.sleepCalls)
-		}
-	})
-
-	t.Run("an awaiting child whose resume spawn is refused as owned elsewhere spawns no more", func(t *testing.T) {
-		t.Parallel()
-		h := newLockHarness(t, awaitingAt("Plan-Bouncer"))
-		h.decision = &ChildDecision{Kind: DecisionApprove, At: "2026-01-01T10:00:00Z", HeadSHA: "abc"}
-		h.spawnErr = &ChildOwnedElsewhereError{Owner: "m2"}
-		h.verdict = elsewhereVerdict
-
-		h.runChecks(6)
-
-		if *h.spawns != 1 {
-			t.Errorf("Spawn calls = %d; want 1", *h.spawns)
-		}
-		if got := h.ownerNotices(); got != 1 {
-			t.Errorf("owner notices = %q; want 1", h.notices)
-		}
-		if _, err := os.Stat(decisionActedFile(h.scratchDir, "innerrun")); !os.IsNotExist(err) {
-			t.Errorf("decision-acted marker stat err = %v; want it absent", err)
 		}
 	})
 

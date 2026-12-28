@@ -723,9 +723,6 @@ func Command() *cobra.Command {
 	configCmd.Flags().String("why", "", "the reason for this change, recorded in the hub's event record")
 	// The RunE closure captures configCmd so the --print and --set flags are readable without consulting os.Args.
 	configCmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if clihelp.ShouldAbort(cmd.Context()) {
-			return nil
-		}
 		printOnly, _ := cmd.Flags().GetBool("print")
 		setFlags, _ := cmd.Flags().GetStringArray("set")
 		unsetFlags, _ := cmd.Flags().GetStringArray("unset")
@@ -807,9 +804,6 @@ new path is already set.`,
 		Args:        cobra.NoArgs,
 	}
 	menuCmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if clihelp.ShouldAbort(cmd.Context()) {
-			return nil
-		}
 		clihelp.SetExit(cmd.Context(), runMenu(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout()))
 		return nil
 	}

@@ -203,19 +203,6 @@ func resolvePromptCacheTTL(role string, claude Config) (string, error) {
 	return claude.PromptCacheTTL, nil
 }
 
-// PromptCacheLifetime returns the prompt-cache TTL of a session of spec's role from claude.yaml, parsed as a duration.
-func (c *Claude) PromptCacheLifetime(spec shuttleengine.Spec, cfg shuttleengine.Config) (time.Duration, error) {
-	claude, err := loadConfigOrRefuse(c.dirs)
-	if err != nil {
-		return 0, err
-	}
-	ttl, err := resolvePromptCacheTTL(spec.Role, claude)
-	if err != nil {
-		return 0, err
-	}
-	return time.ParseDuration(ttl)
-}
-
 // longKeepWarmCap is the cap a long gate wait uses, and the ceiling of a configured keep-warm cap.
 // It sits five minutes under the Bash tool timeout ceiling, so a long wait ends before the tool kills it.
 const longKeepWarmCap = bashMaxTimeout - 5*time.Minute
@@ -694,53 +681,9 @@ func writeStandaloneOpenSettings(dir, statusLine string, env map[string]string) 
 // Compile-time proof that Claude can open a session with no prompt.
 var _ shuttleengine.SessionOpener = (*Claude)(nil)
 
-// buildResumeCmd composes the pane-shell line that reattaches an existing claude session by id.
-// It always uses --resume, never --continue, to avoid ambiguity under concurrent runs.
-//
+// buildResumeCmd composes the pane-shell line that reattaches an existing claude session by id, with no first message.
 // The resumed claude is a fresh process that inherits nothing from the launch,
-// so the line carries the same model, effort and permission mode as the launch line.
-// Without them a resumed run comes back on the provider's default model,
-// and an autonomous run stalls at a tool dialog with no operator present.
-// It carries the append-system-prompt file too, when its path is non-empty:
-// Claude Code re-renders the system prompt from the current flags after a compaction;
-// where recording is not enabled, a resume line without the file loses the deny notice and the mail trust sentence.
-// It carries --name as a reference to agentname.StrandNameEnv, not a value:
-// the strand's name is formed after the line is built, so the pane shell expands the variable at run time.
-// A session rebuild replays this string verbatim, so a line without --name would bring Claude back unnamed.
-// A non-empty remoteControlName adds --remote-control naming it, as the launch line does,
-// so a rebuilt session comes back with remote control on.
-// When forkSubagents is true, the line keeps the fork-subagent capability.
-// It carries the promptCacheTTLEnvKey assignment too, since the resumed claude inherits nothing from the launch:
-// without it the session falls back to Claude Code's default TTL.
-// It carries the subagentPromptCacheTTLEnvKey and bashMaxTimeoutEnvKey assignments too, for the same reason.
-// The noScribeReminderEnvKey assignment rides it as well.
-// It leads with the envFileKey assignment naming envFilePath:
-// a resumed session keeps the default stdin of its Bash tool.
-// It applies the account's environment outermost, as the launch line does, since the resumed claude inherits nothing.
+// so the line carries every flag and environment assignment the launch line of the same arguments carries.
 func buildResumeCmd(sh shell.Shell, bin, settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName string, account accountEnv, skipPermissions, forkSubagents bool) string {
-	cmd := sh.Invoke(bin) + " --resume " + sh.Quote(sessionID) + " --settings " + sh.Quote(settingsPath) +
-		" --name " + sh.EnvRef(agentname.StrandNameEnv)
-	if model != "" {
-		cmd += " --model " + sh.Quote(model)
-	}
-	if effort != "" {
-		cmd += " --effort " + sh.Quote(effort)
-	}
-	if skipPermissions {
-		cmd += " --dangerously-skip-permissions"
-	}
-	if appendPromptPath != "" {
-		cmd += " --append-system-prompt-file " + sh.Quote(appendPromptPath)
-	}
-	if remoteControlName != "" {
-		cmd += " --remote-control " + sh.Quote(remoteControlName)
-	}
-	if forkSubagents {
-		cmd = sh.WithEnv(forkSubagentEnvKey, "1", cmd)
-	}
-	cmd = sh.WithEnv(promptCacheTTLEnvKey, promptCacheTTL, cmd)
-	cmd = sh.WithEnv(subagentPromptCacheTTLEnvKey, promptCacheTTL, cmd)
-	cmd = sh.WithEnv(bashMaxTimeoutEnvKey, bashMaxTimeoutMS, cmd)
-	cmd = sh.WithEnv(noScribeReminderEnvKey, noScribeReminder, cmd)
-	return account.wrap(sh, sh.WithEnv(envFileKey, envFilePath, cmd))
+	return buildLaunchCmd(sh, bin, "", settingsPath, sessionID, model, effort, appendPromptPath, envFilePath, promptCacheTTL, remoteControlName, account, true, skipPermissions, forkSubagents)
 }

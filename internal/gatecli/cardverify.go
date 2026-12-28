@@ -58,9 +58,6 @@ Examples:
   lym gate card-verify 4-gate-run-log`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runCardVerify(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], restart, seams))
 			return nil
 		},

@@ -836,7 +836,7 @@ func startupCaptureExcerpt(capture string) string {
 // The tick then returns the waiting turn end's expiry answer.
 // That answer is nothing while the work is outstanding and the files are missing.
 // An ungated run with an empty outstanding list and every output file present is done at once.
-// When an output file is missing, a gated run whose outstanding list holds only non-awaited shells is held at once.
+// When an output file is missing, a gated run whose outstanding list holds only shells is held at once.
 // With every output file present, it keeps waiting when a turn start past the waiting turn end is already read.
 // That turn start means the next turn is under way.
 // Otherwise it returns the expiry's answer, and queues the shell nudge only while that answer is nothing.
@@ -844,7 +844,7 @@ func startupCaptureExcerpt(capture string) string {
 // Once every shell has been outstanding for the bound, it answers done, so the gate runs as at any turn end.
 // A turn start read past a recorded waiting turn end clears it.
 // So no expiry counts the run done in a turn already under way.
-// A fork or an awaited shell keeps the turn waiting however long it runs.
+// A fork keeps the turn waiting however long it runs.
 // Only the run's own deadline and the liveness check bound that wait, and lym reaps no shell.
 // A hold never extends run.deadline, so a held run is bounded by its caller's own deadline and by the liveness check.
 // Returns outcome == "" and a nil held turn end when there is nothing new to classify yet.
@@ -896,7 +896,7 @@ func (run *Run) pollEventsTick() (Outcome, *heldTurnEnd, error) {
 		if len(run.waitingTasks) == 0 && len(run.gate) == 0 && allOutputFilesExist(run.spec.OutputFiles) {
 			return OutcomeDone, nil, nil
 		}
-		if len(run.gate) != 0 && run.unawaitedShellsOnly(run.waitingTasks) {
+		if len(run.gate) != 0 && shellsOnly(run.waitingTasks) {
 			held := run.waitingTurnEnd
 			if allOutputFilesExist(run.spec.OutputFiles) {
 				if turnStartAfter(turnStarts, held.offset) {
@@ -912,7 +912,7 @@ func (run *Run) pollEventsTick() (Outcome, *heldTurnEnd, error) {
 				}
 				return outcome, nil, err
 			}
-			// A shell the session does not await is no work product, so the turn end is held as a plain one.
+			// A shell is no work product, so the turn end is held as a plain one.
 			run.countedTasks, run.waitingTasks = run.waitingTasks, nil
 			run.turnStartRead = turnStartAfter(turnStarts, held.offset)
 			return "", held, nil
@@ -1058,7 +1058,7 @@ func (run *Run) shellWaitBound() time.Duration {
 // ShellWaitBound returns how long a background shell of either signal may stay outstanding
 // before it is logged and shown in the wait marker.
 // The bound is cfg.BackgroundShellWaitMin minutes, or the template default when that value is not positive.
-// It is also the bound after which a waiting turn end whose every outstanding task is a non-awaited shell expires:
+// It is also the bound after which a waiting turn end whose every outstanding task is a shell expires:
 // The expiry turns an ungated turn end with an output file missing into a held turn end.
 // It turns a gated one with every output file present into a Done.
 func ShellWaitBound(cfg Config) time.Duration {
@@ -1071,21 +1071,6 @@ func ShellWaitBound(cfg Config) time.Duration {
 
 // defaultBackgroundShellWaitMin is the template.yaml default shell wait bound in minutes.
 const defaultBackgroundShellWaitMin = 10
-
-// awaitedShell reports whether the shell's label starts with one of the spec's awaited prefixes.
-func (run *Run) awaitedShell(task BackgroundTask) bool {
-	return awaitedLabel(task.Label, run.spec.AwaitedShellPrefixes)
-}
-
-// awaitedLabel reports whether label starts with one of prefixes.
-func awaitedLabel(label string, prefixes []string) bool {
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(label, prefix) {
-			return true
-		}
-	}
-	return false
-}
 
 // expiredTurnEnd decides the recorded waiting turn end:
 // it counts it as a Done, expires it into a held turn end, or keeps it waiting.
@@ -1108,7 +1093,7 @@ func (run *Run) expiredTurnEnd() (Outcome, *heldTurnEnd, error) {
 		gated:           len(run.gate) != 0,
 		filesExist:      allOutputFilesExist(run.spec.OutputFiles),
 		turnEndRecorded: run.waitingTurnEnd != nil,
-		shellsPastBound: run.unawaitedShellsPastBound(now),
+		shellsPastBound: run.shellsPastBound(now),
 	})
 	if choice == turnEndKeepWaiting {
 		return "", nil, nil
@@ -1120,10 +1105,10 @@ func (run *Run) expiredTurnEnd() (Outcome, *heldTurnEnd, error) {
 	return OutcomeDone, nil, nil
 }
 
-// unawaitedShellsPastBound reports whether every outstanding task of the waiting turn end is a non-awaited shell.
+// shellsPastBound reports whether every outstanding task of the waiting turn end is a shell.
 // Each such shell must have been outstanding for at least the shell wait bound at now.
-func (run *Run) unawaitedShellsPastBound(now time.Time) bool {
-	if !run.unawaitedShellsOnly(run.waitingTasks) {
+func (run *Run) shellsPastBound(now time.Time) bool {
+	if !shellsOnly(run.waitingTasks) {
 		return false
 	}
 	bound := run.shellWaitBound()
@@ -1135,13 +1120,13 @@ func (run *Run) unawaitedShellsPastBound(now time.Time) bool {
 	return true
 }
 
-// unawaitedShellsOnly reports whether tasks is non-empty and holds only background shells that are not awaited.
-func (run *Run) unawaitedShellsOnly(tasks []BackgroundTask) bool {
+// shellsOnly reports whether tasks is non-empty and holds only background shells.
+func shellsOnly(tasks []BackgroundTask) bool {
 	if len(tasks) == 0 {
 		return false
 	}
 	for _, task := range tasks {
-		if task.Kind != BackgroundShell || run.awaitedShell(task) {
+		if task.Kind != BackgroundShell {
 			return false
 		}
 	}

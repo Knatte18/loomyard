@@ -430,9 +430,6 @@ func taskPairStepTaskWorktreeSeams(t *testing.T, h *hubforge.Hub) {
 	if got, err := c.env.InnerRun.PairDir(); err != nil || got != wantDir {
 		t.Errorf("PairDir() = %q, %v with git unable to resolve the pair; want %q from the first resolution", got, err, wantDir)
 	}
-	if _, found, err := c.env.InnerRun.ReadDecision(); err != nil || found {
-		t.Errorf("ReadDecision() found=%v, %v with git unable to resolve the pair; want none, nil", found, err)
-	}
 	if _, _, found, err := c.env.InnerRun.StopReport(); err != nil || found {
 		t.Errorf("StopReport() found=%v, %v with git unable to resolve the pair; want none, nil", found, err)
 	}

@@ -30,9 +30,6 @@ Example:
   lym quarry expand internal/planglyph#Repo`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			target, err := repositoryGlyph(root(), args[0])

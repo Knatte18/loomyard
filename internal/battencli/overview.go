@@ -864,9 +864,6 @@ The runs strand runs it, and every line is drawn uncut. It reads files and
 probes locks for an instant, and runs from the prime and from any beam.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 

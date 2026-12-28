@@ -160,7 +160,7 @@ func (run *Run) endGateWait() {
 }
 
 // syncShellWait turns the background-shell wait on or off to match the recorded waiting turn end:
-// it is on exactly while every outstanding task is a non-awaited background shell;
+// it is on exactly while every outstanding task is a background shell;
 // and at least one has been outstanding for the bound.
 func (run *Run) syncShellWait() {
 	active := run.shellWaitActive()
@@ -175,7 +175,7 @@ func (run *Run) syncShellWait() {
 	run.showWait()
 }
 
-// shellWaitActive reports whether the recorded waiting turn end holds only non-awaited background shells:
+// shellWaitActive reports whether the recorded waiting turn end holds only background shells:
 // the shells may be of either signal, and at least one has been outstanding for the bound by its first-seen stamp.
 func (run *Run) shellWaitActive() bool {
 	if len(run.waitingTasks) == 0 {
@@ -185,7 +185,7 @@ func (run *Run) shellWaitActive() bool {
 	bound := run.shellWaitBound()
 	pastBound := false
 	for _, task := range run.waitingTasks {
-		if task.Kind != BackgroundShell || run.awaitedShell(task) {
+		if task.Kind != BackgroundShell {
 			return false
 		}
 		if now.Sub(run.shellFirstSeen[task.ID]) >= bound {

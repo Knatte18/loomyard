@@ -155,9 +155,6 @@ modified. It prints the hub's path, the absolute path of the .dev-bin lym and
 whether the hub is a one-repository hub.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			target, ok := resolveTarget(cmd, false)
 			if !ok {
 				return nil
@@ -185,9 +182,6 @@ func listVerb() *cobra.Command {
 		Long:        `list prints the hubs the worktree's sandbox root records, in the order they were made.`,
 		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			target, ok := resolveTarget(cmd, false)
 			if !ok {
 				return nil
@@ -216,9 +210,6 @@ removes the root's contents. A hub made outside the root is outside it. It
 prints what it ended.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			target, ok := resolveTarget(cmd, true)
 			if !ok {
 				return nil

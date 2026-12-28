@@ -66,9 +66,6 @@ session id in its engine's bypass mode.
 Example:
   lym reed add --cmd "htop" --role monitor`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			// The CLI accepts no other anchor, overview included.

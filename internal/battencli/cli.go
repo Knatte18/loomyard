@@ -493,9 +493,6 @@ func (c *battenCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) e
 // The envelope names the started pass's pid and the parent worktree whose dobby drives the run.
 // A failure to start that dobby is only a warning on the envelope.
 func (c *battenCLI) startFirstPass(cmd *cobra.Command) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 

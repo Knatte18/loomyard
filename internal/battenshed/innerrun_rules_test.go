@@ -35,47 +35,6 @@ func TestInnerRunRules(t *testing.T) {
 		}
 	})
 
-	t.Run("AwaitingActionOf", func(t *testing.T) {
-		t.Parallel()
-		const approve, reject = "approve t1 sha\n", "reject t2 sha\n"
-		tests := []struct {
-			name  string
-			facts awaitingFacts
-			want  awaitingAction
-		}{
-			{"no decision", awaitingFacts{historyLen: 3}, awaitingHandsOff},
-			{"a first approval", awaitingFacts{decided: true, identity: approve, historyLen: 3}, awaitingResume},
-			{"a delivered approval", awaitingFacts{decided: true, identity: approve, actedIdentity: approve, actedLen: 3, hasActedLen: true, historyLen: 3}, awaitingDelivered},
-			{"awaiting again after a resume", awaitingFacts{decided: true, identity: approve, actedIdentity: approve, actedLen: 3, hasActedLen: true, historyLen: 4}, awaitingDecideAgain},
-			{"a marker with no length", awaitingFacts{decided: true, identity: approve, actedIdentity: approve, historyLen: 0}, awaitingDecideAgain},
-			{"a rejection after an approval", awaitingFacts{decided: true, identity: reject, actedIdentity: approve, actedLen: 3, hasActedLen: true, historyLen: 3}, awaitingResume},
-		}
-		for _, tt := range tests {
-			if got := awaitingActionOf(tt.facts); got != tt.want {
-				t.Errorf("%s: awaitingActionOf = %v; want %v", tt.name, got, tt.want)
-			}
-		}
-	})
-
-	t.Run("ResumeFailureEnd", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name                string
-			kind                resumeFailure
-			wantRetry, wantHold bool
-		}{
-			{name: "a child not parked", kind: resumeNotParked, wantRetry: true},
-			{name: "a busy driver", kind: resumeDriverBusy, wantRetry: true},
-			{name: "a child owned elsewhere", kind: resumeOwnedElsewhere, wantHold: true},
-			{name: "any other error", kind: resumeOtherError},
-		}
-		for _, tt := range tests {
-			if retry, hold := resumeFailureEnd(tt.kind); retry != tt.wantRetry || hold != tt.wantHold {
-				t.Errorf("%s: resumeFailureEnd = %v, %v; want %v, %v", tt.name, retry, hold, tt.wantRetry, tt.wantHold)
-			}
-		}
-	})
-
 	t.Run("DoneActionOf", func(t *testing.T) {
 		t.Parallel()
 		now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)

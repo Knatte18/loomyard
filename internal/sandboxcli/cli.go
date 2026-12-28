@@ -42,9 +42,6 @@ The verb prints the child's output and exits with its status.
 		DisableFlagParsing: true,
 		Args:               cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			read, err := readCommandLine(args)
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))

@@ -433,9 +433,6 @@ redraws the clicking client's status bar, showing the refusal there first when
 the click failed.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			if cmd.Flags().Changed("strand") {
 				fields, err := c.turnOnRemoteControlForStrand(strandName, timeout)

@@ -121,9 +121,6 @@ Example:
   lym loom pr-comments`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), c.prComments(cmd.Context(), cmd.OutOrStdout()))
 			return nil
 		},

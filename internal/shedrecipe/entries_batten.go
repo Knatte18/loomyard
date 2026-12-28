@@ -143,9 +143,6 @@ func innerRunEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProduce
 	if err := requireSeam("InnerRun", "InnerRun.ReadStatus", env.InnerRun.ReadStatus); err != nil {
 		return nil, err
 	}
-	if err := requireSeam("InnerRun", "InnerRun.ReadDecision", env.InnerRun.ReadDecision); err != nil {
-		return nil, err
-	}
 	if err := requireSeam("InnerRun", "InnerRun.DriverAlive", env.InnerRun.DriverAlive); err != nil {
 		return nil, err
 	}

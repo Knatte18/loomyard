@@ -547,11 +547,6 @@ func (e *fakeEngine) ComposeSend(text string) []PaneInput {
 	}
 }
 
-// PromptCacheLifetime answers zero and no error, so no test-built gate keeps a session warm.
-func (e *fakeEngine) PromptCacheLifetime(spec Spec, cfg Config) (time.Duration, error) {
-	return 0, nil
-}
-
 // KeepWarmCaps answers zero caps and no error, so no test-built gate or wait keeps a session warm.
 func (e *fakeEngine) KeepWarmCaps(role string) (time.Duration, time.Duration, error) {
 	return 0, 0, nil

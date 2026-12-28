@@ -59,9 +59,6 @@ Example:
 		// A stray word, such as a misplaced `help`, must not boot a session and hand the terminal over.
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			// The floor check comes first:

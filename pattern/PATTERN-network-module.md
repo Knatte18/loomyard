@@ -56,8 +56,9 @@ The tests named here are in `cmd/lym`.
 | File, directory and lock names | `lymdirs` | `netdirs` | review alone |
 | File locks | `lock` | `internal/filelock` | `TestNetworkModule_EachConcernHasItsOwner` |
 | JSON records | `state` | `internal/records` | `TestNetworkModule_EachConcernHasItsOwner` |
+| JSON keys a type does not declare | `jsonkeep` of the module | `jsonkeep` | review alone |
 | Temp directories | `lymtemp` | `internal/tempdir` | `TestNetworkModule_EachConcernHasItsOwner` |
-| File events | `fswatch` | `internal/watch` | `TestNetworkModule_EachConcernHasItsOwner` |
+| File events | `fswatch`, which only names the counterpart's types | `filewatch` | `TestNetworkModule_EachConcernHasItsOwner` |
 | Links | `fslink` | `internal/links` | `TestFslinkOnly_NoRawLinkCalls` |
 | Processes | `proc` | `spawn` | `TestNetworkModule_EachConcernHasItsOwner` |
 | Git | `gitexec` | `internal/gitstore` | `TestNetworkModule_EachConcernHasItsOwner` |

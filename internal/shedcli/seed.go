@@ -135,9 +135,6 @@ Example:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
-			if clihelp.ShouldAbort(ctx) {
-				return nil
-			}
 
 			runID := args[0]
 

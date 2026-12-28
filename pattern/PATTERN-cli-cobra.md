@@ -20,7 +20,10 @@ Adding a CLI module: a cobra subtree under one root in `cmd/lym/main.go`.
   It may also carry `--flag <value>` for a flag cobra marks required, or a brace-balanced `{...}` payload span.
   `Short` is one line with a lower-case first letter and no final period,
   and `Long` stays within `maxLongBytes`, which `lym loom lint-limits` checks without a test run.
-- Errors are JSON via `internal/output`, one object per line, and every `RunE` checks `clihelp.ShouldAbort` first.
+- Errors are JSON via `internal/output`, one object per line.
+- A pre-run that cannot set its command up writes the error and calls `clihelp.Abort`.
+  `clihelp.RunRootCtx` then skips the command's `RunE`, so no command checks for an abort itself;
+  a group's `clihelp.GroupRunE` still runs.
 - The global `--json` flag prints a command's help as JSON and never runs it,
   and the global `--envelope` flag keeps the full JSON envelope where an operator verb would print a readable summary,
   and the whole log line where it would print a warning short.

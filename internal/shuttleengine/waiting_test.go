@@ -111,14 +111,12 @@ func isZeroResult(r Result) bool { return reflect.DeepEqual(r, Result{}) }
 // shellWaitFixture returns a Run over a waiting turn end whose outstanding list is tasks;
 // the run has a fake clock and a one-hour run timeout,
 // and the first tick has not run yet.
-// The run takes spec, with outputFile as its only output file and that timeout.
-func shellWaitFixture(t *testing.T, outputFile string, tasks []BackgroundTask, spec Spec) (*Run, *fakeClock) {
+// The run has outputFile as its only output file.
+func shellWaitFixture(t *testing.T, outputFile string, tasks []BackgroundTask) (*Run, *fakeClock) {
 	t.Helper()
 	fx := newFixture(t, &fakeReed{StatusQueue: liveStrandStatus(true)}, &waitingEngine{outstanding: tasks}, withConfig(gateConfig))
 	fc := newFakeClock(time.Now())
-	spec.OutputFiles = []string{outputFile}
-	spec.Timeout = time.Hour
-	run := fx.newRun(spec,
+	run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour},
 		withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1"}),
 		withRunEvents("WAIT:background work\n"),
 		withRunClock(fc, fc.Now().Add(time.Hour)))
@@ -136,29 +134,26 @@ var (
 
 // TestPollEventsTick_OutstandingBackgroundWork covers a waiting turn end whose outstanding list is background work;
 // one rule holds for a shell of either signal:
-// with an output file missing, a fork or an awaited shell keeps the turn waiting however long it runs,
+// with an output file missing, a fork keeps the turn waiting however long it runs,
 // and it is never held.
-// With an output file missing, a non-awaited shell alone expires an ungated wait,
+// With an output file missing, a shell alone expires an ungated wait,
 // and it becomes the held turn end once every shell has been outstanding for the bound.
 // With an output file missing, a gated run holds the turn end at once.
 // With every output file present, an ungated run finishes done at once whatever is outstanding.
-// With every output file present, a gated run waiting on non-awaited shells alone
+// With every output file present, a gated run waiting on shells alone
 // finishes done only once every shell has been outstanding for the bound.
-// With every output file present, a gated run waiting on a fork or an awaited shell waits until the next real turn end.
+// With every output file present, a gated run waiting on a fork waits until the next real turn end.
 //
-//testtiming:keep pins that a fork or an awaited shell never expires at a waiting turn end, that a non-awaited shell alone expires the ungated wait at the bound, and that a gated run is not done while a non-awaited shell is inside the bound
+//testtiming:keep pins that a fork never expires at a waiting turn end, that a shell alone expires the ungated wait at the bound, and that a gated run is not done while a shell is inside the bound
 func TestPollEventsTick_OutstandingBackgroundWork(t *testing.T) {
 	tiergate.Require(t, 0)
 	const waitLine = "WAIT:background work\n"
 	passingGate := GateSpec{{Gate: func() (GateResult, error) { return GateResult{Passed: true}, nil }, Attempts: 1}}
 	fork := BackgroundTask{Kind: BackgroundFork, ID: "fork-1"}
-	awaitedShell := BackgroundTask{Kind: BackgroundShell, ID: "sh-2", Label: "await-me 03", Signal: SignalTranscript}
 	secondShell := BackgroundTask{Kind: BackgroundShell, ID: "sh-2", Label: "sleep 8888", Signal: SignalPayload}
-	awaitedSpec := Spec{AwaitedShellPrefixes: []string{"await-me"}}
 	tests := []struct {
 		name        string
 		tasks       []BackgroundTask
-		spec        Spec
 		gated       bool
 		touchOutput bool
 		// staggered sees the first shell one bound before the run starts, so the second is the one still inside the bound.
@@ -176,7 +171,6 @@ func TestPollEventsTick_OutstandingBackgroundWork(t *testing.T) {
 		{name: "a payload-reported shell expires into the held turn end at the bound while an output file is missing", tasks: []BackgroundTask{payloadShellTask}, wantHeldPastBound: true},
 		{name: "two shells expire only once the later one passes the bound", tasks: []BackgroundTask{transcriptShellTask, secondShell}, staggered: true, wantHeldPastBound: true},
 		{name: "a fork beside a shell keeps waiting past the bound", tasks: []BackgroundTask{transcriptShellTask, fork}},
-		{name: "an awaited shell keeps waiting past the bound", tasks: []BackgroundTask{awaitedShell}, spec: awaitedSpec},
 		{name: "an ungated run with outputs and a transcript-reported shell finishes done", tasks: []BackgroundTask{transcriptShellTask}, touchOutput: true, wantDone: true},
 		{name: "an ungated run with outputs and a fork finishes done", tasks: []BackgroundTask{fork}, touchOutput: true, wantDone: true},
 		{name: "an ungated run with outputs and nothing outstanding finishes done", touchOutput: true, wantDone: true},
@@ -185,7 +179,6 @@ func TestPollEventsTick_OutstandingBackgroundWork(t *testing.T) {
 		{name: "a gated run with outputs and two shells finishes done only once the later one passes the bound", tasks: []BackgroundTask{transcriptShellTask, secondShell}, gated: true, touchOutput: true, staggered: true, wantDonePastBound: true},
 		{name: "a gated run with an output file missing and a shell is held at once", tasks: []BackgroundTask{transcriptShellTask}, gated: true, wantHeldAtOnce: true},
 		{name: "a fork beside a shell keeps the gated run waiting", tasks: []BackgroundTask{payloadShellTask, fork}, gated: true, touchOutput: true},
-		{name: "an awaited shell beside a shell keeps the gated run waiting", tasks: []BackgroundTask{payloadShellTask, awaitedShell}, spec: awaitedSpec, gated: true, touchOutput: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -193,7 +186,7 @@ func TestPollEventsTick_OutstandingBackgroundWork(t *testing.T) {
 			if tt.touchOutput {
 				touchOutputFile(t, outputFile)
 			}
-			run, fc := shellWaitFixture(t, outputFile, tt.tasks, tt.spec)
+			run, fc := shellWaitFixture(t, outputFile, tt.tasks)
 			if tt.gated {
 				run.gate = passingGate
 			}
@@ -256,7 +249,7 @@ func TestPollEventsTick_OutstandingBackgroundWork(t *testing.T) {
 }
 
 // TestPollEventsTick_TurnStartEndsTheGatedShellWait pins that when a gated run's waiting turn end
-// lists an unawaited shell,
+// lists a shell,
 // the run does not count Done once the bound passes in a turn already under way:
 // a turn start read after the waiting turn end clears the wait,
 // and the next turn end finishes done.
@@ -307,9 +300,7 @@ func (c *jumpClock) Sleep(time.Duration) { c.fakeClock.Sleep(c.jump) }
 // A run deadline and a liveness end log that the run ended with the shell outstanding,
 // and that the strand is left to its caller.
 // An ungated at-once finish records every outstanding shell with its own signal.
-// A gated run ends done once its waiting turn end's only unawaited shell outlasts the bound, and it records that shell.
-// An awaited shell the wait holds never lands there once the next turn ends,
-// and it lands there when the deadline ends the run.
+// A gated run ends done once its waiting turn end's only shell outlasts the bound, and it records that shell.
 // It captures the process-global logger, so it does not run in parallel.
 //
 //testtiming:keep pins the ended-shell record and its Info line on the ungated, deadline and liveness ends
@@ -320,7 +311,6 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 	livenessConfig := gateConfig
 	livenessConfig.LivenessEveryNPolls = 1
 	secondShell := BackgroundTask{Kind: BackgroundShell, ID: "sh-2", Label: "sleep 8888", Signal: SignalPayload}
-	awaitedShell := BackgroundTask{Kind: BackgroundShell, ID: "sh-3", Label: "await-me 03", Signal: SignalTranscript}
 	tests := []struct {
 		name        string
 		cfg         Config
@@ -331,21 +321,16 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 		tasks []BackgroundTask
 		// gated runs under a passing gate;
 		// wantGateCalls is its evaluation count.
-		gated           bool
-		wantGateCalls   int
-		awaitedPrefixes []string
-		// steps runs one per clock tick, after the tick's sleep, with the events path.
-		steps []func(t *testing.T, eventsPath string)
+		gated         bool
+		wantGateCalls int
 		// jump is how far each tick's sleep advances the clock.
 		jump            time.Duration
 		wantOutcome     Outcome
 		wantOutstanding time.Duration
 		// wantShells is the expected EndedShells, the first task's entry with wantOutstanding when nil.
 		wantShells []EndedShell
-		// wantNoShells expects EndedShells empty, since a nil wantShells means the default entry.
-		wantNoShells bool
-		wantLog      []string
-		wantNoLog    []string
+		wantLog    []string
+		wantNoLog  []string
 	}{
 		{name: "an ungated at-once finish", cfg: gateConfig, touchOutput: true, status: liveStrandStatus(true), wantOutcome: OutcomeDone, wantLog: []string{removed}, wantNoLog: []string{left}},
 		{
@@ -359,26 +344,10 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 			wantLog: []string{removed}, wantNoLog: []string{left},
 		},
 		{
-			name: "an awaited shell never lands in EndedShells", cfg: gateConfig, touchOutput: true, status: liveStrandStatus(true),
-			tasks: []BackgroundTask{awaitedShell}, gated: true, wantGateCalls: 1, awaitedPrefixes: []string{"await-me"},
-			steps: []func(t *testing.T, eventsPath string){
-				func(t *testing.T, eventsPath string) { appendEventsLine(t, eventsPath, "STOP:done") },
-			},
-			wantOutcome: OutcomeDone, wantNoShells: true,
-			wantNoLog: []string{removed, left},
-		},
-		{
 			name: "a gated run with its outputs present ends done through the gate once the unawaited shell outlasts the bound and records it", cfg: gateConfig, touchOutput: true, status: liveStrandStatus(true),
 			tasks: []BackgroundTask{transcriptShellTask}, gated: true, wantGateCalls: 1, jump: 6 * time.Minute,
 			wantOutcome: OutcomeDone, wantOutstanding: 12 * time.Minute,
 			wantLog: []string{removed}, wantNoLog: []string{left},
-		},
-		{
-			name: "a gated run with its outputs present holds an awaited shell to the deadline and records it", cfg: gateConfig, touchOutput: true, status: liveStrandStatus(true),
-			tasks: []BackgroundTask{awaitedShell}, awaitedPrefixes: []string{"await-me"},
-			gated: true, wantGateCalls: 1, jump: 40 * time.Minute,
-			wantOutcome: OutcomeDone,
-			wantShells:  []EndedShell{{Label: "await-me 03", ID: "sh-3", Signal: SignalTranscript, Outstanding: 80 * time.Minute}},
 		},
 		{name: "the run deadline", cfg: gateConfig, status: liveStrandStatus(true), jump: 40 * time.Minute, wantOutcome: OutcomeTimeout, wantOutstanding: 80 * time.Minute, wantLog: []string{left}, wantNoLog: []string{removed}},
 		{name: "the liveness check", cfg: livenessConfig, status: liveStrandStatus(false), started: true, wantOutcome: OutcomeDied, wantLog: []string{left}, wantNoLog: []string{removed}},
@@ -410,13 +379,6 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 			if tt.jump > 0 {
 				clk = &jumpClock{fakeClock: fc, jump: tt.jump}
 			}
-			if len(tt.steps) > 0 {
-				var steps []func()
-				for _, step := range tt.steps {
-					steps = append(steps, func() { step(t, eventsPath) })
-				}
-				clk = &multiStepClock{fakeClock: fc, steps: steps}
-			}
 			opts := []runOpt{
 				withRunDir(runDir),
 				withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath, Started: tt.started}),
@@ -425,7 +387,7 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 			if tt.gated {
 				opts = append(opts, withRunGate(countingGate))
 			}
-			run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour, AwaitedShellPrefixes: tt.awaitedPrefixes}, opts...)
+			run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: time.Hour}, opts...)
 
 			result, err := run.Wait()
 			if err != nil {
@@ -438,7 +400,7 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 				t.Errorf("gate evaluated %d times, want %d", gateCalls, tt.wantGateCalls)
 			}
 			want := tt.wantShells
-			if want == nil && !tt.wantNoShells {
+			if want == nil {
 				want = []EndedShell{{Label: "sleep 9999", ID: "sh-1", Signal: SignalTranscript, Outstanding: tt.wantOutstanding}}
 			}
 			if !slices.Equal(result.EndedShells, want) {
@@ -459,7 +421,7 @@ func TestWait_RecordsEndedShells(t *testing.T) {
 }
 
 // TestWait_GatedShellNudge drives a gated run whose output files exist.
-// Its turns end over an unawaited shell before a plain turn end.
+// Its turns end over a shell before a plain turn end.
 // A waiting turn end types one line naming the shell into the pane,
 // and a later waiting turn end over the same shell types nothing once that line was sent.
 // A turn start past the waiting turn end types nothing.
@@ -611,11 +573,11 @@ type jumpStepClock struct {
 func (c *jumpStepClock) Sleep(time.Duration) { c.multiStepClock.Sleep(c.jump) }
 
 // TestShellWaitMark pins the background-shell wait's mark and marker.
-// It shows only while non-awaited shells of either signal are outstanding, first seen at staggered times:
+// It shows only while shells of either signal are outstanding, first seen at staggered times:
 // one past the bound and another not.
 // A lone shell crossing the bound expires the ungated wait in that tick, so the mark never shows for it.
 // The mark turns off when a new event replaces the waiting turn end,
-// and it never shows with a fork or an awaited shell outstanding.
+// and it never shows with a fork outstanding.
 func TestShellWaitMark(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -636,7 +598,6 @@ func TestShellWaitMark(t *testing.T) {
 	tests := []struct {
 		name  string
 		tasks []BackgroundTask
-		spec  Spec
 		steps []step
 		// staggered first sees the first task one bound before the run starts.
 		staggered bool
@@ -674,16 +635,10 @@ func TestShellWaitMark(t *testing.T) {
 			tasks: []BackgroundTask{oneShell[0], {Kind: BackgroundFork, ID: "fork-1"}},
 			steps: []step{{wantOn: false}, {advance: bound, wantOn: false}},
 		},
-		{
-			name:  "an awaited shell is not a shell wait",
-			tasks: []BackgroundTask{{Kind: BackgroundShell, ID: "sh-2", Label: "await-me 03"}},
-			spec:  Spec{AwaitedShellPrefixes: []string{"await-me"}},
-			steps: []step{{wantOn: false}, {advance: bound, wantOn: false}},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			run, fc := shellWaitFixture(t, filepath.Join(t.TempDir(), "out.md"), tt.tasks, tt.spec)
+			run, fc := shellWaitFixture(t, filepath.Join(t.TempDir(), "out.md"), tt.tasks)
 			reed := run.runner.reed.(*fakeReed)
 			markerPath := filepath.Join(run.runDir, waitMarkerFileName)
 			if tt.staggered {

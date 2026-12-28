@@ -221,9 +221,6 @@ Example:
   lym loom decision rule <slug> --by parent --finding D2 --call "keep the guard the diff adds"`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), decisionRuleVerb(cmd.OutOrStdout(), st.slug, st.deps, in))
 			return nil
 		},

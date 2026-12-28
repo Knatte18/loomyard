@@ -78,9 +78,6 @@ It runs only in an orch's pane. It prints no envelope: standard output holds the
 hook output alone, and an error goes to standard error with exit 1.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			output, err := c.hook(cmd, args[0])
 			if err != nil {
 				fmt.Fprintln(cmd.ErrOrStderr(), err)

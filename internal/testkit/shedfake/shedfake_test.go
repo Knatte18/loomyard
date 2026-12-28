@@ -44,16 +44,15 @@ func TestShuttle_RunGated(t *testing.T) {
 		wantErr    error
 		wantGate   bool
 		wantPassed bool
-		wantReason string
 	}{
 		{name: "Pass", result: done, gate: shuttleengine.GateResult{Passed: true}, wantCalls: 1, wantGate: true, wantPassed: true},
-		{name: "FailCarriesReason", result: done, gate: shuttleengine.GateResult{}, wantCalls: 1, wantGate: true, wantReason: "why"},
+		{name: "Fail", result: done, gate: shuttleengine.GateResult{}, wantCalls: 1, wantGate: true},
 		{name: "ClosureError", result: done, gateErr: boom, wantCalls: 1, wantErr: boom},
 		{name: "SkippedOnNonDone", result: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}, gate: shuttleengine.GateResult{Passed: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &Shuttle{Result: tt.result, GateAttempts: 2, GateReason: "why"}
+			f := &Shuttle{Result: tt.result, GateAttempts: 2}
 			calls := 0
 			res, err := f.RunGated(shuttleengine.Spec{Prompt: "p"}, gateOf(tt.gate, tt.gateErr, &calls))
 			if !errors.Is(err, tt.wantErr) {
@@ -65,13 +64,8 @@ func TestShuttle_RunGated(t *testing.T) {
 			if (res.Gate != nil) != tt.wantGate {
 				t.Fatalf("Result.Gate = %+v; want non-nil %v", res.Gate, tt.wantGate)
 			}
-			if res.Gate != nil {
-				if res.Gate.Passed != tt.wantPassed || res.Gate.Reason != tt.wantReason || res.Gate.Attempts != 2 {
-					t.Errorf("Result.Gate = %+v; want Passed %v, Reason %q, Attempts 2", res.Gate, tt.wantPassed, tt.wantReason)
-				}
-			}
-			if len(f.GotGateSpec) != 1 {
-				t.Errorf("GotGateSpec has %d entries; want 1", len(f.GotGateSpec))
+			if res.Gate != nil && (res.Gate.Passed != tt.wantPassed || res.Gate.Attempts != 2) {
+				t.Errorf("Result.Gate = %+v; want Passed %v, Attempts 2", res.Gate, tt.wantPassed)
 			}
 		})
 	}
@@ -117,9 +111,6 @@ func TestShuttle_AttachGated(t *testing.T) {
 			}
 			if res.Gate != nil && (res.Gate.Passed != tt.wantPassed || res.Gate.Attempts != 3) {
 				t.Errorf("Result.Gate = %+v; want Passed %v, Attempts 3", res.Gate, tt.wantPassed)
-			}
-			if len(f.GotAttachGateSpec) != 1 {
-				t.Errorf("GotAttachGateSpec has %d entries; want 1", len(f.GotAttachGateSpec))
 			}
 		})
 	}
@@ -172,8 +163,8 @@ func TestSeatRunner_LastEntryRepeatsAndFnsOverride(t *testing.T) {
 		}
 	}
 	res, err := probing.Resume(table, live)
-	if res.Chair.Outcome != shuttleengine.OutcomeDone || err != nil || probing.ProbeCalls != 3 || len(probing.GotProbeTables) != 3 || probing.ResumeCalls != 1 || len(probing.GotLive) != 1 || len(probing.GotResumeTables) != 1 {
-		t.Errorf("Resume() = %+v, %v with ProbeCalls %d, ResumeCalls %d, GotLive %d; want done, nil, 3, 1, 1", res, err, probing.ProbeCalls, probing.ResumeCalls, len(probing.GotLive))
+	if res.Chair.Outcome != shuttleengine.OutcomeDone || err != nil || probing.ProbeCalls != 3 || len(probing.GotProbeTables) != 3 || probing.ResumeCalls != 1 || len(probing.GotResumeTables) != 1 {
+		t.Errorf("Resume() = %+v, %v with ProbeCalls %d, ResumeCalls %d; want done, nil, 3, 1", res, err, probing.ProbeCalls, probing.ResumeCalls)
 	}
 	if got, err := (&SeatRunner{}).Probe(table); got.Chair != nil || len(got.Advisors) != 0 || err != nil {
 		t.Errorf("unscripted Probe() = %+v, %v; want the zero LiveTable and nil", got, err)
@@ -213,7 +204,7 @@ func TestSeatRunner_LastEntryRepeatsAndFnsOverride(t *testing.T) {
 		wantErr  error
 		want     int
 	}{
-		{name: "a failing closure stamps a failed outcome", gate: shuttleengine.GateResult{Passed: false}, scripted: done, wantGate: &shuttleengine.GateOutcome{Passed: false, Attempts: 3, Reason: "why"}, want: 1},
+		{name: "a failing closure stamps a failed outcome", gate: shuttleengine.GateResult{Passed: false}, scripted: done, wantGate: &shuttleengine.GateOutcome{Passed: false, Attempts: 3}, want: 1},
 		{name: "a passing closure stamps a passed outcome", gate: shuttleengine.GateResult{Passed: true}, scripted: done, wantGate: &shuttleengine.GateOutcome{Passed: true, Attempts: 3}, want: 1},
 		{name: "a closure error is returned", gateErr: last, scripted: done, wantErr: last, want: 1},
 		{name: "a result already carrying an outcome is left alone", gate: shuttleengine.GateResult{Passed: false}, scripted: seatengine.Result{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: ownOutcome}}, wantGate: ownOutcome},
@@ -225,7 +216,7 @@ func TestSeatRunner_LastEntryRepeatsAndFnsOverride(t *testing.T) {
 			calls := 0
 			gated := table
 			gated.Gate = gateOf(row.gate, row.gateErr, &calls)
-			runner := &SeatRunner{GateAttempts: 3, GateReason: "why"}
+			runner := &SeatRunner{GateAttempts: 3}
 			own := func() seatengine.Result {
 				return seatengine.Result{Chair: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: ownOutcome}}
 			}
@@ -374,8 +365,8 @@ func TestBurlerHalfRunner_LastEntryRepeats(t *testing.T) {
 		t.Errorf("ResumeFix() = %+v, %v; want done and nil", res, err)
 	}
 	if probing.ProbeReviewCalls != 3 || probing.ProbeFixCalls != 3 || probing.ResumeReviewCalls != 1 || probing.ResumeFixCalls != 1 ||
-		len(probing.GotProbeReviewOpts) != 3 || len(probing.GotProbeFixOpts) != 3 || len(probing.GotLiveReviews) != 1 || len(probing.GotLiveFixes) != 1 ||
-		len(probing.GotResumeFixOpts) != 1 || !slices.Equal(probing.GotResumeFixDigests, []string{"digest"}) {
+		len(probing.GotProbeReviewOpts) != 3 || len(probing.GotProbeFixOpts) != 3 || len(probing.GotLiveFixes) != 1 ||
+		!slices.Equal(probing.GotResumeFixDigests, []string{"digest"}) {
 		t.Errorf("probe and resume counts or records are off: %+v", probing)
 	}
 	unscripted := &BurlerHalfRunner{}

@@ -462,9 +462,6 @@ and ` + "`lym gate farm throttle status`" + ` lists each paired farm machine's.`
 A machine whose throttle record cannot be read is listed with the cause and the way forward instead.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runFarmThrottleStatus(cmd.OutOrStdout()))
 			return nil
 		},
@@ -497,9 +494,6 @@ With one farm machine paired the name may be left out, and inside a hub paired w
 A click on the farm field of reed's status bar runs this verb, and shows its outcome there.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			name := ""
 			if len(args) == 1 {
 				name = args[0]

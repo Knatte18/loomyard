@@ -777,9 +777,6 @@ new spawn finds the hub lock held and exits.
 Example:
   lym reed watchdog --hub-path /abs/path/to/hub --tmux /usr/bin/tmux --shell /bin/bash`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			if err := validateWatchdogFlags(hubPath, tmuxPath); err != nil {

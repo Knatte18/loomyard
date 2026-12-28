@@ -57,9 +57,6 @@ func gotoCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 		Long:        texts.Goto.Long,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: texts.Goto.Audience},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 

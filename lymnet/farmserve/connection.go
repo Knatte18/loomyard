@@ -16,7 +16,7 @@ import (
 
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmwire"
-	"github.com/Knatte18/lymnet/internal/watch"
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
 )
@@ -157,8 +157,8 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 
-	var watcher *watch.Watcher
-	var events <-chan watch.Event
+	var watcher *filewatch.Watcher
+	var events <-chan filewatch.Event
 	// watch opens the policy file's watch once its directory exists;
 	// the timer covers the time before.
 	watch := func() {
@@ -166,7 +166,7 @@ func (c *connection) reportQueue(changed <-chan struct{}) {
 		if watcher != nil || path == "" {
 			return
 		}
-		opened, err := watch.Watch(filepath.Dir(path), filepath.Base(path))
+		opened, err := filewatch.Watch(filepath.Dir(path), filepath.Base(path))
 		if err != nil {
 			netlog.Debug("farmserve: the policy file is not watched", "path", path, "err", err)
 			return

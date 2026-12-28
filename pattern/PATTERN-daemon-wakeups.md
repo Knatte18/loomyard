@@ -34,7 +34,7 @@ though Finalize's join watch (`internal/landingshed/finalize_join.go`), which sp
   - a Windows host's status feed (`lymnet/peerengine/windowshost.go`) spawns its reads once a minute,
     and otherwise only when a listed program, the farm's CPUs or the operator's choice changed;
     it learns of a choice from one follower process it keeps, and its looks every five seconds spawn nothing.
-- **One event source.** `internal/fswatch` is the one file-event source, and `lymnet/internal/watch` that of `lymnet`.
+- **One event source.** `lymnet/filewatch` is the one file-event source, which lym's packages reach as `internal/fswatch`.
   A tmux hook that touches a file is how tmux state becomes a file event.
 - **Host wait.** A taker of the remote-refs lock through `HoldRemoteRefs`, as each fetch, pull and push is,
   waits out origin's host wait first, and no call under the lock sleeps one (`internal/gitrepo`'s package doc).

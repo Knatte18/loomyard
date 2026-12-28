@@ -108,9 +108,6 @@ Example:
   lym fabric merge-stage _lym/raddle/notes.md src/app.txt
   lym fabric merge --continue`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			// Reconcile the hub's config before the merge:
 			// a merge may leave the worktree mid-merge, which a reconcile skips.
@@ -169,9 +166,6 @@ Example:
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			squash, _ := cmd.Flags().GetBool("squash")
@@ -236,9 +230,6 @@ Example:
   lym fabric merge-stage _lym/raddle/notes.md src/app.txt
   lym fabric merge --continue`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			res, err := fabric().MergeStageResolved(args)

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/lymnet/jsonkeep"
 )
 
 // ErrRead is the sentinel a read failure other than not-exist wraps, so errors.Is can detect it.
@@ -86,7 +87,7 @@ func writeJSONUnlocked[T any](path string, v T) error {
 	}
 	// A file that does not parse, or an absent one, adds nothing: v is written alone.
 	if json.Valid(replaced) {
-		data = keepUnknown(reflect.TypeFor[T](), replaced, data)
+		data = jsonkeep.Merge(reflect.TypeFor[T](), replaced, data)
 	}
 
 	var indented bytes.Buffer

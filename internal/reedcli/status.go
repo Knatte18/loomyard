@@ -29,9 +29,6 @@ across the hub is deferred.
 Example:
   lym reed status`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			result, err := c.strandEngine().Status()

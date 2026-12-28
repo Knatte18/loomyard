@@ -145,9 +145,6 @@ Example:
   lym heddle list`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			layers, err := heddleengine.ReadLayers(c.boltDir)
 			if err != nil {
 				return c.fail(cmd, err)
@@ -181,9 +178,6 @@ Example:
   lym heddle get house-rules`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			layers, err := heddleengine.ReadLayers(c.boltDir)
 			if err != nil {
 				return c.fail(cmd, err)
@@ -252,9 +246,6 @@ Examples:
   lym heddle set notebook-rules --when-tracks '*.ipynb'`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			if err := checkWriteLayer(layer); err != nil {
 				return c.fail(cmd, err)
 			}
@@ -336,9 +327,6 @@ Examples:
   lym heddle remove lym-batching --layer lym`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			if err := checkWriteLayer(layer); err != nil {
 				return c.fail(cmd, err)
 			}
@@ -371,9 +359,6 @@ Example:
   lym heddle show claude-file`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			text, err := c.renderer.Show(c.boltDir, args[0], c.location.AnchorPath())
 			if err != nil {
 				return c.fail(cmd, fmt.Errorf("heddle: %w", err))
@@ -399,9 +384,6 @@ Example:
   lym heddle render`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			location := c.location
 			if len(args) == 1 {
 				named, err := c.namedWorktree(args[0])

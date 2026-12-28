@@ -96,9 +96,6 @@ clicking client's status bar on the server at
 the lym log are the only places the outcome shows.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			message, err := switchAutonomyHere(args[0])
 			if err != nil {
 				logger.Warn("beam: a click on the auto toggle failed", "err", err)

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Knatte18/lymnet/internal/watch"
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/netlog"
 )
 
@@ -126,9 +126,9 @@ func watchDrainFiles(files []string) (<-chan struct{}, func()) {
 	}
 	changed := make(chan struct{}, 1)
 	var forwarding sync.WaitGroup
-	var watchers []*watch.Watcher
+	var watchers []*filewatch.Watcher
 	for dir, base := range names {
-		watcher, err := watch.Watch(dir, base...)
+		watcher, err := filewatch.Watch(dir, base...)
 		if err != nil {
 			netlog.Debug("farmlisten: a directory is not watched, so the drain waits on its timer", "dir", dir, "err", err)
 			continue

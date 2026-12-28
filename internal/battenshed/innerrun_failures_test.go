@@ -1,6 +1,5 @@
 // innerrun_failures_test.go covers the log lines the inner-run passes write when a seam keeps failing.
-// It checks one Warn per episode across passes, with Debug lines while it lasts and one Info at recovery;
-// Info is logged only for the first attempt of a retried goto, resume or spawn.
+// It checks one Warn per episode across passes, with Debug lines while it lasts and one Info at recovery.
 // The tests capture the process-global logger, so they do not run in parallel.
 
 package battenshed
@@ -8,14 +7,12 @@ package battenshed
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentlock"
-	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
@@ -75,16 +72,9 @@ func failureLockSeams() *ChildParentLock {
 	}
 }
 
-// TestInnerRun_ReadFailuresLogOncePerEpisode asserts a polled seam whose failure repeats on every check warns once.
-// It logs Debug while it keeps failing, and logs one Info when it reads again.
-// It also asserts the demoted lines.
-// A parent lock release logs Info.
-// A retried goto or resume logs Info on its first attempt and Debug after each refusal.
 func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 	tiergate.Require(t, 0)
 	blocked := parked(shedengine.StateBlocked)
-	awaitingNoticed := parked(shedengine.StateAwaiting)
-	awaitingNoticed.ParentNotice = "pull request ready"
 	restepBlocked := haltedStatus(shedengine.StateBlocked, 2).status
 	// wireRestepSeams switches the binary re-step on over a driverless child, a changed build and a clean tree.
 	wireRestepSeams := func(deps *InnerRunDeps) {
@@ -95,8 +85,6 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 		name    string
 		message string
 		status  shedengine.Status
-		// covered makes the fake pause record cover the slug on every check, so the awaiting arm's own decision read does not end the Call.
-		covered bool
 		// recent starts the fake clock seconds after the status file's modification time, so a parked notice is not yet due.
 		recent bool
 		// wire installs the seam under test into deps; fail errors on its first three calls.
@@ -183,18 +171,6 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 			},
 		},
 		{
-			name: "the notice step's decision read", message: "decision unreadable for the notice step",
-			status: awaitingNoticed, covered: true,
-			wire: func(deps *InnerRunDeps, fail func() error) {
-				deps.DriverAlive = func(context.Context) (bool, error) { return true, nil }
-				deps.MarkWatched = func(context.Context) (bool, error) { return true, nil }
-				deps.StopReport = func() (string, time.Time, bool, error) {
-					return "/wt/task/_lym/stop-report.md", time.Date(2026, 1, 1, 6, 0, 0, 0, time.UTC), true, nil
-				}
-				deps.ReadDecision = func() (ChildDecision, bool, error) { return ChildDecision{}, false, fail() }
-			},
-		},
-		{
 			name: "the unreadable orch state", message: "the orch state is unreadable",
 			status: blocked,
 			wire: func(deps *InnerRunDeps, fail func() error) {
@@ -254,11 +230,6 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 			deps.Awake = func() time.Duration { return clock.Now().Sub(started) }
 			deps.Notify = func(context.Context, string) (bool, error) { return true, nil }
 			deps.PairDir = func() (string, error) { return "/pair", nil }
-			if tt.covered {
-				deps.Pause = func() (pauserecord.Coverage, error) {
-					return pauserecord.Coverage{Covered: true, Entry: pauserecord.Entry{Scope: pauserecord.ScopeHub}}, nil
-				}
-			}
 			tt.wire(&deps, failFirstCalls(3))
 
 			scratchDir := t.TempDir()
@@ -296,39 +267,6 @@ func TestInnerRun_ReadFailuresLogOncePerEpisode(t *testing.T) {
 		const released = "released the child's parent lock"
 		if info, warn := countLogLines(buf.String(), "INFO", released), countLogLines(buf.String(), "WARN", released); info != 1 || warn != 0 {
 			t.Errorf("release lines: INFO %d, WARN %d; want 1 and 0\n%s", info, warn, buf.String())
-		}
-	})
-
-	t.Run("an awaiting resume refused not parked logs Info for the first attempt and Debug after", func(t *testing.T) {
-		buf := logcapture.CaptureVerbose(t)
-		logger.SetVerbosity(2)
-		clock := &fakeClock{}
-		_, _, deps := newInnerRunDeps(t, nil, nil, awaitingStatus(), clock)
-		deps.NoticeProbe = 30 * time.Second
-		clock.pauseAtSleep = 8
-		deps.ReadDecision = func() (ChildDecision, bool, error) {
-			return ChildDecision{Kind: DecisionApprove, At: "2026-01-01T10:00:00Z", HeadSHA: "abc"}, true, nil
-		}
-		attempts := 0
-		deps.Spawn = func(context.Context) error {
-			attempts++
-			if attempts <= 2 {
-				return fmt.Errorf("%w: exit status 1", ErrChildNotParked)
-			}
-			return nil
-		}
-
-		scratchDir := t.TempDir()
-		shedfake.RequireOutcome(t, clock.passes(func() shedengine.ShedProducer {
-			return NewInnerRun("innerrun", "myslug", deps, 10*time.Second, scratchDir, testGrace)
-		}, 10*time.Second), shedengine.Stuck)
-
-		if attempts != 3 {
-			t.Fatalf("Spawn calls = %d; want 3 (two refusals, then landed)", attempts)
-		}
-		const attempt = "resuming awaiting inner shed run"
-		if info, debug := countLogLines(buf.String(), "INFO", attempt), countLogLines(buf.String(), "DEBUG", attempt); info != 1 || debug != 2 {
-			t.Errorf("resume attempt lines: INFO %d, DEBUG %d; want 1 and 2\n%s", info, debug, buf.String())
 		}
 	})
 }

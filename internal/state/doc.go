@@ -23,9 +23,9 @@
 // promoted fields of embedded structs count as declared.
 // A pointer merges through to its element.
 // A map merges the values under keys both files hold and adds no key the new map lacks.
-// A slice or array element merges with the old element at its index only when both decode to the same value,
-// so an element updated in place, removed or moved loses its unknown keys.
-// An untouched or appended neighbour keeps its own.
+// A slice or array element merges only with an old element that decodes to the same value.
+// The one at its own index is preferred,
+// so an element updated in place loses its unknown keys, and one that only moved keeps them.
 // A type that encodes itself is opaque and is written whole:
 // a json.Marshaler or json.Unmarshaler, json.RawMessage, an interface, or a scalar.
 // An absent file, or one that does not parse, adds nothing.

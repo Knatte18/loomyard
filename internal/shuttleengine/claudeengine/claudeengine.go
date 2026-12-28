@@ -36,7 +36,7 @@ const defaultSubmitSettleMS = 300
 const defaultSubmitRedrawSettleMS = 300
 
 // Claude implements shuttleengine.Engine for the Claude Code CLI.
-// Prepare, OpenLaunch and PromptCacheLifetime read claude.yaml through the Dirs fixed at construction;
+// Prepare, OpenLaunch and KeepWarmCaps read claude.yaml through the Dirs fixed at construction;
 // every other method is a pure function of its arguments, its settle fields and its clock,
 // so a Claude is safe to share across concurrent runs.
 // The shared mutable state is the session-name reading's:

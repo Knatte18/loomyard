@@ -148,9 +148,6 @@ Example:
   lym reed remove --name driver --detach`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			if err := validateRemoveArgs(args, name, detach); err != nil {

@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Knatte18/lymnet/internal/watch"
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/peerengine"
 )
 
@@ -28,7 +28,7 @@ const (
 // It returns nil once ctx ends, and an error once the record cannot be followed or a line cannot be written.
 // after gives the waits, as time.After does.
 func followGaming(ctx context.Context, dirs peerengine.Dirs, out io.Writer, after func(time.Duration) <-chan time.Time) error {
-	watcher, err := watch.Watch(filepath.Dir(dirs.RecordPath()), filepath.Base(dirs.RecordPath()))
+	watcher, err := filewatch.Watch(filepath.Dir(dirs.RecordPath()), filepath.Base(dirs.RecordPath()))
 	if err != nil {
 		return fmt.Errorf("watch the peer record: %w", err)
 	}

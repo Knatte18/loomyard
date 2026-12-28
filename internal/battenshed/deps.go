@@ -49,14 +49,11 @@ var ErrDisagreeingChildSeed = errors.New("battenshed: task worktree already seed
 
 // ErrChildNotParked is the sentinel a spawn closure wraps when the child's bootstrap is refused.
 // The refusal means the live driver has halted the run at a hand-back but has not parked yet.
-// It is a retryable wait on the approval-resume path: nothing is recorded,
-// and the spawn is retried, at most once per notice probe, until the driver parks or the child's state changes.
 var ErrChildNotParked = errors.New("battenshed: the task worktree's driver has not parked yet")
 
 // ErrChildDriverBusy is the sentinel a spawn closure wraps when the child's bootstrap is refused.
 // The refusal means the parked driver's pane holds a draft, an active operator or another busy reading.
 // The resume line was therefore not typed.
-// It is a retryable wait on the approval-resume path: nothing is recorded.
 var ErrChildDriverBusy = errors.New("battenshed: the task worktree's driver pane is busy")
 
 // ErrChildDriverStarting is the sentinel a spawn closure wraps when the child's bootstrap is refused.
@@ -91,27 +88,6 @@ type PrimeLock struct {
 	// Sleep is the pause between two Acquire attempts while the lock is contended.
 	// A nil Sleep resolves to the package's own wait.
 	Sleep func(ctx context.Context, d time.Duration)
-}
-
-// The two kinds of operator decision on a child's pull request.
-const (
-	// DecisionApprove is an operator approval of the child's pull request.
-	DecisionApprove = "approve"
-	// DecisionReject is an operator rejection of the child's pull request.
-	DecisionReject = "reject"
-)
-
-// ChildDecision is the identity of one operator decision on the child's pull request:
-// its kind, the time it was given and the head commit it covered.
-// Two decisions with the same values are the same decision,
-// so a caller compares them to tell a fresh decision from one it has already acted on.
-type ChildDecision struct {
-	// Kind is DecisionApprove or DecisionReject.
-	Kind string
-	// At is the decision time, RFC 3339 UTC.
-	At string
-	// HeadSHA is the head commit the operator decided on.
-	HeadSHA string
 }
 
 // ChildArbiter is the reading of the child's in-flight arbiter marker.
@@ -192,13 +168,9 @@ type InnerRunDeps struct {
 	// A nil Pause resolves to never covered in NewInnerRun; an error is warned about and reads as not covered.
 	Pause func() (pauserecord.Coverage, error)
 	// NoticeProbe is the minimum interval between a check's costly steps, each a process or multiplexer round trip.
-	// Those steps are the driver and review reads, the not-parked resume retry, the parent lock step and notice delivery.
+	// Those steps are the driver and review reads, the parent lock step and notice delivery.
 	// The interval holds across passes; zero makes every check a probe.
 	NoticeProbe time.Duration
-	// ReadDecision reads the child's approval or rejection and reports found == false when neither exists.
-	// It is called while the child is awaiting a decision, to tell a fresh decision from one already resumed on.
-	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
-	ReadDecision func() (ChildDecision, bool, error)
 	// DriverAlive reports whether the child's driver strand is live.
 	// It is called once the child is done, at most once per notice probe, to await the stop report before teardown.
 	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.

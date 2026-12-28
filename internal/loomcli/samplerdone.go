@@ -113,9 +113,6 @@ Example:
   lym loom sampler-done`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			sessionRow := func() (string, bool, error) { return loomrecipe.EngineRow(c.recipe, samplerSessionEngine) }
 			code := samplerDoneVerb(cmd.OutOrStdout(), samplerDoneDeps{
 				row: sessionRow,

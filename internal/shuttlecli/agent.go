@@ -50,9 +50,6 @@ and a second session of a held name is numbered by reed.
 Example:
   lym shuttle agent --name review-helper --model 'opus[high]'`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			role, err := roleFromFlag("--name", name)

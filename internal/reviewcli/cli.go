@@ -61,9 +61,6 @@ Example:
   lym review hanf/login --slug login-review`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx, out := cmd.Context(), cmd.OutOrStdout()
 			fail := func(err error) error {
 				clihelp.SetExit(ctx, output.Err(out, "lym review: "+err.Error()))

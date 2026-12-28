@@ -7,7 +7,7 @@
 # Run-Shed's producer checks its child once per call and yields when the check ends nothing, with
 # its memory between calls in a per-run record: a call is one pass that the scheduling dobby runs
 # again. It returns a verdict only when something is worth a history entry: the child's state
-# changed, an awaiting child's decision arrived, batten was paused, or the child's status file
+# changed, batten was paused, or the child's status file
 # could not be stat'ed. Anything costing a process or a multiplexer round trip runs at most once per
 # config.notice_probe_s. Every Stuck it returns is budget-exempt and routes back through the
 # on_stuck: Run-Shed self-route to re-enter the producer for the next pass, so the row carries no

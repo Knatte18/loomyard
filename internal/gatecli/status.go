@@ -39,9 +39,6 @@ It takes no slot and changes nothing.
 Outside every hub it answers in_hub false, since the tiers run unslotted there.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runStatus(cmd.Context(), cmd.OutOrStdout()))
 			return nil
 		},

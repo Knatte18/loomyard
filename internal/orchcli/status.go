@@ -201,9 +201,6 @@ strand_down names why the strand is not live, empty while it is:
 ` + string(reedengine.DownPaneElsewhere) + `, or ` + string(reedengine.DownStartShell) + ` for the pane's start shell in the foreground.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			st, err := orchengine.LoadState(c.paths)

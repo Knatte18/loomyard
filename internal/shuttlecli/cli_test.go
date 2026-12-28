@@ -181,8 +181,7 @@ func TestCommand_Run_PreRunAbort_EmitsExactlyOneEnvelope(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// A non-git directory makes the pre-run abort.
-			// An aborted command still runs its RunE,
-			// so a flag check placed ahead of the abort check would emit a second envelope.
+			// A RunE that ran all the same would emit a second envelope from its flag check.
 			t.Chdir(t.TempDir())
 
 			var out bytes.Buffer

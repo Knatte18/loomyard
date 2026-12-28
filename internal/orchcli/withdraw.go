@@ -26,9 +26,6 @@ It never refuses, so a caller whose request a cycle start consumed first learns
 which cycle runs instead of reading a failed command.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			withdrawn, err := orchengine.WithdrawCycleRequest(c.paths)

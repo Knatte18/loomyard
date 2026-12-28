@@ -579,9 +579,6 @@ Example:
   lym loom start --parent main
   lym loom start --no-wait`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 

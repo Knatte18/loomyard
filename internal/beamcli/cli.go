@@ -120,9 +120,6 @@ Example:
   lym beam pr open payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := onHubLandDeps(cmd, "lym beam pr open", func(deps landDeps) (map[string]any, error) { return prOpen(cmd.Context(), deps, args[0]) })
 			return finishVerb(cmd, result, err)
 		},
@@ -150,9 +147,6 @@ Example:
   lym beam pr update payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := onHubLandDeps(cmd, "lym beam pr update", func(deps landDeps) (map[string]any, error) { return prUpdate(cmd.Context(), deps, args[0]) })
 			return finishVerb(cmd, result, err)
 		},
@@ -184,9 +178,6 @@ Example:
   lym beam pr status payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := onHubLandDeps(cmd, "lym beam pr status", func(deps landDeps) (map[string]any, error) { return prStatus(cmd.Context(), deps, args[0]) })
 			return finishVerb(cmd, result, err)
 		},
@@ -219,9 +210,6 @@ Example:
   lym beam pr close payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := onHubLandDeps(cmd, "lym beam pr close", func(deps landDeps) (map[string]any, error) { return prClose(cmd.Context(), deps, args[0]) })
 			return finishVerb(cmd, result, err)
 		},
@@ -280,9 +268,6 @@ Examples:
   lym beam describe payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := run(cmd, args[0], draft)
 			return finishVerb(cmd, result, err)
 		},
@@ -327,9 +312,6 @@ Example:
   lym beam merge-parent payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := onHubLandDeps(cmd, "lym beam merge-parent", func(deps landDeps) (map[string]any, error) { return mergeParent(deps, args[0]) })
 			return finishVerb(cmd, result, err)
 		},
@@ -399,9 +381,6 @@ Example:
   lym beam start --all`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			slug := ""
 			if len(args) == 1 {
 				slug = args[0]
@@ -518,9 +497,6 @@ Example:
   lym beam stop --all`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			slug := ""
 			if len(args) == 1 {
 				slug = args[0]
@@ -597,9 +573,6 @@ func dobbyCmd() *cobra.Command {
 machine owns the beam. It is launched by "lym beam start", never by hand.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			clihelp.SetExit(cmd.Context(), runDobby(ctx, cmd.OutOrStdout(), args[0]))
@@ -831,9 +804,6 @@ Example:
   lym beam land payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := onHubLandDeps(cmd, "lym beam land", func(deps landDeps) (map[string]any, error) {
 				return land(deps, os.Getenv(agentname.StrandNameEnv), args[0])
 			})
@@ -882,9 +852,6 @@ Example:
   lym beam ready payments`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			result, err := onHubLandDeps(cmd, "lym beam ready", func(deps landDeps) (map[string]any, error) { return markReady(deps, args[0]) })
 			return finishVerb(cmd, result, err)
 		},
@@ -923,9 +890,6 @@ func onHubLandDeps(cmd *cobra.Command, verb string, run func(deps landDeps) (map
 // The verb is told the name of the worktree it was run from beside the prime's location.
 // A verb's error is printed with the result it returned beside it.
 func runVerb(cmd *cobra.Command, run func(ctx context.Context, acting string, prime *lymcwd.Location) (any, error)) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	fail := func(err error) error {

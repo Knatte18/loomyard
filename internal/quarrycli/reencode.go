@@ -65,9 +65,6 @@ Example:
   lym quarry reencode docs/history.md --from windows-1252`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			changed, err := reencodeFile(root(), location(), args[0], from)

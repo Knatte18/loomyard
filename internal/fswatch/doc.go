@@ -7,6 +7,6 @@
 // The package coalesces and debounces nothing: one filesystem change is one Event, and the caller owns timing.
 //
 // An error after the watch opens, such as an overflow of the kernel's event queue, is dropped unlogged.
-// The package imports only the standard library and fsnotify,
+// The package imports the watcher it wraps and nothing else,
 // so every test binary's entry point can watch a directory without lym's logger.
 package fswatch

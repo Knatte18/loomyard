@@ -235,9 +235,6 @@ Example:
   lym peer start --ssh-port 2222`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			sshPort, _ := cmd.Flags().GetString(sshPortFlag)
 			clihelp.SetExit(cmd.Context(), runStart(cmd.Context(), cmd.OutOrStdout(), d, sshPort))
 			return nil
@@ -262,9 +259,6 @@ Example:
   lym peer slots 4 --yes`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			yes, _ := cmd.Flags().GetBool(yesFlag)
 			clihelp.SetExit(cmd.Context(), runSlots(cmd.OutOrStdout(), d, args[0], yes))
 			return nil
@@ -306,9 +300,6 @@ Example:
   lym peer ram-root auto`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			size := ""
 			if len(args) == 1 {
 				size = args[0]
@@ -345,9 +336,6 @@ Example:
   lym peer disk-root empty`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			change := ""
 			if len(args) == 1 {
 				change = args[0]
@@ -389,9 +377,6 @@ Example:
   lym peer gaming --program ""`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			change, changed := gamingChangeOf(cmd.Flags())
 			clihelp.SetExit(cmd.Context(), runGaming(cmd.OutOrStdout(), d, change, changed))
 			return nil
@@ -444,9 +429,6 @@ Example:
   lym peer join --ssh operator@farm.example.net`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			request := joinRequestOf(cmd.Flags())
 			if len(args) == 1 {
 				found := foundMachineOf(args[0])
@@ -480,9 +462,6 @@ Example:
   lym peer admit laptop`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runAdmit(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), d, args[0]))
 			return nil
 		},
@@ -504,9 +483,6 @@ Example:
   lym peer leave`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runLeave(cmd.Context(), cmd.OutOrStdout(), d))
 			return nil
 		},
@@ -528,9 +504,6 @@ Example:
   lym peer block laptop --remove`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			remove, _ := cmd.Flags().GetBool(removeFlag)
 			clihelp.SetExit(cmd.Context(), runBlock(cmd.Context(), cmd.OutOrStdout(), d, args[0], remove))
 			return nil
@@ -552,9 +525,6 @@ Example:
   lym peer forget laptop`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runForget(cmd.Context(), cmd.OutOrStdout(), d, args[0]))
 			return nil
 		},
@@ -580,9 +550,6 @@ Example:
   lym peer keep-off all`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			remove, _ := cmd.Flags().GetBool(removeFlag)
 			clihelp.SetExit(cmd.Context(), runKeepOff(cmd.OutOrStdout(), d, args[0], remove))
 			return nil
@@ -610,9 +577,6 @@ Example:
   lym peer list`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runList(cmd.OutOrStdout(), d))
 			return nil
 		},
@@ -632,9 +596,6 @@ Example:
   lym peer link laptop`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runLink(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), d, args[0]))
 			return nil
 		},

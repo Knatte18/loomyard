@@ -26,9 +26,6 @@ Example:
   lym quarry toc internal/planglyph`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			target, err := repositoryPath(root(), args[0])

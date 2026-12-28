@@ -76,16 +76,15 @@ func seedAttachRun(t *testing.T, root, id string, opts seedAttachRunOpts) string
 		t.Fatalf("mkdir run dir: %v", err)
 	}
 	fields := map[string]any{
-		"runId":        id,
-		"strandGuid":   opts.strandGUID,
-		"sessionId":    opts.sessionID,
-		"interactive":  false,
-		"outputFiles":  opts.outputFiles,
-		"promptPath":   filepath.Join(runDir, promptFileName),
-		"settingsPath": filepath.Join(runDir, settingsFileName),
-		"eventsPath":   filepath.Join(runDir, eventsFileName),
-		"createdAt":    time.Now().UTC().Format(time.RFC3339),
-		"started":      opts.started,
+		"runId":       id,
+		"strandGuid":  opts.strandGUID,
+		"sessionId":   opts.sessionID,
+		"interactive": false,
+		"outputFiles": opts.outputFiles,
+		"promptPath":  filepath.Join(runDir, promptFileName),
+		"eventsPath":  filepath.Join(runDir, eventsFileName),
+		"createdAt":   time.Now().UTC().Format(time.RFC3339),
+		"started":     opts.started,
 	}
 	if opts.includeOutcome {
 		fields["outcome"] = opts.outcome

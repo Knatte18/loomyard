@@ -93,10 +93,9 @@ func (c *Claude) CheckAccountValue(value string, requireRegistered bool) error {
 // ResolveAccount implements shuttleengine.AccountKeeper.
 // A letter, or a legacy number from 1 to 26, resolves to its letter and the number this machine maps it to.
 // It does so whether or not the machine registers that number.
-// auto resolves to the account a fresh auto session would take now.
-// It writes nothing but the registry's one-time seed and a usage record's one-time take of the hubs' reading.
+// It writes nothing but the registry's one-time seed.
 func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error) {
-	accounts, letters, err := c.accountContext()
+	_, letters, err := c.accountContext()
 	if err != nil {
 		return shuttleengine.AccountPick{}, err
 	}
@@ -104,21 +103,7 @@ func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error)
 	if err != nil {
 		return shuttleengine.AccountPick{}, fmt.Errorf("claudeengine: %w", err)
 	}
-	if !choice.auto {
-		return shuttleengine.AccountPick{Letter: choice.letter, Number: choice.number}, nil
-	}
-	candidates, letterOf := letters.hubCandidates(accounts)
-	forecasts, pacing, err := c.judgeAccounts(candidates)
-	if err != nil {
-		return shuttleengine.AccountPick{}, err
-	}
-	now := c.now()
-	chosen, _, ok := nextAutoPick(orderCandidates(forecasts, activeLaunch{}, pacing, now), now)
-	if !ok {
-		return shuttleengine.AccountPick{}, fmt.Errorf("claudeengine: %s resolves to no account, since no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with %s, or register one with `"+accountRegisterAnyCommand+"`",
-			beamsetting.AccountAuto, letters.hubLettersText(accounts), c.loginStep("<letter>"))
-	}
-	return shuttleengine.AccountPick{Letter: letterOf[chosen.account.number], Number: chosen.account.number}, nil
+	return shuttleengine.AccountPick{Letter: choice.letter, Number: choice.number}, nil
 }
 
 // HubLetters implements shuttleengine.AccountKeeper.

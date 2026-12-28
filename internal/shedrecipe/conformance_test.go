@@ -300,7 +300,6 @@ func minimalEntries() map[string]minimalEntry {
 			envFailure("InnerRun.Spawn", func(e *Env) { e.InnerRun.Spawn = nil }),
 			envFailure("InnerRun.ResolveStatus", func(e *Env) { e.InnerRun.ResolveStatus = nil }),
 			envFailure("InnerRun.ReadStatus", func(e *Env) { e.InnerRun.ReadStatus = nil }),
-			envFailure("InnerRun.ReadDecision", func(e *Env) { e.InnerRun.ReadDecision = nil }),
 			envFailure("InnerRun.DriverAlive", func(e *Env) { e.InnerRun.DriverAlive = nil }),
 		)},
 		"Land": {env: newTestEnv, cfg: emptyConfig, failures: lifecycleFailures(

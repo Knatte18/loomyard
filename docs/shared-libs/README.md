@@ -72,6 +72,6 @@ their mechanics are documented there per the [doc-lifecycle convention](../overv
 - `internal/standalonestate` —
   pure derivation from an absolute target path to a `hash8` and its per-OS state directory;
   it creates nothing on disk
-- `internal/fswatch` — the one file-change event source over fsnotify:
+- `internal/fswatch` — the one file-change event source for lym's packages, which names the watcher of `lymnet/filewatch`:
   `Watch` delivers one event per create, write, rename or remove of a named entry and coalesces nothing,
   and it returns an fsnotify failure so the caller falls back to polling

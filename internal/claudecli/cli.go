@@ -132,9 +132,6 @@ func withMachineKeeper(cmd *cobra.Command, run func(out io.Writer, keeper shuttl
 // runWith runs run over the keeper build returns and sets the exit code it returns.
 // A refusal to build the keeper is printed, not returned.
 func runWith(cmd *cobra.Command, build func() (shuttleengine.AccountKeeper, error), run func(out io.Writer, keeper shuttleengine.AccountKeeper) int) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	out := cmd.OutOrStdout()
 	keeper, err := build()
 	if err != nil {
@@ -192,9 +189,6 @@ Example:
   env -C <anchored directory of the task worktree> lym claude account set auto`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			if err := refuseRunSession(os.Getenv(agentname.StrandNameEnv)); err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))
 				return nil

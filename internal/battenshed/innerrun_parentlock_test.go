@@ -17,11 +17,6 @@ func loopRecord() *parentlock.Record {
 	return &parentlock.Record{Branch: "main", Owner: parentlock.Owner{Slug: "myslug", Pair: "/pair", RunID: "run-1", PID: lockLoopPID, StartTime: "loop-start"}}
 }
 
-// awaitingAt returns the status of a run awaiting a review at the producer row.
-func awaitingAt(row string) shedengine.Status {
-	return shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: row, Error: "waiting on review"}
-}
-
 func TestInnerRun_ParentLockReleasesAStalledLoopsRecord(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

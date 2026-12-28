@@ -188,9 +188,6 @@ func statusCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 		Long:        texts.Status.Long,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: texts.Status.Audience},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 			traceDir := logger.TraceDir()

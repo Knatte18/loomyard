@@ -33,9 +33,6 @@ Example:
   lym loom lint-tiers --base 1a2b3c4`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			failures, err := tierlint.Lint(c.env.WorktreeRoot, base)

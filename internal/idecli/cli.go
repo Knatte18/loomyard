@@ -60,10 +60,6 @@ func Command() *cobra.Command {
 		Short:       "spawn a worktree in VS Code",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			if len(args) < 1 {
 				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), "usage: lym ide spawn <slug>"))
 				return nil
@@ -85,10 +81,6 @@ func Command() *cobra.Command {
 		Short:       "open the interactive worktree picker",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			if err := ideengine.Menu(l, os.Stdin, cmd.OutOrStdout()); err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), fmt.Sprintf("menu failed: %v", err)))
 				return nil
@@ -126,10 +118,6 @@ func slugVerbCommand(l **lymcwd.Location, name, short string, slugOptional bool,
 		Short:       short,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			var slug string
 			switch {
 			case len(args) > 0:

@@ -216,15 +216,13 @@ func TestWire_BattenStatusSeamsReadBattensOwnStatus(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		status      *shedengine.Status
-		want        bool
-		wantHistory int
+		name   string
+		status *shedengine.Status
+		want   bool
 	}{
 		{name: "AbsentStatusIsNotPaused"},
 		{name: "FlagClear", status: &shedengine.Status{State: shedengine.StateRunning}},
 		{name: "FlagSet", status: &shedengine.Status{State: shedengine.StateRunning, PauseRequested: true}, want: true},
-		{name: "HistoryLength", status: &shedengine.Status{State: shedengine.StateRunning, History: []shedengine.HistoryEntry{{Producer: "Worktree-Create"}, {Producer: "Seed-Child"}}}, wantHistory: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -251,10 +249,6 @@ func TestWire_BattenStatusSeamsReadBattensOwnStatus(t *testing.T) {
 			landPaused, err := c.env.Land.PauseRequested()
 			if err != nil || landPaused != tt.want {
 				t.Errorf("Land.PauseRequested() = %v, %v; want %v, nil", landPaused, err, tt.want)
-			}
-			history, err := c.env.Land.Notices.BattenHistoryLen()
-			if err != nil || history != tt.wantHistory {
-				t.Errorf("BattenHistoryLen() = %d, %v; want %d, nil", history, err, tt.wantHistory)
 			}
 		})
 	}

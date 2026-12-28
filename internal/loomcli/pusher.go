@@ -67,9 +67,6 @@ When it leaves a push unpushed it prints why, and logs it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			if clihelp.ShouldAbort(ctx) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			worktree, _ := cmd.Flags().GetString(runpusher.WorktreeFlag)
 			slug, _ := cmd.Flags().GetString(runpusher.SlugFlag)

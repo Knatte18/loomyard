@@ -43,7 +43,7 @@ type Config struct {
 
 	// BackgroundShellWaitMin is how many minutes an outstanding background shell of either signal may run
 	// before the wait logs it and shows it in the wait marker;
-	// it also expires a waiting turn end whose every outstanding task is a non-awaited shell,
+	// it also expires a waiting turn end whose every outstanding task is a shell,
 	// an ungated one with an output file missing into a held turn end
 	// and a gated one with every output file present into a Done.
 	BackgroundShellWaitMin int `yaml:"background_shell_wait_min"`

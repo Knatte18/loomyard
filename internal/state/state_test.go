@@ -4,7 +4,6 @@
 package state_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -126,183 +125,40 @@ func TestCorruptFile(t *testing.T) {
 	}
 }
 
-// keepBase holds the optional text Shared, which becomes a top-level key of a record that embeds it.
-type keepBase struct {
-	Shared string `json:"shared,omitempty"`
-}
-
-// keepEntry holds a name and a count.
-type keepEntry struct {
-	Name  string `json:"name"`
-	Count int    `json:"count"`
-}
-
-// keepGuarded encodes and decodes itself, so a write treats it as opaque.
-type keepGuarded struct {
-	Value string
-}
-
-func (g keepGuarded) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Guarded string `json:"guarded"`
-	}{g.Value})
-}
-
-func (g *keepGuarded) UnmarshalJSON(data []byte) error {
-	var fields struct {
-		Guarded string `json:"guarded"`
-	}
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	g.Value = fields.Guarded
-	return nil
-}
-
-// keepRecord holds one field of each shape a write merges into or treats as opaque.
-type keepRecord struct {
-	keepBase
-	Title   string               `json:"title"`
-	Entries []keepEntry          `json:"entries,omitempty"`
-	ByName  map[string]keepEntry `json:"by_name,omitempty"`
-	Pointer *keepEntry           `json:"pointer,omitempty"`
-	Free    any                  `json:"free,omitempty"`
-	Guarded *keepGuarded         `json:"guarded,omitempty"`
-	Raw     json.RawMessage      `json:"raw,omitempty"`
-}
-
 func TestWriteJSON_KeepsUnknownKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	updateWith := func(mutate func(record *keepRecord)) func(path, lockPath string) error {
-		return func(path, lockPath string) error {
-			return state.UpdateJSON(path, lockPath, func(current keepRecord, _ bool) (keepRecord, error) {
-				mutate(&current)
-				return current, nil
-			})
-		}
-	}
 	tests := []struct {
 		name string
-		// old is the compact file text seeded before the write; want is the compact text expected after it.
+		// old is the file text seeded before the write; want is the text expected after it.
 		old, want string
-		apply     func(path, lockPath string) error
 	}{
 		{
-			name: "an appended entry keeps the unknown keys of the file and of the entry left alone",
-			old:  `{"title":"T","entries":[{"name":"a","count":1,"zz_entry":9007199254740993}],"zz_top":{"k":[1,2]}}`,
-			want: `{"title":"T","entries":[{"name":"a","count":1,"zz_entry":9007199254740993},{"name":"b","count":2}],"zz_top":{"k":[1,2]}}`,
-			apply: updateWith(func(record *keepRecord) {
-				record.Entries = append(record.Entries, keepEntry{Name: "b", Count: 2})
-			}),
-		},
-		{
-			name: "a write of the value read back with a known field changed keeps both unknown keys",
-			old:  `{"title":"T","entries":[{"name":"a","count":1,"zz_entry":1}],"zz_top":true}`,
-			want: `{"title":"U","entries":[{"name":"a","count":1,"zz_entry":1}],"zz_top":true}`,
-			apply: func(path, lockPath string) error {
-				record, _, err := state.ReadJSON[keepRecord](path, lockPath)
-				if err != nil {
-					return err
-				}
-				record.Title = "U"
-				return state.WriteJSON(path, lockPath, record)
-			},
-		},
-		{
-			name: "an entry updated in place drops its unknown key and its neighbour keeps its own",
-			old:  `{"title":"T","entries":[{"name":"a","count":1,"zz":1},{"name":"b","count":2,"zz":2}]}`,
-			want: `{"title":"T","entries":[{"name":"a","count":5},{"name":"b","count":2,"zz":2}]}`,
-			apply: updateWith(func(record *keepRecord) {
-				record.Entries[0].Count = 5
-			}),
-		},
-		{
-			name: "removing entry 0 keeps the unknown key of the entry that moved to index 0",
-			old:  `{"title":"T","entries":[{"name":"a","count":1,"zz":1},{"name":"b","count":2,"zz":2}]}`,
-			want: `{"title":"T","entries":[{"name":"b","count":2,"zz":2}]}`,
-			apply: updateWith(func(record *keepRecord) {
-				record.Entries = record.Entries[1:]
-			}),
-		},
-		{
-			name: "a map value replaced under the same key keeps its unknown key and a new key gets none",
-			old:  `{"title":"T","by_name":{"x":{"name":"x","count":1,"zz":1}}}`,
-			want: `{"title":"T","by_name":{"x":{"name":"x2","count":3,"zz":1},"y":{"name":"y","count":0}}}`,
-			apply: updateWith(func(record *keepRecord) {
-				record.ByName["x"] = keepEntry{Name: "x2", Count: 3}
-				record.ByName["y"] = keepEntry{Name: "y"}
-			}),
-		},
-		{
-			name: "a case-variant of a declared key is written once under the declared name",
-			old:  `{"Title":"Old"}`,
-			want: `{"title":"New"}`,
-			apply: updateWith(func(record *keepRecord) {
-				record.Title = "New"
-			}),
-		},
-		{
-			name: "a promoted field of the embedded struct is declared and written once",
-			old:  `{"shared":"s1","title":"T","zz":1}`,
-			want: `{"shared":"s2","title":"T","zz":1}`,
-			apply: updateWith(func(record *keepRecord) {
-				record.Shared = "s2"
-			}),
-		},
-		{
-			name: "extra keys inside the any, Marshaler and RawMessage fields are not carried",
-			old:  `{"title":"T","free":{"a":1,"zz":2},"guarded":{"guarded":"g","zz":3},"raw":{"a":1,"zz":4}}`,
-			want: `{"title":"T","free":{"a":2},"guarded":{"guarded":"h"},"raw":{"a":2}}`,
-			apply: updateWith(func(record *keepRecord) {
-				record.Free = map[string]any{"a": 2}
-				record.Guarded = &keepGuarded{Value: "h"}
-				record.Raw = json.RawMessage(`{"a":2}`)
-			}),
-		},
-		{
-			name: "the pointer-to-struct field keeps its unknown key",
-			old:  `{"title":"T","pointer":{"name":"p","count":1,"zz":1}}`,
-			want: `{"title":"T","pointer":{"name":"p","count":2,"zz":1}}`,
-			apply: updateWith(func(record *keepRecord) {
-				record.Pointer.Count = 2
-			}),
+			name: "a key the type does not declare is kept",
+			old:  `{"Name":"a","N":1,"zz":9007199254740993}`,
+			want: "{\n  \"Name\": \"b\",\n  \"N\": 2,\n  \"zz\": 9007199254740993\n}",
 		},
 		{
 			name: "a write over a malformed file writes the new value alone",
-			old:  `{"title":`,
-			want: `{"title":"T"}`,
-			apply: func(path, lockPath string) error {
-				return state.WriteJSON(path, lockPath, keepRecord{Title: "T"})
-			},
+			old:  `{"Name":`,
+			want: "{\n  \"Name\": \"b\",\n  \"N\": 2\n}",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-
-			dir := t.TempDir()
-			path := filepath.Join(dir, "record.json")
-			lockPath := path + ".lock"
+			path := filepath.Join(t.TempDir(), "record.json")
 			if err := os.WriteFile(path, []byte(tt.old), 0o644); err != nil {
 				t.Fatalf("seed record: %v", err)
 			}
 
-			if err := tt.apply(path, lockPath); err != nil {
-				t.Fatalf("write: %v", err)
+			if err := state.WriteJSON(path, path+".lock", sample{Name: "b", N: 2}); err != nil {
+				t.Fatalf("WriteJSON() error = %v; want nil", err)
 			}
 
-			got, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("read record: %v", err)
-			}
-			var want bytes.Buffer
-			if err := json.Indent(&want, []byte(tt.want), "", "  "); err != nil {
-				t.Fatalf("indent want: %v", err)
-			}
-			if string(got) != want.String() {
-				t.Errorf("written file:\n%s\nwant:\n%s", got, want.String())
+			if got, err := os.ReadFile(path); err != nil || string(got) != tt.want {
+				t.Errorf("written file = %s, %v; want %s, nil", got, err, tt.want)
 			}
 		})
 	}

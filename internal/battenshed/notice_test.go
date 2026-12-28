@@ -105,15 +105,10 @@ func TestNotice_AwaitingLeavesTheRelayToTheDriver(t *testing.T) {
 			h.alive = false
 		}, wantNotice: true},
 		{name: "NoReportAfterThreeMinutesReleasesIt", parentNotice: "pull request ready", watched: true, at: func(h *noticeHarness, since time.Time) { h.clock.advance(noticeReportWait) }, wantNotice: true},
-		{name: "TenMinutesAfterTheReportUndecidedReleasesIt", parentNotice: "pull request ready", watched: true, at: func(h *noticeHarness, since time.Time) {
+		{name: "TenMinutesAfterTheReportReleasesIt", parentNotice: "pull request ready", watched: true, at: func(h *noticeHarness, since time.Time) {
 			h.writeReport(since)
 			h.clock.advance(noticeRelayWait)
 		}, wantNotice: true},
-		{name: "ADecisionRecordKeepsItHeld", parentNotice: "pull request ready", watched: true, at: func(h *noticeHarness, since time.Time) {
-			h.writeReport(since)
-			h.decided = true
-			h.clock.advance(noticeRelayWait)
-		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

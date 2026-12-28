@@ -148,14 +148,6 @@ the config default.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
-			// The CLI pattern requires ShouldAbort first in every RunE:
-			// a failing PersistentPreRunE has already written its error envelope and recorded the exit code.
-			// Checking --profile first would write a second envelope,
-			// naming a missing flag when the real failure was the refusal above it.
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			if profilePath == "" {
 				clihelp.SetExit(cmd.Context(), output.Err(out, "burler: --profile is required"))
 				return nil

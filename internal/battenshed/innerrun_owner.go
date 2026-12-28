@@ -127,9 +127,6 @@ func (p *innerRunProducer) noticeOwnedElsewhere(ctx context.Context, owner strin
 	if !p.notices || p.ownerNoticed {
 		return
 	}
-	if p.episode.deliveries == nil {
-		p.episode.deliveries = map[string]*noticeDelivery{}
-	}
 	condition := "owned by machine " + owner
 	line := fmt.Sprintf("%s %s: run held; %s; take it over with \"lym adopt %s\"", noticePrefix, p.slug, condition, p.adoptSubject())
 	if p.deliver(ctx, "owner "+owner, condition, line) {

@@ -36,9 +36,6 @@ Example:
   lym reed list`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			entries, err := fabricengine.List(c.anchorPath)

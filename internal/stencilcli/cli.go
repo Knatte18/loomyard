@@ -76,10 +76,6 @@ Examples:
 		Short:       "list every registered stencil and deployed spec, its board-copy path, and its edit state",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			out := cmd.OutOrStdout()
 
 			list := listRegistryEntries(fabriclayout.StencilsDir(l.HubPath), stencils.Registry(), kindStencil)
@@ -97,10 +93,6 @@ Examples:
 		Short:       "report marker mismatches between each board copy and its shipped default",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			out := cmd.OutOrStdout()
 			stencilsDir := fabriclayout.StencilsDir(l.HubPath)
 
@@ -140,10 +132,6 @@ Examples:
 		Short:       "force-refresh every stencil and deployed spec against the shipped registry, even from an unstamped build, and from a -dev build in its sandbox hubs alone",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			out := cmd.OutOrStdout()
 			if err := sandboxhub.RefuseDevBuild(l.HubPath); err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("lym stencil sync: %v", err)))

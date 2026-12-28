@@ -91,9 +91,6 @@ fails the check against its setting is relaunched. lym claude account set starts
 it detached, and so does lym beam start run inside the orch's own pane.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			awaitExit(afterPID, c.sleep)
 			// Removing the orch's strand reaps every process below its pane, this move included while its starter runs.

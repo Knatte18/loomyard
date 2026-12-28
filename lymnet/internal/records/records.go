@@ -27,6 +27,7 @@ import (
 	"reflect"
 
 	"github.com/Knatte18/lymnet/internal/filelock"
+	"github.com/Knatte18/lymnet/jsonkeep"
 )
 
 // recordMode is the permission of a record file.
@@ -161,7 +162,7 @@ func writeUnlocked[T any](path string, v T) error {
 		return fmt.Errorf("encode record: %w", err)
 	}
 	if json.Valid(replaced) {
-		data = keepUnknown(reflect.TypeFor[T](), replaced, data)
+		data = jsonkeep.Merge(reflect.TypeFor[T](), replaced, data)
 	}
 
 	var indented bytes.Buffer

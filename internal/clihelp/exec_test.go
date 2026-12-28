@@ -108,20 +108,17 @@ func TestExecute_UnknownSubcommandReturnsOneAndWritesUnknownCommand(t *testing.T
 	}
 }
 
-func TestWrap_ShortCircuitsAfterAbort(t *testing.T) {
+func TestExecute_AbortedPreRunSkipsEveryRunEButAGroups(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		wrap func(ran *bool) func(*cobra.Command, []string) error
+		name     string
+		args     []string
+		wantHelp bool
 	}{
-		{"WrapRun", func(ran *bool) func(*cobra.Command, []string) error {
-			return WrapRun(func(_ io.Writer, _ []string) int { *ran = true; return 0 })
-		}},
-		{"WrapRunCtx", func(ran *bool) func(*cobra.Command, []string) error {
-			return WrapRunCtx(func(_ context.Context, _ io.Writer, _ []string) int { *ran = true; return 0 })
-		}},
+		{"Leaf", []string{"group", "leaf"}, false},
+		{"Group", []string{"group"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -137,16 +134,24 @@ func TestWrap_ShortCircuitsAfterAbort(t *testing.T) {
 					return nil
 				},
 			}
-			root.AddCommand(&cobra.Command{Use: "leaf", RunE: tt.wrap(&ran)})
+			group := &cobra.Command{Use: "group", Short: "test group", RunE: GroupRunE}
+			group.AddCommand(&cobra.Command{Use: "leaf", RunE: func(*cobra.Command, []string) error {
+				ran = true
+				return nil
+			}})
+			root.AddCommand(group)
 
 			var buf bytes.Buffer
-			code := Execute(root, &buf, []string{"leaf"})
+			code := Execute(root, &buf, tt.args)
 
 			if ran {
-				t.Errorf("%s: leaf body ran after Abort; want short-circuit", tt.name)
+				t.Errorf("Execute(%q) ran the leaf's RunE after Abort; want it skipped", tt.args)
 			}
 			if code != 2 {
-				t.Errorf("Execute after Abort = %d; want 2", code)
+				t.Errorf("Execute(%q) after Abort = %d; want 2", tt.args, code)
+			}
+			if gotHelp := strings.Contains(buf.String(), "test group"); gotHelp != tt.wantHelp {
+				t.Errorf("Execute(%q) after Abort printed %q; want the group's help: %v", tt.args, buf.String(), tt.wantHelp)
 			}
 		})
 	}

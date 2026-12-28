@@ -414,11 +414,6 @@ func (c *Codex) readyHome(codex Config) (home string, writableRoots []string, fo
 	return homes.lym, writableRoots, found, nil
 }
 
-// PromptCacheLifetime returns zero: Codex has no warm lifetime for its prompt cache.
-func (c *Codex) PromptCacheLifetime(shuttleengine.Spec, shuttleengine.Config) (time.Duration, error) {
-	return 0, nil
-}
-
 // KeepWarmCaps returns zero for both durations: Codex has no warm lifetime to keep.
 func (c *Codex) KeepWarmCaps(string) (time.Duration, time.Duration, error) {
 	return 0, 0, nil

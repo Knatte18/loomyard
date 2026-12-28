@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -163,6 +164,7 @@ func (c *Claude) resolvedConfigDir() (string, bool) {
 
 // sessionProjectDir returns the project directory of workdir under the config directory the session was launched with.
 // A running session has a live entry in the sessions registry of that directory alone, so the entry names it.
+// A registry that cannot be read counts as holding no live entry.
 // A session with no live entry is read under the worktree's resolved directory when that holds its transcript.
 // Otherwise it is read under the known directory holding its newest copy.
 // When none holds a transcript the directory is the worktree's resolved one.
@@ -170,7 +172,7 @@ func (c *Claude) resolvedConfigDir() (string, bool) {
 func (c *Claude) sessionProjectDir(sessionID, workdir string) (string, error) {
 	known := c.knownConfigDirs()
 	for _, dir := range known {
-		if registryHoldsLiveEntry(filepath.Join(dir, sessionsDirName), sessionID) {
+		if _, held, _ := sessionHolder(sessionID, []string{filepath.Join(dir, sessionsDirName)}, proc.IsAlive, proc.StartTime); held {
 			return projectDirUnder(filepath.Join(dir, projectsDirName), workdir), nil
 		}
 	}

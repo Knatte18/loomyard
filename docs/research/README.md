@@ -151,6 +151,9 @@ and leaves the rest of the report as it was.
 - [unused-features-2026-11-18](cleanup/unused-features-2026-11-18/report.md) — verbs and config keys with no use in three weeks of transcripts and hub configs, as a candidate list for the operator.
   Outcome: `lym board retire-legacy` was later removed with other migration code (`3d3b48127`); the choice among the other listed verbs and config keys is open.
 
+- [code-cuts-2026-12](cleanup/code-cuts-2026-12/report.md) — fourteen studies of what code can go with the same behaviour left, joined into one ordered plan of 31 cuts, with what was dropped, left out or is the operator's choice.
+  Outcome: each cut made has a file under `cleanup/code-cuts-2026-12/measures/`, named for its slug, among them cut 1, one abort check for all commands (`cuts-abort-guard`), cut 2, the copies of the JSON key merge and the file watcher (`cuts-json-keep-watch`), and cut 18, session code and test settings without a user (`cuts-session-leftovers`); of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`); nothing has yet acted on the rest of the plan.
+
 ## codex — the Codex engine
 
 - [codex-feasibility.md](codex/codex-feasibility.md) — which Claude couplings stand between lym and the Codex CLI.

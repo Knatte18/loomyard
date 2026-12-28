@@ -36,9 +36,6 @@ so the operator pushes such a text from their own shell.
 Example:
   lym fabric git-push --dir /hub/main -- origin main`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			cwd, err := lymcwd.CwdFrom(cmd.Context())
 			if err != nil {

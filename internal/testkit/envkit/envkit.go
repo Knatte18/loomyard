@@ -751,9 +751,6 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			ReadStatus: func(string, string) (shedengine.Status, bool, error) {
 				return shedengine.Status{}, false, nil
 			},
-			ReadDecision: func() (battenshed.ChildDecision, bool, error) {
-				return battenshed.ChildDecision{}, false, nil
-			},
 			DriverAlive: func(context.Context) (bool, error) { return false, nil },
 			DriverStrand: func(context.Context) (battenshed.ChildDriverStrand, error) {
 				return battenshed.ChildDriverNone, nil
@@ -810,7 +807,6 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			},
 			Notices: battenshed.RowNoticeDeps{
 				OrchStrandRecorded: func() (bool, error) { return true, nil },
-				BattenHistoryLen:   func() (int, error) { return 0, nil },
 			},
 		},
 		PrimeLock: battenshed.PrimeLock{

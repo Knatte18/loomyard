@@ -51,9 +51,6 @@ an existing reed.yaml lacking the key takes the default until "lym config reconc
 Example:
   lym reed up`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			result, err := c.eng.Up()
@@ -222,9 +219,6 @@ naming it. Tear it down by hand if it is not one you need.
 Example:
   lym reed down`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			report, err := c.down(cmd.Context())

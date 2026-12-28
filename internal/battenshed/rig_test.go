@@ -194,9 +194,8 @@ func newInnerRunDeps(t *testing.T, spawnErr error, resolveErr error, statuses []
 			r := statuses[idx]
 			return r.status, r.found, r.err
 		},
-		Now:          clock.Now,
-		ReadDecision: func() (ChildDecision, bool, error) { return ChildDecision{}, false, nil },
-		DriverAlive:  func(ctx context.Context) (bool, error) { return false, nil },
+		Now:         clock.Now,
+		DriverAlive: func(ctx context.Context) (bool, error) { return false, nil },
 	}
 	return &readCalls, &spawnCalls, deps
 }
@@ -388,7 +387,6 @@ type lockHarness struct {
 	clock *fakeClock
 
 	status   shedengine.Status
-	decision *ChildDecision
 	record   *parentlock.Record
 	released []parentlock.Record
 
@@ -445,12 +443,6 @@ func newLockHarness(t *testing.T, status shedengine.Status) *lockHarness {
 	deps.ParentHoldsTaskWork = func() (bool, error) { return h.parentHolds, h.parentHoldsErr }
 	deps.Restepped = func(shedengine.Status) (bool, error) { return h.restepped, h.restepErr }
 	deps.ReadStatus = func(string, string) (shedengine.Status, bool, error) { return h.status, true, nil }
-	deps.ReadDecision = func() (ChildDecision, bool, error) {
-		if h.decision == nil {
-			return ChildDecision{}, false, nil
-		}
-		return *h.decision, true, nil
-	}
 	deps.PairDir = func() (string, error) { return "/pair", nil }
 	deps.Pause = func() (pauserecord.Coverage, error) {
 		if h.coverage != nil {
@@ -585,7 +577,6 @@ type noticeHarness struct {
 	reportPath  string
 	reportAt    time.Time
 	reportFound bool
-	decided     bool
 	watched     bool
 
 	// arbiter, arbiterFound and arbiterErr are what the fake ArbiterInFlight seam reports.
@@ -675,10 +666,7 @@ func (h *noticeHarness) newProducer() shedengine.ShedProducer {
 		PauseRequested: h.clock.pauseRequested,
 		Pause:          func() (pauserecord.Coverage, error) { return pauserecord.Coverage{}, nil },
 		NoticeProbe:    h.probe,
-		ReadDecision: func() (ChildDecision, bool, error) {
-			return ChildDecision{Kind: DecisionApprove, At: "2026-01-01T10:00:00Z"}, h.decided, nil
-		},
-		DriverAlive: func(context.Context) (bool, error) { return h.alive, nil },
+		DriverAlive:    func(context.Context) (bool, error) { return h.alive, nil },
 		Notify: func(_ context.Context, line string) (bool, error) {
 			h.notifyTimes = append(h.notifyTimes, h.clock.Now())
 			if h.notifyErr != nil {
@@ -828,7 +816,6 @@ type landFixture struct {
 	landLockBusy     int
 	landLockErr      error
 	primeLockBusy    int
-	historyLen       int
 	onSleep          func()
 	// orchUnrecorded makes the orch read as having no strand recorded to receive a notice.
 	orchUnrecorded bool
@@ -946,7 +933,6 @@ func (f *landFixture) deps() LandDeps {
 				f.notices = append(f.notices, line)
 				return true, nil
 			},
-			BattenHistoryLen:   func() (int, error) { return f.historyLen, nil },
 			OrchStrandRecorded: func() (bool, error) { return !f.orchUnrecorded, nil },
 			Sleep:              func(context.Context, time.Duration) {},
 		},

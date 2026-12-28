@@ -36,7 +36,7 @@ type AccountKeeper interface {
 	// With requireRegistered set it also checks that this machine registers the value's account.
 	CheckAccountValue(value string, requireRegistered bool) error
 	// ResolveAccount resolves an account setting value to the letter and account number it runs under on this machine.
-	// A value that lets the engine pick resolves to the account a fresh session would take now.
+	// The value must name one account, not let the engine pick.
 	// It writes no worktree's account.
 	ResolveAccount(value string) (AccountPick, error)
 	// RenewLaunchedAccount moves runDir's record of its launched account onto the account the setting names now.
@@ -77,24 +77,9 @@ type AccountKeeper interface {
 	// otherwise they are every registered account.
 	// It writes nothing but the registry's one-time seed on a machine that has no registry yet.
 	AccountOverview() (AccountOverview, error)
-	// AdmitAccount reports whether the account number admits one more session of kind and model now, by its forecast.
-	// It writes nothing.
-	AdmitAccount(number int, kind, model string) (AccountAdmission, error)
-	// AccountOrder returns the accounts the hub's letters map to, in the order an auto pick takes them now.
-	// The pick is for a session of kind and model.
-	// It writes nothing.
-	AccountOrder(kind, model string) ([]AccountCandidate, error)
 	// ExplainPicks returns a readable report of the latest account picks on this machine, newest first.
 	// Each pick shows the accounts it weighed with the scores that decided it.
 	ExplainPicks() (string, error)
-}
-
-// AccountAdmission is whether an account admits one more session.
-type AccountAdmission struct {
-	Number   int
-	Admitted bool
-	// Reason says why the account admits no session; empty when it admits one.
-	Reason string
 }
 
 // AccountReservation is the outcome of reserving one session on an account for a run's first launch.
@@ -131,22 +116,6 @@ type RunAccountRenewal struct {
 	RunDir string
 	// SessionID is the session the run records, which a resume continues.
 	SessionID string
-}
-
-// AccountCandidate is one account in the order an auto pick takes them.
-type AccountCandidate struct {
-	Number int
-	// Letter is the first hub letter that maps to the account.
-	Letter string
-	// LoggedIn reports whether the account holds a login; a pick passes over one that holds none.
-	LoggedIn bool
-	Admitted bool
-	// Reason says why the account admits no session; empty when it admits one.
-	Reason string
-	// Total is the account's weighted score; of the accounts that admit, the higher total comes first.
-	Total float64
-	// BlockedUntil is when a usage limit's block of the account ends, the zero time while none blocks it.
-	BlockedUntil time.Time
 }
 
 // StatusLineCall is one run of a session's status line.

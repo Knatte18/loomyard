@@ -259,9 +259,8 @@
 // A turn end with background work outstanding (EventWaiting) is judged by the output files and what is outstanding.
 // A gated run with an output file missing holds it at once.
 // An ungated run with every output file present finishes done.
-// A turn end with a fork or an awaited shell outstanding keeps waiting.
+// A turn end with a fork outstanding keeps waiting.
 // The wait is bounded by the run's Timeout and the liveness check.
-// Spec.AwaitedShellPrefixes names the shells the session awaits.
 // lym kills no shell, since the provider reports no pid: strand removal ends the shells it can.
 // AwaitAny waits on told paths and Runner.AwaitForks on a run's forks, each for a capped time.
 // AwaitAnyEvery waits on paths at a caller's own period.

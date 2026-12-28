@@ -373,9 +373,6 @@ Example:
   lym loom parent-review answer <slug> --ask 2 --findings-file findings.yaml`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), parentReviewAnswerVerb(cmd.OutOrStdout(), st.slug, st.deps, st.answer))
 			return nil
 		},
@@ -401,9 +398,6 @@ Example:
   lym loom parent-review await <slug>`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), parentReviewAwaitVerb(cmd.Context(), cmd.OutOrStdout(), st.deps))
 			return nil
 		},

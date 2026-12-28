@@ -322,9 +322,6 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 		Long:        texts.Step.Long,
 		Annotations: annotations,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 
 			attempt, _ := cmd.Flags().GetString(ArbiterAttemptFlag)

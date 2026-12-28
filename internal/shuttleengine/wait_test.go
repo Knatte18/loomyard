@@ -113,42 +113,6 @@ func TestPollInterval_FloorsNonPositive(t *testing.T) {
 	}
 }
 
-// TestRun_Wait_MechanismFailure_KeepsRunIdentity pins that a Wait which reaches no classification
-// still hands its caller the run's identity.
-// A mechanism failure is when the handles matter most: finalize never ran, so the run directory is still on disk,
-// and the strand may still be registered.
-// A wholly zero Result would leave the caller unable to diagnose, resume, or tear down what it started.
-func TestRun_Wait_MechanismFailure_KeepsRunIdentity(t *testing.T) {
-	tiergate.Require(t, 0)
-	// A permanently failing reed.Status makes Wait give up after maxStatusRetries consecutive failures.
-	// A torn-down session answers every Status the same way.
-	reed := &fakeReed{StatusErr: errors.New(`no reed session; run "lym reed up"`)}
-	fx := newFixture(t, reed, &fakeEngine{}, withConfig(fastConfig))
-	runDir := t.TempDir()
-	fc := newFakeClock(time.Now())
-	run := fx.newRun(Spec{OutputFiles: []string{filepath.Join(runDir, "out.md")}, Timeout: time.Minute},
-		withRunDir(runDir),
-		withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: filepath.Join(runDir, "events.jsonl")}),
-		withRunClock(fc, fc.Now().Add(time.Minute)))
-
-	result, err := run.Wait()
-	if err == nil {
-		t.Fatal("Wait() = nil error, want the consecutive-status-failure mechanism error")
-	}
-	if result.Outcome != "" {
-		t.Errorf("Outcome = %q; want empty — a mechanism failure reached no classification", result.Outcome)
-	}
-	if result.StrandGUID != "strand-1" {
-		t.Errorf("StrandGUID = %q; want %q, so the caller can still reach the strand", result.StrandGUID, "strand-1")
-	}
-	if result.SessionID != "session-1" {
-		t.Errorf("SessionID = %q; want %q, so the caller can still resume the session", result.SessionID, "session-1")
-	}
-	if result.RunDir != runDir {
-		t.Errorf("RunDir = %q; want %q, so the caller can still diagnose and clean up the run dir", result.RunDir, runDir)
-	}
-}
-
 // heldTestTimeout is a short run deadline, in virtual time, for a test to let expire.
 const heldTestTimeout = 10 * time.Second
 
@@ -183,13 +147,17 @@ const (
 // The agent may still be live, so the caller needs the handles to reach it.
 // Every shuttle run's end is logged, so the Info+ trace file records it as well as its start.
 //
-//testtiming:keep pins the outcome, hold log and cleanup of every pane, events and file state Wait classifies, of which the held-run test reaches only a few
+// Every classified outcome is written to the run's record, which a later Attach relies on.
+// It is written before the done cleanup, so a done run that keeps its pane holds "done" on disk, not a stale "running".
+//
+//testtiming:keep pins the outcome, hold log and cleanup of every pane, events and file state Wait classifies, of which the held-run test reaches only a few, and that finalize persists the matching Outcome in run.json for every terminal outcome before the done cleanup
 func TestRun_Wait_Classification(t *testing.T) {
 	tiergate.Require(t, 0)
 	liveStrands := []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", Live: true}}}}
 	deadPane := []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%0", Live: false}}}}
 	clearedBinding := []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "", Live: false}}}}
 	ready := []StartupState{StartupReady}
+	errNoSession := errors.New(`no reed session; run "lym reed up"`)
 
 	tests := []struct {
 		name           string
@@ -354,6 +322,11 @@ func TestRun_Wait_Classification(t *testing.T) {
 			wantOutcome: OutcomeDone,
 		},
 		{
+			// A torn-down session answers every Status the same way.
+			name: "status failure cap with output missing is a mechanism failure", statusErr: errNoSession,
+			wantOutcome: "", wantErr: errNoSession, wantIdentity: true, wantCleanup: cleanupSkipped,
+		},
+		{
 			// reed.Status errors on every call.
 			// That is the shape a crash-corrupted or truncated reed.json, or a torn-down session, produces.
 			// The run reaches maxStatusRetries consecutive liveness failures.
@@ -413,7 +386,7 @@ func TestRun_Wait_Classification(t *testing.T) {
 			fx := newFixture(t, reed, engine, withConfig(cfg))
 			run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: timeout, KeepPane: tt.keepPane, Display: render.Display{Anchor: tt.anchor}},
 				withRunDir(runDir),
-				withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath}),
+				withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath, Outcome: runOutcomeRunning}),
 				withRunClock(runClock, fc.Now().Add(timeout)))
 
 			buf := logcapture.CaptureVerbose(t)
@@ -441,8 +414,18 @@ func TestRun_Wait_Classification(t *testing.T) {
 				t.Errorf("DeathCause, APIError = %q, %q; want %q, %q", result.DeathCause, result.APIError, tt.wantDeathCause, tt.wantAPIError)
 			}
 
-			// A row that wants an error fails before finalize, so only a finalized run is stamped.
+			// A row that wants an error fails before finalize, so only a finalized run is stamped and records its outcome.
 			if tt.wantErr == nil {
+				if run.state.Outcome != string(tt.wantOutcome) {
+					t.Errorf("run.state.Outcome = %q; want %q", run.state.Outcome, tt.wantOutcome)
+				}
+				// A done run that does not keep its pane loses its run dir, so it leaves no run.json to read.
+				if tt.wantOutcome != OutcomeDone || tt.keepPane {
+					persisted, found, loadErr := loadRunState(runDir)
+					if loadErr != nil || !found || persisted.Outcome != string(tt.wantOutcome) {
+						t.Errorf("run.json = outcome %q, found %v, error %v; want outcome %q", persisted.Outcome, found, loadErr, tt.wantOutcome)
+					}
+				}
 				stamp, statErr := os.Stat(filepath.Join(filepath.Dir(runDir), runEndStampFileName))
 				if statErr != nil {
 					t.Errorf("run-end stamp: %v; want every finalize to stamp", statErr)
@@ -1258,113 +1241,6 @@ func TestRun_Wait_EventsHandling(t *testing.T) {
 			}
 			if run.offset != tt.wantOffset {
 				t.Errorf("offset = %d, want %d (bytes consumed only after a successful parse of a complete line)", run.offset, tt.wantOffset)
-			}
-		})
-	}
-}
-
-// TestRun_Wait_Finalize_PersistsOutcomeForEveryTerminalOutcome pins that finalize persists the outcome.
-// Each terminal outcome writes its matching classification string into RunState.Outcome in run.json.
-// A later Attach relies on that value.
-// The done outcome with KeepPane also pins that the write happens before the done cleanup:
-// the run dir survives cleanup, so its run.json must hold "done", not a stale "running".
-//
-//testtiming:keep pins that finalize persists the matching Outcome in run.json for every terminal outcome, and does so before the done cleanup
-func TestRun_Wait_Finalize_PersistsOutcomeForEveryTerminalOutcome(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name        string
-		seedEvents  string
-		seedOutput  bool
-		keepPane    bool
-		statusQueue []reedengine.StatusResult
-		startup     []StartupState
-		timeout     time.Duration
-		wantOutcome Outcome
-	}{
-		{
-			name:        "done",
-			seedEvents:  "STOP:done\n",
-			seedOutput:  true,
-			statusQueue: []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", Live: true}}}},
-			startup:     []StartupState{StartupReady},
-			timeout:     time.Minute,
-			wantOutcome: OutcomeDone,
-		},
-		{
-			name:        "done with KeepPane",
-			seedEvents:  "STOP:done\n",
-			seedOutput:  true,
-			keepPane:    true,
-			statusQueue: []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", Live: true}}}},
-			startup:     []StartupState{StartupReady},
-			timeout:     time.Minute,
-			wantOutcome: OutcomeDone,
-		},
-		{
-			name:        "died",
-			statusQueue: []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", PaneID: "%0", Live: false}}}},
-			timeout:     time.Minute,
-			wantOutcome: OutcomeDied,
-		},
-		{
-			name:        "timeout",
-			statusQueue: []reedengine.StatusResult{{Strands: []reedengine.StrandStatus{{GUID: "strand-1", Live: true}}}},
-			startup:     []StartupState{StartupReady},
-			timeout:     time.Second,
-			wantOutcome: OutcomeTimeout,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			runDir := t.TempDir()
-			eventsPath := filepath.Join(runDir, "events.jsonl")
-			outputFile := filepath.Join(runDir, "out.md")
-			if tt.seedEvents != "" {
-				if err := os.WriteFile(eventsPath, []byte(tt.seedEvents), 0o644); err != nil {
-					t.Fatalf("seed events: %v", err)
-				}
-			}
-			if tt.seedOutput {
-				if err := os.WriteFile(outputFile, []byte("result"), 0o644); err != nil {
-					t.Fatalf("seed output file: %v", err)
-				}
-			}
-
-			reed := &fakeReed{StatusQueue: tt.statusQueue}
-			engine := &fakeEngine{StartupScript: tt.startup}
-			fx := newFixture(t, reed, engine, withConfig(Config{PollIntervalMS: 1000, LivenessEveryNPolls: 1, StartupTimeoutS: 30}))
-			fc := newFakeClock(time.Now())
-			run := fx.newRun(Spec{OutputFiles: []string{outputFile}, Timeout: tt.timeout, KeepPane: tt.keepPane},
-				withRunDir(runDir),
-				withRunState(RunState{StrandGUID: "strand-1", SessionID: "session-1", EventsPath: eventsPath, Outcome: runOutcomeRunning}),
-				withRunClock(fc, fc.Now().Add(tt.timeout)))
-
-			result, err := run.Wait()
-			if err != nil {
-				t.Fatalf("Wait() error: %v", err)
-			}
-			if result.Outcome != tt.wantOutcome {
-				t.Fatalf("Outcome = %q, want %q", result.Outcome, tt.wantOutcome)
-			}
-			if run.state.Outcome != string(tt.wantOutcome) {
-				t.Errorf("run.state.Outcome = %q, want %q", run.state.Outcome, tt.wantOutcome)
-			}
-
-			// The done outcome without KeepPane cleans the run dir up, so there is no run.json left to read;
-			// the in-memory run.state assertion above is the only observable proof.
-			if tt.wantOutcome == OutcomeDone && !tt.keepPane {
-				return
-			}
-			rs, found, err := loadRunState(runDir)
-			if err != nil {
-				t.Fatalf("loadRunState: %v", err)
-			}
-			if !found {
-				t.Fatal("loadRunState: run.json not found")
-			}
-			if rs.Outcome != string(tt.wantOutcome) {
-				t.Errorf("persisted RunState.Outcome = %q, want %q", rs.Outcome, tt.wantOutcome)
 			}
 		})
 	}

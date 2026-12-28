@@ -180,9 +180,6 @@ it waits for a running start or orch relaunch up to a minute, then refuses and
 names the lock.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			removed, strand, err := c.stopOrch()

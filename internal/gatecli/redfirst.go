@@ -110,9 +110,6 @@ Examples:
   lym gate red-first --gate darn-write --base 3f2a9c1`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runRedFirst(cmd.Context(), cmd.OutOrStdout(), redFirstRequest{
 				gate: gate, base: base,
 				run: testRequest{

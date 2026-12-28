@@ -59,7 +59,7 @@ func ClearRunMarkers(scratchDir string) error {
 	return nil
 }
 
-// RowNoticeDeps carries the functions a row's notices use to reach the orch, read batten's history and pause.
+// RowNoticeDeps carries the functions a row's notices use to reach the orch and to pause.
 type RowNoticeDeps struct {
 	// Notify posts one notice line for the orch, and reports whether the line was posted.
 	// A nil Notify switches the row's notices off.
@@ -67,9 +67,6 @@ type RowNoticeDeps struct {
 	// OrchStrandRecorded reports whether the orch the notices go to has a strand recorded to receive them.
 	// A nil OrchStrandRecorded reads as one recorded.
 	OrchStrandRecorded func() (bool, error)
-	// BattenHistoryLen returns the length of batten's own status history.
-	// The length tells one failure episode of a row from the next.
-	BattenHistoryLen func() (int, error)
 	// Sleep is the pause between two delivery attempts.
 	// A nil Sleep waits d, or less when ctx is cancelled.
 	Sleep func(ctx context.Context, d time.Duration)

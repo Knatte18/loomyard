@@ -34,7 +34,6 @@ func TestInnerRunFlow_SpawnsRunsHaltsAwaitsAndEnds(t *testing.T) {
 	found, alive := false, true
 	spawns := 0
 	spawnErrs := []error{fmt.Errorf("%w: exit status 1", ErrChildDriverStarting)}
-	var decision *ChildDecision
 	deps.NoticeProbe = time.Second
 	deps.ReadStatus = func(string, string) (shedengine.Status, bool, error) { return status, found, nil }
 	deps.Spawn = func(context.Context) error {
@@ -60,12 +59,6 @@ func TestInnerRunFlow_SpawnsRunsHaltsAwaitsAndEnds(t *testing.T) {
 	deps.ChildBuildChanged = func() (string, bool, error) { return "build-1", true, nil }
 	deps.ChildDirtyPaths = func() ([]string, error) { return nil, nil }
 	deps.HandBack = func(shedengine.Status) bool { return false }
-	deps.ReadDecision = func() (ChildDecision, bool, error) {
-		if decision == nil {
-			return ChildDecision{}, false, nil
-		}
-		return *decision, true, nil
-	}
 
 	// pass runs one pass as a new process and checks its outcome, the spawns so far and the wait reason.
 	// The reason of a Yield is the one in the reason file, and the reason of any other outcome is the pointer's.
@@ -128,7 +121,7 @@ func TestInnerRunFlow_SpawnsRunsHaltsAwaitsAndEnds(t *testing.T) {
 	setStatus(awaitingStatus()[0].status)
 	pass("awaiting seen", shedengine.Stuck, 3, "child blocked → awaiting at Publish")
 	strand = ChildDriverDead
-	pass("awaiting with no decision", shedengine.Yield, 3,
+	pass("still awaiting", shedengine.Yield, 3,
 		`awaiting a human hand-off (waiting on review); at a review segment's escalation run "lym loom circling accept <slug>" `+
 			`or "lym loom circling continue <slug>" and then "lym loom resume" in the task worktree`)
 	strand = ChildDriverDead
@@ -136,22 +129,15 @@ func TestInnerRunFlow_SpawnsRunsHaltsAwaitsAndEnds(t *testing.T) {
 	if revives != 1 {
 		t.Errorf("revives of a dead driver over one episode = %d; want 1", revives)
 	}
-	strand = ChildDriverNone
-
-	decision = &ChildDecision{Kind: DecisionApprove, At: "2026-01-01T10:00:00Z", HeadSHA: "abc"}
-	pass("approved", shedengine.Yield, 4, "was acted on: the child was resumed")
-	requireFile("approved", decisionActedFile(scratchDir, "innerrun"), decision.Kind+" 2026-01-01T10:00:00Z abc\n0\n")
-	requireFile("approved", SpawnConfirmedFile(scratchDir, "innerrun"), confirmed)
-	pass("approval delivered", shedengine.Yield, 4, "the resume was delivered")
 
 	setStatus(doneStatus()[0].status)
-	pass("done seen", shedengine.Stuck, 4, "child awaiting → done")
-	pass("driver still live", shedengine.Yield, 4, "waiting for its driver to finish its stop report")
+	pass("done seen", shedengine.Stuck, 3, "child awaiting → done")
+	pass("driver still live", shedengine.Yield, 3, "waiting for its driver to finish its stop report")
 	if _, err := os.Stat(doneSeenFile(scratchDir, "innerrun")); err != nil {
 		t.Errorf("done-seen marker: %v; want it written", err)
 	}
 	alive = false
-	pass("driver exited", shedengine.Done, 4, "")
+	pass("driver exited", shedengine.Done, 3, "")
 	if _, err := os.Stat(doneSeenFile(scratchDir, "innerrun")); !os.IsNotExist(err) {
 		t.Errorf("done-seen marker after Done: %v; want it removed", err)
 	}

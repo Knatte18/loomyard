@@ -22,9 +22,6 @@ func runCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 		Long:        texts.Run.Long,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: texts.Run.Audience, clihelp.RunProcessAnnotation: clihelp.AnnotationEnabled, clihelp.WaitingProcessAnnotation: clihelp.AnnotationEnabled},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 

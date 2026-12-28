@@ -244,9 +244,6 @@ func (c *loomCLI) goalVerbCmd(use, short, long string, verb func(io.Writer, goal
 		Long:        long,
 		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), verb(cmd.OutOrStdout(), c.goalVerbDeps()))
 			return nil
 		},

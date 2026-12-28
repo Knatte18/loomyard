@@ -35,9 +35,6 @@ It needs no hub and reads no config. A failure goes to standard error, and the
 exit code is always 0.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			if err := hookEdit(cmd, args[0], args[1]); err != nil {
 				fmt.Fprintln(cmd.ErrOrStderr(), "shuttle: "+err.Error())
 			}

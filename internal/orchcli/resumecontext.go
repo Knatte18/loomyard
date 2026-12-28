@@ -44,9 +44,6 @@ after a compaction. It records a delivery mark after a successful render, so the
 does not type the same pointer again.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			// The engine is resolved before the pointer is rendered, because rendering records the delivery mark,
 			// and a verb that cannot deliver must leave none.

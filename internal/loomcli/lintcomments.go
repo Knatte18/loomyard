@@ -48,9 +48,6 @@ Example:
   lym loom lint-comments --base 1a2b3c4`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			extensions, err := c.env.CommentLintExtensions()

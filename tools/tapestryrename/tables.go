@@ -111,7 +111,7 @@ var pathSubstitutions = map[string]map[string]string{
 // excludedPaths lists the slash-separated path prefixes the rename never reads.
 // They cover version control and run records;
 // the measurement reports, which record past runs;
-// this program and the earlier rename program, whose texts describe their own runs;
+// this program, whose texts describe its own runs;
 // and the archived README.
 var excludedPaths = []string{
 	".git/",
@@ -119,7 +119,6 @@ var excludedPaths = []string{
 	".lym/",
 	"docs/research/",
 	"tools/tapestryrename/",
-	"tools/wordswap/",
 	"README.old.md",
 }
 

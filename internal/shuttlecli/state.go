@@ -38,9 +38,6 @@ Example:
   lym shuttle state --strand hub:task:driver`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			readings, err := shuttleengine.ReadSessionStates(c.cfg, c.anchorPath, c.engines, time.Now())

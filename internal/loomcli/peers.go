@@ -435,9 +435,6 @@ Example:
   lym loom peers
   lym loom peers show <slug> --record decision`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			if len(args) > 0 {
 				return clihelp.GroupRunE(cmd, args)
 			}
@@ -464,9 +461,6 @@ Example:
   lym loom peers show <slug> --record plan`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), peersShowVerb(cmd.OutOrStdout(), st.deps, args[0], st.record))
 			return nil
 		},

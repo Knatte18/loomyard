@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/lymnet/jsonkeep"
 )
 
 // swapLockSuffix names the fine-grained lock that fences readers during a writer swap.
@@ -66,19 +67,7 @@ func (f storeFile) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return appendUnknown(object, f.Unknown)
-}
-
-// loadedStoreFile is the decode shape of board.json.
-// Unknown holds the top-level keys this binary does not know, each with its raw JSON value.
-type loadedStoreFile struct {
-	Version      int                        `json:"version"`
-	Entries      []Task                     `json:"entries"`
-	PrimeOwner   string                     `json:"prime_owner,omitempty"`
-	Machines     Registry                   `json:"machines,omitempty"`
-	Holds        []Hold                     `json:"holds,omitempty"`
-	ForeignWaits map[string]ForeignEntry    `json:"foreign_waits,omitempty"`
-	Unknown      map[string]json.RawMessage `json:"-"`
+	return jsonkeep.AppendUnknown(object, f.Unknown)
 }
 
 // taskFields is Task without its methods: it is no json.Unmarshaler, so decoding it fills the known fields alone.
@@ -88,47 +77,29 @@ type taskFields Task
 // It keeps every key it does not know, top-level and per entry, in the Unknown of the file or the entry,
 // and it reads an entry's former recipe name as the current one.
 // The load stays as cheap as one decode.
-func (f *loadedStoreFile) UnmarshalJSON(data []byte) error {
+func (f *storeFile) UnmarshalJSON(data []byte) error {
+	type plain storeFile
 	var decoded struct {
-		Version      int                     `json:"version"`
-		Entries      []taskFields            `json:"entries"`
-		PrimeOwner   string                  `json:"prime_owner,omitempty"`
-		Machines     Registry                `json:"machines,omitempty"`
-		Holds        []Hold                  `json:"holds,omitempty"`
-		ForeignWaits map[string]ForeignEntry `json:"foreign_waits,omitempty"`
+		plain
+		Entries []taskFields `json:"entries"`
 	}
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
-	var rawEntries []byte
-	unknown := map[string]json.RawMessage{}
-	eachMember(data, func(key string, value []byte) {
-		switch {
-		case strings.EqualFold(key, "entries"):
-			rawEntries = value
-		case !loadedStoreFileKeys[strings.ToLower(key)]:
-			unknown[key] = slices.Clone(value)
-		}
-	})
-	entries := make([]Task, 0, len(decoded.Entries))
-	eachElement(rawEntries, func(raw []byte) {
-		task := Task(decoded.Entries[len(entries)])
+	*f = storeFile(decoded.plain)
+	f.Unknown = jsonkeep.UnknownMembers(data, storeFileKeys)
+	f.Entries = make([]Task, len(decoded.Entries))
+	for i, unknown := range jsonkeep.UnknownMembersOfList(data, "entries", taskKeys) {
+		task := Task(decoded.Entries[i])
 		task.Recipe = shedrun.CurrentRecipeName(task.Recipe)
-		task.Unknown = unknownMembers(raw, taskKeys)
-		entries = append(entries, task)
-	})
-	*f = loadedStoreFile{
-		Version: decoded.Version, Entries: entries, PrimeOwner: decoded.PrimeOwner,
-		Machines: decoded.Machines, Holds: decoded.Holds, ForeignWaits: decoded.ForeignWaits,
-	}
-	if len(unknown) > 0 {
-		f.Unknown = unknown
+		task.Unknown = unknown
+		f.Entries[i] = task
 	}
 	return nil
 }
 
-// loadedStoreFileKeys is the set of lower-cased JSON keys loadedStoreFile declares.
-var loadedStoreFileKeys = jsonKeySet(reflect.TypeFor[loadedStoreFile]())
+// storeFileKeys is the set of lower-cased JSON keys storeFile declares.
+var storeFileKeys = jsonKeySet(reflect.TypeFor[storeFile]())
 
 // Store holds the in-memory entry list for one board directory's board.json.
 type Store struct {
@@ -200,7 +171,7 @@ func (s *Store) Load() error {
 			return fmt.Errorf("load store: %w", err)
 		}
 		if found {
-			var file loadedStoreFile
+			var file storeFile
 			if err := json.Unmarshal(raw, &file); err != nil {
 				return fmt.Errorf("load store: %w: unmarshal state: %w", state.ErrDecode, err)
 			}
@@ -262,7 +233,7 @@ func ParseBoardTasks(data []byte) ([]Task, error) {
 // decodeBoardEntries decodes the entries of board.json bytes with their unknown keys kept and nothing folded.
 // A version other than the one this binary reads is an error.
 func decodeBoardEntries(data []byte) ([]Task, error) {
-	var file loadedStoreFile
+	var file storeFile
 	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, fmt.Errorf("load store: %w: unmarshal state: %w", state.ErrDecode, err)
 	}

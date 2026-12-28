@@ -166,9 +166,6 @@ func writeOk(w io.Writer, fields map[string]any) error {
 // It writes one line straight to stderr, naming what the verb already did when result.done says so.
 // No error envelope follows.
 func runVerb(cmd *cobra.Command, timeout time.Duration, body func(client *creelengine.Client, out io.Writer) (result, error)) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	client, err := hubClient(ctx)
@@ -935,9 +932,6 @@ replaced, and is what the first creel verb starts. Run beside a live daemon of
 the same hub it says so and exits 0.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			if !filepath.IsAbs(hubPath) {
 				return refuse(cmd, fmt.Errorf("daemon: --hub-path %q is not an absolute path; way forward: pass the hub's absolute path", hubPath))
 			}

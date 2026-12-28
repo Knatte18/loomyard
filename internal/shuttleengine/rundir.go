@@ -93,19 +93,18 @@ const runOutcomeRunning = "running"
 // RunState is the persisted record for one shuttle run, written as <runDir>/run.json.
 // It holds what interrupting the run, sending to it and post-hoc diagnosis need.
 // SessionID is the session the engine resumed or produced, and OutputFiles are the files the caller expects.
-// A resumed or re-attached session reads the prompt, settings and event file paths from it instead of recomputing them.
+// A resumed or re-attached session reads the prompt and event file paths from it instead of recomputing them.
 // CreatedAt is an RFC3339 string the caller supplies, so RunState does no clock I/O.
 // It also records whether the run has ever ended.
 type RunState struct {
-	RunID        string   `json:"runId"`
-	StrandGUID   string   `json:"strandGuid"`
-	SessionID    string   `json:"sessionId"`
-	Interactive  bool     `json:"interactive"`
-	OutputFiles  []string `json:"outputFiles"`
-	PromptPath   string   `json:"promptPath"`
-	SettingsPath string   `json:"settingsPath"`
-	EventsPath   string   `json:"eventsPath"`
-	CreatedAt    string   `json:"createdAt"`
+	RunID       string   `json:"runId"`
+	StrandGUID  string   `json:"strandGuid"`
+	SessionID   string   `json:"sessionId"`
+	Interactive bool     `json:"interactive"`
+	OutputFiles []string `json:"outputFiles"`
+	PromptPath  string   `json:"promptPath"`
+	EventsPath  string   `json:"eventsPath"`
+	CreatedAt   string   `json:"createdAt"`
 	// SessionStartedAt is the RFC 3339 time the run's session first started, in the earlier run this one resumed it from.
 	// Empty means the session started with the run, at CreatedAt.
 	SessionStartedAt string `json:"sessionStartedAt,omitempty"`

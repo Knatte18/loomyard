@@ -98,14 +98,14 @@ func TestClaude_UsageIsMachineWide(t *testing.T) {
 
 		rig := newSwitchRig(t, switchRow{registered: registeredOneTwo, launched: "1", row: &accountRow{Value: beamsetting.AccountAuto, Letter: "A", Account: "1"}})
 		other := otherHubEngine(t, rig.engine, rig.now)
-		if pick, err := other.ResolveAccount(beamsetting.AccountAuto); err != nil || pick.Number != 1 {
-			t.Fatalf("ResolveAccount(auto) before the limit = %+v, %v; want account 1, the tie's lower number", pick, err)
+		if overview, err := other.AccountOverview(); err != nil || overview.Next != "A [1]" {
+			t.Fatalf("AccountOverview().Next before the limit = %q, %v; want account 1, the tie's lower number", overview.Next, err)
 		}
 		if _, err := rig.engine.SwitchAccount(rig.runDir, rig.turnEnd); err != nil {
 			t.Fatalf("SwitchAccount() error: %v", err)
 		}
-		if pick, err := other.ResolveAccount(beamsetting.AccountAuto); err != nil || pick.Number != 2 {
-			t.Errorf("ResolveAccount(auto) in the other hub = %+v, %v; want account 2", pick, err)
+		if overview, err := other.AccountOverview(); err != nil || overview.Next != "B [2]" {
+			t.Errorf("AccountOverview().Next in the other hub = %q, %v; want account 2", overview.Next, err)
 		}
 	})
 
@@ -127,8 +127,8 @@ func TestClaude_UsageIsMachineWide(t *testing.T) {
 		if got := usage["1"].BlockedUntil; !got.Equal(blockedUntil) {
 			t.Errorf("account 1 blocked until %v; want %v from the per-hub record", got, blockedUntil)
 		}
-		if pick, err := engine.ResolveAccount(beamsetting.AccountAuto); err != nil || pick.Number != 2 {
-			t.Errorf("ResolveAccount(auto) = %+v, %v; want account 2", pick, err)
+		if overview, err := engine.AccountOverview(); err != nil || overview.Next != "B [2]" {
+			t.Errorf("AccountOverview().Next = %q, %v; want account 2", overview.Next, err)
 		}
 	})
 

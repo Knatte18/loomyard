@@ -49,9 +49,6 @@ table of contents that file declares. It prints the build's commit on a match an
 exits non-zero otherwise. It needs no git repository.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runProbe(cmd.OutOrStdout()))
 			return nil
 		},

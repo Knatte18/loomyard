@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/lymnet/jsonkeep"
 )
 
 // FileName is the store's file name at the Bolt checkout's root.
@@ -36,7 +37,7 @@ type Entry struct {
 	Unknown map[string]json.RawMessage
 }
 
-// entryKeys is the set of JSON keys Entry declares.
+// entryKeys is the set of lower-cased JSON keys Entry declares.
 var entryKeys = map[string]bool{"slug": true, "text": true, "order": true, "targets": true, "when": true}
 
 // entryWire is the known part of Entry's JSON form.
@@ -58,7 +59,7 @@ func (e Entry) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return appendUnknown(object, e.Unknown)
+	return jsonkeep.AppendUnknown(object, e.Unknown)
 }
 
 // UnmarshalJSON decodes the known keys and keeps every other key raw.
@@ -67,11 +68,10 @@ func (e *Entry) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &known); err != nil {
 		return err
 	}
-	unknown, err := unknownKeys(data, entryKeys)
-	if err != nil {
-		return err
+	*e = Entry{
+		Slug: known.Slug, Text: known.Text, Order: known.Order, Targets: known.Targets, When: known.When,
+		Unknown: jsonkeep.UnknownMembers(data, entryKeys),
 	}
-	*e = Entry{Slug: known.Slug, Text: known.Text, Order: known.Order, Targets: known.Targets, When: known.When, Unknown: unknown}
 	return nil
 }
 
@@ -87,7 +87,7 @@ type Store struct {
 	Unknown map[string]json.RawMessage
 }
 
-// storeKeys is the set of JSON keys Store declares.
+// storeKeys is the set of lower-cased JSON keys Store declares.
 var storeKeys = map[string]bool{"version": true, "entries": true}
 
 // storeWire is the known part of Store's JSON form.
@@ -107,7 +107,7 @@ func (s Store) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return appendUnknown(object, s.Unknown)
+	return jsonkeep.AppendUnknown(object, s.Unknown)
 }
 
 // UnmarshalJSON decodes the entries and keeps every other top-level key raw.
@@ -116,58 +116,8 @@ func (s *Store) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &known); err != nil {
 		return err
 	}
-	unknown, err := unknownKeys(data, storeKeys)
-	if err != nil {
-		return err
-	}
-	*s = Store{Version: known.Version, Entries: known.Entries, Unknown: unknown}
+	*s = Store{Version: known.Version, Entries: known.Entries, Unknown: jsonkeep.UnknownMembers(data, storeKeys)}
 	return nil
-}
-
-// unknownKeys returns the members of the JSON object data whose key is not in known, or nil when there are none.
-func unknownKeys(data []byte, known map[string]bool) (map[string]json.RawMessage, error) {
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(data, &members); err != nil {
-		return nil, err
-	}
-	var unknown map[string]json.RawMessage
-	for key, value := range members {
-		if known[key] {
-			continue
-		}
-		if unknown == nil {
-			unknown = map[string]json.RawMessage{}
-		}
-		unknown[key] = slices.Clone(value)
-	}
-	return unknown, nil
-}
-
-// appendUnknown returns the encoded JSON object with the unknown members added after its known ones, in key order.
-func appendUnknown(object []byte, unknown map[string]json.RawMessage) ([]byte, error) {
-	if len(unknown) == 0 {
-		return object, nil
-	}
-	keys := make([]string, 0, len(unknown))
-	for key := range unknown {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	out := bytes.TrimSuffix(slices.Clone(object), []byte("}"))
-	for _, key := range keys {
-		encodedKey, err := json.Marshal(key)
-		if err != nil {
-			return nil, err
-		}
-		// An object with no known member ends in its opening brace, which takes no comma before the first key.
-		if !bytes.HasSuffix(out, []byte("{")) {
-			out = append(out, ',')
-		}
-		out = append(out, encodedKey...)
-		out = append(out, ':')
-		out = append(out, unknown[key]...)
-	}
-	return append(out, '}'), nil
 }
 
 // Decode decodes the bytes of a heddle.json committed in git, empty or whitespace-only bytes being an empty store.

@@ -306,6 +306,8 @@ github.com/Knatte18/loomyard/
 │   ├── farmjob/                  the job interface, the one seam through which a farm runs a tier's commands: a job goes in as a tree, its commands and its toolchain, and a result comes out
 │   ├── farmlang/                 the facts a gate farm keeps of a language, as plain data, the names of the toolchain and dependency kinds behind them and how each dependency kind's cache lays out its files
 │   ├── farmwire/                 the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages, the lease, run and queue messages and the pairing
+│   ├── filewatch/                the file watcher over fsnotify, which `internal/fswatch` names for lym's own packages
+│   ├── jsonkeep/                 keeps the JSON keys a Go type does not declare: the merge a record rewrite runs, and the functions of a type that holds such keys itself
 │   ├── lymrelease/               a signed release: its manifest and signature, the release key and pin, the plugin tar, mirror and tree hash, the serial, the release directory's reader and writer, the verified-release check and the install
 │   ├── netdirs/                  the names of the release, peer and farm directories, files, ports and accounts
 │   ├── netlog/                   the module's debug, info and warning lines and their output, carried into functions lym hands in
@@ -432,7 +434,7 @@ github.com/Knatte18/loomyard/
 ├── internal/selfexec/            the self-re-exec helper a long-lived pane process calls on a changed binary, and `LymBinary`, the one lookup of the running lym binary for a pinned or spawned command, which refuses a test binary; `EnvWithLymFirst` puts that binary's directory first on a shell command's PATH; a leaf over the standard library and `internal/logger`
 ├── internal/gopanic/             starts a goroutine whose panic goes to the catcher its context carries, so a panic in a pass a dobby runs in process halts that run and does not crash the dobby, or, for a group of goroutines, to the one that waits for them; a stdlib-only leaf
 ├── internal/runproc/             the owner record of a run's detached and long-lived processes, one file per process under the run's slug or the hub scope, and the one sequence that ends them, a leaf over the standard library, `internal/proc`, `internal/state` and `internal/logger`
-├── internal/fswatch/             the one file-change event source over fsnotify, a leaf
+├── internal/fswatch/             the names lym's packages use for the file watcher of `lymnet/filewatch`, a leaf
 ├── internal/configengine/        shared config resolution
 ├── internal/gitexec/             shared git operations
 ├── internal/toolfloor/           the git and tmux version floor and its version-line parser, a stdlib-only leaf
@@ -988,7 +990,7 @@ User-facing modules each get one `lym <module>` namespace:
   A run whose spec sets a deadline notice also notifies its parent when the run deadline is the notice's lead time away,
   and asks its session to commit and write down its state;
   a deadline that then moves out by more than the lead is warned about again.
-  A turn end with outstanding work is waiting, not held, unless its only outstanding work is non-awaited shells.
+  A turn end with outstanding work is waiting, not held, unless its only outstanding work is background shells.
   A gated run holds those at once with an output file missing;
   with every output file present it counts done once they pass the shell wait bound,
   after telling the agent to read them.

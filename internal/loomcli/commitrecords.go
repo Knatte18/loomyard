@@ -115,9 +115,6 @@ Example:
   lym loom commit-records --park _lym/shed/<slug>/drive-reports/<report>.md`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			deps := loomCommitStatusDeps(c.location, c.runID)
 			var code int
 			if park != "" {

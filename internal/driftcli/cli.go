@@ -66,9 +66,6 @@ func runVerb(cmd *cobra.Command, key string, run func(w *worktree) (any, error))
 // runVerbAt resolves the worktree of the board slug in this hub, or the cwd's own worktree when slug is empty.
 // It prints what run returns under key in the standard envelope, or the refusal in an error envelope.
 func runVerbAt(cmd *cobra.Command, key, slug string, run func(w *worktree) (any, error)) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	ctx := cmd.Context()
 	out := cmd.OutOrStdout()
 	var w *worktree
@@ -258,9 +255,6 @@ with the capture's reason, under the lock, and the process exits non-zero.
 It writes nothing to its log once the capture has returned.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			runCaptureChild(cmd)
 			return nil
 		},

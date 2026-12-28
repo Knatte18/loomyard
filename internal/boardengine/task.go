@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/lymnet/jsonkeep"
 )
 
 // Task is the canonical record stored in board.json.
@@ -258,147 +259,6 @@ func jsonKeySet(t reflect.Type) map[string]bool {
 	return keys
 }
 
-// unknownMembers returns the members of the JSON object data whose key is not in known, each with its raw value.
-// It returns nil when none is left or data is not an object.
-// A key matches case-insensitively, as encoding/json matches a key to a field, so "Title" fills Title and is not also kept.
-// data must already be valid JSON.
-func unknownMembers(data []byte, known map[string]bool) map[string]json.RawMessage {
-	var unknown map[string]json.RawMessage
-	eachMember(data, func(key string, value []byte) {
-		if known[strings.ToLower(key)] {
-			return
-		}
-		if unknown == nil {
-			unknown = map[string]json.RawMessage{}
-		}
-		unknown[key] = slices.Clone(value)
-	})
-	return unknown
-}
-
-// eachMember calls visit with the key and raw value of each member of the JSON object data, in order;
-// it visits nothing when data is not an object.
-// data must already be valid JSON, and each value aliases data.
-func eachMember(data []byte, visit func(key string, value []byte)) {
-	position := skipSpace(data, 0)
-	if position >= len(data) || data[position] != '{' {
-		return
-	}
-	position++
-	for {
-		position = skipSpace(data, position)
-		if data[position] == '}' {
-			return
-		}
-		if data[position] == ',' {
-			position = skipSpace(data, position+1)
-		}
-		keyEnd := skipValue(data, position)
-		key := string(data[position+1 : keyEnd-1])
-		if strings.Contains(key, `\`) {
-			if err := json.Unmarshal(data[position:keyEnd], &key); err != nil {
-				return
-			}
-		}
-		position = skipSpace(data, keyEnd)
-		position = skipSpace(data, position+1)
-		valueEnd := skipValue(data, position)
-		visit(key, data[position:valueEnd])
-		position = valueEnd
-	}
-}
-
-// eachElement calls visit with the raw value of each element of the JSON array data, in order;
-// it visits nothing when data is not an array.
-// data must already be valid JSON, and each value aliases data.
-func eachElement(data []byte, visit func(value []byte)) {
-	position := skipSpace(data, 0)
-	if position >= len(data) || data[position] != '[' {
-		return
-	}
-	position++
-	for {
-		position = skipSpace(data, position)
-		if data[position] == ']' {
-			return
-		}
-		if data[position] == ',' {
-			position = skipSpace(data, position+1)
-		}
-		valueEnd := skipValue(data, position)
-		visit(data[position:valueEnd])
-		position = valueEnd
-	}
-}
-
-// skipSpace returns the index of the first byte at or after position that is not JSON whitespace.
-func skipSpace(data []byte, position int) int {
-	for position < len(data) && (data[position] == ' ' || data[position] == '\t' || data[position] == '\n' || data[position] == '\r') {
-		position++
-	}
-	return position
-}
-
-// skipValue returns the index just past the JSON value that starts at position in valid JSON data.
-func skipValue(data []byte, position int) int {
-	depth := 0
-	for position < len(data) {
-		switch data[position] {
-		case '"':
-			position++
-			for data[position] != '"' {
-				if data[position] == '\\' {
-					position++
-				}
-				position++
-			}
-			if depth == 0 {
-				return position + 1
-			}
-		case '{', '[':
-			depth++
-		case '}', ']':
-			if depth == 0 {
-				return position
-			}
-			depth--
-			if depth == 0 {
-				return position + 1
-			}
-		case ',', ' ', '\t', '\n', '\r':
-			if depth == 0 {
-				return position
-			}
-		}
-		position++
-	}
-	return position
-}
-
-// appendUnknown returns the encoded JSON object with the unknown members after its own, in sorted key order.
-// An empty unknown returns object unchanged.
-func appendUnknown(object []byte, unknown map[string]json.RawMessage) ([]byte, error) {
-	if len(unknown) == 0 {
-		return object, nil
-	}
-	out := slices.Clone(object[:len(object)-1])
-	needComma := string(object) != "{}"
-	for _, key := range slices.Sorted(maps.Keys(unknown)) {
-		name, err := json.Marshal(key)
-		if err != nil {
-			return nil, err
-		}
-		if needComma {
-			out = append(out, ',')
-		}
-		needComma = true
-		out = append(out, name...)
-		out = append(out, ':')
-		out = append(out, unknown[key]...)
-	}
-	return append(out, '}'), nil
-}
-
 // UnmarshalJSON decodes the known fields over t's current values, so a caller's pre-set defaults survive.
 // Every other key is kept in Unknown.
 // A recipe stored under a recipe's former name is read under its current name.
@@ -410,7 +270,7 @@ func (t *Task) UnmarshalJSON(data []byte) error {
 	}
 	*t = Task(decoded)
 	t.Recipe = shedrun.CurrentRecipeName(t.Recipe)
-	t.Unknown = unknownMembers(data, taskKeys)
+	t.Unknown = jsonkeep.UnknownMembers(data, taskKeys)
 	return nil
 }
 
@@ -421,7 +281,7 @@ func (t Task) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return appendUnknown(object, t.Unknown)
+	return jsonkeep.AppendUnknown(object, t.Unknown)
 }
 
 const (

@@ -75,15 +75,14 @@ func TestRunState_RoundTrip(t *testing.T) {
 	}
 
 	want := RunState{
-		RunID:        runID,
-		StrandGUID:   "strand-guid-1",
-		SessionID:    "session-1",
-		Interactive:  true,
-		OutputFiles:  []string{filepath.Join(root, "out.md")},
-		PromptPath:   filepath.Join(runDir, "prompt.md"),
-		SettingsPath: filepath.Join(runDir, "settings.json"),
-		EventsPath:   filepath.Join(runDir, "events.jsonl"),
-		CreatedAt:    time.Now().UTC().Format(time.RFC3339),
+		RunID:       runID,
+		StrandGUID:  "strand-guid-1",
+		SessionID:   "session-1",
+		Interactive: true,
+		OutputFiles: []string{filepath.Join(root, "out.md")},
+		PromptPath:  filepath.Join(runDir, "prompt.md"),
+		EventsPath:  filepath.Join(runDir, "events.jsonl"),
+		CreatedAt:   time.Now().UTC().Format(time.RFC3339),
 	}
 	if err := saveRunState(runDir, want); err != nil {
 		t.Fatalf("saveRunState() error: %v", err)

@@ -296,9 +296,6 @@ func runnerCmd(gateTree func() *cobra.Command, seams detachSeams) *cobra.Command
 It is started by lym gate test and lym gate card-verify and refuses a run directory that holds no live lease, so a hand call adds at most one run, bounded by the lease it found.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), runDetached(cmd.Context(), cmd.OutOrStdout(), args[0], gateTree, seams))
 			return nil
 		},

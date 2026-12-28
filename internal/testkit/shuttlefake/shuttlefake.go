@@ -45,22 +45,15 @@ type Engine struct {
 	// Events and EventsErr are what ParseEvents answers when ParseEventsFn is nil.
 	Events    []shuttleengine.Event
 	EventsErr error
-	// Audit and AuditErr are what AuditForks answers when AuditForksFn is nil.
-	Audit    shuttleengine.ForkAudit
-	AuditErr error
+	// Audit is what AuditForks answers.
+	Audit shuttleengine.ForkAudit
 
-	PrepareFn              func(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error)
-	ParseEventsFn          func(data []byte) ([]shuttleengine.Event, error)
-	StartupFn              func(capture string) shuttleengine.StartupState
-	InterruptSequenceFn    func() []shuttleengine.PaneInput
-	TrustDismissSequenceFn func(capture string) []shuttleengine.PaneInput
-	ComposeSendFn          func(text string) []shuttleengine.PaneInput
-	SkillLoadMessageFn     func(skills []string) string
-	ClassifySkillLoadFn    func(turnEnd shuttleengine.Event, skills []string) shuttleengine.SkillLoadReport
-	AuditForksFn           func(sessionID, workdir string) (shuttleengine.ForkAudit, error)
-	RunningTurnFn          func(capture string) bool
-	RewindPickerFn         func(capture string) bool
-	InterruptSettleFn      func() time.Duration
+	PrepareFn           func(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error)
+	ParseEventsFn       func(data []byte) ([]shuttleengine.Event, error)
+	StartupFn           func(capture string) shuttleengine.StartupState
+	ComposeSendFn       func(text string) []shuttleengine.PaneInput
+	SkillLoadMessageFn  func(skills []string) string
+	ClassifySkillLoadFn func(turnEnd shuttleengine.Event, skills []string) shuttleengine.SkillLoadReport
 }
 
 var (
@@ -170,27 +163,18 @@ func EngineSet(engine shuttleengine.Engine) shuttleengine.EngineSet {
 	return shuttleengine.NewEngineSet(EngineName, map[string]shuttleengine.Engine{EngineName: engine})
 }
 
-// RunningTurn answers RunningTurnFn, else false.
+// RunningTurn answers false.
 func (e *Engine) RunningTurn(capture string) bool {
-	if e.RunningTurnFn != nil {
-		return e.RunningTurnFn(capture)
-	}
 	return false
 }
 
-// RewindPicker answers RewindPickerFn, else false.
+// RewindPicker answers false.
 func (e *Engine) RewindPicker(capture string) bool {
-	if e.RewindPickerFn != nil {
-		return e.RewindPickerFn(capture)
-	}
 	return false
 }
 
-// InterruptSettle answers InterruptSettleFn, else 0.
+// InterruptSettle answers 0.
 func (e *Engine) InterruptSettle() time.Duration {
-	if e.InterruptSettleFn != nil {
-		return e.InterruptSettleFn()
-	}
 	return 0
 }
 
@@ -232,19 +216,13 @@ func (e *Engine) Startup(capture string) shuttleengine.StartupState {
 	return shuttleengine.StartupReady
 }
 
-// InterruptSequence answers InterruptSequenceFn, else no inputs.
+// InterruptSequence answers no inputs.
 func (e *Engine) InterruptSequence() []shuttleengine.PaneInput {
-	if e.InterruptSequenceFn != nil {
-		return e.InterruptSequenceFn()
-	}
 	return nil
 }
 
-// TrustDismissSequence answers TrustDismissSequenceFn, else no inputs.
+// TrustDismissSequence answers no inputs.
 func (e *Engine) TrustDismissSequence(capture string) []shuttleengine.PaneInput {
-	if e.TrustDismissSequenceFn != nil {
-		return e.TrustDismissSequenceFn(capture)
-	}
 	return nil
 }
 
@@ -277,22 +255,14 @@ func (e *Engine) DefaultSkillLoadTimeout() time.Duration {
 	return time.Second
 }
 
-// PromptCacheLifetime answers zero and no error, so no session is kept warm.
-func (e *Engine) PromptCacheLifetime(spec shuttleengine.Spec, cfg shuttleengine.Config) (time.Duration, error) {
-	return 0, nil
-}
-
 // KeepWarmCaps answers zero caps and no error, so no session is kept warm.
 func (e *Engine) KeepWarmCaps(role string) (time.Duration, time.Duration, error) {
 	return 0, 0, nil
 }
 
-// AuditForks answers AuditForksFn, else AuditErr, else Audit.
+// AuditForks answers Audit.
 func (e *Engine) AuditForks(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
-	if e.AuditForksFn != nil {
-		return e.AuditForksFn(sessionID, workdir)
-	}
-	return e.Audit, e.AuditErr
+	return e.Audit, nil
 }
 
 // Reed is a shuttleengine.ReedOps over a strand table.
@@ -315,52 +285,23 @@ type Reed struct {
 	StatusErr error
 	// RemoveErr makes RemoveStrand fail without retiring the strand.
 	RemoveErr error
-	// AddErr makes AddStrand fail without minting a strand.
-	AddErr error
 	// Shortname, when set, names a minted strand <Shortname>:<role> in place of the bare role.
 	Shortname string
 
-	// EndedGUIDs, ReleasedGUIDs and RelaunchedStrands record the calls that found their strand, in call order.
-	// They cover EndStrandProcess, ReleaseStrandHold and RelaunchStrand respectively.
-	EndedGUIDs        []string
-	ReleasedGUIDs     []string
-	RelaunchedStrands []RelaunchCall
-	// EndErr, ReleaseErr and RelaunchErr make the matching hold op fail without changing the strand.
-	EndErr      error
-	ReleaseErr  error
-	RelaunchErr error
-
-	SendTextCalls []SendTextCall
-	SendKeyCalls  []SendKeyCall
-	CaptureCalls  []string
-	// WaitMarkCalls records every SetWaitMark call, in call order.
-	WaitMarkCalls []WaitMarkCall
-	// WaitMarkErr makes SetWaitMark fail after recording the call.
-	WaitMarkErr error
+	SendKeyCalls []SendKeyCall
 
 	// PasteSubmitCalls records every PasteSubmit call, in call order.
 	PasteSubmitCalls []PasteSubmitCall
-	// ActivityCalls records the GUID of every OperatorActive call, in call order.
-	ActivityCalls []string
-	// Quiet is the quiet window OperatorActive answers when OperatorActiveFn is nil; zero answers 5 s.
+	// Quiet is the quiet window OperatorActive answers; zero answers 5 s.
 	Quiet time.Duration
 
-	AddStrandFn    func(spec reedengine.AddSpec) (reedengine.Strand, error)
-	RemoveStrandFn func(guid string, recursive bool) (reedengine.Removed, error)
-	StatusFn       func() (reedengine.StatusResult, error)
-	SendTextFn     func(guid, text string, submit bool) error
-	SendKeyFn      func(guid, key string) error
-	CapturePaneFn  func(guid string) (string, error)
+	AddStrandFn   func(spec reedengine.AddSpec) (reedengine.Strand, error)
+	StatusFn      func() (reedengine.StatusResult, error)
+	SendTextFn    func(guid, text string, submit bool) error
+	SendKeyFn     func(guid, key string) error
+	CapturePaneFn func(guid string) (string, error)
 	// CapturePaneStyledFn answers CapturePaneStyled; nil answers an empty capture.
 	CapturePaneStyledFn func(guid string) (string, error)
-	PasteSubmitFn       func(guid, text string, submit bool) error
-	OperatorActiveFn    func(guid string) (bool, time.Duration, error)
-}
-
-// RelaunchCall is one recorded RelaunchStrand call.
-type RelaunchCall struct {
-	GUID string
-	Spec reedengine.RelaunchSpec
 }
 
 // PasteSubmitCall is one recorded PasteSubmit call.
@@ -368,20 +309,6 @@ type PasteSubmitCall struct {
 	GUID   string
 	Text   string
 	Submit bool
-}
-
-// SendTextCall is one recorded SendText call.
-type SendTextCall struct {
-	GUID   string
-	Text   string
-	Submit bool
-}
-
-// WaitMarkCall is one recorded SetWaitMark call;
-// an empty Label is a clear.
-type WaitMarkCall struct {
-	GUID  string
-	Label string
 }
 
 // SendKeyCall is one recorded SendKey call.
@@ -392,7 +319,7 @@ type SendKeyCall struct {
 
 var _ shuttleengine.ReedOps = (*Reed)(nil)
 
-// AddStrand answers AddStrandFn, else AddErr, else mints a live strand named after the spec.
+// AddStrand answers AddStrandFn, else mints a live strand named after the spec.
 func (r *Reed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
 	r.mu.Lock()
 	r.AddedSpecs = append(r.AddedSpecs, spec)
@@ -402,9 +329,6 @@ func (r *Reed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.AddErr != nil {
-		return reedengine.Strand{}, r.AddErr
-	}
 	r.next++
 	name := spec.NameOverride
 	if name == "" {
@@ -428,12 +352,9 @@ func (r *Reed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
 	return strand, nil
 }
 
-// RemoveStrand answers RemoveStrandFn, else RemoveErr, else retires the strand and records its GUID.
+// RemoveStrand answers RemoveErr, else retires the strand and records its GUID.
 // An unknown GUID is recorded and answers an empty Removed.
 func (r *Reed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, error) {
-	if r.RemoveStrandFn != nil {
-		return r.RemoveStrandFn(guid, recursive)
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.RemoveErr != nil {
@@ -453,14 +374,11 @@ func (r *Reed) RemoveStrand(guid string, recursive bool) (reedengine.Removed, er
 	return removed, nil
 }
 
-// EndStrandProcess answers EndErr, else marks the strand held, not live and unbound, and records its GUID.
+// EndStrandProcess marks the strand held, not live and unbound.
 // An unknown GUID wraps reedengine.ErrUnknownStrand.
 func (r *Reed) EndStrandProcess(guid string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.EndErr != nil {
-		return r.EndErr
-	}
 	i, err := r.strandIndexLocked(guid)
 	if err != nil {
 		return err
@@ -469,35 +387,27 @@ func (r *Reed) EndStrandProcess(guid string) error {
 	r.Strands[i].Live = false
 	r.Strands[i].Present = false
 	r.Strands[i].PaneID = ""
-	r.EndedGUIDs = append(r.EndedGUIDs, guid)
 	return nil
 }
 
-// ReleaseStrandHold answers ReleaseErr, else clears the strand's held mark and records its GUID.
+// ReleaseStrandHold clears the strand's held mark.
 // An unknown GUID wraps reedengine.ErrUnknownStrand.
 func (r *Reed) ReleaseStrandHold(guid string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.ReleaseErr != nil {
-		return r.ReleaseErr
-	}
 	i, err := r.strandIndexLocked(guid)
 	if err != nil {
 		return err
 	}
 	r.Strands[i].Held = false
-	r.ReleasedGUIDs = append(r.ReleasedGUIDs, guid)
 	return nil
 }
 
-// RelaunchStrand answers RelaunchErr, else brings the held strand back live under the same GUID and records the call.
+// RelaunchStrand brings the held strand back live under the same GUID.
 // An unknown GUID wraps reedengine.ErrUnknownStrand.
-func (r *Reed) RelaunchStrand(guid string, spec reedengine.RelaunchSpec) error {
+func (r *Reed) RelaunchStrand(guid string, _ reedengine.RelaunchSpec) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.RelaunchErr != nil {
-		return r.RelaunchErr
-	}
 	i, err := r.strandIndexLocked(guid)
 	if err != nil {
 		return err
@@ -510,7 +420,6 @@ func (r *Reed) RelaunchStrand(guid string, spec reedengine.RelaunchSpec) error {
 	r.Strands[i].Live = true
 	r.Strands[i].Present = true
 	r.Strands[i].PaneID = fmt.Sprintf("%%%d", r.next)
-	r.RelaunchedStrands = append(r.RelaunchedStrands, RelaunchCall{GUID: guid, Spec: spec})
 	return nil
 }
 
@@ -538,11 +447,8 @@ func (r *Reed) Status() (reedengine.StatusResult, error) {
 	return reedengine.StatusResult{Strands: append([]reedengine.StrandStatus(nil), r.Strands...)}, nil
 }
 
-// SendText records the call and answers SendTextFn, else nil.
+// SendText answers SendTextFn, else nil.
 func (r *Reed) SendText(guid, text string, submit bool) error {
-	r.mu.Lock()
-	r.SendTextCalls = append(r.SendTextCalls, SendTextCall{GUID: guid, Text: text, Submit: submit})
-	r.mu.Unlock()
 	if r.SendTextFn != nil {
 		return r.SendTextFn(guid, text, submit)
 	}
@@ -560,56 +466,37 @@ func (r *Reed) SendKey(guid, key string) error {
 	return nil
 }
 
-// PasteSubmit records the call and answers PasteSubmitFn, else nil.
+// PasteSubmit records the call and answers nil.
 func (r *Reed) PasteSubmit(guid, text string, submit bool) error {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.PasteSubmitCalls = append(r.PasteSubmitCalls, PasteSubmitCall{GUID: guid, Text: text, Submit: submit})
-	r.mu.Unlock()
-	if r.PasteSubmitFn != nil {
-		return r.PasteSubmitFn(guid, text, submit)
-	}
 	return nil
 }
 
-// OperatorActive records the GUID and answers OperatorActiveFn, else not active with Quiet, defaulting to 5 s.
+// OperatorActive answers not active with Quiet, defaulting to 5 s.
 func (r *Reed) OperatorActive(guid string) (bool, time.Duration, error) {
-	r.mu.Lock()
-	r.ActivityCalls = append(r.ActivityCalls, guid)
-	quiet := r.Quiet
-	r.mu.Unlock()
-	if r.OperatorActiveFn != nil {
-		return r.OperatorActiveFn(guid)
+	if r.Quiet == 0 {
+		return false, 5 * time.Second, nil
 	}
-	if quiet == 0 {
-		quiet = 5 * time.Second
-	}
-	return false, quiet, nil
+	return false, r.Quiet, nil
 }
 
-// SetWaitMark records the call and answers WaitMarkErr.
+// SetWaitMark answers nil.
 func (r *Reed) SetWaitMark(guid, label string, start time.Time) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.WaitMarkCalls = append(r.WaitMarkCalls, WaitMarkCall{GUID: guid, Label: label})
-	return r.WaitMarkErr
+	return nil
 }
 
-// CapturePane records the call and answers CapturePaneFn, else an empty capture.
+// CapturePane answers CapturePaneFn, else an empty capture.
 func (r *Reed) CapturePane(guid string) (string, error) {
-	r.mu.Lock()
-	r.CaptureCalls = append(r.CaptureCalls, guid)
-	r.mu.Unlock()
 	if r.CapturePaneFn != nil {
 		return r.CapturePaneFn(guid)
 	}
 	return "", nil
 }
 
-// CapturePaneStyled records the call and answers CapturePaneStyledFn, else an empty capture.
+// CapturePaneStyled answers CapturePaneStyledFn, else an empty capture.
 func (r *Reed) CapturePaneStyled(guid string) (string, error) {
-	r.mu.Lock()
-	r.CaptureCalls = append(r.CaptureCalls, guid)
-	r.mu.Unlock()
 	if r.CapturePaneStyledFn != nil {
 		return r.CapturePaneStyledFn(guid)
 	}

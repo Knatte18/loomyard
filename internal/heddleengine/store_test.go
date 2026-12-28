@@ -14,10 +14,11 @@ import (
 )
 
 // storeWithUnknownKeys is a heddle.json with an unknown top-level key and an unknown key on each entry.
+// Entry b spells the key of its text in another case, as an edit by hand may.
 const storeWithUnknownKeys = `{
   "entries": [
     {"slug": "a", "text": "first", "order": 1, "targets": ["claude-file"], "when": {"tracks": "*.ipynb", "since": 2}, "extra_a": 1},
-    {"slug": "b", "text": "second", "order": 2, "targets": ["codex-file"], "extra_b": {"k": [1, 2]}},
+    {"slug": "b", "Text": "second", "order": 2, "targets": ["codex-file"], "extra_b": {"k": [1, 2]}},
     {"slug": "c", "text": "third", "order": 3, "targets": ["claude-prompt"], "extra_c": "x"},
     {"slug": "d0", "text": "fourth", "order": 9, "targets": ["claude-file"], "when": {"branch": "main"}}
   ],

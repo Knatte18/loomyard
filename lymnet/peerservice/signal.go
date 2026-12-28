@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Knatte18/lymnet/internal/watch"
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/netdirs"
 	"github.com/Knatte18/lymnet/netlog"
 	"github.com/Knatte18/lymnet/peerengine"
@@ -55,7 +55,7 @@ func writeSignal(dirs peerengine.Dirs, name string) error {
 // Without a file watch, letters and farm connections wait for their timers alone.
 func (l *loop) followSignals() {
 	dir := filepath.Join(l.discovery.Dirs.State, netdirs.PeersDirName)
-	watcher, err := watch.Watch(dir, netdirs.PeerMailSignalName, netdirs.PeerFarmSignalName)
+	watcher, err := filewatch.Watch(dir, netdirs.PeerMailSignalName, netdirs.PeerFarmSignalName)
 	if err != nil {
 		netlog.Debug("peerservice: the signals are not watched, so letters and farm connections wait for their timers", "dir", dir, "err", err)
 		return

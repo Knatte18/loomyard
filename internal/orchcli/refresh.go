@@ -35,9 +35,6 @@ func (c *orchCLI) requestCycle(mode string) (watcherLive bool, err error) {
 // requestCmd writes a cycle request for mode and prints the outcome envelope;
 // the envelope reports whether a live watcher will act on it.
 func (c *orchCLI) requestCmd(cmd *cobra.Command, mode string) error {
-	if clihelp.ShouldAbort(cmd.Context()) {
-		return nil
-	}
 	out := cmd.OutOrStdout()
 	watcherLive, err := c.requestCycle(mode)
 	if err != nil {

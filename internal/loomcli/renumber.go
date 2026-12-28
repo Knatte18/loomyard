@@ -285,9 +285,6 @@ Example:
   lym loom insert-card 3 add-retry --intent "retry a failed fetch once"`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), insertCardVerb(cmd.OutOrStdout(), c.newRenumberDeps(), args[0], args[1], intent))
 			return nil
 		},
@@ -337,9 +334,6 @@ Example:
   lym loom remove-card 4`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), removeCardVerb(cmd.OutOrStdout(), c.newRenumberDeps(), args[0]))
 			return nil
 		},
@@ -363,9 +357,6 @@ Example:
   lym loom restore-renumber`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), restoreRenumberVerb(cmd.OutOrStdout(), c.newRenumberDeps()))
 			return nil
 		},

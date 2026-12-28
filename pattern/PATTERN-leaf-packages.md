@@ -47,7 +47,7 @@ All are under `internal/`.
 | `reviewbudget` | The tapestry and darn configs build on its review budget key family, so it imports neither engine. |
 | `consoletitle` | Imports no lym package, so `fabricengine`, which learns nothing of the board, forms a workspace title with the function the board's titles use. |
 | `lymtemp` | Importable from production code; it is no test kit. |
-| `fswatch` | Every lym process that waits on a file event goes through it, so `fsnotify` is imported nowhere else but `lymnet/internal/watch`. `TestNetworkModule_EachConcernHasItsOwner` in `cmd/lym` holds this for `lymnet`; review holds the rest. |
+| `fswatch` | Every lym process that waits on a file event goes through it, and it imports `lymnet/filewatch` alone, the one package that imports `fsnotify`. `TestNetworkModule_EachConcernHasItsOwner` in `cmd/lym` holds this for `lymnet`, and `TestEnforcement_TestmainClosureReachesNoDirectoryNames` in `internal/testkit` holds the imports of `lymnet/filewatch`; review holds the rest. |
 
 `fabriclayout` and `fabriccore` also have `TestLeafInvariant_NoIO`,
 which refuses `os`, `io/ioutil`, `io/fs`, `syscall`, `net` and any import under `os/` or `net/`.
@@ -63,6 +63,7 @@ No import-set test covers these, so the set is here.
 - `internal/loomcore`: standard library only; does no I/O.
 - `internal/gatecore`: standard library only; does no I/O.
 - `internal/runfsm`: standard library and `internal/shedengine`, for the record type; reads nothing.
+- `lymnet/jsonkeep`: standard library only; does no I/O.
 - `lymnet/sshdest`: standard library only; does no I/O.
 - `lymnet/farmcore`: standard library and `lymnet/sshdest`; does no I/O.
 - `lymnet/farmjob`: standard library and `lymnet/farmwire`.

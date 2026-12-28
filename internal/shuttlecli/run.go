@@ -104,15 +104,6 @@ advisor tool; codex refuses it.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()
 
-			// An aborted PersistentPreRunE has already emitted its error envelope and recorded an exit code,
-			// but cobra still runs this RunE.
-			// A second envelope would put two JSON objects on one invocation,
-			// which breaks a caller that unmarshals the output as one object,
-			// and nothing would say which problem to fix first.
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
-
 			// Validate flag shape before touching c.runner,
 			// so a bad flag combination is reported as its own flag error.
 			havePrompt := prompt != ""

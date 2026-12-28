@@ -41,9 +41,6 @@ Example:
   lym loom lint-limits`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 			fail := func(step string, err error) error {
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: lint limits in "+c.env.WorktreeRoot+": "+step+": "+err.Error()))

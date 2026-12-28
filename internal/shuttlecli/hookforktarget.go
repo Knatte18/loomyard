@@ -37,9 +37,6 @@ spawns included. It prints nothing on success; a failure goes to standard error,
 and the exit code is always 0.`,
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			if err := hookForkTarget(cmd, args[0], args[1], args[2]); err != nil {
 				fmt.Fprintln(cmd.ErrOrStderr(), "shuttle: "+err.Error())
 			}

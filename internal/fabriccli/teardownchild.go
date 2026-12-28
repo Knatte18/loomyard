@@ -53,9 +53,6 @@ lym fabric remove, a task-branch discard and lym fabric cleanup --apply start it
 it is not a verb to run by hand.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			slug, _ := cmd.Flags().GetString(fabriclayout.TeardownChildSlugFlag)
 			try, _ := cmd.Flags().GetBool(fabriclayout.TeardownChildTryFlag)
 			wait, _ := cmd.Flags().GetDuration(fabriclayout.TeardownChildWaitFlag)

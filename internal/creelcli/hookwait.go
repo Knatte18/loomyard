@@ -45,9 +45,6 @@ nothing more, so the waiter exits with the wake code only once it wrote the
 lines and sent the acknowledgement, whether or not the daemon confirmed it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			clihelp.SetExit(cmd.Context(), hookWait(cmd, args[0]))
 			return nil
 		},

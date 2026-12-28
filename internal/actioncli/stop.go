@@ -39,9 +39,6 @@ Example:
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, out := cmd.Context(), cmd.OutOrStdout()
-			if clihelp.ShouldAbort(ctx) {
-				return nil
-			}
 			prime, err := hubPrime(ctx)
 			if err == nil {
 				err = stopAction(prime, args[0], os.Getenv(agentname.StrandNameEnv))

@@ -150,52 +150,15 @@ func TestEngine_Overrides(t *testing.T) {
 		}
 	})
 	t.Run("Sequences", func(t *testing.T) {
-		in := []shuttleengine.PaneInput{{Key: "k"}}
-		e := &Engine{
-			InterruptSequenceFn:    func() []shuttleengine.PaneInput { return in },
-			TrustDismissSequenceFn: func(c string) []shuttleengine.PaneInput { return []shuttleengine.PaneInput{{Text: c}} },
-			ComposeSendFn:          func(s string) []shuttleengine.PaneInput { return []shuttleengine.PaneInput{{Text: s}} },
-		}
-		if got := e.InterruptSequence(); len(got) != 1 || got[0].Key != "k" {
-			t.Errorf("InterruptSequence = %v", got)
-		}
-		if got := e.TrustDismissSequence("cap"); got[0].Text != "cap" {
-			t.Errorf("TrustDismissSequence = %v", got)
-		}
+		e := &Engine{ComposeSendFn: func(s string) []shuttleengine.PaneInput { return []shuttleengine.PaneInput{{Text: s}} }}
 		if got := e.ComposeSend("hi"); got[0].Text != "hi" {
 			t.Errorf("ComposeSend = %v", got)
-		}
-	})
-	t.Run("Guard readings", func(t *testing.T) {
-		e := &Engine{
-			RunningTurnFn:     func(capture string) bool { return capture == "running" },
-			RewindPickerFn:    func(capture string) bool { return capture == "picker" },
-			InterruptSettleFn: func() time.Duration { return 2 * time.Second },
-		}
-		if !e.RunningTurn("running") || e.RunningTurn("picker") {
-			t.Error("RunningTurn must answer RunningTurnFn")
-		}
-		if !e.RewindPicker("picker") || e.RewindPicker("running") {
-			t.Error("RewindPicker must answer RewindPickerFn")
-		}
-		if got := e.InterruptSettle(); got != 2*time.Second {
-			t.Errorf("InterruptSettle = %v, want 2s", got)
 		}
 	})
 	t.Run("Audit", func(t *testing.T) {
 		e := &Engine{Audit: shuttleengine.ForkAudit{SpawnCalls: 3}}
 		if got, _ := e.AuditForks("s", "w"); got.SpawnCalls != 3 {
 			t.Errorf("AuditForks = %+v", got)
-		}
-		e.AuditErr = boom
-		if _, err := e.AuditForks("s", "w"); !errors.Is(err, boom) {
-			t.Errorf("AuditForks err = %v, want boom", err)
-		}
-		e.AuditForksFn = func(sessionID, workdir string) (shuttleengine.ForkAudit, error) {
-			return shuttleengine.ForkAudit{NamedSpawns: len(sessionID + workdir)}, nil
-		}
-		if got, err := e.AuditForks("ab", "c"); err != nil || got.NamedSpawns != 3 {
-			t.Errorf("AuditForksFn = %+v, %v", got, err)
 		}
 	})
 }
@@ -264,10 +227,7 @@ func TestReed_Overrides(t *testing.T) {
 	boom := errors.New("boom")
 
 	t.Run("Errors", func(t *testing.T) {
-		r := &Reed{AddErr: boom, StatusErr: boom, RemoveErr: boom}
-		if _, err := r.AddStrand(reedengine.AddSpec{}); !errors.Is(err, boom) {
-			t.Errorf("AddStrand err = %v", err)
-		}
+		r := &Reed{StatusErr: boom, RemoveErr: boom}
 		if _, err := r.Status(); !errors.Is(err, boom) {
 			t.Errorf("Status err = %v", err)
 		}
@@ -292,27 +252,14 @@ func TestReed_Overrides(t *testing.T) {
 	})
 	t.Run("Fns", func(t *testing.T) {
 		r := &Reed{
-			AddStrandFn:    func(reedengine.AddSpec) (reedengine.Strand, error) { return reedengine.Strand{GUID: "scripted"}, nil },
-			RemoveStrandFn: func(string, bool) (reedengine.Removed, error) { return reedengine.Removed{}, boom },
-			StatusFn:       func() (reedengine.StatusResult, error) { return reedengine.StatusResult{Session: "sess"}, nil },
-			SendTextFn:     func(string, string, bool) error { return boom },
-			SendKeyFn:      func(string, string) error { return boom },
-			CapturePaneFn:  func(string) (string, error) { return "pane", nil },
-
-			PasteSubmitFn:    func(string, string, bool) error { return boom },
-			OperatorActiveFn: func(string) (bool, time.Duration, error) { return true, 9 * time.Second, boom },
-		}
-		if err := r.PasteSubmit("g", "t", true); !errors.Is(err, boom) {
-			t.Errorf("PasteSubmitFn ignored: %v", err)
-		}
-		if active, quiet, err := r.OperatorActive("g"); !active || quiet != 9*time.Second || !errors.Is(err, boom) {
-			t.Errorf("OperatorActiveFn ignored: %v, %v, %v", active, quiet, err)
+			AddStrandFn:   func(reedengine.AddSpec) (reedengine.Strand, error) { return reedengine.Strand{GUID: "scripted"}, nil },
+			StatusFn:      func() (reedengine.StatusResult, error) { return reedengine.StatusResult{Session: "sess"}, nil },
+			SendTextFn:    func(string, string, bool) error { return boom },
+			SendKeyFn:     func(string, string) error { return boom },
+			CapturePaneFn: func(string) (string, error) { return "pane", nil },
 		}
 		if s, _ := r.AddStrand(reedengine.AddSpec{}); s.GUID != "scripted" {
 			t.Errorf("AddStrandFn ignored: %+v", s)
-		}
-		if _, err := r.RemoveStrand("g", false); !errors.Is(err, boom) {
-			t.Errorf("RemoveStrandFn ignored: %v", err)
 		}
 		if st, _ := r.Status(); st.Session != "sess" {
 			t.Errorf("StatusFn ignored: %+v", st)
@@ -341,14 +288,8 @@ func TestReed_PaneTransportRecordsCalls(t *testing.T) {
 	if got, err := r.CapturePane("g3"); got != "" || err != nil {
 		t.Errorf("CapturePane = %q, %v; want empty, nil", got, err)
 	}
-	if len(r.SendTextCalls) != 1 || r.SendTextCalls[0] != (SendTextCall{GUID: "g1", Text: "hello", Submit: true}) {
-		t.Errorf("SendTextCalls = %+v", r.SendTextCalls)
-	}
 	if len(r.SendKeyCalls) != 1 || r.SendKeyCalls[0] != (SendKeyCall{GUID: "g2", Key: "Escape"}) {
 		t.Errorf("SendKeyCalls = %+v", r.SendKeyCalls)
-	}
-	if len(r.CaptureCalls) != 1 || r.CaptureCalls[0] != "g3" {
-		t.Errorf("CaptureCalls = %v", r.CaptureCalls)
 	}
 
 	if err := r.PasteSubmit("g4", "pasted", false); err != nil {
@@ -363,9 +304,6 @@ func TestReed_PaneTransportRecordsCalls(t *testing.T) {
 	r.Quiet = 8 * time.Second
 	if _, quiet, _ := r.OperatorActive("g5"); quiet != 8*time.Second {
 		t.Errorf("OperatorActive quiet = %v, want the Quiet field's 8s", quiet)
-	}
-	if len(r.ActivityCalls) != 2 || r.ActivityCalls[0] != "g5" {
-		t.Errorf("ActivityCalls = %v", r.ActivityCalls)
 	}
 }
 

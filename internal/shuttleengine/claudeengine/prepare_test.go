@@ -231,57 +231,6 @@ func TestPrepare_PromptEngine(t *testing.T) {
 	}
 }
 
-func TestPromptCacheLifetime(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		spec shuttleengine.Spec
-		// claude is the claude.yaml the row's engine loads;
-		// invalidConfig replaces it with a file the loader refuses.
-		claude          Config
-		invalidConfig   bool
-		want            time.Duration
-		wantErrContains []string
-	}{
-		{name: "default_is_five_minutes", claude: templateConfig(t), want: 5 * time.Minute},
-		{name: "role_mapped_to_one_hour", spec: shuttleengine.Spec{Role: "orch"}, claude: ttlConfig(t, "", map[string]string{"orch": "1h"}), want: time.Hour},
-		{name: "invalid_default_is_an_error", claude: ttlConfig(t, "1H", nil), wantErrContains: []string{"prompt_cache_ttl", "claude.yaml"}},
-		{name: "invalid_claude_config", invalidConfig: true, wantErrContains: invalidConfigWant},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var engine *Claude
-			if tt.invalidConfig {
-				engine = engineWithInvalidConfig(t)
-			} else {
-				engine = engineWith(t, tt.claude)
-			}
-			got, err := engine.PromptCacheLifetime(tt.spec, shuttleengine.Config{})
-			if tt.wantErrContains != nil {
-				if err == nil {
-					t.Fatalf("PromptCacheLifetime() error = nil; want one containing %q", tt.wantErrContains)
-				}
-				for _, want := range tt.wantErrContains {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("PromptCacheLifetime() error = %q; want it to contain %q", err, want)
-					}
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("PromptCacheLifetime() error = %v; want nil", err)
-			}
-			if got != tt.want {
-				t.Errorf("PromptCacheLifetime() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestKeepWarmCaps(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

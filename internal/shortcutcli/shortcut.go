@@ -128,9 +128,6 @@ func newShortcutCmd(s Shortcut, newRoot func() *cobra.Command) *cobra.Command {
 		Args:               cobra.ArbitraryArgs,
 		Annotations:        map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			routed := routeWords(args)
 			if routed.Help {
 				if routed.JSONGiven {

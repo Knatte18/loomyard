@@ -143,9 +143,6 @@ Example:
   lym loom join-parts`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			deps, err := c.newJoinPartsDeps()
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), "loom: join-parts: "+err.Error()))

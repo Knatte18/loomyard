@@ -13,11 +13,11 @@ const failArbiterStop = "battenshed: arbiter stop unreadable; holding nothing"
 // eligibleStopHold reports whether the state-changed notice of the child's halted stop is held for the arbiter.
 // It also reports when the hold ended otherwise.
 // The hold covers only a blocked or awaiting status, so error stops keep the marker hold alone.
-// It records arbiterOffAt at the first eligible reading with the arbiter off.
+// It records in the episode the time of the first eligible reading with the arbiter off.
 // A seam error is only logged, once per episode; it holds nothing and ends at the episode's since.
 // A later good read recovers the seam.
 func (p *innerRunProducer) eligibleStopHold(ctx context.Context, w *childWait, now, parkAt time.Time, parkFound bool) (holding bool, end time.Time) {
-	since := p.episode.since
+	since := p.episode.Since
 	facts := stopHoldFacts{state: w.status.State}
 	if !stopHoldEligibleOf(facts) {
 		return false, since
@@ -32,10 +32,10 @@ func (p *innerRunProducer) eligibleStopHold(ctx context.Context, w *childWait, n
 	if !stopHoldEligibleOf(facts) {
 		return false, since
 	}
-	if reading.Eligible && !reading.On && p.episode.arbiterOffAt.IsZero() {
-		p.episode.arbiterOffAt = now
+	if reading.Eligible && !reading.On && p.episode.ArbiterOffAt.IsZero() {
+		p.episode.ArbiterOffAt = now
 	}
-	return StopHold(reading, since, now, parkAt, parkFound, p.episode.arbiterOffAt)
+	return StopHold(reading, since, now, parkAt, parkFound, p.episode.ArbiterOffAt)
 }
 
 // StopHold decides whether the notice of a stop whose episode began at since is held at now.

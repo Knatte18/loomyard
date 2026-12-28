@@ -66,9 +66,6 @@ Examples:
   lym quarry move internal/planglyph/repo.go:40-72 internal/planglyph/open.go:12`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			fields, err := moveLines(root(), scratchLink(), args[0], args[1])

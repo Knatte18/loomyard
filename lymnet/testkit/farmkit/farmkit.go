@@ -22,8 +22,8 @@ import (
 	"github.com/Knatte18/lymnet/farmcaller"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
+	"github.com/Knatte18/lymnet/filewatch"
 	"github.com/Knatte18/lymnet/internal/tempdir"
-	"github.com/Knatte18/lymnet/internal/watch"
 	"github.com/Knatte18/lymnet/testkit/netkit"
 )
 
@@ -124,7 +124,7 @@ const stateBackstop = time.Second
 // It watches the record's directory, or that directory's parent while the directory cannot be watched.
 type stateWatch struct {
 	path     string
-	watcher  *watch.Watcher
+	watcher  *filewatch.Watcher
 	onRecord bool
 }
 
@@ -134,7 +134,7 @@ func (w *stateWatch) advance() {
 		return
 	}
 	dir := filepath.Dir(w.path)
-	parent, err := watch.Watch(filepath.Dir(dir), filepath.Base(dir))
+	parent, err := filewatch.Watch(filepath.Dir(dir), filepath.Base(dir))
 	if err != nil {
 		return
 	}
@@ -145,7 +145,7 @@ func (w *stateWatch) advance() {
 
 // watchRecord replaces the watch held with one on the record's directory, and reports whether that one opened.
 func (w *stateWatch) watchRecord() bool {
-	watcher, err := watch.Watch(filepath.Dir(w.path), filepath.Base(w.path))
+	watcher, err := filewatch.Watch(filepath.Dir(w.path), filepath.Base(w.path))
 	if err != nil {
 		return false
 	}
@@ -155,7 +155,7 @@ func (w *stateWatch) watchRecord() bool {
 }
 
 // events returns the channel of the watch held, or nil when none is.
-func (w *stateWatch) events() <-chan watch.Event {
+func (w *stateWatch) events() <-chan filewatch.Event {
 	if w.watcher == nil {
 		return nil
 	}

@@ -38,9 +38,6 @@ Example:
   lym loom strip-notebooks --base 1a2b3c4`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			stripped, err := notebooklint.StripChanged(c.env.WorktreeRoot, base)

@@ -1,5 +1,5 @@
 // innerrun_rules.go holds the inner run's decisions as pure functions over facts the producer has read:
-// the binary re-step, the awaiting arm, the done wait, the respawn cap and stop-hold eligibility.
+// the binary re-step, the done wait, the respawn cap and stop-hold eligibility.
 // A fact the producer did not read holds its zero value, which the rule then never consults.
 
 package battenshed
@@ -39,77 +39,6 @@ func binaryRestepAction(changed, recorded, dirty bool, attempts int) restepActio
 		return restepSpent
 	}
 	return restepSpawn
-}
-
-// awaitingFacts is what the awaiting arm read about a child halted at a human hand-off.
-type awaitingFacts struct {
-	// decided is whether a decision record exists,
-	// and identity is that decision's marker line.
-	decided  bool
-	identity string
-	// actedIdentity, actedLen and hasActedLen are the parsed marker of the decision last resumed on.
-	actedIdentity string
-	actedLen      int
-	hasActedLen   bool
-	// historyLen is the length of the child's history now.
-	historyLen int
-}
-
-// awaitingAction is what the awaiting arm does with a child.
-type awaitingAction int
-
-const (
-	// awaitingHandsOff reports the hand-off, there being no decision.
-	awaitingHandsOff awaitingAction = iota
-	// awaitingDelivered waits for the driver to re-step after a delivered resume.
-	awaitingDelivered
-	// awaitingDecideAgain asks for a new decision, the child awaiting again.
-	awaitingDecideAgain
-	// awaitingResume resumes the child on the decision.
-	awaitingResume
-)
-
-// awaitingActionOf chooses what the awaiting arm does with a child, resuming it once per decision.
-// For a decision already acted on, a history length equal to the one recorded at the resume
-// means the resume was delivered, and the child's driver has not re-stepped yet.
-// Any other length, or a marker with no length, means the child is awaiting again,
-// since a re-await always adds at least the child's own Awaiting entry to the history.
-func awaitingActionOf(f awaitingFacts) awaitingAction {
-	switch {
-	case !f.decided:
-		return awaitingHandsOff
-	case f.actedIdentity != f.identity:
-		return awaitingResume
-	case f.hasActedLen && f.historyLen == f.actedLen:
-		return awaitingDelivered
-	}
-	return awaitingDecideAgain
-}
-
-// resumeFailure is why a resume of an awaiting child was refused.
-type resumeFailure int
-
-const (
-	// resumeOtherError is any failure with no handling of its own.
-	resumeOtherError resumeFailure = iota
-	// resumeNotParked is a child whose driver has not parked yet.
-	resumeNotParked
-	// resumeDriverBusy is a parked driver whose pane holds a draft or an active operator.
-	resumeDriverBusy
-	// resumeOwnedElsewhere is a run another machine owns.
-	resumeOwnedElsewhere
-)
-
-// resumeFailureEnd reports how a refused resume ends: retried at the next probe, or held for the owning machine.
-// Neither means a hard error.
-func resumeFailureEnd(kind resumeFailure) (retry, hold bool) {
-	switch kind {
-	case resumeNotParked, resumeDriverBusy:
-		return true, false
-	case resumeOwnedElsewhere:
-		return false, true
-	}
-	return false, false
 }
 
 // doneAction is what the done arm does with a done child.

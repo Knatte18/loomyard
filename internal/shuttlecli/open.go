@@ -63,9 +63,6 @@ is created.
 Example:
   lym shuttle open --role explore --model opus[high]`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if clihelp.ShouldAbort(cmd.Context()) {
-				return nil
-			}
 			out := cmd.OutOrStdout()
 
 			if listModels {

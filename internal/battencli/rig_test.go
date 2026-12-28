@@ -123,9 +123,6 @@ func newFakeReceiver(t *testing.T, shutdown func(ctx context.Context) (string, e
 			ReadStatus: func(statusPath, statusLockPath string) (shedengine.Status, bool, error) {
 				return shedengine.Status{State: shedengine.StateDone}, true, nil
 			},
-			ReadDecision: func() (battenshed.ChildDecision, bool, error) {
-				return battenshed.ChildDecision{}, false, nil
-			},
 			DriverAlive: func(context.Context) (bool, error) { return false, nil },
 		},
 		// A run resumed from a status file already past Seed-Child calls none of the SeedChild seams.

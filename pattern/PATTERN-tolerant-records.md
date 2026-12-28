@@ -4,7 +4,8 @@ No reader of a Go-written JSON record refuses an unknown key, and a rewrite keep
 so a long-lived process on an older binary neither halts on nor drops a key a newer binary wrote.
 
 - A rewrite goes through `internal/state`, whose package doc holds the merge rules and their bound.
-  A type that keeps unknown keys itself is the other way, as `board.json`'s `storeFile` and `Task` do.
+  A type that keeps unknown keys itself is the other way, as `board.json`'s `storeFile` and `Task` do;
+  it reads and writes them through the functions of `lymnet/jsonkeep`, which also holds the merge.
 - A read-only decode outside `internal/state`, such as batten cleanup's judge of committed bytes, is allowed.
 - Agent-written contract files stay strict where a run acts on them, since no binary rewrites them:
   a batch attempt's `report.yaml`, the arbiter's `verdict.yaml`, plan and recipe files.

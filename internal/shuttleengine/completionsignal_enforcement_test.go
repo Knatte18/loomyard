@@ -169,7 +169,7 @@ var auditedNegativeVerdictReturns = map[string]int{
 //     otherwise it keeps waiting.
 //   - pollEventsTick, second site: an ungated waiting turn end with nothing outstanding counts as a Done;
 //     the site consults the files before it does so.
-//   - pollEventsTick, third site: a gated waiting turn end on a non-awaited shell waits while an output file is missing;
+//   - pollEventsTick, third site: a gated waiting turn end on shells alone waits while an output file is missing;
 //     otherwise the Done goes to expiredTurnEnd, which consults the files.
 //   - stopOutcome, whose stopped answer consults the files first.
 //   - recordFinish, which records done only for a run whose files are all there.
