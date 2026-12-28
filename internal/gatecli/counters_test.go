@@ -552,26 +552,27 @@ func TestCounters(t *testing.T) {
 			if got := c.Counts(); got != tt.wantCounts {
 				t.Errorf("Counts() = %+v; want %+v", got, tt.wantCounts)
 			}
-			if got := c.Launches(); !slices.Equal(got, tt.wantLaunches) {
-				t.Errorf("Launches() = %+v; want %+v", got, tt.wantLaunches)
+			result := c.result()
+			if !slices.Equal(result.launches, tt.wantLaunches) {
+				t.Errorf("launches = %+v; want %+v", result.launches, tt.wantLaunches)
 			}
-			if got := c.TestsRun(); !maps.Equal(got, tt.wantTestsRun) {
-				t.Errorf("TestsRun() = %v; want %v", got, tt.wantTestsRun)
+			if !maps.Equal(result.testsRun, tt.wantTestsRun) {
+				t.Errorf("testsRun = %v; want %v", result.testsRun, tt.wantTestsRun)
 			}
-			if tests, binaries := c.Started(); tests != tt.wantStartedTests || binaries != tt.wantStartedBinaries {
-				t.Errorf("Started() = %d, %d; want %d, %d", tests, binaries, tt.wantStartedTests, tt.wantStartedBinaries)
+			if result.startedTests != tt.wantStartedTests || result.startedBinaries != tt.wantStartedBinaries {
+				t.Errorf("started = %d, %d; want %d, %d", result.startedTests, result.startedBinaries, tt.wantStartedTests, tt.wantStartedBinaries)
 			}
-			if diff := cmp.Diff(tt.wantFailures, c.Failures(), cmp.AllowUnexported(runFailure{})); diff != "" {
-				t.Errorf("Failures() mismatch (-want +got):\n%s", diff)
+			if diff := cmp.Diff(tt.wantFailures, result.failures, cmp.AllowUnexported(runFailure{})); diff != "" {
+				t.Errorf("failures mismatch (-want +got):\n%s", diff)
 			}
-			if got := c.Unparsed(); !slices.Equal(got, tt.wantUnparsed) {
-				t.Errorf("Unparsed() = %q; want %q", got, tt.wantUnparsed)
+			if !slices.Equal(result.unparsed, tt.wantUnparsed) {
+				t.Errorf("unparsed = %q; want %q", result.unparsed, tt.wantUnparsed)
 			}
-			if diff := cmp.Diff(tt.wantUnfinished, c.Unfinished()); diff != "" {
-				t.Errorf("Unfinished() mismatch (-want +got):\n%s", diff)
+			if diff := cmp.Diff(tt.wantUnfinished, result.unfinished); diff != "" {
+				t.Errorf("unfinished mismatch (-want +got):\n%s", diff)
 			}
-			if diff := cmp.Diff(tt.wantToolSkips, c.ToolSkips(), cmp.AllowUnexported(toolSkip{})); diff != "" {
-				t.Errorf("ToolSkips() mismatch (-want +got):\n%s", diff)
+			if diff := cmp.Diff(tt.wantToolSkips, result.toolSkips, cmp.AllowUnexported(toolSkip{})); diff != "" {
+				t.Errorf("toolSkips mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

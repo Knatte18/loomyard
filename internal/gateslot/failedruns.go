@@ -2,10 +2,7 @@
 
 package gateslot
 
-import (
-	"slices"
-	"strings"
-)
+import "strings"
 
 // ShortageNote is in the label of a run that failed on a resource shortage of its machine, in its run and its rerun.
 const ShortageNote = "an environment error, not a test failure"
@@ -44,16 +41,9 @@ func FailedRuns(log string) []string {
 // ReportFindings returns the lines the first failure report in log lists under its runs, trimmed, in report order.
 // A log with no report gives none, and a cut report gives only the lines above its cut line.
 func ReportFindings(log string) []string {
-	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
-	start := slices.Index(lines, FailureReportHeader)
-	if start < 0 {
-		return nil
-	}
+	lines, _, _ := reportLines(log)
 	var findings []string
-	for _, line := range lines[start+1:] {
-		if line == "" || strings.HasPrefix(line, failureReportEnd) || strings.HasPrefix(line, ReportCutPrefix) {
-			break
-		}
+	for _, line := range lines {
 		text := strings.TrimSpace(line)
 		if strings.HasPrefix(line, "  ") && text != ReportOutputLine {
 			findings = append(findings, text)

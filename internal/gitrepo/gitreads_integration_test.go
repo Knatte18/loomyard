@@ -118,6 +118,33 @@ func TestGitReads(t *testing.T) {
 				}
 			})
 		}
+
+		// A copy and a rename in the worktree alone each have a source record, which must not read as an entry.
+		dir, own := newRepo(t)
+		filekit.WriteIn(t, dir, "orig.txt", "one\ntwo\nthree\nfour\n")
+		filekit.WriteIn(t, dir, "old.txt", "moved outside git\n")
+		commitAll(t, dir, "base")
+		// Git reports a copy only with this setting, and only of a source that changed too.
+		gitkit.Git(t, dir, "config", "status.renames", "copies")
+		filekit.WriteIn(t, dir, "copy.txt", "one\ntwo\nthree\nfour\n")
+		filekit.WriteIn(t, dir, "orig.txt", "one\ntwo\nthree\nfour\nfive\n")
+		gitkit.Git(t, dir, "add", "orig.txt", "copy.txt")
+		if err := os.Rename(filepath.Join(dir, "old.txt"), filepath.Join(dir, "moved.txt")); err != nil {
+			t.Fatalf("Rename(old.txt): %v", err)
+		}
+		gitkit.Git(t, dir, "add", "-N", "moved.txt")
+		filekit.WriteIn(t, dir, "u.txt", "untracked\n")
+
+		entries, err := own.Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll})
+		var got []string
+		for _, entry := range entries {
+			got = append(got, entry.String())
+		}
+		slices.Sort(got)
+		want := []string{" R old.txt -> moved.txt", "?? u.txt", "C  orig.txt -> copy.txt", "M  orig.txt"}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("Status() over a copy and a worktree rename = (%q, %v); want (%q, nil)", got, err, want)
+		}
 	})
 
 	t.Run("Refs", func(t *testing.T) {

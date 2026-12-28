@@ -21,7 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
@@ -426,32 +426,18 @@ func UncommittedFindings(paths []string) string {
 	return fmt.Sprintf("Your turn ended with uncommitted or untracked paths in the worktree: %s.\nCommit each one that belongs to the change, delete the rest, such as a scratch file or a shell redirect's output, and end your turn again.", strings.Join(paths, ", "))
 }
 
-// DirtyPaths returns the paths `git status --porcelain -z` reports in worktree, ignored files excluded.
+// DirtyPaths returns the paths with uncommitted changes in worktree, untracked ones included and ignored ones not.
+// Each comes back verbatim, and a renamed file is named by its new path.
 func DirtyPaths(worktree string) ([]string, error) {
-	out, err := gitexec.Run([]string{"status", "--porcelain", "-z"}, worktree)
+	entries, err := gitrepo.New(worktree).Status(gitrepo.StatusQuery{})
 	if err != nil {
-		return nil, fmt.Errorf("verifytree: git status in %s: %w", worktree, err)
+		return nil, fmt.Errorf("verifytree: %w", err)
 	}
-	return parsePorcelainZ(out), nil
-}
-
-// parsePorcelainZ returns the paths of `git status --porcelain -z` output.
-// The -z form neither quotes nor escapes a path, so each comes back verbatim.
-// A rename or copy entry names its destination and is followed by a record holding its source, which is skipped.
-func parsePorcelainZ(out string) []string {
 	var paths []string
-	records := strings.Split(out, "\x00")
-	for i := 0; i < len(records); i++ {
-		rec := records[i]
-		if len(rec) < 4 {
-			continue
-		}
-		paths = append(paths, rec[3:])
-		if strings.ContainsAny(rec[:2], "RC") {
-			i++
-		}
+	for _, entry := range entries {
+		paths = append(paths, entry.Path)
 	}
-	return paths
+	return paths, nil
 }
 
 // Verify runs command in p.Worktree unless the tree is dirty, which returns StatusDirty,
@@ -504,11 +490,7 @@ func Verify(ctx context.Context, p Paths, site Site, command string) (verified R
 			return Result{Status: StatusDirty, Dirty: dirty}, nil
 		}
 
-		tree, err := HeadTree(p.Worktree)
-		if err != nil {
-			return Result{}, err
-		}
-		commit, err := headCommit(p.Worktree)
+		tree, commit, err := headTreeAndCommit(p.Worktree)
 		if err != nil {
 			return Result{}, err
 		}
@@ -614,36 +596,16 @@ func runAndRecord(ctx context.Context, p Paths, site Site, run entry) (result Re
 	}
 	if code != 0 {
 		failed := Result{Status: StatusFailed, ExitCode: code, Tree: tree, Log: logPath}
-		failed.TimedOut, failed.Detail = tierTimeoutDetail(logPath)
-		if !failed.TimedOut {
-			failed.RunnerCrash, failed.Detail = runnerCrashDetail(logPath)
+		// A log that cannot be read marks the result with nothing.
+		if log, err := os.ReadFile(logPath); err == nil {
+			failed.markFromLog(string(log))
 		}
-		if !failed.TimedOut && !failed.RunnerCrash {
-			failed.MemoryPressure, failed.Detail = memoryPressureDetail(logPath)
-		}
-		if !failed.TimedOut && !failed.RunnerCrash && !failed.MemoryPressure {
-			failed.ConfigRefused, failed.Detail = configRefusalDetail(logPath)
-		}
-		if !failed.TimedOut && !failed.RunnerCrash && !failed.MemoryPressure && !failed.ConfigRefused {
-			failed.PrebuiltLost, failed.Detail = prebuiltLostDetail(logPath)
-		}
-		if !failed.TimedOut && !failed.Unjudged() {
-			failed.FarmFault, failed.Detail = farmFaultDetail(logPath)
-		}
-		budget := budgetLine(logPath)
-		failed.BudgetFindings, failed.OtherFailuresStand = budget.Packages, budget.OthersStand
-		failed.BudgetTestsChanged, failed.BudgetTestsStated = budget.TestsChanged, budget.TestsStated
-		failed.BudgetBaselinesBehind = budget.BaselinesBehind
 		return failed, false, nil
 	}
 
 	// A commit that landed mid-run means the command may have read a tree other than the one it started on,
 	// so the pass is not recorded.
-	afterTree, err := HeadTree(p.Worktree)
-	if err != nil {
-		return Result{}, false, err
-	}
-	afterCommit, err := headCommit(p.Worktree)
+	afterTree, afterCommit, err := headTreeAndCommit(p.Worktree)
 	if err != nil {
 		return Result{}, false, err
 	}
@@ -695,19 +657,46 @@ func runUnderHold(ctx context.Context, hold *PauseHold, command, dir string, env
 	return code, stopped.Load(), runErr
 }
 
-// tierTimeoutDetail reports whether the log at logPath holds a gate tier timeout line.
-// When it does, the detail names the tier and its timeout.
-func tierTimeoutDetail(logPath string) (bool, string) {
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		return false, ""
+// logCauses are the causes a gate's log can name for a failed command, the one that stands first when it names several.
+var logCauses = []struct {
+	// find returns what the log names for the cause, and false when it does not name the cause.
+	find func(log string) (named string, ok bool)
+	// lead opens the result's detail, ahead of what find returned.
+	lead string
+	mark func(*Result)
+}{
+	{findTimeoutDetail, "", func(r *Result) { r.TimedOut = true }},
+	{gateslot.FindRunnerCrash, "gate test runner crashed with no failing test: ", func(r *Result) { r.RunnerCrash = true }},
+	{gateslot.FindMemoryPressureStop, "gate test stopped for a memory limit other load filled: ", func(r *Result) { r.MemoryPressure = true }},
+	{gateslot.FindConfigRefusal, "gate test ran no test, as its gate config did not load: ", func(r *Result) { r.ConfigRefused = true }},
+	{gateslot.FindPrebuiltLost, "gate test ran without its prebuilt lym binary, which vanished: ", func(r *Result) { r.PrebuiltLost = true }},
+	{gateslot.FindFarmFault, "gate test got no verdict from the farm: ", func(r *Result) { r.FarmFault = true }},
+}
+
+// markFromLog sets on r, a failed command's result, what the command's log states:
+// the first cause it names, in their fixed order, with its detail, and the fields of its budget line.
+func (r *Result) markFromLog(log string) {
+	for _, cause := range logCauses {
+		if named, ok := cause.find(log); ok {
+			cause.mark(r)
+			r.Detail = cause.lead + named
+			break
+		}
 	}
-	tier, ok := gateslot.FindTierTimeout(string(data))
+	budget, _ := gateslot.FindBudgetFindings(log)
+	r.BudgetFindings, r.OtherFailuresStand = budget.Packages, budget.OthersStand
+	r.BudgetTestsChanged, r.BudgetTestsStated = budget.TestsChanged, budget.TestsStated
+	r.BudgetBaselinesBehind = budget.BaselinesBehind
+}
+
+// findTimeoutDetail returns the words that name the tier of the gate tier timeout line in log and its timeout.
+func findTimeoutDetail(log string) (detail string, ok bool) {
+	tier, ok := gateslot.FindTierTimeout(log)
 	if !ok {
-		return false, ""
+		return "", false
 	}
-	detail := fmt.Sprintf("gate %s outlived its %s and was killed", tier, gateslot.TimeoutKeyName(tier))
-	for _, line := range strings.Split(string(data), "\n") {
+	detail = fmt.Sprintf("gate %s outlived its %s and was killed", tier, gateslot.TimeoutKeyName(tier))
+	for _, line := range strings.Split(log, "\n") {
 		_, after, found := strings.Cut(line, tier+" exceeded timeout_min ")
 		if !found {
 			continue
@@ -716,97 +705,19 @@ func tierTimeoutDetail(logPath string) (bool, string) {
 		detail = fmt.Sprintf("gate %s exceeded %s %s and was killed", tier, gateslot.TimeoutKeyName(tier), strings.TrimSpace(timeout))
 		break
 	}
-	return true, detail
+	return detail, true
 }
 
-// runnerCrashDetail reports whether the log at logPath holds the gate's runner crash line.
-// When it does, the detail names the crashed runs.
-func runnerCrashDetail(logPath string) (bool, string) {
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		return false, ""
+// headTreeAndCommit returns the SHAs of HEAD's tree and of its commit in worktree.
+func headTreeAndCommit(worktree string) (tree, commit string, err error) {
+	repo := gitrepo.New(worktree)
+	if tree, err = repo.HeadTree(); err != nil {
+		return "", "", fmt.Errorf("verifytree: resolve HEAD tree in %s: %w", worktree, err)
 	}
-	runs, ok := gateslot.FindRunnerCrash(string(data))
-	if !ok {
-		return false, ""
+	if commit, err = repo.CurrentSHA(); err != nil {
+		return "", "", fmt.Errorf("verifytree: resolve HEAD commit in %s: %w", worktree, err)
 	}
-	return true, "gate test runner crashed with no failing test: " + runs
-}
-
-// memoryPressureDetail reports whether the log at logPath holds the gate's memory pressure line.
-// When it does, the detail names the stopped runs.
-func memoryPressureDetail(logPath string) (bool, string) {
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		return false, ""
-	}
-	runs, ok := gateslot.FindMemoryPressureStop(string(data))
-	if !ok {
-		return false, ""
-	}
-	return true, "gate test stopped for a memory limit other load filled: " + runs
-}
-
-// prebuiltLostDetail reports whether the log at logPath holds the gate's prebuilt-lost line.
-// When it does, the detail names the run that lost its binary.
-func prebuiltLostDetail(logPath string) (bool, string) {
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		return false, ""
-	}
-	run, ok := gateslot.FindPrebuiltLost(string(data))
-	if !ok {
-		return false, ""
-	}
-	return true, "gate test ran without its prebuilt lym binary, which vanished: " + run
-}
-
-// farmFaultDetail reports whether the log at logPath holds the gate's farm fault line.
-// When it does, the detail names the runs that got no verdict.
-func farmFaultDetail(logPath string) (bool, string) {
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		return false, ""
-	}
-	runs, ok := gateslot.FindFarmFault(string(data))
-	if !ok {
-		return false, ""
-	}
-	return true, "gate test got no verdict from the farm: " + runs
-}
-
-// configRefusalDetail reports whether the log at logPath holds the gate's config refusal line.
-// When it does, the detail names the refusal's cause.
-func configRefusalDetail(logPath string) (bool, string) {
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		return false, ""
-	}
-	cause, ok := gateslot.FindConfigRefusal(string(data))
-	if !ok {
-		return false, ""
-	}
-	return true, "gate test ran no test, as its gate config did not load: " + cause
-}
-
-// budgetLine returns what the gate's budget line in the log at logPath states.
-// An unreadable log, or one with no budget line, states nothing.
-func budgetLine(logPath string) gateslot.BudgetLineFacts {
-	data, err := os.ReadFile(logPath)
-	if err != nil {
-		return gateslot.BudgetLineFacts{}
-	}
-	facts, _ := gateslot.FindBudgetFindings(string(data))
-	return facts
-}
-
-// HeadTree returns HEAD's tree SHA in worktree, so a caller can tell whether the tree a verify judged is still HEAD's.
-func HeadTree(worktree string) (string, error) {
-	out, err := gitexec.Run([]string{"rev-parse", "HEAD^{tree}"}, worktree)
-	if err != nil {
-		return "", fmt.Errorf("verifytree: resolve HEAD tree in %s: %w", worktree, err)
-	}
-	return strings.TrimSpace(out), nil
+	return tree, commit, nil
 }
 
 // readRecord reads the record at path.
@@ -821,15 +732,6 @@ func readRecord(path string) record {
 		return record{}
 	}
 	return rec
-}
-
-// headCommit returns HEAD's commit SHA in worktree.
-func headCommit(worktree string) (string, error) {
-	out, err := gitexec.Run([]string{"rev-parse", "HEAD"}, worktree)
-	if err != nil {
-		return "", fmt.Errorf("verifytree: resolve HEAD commit in %s: %w", worktree, err)
-	}
-	return strings.TrimSpace(out), nil
 }
 
 // writeRecord writes rec as YAML to the file at path, replacing what the file held.

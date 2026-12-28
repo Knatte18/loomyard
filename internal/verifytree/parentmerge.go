@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -21,7 +22,8 @@ type ParentMerge func(ctx context.Context) (mergedTip, refusal string, err error
 // so the caller takes the way forward from what its next verify reports.
 // A merge that is refused or fails is no error, so the caller still halts on its own findings.
 func MergeForBaselines(worktreeRoot, siteLabel string, attempt int, merge ParentMerge) (moved bool, note string, err error) {
-	before, err := HeadTree(worktreeRoot)
+	repo := gitrepo.New(worktreeRoot)
+	before, err := repo.HeadTree()
 	if err != nil {
 		return false, "", fmt.Errorf("verifytree: read HEAD's tree before the parent merge: %w", err)
 	}
@@ -34,7 +36,7 @@ func MergeForBaselines(worktreeRoot, siteLabel string, attempt int, merge Parent
 		logger.Warn("verifytree: could not merge the parent branch for its cost baselines", "gate", siteLabel, "attempt", attempt, "reason", refusal)
 		return false, fmt.Sprintf("The gate tried to merge the parent branch, which holds the landings those cost findings name, and did not: %s.\n\n", refusal), nil
 	}
-	after, err := HeadTree(worktreeRoot)
+	after, err := repo.HeadTree()
 	if err != nil {
 		return false, "", fmt.Errorf("verifytree: read HEAD's tree after the parent merge: %w", err)
 	}

@@ -6,6 +6,7 @@ package gatefixer
 import (
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -36,91 +37,69 @@ type TurnEndRead struct {
 	Now time.Time
 }
 
-// newestTurnEnd returns a strand's newest turn end, an API-error one included, read from the events at byte offset on.
-// found is false when a turn start is newer than every turn end, when none was read, and for a missing events file.
-// With an engine that has no SessionSignalParser, the newest ParseEvents event is the turn end when it is an EventStop.
-func newestTurnEnd(eventsPath string, offset int64, engine shuttleengine.Engine) (shuttleengine.Event, bool, error) {
+// turnEnd is the end of a strand's turn.
+type turnEnd struct {
+	event shuttleengine.Event
+	// at is the hook-side time of the end, zero when it has none.
+	at time.Time
+	// waiting is set when the turn ended with a task still outstanding.
+	waiting bool
+}
+
+// newestTurnEnd returns a strand's newest turn end of one of kinds, read from the events at byte offset on.
+// A turn end of any other kind is passed over.
+// found is false when a turn start is newer than every such end, when none was read, and for a missing events file.
+// With an engine that reports no session signals, the newest event is the turn end when it is a stop.
+func newestTurnEnd(eventsPath string, offset int64, engine shuttleengine.Engine, kinds ...shuttleengine.SessionSignalKind) (end turnEnd, found bool, err error) {
 	data, err := os.ReadFile(eventsPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return shuttleengine.Event{}, false, nil
+			return turnEnd{}, false, nil
 		}
-		return shuttleengine.Event{}, false, fmt.Errorf("gatefixer: read events file %s: %w", eventsPath, err)
+		return turnEnd{}, false, fmt.Errorf("gatefixer: read events file %s: %w", eventsPath, err)
 	}
 	data = data[min(offset, int64(len(data))):]
+	if len(data) == 0 {
+		return turnEnd{}, false, nil
+	}
 	parser, ok := engine.(shuttleengine.SessionSignalParser)
 	if !ok {
 		events, err := engine.ParseEvents(data)
 		if err != nil {
-			return shuttleengine.Event{}, false, fmt.Errorf("gatefixer: parse events %s: %w", eventsPath, err)
+			return turnEnd{}, false, fmt.Errorf("gatefixer: parse events %s: %w", eventsPath, err)
 		}
 		if len(events) == 0 || events[len(events)-1].Kind != shuttleengine.EventStop {
-			return shuttleengine.Event{}, false, nil
+			return turnEnd{}, false, nil
 		}
-		return events[len(events)-1], true, nil
+		return turnEnd{event: events[len(events)-1]}, true, nil
 	}
 	signals, _ := parser.ParseSessionSignals(data)
-	var newest *shuttleengine.SessionSignal
-	for i := range signals {
-		switch signals[i].Kind {
-		case shuttleengine.SessionSignalTurnStart, shuttleengine.SessionSignalTurnEnd, shuttleengine.SessionSignalAPIErrorTurnEnd:
-			newest = &signals[i]
+	for _, signal := range signals {
+		switch {
+		case signal.Kind == shuttleengine.SessionSignalTurnStart:
+			end, found = turnEnd{}, false
+		case slices.Contains(kinds, signal.Kind):
+			event := shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: signal.Raw}
+			end, found = turnEnd{event: event, at: signal.At, waiting: len(signal.Outstanding) != 0}, true
 		}
 	}
-	if newest == nil || newest.Kind == shuttleengine.SessionSignalTurnStart {
-		return shuttleengine.Event{}, false, nil
-	}
-	return shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: newest.Raw}, true, nil
+	return end, found, nil
 }
 
 // TurnEndedAfter reports whether a strand's newest turn, read from the events at byte offset on, has ended.
 // The offset skips the skill-load turns run before the prompt; an offset past the file's end reads no events.
-// With an engine that has the SessionSignalParser capability the newest turn start or turn end decides:
+// With an engine that reports session signals the newest turn start or turn end decides:
 // a turn start, or no turn signal, is a strand still working;
 // a turn end with nothing outstanding counts once it has stood for a short settle time at read.Now;
 // a turn end left waiting on any task, a shell of either signal or a fork, never counts;
 // that strand keeps running until its report exists or its own timeout.
 // A turn end with no hook time counts at once.
-// An engine without the capability counts the newest ParseEvents event only when it is an EventStop.
+// With an engine that reports no session signals, the newest event counts when it is a stop.
 // A missing events file reports (false, nil).
 func TurnEndedAfter(eventsPath string, offset int64, engine shuttleengine.Engine, read TurnEndRead) (bool, error) {
-	data, err := os.ReadFile(eventsPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return false, nil
-		}
-		return false, fmt.Errorf("gatefixer: read events file %s: %w", eventsPath, err)
+	end, found, err := newestTurnEnd(eventsPath, offset, engine, shuttleengine.SessionSignalTurnEnd)
+	if err != nil || !found || end.waiting {
+		return false, err
 	}
-	if offset > int64(len(data)) {
-		offset = int64(len(data))
-	}
-	data = data[offset:]
-	if len(data) == 0 {
-		return false, nil
-	}
-
-	parser, ok := engine.(shuttleengine.SessionSignalParser)
-	if !ok {
-		events, err := engine.ParseEvents(data)
-		if err != nil {
-			return false, fmt.Errorf("gatefixer: parse events %s: %w", eventsPath, err)
-		}
-		return len(events) > 0 && events[len(events)-1].Kind == shuttleengine.EventStop, nil
-	}
-
-	signals, _ := parser.ParseSessionSignals(data)
-	var newest *shuttleengine.SessionSignal
-	for i := range signals {
-		switch signals[i].Kind {
-		case shuttleengine.SessionSignalTurnStart, shuttleengine.SessionSignalTurnEnd:
-			newest = &signals[i]
-		}
-	}
-	if newest == nil || newest.Kind == shuttleengine.SessionSignalTurnStart {
-		return false, nil
-	}
-	if len(newest.Outstanding) != 0 {
-		return false, nil
-	}
-	return newest.At.IsZero() || read.Now.Sub(newest.At) >= turnEndSettle, nil
+	return end.at.IsZero() || read.Now.Sub(end.at) >= turnEndSettle, nil
 }

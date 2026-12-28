@@ -9,8 +9,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-
-	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
 // junitRunner holds what is known of a test runner that writes JUnit XML files.
@@ -177,36 +175,12 @@ func (c *junitCounter) Counts() tierCounts {
 	return c.counts
 }
 
-// TestsRun returns nil: a JUnit run reports no per-package counts.
-func (c *junitCounter) TestsRun() map[string]int { return nil }
-
-// Launches returns nil: a JUnit run reports no per-package launch timing.
-func (c *junitCounter) Launches() []gateslot.PackageLaunch { return nil }
-
-// Started returns zeros: a JUnit run reports no start of a package's tests.
-func (c *junitCounter) Started() (tests, binaries int) { return 0, 0 }
-
-// PackageTimes returns nil: a JUnit run reports no per-package time.
-func (c *junitCounter) PackageTimes() map[string]packageTime { return nil }
-
-// Failures returns a copy of the failed tests the JUnit files reported, in file order.
-func (c *junitCounter) Failures() []runFailure {
+// result returns the failed tests the JUnit files reported, in file order.
+func (c *junitCounter) result() counterResult {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
-	return slices.Clone(c.failures)
+	return counterResult{failures: slices.Clone(c.failures)}
 }
-
-// Unparsed returns nil: a JUnit run's console output is never parsed.
-func (c *junitCounter) Unparsed() []string { return nil }
-
-// Unfinished returns nil: a JUnit run reports no start event of a test.
-func (c *junitCounter) Unfinished() map[string][]string { return nil }
-
-// ToolSkips returns nil: a JUnit file gives no reason a test skipped for a missing program or host capability.
-func (c *junitCounter) ToolSkips() []toolSkip { return nil }
-
-// Outcomes returns nil: a JUnit run reports no test by package.
-func (c *junitCounter) Outcomes() map[testKey]tierCounts { return nil }
 
 // handle runs under the line reader's lock, so it takes no lock of its own.
 func (c *junitCounter) handle(line []byte, terminated bool) error {

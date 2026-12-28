@@ -71,16 +71,20 @@ func (r *Repo) HeadRef() (branch string, detached bool, err error) {
 // RefTree resolves a ref name or hash to a commit and returns the hash of that commit's tree.
 // A name that resolves to nothing is ErrRefNotFound wrapped with the ref.
 func (r *Repo) RefTree(ref string) (string, error) {
-	return readGoGit(r, func(repo *git.Repository) (string, error) {
+	tree, err := readGoGit(r, func(repo *git.Repository) (string, error) {
 		commit, err := commitByHash(repo, ref)
-		if errors.Is(err, plumbing.ErrObjectNotFound) {
-			return "", fmt.Errorf("%w: %s", ErrRefNotFound, ref)
-		}
 		if err != nil {
-			return "", fmt.Errorf("gitrepo: resolve tree of %s in %s: %w", ref, r.path, err)
+			return "", err
 		}
 		return commit.TreeHash.String(), nil
 	})
+	if errors.Is(err, plumbing.ErrObjectNotFound) {
+		return "", fmt.Errorf("%w: %s", ErrRefNotFound, ref)
+	}
+	if err != nil {
+		return "", fmt.Errorf("gitrepo: resolve tree of %s in %s: %w", ref, r.path, err)
+	}
+	return tree, nil
 }
 
 // remoteTrackingRef maps a branch's merge ref to the remote-tracking ref that fetch writes for it.

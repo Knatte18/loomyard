@@ -366,21 +366,15 @@ func farmRunRequest(ctx context.Context, run tierRun, env []string, request test
 		if !inside {
 			return farmwire.RunRequest{}, nil, fmt.Sprintf("the dir %s of %s lies outside the worktree %s", dir, tierName(run.number), request.root)
 		}
-		testTargets := invocation.targets
-		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) && run.readsGoTests(request) {
-			testTargets = tierTestTargets(ctx, request.goBinary, dir, run, invocation.targets, commandEnv)
-			if len(testTargets) == 0 {
-				printLine(request.stderr, fmt.Sprintf("gate test: no package of %s in %s holds a %s test, so the command of %s does not run there", renderTargetList(invocation.targets, " ", "targets"), dir, tierName(run.number), tierName(run.number)))
-				continue
-			}
-		}
 		own := gateShellText{argsFront: strings.Join(gateWords, " "), resultsFile: farmResultsFile}
-		command, err := renderTierCommand(run.number, run.tier, invocation.targets, testTargets, invocation.terms, own, run.args)
-		if err != nil {
-			return farmwire.RunRequest{}, nil, err.Error()
+		for _, step := range invocationSteps(ctx, run, invocation, dir, nil, env, commandEnv, request) {
+			command, err := renderTierCommand(step.number, step.tier, step.targets, step.testTargets, invocation.terms, own, run.args)
+			if err != nil {
+				return farmwire.RunRequest{}, nil, err.Error()
+			}
+			commands = append(commands, command)
+			sent = append(sent, farmwire.TierCommand{Line: command, Dir: farmDir})
 		}
-		commands = append(commands, command)
-		sent = append(sent, farmwire.TierCommand{Line: command, Dir: farmDir})
 	}
 	return farmwire.RunRequest{
 		Tier:             tierName(run.number),
@@ -772,18 +766,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		farm = noVerdictResult(run, request, counter, commands, granted, noVerdict, &logBuffer)
 		farm.failedWithoutResults = attemptEnd == farmcore.EndNoResultsFile && failedOfItsOwn(result, farm.log)
 		if finished {
-			for _, kill := range result.GuardKills {
-				farm.record.GuardKills = append(farm.record.GuardKills, gateslot.GuardKill{
-					Binary: kill.Binary, PID: kill.PID, Dir: kill.Dir, Filter: kill.Filter, HeldMB: kill.HeldMB, SlicePressure: kill.SlicePressure,
-				})
-			}
+			farm.record.GuardKills = killedBinaries(farmGuardKills(result))
 		}
 	} else {
-		stops := gaterun.Stops{ProcessCap: result.ProcessCap, MemoryCap: result.MemoryCap}
-		for _, kill := range result.GuardKills {
-			stops.GuardKills = append(stops.GuardKills, gaterun.GuardKill{Line: kill.Line, Killed: gateslot.GuardKill{
-				Binary: kill.Binary, PID: kill.PID, Dir: kill.Dir, Filter: kill.Filter, HeldMB: kill.HeldMB, SlicePressure: kill.SlicePressure,
-			}})
+		stops := gaterun.Stops{ProcessCap: result.ProcessCap, MemoryCap: result.MemoryCap, GuardKills: farmGuardKills(result)}
+		for _, kill := range stops.GuardKills {
 			// The kill's line is in the farm's output; a local guard also prints it here as it kills.
 			printLine(request.stderr, kill.Line)
 		}
@@ -796,14 +783,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 			timedOut: result.TimedOut, timeout: timeout, trimpathNote: trimpathNote,
 		}, &logBuffer)
 		if line := result.StrayFiles; line != "" {
-			farm.log = append(farm.log, line+"\n"...)
-			printLine(request.stderr, line)
-			farm.causes = append(farm.causes, line)
-			farm.strayLine = line
-			if farm.record.ExitCode == 0 {
-				farm.record.ExitCode = 1
-				farm.record.Outcome = "failed"
-			}
+			farm.failOnStrayFiles(request.stderr, line)
 		}
 		if marker := toolchainCrash(farm); marker != "" {
 			logger.Warn("gate test: a Go toolchain program crashed on the farm machine", "tier", runLabel(run), "machine", answer.Machine,
@@ -834,6 +814,17 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		farm.sentBase = delta.base
 	}
 	return farm
+}
+
+// farmGuardKills returns the test binaries the farm's memory guard killed in the run of result.
+func farmGuardKills(result farmwire.RunResult) []gaterun.GuardKill {
+	var kills []gaterun.GuardKill
+	for _, kill := range result.GuardKills {
+		kills = append(kills, gaterun.GuardKill{Line: kill.Line, Killed: gateslot.GuardKill{
+			Binary: kill.Binary, PID: kill.PID, Dir: kill.Dir, Filter: kill.Filter, HeldMB: kill.HeldMB, SlicePressure: kill.SlicePressure,
+		}})
+	}
+	return kills
 }
 
 // lastOutputLine returns the last line of output that is not blank, without the space around it.

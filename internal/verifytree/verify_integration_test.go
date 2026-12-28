@@ -66,7 +66,7 @@ func TestVerify_PerCommandRecord(t *testing.T) {
 	}
 	head := func() string {
 		t.Helper()
-		commit, err := headCommit(p.Worktree)
+		_, commit, err := headTreeAndCommit(p.Worktree)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -691,11 +691,7 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 		}},
 		{"a record naming HEAD's tree written during the stop's pause skips after the resume", func(t *testing.T, e *pauseEnv) {
 			out := stopAndWait(t, e)
-			tree, err := HeadTree(e.p.Worktree)
-			if err != nil {
-				t.Fatal(err)
-			}
-			commit, err := headCommit(e.p.Worktree)
+			tree, commit, err := headTreeAndCommit(e.p.Worktree)
 			if err != nil {
 				t.Fatal(err)
 			}

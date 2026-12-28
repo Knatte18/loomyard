@@ -233,15 +233,22 @@ func runTierChecked(ctx context.Context, out io.Writer, run tierRun, env []strin
 	if line == "" {
 		return result
 	}
-	result.log = append(result.log, line+"\n"...)
-	printLine(request.stderr, line)
-	result.causes = append(result.causes, line)
-	result.strayLine = line
-	if result.record.ExitCode == 0 {
-		result.record.ExitCode = 1
-		result.record.Outcome = "failed"
-	}
+	result.failOnStrayFiles(request.stderr, line)
 	return result
+}
+
+// failOnStrayFiles fails r for the files its run left in the worktree, which line names.
+// The line goes to stderr and the log, joins the causes and is kept in strayLine.
+// The exit code turns to 1 when the run was passing, and stays otherwise.
+func (r *tierResult) failOnStrayFiles(stderr io.Writer, line string) {
+	r.log = append(r.log, line+"\n"...)
+	printLine(stderr, line)
+	r.causes = append(r.causes, line)
+	r.strayLine = line
+	if r.record.ExitCode == 0 {
+		r.record.ExitCode = 1
+		r.record.Outcome = "failed"
+	}
 }
 
 // runTierCommands runs the tier of run once in ctx with its slots held.
@@ -402,6 +409,23 @@ type commandStep struct {
 	env         []string
 }
 
+// invocationSteps returns the commands invocation inv of run makes in dir.
+// That is the tier's own command over all the invocation's targets.
+// A command that holds {test_targets}, in a run whose scope kind reads Go test files, takes the narrowed targets instead.
+// A line on request.stderr says so when no command runs there.
+// A package whose tests belong to one tier of cached alone may run under that tier's command; a nil cached allows none.
+// env is the call's environment before any tier's env, and commandEnv is the one the tier's own command gets.
+func invocationSteps(ctx context.Context, run tierRun, inv invocation, dir string, cached []int, env, commandEnv []string, request testRequest) []commandStep {
+	if !strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) || !run.readsGoTests(request) {
+		return []commandStep{{number: run.number, tier: run.tier, targets: inv.targets, testTargets: inv.targets, env: commandEnv}}
+	}
+	steps, skipped := narrowedSteps(ctx, run, inv, dir, cached, env, commandEnv, request)
+	if skipped != "" {
+		printLine(request.stderr, skipped)
+	}
+	return steps
+}
+
 // narrowedSteps returns the commands one invocation of run makes when the tier's command holds {test_targets}.
 // It also returns the line saying why no command runs there, empty when one does.
 // The tier's own command takes the packages of the invocation's targets that hold a test of a tier the run executes.
@@ -460,6 +484,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	if err := counter.Flush(); err != nil {
 		logger.Warn("gate test: could not flush the tier's output", "tier", tierName(run.number), "cause", err)
 	}
+	counted := counter.result()
 
 	var causes []string
 	if exit != 0 {
@@ -495,7 +520,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		if len(memoryLines) > 0 {
 			opening = openingAfterMemoryKill
 		}
-		if line := unfinishedTestsLine(counter.Unfinished(), opening); line != "" {
+		if line := unfinishedTestsLine(counted.unfinished, opening); line != "" {
 			logBuffer.WriteString(line + "\n")
 			causes = append(causes, line)
 		}
@@ -503,7 +528,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	exit = gatecore.ForcedExit(gatecore.ExitFacts{Exit: exit, TimedOut: end.timedOut, ProcessCapped: stops.ProcessCap != "", MemoryStopped: len(memoryLines) > 0})
 
 	if exit == 0 {
-		if line := emptyTierFailure(run, request.root, counter.TestsRun(), request.args); line != "" {
+		if line := emptyTierFailure(run, request.root, counted.testsRun, request.args); line != "" {
 			exit = gatecore.FailedExit
 			logBuffer.WriteString(line + "\n")
 			printLine(request.stderr, line)
@@ -524,32 +549,36 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.Outcome = gatecore.RunOutcome(exit)
 	record.Discovered, record.Passed, record.Failed, record.Skipped = counts.discovered, counts.passed, counts.failed, counts.skipped
 	record.Uncounted = run.tier.CountsNoTests()
-	record.Launches = counter.Launches()
-	times := counter.PackageTimes()
+	record.Launches = counted.launches
 	// The filter is judged on the call's own words, since the gate's own skip of held tests leaves a run whole.
 	// Neither a skip of watched tests nor a test skipped for what the host lacks does.
 	if !run.guardStep && len(run.skip) <= len(run.held) {
-		whole := maps.Clone(times)
-		for _, skip := range counter.ToolSkips() {
+		whole := maps.Clone(counted.packageTimes)
+		for _, skip := range counted.toolSkips {
 			delete(whole, skip.pkg)
 		}
 		record.SlowestTests = wholeSlowestTests(whole, request.args)
 	}
-	failures := counter.Failures()
-	record.Failures = testFailures(failures)
-	for _, kill := range stops.GuardKills {
-		record.GuardKills = append(record.GuardKills, kill.Killed)
-	}
+	record.Failures = testFailures(counted.failures)
+	record.GuardKills = killedBinaries(stops.GuardKills)
 	_, lost := gateslot.FindPrebuiltLostNotice(logBuffer.String())
-	startedTests, startedBinaries := counter.Started()
 	return tierResult{
-		startedTests: startedTests, startedBinaries: startedBinaries,
+		startedTests: counted.startedTests, startedBinaries: counted.startedBinaries,
 		record: record, log: logBuffer.Bytes(), trimpathNote: end.trimpathNote, prebuiltLost: lost,
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
-		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(failures),
-		failures:      failures, causes: causes, unparsed: counter.Unparsed(), packageTimes: times,
-		toolSkips: counter.ToolSkips(), outcomes: counter.Outcomes(),
+		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(counted.failures),
+		failures:      counted.failures, causes: causes, unparsed: counted.unparsed, packageTimes: counted.packageTimes,
+		toolSkips: counted.toolSkips, outcomes: counted.outcomes,
 	}
+}
+
+// killedBinaries returns what a run record says of each of kills.
+func killedBinaries(kills []gaterun.GuardKill) []gateslot.GuardKill {
+	var killed []gateslot.GuardKill
+	for _, kill := range kills {
+		killed = append(killed, kill.Killed)
+	}
+	return killed
 }
 
 // timeoutMinPoll is the longest a gate.tiers.<tier>.timeout_min bound goes without reading the clock.
@@ -635,31 +664,6 @@ func envOverrideLine(tier string, tierEnv, session []string) string {
 		"a result of %s reflects the tier's values, not the session's; "+
 		"way forward: read the result under those values, or change tiers.%s.env with \"lym config gate\" from the prime",
 		tier, strings.Join(differing, ", "), tier, tier)
-}
-
-// failedBeyondKills reports whether failures holds a failure a killed test binary does not explain:
-// a failed test, or a package that failed outside any test with its binary not killed.
-func failedBeyondKills(failures []runFailure) bool {
-	return slices.ContainsFunc(failures, func(failure runFailure) bool {
-		return failure.test != "" || !failure.killed
-	})
-}
-
-// testFailures returns the failed tests of failures as the run record carries them.
-// It keeps each failed test's first line and leaves out package failures.
-func testFailures(failures []runFailure) []gateslot.TestFailure {
-	var tests []gateslot.TestFailure
-	for _, failure := range failures {
-		if failure.test == "" {
-			continue
-		}
-		first := ""
-		if len(failure.lines) > 0 {
-			first = failure.lines[0]
-		}
-		tests = append(tests, gateslot.TestFailure{Package: failure.pkg, Test: failure.test, FirstLine: first})
-	}
-	return tests
 }
 
 // shortageMarkers are lowercase fragments of the errors a process or thread creation prints.
@@ -758,15 +762,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 	}
 	recordFirst(result)
 	retried := attempt()
-	retried.record.Rerun = true
-	retried.shortage = failedOnShortage(retried)
-	if retried.shortage == "" && signal != "" {
-		retried.crash = runnerCrash(retried)
-		retried.record.RunnerCrash = retried.crash
-	}
-	retried.pressureStop = pressured && stoppedOnSlicePressure(retried)
-	retried.record.MemoryPressure = stoppedOnSlicePressure(retried)
-	retried.log = append([]byte(line+"\n"), retried.log...)
+	markRerun(&retried, line, signal, pressured)
 	return retried
 }
 
@@ -824,15 +820,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 	}
 	for _, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)
-		steps := []commandStep{{number: run.number, tier: run.tier, targets: invocation.targets, testTargets: invocation.targets, env: commandEnv}}
-		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) && run.readsGoTests(request) {
-			var skipped string
-			steps, skipped = narrowedSteps(ctx, run, invocation, dir, cached, env, commandEnv, request)
-			if skipped != "" {
-				printLine(request.stderr, skipped)
-			}
-		}
-		for _, step := range steps {
+		for _, step := range invocationSteps(ctx, run, invocation, dir, cached, env, commandEnv, request) {
 			command, stepExit, stepStops, stepRefusal := runCommandStep(ctx, run, step, invocation, dir, counter, guards, request, notice)
 			if command != "" {
 				commands = append(commands, command)

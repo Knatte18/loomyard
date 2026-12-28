@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/gatecore"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -108,14 +109,12 @@ func (d detachRun) watchPhase(ctx context.Context, leaseRead time.Duration) (con
 		cancelPhase()
 		<-watchDone
 		stopSignals()
-		switch {
-		case caught.Load() != 0:
-			return detachExit{Code: exitAfterSignal(caught, 1), Abandoned: true}, true
-		case cancelledDuringPhase && leasePassed.Load():
+		signalNumber := caught.Load()
+		exit := gatecore.CallExit(signalNumber, 0, cancelledDuringPhase && leasePassed.Load())
+		if exit.Abandoned && signalNumber == 0 {
 			d.appendStderr(abandonedLine(verbTest))
-			return detachExit{Code: 1, Abandoned: true}, true
 		}
-		return detachExit{}, false
+		return detachExit{Code: exit.Code, Abandoned: exit.Abandoned}, exit.Abandoned
 	}
 }
 

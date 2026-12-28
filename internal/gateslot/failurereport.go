@@ -61,28 +61,111 @@ func isNonFailingPackageLine(line string) bool {
 	return strings.HasPrefix(text, ReportCutPrefix) && strings.Contains(text, HiddenLinesMid)
 }
 
-// leakedOutsideAnyTest reports whether report[i] names a package failed outside any test by a process left running.
+// failureReport is what the first failure report of a log says.
+type failureReport struct {
+	runs []reportRun
+	// cut is set when the report was cut at its line cap, so it holds only what stood above the cut.
+	cut bool
+}
+
+// reportRun is one failed run a failure report lists.
+type reportRun struct {
+	// header is the run's own line, such as `tier1 (exit 1), log <path>:`.
+	header string
+	// tier is the number of a tier or guard run, and -1 for any other, such as a build, vet or lint step.
+	tier    int
+	entries []reportEntry
+}
+
+// reportEntry is one line a failure report holds under a run: a failure, a cause or the opening of unparsed output.
+type reportEntry struct {
+	// text is the line, trimmed.
+	text string
+	// output holds the lines the report indents under it, without their indent.
+	output []string
+}
+
+// reportLines returns the lines of the first failure report in log, from below its header up to its end or its cut.
+// found is false for a log with no report.
+func reportLines(log string) (lines []string, cut, found bool) {
+	all := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
+	start := slices.Index(all, FailureReportHeader)
+	if start < 0 {
+		return nil, false, false
+	}
+	report := all[start+1:]
+	for i, line := range report {
+		if line == "" || strings.HasPrefix(line, failureReportEnd) {
+			return report[:i], false, true
+		}
+		if strings.HasPrefix(line, ReportCutPrefix) {
+			return report[:i], true, true
+		}
+	}
+	return report, false, true
+}
+
+// parseFailureReport returns the first failure report in log.
+// found is false for a log with no report.
+func parseFailureReport(log string) (report failureReport, found bool) {
+	lines, cut, found := reportLines(log)
+	report.cut = cut
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "  ") {
+			report.runs = append(report.runs, reportRun{header: line, tier: reportRunTier(line)})
+			continue
+		}
+		if len(report.runs) == 0 {
+			report.runs = append(report.runs, reportRun{tier: -1})
+		}
+		run := &report.runs[len(report.runs)-1]
+		output, isOutput := strings.CutPrefix(line, "    ")
+		switch {
+		case !isOutput:
+			run.entries = append(run.entries, reportEntry{text: strings.TrimSpace(line)})
+		case len(run.entries) > 0:
+			entry := &run.entries[len(run.entries)-1]
+			entry.output = append(entry.output, output)
+		}
+	}
+	return report, found
+}
+
+// appendNew returns list with item at its end, or list as it is when it holds item already.
+func appendNew[T comparable](list []T, item T) []T {
+	if slices.Contains(list, item) {
+		return list
+	}
+	return append(list, item)
+}
+
+// packageOutsideTests returns the package e names as failed outside any test.
+func (e reportEntry) packageOutsideTests() (pkg string, ok bool) {
+	failure, isFailure := e.failure()
+	if !isFailure {
+		return "", false
+	}
+	return strings.CutSuffix(failure, ReportOutsideAnyTestSuffix)
+}
+
+// leakedPackage returns the package e names as failed outside any test by a process left running.
 // The package's own output lines must name such a process, and every other line of them must fail nothing.
-// A race report, a socket finding or a compile error beside the leak line makes it false.
-// report holds a failure report's lines after its header, and report[i] is a line indented two spaces.
-func leakedOutsideAnyTest(report []string, i int) bool {
-	failure, isFailure := reportFailureLine(report[i])
-	if !isFailure || !strings.HasSuffix(failure, ReportOutsideAnyTestSuffix) {
-		return false
+// A race report, a socket finding or a compile error beside the leak line makes ok false.
+func (e reportEntry) leakedPackage() (pkg string, ok bool) {
+	pkg, outside := e.packageOutsideTests()
+	if !outside {
+		return "", false
 	}
 	leaked := false
-	for _, line := range report[i+1:] {
-		if !strings.HasPrefix(line, "    ") {
-			break
-		}
+	for _, line := range e.output {
 		switch {
 		case IsLeakedProcessLine(line):
 			leaked = true
 		case !isNonFailingPackageLine(line):
-			return false
+			return "", false
 		}
 	}
-	return leaked
+	return pkg, leaked
 }
 
 // FailedTest is one failed test a failure report names.
@@ -118,50 +201,31 @@ func RerunTargets(log string) (targets []FailedTest, ok bool) {
 // With leakedPackages set, a package failed outside any test by a process left running counts as such a test,
 // with no Test name.
 func failedTargets(log string, leakedPackages bool) (failed []FailedTest, ok bool) {
-	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
-	start := slices.Index(lines, FailureReportHeader)
-	if start < 0 {
+	report, _ := parseFailureReport(log)
+	if report.cut {
 		return nil, false
 	}
-	report := lines[start+1:]
-	tier, named, budgetLines, namedTotal := -1, 0, 0, 0
-	for i, line := range report {
-		if line == "" || strings.HasPrefix(line, failureReportEnd) {
-			break
+	for _, run := range report.runs {
+		if run.tier < 0 || len(run.entries) == 0 {
+			return nil, false
 		}
-		switch {
-		case strings.HasPrefix(strings.TrimLeft(line, " "), budgetFindingPrefix):
+		for _, entry := range run.entries {
 			// A budget finding is no failed test, and it leaves the run's failed tests as they are.
-			budgetLines++
-		case strings.HasPrefix(line, "    "):
-			// A failure's own output.
-		case strings.HasPrefix(line, "  "):
-			test, isTest := reportTestLine(line)
-			if !isTest && leakedPackages && leakedOutsideAnyTest(report, i) {
-				failure, _ := reportFailureLine(line)
-				test, isTest = FailedTest{Package: strings.TrimSuffix(failure, ReportOutsideAnyTestSuffix)}, true
+			if strings.HasPrefix(entry.text, budgetFindingPrefix) {
+				continue
 			}
-			if !isTest || tier < 0 {
+			test, isTest := entry.failedTest()
+			if !isTest && leakedPackages {
+				test.Package, isTest = entry.leakedPackage()
+			}
+			if !isTest {
 				return nil, false
 			}
-			test.Tier = tier
-			named++
-			namedTotal++
-			if !slices.Contains(failed, test) {
-				failed = append(failed, test)
-			}
-		default:
-			number, isRun := reportRunTier(line)
-			if !isRun || (tier >= 0 && named == 0 && budgetLines == 0) {
-				return nil, false
-			}
-			tier, named, budgetLines = number, 0, 0
+			test.Tier = run.tier
+			failed = appendNew(failed, test)
 		}
 	}
-	if namedTotal == 0 || (named == 0 && budgetLines == 0) {
-		return nil, false
-	}
-	return failed, true
+	return failed, len(failed) > 0
 }
 
 // NamedFailedTests returns the failed tests the first failure report in log names, each once, in report order.
@@ -171,33 +235,14 @@ func failedTargets(log string, leakedPackages bool) (failed []FailedTest, ok boo
 // A test under a run that is no tier or guard run has Tier -1.
 // A log with no report yields none.
 func NamedFailedTests(log string) []FailedTest {
-	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
-	start := slices.Index(lines, FailureReportHeader)
-	if start < 0 {
-		return nil
-	}
+	report, _ := parseFailureReport(log)
 	var failed []FailedTest
-	tier := -1
-	for _, line := range lines[start+1:] {
-		if line == "" || strings.HasPrefix(line, failureReportEnd) || strings.HasPrefix(line, ReportCutPrefix) {
-			break
-		}
-		switch {
-		case strings.HasPrefix(line, "    "):
-			// A failure's own output.
-		case strings.HasPrefix(line, "  "):
-			if test, isTest := reportTestLine(line); isTest {
-				test.Tier = tier
-				if !slices.Contains(failed, test) {
-					failed = append(failed, test)
-				}
+	for _, run := range report.runs {
+		for _, entry := range run.entries {
+			if test, isTest := entry.failedTest(); isTest {
+				test.Tier = run.tier
+				failed = appendNew(failed, test)
 			}
-		default:
-			number, isRun := reportRunTier(line)
-			if !isRun {
-				number = -1
-			}
-			tier = number
 		}
 	}
 	return failed
@@ -219,89 +264,68 @@ type ReportedFailure struct {
 // It says nothing of a package that has a failed test and also crashed, which a report does not name again.
 // A log with no report yields none and false.
 func ReportedFailures(log string) (failures []ReportedFailure, complete bool) {
-	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
-	start := slices.Index(lines, FailureReportHeader)
-	if start < 0 {
-		return nil, false
-	}
-	complete = true
-	underTier, named, inFailure := false, false, false
-	for _, line := range lines[start+1:] {
-		if line == "" || strings.HasPrefix(line, failureReportEnd) {
-			break
+	report, found := parseFailureReport(log)
+	complete = found && !report.cut
+	for _, run := range report.runs {
+		if run.tier < 0 {
+			continue
 		}
-		if strings.HasPrefix(line, ReportCutPrefix) {
-			complete = false
-			break
-		}
-		switch {
-		case strings.HasPrefix(line, "    "):
-			text := strings.TrimPrefix(line, "    ")
-			hiddenCount := strings.HasPrefix(text, ReportCutPrefix) && strings.Contains(text, HiddenLinesMid)
-			if inFailure && !hiddenCount {
-				last := &failures[len(failures)-1]
-				last.Lines = append(last.Lines, text)
-			}
-		case strings.HasPrefix(line, "  "):
-			var failure ReportedFailure
-			failure, inFailure = reportedFailure(line)
-			inFailure = inFailure && underTier
-			if inFailure {
+		named := false
+		for _, entry := range run.entries {
+			if failure, isFailure := entry.reportedFailure(); isFailure {
 				failures = append(failures, failure)
 				named = true
 			}
-		default:
-			if underTier && !named {
-				complete = false
-			}
-			_, underTier = reportRunTier(line)
-			named, inFailure = false, false
 		}
-	}
-	if underTier && !named {
-		complete = false
+		complete = complete && named
 	}
 	return failures, complete
 }
 
-// reportedFailure returns the Go failure a failure report's `  <failure>:` line names.
+// reportedFailure returns the Go failure e names, with its output lines but the count of hidden ones.
 // A test with no package, a test of another language and a cause line name none.
-func reportedFailure(line string) (ReportedFailure, bool) {
-	text, ok := reportFailureLine(line)
-	if !ok {
-		return ReportedFailure{}, false
+func (e reportEntry) reportedFailure() (ReportedFailure, bool) {
+	var lines []string
+	for _, line := range e.output {
+		if !strings.HasPrefix(line, ReportCutPrefix) || !strings.Contains(line, HiddenLinesMid) {
+			lines = append(lines, line)
+		}
 	}
-	if pkg, outside := strings.CutSuffix(text, ReportOutsideAnyTestSuffix); outside {
-		return ReportedFailure{Package: pkg}, true
+	if pkg, outside := e.packageOutsideTests(); outside {
+		return ReportedFailure{Package: pkg, Lines: lines}, true
 	}
+	text, isFailure := e.failure()
 	fields := strings.Fields(text)
-	if len(fields) != 2 {
+	if !isFailure || len(fields) != 2 {
 		return ReportedFailure{}, false
 	}
 	for _, prefix := range []string{"Test", "Fuzz", "Example"} {
 		if strings.HasPrefix(fields[1], prefix) {
-			return ReportedFailure{Package: fields[0], Test: fields[1]}, true
+			return ReportedFailure{Package: fields[0], Test: fields[1], Lines: lines}, true
 		}
 	}
 	return ReportedFailure{}, false
 }
 
 // reportRunTier returns the tier of a failure report's run header, such as `tier1 (exit 1), log <path>:`.
-// A guard run's header names its tier too; any other run, such as a build, vet or lint step, names none.
-func reportRunTier(line string) (int, bool) {
+// A guard run's header names its tier too; any other run, such as a build, vet or lint step, gives -1.
+func reportRunTier(line string) int {
 	label, _, found := strings.Cut(line, " (")
 	digits, isTier := strings.CutPrefix(strings.TrimPrefix(label, "guard "), "tier")
 	if !found || !isTier {
-		return 0, false
+		return -1
 	}
 	number, err := strconv.Atoi(digits)
-	return number, err == nil && number >= 0
+	if err != nil || number < 0 {
+		return -1
+	}
+	return number
 }
 
-// reportTestLine returns the failed test a failure report's `  <package> <test>:` line names.
+// failedTest returns the failed test e names as `<package> <test>:`, with no tier.
 // Any other line under a run, such as a failure outside any test or a cause, names none.
-func reportTestLine(line string) (FailedTest, bool) {
-	fields := strings.Fields(line)
+func (e reportEntry) failedTest() (FailedTest, bool) {
+	fields := strings.Fields(e.text)
 	if len(fields) != 2 || !strings.HasSuffix(fields[1], ":") {
 		return FailedTest{}, false
 	}
@@ -322,46 +346,32 @@ func reportTestLine(line string) (FailedTest, bool) {
 // It reads `tier0 example.com/m/b, failed outside any test`, since a rerun need not repeat a leak.
 // A cut report lists the failures above its cut line.
 func TierRunFailures(log string) (failures []string, ok bool) {
-	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
-	start := slices.Index(lines, FailureReportHeader)
-	if start < 0 {
-		return nil, false
-	}
-	report := lines[start+1:]
-	var label, header string
-	named := false
-	closeRun := func() {
-		if header != "" && !named {
-			failures = append(failures, header)
+	report, _ := parseFailureReport(log)
+	for _, run := range report.runs {
+		if run.tier < 0 {
+			return nil, false
 		}
-	}
-	for i, line := range report {
-		if line == "" || strings.HasPrefix(line, failureReportEnd) || strings.HasPrefix(line, ReportCutPrefix) {
-			break
-		}
-		switch {
-		case strings.HasPrefix(line, "    "):
-			// A failure's own output.
-		case strings.HasPrefix(line, "  "):
-			if failure, isFailure := reportFailureLine(line); isFailure {
-				if strings.HasSuffix(failure, ReportOutsideAnyTestSuffix) && !leakedOutsideAnyTest(report, i) {
-					return nil, false
-				}
-				failures = append(failures, label+" "+failure)
-				named = true
+		label, _, _ := strings.Cut(run.header, " (")
+		named := false
+		for _, entry := range run.entries {
+			failure, isFailure := entry.failure()
+			if !isFailure {
+				continue
 			}
-		default:
-			if _, isRun := reportRunTier(line); !isRun {
+			_, outside := entry.packageOutsideTests()
+			_, leaked := entry.leakedPackage()
+			if outside && !leaked {
 				return nil, false
 			}
-			closeRun()
-			label, _, _ = strings.Cut(line, " (")
-			outcome, _, _ := strings.Cut(line, ")")
-			header, named = outcome+")", false
+			failures = append(failures, label+" "+failure)
+			named = true
+		}
+		if !named {
+			outcome, _, _ := strings.Cut(run.header, ")")
+			failures = append(failures, outcome+")")
 		}
 	}
-	closeRun()
-	return failures, header != ""
+	return failures, len(report.runs) > 0
 }
 
 // TierFailureNames returns the failures the first failure report in log names under a tier or guard run.
@@ -370,27 +380,17 @@ func TierRunFailures(log string) (failures []string, ok bool) {
 // A package that failed outside any test, a cause line and a failure under any other run name none.
 // A log with no report names none, and a cut report names only the failures above its cut line.
 func TierFailureNames(log string) []string {
-	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
-	start := slices.Index(lines, FailureReportHeader)
-	if start < 0 {
-		return nil
-	}
+	report, _ := parseFailureReport(log)
 	var names []string
-	underTier := false
-	for _, line := range lines[start+1:] {
-		if line == "" || strings.HasPrefix(line, failureReportEnd) || strings.HasPrefix(line, ReportCutPrefix) {
-			break
+	for _, run := range report.runs {
+		if run.tier < 0 {
+			continue
 		}
-		switch {
-		case strings.HasPrefix(line, "    "):
-			// A failure's own output.
-		case strings.HasPrefix(line, "  "):
-			failure, isFailure := reportFailureLine(line)
-			if underTier && isFailure && !strings.HasSuffix(failure, ReportOutsideAnyTestSuffix) && !slices.Contains(names, failure) {
-				names = append(names, failure)
+		for _, entry := range run.entries {
+			failure, isFailure := entry.failure()
+			if _, outside := entry.packageOutsideTests(); isFailure && !outside {
+				names = appendNew(names, failure)
 			}
-		default:
-			_, underTier = reportRunTier(line)
 		}
 	}
 	return names
@@ -400,35 +400,24 @@ func TierFailureNames(log string) []string {
 // Each comes once, in report order; a compile error of a package's tests is such a failure.
 // A log with no report, and a report cut at its line cap past the last such line, name only what they hold.
 func PackagesFailedOutsideTests(log string) []string {
-	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
-	start := slices.Index(lines, FailureReportHeader)
-	if start < 0 {
-		return nil
-	}
+	report, _ := parseFailureReport(log)
 	var packages []string
-	for _, line := range lines[start+1:] {
-		if line == "" || strings.HasPrefix(line, failureReportEnd) || strings.HasPrefix(line, ReportCutPrefix) {
-			break
-		}
-		if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "    ") {
-			continue
-		}
-		failure, isFailure := reportFailureLine(line)
-		pkg, outside := strings.CutSuffix(failure, ReportOutsideAnyTestSuffix)
-		if isFailure && outside && !slices.Contains(packages, pkg) {
-			packages = append(packages, pkg)
+	for _, run := range report.runs {
+		for _, entry := range run.entries {
+			if pkg, outside := entry.packageOutsideTests(); outside {
+				packages = appendNew(packages, pkg)
+			}
 		}
 	}
 	return packages
 }
 
-// reportFailureLine returns the failure a failure report's `  <failure>:` line under a run names, without its colon.
+// failure returns the failure e names, without its colon.
 // A failed test, a test with no package and a package that failed outside any test each end with a colon.
 // A cause line and the line that opens unparsed output name none.
-func reportFailureLine(line string) (string, bool) {
-	text := strings.TrimSpace(line)
-	failure, isFailure := strings.CutSuffix(text, ":")
-	if !isFailure || text == ReportOutputLine {
+func (e reportEntry) failure() (string, bool) {
+	failure, isFailure := strings.CutSuffix(e.text, ":")
+	if !isFailure || e.text == ReportOutputLine {
 		return "", false
 	}
 	return failure, true

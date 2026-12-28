@@ -155,11 +155,11 @@ func holdAtUsageLimit(deps Deps, rec *Record, engine shuttleengine.Engine) (bool
 	if !ok {
 		return false, nil
 	}
-	turnEnd, found, err := newestTurnEnd(rec.EventsPath, rec.EventsOffset, engine)
+	end, found, err := newestTurnEnd(rec.EventsPath, rec.EventsOffset, engine, shuttleengine.SessionSignalTurnEnd, shuttleengine.SessionSignalAPIErrorTurnEnd)
 	if err != nil || !found {
 		return false, err
 	}
-	held, err := holder.HoldAtUsageLimit(rec.StrandGUID, turnEnd)
+	held, err := holder.HoldAtUsageLimit(rec.StrandGUID, end.event)
 	if err != nil {
 		logger.Warn("gatefixer: the hold of a fixer at a usage limit failed; its turn end is judged as it stands", "strand", rec.StrandGUID, "error", err)
 		return false, nil

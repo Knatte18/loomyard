@@ -62,11 +62,7 @@ type counterKind struct {
 // counterKinds holds the gate's code for every counter kind.
 var counterKinds = map[langtable.CounterKind]counterKind{
 	langtable.CounterGoJSON: {
-		build: func(out io.Writer) counter {
-			c := &goJSONCounter{}
-			c.lines = lineReader{out: out, handle: c.handle}
-			return c
-		},
+		build:       func(out io.Writer) counter { return newGoJSONCounter(out) },
 		selectTests: goTestSelection,
 		oneTest:     goOneTest,
 	},

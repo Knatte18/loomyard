@@ -120,7 +120,7 @@ func (g *redFirstGate) arrival() (shuttleengine.GateResult, error) {
 		return shuttleengine.GateResult{Passed: true}, nil
 	}
 	if g.heldTree != "" {
-		tree, err := verifytree.HeadTree(g.worktreeRoot)
+		tree, err := gitrepo.New(g.worktreeRoot).HeadTree()
 		if err != nil {
 			return shuttleengine.GateResult{}, fmt.Errorf("loomshed: red-first gate: %w", err)
 		}
@@ -174,7 +174,7 @@ func (g *redFirstGate) final() (shuttleengine.GateResult, error) {
 		return shuttleengine.GateResult{Passed: true}, nil
 	}
 	if g.heldTree != "" {
-		tree, err := verifytree.HeadTree(g.worktreeRoot)
+		tree, err := gitrepo.New(g.worktreeRoot).HeadTree()
 		if err != nil {
 			return shuttleengine.GateResult{}, fmt.Errorf("loomshed: red-first gate: %w", err)
 		}

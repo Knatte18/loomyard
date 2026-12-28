@@ -9,6 +9,8 @@ outcome: >-
   open; the gate and `impactset` share one `//go:embed` reader, which reads a quoted pattern that holds a space,
   and a cold fixer's stray edit is named before the gate runs again (`verified-tree-skips-gate-config`);
   cut 4, one builder for reed and runner access over a worktree, is made (`cuts-launch-wiring`);
+  cuts 3, 5 and 8, one reading each of the test counters, the failure report and the verify log, are made,
+  and so is cut 10 but for the peer record and the start of the watcher (`cuts-gate-reports`);
   under "Faults seen", the fault of a quote in an f-string's format is fixed (`python-fstring-quote-fill`),
   the two `testtiming` faults are fixed (`testtiming-retired-tags`),
   the fault of a cancelled start through `proc.StartTied` is fixed (`tied-start-cancel-kills-caller`),

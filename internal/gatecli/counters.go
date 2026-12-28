@@ -79,39 +79,41 @@ type counter interface {
 	Flush() error
 	// Counts returns the counts so far.
 	Counts() tierCounts
-	// TestsRun returns, per package the events named, how many tests ran in it.
-	// A package that sent events but ran none counts zero. It is nil for a counter that does not read packages.
-	TestsRun() map[string]int
-	// Launches returns, per package whose test binary ran, its launch and elapsed seconds.
-	// They are in the order the packages started; the result is nil for a counter that does not read packages.
-	Launches() []gateslot.PackageLaunch
-	// Started returns the number of test binaries started and of tests that started in them.
-	// A binary that never closed its package counts. Both are zero for a counter that does not read packages.
-	Started() (tests, binaries int)
-	// PackageTimes returns, per package the events named, its measured time summed over every command the counter read.
-	// It is nil for a counter that does not read packages.
-	PackageTimes() map[string]packageTime
-	// Failures returns the failures so far in the order they failed:
+	// result returns what the output so far reported besides the counts.
+	result() counterResult
+}
+
+// counterResult is what a counter read from a run's output besides its counts.
+// A zero field says the output reported nothing of the kind, or that the counter does not read it.
+type counterResult struct {
+	// testsRun holds, per package the events named, how many tests ran in it.
+	// A package that sent events but ran none counts zero.
+	testsRun map[string]int
+	// launches holds the launch and elapsed seconds of each package whose test binary ran, in the order they started.
+	// A package that reported a cached result or no test files, or that never closed, is left out.
+	launches []gateslot.PackageLaunch
+	// startedBinaries is the number of test binaries started, and startedTests that of the tests started in them.
+	// A binary that never closed its package counts.
+	// A package the test cache answered, one with no test files and one whose build failed add to neither.
+	startedTests, startedBinaries int
+	// packageTimes holds, per package the events named, its measured time summed over every command the counter read.
+	packageTimes map[string]packageTime
+	// failures holds the failures in the order they failed:
 	// the failed tests, leaves only, and the failed packages no failed test of theirs explains.
-	// It is nil for a counter that does not read tests.
-	Failures() []runFailure
-	// Unparsed returns the first non-empty lines of output that no test event carried, at most unparsedLines of them.
+	failures []runFailure
+	// unparsed holds the first non-empty lines of output that no test event carried, up to a fixed cap.
 	// Such lines include a `go build` or `go vet` step's errors.
-	// A counter that reads no events but tells its invocations apart returns the error lines of one that ran no test.
-	// A counter that counts no tests returns the last non-empty lines of the whole output instead.
-	// It is nil for any other counter.
-	Unparsed() []string
-	// Unfinished returns, per package, the tests that sent a run event and no pass, fail or skip event.
+	// A counter that reads no events but tells its invocations apart gives the error lines of one that ran no test.
+	// A counter that counts no tests gives the last non-empty lines of the whole output instead.
+	unparsed []string
+	// unfinished holds, per package, the tests that sent a run event and no pass, fail or skip event.
 	// The tests that are not paused come first and the paused ones after them, each group in name order.
 	// A test binary killed in the middle of a test leaves such tests.
-	// It is nil when none is unfinished, and for a counter that does not read tests.
-	Unfinished() map[string][]string
-	// ToolSkips returns, in the order they skipped, the tests that skipped for a missing program or host capability.
-	// It is nil when none did, and for a counter that reads no skip reason.
-	ToolSkips() []toolSkip
-	// Outcomes returns the counts of each test that ran, subtests included, every run of it counted.
-	// It is nil for a counter that does not read tests by package.
-	Outcomes() map[testKey]tierCounts
+	unfinished map[string][]string
+	// toolSkips holds, in the order they skipped, the tests that skipped for a missing program or host capability.
+	toolSkips []toolSkip
+	// outcomes holds the counts of each test that ran, subtests included, every run of it counted.
+	outcomes map[testKey]tierCounts
 }
 
 // missingToolSkip matches the line a test prints when it skips for a program the host's PATH lacks.
@@ -189,6 +191,31 @@ type runFailure struct {
 	build bool
 }
 
+// failedBeyondKills reports whether failures holds a failure a killed test binary does not explain:
+// a failed test, or a package that failed outside any test with its binary not killed.
+func failedBeyondKills(failures []runFailure) bool {
+	return slices.ContainsFunc(failures, func(failure runFailure) bool {
+		return failure.test != "" || !failure.killed
+	})
+}
+
+// testFailures returns the failed tests of failures as the run record carries them.
+// It keeps each failed test's first line and leaves out package failures.
+func testFailures(failures []runFailure) []gateslot.TestFailure {
+	var tests []gateslot.TestFailure
+	for _, failure := range failures {
+		if failure.test == "" {
+			continue
+		}
+		first := ""
+		if len(failure.lines) > 0 {
+			first = failure.lines[0]
+		}
+		tests = append(tests, gateslot.TestFailure{Package: failure.pkg, Test: failure.test, FirstLine: first})
+	}
+	return tests
+}
+
 const (
 	// failureKeptLines caps the lines one failure keeps.
 	failureKeptLines = failureReportLines
@@ -209,6 +236,13 @@ func (k *keptLines) add(line string) {
 		return
 	}
 	k.dropped++
+}
+
+// addCause adds line, already trimmed, unless it is a status or summary line or starts with `# `.
+func (k *keptLines) addCause(line string) {
+	if !isStatusLine(line) && !strings.HasPrefix(line, "# ") {
+		k.add(line)
+	}
 }
 
 // killedBinaryLine is the output go test adds to a package whose test binary SIGKILL ended.
@@ -271,43 +305,26 @@ func (r *lineReader) passThrough(line []byte, terminated bool) error {
 type goJSONCounter struct {
 	lines  lineReader
 	counts tierCounts
-	// packages holds the launch timing of each package that sent a start event, order lists them in start order.
-	packages map[string]*packageTiming
-	order    []string
-	// testsRun holds, per package any event named, the number of tests that sent a run event.
-	testsRun map[string]int
-	// testLines holds, per test in flight, its first printed lines except go test's status lines, until it ends.
-	testLines map[testKey]keptLines
-	// running holds each test that sent a run event and has sent no pass, fail or skip event yet.
-	// Its value reports whether the test is paused.
-	running map[testKey]bool
-	// packageLines and buildLines hold the first lines outside tests and of build output, per package and import path.
-	packageLines map[string]keptLines
-	buildLines   map[string]keptLines
-	// failedPackages holds the packages with a failed test, whose own fail event the test explains.
-	failedPackages map[string]bool
-	// killedPackages holds the packages whose output said SIGKILL ended their test binary.
-	killedPackages map[string]bool
+	// packages holds each package any event named, and started lists those that sent a start event, in start order.
+	packages map[string]*packageState
+	started  []*packageState
+	// tests holds each test any event named.
+	tests map[testKey]*testState
+	// buildLines holds the first lines of build output, per import path.
+	buildLines map[string]keptLines
 	// failures holds every failed test, parents of failed subtests included, and each failed package no test explains.
 	failures []runFailure
 	// unparsed holds the first non-empty lines that were no JSON event.
 	unparsed []string
-	// times holds the measured time of each package any event named.
-	times map[string]*packageTime
-	// cachedRun holds the packages whose output since their latest start event said the test cache answered them.
-	cachedRun map[string]bool
-	// pendingTests holds, per package, the top-level test times since its latest start event, until its closing event.
-	pendingTests map[string]map[string]float64
-	// pendingCosts holds, per package, the cost line its output carried since its latest start event.
-	// It holds it until the package's closing event.
-	pendingCosts map[string]testcost.Cost
 	// toolSkips holds the tests whose skip reason names a missing program or host capability.
 	toolSkips []toolSkip
-	// latestLines holds, per test in flight, its latest printed line except go test's status lines.
-	// When the test skips, that line is its skip reason.
-	latestLines map[testKey]string
-	// outcomes holds the counts of each test that ran.
-	outcomes map[testKey]tierCounts
+}
+
+// newGoJSONCounter returns a counter that writes the tier's text output to out.
+func newGoJSONCounter(out io.Writer) *goJSONCounter {
+	c := &goJSONCounter{packages: map[string]*packageState{}, tests: map[testKey]*testState{}, buildLines: map[string]keptLines{}}
+	c.lines = lineReader{out: out, handle: c.handle}
+	return c
 }
 
 // testKey names one test of one package.
@@ -315,21 +332,53 @@ type testKey struct {
 	pkg, test string
 }
 
-// packageTiming is what the counter has seen of one package's test binary launching.
-type packageTiming struct {
-	// started is the time of the package's start event, valid when hasStart is set.
-	started  time.Time
-	hasStart bool
-	// gapSeconds is the time from started to the package's next event, valid when hasGap is set.
+// testState is what the counter has seen of one test.
+type testState struct {
+	// counts holds the counts of every run of the test.
+	counts tierCounts
+	// running is set from the test's run event to its pass, fail or skip event, and paused while it is paused.
+	running, paused bool
+	// lines holds the first printed lines of the run in progress, and latest its newest one, go test's status lines left out.
+	// When the test skips, latest is its skip reason.
+	lines  keptLines
+	latest string
+}
+
+// packageState is what the counter has seen of one package over every command it read.
+type packageState struct {
+	name string
+	// testsRun is the number of tests that sent a run event.
+	testsRun int
+	// testFailed is set once a test of the package failed, which explains the package's own fail event.
+	testFailed bool
+	// killed is set once the package's output said SIGKILL ended its test binary.
+	killed bool
+	// lines holds the first lines the package printed outside its tests.
+	lines keptLines
+	time  packageTime
+	run   packageRun
+}
+
+// packageRun is what the counter has seen of one package since its latest start event.
+type packageRun struct {
+	// started is set when the package sent a start event, and startedAt is that event's time, zero when it had none.
+	started   bool
+	startedAt time.Time
+	// gapSeconds is the time from startedAt to the package's next event, valid when hasGap is set.
 	gapSeconds float64
 	hasGap     bool
 	// elapsedSeconds is the elapsed time of the package's closing pass or fail event, valid when closed is set.
 	elapsedSeconds float64
 	closed         bool
-	// noBinary is set when the package's output reports a cached result or no test files, so no test binary ran.
-	noBinary bool
+	// cached is set when the package's output said the test cache answered it, and noTestFiles when it has no test files.
+	// No test binary ran in either case.
+	cached, noTestFiles bool
 	// buildFailed is set when the package's closing fail event names a failed build, so no test binary ran.
 	buildFailed bool
+	// tests holds the times of the top-level tests that passed, and cost the cost line the output carried, nil for none.
+	// Both are held until the package's closing event.
+	tests map[string]float64
+	cost  *testcost.Cost
 }
 
 // goTestEvent is the part of a `go test -json` event the counter reads.
@@ -357,129 +406,153 @@ func (c *goJSONCounter) Counts() tierCounts {
 	return c.counts
 }
 
-// TestsRun returns a copy of the per-package count of tests that sent a run event;
-// a package whose events carry no test, such as one with only a `TestMain`, counts zero.
-func (c *goJSONCounter) TestsRun() map[string]int {
+// result returns the failures, unfinished tests, tool skips, package figures, test outcomes and other output lines.
+// A package whose events carry no test, such as one with only a `TestMain`, counts zero tests run.
+func (c *goJSONCounter) result() counterResult {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
-	return maps.Clone(c.testsRun)
-}
-
-// Launches returns the packages whose test binary ran.
-// Each launch holds the gap from the package's start event to its next event and the elapsed time of its closing event.
-// A package that reported a cached result or no test files, or that never closed, is left out.
-func (c *goJSONCounter) Launches() []gateslot.PackageLaunch {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
-	var launches []gateslot.PackageLaunch
-	for _, name := range c.order {
-		timing := c.packages[name]
-		if timing.noBinary || !timing.hasGap || !timing.closed {
+	result := counterResult{
+		failures: c.leafFailures(), unparsed: slices.Clone(c.unparsed), unfinished: c.unfinishedTests(), toolSkips: slices.Clone(c.toolSkips),
+	}
+	if len(c.packages) > 0 {
+		result.testsRun = make(map[string]int, len(c.packages))
+		result.packageTimes = make(map[string]packageTime, len(c.packages))
+	}
+	for name, pkg := range c.packages {
+		result.testsRun[name] = pkg.testsRun
+		measured := pkg.time
+		measured.tests = maps.Clone(pkg.time.tests)
+		result.packageTimes[name] = measured
+	}
+	for _, pkg := range c.started {
+		run := pkg.run
+		if run.cached || run.noTestFiles {
 			continue
 		}
-		launches = append(launches, gateslot.PackageLaunch{Package: name, LaunchSeconds: timing.gapSeconds, ElapsedSeconds: timing.elapsedSeconds})
+		if run.hasGap && run.closed {
+			result.launches = append(result.launches, gateslot.PackageLaunch{Package: pkg.name, LaunchSeconds: run.gapSeconds, ElapsedSeconds: run.elapsedSeconds})
+		}
+		if !run.buildFailed {
+			result.startedBinaries++
+			result.startedTests += pkg.testsRun
+		}
 	}
-	return launches
-}
-
-// Started returns the number of test binaries started and of tests that sent a run event in them.
-// A binary that never closed its package counts.
-// A package the test cache answered, one with no test files and one whose build failed add to neither.
-func (c *goJSONCounter) Started() (tests, binaries int) {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
-	for name, timing := range c.packages {
-		if timing.noBinary || timing.buildFailed {
+	for key, test := range c.tests {
+		if test.counts == (tierCounts{}) {
 			continue
 		}
-		binaries++
-		tests += c.testsRun[name]
+		if result.outcomes == nil {
+			result.outcomes = make(map[testKey]tierCounts, len(c.tests))
+		}
+		result.outcomes[key] = test.counts
 	}
-	return tests, binaries
+	return result
 }
 
-// PackageTimes returns a copy of the measured time of each package any event named.
-func (c *goJSONCounter) PackageTimes() map[string]packageTime {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
-	if c.times == nil {
-		return nil
-	}
-	times := make(map[string]packageTime, len(c.times))
-	for pkg, timing := range c.times {
-		copied := *timing
-		copied.tests = maps.Clone(timing.tests)
-		times[pkg] = copied
-	}
-	return times
-}
-
-// observeBudget folds event into the measured time of its package.
-// A package's closing pass marks it measured and adds its elapsed time, the test binary's run time.
-// A package whose output since its latest start event said `(cached)` adds no time and stays unmeasured.
-// A closing fail marks the package failed.
-// A top-level test's pass is held until its package closes, since `(cached)` follows the replayed passes.
-// A closing pass outside a cached result adds the held times to the package's tests; a cached or failed close drops them.
-// The cost line a test binary prints is held the same way;
-// a closing pass outside a cached result adds it to the package's cost.
-func (c *goJSONCounter) observeBudget(event goTestEvent) {
-	if event.Package == "" {
+// observePackage folds event, which names pkg, into pkg.
+// A start event begins a new run of the package, and drops what the run before it left unfinished.
+// On a package's fail event that no failed test explains, it adds a failure for the package.
+func (c *goJSONCounter) observePackage(pkg *packageState, event goTestEvent) {
+	at, timeErr := time.Parse(time.RFC3339Nano, event.Time)
+	if event.Action == "start" && event.Test == "" {
+		if !pkg.run.started {
+			c.started = append(c.started, pkg)
+		}
+		pkg.run = packageRun{started: true, startedAt: at}
 		return
 	}
-	if c.times == nil {
-		c.times, c.cachedRun, c.pendingTests = map[string]*packageTime{}, map[string]bool{}, map[string]map[string]float64{}
-		c.pendingCosts = map[string]testcost.Cost{}
+	run := &pkg.run
+	if !run.startedAt.IsZero() && !run.hasGap && timeErr == nil {
+		run.gapSeconds, run.hasGap = at.Sub(run.startedAt).Seconds(), true
 	}
-	timing := c.times[event.Package]
-	if timing == nil {
-		timing = &packageTime{}
-		c.times[event.Package] = timing
+	if event.Action == "output" && strings.TrimSpace(event.Output) == killedBinaryLine {
+		pkg.killed = true
 	}
-	cached := c.cachedRun[event.Package]
-	switch {
-	case event.Test == "" && event.Action == "start":
-		c.cachedRun[event.Package] = false
-		delete(c.pendingTests, event.Package)
-		delete(c.pendingCosts, event.Package)
-	case event.Test == "" && event.Action == "output" && strings.Contains(event.Output, "(cached)"):
-		c.cachedRun[event.Package] = true
-	case event.Test == "" && event.Action == "output":
-		if cost, ok := testcost.Parse(event.Output); ok {
-			c.pendingCosts[event.Package] = cost
+	if event.Test != "" {
+		pkg.observeTest(event)
+		return
+	}
+	switch event.Action {
+	case "output":
+		pkg.observeOutput(event.Output)
+	case "pass", "fail":
+		run.elapsedSeconds, run.closed = event.Elapsed, true
+		run.buildFailed = event.FailedBuild != ""
+		if event.Action == "fail" && !pkg.testFailed {
+			c.failures = append(c.failures, pkg.failure(c.buildLines[event.FailedBuild], event.FailedBuild != ""))
 		}
-	case event.Test == "" && event.Action == "pass":
-		if !cached {
-			timing.seconds += event.Elapsed
-			timing.measured = true
-			if timing.tests == nil {
-				timing.tests = map[string]float64{}
-			}
-			for test, seconds := range c.pendingTests[event.Package] {
-				timing.tests[test] += seconds
-			}
-			if cost, ok := c.pendingCosts[event.Package]; ok {
-				timing.cost, timing.costed = timing.cost.Add(cost), true
-			}
-		}
-		delete(c.pendingTests, event.Package)
-		delete(c.pendingCosts, event.Package)
-	case event.Test == "" && event.Action == "fail":
-		timing.failed = true
-		delete(c.pendingTests, event.Package)
-		delete(c.pendingCosts, event.Package)
-	case event.Test != "" && event.Action == "pass" && !strings.Contains(event.Test, "/"):
-		if c.pendingTests[event.Package] == nil {
-			c.pendingTests[event.Package] = map[string]float64{}
-		}
-		c.pendingTests[event.Package][event.Test] += event.Elapsed
+		pkg.close(event)
 	}
 }
 
-// Failures returns the failures, leaving out a test with a failed subtest in the same package.
+// observeTest folds the event of one of p's tests into p.
+// A top-level test's time is held until the package closes, since `(cached)` follows the replayed passes.
+func (p *packageState) observeTest(event goTestEvent) {
+	switch {
+	case event.Action == "run":
+		p.testsRun++
+	case event.Action == "fail":
+		p.testFailed = true
+	case event.Action == "pass" && !strings.Contains(event.Test, "/"):
+		if p.run.tests == nil {
+			p.run.tests = map[string]float64{}
+		}
+		p.run.tests[event.Test] += event.Elapsed
+	}
+}
+
+// observeOutput folds a line p printed outside its tests into p.
+func (p *packageState) observeOutput(output string) {
+	p.lines.addCause(strings.TrimSpace(output))
+	if strings.Contains(output, "[no test files]") {
+		p.run.noTestFiles = true
+	}
+	if strings.Contains(output, "(cached)") {
+		p.run.cached = true
+	} else if cost, ok := testcost.Parse(output); ok {
+		p.run.cost = &cost
+	}
+}
+
+// close folds event, the pass or fail event that closes p's run, into the measured time of p.
+// A pass marks p measured and adds its elapsed time, the test binary's run time, with the held test times and cost line.
+// A pass the test cache answered adds nothing, and a fail marks p failed.
+func (p *packageState) close(event goTestEvent) {
+	switch {
+	case event.Action == "fail":
+		p.time.failed = true
+	case !p.run.cached:
+		p.time.seconds += event.Elapsed
+		p.time.measured = true
+		if p.time.tests == nil {
+			p.time.tests = map[string]float64{}
+		}
+		for test, seconds := range p.run.tests {
+			p.time.tests[test] += seconds
+		}
+		if p.run.cost != nil {
+			p.time.cost, p.time.costed = p.time.cost.Add(*p.run.cost), true
+		}
+	}
+	p.run.tests, p.run.cost = nil, nil
+}
+
+// failure returns the failure of p, whose fail event no failed test explains.
+// It carries p's own lines and then build, the lines of the failed build buildFailed says the event named.
+func (p *packageState) failure(build keptLines, buildFailed bool) runFailure {
+	lines := slices.Concat(p.lines.lines, build.lines)
+	dropped := p.lines.dropped + build.dropped
+	if len(lines) > failureKeptLines {
+		dropped += len(lines) - failureKeptLines
+		lines = lines[:failureKeptLines]
+	}
+	return runFailure{pkg: p.name, lines: lines, dropped: dropped, killed: p.killed, build: buildFailed}
+}
+
+// leafFailures returns the failures, leaving out a test with a failed subtest in the same package.
 // Such a test's own failure carries no line of its own.
-func (c *goJSONCounter) Failures() []runFailure {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
+// The caller must hold the line reader's lock.
+func (c *goJSONCounter) leafFailures() []runFailure {
 	var leaves []runFailure
 	for _, failure := range c.failures {
 		parent := failure.test != "" && slices.ContainsFunc(c.failures, func(other runFailure) bool {
@@ -492,20 +565,15 @@ func (c *goJSONCounter) Failures() []runFailure {
 	return leaves
 }
 
-// Unparsed returns a copy of the first non-empty lines that were no JSON event.
-func (c *goJSONCounter) Unparsed() []string {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
-	return slices.Clone(c.unparsed)
-}
-
-// Unfinished returns the tests that started and have not ended, by package.
+// unfinishedTests returns the tests that started and have not ended, by package.
 // Each package lists the tests that are not paused before the paused ones, by name within each group.
-func (c *goJSONCounter) Unfinished() map[string][]string {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
+// The caller must hold the line reader's lock.
+func (c *goJSONCounter) unfinishedTests() map[string][]string {
 	var unfinished map[string][]string
-	for key := range c.running {
+	for key, test := range c.tests {
+		if !test.running {
+			continue
+		}
 		if unfinished == nil {
 			unfinished = map[string][]string{}
 		}
@@ -513,7 +581,7 @@ func (c *goJSONCounter) Unfinished() map[string][]string {
 	}
 	for pkg, tests := range unfinished {
 		slices.SortFunc(tests, func(a, b string) int {
-			pausedA, pausedB := c.running[testKey{pkg, a}], c.running[testKey{pkg, b}]
+			pausedA, pausedB := c.tests[testKey{pkg, a}].paused, c.tests[testKey{pkg, b}].paused
 			switch {
 			case pausedA == pausedB:
 				return strings.Compare(a, b)
@@ -526,22 +594,8 @@ func (c *goJSONCounter) Unfinished() map[string][]string {
 	return unfinished
 }
 
-// ToolSkips returns a copy of the tests that skipped for a program not on the PATH or a missing host capability.
-func (c *goJSONCounter) ToolSkips() []toolSkip {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
-	return slices.Clone(c.toolSkips)
-}
-
-// Outcomes returns a copy of the counts of each test that ran.
-func (c *goJSONCounter) Outcomes() map[testKey]tierCounts {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
-	return maps.Clone(c.outcomes)
-}
-
-// countTest folds a test's event into the counts and into the outcomes.
-func (c *goJSONCounter) countTest(event goTestEvent) {
+// countTest folds the event of test into the counts and into the test's own.
+func (c *goJSONCounter) countTest(test *testState, event goTestEvent) {
 	var counted tierCounts
 	switch event.Action {
 	case "run":
@@ -556,105 +610,31 @@ func (c *goJSONCounter) countTest(event goTestEvent) {
 		return
 	}
 	c.counts = c.counts.plus(counted)
-	if c.outcomes == nil {
-		c.outcomes = map[testKey]tierCounts{}
-	}
-	key := testKey{event.Package, event.Test}
-	c.outcomes[key] = c.outcomes[key].plus(counted)
+	test.counts = test.counts.plus(counted)
 }
 
-// observeTest folds a test's event into its first lines and, on its fail event, into the failures.
-// A skip event adds a tool skip when its test's latest printed line names a missing program or host capability.
-func (c *goJSONCounter) observeTest(event goTestEvent) {
-	key := testKey{event.Package, event.Test}
+// observeTest folds the event of test into its state and, on its fail event, into the failures.
+// A skip event adds a tool skip when the test's latest printed line names a missing program or host capability.
+func (c *goJSONCounter) observeTest(test *testState, event goTestEvent) {
 	switch event.Action {
 	case "run":
-		if c.running == nil {
-			c.running = map[testKey]bool{}
-		}
-		c.running[key] = false
+		test.running, test.paused = true, false
 	case "pause", "cont":
-		if _, open := c.running[key]; open {
-			c.running[key] = event.Action == "pause"
-		}
+		test.paused = event.Action == "pause"
 	case "output":
 		if line := strings.TrimSpace(event.Output); !isStatusLine(line) {
-			if c.testLines == nil {
-				c.testLines = map[testKey]keptLines{}
-			}
-			kept := c.testLines[key]
-			kept.add(line)
-			c.testLines[key] = kept
-			if c.latestLines == nil {
-				c.latestLines = map[testKey]string{}
-			}
-			c.latestLines[key] = line
+			test.lines.add(line)
+			test.latest = line
 		}
-	case "fail":
-		kept := c.testLines[key]
-		c.failures = append(c.failures, runFailure{pkg: event.Package, test: event.Test, lines: kept.lines, dropped: kept.dropped})
-		if c.failedPackages == nil {
-			c.failedPackages = map[string]bool{}
+	case "pass", "fail", "skip":
+		if event.Action == "fail" {
+			c.failures = append(c.failures, runFailure{pkg: event.Package, test: event.Test, lines: test.lines.lines, dropped: test.lines.dropped})
 		}
-		c.failedPackages[event.Package] = true
-		delete(c.testLines, key)
-		delete(c.latestLines, key)
-		delete(c.running, key)
-	case "skip":
-		if line := c.latestLines[key]; missingToolSkip.MatchString(line) || missingCapabilitySkip.MatchString(line) {
-			c.toolSkips = append(c.toolSkips, toolSkip{pkg: event.Package, test: event.Test, reason: line})
+		if event.Action == "skip" && (missingToolSkip.MatchString(test.latest) || missingCapabilitySkip.MatchString(test.latest)) {
+			c.toolSkips = append(c.toolSkips, toolSkip{pkg: event.Package, test: event.Test, reason: test.latest})
 		}
-		delete(c.testLines, key)
-		delete(c.latestLines, key)
-		delete(c.running, key)
-	case "pass":
-		delete(c.testLines, key)
-		delete(c.latestLines, key)
-		delete(c.running, key)
+		*test = testState{counts: test.counts}
 	}
-}
-
-// observePackageOutcome folds a package-level output or build-output event into the first lines of its package or build.
-// On a package's fail event that no failed test explains, it adds a failure for the package.
-// The failure carries the package's own lines and those of its failed build.
-func (c *goJSONCounter) observePackageOutcome(event goTestEvent) {
-	if event.Action == "output" && strings.TrimSpace(event.Output) == killedBinaryLine {
-		if c.killedPackages == nil {
-			c.killedPackages = map[string]bool{}
-		}
-		c.killedPackages[event.Package] = true
-	}
-	switch {
-	case event.Action == "build-output" && event.ImportPath != "":
-		c.buildLines = appendKept(c.buildLines, event.ImportPath, strings.TrimSpace(event.Output))
-	case event.Package == "" || event.Test != "":
-	case event.Action == "output":
-		c.packageLines = appendKept(c.packageLines, event.Package, strings.TrimSpace(event.Output))
-	case event.Action == "fail" && !c.failedPackages[event.Package]:
-		own, build := c.packageLines[event.Package], c.buildLines[event.FailedBuild]
-		lines := slices.Concat(own.lines, build.lines)
-		dropped := own.dropped + build.dropped
-		if len(lines) > failureKeptLines {
-			dropped += len(lines) - failureKeptLines
-			lines = lines[:failureKeptLines]
-		}
-		c.failures = append(c.failures, runFailure{pkg: event.Package, lines: lines, dropped: dropped, killed: c.killedPackages[event.Package], build: event.FailedBuild != ""})
-	}
-}
-
-// appendKept adds line to the lines kept under key and returns the map, made when nil.
-// It drops a status or summary line and a line that starts with `# `.
-func appendKept(held map[string]keptLines, key, line string) map[string]keptLines {
-	if isStatusLine(line) || strings.HasPrefix(line, "# ") {
-		return held
-	}
-	if held == nil {
-		held = map[string]keptLines{}
-	}
-	kept := held[key]
-	kept.add(line)
-	held[key] = kept
-	return held
 }
 
 // isStatusLine reports whether line, already trimmed, is empty or one of go test's own status or summary lines.
@@ -671,43 +651,6 @@ func isStatusLine(line string) bool {
 	return false
 }
 
-// observePackage folds event into the launch timing of its package.
-func (c *goJSONCounter) observePackage(event goTestEvent) {
-	if event.Package == "" {
-		return
-	}
-	at, timeErr := time.Parse(time.RFC3339Nano, event.Time)
-	if event.Action == "start" && event.Test == "" {
-		if c.packages == nil {
-			c.packages = map[string]*packageTiming{}
-		}
-		if _, seen := c.packages[event.Package]; !seen {
-			c.order = append(c.order, event.Package)
-		}
-		c.packages[event.Package] = &packageTiming{started: at, hasStart: timeErr == nil}
-		return
-	}
-	timing := c.packages[event.Package]
-	if timing == nil {
-		return
-	}
-	if timing.hasStart && !timing.hasGap && timeErr == nil {
-		timing.gapSeconds, timing.hasGap = at.Sub(timing.started).Seconds(), true
-	}
-	if event.Test != "" {
-		return
-	}
-	switch event.Action {
-	case "output":
-		if strings.Contains(event.Output, "(cached)") || strings.Contains(event.Output, "[no test files]") {
-			timing.noBinary = true
-		}
-	case "pass", "fail":
-		timing.elapsedSeconds, timing.closed = event.Elapsed, true
-		timing.buildFailed = event.FailedBuild != ""
-	}
-}
-
 // handle counts the event on line and writes its output text; a line that is no JSON event passes through verbatim.
 // The caller must hold the line reader's lock.
 func (c *goJSONCounter) handle(line []byte, terminated bool) error {
@@ -718,23 +661,28 @@ func (c *goJSONCounter) handle(line []byte, terminated bool) error {
 		}
 		return c.lines.passThrough(line, terminated)
 	}
-	c.observePackage(event)
-	c.observePackageOutcome(event)
-	c.observeBudget(event)
+	if event.Action == "build-output" && event.ImportPath != "" {
+		kept := c.buildLines[event.ImportPath]
+		kept.addCause(strings.TrimSpace(event.Output))
+		c.buildLines[event.ImportPath] = kept
+	}
 	if event.Package != "" {
-		if c.testsRun == nil {
-			c.testsRun = map[string]int{}
+		pkg := c.packages[event.Package]
+		if pkg == nil {
+			pkg = &packageState{name: event.Package}
+			c.packages[event.Package] = pkg
 		}
-		if _, seen := c.testsRun[event.Package]; !seen {
-			c.testsRun[event.Package] = 0
-		}
-		if event.Test != "" && event.Action == "run" {
-			c.testsRun[event.Package]++
-		}
+		c.observePackage(pkg, event)
 	}
 	if event.Test != "" {
-		c.observeTest(event)
-		c.countTest(event)
+		key := testKey{event.Package, event.Test}
+		test := c.tests[key]
+		if test == nil {
+			test = &testState{}
+			c.tests[key] = test
+		}
+		c.observeTest(test, event)
+		c.countTest(test, event)
 	}
 	if event.Output == "" {
 		return nil
@@ -811,45 +759,17 @@ func (c *vstestCounter) Counts() tierCounts {
 	return c.counts
 }
 
-// TestsRun returns nil: a VSTest run reports no per-package counts.
-func (c *vstestCounter) TestsRun() map[string]int { return nil }
-
-// Launches returns nil: a VSTest run reports no per-package launch timing.
-func (c *vstestCounter) Launches() []gateslot.PackageLaunch { return nil }
-
-// Started returns zeros: a VSTest run reports no start of a package's tests.
-func (c *vstestCounter) Started() (tests, binaries int) { return 0, 0 }
-
-// PackageTimes returns nil: a VSTest run reports no per-package time.
-func (c *vstestCounter) PackageTimes() map[string]packageTime { return nil }
-
-// Failures returns a copy of the failed tests read so far.
-// Each keeps the first lines of its block up to a fixed cap, section headings left out, and counts the rest.
-func (c *vstestCounter) Failures() []runFailure {
-	c.lines.mu.Lock()
-	defer c.lines.mu.Unlock()
-	return slices.Clone(c.failures)
-}
-
-// Unparsed returns the error lines of the invocation in progress when that invocation counted no test, else nil.
+// result returns the failed tests and, when the invocation in progress counted no test, its error lines.
 // An invocation that fails before its tests run, as on a compile error, so shows why after others ran theirs.
-func (c *vstestCounter) Unparsed() []string {
+func (c *vstestCounter) result() counterResult {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
-	if c.counts.discovered > c.invocationCounts.discovered {
-		return nil
+	result := counterResult{failures: slices.Clone(c.failures)}
+	if c.counts.discovered <= c.invocationCounts.discovered {
+		result.unparsed = slices.Clone(c.invocationErrors)
 	}
-	return slices.Clone(c.invocationErrors)
+	return result
 }
-
-// Unfinished returns nil: a VSTest run reports no start event of a test.
-func (c *vstestCounter) Unfinished() map[string][]string { return nil }
-
-// ToolSkips returns nil: a VSTest console summary gives no reason for a skipped test.
-func (c *vstestCounter) ToolSkips() []toolSkip { return nil }
-
-// Outcomes returns nil: a VSTest run names no package of a test.
-func (c *vstestCounter) Outcomes() map[testKey]tierCounts { return nil }
 
 // handle counts what line reports and passes it through.
 // The caller must hold the line reader's lock.

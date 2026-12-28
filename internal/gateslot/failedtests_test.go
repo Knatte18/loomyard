@@ -4,56 +4,141 @@ package gateslot
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-func TestPackagesFailedOutsideTests(t *testing.T) {
+// reportReadings is what each reader of a failure report returns for one report.
+type reportReadings struct {
+	failed, rerun     []FailedTest
+	failedOK, rerunOK bool
+	named             []FailedTest
+	reported          []ReportedFailure
+	complete          bool
+	runFailures       []string
+	runFailuresOK     bool
+	names, outside    []string
+}
+
+func TestFailureReportReadersDifferOverOneReport(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	report := func(lines ...string) string {
-		return "FAIL\n" + FailureReportHeader + "\n" + strings.Join(lines, "\n") + "\n" +
-			FailedRunsPrefix + "tier0 (exit 1); the exit code is tier0's\n"
+	const pkgA, pkgB = "example.com/m/a", "example.com/m/b"
+	// Every row reads these lines and then its own.
+	shared := []string{
+		"tier0 (exit 1), log /runs/a.log:",
+		"  example.com/m/a TestA/sub:",
+		"    a_test.go:3: got 1; want 2",
+		"    example.com/m/z, failed outside any test:",
+		"    " + ReportCutPrefix + "3" + HiddenLinesMid + " the log holds them",
+		"guard tier0 (exit 1), log /runs/g.log:",
+		"  example.com/m/a TestA/sub:",
+		"  example.com/m/a TestA/other:",
 	}
+	testA := []FailedTest{{Tier: 0, Package: pkgA, Test: "TestA"}}
+	reported := []ReportedFailure{
+		{Package: pkgA, Test: "TestA/sub", Lines: []string{"a_test.go:3: got 1; want 2", "example.com/m/z, failed outside any test:"}},
+		{Package: pkgA, Test: "TestA/sub"},
+		{Package: pkgA, Test: "TestA/other"},
+	}
+	runFailures := []string{"tier0 example.com/m/a TestA/sub", "guard tier0 example.com/m/a TestA/sub", "guard tier0 example.com/m/a TestA/other"}
+	names := []string{"example.com/m/a TestA/sub", "example.com/m/a TestA/other"}
+
 	tests := []struct {
 		name string
-		log  string
-		want []string
+		more []string
+		want reportReadings
 	}{
 		{
-			name: "packages failed outside any test across runs, each once, beside a failed test",
-			log: report(
-				"tier0 (exit 1), log /runs/a.log:",
-				"  example.com/m/a TestA:",
-				"  example.com/m/b, failed outside any test:",
-				"    b_test.go:3: undefined: x",
+			name: "repeats across a tier and a guard run",
+			want: reportReadings{
+				failed: testA, failedOK: true, rerun: testA, rerunOK: true, named: testA,
+				reported: reported, complete: true, runFailures: runFailures, runFailuresOK: true, names: names,
+			},
+		},
+		{
+			name: "a cut",
+			more: []string{ReportCutPrefix + "3 more lines in the log", "  example.com/m/b TestB:", "  example.com/m/b, failed outside any test:"},
+			want: reportReadings{named: testA, reported: reported, runFailures: runFailures, runFailuresOK: true, names: names},
+		},
+		{
+			name: "an empty tier run",
+			more: []string{"tier1 (exit 1), log /runs/b.log:"},
+			want: reportReadings{
+				named: testA, reported: reported,
+				runFailures: slices.Concat(runFailures, []string{"tier1 (exit 1)"}), runFailuresOK: true, names: names,
+			},
+		},
+		{
+			name: "an unknown line",
+			more: []string{"  lym gate test: tier timeout: tier0 exceeded timeout_min 30m0s; find the hang"},
+			want: reportReadings{named: testA, reported: reported, complete: true, runFailures: runFailures, runFailuresOK: true, names: names},
+		},
+		{
+			name: "a run that is no tier's",
+			more: []string{"vet tier1 (exit 1), log /runs/v.log:", "  example.com/m/b TestB:", "  example.com/m/b, failed outside any test:"},
+			want: reportReadings{
+				named: slices.Concat(testA, []FailedTest{{Tier: -1, Package: pkgB, Test: "TestB"}}), reported: reported, complete: true,
+				names: names, outside: []string{pkgB},
+			},
+		},
+		{
+			name: "a run with a budget finding alone",
+			more: []string{"tier1 (exit 1), log /runs/b.log:", "  " + budgetFindingPrefix + "tier1 example.com/m/b took 75 s"},
+			want: reportReadings{
+				failed: testA, failedOK: true, rerun: testA, rerunOK: true, named: testA, reported: reported,
+				runFailures: slices.Concat(runFailures, []string{"tier1 (exit 1)"}), runFailuresOK: true, names: names,
+			},
+		},
+		{
+			name: "a test of a language that names no package",
+			more: []string{"tier1 (exit 1), log /runs/b.log:", "  Ns.Tests.Scales(2):"},
+			want: reportReadings{
+				named: testA, reported: reported, runFailures: slices.Concat(runFailures, []string{"tier1 Ns.Tests.Scales(2)"}), runFailuresOK: true,
+				names: slices.Concat(names, []string{"Ns.Tests.Scales(2)"}),
+			},
+		},
+		{
+			name: "a package that left a process running, twice",
+			more: []string{
 				"tier1 (exit 1), log /runs/b.log:",
-				"  example.com/m/b, failed outside any test:",
-				"  example.com/m/c, failed outside any test:",
-			),
-			want: []string{"example.com/m/b", "example.com/m/c"},
+				"  example.com/m/b, failed outside any test:", "    " + leakedLine,
+				"  example.com/m/b, failed outside any test:", "    " + leakedLine,
+			},
+			want: reportReadings{
+				rerun: slices.Concat(testA, []FailedTest{{Tier: 1, Package: pkgB}}), rerunOK: true, named: testA,
+				reported: slices.Concat(reported, []ReportedFailure{{Package: pkgB, Lines: []string{leakedLine}}, {Package: pkgB, Lines: []string{leakedLine}}}), complete: true,
+				runFailures:   slices.Concat(runFailures, []string{"tier1 example.com/m/b, failed outside any test", "tier1 example.com/m/b, failed outside any test"}),
+				runFailuresOK: true, names: names, outside: []string{pkgB},
+			},
 		},
 		{
-			name: "a failure's own output naming the suffix is no package",
-			log:  report("tier0 (exit 1), log /runs/a.log:", "  example.com/m/a TestA:", "    example.com/m/z, failed outside any test:"),
-		},
-		{
-			name: "a line past the report's cut is not read",
-			log:  report("tier0 (exit 1), log /runs/a.log:", ReportCutPrefix+"3 more lines in the log", "  example.com/m/b, failed outside any test:"),
-		},
-		{
-			name: "a log with no report names none",
-			log:  "FAIL\texample.com/m/b [build failed]\n",
+			name: "a package that does not compile",
+			more: []string{"tier1 (exit 1), log /runs/b.log:", "  example.com/m/b, failed outside any test:", "    b_test.go:3: undefined: x"},
+			want: reportReadings{
+				named: testA, reported: slices.Concat(reported, []ReportedFailure{{Package: pkgB, Lines: []string{"b_test.go:3: undefined: x"}}}), complete: true,
+				names: names, outside: []string{pkgB},
+			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := PackagesFailedOutsideTests(tt.log); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("PackagesFailedOutsideTests() = %q; want %q", got, tt.want)
+			log := "FAIL\r\n" + FailureReportHeader + "\r\n" + strings.Join(slices.Concat(shared, tt.more), "\r\n") + "\r\n" +
+				FailedRunsPrefix + "tier0 (exit 1); the exit code is tier0's\r\n"
+			var got reportReadings
+			got.failed, got.failedOK = FailedTests(log)
+			got.rerun, got.rerunOK = RerunTargets(log)
+			got.named = NamedFailedTests(log)
+			got.reported, got.complete = ReportedFailures(log)
+			got.runFailures, got.runFailuresOK = TierRunFailures(log)
+			got.names, got.outside = TierFailureNames(log), PackagesFailedOutsideTests(log)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("readings = %+v; want %+v", got, tt.want)
 			}
 		})
 	}

@@ -7,8 +7,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-
-	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
 // exitCodeCounter passes every line through and counts no test.
@@ -34,36 +32,12 @@ func (c *exitCodeCounter) Flush() error { return c.lines.Flush() }
 // Counts returns zeros: the output reports no count.
 func (c *exitCodeCounter) Counts() tierCounts { return tierCounts{} }
 
-// TestsRun returns nil: the output names no package.
-func (c *exitCodeCounter) TestsRun() map[string]int { return nil }
-
-// Launches returns nil: the output names no package.
-func (c *exitCodeCounter) Launches() []gateslot.PackageLaunch { return nil }
-
-// Started returns zeros: the output reports no start of a test.
-func (c *exitCodeCounter) Started() (tests, binaries int) { return 0, 0 }
-
-// PackageTimes returns nil: the output names no package.
-func (c *exitCodeCounter) PackageTimes() map[string]packageTime { return nil }
-
-// Failures returns nil: the output names no test.
-func (c *exitCodeCounter) Failures() []runFailure { return nil }
-
-// Unparsed returns the last non-empty lines of the output so far.
-func (c *exitCodeCounter) Unparsed() []string {
+// result returns the last non-empty lines of the output so far.
+func (c *exitCodeCounter) result() counterResult {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
-	return slices.Clone(c.latest)
+	return counterResult{unparsed: slices.Clone(c.latest)}
 }
-
-// Unfinished returns nil: the output reports no start of a test.
-func (c *exitCodeCounter) Unfinished() map[string][]string { return nil }
-
-// ToolSkips returns nil: the output names no test.
-func (c *exitCodeCounter) ToolSkips() []toolSkip { return nil }
-
-// Outcomes returns nil: the output names no test.
-func (c *exitCodeCounter) Outcomes() map[testKey]tierCounts { return nil }
 
 // handle keeps line among the latest and passes it through.
 // The caller must hold the line reader's lock.

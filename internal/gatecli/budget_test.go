@@ -49,7 +49,7 @@ func measuredTimes(t *testing.T, lines ...string) map[string]packageTime {
 	if err := counter.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	return counter.PackageTimes()
+	return counter.result().packageTimes
 }
 
 func TestBudgetJudgment(t *testing.T) {
