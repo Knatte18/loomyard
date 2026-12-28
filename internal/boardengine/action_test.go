@@ -30,6 +30,8 @@ type actionRow struct {
 	refusal string
 	// status, stamp and script are what the action a holds after a write that passes.
 	status, stamp, script string
+	// stampCommit is the one commit the operator's release holds for after that write.
+	stampCommit string
 	// holds are the slugs whose landing the action holds after that write, joined by commas.
 	holds string
 	// run and commit are the facts of the action's last run after that write,
@@ -133,6 +135,9 @@ func actionVerbRows() []verbRow {
 				t.Errorf("action = handle %s, status %q, stamp %q, script %q; want A1, %q, %q, %q",
 					got.Handle, status, got.OperatorRelease, got.Script, row.status, row.stamp, row.script)
 			}
+			if got.OperatorReleaseCommit != row.stampCommit {
+				t.Errorf("the release holds for the commit %q; want %q", got.OperatorReleaseCommit, row.stampCommit)
+			}
 			if holds := strings.Join(got.Holds, ","); holds != row.holds {
 				t.Errorf("holds = %q; want %q", holds, row.holds)
 			}
@@ -153,7 +158,7 @@ func newActionBoard(t *testing.T, strand string, seed ...string) (*boardengine.B
 		cfg.StrandName = strand
 		cfg.ActionScripts = func() (actionconfig.Config, error) {
 			return actionconfig.Config{Scripts: map[string]actionconfig.Script{
-				"deploy":  {Command: "./deploy.sh", TimeoutMin: 60, OperatorRelease: true, HoldsLandings: true},
+				"deploy":  {Command: "./deploy.sh", TimeoutMin: 60, OperatorRelease: true, ReplacesLym: true, HoldsLandings: true},
 				"publish": {Command: "./publish.sh", TimeoutMin: 60},
 			}}, nil
 		}
@@ -237,7 +242,35 @@ func actionStatusRows() []actionRow {
 func actionReleaseRows() []actionRow {
 	stamped := `,"operator_release":"deploy"`
 	lastRun := `,"action_run":"r0","action_machine":"m","action_commit":"c0","action_failure":"exit code 1","action_settled":"2026-01-01T00:00:00Z"`
+	confirmed := stamped + `,"operator_release_commit":"0123456789abcdef"`
+	// deploy releases the deploy of one commit and requires the action it released to be the one called slug,
+	// and the drafts it left waiting to be those of waiting.
+	deploy := func(slug string, waiting ...string) func(b *boardengine.Board) error {
+		return func(b *boardengine.Board) error {
+			released, held, err := b.ReleaseDeploy("deploy", "0123456789abcdef")
+			if err != nil {
+				return err
+			}
+			if strings.Join(held, ",") != strings.Join(waiting, ",") {
+				return fmt.Errorf("ReleaseDeploy() left %v waiting; want %v", held, waiting)
+			}
+			if released.Slug != slug || released.Status != nil || released.OperatorRelease != "deploy" || released.OperatorReleaseCommit != "0123456789abcdef" {
+				return fmt.Errorf("ReleaseDeploy() = %+v; want %s released for the commit", released, slug)
+			}
+			return nil
+		}
+	}
 	return []actionRow{
+		{name: "a confirmed deploy releases the draft that waits", seed: []string{actionEntry(`"draft"`, "")}, write: deploy("a"), stamp: "deploy", stampCommit: "0123456789abcdef", script: "deploy"},
+		{name: "a confirmed deploy passes over a draft with an open wait and makes its own", seed: []string{actionEntry(`"draft"`, `,"depends_on":["t"]`), taskEntry("t", "null", "")},
+			write: deploy("deploy-0123456789", "a"), status: "draft", script: "deploy"},
+		{name: "a confirmed deploy releases nothing beside a running one", seed: []string{actionEntry(`"running"`, "")}, write: deploy(""), refusal: "already running"},
+		{name: "a confirmed deploy releases nothing beside a released one", seed: []string{actionEntry("null", confirmed)}, write: deploy(""), refusal: "already released"},
+		{name: "the operator's own release holds for any commit", seed: []string{actionEntry(`"failed"`, confirmed)}, write: setActionStatus(nil), stamp: "deploy", script: "deploy"},
+		{name: "an orch's change of the waits voids a confirmed deploy", seed: []string{actionEntry("null", confirmed), taskEntry("t", "null", "")}, strand: actionOrch,
+			write: actionUpsert(map[string]any{"depends_on": []string{"t"}}), status: "draft", script: "deploy"},
+		{name: "a payload names no confirmed commit", seed: []string{actionEntry(`"draft"`, "")}, write: actionUpsert(map[string]any{"operator_release_commit": "0123"}), refusal: "operator_release_commit"},
+		{name: "an orch's release of a deploy is refused naming the Slack command", seed: []string{actionEntry(`"draft"`, "")}, strand: actionOrch, write: setActionStatus(nil), refusal: "`%lym deploy`"},
 		{name: "an orch's release of an operator script is refused", seed: []string{actionEntry(`"draft"`, "")}, strand: actionOrch, write: setActionStatus(nil), refusal: "outside any lym session"},
 		{name: "the operator's release stamps the script", seed: []string{actionEntry(`"draft"`, "")}, write: setActionStatus(nil), stamp: "deploy", script: "deploy"},
 		{name: "a failed action is released again without the facts of its last run", seed: []string{actionEntry(`"failed"`, lastRun)}, write: setActionStatus(nil), stamp: "deploy", script: "deploy"},

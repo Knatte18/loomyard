@@ -92,9 +92,15 @@ func (f *actionFlow) launch(slug, runID string) error {
 // and the released task after waits on the action.
 func (f *actionFlow) release(script, depStatus string) {
 	f.t.Helper()
+	f.releaseFor(script, depStatus, "")
+}
+
+// releaseFor releases as release does, for the one commit given, or for any when it is empty.
+func (f *actionFlow) releaseFor(script, depStatus, commit string) {
+	f.t.Helper()
 	boardkit.WriteBoard(f.t, f.hub.BoardDir(),
 		`{"id":1,"handle":"T1","slug":"dep","title":"Dep","kind":"task","labels":["bug"],"issues":[],"status":`+depStatus+`}`,
-		`{"id":2,"handle":"A1","slug":"ship","title":"Ship","kind":"action","labels":[],"issues":[],"script":"`+script+`","status":null,"depends_on":["dep"],"released":"2026-12-01T00:00:00Z"}`,
+		`{"id":2,"handle":"A1","slug":"ship","title":"Ship","kind":"action","labels":[],"issues":[],"script":"`+script+`","operator_release_commit":"`+commit+`","status":null,"depends_on":["dep"],"released":"2026-12-01T00:00:00Z"}`,
 		`{"id":3,"handle":"T2","slug":"after","title":"After","kind":"task","labels":["bug"],"issues":[],"status":null,"depends_on":["ship"]}`)
 }
 
@@ -530,12 +536,18 @@ func flowReplacesLym(t *testing.T, f *actionFlow) {
 // flowFailures runs each script that fails.
 // The one that commits comes last, since it leaves the prime ahead of origin.
 func flowFailures(t *testing.T, f *actionFlow) {
-	for _, tt := range []struct{ script, want, output string }{
-		{"broken", "exited with code 3", "boom"},
-		{"slow", "ran past its timeout", ""},
-		{"commits", "moved the prime's HEAD", ""},
+	head := gitkit.RevParse(t, f.hub.PrimeWorktree(), "HEAD")
+	for _, tt := range []struct {
+		script, commit, want, output string
+		// logged reports whether the script started, and so has a log.
+		logged bool
+	}{
+		{"broken", strings.Repeat("0", len(head)), "the script did not start", "", false},
+		{"broken", head, "exited with code 3", "boom", true},
+		{"slow", "", "ran past its timeout", "", true},
+		{"commits", "", "moved the prime's HEAD", "", true},
 	} {
-		f.release(tt.script, `"done"`)
+		f.releaseFor(tt.script, `"done"`, tt.commit)
 		if !f.start() {
 			t.Fatalf("%s: the action did not start", tt.script)
 		}
@@ -549,7 +561,7 @@ func flowFailures(t *testing.T, f *actionFlow) {
 			t.Errorf("%s: the reason %q holds the hub's path; want none of this machine's paths", tt.script, action.ActionFailure)
 		}
 		reports, err := f.keeper.Reports(func(string, string) bool { return false })
-		if err != nil || len(reports) != 1 || reports[0].Output != tt.output || reports[0].LogPath == "" || !slices.Equal(reports[0].Waiting, []string{"T2 after"}) {
+		if err != nil || len(reports) != 1 || reports[0].Output != tt.output || (reports[0].LogPath != "") != tt.logged || !slices.Equal(reports[0].Waiting, []string{"T2 after"}) {
 			t.Errorf("%s: Reports() = %+v, %v; want one with the output %q, its log and T2 after waiting", tt.script, reports, err, tt.output)
 		}
 		if f.start() {

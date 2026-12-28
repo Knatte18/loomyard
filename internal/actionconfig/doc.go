@@ -11,6 +11,8 @@
 // Agents may change the tracked code such a script calls.
 // `operator_release` belongs on each such script that the operator does not trust with those rights.
 //
+// The script that sets both `operator_release` and `replaces_lym` is the hub's deploy script.
+//
 // A hub with no action.yaml has no script.
 // The package is a leaf: it only reads settings and runs nothing.
 package actionconfig

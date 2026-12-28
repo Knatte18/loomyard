@@ -91,7 +91,7 @@ func (b *Board) StartNextAction(runID, machine string) (Task, bool, error) {
 			started.ActionSettled = entryTime(b.now())
 		case script.OperatorRelease && started.OperatorRelease != started.Script:
 			status = StatusDraft
-			started.OperatorRelease = ""
+			started.OperatorRelease, started.OperatorReleaseCommit = "", ""
 		default:
 			started.ActionRun, started.ActionMachine = runID, machine
 		}

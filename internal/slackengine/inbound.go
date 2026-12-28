@@ -145,6 +145,8 @@ type Hub struct {
 	// The relay reads the thread of each, and of its reminder lines, past 24 hours while it stays open.
 	// A nil OpenKnockOffs lists none.
 	OpenKnockOffs func() ([]OpenKnockOff, error)
+	// Deploys reads and releases the hub's deploy; its functions are never nil.
+	Deploys Deploys
 }
 
 // owedRead is a read of one orch's channel, or of one thread in it, that is still to be made.
@@ -911,16 +913,22 @@ func (in *inbound) settle(channel, ts string) {
 // An answer Slack refuses with `not_in_channel` joins the bot to the channel's orch and posts once more.
 // An answer Slack refuses otherwise is logged once per episode and never holds the message it answers.
 func (in *inbound) answer(ctx context.Context, channel, text string) {
+	if err := in.postAnswer(ctx, channel, text); err != nil {
+		in.episodes.Fail("answer", "slackengine: Slack refused an answer", "error", err)
+		return
+	}
+	in.episodes.Recover("answer", "slackengine: answers post again")
+}
+
+// postAnswer posts text to the channel, escaped.
+// A post Slack refuses with `not_in_channel` joins the bot to the channel's orch and posts once more.
+func (in *inbound) postAnswer(ctx context.Context, channel, text string) error {
 	escaped := slackEscape.Replace(text)
 	err := in.slack.PostAs(ctx, channel, escaped, Sender{})
 	if refusal, refused := isAPIError(err); refused && refusal.Code == notInChannelCode {
 		err = in.postAfterJoin(ctx, channel, escaped, err)
 	}
-	if err != nil {
-		in.episodes.Fail("answer", "slackengine: Slack refused an answer", "error", err)
-		return
-	}
-	in.episodes.Recover("answer", "slackengine: answers post again")
+	return err
 }
 
 // postAfterJoin joins the bot to the orch the map gives for the channel and posts text once more.

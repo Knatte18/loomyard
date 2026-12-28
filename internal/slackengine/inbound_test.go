@@ -551,7 +551,7 @@ func TestInboundRead(t *testing.T) {
 				if len(answers) != 1 {
 					t.Fatalf("answers = %q; want exactly one", answers)
 				}
-				for _, verb := range []string{"away", "back", "status", "approve", "revoke"} {
+				for _, verb := range []string{"away", "back", "status", "approve", "revoke", "deploy"} {
 					if !strings.Contains(answers[0], "%lym "+verb) {
 						t.Errorf("answer = %q; want it to list the %s command", answers[0], verb)
 					}

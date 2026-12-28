@@ -15,6 +15,8 @@ so no landing moves the prime and the script runs at the commit the record names
 
 - No code takes the land lock while it holds a parent lock, so the two waits never block each other.
 - A script that moves HEAD itself is a failed one.
+- An action whose release holds for one commit (`operator_release_commit`) fails before its script starts
+  when the pulled prime stands at another.
 - The prime lock is held for the pull alone.
 - The waits and effects on the prime are those of batten's Land row,
   `battenshed.PrimeWaits` and the exported effects in `internal/battencli/primeeffects.go`;

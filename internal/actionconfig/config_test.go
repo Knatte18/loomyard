@@ -25,6 +25,8 @@ func TestLoadConfig_ReadsScriptsAndRefusesInvalidOnes(t *testing.T) {
 		hub         string
 		want        map[string]actionconfig.Script
 		wantInvalid string
+		// wantDeploy is the deploy script, empty for a config that has none.
+		wantDeploy string
 	}{
 		{name: "NoFileNamesNoScript", want: map[string]actionconfig.Script{}},
 		{
@@ -34,6 +36,7 @@ func TestLoadConfig_ReadsScriptsAndRefusesInvalidOnes(t *testing.T) {
 				"deploy":  {Command: "./deploy.sh", TimeoutMin: 60},
 				"publish": {Command: "./publish.sh", TimeoutMin: 5, OperatorRelease: true, ReplacesLym: true, HoldsLandings: true},
 			},
+			wantDeploy: "publish",
 		},
 		{name: "NoCommand", hub: "scripts:\n  deploy:\n    timeout_min: 5\n", wantInvalid: `"action.scripts.deploy.command"`},
 		{name: "ZeroTimeout", hub: "scripts:\n  deploy:\n    command: ./deploy.sh\n    timeout_min: 0\n", wantInvalid: `"action.scripts.deploy.timeout_min"`},
@@ -66,6 +69,10 @@ func TestLoadConfig_ReadsScriptsAndRefusesInvalidOnes(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got.Scripts, tt.want) {
 				t.Errorf("LoadConfig().Scripts = %v; want %v", got.Scripts, tt.want)
+			}
+			deploy, err := got.DeployScript()
+			if deploy != tt.wantDeploy || (err != nil) != (tt.wantDeploy == "") {
+				t.Errorf("DeployScript() = %q, %v; want %q", deploy, err, tt.wantDeploy)
 			}
 		})
 	}

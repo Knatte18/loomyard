@@ -200,7 +200,7 @@ func readStanding(prime *lymcwd.Location, slug, runID string) (actionengine.Stan
 	if !running || action.Slug != slug || action.ActionRun != runID {
 		return actionengine.Standing{Blocked: "the board no longer names this run"}, nil
 	}
-	standing := actionengine.Standing{Script: action.Script}
+	standing := actionengine.Standing{Script: action.Script, Commit: action.OperatorReleaseCommit}
 	if front, open := fronttask.OpenFront(tasks, ""); open {
 		standing.Blocked = fmt.Sprintf("the front task %s is open in the prime", front.Slug)
 	} else if hold, held := owners.HoldOf(slug); held {

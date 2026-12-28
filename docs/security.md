@@ -98,6 +98,8 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
 - **Action scripts.**
   A script runs with the operator's rights and passes as the operator.
   Unless it sets `operator_release`, an orch can release it even when agents change the code it calls (`62668cacc`).
+  The operator's release, `%lym deploy` in Slack included, stops an agent that errs, not one that sets out to forge it,
+  since an agent runs as the same user ([Deploying from Slack](slack-app.md#deploying-from-slack)).
 - **The word of a relay.**
   Two machines linked through a relay trust it for who the other one is
   ([Linking through a relay](../pattern/PATTERN-peer-join.md#linking-through-a-relay)).

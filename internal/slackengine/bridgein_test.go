@@ -662,6 +662,7 @@ func TestBridgeReceive(t *testing.T) {
 			{"TheEndThatSortsFirstAnswers", testMachine, "just a line", []string{"not delivered", primeChannelName}},
 			{"TheEndThatSortsLastStaysSilent", "zed", "just a line", nil},
 			{"AnUnknownCommandIsAnsweredWithTheList", testMachine, "%lym aprove osl", []string{"no such command", "%lym approve"}},
+			{"ADeployIsNotDelivered", testMachine, "%lym deploy", []string{"not delivered", primeChannelName}},
 		}
 		for _, row := range rows {
 			t.Run(row.name, func(t *testing.T) {

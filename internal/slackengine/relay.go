@@ -688,6 +688,7 @@ func (w *wakeLoop) diskCheck() bool {
 // An outbound wake also makes the owed reads again, retries a refused retire,
 // invites the setup's operator where an entry records another or none,
 // and checks whether the lym binary was replaced.
+// It also posts the result of each deploy the operator released that has ended.
 func (w *wakeLoop) wake(ctx context.Context, fromOutbound bool) {
 	w.lastWake, w.woke = w.clock.Now(), true
 
@@ -742,6 +743,11 @@ func (w *wakeLoop) wake(ctx context.Context, fromOutbound bool) {
 		return
 	}
 	w.in.retryOwed(ctx)
+	if err := w.in.reportDeploys(ctx); err != nil {
+		w.log.fail("deploys", err)
+	} else {
+		w.log.recovered("deploys")
+	}
 	if err := w.keeper.inviteOperators(ctx); err != nil {
 		w.log.fail("invite", err)
 	} else {

@@ -81,6 +81,7 @@ A message is a command only when it starts with `%lym` and holds nothing but the
 `%lym away` and `%lym back` say whether you are away from the channel's orch or present at it,
 and `%lym status` shows which, with the machine's app id.
 `%lym approve` and `%lym revoke` pair machines.
+`%lym deploy` [deploys lym](#deploying-from-slack).
 The relay answers each in the channel and forwards none to the orch;
 a `%lym away` or `%lym back` sends a notice to each orch whose state it changes,
 the channel's own and those of the beams below it that inherit their away.
@@ -92,4 +93,31 @@ The relay commands need no change to the manifest above.
 `%lym away`, `%lym back` and `%lym status` also work without Slack,
 typed in an orch's pane or sent to its session through Remote Control.
 lym runs the command before the orch sees the message, and the orch passes the answer on.
-`%lym approve` and `%lym revoke` work in Slack alone.
+`%lym approve`, `%lym revoke` and `%lym deploy` work only in Slack.
+
+## Deploying from Slack
+
+You release a deploy of the hub in two messages, in the channel of any of its orchs:
+
+1. `%lym deploy` starts nothing.
+   The relay answers with the installed build, the commit a deploy would go to and the landings between them,
+   and with the command that confirms that commit.
+2. `%lym deploy <commit>` releases the deploy of exactly that commit.
+   It is refused when it names another commit than the last answer,
+   when it comes more than 15 minutes after that answer, or when another commit has landed since.
+
+The relay takes both only from the operator `lym slack setup` named.
+
+The deploy runs as an action on the board, with the holds and the time limit of the hub's deploy script:
+the one script in `action.yaml` that sets both `operator_release` and `replaces_lym`.
+The relay releases a draft action of that script when one waits for nothing but its release, and otherwise makes one.
+The action fails without starting its script when the prime stands at another commit than the one you confirmed.
+The relay posts the result in the channel you confirmed in, and tells the hub's orch that you released the deploy.
+A hub with no such script answers that it has none.
+Give the command in a channel of the machine that owns the hub's prime, since the hub's actions run there.
+
+Typed in an orch's pane or sent through Remote Control, the command is answered as working only in Slack,
+since another program on the machine can write there too.
+No lym verb gives an agent the same release.
+An agent runs as the same user as the relay, though, and can reach the relay's files and the board's.
+So this stops an agent that errs, not one that sets out to forge a release.

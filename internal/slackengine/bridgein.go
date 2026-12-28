@@ -495,6 +495,7 @@ func (r *bridgeReader) handleOperator(ctx context.Context, channelID string, ent
 // One naming this machine, by its current or a former name, is left to the other machine's relay.
 // Any other text is answered once, by the relay of the end that sorts first in the channel's name:
 // with the commands there are when it opens with the operator's sign and is no command, and else as not delivered.
+// Every other command, a `%lym deploy` included, is such a text.
 // It returns the error of a command that could not be carried out, or ctx's error when its end cut the answer off.
 func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, entry BridgeEntry, message Message) error {
 	text := inboundText(message.Text)
@@ -503,7 +504,7 @@ func (r *bridgeReader) operator(ctx context.Context, channelID, thread string, e
 		return fmt.Errorf("slack: the bridge entry of %s names no valid peer %q: %w", channelID, entry.Peer, err)
 	}
 	command, isCommand := operatorcommand.Parse(text)
-	if isCommand && command.SlackOnly() {
+	if isCommand && command.Machine != "" {
 		names, err := r.machineNames()
 		if err != nil {
 			return err

@@ -35,6 +35,9 @@ func (in *inbound) Drain(ctx context.Context) (bool, error) { return in.drain(ct
 // RetryOwed makes each owed read whose time has come.
 func (in *inbound) RetryOwed(ctx context.Context) bool { return in.retryOwed(ctx) }
 
+// ReportDeploys posts the result of each released deploy that has ended.
+func (in *inbound) ReportDeploys(ctx context.Context) error { return in.reportDeploys(ctx) }
+
 // Outbound is the unexported outbound read.
 type Outbound = outbound
 

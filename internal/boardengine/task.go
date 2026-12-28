@@ -210,6 +210,9 @@ type Task struct {
 	// OperatorRelease is the name of the script the operator released the action for, empty when no such release stands.
 	// Only the write critical section sets it, and a payload naming it is refused as an unknown field.
 	OperatorRelease string `json:"operator_release,omitempty"`
+	// OperatorReleaseCommit is the full id of the one commit the operator's release holds for, empty when it holds for any.
+	// It is written with OperatorRelease alone, and a payload naming it is refused as an unknown field.
+	OperatorReleaseCommit string `json:"operator_release_commit,omitempty"`
 	// ActionRun is the id of the last run of an action's script, empty when none started since its last release.
 	// This field and the other Action fields are written by StartNextAction and SettleAction alone.
 	// A release clears them, and a payload naming one is refused as an unknown field.

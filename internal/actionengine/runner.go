@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/operatorcommand"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
@@ -32,6 +33,8 @@ type Script struct {
 type Standing struct {
 	// Script is the name of the script the action runs.
 	Script string
+	// Commit is the full id of the one commit the script may run at, empty when it may run at any.
+	Commit string
 	// Blocked says why the script must not start now, empty when it may.
 	Blocked string
 }
@@ -293,6 +296,10 @@ func (a *attempt) confirmStart(context.Context) ending {
 	}
 	if err := a.Run.update(func(record *RunRecord) error { record.Commit = a.commit; return nil }); err != nil {
 		return failed("record the commit the script runs at: %s", err.Error())
+	}
+	if standing.Commit != "" && standing.Commit != a.commit {
+		return failed("the operator confirmed the commit %s and the prime now stands at %s, so the script did not start; way forward: the operator sends `%s` in Slack again, and once that deploy is done removes this failed action, since what waits on it or is held by it stands until then",
+			standing.Commit, a.commit, operatorcommand.Command{Verb: operatorcommand.Deploy})
 	}
 	paused, err := a.Waits.PauseRequested()
 	if err != nil {

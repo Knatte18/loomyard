@@ -251,6 +251,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: scriptKey, Get: func(t Task) any { return t.Script }, Set: func(dst *Task, src Task) { dst.Script = src.Script }},
 		{Name: holdsKey, Get: func(t Task) any { return orEmpty(t.Holds) }, Set: func(dst *Task, src Task) { dst.Holds = slices.Clone(src.Holds) }},
 		{Name: operatorReleaseKey, Get: func(t Task) any { return t.OperatorRelease }, Set: func(dst *Task, src Task) { dst.OperatorRelease = src.OperatorRelease }},
+		{Name: operatorReleaseCommitKey, Get: func(t Task) any { return t.OperatorReleaseCommit }, Set: func(dst *Task, src Task) { dst.OperatorReleaseCommit = src.OperatorReleaseCommit }},
 		{Name: actionRunKey, Get: func(t Task) any { return t.ActionRun }, Set: func(dst *Task, src Task) { dst.ActionRun = src.ActionRun }},
 		{Name: actionMachineKey, Get: func(t Task) any { return t.ActionMachine }, Set: func(dst *Task, src Task) { dst.ActionMachine = src.ActionMachine }},
 		{Name: actionCommitKey, Get: func(t Task) any { return t.ActionCommit }, Set: func(dst *Task, src Task) { dst.ActionCommit = src.ActionCommit }},

@@ -954,6 +954,7 @@ func newGeometry(t *testing.T) slackengine.Geometry {
 		BridgeMapPath:     filepath.Join(dir, slackengine.BridgeMapFileName),
 		BridgeNoticesPath: filepath.Join(dir, slackengine.BridgeNoticesFileName),
 		BridgePostsPath:   filepath.Join(dir, slackengine.BridgePostsFileName),
+		DeployPath:        filepath.Join(dir, slackengine.DeployFileName),
 	}
 }
 

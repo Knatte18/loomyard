@@ -471,6 +471,7 @@ github.com/Knatte18/loomyard/
 ├── internal/creelcli/            the `lym creel` commands (`post`, `inject`, `interrupt`, `read`, `inbox`, `log`, `hubs` and the hidden `daemon`, `hook-read` and `hook-wait`), their hub wiring, the delivery adapter over reed and shuttle, the Go client with its reply probe, and the peer service's machine mail over the hubs' daemons
 ├── internal/creelengine/         the per-hub message daemon: the journal-folded pool of mail and queued injects, sender identity, reminders for a strand without hook delivery, the per-strand mail flags, the tool-boundary and Stop claim, the idle waiter and bell, injects, holds, the removed-holder sweep and the socket protocol, over a delivery seam
 ├── internal/slackcli/            the `lym slack` commands (`login`, `setup`, `start`, `stop`, `away`, `back`, `inherit`, `status` and the hidden `relay`, `hook` and `toggle`), their pane check and hub wiring
+├── internal/slackdeploy/         the hub's deploy as the Slack relay reads and releases it: what a deploy would install, the operator's release of it on the board and how the released action ended
 ├── internal/slackengine/         the per-hub Slack relay: the Web API client, the Socket Mode connection, the machine's credential file and the hub's setup, forwarding, away, channel-map and relay-state files, the push-woken inbound read of each orch's channel with its relay commands, the outbound read of mail for SLACK, and the relay's run loop and double-fork start
 ├── internal/output/              shared JSON output
 ├── internal/modelspec/           model-spec parser + models.yaml registry leaf
@@ -628,6 +629,7 @@ User-facing modules each get one `lym <module>` namespace:
   Set `operator_release: true` on every script whose tracked code agents change
   and that is not trusted with the operator's rights, since the script runs with them.
   Only the operator then releases an action that names it, in the hub view or in a shell outside any lym session,
+  or with `%lym deploy` in Slack for the script that also sets `replaces_lym` ([Deploying from Slack](slack-app.md#deploying-from-slack)),
   and a later change of its script, waits or held tasks by another session makes it a draft again.
   A lym call the script makes passes as the operator's, so without that setting such code could release another action or write this config.
   A script must call no lym verb that waits for the land lock or for the parent lock of the prime's branch:
@@ -1710,7 +1712,7 @@ User-facing modules each get one `lym <module>` namespace:
   batten, loom, burler and hibernate post their notices as mail to the orch strand, signed as their own program.
   See the `internal/creelengine` and `internal/creelcli` package documentation.
 - **slack** — the per-hub relay between the operator's Slack channels and the hub's orchs
-  (`internal/slackcli` + `internal/slackengine`;
+  (`internal/slackcli` + `internal/slackengine` + `internal/slackdeploy`;
   `lym slack login`, `setup`, `start`, `stop`, `away`, `back`, `inherit` and `status`,
   and the hidden `lym slack relay`, `hook` and `toggle`).
   `login` stores the app's bot token and app-level token in a machine credential file in one run
@@ -1729,7 +1731,7 @@ User-facing modules each get one `lym <module>` namespace:
   and each event it receives wakes the relay of the hub whose channel it belongs to.
   The relay forwards the operator's messages in an orch's channel to that orch
   as creel mail from `<shortname>:SLACK` that carries their text alone,
-  answers the relay commands `%lym away`, `%lym back`, `%lym status`, `%lym approve` and `%lym revoke` in the channel,
+  answers the relay commands `%lym away`, `%lym back`, `%lym status`, `%lym approve`, `%lym revoke` and `%lym deploy` in the channel,
   as well as any other message that starts with `%lym`,
   and posts the mail the orchs and programs leave for `SLACK` to their own channel, at least once,
   and a message Slack accepted is not posted again within one relay process.

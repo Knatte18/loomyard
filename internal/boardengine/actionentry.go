@@ -9,8 +9,9 @@ import (
 
 // The board.json keys of the script and the operator release of an entry.
 const (
-	scriptKey          = "script"
-	operatorReleaseKey = "operator_release"
+	scriptKey                = "script"
+	operatorReleaseKey       = "operator_release"
+	operatorReleaseCommitKey = "operator_release_commit"
 )
 
 // The statuses of an action beside draft, done and the empty status of a released one.

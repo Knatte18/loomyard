@@ -45,6 +45,8 @@ const (
 	BridgeNoticesFileName = "bridge-notices.json"
 	// BridgePostsFileName is the hub's record of the machine mail the relay has posted to bridge channels.
 	BridgePostsFileName = "bridge-posts.json"
+	// DeployFileName is the hub's record of the operator's deploys from Slack.
+	DeployFileName = "deploy.json"
 )
 
 // privateDirMode is the mode of a directory the engine creates, readable by its user alone.
@@ -89,6 +91,8 @@ type Geometry struct {
 	BridgeNoticesPath string
 	// BridgePostsPath is the hub's record of the machine mail the relay has posted to bridge channels.
 	BridgePostsPath string
+	// DeployPath is the hub's record of the operator's deploys from Slack.
+	DeployPath string
 	// ForwardingPath is the hub's record of whether each orch's slack button is on.
 	ForwardingPath string
 	// OutboxPath is the record of the mail the relay has read and not yet finished posting.

@@ -571,6 +571,7 @@ func TestSlackGeometry(t *testing.T) {
 		BridgeMapPath:     filepath.Join(dir, slackengine.BridgeMapFileName),
 		BridgeNoticesPath: filepath.Join(dir, slackengine.BridgeNoticesFileName),
 		BridgePostsPath:   filepath.Join(dir, slackengine.BridgePostsFileName),
+		DeployPath:        filepath.Join(dir, slackengine.DeployFileName),
 	}
 	if diff := cmp.Diff(want, got, cmpopts.IgnoreFields(slackengine.AwayRecord{}, "Above")); diff != "" {
 		t.Errorf("SlackGeometry(%q) mismatch (-want +got):\n%s", hub, diff)

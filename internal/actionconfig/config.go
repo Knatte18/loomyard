@@ -67,6 +67,27 @@ func (c Config) Names() []string {
 	return slices.Sorted(maps.Keys(c.Scripts))
 }
 
+// DeployScript returns the name of the script that deploys lym:
+// the one that installs a new lym binary and leaves its release to the operator.
+// Exactly one script must do both.
+func (c Config) DeployScript() (string, error) {
+	var deploys []string
+	for _, name := range c.Names() {
+		if script := c.Scripts[name]; script.OperatorRelease && script.ReplacesLym {
+			deploys = append(deploys, name)
+		}
+	}
+	switch len(deploys) {
+	case 0:
+		return "", fmt.Errorf("this hub has no deploy script: no script under %s sets both %s and %s",
+			configengine.KeyName(ModuleName, ScriptsKey), operatorReleaseKey, replacesLymKey)
+	case 1:
+		return deploys[0], nil
+	}
+	return "", fmt.Errorf("the scripts %s under %s each set both %s and %s, so none is the one deploy script",
+		strings.Join(deploys, ", "), configengine.KeyName(ModuleName, ScriptsKey), operatorReleaseKey, replacesLymKey)
+}
+
 // ConfigPerNameMaps returns the action.yaml keys whose entries the operator names.
 func ConfigPerNameMaps() []string {
 	return []string{ScriptsKey}

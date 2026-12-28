@@ -100,6 +100,7 @@ func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
 		BridgeMapPath:     filepath.Join(hubDir, slackengine.BridgeMapFileName),
 		BridgeNoticesPath: filepath.Join(hubDir, slackengine.BridgeNoticesFileName),
 		BridgePostsPath:   filepath.Join(hubDir, slackengine.BridgePostsFileName),
+		DeployPath:        filepath.Join(hubDir, slackengine.DeployFileName),
 	}, nil
 }
 

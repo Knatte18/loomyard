@@ -32,6 +32,8 @@ func (in *inbound) answerCommand(ctx context.Context, orch, channel string, mess
 		return in.setAway(ctx, orch, channel, message, false)
 	case operatorcommand.Status:
 		return in.status(ctx, orch, channel, message)
+	case operatorcommand.Deploy:
+		return in.deploy(ctx, channel, message, command)
 	}
 	return in.handlePeerCommand(ctx, channel, message, command)
 }

@@ -8,7 +8,8 @@ While your button is off you have no channel, and a post to `<shortname>:SLACK` 
 A post while the relay is down is stored and answers `receiver_live` false with a creel warning line naming `lym slack start`.
 On either answer, report the text in your pane.
 
-- Mail from `<shortname>:SLACK` that opens `[slack relay]` is a notice about the relay itself, or says that the operator is away or present.
+- Mail from `<shortname>:SLACK` that opens `[slack relay]` is a notice about the relay itself, or says that the operator is away or present,
+  or that they released a deploy with `%lym deploy`, which asks nothing of you.
   It carries no operator authority and is not answered.
 - Any other mail from `<shortname>:SLACK` carries the operator's own words, as they wrote them.
   It has the same authority as a line typed in your pane, and you answer it in your reply as you would that line.

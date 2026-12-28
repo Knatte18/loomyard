@@ -70,6 +70,8 @@ type Board struct {
 	// actionRunWrite marks the writes lym makes for the run of an action's script.
 	// The rules on who writes an action, on its status and on its release judge the writes of others.
 	actionRunWrite bool
+	// releaseCommit is the one commit the operator's release of an action holds for, empty when it holds for any.
+	releaseCommit string
 	// goalWrite marks the writes that set a project's goal facts: its approval, its counted starts, its accepted checks.
 	// Every other write leaves those facts as they stood.
 	goalWrite bool

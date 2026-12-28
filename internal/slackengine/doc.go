@@ -28,6 +28,11 @@
 // Every relay command opens with `%lym` and holds nothing but the command.
 // `%lym away`, `%lym back` and `%lym status` concern the channel's orch,
 // and `%lym approve` and `%lym revoke` are peer commands.
+// `%lym deploy` answers what a deploy of the hub would install and releases nothing.
+// `%lym deploy <commit>` releases it once, when it confirms the commit of the last answer within 15 minutes.
+// The result goes to the same channel, and the hub's own orch gets one `[slack relay]` notice of the release.
+// An agent runs as the same user as the relay,
+// so the confirmation stops an agent that errs, not one that sets out to forge it.
 // Relay commands are answered in Slack and forwarded to no orch,
 // and so is any other message that opens with `%lym`, whose answer lists the commands.
 // Every other message of the operator goes to the orch as written, one with `%lym` later in it included.

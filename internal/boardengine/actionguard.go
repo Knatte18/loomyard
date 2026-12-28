@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/actionconfig"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/operatorcommand"
 )
 
 // actionWrite is one write as the rules for actions read it.
@@ -24,6 +25,8 @@ type actionWrite struct {
 	// scripts reads the hub's scripts.
 	// A nil scripts reads none.
 	scripts func() (actionconfig.Config, error)
+	// releaseCommit is the one commit the operator's release holds for, empty when it holds for any.
+	releaseCommit string
 }
 
 // settleActions checks a write against the rules for actions and returns the first refusal, or nil.
@@ -37,7 +40,7 @@ func (b *Board) settleActions(loaded, after []Task, ownRewrite bool, renamedTo s
 	}
 	write := actionWrite{
 		strandName: b.strandName, loaded: tasksBySlug(loaded), after: tasksBySlug(after),
-		ownRewrite: ownRewrite, scripts: b.actionScripts,
+		ownRewrite: ownRewrite, scripts: b.actionScripts, releaseCommit: b.releaseCommit,
 	}
 	for _, before := range loaded {
 		if _, kept := write.after[before.Slug]; !kept && before.Kind == KindAction && !isDone(before) && !isOperatorOrOrchSession(b.strandName) {
@@ -260,12 +263,17 @@ func (w actionWrite) checkRelease(now Task) error {
 	if err != nil {
 		return err
 	}
-	if !config.Scripts[now.Script].OperatorRelease {
+	script := config.Scripts[now.Script]
+	if !script.OperatorRelease {
 		return nil
 	}
+	fromSlack := ""
+	if script.ReplacesLym {
+		fromSlack = fmt.Sprintf(", or with `%s` in the hub's Slack channel", operatorcommand.Command{Verb: operatorcommand.Deploy})
+	}
 	return fmt.Errorf("the session %s cannot release action %q, since %s leaves its release to the operator; "+
-		"way forward: ask the operator to release it in the hub view, or with `%s` in a shell outside any lym session",
-		w.strandName, now.Slug, configengine.KeyName(actionconfig.ModuleName, actionconfig.ScriptsKey+"."+now.Script+"."+operatorReleaseKey), releaseCommand(now.Slug))
+		"way forward: ask the operator to release it in the hub view, or with `%s` in a shell outside any lym session%s",
+		w.strandName, now.Slug, configengine.KeyName(actionconfig.ModuleName, actionconfig.ScriptsKey+"."+now.Script+"."+operatorReleaseKey), releaseCommand(now.Slug), fromSlack)
 }
 
 // checkAddedWaits checks that no dependency the write adds to now lands inside an open beam.
@@ -298,27 +306,28 @@ func checkMovedWaits(loaded, after []Task) error {
 }
 
 // stamp gives the action now the stamp of the operator's release the write leaves it with.
-// The operator's release stamps the script's name, and any other session's release clears the stamp.
+// The operator's release stamps the script's name and the one commit it holds for, if any.
+// Any other session's release clears the stamp and its commit.
 // A release also clears the facts of the last run.
 // The operator's change of the script on a stamped action moves the stamp to the new name.
 // Another session's change of the script, the dependencies or the holds voids the stamp and makes the action a draft.
 func (w actionWrite) stamp(now *Task) {
 	before, existed := w.prior(*now)
-	now.OperatorRelease = before.OperatorRelease
+	now.OperatorRelease, now.OperatorReleaseCommit = before.OperatorRelease, before.OperatorReleaseCommit
 	scriptChanged := existed && before.Script != now.Script
 	switch {
 	case releases(before, existed, *now):
 		clearActionRun(now)
-		now.OperatorRelease = ""
+		now.OperatorRelease, now.OperatorReleaseCommit = "", ""
 		if w.strandName == "" {
-			now.OperatorRelease = now.Script
+			now.OperatorRelease, now.OperatorReleaseCommit = now.Script, w.releaseCommit
 		}
 	case now.OperatorRelease == "":
 	case w.strandName == "" && scriptChanged:
 		now.OperatorRelease = now.Script
 	case w.strandName != "" && (scriptChanged || !slices.Equal(before.DependsOn, now.DependsOn) || !slices.Equal(before.Holds, now.Holds)):
 		draft := StatusDraft
-		now.OperatorRelease, now.Status = "", &draft
+		now.OperatorRelease, now.OperatorReleaseCommit, now.Status = "", "", &draft
 	}
 }
 

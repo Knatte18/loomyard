@@ -39,6 +39,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/slackdeploy"
 	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/stopclass"
@@ -449,6 +450,7 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 			MachineNames:  machinename.Names,
 			MentionWindow: func() (time.Duration, error) { return mentionWindow(prime) },
 			OpenKnockOffs: func() ([]slackengine.OpenKnockOff, error) { return openKnockOffs(prime) },
+			Deploys:       slackdeploy.New(prime),
 		},
 		LiveHubs:       liveHubGeometries,
 		PeerDirs:       netstate.PeerDirs,
