@@ -329,7 +329,8 @@ func scanString(src []byte, start int, prefix string) (int, string) {
 
 // skipReplacementField skips the f-string replacement field whose code starts at src[i].
 // It returns the index after the `}` that closes the field.
-// Brackets nest, and a string literal inside the field is skipped whole.
+// Brackets nest, and a string literal in the field's expression is skipped whole.
+// The text after a colon outside every bracket is a format, where a quote is a plain character.
 func skipReplacementField(src []byte, i int) int {
 	depth := 0
 	for i < len(src) {
@@ -340,12 +341,30 @@ func skipReplacementField(src []byte, i int) int {
 			continue
 		case c == '(' || c == '[' || c == '{':
 			depth++
+		case c == ':' && depth == 0:
+			return skipFormatSpec(src, i+1)
 		case c == '}' && depth == 0:
 			return i + 1
 		case c == ')' || c == ']' || c == '}':
 			depth--
 		}
 		i++
+	}
+	return i
+}
+
+// skipFormatSpec skips the format text of an f-string replacement field from src[i], nested fields included.
+// It returns the index after the `}` that closes the field the format belongs to.
+func skipFormatSpec(src []byte, i int) int {
+	for i < len(src) {
+		switch src[i] {
+		case '{':
+			i = skipReplacementField(src, i+1)
+		case '}':
+			return i + 1
+		default:
+			i++
+		}
 	}
 	return i
 }

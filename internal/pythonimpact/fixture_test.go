@@ -26,11 +26,13 @@ func pyTree() map[string]string {
 		"app/src/shapes/square.py":                  "def side():\n    from .util import X\n    return X\n",
 		"app/src/shapes/area.py":                    "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from shapes.circle import Circle\n",
 		"app/src/shapes/lonely.py":                  "Y = 2\n",
+		"app/src/shapes/label.py":                   "Z = 3\n",
 		"app/fixtures/db.py":                        "def db():\n    pass\n",
 		"app/tests/conftest.py":                     "pytest_plugins = [\n    \"fixtures.db\",\n]\n",
 		"app/tests/test_circle.py":                  "from shapes.circle import Circle\n",
 		"app/tests/test_area.py":                    "import shapes.area as area\n",
 		"app/tests/test_square.py":                  "from shapes import square\n",
+		"app/tests/test_format.py":                  "a = f\"{name:'^10}\"\nb = f\"{name:'^{width}}\"\nimport shapes.label\n",
 		"app/tests/test_gone.py":                    "from shapes.gone import G\n",
 		"app/tests/test_strings.py":                 "s = 'import shapes.util'\n# from shapes import util\nt = f\"{'import shapes.util'}\"\n\"\"\"\nimport shapes.util\n\"\"\"\n",
 		"app/tests/unit/plain_test.py":              "def test_plain():\n    pass\n",
@@ -52,7 +54,8 @@ var circleTests = []string{"tests/test_area.py", "tests/test_circle.py"}
 
 // conftestTests are the test files a change reaching tests/conftest.py selects: every test file below tests/.
 var conftestTests = []string{
-	"tests/test_area.py", "tests/test_circle.py", "tests/test_gone.py", "tests/test_square.py", "tests/test_strings.py", "tests/unit/plain_test.py",
+	"tests/test_area.py", "tests/test_circle.py", "tests/test_format.py", "tests/test_gone.py",
+	"tests/test_square.py", "tests/test_strings.py", "tests/unit/plain_test.py",
 }
 
 // isMarkdown reports whether rel is a Markdown file, which the tests treat as inert.

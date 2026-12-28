@@ -64,6 +64,11 @@ func TestDeriveChanges(t *testing.T) {
 			want:    Scope{Files: []string{"tests/test_gone.py"}},
 		},
 		{
+			name:    "ImportAfterQuoteInFormatSpec_IsRead",
+			changed: []string{"app/src/shapes/label.py"},
+			want:    Scope{Files: []string{"tests/test_format.py"}},
+		},
+		{
 			name:    "ChangedTestFile_SelectsItself",
 			changed: []string{"app/tests/unit/plain_test.py"},
 			want:    Scope{Files: []string{"tests/unit/plain_test.py"}},

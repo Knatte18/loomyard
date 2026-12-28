@@ -6,7 +6,9 @@ commit: 30636220d
 by: cuts-gate, darn writer on claude-opus-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; under "Faults seen", the fault of a quote in an f-string's format is fixed (`python-fstring-quote-fill`),
+  the two `testtiming` faults are fixed (`testtiming-retired-tags`),
+  and the findings stand as written.
 ```
 
 What can go from the gate's packages with the same behaviour left.
