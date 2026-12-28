@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -241,6 +242,13 @@ func TestAfterRun_ProcessOfAnEarlierRun(t *testing.T) {
 			started, ok := procStartTicks(cmd.Process.Pid)
 			if !ok {
 				t.Fatalf("procStartTicks(%d) found no start time", cmd.Process.Pid)
+			}
+			// Start returns when the exec closes its pipe, before the kernel has set up the new program's arguments.
+			if !pollkit.Until(10*time.Second, time.Millisecond, func() bool {
+				argv, _ := ProcArgv(cmd.Process.Pid)
+				return slices.Equal(argv, tt.argv)
+			}) {
+				t.Fatalf("the command line of process %d never read %q", cmd.Process.Pid, tt.argv)
 			}
 			want := []string{fmt.Sprintf(tt.wantFinding, cmd.Process.Pid, dir, tt.argv)}
 
