@@ -30,10 +30,7 @@ type BridgeEntry struct {
 	Cursor string `json:"cursor"`
 	// OperatorCursor is the timestamp of the newest message of the operator the relay has handled.
 	OperatorCursor string `json:"operator_cursor"`
-	// Threads maps a thread's timestamp to the timestamp of the newest reply handled.
-	Threads map[string]string `json:"threads"`
-	// ThreadFloor is the timestamp before which a thread with no cursor has nothing left to read.
-	ThreadFloor string `json:"thread_floor"`
+	ThreadCursors
 	// Renamed reports whether the channel carries the dated name a retiring channel takes before its archive.
 	Renamed  bool `json:"renamed,omitempty"`
 	Archived bool `json:"archived"`
@@ -65,6 +62,18 @@ func UpdateBridgeMap(path string, mutate func(*BridgeMap) error) error {
 		return fmt.Errorf("slack: update the bridge map %s: %w", path, err)
 	}
 	return nil
+}
+
+// updateBridgeEntry applies change to the channel's entry in the hub's bridge map when the map still holds the channel.
+// change must make no Slack call, because the map's lock is held while it runs.
+func updateBridgeEntry(geom Geometry, channelID string, change func(*BridgeEntry)) error {
+	return UpdateBridgeMap(geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
+		if entry, held := bridgeMap.Channels[channelID]; held {
+			change(&entry)
+			bridgeMap.Channels[channelID] = entry
+		}
+		return nil
+	})
 }
 
 // OpenChannelIDs returns the ids, sorted, of the open channels whose entry keep accepts.

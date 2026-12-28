@@ -343,7 +343,7 @@ func TestChannelKeeper(t *testing.T) {
 					k.slack.add("CX", slackengine.Message{TS: ts, User: "U9"})
 				}
 				got, err := k.keeper.Ensure(ctx, primeOrch)
-				want := slackengine.ChannelEntry{ID: "CX", Name: primeChannelName, Cursor: row.wantCursor, ThreadFloor: row.wantCursor, Operator: testOperator}
+				want := slackengine.ChannelEntry{ID: "CX", Name: primeChannelName, Cursor: row.wantCursor, ThreadCursors: slackengine.ThreadCursors{ThreadFloor: row.wantCursor}, Operator: testOperator}
 				if err != nil || !cmp.Equal(got, want) {
 					t.Fatalf("Ensure = %+v, %v; want %+v", got, err, want)
 				}

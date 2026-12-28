@@ -330,13 +330,7 @@ func (s *bridgeSender) invitePeerBot(ctx context.Context, message creelengine.Ma
 			peer.Machine, channelID, refusal.Code, peerBotNamePrefix, peer.Machine)
 		return false, s.hold(ctx, message, refusal.Code, bridgeNoticeKey(peerNotInvitedKind, message.From, formatBridgeAddress(peer)), line)
 	}
-	err := UpdateBridgeMap(s.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
-		if entry, held := bridgeMap.Channels[channelID]; held {
-			entry.PeerInvited = true
-			bridgeMap.Channels[channelID] = entry
-		}
-		return nil
-	})
+	err := updateBridgeEntry(s.geom, channelID, func(current *BridgeEntry) { current.PeerInvited = true })
 	return err == nil, err
 }
 

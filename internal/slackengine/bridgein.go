@@ -225,23 +225,19 @@ func (r *bridgeReader) readChannelPass(ctx context.Context, channelID string) (d
 
 // advanceCursor moves the channel's delivery cursor to ts when ts is later.
 func (r *bridgeReader) advanceCursor(channelID, ts string) error {
-	return UpdateBridgeMap(r.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
-		if entry, held := bridgeMap.Channels[channelID]; held && compareTS(ts, entry.Cursor) > 0 {
-			entry.Cursor = ts
-			bridgeMap.Channels[channelID] = entry
+	return updateBridgeEntry(r.geom, channelID, func(current *BridgeEntry) {
+		if compareTS(ts, current.Cursor) > 0 {
+			current.Cursor = ts
 		}
-		return nil
 	})
 }
 
 // moveOperatorCursor moves the channel's operator cursor to ts when ts is later.
 func (r *bridgeReader) moveOperatorCursor(channelID, ts string) error {
-	return UpdateBridgeMap(r.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
-		if entry, held := bridgeMap.Channels[channelID]; held && compareTS(ts, entry.OperatorCursor) > 0 {
-			entry.OperatorCursor = ts
-			bridgeMap.Channels[channelID] = entry
+	return updateBridgeEntry(r.geom, channelID, func(current *BridgeEntry) {
+		if compareTS(ts, current.OperatorCursor) > 0 {
+			current.OperatorCursor = ts
 		}
-		return nil
 	})
 }
 
@@ -593,10 +589,9 @@ func (r *bridgeReader) readThreads(ctx context.Context, channelID string) (bool,
 	if err != nil {
 		return false, fmt.Errorf("slack: read the threads of the bridge channel %s: %w", entry.Name, err)
 	}
-	cursors := ChannelEntry{Threads: entry.Threads, ThreadFloor: entry.ThreadFloor}
 	handled := false
 	for _, message := range messages {
-		if message.LatestReply == "" || compareTS(message.LatestReply, cursors.ThreadStart(message.TS)) <= 0 {
+		if message.LatestReply == "" || compareTS(message.LatestReply, entry.ThreadStart(message.TS)) <= 0 {
 			continue
 		}
 		threadHandled, err := r.readThread(ctx, channelID, entry, message.TS)
@@ -607,7 +602,6 @@ func (r *bridgeReader) readThreads(ctx context.Context, channelID string) (bool,
 		if entry, open, err = r.openEntry(channelID); err != nil || !open {
 			return handled, err
 		}
-		cursors = ChannelEntry{Threads: entry.Threads, ThreadFloor: entry.ThreadFloor}
 	}
 	return handled, nil
 }
@@ -622,9 +616,7 @@ func (r *bridgeReader) prunedEntry(channelID string) (BridgeEntry, bool, error) 
 		if !held || entry.Archived {
 			return nil
 		}
-		cursors := ChannelEntry{Threads: entry.Threads, ThreadFloor: entry.ThreadFloor}
-		cursors.PruneThreads(r.clock.Now())
-		entry.Threads, entry.ThreadFloor = cursors.Threads, cursors.ThreadFloor
+		entry.PruneThreads(r.clock.Now())
 		bridgeMap.Channels[channelID] = entry
 		pruned, open = entry, true
 		return nil
@@ -636,8 +628,7 @@ func (r *bridgeReader) prunedEntry(channelID string) (BridgeEntry, bool, error) 
 // It skips the thread's own first message and every `thread_broadcast`, which the channel's read handles.
 // A reply whose answer the end of ctx cut off keeps the thread's cursor before it.
 func (r *bridgeReader) readThread(ctx context.Context, channelID string, entry BridgeEntry, thread string) (bool, error) {
-	cursors := ChannelEntry{Threads: entry.Threads, ThreadFloor: entry.ThreadFloor}
-	replies, err := r.slack.Replies(ctx, channelID, thread, cursors.ThreadStart(thread))
+	replies, err := r.slack.Replies(ctx, channelID, thread, entry.ThreadStart(thread))
 	if err != nil {
 		return false, fmt.Errorf("slack: read a thread of the bridge channel %s: %w", entry.Name, err)
 	}
@@ -653,17 +644,7 @@ func (r *bridgeReader) readThread(ctx context.Context, channelID string, entry B
 			r.failing.settle(messageKey(channelID, reply.TS))
 			handled = true
 		}
-		err := UpdateBridgeMap(r.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
-			current, held := bridgeMap.Channels[channelID]
-			if !held {
-				return nil
-			}
-			moved := ChannelEntry{Threads: current.Threads}
-			moved.AdvanceThread(thread, reply.TS)
-			current.Threads = moved.Threads
-			bridgeMap.Channels[channelID] = current
-			return nil
-		})
+		err := updateBridgeEntry(r.geom, channelID, func(current *BridgeEntry) { current.AdvanceThread(thread, reply.TS) })
 		if err != nil {
 			return handled, err
 		}
@@ -836,7 +817,7 @@ func (r *bridgeReader) adoptByEnvelope(ctx context.Context, info ChannelInfo, en
 	if err != nil {
 		return fmt.Errorf("slack: read the newest message of the bridge channel %s: %w", info.Name, err)
 	}
-	entry := BridgeEntry{Name: info.Name, LocalOrch: localOrch, Peer: formatBridgeAddress(peer), OperatorCursor: newest, ThreadFloor: newest}
+	entry := BridgeEntry{Name: info.Name, LocalOrch: localOrch, Peer: formatBridgeAddress(peer), OperatorCursor: newest, ThreadCursors: ThreadCursors{ThreadFloor: newest}}
 	err = UpdateBridgeMap(r.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
 		if _, held := bridgeMap.Channels[info.ID]; !held {
 			bridgeMap.Channels[info.ID] = entry

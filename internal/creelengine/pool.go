@@ -482,6 +482,17 @@ func (s *Store) answerLocked(key waitKey, outcome Outcome) int {
 	return len(list)
 }
 
+// oldestReplyLocked returns the first reply the pool holds to message id, or nil when it holds none.
+func (s *Store) oldestReplyLocked(id int64) *Message {
+	var oldest *Message
+	for _, msg := range s.state.messages {
+		if msg.Kind == kindReply && msg.ReplyTo == id && (oldest == nil || msg.ID < oldest.ID) {
+			oldest = msg
+		}
+	}
+	return oldest
+}
+
 // settledOutcomeLocked reports an outcome that already stands in the pool for key.
 // A reply waiting undelivered for an EXTERNAL sender is handed over and marked delivered.
 // A reply to any other sender is handed over without being marked delivered.
@@ -489,27 +500,7 @@ func (s *Store) settledOutcomeLocked(key waitKey) (Outcome, bool, error) {
 	switch key.kind {
 	case waitReply:
 		if sent := s.state.outbound[key.id]; sent != nil {
-			var oldest *Message
-			for _, msg := range s.state.messages {
-				if msg.Kind == kindReply && msg.ReplyTo == key.id && (oldest == nil || msg.ID < oldest.ID) {
-					oldest = msg
-				}
-			}
-			switch {
-			case oldest != nil:
-				return Outcome{Kind: OutcomeReply, Message: *oldest}, true, nil
-			case sent.State == outboundReturned:
-				return Outcome{Kind: OutcomeReturned, Message: sent.message()}, true, nil
-			}
-			return Outcome{}, false, nil
-		}
-		if sent := s.state.machineOutbound[key.id]; sent != nil {
-			var oldest *Message
-			for _, msg := range s.state.messages {
-				if msg.Kind == kindReply && msg.ReplyTo == key.id && (oldest == nil || msg.ID < oldest.ID) {
-					oldest = msg
-				}
-			}
+			oldest := s.oldestReplyLocked(key.id)
 			switch {
 			case oldest != nil:
 				return Outcome{Kind: OutcomeReply, Message: *oldest}, true, nil
@@ -534,13 +525,7 @@ func (s *Store) settledOutcomeLocked(key waitKey) (Outcome, bool, error) {
 		}
 		if original := s.state.messages[key.id]; original != nil && !isExternalName(original.From) {
 			// A reply to a strand's or program's message stays mail to it, so no delivered record is journaled.
-			var oldest *Message
-			for _, msg := range s.state.messages {
-				if msg.Kind == kindReply && msg.ReplyTo == key.id && (oldest == nil || msg.ID < oldest.ID) {
-					oldest = msg
-				}
-			}
-			if oldest != nil {
+			if oldest := s.oldestReplyLocked(key.id); oldest != nil {
 				return Outcome{Kind: OutcomeReply, Message: *oldest}, true, nil
 			}
 		}

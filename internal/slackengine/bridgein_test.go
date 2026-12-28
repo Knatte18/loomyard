@@ -738,7 +738,7 @@ func TestBridgeReceive(t *testing.T) {
 					}
 					return
 				}
-				want := slackengine.BridgeEntry{Name: bridgeName, LocalOrch: row.wantOrch, Peer: row.wantPeer, OperatorCursor: newest, ThreadFloor: newest}
+				want := slackengine.BridgeEntry{Name: bridgeName, LocalOrch: row.wantOrch, Peer: row.wantPeer, OperatorCursor: newest, ThreadCursors: slackengine.ThreadCursors{ThreadFloor: newest}}
 				if diff := cmp.Diff(want, got); diff != "" {
 					t.Errorf("bridge entry mismatch (-want +got):\n%s", diff)
 				}

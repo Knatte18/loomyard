@@ -90,19 +90,19 @@ func (s *Store) requireMachineCarrier(sender Sender, verb string) error {
 }
 
 // machineEntryLocked returns the machine-outbound message id, or a refusal naming the id when creel holds none.
-func (s *Store) machineEntryLocked(id int64) (*machineOutboundEntry, error) {
-	entry := s.state.machineOutbound[id]
-	if entry == nil {
+func (s *Store) machineEntryLocked(id int64) (*outboundEntry, error) {
+	entry := s.state.outbound[id]
+	if entry == nil || entry.ReceivingMachine == "" {
 		return nil, fmt.Errorf("creel: no machine-outbound message #%d is held; way forward: take again; creel no longer holds that message", id)
 	}
 	return entry, nil
 }
 
 // pendingMachineLocked returns the machine-outbound messages not yet settled, oldest first.
-func (s *Store) pendingMachineLocked() []*machineOutboundEntry {
-	var pending []*machineOutboundEntry
-	for _, entry := range s.state.machineOutbound {
-		if entry.State == outboundPending {
+func (s *Store) pendingMachineLocked() []*outboundEntry {
+	var pending []*outboundEntry
+	for _, entry := range s.state.outbound {
+		if entry.ReceivingMachine != "" && entry.State == outboundPending {
 			pending = append(pending, entry)
 		}
 	}
@@ -113,9 +113,9 @@ func (s *Store) pendingMachineLocked() []*machineOutboundEntry {
 // returnDueMachineLocked returns every pending message whose hour has passed.
 // The return carries the message's last hold reason, or MachineUnsettled when it has none.
 // It answers the messages still pending, oldest first.
-func (s *Store) returnDueMachineLocked(listing strandListing) ([]*machineOutboundEntry, error) {
+func (s *Store) returnDueMachineLocked(listing strandListing) ([]*outboundEntry, error) {
 	now := s.clock.Now()
-	var remaining []*machineOutboundEntry
+	var remaining []*outboundEntry
 	for _, entry := range s.pendingMachineLocked() {
 		if now.Before(entry.Posted.Add(outboundDeadline)) {
 			remaining = append(remaining, entry)
@@ -242,7 +242,7 @@ func (s *Store) SettleMachineReturned(sender Sender, id int64, reason string) er
 // and its sender is told in a notice.
 // A failed notice is only logged;
 // the return stands.
-func (s *Store) returnMachineLocked(entry *machineOutboundEntry, reason string, listing strandListing) error {
+func (s *Store) returnMachineLocked(entry *outboundEntry, reason string, listing strandListing) error {
 	if err := s.writer.append(record{Event: eventMachineReturned, ID: entry.ID, Reason: reason}); err != nil {
 		return err
 	}

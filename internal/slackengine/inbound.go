@@ -546,17 +546,6 @@ func (in *inbound) pruneEntry(orch string) (ChannelEntry, bool, error) {
 	return pruned, open, err
 }
 
-// advance applies change to the orch's entry when it still holds the channel id.
-func (in *inbound) advance(orch, channelID string, change func(*ChannelEntry)) error {
-	return UpdateChannelMap(in.geom.ChannelMapPath, func(channelMap *ChannelMap) error {
-		if entry, held := channelMap.Channels[orch]; held && entry.ID == channelID {
-			change(&entry)
-			channelMap.Channels[orch] = entry
-		}
-		return nil
-	})
-}
-
 // readWithJoin runs read.
 // A start or resync read (scan set) that Slack refuses with `not_in_channel` first joins the bot to the channel.
 // It then runs read once more.
@@ -599,7 +588,7 @@ func (in *inbound) readChannel(ctx context.Context, setup Setup, orch string, sc
 			return activity, err
 		}
 		in.settle(entry.ID, message.TS)
-		if err := in.advance(orch, entry.ID, func(current *ChannelEntry) { current.Advance(message.TS) }); err != nil {
+		if err := updateChannelEntry(in.geom, orch, entry.ID, func(current *ChannelEntry) { current.Advance(message.TS) }); err != nil {
 			return activity, err
 		}
 	}
@@ -692,7 +681,7 @@ func (in *inbound) readThread(ctx context.Context, setup Setup, orch, thread str
 			}
 			in.settle(entry.ID, reply.TS)
 		}
-		if err := in.advance(orch, entry.ID, func(current *ChannelEntry) { current.AdvanceThread(thread, reply.TS) }); err != nil {
+		if err := updateChannelEntry(in.geom, orch, entry.ID, func(current *ChannelEntry) { current.AdvanceThread(thread, reply.TS) }); err != nil {
 			return activity, err
 		}
 	}

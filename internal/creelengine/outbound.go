@@ -114,7 +114,7 @@ func (s *Store) outboundHubs() []string {
 	seen := map[string]bool{}
 	var hubs []string
 	for _, entry := range s.state.outbound {
-		if entry.State == outboundPending && !seen[entry.ReceivingHub] {
+		if entry.ReceivingHub != "" && entry.State == outboundPending && !seen[entry.ReceivingHub] {
 			seen[entry.ReceivingHub] = true
 			hubs = append(hubs, entry.ReceivingHub)
 		}

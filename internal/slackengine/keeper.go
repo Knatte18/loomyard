@@ -236,7 +236,7 @@ func (k *channelKeeper) adopt(ctx context.Context, orch, name string) (ChannelEn
 	if !hasMessages {
 		newest = slackTimestamp(k.clock.Now())
 	}
-	if err := k.record(orch, ChannelEntry{ID: info.ID, Name: info.Name, Cursor: newest, ThreadFloor: newest}); err != nil {
+	if err := k.record(orch, ChannelEntry{ID: info.ID, Name: info.Name, Cursor: newest, ThreadCursors: ThreadCursors{ThreadFloor: newest}}); err != nil {
 		return ChannelEntry{}, err
 	}
 	k.endNotice(refusalKey)
@@ -364,13 +364,7 @@ func (k *channelKeeper) inviteOperator(ctx context.Context, orch string) error {
 		return fmt.Errorf("slack: invite the operator into %s: %w", entry.Name, err)
 	}
 	k.endNotice(noticeKey)
-	return UpdateChannelMap(k.geom.ChannelMapPath, func(channelMap *ChannelMap) error {
-		if current, held := channelMap.Channels[orch]; held && current.ID == entry.ID {
-			current.Operator = setup.OperatorID
-			channelMap.Channels[orch] = current
-		}
-		return nil
-	})
+	return updateChannelEntry(k.geom, orch, entry.ID, func(current *ChannelEntry) { current.Operator = setup.OperatorID })
 }
 
 // inviteOperators invites the setup's operator into every open entry that records another operator or none.
@@ -517,7 +511,7 @@ func (k *channelKeeper) retireEntry(ctx context.Context, orch string, entry Chan
 			return err
 		}
 		entry.Name = renamed
-		err = k.updateEntry(orch, entry.ID, func(current *ChannelEntry) { current.Name, current.Renamed = renamed, true })
+		err = updateChannelEntry(k.geom, orch, entry.ID, func(current *ChannelEntry) { current.Name, current.Renamed = renamed, true })
 		if err != nil {
 			return err
 		}
@@ -525,7 +519,7 @@ func (k *channelKeeper) retireEntry(ctx context.Context, orch string, entry Chan
 	if err := k.slack.Archive(ctx, entry.ID); err != nil {
 		return fmt.Errorf("slack: archive the channel %s: %w", entry.Name, err)
 	}
-	return k.updateEntry(orch, entry.ID, func(current *ChannelEntry) { current.Archived = true })
+	return updateChannelEntry(k.geom, orch, entry.ID, func(current *ChannelEntry) { current.Archived = true })
 }
 
 // retireBridges renames and archives each of the bridge channels with the given IDs.
@@ -548,7 +542,7 @@ func (k *channelKeeper) retireBridge(ctx context.Context, channelID string, entr
 			return err
 		}
 		entry.Name = renamed
-		err = k.updateBridgeEntry(channelID, func(current *BridgeEntry) { current.Name, current.Renamed = renamed, true })
+		err = updateBridgeEntry(k.geom, channelID, func(current *BridgeEntry) { current.Name, current.Renamed = renamed, true })
 		if err != nil {
 			return err
 		}
@@ -556,18 +550,7 @@ func (k *channelKeeper) retireBridge(ctx context.Context, channelID string, entr
 	if err := k.slack.Archive(ctx, channelID); err != nil {
 		return fmt.Errorf("slack: archive the bridge channel %s: %w", entry.Name, err)
 	}
-	return k.updateBridgeEntry(channelID, func(current *BridgeEntry) { current.Archived = true })
-}
-
-// updateBridgeEntry applies a change to the bridge channel's entry when the map still holds the channel.
-func (k *channelKeeper) updateBridgeEntry(channelID string, change func(*BridgeEntry)) error {
-	return UpdateBridgeMap(k.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
-		if current, held := bridgeMap.Channels[channelID]; held {
-			change(&current)
-			bridgeMap.Channels[channelID] = current
-		}
-		return nil
-	})
+	return updateBridgeEntry(k.geom, channelID, func(current *BridgeEntry) { current.Archived = true })
 }
 
 // renameDated renames the channel to baseName with today's date, trying the next suffix while Slack answers `name_taken`.
@@ -584,17 +567,6 @@ func (k *channelKeeper) renameDated(ctx context.Context, channelID, baseName str
 		}
 	}
 	return "", fmt.Errorf("slack: rename the channel %s: every dated name up to attempt %d is taken", baseName, maxArchivedNameTries)
-}
-
-// updateEntry applies a change to the orch's entry when it still holds the channel id.
-func (k *channelKeeper) updateEntry(orch, channelID string, change func(*ChannelEntry)) error {
-	return UpdateChannelMap(k.geom.ChannelMapPath, func(channelMap *ChannelMap) error {
-		if current, held := channelMap.Channels[orch]; held && current.ID == channelID {
-			change(&current)
-			channelMap.Channels[orch] = current
-		}
-		return nil
-	})
 }
 
 // botIdentity returns this machine's bot, its user id and its bot id, which auth.test gives.

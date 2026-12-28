@@ -288,7 +288,11 @@ func AwaitFirstRead(geom Geometry, clock Clock, bound time.Duration) error {
 			if current && relayState.FirstReadRefusal != "" {
 				return fmt.Errorf("slack: the relay's first creel read was refused: %s; %s", relayState.FirstReadRefusal, wayForward)
 			}
-			return fmt.Errorf("slack: the relay made no first creel read within %s; its log %s says why; %s", bound, geom.LogPath, wayForward)
+			next := wayForward
+			if !current {
+				next = "way forward: fix what the log names, then run `lym slack start`"
+			}
+			return fmt.Errorf("slack: the relay made no first creel read within %s; its log %s says why; %s", bound, geom.LogPath, next)
 		}
 		<-clock.After(time.Second)
 	}

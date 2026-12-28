@@ -61,7 +61,7 @@ const (
 	// eventDropped records mail from another hub that was dropped, never delivered to any agent.
 	eventDropped = "dropped"
 	// eventMachineOutbound records a message an orch of this hub posted to an orch of another machine;
-	// it is held in the machine-outbound map and never in the mail pool.
+	// it is held in the outbound map and never in the mail pool.
 	eventMachineOutbound = "machine-outbound"
 	// eventMachineHeld records the reason the Slack relay holds a machine-outbound message,
 	// written when the reason changes.

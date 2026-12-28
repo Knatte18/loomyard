@@ -6,6 +6,7 @@ package creelengine_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -294,9 +295,22 @@ func TestStore_MachineOutbound(t *testing.T) {
 			}
 		}},
 		{"ReportAndSettleNamingAnUnknownIdAreRefusedNamingIt", func(t *testing.T, e *env) {
-			wantErr(t, e.store.ReportMachineHold(relay, 999, "peer-unapproved"), "#999", "take again")
-			wantErr(t, e.store.SettleMachineDelivered(relay, 999, "1.1"), "#999")
-			wantErr(t, e.store.SettleMachineReturned(relay, 999, "channel_not_found"), "#999")
+			e.withHubs()
+			toHub := e.post(t, strand(alpha), "zz:orch", "mail across hubs")
+			for _, id := range []int64{999, toHub} {
+				named := fmt.Sprintf("#%d", id)
+				wantErr(t, e.store.ReportMachineHold(relay, id, "peer-unapproved"), named, "take again")
+				wantErr(t, e.store.SettleMachineDelivered(relay, id, "1.1"), named)
+				wantErr(t, e.store.SettleMachineReturned(relay, id, "channel_not_found"), named)
+			}
+			taken, err := e.store.TakeMachineOutbound(relay)
+			must(t, err)
+			if len(taken) != 0 {
+				t.Errorf("take answered %+v; want no message to another hub", taken)
+			}
+			if got := eventsOf(e.store.Log(creelengine.LogFilter{ID: toHub})); !slices.Equal(got, []string{"outbound"}) {
+				t.Errorf("events of the message to another hub = %v; want only its post", got)
+			}
 		}},
 	}
 	for _, tt := range tests {

@@ -486,7 +486,8 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 			p.sending.writeJournal("2026-10-01",
 				outbound(5), outbound(6), outbound(7),
 				`{"event":"remote-delivered","at":"2026-10-01T12:00:01Z","id":6,"remote_id":9}`,
-				`{"event":"outbound-returned","at":"2026-10-01T12:00:01Z","id":7,"reason":"gone"}`)
+				`{"event":"outbound-returned","at":"2026-10-01T12:00:01Z","id":7,"reason":"gone"}`,
+				fmt.Sprintf(`{"event":"machine-outbound","at":"2026-10-01T12:00:00Z","id":9,"from":%q,"to":%q,"receiving_machine":"osl","kind":"mail","body":"b"}`, alpha, rcvAlpha))
 			p.startSending()
 			confirm := func(id int64, hash string) string {
 				mail := creelengine.HubMail{SendingID: id, Sender: alpha, Receiver: rcvAlpha, Posted: epoch, BodyHash: hash}
@@ -511,6 +512,7 @@ func TestDaemon_CrossHubDeliver(t *testing.T) {
 				{"AfterTheReturnRecord", 7, hashOf("b"), "no"},
 				{"WithADifferingBodyHash", 5, hashOf("not b"), "no"},
 				{"ForAnIdItNeverPosted", 8, hashOf("b"), "no"},
+				{"ForAMessageToAnotherMachine", 9, hashOf("b"), "no"},
 			} {
 				if got := confirm(tt.id, tt.hash); got != tt.want {
 					t.Errorf("%s: confirm answered %q; want %q", tt.name, got, tt.want)

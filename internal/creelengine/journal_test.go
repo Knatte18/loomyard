@@ -465,19 +465,22 @@ func TestJournal_Fold(t *testing.T) {
 			},
 		},
 		{
-			name: "a machine-outbound line folds into its own map with its receiving machine and marks the local message it answers replied",
+			name: "a machine-outbound line folds into the outbound map with its receiving machine and no receiving hub, and marks the local message it answers replied",
 			files: map[string]string{"2026-10-01.jsonl": strings.Join([]string{
 				line(record{Event: eventPosted, ID: 1, From: beta, To: alpha, Body: "question", ExpectReply: true}),
 				line(record{Event: eventMachineOutbound, ID: 2, From: alpha, To: remoteMachineOrch, ReceivingMachine: remoteMachine, Body: "answer", Answers: 1}),
 			}, "\n") + "\n"},
 			check: func(t *testing.T, p *pool) {
-				entry := p.machineOutbound[2]
-				if len(p.machineOutbound) != 1 || entry == nil || entry.ReceivingMachine != remoteMachine || entry.To != remoteMachineOrch ||
+				entry := p.outbound[2]
+				if len(p.outbound) != 1 || entry == nil || entry.ReceivingMachine != remoteMachine || entry.ReceivingHub != "" || entry.To != remoteMachineOrch ||
 					entry.State != outboundPending || entry.Kind != kindMail {
-					t.Errorf("machineOutbound = %+v, want only message 2 pending for %s", p.machineOutbound, remoteMachine)
+					t.Errorf("outbound = %+v, want only message 2 pending for %s and for no hub", p.outbound, remoteMachine)
 				}
-				if len(p.outbound) != 0 || len(p.messages) != 1 || !p.messages[1].Replied {
-					t.Errorf("outbound = %+v, messages = %+v; want none in outbound and only the answered message 1, marked replied", p.outbound, shapesOf(p))
+				if hubs := (&Store{state: p}).outboundHubs(); len(hubs) != 0 {
+					t.Errorf("outboundHubs() = %q, want none: a pending message to another machine names no hub to deliver to", hubs)
+				}
+				if len(p.messages) != 1 || !p.messages[1].Replied {
+					t.Errorf("messages = %+v; want only the answered message 1, marked replied", shapesOf(p))
 				}
 			},
 		},
@@ -489,8 +492,8 @@ func TestJournal_Fold(t *testing.T) {
 				line(record{Event: eventMachineHeld, ID: 1, Reason: "not-approved"}),
 			}, "\n") + "\n"},
 			check: func(t *testing.T, p *pool) {
-				if entry := p.machineOutbound[1]; entry == nil || entry.HoldReason != "not-approved" || entry.State != outboundPending {
-					t.Errorf("machineOutbound[1] = %+v, want it pending with the hold reason not-approved", entry)
+				if entry := p.outbound[1]; entry == nil || entry.HoldReason != "not-approved" || entry.State != outboundPending {
+					t.Errorf("outbound[1] = %+v, want it pending with the hold reason not-approved", entry)
 				}
 			},
 		},
@@ -506,8 +509,8 @@ func TestJournal_Fold(t *testing.T) {
 			}, "\n") + "\n"},
 			check: func(t *testing.T, p *pool) {
 				for id, ts := range map[int64]string{1: "1700000000.000100", 2: "1700000001.000200"} {
-					if entry := p.machineOutbound[id]; entry == nil || entry.State != outboundDelivered || entry.SlackTS != ts {
-						t.Errorf("machineOutbound[%d] = %+v, want it delivered with Slack timestamp %s", id, entry, ts)
+					if entry := p.outbound[id]; entry == nil || entry.State != outboundDelivered || entry.SlackTS != ts {
+						t.Errorf("outbound[%d] = %+v, want it delivered with Slack timestamp %s", id, entry, ts)
 					}
 				}
 			},
@@ -528,8 +531,8 @@ func TestJournal_Fold(t *testing.T) {
 				if reply := p.messages[3]; reply == nil || reply.Kind != kindReply || reply.SendingMachine != remoteMachine || reply.Trusted {
 					t.Errorf("message 3 = %+v, want an untrusted reply from machine %s", reply, remoteMachine)
 				}
-				if entry := p.machineOutbound[1]; entry == nil || !entry.Replied {
-					t.Errorf("machineOutbound[1] = %+v, want it marked replied", entry)
+				if entry := p.outbound[1]; entry == nil || !entry.Replied {
+					t.Errorf("outbound[1] = %+v, want it marked replied", entry)
 				}
 			},
 		},
@@ -956,12 +959,24 @@ func TestJournal_Retention(t *testing.T) {
 			t.Fatalf("append: %v", err)
 		}
 
-		check := func(label string, p *pool, wantOutbound, wantMachineOutbound int) {
+		check := func(label string, p *pool, wantHubOutbound, wantMachineOutbound int) {
 			t.Helper()
-			machinePending := p.machineOutbound[11]
-			if len(p.machineOutbound) != wantMachineOutbound || machinePending == nil || machinePending.State != outboundPending || machinePending.ReceivingMachine != remoteMachine ||
+			hubOutbound, machineOutbound := 0, 0
+			for _, entry := range p.outbound {
+				if entry.ReceivingHub == remoteHub && entry.ReceivingMachine == "" {
+					hubOutbound++
+				}
+				if entry.ReceivingMachine == remoteMachine && entry.ReceivingHub == "" {
+					machineOutbound++
+				}
+			}
+			if hubOutbound != wantHubOutbound || machineOutbound != wantMachineOutbound || len(p.outbound) != wantHubOutbound+wantMachineOutbound {
+				t.Errorf("%s: outbound = %+v, want %d entries for %s and %d for %s", label, p.outbound, wantHubOutbound, remoteHub, wantMachineOutbound, remoteMachine)
+			}
+			machinePending := p.outbound[11]
+			if machinePending == nil || machinePending.State != outboundPending || machinePending.ReceivingMachine != remoteMachine ||
 				machinePending.HoldReason != "not-approved" || !machinePending.Posted.Equal(journalEpoch) || machinePending.To != remoteMachineOrch {
-				t.Errorf("%s: machineOutbound = %+v, want %d entries with 11 pending for %s, holding for not-approved", label, p.machineOutbound, wantMachineOutbound, remoteMachine)
+				t.Errorf("%s: outbound message 11 = %+v, want it pending for %s, holding for not-approved", label, machinePending, remoteMachine)
 			}
 			machineUnread := p.messages[14]
 			if machineUnread == nil || machineUnread.Status != StatusUnread || machineUnread.SendingMachine != remoteMachine || machineUnread.SendingID != 41 || !machineUnread.Trusted ||
@@ -969,9 +984,9 @@ func TestJournal_Retention(t *testing.T) {
 				t.Errorf("%s: machine-inbound message = %+v, want it back unread with its sending machine and id", label, machineUnread)
 			}
 			pending := p.outbound[1]
-			if len(p.outbound) != wantOutbound || pending == nil || pending.State != outboundPending || !pending.Posted.Equal(postedAt) || pending.ReceivingHub != remoteHub ||
+			if pending == nil || pending.State != outboundPending || !pending.Posted.Equal(postedAt) || pending.ReceivingHub != remoteHub ||
 				pending.ReplyTo != 9 || pending.Answers != 8 || pending.Kind != kindReply || !pending.ExpectReply || pending.To != remoteOrch {
-				t.Errorf("%s: outbound = %+v, want %d entries with 1 pending, posted at %v, for %s, replying to 9 and answering 8", label, p.outbound, wantOutbound, postedAt, remoteHub)
+				t.Errorf("%s: outbound message 1 = %+v, want it pending, posted at %v, for %s, replying to 9 and answering 8", label, pending, postedAt, remoteHub)
 			}
 			unread, read := p.messages[4], p.messages[5]
 			if unread == nil || unread.Status != StatusUnread || unread.SendingHub != remoteHub || unread.SendingID != 12 || unread.SendingRepository != "Owner/xx-repo" || !unread.Trusted || !unread.RemotePosted.Equal(remotePosted) || unread.DeliveredTo != beta || !unread.Posted.Equal(journalEpoch) {
@@ -985,6 +1000,26 @@ func TestJournal_Retention(t *testing.T) {
 			}
 		}
 		check("the writer's pool", state, 1, 1)
+		dayElevenFile, err := os.ReadFile(filepath.Join(dir, "2026-10-11.jsonl"))
+		if err != nil {
+			t.Fatalf("read day eleven: %v", err)
+		}
+		carriedOf := map[int64]string{}
+		for _, raw := range strings.Split(string(dayElevenFile), "\n") {
+			if strings.TrimSpace(raw) == "" {
+				continue
+			}
+			rec, err := parseRecord([]byte(raw))
+			if err != nil {
+				t.Fatalf("parse %q: %v", raw, err)
+			}
+			if rec.Event == eventCarried {
+				carriedOf[rec.ID] = rec.Of
+			}
+		}
+		if carriedOf[1] != eventOutbound || carriedOf[11] != eventMachineOutbound {
+			t.Errorf("carried messages 1 and 11 are of %q and %q, want %q and %q", carriedOf[1], carriedOf[11], eventOutbound, eventMachineOutbound)
+		}
 		if got := carriedEntries(state, 11); len(got) != 1 || got[0].ReceivingMachine != remoteMachine || got[0].Kind != kindMail || got[0].Reason != "not-approved" {
 			t.Errorf("carried entries of machine-outbound message 11 = %+v, want one showing its receiving machine and last hold reason", got)
 		}

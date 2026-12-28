@@ -8,6 +8,7 @@ status: open
 outcome: >-
   open; finding 2 is made, by `cuts-json-keep-watch`,
   and so is finding 11, by `cuts-old-dobby-records`, with the hint of the new key kept;
+  findings 1, 3 and 7 are made, by `cuts-mail-and-slack`;
   no other finding is recorded here yet;
   of the operator's choices, `lym creel hold`, `release` and `forward` are removed, by `cuts-creel-verbs`,
   and the `delivered_to` field stays, since older versions still send it.

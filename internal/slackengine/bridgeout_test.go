@@ -322,7 +322,7 @@ func TestBridgeSend(t *testing.T) {
 				}
 				wantEntry := slackengine.BridgeEntry{
 					Name: bridgeName, LocalOrch: primeOrch, Peer: peerOrch, Operator: testOperator, PeerInvited: true,
-					OperatorCursor: "50.000001", ThreadFloor: "50.000001",
+					OperatorCursor: "50.000001", ThreadCursors: slackengine.ThreadCursors{ThreadFloor: "50.000001"},
 				}
 				if diff := cmp.Diff(map[string]slackengine.BridgeEntry{"CX": wantEntry}, b.bridgeMap().Channels); diff != "" {
 					t.Errorf("bridge map mismatch (-want +got):\n%s", diff)

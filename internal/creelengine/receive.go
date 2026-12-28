@@ -113,12 +113,12 @@ func (d *daemon) serveHubCall(conn net.Conn, req Request) error {
 	return d.write(conn, Response{OK: true, Delivery: answer.Delivery, Reason: answer.Reason, ID: answer.ID})
 }
 
-// Confirm reports whether this hub's journal holds a pending outbound message that the whole tuple of mail names.
+// Confirm reports whether this hub's journal holds a pending message to another hub that the whole tuple of mail names.
 func (s *Store) Confirm(mail HubMail) bool {
 	confirmed := false
 	_ = s.do(func() error {
 		sent := s.state.outbound[mail.SendingID]
-		confirmed = sent != nil && sent.State == outboundPending && sent.From == mail.Sender && sent.To == mail.Receiver &&
+		confirmed = sent != nil && sent.ReceivingHub != "" && sent.State == outboundPending && sent.From == mail.Sender && sent.To == mail.Receiver &&
 			sent.ReplyTo == mail.ReplyTo && sent.DeliveredTo == mail.DeliveredTo && sent.ExpectReply == mail.ExpectReply &&
 			sent.Posted.Equal(mail.Posted) && bodyHash(sent.Body) == mail.BodyHash
 		return nil

@@ -356,7 +356,7 @@ func (out *outbound) postRecovered(ctx context.Context, orch, text string, sende
 	var recoverErr error
 	switch refusal.Code {
 	case isArchivedCode:
-		recoverErr = out.keeper.updateEntry(orch, entry.ID, func(current *ChannelEntry) { current.Archived = true })
+		recoverErr = updateChannelEntry(out.geom, orch, entry.ID, func(current *ChannelEntry) { current.Archived = true })
 		if recoverErr == nil {
 			entry, recoverErr = out.keeper.ensure(ctx, orch)
 		}

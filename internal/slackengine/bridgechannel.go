@@ -138,7 +138,7 @@ func (k *channelKeeper) adoptBridge(ctx context.Context, localOrch, name, peerAd
 	if err != nil {
 		return "", "", fmt.Errorf("slack: read the newest message of the bridge channel %s: %w", name, err)
 	}
-	entry := BridgeEntry{Name: info.Name, LocalOrch: localOrch, Peer: peerAddress, OperatorCursor: newest, ThreadFloor: newest}
+	entry := BridgeEntry{Name: info.Name, LocalOrch: localOrch, Peer: peerAddress, OperatorCursor: newest, ThreadCursors: ThreadCursors{ThreadFloor: newest}}
 	if err := k.recordBridge(info.ID, entry); err != nil {
 		return "", "", err
 	}
@@ -183,13 +183,7 @@ func (k *channelKeeper) inviteBridgeOperatorInto(ctx context.Context, channelID 
 	if err := clearBridgeNotice(k.geom.BridgeNoticesPath, noticeKey); err != nil {
 		logger.Warn("slackengine: the bridge notice could not be unmarked", "key", noticeKey, "error", err)
 	}
-	return UpdateBridgeMap(k.geom.BridgeMapPath, func(bridgeMap *BridgeMap) error {
-		if current, held := bridgeMap.Channels[channelID]; held {
-			current.Operator = operatorID
-			bridgeMap.Channels[channelID] = current
-		}
-		return nil
-	})
+	return updateBridgeEntry(k.geom, channelID, func(current *BridgeEntry) { current.Operator = operatorID })
 }
 
 // mailBridgeNotice mails orch one `[slack relay]` notice with line for the episode key.

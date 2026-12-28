@@ -437,7 +437,7 @@
 // # Mail across machines
 //
 // The journal has five events for mail between orchs of two machines.
-// A machine-outbound message is apart from the mail pool and from mail across hubs,
+// A machine-outbound message is never in the mail pool and names no receiving hub,
 // so no per-hub worker, flag, reminder, sweep, chase or settle acts on it.
 // A binary that does not know these events or `of` values reads each such message as an id alone.
 //

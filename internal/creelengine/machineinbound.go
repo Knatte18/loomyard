@@ -112,7 +112,7 @@ func (s *Store) DeliverMachine(sender Sender, mail MachineMail) (int64, error) {
 			if mail.DeliveredTo != "" {
 				holder = agentname.FormatMachineAddress(address.Machine, mail.DeliveredTo)
 			}
-			if sent := s.state.machineOutbound[mail.ReplyTo]; sent == nil || sent.To != holder || sent.From != mail.Receiver {
+			if sent := s.state.outbound[mail.ReplyTo]; sent == nil || sent.To != holder || sent.From != mail.Receiver {
 				return fmt.Errorf("creel: the reply names message #%d, which %s never sent to %s or which is no longer kept; way forward: post anew with lym creel post %s \"<text>\"",
 					mail.ReplyTo, mail.Receiver, holder, agentname.FormatMachineAddress(current, mail.Receiver))
 			}

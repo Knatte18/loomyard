@@ -140,7 +140,7 @@ func TestChannelMap(t *testing.T) {
 		now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 		old := timestampAt(now.Add(-25 * time.Hour))
 		recent := timestampAt(now.Add(-time.Hour))
-		entry := slackengine.ChannelEntry{Threads: map[string]string{"1.000000": old, "2.000000": recent}}
+		entry := slackengine.ThreadCursors{Threads: map[string]string{"1.000000": old, "2.000000": recent}}
 		entry.PruneThreads(now)
 		if want := map[string]string{"2.000000": recent}; !cmp.Equal(entry.Threads, want) {
 			t.Errorf("Threads after the prune = %v; want %v", entry.Threads, want)
@@ -151,7 +151,7 @@ func TestChannelMap(t *testing.T) {
 
 		// A floor already later than the cutoff is never lowered.
 		later := timestampAt(now.Add(-time.Hour))
-		raised := slackengine.ChannelEntry{ThreadFloor: later}
+		raised := slackengine.ThreadCursors{ThreadFloor: later}
 		raised.PruneThreads(now)
 		if raised.ThreadFloor != later {
 			t.Errorf("ThreadFloor after pruning under a later floor = %q; want %q", raised.ThreadFloor, later)
@@ -160,7 +160,7 @@ func TestChannelMap(t *testing.T) {
 
 	t.Run("ThreadStartIsTheCursorOrTheLaterOfTheThreadAndTheFloor", func(t *testing.T) {
 		t.Parallel()
-		entry := slackengine.ChannelEntry{ThreadFloor: "500.000000", Threads: map[string]string{"100.000000": "900.000000"}}
+		entry := slackengine.ThreadCursors{ThreadFloor: "500.000000", Threads: map[string]string{"100.000000": "900.000000"}}
 		tests := []struct {
 			name   string
 			thread string

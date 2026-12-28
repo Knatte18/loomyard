@@ -138,16 +138,20 @@ const (
 	outboundReturned  outboundState = "returned"
 )
 
-// outboundEntry is a message a strand of this hub posted to a strand of another hub.
-// It is kept apart from the pool's messages, so no flag, reminder, sweep, chase or settle-unanswered acts on it.
+// outboundEntry is a message a strand of this hub posted to a strand of another hub or to an orch of another machine.
+// Exactly one of ReceivingHub and ReceivingMachine is set, and it tells the two kinds apart.
+// The entry is kept apart from the pool's messages, so no flag, reminder, sweep, chase or settle-unanswered acts on it.
 type outboundEntry struct {
-	ID           int64
-	From         string
-	To           string
-	ReceivingHub string
-	Kind         string
-	Body         string
-	// ReplyTo is the id of the message on the other hub this one answers, and Answers the id of the local message it answers.
+	ID   int64
+	From string
+	// To is the receiver's name, which for another machine is the full <machine>::<name> address.
+	To               string
+	ReceivingHub     string
+	ReceivingMachine string
+	Kind             string
+	Body             string
+	// ReplyTo is the id the message this one answers has where it was sent from.
+	// Answers is the id of the local message it answers.
 	ReplyTo     int64
 	Answers     int64
 	ExpectReply bool
@@ -156,57 +160,13 @@ type outboundEntry struct {
 	// DeliveredTo is the strand of this hub the answered message was delivered to.
 	// Only a reply from a strand that message was forwarded to sets it.
 	DeliveredTo string
-	// RemoteID is the id the receiving hub gave the message once delivered.
+	// RemoteID is the id the receiving hub gave the message once delivered, 0 for a message to another machine.
 	RemoteID int64
-	// Reason is why the message returned.
-	Reason string
-	// Replied says a reply to the message came back.
-	Replied bool
-
-	origin string
-}
-
-// message returns o as a Message whose Holder is the addressee and whose Status follows o's state.
-func (o *outboundEntry) message() Message {
-	status := StatusUnread
-	switch o.State {
-	case outboundDelivered:
-		status = StatusDelivered
-	case outboundReturned:
-		status = StatusUndelivered
-	}
-	return Message{
-		ID: o.ID, From: o.From, Holder: o.To, Kind: o.Kind, Subject: firstLine(o.Body), Body: o.Body, ReplyTo: o.ReplyTo,
-		Posted: o.Posted, Status: status, ExpectReply: o.ExpectReply, Replied: o.Replied,
-	}
-}
-
-// machineOutboundEntry is a message an orch of this hub posted to an orch of another machine.
-// It is kept apart from the pool's messages,
-// so no per-hub worker, flag, reminder, sweep, chase or settle-unanswered acts on it.
-type machineOutboundEntry struct {
-	ID int64
-	// From is the local orch and To the full <machine>::<name> address.
-	From             string
-	To               string
-	ReceivingMachine string
-	Kind             string
-	Body             string
-	// ReplyTo is the id the sending machine's message this one answers has there.
-	// Answers is the id of the local message it answers.
-	ReplyTo     int64
-	Answers     int64
-	ExpectReply bool
-	Posted      time.Time
-	State       outboundState
-	// DeliveredTo is the local orch the answered message was delivered to.
-	// Only a reply from an orch that message was forwarded to sets it.
-	DeliveredTo string
-	// HoldReason is the last reason the message was held, empty while none.
+	// HoldReason is the last reason a message to another machine was held, empty while none.
 	HoldReason string
 	// Reason is why the message returned.
 	Reason string
-	// SlackTS is the Slack timestamp of the delivered post.
+	// SlackTS is the Slack timestamp of the delivered post of a message to another machine.
 	SlackTS string
 	// Replied says a reply to the message came back.
 	Replied bool
@@ -215,7 +175,7 @@ type machineOutboundEntry struct {
 }
 
 // message returns o as a Message whose Holder is the addressee and whose Status follows o's state.
-func (o *machineOutboundEntry) message() Message {
+func (o *outboundEntry) message() Message {
 	status := StatusUnread
 	switch o.State {
 	case outboundDelivered:
@@ -281,10 +241,8 @@ type pool struct {
 	injects   map[int64]*injectEntry
 	holds     map[string]*holdEntry
 	reminders map[string]reminderEntry
-	// outbound holds the messages posted to another hub, apart from messages.
+	// outbound holds the messages posted to another hub or another machine, apart from messages.
 	outbound map[int64]*outboundEntry
-	// machineOutbound holds the messages posted to another machine, apart from messages and outbound.
-	machineOutbound map[int64]*machineOutboundEntry
 	// programs holds the program senders whose mailbox is known, from their first post or read.
 	programs map[string]bool
 	// readers maps each program that has read to the journal day of the read that put it here.
@@ -307,8 +265,6 @@ func newPool() *pool {
 		programs:  map[string]bool{},
 		readers:   map[string]string{},
 		chased:    map[int64]int{},
-
-		machineOutbound: map[int64]*machineOutboundEntry{},
 	}
 }
 
@@ -395,7 +351,8 @@ func (p *pool) apply(rec record, day string) {
 	case eventPosted:
 		p.applyPosted(rec, day)
 	case eventOutbound:
-		p.applyOutbound(rec, day)
+		p.knowProgramMailbox(rec.From)
+		p.applyOutbound(rec, rec.At, day)
 	case eventRemoteDelivered:
 		if entry := p.outbound[rec.ID]; entry != nil {
 			entry.State, entry.RemoteID = outboundDelivered, rec.RemoteID
@@ -407,17 +364,17 @@ func (p *pool) apply(rec record, day string) {
 	case eventInbound:
 		p.applyInbound(rec, day)
 	case eventMachineOutbound:
-		p.applyMachineOutbound(rec, day)
+		p.applyOutbound(rec, rec.At, day)
 	case eventMachineHeld:
-		if entry := p.machineOutbound[rec.ID]; entry != nil {
+		if entry := p.outbound[rec.ID]; entry != nil {
 			entry.HoldReason = rec.Reason
 		}
 	case eventMachineDelivered:
-		if entry := p.machineOutbound[rec.ID]; entry != nil {
+		if entry := p.outbound[rec.ID]; entry != nil {
 			entry.State, entry.SlackTS = outboundDelivered, rec.SlackTS
 		}
 	case eventMachineReturned:
-		if entry := p.machineOutbound[rec.ID]; entry != nil && entry.State == outboundPending {
+		if entry := p.outbound[rec.ID]; entry != nil && entry.State == outboundPending {
 			entry.State, entry.Reason = outboundReturned, rec.Reason
 		}
 	case eventMachineInbound:
@@ -542,26 +499,20 @@ func (p *pool) applyPosted(rec record, day string) {
 	}
 }
 
-// applyOutbound folds an outbound record into the outbound map.
-// A sender that is a program with a mailbox has that mailbox made known.
+// applyOutbound folds a message to another hub or another machine, posted at the given time, into the outbound map.
+// rec is the message's own record or a retention snapshot of it, whose reason is the message's last hold reason.
 // An outbound reply sets Replied on the local message it answers when that message expects a reply,
 // so that message's chase stops.
-func (p *pool) applyOutbound(rec record, day string) {
-	p.knowProgramMailbox(rec.From)
+func (p *pool) applyOutbound(rec record, posted time.Time, day string) {
 	entry := p.outbound[rec.ID]
 	if entry == nil {
 		entry = &outboundEntry{
-			ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
-			ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.At, State: outboundPending, DeliveredTo: rec.DeliveredTo,
-			origin: day,
+			ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, ReceivingMachine: rec.ReceivingMachine,
+			Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body, ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply,
+			Posted: posted, State: outboundPending, DeliveredTo: rec.DeliveredTo, HoldReason: rec.Reason, origin: day,
 		}
 		p.outbound[rec.ID] = entry
 	}
-	p.markAnswered(entry)
-}
-
-// markAnswered sets Replied on the local message an outbound reply answers, when that message expects a reply.
-func (p *pool) markAnswered(entry *outboundEntry) {
 	if original := p.messages[entry.Answers]; original != nil && original.ExpectReply {
 		original.Replied = true
 	}
@@ -587,24 +538,6 @@ func (p *pool) applyInbound(rec record, day string) {
 	}
 }
 
-// applyMachineOutbound folds a machine-outbound record into the machineOutbound map.
-// A machine-outbound reply sets Replied on the local message it answers when that message expects a reply,
-// so that message's chase stops.
-func (p *pool) applyMachineOutbound(rec record, day string) {
-	entry := p.machineOutbound[rec.ID]
-	if entry == nil {
-		entry = &machineOutboundEntry{
-			ID: rec.ID, From: rec.From, To: rec.To, ReceivingMachine: rec.ReceivingMachine, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
-			ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.At, State: outboundPending,
-			DeliveredTo: rec.DeliveredTo, origin: day,
-		}
-		p.machineOutbound[rec.ID] = entry
-	}
-	if original := p.messages[entry.Answers]; original != nil && original.ExpectReply {
-		original.Replied = true
-	}
-}
-
 // applyMachineInbound folds a machine-inbound record as unread mail stamped with its sending machine.
 // The sender is an orch of another machine, so its name makes no mailbox known here.
 // A machine-inbound reply sets Replied on the machine-outbound message it answers.
@@ -619,7 +552,7 @@ func (p *pool) applyMachineInbound(rec record, day string) {
 		Trusted: rec.Trusted, RemotePosted: rec.RemotePosted, DeliveredTo: cmp.Or(rec.DeliveredTo, rec.To), origin: day,
 	}
 	if kind == kindReply {
-		if sent := p.machineOutbound[rec.ReplyTo]; sent != nil {
+		if sent := p.outbound[rec.ReplyTo]; sent != nil {
 			sent.Replied = true
 		}
 	}
@@ -678,27 +611,9 @@ func (p *pool) applyCarried(rec record, day string) bool {
 		}
 	case rec.Of == eventOutbound:
 		p.knowProgramMailbox(rec.From)
-		if p.outbound[rec.ID] == nil {
-			p.outbound[rec.ID] = &outboundEntry{
-				ID: rec.ID, From: rec.From, To: rec.To, ReceivingHub: rec.ReceivingHub, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
-				ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.OrigAt, State: outboundPending, DeliveredTo: rec.DeliveredTo,
-				origin: day,
-			}
-		}
-		p.markAnswered(p.outbound[rec.ID])
+		p.applyOutbound(rec, rec.OrigAt, day)
 	case rec.Of == eventMachineOutbound:
-		entry := p.machineOutbound[rec.ID]
-		if entry == nil {
-			entry = &machineOutboundEntry{
-				ID: rec.ID, From: rec.From, To: rec.To, ReceivingMachine: rec.ReceivingMachine, Kind: cmp.Or(rec.Kind, kindMail), Body: rec.Body,
-				ReplyTo: rec.ReplyTo, Answers: rec.Answers, ExpectReply: rec.ExpectReply, Posted: rec.OrigAt, State: outboundPending,
-				DeliveredTo: rec.DeliveredTo, HoldReason: rec.Reason, origin: day,
-			}
-			p.machineOutbound[rec.ID] = entry
-		}
-		if original := p.messages[entry.Answers]; original != nil && original.ExpectReply {
-			original.Replied = true
-		}
+		p.applyOutbound(rec, rec.OrigAt, day)
 	case rec.Of == eventPosted || rec.Of == eventInbound || rec.Of == eventMachineInbound:
 		if rec.Of == eventPosted {
 			p.knowProgramMailbox(rec.From)
@@ -763,12 +678,8 @@ func (p *pool) logEntryFor(rec record, day string) LogEntry {
 			entry.To = msg.Holder
 		}
 	} else if sent := p.outbound[rec.ID]; sent != nil {
-		entry.From, entry.Subject, entry.ReceivingHub, entry.Answers = sent.From, firstLine(sent.Body), sent.ReceivingHub, sent.Answers
-		if entry.To == "" {
-			entry.To = sent.To
-		}
-	} else if sent := p.machineOutbound[rec.ID]; sent != nil {
-		entry.From, entry.Subject, entry.ReceivingMachine, entry.Answers = sent.From, firstLine(sent.Body), sent.ReceivingMachine, sent.Answers
+		entry.From, entry.Subject, entry.Answers = sent.From, firstLine(sent.Body), sent.Answers
+		entry.ReceivingHub, entry.ReceivingMachine = sent.ReceivingHub, sent.ReceivingMachine
 		if entry.To == "" {
 			entry.To = sent.To
 		}
@@ -795,11 +706,6 @@ func (p *pool) logEntryFor(rec record, day string) LogEntry {
 				entry.ReplyTo = msg.ReplyTo
 			}
 		} else if sent := p.outbound[rec.ID]; sent != nil {
-			entry.ExpectReply = sent.ExpectReply
-			if sent.Kind == kindReply {
-				entry.ReplyTo = sent.ReplyTo
-			}
-		} else if sent := p.machineOutbound[rec.ID]; sent != nil {
 			entry.ExpectReply = sent.ExpectReply
 			if sent.Kind == kindReply {
 				entry.ReplyTo = sent.ReplyTo
@@ -846,17 +752,13 @@ func (p *pool) carryRecords(cutoffDay string, now time.Time) []record {
 	}
 	for _, entry := range p.outbound {
 		if entry.origin < cutoffDay && entry.State == outboundPending {
+			of := eventOutbound
+			if entry.ReceivingMachine != "" {
+				of = eventMachineOutbound
+			}
 			carried = append(carried, record{
-				Event: eventCarried, At: now, Of: eventOutbound, ID: entry.ID, From: entry.From, To: entry.To, ReceivingHub: entry.ReceivingHub,
-				Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
-				DeliveredTo: entry.DeliveredTo,
-			})
-		}
-	}
-	for _, entry := range p.machineOutbound {
-		if entry.origin < cutoffDay && entry.State == outboundPending {
-			carried = append(carried, record{
-				Event: eventCarried, At: now, Of: eventMachineOutbound, ID: entry.ID, From: entry.From, To: entry.To, ReceivingMachine: entry.ReceivingMachine,
+				Event: eventCarried, At: now, Of: of, ID: entry.ID, From: entry.From, To: entry.To,
+				ReceivingHub: entry.ReceivingHub, ReceivingMachine: entry.ReceivingMachine,
 				Kind: entry.Kind, Body: entry.Body, ReplyTo: entry.ReplyTo, Answers: entry.Answers, ExpectReply: entry.ExpectReply, OrigAt: entry.Posted,
 				DeliveredTo: entry.DeliveredTo, Reason: entry.HoldReason,
 			})
@@ -914,11 +816,6 @@ func (p *pool) moveOrigins(cutoffDay, day string, now time.Time) {
 			entry.origin = day
 		}
 	}
-	for _, entry := range p.machineOutbound {
-		if entry.origin < cutoffDay && entry.State == outboundPending {
-			entry.origin = day
-		}
-	}
 	for _, hold := range p.holds {
 		if hold.origin < cutoffDay && hold.Expires.After(now) {
 			hold.origin = day
@@ -948,11 +845,6 @@ func (p *pool) prune(cutoffDay string) {
 	for id, entry := range p.outbound {
 		if entry.origin < cutoffDay {
 			delete(p.outbound, id)
-		}
-	}
-	for id, entry := range p.machineOutbound {
-		if entry.origin < cutoffDay {
-			delete(p.machineOutbound, id)
 		}
 	}
 	for receiver, hold := range p.holds {

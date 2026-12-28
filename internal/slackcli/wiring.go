@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sync"
 	"syscall"
 	"time"
 
@@ -24,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
-	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -157,7 +155,11 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 // NoticePoster returns a function that mails an orch as the SLACK program of the hub whose prime is prime.
 func NoticePoster(prime *lymcwd.Location) func(receiver, body string) error {
 	return func(receiver, body string) error {
-		_, err := newProgramMailbox(prime).Post(receiver, body)
+		mailbox, err := creelcli.NewProgramClient(prime, slackengine.SlackProgram)
+		if err != nil {
+			return err
+		}
+		_, err = mailbox.Post(receiver, body)
 		return err
 	}
 }
@@ -307,100 +309,6 @@ func orchPaused(location *lymcwd.Location) (bool, error) {
 	return coverage.Covered, err
 }
 
-// programMailbox is the relay's creel mailbox, a program client signing as `<shortname>:SLACK`.
-// It is safe for concurrent use.
-type programMailbox struct {
-	newClient func() (*creelcli.GoClient, error)
-	once      sync.Once
-	client    *creelcli.GoClient
-	err       error
-}
-
-// newProgramMailbox returns the mailbox of the SLACK program of the hub whose prime is prime.
-func newProgramMailbox(prime *lymcwd.Location) *programMailbox {
-	return &programMailbox{newClient: func() (*creelcli.GoClient, error) {
-		return creelcli.NewProgramClient(prime, slackengine.SlackProgram)
-	}}
-}
-
-// resolve returns the program client.
-func (m *programMailbox) resolve() (*creelcli.GoClient, error) {
-	m.once.Do(func() { m.client, m.err = m.newClient() })
-	return m.client, m.err
-}
-
-// Post leaves body as a message for receiver and returns its id.
-func (m *programMailbox) Post(receiver, body string) (int64, error) {
-	client, err := m.resolve()
-	if err != nil {
-		return 0, err
-	}
-	return client.Post(receiver, body)
-}
-
-// ReadAll reads every unread message without waiting and hands them to handle.
-func (m *programMailbox) ReadAll(handle func([]creelengine.Message) error) error {
-	client, err := m.resolve()
-	if err != nil {
-		return err
-	}
-	return client.ReadAll(handle)
-}
-
-// ReadWait blocks until there is unread mail and hands it to handle, up to timeout.
-func (m *programMailbox) ReadWait(timeout time.Duration, handle func([]creelengine.Message) error) error {
-	client, err := m.resolve()
-	if err != nil {
-		return err
-	}
-	return client.ReadWait(timeout, handle)
-}
-
-// TakeMachine answers the pending messages to orchs of other machines, oldest first.
-func (m *programMailbox) TakeMachine() ([]creelengine.MachineOutbound, error) {
-	client, err := m.resolve()
-	if err != nil {
-		return nil, err
-	}
-	return client.TakeMachine()
-}
-
-// ReportMachine tells creel the relay holds message id for reason.
-func (m *programMailbox) ReportMachine(id int64, reason string) error {
-	client, err := m.resolve()
-	if err != nil {
-		return err
-	}
-	return client.ReportMachine(id, reason)
-}
-
-// SettleMachineDelivered settles message id as posted to Slack at slackTS.
-func (m *programMailbox) SettleMachineDelivered(id int64, slackTS string) error {
-	client, err := m.resolve()
-	if err != nil {
-		return err
-	}
-	return client.SettleMachineDelivered(id, slackTS)
-}
-
-// SettleMachineReturned settles message id as returned to its sender for reason.
-func (m *programMailbox) SettleMachineReturned(id int64, reason string) error {
-	client, err := m.resolve()
-	if err != nil {
-		return err
-	}
-	return client.SettleMachineReturned(id, reason)
-}
-
-// DeliverMachine offers creel one message from an orch of another machine and answers the id it has here.
-func (m *programMailbox) DeliverMachine(mail creelengine.MachineMail) (int64, error) {
-	client, err := m.resolve()
-	if err != nil {
-		return 0, err
-	}
-	return client.DeliverMachine(mail)
-}
-
 // spawnIntermediate runs the double fork's intermediate step for the hub at hubPath.
 func spawnIntermediate(hubPath, primeName string) error {
 	geom, err := hubgeom.SlackGeometry(hubPath)
@@ -435,9 +343,13 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 	if err != nil {
 		return err
 	}
+	mailbox, err := creelcli.NewProgramClient(prime, slackengine.SlackProgram)
+	if err != nil {
+		return err
+	}
 	client := &http.Client{}
 	deps := slackengine.RelayDeps{
-		Mailbox: newProgramMailbox(prime),
+		Mailbox: mailbox,
 		Slack:   slackengine.NewAPI(slackengine.DefaultBaseURL, credentials.BotToken, client),
 		Dial:    slackengine.NewDialer(slackengine.DefaultBaseURL, credentials.AppToken, client, slackengine.HelloTimeout),
 		Hub: slackengine.Hub{

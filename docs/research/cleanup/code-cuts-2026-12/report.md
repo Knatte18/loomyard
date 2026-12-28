@@ -21,6 +21,7 @@ outcome: >-
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),
   cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`),
+  cut 22, the second copy of mail that leaves the hub (`cuts-mail-and-slack`),
   cut 25, plan and Weaver code nothing reads (`cuts-plan-weaver`),
   cut 26, one reader of code fences and of record sections (`cuts-record-parsers`),
   cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`),

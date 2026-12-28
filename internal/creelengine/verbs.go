@@ -792,8 +792,6 @@ func (s *Store) WaitReply(sender Sender, id int64) (*Waiter, error) {
 		from := ""
 		if sent := s.state.outbound[id]; sent != nil {
 			from = sent.From
-		} else if sent := s.state.machineOutbound[id]; sent != nil {
-			from = sent.From
 		} else if msg := s.state.messages[id]; msg != nil {
 			from = msg.From
 		}
