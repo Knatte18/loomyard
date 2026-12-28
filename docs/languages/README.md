@@ -524,7 +524,7 @@ bar the exemptions listed in `internal/langtable/literalscan_enforcement_test.go
    A hub picks it with `lenses.lens_set`, alone by its name or in a list with those of the hub's other languages.
    In a list each layer's lenses cover only files of its row's source extensions.
    A test fails while a row that lists source extensions has none.
-6. A hub doc under `docs/`, such as [python-hub.md](python-hub.md), that sets a hub of the row up.
+6. A hub doc under `docs/languages/`, such as [python-hub.md](python-hub.md), that sets a hub of the row up.
    It covers the scoper, the build step, the tiers, red-first and the farm.
 7. The row's `preset`, holding the doc's config so `lym config preset` writes it.
    `TestApplyPreset` in `internal/configcli` names each row with a preset and checks the hub config it writes.

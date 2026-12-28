@@ -1,13 +1,13 @@
 # Getting started
 
 How to build `lym`, make a hub for a project and start working in it.
-The [README](../README.md) explains the concepts this page uses.
+The [README](../../README.md) explains the concepts this page uses.
 
 ## What you need
 
 - [Claude Code](https://claude.ai/code), logged in.
 - Go (the version in `go.mod`) and a C toolchain, since `lym` links tree-sitter grammars through cgo.
-- git and tmux at the version floors in [`internal/toolfloor`](../internal/toolfloor/toolfloor.go).
+- git and tmux at the version floors in [`internal/toolfloor`](../../internal/toolfloor/toolfloor.go).
 - A GitHub token for pull requests and issue intake: `GH_TOKEN`, `GITHUB_TOKEN` or an authenticated `gh`.
 
 ## Build and make a hub

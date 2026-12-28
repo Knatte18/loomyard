@@ -701,7 +701,7 @@ func (in *inbound) readFailed(orch string, err error) error {
 	if nameErr != nil {
 		return errors.Join(err, nameErr)
 	}
-	body := fmt.Sprintf("%s Slack refused the relay's read of the channel of %s with %s; way forward: run `lym slack login` from the operator's terminal for a refused token, and check the app against the manifest in docs/slack-app.md",
+	body := fmt.Sprintf("%s Slack refused the relay's read of the channel of %s with %s; way forward: run `lym slack login` from the operator's terminal for a refused token, and check the app against the manifest in docs/guides/slack-app.md",
 		RelayNoticePrefix, orch, refusal.Code)
 	if _, postErr := in.mailbox.Post(receiver, body); postErr != nil {
 		logger.Warn("slackengine: the relay notice for a Slack refusal was not posted", "receiver", receiver, "error", postErr)

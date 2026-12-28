@@ -1,8 +1,19 @@
 # reed — hands-on tmux exploration log (tmux on Windows)
 
+```yaml
+date: 2026-06-12
+commit: 102e393b4
+by: unknown
+status: acted-on
+outcome: >-
+  lym's tmux module was built on the findings (`361407b36`):
+  it hosts each agent in a pane and starts its `claude` without the inherited Claude Code variables,
+  while the worktree columns and the rendered `window_layout` string are not in the built module.
+```
+
 Empirical evidence behind the `reed` module,
 which lives in `internal/reedengine`, `internal/reedengine/render` and `internal/reedcli`.
-For the package documentation see [overview.md#modules](overview.md#modules).
+For the package documentation see [overview.md#modules](../../overview.md#modules).
 The exploration asks:
 
 - what tmux supports in practice with Claude Code,
@@ -205,7 +216,7 @@ the orchestrator never attaches — it sees via `capture-pane`.**
   - allow 4–6s for TUI-exit screen settle.
 
 ### Real interactive `claude` in a pane (verified 2026-06-11)
-Cross-reference: [`research/reed/psmux-tui-behavior.md`](research/reed/psmux-tui-behavior.md).
+Cross-reference: [`psmux-tui-behavior.md`](psmux-tui-behavior.md).
 That document holds prior millhouse findings on psmux/Windows with claude 2.1.158/159.
 tmux's own behavior is assumed similar but was not separately verified.
 This session re-verified on claude **2.1.173**.
@@ -231,7 +242,7 @@ This session re-verified on claude **2.1.173**.
   Still match the single token (`shortcuts`/`interrupt`) to stay version-agnostic.
 - **Multi-line prompts cannot be typed into a running pane**
   (paste-buffer drops content;
-  bracketed paste submits on each `\n` — see research/reed/psmux-tui-behavior.md).
+  bracketed paste submits on each `\n` — see psmux-tui-behavior.md).
   reed gives each claude its task **at launch**, as a positional `[prompt]` arg or a `Get-Content -Raw` script.
   It never types the task into a live TUI.
   Reuse = single-line only, and must send **Esc** first to clear leaked auto-suggest.

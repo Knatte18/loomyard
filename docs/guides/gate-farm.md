@@ -1034,7 +1034,7 @@ So does one whose `uv.lock` is of another version than 1.
 So does a worktree whose install reaches a package from git or a URL.
 So does one whose install reaches a package with no wheel for the farm's CPython and architecture.
 So does a run whose command installs from the addresses the lock names, with `uv sync` or `uv run`;
-[python-hub.md](python-hub.md#the-farm) names the commands that install from the sent wheels.
+[python-hub.md](../languages/python-hub.md#the-farm) names the commands that install from the sent wheels.
 The farm machine's glibc must be at least as new as the `manylinux` level of every wheel a run installs.
 
 A TypeScript run sends the registry tarballs of its `package-lock.json`, of `lockfileVersion` 2 or 3,
@@ -1068,9 +1068,9 @@ A Rust tier with no readable `Cargo.lock` stays on the hub's machine, naming why
 So does a lock package from git or any registry other than crates.io, and a crates.io package with no checksum.
 A workspace member or path dependency travels with the tree.
 
-[rust-hub.md](rust-hub.md) describes a Rust hub's farm in full.
-[typescript-hub.md](typescript-hub.md) describes a TypeScript hub's farm in full.
-[python-hub.md](python-hub.md) describes a Python hub's farm in full.
+[rust-hub.md](../languages/rust-hub.md) describes a Rust hub's farm in full.
+[typescript-hub.md](../languages/typescript-hub.md) describes a TypeScript hub's farm in full.
+[python-hub.md](../languages/python-hub.md) describes a Python hub's farm in full.
 
 Each dependency kind keeps its files in a directory of its own, on both ends:
 the hub's fetch root, `.lym/farm/fetched/<kind>`, holds what a gate call fetched for the kinds that fetch,

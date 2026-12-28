@@ -305,7 +305,7 @@ Each fact is from the code unless it says "text", which marks a rule that only a
 
 - `creel.sandbox_hubs` lists hubs that a hub's runs may drive through `lym sandbox`.
   A new hub comes from `lym fabric clone`.
-- C# has a full language row, but no preset, so its `gate.yaml` is written by hand after `docs/dotnet-hub.md`.
+- C# has a full language row, but no preset, so its `gate.yaml` is written by hand after `docs/languages/dotnet-hub.md`.
 - **A sandbox hub is no fence.**
   Claude sessions start with permissions skipped, and the tent around them was removed in `60beb0e38`.
   A program they build runs with the user's own rights.

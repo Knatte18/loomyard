@@ -206,8 +206,8 @@ func TestInboundRead(t *testing.T) {
 		}
 		notices := h.relayNotices()
 		if len(notices) != 1 || !strings.Contains(notices[0], "invalid_auth") || !strings.Contains(notices[0], "lym slack login") ||
-			!strings.Contains(notices[0], "docs/slack-app.md") || strings.Contains(notices[0], "lym slack setup") {
-			t.Fatalf("notices = %q; want one naming invalid_auth, lym slack login and docs/slack-app.md", notices)
+			!strings.Contains(notices[0], "docs/guides/slack-app.md") || strings.Contains(notices[0], "lym slack setup") {
+			t.Fatalf("notices = %q; want one naming invalid_auth, lym slack login and docs/guides/slack-app.md", notices)
 		}
 		h.wantPosts(mail{primeOrch, notices[0]}, mail{paymentsOrch, "ok1"}, mail{paymentsOrch, "ok2"})
 		h.slack.failChannel(testChannel, nil)

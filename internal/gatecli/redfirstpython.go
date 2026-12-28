@@ -17,7 +17,7 @@ import (
 )
 
 // pythonHubGuide is the repository doc that sets up a Python hub.
-const pythonHubGuide = "docs/python-hub.md"
+const pythonHubGuide = "docs/languages/python-hub.md"
 
 // runPython runs the test functions the diff changes by node id, in a checkout of the base.
 // A tier runs them when its command takes {targets} and it sets results junit.

@@ -6,7 +6,7 @@ commit: 3f489b06d
 by: gui-contents-research, darn writer on claude-opus-5-5
 status: acted-on
 outcome: >-
-  `lym view` and `docs/hub-view.md` are built on the study,
+  `lym view` and `docs/guides/hub-view.md` are built on the study,
   in `hub-view-frame`, `hub-view-now`, `hub-view-actions` and `hub-view-runs`, then `hub-view-board-cost`;
   the Now, Runs, Board and Hubs layouts stand, and the Cost layout was built and later taken out.
 ```

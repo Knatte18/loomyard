@@ -23,7 +23,7 @@ outcome: >-
   tasks 7 and 10, the last of the list, were done after it (`second-language-setup`):
   the test-first check runs once per language of the changed tests,
   a preset adds a language to a hub that has others as a tier with its own `scoper` and `build`,
-  and `docs/languages.md` says how to set up a hub of several languages.
+  and `docs/languages/README.md` says how to set up a hub of several languages.
 ```
 
 Let a tier name its own `scoper` and `build`, each defaulting to the hub's,

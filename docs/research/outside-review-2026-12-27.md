@@ -321,7 +321,7 @@ On Linux, with patience, perhaps. On macOS, no. As a daily tool, hardly.
   Only a reference page says how [reader].
 - **The guide does not mention the companion plugin**, and the setup command does not check for it [reader].
 - **The command help is good.** 441 documented commands matched the program, and setup asks before it installs [reader].
-- **One page describes something that is not built** (`docs/skills.md`), though it says so itself.
+- **One page describes something that is not built** (`docs/skills.md`, since deleted), though it says so itself.
 - **Nothing tells how to upgrade or remove it** [reader].
 - **It posts in public by default** (F12).
   Notes from the user's runs go to an agent that files issues on LoomYard's public page, with the user's own token.
@@ -416,7 +416,7 @@ The studies are made by the project's own agents, on few tasks, and mostly judge
 | F15 | Medium | Upkeep is about half of the work and seems to grow | Section 2.6 | Stop new features until repairs per change fall for a month |
 | F16 | Medium | No public tests, no race detector, flaky failures land | No `.github` folder; `landingshed/verifygate.go` | Public runs; a nightly race run; hold back a landing whose flaky test covers the changed code |
 | F17 | Medium | macOS does not compile, and no page says so | Build of `internal/proc` failed | State "Linux only", or add a build check for each system |
-| F18 | Medium | The guide lacks the account step and the companion plugin | `docs/getting-started.md` | Follow the guide on a clean machine and fix what stops you |
+| F18 | Medium | The guide lacks the account step and the companion plugin | `docs/guides/getting-started.md` | Follow the guide on a clean machine and fix what stops you |
 | F11 | Medium to low | A dirty result makes a retry refuse its own edits | `weaverengine/record.go:153`; `weaverengine/reset.go:137` | Record the edits before the clean check |
 | F19 | Medium to low | A dead scheduler of a branch project goes unnoticed | `orchcli/dobbywatch.go:48` | Watch it like the hub's own |
 | F20 | Low | Its own test budgets are the main cause of hard stops | 37 % of 194 stops | Warn and file a task instead of halting |

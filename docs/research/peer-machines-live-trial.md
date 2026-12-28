@@ -84,7 +84,7 @@ The refusal's own way forward named `--slots 1`.
 Neither of the first two outputs holds `pairing_code`, which the approve of a pending offer adds to its result.
 The reading that fits is that both changed an already-approved peer.
 With no token and no pending offer, such an approve asks for no yes,
-takes no hub without `--hubs` and sets the cap to 1 without `--slots`, as `docs/gate-farm.md` documents.
+takes no hub without `--hubs` and sets the cap to 1 without `--slots`, as `docs/guides/gate-farm.md` documents.
 On Neve, `lym peer list` showed `septim` as `approved here` before the operator's run.
 Whether Septim's record already held `neve` then was not captured.
 

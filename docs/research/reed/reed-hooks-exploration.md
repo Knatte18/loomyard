@@ -12,7 +12,7 @@ outcome: >-
 ```
 
 Empirical evidence for how the **reed** module (`internal/reedengine` — see the package documentation and [overview.md#modules](../../overview.md#modules)) can drive tmux pane **switching/focus** off Claude Code's *own* signals — its **hook system** and the **`claude agents --json`** registry — rather than (or alongside) the `lyx reed spawn` replace-dispatch model.
-Companion to [`../../reed-exploration.md`](../../reed-exploration.md) (which proved the tmux primitives);
+Companion to [`reed-exploration.md`](reed-exploration.md) (which proved the tmux primitives);
 this file proves the **CC-side** primitives.
 
 All claims below are hands-on, verified on this box unless marked **UNVERIFIED**.
@@ -83,7 +83,7 @@ Nine events were wired to a logger and fired from a real interactive session.
 - **Commands run under git-bash (`/usr/bin/bash`) on Windows — NOT cmd/pwsh.**
   First probe failed with `/usr/bin/bash: line 1: C:Codetoolspowershell7pwsh.exe: command not found` — bash ate the Windows backslashes.
   **Fix: POSIX/forward-slash paths or a PATH-resolved binary.**
-  This is benign for the real design — a hook command of `lyx reed …` resolves fine under bash — but any path with backslashes in a hook command is silently destroyed. (Mirrors the send-keys slash-arg hazard in [`../../reed-exploration.md`](../../reed-exploration.md), different surface.)
+  This is benign for the real design — a hook command of `lyx reed …` resolves fine under bash — but any path with backslashes in a hook command is silently destroyed. (Mirrors the send-keys slash-arg hazard in [`reed-exploration.md`](reed-exploration.md), different surface.)
 - **Synchronous**, JSON delivered on **stdin**, one process per fire.
   No hooks-trust prompt blocked an autonomous `--dangerously-skip-permissions` launch.
 - **Common fields on every event:** `session_id`, `transcript_path`, `cwd`, `hook_event_name`. Most also carry `permission_mode` (`default` | `bypassPermissions`) and `effort` (`{level}`).

@@ -187,7 +187,7 @@ A card's target, `Uses` and `Rename` entries are classified by shape alone, in t
 4. Otherwise a ref with no `.` and no `/` is a **path**: an extensionless repository-root file such as `Makefile`.
 5. Otherwise it is a **bare symbol** (`shedrecipe.Lookup`).
 
-`language:` names a language row (`docs/languages.md`) by the row's name or by its glyph alphabet's name.
+`language:` names a language row (`docs/languages/README.md`) by the row's name or by its glyph alphabet's name.
 A plan without the key is of `none` in a hub that lists no language in `gate.languages`,
 and in a worktree with no `gate.yaml`, inside a hub or outside one;
 it is of `go` otherwise.
@@ -416,7 +416,7 @@ each caller's `Edit` card, then one `Delete`.
 
 A docstring is never a card of its own:
 the `Create`, `Edit` or `Rename` card that touches a symbol writes its doc comment.
-`docs/code-comment-conventions.md` states the rules.
+`docs/reference/code-comment-conventions.md` states the rules.
 `Prosa` is for documentation with no single-symbol owner:
 design docs, `docs/overview.md`, a `doc.go` header no code change triggers, a comment sweep.
 

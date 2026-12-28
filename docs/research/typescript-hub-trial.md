@@ -35,7 +35,7 @@ The machine is Neve with its system Node 22.
 
 The hub, shortname `ts`, was cloned from that repository and a records repository.
 A task session may not run `lym fabric clone`, so the hub's orch ran the clone, the config and the task start.
-The config followed [typescript-hub.md](../typescript-hub.md):
+The config followed [typescript-hub.md](../languages/typescript-hub.md):
 `beam.pull_request` off, `gate.scoper` typescript, the guide's `gate.build`, one vitest `tier0` with `all_targets: src`,
 `inert_paths`, `refuse_raw`, `farm.enabled` with `farm.toolchains: [typescript]`, and `lenses.lens_set` typescript.
 During the run the orch also set `beam.window_placement` to `same`,

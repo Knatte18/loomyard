@@ -54,7 +54,7 @@ but no log that was searched records which listener sent it, or when.
 
 The earlier trial's tier runs stayed local with the cause `gate.farm.listen is empty`:
 the hub was not paired.
-Pairing is the step [gate-farm.md](../gate-farm.md) names, and `lym gate farm pair` wrote that key.
+Pairing is the step [gate-farm.md](../guides/gate-farm.md) names, and `lym gate farm pair` wrote that key.
 
 ## Not exercised
 

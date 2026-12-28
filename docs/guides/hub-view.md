@@ -517,7 +517,7 @@ It writes the machine layer when the value comes from there, else the hub's file
 A list is written as `[a, b]` and a mapping as `{a: b}`, each on one line.
 
 A key is writable here only when its module marks it so in its `ConfigSpec`;
-[Classifying a key](../pattern/PATTERN-config-layers.md#classifying-a-key) says which are.
+[Classifying a key](../../pattern/PATTERN-config-layers.md#classifying-a-key) says which are.
 Every other key is marked `shown only` and names the command that sets it in a shell.
 Among these are every guard key and every key that names a command or a script,
 the review budgets, whose 0 runs no review round, the keys that skip a review round, the regression check, the guard pass, the no-change check,

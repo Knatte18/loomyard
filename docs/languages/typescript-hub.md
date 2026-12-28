@@ -21,7 +21,7 @@ Set the tier's `gate.tiers.tier0.all_targets`, which the preset writes as `src t
 to the directories that hold the project's tests.
 The preset sets no farm key, since a hub sends tier runs to a farm only once [the farm](#the-farm) is paired.
 In a hub that has another language it adds a tier instead,
-as [languages.md](languages.md#setting-up-a-hub-of-several-languages) says.
+as [the languages page](README.md#setting-up-a-hub-of-several-languages) says.
 
 ## The typescript scoper
 
@@ -52,8 +52,8 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 - a worktree whose root `package.json` sets `imports` or `workspaces`.
 
 A diff whose paths are all inert is the empty scope, and one that selects no test file runs no test.
-In a hub of several languages, a changed source file of another one is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
-So is a file in [another tier's folder](languages.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
+In a hub of several languages, a changed source file of another one is skipped, as [the languages page](README.md#what-a-change-runs-in-each-language) says.
+So is a file in [another tier's folder](README.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
 A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 The scope `own` runs as scope `diff`.
 
@@ -275,7 +275,7 @@ A hub that wants one lists it there with the command that runs it, as [python-hu
 
 ## The farm
 
-A TypeScript hub's tiers run on a gate farm set up as [gate-farm.md](gate-farm.md) describes,
+A TypeScript hub's tiers run on a gate farm set up as [gate-farm.md](../guides/gate-farm.md) describes,
 with the farm user `lymfarm`.
 A TypeScript tier of a hub of several languages goes to the farm the same way.
 A hub that does not list `typescript` in `gate.languages` may name it in `gate.farm.toolchains`.

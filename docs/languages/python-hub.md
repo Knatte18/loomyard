@@ -28,7 +28,7 @@ Each key the preset names replaces the value the hub file held, and each module'
 The tier's `gate.tiers.tier0.all_targets` is `tests`; set it to the directories that hold the project's tests.
 The preset sets no farm key, since a hub sends tier runs to a farm only once [the farm](#the-farm) is paired.
 In a hub that has another language it adds a tier instead,
-as [languages.md](languages.md#setting-up-a-hub-of-several-languages) says.
+as [the languages page](README.md#setting-up-a-hub-of-several-languages) says.
 
 ## The python scoper
 
@@ -55,8 +55,8 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 - a base that is empty or no ancestor of HEAD, or a read of git or the source that fails.
 
 A diff whose paths are all inert is the empty scope, and one that selects no test file runs no test.
-In a hub of several languages, a changed source file of another one is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
-So is a file in [another tier's folder](languages.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
+In a hub of several languages, a changed source file of another one is skipped, as [the languages page](README.md#what-a-change-runs-in-each-language) says.
+So is a file in [another tier's folder](README.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
 A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 The scope `own` runs as scope `diff`.
 
@@ -230,7 +230,7 @@ The gate's own pytest runs are no agent shell command, so the setting never reac
 
 ## The farm
 
-A Python hub's tiers run on a gate farm set up as [gate-farm.md](gate-farm.md) describes, with the farm user `lymfarm`.
+A Python hub's tiers run on a gate farm set up as [gate-farm.md](../guides/gate-farm.md) describes, with the farm user `lymfarm`.
 A Python tier of a hub of several languages goes to the farm the same way,
 with its CPython and its wheels, and needs no `gate.farm.toolchains` entry.
 A hub that does not list `python` in `gate.languages` may name it in `gate.farm.toolchains`;

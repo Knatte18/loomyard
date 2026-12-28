@@ -3,7 +3,7 @@
 LoomYard is a multi-agent orchestration system for projects kept in git, software or text.
 It takes a task from a written request to a reviewed change merged into the project.
 It works on code in any language, and on text with no code at all.
-Go, .NET, Python, TypeScript and Rust [get more checks](docs/languages.md#another-language-or-no-code),
+Go, .NET, Python, TypeScript and Rust [get more checks](docs/languages/README.md#another-language-or-no-code),
 such as a plan's symbols looked up in the code.
 You talk to one agent, the orch, which oversees many others.
 Each task's run brings in agents of its own to discuss, plan, implement and review the change,
@@ -45,7 +45,7 @@ with lym checking the output between steps.
 On GitHub, landing goes by default through a pull request you approve.
 The decision record, the plan and the diff each pass review rounds:
 a fresh reviewer, a fresh fixer, then a judge who decides whether another round is needed;
-a spent budget lets the run go on, grants one more round or halts it for the orch to decide.](docs/loomyard-run.svg)
+a spent budget lets the run go on, grants one more round or halts it for the orch to decide.](docs/images/loomyard-run.svg)
 
 The `tapestry` recipe shows every step in one run.
 The orch files most work under shorter [recipes](#recipes).
@@ -143,7 +143,7 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym a` | Attach to this worktree's agent sessions. |
 | `lym beam stop` | Take down a dobby and its orch; `--all` stops the whole hub on this machine. |
 | `lym machine start` | After a reboot, bring back what this machine owns in its hubs. |
-| `lym view open` | Open the [hub view](docs/hub-view.md) in your browser; `lym board open` opens it on the board. |
+| `lym view open` | Open the [hub view](docs/guides/hub-view.md) in your browser; `lym board open` opens it on the board. |
 | `lym board list`, `upsert`, `set-status` | Read the board, file or change an entry, and release a task. |
 | `lym beam status` | Show each dobby, the runs it drives and its orch. |
 | `lym loom status`, `resume` | See where a task's run stands, and wake a halted one. |
@@ -157,15 +157,15 @@ You can ask the orch for most things, and these are the commands for doing them 
 | `lym config` | Show and change settings. |
 | `lym report` | Report on landed runs, such as their `cost`, `timing` and gate `fixers`. |
 
-[`docs/getting-started.md`](docs/getting-started.md) walks through the first task.
+[`docs/guides/getting-started.md`](docs/guides/getting-started.md) walks through the first task.
 `lym help index` lists the operator commands,
 and `--audience role` lists the commands agents run, a few of which you may run too.
 
 ## Across your machines
 
-Machines you opt in with `lym peer join` become [peers](docs/gate-farm.md#peers),
+Machines you opt in with `lym peer join` become [peers](docs/guides/gate-farm.md#peers),
 linked on your tailnet, over your local network, over SSH or through another peer.
-They also pass on [signed releases](docs/gate-farm.md#releases-over-the-peer-links) of `lym`.
+They also pass on [signed releases](docs/guides/gate-farm.md#releases-over-the-peer-links) of `lym`.
 
 ### The gate farm
 
@@ -177,7 +177,7 @@ usually the one expected to finish it first, and by default it stays here when n
 Run `lym peer join --farm-for all` on each Linux or WSL2 machine that is to run tests,
 and `lym peer join --send` on the hub's machine.
 Then `lym config gate --set farm.enabled=true` lets one hub's code leave the machine; it is off by default.
-[`docs/gate-farm.md`](docs/gate-farm.md) has the whole setup.
+[`docs/guides/gate-farm.md`](docs/guides/gate-farm.md) has the whole setup.
 
 ### Mail between machines
 
@@ -186,7 +186,7 @@ An orch can write to the orchs of another machine in two ways:
 - **A peer link** needs no Slack.
   The mail counts as untrusted data until the receiving machine names the sender with `lym peer join --trust-orch`.
 - **The Slack relay** needs no peer link. Each machine has its own Slack app,
-  and you [pair two machines](docs/slack-app.md#pairing-two-machines) by typing `%lym approve` in a channel of each.
+  and you [pair two machines](docs/guides/slack-app.md#pairing-two-machines) by typing `%lym approve` in a channel of each.
   Mail from an approved machine's orch is trusted.
 
 With both in place the link goes first, and the relay takes what the link has not delivered after two minutes.
@@ -218,7 +218,7 @@ With both in place the link goes first, and the relay takes what the link has no
 - **Messaging through hooks.** `creel`, the hub's message service,
   delivers messages from the orch, other agents and `lym` into running sessions through their hooks.
 - **A long-lived orch.** A watcher clears or compacts the orch's context before the window fills.
-- **Away from the desk.** A [Slack relay](docs/slack-app.md) carries messages between you and the orchs.
+- **Away from the desk.** A [Slack relay](docs/guides/slack-app.md) carries messages between you and the orchs.
   On Linux, `lym hibernate request` suspends the machine to disk once every session is safely paused.
 
 ### Permissions and confinement
@@ -239,7 +239,7 @@ Codex's sandbox then cannot start there, and by default its sessions run without
 A hub's records can live in a second repository or in the project's own repository.
 In that one-repository layout, the records and the board sit under origin's `refs/lym/`,
 which GitHub's branch and tag lists do not show.
-[`docs/getting-started.md`](docs/getting-started.md) tells how to make one and lists its hazards.
+[`docs/guides/getting-started.md`](docs/guides/getting-started.md) tells how to make one and lists its hazards.
 
 ## Names at a glance
 
@@ -271,20 +271,20 @@ The [Cobra](https://github.com/spf13/cobra) command tree of `lym` lists itself t
 
 ## Where to read more
 
-- [`docs/getting-started.md`](docs/getting-started.md): build `lym`, make a hub and start working.
+- [`docs/guides/getting-started.md`](docs/guides/getting-started.md): build `lym`, make a hub and start working.
 - [`docs/overview.md`](docs/overview.md): the architecture, the full vocabulary,
   hub and worktree geometry, the board and the package map.
-- [`docs/hub-view.md`](docs/hub-view.md), [`docs/gate-farm.md`](docs/gate-farm.md)
+- [`docs/guides/hub-view.md`](docs/guides/hub-view.md), [`docs/guides/gate-farm.md`](docs/guides/gate-farm.md)
   and [`docs/security.md`](docs/security.md): the hub view, linked machines and the threat model.
 - [`docs/benchmarks/`](docs/benchmarks/): measurements of LoomYard's test suite, daemons and models.
 - [`docs/research/`](docs/research/README.md): studies of LoomYard's own runs and of other projects, indexed by topic.
 - [`PATTERN.md`](PATTERN.md): the structural rules of the code, most of them enforced by tests.
 - [`contracts/`](contracts/): the recipes, the on-disk format specs and the prompts every agent reads.
-- [`docs/languages.md`](docs/languages.md): what `lym` adds for Go, .NET, Python, TypeScript and Rust,
-  and [what a project in another language or with no code gets](docs/languages.md#another-language-or-no-code).
+- [`docs/languages/README.md`](docs/languages/README.md): what `lym` adds for Go, .NET, Python, TypeScript and Rust,
+  and [what a project in another language or with no code gets](docs/languages/README.md#another-language-or-no-code).
   Four of the five have a guide of their own to setting up a hub:
-  [.NET](docs/dotnet-hub.md), [Python](docs/python-hub.md),
-  [TypeScript](docs/typescript-hub.md) and [Rust](docs/rust-hub.md).
+  [.NET](docs/languages/dotnet-hub.md), [Python](docs/languages/python-hub.md),
+  [TypeScript](docs/languages/typescript-hub.md) and [Rust](docs/languages/rust-hub.md).
 - [`plugins/ly/skills/`](plugins/ly/skills/INDEX.md): the Claude Code plugin's skills, such as the one for the board.
 - [scribe](https://github.com/Knatte18/scribe): the plugin with the shared writing and code conventions the agents follow.
 - Each package's `doc.go`: the durable detail of that package.

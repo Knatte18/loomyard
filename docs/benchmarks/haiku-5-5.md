@@ -2,11 +2,12 @@
 
 Measured 2026-10-08.
 One task, one run per configuration, so every number is a single sample.
-The prompts and every run's output are in [haiku-5-5/](haiku-5-5/); the output directories were `.scratch/haikubench/out-<run>/` when the runs wrote them.
+Commit `23ee00e11` last held the prompts and every run's output, in `docs/benchmarks/haiku-5-5/`; `git show 23ee00e11:<path>` reads a file from it.
+The output directories were `.scratch/haikubench/out-<run>/` when the runs wrote them.
 
 ## Task
 
-Every run got the same prompt ([haiku-5-5/prompt-a.md](haiku-5-5/prompt-a.md) … `prompt-f.md`; only the output directory differs).
+Every run got the same prompt (`prompt-a.md` … `prompt-f.md`; only the output directory differs).
 The task: write `max_satisfying(versions, range_expr) -> str | None`, a semver range resolver in Python stdlib only.
 It covers semver 2.0 ordering, caret, tilde, x-ranges, hyphen ranges, `||`, partial versions with operators, and the npm prerelease rule.
 Each agent also wrote its own tests and a `report.md`, and clocked itself with `date +%s.%N` as its first and last tool call.

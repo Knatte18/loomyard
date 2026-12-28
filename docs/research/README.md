@@ -89,7 +89,7 @@ and leaves the rest of the report as it was.
 - [bolt-readme-settings-study](bolt-readme-settings-study.md) — which hub and beam settings the Bolt README should show, where each is read from, and what showing them costs.
   Outcome: the Bolt README got the `## Settings` section, and a `lym config` write that may change a shown value re-renders the board (`62f846495`, `board-readme-views`).
 - [gui-contents-research](gui-contents-research.md) — what an interactive HTML view of a hub should show and let the operator do, by view, where lym holds each item's data, a must, should or later list, and the items the Go-template and htmx stack makes hard.
-  Outcome: `lym view` and `docs/hub-view.md` are built on the study (`hub-view-frame` to `hub-view-runs`, `hub-view-board-cost`);
+  Outcome: `lym view` and `docs/guides/hub-view.md` are built on the study (`hub-view-frame` to `hub-view-runs`, `hub-view-board-cost`);
   the Now, Runs, Board and Hubs layouts stand, and the Cost layout was built and later taken out.
 
 ## bug-hunt — code read for faults no test caught
@@ -539,6 +539,8 @@ and leaves the rest of the report as it was.
   Outcome: open; nothing has yet acted on the study, and its retile trial on the domain-user machine is deferred to the user note `kwinplace-retile-trial`.
 - [psmux-tui-behavior.md](reed/psmux-tui-behavior.md) — the claude TUI under psmux on Windows.
   Outcome: lym's Claude engine was built to pass the prompt as an argument read from a file and to take the `shortcuts` footer as a ready marker (`ecb89ed63`).
+- [reed-exploration.md](reed/reed-exploration.md) — what tmux on Windows supports with Claude Code: layouts, attach, resume, hooks and control mode.
+  Outcome: lym's tmux module was built on the findings (`361407b36`): it hosts each agent in a pane and starts its `claude` without the inherited Claude Code variables, while the worktree columns and the rendered `window_layout` string are not in the built module.
 - [reed-hooks-exploration.md](reed/reed-hooks-exploration.md) — Claude Code hooks and `claude agents --json`.
   Outcome: lym runs each agent as its own `claude` in a pane with `--session-id` and a `Stop` hook, not under the native supervisor; it denied the Agent tool (`ecb89ed63`) until that deny was lifted (`1ceaa0275`).
 - [tmux-control-mode-probe](reed/tmux-control-mode-probe/report.md) — which tmux reads lym makes on timers, what they cost a hub server against one tmux control-mode client, and how far psmux supports control mode.
@@ -693,7 +695,7 @@ and leaves the rest of the report as it was.
 - [cherny-workflow-study](cherny-workflow-study.md) — how Claude Code's creator Boris Cherny works with it today, set against lym's code: five habits worth taking over with gain, cost and place, what lym does already, and what was turned down.
   Outcome: the weekly flaky-test job and the monthly checks of docs and open studies are recurring board notes, the way to start and try a program is taken into `goal-driven-projects`, and the threat model is `docs/security.md`; of the shorter writer prompt only its first part is taken over (`darn-prompt-fitting-passages`), as the darn writer's prompt leaves out the .NET and test rules where they cannot apply and keeps the measurement rule, because labels cannot rule it out, and its bench is turned down for now.
 - [energy-analyzer-study](energy-analyzer-study.md) — what lym and scribe could take from energy-state-analyzer, a code quality tool for coding agents: six ideas ranked with gain, cost and place, its use in C# runs, and what was turned down.
-  Outcome: ideas 1, 2 and 3 are taken over (`swappable-params-lens-ca1502`): the C# `numerics` lens asks for neighbouring parameters a caller could swap, the skill lines of ideas 1 and 2 went to the scribe repository by mail, and `docs/dotnet-hub.md` says how a repository's owner turns CA1502 on; ideas 4, 5 and 6 are turned down for now.
+  Outcome: ideas 1, 2 and 3 are taken over (`swappable-params-lens-ca1502`): the C# `numerics` lens asks for neighbouring parameters a caller could swap, the skill lines of ideas 1 and 2 went to the scribe repository by mail, and `docs/languages/dotnet-hub.md` says how a repository's owner turns CA1502 on; ideas 4, 5 and 6 are turned down for now.
 
 ## testing — test practice
 

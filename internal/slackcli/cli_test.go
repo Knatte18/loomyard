@@ -821,7 +821,7 @@ func TestSlackCLI(t *testing.T) {
 			answers map[string]string
 			wants   []string
 		}{
-			{"MissingScopeNamesTheScopes", true, map[string]string{"/users.info": `{"ok":false,"error":"missing_scope"}`}, []string{"channels:history", "channels:join", "channels:manage", "channels:read", "chat:write", "chat:write.customize", "users:read", "docs/slack-app.md", "reinstall"}},
+			{"MissingScopeNamesTheScopes", true, map[string]string{"/users.info": `{"ok":false,"error":"missing_scope"}`}, []string{"channels:history", "channels:join", "channels:manage", "channels:read", "chat:write", "chat:write.customize", "users:read", "docs/guides/slack-app.md", "reinstall"}},
 			{"UserNotFoundNamesTheMemberId", true, map[string]string{"/users.info": `{"ok":false,"error":"user_not_found"}`}, []string{"member id", "user_not_found"}},
 			{"NoTokenNamesLogin", false, nil, []string{"lym slack login"}},
 		}

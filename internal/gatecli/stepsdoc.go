@@ -24,7 +24,7 @@
 // A computed or `--base` scope skips a changed file in the `dir` of a tier beside the one it narrows.
 // It counts the file when something in the tier's `dir` names it, or a workspace file above both joins them.
 // `gate.tiers.<tier>.input_paths` names a file a test reads with no trace of it in the text.
-// `docs/languages.md` gives the whole rule.
+// `docs/languages/README.md` gives the whole rule.
 //
 // # Vet step
 //

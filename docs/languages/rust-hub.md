@@ -18,7 +18,7 @@ The other gate keys keep the template's tiers and scopes,
 which are the ones [below](#inert-paths-and-gate-keys) recommends.
 Each key the preset names replaces the value the hub file held, and each module's write is committed as a `--set` is.
 In a hub that has another language it adds a tier instead,
-as [languages.md](languages.md#setting-up-a-hub-of-several-languages) says.
+as [the languages page](README.md#setting-up-a-hub-of-several-languages) says.
 
 ## The rust scoper
 
@@ -44,8 +44,8 @@ a card target names no file;
 the base commit is missing or no ancestor of `HEAD`;
 or a git read or `cargo metadata` fails.
 A diff of only inert paths and files under the root's `target` directory runs nothing.
-In a hub of several languages, a changed source file of another one that no member owns is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
-So is a file in [another tier's folder](languages.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
+In a hub of several languages, a changed source file of another one that no member owns is skipped, as [the languages page](README.md#what-a-change-runs-in-each-language) says.
+So is a file in [another tier's folder](README.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
 A key of scope `all` narrows a tier of the row that sets `gate.tiers.<tier>.diff_only` the same way,
 bar that it skips neither of these.
 For a change `gate.risk` ranks low, `gate.gates.finalize` narrows every tier of the row that way.
@@ -209,7 +209,7 @@ so the landing's fixer cap reads every path of a Rust plan as a test file.
 
 ## The farm
 
-A Rust hub's tier runs go to a paired gate farm as [gate-farm.md](gate-farm.md) describes.
+A Rust hub's tier runs go to a paired gate farm as [gate-farm.md](../guides/gate-farm.md) describes.
 The rust row's farm block names the `rustup` toolchain kind and the `cargo-lock` dependency kind.
 
 The farm's toolchain is the rustup toolchain directory `rustc --print sysroot` names in the hub's anchor worktree,

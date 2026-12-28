@@ -14,7 +14,7 @@ outcome: >-
   and a run that fails before any test lists each distinct error line.
   The effect of the audit switch is not measured.
   Decided on 2026-12-26 (`swappable-params-lens-ca1502`):
-  `beam.gate_host` is `auto` for a small solution and `farm` for a large one, as `docs/dotnet-hub.md` says;
+  `beam.gate_host` is `auto` for a small solution and `farm` for a large one, as `docs/languages/dotnet-hub.md` says;
   the farm's cache bound stays as it is until two hubs meet it;
   no verb reports the sending time for now;
   and a trial that needs a worktree in a sandbox hub has the orch make it.

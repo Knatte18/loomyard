@@ -67,7 +67,7 @@ error: Failed to download `pygments==2.21.1`
 
 `uv run --locked` syncs the environment before it runs the command, and takes each package from the address the lock names.
 A farm offers a run its wheels as a `find-links` directory,
-which [the Python hub page](../python-hub.md) says `uv pip install` installs from and `uv sync` would not.
+which [the Python hub page](../languages/python-hub.md) says `uv pip install` installs from and `uv sync` would not.
 Tier 2 passes because its build step exports the lock and installs the export with `uv pip install`; tier 8 has no such step.
 `lym gate report` lists `pygments` 2.21.1 among the packages sent to `septim` during the tier 1 call, before tier 8 ran,
 so a wheel that was never sent is not the cause.
@@ -78,5 +78,5 @@ The gate ran tier 8 a second time by itself, on the same machine, with the same 
 No further repeat was made.
 The gate's verdict line named a missing JUnit XML file, and the `uv` error stood only in the run's output.
 
-[The languages page](../languages.md) shows a Python build step of `uv sync --frozen`, which the same limit would stop on a farm.
+[The languages page](../languages/README.md) shows a Python build step of `uv sync --frozen`, which the same limit would stop on a farm.
 No call of this study ran that step.

@@ -28,8 +28,8 @@ A change the derivation cannot reason about runs whole, naming the reason on std
 - a `.cs` file that declares no type
 - a test class with no single `.csproj` above it
 
-In a hub of several languages, a changed source file of another one is skipped, as [languages.md](languages.md#what-a-change-runs-in-each-language) says.
-So is a file in [another tier's folder](languages.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
+In a hub of several languages, a changed source file of another one is skipped, as [the languages page](README.md#what-a-change-runs-in-each-language) says.
+So is a file in [another tier's folder](README.md#a-file-in-another-tiers-folder) that nothing in the tier's own names.
 A tier that a gate key of scope `all` narrows runs whole on such a file instead.
 
 A call of an extension method, or a use of an extension property, counts as naming the class that declares it.
@@ -295,7 +295,7 @@ On a hub with a farm, choose `beam.gate_host` by the size of the solution:
 
 - **`auto`, the default, for a small solution**, whose tier takes seconds on the caller's own machine.
   Each run then goes where it is expected to finish first.
-  In [a trial on a small solution](research/csharp-farm-trial.md)
+  In [a trial on a small solution](../research/csharp-farm-trial.md)
   a tier that took 2 s on the caller's machine took 14 to 41 s on the farm, after a wait for a slot of up to 218 s.
 - **`farm` for a large one**, whose runs would load the caller's machine for long.
   A tier the farm does not take still runs on the caller's machine; `## Tiers` above names two such cases.

@@ -12,7 +12,6 @@ and each sketch marks them in small grey type.
 | [01-header-inbox.svg](01-header-inbox.svg) | Now: header, attention inbox and farm | H1–H5, A1–A6, farm |
 | [02-runs.svg](02-runs.svg) | Runs: run list and the selected run's rows, halts and records | R1–R5, R8, part of T1 |
 | [03-board.svg](03-board.svg) | Board: every project, laid out as the board README | B1–B5 |
-| [04-cost.svg](04-cost.svg) | Cost: by day and model, runs in flight, landed runs, one run's breakdown | C1, C2, C3, C5, C6 |
 | [05-small-tiles.svg](05-small-tiles.svg) | Every panel but the inbox and farm at its smallest tile | as their pages |
 
 ## Stack
@@ -28,7 +27,7 @@ served as plain files with no Node build step.
   It holds the layout tabs and the hub-wide figures H1–H5.
 - **Layouts.**
   A page is a named layout with its own URL, `/h/<shortname>/l/<layout>`;
-  [the hub view](../../hub-view.md#urls) holds the URL scheme.
+  [the hub view](../../guides/hub-view.md#urls) holds the URL scheme.
   The header shows one tab per layout, a plain link to that URL.
   So two browser windows on one server can each show their own layout,
   and nothing in one window's state follows the other.
@@ -200,7 +199,7 @@ Where the built view differs from the sketch:
 
 - The board is one table with the same columns for every entry, not one table per section,
   since the columns of separate tables never lined up.
-  [The hub view](../../hub-view.md#board) lists the columns, the states and the filters by state and type.
+  [The hub view](../../guides/hub-view.md#board) lists the columns, the states and the filters by state and type.
 - An entry takes one line.
   Its slug, labels, brief, owner, account, priority, park reason and queue buttons stand in its detail,
   and a project's brief and facts in the project's.
@@ -218,7 +217,7 @@ Where the built view differs from the sketch:
 
 The built view has no Cost page and none of its panels: the operator did not want them.
 
-Every dollar figure is priced at API list prices, which the daily chart's subtitle says;
+Every dollar figure is priced at API list prices;
 what runs out on the hub is the account windows in the header.
 The landed-runs panel selects a run into the URL, and the breakdown panel reads it from there.
 

@@ -429,7 +429,7 @@ Two narrower rules would do:
    lym's own Go calls on the host for a Go hub, and the operator's builds for the rest.
    Misses grow as lock files move.
    Change: a host step that fetches from the lock without running the project's code.
-   The farm's dependency kinds fetch that way (`docs/languages.md`);
+   The farm's dependency kinds fetch that way (`docs/languages/README.md`);
    a `dotnet restore` or an sdist build on the host would run code a session wrote.
 9. **A cache read shows every project's packages.**
    The grant covers the machine's whole cache:

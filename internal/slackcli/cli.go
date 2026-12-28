@@ -32,7 +32,7 @@ const (
 	relayVerb = "relay"
 	// botScopes names the scopes the app needs and the document that lists them.
 	botScopes = "the bot scopes channels:history, channels:join, channels:manage, channels:read, chat:write, chat:write.customize and users:read " +
-		"and the app-level scope connections:write, as docs/slack-app.md lists them"
+		"and the app-level scope connections:write, as docs/guides/slack-app.md lists them"
 	// noTokenMessage is the refusal of a verb that needs the machine's tokens when none is stored.
 	noTokenMessage = "slack: no Slack tokens on this machine; way forward: run `lym slack login` from the operator's terminal " +
 		"and give the " + botTokenKind + " and the " + appTokenKind + " in one run"
@@ -266,7 +266,7 @@ for each with echo off; otherwise it reads standard input to its end, split at
 white space, so a script can pipe both in. Replacing a stored token ends the relay of each live hub of this
 machine; run lym slack start in each to bring it back.
 
-Make the Slack app from the manifest in docs/slack-app.md: the bot scopes
+Make the Slack app from the manifest in docs/guides/slack-app.md: the bot scopes
 channels:history, channels:join, channels:manage, channels:read, chat:write,
 chat:write.customize and users:read, and Socket Mode on. Install it, copy the
 bot token from the app's OAuth & Permissions page, and make an app-level token
@@ -342,7 +342,7 @@ func (c *slackCLI) login(cmd *cobra.Command) (map[string]any, error) {
 // appIDMissingRefusal returns the refusal of a login whose token of the given kind came back from Slack without an app id.
 // Without it the two tokens cannot be proven to belong to one app.
 func appIDMissingRefusal(kind string) error {
-	return fmt.Errorf("slack: Slack gave no app id for the %s, so the two tokens cannot be shown to belong to one app; nothing was stored; way forward: run `lym slack login` again with tokens of the app made from docs/slack-app.md",
+	return fmt.Errorf("slack: Slack gave no app id for the %s, so the two tokens cannot be shown to belong to one app; nothing was stored; way forward: run `lym slack login` again with tokens of the app made from docs/guides/slack-app.md",
 		kind)
 }
 

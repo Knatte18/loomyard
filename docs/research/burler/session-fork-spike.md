@@ -27,7 +27,7 @@ All live sessions ran as `lyx reed` strands in the sandbox hub (`~/Code/lyx-test
 **Confirmed live,
 and the fullscreen hypothesis is refuted — but this was not a spike discovery.**
 The root cause and fix were already established a week before attempt 1 was abandoned: a claude launched from inside a Claude Code session inherits `CLAUDECODE`/`CLAUDE_CODE_*`, treats itself as a nested child, and silently doesn't persist its transcript.
-Documented in `docs/reed-exploration.md` (which names `CLAUDE_CODE_CHILD_SESSION=1` as the prime culprit), mandated by `docs/reed-proposal.md` ("Env hygiene is mandatory"), implemented as `reedengine.CleanClaudeEnv` (landed 2026-07-05), and proven end-to-end by `internal/reedcli/smoke_resume_test.go:TestSmokeClaudeResumeRecallsCodeword`.
+Documented in `docs/research/reed/reed-exploration.md` (which names `CLAUDE_CODE_CHILD_SESSION=1` as the prime culprit), mandated by the since deleted `docs/reed-proposal.md` ("Env hygiene is mandatory"; `git show 23ee00e11:docs/reed-proposal.md` reads it), implemented as `reedengine.CleanClaudeEnv` (landed 2026-07-05), and proven end-to-end by `internal/reedcli/smoke_resume_test.go:TestSmokeClaudeResumeRecallsCodeword`.
 
 Step 0's actual contribution: a plain interactive `claude` spawned as a reed strand persisted its `.jsonl` within ~10 s — with `"tui": "fullscreen"` still set in `~/.claude/settings.json` — killing the settings.json hypothesis attempt 1's writeup carried as "leading".
 **Process lesson (sharper than "commit as you go"): attempt 1 hit an already-documented failure and hypothesized a novel cause instead of checking the repo's own `docs/research/` — read the existing research before diagnosing.**

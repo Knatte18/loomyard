@@ -112,7 +112,7 @@ and finds threat models the most useful, since without them Claude "can assume t
 **lym today:** the parts exist, but no page joins them.
 
 - `internal/shellguard/doc.go` says that the guards are guardrails and no barrier.
-- `docs/hub-view.md` has a section on its trust boundary.
+- `docs/guides/hub-view.md` has a section on its trust boundary.
 - The peer and farm rules lie in `pattern/PATTERN-peer-join.md` and `pattern/PATTERN-gate-farm.md`.
 - A search of `docs/`, `pattern/`, `contracts/` and the package docs for "threat", "attacker" and "trust boundary"
   finds only the hub view's section outside `docs/research/`.

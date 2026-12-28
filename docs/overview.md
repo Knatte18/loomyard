@@ -19,7 +19,7 @@ Loomyard grew out of [Millhouse](https://github.com/Knatte18/millhouse),
 a set of Claude Code skills and Python tools for running parallel sessions.
 See [Principles](#principles).
 
-[loomyard-overview.svg](loomyard-overview.svg) is a conceptual figure of how a board task becomes a landed commit,
+[loomyard-overview.svg](images/loomyard-overview.svg) is a conceptual figure of how a board task becomes a landed commit,
 with a glossary of the weaving terms.
 
 Module path: `github.com/Knatte18/loomyard`
@@ -148,6 +148,13 @@ See [PATTERN.md](../PATTERN.md) for details.
 
 This `overview.md` is durable too, and holds
 principles, naming, the module and shared-lib map, the records contract, and this lifecycle convention.
+
+The root of `docs/` holds only this overview and the threat model, `security.md`.
+Every other document goes in a folder:
+`guides/` for setting up and using lym, `languages/` for what lym does per language and the setup of each language's hub,
+`reference/` for conventions and material to look up, `shared-libs/` for the shared infrastructure packages,
+`design/` for sketches and specs of an interface, `images/` for the figures the documents show,
+`benchmarks/` for measurements, and `research/` for studies.
 
 ## Records overlay model
 
@@ -633,7 +640,7 @@ User-facing modules each get one `lym <module>` namespace:
   Set `operator_release: true` on every script whose tracked code agents change
   and that is not trusted with the operator's rights, since the script runs with them.
   Only the operator then releases an action that names it, in the hub view or in a shell outside any lym session,
-  or with `%lym deploy` in Slack for the script that also sets `replaces_lym` ([Deploying from Slack](slack-app.md#deploying-from-slack)),
+  or with `%lym deploy` in Slack for the script that also sets `replaces_lym` ([Deploying from Slack](guides/slack-app.md#deploying-from-slack)),
   and a later change of its script, waits or held tasks by another session makes it a draft again.
   A lym call the script makes passes as the operator's, so without that setting such code could release another action or write this config.
   A script must call no lym verb that waits for the land lock or for the parent lock of the prime's branch:
@@ -762,7 +769,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym view serve` is that server.
   Its page has the layouts Now, Runs, Board, Hubs and Settings, the last to set the hub's config.
   `lym board open` opens the Board layout of that page.
-  See [the hub view](hub-view.md).
+  See [the hub view](guides/hub-view.md).
 - **config** — bare `lym config` lists modules and verbs.
   `lym config <module>` edits that module's config.
   `lym config preset <language>`, run from the prime, writes the language row's preset into the hub's default layer.
@@ -1088,7 +1095,7 @@ User-facing modules each get one `lym <module>` namespace:
   Every agent keeps the same tool set, the Agent tool included.
   The skills a session loads come from the hub's `agents.skills`, by the config role its spec names,
   followed by `language.skills` for a code role,
-  which in a run are narrowed to [the languages the task touches](languages.md#the-session-group);
+  which in a run are narrowed to [the languages the task touches](languages/README.md#the-session-group);
   a launch whose model-spec names no effort takes `--effort` from the `agents.efforts` table by role and model.
   The appended prompt tells the session the explicit `effort` each Agent tool call takes,
   the skills a subagent's brief names, and that each fresh subagent's brief forbids `cd`.
@@ -1737,7 +1744,7 @@ User-facing modules each get one `lym <module>` namespace:
   and `setup` records the hub's one operator, each after Slack confirms it;
   only the operator's terminal may run them, `away` and `inherit`,
   and an orch's pane may run `start`, `stop` and `back`.
-  The app's scopes and events are the manifest in `docs/slack-app.md`.
+  The app's scopes and events are the manifest in `docs/guides/slack-app.md`.
   Each orch with a status bar, the prime's and each beam's, has its own `slack` button there,
   kept in the hub's forwarding file;
   the first press gives the orch a channel of its own,
@@ -1858,7 +1865,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate farm throttle status` lists each paired farm machine's throttle.
   The throttle is machine state in the farm machine's directory, never a config edit,
   and a gate call placed under it says so in its placement record and summary line.
-  The operator's one-time setup of a farm machine on the tailnet, over SSH or in WSL is in [gate-farm.md](gate-farm.md).
+  The operator's one-time setup of a farm machine on the tailnet, over SSH or in WSL is in [gate-farm.md](guides/gate-farm.md).
   A gate call in a hub with the farm on and a live peer creates the hub's farm token and starts the listener.
   The farm machine's own `lym` writes both root steps:
   `lym peer start` writes and prints the Windows script and the peer setup script.
@@ -1873,7 +1880,7 @@ User-facing modules each get one `lym <module>` namespace:
   and stops it once the role goes, no run is active and its disk root holds no peer's files.
   It reaches the farm user over the machine's own loopback sshd, and no other machine logs in there.
   The farm swaps its server only to a release signed by the key its own machine trusts and newer than the one it runs.
-  [gate-farm.md](gate-farm.md) states the swap rule in full.
+  [gate-farm.md](guides/gate-farm.md) states the swap rule in full.
   `lym gate farm listen` serves the hub's farm on a unix socket in the hub, holding one connection per live peer,
   or one farm of any machine with none live, each of a farm that proves it holds the hub's token,
   and relaying gate calls' runs to it,
@@ -1908,7 +1915,7 @@ User-facing modules each get one `lym <module>` namespace:
   A run sends the Go modules or NuGet packages the farm lacks from this machine's own cache, so the farm reaches no feed.
   A Python hub's farm gets the uv-managed CPython of the anchor worktree's `.venv` with this machine's `uv`.
   A Python run gets the wheels the run's `uv.lock` reaches, which this machine fetches from the lock's URLs.
-  `docs/python-hub.md` sets such a hub up.
+  `docs/languages/python-hub.md` sets such a hub up.
   An attempt whose worktree toolchain the farm neither holds nor is provisioned with runs here before it sends.
   The listener drains once the anchor worktree's toolchain changes.
   `lym gate red-first --gate <key> [--base <rev>]` runs the tests the worktree's diff adds or changes,
@@ -1945,7 +1952,7 @@ User-facing modules each get one `lym <module>` namespace:
   and skip a changed source file of another language and a file in another tier's folder,
   bar under a gate key of scope `all`, which skips no such file,
   and `gate.tiers.<tier>.input_paths` names further files whose change runs a tier whole;
-  `docs/languages.md` says what a row holds and how a language is added.
+  `docs/languages/README.md` says what a row holds and how a language is added.
   The `dotnet` scoper narrows a C# hub's computed, `--base` and `--card` scopes
   to the test projects and classes that name a changed type or extension member,
   rendered into the tier's `{filter}` placeholder (`internal/dotnetimpact`),
@@ -1978,7 +1985,7 @@ User-facing modules each get one `lym <module>` namespace:
   as `gate.tiers.<tier>.diff_only` does,
   a high-risk change runs a `gate.tiers.<tier>.diff_only` tier whole and keeps Finalize from narrowing its gate call,
   and each level may name the run profile whose Code-Review settings, every `loom.code` key of its block, the run takes.
-  [dotnet-hub.md](dotnet-hub.md) sets a .NET hub up.
+  [dotnet-hub.md](languages/dotnet-hub.md) sets a .NET hub up.
   See the `internal/gatecli` package documentation.
 - **quarry** — the planner's only source of glyph spellings:
   read-only repository queries over the current worktree's own glyph alphabet, plus two verbs that write
@@ -2811,7 +2818,7 @@ User-facing modules each get one `lym <module>` namespace:
   It fixes a real finding with its own change when the proposed one is wrong.
   A round is profile-driven: `{overlay, source}` fix-scope, tool-use and `language-skills`.
   A code round's seats load the hub's `language.yaml` skills after their own,
-  in a `lym loom` run only those of [the languages the task touches](languages.md#the-session-group).
+  in a `lym loom` run only those of [the languages the task touches](languages/README.md#the-session-group).
   Each review segment's `<module>.<segment>.reviewer_model` and `<module>.<segment>.fixer_model` keys
   pick each seat's model per round.
   They fall back to `loom.review.reviewer_model` and `loom.review.fixer_model`.
@@ -3715,7 +3722,7 @@ It also reads a frame for a test that plays one end of a connection, and fails t
 ## Other docs
 
 - `internal/loomengine`, `internal/loomcli`, `internal/loomshed` and `internal/loomrecipe` — the phased orchestrator (`lym loom`).
-- [code-comment-conventions.md](code-comment-conventions.md) — the doc-comment rule's standing rationale (Go only, for now).
+- [reference/code-comment-conventions.md](reference/code-comment-conventions.md) — the doc-comment rule's standing rationale (Go only, for now).
 - [loom-final-summary-spec.md](../contracts/specs/loom-final-summary-spec.md) — the final-summary artifact contract.
   It covers the format, the validation, and the consumers in `internal/landingshed`.
 - `internal/reedengine` package documentation — the window to the world: tmux overlay + strand bookkeeping + render.
@@ -3726,9 +3733,6 @@ It also reads a frame for a test that plays one end of a connection, and fails t
 - [benchmarks/](benchmarks/board-performance.md) — board performance, tracked across revisions.
 - [shared-libs/](shared-libs/README.md) — the shared infrastructure plumbing.
 - [research/](research/README.md) — measurement studies of LoomYard's own runs and tools, grouped by topic, with an index.
-- [reed-proposal.md](reed-proposal.md), [reed-exploration.md](reed-exploration.md)
-  and [quarry-holistic-fix-log.md](quarry-holistic-fix-log.md) —
-  design notes and work logs.
 - [reference/weaving-glossary.md](reference/weaving-glossary.md) — weaving and textile terms that can serve as names in lym.
 - [reference/tmux_scripting.md](reference/tmux_scripting.md) — tmux command reference (vendored).
 - The board — tasks and notes, and the single home for unscheduled ideas.

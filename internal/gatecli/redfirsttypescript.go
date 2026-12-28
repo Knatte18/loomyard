@@ -19,7 +19,7 @@ import (
 )
 
 // typescriptHubGuide is the repository doc that sets up a TypeScript hub.
-const typescriptHubGuide = "docs/typescript-hub.md"
+const typescriptHubGuide = "docs/languages/typescript-hub.md"
 
 // runTypeScript runs the test files the diff adds or changes and the working tree still holds, in a checkout of the base.
 // A tier runs the files under its dir, relative to that dir, when its command takes `{targets}` and its counter is vitest.

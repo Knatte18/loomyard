@@ -52,7 +52,7 @@ Its agents are trusted to mean well and expected to make mistakes.
 - Mail from another hub or machine carries authority only when it comes from an orch the operator trusts,
   and is otherwise marked as data: [PATTERN-agent-addressing](../pattern/PATTERN-agent-addressing.md).
 - In Slack, only the operator's own messages reach an orch as the operator's words: `internal/slackengine`.
-- A web page of another site cannot act through the hub view: [Trust boundary](hub-view.md#trust-boundary).
+- A web page of another site cannot act through the hub view: [Trust boundary](guides/hub-view.md#trust-boundary).
 
 **Machines that are not approved peers**
 
@@ -92,14 +92,14 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
   The GitHub and Slack tokens and the release key lie unencrypted in the user's files (`internal/githubclient/doc.go`).
   Whoever holds the release key can sign a lym that linked machines install.
 - **Acting as the operator.**
-  A process of the user can use the hub view's token ([Trust boundary](hub-view.md#trust-boundary)),
+  A process of the user can use the hub view's token ([Trust boundary](guides/hub-view.md#trust-boundary)),
   or claim to be one of lym's programs in creel, mail from another machine included.
   Off Linux, creel takes a sender's identity from the environment alone (Sender identity in `internal/creelengine/doc.go`).
 - **Action scripts.**
   A script runs with the operator's rights and passes as the operator.
   Unless it sets `operator_release`, an orch can release it even when agents change the code it calls (`62668cacc`).
   The operator's release, `%lym deploy` in Slack included, stops an agent that errs, not one that sets out to forge it,
-  since an agent runs as the same user ([Deploying from Slack](slack-app.md#deploying-from-slack)).
+  since an agent runs as the same user ([Deploying from Slack](guides/slack-app.md#deploying-from-slack)).
 - **The word of a relay.**
   Two machines linked through a relay trust it for who the other one is
   ([Linking through a relay](../pattern/PATTERN-peer-join.md#linking-through-a-relay)).
@@ -108,7 +108,7 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
   and the mode confines the runs, not the server (Own-user mode in `lymnet/farmserve/doc.go`).
 - **Announcements on a local network.**
   They show that a machine runs lym, and a forged one can hide a machine from a join by name
-  ([Finding machines on the local network](gate-farm.md#finding-machines-on-the-local-network)).
+  ([Finding machines on the local network](guides/gate-farm.md#finding-machines-on-the-local-network)).
 - **The orch's config writes.**
   The hub's orch can widen which hubs are trusted and change the commands lym runs,
   such as with `creel.trusted_hubs`, `landing.deploy` and the gate's commands.
@@ -118,7 +118,7 @@ The source of each of the following is the operator's decision of 2026-12-26 on 
   GitHub, Slack, Tailscale and the model's provider are trusted.
 - **Script in a dev-mode hub view.**
   A script an agent writes into the view's directory can read every panel and carry it off
-  ([Dev mode](hub-view.md#dev-mode)).
+  ([Dev mode](guides/hub-view.md#dev-mode)).
 
 ## Open risks
 

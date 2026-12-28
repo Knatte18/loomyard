@@ -36,7 +36,7 @@ const (
 	// farmPythonWheelsDir holds the wheels of pytest and its dependencies that the local index serves.
 	farmPythonWheelsDir = "testdata/pythonwheels"
 	// pythonHubDoc is the path to the guide whose fenced build block gives the build command the fixture's hub runs.
-	pythonHubDoc = "../../docs/python-hub.md"
+	pythonHubDoc = "../../docs/languages/python-hub.md"
 	// farmHalfWheel is the file name of the small wheel the test builds, which the fixture's project depends on.
 	farmHalfWheel = "farmhalf-1.0.0-py3-none-any.whl"
 )

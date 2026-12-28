@@ -9,7 +9,7 @@ outcome: >-
   ideas 1, 2 and 3 are taken over (`swappable-params-lens-ca1502`).
   Idea 1: the C# `numerics` lens asks for neighbouring parameters a caller could swap.
   The skill lines of ideas 1 and 2 went to the scribe repository by mail.
-  Idea 3 is documentation: `docs/dotnet-hub.md` says how a repository's owner turns CA1502 on.
+  Idea 3 is documentation: `docs/languages/dotnet-hub.md` says how a repository's owner turns CA1502 on.
   Ideas 4, 5 and 6 are turned down for now:
   the figures do not justify the length check, and nobody needs the ranking or the duplicate search yet.
 ```
@@ -80,7 +80,7 @@ What it reports for C# is read from its source and from the recorded results in 
   A repository turns it on in `.editorconfig` and sets the threshold in a `CodeMetricsConfig.txt`.
   With severity `error` a break fails `gate.build`, so the run fixes it like any build error,
   with no new program on the machine or the farm.
-- **What it costs:** two files in the C# repository and a short section in `docs/dotnet-hub.md`; no lym code.
+- **What it costs:** two files in the C# repository and a short section in `docs/languages/dotnet-hub.md`; no lym code.
   The rule reads the whole repository and knows no base branch,
   so the first threshold must be the highest value already there, lowered later.
   A warning is no use here: the build passes, and nothing hands its warnings to an agent.
