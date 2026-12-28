@@ -56,24 +56,23 @@ type listenerLeaser struct {
 	// relayAway returns why the peer is out of reach while the relays that lead to it are away, "" when none is.
 	// A nil relayAway names none.
 	relayAway func(peer string) string
-	// hubUnrecorded returns why the peer service knows nothing of the hub at hubPath, "" when it knows the hub.
-	// A nil hubUnrecorded names nothing.
-	hubUnrecorded func(hubPath string) string
+	// hubUnserved returns why the peer service may open no farm connection for the hub at hubPath, "" when nothing says so.
+	// A nil hubUnserved names nothing.
+	hubUnserved func(hubPath string) string
 }
 
-// notConnected returns cause, why the peer's farm is not connected, with what keeps the connection from opening.
-// That is a hub the peer service does not know, or else the relays that are away.
+// notConnected returns cause, which says why the peer's farm is not connected.
+// The relays that are away and what keeps the peer service from serving the hub follow it, each when it applies.
 func (l listenerLeaser) notConnected(cause string) string {
-	if l.hubUnrecorded != nil {
-		if unrecorded := l.hubUnrecorded(l.location.HubPath); unrecorded != "" {
-			return cause + ", and " + unrecorded
+	if l.relayAway != nil {
+		if away := l.relayAway(l.peer); away != "" {
+			cause += ", and " + away
 		}
 	}
-	if l.relayAway == nil {
-		return cause
-	}
-	if away := l.relayAway(l.peer); away != "" {
-		return cause + ", and " + away
+	if l.hubUnserved != nil {
+		if unserved := l.hubUnserved(l.location.HubPath); unserved != "" {
+			cause += ", and " + unserved
+		}
 	}
 	return cause
 }

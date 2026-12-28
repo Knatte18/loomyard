@@ -177,6 +177,8 @@
 // With a chosen peer it enters the hub in this machine's record of hubs when that lists none for it.
 // The peer service opens farm connections for the hubs of that record alone,
 // so a hub that was never started gets one too.
+// Hubs of one origin and shortname, such as two clones of one repository, share one farm connection to a peer.
+// A run of a hub without it names the shared shortname, the hubs that read it and the way forward.
 // A call weighs for its runs each connected live peer the hub may use.
 // A peer that keeps a language row off itself refuses the runs of the hub's tiers of that row, and takes the others.
 // While no peer is chosen, each tier run stays on this machine and names the cause and the operator's way forward.

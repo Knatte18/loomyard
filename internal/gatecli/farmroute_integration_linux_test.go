@@ -2,12 +2,14 @@
 // the fallbacks before a farm run starts and the one local rerun after one.
 // Rows with a scripted farm run need no farm started;
 // the others run in turn on one listener, with or without a farm connected.
+// It also covers which clones of a hub are named as sharing its farm connection.
 
 package gatecli
 
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"io"
 	"math"
@@ -22,14 +24,19 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 	"github.com/Knatte18/lymnet/farmlisten"
 	"github.com/Knatte18/lymnet/farmwire"
 )
@@ -498,6 +505,69 @@ func TestFallbacksOverAScriptedFarm(t *testing.T) {
 		if tt.farm != nil {
 			t.Run(tt.name, func(t *testing.T) { rig.runFallbackCase(t, tt) })
 		}
+	}
+	checkSharedShortnameCause(t, h)
+}
+
+// checkSharedShortnameCause checks which clones of h are named as sharing its farm connection.
+// Only a clone of the same origin that the peer service would serve is one.
+func checkSharedShortnameCause(t *testing.T, h *hubforge.Hub) {
+	t.Helper()
+	clone := hubforge.CloneSecond(t, h)
+	setOrigin := func(hub *hubforge.Hub, url string) {
+		gitkit.Git(t, hub.PrimeWorktree(), "remote", "set-url", "origin", url)
+	}
+	setOrigin(h, "https://example.invalid/one.git")
+	setOrigin(clone, "https://user:secret@example.invalid/one.git")
+	records, err := hubregistry.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hub := range []*hubforge.Hub{h, clone} {
+		if err := records.Record(hubregistry.Entry{HubPath: hub.Location.HubPath, Shortname: hubforge.TestShortname}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live, err := records.Live()
+	if err != nil || len(live) != 2 {
+		t.Fatalf("Live() = %+v, %v; want both hubs", live, err)
+	}
+	at := slices.IndexFunc(live, func(entry hubregistry.Entry) bool { return entry.HubPath == h.Location.HubPath })
+
+	if _, err := ensureFarmToken(farmTokenPath(clone.Location), rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	if cause := sharedShortnameCause(live, live[at]); cause != "" {
+		t.Errorf("sharedShortnameCause() with the clone's farm off = %q; want none", cause)
+	}
+	on := []yamlengine.KV{{Key: gateslot.FarmEnabledKey, Value: "true"}}
+	if _, err := configengine.Set(fabricengine.ConfigDirs(clone.Location), gateslot.ConfigSpec(), configengine.LayerDefault, on); err != nil {
+		t.Fatal(err)
+	}
+	cause := sharedShortnameCause(live, live[at])
+	want := `the shortname "` + hubforge.TestShortname + `": ` + live[0].HubPath + ", " + live[1].HubPath + "; way forward: "
+	if !strings.Contains(cause, want) {
+		t.Errorf("sharedShortnameCause() with a clone = %q; want it to hold %q", cause, want)
+	}
+	setOrigin(clone, "https://example.invalid/two.git")
+	if cause := sharedShortnameCause(live, live[at]); cause != "" {
+		t.Errorf("sharedShortnameCause() with a hub of another origin = %q; want none", cause)
+	}
+
+	setOrigin(clone, "https://example.invalid/one.git")
+	if err := fabricengine.WriteShortname(fabriclayout.BoltDir(clone.Location.HubPath), "yy"); err != nil {
+		t.Fatal(err)
+	}
+	if err := records.Record(hubregistry.Entry{HubPath: clone.Location.HubPath, Shortname: "yy"}); err != nil {
+		t.Fatal(err)
+	}
+	live, err = records.Live()
+	if err != nil || len(live) != 2 {
+		t.Fatalf("Live() after the clone's rename = %+v, %v; want both hubs", live, err)
+	}
+	at = slices.IndexFunc(live, func(entry hubregistry.Entry) bool { return entry.HubPath == h.Location.HubPath })
+	if cause := sharedShortnameCause(live, live[at]); cause != "" {
+		t.Errorf("sharedShortnameCause() with a clone of another shortname = %q; want none", cause)
 	}
 }
 

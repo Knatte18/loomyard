@@ -226,8 +226,8 @@ func TestListener(t *testing.T) {
 		// peer names the peer the leaser asks,
 		// and relayAway is why no relay leads to it.
 		peer, relayAway string
-		// hubUnrecorded is why the peer service does not know the hub.
-		hubUnrecorded string
+		// hubUnserved is why the peer service may open no farm connection for the hub.
+		hubUnserved string
 		// row is the language row the leaser asks for.
 		row string
 		// queue is the last queue report of the connected farm.
@@ -263,8 +263,9 @@ func TestListener(t *testing.T) {
 		{name: "ACallThatDoesNotAskForTheFarmFindsNoFarm", call: callFarm, wantErr: []string{"no farm is connected"}},
 		{name: "APeerBehindARelayThatIsAwayNamesTheRelay", call: callFarm, relayAway: "farm-b is reached only through mid",
 			wantErr: []string{"no farm is connected", "farm-b is reached only through mid"}},
-		{name: "AHubThePeerServiceDoesNotKnowIsNamed", call: callFarm, hubUnrecorded: "the record of hubs does not list this hub",
-			wantErr: []string{"no farm is connected", "the record of hubs does not list this hub"}},
+		{name: "AHubThePeerServiceDoesNotKnowIsNamed", call: callFarm, hubUnserved: "the record of hubs does not list this hub",
+			relayAway: "farm-b is reached only through mid",
+			wantErr:   []string{"no farm is connected", "farm-b is reached only through mid", "the record of hubs does not list this hub"}},
 		{name: "AListenerPastItsFirstDialGraceAwaitsNoFarm", call: callFarm, asksForFarm: true,
 			readAfter: farmlisten.FirstDialGrace, wantErr: []string{"no farm is connected"}},
 		{name: "AListenerThatDrains", call: callFarm, draining: true, wantPending: true},
@@ -353,7 +354,7 @@ func TestListener(t *testing.T) {
 
 				leaser := listenerLeaser{location: location, asksForFarm: tt.asksForFarm, peer: tt.peer, row: tt.row,
 					now: func() time.Time { return readAt }, relayAway: func(string) string { return tt.relayAway },
-					hubUnrecorded: func(string) string { return tt.hubUnrecorded }}
+					hubUnserved: func(string) string { return tt.hubUnserved }}
 				_, err = leaser.Farm()
 
 				if err == nil {

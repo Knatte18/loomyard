@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -97,8 +99,11 @@ func recordHubForPeers(stateDir string, location *lymcwd.Location) error {
 	return nil
 }
 
-// unrecordedHubCause returns why the peer service knows nothing of the hub at hubPath, or "" when it is recorded.
-func unrecordedHubCause(hubPath string) string {
+// unservedHubCause returns why the peer service may open no farm connection for the hub at hubPath.
+// That is a hub this machine's record of hubs does not list, or one in conflict with another hub.
+// Two hubs are in conflict when they share an origin and a shortname and the service would serve the other.
+// It returns "" for any other hub.
+func unservedHubCause(hubPath string) string {
 	dirs, err := netstate.PeerDirs()
 	if err != nil {
 		return ""
@@ -107,14 +112,63 @@ func unrecordedHubCause(hubPath string) string {
 	if err != nil {
 		return ""
 	}
-	_, listed, err := records.Find(hubPath)
-	switch {
-	case err != nil:
+	live, err := records.Live()
+	if err != nil {
 		return fmt.Sprintf("the peer service cannot learn of this hub, since this machine's record of hubs does not read: %v", err)
-	case !listed:
+	}
+	at := slices.IndexFunc(live, func(entry hubregistry.Entry) bool { return entry.HubPath == hubPath })
+	if at < 0 {
 		return "this machine's record of hubs does not list this hub, so the peer service opens no farm connection for it"
 	}
-	return ""
+	return sharedShortnameCause(live, live[at])
+}
+
+// sharedShortnameCause returns why hub may get no farm connection beside the other hubs of live.
+// That is when a hub the peer service would serve has its origin and shortname.
+// It returns "" when none has.
+// A hub whose origin does not read shares none.
+func sharedShortnameCause(live []hubregistry.Entry, hub hubregistry.Entry) string {
+	origin, err := fabricengine.HubOriginURL(hub.HubPath)
+	if err != nil {
+		logger.Debug("gate farm: the hub's origin does not read, so no shared shortname is named", "hub", hub.HubPath, "err", err)
+		return ""
+	}
+	origin = peerengine.StripOriginCredentials(origin)
+	var sharing []string
+	for _, entry := range live {
+		if entry.Shortname != hub.Shortname {
+			continue
+		}
+		other, err := fabricengine.HubOriginURL(entry.HubPath)
+		if err != nil {
+			logger.Debug("gate farm: a hub's origin does not read, so it counts as sharing no shortname", "hub", entry.HubPath, "err", err)
+			continue
+		}
+		if peerengine.StripOriginCredentials(other) == origin && (entry.HubPath == hub.HubPath || peerServiceServes(entry.HubPath)) {
+			sharing = append(sharing, entry.HubPath)
+		}
+	}
+	if len(sharing) < 2 {
+		return ""
+	}
+	return "the peer service holds one farm connection to a peer for all hubs of one origin and shortname, so another hub may hold this hub's: " +
+		hubregistry.SharedShortnameRefusal(hub.Shortname, sharing)
+}
+
+// peerServiceServes reports whether the peer service would open a farm connection for the hub at hubPath:
+// its prime worktree and gate config read, its farm is on and it holds a farm token.
+func peerServiceServes(hubPath string) bool {
+	prime, err := hubgeom.PrimeOfHub(hubPath)
+	if err != nil {
+		logger.Debug("gate farm: a hub's prime does not read, so it counts as sharing no shortname", "hub", hubPath, "err", err)
+		return false
+	}
+	config, err := gateslot.LoadConfig(fabricengine.ConfigDirs(prime))
+	if err != nil {
+		logger.Debug("gate farm: a hub's gate config does not read, so it counts as sharing no shortname", "hub", hubPath, "err", err)
+		return false
+	}
+	return config.Farm.Enabled && FarmToken(prime) != ""
 }
 
 // signalFarmListener has this machine's peer service connect the farms of a listener that takes connections.

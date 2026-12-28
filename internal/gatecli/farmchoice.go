@@ -400,7 +400,7 @@ func (e *execution) peerFarms(run tierRun) []peerFarm {
 			var leaser farmLeaser = listenerLeaser{
 				location: e.location, peer: live.Name, row: e.cfg.LanguageOf(run.tier).Name,
 				asksForFarm: e.asksForFarm() || len(e.keepOffsOf(run)) > 0 || e.farmFirst(), deployLock: deployLock, now: time.Now,
-				relayAway: relayAwayCause, hubUnrecorded: unrecordedHubCause,
+				relayAway: relayAwayCause, hubUnserved: unservedHubCause,
 			}
 			if seam, set := e.peerLeasers[live.Name]; set {
 				leaser = seam
