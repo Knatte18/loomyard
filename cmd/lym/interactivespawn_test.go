@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -16,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -190,15 +190,7 @@ func TestInteractiveSpawn_FixtureTrees(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			base := t.TempDir()
-			for rel, body := range tt.files {
-				path := filepath.Join(base, filepath.FromSlash(rel))
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
+			filekit.WriteTree(t, base, tt.files)
 			failures, _ := headlessSpawnFailures(t, scankit.Options{Base: base}, scankit.NewAllowlist(nil))
 			if len(failures) != tt.wantFail {
 				t.Errorf("headlessSpawnFailures() = %v; want %d failures", failures, tt.wantFail)
@@ -224,12 +216,7 @@ func TestInteractiveSpawn_Allowlist(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			base := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(base, "p"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(base, "p", "a.go"), []byte(tt.body), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			filekit.WriteIn(t, base, "p/a.go", tt.body)
 			allow := scankit.NewAllowlist([]scankit.Entry{{Key: "p/a.go", Why: "fixture"}})
 			failures, _ := headlessSpawnFailures(t, scankit.Options{Base: base}, allow)
 			if len(failures) != tt.wantFail {

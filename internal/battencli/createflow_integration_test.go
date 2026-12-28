@@ -44,6 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -284,7 +285,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 	if err := keeper.RegisterAccount(1); err != nil {
 		t.Fatalf("RegisterAccount(1) = %v; want nil", err)
 	}
-	writeTestFile(t, configengine.LocalFile(h.Location.AnchorPath(), "beam"), "account: 1\n")
+	filekit.Write(t, configengine.LocalFile(h.Location.AnchorPath(), "beam"), "account: 1\n")
 	accountDir := filepath.Join(home, accountkit.AccountDirName)
 
 	step("AccountCheckRefusesEarlyNamingTheLoginOrTheWayToRegister", func(t *testing.T) {
@@ -297,7 +298,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 			t.Errorf("CreateWorktree(%s) with no login = %v; want a refusal naming %s", noLogin, err, accountDir)
 		}
 
-		writeTestFile(t, filepath.Join(accountDir, accountkit.CredentialsFileName), "{}")
+		filekit.Write(t, filepath.Join(accountDir, accountkit.CredentialsFileName), "{}")
 		const unregistered = "acct-unregistered"
 		if _, err := openHubBoard(t, h).UpsertTask(map[string]any{
 			"slug": unregistered, "title": "T", "kind": "task", "labels": []string{"bug"}, "account": "3",
@@ -372,7 +373,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 	setRunSettings(t, h, slug, map[string]any{"darn": map[string]any{"verify": "x"}})
 	commitPrimeBattenRecords(t, h, slug, otherSlug)
 	// A row that survived an earlier worktree of the slug, which a create drops and picks no new one over.
-	writeTestFile(t, filepath.Join(fabriclayout.ClaudeAccountsDir(h.Location.HubPath), lymdirs.ClaudeAccountsFileName),
+	filekit.Write(t, filepath.Join(fabriclayout.ClaudeAccountsDir(h.Location.HubPath), lymdirs.ClaudeAccountsFileName),
 		`{"rows":{"`+slug+`":{"value":"A","letter":"A","account":"1","pinned":true}}}`)
 
 	c := &battenCLI{location: h.Location}
@@ -703,7 +704,7 @@ func TestBattenRun_RefusesWhatItMustThenCreatesSeedsRunsLandsAndTearsDownATask(t
 	// It runs last: it overwrites the board.
 	step("AdmitTaskStartReservesTheFirstSessionsKindAndModel", func(t *testing.T) {
 		// The prime's own local file, which no task worktree reads.
-		writeTestFile(t, configengine.LocalFile(h.Location.AnchorPath(), "darn"), "writer: haiku\n")
+		filekit.Write(t, configengine.LocalFile(h.Location.AnchorPath(), "darn"), "writer: haiku\n")
 		stateDir, err := standalonestate.UserStateDir()
 		if err != nil {
 			t.Fatalf("UserStateDir() error: %v", err)
@@ -782,7 +783,7 @@ func writeFreshReconcileStamp(t *testing.T, h *hubforge.Hub) string {
 	if err != nil {
 		t.Fatalf("marshal stamp: %v", err)
 	}
-	writeTestFile(t, stampPath, string(stamp))
+	filekit.Write(t, stampPath, string(stamp))
 	return stampPath
 }
 

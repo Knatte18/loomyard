@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -30,9 +31,9 @@ var zeroCommit = strings.Repeat("0", 40)
 func mainRepository(t *testing.T, dir, config string) string {
 	t.Helper()
 	commonDir := filepath.Join(dir, ".git")
-	writeFile(t, filepath.Join(commonDir, "config"), config)
-	writeFile(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/main\n")
-	writeFile(t, filepath.Join(commonDir, "refs", "heads", "main"), commitA+"\n")
+	filekit.Write(t, filepath.Join(commonDir, "config"), config)
+	filekit.Write(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/main\n")
+	filekit.Write(t, filepath.Join(commonDir, "refs", "heads", "main"), commitA+"\n")
 	mkdirs(t, filepath.Join(commonDir, "objects"))
 	return commonDir
 }
@@ -43,13 +44,13 @@ func mainRepository(t *testing.T, dir, config string) string {
 func addLinked(t *testing.T, commonDir, id, worktreeDir, head string, created bool) string {
 	t.Helper()
 	adminDir := filepath.Join(commonDir, "worktrees", id)
-	writeFile(t, filepath.Join(adminDir, "gitdir"), filepath.Join(worktreeDir, ".git")+"\n")
-	writeFile(t, filepath.Join(adminDir, "commondir"), "../..\n")
+	filekit.Write(t, filepath.Join(adminDir, "gitdir"), filepath.Join(worktreeDir, ".git")+"\n")
+	filekit.Write(t, filepath.Join(adminDir, "commondir"), "../..\n")
 	if head != "" {
-		writeFile(t, filepath.Join(adminDir, "HEAD"), head+"\n")
+		filekit.Write(t, filepath.Join(adminDir, "HEAD"), head+"\n")
 	}
 	if created {
-		writeFile(t, filepath.Join(worktreeDir, ".git"), "gitdir: "+adminDir+"\n")
+		filekit.Write(t, filepath.Join(worktreeDir, ".git"), "gitdir: "+adminDir+"\n")
 	}
 	return adminDir
 }
@@ -88,11 +89,11 @@ func TestListWorktrees(t *testing.T) {
 			name: "linked worktrees follow sorted by path with branch, detached, locked and prunable entries",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
-				writeFile(t, filepath.Join(commonDir, "refs", "heads", "task"), commitB+"\n")
+				filekit.Write(t, filepath.Join(commonDir, "refs", "heads", "task"), commitB+"\n")
 				addLinked(t, commonDir, "z", filepath.Join(root, "b-branch"), "ref: refs/heads/task", true)
 				addLinked(t, commonDir, "a", filepath.Join(root, "c-detached"), commitB, true)
 				locked := addLinked(t, commonDir, "m", filepath.Join(root, "a-locked"), "ref: refs/heads/main", false)
-				writeFile(t, filepath.Join(locked, "locked"), "moved\n")
+				filekit.Write(t, filepath.Join(locked, "locked"), "moved\n")
 				addLinked(t, commonDir, "p", filepath.Join(root, "d-gone"), commitA, false)
 				return filepath.Join(root, "repo"), []Worktree{
 					{Path: filepath.Join(root, "repo"), Head: commitA, Branch: "refs/heads/main"},
@@ -107,7 +108,7 @@ func TestListWorktrees(t *testing.T) {
 			name: "a branch only in packed-refs resolves to its commit",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
-				writeFile(t, filepath.Join(commonDir, "packed-refs"),
+				filekit.Write(t, filepath.Join(commonDir, "packed-refs"),
 					"# pack-refs with: peeled fully-peeled sorted\n"+commitB+" refs/heads/packed\n^"+commitA+"\n")
 				addLinked(t, commonDir, "packed", filepath.Join(root, "packed"), "ref: refs/heads/packed", true)
 				return filepath.Join(root, "repo"), []Worktree{
@@ -120,7 +121,7 @@ func TestListWorktrees(t *testing.T) {
 			name: "a branch with no commit yet is the all-zero commit",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
-				writeFile(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/unborn\n")
+				filekit.Write(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/unborn\n")
 				return filepath.Join(root, "repo"), []Worktree{
 					{Path: filepath.Join(root, "repo"), Head: zeroCommit, Branch: "refs/heads/unborn"},
 				}
@@ -130,7 +131,7 @@ func TestListWorktrees(t *testing.T) {
 			name: "a sha256 repository's all-zero commit has 64 digits",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "[extensions]\n\tobjectFormat = sha256\n")
-				writeFile(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/unborn\n")
+				filekit.Write(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/unborn\n")
 				return filepath.Join(root, "repo"), []Worktree{
 					{Path: filepath.Join(root, "repo"), Head: strings.Repeat("0", 64), Branch: "refs/heads/unborn"},
 				}
@@ -145,7 +146,7 @@ func TestListWorktrees(t *testing.T) {
 					t.Fatalf("remove gitdir: %v", err)
 				}
 				empty := addLinked(t, commonDir, "empty", filepath.Join(root, "empty"), commitA, true)
-				writeFile(t, filepath.Join(empty, "gitdir"), " \n")
+				filekit.Write(t, filepath.Join(empty, "gitdir"), " \n")
 				return filepath.Join(root, "repo"), []Worktree{
 					{Path: filepath.Join(root, "repo"), Head: commitA, Branch: "refs/heads/main"},
 				}
@@ -167,7 +168,7 @@ func TestListWorktrees(t *testing.T) {
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
 				adminDir := addLinked(t, commonDir, "rel", filepath.Join(root, "rel"), commitB, true)
-				writeFile(t, filepath.Join(adminDir, "gitdir"), "../../../../rel/.git\n")
+				filekit.Write(t, filepath.Join(adminDir, "gitdir"), "../../../../rel/.git\n")
 				return filepath.Join(root, "repo"), []Worktree{
 					{Path: filepath.Join(root, "repo"), Head: commitA, Branch: "refs/heads/main"},
 					{Path: filepath.Join(root, "rel"), Head: commitB},
@@ -180,7 +181,7 @@ func TestListWorktrees(t *testing.T) {
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
 				adminDir := addLinked(t, commonDir, "rel", filepath.Join(root, "rel"), commitB, true)
-				writeFile(t, filepath.Join(adminDir, "gitdir"), "../../../../rel/.git\n")
+				filekit.Write(t, filepath.Join(adminDir, "gitdir"), "../../../../rel/.git\n")
 				mkdirs(t, filepath.Join(root, "deep"))
 				if err := os.Symlink(filepath.Join(root, "repo"), filepath.Join(root, "deep", "link")); err != nil {
 					t.Fatalf("symlink: %v", err)
@@ -197,7 +198,7 @@ func TestListWorktrees(t *testing.T) {
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
 				adminDir := addLinked(t, commonDir, "gone", filepath.Join(root, "gone"), commitB, false)
-				writeFile(t, filepath.Join(adminDir, "gitdir"), "../../../../linkdir/gone/.git\n")
+				filekit.Write(t, filepath.Join(adminDir, "gitdir"), "../../../../linkdir/gone/.git\n")
 				mkdirs(t, filepath.Join(root, "real"))
 				if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "linkdir")); err != nil {
 					t.Fatalf("symlink: %v", err)
@@ -212,7 +213,7 @@ func TestListWorktrees(t *testing.T) {
 			name: "a plain file under worktrees is skipped",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
-				writeFile(t, filepath.Join(commonDir, "worktrees", "stray"), "not an admin entry\n")
+				filekit.Write(t, filepath.Join(commonDir, "worktrees", "stray"), "not an admin entry\n")
 				return filepath.Join(root, "repo"), []Worktree{
 					{Path: filepath.Join(root, "repo"), Head: commitA, Branch: "refs/heads/main"},
 				}
@@ -231,12 +232,12 @@ func TestListWorktrees(t *testing.T) {
 			name: "a symbolic ref chain of five links resolves to the last ref of the chain",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
-				writeFile(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/link1\n")
+				filekit.Write(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/link1\n")
 				for link := 1; link <= 4; link++ {
-					writeFile(t, filepath.Join(commonDir, "refs", "heads", fmt.Sprintf("link%d", link)),
+					filekit.Write(t, filepath.Join(commonDir, "refs", "heads", fmt.Sprintf("link%d", link)),
 						fmt.Sprintf("ref: refs/heads/link%d\n", link+1))
 				}
-				writeFile(t, filepath.Join(commonDir, "refs", "heads", "link5"), commitB+"\n")
+				filekit.Write(t, filepath.Join(commonDir, "refs", "heads", "link5"), commitB+"\n")
 				return filepath.Join(root, "repo"), []Worktree{
 					{Path: filepath.Join(root, "repo"), Head: commitB, Branch: "refs/heads/link5"},
 				}
@@ -246,12 +247,12 @@ func TestListWorktrees(t *testing.T) {
 			name: "a symbolic ref chain of six links is an error",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
-				writeFile(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/link1\n")
+				filekit.Write(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/link1\n")
 				for link := 1; link <= 5; link++ {
-					writeFile(t, filepath.Join(commonDir, "refs", "heads", fmt.Sprintf("link%d", link)),
+					filekit.Write(t, filepath.Join(commonDir, "refs", "heads", fmt.Sprintf("link%d", link)),
 						fmt.Sprintf("ref: refs/heads/link%d\n", link+1))
 				}
-				writeFile(t, filepath.Join(commonDir, "refs", "heads", "link6"), commitA+"\n")
+				filekit.Write(t, filepath.Join(commonDir, "refs", "heads", "link6"), commitA+"\n")
 				return filepath.Join(root, "repo"), nil
 			},
 			wantErrContain: "symbolic refs nest deeper",
@@ -260,9 +261,9 @@ func TestListWorktrees(t *testing.T) {
 			name: "a ref below a loose ref file falls through to packed-refs",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				commonDir := mainRepository(t, filepath.Join(root, "repo"), "")
-				writeFile(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/a/b\n")
-				writeFile(t, filepath.Join(commonDir, "refs", "heads", "a"), commitA+"\n")
-				writeFile(t, filepath.Join(commonDir, "packed-refs"), commitB+" refs/heads/a/b\n")
+				filekit.Write(t, filepath.Join(commonDir, "HEAD"), "ref: refs/heads/a/b\n")
+				filekit.Write(t, filepath.Join(commonDir, "refs", "heads", "a"), commitA+"\n")
+				filekit.Write(t, filepath.Join(commonDir, "packed-refs"), commitB+" refs/heads/a/b\n")
 				return filepath.Join(root, "repo"), []Worktree{
 					{Path: filepath.Join(root, "repo"), Head: commitB, Branch: "refs/heads/a/b"},
 				}
@@ -347,8 +348,8 @@ func TestListWorktrees(t *testing.T) {
 			name: "a bare repository is refused",
 			build: func(t *testing.T, root string) (string, []Worktree) {
 				bare := filepath.Join(root, "bare.git")
-				writeFile(t, filepath.Join(bare, "config"), "[core]\n\tbare = true\n")
-				writeFile(t, filepath.Join(bare, "HEAD"), "ref: refs/heads/main\n")
+				filekit.Write(t, filepath.Join(bare, "config"), "[core]\n\tbare = true\n")
+				filekit.Write(t, filepath.Join(bare, "HEAD"), "ref: refs/heads/main\n")
 				mkdirs(t, filepath.Join(bare, "objects"), filepath.Join(bare, "refs"))
 				return bare, nil
 			},

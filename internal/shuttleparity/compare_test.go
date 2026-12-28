@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -243,7 +244,7 @@ func TestCompare(t *testing.T) {
 	t.Run("seatsOf", func(t *testing.T) {
 		t.Parallel()
 		stencils := stencilkit.Seed(t)
-		writeFixtureFile(t, stencilstore.Path(stencils, "parity-test-bare"), "Lead {{.seat_name}}.\n")
+		filekit.Write(t, stencilstore.Path(stencils, "parity-test-bare"), "Lead {{.seat_name}}.\n")
 		env := SeatEnv{
 			StencilsDir: stencils, Dir: t.TempDir(),
 			Location:  &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "wt", AnchorRel: "."},

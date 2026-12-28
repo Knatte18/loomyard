@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -33,25 +34,25 @@ func TestCleanGate(t *testing.T) {
 		{
 			name: "an ignored file passes",
 			dirty: func(t *testing.T, worktree string) {
-				writeTestFile(t, filepath.Join(worktree, ".scratch", "notes.md"), "scratch\n")
+				filekit.Write(t, filepath.Join(worktree, ".scratch", "notes.md"), "scratch\n")
 			},
 			wantPassed: true,
 		},
 		{
 			name: "an untracked file fails naming it",
 			dirty: func(t *testing.T, worktree string) {
-				writeTestFile(t, filepath.Join(worktree, "200k"), "cautious base est\n")
+				filekit.Write(t, filepath.Join(worktree, "200k"), "cautious base est\n")
 			},
 			wantFindings: []string{"200k", "Commit each one that belongs to the change, delete the rest"},
 		},
 		{
 			name:         "a modified tracked file fails naming it",
-			dirty:        func(t *testing.T, worktree string) { writeTestFile(t, filepath.Join(worktree, "a.txt"), "changed\n") },
+			dirty:        func(t *testing.T, worktree string) { filekit.Write(t, filepath.Join(worktree, "a.txt"), "changed\n") },
 			wantFindings: []string{"a.txt"},
 		},
 		{
 			name:         "the undo gate asks for a modified file to be put back, never committed",
-			dirty:        func(t *testing.T, worktree string) { writeTestFile(t, filepath.Join(worktree, "a.txt"), "changed\n") },
+			dirty:        func(t *testing.T, worktree string) { filekit.Write(t, filepath.Join(worktree, "a.txt"), "changed\n") },
 			undo:         true,
 			wantFindings: []string{"a.txt", "Never commit", "put each changed file back"},
 			wantAbsent:   "Commit each one",

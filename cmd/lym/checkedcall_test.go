@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/google/go-cmp/cmp"
 )
 
 // checkedCallRawTokens are the raw substrings a non-test .go file under internal/ or cmd/ may contain.
@@ -30,15 +31,10 @@ var checkedCallRawTokens = []string{
 
 // checkedCallPinnedRawSites pins the number of raw sites this invariant permits in each package.
 // It is keyed by module-relative, slash-separated package directory.
-// A zero is listed explicitly rather than omitted.
-// A package with no entry counts as pinned zero, not skipped.
+// A package with no entry may hold no raw site.
 var checkedCallPinnedRawSites = map[string]int{
-	"internal/gitrepo":      5, // run's own body, Pull, Fetch's plain call, Fetch's pruning call, ExcludePatterns' config read
-	"internal/fabricengine": 0,
-	"internal/lymcwd":       0,
-	"internal/fabriccli":    0,
-	"internal/weaverengine": 0,
-	"internal/commentlint":  1, // changedGoFiles' cat-file probe of an untracked path at the base
+	"internal/gitrepo":     5, // run's own body, Pull, Fetch's plain call, Fetch's pruning call, ExcludePatterns' config read
+	"internal/commentlint": 1, // changedGoFiles' cat-file probe of an untracked path at the base
 
 	"internal/gitrepo/internal/gitoracle": 6, // CurrentSHA, SHAExists, ChangedFilesSince, CurrentBranch, HeadRef, verifyQuiet
 }
@@ -103,47 +99,9 @@ func TestCheckedCallInvariant_RawSitesMarkedAndPinned(t *testing.T) {
 		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: unmarked raw call site(s):\n%s", strings.Join(markerFailures, "\n"))
 	}
 
-	if diff := checkedCallCountDiff(checkedCallPinnedRawSites, pkgRawCounts); diff != "" {
-		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: per-package raw-site count drifted from the pinned map:\n%s", diff)
+	if diff := cmp.Diff(checkedCallPinnedRawSites, pkgRawCounts); diff != "" {
+		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: per-package raw-site count drifted from the pinned map (-pinned +found):\n%s\nif a new raw site is deliberate, add its //gitexec:raw marker and add or update its package's entry in checkedCallPinnedRawSites", diff)
 	}
-}
-
-// checkedCallCountDiff returns a description of every mismatch between got's per-package raw-site counts and want.
-// It returns "" when they match exactly.
-// A package present in got but absent from want counts as pinned zero.
-// Each mismatch names the drifted package, its actual raw-site count, and the two-step remedy:
-// add the //gitexec:raw marker at the new site, then add or update the package's entry in checkedCallPinnedRawSites.
-func checkedCallCountDiff(want, got map[string]int) string {
-	packages := map[string]bool{}
-	for pkg := range want {
-		packages[pkg] = true
-	}
-	for pkg := range got {
-		packages[pkg] = true
-	}
-
-	var names []string
-	for pkg := range packages {
-		names = append(names, pkg)
-	}
-	sort.Strings(names)
-
-	var lines []string
-	for _, pkg := range names {
-		expected := want[pkg]
-		actual := got[pkg]
-		if expected == actual {
-			continue
-		}
-		lines = append(lines, fmt.Sprintf(
-			"  %s: found %d raw site(s), pinned at %d — if this is a new, deliberate raw site, add its //gitexec:raw marker and add or update this package's entry in checkedCallPinnedRawSites",
-			pkg, actual, expected,
-		))
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	return strings.Join(lines, "\n")
 }
 
 //testtiming:keep proves the TestCheckedCallInvariant_RawSitesMarkedAndPinned guard's token spellings stay distinct from the three token guards it is contrasted with

@@ -39,6 +39,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
@@ -140,17 +142,6 @@ func (p *livePair) requireUntouched(t *testing.T) {
 	t.Fatalf("stub driver strand %s is not live: %+v", p.guid, res.Strands)
 }
 
-// writeFile writes content to the file at path, creating its parent directories as needed.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir for %s: %v", path, err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
 // removeFile removes the file at path.
 func removeFile(t *testing.T, path string) {
 	t.Helper()
@@ -211,23 +202,17 @@ func startAndReap(t *testing.T, cmd *exec.Cmd) <-chan struct{} {
 	return done
 }
 
-// waitUntil waits until cond holds, failing the test with what after a few seconds.
-func waitUntil(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
+// How long a test waits for a process it started, and how often it checks.
+const (
+	waitLimit    = 10 * time.Second
+	waitInterval = 20 * time.Millisecond
+)
 
 // waitForPID waits for the file at path to hold a pid and returns it.
 func waitForPID(t *testing.T, path string) int {
 	t.Helper()
 	var pid int
-	waitUntil(t, "the pid file "+path, func() bool {
+	pollkit.WaitFor(t, waitLimit, waitInterval, "the pid file "+path, func() bool {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return false
@@ -235,6 +220,7 @@ func waitForPID(t *testing.T, path string) int {
 		pid, err = strconv.Atoi(strings.TrimSpace(string(data)))
 		return err == nil
 	})
+
 	return pid
 }
 
@@ -272,7 +258,7 @@ func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 	}{
 		{"TaskSideDirtiness", func(t *testing.T) {
 			dirty := filepath.Join(p.h.PairCodeWorktree(p.slug), "dirty.txt")
-			writeFile(t, dirty, "uncommitted\n")
+			filekit.Write(t, dirty, "uncommitted\n")
 
 			_, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug})
 			if err == nil || !strings.Contains(err.Error(), "uncommitted changes") {
@@ -284,7 +270,7 @@ func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 		{"SiblingChangesOutsidePathspecLeaveTheSiblingUntouched", func(t *testing.T) {
 			sibling := p.h.PairRecordsSibling(p.slug)
 			stray := filepath.Join(sibling, "stray.txt")
-			writeFile(t, stray, "not a record\n")
+			filekit.Write(t, stray, "not a record\n")
 			tip := gitkit.RevParse(t, sibling, "HEAD")
 
 			_, err := p.td.Run(context.Background(), pairteardown.Request{Slug: p.slug})
@@ -311,7 +297,7 @@ func TestRun_RefusalsLeaveTheSessionAndStrandsLive(t *testing.T) {
 			}
 			// A park marker takes the driver strand out of the reading, so only the held lock is left to refuse.
 			marker := shedrun.ParkMarker(task, shedrun.SelfRunID)
-			writeFile(t, marker, "")
+			filekit.Write(t, marker, "")
 			realSleep := p.td.SleepForTest()
 			p.td.SetSleepForTest(func(context.Context, time.Duration) error { return nil })
 			t.Cleanup(func() { p.td.SetSleepForTest(realSleep) })
@@ -452,11 +438,11 @@ func TestRun_RemovalsEndTheSessionAndRemoveThePair(t *testing.T) {
 			ledgerKey := pushledger.RecordsKey(fabricengine.RecordsWorktreePath(h.Location, p.slug))
 			setLedgerEntry(t, h, ledgerKey, pushledger.Entry{Slug: p.slug}, true)
 			accountFile := filepath.Join(fabriclayout.ClaudeAccountsDir(h.Path), lymdirs.ClaudeAccountsFileName)
-			writeFile(t, accountFile, `{"rows":{"pt-wait":{"value":"1","account":"1"},"other":{"value":"2","account":"2"}}}`)
+			filekit.Write(t, accountFile, `{"rows":{"pt-wait":{"value":"1","account":"1"},"other":{"value":"2","account":"2"}}}`)
 
 			sibling := p.h.PairRecordsSibling(p.slug)
 			rel := "_lym/shed/" + p.slug + "/drive-reports/stop.md"
-			writeFile(t, filepath.Join(sibling, filepath.FromSlash(rel)), "stopped\n")
+			filekit.Write(t, filepath.Join(sibling, filepath.FromSlash(rel)), "stopped\n")
 			gitkit.MustRun(t, sibling, "git", "add", rel)
 			gitkit.MustRun(t, sibling, "git", "commit", "-m", "stop report")
 
@@ -556,13 +542,14 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 			t.Cleanup(func() { _ = loop.Process.Kill(); _ = syscall.Kill(-child.Process.Pid, syscall.SIGKILL) })
 
 			grandchild := waitForPID(t, grandchildFile)
-			waitUntil(t, "the stand-in loop to hold the loop lock", func() bool {
+			pollkit.WaitFor(t, waitLimit, waitInterval, "the stand-in loop to hold the loop lock", func() bool {
 				held, ok, err := lock.TryAcquireWriteLock(lockPath)
 				if err == nil && ok {
 					_ = held.Release()
 				}
 				return err == nil && !ok
 			})
+
 			loopStart, _ := proc.StartTime(loop.Process.Pid)
 			childStart, _ := proc.StartTime(child.Process.Pid)
 			record := shedverbs.LoopPIDRecord{
@@ -584,7 +571,7 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 					t.Errorf("the stand-in %s is still running after EndSession", name)
 				}
 			}
-			waitUntil(t, "the grandchild to die", func() bool { return processGone(grandchild) })
+			pollkit.WaitFor(t, waitLimit, waitInterval, "the grandchild to die", func() bool { return processGone(grandchild) })
 			if p.sessionUp(t) {
 				t.Error("session is still up after EndSession")
 			}
@@ -607,7 +594,7 @@ func TestEndSession_LoopHandOverAndGoneWorktree(t *testing.T) {
 			if _, err := fabricengine.PushPairAnchored(pair, fabricengine.EnvSyncOptions(), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
 				t.Fatalf("priming push error = %v", err)
 			}
-			writeFile(t, filepath.Join(h.PairCodeWorktree(slug), "dirty.txt"), "uncommitted\n")
+			filekit.Write(t, filepath.Join(h.PairCodeWorktree(slug), "dirty.txt"), "uncommitted\n")
 			codeRef := "refs/heads/" + gitkit.CurrentBranch(t, h.PairCodeWorktree(slug))
 			recordsRef := "refs/heads/" + fabriclayout.RecordsBranchName(gitkit.CurrentBranch(t, h.PairCodeWorktree(slug)))
 			codeBefore := gitkit.RevParse(t, h.CodeBare, codeRef)

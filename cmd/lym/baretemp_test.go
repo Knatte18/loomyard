@@ -7,12 +7,12 @@ package main
 import (
 	"fmt"
 	"go/ast"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -146,15 +146,7 @@ func TestBareTemp_FixtureTrees(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
-			for rel, body := range tc.files {
-				path := filepath.Join(base, filepath.FromSlash(rel))
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
+			filekit.WriteTree(t, base, tc.files)
 			failures, _ := bareTempFailures(t, scankit.Options{Base: base}, scankit.NewAllowlist(nil))
 			if len(failures) != tc.wantFail {
 				t.Fatalf("failures = %v; want %d", failures, tc.wantFail)

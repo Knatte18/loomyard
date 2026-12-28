@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/gitrepo/internal/gitoracle"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -167,7 +168,7 @@ func TestParity(t *testing.T) {
 	t.Parallel()
 
 	dir, repo := newRepo(t)
-	writeFile(t, dir, "a.txt", "initial")
+	filekit.WriteIn(t, dir, "a.txt", "initial")
 	commitAll(t, dir, "init")
 
 	steps := []struct {
@@ -277,7 +278,7 @@ func TestParity(t *testing.T) {
 		}},
 		// A handle must never answer for the repository above its own path, and must not keep the failed open.
 		{"a plain directory inside the repository fails until a worktree stands there", func(t *testing.T) {
-			writeFile(t, dir, ".git/info/exclude", "nested/\n")
+			filekit.WriteIn(t, dir, ".git/info/exclude", "nested/\n")
 			nested := filepath.Join(dir, "nested")
 			if err := os.Mkdir(nested, 0o755); err != nil {
 				t.Fatalf("Mkdir(nested): %v", err)
@@ -547,12 +548,12 @@ func TestParity(t *testing.T) {
 		{"ChangedPaths agrees with git on commits, trees, filters and pathspecs", func(t *testing.T) {
 			diffDir, diffRepo := newRepo(t)
 			for _, name := range []string{"keep.txt", "edit.txt", "gone.txt", "run.sh", "becomes-dir", "nested/deep/old.txt"} {
-				writeFile(t, diffDir, name, name)
+				filekit.WriteIn(t, diffDir, name, name)
 			}
 			commitAll(t, diffDir, "before")
 			before := resolveRevOrFatal(t, diffDir, "HEAD")
 
-			writeFile(t, diffDir, "edit.txt", "edited")
+			filekit.WriteIn(t, diffDir, "edit.txt", "edited")
 			if err := os.Remove(filepath.Join(diffDir, "gone.txt")); err != nil {
 				t.Fatalf("remove gone.txt: %v", err)
 			}
@@ -563,7 +564,7 @@ func TestParity(t *testing.T) {
 				t.Fatalf("remove becomes-dir: %v", err)
 			}
 			for _, name := range []string{"becomes-dir/inner.txt", "nested/deep/new.txt", "a-b.txt", "a/b.txt", "a0.txt"} {
-				writeFile(t, diffDir, name, name)
+				filekit.WriteIn(t, diffDir, name, name)
 			}
 			gitkit.MustRun(t, diffDir, "git", "add", "-A")
 			gitkit.MustRun(t, diffDir, "git", "commit", "-m", "after")
@@ -604,7 +605,7 @@ func TestParity(t *testing.T) {
 		{"ChangedFilesSince returns a non-ASCII path verbatim on both sides", func(t *testing.T) {
 			since := requireCurrentSHA(t, repo)
 			const filename = "å.txt"
-			writeFile(t, dir, filename, "berries")
+			filekit.WriteIn(t, dir, filename, "berries")
 			commitAll(t, dir, "add non-ascii filename")
 
 			oracleFiles, oracleErr := gitoracle.ChangedFilesSince(t, dir, since)
@@ -630,7 +631,7 @@ func TestParity(t *testing.T) {
 		// Both must apply the --no-renames convention.
 		{"ChangedFilesSince reports both sides of a rename on both sides", func(t *testing.T) {
 			const oldName, newName = "old.txt", "new.txt"
-			writeFile(t, dir, oldName, "content that stays identical")
+			filekit.WriteIn(t, dir, oldName, "content that stays identical")
 			commitAll(t, dir, "add old.txt")
 			since := requireCurrentSHA(t, repo)
 			gitkit.MustRun(t, dir, "git", "mv", oldName, newName)
@@ -711,7 +712,7 @@ func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
 	t.Parallel()
 
 	dir, repo := newRepo(t)
-	writeFile(t, dir, "a.txt", "initial")
+	filekit.WriteIn(t, dir, "a.txt", "initial")
 	commitAll(t, dir, "init")
 	before := requireCurrentSHA(t, repo)
 
@@ -736,7 +737,7 @@ func TestMixedBackend_RepackBetweenCommitAndRead(t *testing.T) {
 		if repo.SHAExists(absentSHA) {
 			t.Fatal("SHAExists(absent) = true; want false")
 		}
-		writeFile(t, dir, tt.name+".txt", "new")
+		filekit.WriteIn(t, dir, tt.name+".txt", "new")
 		committed, _, err := repo.StageAllAndCommit(tt.name)
 		if want := resolveRevOrFatal(t, dir, "HEAD"); err != nil || committed != want || committed == before {
 			t.Fatalf("StageAllAndCommit() = (%q, %v); want the new HEAD %q", committed, err, want)

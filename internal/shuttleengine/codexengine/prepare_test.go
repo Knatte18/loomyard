@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -98,12 +99,12 @@ func TestPrepare_Launch(t *testing.T) {
 				writeWritableRoots(t, anchor, cache+", "+filepath.Join(repo.base, "missing"))
 				wantRoots = append(wantRoots, cache)
 			}
-			writeFile(t, filepath.Join(anchor, agentsFile), "agents rules\n")
+			filekit.Write(t, filepath.Join(anchor, agentsFile), "agents rules\n")
 			claudeFile := filepath.Join(anchor, instructionFallbackFile)
-			writeFile(t, claudeFile, "repository rules\n")
+			filekit.Write(t, claudeFile, "repository rules\n")
 			runDir := t.TempDir()
 			mkdirAll(t, repo.lymHome)
-			writeFile(t, filepath.Join(repo.lymHome, trustRecordFileName), `{"roots":["`+filepath.Join(repo.base, "gone")+`"],"kept_key":1}`)
+			filekit.Write(t, filepath.Join(repo.lymHome, trustRecordFileName), `{"roots":["`+filepath.Join(repo.base, "gone")+`"],"kept_key":1}`)
 
 			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "review the plan", PromptEngine: engineName, DenyPublish: true, ModelChoice: shuttleengine.ModelChoice{Engine: "codex", Model: "gpt-6-astra", Effort: "medium"}}, shuttleengine.Config{DenyPython: true})
 			if err != nil {
@@ -251,7 +252,7 @@ func TestPrepare_SandboxMode(t *testing.T) {
 			t.Parallel()
 			repo := newRepoFixture(t)
 			anchor, _ := repo.addWorktree(t, "wt")
-			writeFile(t, configengine.ConfigFile(anchor, "codex"), "writable_roots: []\nsandbox_mode: "+tt.mode+"\n")
+			filekit.Write(t, configengine.ConfigFile(anchor, "codex"), "writable_roots: []\nsandbox_mode: "+tt.mode+"\n")
 			engine, warnings := newEngine(anchor)
 			var probed []string
 			engine.sandboxProbe = func(bin, home, dir string) error {
@@ -413,7 +414,7 @@ func TestPrepare_InstallsGuardsFromItsInputs(t *testing.T) {
 			if tt.gate != "" {
 				gateFile := configengine.ConfigFile(anchor, "gate")
 				mkdirAll(t, filepath.Dir(gateFile))
-				writeFile(t, gateFile, tt.gate)
+				filekit.Write(t, gateFile, tt.gate)
 			}
 			engine, _ := newEngine(anchor)
 			runDir := t.TempDir()
@@ -740,7 +741,7 @@ func TestPrepare_RefusesBeforeWriting(t *testing.T) {
 		{
 			name: "UnknownSandboxMode",
 			setup: func(t *testing.T, anchor string) {
-				writeFile(t, configengine.ConfigFile(anchor, "codex"), "writable_roots: []\nsandbox_mode: read-only\n")
+				filekit.Write(t, configengine.ConfigFile(anchor, "codex"), "writable_roots: []\nsandbox_mode: read-only\n")
 			},
 			wantErr: []string{`codex.sandbox_mode "read-only"`, "way forward", "--layer <default|worktree|machine|local>"},
 		},
@@ -774,7 +775,7 @@ func TestPrepare_RefusesBeforeWriting(t *testing.T) {
 			mkdirAll(t, engineAnchor)
 			local := configengine.LocalFile(engineAnchor, "codex")
 			mkdirAll(t, filepath.Dir(local))
-			writeFile(t, local, fmt.Sprintf("home: %s\noperator_home: %s\n%s", cmp.Or(tt.home, repo.lymHome), repo.operatorHome, tt.localExtra))
+			filekit.Write(t, local, fmt.Sprintf("home: %s\noperator_home: %s\n%s", cmp.Or(tt.home, repo.lymHome), repo.operatorHome, tt.localExtra))
 			engine, warnings := newEngine(engineAnchor)
 			runDir := t.TempDir()
 			spec := tt.spec
@@ -868,7 +869,7 @@ func TestPrepare_Warnings(t *testing.T) {
 			setup: func(t *testing.T, _ repoFixture, anchor string) []string {
 				path := filepath.Join(anchor, codexFolderName, configFileName)
 				mkdirAll(t, filepath.Dir(path))
-				writeFile(t, path, "")
+				filekit.Write(t, path, "")
 				return []string{path}
 			},
 		},
@@ -878,7 +879,7 @@ func TestPrepare_Warnings(t *testing.T) {
 				mkdirAll(t, filepath.Join(anchor, codexFolderName))
 				path := filepath.Join(repo.mainRoot, codexFolderName, configFileName)
 				mkdirAll(t, filepath.Dir(path))
-				writeFile(t, path, "")
+				filekit.Write(t, path, "")
 				return []string{path}
 			},
 		},
@@ -887,7 +888,7 @@ func TestPrepare_Warnings(t *testing.T) {
 			setup: func(t *testing.T, repo repoFixture, _ string) []string {
 				path := filepath.Join(repo.lymHome, authFileName)
 				mkdirAll(t, repo.lymHome)
-				writeFile(t, path, "{}")
+				filekit.Write(t, path, "{}")
 				return []string{path, "way forward: remove it"}
 			},
 		},
@@ -941,7 +942,7 @@ func TestCheckAfterStartup(t *testing.T) {
 		t.Errorf("warnings with every root kept = %q; want none", got)
 	}
 
-	writeFile(t, filepath.Join(repo.lymHome, configFileName), renderConfigTOML([]string{repo.mainRoot}))
+	filekit.Write(t, filepath.Join(repo.lymHome, configFileName), renderConfigTOML([]string{repo.mainRoot}))
 	engine.CheckAfterStartup()
 	if got := warnings.String(); !strings.Contains(got, "root "+anchor) || strings.Contains(got, "root "+repo.mainRoot) {
 		t.Errorf("warnings after the worktree root was dropped = %q; want one naming %s alone", got, anchor)
@@ -1001,7 +1002,7 @@ func TestLoadConfig_RefusesInvalidValues(t *testing.T) {
 			dirs := configengine.Dirs{Anchor: t.TempDir()}
 			path := configengine.LocalFile(dirs.Anchor, "codex")
 			mkdirAll(t, filepath.Dir(path))
-			writeFile(t, path, tt.layer)
+			filekit.Write(t, path, tt.layer)
 
 			_, err := LoadConfig(dirs)
 			if !errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), tt.wantKey) {
@@ -1064,7 +1065,7 @@ func TestPrepare_SubagentTerms(t *testing.T) {
 			if tt.agents != "" {
 				path := configengine.ConfigFile(anchor, "agents")
 				mkdirAll(t, filepath.Dir(path))
-				writeFile(t, path, tt.agents)
+				filekit.Write(t, path, tt.agents)
 				loaded, err := agentconfig.Load(configengine.Dirs{Anchor: anchor})
 				if err != nil {
 					t.Fatalf("agentconfig.Load() error: %v", err)

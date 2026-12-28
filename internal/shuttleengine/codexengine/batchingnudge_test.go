@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/batchingnudge"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -145,15 +146,15 @@ func TestBatchingNudge(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			writeFile(t, filepath.Join(dir, "short.txt"), strings.Repeat("line\n", 5))
+			filekit.Write(t, filepath.Join(dir, "short.txt"), strings.Repeat("line\n", 5))
 			long := filepath.Join(dir, "long.txt")
-			writeFile(t, long, strings.Repeat("line\n", 30))
+			filekit.Write(t, long, strings.Repeat("line\n", 30))
 			modified := nudgeBase.Add(tt.longModified)
 			if err := os.Chtimes(long, modified, modified); err != nil {
 				t.Fatalf("date long.txt: %v", err)
 			}
 			rollout := filepath.Join(dir, "rollout.jsonl")
-			writeFile(t, rollout, strings.Join(rolloutFixture(t, dir, tt.tokens, tt.calls, !tt.itemMissing), "\n")+"\n")
+			filekit.Write(t, rollout, strings.Join(rolloutFixture(t, dir, tt.tokens, tt.calls, !tt.itemMissing), "\n")+"\n")
 
 			statePath := filepath.Join(dir, batchingNudgeStateFileName)
 			rowSettings := settings
@@ -166,13 +167,13 @@ func TestBatchingNudge(t *testing.T) {
 			}
 			switch {
 			case tt.corruptState:
-				writeFile(t, statePath, "not json")
+				filekit.Write(t, statePath, "not json")
 			case !tt.noState:
 				data, err := json.Marshal(seeded)
 				if err != nil {
 					t.Fatalf("marshal state: %v", err)
 				}
-				writeFile(t, statePath, string(data))
+				filekit.Write(t, statePath, string(data))
 			}
 			stateBefore, _ := os.ReadFile(statePath)
 

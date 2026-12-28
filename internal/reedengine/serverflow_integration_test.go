@@ -21,6 +21,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -365,7 +366,7 @@ func downForceKillsHangupImmuneChildren(t *testing.T) {
 	// and the test passes with nothing immune to reap.
 	// The redirect creates the file before the pid is written, so wait for a whole pid rather than for the file.
 	var immunePID int
-	waitUntil(t, 10*time.Second, "the payload records its pid", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the payload to record its pid", func() bool {
 		raw, err := os.ReadFile(readyFile)
 		if err != nil {
 			return false
@@ -548,7 +549,7 @@ func openDeadPaneWindow(t *testing.T, e *Engine) (windowID, paneID string) {
 	if err := process.Kill(); err != nil {
 		t.Fatalf("kill the pane process: %v", err)
 	}
-	waitUntil(t, 10*time.Second, "pane "+paneID+" never read dead", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "pane "+paneID+" to read dead", func() bool {
 		return paneField(t, e, paneID, "#{pane_dead}") == "1"
 	})
 	return windowID, paneID
@@ -675,7 +676,7 @@ func serverListingReadsNoServerAsNoPane(t *testing.T) {
 	}
 	// kill-server returns before the server exits,
 	// and a listing that reaches the dying server fails otherwise.
-	waitUntil(t, 10*time.Second, "the killed server never read as no server", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the killed server to read as no server", func() bool {
 		_, err := ListSessions(base.cfg.Tmux, killedKey)
 		return err != nil && IsNoServer(err)
 	})

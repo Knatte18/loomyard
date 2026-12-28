@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"gopkg.in/yaml.v3"
 )
@@ -165,7 +166,7 @@ func attachSelectsDetachesAndExits(t *testing.T) {
 	assertAttached(true, []int{endedSession.cmd.Process.Pid})
 
 	otherClient := startInPTY(t, append([]string{e.cfg.Tmux}, bareAttachArgv(e.Socket(), otherSession)...), cols, rows)
-	waitUntil(t, 15*time.Second, "no tmux client ever attached to the second session", func() bool {
+	pollkit.WaitFor(t, tmuxLongTimeout, tmuxPollInterval, "a tmux client to attach to the second session", func() bool {
 		out, err := e.tmux.output("list-clients", "-t", exactSessionTarget(otherSession))
 		return err == nil && strings.TrimSpace(out) != ""
 	})
@@ -654,7 +655,8 @@ func (f *bindingsFixture) currentWindow(t *testing.T) string {
 // waitForWindow waits until the client shows the window named want.
 func (f *bindingsFixture) waitForWindow(t *testing.T, want, step string) {
 	t.Helper()
-	waitUntil(t, 5*time.Second, step+": the client never showed the "+want+" window", func() bool { return f.currentWindow(t) == want })
+	what := "the client to show the " + want + " window at step " + step
+	pollkit.WaitFor(t, tmuxShortTimeout, tmuxPollInterval, what, func() bool { return f.currentWindow(t) == want })
 }
 
 // settleDelay is how long a step that should have changed nothing waits before it reads the result.
@@ -677,7 +679,8 @@ func (f *bindingsFixture) follow(t *testing.T, session string) string {
 // waitForFollow waits until @lym_follow of the session named session reads want.
 func (f *bindingsFixture) waitForFollow(t *testing.T, session, want, step string) {
 	t.Helper()
-	waitUntil(t, 5*time.Second, step+": "+followSessionOption+" of "+session+" never read "+want, func() bool { return f.follow(t, session) == want })
+	what := followSessionOption + " of " + session + " to read " + want + " at step " + step
+	pollkit.WaitFor(t, tmuxShortTimeout, tmuxPollInterval, what, func() bool { return f.follow(t, session) == want })
 }
 
 // recording is what the recorder script wrote for one call.
@@ -696,7 +699,7 @@ const recorderDeadline = 30 * time.Second
 func (f *bindingsFixture) awaitRecording(t *testing.T, step string) recording {
 	t.Helper()
 	var raw []byte
-	waitUntil(t, recorderDeadline, step+": the recorder never ran", func() bool {
+	pollkit.WaitFor(t, recorderDeadline, tmuxPollInterval, "the recorder to run at step "+step, func() bool {
 		var err error
 		raw, err = os.ReadFile(f.recordPath)
 		return err == nil
@@ -939,7 +942,7 @@ func bindingsActThroughARealClient(t *testing.T) {
 	f.setFollow(t, session, "on")
 	f.setFollow(t, "other", "off")
 	f.click(t, 1, " other ")
-	waitUntil(t, 5*time.Second, "a click on the other session's button never switched the client", func() bool {
+	pollkit.WaitFor(t, tmuxShortTimeout, tmuxPollInterval, "a click on the other session's button to switch the client", func() bool {
 		return strings.TrimSpace(mustTmuxOutput(t, f.e, "display-message", "-p", "-c", f.client, "#{session_name}")) == "other"
 	})
 	if got := f.follow(t, session); got != "on" {
@@ -973,7 +976,7 @@ func bindingsActThroughARealClient(t *testing.T) {
 	const marked = "marked words"
 	pane := strings.TrimSpace(mustTmuxOutput(t, f.e, "new-window", "-t", "="+oddSession+":", "-P", "-F", "#{pane_id}", "echo '"+marked+"'; exec sleep 300"))
 	neighbour := strings.TrimSpace(mustTmuxOutput(t, f.e, "split-window", "-h", "-d", "-t", pane, "-P", "-F", "#{pane_id}", "exec sleep 300"))
-	waitUntil(t, 10*time.Second, "the text to mark never showed", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the text to mark to show", func() bool {
 		return strings.Contains(mustTmuxOutput(t, f.e, "capture-pane", "-p", "-t", pane), marked)
 	})
 	neighbourLeft, err := strconv.Atoi(f.display(t, neighbour, "#{pane_left}"))
@@ -1007,7 +1010,7 @@ func bindingsActThroughARealClient(t *testing.T) {
 		t.Fatalf("CopyToClipboard for the desktop's client: %v", err)
 	}
 	// The terminal gets the text in base64.
-	waitUntil(t, 5*time.Second, "the terminal never got the clipboard sequence", func() bool {
+	pollkit.WaitFor(t, tmuxShortTimeout, tmuxPollInterval, "the terminal to get the clipboard sequence", func() bool {
 		return f.pty.drew("\x1b]52;") && f.pty.drew("ZGVza3RvcCB3b3Jkcw==")
 	})
 	if got, err := os.ReadFile(f.clipboardPath); err != nil || string(got) != desktopWords {
@@ -1019,7 +1022,7 @@ func bindingsActThroughARealClient(t *testing.T) {
 		mustLookPath(t, f.e.cfg.Tmux), "-S", socketPath, "attach-session", "-t", "=other",
 	}
 	remote := startInPTY(t, remoteArgv, bindingsClientCols, bindingsClientRows)
-	waitUntil(t, 15*time.Second, "the SSH client never became the most recently active one", func() bool {
+	pollkit.WaitFor(t, tmuxLongTimeout, tmuxPollInterval, "the SSH client to become the most recently active one", func() bool {
 		if _, err := remote.master.WriteString("x"); err != nil {
 			t.Fatalf("write to the SSH client: %v", err)
 		}
@@ -1030,7 +1033,7 @@ func bindingsActThroughARealClient(t *testing.T) {
 	if err := CopyToClipboard(f.e.cfg.Tmux, socketPath, "", []byte("from the SSH client")); err != nil {
 		t.Fatalf("CopyToClipboard for the SSH client: %v", err)
 	}
-	waitUntil(t, 5*time.Second, "the SSH terminal never got the clipboard sequence", func() bool {
+	pollkit.WaitFor(t, tmuxShortTimeout, tmuxPollInterval, "the SSH terminal to get the clipboard sequence", func() bool {
 		return remote.drew("\x1b]52;") && remote.drew("ZnJvbSB0aGUgU1NIIGNsaWVudA==")
 	})
 	if got, err := os.ReadFile(f.clipboardPath); err != nil || string(got) != desktopWords {
@@ -1195,7 +1198,7 @@ func runButtonPromptsAndReenters(t *testing.T) {
 		defer close(prompted)
 		runButtonVia(e.tmux, request("lymbtn1", client), deps)
 	}()
-	waitUntil(t, 10*time.Second, "the click never returned after a y was typed", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the click to return after a y was typed", func() bool {
 		select {
 		case <-prompted:
 			return true
@@ -1207,7 +1210,7 @@ func runButtonPromptsAndReenters(t *testing.T) {
 		return false
 	})
 	var recorded []string
-	waitUntil(t, 10*time.Second, "the confirmed line never ran the recorder", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the confirmed line to run the recorder", func() bool {
 		raw, err := os.ReadFile(recordPath)
 		recorded = strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 		return err == nil && len(recorded) > 1
@@ -1236,11 +1239,11 @@ func runButtonPromptsAndReenters(t *testing.T) {
 			defer close(returned)
 			runButtonVia(e.tmux, request("lymbtn3", client), deps)
 		}()
-		waitUntil(t, 10*time.Second, "the ask prompt never drew", func() bool { return pty.drew("Say what:") })
+		pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the ask prompt to draw", func() bool { return pty.drew("Say what:") })
 		if _, err := pty.master.WriteString(typed); err != nil {
 			t.Fatalf("type the answer: %v", err)
 		}
-		waitUntil(t, 10*time.Second, "the click never returned after the answer was typed", func() bool {
+		pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the click to return after the answer was typed", func() bool {
 			select {
 			case <-returned:
 				return true
@@ -1252,7 +1255,7 @@ func runButtonPromptsAndReenters(t *testing.T) {
 
 	const typedAnswer = "it's \"q\" \\ $HOME ; ~ #{session_name} a  b"
 	typeAnswer(typedAnswer + "\r")
-	waitUntil(t, 10*time.Second, "the answered line never ran the recorder", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the answered line to run the recorder", func() bool {
 		_, err := os.Stat(recordPath)
 		return err == nil
 	})

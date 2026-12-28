@@ -91,7 +91,7 @@ the kits that hold one, such as `shedfake`, predate it and last until a sweep re
 A kit imports only the lowest packages defining the types it fakes.
 A package an import cycle bars from a kit keeps exactly one local copy,
 and a fixture used by one package stays in its `_test.go` files.
-`scankit` and `permkit` import the standard library only.
+`scankit`, `permkit` and `filekit` import the standard library only.
 
 `internal/testkit/enforcement_test.go` holds these import rules:
 
@@ -116,6 +116,8 @@ Review discipline covers the rest: a kit starts no process, tmux server or agent
 A kit asserts nothing beyond `t.Fatalf` on its own setup, with these exceptions:
 
 - `scankit`'s scan results;
+- `pollkit`'s `WaitFor` failure when the awaited condition does not come in time;
+- `fsizekit`'s `RunUnderLimit` failure when the child does not run its operation to the end;
 - `shedfake`'s `CallOK` and `RequireOutcome` outcome check;
 - `envelope`'s `RequireOK` and `RequireErr` shape check;
 - `fabrickit`'s `RequireOneWorktreeEvent`, `RequireCloneMadeWorktreeEvent` and `RequireWorktreeSeamWarning` checks
@@ -124,6 +126,7 @@ A kit asserts nothing beyond `t.Fatalf` on its own setup, with these exceptions:
 - `formkit`'s `Find` failure when the page under test holds no matching form;
 - `testmain`'s `KillPushersOnCleanup` failure when a pusher outlives its kill;
 - `testmain`'s `Main` failure when the package's run leaves a tmux socket or a process behind;
+- `tmuxkit`'s `ReleaseOnCleanup` failure when a process other than a leftover conhost still holds the hub;
 - the `lymbin` and `farmstart` failure when a farm process they started does not exit at cleanup;
 - `farmkit`'s failures when the listener's `Run` ends with an error,
   and when a wait passes its bound, such as `Receive`, `OutcomeOf` or `WaitState`;

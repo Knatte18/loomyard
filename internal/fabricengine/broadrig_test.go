@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
 
 // countingRunRootEnv names the variable that turns a run of the broad tests into a counting run.
@@ -371,21 +372,10 @@ func wantArchiveTag(slug, tip string) string {
 	return "archive/" + slug + "/" + tip[:12]
 }
 
-// writeFile writes content to path, creating its parent directories.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("create the directory of %s: %v", path, err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
 // writeUntracked writes content to the slash-separated path rel of the checkout at dir, without staging it.
 func writeUntracked(t *testing.T, dir, rel, content string) {
 	t.Helper()
-	writeFile(t, filepath.Join(dir, filepath.FromSlash(rel)), content)
+	filekit.Write(t, filepath.Join(dir, filepath.FromSlash(rel)), content)
 }
 
 // escapeRelName returns a junction name that, joined onto a pair's worktree and anchorRel, walks out of the hub.

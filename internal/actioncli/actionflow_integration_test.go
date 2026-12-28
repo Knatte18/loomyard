@@ -157,13 +157,8 @@ func statusOf(action boardengine.Task) string {
 	return *action.Status
 }
 
-// eventually fails the test unless done comes true.
-func (f *actionFlow) eventually(what string, done func() bool) {
-	f.t.Helper()
-	if !pollkit.Until(flowWait, 10*time.Millisecond, done) {
-		f.t.Fatalf("never happened: %s", what)
-	}
-}
+// flowInterval is the interval of a poll of the flow, bounded by flowWait.
+const flowInterval = 10 * time.Millisecond
 
 // landing returns the parent locks of the hub and an owner that is no run of an action.
 func (f *actionFlow) landing() (*parentlock.Store, parentlock.Owner) {
@@ -231,7 +226,7 @@ func flowRunsToDone(t *testing.T, f *actionFlow) {
 	if !f.start() {
 		t.Fatal("the action did not start once the task it waits on was done")
 	}
-	f.eventually("the script runs", func() bool {
+	pollkit.WaitFor(t, flowWait, flowInterval, "the script to run", func() bool {
 		commit, err := os.ReadFile(filepath.Join(f.marks, "commit"))
 		return err == nil && len(commit) > 0
 	})
@@ -242,7 +237,7 @@ func flowRunsToDone(t *testing.T, f *actionFlow) {
 		_, err := locks.Acquire(context.Background(), f.branch, landing, parentlock.Waiter{})
 		landed <- err
 	}()
-	f.eventually("the landing queues", func() bool { return f.waiters(locks) == 1 })
+	pollkit.WaitFor(t, flowWait, flowInterval, "the landing to queue", func() bool { return f.waiters(locks) == 1 })
 	if f.landLockFree() {
 		t.Error("the land lock is free while the script runs; want it held")
 	}
@@ -358,7 +353,7 @@ func flowGivesWay(t *testing.T, f *actionFlow) {
 		if !f.start() {
 			t.Fatalf("%s: the action did not start", tt.name)
 		}
-		f.eventually(tt.name+": the run queues", func() bool { return f.waiters(locks) == 1 })
+		pollkit.WaitFor(t, flowWait, flowInterval, "the run to queue in case "+tt.name, func() bool { return f.waiters(locks) == 1 })
 		tt.interrupt()
 
 		action, ready := f.settle()
@@ -453,12 +448,12 @@ func flowStops(t *testing.T, f *actionFlow) {
 	if !f.start() {
 		t.Fatal("the action did not start")
 	}
-	f.eventually("the script runs", func() bool {
+	pollkit.WaitFor(t, flowWait, flowInterval, "the script to run", func() bool {
 		commit, err := os.ReadFile(filepath.Join(f.marks, "commit"))
 		return err == nil && len(commit) > 0
 	})
 	var run actionengine.RunRecord
-	f.eventually("the run's record names the script's process", func() bool {
+	pollkit.WaitFor(t, flowWait, flowInterval, "the run's record to name the script's process", func() bool {
 		var err error
 		run, _, err = state.ReadJSON[actionengine.RunRecord](record, record+".lock")
 		return err == nil && run.Script.PID != 0
@@ -480,7 +475,7 @@ func flowStops(t *testing.T, f *actionFlow) {
 	if statusOf(action) != boardengine.StatusFailed || action.ActionFailure != "stopped by ly:orch" || ready {
 		t.Errorf("settled as %q (%s), the waiting task ready = %t; want failed, stopped by ly:orch, and false", statusOf(action), action.ActionFailure, ready)
 	}
-	f.eventually("the script's process ends", func() bool { return !proc.IsRunning(run.Script.PID) })
+	pollkit.WaitFor(t, flowWait, flowInterval, "the script's process to end", func() bool { return !proc.IsRunning(run.Script.PID) })
 	if !f.landLockFree() {
 		t.Error("the land lock is still held after the stop")
 	}

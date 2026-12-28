@@ -5,15 +5,13 @@
 package main
 
 import (
-	"fmt"
 	"go/ast"
 	"slices"
-	"sort"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/google/go-cmp/cmp"
 )
 
 // gitrepoPinnedRunBoundMethods pins the internal/gitrepo methods whose body calls one of gitrepoRunners directly.
@@ -197,8 +195,8 @@ func TestGitrepoBoundary_PinnedRunCallSites(t *testing.T) {
 	for _, name := range gitrepoPinnedRunBoundMethods {
 		pinned[name] = true
 	}
-	if diff := diffMethodSets(pinned, runBoundMethods); diff != "" {
-		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: runner-calling method set drifted from the pinned list:\n%s", diff)
+	if diff := cmp.Diff(pinned, runBoundMethods); diff != "" {
+		t.Errorf("`PATTERN-gitrepo-client-boundary` violated: runner-calling method set drifted from the pinned list (-pinned +found):\n%s", diff)
 	}
 
 	for _, runner := range gitrepoRunners {
@@ -288,33 +286,4 @@ func bodyCallsMethodOnReceiver(body *ast.BlockStmt, recvName, methodName string)
 		return true
 	})
 	return found
-}
-
-// diffMethodSets returns a description of how got differs from want, or "" if identical.
-func diffMethodSets(want, got map[string]bool) string {
-	var missing, unexpected []string
-	for name := range want {
-		if !got[name] {
-			missing = append(missing, name)
-		}
-	}
-	for name := range got {
-		if !want[name] {
-			unexpected = append(unexpected, name)
-		}
-	}
-	if len(missing) == 0 && len(unexpected) == 0 {
-		return ""
-	}
-	sort.Strings(missing)
-	sort.Strings(unexpected)
-
-	var b strings.Builder
-	if len(missing) > 0 {
-		fmt.Fprintf(&b, "  pinned but no longer r.run-bound: %s\n", strings.Join(missing, ", "))
-	}
-	if len(unexpected) > 0 {
-		fmt.Fprintf(&b, "  r.run-bound but not pinned: %s\n", strings.Join(unexpected, ", "))
-	}
-	return b.String()
 }

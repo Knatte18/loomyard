@@ -19,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/dotnetimpact"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -278,7 +279,7 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 				delete(head, "Calc.Tests/Calc.Tests.csproj")
 			}
 			for rel, text := range head {
-				writeFixtureFile(t, root, rel, text)
+				filekit.WriteIn(t, root, rel, text)
 			}
 			base := memoryTree{
 				"Calc/Calc.csproj":             []byte("<Project />\n"),
@@ -302,7 +303,7 @@ func TestDotnetRedFirstCallRun_RunsTheChangedTestMethodsInACheckoutOfTheBase(t *
 						return errors.New("the object store is unreadable")
 					}
 					for rel, data := range base {
-						writeFixtureFile(t, dest, rel, string(data))
+						filekit.WriteIn(t, dest, rel, string(data))
 					}
 					return nil
 				},

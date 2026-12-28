@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -84,7 +85,7 @@ func TestAcquire_HigherPriorityWaiterTakesTheFreedSlotFirst(t *testing.T) {
 	blocker := holdSlot(t, pool, 1)
 	lower := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "implementer", Priority: PriorityImplementer}, 1)
 	higher := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "lock holder", Priority: PriorityLockHolder}, 1)
-	eventually(t, "both waiters holding their queue tickets", func() bool {
+	pollkit.WaitFor(t, waitLimit, waitInterval, "both waiters holding their queue tickets", func() bool {
 		counts := heldTicketCounts(t, pool)
 		return counts[PriorityImplementer] == 1 && counts[PriorityLockHolder] == 1
 	})
@@ -145,7 +146,7 @@ func TestWaiters_DescribeEveryWaiterWhoseTicketIsHeld(t *testing.T) {
 
 	waiting := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "other", Tier: "tier1", GateKey: "finalize", Worktree: "/hub/wt"}, 1)
 	var waiters []Waiter
-	eventually(t, "the waiter's description", func() bool {
+	pollkit.WaitFor(t, waitLimit, waitInterval, "the waiter's description", func() bool {
 		var err error
 		waiters, err = pool.Waiters()
 		return err == nil && len(waiters) == 1
@@ -160,7 +161,7 @@ func TestWaiters_DescribeEveryWaiterWhoseTicketIsHeld(t *testing.T) {
 	// Oldest first: the second waiter starts after the first one's description is listed.
 	later, cancelLater := context.WithCancel(shortContext(t))
 	second := acquireSlotsAsync(later, pool, Holder{Site: "other", Tier: "tier2", GateKey: "batch"}, 1)
-	eventually(t, "both waiters' descriptions", func() bool {
+	pollkit.WaitFor(t, waitLimit, waitInterval, "both waiters' descriptions", func() bool {
 		var err error
 		waiters, err = pool.Waiters()
 		return err == nil && len(waiters) == 2
@@ -206,7 +207,7 @@ func TestAcquireSlots_LowerDrainHolderYieldsItsSlotsToAHigherWaiter(t *testing.T
 	pool := newPool(t, fixedLimits(2))
 	blocker := holdSlot(t, pool, 2)
 	lower := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "other", Tier: "tier1"}, 2)
-	eventually(t, "the lower waiter holding slot 1 and the drain lock", func() bool {
+	pollkit.WaitFor(t, waitLimit, waitInterval, "the lower waiter holding slot 1 and the drain lock", func() bool {
 		draining, err := lockIsHeld(pool.drainLockPath())
 		return err == nil && draining && holdsSlot(pool, 1)
 	})

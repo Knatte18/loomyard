@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -62,13 +63,13 @@ func TestSessionUsage(t *testing.T) {
 			dayDir := filepath.Join(repo.lymHome, sessionsDirName, "2026", "11", "05")
 			mkdirAll(t, dayDir)
 			// A rollout of another session sits beside it and must never be read.
-			writeFile(t, filepath.Join(dayDir, "rollout-2026-11-05T09-00-00-other.jsonl"), totalCountLine("2026-11-05T09:00:00Z", `"input_tokens":1,"output_tokens":1`)+"\n")
+			filekit.Write(t, filepath.Join(dayDir, "rollout-2026-11-05T09-00-00-other.jsonl"), totalCountLine("2026-11-05T09:00:00Z", `"input_tokens":1,"output_tokens":1`)+"\n")
 			if !tt.noFile {
 				content := ""
 				for _, line := range tt.lines {
 					content += line + "\n"
 				}
-				writeFile(t, filepath.Join(dayDir, "rollout-2026-11-05T10-00-00-"+sessionID+".jsonl"), content)
+				filekit.Write(t, filepath.Join(dayDir, "rollout-2026-11-05T10-00-00-"+sessionID+".jsonl"), content)
 			}
 
 			engine, _ := newEngine(anchor)

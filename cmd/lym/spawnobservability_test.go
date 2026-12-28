@@ -46,8 +46,8 @@ var spawnObservabilityScanRoots = scankit.SourceRoots()
 var spawnObservabilityAllowedSpawners = []scankit.Entry{
 	{
 		Key: "internal/gitkit/gitkit.go",
-		Why: "structurally barred by the gitkit Leaf Invariant's pinned import list " +
-			"(stdlib, lymcwd, the fabric name package, configengine, lymdirs only)",
+		Why: "structurally barred by the gitkit Leaf Invariant's pinned import list, " +
+			"allowedImports in internal/gitkit/leaf_enforcement_test.go",
 	},
 	{
 		Key: "internal/githubclient/token.go",

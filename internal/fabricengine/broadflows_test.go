@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -712,7 +713,7 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 			t.Errorf("work.txt = %q, %v; want %q", got, err, want)
 		}
 	}
-	writeFile(t, work, "uncommitted\n")
+	filekit.Write(t, work, "uncommitted\n")
 	if paths, err := discard(); err == nil {
 		t.Errorf("DiscardDetachedChanges() on the branch = %v, nil; want a refusal", paths)
 	}
@@ -722,8 +723,8 @@ func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
 	if err := detach("HEAD"); err != nil {
 		t.Fatalf("CheckoutDetached(HEAD) error = %v", err)
 	}
-	writeFile(t, work, "rewritten\n")
-	writeFile(t, stray, "stray\n")
+	filekit.Write(t, work, "rewritten\n")
+	filekit.Write(t, stray, "stray\n")
 	if paths, err := discard(); err != nil || !slices.Equal(paths, []string{"work.txt"}) {
 		t.Errorf("DiscardDetachedChanges() = %v, %v; want work.txt alone", paths, err)
 	}
@@ -752,12 +753,12 @@ func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T
 	recordsPath := h.PairRecordsSibling(slug)
 	recordsTip := commitFile(t, recordsPath, "tracked.md", "committed\n")
 	const uncommitted = "committed\nuncommitted work\n"
-	writeFile(t, filepath.Join(recordsPath, "tracked.md"), uncommitted)
+	filekit.Write(t, filepath.Join(recordsPath, "tracked.md"), uncommitted)
 	if err := os.RemoveAll(h.PairCodeWorktree(slug)); err != nil {
 		t.Fatalf("remove the code worktree by hand: %v", err)
 	}
 	userFile := filepath.Join(l.HubPath, "notes-weft", "precious.md")
-	writeFile(t, userFile, "user notes\n")
+	filekit.Write(t, userFile, "user notes\n")
 
 	for _, run := range []struct {
 		name         string

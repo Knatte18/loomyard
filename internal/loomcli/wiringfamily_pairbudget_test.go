@@ -27,18 +27,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
-
-// writeTestFile writes body at path, creating parent directories.
-func writeTestFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // atoiOrFail parses s, a printed count, as an integer.
 func atoiOrFail(t *testing.T, s string) int {
@@ -243,9 +233,9 @@ func wiringRiskBudgetReachesEveryReader(t *testing.T, hub *hubforge.Hub, locatio
 	}
 	runDir := filepath.Join(loomengine.LoomReviewsDir(location), "code")
 	for round := 1; round <= 4; round++ {
-		writeTestFile(t, filepath.Join(runDir, fmt.Sprintf("round-%d-review.md", round)), "review\n")
+		filekit.Write(t, filepath.Join(runDir, fmt.Sprintf("round-%d-review.md", round)), "review\n")
 	}
-	writeTestFile(t, filepath.Join(runDir, "round-4-escalation.md"), "---\nround: 4\ncause: budget\nunreadable: false\nlive_red: true\n---\n")
+	filekit.Write(t, filepath.Join(runDir, "round-4-escalation.md"), "---\nround: 4\ncause: budget\nunreadable: false\nlive_red: true\n---\n")
 
 	code, out := wiringRunCLI(t, location.WorktreePath(), "circling", "continue")
 

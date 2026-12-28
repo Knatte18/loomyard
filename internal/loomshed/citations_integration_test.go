@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planindex"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -43,7 +44,7 @@ func newCitationRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := newScratchRepo(t)
 	for rel, content := range files {
-		writeTestFile(t, filepath.Join(root, filepath.FromSlash(rel)), content)
+		filekit.Write(t, filepath.Join(root, filepath.FromSlash(rel)), content)
 	}
 	gitkit.Git(t, root, "add", "-A")
 	gitkit.Git(t, root, "commit", "-m", "citation fixture")

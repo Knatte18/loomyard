@@ -10,6 +10,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -40,7 +41,7 @@ func TestUpstreamSHA(t *testing.T) {
 	container := t.TempDir()
 	bareRemote := newBareRemote(t, container)
 	clonePath, repo := newRepoWithRemote(t, container, "clone", bareRemote)
-	writeFile(t, clonePath, "a.txt", "one")
+	filekit.WriteIn(t, clonePath, "a.txt", "one")
 	commitAll(t, clonePath, "first")
 	requireUpstreamState(t, "no upstream", repo, "", true, true)
 

@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -179,9 +180,9 @@ func checkFarmRunsBeside(t *testing.T, hub string) {
 		return farmwire.Toolchain{Language: language, Version: "1.2.3"}
 	}
 	root := t.TempDir()
-	writeFixtureFile(t, root, "uv.lock", "version = 1\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\nsource = { virtual = \".\" }\n")
-	writeFixtureFile(t, root, "package-lock.json", `{"lockfileVersion":3}`)
-	writeFixtureFile(t, root, "Cargo.lock", "version = 4\n")
+	filekit.WriteIn(t, root, "uv.lock", "version = 1\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\nsource = { virtual = \".\" }\n")
+	filekit.WriteIn(t, root, "package-lock.json", `{"lockfileVersion":3}`)
+	filekit.WriteIn(t, root, "Cargo.lock", "version = 4\n")
 	for _, broken := range cfg.Languages.Names() {
 		exe := &execution{cfg: cfg, pool: &gateslot.Pool{}, ctx: t.Context(), location: &lymcwd.Location{AnchorRel: "."}, paired: true,
 			keptOff: []string{broken}, request: testRequest{root: root}}

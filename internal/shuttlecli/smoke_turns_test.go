@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // turnScenarioTimeout bounds each scenario's run and every wait on it.
@@ -53,7 +54,7 @@ func newTurnHub(t *testing.T) turnHub {
 	t.Helper()
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deferHubRelease(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, h.Path)
 	registerReedServer(t, h)
 	t.Chdir(h.PrimeWorktree())
 	t.Cleanup(func() {

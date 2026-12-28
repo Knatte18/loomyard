@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -44,7 +45,7 @@ func TestOpenLaunch(t *testing.T) {
 			name: "FullAccessSandboxMode",
 			spec: shuttleengine.OpenSpec{Role: "explore"},
 			setup: func(t *testing.T, anchor string) {
-				writeFile(t, configengine.ConfigFile(anchor, "codex"), "writable_roots: []\nsandbox_mode: "+sandboxFullAccess+"\n")
+				filekit.Write(t, configengine.ConfigFile(anchor, "codex"), "writable_roots: []\nsandbox_mode: "+sandboxFullAccess+"\n")
 			},
 			wantSandboxMode: sandboxFullAccess,
 		},
@@ -59,7 +60,7 @@ func TestOpenLaunch(t *testing.T) {
 			name: "WorkspaceWriteSandboxCannotStart",
 			spec: shuttleengine.OpenSpec{Role: "explore"},
 			setup: func(t *testing.T, anchor string) {
-				writeFile(t, configengine.ConfigFile(anchor, "codex"), "writable_roots: []\nsandbox_mode: "+sandboxWorkspaceWrite+"\n")
+				filekit.Write(t, configengine.ConfigFile(anchor, "codex"), "writable_roots: []\nsandbox_mode: "+sandboxWorkspaceWrite+"\n")
 			},
 			probeErr:  errors.New("bwrap: setting up uid map: Permission denied"),
 			wantErr:   []string{"bwrap: setting up uid map: Permission denied", "way forward"},

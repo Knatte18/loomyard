@@ -20,6 +20,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
+// newRepository returns the path of a repository with one empty commit, named hub, alone in a fresh directory.
+// Its parent directory serves a test as the hub directory.
+func newRepository(t *testing.T) string {
+	t.Helper()
+
+	hub := t.TempDir()
+	gitkit.Git(t, hub, "init", "hub")
+	root := filepath.Join(hub, "hub")
+	gitkit.Git(t, root, "commit", "--allow-empty", "-m", "init")
+	return root
+}
+
 // writeAnchor writes the recorded .lym-anchor marker at the root of the records sibling of the worktree worktreeName.
 // hub is the container directory, not a worktree root.
 func writeAnchor(t *testing.T, hub, worktreeName, anchor string) {
@@ -68,8 +80,7 @@ func TestResolve_AnchorScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	fix := gitkit.CopyRepo(t)
-	root := fix.Repo
+	root := newRepository(t)
 
 	base, err := lymcwd.Resolve(root)
 	if err != nil {
@@ -343,8 +354,7 @@ func TestResolveWithin(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	fix := gitkit.CopyRepo(t)
-	root := fix.Repo
+	root := newRepository(t)
 	siblingRoot := weftname.SiblingPath(filepath.Dir(root), filepath.Base(root))
 	gitkit.Git(t, root, "worktree", "add", "-b", "records", siblingRoot)
 	if err := os.WriteFile(filepath.Join(siblingRoot, lymcwd.AnchorFileName), []byte("backend\n"), 0o644); err != nil {
@@ -419,8 +429,7 @@ func TestResolveWithin_NoOwnerOrNoMarker(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	fix := gitkit.CopyRepo(t)
-	root := fix.Repo
+	root := newRepository(t)
 	lonePath := filepath.Join(filepath.Dir(root), "lone"+weftname.Suffix)
 	gitkit.Git(t, root, "worktree", "add", "-b", "lone", lonePath)
 

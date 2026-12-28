@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -167,7 +168,7 @@ func flowFixSeat(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			root, p, digest := newFixCase(t, nitReview)
-			writeFixtureFile(t, root, "focus.md", "focus text")
+			filekit.WriteIn(t, root, "focus.md", "focus text")
 			p.FixScope, p.FocusDirective, p.PriorReviews = FixScopeOverlay, "focus.md", []string{"prior-review.md"}
 			p.Segment, p.RolePrefix, p.LanguageSkills = segmentcolor.Merge, "merge", true
 			if twill {
@@ -449,7 +450,7 @@ func flowResumeReview(t *testing.T) {
 			shuttle := doneReview(blockingReview)
 			shuttle.live = map[string]bool{reviewHalfRole: tt.live}
 			if tt.outputOn {
-				writeFixtureFile(t, root, "review.md", "on disk")
+				filekit.WriteIn(t, root, "review.md", "on disk")
 			}
 			e := newEngineForTest(t, root, shuttle)
 			e.languageSkills = []string{"scribe:golang-testing"}
@@ -484,7 +485,7 @@ func flowResumeFix(t *testing.T) {
 			p.LanguageSkills = true
 			shuttle := &fakeShuttle{fix: halfScript{result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, writes: "fixed", pendingPrompt: true}, live: map[string]bool{fixHalfRole: tt.live}}
 			if tt.outputOn {
-				writeFixtureFile(t, root, "fixer-report.md", "on disk")
+				filekit.WriteIn(t, root, "fixer-report.md", "on disk")
 			}
 			e := newEngineForTest(t, root, shuttle)
 			e.languageSkills = []string{"scribe:golang-testing"}

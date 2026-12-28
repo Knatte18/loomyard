@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -59,25 +60,25 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"ModifiedTrackedFile",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.code.Root, "a.go", "one")
+				filekit.WriteIn(t, f.code.Root, "a.go", "one")
 				f.code.Changed = []string{"a.go"}
 			},
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.code.Root, "a.go", "two") },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.code.Root, "a.go", "two") },
 			[]string{"code: a.go was changed"},
 		},
 		{
 			"ModifiedUntrackedFile",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.code.Root, "u.txt", "one")
+				filekit.WriteIn(t, f.code.Root, "u.txt", "one")
 				f.code.Untracked = []string{"u.txt"}
 			},
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.code.Root, "u.txt", "two") },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.code.Root, "u.txt", "two") },
 			[]string{"code: u.txt was changed"},
 		},
 		{
 			"DeletedUntrackedFile",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.code.Root, "u.txt", "one")
+				filekit.WriteIn(t, f.code.Root, "u.txt", "one")
 				f.code.Untracked = []string{"u.txt"}
 			},
 			func(t *testing.T, f *judgeFixture) { removeTestFile(t, f.code.Root, "u.txt") },
@@ -87,7 +88,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"AddedUntrackedFile",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.code.Root, "new.txt", "one")
+				filekit.WriteIn(t, f.code.Root, "new.txt", "one")
 				f.code.Untracked = []string{"new.txt"}
 			},
 			[]string{"code: new.txt was added"},
@@ -102,21 +103,21 @@ func TestJudgeSnapshot(t *testing.T) {
 			"RecordsCommitOfAnotherPath",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, "notes.md", "one")
+				filekit.WriteIn(t, f.records.Root, "notes.md", "one")
 				f.records.Head, f.recordsChanged = "records-2", []string{"notes.md"}
 			},
 			[]string{"records: notes.md was changed"},
 		},
 		{
 			"ChangedScratchFile",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.scratch, "case.txt", "one") },
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.scratch, "case.txt", "two") },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.scratch, "case.txt", "one") },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.scratch, "case.txt", "two") },
 			[]string{"scratch: case.txt was changed"},
 		},
 		{
 			"ChangeBeforeTheSnapshotIsNotNamed",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.code.Root, "a.go", "one")
+				filekit.WriteIn(t, f.code.Root, "a.go", "one")
 				f.code.Changed = []string{"a.go"}
 			},
 			func(*testing.T, *judgeFixture) {},
@@ -126,7 +127,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"JudgementFileIsExempt",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testJudgementRel, "spawn_id: s")
+				filekit.WriteIn(t, f.records.Root, testJudgementRel, "spawn_id: s")
 				f.records.Untracked = []string{testJudgementRel}
 			},
 			nil,
@@ -137,7 +138,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			func(t *testing.T, f *judgeFixture) {
 				archived := []string{"_lym/drift/judgement-20261106T083132Z.yaml", "_lym/drift/judgement-20261106T083132Z-1.yaml"}
 				for _, rel := range archived {
-					writeTestFile(t, f.records.Root, rel, "spawn_id: s")
+					filekit.WriteIn(t, f.records.Root, rel, "spawn_id: s")
 				}
 				f.records.Untracked = archived
 			},
@@ -148,7 +149,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
 				archived := "_lym/drift/judgement-20261106T083132Z.yaml"
-				writeTestFile(t, f.code.Root, archived, "spawn_id: s")
+				filekit.WriteIn(t, f.code.Root, archived, "spawn_id: s")
 				f.code.Untracked = []string{archived}
 			},
 			nil,
@@ -159,7 +160,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			func(t *testing.T, f *judgeFixture) {
 				others := []string{"_lym/drift/judgement-notes.yaml", "_lym/drift/judgement-20261106T083132Z.txt", "_lym/drift/old/judgement-20261106T083132Z.yaml", "_lym/drift/other-20261106T083132Z.yaml"}
 				for _, rel := range others {
-					writeTestFile(t, f.records.Root, rel, "spawn_id: s")
+					filekit.WriteIn(t, f.records.Root, rel, "spawn_id: s")
 				}
 				f.records.Untracked = others
 			},
@@ -174,7 +175,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"DriftLogIsNoChange",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, "_lym/drift/logs/compare-1.log", "exit 1")
+				filekit.WriteIn(t, f.records.Root, "_lym/drift/logs/compare-1.log", "exit 1")
 				f.records.Untracked = []string{"_lym/drift/logs/compare-1.log"}
 			},
 			nil,
@@ -183,7 +184,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"GuardedRecordNoRecordsCommitWroteIsNamed",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, "_lym/drift/scope.json", "{}")
+				filekit.WriteIn(t, f.records.Root, "_lym/drift/scope.json", "{}")
 				f.records.Changed = []string{"_lym/drift/scope.json"}
 			},
 			[]string{"records: _lym/drift/scope.json was changed"},
@@ -192,7 +193,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"StatusCommitIsNoChange",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testStatusRel, "{}")
+				filekit.WriteIn(t, f.records.Root, testStatusRel, "{}")
 				f.records.Head, f.recordsChanged = "records-2", []string{testStatusRel}
 			},
 			nil,
@@ -201,7 +202,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"FrictionNoteCommittedIsNoChange",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testFrictionRel+"/halt.md", "halt")
+				filekit.WriteIn(t, f.records.Root, testFrictionRel+"/halt.md", "halt")
 				f.records.Head, f.recordsChanged = "records-2", []string{testFrictionRel + "/halt.md"}
 			},
 			nil,
@@ -210,7 +211,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"FrictionNoteUntrackedIsNoChange",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testFrictionRel+"/halt.md", "halt")
+				filekit.WriteIn(t, f.records.Root, testFrictionRel+"/halt.md", "halt")
 				f.records.Untracked = []string{testFrictionRel + "/halt.md"}
 			},
 			nil,
@@ -219,7 +220,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"FrictionArchiveSiblingIsNoChange",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testFrictionPrefix+"20260101/halt.md", "halt")
+				filekit.WriteIn(t, f.records.Root, testFrictionPrefix+"20260101/halt.md", "halt")
 				f.records.Untracked = []string{testFrictionPrefix + "20260101/halt.md"}
 			},
 			nil,
@@ -228,8 +229,8 @@ func TestJudgeSnapshot(t *testing.T) {
 			"CommitAlsoChangingAnotherPathNamesIt",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testStatusRel, "{}")
-				writeTestFile(t, f.records.Root, "src/x.go", "one")
+				filekit.WriteIn(t, f.records.Root, testStatusRel, "{}")
+				filekit.WriteIn(t, f.records.Root, "src/x.go", "one")
 				f.records.Head, f.recordsChanged = "records-2", []string{testStatusRel, "src/x.go"}
 			},
 			[]string{"records: src/x.go was changed"},
@@ -237,7 +238,7 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"UntrackedFileCommittedWithTheSameContentIsNoChange",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testReviewRel, "review")
+				filekit.WriteIn(t, f.records.Root, testReviewRel, "review")
 				f.records.Untracked = []string{testReviewRel}
 			},
 			func(_ *testing.T, f *judgeFixture) {
@@ -248,11 +249,11 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"UntrackedFileCommittedWithOtherContentIsNamed",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testReviewRel, "review")
+				filekit.WriteIn(t, f.records.Root, testReviewRel, "review")
 				f.records.Untracked = []string{testReviewRel}
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testReviewRel, "edited")
+				filekit.WriteIn(t, f.records.Root, testReviewRel, "edited")
 				f.records.Head, f.records.Untracked, f.recordsChanged = "records-2", nil, []string{testReviewRel}
 			},
 			[]string{"records: " + testReviewRel + " was changed"},
@@ -261,7 +262,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"NewCommittedPathBesideTheReviewsIsNamed",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, "_lym/loom/reviews/review-2.md", "new")
+				filekit.WriteIn(t, f.records.Root, "_lym/loom/reviews/review-2.md", "new")
 				f.records.Head, f.recordsChanged = "records-2", []string{"_lym/loom/reviews/review-2.md"}
 			},
 			[]string{"records: _lym/loom/reviews/review-2.md was changed"},
@@ -269,7 +270,7 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"CommittedChangeRestoredToTheSnapshotHeadIsNoChange",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: true\n")
+				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: true\n")
 				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
 			},
 			func(_ *testing.T, f *judgeFixture) {
@@ -283,11 +284,11 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"ConfigReconcileCommitIsNoChange",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: true\n")
+				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: true\n")
 				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: off\n")
+				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: off\n")
 				f.records.Head, f.recordsChanged = "records-2", []string{testConfigRel}
 				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, ConfigReconcile: true}}
 			},
@@ -296,11 +297,11 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"PathAnotherCommitChangedBesideTheConfigReconcileIsNamed",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: true\n")
+				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: true\n")
 				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: on\n")
+				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: on\n")
 				f.records.Head, f.recordsChanged = "records-2", []string{testConfigRel}
 				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}}, {Paths: []string{testConfigRel}, ConfigReconcile: true}}
 			},
@@ -309,11 +310,11 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"EditAfterTheConfigReconcileCommitIsNamed",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: true\n")
+				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: true\n")
 				f.recordsAt = map[string]string{testConfigRel: "autonomy: true\n"}
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testConfigRel, "autonomy: on\n")
+				filekit.WriteIn(t, f.records.Root, testConfigRel, "autonomy: on\n")
 				f.records.Head, f.records.Changed, f.recordsChanged = "records-2", []string{testConfigRel}, []string{testConfigRel}
 				f.recordsCommits = []RecordsCommit{{Paths: []string{testConfigRel}, ConfigReconcile: true}}
 			},
@@ -329,45 +330,47 @@ func TestJudgeSnapshot(t *testing.T) {
 		},
 		{
 			"DecisionEntryCommittedIsNoChange",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecord) },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEntry)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEntry)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			nil,
 		},
 		{
 			"DecisionRecordEditedBesideAnEntryIsNamed",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecord) },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEdit)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEdit)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
 		},
 		{
 			"DecisionEntryDroppedIsNamed",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecordEntry) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecord)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEntry)
+			},
+			func(t *testing.T, f *judgeFixture) {
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord)
 				f.records.Changed = []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
 		},
 		{
 			"DecisionEntryUncommittedIsNamed",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecord) },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEntry)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEntry)
 				f.records.Changed = []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
 		},
 		{
 			"DecisionRecordReplacedIsNoChange",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecord) },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordReplaced)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordReplaced)
 				f.replaced = testRecordReplaced
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
@@ -375,9 +378,9 @@ func TestJudgeSnapshot(t *testing.T) {
 		},
 		{
 			"DecisionEntryAfterAReplaceIsNoChange",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecord) },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEdit)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEdit)
 				f.replaced = testRecordReplaced
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
@@ -385,9 +388,9 @@ func TestJudgeSnapshot(t *testing.T) {
 		},
 		{
 			"DecisionRecordEditedAfterAReplaceIsNamed",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecord) },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordRisks)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordRisks)
 				f.replaced = testRecordReplaced
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
@@ -398,20 +401,20 @@ func TestJudgeSnapshot(t *testing.T) {
 			func(t *testing.T, f *judgeFixture) {
 				// The replace was committed at the snapshot's records head,
 				// and the entry added after it is in the snapshot's copy.
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEdit)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEdit)
 				f.replaced, f.replacedAt = testRecordReplaced, "records-1"
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordReplaced)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordReplaced)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
 		},
 		{
 			"DecisionRecordReplacedButUncommittedIsNamed",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecord) },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordReplaced)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordReplaced)
 				f.replaced = testRecordReplaced
 				f.records.Changed = []string{testRecordRel}
 			},
@@ -419,18 +422,22 @@ func TestJudgeSnapshot(t *testing.T) {
 		},
 		{
 			"DecisionEntryBesideAKeptCarryOverBlockIsNoChange",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecordRisks) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordRisksEntry)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordRisks)
+			},
+			func(t *testing.T, f *judgeFixture) {
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordRisksEntry)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			nil,
 		},
 		{
 			"DecisionCarryOverBlockEditedIsNamed",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecordRisks) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordRisksEdited)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordRisks)
+			},
+			func(t *testing.T, f *judgeFixture) {
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordRisksEdited)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
@@ -439,10 +446,10 @@ func TestJudgeSnapshot(t *testing.T) {
 			"DecisionEntryWithNoDecisionRecordSetIsNamed",
 			func(t *testing.T, f *judgeFixture) {
 				f.deps.DecisionRecord = ""
-				writeTestFile(t, f.records.Root, testRecordRel, testRecord)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord)
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEntry)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEntry)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
@@ -451,7 +458,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"DecisionRecordAbsentAtTheSnapshotIsNamed",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEntry)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEntry)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
@@ -459,14 +466,14 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"DecisionRecordCopyClearedByALaterSnapshotIsNamed",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecord)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord)
 				if _, err := TakeJudgeSnapshot(f.deps, f.scratch); err != nil {
 					t.Fatalf("first TakeJudgeSnapshot() = _, %v; want nil error", err)
 				}
 				removeTestFile(t, f.records.Root, testRecordRel)
 			},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEntry)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEntry)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			[]string{"records: " + testRecordRel + " was changed"},
@@ -509,14 +516,14 @@ func TestJudgeSnapshot(t *testing.T) {
 			"KeptRecordBesideTheAskStoreIsNamed",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, "_lym/kept/index-row.json", "{}")
+				filekit.WriteIn(t, f.records.Root, "_lym/kept/index-row.json", "{}")
 				f.records.Untracked = []string{"_lym/kept/index-row.json"}
 			},
 			[]string{"records: _lym/kept/index-row.json was added"},
 		},
 		{
 			"DeletedScratchDirectoryIsLeftOut",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.scratch, "case.txt", "one") },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.scratch, "case.txt", "one") },
 			func(t *testing.T, f *judgeFixture) {
 				if err := os.RemoveAll(f.scratch); err != nil {
 					t.Fatal(err)
@@ -576,19 +583,19 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"CodeCheckoutFile",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.code.Root, "a.go", "one")
+				filekit.WriteIn(t, f.code.Root, "a.go", "one")
 				f.code.Changed = []string{"a.go"}
 			},
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.code.Root, "a.go", "two") },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.code.Root, "a.go", "two") },
 			func(f *judgeFixture) map[string]string {
 				return map[string]string{"code: a.go was changed": filepath.Join(f.code.Root, "a.go")}
 			},
 		},
 		{
 			"RecordsCheckoutDecisionRecord",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.records.Root, testRecordRel, testRecord) },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.records.Root, testRecordRel, testRecord) },
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, testRecordRel, testRecordEdit)
+				filekit.WriteIn(t, f.records.Root, testRecordRel, testRecordEdit)
 				f.records.Head, f.recordsChanged = "records-2", []string{testRecordRel}
 			},
 			func(f *judgeFixture) map[string]string {
@@ -601,7 +608,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			"RecordsCheckoutAddedFile",
 			func(*testing.T, *judgeFixture) {},
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.records.Root, "notes.md", "one")
+				filekit.WriteIn(t, f.records.Root, "notes.md", "one")
 				f.records.Untracked = []string{"notes.md"}
 			},
 			func(f *judgeFixture) map[string]string {
@@ -610,8 +617,8 @@ func TestJudgeSnapshot(t *testing.T) {
 		},
 		{
 			"ScratchFile",
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.scratch, "case.txt", "one") },
-			func(t *testing.T, f *judgeFixture) { writeTestFile(t, f.scratch, "case.txt", "two") },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.scratch, "case.txt", "one") },
+			func(t *testing.T, f *judgeFixture) { filekit.WriteIn(t, f.scratch, "case.txt", "two") },
 			func(f *judgeFixture) map[string]string {
 				return map[string]string{"scratch: case.txt was changed": filepath.Join(f.scratch, "case.txt")}
 			},
@@ -619,7 +626,7 @@ func TestJudgeSnapshot(t *testing.T) {
 		{
 			"DeletedPathHasNoPath",
 			func(t *testing.T, f *judgeFixture) {
-				writeTestFile(t, f.code.Root, "u.txt", "one")
+				filekit.WriteIn(t, f.code.Root, "u.txt", "one")
 				f.code.Untracked = []string{"u.txt"}
 			},
 			func(t *testing.T, f *judgeFixture) { removeTestFile(t, f.code.Root, "u.txt") },
@@ -666,7 +673,7 @@ func TestJudgeSnapshot(t *testing.T) {
 			t.Fatalf("ReadJudgeSnapshot() before any snapshot = _, %v, %v; want found false", found, err)
 		}
 
-		writeTestFile(t, f.code.Root, "u.txt", "kept")
+		filekit.WriteIn(t, f.code.Root, "u.txt", "kept")
 		f.code.Untracked = []string{"u.txt"}
 		if _, err := TakeJudgeSnapshot(f.deps, f.scratch); err != nil {
 			t.Fatalf("TakeJudgeSnapshot() = _, %v; want nil error", err)
@@ -691,7 +698,7 @@ func TestJudgeSnapshot(t *testing.T) {
 	t.Run("a new snapshot replaces the record and its copies", func(t *testing.T) {
 		t.Parallel()
 		f := newJudgeFixture(t)
-		writeTestFile(t, f.code.Root, "old.txt", "old")
+		filekit.WriteIn(t, f.code.Root, "old.txt", "old")
 		f.code.Untracked = []string{"old.txt"}
 		if _, err := TakeJudgeSnapshot(f.deps, f.scratch); err != nil {
 			t.Fatalf("TakeJudgeSnapshot() = _, %v; want nil error", err)

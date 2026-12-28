@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -86,18 +87,6 @@ func captureState(body map[string]any) string {
 	capture, _ := body["capture"].(map[string]any)
 	state, _ := capture["state"].(string)
 	return state
-}
-
-// waitFor waits until cond holds or the limit runs out.
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(pollLimit)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(pollTick)
-	}
 }
 
 // touch creates an empty file at path.
@@ -184,7 +173,7 @@ func TestCapture_AfterTheParentMerge(t *testing.T) {
 	if env := lymRun(t, bin, pair, "capture"); !env.OK {
 		t.Fatalf("lym drift capture: %s", env.Error)
 	}
-	waitFor(t, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CapturePassed })
+	pollkit.WaitFor(t, pollLimit, pollTick, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CapturePassed })
 }
 
 func TestCapture_OutlivesCaller(t *testing.T) {
@@ -216,7 +205,7 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 		if env.OK && captureState(env.Raw) == driftengine.CaptureFailed {
 			t.Errorf("lym drift capture succeeded with %v; want a refusal once the record reads failed", env.Raw["capture"])
 		}
-		waitFor(t, "the capture record to read failed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CaptureFailed })
+		pollkit.WaitFor(t, pollLimit, pollTick, "the capture record to read failed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CaptureFailed })
 
 		rec, found, err := driftengine.ReadCapture(paths)
 		if err != nil || !found {
@@ -231,7 +220,7 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 			t.Fatalf("capture child logs = %v, %v; want exactly one", logs, err)
 		}
 		var childEnv envelope.Envelope
-		waitFor(t, "the capture child to log its error envelope", func() bool {
+		pollkit.WaitFor(t, pollLimit, pollTick, "the capture child to log its error envelope", func() bool {
 			var ok bool
 			childEnv, ok = lastLogEnvelope(logs[0])
 			return ok && !childEnv.OK
@@ -256,7 +245,7 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 		}
 
 		touch(t, release)
-		waitFor(t, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CapturePassed })
+		pollkit.WaitFor(t, pollLimit, pollTick, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, pair)) == driftengine.CapturePassed })
 		if body := statusBody(t, bin, pair); body["capture_held"] != false {
 			t.Errorf("status after the capture passed = %v; want the capture lock free", body)
 		}
@@ -273,7 +262,7 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 			t.Fatalf("lym drift capture: %s", env.Error)
 		}
 		var commandPid int
-		waitFor(t, "the capture command to write its pid", func() bool {
+		pollkit.WaitFor(t, pollLimit, pollTick, "the capture command to write its pid", func() bool {
 			data, err := os.ReadFile(pidFile)
 			if err != nil {
 				return false
@@ -285,11 +274,11 @@ func TestCapture_OutlivesCaller(t *testing.T) {
 		if _, err := runproc.End(fabriclayout.RunProcDir(h.Path), loc.WorktreeName, os.Getpid()); err != nil {
 			t.Fatalf("runproc.End() = %v", err)
 		}
-		waitFor(t, "the capture lock to be free", func() bool {
+		pollkit.WaitFor(t, pollLimit, pollTick, "the capture lock to be free", func() bool {
 			held, err := lock.Held(paths.CaptureLock)
 			return err == nil && !held
 		})
-		waitFor(t, "the capture command to be gone", func() bool {
+		pollkit.WaitFor(t, pollLimit, pollTick, "the capture command to be gone", func() bool {
 			return errors.Is(syscall.Kill(commandPid, 0), syscall.ESRCH)
 		})
 	})

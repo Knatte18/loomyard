@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 )
 
@@ -399,10 +400,10 @@ func newTestProfile(t *testing.T, opts profileOptions) (root string, p Profile) 
 	t.Helper()
 	root = t.TempDir()
 
-	writeFixtureFile(t, root, "target.txt", "target")
-	writeFixtureFile(t, root, "fasit.txt", "fasit")
-	writeFixtureFile(t, root, "prior-review.md", "prior review content")
-	writeFixtureFile(t, root, "prior-fixer.md", "prior fixer content")
+	filekit.WriteIn(t, root, "target.txt", "target")
+	filekit.WriteIn(t, root, "fasit.txt", "fasit")
+	filekit.WriteIn(t, root, "prior-review.md", "prior review content")
+	filekit.WriteIn(t, root, "prior-fixer.md", "prior fixer content")
 	if err := os.Mkdir(filepath.Join(root, "targetdir"), 0o755); err != nil {
 		t.Fatalf("Mkdir(targetdir) = %v; want nil", err)
 	}
@@ -425,14 +426,6 @@ func newTestProfile(t *testing.T, opts profileOptions) (root string, p Profile) 
 		p.Target.Paths = append(p.Target.Paths, path("targetdir"))
 	}
 	return root, p
-}
-
-// writeFixtureFile writes content to name under root, failing the test on any I/O error.
-func writeFixtureFile(t *testing.T, root, name, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s) = %v; want nil", name, err)
-	}
 }
 
 // testFanConfig returns a lenses.Config whose "standard" fan holds the given lenses, out of "style" and "security".

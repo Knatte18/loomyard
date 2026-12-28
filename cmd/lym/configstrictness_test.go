@@ -6,12 +6,12 @@ package main
 
 import (
 	"path"
-	"sort"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/google/go-cmp/cmp"
 )
 
 // configStrictnessDegradingSet is the pinned set of package directories that call configengine.LoadOrTemplate.
@@ -100,40 +100,10 @@ func TestConfigStrictness_PinnedCallSiteSets(t *testing.T) {
 
 	scankit.RequireFloor(t, scanned, configStrictnessMinScannedFiles, "config strictness guard")
 
-	if diff := configStrictnessDiffSets(configStrictnessDegradingSet, collectedDegrading); diff != "" {
-		t.Errorf("`PATTERN-config-layers` violated: configengine.LoadOrTemplate( call-site package set drifted from the pinned degrading set:\n%s", diff)
+	if diff := cmp.Diff(configStrictnessDegradingSet, collectedDegrading); diff != "" {
+		t.Errorf("`PATTERN-config-layers` violated: configengine.LoadOrTemplate( call-site package set drifted from the pinned degrading set (-pinned +found):\n%s", diff)
 	}
-	if diff := configStrictnessDiffSets(configStrictnessStrictSet, collectedStrict); diff != "" {
-		t.Errorf("`PATTERN-config-layers` violated: configengine.Load( call-site package set drifted from the pinned strict set:\n%s", diff)
+	if diff := cmp.Diff(configStrictnessStrictSet, collectedStrict); diff != "" {
+		t.Errorf("`PATTERN-config-layers` violated: configengine.Load( call-site package set drifted from the pinned strict set (-pinned +found):\n%s", diff)
 	}
-}
-
-// configStrictnessDiffSets returns a description of how got differs from want, or "" if identical.
-// Its failure text is worded for this guard.
-func configStrictnessDiffSets(want, got map[string]bool) string {
-	var missing, unexpected []string
-	for name := range want {
-		if !got[name] {
-			missing = append(missing, name)
-		}
-	}
-	for name := range got {
-		if !want[name] {
-			unexpected = append(unexpected, name)
-		}
-	}
-	if len(missing) == 0 && len(unexpected) == 0 {
-		return ""
-	}
-	sort.Strings(missing)
-	sort.Strings(unexpected)
-
-	var b strings.Builder
-	if len(missing) > 0 {
-		b.WriteString("  pinned but no matching call found: " + strings.Join(missing, ", ") + "\n")
-	}
-	if len(unexpected) > 0 {
-		b.WriteString("  matching call found but not pinned: " + strings.Join(unexpected, ", ") + "\n")
-	}
-	return b.String()
 }

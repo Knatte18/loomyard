@@ -27,7 +27,7 @@ All are under `internal/`.
 | `fabricvocab` | Holds only the vocabulary predicates and their data, because the owner-set row exempts the whole package from the bare-token rule. |
 | `fabriclayout` | Runs no git, starts no process, touches no filesystem and takes no lock. It holds fabric's names, path constants, pure path functions, plain option and result types and the mutation record data, so a caller that needs only these leaves the engine's gate scope. |
 | `fabriccore` | Runs no git, starts no process, touches no filesystem and takes no lock. It holds the snapshot, phase, action list and outcome types and fabric's rules over them, so each rule is checked at tier0. |
-| `gitkit` | `CopyRepo` is callable from `lymcwd` alone (`TestCopyRepoCallerSet_LymcwdOnly`); everyone else takes a hub from `hubforge`. Test git plumbing lives here: a package-local `_test.go` helper that shells out to git is a review flag, held by no scan. |
+| `gitkit` | Builds no repository fixture: a test that needs a hub takes one from `hubforge`. Test git plumbing lives here: a package-local `_test.go` helper that shells out to git is a review flag, held by no scan. |
 | `shellguard` | `agentname` and `gateslot` are admitted for the environment-variable names the raw go row's pattern holds. `gateslot` departs from "never a feature package", because declaring each name once outweighs a dependency-free leaf. `langtable` is admitted for the language rows' shell guard extensions. |
 | `selfexec` | `logger` is admitted because the helper logs its stat, exec and replace outcomes. |
 | `friction` | `logger` is admitted so that the marker-absent helper logs the absence itself, not every caller; `stencilstore` already reaches it. |

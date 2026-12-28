@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -70,14 +71,6 @@ func newRowFixture(t *testing.T, kind RowKind) *rowFixture {
 	return fixture
 }
 
-// writeFile writes content as the named file of dir.
-func writeFile(t *testing.T, dir, name, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // readRecord decodes the named JSON file of dir into a T.
 func readRecord[T any](t *testing.T, dir, name string) T {
 	t.Helper()
@@ -101,7 +94,7 @@ func TestWrapRow(t *testing.T) {
 		fixture := newRowFixture(t, RowReview)
 		inner := fakeProducer(func() (shedengine.Outcome, shedengine.OutputPointer, error) {
 			fixture.log = append(fixture.log, "call")
-			writeFile(t, fixture.runDir, "round-1-review.md", "review")
+			filekit.WriteIn(t, fixture.runDir, "round-1-review.md", "review")
 			return shedengine.Done, shedengine.OutputPointer{Path: "review"}, nil
 		})
 
@@ -129,7 +122,7 @@ func TestWrapRow(t *testing.T) {
 	t.Run("ReviewRowKeepsTheRoundOfItsWrittenReview", func(t *testing.T) {
 		t.Parallel()
 		fixture := newRowFixture(t, RowReview)
-		writeFile(t, fixture.runDir, "round-1-review.md", "review")
+		filekit.WriteIn(t, fixture.runDir, "round-1-review.md", "review")
 		inner := fakeProducer(func() (shedengine.Outcome, shedengine.OutputPointer, error) {
 			return shedengine.Done, shedengine.OutputPointer{}, nil
 		})
@@ -148,11 +141,11 @@ func TestWrapRow(t *testing.T) {
 	t.Run("FixRowWritesTheCommitsReapsAndArchives", func(t *testing.T) {
 		t.Parallel()
 		fixture := newRowFixture(t, RowFix)
-		writeFile(t, fixture.runDir, "round-1-review.md", "review")
-		writeFile(t, fixture.runDir, "round-1-bouncer-ledger.md", "ledger")
+		filekit.WriteIn(t, fixture.runDir, "round-1-review.md", "review")
+		filekit.WriteIn(t, fixture.runDir, "round-1-bouncer-ledger.md", "ledger")
 		inner := fakeProducer(func() (shedengine.Outcome, shedengine.OutputPointer, error) {
 			fixture.log = append(fixture.log, "call")
-			writeFile(t, fixture.runDir, "round-1-fixer-report.md", "report")
+			filekit.WriteIn(t, fixture.runDir, "round-1-fixer-report.md", "report")
 			return shedengine.Stuck, shedengine.OutputPointer{}, nil
 		})
 
@@ -193,8 +186,8 @@ func TestWrapRow(t *testing.T) {
 	t.Run("ResumedFixRowKeepsTheHeadItFirstRecorded", func(t *testing.T) {
 		t.Parallel()
 		fixture := newRowFixture(t, RowFix)
-		writeFile(t, fixture.runDir, "round-1-review.md", "review")
-		writeFile(t, fixture.runDir, "harden-head-1.json", `{"round":1,"head":"head-first"}`)
+		filekit.WriteIn(t, fixture.runDir, "round-1-review.md", "review")
+		filekit.WriteIn(t, fixture.runDir, "harden-head-1.json", `{"round":1,"head":"head-first"}`)
 		inner := fakeProducer(func() (shedengine.Outcome, shedengine.OutputPointer, error) {
 			return shedengine.Stuck, shedengine.OutputPointer{}, nil
 		})
@@ -214,7 +207,7 @@ func TestWrapRow(t *testing.T) {
 	t.Run("InnerErrorStillReapsAndArchivesNothing", func(t *testing.T) {
 		t.Parallel()
 		fixture := newRowFixture(t, RowFix)
-		writeFile(t, fixture.runDir, "round-1-review.md", "review")
+		filekit.WriteIn(t, fixture.runDir, "round-1-review.md", "review")
 		innerErr := errors.New("fixer died")
 		inner := fakeProducer(func() (shedengine.Outcome, shedengine.OutputPointer, error) {
 			return "", shedengine.OutputPointer{}, innerErr
@@ -254,7 +247,7 @@ func TestWrapRow(t *testing.T) {
 
 		archiving := newRowFixture(t, RowFix)
 		archiving.commitErr = commitErr
-		writeFile(t, archiving.runDir, "round-1-review.md", "review")
+		filekit.WriteIn(t, archiving.runDir, "round-1-review.md", "review")
 		ok := fakeProducer(func() (shedengine.Outcome, shedengine.OutputPointer, error) {
 			return shedengine.Stuck, shedengine.OutputPointer{}, nil
 		})
@@ -276,12 +269,12 @@ func TestArchiveRound(t *testing.T) {
 		AnchorRoot: anchor,
 		Commit:     func(relPaths []string, _ string) error { committed = append(committed, relPaths); return nil },
 	}
-	writeFile(t, runDir, "round-1-review.md", "review one")
-	writeFile(t, runDir, "round-2-review.md", "review two")
-	writeFile(t, runDir, "round-1-bouncer-ledger.md", "ledger one")
-	writeFile(t, runDir, "round-2-bouncer-ledger.md", "ledger two")
-	writeFile(t, runDir, "harden-live-1.json", "{}")
-	writeFile(t, runDir, "harden-live-12.json", "{}")
+	filekit.WriteIn(t, runDir, "round-1-review.md", "review one")
+	filekit.WriteIn(t, runDir, "round-2-review.md", "review two")
+	filekit.WriteIn(t, runDir, "round-1-bouncer-ledger.md", "ledger one")
+	filekit.WriteIn(t, runDir, "round-2-bouncer-ledger.md", "ledger two")
+	filekit.WriteIn(t, runDir, "harden-live-1.json", "{}")
+	filekit.WriteIn(t, runDir, "harden-live-12.json", "{}")
 
 	if err := ArchiveRound(deps, 1); err != nil {
 		t.Fatalf("ArchiveRound(1) error = %v", err)
@@ -302,7 +295,7 @@ func TestArchiveRound(t *testing.T) {
 		t.Errorf("commits = %v; want %v", committed, want)
 	}
 
-	writeFile(t, runDir, "round-1-review.md", "review one, edited")
+	filekit.WriteIn(t, runDir, "round-1-review.md", "review one, edited")
 	if err := ArchiveRound(deps, 1); err != nil {
 		t.Fatalf("second ArchiveRound(1) error = %v", err)
 	}
@@ -330,7 +323,7 @@ func TestCampaignArchivesUnderTheAnchorPath(t *testing.T) {
 	t.Parallel()
 
 	runDir, anchor, worktree := t.TempDir(), t.TempDir(), t.TempDir()
-	writeFile(t, runDir, "round-2-bouncer-ledger.md", "ledger two")
+	filekit.WriteIn(t, runDir, "round-2-bouncer-ledger.md", "ledger two")
 	var committed [][]string
 	campaign := &Campaign{
 		AnchorPath:   anchor,

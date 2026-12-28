@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -143,14 +144,6 @@ func requireNoRendered(t *testing.T, env envelope.Envelope, verb string) {
 	}
 }
 
-// writeFile writes content to the file at path, replacing any content there.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s): %v", path, err)
-	}
-}
-
 // removeAgentFiles deletes the agent files rendered in dir.
 func removeAgentFiles(t *testing.T, dir string) {
 	t.Helper()
@@ -198,7 +191,7 @@ func stripExcludeLines(t *testing.T, dir string) {
 			kept = append(kept, line)
 		}
 	}
-	writeFile(t, path, strings.Join(kept, "\n"))
+	filekit.Write(t, path, strings.Join(kept, "\n"))
 }
 
 // seedStore saves a store holding only the entries into the hub's Bolt checkout, replacing any store there.
@@ -258,7 +251,7 @@ func setHubOverride(t *testing.T, h *hubforge.Hub, on bool) {
 	if on {
 		value = "true"
 	}
-	writeFile(t, path, heddleengine.LymOverrideKey+": "+value+"\n")
+	filekit.Write(t, path, heddleengine.LymOverrideKey+": "+value+"\n")
 }
 
 // entrySlugs returns the slugs of the entries env lists, in listed order, failing when an entry carries its text.
@@ -444,7 +437,7 @@ func TestHeddleCLI(t *testing.T) {
 			}},
 
 			{"RenderRefusesWhileTheBoltLockIsHeldOverAnUndecodableStore", func(t *testing.T) {
-				writeFile(t, storePath, "{")
+				filekit.Write(t, storePath, "{")
 				boltLockPath, err := fabricengine.BoltLockPath(boltDir, fabriclayout.BoardWriteLockFile)
 				if err != nil {
 					t.Fatalf("BoltLockPath: %v", err)
@@ -472,7 +465,7 @@ func TestHeddleCLI(t *testing.T) {
 
 			{"RenderWarnsOfAnUnmarkedFile", func(t *testing.T) {
 				unmarked := filepath.Join(h.PrimeWorktree(), "CLAUDE.local.md")
-				writeFile(t, unmarked, "my own notes\n")
+				filekit.Write(t, unmarked, "my own notes\n")
 
 				env := requireOK(t, runVerb((&recorder{}).cli(), cwd, "", "render"))
 				if warnings, _ := env.Raw["warnings"].([]any); len(warnings) == 0 || !strings.Contains(warnings[0].(string), "CLAUDE.local.md") {
@@ -567,7 +560,7 @@ func TestHeddleCLI(t *testing.T) {
 				c := rec.cli()
 
 				textFile := filepath.Join(t.TempDir(), "rules.md")
-				writeFile(t, textFile, "rules from a file")
+				filekit.Write(t, textFile, "rules from a file")
 				requireOK(t, runVerb(c, cwd, "", "set", "rules", "--text-file", textFile, "--order", "20", "--targets", "claude-file"))
 				requireOK(t, runVerb(c, cwd, "text from stdin", "set", "intro", "--text-file", "-", "--order", "10", "--targets", "claude-prompt,claude-file"))
 
@@ -715,7 +708,7 @@ func TestHeddleCLI(t *testing.T) {
 			{"MalformedOverrideFileIsWarnedOfAndListStillWorks", func(t *testing.T) {
 				seedStore(t, h, nil)
 				setHubOverride(t, h, true)
-				writeFile(t, overridePath, `{"entries": [`)
+				filekit.Write(t, overridePath, `{"entries": [`)
 
 				listed := requireOK(t, runVerb((&recorder{}).cli(), cwd, "", "list"))
 				if got, want := strings.Join(entrySlugs(t, listed), ","), listedWithShipped(); got != want {
@@ -764,11 +757,11 @@ func TestHeddleCLI(t *testing.T) {
 				c := rec.cli()
 				requireRefusal(t, runVerb(c, cwd, "", "import-pattern"), "PATTERN.md", "way forward")
 
-				writeFile(t, filepath.Join(cwd, "PATTERN.md"), "# PATTERN\n\n## Code\n\n- `PATTERN-a` — Rule a. — [background](pattern/PATTERN-a.md)\n- `PATTERN-b` — Rule b.\n")
+				filekit.Write(t, filepath.Join(cwd, "PATTERN.md"), "# PATTERN\n\n## Code\n\n- `PATTERN-a` — Rule a. — [background](pattern/PATTERN-a.md)\n- `PATTERN-b` — Rule b.\n")
 				if err := os.Mkdir(filepath.Join(cwd, "pattern"), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, filepath.Join(cwd, "pattern", "PATTERN-a.md"), "# PATTERN-a\n\nWhy a.\n")
+				filekit.Write(t, filepath.Join(cwd, "pattern", "PATTERN-a.md"), "# PATTERN-a\n\nWhy a.\n")
 				env := requireOK(t, runVerb(c, cwd, "", "import-pattern"))
 				if got := env.Raw["imported"]; !reflect.DeepEqual(got, []any{"PATTERN-a", "PATTERN-b"}) {
 					t.Errorf("imported = %v; want both entries", got)
@@ -834,7 +827,7 @@ func TestHeddleCLI(t *testing.T) {
 					}
 				}
 
-				writeFile(t, filepath.Join(pairAnchorDir, "AGENTS.md"), "agents text at the anchor\n")
+				filekit.Write(t, filepath.Join(pairAnchorDir, "AGENTS.md"), "agents text at the anchor\n")
 				run := runVerb(c, pairAnchorDir, "", "show", "codex-file")
 				if run.code != 0 || !strings.Contains(run.out, "agents text at the anchor") {
 					t.Errorf("show codex-file: exit %d, output %q; want the AGENTS.md at the anchor in the rendered text", run.code, run.out)
@@ -885,7 +878,7 @@ func TestHeddleCLI(t *testing.T) {
 					t.Errorf("CLAUDE.local.md in the pair after --no-render = %q; want the earlier render untouched", text)
 				}
 
-				writeFile(t, filepath.Join(pairAnchorDir, "CLAUDE.local.md"), "my own notes\n")
+				filekit.Write(t, filepath.Join(pairAnchorDir, "CLAUDE.local.md"), "my own notes\n")
 				env = requireOK(t, runVerb(c, cwd, "", "remove", "rules"))
 				if got := renderedNames(t, env); got != prime {
 					t.Errorf("rendered after remove = %q; want %q alone", got, prime)
@@ -900,8 +893,8 @@ func TestHeddleCLI(t *testing.T) {
 				}
 
 				setHubOverride(t, h, true)
-				writeFile(t, filepath.Join(fabriclayout.BoltDir(h.Path), heddleengine.OverrideFileName), `{"entries": [`)
-				writeFile(t, filepath.Join(h.PairRecordsSibling(hubforge.TemplatePairSlug), lymcwd.AnchorFileName), "../out\n")
+				filekit.Write(t, filepath.Join(fabriclayout.BoltDir(h.Path), heddleengine.OverrideFileName), `{"entries": [`)
+				filekit.Write(t, filepath.Join(h.PairRecordsSibling(hubforge.TemplatePairSlug), lymcwd.AnchorFileName), "../out\n")
 				env = requireOK(t, runVerb(c, cwd, "broken rule", "set", "rules", "--text-file", "-", "--order", "1", "--targets", "claude-file"))
 				if got := renderedNames(t, env); got != prime {
 					t.Errorf("rendered with the pair's anchor unusable = %q; want %q alone", got, prime)

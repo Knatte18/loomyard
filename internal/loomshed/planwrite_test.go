@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -28,7 +29,7 @@ func setupPlanDir(t *testing.T, fileNames ...string) (anchorPath, planDir string
 		t.Fatalf("MkdirAll(%q) error = %v", planDir, err)
 	}
 	for _, name := range fileNames {
-		writeTestFile(t, filepath.Join(planDir, name), name)
+		filekit.Write(t, filepath.Join(planDir, name), name)
 	}
 	return anchorPath, planDir
 }
@@ -160,7 +161,7 @@ func TestNewPlanDirRotator(t *testing.T) {
 	t.Run("SameSecondCollisionNamesTheSuffixedDirectory", func(t *testing.T) {
 		anchorPath, planDir := setupPlanDir(t, "00-overview.md")
 		colliding := filepath.Join(planDir, planparser.ArchiveDirName(stamp, ""))
-		writeTestFile(t, filepath.Join(colliding, "00-overview.md"), "old")
+		filekit.Write(t, filepath.Join(colliding, "00-overview.md"), "old")
 
 		amendment, err := NewPlanDirRotator(anchorPath, stencilkit.Seed(t), noRunRecordArchive, fixedPlanClock)()
 		if err != nil {

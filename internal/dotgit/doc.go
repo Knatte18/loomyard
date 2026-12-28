@@ -5,9 +5,8 @@
 // its config, worktree config and hooks.
 // It is the one `.git` parser and imports the standard library alone.
 //
-// It is a separate package because `gitrepo`'s in-package test imports `gitkit`.
-// `gitkit` reaches `lymcwd` through `configengine` and `logger`;
-// `lymcwd` importing `gitrepo` would close a cycle in that test.
+// It is a separate package because `lymcwd` uses it and cannot import `gitrepo`.
+// `gitrepo` reaches `lymcwd` through `logger`.
 //
 // ListWorktrees matches `git worktree list --porcelain` from git 2.43 on.
 // ListConfig lists the config as `git config --list --show-scope` lists it.

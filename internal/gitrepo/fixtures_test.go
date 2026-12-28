@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
 
 // pushFromOtherClone clones bareRemote into a fresh directory under container, commits there and pushes.
@@ -23,7 +24,7 @@ func pushFromOtherClone(t *testing.T, container, bareRemote string) {
 	t.Helper()
 
 	otherPath, other := cloneFromBare(t, container, "other", bareRemote)
-	writeFile(t, otherPath, "other.txt", "from other")
+	filekit.WriteIn(t, otherPath, "other.txt", "from other")
 	commitAll(t, otherPath, "commit from other")
 	if err := other.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
 		t.Fatalf("PushRebaseFree() (other clone) error = %v; want nil", err)
@@ -136,19 +137,6 @@ func newRepo(t *testing.T) (dir string, repo *gitrepo.Repo) {
 	return dir, gitrepo.New(dir)
 }
 
-// writeFile creates or overwrites a file with the given content, making its parent directories.
-func writeFile(t *testing.T, dir, name, content string) {
-	t.Helper()
-
-	path := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("make the directory of %s: %v", name, err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", name, err)
-	}
-}
-
 // commitAll stages and commits all changes in dir via git, bypassing the Repo under test.
 func commitAll(t *testing.T, dir, message string) {
 	t.Helper()
@@ -242,7 +230,7 @@ func publishedClone(t *testing.T) (clone, bareRemote string) {
 	container := t.TempDir()
 	bareRemote = newBareRemote(t, container)
 	seedPath, seed := newRepoWithRemote(t, container, "seed", bareRemote)
-	writeFile(t, seedPath, "seed.txt", "seed")
+	filekit.WriteIn(t, seedPath, "seed.txt", "seed")
 	commitAll(t, seedPath, "seed")
 	if err := seed.PushRebaseFree(gitrepo.RefNamespace{}); err != nil {
 		t.Fatalf("PushRebaseFree() of the seed error = %v", err)

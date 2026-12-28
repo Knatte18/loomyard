@@ -98,7 +98,7 @@ func TestSmokeClaudeResumeRecallsCodeword(t *testing.T) {
 	claudePath := llmkit.Claude(t, "LYM_REED_CLAUDE")
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deferHubRelease(t, h.PrimeWorktree())
+	tmuxkit.ReleaseOnCleanup(t, h.PrimeWorktree())
 	tmuxkit.KillOnCleanup(t, tmuxPath, reedengine.ServerName(h.Path))
 	t.Chdir(h.PrimeWorktree())
 	t.Cleanup(func() {

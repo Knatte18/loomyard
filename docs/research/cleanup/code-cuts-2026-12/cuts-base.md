@@ -9,6 +9,8 @@ outcome: >-
   open; finding 2, one abort check for all commands, is made (`cuts-abort-guard`),
   finding 4, one atomic file write, is made (`cuts-one-atomic-write`),
   finding 13, the unused settings of the shuttle and shed fakes, is made (`cuts-session-leftovers`),
+  findings 14, 16 and 17, the shared test helpers and the `cmd/lym` guards, are made (`cuts-test-repeats`),
+  finding 12 falls away, since `hubforge` keeps its own git setup,
   `CarryBeamTaskSettings` of finding 1 is gone (`cuts-old-dobby-records`),
   and the other findings stand as written.
 ```

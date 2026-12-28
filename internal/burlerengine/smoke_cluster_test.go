@@ -3,7 +3,6 @@
 // Both run a real claude handler that spawns real fork subagents in a real tmux pane.
 // The round runs over a lenses.Config built directly in Go, with no lenses.yaml seeding.
 // It shares smoke_round_test.go's build tag, opt-in env gating, fixture and hub setup, and engine wiring.
-// The helpers deferHubRelease, hubHolders and smokePwshPath are defined once in smoke_round_test.go and reused here.
 // Both files compile into the same burlerengine_test package under the same build tag.
 
 package burlerengine_test
@@ -34,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // clusterSmokeTimeout is the explicit per-run timeout of a cluster smoke test.
@@ -88,7 +88,7 @@ func newClusterSmokeEngine(t *testing.T) (*burlerengine.Engine, *hubforge.Hub) {
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deferHubRelease(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, h.Path)
 	registerReedServer(t, h)
 	seedHubStencils(t, h.Location.HubPath)
 	t.Chdir(h.PrimeWorktree())

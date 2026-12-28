@@ -18,6 +18,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
 
 // The committer dates of the history's commits;
@@ -60,15 +61,15 @@ func newHistoryRepo(t *testing.T) historyRepo {
 	h := historyRepo{Repo: repo, dir: dir}
 	git := func(args ...string) string { return gitkit.Git(t, dir, args...) }
 
-	writeFile(t, dir, "a.txt", "root")
-	writeFile(t, dir, statusPath, "l1\nl2\nl3\nl4\n")
+	filekit.WriteIn(t, dir, "a.txt", "root")
+	filekit.WriteIn(t, dir, statusPath, "l1\nl2\nl3\nl4\n")
 	git("add", ".")
 	h.a = commitAt(t, dir, dateA, "commit", "-m", "commit A")
 
 	git("checkout", "-b", "up")
-	writeFile(t, dir, "pkg/plain.txt", "plain")
-	writeFile(t, dir, "pkg/sub/deep.txt", "deep")
-	writeFile(t, dir, "pkg/sub/run.sh", "#!/bin/sh\n")
+	filekit.WriteIn(t, dir, "pkg/plain.txt", "plain")
+	filekit.WriteIn(t, dir, "pkg/sub/deep.txt", "deep")
+	filekit.WriteIn(t, dir, "pkg/sub/run.sh", "#!/bin/sh\n")
 	git("add", ".")
 	git("update-index", "--chmod=+x", "pkg/sub/run.sh")
 	git("update-index", "--add", "--cacheinfo", "120000,"+gitkit.RevParse(t, dir, ":pkg/plain.txt")+",pkg/link")
@@ -76,20 +77,20 @@ func newHistoryRepo(t *testing.T) historyRepo {
 	h.u = commitAt(t, dir, dateU, "commit", "-m", "commit U")
 	git("checkout", "--force", "main")
 
-	writeFile(t, dir, statusPath, "l1\nL2\nl4\n")
-	writeFile(t, dir, "docs/x.md", "doc")
+	filekit.WriteIn(t, dir, statusPath, "l1\nL2\nl4\n")
+	filekit.WriteIn(t, dir, "docs/x.md", "doc")
 	git("add", ".")
 	h.b = commitAt(t, dir, dateB, "commit", "-m", "commit B\n\nKey: one")
 
 	git("checkout", "-b", "side")
-	writeFile(t, dir, "dir/b.txt", "side\n")
+	filekit.WriteIn(t, dir, "dir/b.txt", "side\n")
 	git("add", ".")
 	h.s = commitAt(t, dir, dateS, "commit", "-m", "commit S\n\nKey: side")
 	git("checkout", "main")
 	h.m = commitAt(t, dir, dateM, "merge", "--no-ff", "-m", "merge side", "side")
 
-	writeFile(t, dir, statusPath, "X1\nL2\nl4\n")
-	writeFile(t, dir, "dir/b.txt", "main\n")
+	filekit.WriteIn(t, dir, statusPath, "X1\nL2\nl4\n")
+	filekit.WriteIn(t, dir, "dir/b.txt", "main\n")
 	h.f = commitAt(t, dir, dateF, "commit", "-a", "-m", "commit F")
 
 	key := filepath.Join(t.TempDir(), "signing-key")
@@ -306,8 +307,8 @@ func (h historyRepo) readTagsAndBranches(t *testing.T) {
 
 	// git creates a ref's lock file empty, writes the new value into it and renames it over the ref:
 	// these stand for one update caught before its write and one caught before its rename.
-	writeFile(t, h.dir, ".git/refs/heads/pair/z.lock", "")
-	writeFile(t, h.dir, ".git/refs/heads/side.lock", h.a+"\n")
+	filekit.WriteIn(t, h.dir, ".git/refs/heads/pair/z.lock", "")
+	filekit.WriteIn(t, h.dir, ".git/refs/heads/side.lock", h.a+"\n")
 	branches, err := h.BranchRefs()
 	rows = nil
 	for _, ref := range branches {

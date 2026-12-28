@@ -57,6 +57,9 @@ func TestDisplayMarshalsWithoutRetiredKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
+	if !strings.Contains(string(raw), `"anchor":"own-window"`) {
+		t.Errorf("marshalled Display %s does not spell its anchor own-window", raw)
+	}
 	for _, key := range []string{"fixedRows", "shrinkWhenWaitingOnChild", "size"} {
 		if strings.Contains(string(raw), key) {
 			t.Errorf("marshalled Display %s still carries the retired key %q", raw, key)

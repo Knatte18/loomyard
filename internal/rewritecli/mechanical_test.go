@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -21,7 +22,7 @@ func TestReflowAndSwapEditOnlyTheFilesTheyMay(t *testing.T) {
 		"a.md": "One host. Two.\n", "docs/b.md": "One. Two.\n", "docs/latin1.md": latin1, "docs/sub.md/c.txt": "host. Two.\n",
 	}
 	for name, content := range files {
-		writeFile(t, filepath.Join(dir, name), content)
+		filekit.Write(t, filepath.Join(dir, name), content)
 	}
 	if err := os.Chmod(filepath.Join(dir, "a.md"), 0o755); err != nil {
 		t.Fatal(err)
@@ -78,7 +79,7 @@ func TestReflowAndSwapEditOnlyTheFilesTheyMay(t *testing.T) {
 	files["a.md"] = "One pair.\nTwo.\n"
 	requireFiles("swap")
 
-	writeFile(t, filepath.Join(dir, "a.md"), "hosts\n")
+	filekit.Write(t, filepath.Join(dir, "a.md"), "hosts\n")
 	doubtful := envelope.RequireErr(t, run(dir, "swap", "host", "pair", "a.md"), "doubtful")
 	requireField(doubtful.Raw, "doubtful", []any{map[string]any{"path": "a.md", "line_number": float64(1), "text": "hosts"}})
 	envelope.RequireOK(t, run(dir, "swap", "host", "pair", "--skip", "^hosts$", "a.md"))

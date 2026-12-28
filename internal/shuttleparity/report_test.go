@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -41,7 +42,7 @@ func TestReport_RemovesTheTemporaryDirectoryOnARefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 
 	stencils := stencilkit.Seed(t)
-	writeFixtureFile(t, stencilstore.Path(stencils, "parity-test-bare"), "Lead {{.seat_name}}.\n")
+	filekit.Write(t, stencilstore.Path(stencils, "parity-test-bare"), "Lead {{.seat_name}}.\n")
 	cfg := shuttleengine.Config{Agents: shuttlefake.Agents(t)}
 	failing := func(string, shuttleengine.Spec) error { return errors.New("prepare refused") }
 	tempRoot, err := lymtemp.Dir()
@@ -89,7 +90,7 @@ func TestReport(t *testing.T) {
 	const seatName = "parity"
 	const failedSeatName = "parity-failed"
 	stencils := stencilkit.Seed(t)
-	writeFixtureFile(t, stencilstore.Path(stencils, "parity-test-bare"), "Lead {{.seat_name}}.\n")
+	filekit.Write(t, stencilstore.Path(stencils, "parity-test-bare"), "Lead {{.seat_name}}.\n")
 	cfg := shuttleengine.Config{Agents: shuttlefake.Agents(t)}
 	cause := errors.New("no stand-in")
 

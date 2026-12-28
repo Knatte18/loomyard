@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -29,16 +30,16 @@ func TestGitReads(t *testing.T) {
 	repo := gitrepo.New(clone)
 	seed := gitkit.RevParse(t, clone, "HEAD")
 
-	writeFile(t, clone, ".gitignore", "*.log\n")
+	filekit.WriteIn(t, clone, ".gitignore", "*.log\n")
 	if err := os.Mkdir(filepath.Join(clone, "dir"), 0o755); err != nil {
 		t.Fatalf("Mkdir: %v", err)
 	}
-	writeFile(t, clone, "dir/a.txt", "a\n")
-	writeFile(t, clone, "old.txt", "old\n")
+	filekit.WriteIn(t, clone, "dir/a.txt", "a\n")
+	filekit.WriteIn(t, clone, "old.txt", "old\n")
 	commitAll(t, clone, "base")
 	base := gitkit.RevParse(t, clone, "HEAD")
 	gitkit.Git(t, clone, "mv", "old.txt", "new.txt")
-	writeFile(t, clone, "dir/a.txt", "a\nb\n")
+	filekit.WriteIn(t, clone, "dir/a.txt", "a\nb\n")
 	commitAll(t, clone, "second\n\nKey-One: one\nKey-Two: two\nKey-Two: three")
 	second := gitkit.RevParse(t, clone, "HEAD")
 
@@ -73,20 +74,20 @@ func TestGitReads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the repository config: %v", err)
 	}
-	writeFile(t, clone, ".git/config", string(config)+
+	filekit.WriteIn(t, clone, ".git/config", string(config)+
 		"[branch \"task.v1\"]\n\tremote = origin\n[branch \"task.v1\"]\n\tmerge = refs/heads/task.v1\n[branch \"blank\"]\n\tmerge = \n")
-	writeFile(t, clone, ".git/info/exclude", "cache/\n")
+	filekit.WriteIn(t, clone, ".git/info/exclude", "cache/\n")
 	if err := os.Mkdir(filepath.Join(clone, "cache"), 0o755); err != nil {
 		t.Fatalf("Mkdir: %v", err)
 	}
-	writeFile(t, clone, "cache/x.txt", "ignored\n")
+	filekit.WriteIn(t, clone, "cache/x.txt", "ignored\n")
 
 	gitkit.Git(t, clone, "mv", "new.txt", "renamed.txt")
-	writeFile(t, clone, "staged.txt", "staged\n")
+	filekit.WriteIn(t, clone, "staged.txt", "staged\n")
 	gitkit.Git(t, clone, "add", "staged.txt")
-	writeFile(t, clone, "dir/a.txt", "a\nb\nc\n")
-	writeFile(t, clone, "u.txt", "untracked\n")
-	writeFile(t, clone, "x.log", "ignored\n")
+	filekit.WriteIn(t, clone, "dir/a.txt", "a\nb\nc\n")
+	filekit.WriteIn(t, clone, "u.txt", "untracked\n")
+	filekit.WriteIn(t, clone, "x.log", "ignored\n")
 
 	t.Run("Status", func(t *testing.T) {
 		t.Parallel()
@@ -403,10 +404,10 @@ func TestGitReads(t *testing.T) {
 	t.Run("WorktreeTreeLeavesTheIndexAlone", func(t *testing.T) {
 		t.Parallel()
 		dir, own := newRepo(t)
-		writeFile(t, dir, "a.txt", "a\n")
+		filekit.WriteIn(t, dir, "a.txt", "a\n")
 		commitAll(t, dir, "a")
-		writeFile(t, dir, "a.txt", "changed\n")
-		writeFile(t, dir, "b.txt", "new\n")
+		filekit.WriteIn(t, dir, "a.txt", "changed\n")
+		filekit.WriteIn(t, dir, "b.txt", "new\n")
 
 		tree, err := own.WorktreeTree()
 		if err != nil {

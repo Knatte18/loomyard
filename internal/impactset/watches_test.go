@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -85,7 +86,7 @@ func TestFindWatchedTests(t *testing.T) {
 			t.Parallel()
 
 			root := t.TempDir()
-			writeTestFile(t, root, "dir/p", "p_test.go", tt.pkg)
+			filekit.WriteIn(t, root, "dir/p/p_test.go", tt.pkg)
 
 			got, err := FindWatchedTests(root, []string{"dir/p"})
 			if tt.wantKind != "" {

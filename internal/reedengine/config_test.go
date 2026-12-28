@@ -347,38 +347,23 @@ func testLoadConfigUnknownKeysAreIgnored(t *testing.T) {
 	tests := []struct {
 		name  string
 		extra string
-		// droppedKeys are keys that the merged document must not name after load.
-		droppedKeys []string
 	}{
-		{"StaleHeaderBlock", "\nheader:\n  template: \"stale\"\n  height_rows: 5\n", nil},
-		{"RetiredStrandNameKey", "\nstrand_name: '<ROLE>:<ROUND>:<SHORT_GUID>'\n", nil},
-		{"RetiredStatusLineBlock", "\nstatus_line:\n  template: \"{{.repo}}\"\n", nil},
-		{"RetiredLayoutKeys", "\ncollapsed_rows: 3\nmin_full_rows: 3\nselvage:\n  height_rows: 1\n", nil},
+		{"StaleHeaderBlock", "\nheader:\n  template: \"stale\"\n  height_rows: 5\n"},
+		{"RetiredStrandNameKey", "\nstrand_name: '<ROLE>:<ROUND>:<SHORT_GUID>'\n"},
+		{"RetiredStatusLineBlock", "\nstatus_line:\n  template: \"{{.repo}}\"\n"},
+		{"RetiredLayoutKeys", "\ncollapsed_rows: 3\nmin_full_rows: 3\nselvage:\n  height_rows: 1\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmpDir := t.TempDir()
-			dirs := configengine.Dirs{Anchor: tmpDir}
 			seedLymConfig(t, tmpDir, "reed", ConfigTemplate()+tt.extra)
 
-			cfg, err := LoadConfig(dirs, "reed")
+			cfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if cfg.Width != 220 {
 				t.Errorf("Width = %d, want 220 (an old key must not disturb the rest)", cfg.Width)
-			}
-			if len(tt.droppedKeys) == 0 {
-				return
-			}
-			merged, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
-			if err != nil {
-				t.Fatalf("LoadOrTemplate: %v", err)
-			}
-			for _, key := range tt.droppedKeys {
-				if strings.Contains(string(merged), key+":") {
-					t.Errorf("merged document names retired key %q, want it dropped on load:\n%s", key, merged)
-				}
 			}
 		})
 	}

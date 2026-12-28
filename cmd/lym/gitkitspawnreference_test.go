@@ -20,7 +20,7 @@ func TestGitkitSpawnReference(t *testing.T) {
 	}{
 		{"spawning export", "x := " + pkg + "RevParse(t, dir)", pkg + "RevParse", true},
 		{"hermetic helper only", pkg + "HermeticGitEnv()", "", false},
-		{"helper then spawn", pkg + "HermeticGitEnv()\n" + pkg + "CopyRepo(t)", pkg + "CopyRepo", true},
+		{"helper then spawn", pkg + "HermeticGitEnv()\n" + pkg + "MustRun(t)", pkg + "MustRun", true},
 		{"file name mention", "see " + pkg + "go for details", "", false},
 		{"no mention", "package p", "", false},
 	}

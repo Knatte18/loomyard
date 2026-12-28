@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -44,13 +45,13 @@ func TestVerifyGate_TerminalOnlyWhenNoTestJudgedTheCode(t *testing.T) {
 			t.Parallel()
 			worktree, verifyDir, told := newScratchRepo(t), t.TempDir(), t.TempDir()
 			logPath, exitCodePath := filepath.Join(told, "gate.log"), filepath.Join(told, "exit-code")
-			writeTestFile(t, logPath, tt.log+"\n")
-			writeTestFile(t, exitCodePath, tt.exit)
+			filekit.Write(t, logPath, tt.log+"\n")
+			filekit.Write(t, exitCodePath, tt.exit)
 			command := "cat '" + filepath.ToSlash(logPath) + "'; exit $(cat '" + filepath.ToSlash(exitCodePath) + "')"
 			pauses := 0
 			farmWait := &verifytree.FarmWait{Limit: tt.farmLimit, Sleep: func(context.Context, time.Duration) error {
 				if pauses++; pauses == tt.farmBackAfter {
-					writeTestFile(t, exitCodePath, "0")
+					filekit.Write(t, exitCodePath, "0")
 				}
 				return nil
 			}}

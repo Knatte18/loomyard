@@ -13,6 +13,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/lymrelease"
 	"github.com/Knatte18/lymnet/netdirs"
@@ -47,17 +48,6 @@ func (f deployFixture) git(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// writeFile writes content to path, making its directory.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // newDeployFixture returns a machine holding a release of serial 1 and no bin directory.
 // The commit to deploy and the release gate are the caller's to set.
 func newDeployFixture(t *testing.T) deployFixture {
@@ -85,14 +75,14 @@ func newDeployFixture(t *testing.T) deployFixture {
 		".claude-plugin/marketplace.json": `{"name":"loomyard","plugins":[` +
 			`{"name":"ly","version":"1.0.0","source":"./plugins/ly"}]}`,
 	} {
-		writeFile(t, filepath.Join(f.deploy.root, filepath.FromSlash(rel)), content)
+		filekit.Write(t, filepath.Join(f.deploy.root, filepath.FromSlash(rel)), content)
 	}
 	f.git(t, "init", "--quiet", "--initial-branch", "main")
 	f.git(t, "add", "--all")
 	f.git(t, "commit", "--quiet", "--message", "plugin")
-	writeFile(t, filepath.Join(f.deploy.root, "plugins", "ly", "ignored.md"), "ignored\n")
+	filekit.Write(t, filepath.Join(f.deploy.root, "plugins", "ly", "ignored.md"), "ignored\n")
 
-	writeFile(t, filepath.Join(f.pluginDir, "old.md"), oldContent)
+	filekit.Write(t, filepath.Join(f.pluginDir, "old.md"), oldContent)
 
 	if _, err := lymrelease.EnsureKey(f.deploy.dirs); err != nil {
 		t.Fatal(err)
@@ -210,15 +200,15 @@ func TestSignedDeploy_InstallsAndSignsOnlyAfterAGreenReleaseGate(t *testing.T) {
 			f.git(t, "commit", "--quiet", "--allow-empty", "--message", "landed")
 		}},
 		{name: "tree changed during the gate", lymInstalled: true, duringGate: func() {
-			writeFile(t, skill, "edited\n")
+			filekit.Write(t, skill, "edited\n")
 		}, wantErr: "nothing was installed"},
 		{name: "green gate with no bin directory", wantRelease: true},
 	}
 	for _, step := range steps {
-		writeFile(t, skill, "tracked\n")
+		filekit.Write(t, skill, "tracked\n")
 		f.deploy.commit = f.git(t, "rev-parse", "HEAD")
 		if step.lymInstalled {
-			writeFile(t, f.dest, oldContent)
+			filekit.Write(t, f.dest, oldContent)
 		} else if err := os.RemoveAll(f.deploy.destDir); err != nil {
 			t.Fatal(err)
 		}

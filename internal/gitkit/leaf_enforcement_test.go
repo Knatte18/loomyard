@@ -1,7 +1,6 @@
 // leaf_enforcement_test.go enforces the gitkit Leaf Invariant.
 // Production code in internal/gitkit imports only the standard library and the packages in allowedImports.
 // It never imports internal/configreg or any feature package, such as boardengine or ideengine.
-// Tests that need real config seed it via SeedConfig with a configreg-free map[string]string (never configreg types).
 
 package gitkit
 
@@ -14,12 +13,8 @@ import (
 
 // allowedImports are the only non-stdlib import paths production code in this package may use.
 var allowedImports = []string{
-	"github.com/Knatte18/loomyard/internal/configengine",
 	"github.com/Knatte18/loomyard/internal/dotgit",
-	"github.com/Knatte18/loomyard/internal/lymcwd",
-	"github.com/Knatte18/loomyard/internal/lymdirs",
 	"github.com/Knatte18/loomyard/internal/lymtemp",
-	"github.com/Knatte18/loomyard/internal/weftname",
 }
 
 func TestLeafInvariant_AllowlistOnly(t *testing.T) {

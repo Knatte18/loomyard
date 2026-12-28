@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
@@ -170,18 +171,6 @@ func (g *runningGate) tierArgs(t *testing.T) [][]string {
 	return invocations
 }
 
-// eventually waits until ok holds, failing the test after a generous bound.
-// It suits a state no file change shows, such as a process's end, a released lock or an in-memory buffer.
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-
-	for deadline := time.Now().Add(eventualBound); !ok(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-	}
-}
-
 // runGate runs the gate to its end and returns its exit code and stdout.
 func runGate(t *testing.T, run gateRun) (int, string) {
 	t.Helper()
@@ -214,10 +203,11 @@ func passGate(t *testing.T, run gateRun) *runningGate {
 func requireSlotsFree(t *testing.T, pool *gateslot.Pool, waitDir string) {
 	t.Helper()
 
-	eventually(t, "the slots to be free", func() bool {
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the slots to be free", func() bool {
 		holders, err := pool.Holders()
 		return err == nil && len(holders) == 0
 	})
+
 	if waits, err := gateslot.ReadWaits(waitDir); err != nil || len(waits) != 0 {
 		t.Errorf("ReadWaits = (%+v, %v); want no wait record left", waits, err)
 	}
@@ -691,10 +681,11 @@ func (f *scopesHub) gate(t *testing.T, cwd string, env []string, args ...string)
 // requireFree fails the test unless every gate slot of the hub ends up free.
 func (f *scopesHub) requireFree(t *testing.T) {
 	t.Helper()
-	eventually(t, "the slots to be free", func() bool {
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the slots to be free", func() bool {
 		holders, err := f.pool.Holders()
 		return err == nil && len(holders) == 0
 	})
+
 }
 
 // wantArgs checks that g exited 0 and that the tier command ran with exactly the invocations in want.
@@ -1070,18 +1061,6 @@ func (f typescriptCallFixture) headFiles(installed bool) map[string]string {
 func (f typescriptCallFixture) checkoutFiles() map[string]string {
 	return map[string]string{
 		"web/src/halve.ts": "base halve\n", "web/test/helpers.ts": "head helpers\n", f.testPath(): "head test\n", typescriptInstallMarker: typescriptInstalled,
-	}
-}
-
-// writeFixtureFile writes text to the slash path rel under root, creating its directory.
-func writeFixtureFile(t *testing.T, root, rel, text string) {
-	t.Helper()
-	target := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(target, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
 

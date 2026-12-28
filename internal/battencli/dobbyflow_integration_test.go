@@ -30,6 +30,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -149,7 +150,7 @@ func dobbyFlowReadsRunRows(t *testing.T, h *hubforge.Hub) {
 			if tt.pairStatus != "" || tt.pairWaitAt != "" {
 				pair := dobbyFlowPair(t, h, "alpha")
 				if tt.pairStatus != "" {
-					writeTestFile(t, shedrun.StatusFile(pair, shedrun.SelfRunID), tt.pairStatus)
+					filekit.Write(t, shedrun.StatusFile(pair, shedrun.SelfRunID), tt.pairStatus)
 				}
 				if tt.pairWaitAt != "" {
 					recordPath := shedrun.DriveWaitRecord(pair, shedrun.SelfRunID)
@@ -423,14 +424,14 @@ func dobbyFlowHubSlotRows(t *testing.T, h *hubforge.Hub) {
 				if err != nil {
 					t.Fatalf("read %s: %v", layerPath, err)
 				}
-				writeTestFile(t, layerPath, tt.primeLayer)
-				t.Cleanup(func() { writeTestFile(t, layerPath, string(seeded)) })
+				filekit.Write(t, layerPath, tt.primeLayer)
+				t.Cleanup(func() { filekit.Write(t, layerPath, string(seeded)) })
 			}
 			writeHubBoard(t, h, `{"version":1,"entries":[`+tt.entries+`]}`)
 			pair := dobbyFlowPair(t, h, "alpha")
 			if tt.parked {
 				// A park mark is read only for a pair whose child run is running.
-				writeTestFile(t, shedrun.StatusFile(pair, shedrun.SelfRunID), `{"state":"running","current_producer":"Dependency-Await"}`)
+				filekit.Write(t, shedrun.StatusFile(pair, shedrun.SelfRunID), `{"state":"running","current_producer":"Dependency-Await"}`)
 				dobbyFlowParkAtCleanup(t, pair)
 			}
 			if tt.childDriverHeld {
@@ -518,7 +519,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				dobbyFlowForgetRunAtCleanup(t, h, slug)
 				pair := dobbyFlowPair(t, h, slug)
 				dobbyFlowWriteRun(t, h, slug, dobbyFlowRunningStatus)
-				writeTestFile(t, shedrun.StatusFile(pair, shedrun.SelfRunID), `{"state":"running","current_producer":"Ahead-Await"}`)
+				filekit.Write(t, shedrun.StatusFile(pair, shedrun.SelfRunID), `{"state":"running","current_producer":"Ahead-Await"}`)
 				if run.childDriverHeld {
 					holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
 				}
@@ -533,7 +534,7 @@ func dobbyFlowParkedSlotRounds(t *testing.T, h *hubforge.Hub) {
 				}
 				if run.staleMarker {
 					marker := shedrun.BattenWatchedMarker(pair, shedrun.SelfRunID)
-					writeTestFile(t, marker, string(shedrun.BattenWatchedContent(shedrun.BattenWatch{PID: 4242, ScratchDir: BattenDir(h.Location, slug), Producer: battenrecipe.NameRunShed})))
+					filekit.Write(t, marker, string(shedrun.BattenWatchedContent(shedrun.BattenWatch{PID: 4242, ScratchDir: BattenDir(h.Location, slug), Producer: battenrecipe.NameRunShed})))
 				}
 				if run.parked {
 					dobbyFlowParkAtCleanup(t, pair)

@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 func TestSmokeGuardrailDeniesHeadlessClaude(t *testing.T) {
@@ -28,7 +29,7 @@ func TestSmokeGuardrailDeniesHeadlessClaude(t *testing.T) {
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deferHubRelease(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, h.Path)
 	registerReedServer(t, h)
 	t.Chdir(h.PrimeWorktree())
 	t.Cleanup(func() {
@@ -85,7 +86,7 @@ func TestSmokeGuardrailQuestionHoldsRunUntilAnswered(t *testing.T) {
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deferHubRelease(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, h.Path)
 	registerReedServer(t, h)
 	t.Chdir(h.PrimeWorktree())
 	t.Cleanup(func() {

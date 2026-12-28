@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -79,10 +80,10 @@ func TestLandedVerb(t *testing.T) {
 	keptAsks := filepath.Join("_lym", "kept", "asks", "asks.json")
 	keptRow := filepath.Join("_lym", "kept", "index-row.json")
 	keptLink := filepath.Join("_lym", "kept", "link")
-	writeFile(t, filepath.Join(pairRecords, decisionRecord), "# Decision record\n")
-	writeFile(t, filepath.Join(pairRecords, reviewRound), "review\n")
-	writeFile(t, filepath.Join(pairRecords, keptAsks), "{}\n")
-	writeFile(t, filepath.Join(pairRecords, keptRow), `{"slug":"pair","landing_commit":"abc123","landing_time":"2026-01-05T00:00:00Z","kept_records":[]}`)
+	filekit.Write(t, filepath.Join(pairRecords, decisionRecord), "# Decision record\n")
+	filekit.Write(t, filepath.Join(pairRecords, reviewRound), "review\n")
+	filekit.Write(t, filepath.Join(pairRecords, keptAsks), "{}\n")
+	filekit.Write(t, filepath.Join(pairRecords, keptRow), `{"slug":"pair","landing_commit":"abc123","landing_time":"2026-01-05T00:00:00Z","kept_records":[]}`)
 	if err := os.Symlink("index-row.json", filepath.Join(pairRecords, keptLink)); err != nil {
 		t.Fatalf("Symlink: %v", err)
 	}
@@ -162,7 +163,7 @@ func TestLandedVerb(t *testing.T) {
 	}{
 		{
 			name:    "a non-empty dir",
-			prepare: func(t *testing.T, dir string) { writeFile(t, filepath.Join(dir, "keep.txt"), "x") },
+			prepare: func(t *testing.T, dir string) { filekit.Write(t, filepath.Join(dir, "keep.txt"), "x") },
 			args:    func(dir string) []string { return []string{"--slug", slug, "--extract", dir} },
 			want:    "empty or new directory",
 		},
@@ -182,7 +183,7 @@ func TestLandedVerb(t *testing.T) {
 		},
 		{
 			name:    "a file dir",
-			prepare: func(t *testing.T, dir string) { writeFile(t, dir, "x") },
+			prepare: func(t *testing.T, dir string) { filekit.Write(t, dir, "x") },
 			args:    func(dir string) []string { return []string{"--slug", slug, "--extract", dir} },
 			want:    "real directory",
 		},
@@ -200,7 +201,7 @@ func TestLandedVerb(t *testing.T) {
 		},
 		{
 			name:    "a leftover sibling",
-			prepare: func(t *testing.T, dir string) { writeFile(t, filepath.Join(dir+".extract", "left.txt"), "x") },
+			prepare: func(t *testing.T, dir string) { filekit.Write(t, filepath.Join(dir+".extract", "left.txt"), "x") },
 			args:    func(dir string) []string { return []string{"--slug", slug, "--extract", dir} },
 			want:    "remove it by its path",
 		},

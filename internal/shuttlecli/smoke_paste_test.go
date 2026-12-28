@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // pasteObservationWindow is how long the test waits for a pasted text's effect before reading it as absent.
@@ -75,7 +76,7 @@ func TestSmokePasteSubmitAndCollapse(t *testing.T) {
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deferHubRelease(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, h.Path)
 	registerReedServer(t, h)
 	t.Chdir(h.PrimeWorktree())
 	t.Cleanup(func() {

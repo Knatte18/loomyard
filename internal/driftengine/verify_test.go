@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -340,7 +341,7 @@ func preJudgeHaltRows() []verifyCase {
 	return []verifyCase{
 		halt("a records mismatch", func(t *testing.T, a *askingJudge) {
 			a.seedChanged(expectsY)
-			writeFileString(t, a.paths.Scope, `{"scope":"full","awaited_at":"2026-01-01T00:00:00Z","diff":"lines"}`)
+			filekit.Write(t, a.paths.Scope, `{"scope":"full","awaited_at":"2026-01-01T00:00:00Z","diff":"lines"}`)
 		}, verifyPass{halt: []string{"differ from their newest committed copy", "lym drift amend <slug> --restore", "lym loom resume"}}, nil),
 		halt("a capture that never counted", func(_ *testing.T, a *askingJudge) {
 			scope := countedScope()
@@ -1281,7 +1282,7 @@ func openSessionRows() []verifyCase {
 			name: name,
 			seed: func(t *testing.T, a *askingJudge) {
 				marked(a, true, false)
-				writeTestFile(t, a.recordsCheckout.Root, changed, "{}")
+				filekit.WriteIn(t, a.recordsCheckout.Root, changed, "{}")
 				a.recordsCheckout.Head, a.recordsChanged = "records-2", []string{changed}
 			},
 			passes: []verifyPass{{judges: 1}},
@@ -1441,8 +1442,8 @@ func judgeEditRows() []verifyCase {
 				a.seedChanged(expectsY)
 				a.onArrival = func() {
 					// An empty judged record serializes as {}, so the edit must differ from that to be a hand edit.
-					writeTestFile(t, a.store.root, rel, `{"hand_edit": true}`)
-					writeTestFile(t, a.recordsCheckout.Root, rel, `{"hand_edit": true}`)
+					filekit.WriteIn(t, a.store.root, rel, `{"hand_edit": true}`)
+					filekit.WriteIn(t, a.recordsCheckout.Root, rel, `{"hand_edit": true}`)
 					a.recordsCheckout.Changed = []string{rel}
 				}
 			},
@@ -1634,7 +1635,7 @@ func unjudgedEditRows() []verifyCase {
 			name: "a change made before the spawn is no judge edit",
 			seed: func(t *testing.T, a *askingJudge) {
 				a.seedChanged(expectsY)
-				writeTestFile(t, a.codeCheckout.Root, "a.go", "before")
+				filekit.WriteIn(t, a.codeCheckout.Root, "a.go", "before")
 				a.codeCheckout.Changed = []string{"a.go"}
 			},
 			passes: []verifyPass{{judges: 1}},
@@ -1745,7 +1746,7 @@ func unjudgedEditRows() []verifyCase {
 						// The code the run committed after the halt moved HEAD past the snapshot's.
 						a.codeCheckout.Head = "code-2"
 						a.badJudgement = false
-						writeFileString(t, a.paths.Scope, `{"scope":"full"}`)
+						filekit.Write(t, a.paths.Scope, `{"scope":"full"}`)
 						if err := ReopenJudgeWindow(a.deps); !errors.Is(err, ErrRecordsDiffer) {
 							t.Fatalf("ReopenJudgeWindow() over hand-edited records = %v; want %v", err, ErrRecordsDiffer)
 						}

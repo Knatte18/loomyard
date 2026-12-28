@@ -6,26 +6,15 @@ package languageconfig_test
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeFile writes content to the file at path, creating any missing parent directories.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
 
 func TestLoad_ResolvesSkills(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -44,7 +33,7 @@ func TestLoad_ResolvesSkills(t *testing.T) {
 			name:    "no board dir ignores a worktree file",
 			noBoard: true,
 			seed: func(t *testing.T, _, anchor string) {
-				writeFile(t, configengine.ConfigFile(anchor, "language"), "skills:\n  - scribe:a\n")
+				filekit.Write(t, configengine.ConfigFile(anchor, "language"), "skills:\n  - scribe:a\n")
 			},
 			want:            []string{},
 			wantRenameTools: []string{},
@@ -57,7 +46,7 @@ func TestLoad_ResolvesSkills(t *testing.T) {
 		{
 			name: "board file holding the template",
 			seed: func(t *testing.T, board, _ string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
+				filekit.Write(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
 			},
 			want:            []string{},
 			wantRenameTools: []string{},
@@ -65,7 +54,7 @@ func TestLoad_ResolvesSkills(t *testing.T) {
 		{
 			name: "board file listing skills keeps file order and repeats",
 			seed: func(t *testing.T, board, _ string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), "skills:\n  - scribe:a\n  - scribe:b\n  - scribe:a\n")
+				filekit.Write(t, configengine.ConfigFile(board, "language"), "skills:\n  - scribe:a\n  - scribe:b\n  - scribe:a\n")
 			},
 			want:            []string{"scribe:a", "scribe:b", "scribe:a"},
 			wantRenameTools: []string{},
@@ -73,7 +62,7 @@ func TestLoad_ResolvesSkills(t *testing.T) {
 		{
 			name: "board file listing every key keeps each in file order",
 			seed: func(t *testing.T, board, _ string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), "skills:\n  - scribe:a\nrename_tools:\n  - rename b\n  - rename a\nrename_checks:\n  - check b\n  - check a\n")
+				filekit.Write(t, configengine.ConfigFile(board, "language"), "skills:\n  - scribe:a\nrename_tools:\n  - rename b\n  - rename a\nrename_checks:\n  - check b\n  - check a\n")
 			},
 			want:             []string{"scribe:a"},
 			wantRenameTools:  []string{"rename b", "rename a"},
@@ -82,7 +71,7 @@ func TestLoad_ResolvesSkills(t *testing.T) {
 		{
 			name: "board file still setting the retired verify_tiers loads without it",
 			seed: func(t *testing.T, board, _ string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), "skills:\n  - scribe:a\nverify_tiers:\n  - build first\n  - [not, a, string]\nrename_tools:\n  - rename b\n")
+				filekit.Write(t, configengine.ConfigFile(board, "language"), "skills:\n  - scribe:a\nverify_tiers:\n  - build first\n  - [not, a, string]\nrename_tools:\n  - rename b\n")
 			},
 			want:            []string{"scribe:a"},
 			wantRenameTools: []string{"rename b"},
@@ -141,11 +130,11 @@ func TestLoad_InvalidFailsNamingKey(t *testing.T) {
 		{
 			name: "local override holding rename_checks",
 			seed: func(t *testing.T, board, anchor string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
+				filekit.Write(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
 				if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, configengine.LocalFile(anchor, "language"), "rename_checks:\n  - \"true\"\n")
+				filekit.Write(t, configengine.LocalFile(anchor, "language"), "rename_checks:\n  - \"true\"\n")
 			},
 			key:          "rename_checks",
 			wantUnusable: true,
@@ -153,11 +142,11 @@ func TestLoad_InvalidFailsNamingKey(t *testing.T) {
 		{
 			name: "local override holding skills",
 			seed: func(t *testing.T, board, anchor string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
+				filekit.Write(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
 				if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, configengine.LocalFile(anchor, "language"), "skills:\n  - scribe:a\n")
+				filekit.Write(t, configengine.LocalFile(anchor, "language"), "skills:\n  - scribe:a\n")
 			},
 			key:          "skills",
 			wantUnusable: true,
@@ -165,11 +154,11 @@ func TestLoad_InvalidFailsNamingKey(t *testing.T) {
 		{
 			name: "local override holding verify_tiers",
 			seed: func(t *testing.T, board, anchor string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
+				filekit.Write(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
 				if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, configengine.LocalFile(anchor, "language"), "verify_tiers:\n  - build\n")
+				filekit.Write(t, configengine.LocalFile(anchor, "language"), "verify_tiers:\n  - build\n")
 			},
 			key:          "verify_tiers",
 			wantUnusable: true,
@@ -177,11 +166,11 @@ func TestLoad_InvalidFailsNamingKey(t *testing.T) {
 		{
 			name: "local override holding rename_tools",
 			seed: func(t *testing.T, board, anchor string) {
-				writeFile(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
+				filekit.Write(t, configengine.ConfigFile(board, "language"), languageconfig.ConfigTemplate())
 				if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				writeFile(t, configengine.LocalFile(anchor, "language"), "rename_tools:\n  - gopls\n")
+				filekit.Write(t, configengine.LocalFile(anchor, "language"), "rename_tools:\n  - gopls\n")
 			},
 			key:          "rename_tools",
 			wantUnusable: true,
@@ -257,6 +246,6 @@ func TestBulletListValue(t *testing.T) {
 // boardFile returns a seed that writes content as the board's language.yaml.
 func boardFile(content string) func(t *testing.T, board, anchor string) {
 	return func(t *testing.T, board, _ string) {
-		writeFile(t, configengine.ConfigFile(board, "language"), content)
+		filekit.Write(t, configengine.ConfigFile(board, "language"), content)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
 
 const overviewFile = "00-overview.md"
@@ -92,15 +93,7 @@ func Write(t *testing.T, dir string, p Plan) {
 // WriteTree writes files, keyed by slash-separated path relative to root, under root.
 func WriteTree(t *testing.T, root string, files map[string]string) {
 	t.Helper()
-	for rel, content := range files {
-		full := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatalf("MkdirAll(%q) failed: %v", filepath.Dir(full), err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile(%q) failed: %v", full, err)
-		}
-	}
+	filekit.WriteTree(t, root, files)
 }
 
 // Repo writes files under a fresh t.TempDir() and returns its absolute path.

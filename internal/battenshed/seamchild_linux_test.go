@@ -5,12 +5,9 @@ package battenshed
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/fsizekit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -58,7 +55,7 @@ func TestSeedChild_AFailedRecordWriteKeepsTheFilesItMadeItsOwn(t *testing.T) {
 	producer := NewSeedChild("seedchild", "myslug", deps, scratchDir)
 	shedfake.RequireOutcome(t, producer, shedengine.Done)
 
-	if got := runUnderFileSizeLimit(t, writeOverridesRecordOperation, 4, scratchDir); got == "" {
+	if got := fsizekit.RunUnderLimit(t, writeOverridesRecordOperation, 4, scratchDir); got == "" {
 		t.Fatal("writeRecord() under the file size limit = nil; want an error")
 	}
 	current = nil
@@ -67,20 +64,4 @@ func TestSeedChild_AFailedRecordWriteKeepsTheFilesItMadeItsOwn(t *testing.T) {
 	if len(layer) != 0 {
 		t.Errorf("local layer = %q; want the loom file the first Call made removed", layer)
 	}
-}
-
-// runUnderFileSizeLimit runs the operation registered as name on dir in a child of the test binary.
-// The child runs under a file size limit of limitBytes.
-// It returns the text of the error the operation returned, empty for nil.
-func runUnderFileSizeLimit(t *testing.T, name string, limitBytes uint64, dir string) string {
-	t.Helper()
-	cmd := execkit.Command(os.Args[0], "-test.run=^$")
-	cmd.Env = append(os.Environ(), fsizekit.ChildEnviron(name, limitBytes, dir)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("child running %s under a %d-byte file size limit: %v\n%s", name, limitBytes, err, stderr.String())
-	}
-	return string(out)
 }

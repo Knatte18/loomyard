@@ -4,7 +4,6 @@
 package hubgeom_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -34,14 +34,14 @@ import (
 // writeBeamFile writes document as the beam.yaml under dir, replacing any file there.
 func writeBeamFile(t *testing.T, dir, document string) {
 	t.Helper()
-	writeFile(t, configengine.ConfigFile(dir, "beam"), document)
+	filekit.Write(t, configengine.ConfigFile(dir, "beam"), document)
 }
 
 // listBeamOnBoard writes the board under boardDir with beam as its one entry, an open beam project.
 // A beam the board lists reads every per-task setting from its worktree's own files.
 func listBeamOnBoard(t *testing.T, boardDir, beam string) {
 	t.Helper()
-	writeFile(t, filepath.Join(boardDir, "board.json"),
+	filekit.Write(t, filepath.Join(boardDir, "board.json"),
 		`{"version":1,"entries":[{"id":0,"slug":"`+beam+`","title":"Beam","kind":"project","labels":["bug"],"beam":true}]}`)
 }
 
@@ -53,17 +53,6 @@ func emptyAccountRegistry(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 }
 
-// writeFile writes document at path, creating its directory and replacing any file there.
-func writeFile(t *testing.T, path, document string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(document), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
-}
-
 // writeMachineFile writes document as this machine's override of the hub-wide module spec names, for the hub of l.
 func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, document string) {
 	t.Helper()
@@ -71,7 +60,7 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 	if !applies {
 		t.Fatalf("LayerFile(%s, machine) does not apply; want the machine file", spec.Name)
 	}
-	writeFile(t, path, document)
+	filekit.Write(t, path, document)
 }
 
 // TestBeamModes runs the board reader's cases as ordered steps over one hub copy and its beam pair.
@@ -145,7 +134,7 @@ func requireBeamModesOfEverySource(t *testing.T, h *hubforge.Hub, beamLocation *
 		t.Fatalf("enable the farm: %v", err)
 	}
 	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 4\nfarm:\n  listen: 0.0.0.0:45027\n")
-	writeFile(t, configengine.ConfigFile(h.BoardDir(), runprofile.ModuleName),
+	filekit.Write(t, configengine.ConfigFile(h.BoardDir(), runprofile.ModuleName),
 		"lean:\n  darn:\n    loom: {code: {max_bounces: 1}}\ndefaults:\n  darn: lean\n")
 	machine, err := machinename.Name()
 	if err != nil {
@@ -213,7 +202,7 @@ func requireAccountOfAbsentBeamUnread(t *testing.T, h *hubforge.Hub, beamLocatio
 	t.Helper()
 	beam := beamLocation.WorktreeName
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: on\n")
-	writeFile(t, filepath.Join(h.BoardDir(), "board.json"), `{"version":1,"entries":[`+
+	filekit.Write(t, filepath.Join(h.BoardDir(), "board.json"), `{"version":1,"entries":[`+
 		`{"id":0,"slug":"far-beam","title":"Far","kind":"project","labels":["bug"],"beam":true},`+
 		`{"id":1,"slug":"`+beam+`","title":"Beam","kind":"project","labels":["bug"],"beam":true,"project":"far-beam"}]}`)
 	boardkit.InstallReplay(t)
@@ -259,8 +248,8 @@ func requireFailedReadsCostTheirOwnValue(t *testing.T, h *hubforge.Hub, beamLoca
 	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: bogus\npull_request: \"trail\"\nwindow_placement: \"\"\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: bogus\n")
 	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 0\n")
-	writeFile(t, configengine.ConfigFile(h.BoardDir(), runprofile.ModuleName), "defaults: [\n")
-	writeFile(t, loomengine.BeamLandingPath(beamLocation), "{")
+	filekit.Write(t, configengine.ConfigFile(h.BoardDir(), runprofile.ModuleName), "defaults: [\n")
+	filekit.Write(t, loomengine.BeamLandingPath(beamLocation), "{")
 	machine, err := machinename.Name()
 	if err != nil {
 		t.Fatalf("machinename.Name() = %v; want nil", err)

@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -49,10 +50,10 @@ func TestEngineWorktree(t *testing.T) {
 	// a beam with a beam.yaml of its own reads that one.
 	primeFile := configengine.ConfigFile(h.BoardDir(), "beam")
 	markedFile := configengine.ConfigFile(locate(markedSlug).AnchorPath(), "beam")
-	writeFile(t, primeFile, "account: 2\n")
-	writeFile(t, configengine.ConfigFile(prime.AnchorPath(), "beam"), "account: 4\n")
-	writeFile(t, markedFile, "account: 3\n")
-	writeFile(t, configengine.ConfigFile(locate(taskSlug).AnchorPath(), "beam"), "account: auto\n")
+	filekit.Write(t, primeFile, "account: 2\n")
+	filekit.Write(t, configengine.ConfigFile(prime.AnchorPath(), "beam"), "account: 4\n")
+	filekit.Write(t, markedFile, "account: 3\n")
+	filekit.Write(t, configengine.ConfigFile(locate(taskSlug).AnchorPath(), "beam"), "account: auto\n")
 	wantAccountDir := filepath.Join(fabriclayout.HubScratchDir(prime.HubPath), lymdirs.ClaudeAccountsDirName)
 
 	tests := []struct {

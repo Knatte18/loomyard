@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmcore"
 	"github.com/Knatte18/lymnet/farmwire"
@@ -893,7 +894,7 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 				}
 			}
 			for name, content := range tt.files {
-				writeFixtureFile(t, root, name, content)
+				filekit.WriteIn(t, root, name, content)
 			}
 			e := &execution{ctx: t.Context(), request: testRequest{root: root}, cfg: gateslot.Config{Scoper: tt.scoper, Languages: langtable.Shipped(), Tiers: tt.tiers}}
 			// The call's one read of the Python toolchain is settled here, so no row starts a toolchain program.

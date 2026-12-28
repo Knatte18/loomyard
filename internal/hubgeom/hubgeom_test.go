@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -183,7 +184,7 @@ func TestReedGeometry_ButtonContext(t *testing.T) {
 			t.Parallel()
 			l := hubWithOrigin(t, tt.record)
 			if tt.board != "" {
-				writeFile(t, filepath.Join(fabriclayout.BoardDir(l.HubPath), "board.json"), tt.board)
+				filekit.Write(t, filepath.Join(fabriclayout.BoardDir(l.HubPath), "board.json"), tt.board)
 			}
 
 			buttons, err := reedGeometry(l, false).Buttons()
@@ -381,14 +382,14 @@ func TestIsPrimeWorktree(t *testing.T) {
 			mkdir(t, filepath.Join(root, ".git"))
 		}, true, false},
 		{"gitdir file into worktrees is a task worktree", func(t *testing.T, root string) {
-			writeFile(t, filepath.Join(root, ".git"), "gitdir: /hub/prime/.git/worktrees/some-task\n")
+			filekit.Write(t, filepath.Join(root, ".git"), "gitdir: /hub/prime/.git/worktrees/some-task\n")
 		}, false, false},
 		{"gitdir file to a separate git directory is the prime", func(t *testing.T, root string) {
-			writeFile(t, filepath.Join(root, ".git"), "gitdir: /elsewhere/repo.git\n")
+			filekit.Write(t, filepath.Join(root, ".git"), "gitdir: /elsewhere/repo.git\n")
 		}, true, false},
 		{"missing entry is an error", func(t *testing.T, root string) {}, false, true},
 		{"file without gitdir is an error", func(t *testing.T, root string) {
-			writeFile(t, filepath.Join(root, ".git"), "not a pointer\n")
+			filekit.Write(t, filepath.Join(root, ".git"), "not a pointer\n")
 		}, false, true},
 	}
 	for _, tt := range tests {
@@ -456,7 +457,7 @@ func TestCreelGeometry(t *testing.T) {
 		hub := filepath.Join(t.TempDir(), name)
 		mkdir(t, fabriclayout.BoardDir(hub))
 		if shortname != "" {
-			writeFile(t, filepath.Join(fabriclayout.BoardDir(hub), fabriclayout.ShortnameFileName), shortname+"\n")
+			filekit.Write(t, filepath.Join(fabriclayout.BoardDir(hub), fabriclayout.ShortnameFileName), shortname+"\n")
 		}
 		return hub
 	}
@@ -528,7 +529,7 @@ func TestSlackGeometry(t *testing.T) {
 		hub := filepath.Join(t.TempDir(), name)
 		mkdir(t, fabriclayout.BoardDir(hub))
 		if shortname != "" {
-			writeFile(t, filepath.Join(fabriclayout.BoardDir(hub), fabriclayout.ShortnameFileName), shortname+"\n")
+			filekit.Write(t, filepath.Join(fabriclayout.BoardDir(hub), fabriclayout.ShortnameFileName), shortname+"\n")
 		}
 		return hub
 	}
@@ -639,13 +640,5 @@ func mkdir(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v", path, err)
-	}
-}
-
-// writeFile writes content to the file at path, whose directory must exist.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v", path, err)
 	}
 }

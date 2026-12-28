@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -324,7 +325,7 @@ func TestSpawnDetached_SendsOutputToOutPath(t *testing.T) {
 		LogPath:       filepath.Join(beamDir, LogFileName),
 		OutPath:       filepath.Join(beamDir, OutFileName),
 	}
-	writeFile(t, geom.LogPath, "own line\n")
+	filekit.Write(t, geom.LogPath, "own line\n")
 
 	var captured *exec.Cmd
 	err := spawnDetached(geom, func(cmd *exec.Cmd) error {

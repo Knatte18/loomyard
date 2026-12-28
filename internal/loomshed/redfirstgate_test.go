@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -112,10 +113,10 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 				mergeBase = func() (string, error) { return base, nil }
 			}
 			recordPath, exitCodePath := filepath.Join(told, "decision-record.md"), filepath.Join(told, "exit-code")
-			writeTestFile(t, recordPath, validDecisionRecord)
-			writeTestFile(t, exitCodePath, "4")
+			filekit.Write(t, recordPath, validDecisionRecord)
+			filekit.Write(t, exitCodePath, "4")
 			checkLogPath := filepath.Join(told, "check-log")
-			writeTestFile(t, checkLogPath, "")
+			filekit.Write(t, checkLogPath, "")
 			command := "cat " + filepath.ToSlash(checkLogPath) + "; exit $(cat " + filepath.ToSlash(exitCodePath) + ")"
 			bugLabels := func() ([]string, error) { return []string{"area", gateslot.BugLabel}, nil }
 			farmWait := &verifytree.FarmWait{Limit: time.Minute, Sleep: func(context.Context, time.Duration) error { return nil }}
@@ -123,13 +124,13 @@ func TestRedFirstGate_GitCases(t *testing.T) {
 
 			for _, step := range tt.steps {
 				if step.exitCode != "" {
-					writeTestFile(t, exitCodePath, step.exitCode)
+					filekit.Write(t, exitCodePath, step.exitCode)
 				}
 				if step.checkLog != "" {
-					writeTestFile(t, checkLogPath, step.checkLog+"\n")
+					filekit.Write(t, checkLogPath, step.checkLog+"\n")
 				}
 				if step.record != "" {
-					writeTestFile(t, recordPath, step.record)
+					filekit.Write(t, recordPath, step.record)
 				}
 				if step.commit != "" {
 					gitkit.CommitFile(t, worktree, step.commit, "changed\n", "change "+step.commit)

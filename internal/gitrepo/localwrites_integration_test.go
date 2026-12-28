@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -52,7 +53,7 @@ func commitFiles(t *testing.T, dir string, files map[string]string) string {
 
 	for name, content := range files {
 		if content != "" {
-			writeFile(t, dir, name, content)
+			filekit.WriteIn(t, dir, name, content)
 		} else if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("remove %s: %v", name, err)
 		}
@@ -87,7 +88,7 @@ func writeEmptyCommits(t *testing.T, dir string, repo *gitrepo.Repo) {
 			t.Fatalf("CommitEmpty() with a staged file on %s = (%q, %v); want ErrIndexNotEmpty", stage, sha, err)
 		}
 	}
-	writeFile(t, dir, "wip.txt", "half-staged")
+	filekit.WriteIn(t, dir, "wip.txt", "half-staged")
 	gitkit.Git(t, dir, "add", "wip.txt")
 	requireRefusal("an unborn HEAD")
 	if _, err := repo.CurrentSHA(); !errors.Is(err, gitrepo.ErrNoCommits) {
@@ -135,8 +136,8 @@ func writeCommits(t *testing.T, dir string, repo *gitrepo.Repo) {
 	}
 	requireHead(t, "commits of nothing", repo, head)
 
-	writeFile(t, dir, "a.txt", "listed\n")
-	writeFile(t, dir, "b.txt", "untracked\n")
+	filekit.WriteIn(t, dir, "a.txt", "listed\n")
+	filekit.WriteIn(t, dir, "b.txt", "untracked\n")
 	sha, committed, err := repo.StageAndCommit("listed", []string{"a.txt"})
 	if err != nil || !committed {
 		t.Fatalf("StageAndCommit(a.txt) = (%q, %v, %v); want a commit", sha, committed, err)
@@ -148,7 +149,7 @@ func writeCommits(t *testing.T, dir string, repo *gitrepo.Repo) {
 	requireStaged(t, "StageAndCommit", dir, "wip.txt")
 
 	for _, content := range []string{"listed\n", "path\n"} {
-		writeFile(t, dir, "a.txt", content)
+		filekit.WriteIn(t, dir, "a.txt", content)
 		parent := requireCurrentSHA(t, repo)
 		sha, err := repo.CommitPathAllowEmpty("one path", "a.txt")
 		if err != nil || sha == parent {
@@ -166,7 +167,7 @@ func writeCommits(t *testing.T, dir string, repo *gitrepo.Repo) {
 	}
 	requireHead(t, "the refused path commit", repo, head)
 
-	writeFile(t, dir, "a.txt", "everything\n")
+	filekit.WriteIn(t, dir, "a.txt", "everything\n")
 	if sha, committed, err = repo.StageAllAndCommit("everything"); err != nil || !committed {
 		t.Fatalf("StageAllAndCommit() = (%q, %v, %v); want a commit", sha, committed, err)
 	}
@@ -223,13 +224,13 @@ func stageChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 	tracked, err = repo.Files(gitrepo.FileQuery{Tracked: true, Pathspec: []string{"notes*"}})
 	requireList(t, "Files() of a glob", tracked, err, "notes-old.txt", "notes/added.txt")
 
-	writeFile(t, dir, ".git/info/exclude", "ignored.txt\n")
-	writeFile(t, dir, "a.txt", "tracked edit\n")
+	filekit.WriteIn(t, dir, ".git/info/exclude", "ignored.txt\n")
+	filekit.WriteIn(t, dir, "a.txt", "tracked edit\n")
 	if err := os.Remove(filepath.Join(dir, "b.txt")); err != nil {
 		t.Fatalf("remove b.txt: %v", err)
 	}
 	for _, name := range []string{"fresh.txt", "ignored.txt", "staged.txt"} {
-		writeFile(t, dir, name, "new\n")
+		filekit.WriteIn(t, dir, name, "new\n")
 	}
 	gitkit.Git(t, dir, "add", "staged.txt")
 	newPaths, err := repo.NewPathsIn([]string{"."})
@@ -252,7 +253,7 @@ func resetKeepingChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 	earlier := requireCurrentSHA(t, repo)
 	later := commitFiles(t, dir, map[string]string{"a.txt": "later\n"})
 
-	writeFile(t, dir, "shared.txt", "dirty\n")
+	filekit.WriteIn(t, dir, "shared.txt", "dirty\n")
 	if err := repo.ResetKeep(earlier); err != nil {
 		t.Fatalf("ResetKeep(earlier) error = %v; want nil", err)
 	}
@@ -263,7 +264,7 @@ func resetKeepingChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 	}
 	requireFile(t, dir, "a.txt", "later\n")
 
-	writeFile(t, dir, "a.txt", "in the way\n")
+	filekit.WriteIn(t, dir, "a.txt", "in the way\n")
 	if err := repo.ResetKeep(earlier); !gitrepo.IsLocalChangeRefusal(err) {
 		t.Errorf("ResetKeep(earlier) over an uncommitted a.txt error = %v; want git's refusal over a local change", err)
 	}
@@ -276,7 +277,7 @@ func resetKeepingChanges(t *testing.T, dir string, repo *gitrepo.Repo) {
 func rewriteHistory(t *testing.T, dir string, repo *gitrepo.Repo) {
 	base := requireCurrentSHA(t, repo)
 	for _, date := range []string{dateA, dateB} {
-		writeFile(t, dir, "chain.txt", date)
+		filekit.WriteIn(t, dir, "chain.txt", date)
 		gitkit.Git(t, dir, "add", ".")
 		commitAt(t, dir, date, "commit", "-m", "chain commit\n\nKey: "+date)
 	}

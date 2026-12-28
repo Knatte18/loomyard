@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/peerengine"
 )
@@ -277,7 +278,7 @@ func (r *relayRun) finish() error {
 func (r *relayRun) awaitOutboundWait() time.Duration {
 	r.t.Helper()
 	var found time.Duration
-	eventually(r.t, "the outbound loop to park at a wait", func() bool {
+	pollkit.WaitFor(r.t, awaitTimeout, awaitInterval, "the outbound loop to park at a wait", func() bool {
 		for _, wait := range r.clock.pending() {
 			// Only the holder's ping is told apart from the outbound loop's waits:
 			// any other wait of the floor or longer, such as a retry of the first read, is taken for one of them.
@@ -309,7 +310,7 @@ func (r *relayRun) stop() error {
 // driveUntil advances the clock past each wait of the wake loop's floor until condition holds.
 func (r *relayRun) driveUntil(what string, condition func() bool) {
 	r.t.Helper()
-	eventually(r.t, what, func() bool {
+	pollkit.WaitFor(r.t, awaitTimeout, awaitInterval, what, func() bool {
 		if condition() {
 			return true
 		}
@@ -364,7 +365,7 @@ func (r *relayRun) forwarded(text string) bool {
 // awaitForwarded blocks until the relay mailed the operator's text to the hub's orch.
 func (r *relayRun) awaitForwarded(text string) {
 	r.t.Helper()
-	eventually(r.t, "the operator's text to be forwarded", func() bool { return r.forwarded(text) })
+	pollkit.WaitFor(r.t, awaitTimeout, awaitInterval, "the operator's text to be forwarded", func() bool { return r.forwarded(text) })
 }
 
 func TestRunRelay(t *testing.T) {
@@ -932,7 +933,7 @@ func TestRunRelay(t *testing.T) {
 		r.hub.set(func(hub *fakeHub) { hub.beams = []string{"payments", "extra"} })
 		r.setAway(primeOrch, true)
 		r.setButton("ly:extra:orch", true)
-		eventually(t, "the channel of the pressed beam to be created", func() bool { return len(r.createdChannels()) == 1 })
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the channel of the pressed beam to be created", func() bool { return len(r.createdChannels()) == 1 })
 		if diff := cmp.Diff([]string{"neve-ly-p1-extra"}, r.createdChannels()); diff != "" {
 			t.Errorf("channels created mismatch (-want +got):\n%s", diff)
 		}
@@ -1002,7 +1003,7 @@ func TestRunRelay(t *testing.T) {
 		wait := r.settle()
 		r.clock.Advance(wait)
 		for _, channel := range []string{testChannel, paymentsChannel} {
-			eventually(t, "the operator to be invited to "+channel, func() bool {
+			pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the operator to be invited to "+channel, func() bool {
 				return cmp.Equal(invitedTo(r.slack, channel), []string{testOperator})
 			})
 		}
@@ -1020,7 +1021,7 @@ func TestRunRelay(t *testing.T) {
 		}
 		r.clock.Advance(wait)
 		for _, channel := range []string{testChannel, paymentsChannel} {
-			eventually(t, "the new operator to be invited to "+channel, func() bool {
+			pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the new operator to be invited to "+channel, func() bool {
 				return cmp.Equal(invitedTo(r.slack, channel), []string{"U2"})
 			})
 		}
@@ -1043,7 +1044,7 @@ func TestRunRelay(t *testing.T) {
 			t.Parallel()
 			r := retireRig(t)
 			r.hint(testChannel)
-			eventually(t, "the unlisted beam's entry to be archived", func() bool { return r.entryOf(paymentsOrch).Archived })
+			pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the unlisted beam's entry to be archived", func() bool { return r.entryOf(paymentsOrch).Archived })
 			dated := slackengine.ArchivedName(paymentsChannelName, r.clock.Now(), 1)
 			wantRenames := []slackCall{{Method: "Rename", Channel: paymentsChannel, Arg: dated}}
 			if diff := cmp.Diff(wantRenames, r.slack.logged("Rename")); diff != "" {
@@ -1063,7 +1064,7 @@ func TestRunRelay(t *testing.T) {
 			r.hub.set(func(hub *fakeHub) { hub.beamsErr = errors.New("beams unreadable") })
 			before := r.beamReads.Load()
 			r.hint(testChannel)
-			eventually(t, "the wake to read the beams", func() bool { return r.beamReads.Load() > before })
+			pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the wake to read the beams", func() bool { return r.beamReads.Load() > before })
 			wait := r.awaitOutboundWait()
 			r.clock.Advance(wait)
 			r.clock.awaitWait(t, 2*wait)
@@ -1077,7 +1078,7 @@ func TestRunRelay(t *testing.T) {
 			r := retireRig(t)
 			r.slack.failNext("Archive", &slackengine.APIError{Method: "conversations.archive", Code: "restricted_action"})
 			r.hint(testChannel)
-			eventually(t, "the first archive call", func() bool { return len(r.slack.logged("Archive")) == 1 })
+			pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the first archive call", func() bool { return len(r.slack.logged("Archive")) == 1 })
 
 			// An event inside the second of the first wake's start waits on the clock only once that wake has ended.
 			r.say("200.000001", "one")
@@ -1093,7 +1094,7 @@ func TestRunRelay(t *testing.T) {
 			}
 
 			r.clock.Advance(r.awaitOutboundWait())
-			eventually(t, "the refused archive to be retried", func() bool { return r.entryOf(paymentsOrch).Archived })
+			pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the refused archive to be retried", func() bool { return r.entryOf(paymentsOrch).Archived })
 			if got := len(r.slack.logged("Archive")); got != 2 {
 				t.Errorf("archive calls = %d after the outbound wake; want the one retry", got)
 			}
@@ -1135,7 +1136,7 @@ func TestRunRelay(t *testing.T) {
 		r.slack.failNext("History", errors.New("slack server error"))
 		historyCalls := len(r.slack.logged("History"))
 		r.hint(testChannel)
-		eventually(t, "the hinted read to fail", func() bool { return len(r.slack.logged("History")) > historyCalls })
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the hinted read to fail", func() bool { return len(r.slack.logged("History")) > historyCalls })
 		if r.forwarded("retry me") {
 			t.Errorf("the message was forwarded by a read that failed")
 		}
@@ -1171,7 +1172,7 @@ func TestRunRelay(t *testing.T) {
 		r.clock.awaitWait(t, time.Second)
 		r.setButton("ly:extra:orch", true)
 		r.clock.Advance(time.Second)
-		eventually(t, "the channel of the pressed beam to be created", func() bool { return len(r.createdChannels()) == 1 })
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the channel of the pressed beam to be created", func() bool { return len(r.createdChannels()) == 1 })
 		if diff := cmp.Diff([]string{"neve-ly-p1-extra"}, r.createdChannels()); diff != "" {
 			t.Errorf("channels created mismatch (-want +got):\n%s", diff)
 		}

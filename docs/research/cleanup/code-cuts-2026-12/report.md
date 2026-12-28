@@ -22,7 +22,8 @@ outcome: >-
   cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`),
   cut 25, plan and Weaver code nothing reads (`cuts-plan-weaver`),
   cut 26, one reader of code fences and of record sections (`cuts-record-parsers`),
-  and cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`);
+  cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`),
+  and cut 31, test helpers and cases that stood in many files (`cuts-test-repeats`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
   and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`),
   the choice of which request instructions the orch's role text names (`cuts-orch-instructions`),

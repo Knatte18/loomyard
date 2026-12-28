@@ -1,5 +1,5 @@
 // smoke_run_test.go holds the live round-trip test for `lym shuttle run`, TestSmokeShuttleRunWritesOutputAndCleans.
-// It also holds the helpers the smoke files share, such as deferHubRelease for the orphaned-conhost hazard.
+// It also holds what the smoke files share, such as reedStatusStrand.
 // The test skips unless tier 3 is selected and a claude binary resolves.
 
 package shuttlecli
@@ -10,22 +10,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/reedcli"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
-
-// smokePwshPath is the PowerShell 7 binary for the orphaned-conhost teardown probe.
-// It is an explicit absolute path, never a bare "pwsh": the WindowsApps execution alias is a 0-byte ConPTY stub.
-const smokePwshPath = `C:\Code\tools\powershell7\pwsh.exe`
 
 // smokeClaudeModel is the model every real `claude` process this package spawns must run on.
 // Every test checks something mechanical: a file's content, an envelope field, or whether a strand is still tracked.
@@ -33,147 +27,6 @@ const smokePwshPath = `C:\Code\tools\powershell7\pwsh.exe`
 // Leaving the model unpinned only spends the account default's tokens on each real spawn.
 // A test that needs model-specific behaviour must say so explicitly rather than silently omit the pin.
 const smokeClaudeModel = "haiku"
-
-// hubHolder is one process still holding the fixture hub as its current working directory.
-type hubHolder struct {
-	pid  int
-	name string
-}
-
-// hubHolders returns every process whose current working directory is inside dir.
-// It returns nil when nothing holds dir or the probe fails.
-func hubHolders(t *testing.T, pwshPath, dir string) []hubHolder {
-	t.Helper()
-	script := fmt.Sprintf(`
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class PebReader {
-    [StructLayout(LayoutKind.Sequential)]
-    public struct PBI { public IntPtr r1; public IntPtr Peb; public IntPtr r2; public IntPtr r3; public IntPtr Pid; public IntPtr r4; }
-    [DllImport("ntdll.dll")] public static extern int NtQueryInformationProcess(IntPtr h, int c, ref PBI p, int l, out int r);
-    [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int pid);
-    [DllImport("kernel32.dll")] public static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, int s, out IntPtr r);
-    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
-    public static string GetCwd(int pid) {
-        IntPtr h = OpenProcess(0x0410, false, pid); // QUERY_INFORMATION | VM_READ
-        if (h == IntPtr.Zero) return null;
-        try {
-            var pbi = new PBI(); int rl;
-            if (NtQueryInformationProcess(h, 0, ref pbi, Marshal.SizeOf(pbi), out rl) != 0) return null;
-            byte[] p = new byte[8]; IntPtr rd;
-            if (!ReadProcessMemory(h, (IntPtr)((long)pbi.Peb + 0x20), p, 8, out rd)) return null; // PEB.ProcessParameters
-            long pp = BitConverter.ToInt64(p, 0); if (pp == 0) return null;
-            byte[] us = new byte[16];
-            if (!ReadProcessMemory(h, (IntPtr)(pp + 0x38), us, 16, out rd)) return null; // CurrentDirectory.DosPath
-            ushort len = BitConverter.ToUInt16(us, 0); long sp = BitConverter.ToInt64(us, 8);
-            if (len == 0 || sp == 0) return null;
-            byte[] ch = new byte[len];
-            if (!ReadProcessMemory(h, (IntPtr)sp, ch, len, out rd)) return null;
-            return System.Text.Encoding.Unicode.GetString(ch);
-        } finally { CloseHandle(h); }
-    }
-}
-'@
-$needle = '%s'
-Get-Process | ForEach-Object {
-    $cwd = [PebReader]::GetCwd($_.Id)
-    if ($cwd -and $cwd.StartsWith($needle, [System.StringComparison]::OrdinalIgnoreCase)) {
-        "{0} {1}" -f $_.Id, $_.ProcessName
-    }
-}`, strings.ReplaceAll(dir, "'", "''"))
-	out, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
-	if err != nil {
-		return nil
-	}
-	var holders []hubHolder
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		fields := strings.Fields(strings.TrimSpace(l))
-		if len(fields) != 2 {
-			continue
-		}
-		pid, perr := strconv.Atoi(fields[0])
-		if perr != nil || pid <= 0 {
-			continue
-		}
-		holders = append(holders, hubHolder{pid: pid, name: fields[1]})
-	}
-	return holders
-}
-
-// deferHubRelease registers a cleanup that makes the fixture hub directory releasable.
-// The framework's TempDir RemoveAll runs after it, so RemoveAll never fails with a worktree-dir-in-use error.
-// The holder in question is the conhost.exe the OS parents to psmux to host each pane's pseudo-console.
-// It is not a #{pane_pid} descendant.
-// On a quiet machine it exits on its own a beat after its pane dies.
-// Under CPU saturation it can be ORPHANED, and then it holds the hub cwd indefinitely.
-// No fixed wait can ever out-last it, so the cleanup confirms rather than waits.
-// It kills any conhost whose PEB cwd is inside the hub, which is safe because that conhost's console app is already gone.
-// A non-conhost holder is a genuine leak: the test fails loudly instead of masking it.
-// Register it before t.Chdir and before any later t.Cleanup, so that it runs after them.
-// By then the cwd is already restored out of the hub.
-func deferHubRelease(t *testing.T, hub string) {
-	t.Helper()
-	t.Cleanup(func() {
-		// A process cannot rename its own cwd, so make sure ours is not in hub while probing.
-		// Then restore it, so a later test's cwd-relative work is not corrupted.
-		prev, _ := os.Getwd()
-		_ = os.Chdir(os.TempDir())
-
-		released := func() bool {
-			probe := hub + ".relprobe"
-			if err := os.Rename(hub, probe); err != nil {
-				return false
-			}
-			_ = os.Rename(probe, hub)
-			return true
-		}
-		waitReleased := func(timeout time.Duration) bool {
-			deadline := time.Now().Add(timeout)
-			for {
-				if released() {
-					return true
-				}
-				if time.Now().After(deadline) {
-					return false
-				}
-				time.Sleep(200 * time.Millisecond)
-			}
-		}
-
-		// Grace phase: the healthy path, where the ConPTY host exits on its own moments after its pane died.
-		if !waitReleased(10 * time.Second) {
-			// Escalation phase: a conhost can appear late while the OS teardown is starved,
-			// so one scan of the holders is not enough.
-			// Anything else holding the hub is a real leak the kill must not paper over.
-			deadline := time.Now().Add(90 * time.Second)
-			for {
-				for _, h := range hubHolders(t, smokePwshPath, hub) {
-					if strings.EqualFold(h.name, "conhost") {
-						if p, err := os.FindProcess(h.pid); err == nil {
-							_ = p.Kill()
-						}
-						continue
-					}
-					t.Errorf("non-conhost process %d (%s) still holds fixture hub %s after teardown — a real stray-state leak, not an OS ConPTY artifact", h.pid, h.name, hub)
-				}
-				if waitReleased(5 * time.Second) {
-					break
-				}
-				if time.Now().After(deadline) {
-					// Let RemoveAll surface the residual error.
-					break
-				}
-			}
-		}
-
-		// Never chdir back into a hub that is about to be removed.
-		// prev is normally outside hub: t.Chdir's own restore has already run when this cleanup does.
-		if prev != "" && !strings.HasPrefix(strings.ToLower(prev), strings.ToLower(hub)) {
-			_ = os.Chdir(prev)
-		}
-	})
-}
 
 // reedStatusStrand runs `lym reed status` in the current worktree and returns the tracked strand record for guid.
 // The second result is false when status does not list guid.
@@ -202,7 +55,7 @@ func TestSmokeShuttleRunWritesOutputAndCleans(t *testing.T) {
 	llmkit.Claude(t, "LYM_REED_CLAUDE")
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deferHubRelease(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, h.Path)
 	registerReedServer(t, h)
 	t.Chdir(h.PrimeWorktree())
 	t.Cleanup(func() {

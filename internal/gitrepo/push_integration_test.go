@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -262,7 +263,7 @@ func (c *pushClone) rejectedPush(t *testing.T) {
 	head, sibling := newBranch(t, c.dir, "diverged"), newBranch(t, c.dir, "sibling")
 	gitkit.Git(t, c.dir, "push", c.origin, "sibling:refs/heads/diverged")
 	gitkit.Git(t, c.dir, "checkout", "-q", "diverged")
-	writeFile(t, c.dir, "a.txt", "dirty\n")
+	filekit.WriteIn(t, c.dir, "a.txt", "dirty\n")
 
 	if err := c.PushRebaseFree(gitrepo.RefNamespace{}); !errors.Is(err, gitrepo.ErrPushRejected) {
 		t.Errorf("PushRebaseFree() of a diverged branch error = %v; want ErrPushRejected", err)
@@ -536,7 +537,7 @@ func (c *pushClone) unrecordedPushes(t *testing.T) {
 	tip := newBranch(t, c.dir, "locked")
 	gitkit.Git(t, c.dir, "push", "origin", tip+":refs/heads/locked-doomed")
 	for _, branch := range []string{"locked", "locked-doomed"} {
-		writeFile(t, c.dir, ".git/refs/remotes/origin/"+branch+".lock", "")
+		filekit.WriteIn(t, c.dir, ".git/refs/remotes/origin/"+branch+".lock", "")
 	}
 	if err := c.PushBranch("origin", "locked", gitrepo.RefNamespace{}); err != nil {
 		t.Errorf("PushBranch() with its tracking ref locked error = %v; want nil, since the transfer landed", err)
@@ -640,7 +641,7 @@ func (c *pushClone) fetchAndPull(t *testing.T) {
 		tag := "lost-to-" + strings.ToLower(strings.TrimSuffix(name, "()"))
 		lost := newBranch(t, c.dir, tag)
 		gitkit.Git(t, c.dir, "push", c.origin, lost+":refs/lym/tags/"+tag)
-		writeFile(t, dir, ".git/refs/tags/"+tag, lost+"\n")
+		filekit.WriteIn(t, dir, ".git/refs/tags/"+tag, lost+"\n")
 		if err := fetchAgain(); err != nil {
 			t.Fatalf("%s with a tag whose object is missing error = %v; want the object restored from origin", name, err)
 		}
@@ -649,7 +650,7 @@ func (c *pushClone) fetchAndPull(t *testing.T) {
 	git("fsck", "--connectivity-only", "--no-dangling")
 
 	const lostEverywhere = "1234567890123456789012345678901234567890"
-	writeFile(t, dir, ".git/refs/tags/lost-everywhere", lostEverywhere+"\n")
+	filekit.WriteIn(t, dir, ".git/refs/tags/lost-everywhere", lostEverywhere+"\n")
 	if err := repo.Fetch(); err == nil {
 		t.Error("Fetch() with a tag whose object origin lacks too error = nil; want a failure")
 	}

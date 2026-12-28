@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -154,7 +155,7 @@ func TestRunCapture(t *testing.T) {
 				if err != nil {
 					t.Fatalf("child.pid is no pid: %v", err)
 				}
-				eventually(t, "the sleeping grandchild to die", func() bool { return !proc.IsAlive(pid) })
+				pollkit.WaitFor(t, waitLimit, waitInterval, "the sleeping grandchild to die", func() bool { return !proc.IsAlive(pid) })
 			},
 		},
 		{
@@ -285,7 +286,7 @@ func TestRunCapture(t *testing.T) {
 					}
 					done <- rec
 				}()
-				eventually(t, "the capture's wait record", func() bool {
+				pollkit.WaitFor(t, waitLimit, waitInterval, "the capture's wait record", func() bool {
 					waits, _ := gateslot.ReadWaits(f.req.WaitDir)
 					return len(waits) == 1
 				})
@@ -443,7 +444,7 @@ func TestRunCapture(t *testing.T) {
 					}
 					done <- got
 				}()
-				eventually(t, "the second capture's wait record", func() bool {
+				pollkit.WaitFor(t, waitLimit, waitInterval, "the second capture's wait record", func() bool {
 					waits, _ := gateslot.ReadWaits(f.req.WaitDir)
 					return len(waits) == 1
 				})

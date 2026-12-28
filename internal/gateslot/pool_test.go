@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -405,18 +406,11 @@ func awaitResult(t *testing.T, done <-chan acquireResult) acquireResult {
 	}
 }
 
-// eventually waits until cond holds;
-// the code under test has no signal to wait on.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("never saw %s", what)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
+// The limit and interval of a poll for a state the code under test has no signal for.
+const (
+	waitLimit    = 10 * time.Second
+	waitInterval = time.Millisecond
+)
 
 // holdSlot takes slot number directly, as another holder would, and returns the lease that releases it.
 func holdSlot(t *testing.T, pool *Pool, number int) *Lease {
@@ -504,7 +498,7 @@ func TestAcquireSlots(t *testing.T) {
 		blocker := holdSlot(t, pool, 2)
 		done := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "waiter", Tier: "tier1"}, 2)
 
-		eventually(t, "the waiter holding slot 1", func() bool { return holdsSlot(pool, 1) })
+		pollkit.WaitFor(t, waitLimit, waitInterval, "the waiter holding slot 1", func() bool { return holdsSlot(pool, 1) })
 		select {
 		case got := <-done:
 			t.Fatalf("AcquireSlots returned (%v, %v) while slot 2 was held", got.lease, got.err)
@@ -529,7 +523,7 @@ func TestAcquireSlots(t *testing.T) {
 		pool := newPool(t, fixedLimits(3))
 		blocker := holdSlot(t, pool, 2)
 		done := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "waiter"}, 2)
-		eventually(t, "the waiter holding slot 1 and the drain lock", func() bool {
+		pollkit.WaitFor(t, waitLimit, waitInterval, "the waiter holding slot 1 and the drain lock", func() bool {
 			draining, err := lockIsHeld(pool.drainLockPath())
 			return err == nil && draining && holdsSlot(pool, 1)
 		})
@@ -591,7 +585,7 @@ func TestAcquireSlots(t *testing.T) {
 		t.Cleanup(func() { _ = blocker.Release() })
 		ctx, cancel := context.WithCancel(shortContext(t))
 		done := acquireSlotsAsync(ctx, pool, Holder{Site: "waiter"}, 2)
-		eventually(t, "the waiter holding slot 1", func() bool { return holdsSlot(pool, 1) })
+		pollkit.WaitFor(t, waitLimit, waitInterval, "the waiter holding slot 1", func() bool { return holdsSlot(pool, 1) })
 
 		cancel()
 		got := awaitResult(t, done)

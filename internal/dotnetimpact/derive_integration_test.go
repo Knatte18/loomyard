@@ -12,6 +12,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -31,7 +32,7 @@ func TestDeriveDiff(t *testing.T) {
 		{
 			name: "ChangedProductionType_SelectsTestClass",
 			edit: func(t *testing.T, worktree string) {
-				writeFile(t, worktree, "cs/Lib/Circle.cs", "namespace Lib; public class Circle { int Radius; }")
+				filekit.WriteIn(t, worktree, "cs/Lib/Circle.cs", "namespace Lib; public class Circle { int Radius; }")
 			},
 			want: circleScope(),
 		},
@@ -39,7 +40,7 @@ func TestDeriveDiff(t *testing.T) {
 			name: "RenamedType_SeedsFromBaseVersion",
 			edit: func(t *testing.T, worktree string) {
 				gitkit.Git(t, worktree, "mv", "cs/Lib/Circle.cs", "cs/Lib/Round.cs")
-				writeFile(t, worktree, "cs/Lib/Round.cs", "namespace Lib; public class Round { }")
+				filekit.WriteIn(t, worktree, "cs/Lib/Round.cs", "namespace Lib; public class Round { }")
 			},
 			want: circleScope(),
 		},
@@ -55,14 +56,14 @@ func TestDeriveDiff(t *testing.T) {
 		{
 			name: "UntrackedCsFile_CountsAsChanged",
 			edit: func(t *testing.T, worktree string) {
-				writeFile(t, worktree, "cs/Lib.Tests/ExtraTests.cs", "[TestFixture] class ExtraTests { [Test] void M() { } }")
+				filekit.WriteIn(t, worktree, "cs/Lib.Tests/ExtraTests.cs", "[TestFixture] class ExtraTests { [Test] void M() { } }")
 			},
 			want: Scope{Projects: []Project{{Path: "Lib.Tests/Lib.Tests.csproj", Terms: []string{"FullyQualifiedName~ExtraTests"}}}},
 		},
 		{
 			name: "InertOnlyDiff_EmptyScope",
 			edit: func(t *testing.T, worktree string) {
-				writeFile(t, worktree, "docs/readme.md", "changed")
+				filekit.WriteIn(t, worktree, "docs/readme.md", "changed")
 			},
 			want: Scope{},
 		},
@@ -86,21 +87,21 @@ func TestDeriveDiff(t *testing.T) {
 		{
 			name: "CsprojChange_Whole",
 			edit: func(t *testing.T, worktree string) {
-				writeFile(t, worktree, "cs/Lib/Lib.csproj", "<Project Sdk=\"x\" />")
+				filekit.WriteIn(t, worktree, "cs/Lib/Lib.csproj", "<Project Sdk=\"x\" />")
 			},
 			want: Scope{Whole: true, Fallback: "cs/Lib/Lib.csproj is neither inert nor a .cs file"},
 		},
 		{
 			name: "CsFileOutsideDir_Whole",
 			edit: func(t *testing.T, worktree string) {
-				writeFile(t, worktree, "Outside.cs", "class Outside { }")
+				filekit.WriteIn(t, worktree, "Outside.cs", "class Outside { }")
 			},
 			want: Scope{Whole: true, Fallback: "Outside.cs lies outside cs"},
 		},
 		{
 			name: "TypelessCsFile_Whole",
 			edit: func(t *testing.T, worktree string) {
-				writeFile(t, worktree, "cs/GlobalUsings.cs", "global using System;")
+				filekit.WriteIn(t, worktree, "cs/GlobalUsings.cs", "global using System;")
 			},
 			want: Scope{Whole: true, Fallback: "cs/GlobalUsings.cs declares no type"},
 		},
@@ -142,9 +143,3 @@ func TestDeriveDiff(t *testing.T) {
 
 // noBase marks a row that diffs from the empty base.
 const noBase = "<none>"
-
-// writeFile writes content to the file at rel, a path relative to worktree.
-func writeFile(t *testing.T, worktree, rel, content string) {
-	t.Helper()
-	plankit.WriteTree(t, worktree, map[string]string{rel: content})
-}

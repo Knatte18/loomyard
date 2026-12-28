@@ -14,20 +14,10 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/envconfig"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
-
-// writeFile writes content to the file at path, creating its parent directories.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
 
 // hubDirs returns the told directories of a hub whose board dir and anchor both sit under a fresh temp dir.
 // The anchor holds a _lym/, since an anchor without one has no local layer.
@@ -120,13 +110,13 @@ func TestLoadConfig_StacksHubAndMachineName(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tt.hub != "" {
-				writeFile(t, configengine.ConfigFile(dirs.Board, "env"), tt.hub)
+				filekit.Write(t, configengine.ConfigFile(dirs.Board, "env"), tt.hub)
 			}
 			if tt.machine != "" {
-				writeFile(t, configengine.MachineFile(dirs.Board, "env"), tt.machine)
+				filekit.Write(t, configengine.MachineFile(dirs.Board, "env"), tt.machine)
 			}
 			if tt.local != "" {
-				writeFile(t, configengine.LocalFile(dirs.Anchor, "env"), tt.local)
+				filekit.Write(t, configengine.LocalFile(dirs.Anchor, "env"), tt.local)
 			}
 
 			got, err := envconfig.LoadConfig(dirs)
@@ -154,7 +144,7 @@ func TestSet_MachineLayerTakesAVariable(t *testing.T) {
 	if err := os.MkdirAll(dirs.Anchor, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, configengine.ConfigFile(dirs.Board, "env"), "vars:\n  MODE: ci\n")
+	filekit.Write(t, configengine.ConfigFile(dirs.Board, "env"), "vars:\n  MODE: ci\n")
 	pair := []yamlengine.KV{{Key: "vars.COMMONLIB_REPO", Value: "/home/me/commonlib"}}
 
 	if _, err := configengine.Set(dirs, envconfig.ConfigSpec(), configengine.LayerMachine, pair); err != nil {

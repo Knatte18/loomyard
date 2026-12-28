@@ -10,6 +10,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -73,7 +74,7 @@ func TestRecords(t *testing.T) {
 				}
 			}},
 			{"TupleAddedToJudged", func(t *testing.T, d Deps) {
-				writeFileString(t, d.Paths.Judged, `{"tuples":[{"case":"a.txt"},{"case":"hand-added"}]}`)
+				filekit.Write(t, d.Paths.Judged, `{"tuples":[{"case":"a.txt"},{"case":"hand-added"}]}`)
 			}},
 		}
 		for _, tt := range tests {
@@ -123,13 +124,13 @@ func TestRecords(t *testing.T) {
 		store := newCommitStore(t)
 		d := store.deps(NewPaths(store.root))
 		scope := `{"scope":"full"}`
-		writeFileString(t, d.Paths.Scope, scope)
+		filekit.Write(t, d.Paths.Scope, scope)
 		digest := RecordsDigest([]byte(scope), nil, true, false)
 		if err := d.CommitWithTrailers([]string{durableRel(scopeFileName)}, []fabriclayout.Trailer{{Key: RecordsTrailerKey, Value: digest}}); err != nil {
 			t.Fatalf("commit the scope alone: %v", err)
 		}
-		writeFileString(t, d.Paths.Judged, `{}`)
-		writeFileString(t, d.Paths.Scope, `{"scope":"off"}`)
+		filekit.Write(t, d.Paths.Judged, `{}`)
+		filekit.Write(t, d.Paths.Scope, `{"scope":"off"}`)
 		if records, err := ReadRecords(d); err != nil || !records.Mismatch {
 			t.Fatalf("ReadRecords() = %+v, %v; want a mismatch", records, err)
 		}
@@ -149,7 +150,7 @@ func TestRecords(t *testing.T) {
 		t.Parallel()
 		store := newCommitStore(t)
 		d := store.deps(NewPaths(store.root))
-		writeFileString(t, d.Paths.Scope, `{"scope":"full","skip":["slow"],"accepted":[{"test":"t1"}]}`)
+		filekit.Write(t, d.Paths.Scope, `{"scope":"full","skip":["slow"],"accepted":[{"test":"t1"}]}`)
 
 		records, err := ReadRecords(d)
 		if err != nil {
@@ -178,7 +179,7 @@ func TestRecords(t *testing.T) {
 		t.Parallel()
 		store := newCommitStore(t)
 		d := store.deps(NewPaths(store.root))
-		writeFileString(t, d.Paths.Scope, `{"scope":"full","future_key":7}`)
+		filekit.Write(t, d.Paths.Scope, `{"scope":"full","future_key":7}`)
 		for round := range 2 {
 			err := WriteRecords(d, func(scope *ScopeRecord, _ *JudgedRecord) error {
 				scope.AwaitedAt = "2026-01-01T00:00:00Z"

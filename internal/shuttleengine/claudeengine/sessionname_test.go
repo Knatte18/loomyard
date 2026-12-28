@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -61,7 +62,7 @@ func TestSessionNameDrift_FollowsAGrowingTranscript(t *testing.T) {
 	// rewriteInPlace keeps the file and changes its content.
 	rewriteInPlace := func(text string) func(t *testing.T) {
 		return func(t *testing.T) {
-			writeFile(t, path, text)
+			filekit.Write(t, path, text)
 		}
 	}
 	// keepHead returns the transcript's current head, ending its last line, followed by tail.
@@ -75,7 +76,7 @@ func TestSessionNameDrift_FollowsAGrowingTranscript(t *testing.T) {
 	replaceKeepingHead := func(tail string) func(t *testing.T) {
 		return func(t *testing.T) {
 			replacement := path + ".new"
-			writeFile(t, replacement, keepHead(t, tail))
+			filekit.Write(t, replacement, keepHead(t, tail))
 			if err := os.Rename(replacement, path); err != nil {
 				t.Fatal(err)
 			}
@@ -83,7 +84,7 @@ func TestSessionNameDrift_FollowsAGrowingTranscript(t *testing.T) {
 	}
 	shrinkKeepingHead := func(tail string) func(t *testing.T) {
 		return func(t *testing.T) {
-			writeFile(t, path, keepHead(t, tail))
+			filekit.Write(t, path, keepHead(t, tail))
 		}
 	}
 	longPadding := strings.Repeat(otherLine+"\n", 40)
@@ -116,14 +117,6 @@ func TestSessionNameDrift_FollowsAGrowingTranscript(t *testing.T) {
 	}
 }
 
-// writeFile writes text as the content of the file at path, keeping the file when it exists.
-func writeFile(t *testing.T, path, text string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSessionNameDrift_ChecksTheWholeHeadOfATranscriptThatStartedShort(t *testing.T) {
 	tiergate.Require(t, 0)
 	const want = "tst:slug:worker"
@@ -135,20 +128,20 @@ func TestSessionNameDrift_ChecksTheWholeHeadOfATranscriptThatStartedShort(t *tes
 	}
 
 	padding := strings.Repeat(otherLine+"\n", 8)
-	writeFile(t, path, otherLine+"\n"+titleLine(want)+"\n"+padding)
+	filekit.Write(t, path, otherLine+"\n"+titleLine(want)+"\n"+padding)
 	if claude.SessionNameDrift("sid", workdir, want) {
 		t.Fatal("the appended name was not read")
 	}
 
 	// The added name lies past the head, in bytes the last check read.
 	half := strings.Repeat(otherLine+"\n", 4)
-	writeFile(t, path, otherLine+"\n"+titleLine(want)+"\n"+half+titleLine("tst:slug:WORKER")+"\n"+padding)
+	filekit.Write(t, path, otherLine+"\n"+titleLine(want)+"\n"+half+titleLine("tst:slug:WORKER")+"\n"+padding)
 	if claude.SessionNameDrift("sid", workdir, want) {
 		t.Error("a transcript grown past the head was read again from before its end")
 	}
 
 	// The changed name lies past the first read's end and inside the head.
-	writeFile(t, path, otherLine+"\n"+titleLine("tst:slug:WORKER")+"\n"+padding+padding)
+	filekit.Write(t, path, otherLine+"\n"+titleLine("tst:slug:WORKER")+"\n"+padding+padding)
 	if !claude.SessionNameDrift("sid", workdir, want) {
 		t.Error("a head rewritten past the first read's end was not read again")
 	}
@@ -166,7 +159,7 @@ func TestSessionNameDrift_WithoutAConstructorReadsTheWholeTranscript(t *testing.
 	}
 
 	// The changed name lies past the head, where only a whole read sees it.
-	writeFile(t, path, padding+titleLine("tst:slug:WORKER")+"\n")
+	filekit.Write(t, path, padding+titleLine("tst:slug:WORKER")+"\n")
 	if !claude.SessionNameDrift("sid", workdir, want) {
 		t.Error("an already-read name rewritten in place was not seen")
 	}

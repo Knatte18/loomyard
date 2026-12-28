@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -299,7 +300,7 @@ func TestAmend(t *testing.T) {
 		t.Parallel()
 		f := newVerifyFixture(t)
 		f.seedChanged(expectsY)
-		writeTestFile(t, f.codeCheckout.Root, "u.txt", "kept")
+		filekit.WriteIn(t, f.codeCheckout.Root, "u.txt", "kept")
 		f.codeCheckout.Untracked = []string{"u.txt"}
 		f.badJudgement = true
 		if outcome, pointer, err := f.call(); err != nil || outcome != shedengine.Stuck || !f.scope().JudgeSession.Open {

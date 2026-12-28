@@ -564,9 +564,9 @@ func placementChildRunsTheWindowCommand(t *testing.T) {
 			}
 
 			if !tt.noMarker {
-				eventually(t, "the window command's marker", func() bool { return fileExists(filepath.Join(dir, markerFile)) })
+				pollkit.WaitFor(t, windowTimeout, windowPollInterval, "the window command's marker", func() bool { return fileExists(filepath.Join(dir, markerFile)) })
 			}
-			eventually(t, "the settled entry", func() bool { return settled(hubPath, tt.worktree) })
+			pollkit.WaitFor(t, windowTimeout, windowPollInterval, "the settled entry", func() bool { return settled(hubPath, tt.worktree) })
 			entry := kwinplace.ReadPlaces(kwinplace.PlacesPath(fabriclayout.BoltDir(hubPath)))[tt.worktree]
 			if entry.Title != "title" || entry.PID != window.Process.Pid {
 				t.Errorf("entry = %+v; want title %q and pid %d", entry, "title", window.Process.Pid)
@@ -577,7 +577,8 @@ func placementChildRunsTheWindowCommand(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				eventually(t, "a warning naming "+tt.wantLog, func() bool { return logsHold(logger.LogsDir(location), "WARN", tt.wantLog) })
+				what := "a warning naming " + tt.wantLog
+				pollkit.WaitFor(t, windowTimeout, windowPollInterval, what, func() bool { return logsHold(logger.LogsDir(location), "WARN", tt.wantLog) })
 			}
 			owners := []string{tt.worktree}
 			if tt.prime {
@@ -593,7 +594,7 @@ func placementChildRunsTheWindowCommand(t *testing.T) {
 			}
 			if tt.signalled {
 				var commandPID int
-				eventually(t, "the window command's pid", func() bool {
+				pollkit.WaitFor(t, windowTimeout, windowPollInterval, "the window command's pid", func() bool {
 					content, err := os.ReadFile(filepath.Join(dir, markerFile))
 					// The newline marks the pid as written whole.
 					if err != nil || !strings.HasSuffix(string(content), "\n") {
@@ -615,7 +616,7 @@ func placementChildRunsTheWindowCommand(t *testing.T) {
 				if err := child.Signal(syscall.SIGTERM); err != nil {
 					t.Fatalf("signal the child: %v", err)
 				}
-				eventually(t, "the window command's process to end", func() bool { return !proc.IsAlive(commandPID) })
+				pollkit.WaitFor(t, windowTimeout, windowPollInterval, "the window command's process to end", func() bool { return !proc.IsAlive(commandPID) })
 			}
 		})
 	}
@@ -706,13 +707,11 @@ func upsertTaskWithWindowPlacement(t *testing.T, h *hubforge.Hub, slug, mode str
 		"run_settings": map[string]any{dobbyengine.ConfigSpec().Name: map[string]any{dobbyengine.WindowPlacementKey: mode}}})
 }
 
-// eventually waits until done reports true, failing the test after a minute.
-func eventually(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	if !pollkit.Until(time.Minute, 20*time.Millisecond, done) {
-		t.Fatalf("still waiting for %s after a minute", what)
-	}
-}
+// The timeout and poll interval of the waits on the window command's processes and files.
+const (
+	windowTimeout      = time.Minute
+	windowPollInterval = 20 * time.Millisecond
+)
 
 // fileExists reports whether path can be stat'ed.
 func fileExists(path string) bool {

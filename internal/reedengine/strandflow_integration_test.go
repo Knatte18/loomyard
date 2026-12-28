@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -35,7 +36,7 @@ func TestStrandLifecycle_RealTmux(t *testing.T) {
 
 	t.Run("IfAbsentNoOps", ifAbsentAddNoOps)
 	t.Run("IfAbsentRelaunchesAShellOnlyPane", ifAbsentAddRelaunchesAShellOnlyPane)
-	t.Run("UnlessDormantStrandSkips", addUnlessSkipsForADormantStrand)
+	t.Run("UnlessHeldNameSkips", addUnlessSkipsForAHeldName)
 	t.Run("ReclaimsADeadHoldersName", addReclaimsADeadHoldersName)
 	t.Run("ResolvePaneInThisSession", paneResolutionAdmitsOnlyThisSession)
 	t.Run("RemoveNeverKillsAPaneOutsideThisSession", removeSparesAPaneOutsideThisSession)
@@ -231,42 +232,59 @@ func ifAbsentAddRelaunchesAShellOnlyPane(t *testing.T) {
 	}
 }
 
-// addUnlessSkipsForADormantStrand pins that a named strand whose pane is gone still skips the add.
+// addUnlessSkipsForAHeldName pins that a strand holding the name skips the add, whether or not its pane is there.
 // A skip saves, launches and moves nothing.
-func addUnlessSkipsForADormantStrand(t *testing.T) {
+func addUnlessSkipsForAHeldName(t *testing.T) {
 	t.Parallel()
-	e := newSharedServerEngine(t)
-	orch := Strand{GUID: "orch-guid", Name: "tc:tslug:orch", PaneID: openPane(t, e, paneAbsent), Display: render.Display{Anchor: render.AnchorOwnWindow}}
-	calls := recordTmuxCalls(t, e)
-	if err := SaveState(e.stateDir(), &ReedState{Strands: []Strand{orch}}); err != nil {
-		t.Fatalf("SaveState: %v", err)
+	ownWindowDisplayed := render.Display{Anchor: render.AnchorOwnWindow}
+	tests := []struct {
+		name    string
+		pane    paneKind
+		display render.Display
+		before  []Strand
+	}{
+		{"Dormant", paneAbsent, ownWindowDisplayed, nil},
+		{"Live", paneEngine, ownWindowDisplayed, nil},
+		{"AfterAnotherStrand", paneEngine, ownWindowDisplayed, []Strand{{GUID: "other-guid", Name: "tc:tslug:other", Display: ownWindowDisplayed}}},
+		{"Hidden", paneNone, render.Display{Anchor: render.AnchorHidden}, nil},
 	}
-	// The seeded state carries no socket, session or pane-generation stamp.
-	// Every load stamps them in memory, so a SaveState on the skip path would change these bytes.
-	statePath := filepath.Join(e.stateDir(), reedStateFileName)
-	stateBefore, err := os.ReadFile(statePath)
-	if err != nil {
-		t.Fatalf("read state: %v", err)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newSharedServerEngine(t)
+			orch := Strand{GUID: "orch-guid", Name: "tc:tslug:orch", PaneID: openPane(t, e, tt.pane), Display: tt.display}
+			calls := recordTmuxCalls(t, e)
+			if err := SaveState(e.stateDir(), &ReedState{Strands: append(slices.Clone(tt.before), orch)}); err != nil {
+				t.Fatalf("SaveState: %v", err)
+			}
+			// The seeded state carries no socket, session or pane-generation stamp.
+			// Every load stamps them in memory, so a SaveState on the skip path would change these bytes.
+			statePath := filepath.Join(e.stateDir(), reedStateFileName)
+			stateBefore, err := os.ReadFile(statePath)
+			if err != nil {
+				t.Fatalf("read state: %v", err)
+			}
 
-	got, skipped, err := e.AddStrandUnless(AddSpec{NameOverride: "claude", Display: render.Display{Anchor: render.AnchorOwnWindow, Focus: true}}, "orch")
-	if err != nil {
-		t.Fatalf("AddStrandUnless: %v", err)
-	}
-	if !skipped || !reflect.DeepEqual(got, orch) {
-		t.Errorf("AddStrandUnless = (%+v, %v), want (%+v, true)", got, skipped, orch)
-	}
-	for _, verb := range calls.Sequence() {
-		if verb == "new-window" || verb == "select-layout" || verb == "select-pane" || verb == "kill-pane" {
-			t.Errorf("tmux %s issued by a skipped add", verb)
-		}
-	}
-	stateAfter, err := os.ReadFile(statePath)
-	if err != nil {
-		t.Fatalf("read state: %v", err)
-	}
-	if string(stateAfter) != string(stateBefore) {
-		t.Errorf("persisted state after skip = %s, want unchanged %s", stateAfter, stateBefore)
+			got, skipped, err := e.AddStrandUnless(AddSpec{NameOverride: "claude", Display: render.Display{Anchor: render.AnchorOwnWindow, Focus: true}}, "orch")
+			if err != nil {
+				t.Fatalf("AddStrandUnless: %v", err)
+			}
+			if !skipped || !reflect.DeepEqual(got, orch) {
+				t.Errorf("AddStrandUnless = (%+v, %v), want (%+v, true)", got, skipped, orch)
+			}
+			for _, verb := range calls.Sequence() {
+				if verb == "new-window" || verb == "select-layout" || verb == "select-pane" || verb == "kill-pane" {
+					t.Errorf("tmux %s issued by a skipped add", verb)
+				}
+			}
+			stateAfter, err := os.ReadFile(statePath)
+			if err != nil {
+				t.Fatalf("read state: %v", err)
+			}
+			if string(stateAfter) != string(stateBefore) {
+				t.Errorf("persisted state after skip = %s, want unchanged %s", stateAfter, stateBefore)
+			}
+		})
 	}
 }
 
@@ -538,7 +556,7 @@ func removeSoleStrandThenAdd(t *testing.T) {
 	// Persistence is the guard against a removed strand reappearing on resume.
 	// removeStrandLocked prunes st.Strands in memory only.
 	// So this must reload from disk, not trust the in-memory Removed result above.
-	waitUntil(t, 5*time.Second, "persisted reed.json never reflected the emptied strand table", func() bool {
+	pollkit.WaitFor(t, tmuxShortTimeout, tmuxPollInterval, "persisted reed.json to reflect the emptied strand table", func() bool {
 		st, err := LoadState(e.stateDir())
 		return err == nil && st != nil && len(st.Strands) == 0
 	})
@@ -745,7 +763,7 @@ func launchScriptRunsInThePaneShellScope(t *testing.T) {
 		t.Fatalf("AddStrand: %v", err)
 	}
 
-	waitUntil(t, 10*time.Second, "strand command never wrote its marker", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the strand command to write its marker", func() bool {
 		return strings.TrimSpace(readOrEmpty(marker)) == "launched"
 	})
 
@@ -767,7 +785,7 @@ func launchScriptRunsInThePaneShellScope(t *testing.T) {
 	if err := e.tmux.run("send-keys", "-t", strand.PaneID, "Enter"); err != nil {
 		t.Fatalf("send Enter: %v", err)
 	}
-	waitUntil(t, 10*time.Second, "probe never wrote its output", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the probe to write its output", func() bool {
 		return strings.Count(readOrEmpty(probe), "\n") >= 2
 	})
 	lines := strings.Split(strings.TrimRight(readOrEmpty(probe), "\n"), "\n")
@@ -850,7 +868,7 @@ func strandNameReachesTitleAndEnv(t *testing.T) {
 		t.Errorf("allow-set-title = %q, want off", strings.TrimSpace(out))
 	}
 
-	waitUntil(t, 10*time.Second, "strand command never wrote its env probe", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the strand command to write its env probe", func() bool {
 		return strings.Count(readOrEmpty(probe), "\n") >= 2
 	})
 	lines := strings.Split(strings.TrimRight(readOrEmpty(probe), "\n"), "\n")
@@ -970,7 +988,7 @@ func pasteSubmitDeliversText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddStrand(sink): %v", err)
 	}
-	waitUntil(t, 10*time.Second, "the sink never signalled that stty ran", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the sink to signal that stty ran", func() bool {
 		_, err := os.Stat(readyFile)
 		return err == nil
 	})
@@ -1115,7 +1133,7 @@ func switchClientStepsInIDOrder(t *testing.T) {
 		if err := SwitchClient(e.cfg.Tmux, socketPath, mover, step.next); err != nil {
 			t.Fatalf("SwitchClient(%q, next=%v): %v", mover, step.next, err)
 		}
-		waitUntil(t, 5*time.Second, "the client never reached session "+step.want, func() bool {
+		pollkit.WaitFor(t, tmuxShortTimeout, tmuxPollInterval, "the client to reach session "+step.want, func() bool {
 			return sessionOf(mover) == step.want
 		})
 	}
@@ -1716,7 +1734,7 @@ func bootAllThenKillServer(t *testing.T, engines []*Engine) {
 func killServerAndWait(t *testing.T, e *Engine) {
 	t.Helper()
 	_ = e.tmux.run("kill-server")
-	waitUntil(t, 15*time.Second, "the tmux server never went away", func() bool {
+	pollkit.WaitFor(t, tmuxLongTimeout, tmuxPollInterval, "the tmux server to go away", func() bool {
 		_, err := e.tmux.output("list-sessions")
 		return err != nil
 	})

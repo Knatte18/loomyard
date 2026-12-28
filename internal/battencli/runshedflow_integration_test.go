@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -203,7 +204,7 @@ func TestRunShedFlow_FollowsOneChildFromRunningToItsArchivedTeardown(t *testing.
 	frictionPath := filepath.Join(loomengine.LoomFrictionDir(childLocation), "agent.md")
 	reportPath := filepath.Join(shedrun.DriveReportsDir(childLocation, shedrun.SelfRunID), "drive-1.md")
 	for path, body := range map[string]string{frictionPath: "friction note\n", reportPath: "drive report\n"} {
-		writeTestFile(t, path, body)
+		filekit.Write(t, path, body)
 	}
 	if frictionRel, err = filepath.Rel(childLocation.AnchorPath(), frictionPath); err != nil {
 		t.Fatalf("relate the friction path to the anchor: %v", err)

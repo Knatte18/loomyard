@@ -11,6 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
 
 // nonASCIIName is a filename outside core.quotepath's default ASCII set.
@@ -223,7 +224,7 @@ func (m *mergeRepo) octopus(t *testing.T) {
 	heads, err := m.MergeHeads()
 	requireList(t, "MergeHeads() of an octopus", heads, err, firstTip, secondTip)
 
-	writeFile(t, m.dir, "other.txt", "written mid-merge\n")
+	filekit.WriteIn(t, m.dir, "other.txt", "written mid-merge\n")
 	if sha, committed, err := m.StageAndCommit("must not happen", []string{"other.txt"}); err == nil || committed {
 		t.Errorf("StageAndCommit() mid-merge = (%q, %v, %v); want git's refusal", sha, committed, err)
 	}

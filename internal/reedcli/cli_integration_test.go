@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -724,8 +725,8 @@ func testColdAttachAndAddBootTheSubstrate(t *testing.T) {
 	lymExe := lymbin.Build(t)
 
 	h := newRigHub(t)
-	deferHubRelease(t, h.PrimeWorktree())
-	stopHubPushersOnCleanup(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, h.PrimeWorktree())
+	testmain.KillPushersOnCleanup(t, h.Path)
 	socket := reedengine.ServerName(h.Path)
 	tmuxkit.KillOnCleanup(t, tmuxPath, socket)
 
@@ -733,7 +734,7 @@ func testColdAttachAndAddBootTheSubstrate(t *testing.T) {
 	coldWorktree := func(t *testing.T, name string) string {
 		t.Helper()
 		worktree := materializeSibling(t, h, name)
-		deferHubRelease(t, worktree)
+		tmuxkit.ReleaseOnCleanup(t, worktree)
 		downOnCleanup(t, worktree)
 		return worktree
 	}
@@ -863,8 +864,8 @@ func testBootPrunesDebugLogs(t *testing.T) {
 
 	h := newRigHub(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
-	stopHubPushersOnCleanup(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, prime)
+	testmain.KillPushersOnCleanup(t, h.Path)
 	downOnCleanup(t, prime)
 	logsDir := fabriclayout.HubLogsDir(h.Location.HubPath)
 	if err := os.MkdirAll(logsDir, 0o755); err != nil {
@@ -968,8 +969,8 @@ func testWarmAttachLeavesTheSessionAlone(t *testing.T) {
 
 	h := newRigHubAndServer(t)
 	worktree := h.PrimeWorktree()
-	deferHubRelease(t, worktree)
-	stopHubPushersOnCleanup(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, worktree)
+	testmain.KillPushersOnCleanup(t, h.Path)
 	socket := reedengine.ServerName(h.Path)
 	downOnCleanup(t, worktree)
 
@@ -1129,7 +1130,7 @@ func testSelvageKeepsTheSessionAlive(t *testing.T) {
 
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
+	tmuxkit.ReleaseOnCleanup(t, prime)
 	downOnCleanup(t, prime)
 
 	// up boots Selvage before any strand exists.
@@ -1412,8 +1413,8 @@ func testUpReapsForeignPanesAndAddStaysIdempotent(t *testing.T) {
 
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
-	stopHubPushersOnCleanup(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, prime)
+	testmain.KillPushersOnCleanup(t, h.Path)
 	downOnCleanup(t, prime)
 
 	// Up boots the always-present Selvage pane before any strand exists.
@@ -1573,7 +1574,7 @@ func testUpRefusesAWorktreeNameTmuxWouldRewrite(t *testing.T) {
 
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
+	tmuxkit.ReleaseOnCleanup(t, prime)
 	downOnCleanup(t, prime)
 
 	// Brings up the hub's shared tmux server, which the bad worktree boots against.
@@ -1598,7 +1599,7 @@ func testUpRefusesAWorktreeNameTmuxWouldRewrite(t *testing.T) {
 		}
 		t.Run(tt.name, func(t *testing.T) {
 			rewritable := materializeSibling(t, h, tt.worktreeName)
-			deferHubRelease(t, rewritable)
+			tmuxkit.ReleaseOnCleanup(t, rewritable)
 
 			var out bytes.Buffer
 			if code := clihelp.ExecuteIn(Command(), rewritable, &out, []string{"up"}); code == 0 {
@@ -1640,7 +1641,7 @@ func testRemoveAndDownReapEveryProcess(t *testing.T) {
 	tmuxPath := tmuxBinaryPath(t)
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
+	tmuxkit.ReleaseOnCleanup(t, prime)
 	downOnCleanup(t, prime)
 
 	launch := smokeReapLaunchCmd()
@@ -1714,7 +1715,7 @@ func testDownLeavesSiblingSessionAlive(t *testing.T) {
 	tmuxPath := tmuxBinaryPath(t)
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
+	tmuxkit.ReleaseOnCleanup(t, prime)
 	downOnCleanup(t, prime)
 	// Named "sibling", not "hub-b": tmux's has-session and kill-session fuzzy-match an unambiguous prefix.
 	// With "hub-b" still alive, has-session -t hub keeps succeeding after hub is killed,
@@ -1724,7 +1725,7 @@ func testDownLeavesSiblingSessionAlive(t *testing.T) {
 
 	// Release the sibling worktree dir before the framework's TempDir RemoveAll.
 	// Registered before the down cleanup so it runs after it (LIFO).
-	deferHubRelease(t, sibling)
+	tmuxkit.ReleaseOnCleanup(t, sibling)
 
 	// Best-effort teardown net: down the sibling even if an assertion aborts the body partway,
 	// so no server or session leaks.

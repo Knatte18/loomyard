@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -21,19 +22,10 @@ func mkdirs(t *testing.T, paths ...string) {
 	}
 }
 
-// writeFile writes content to the file at path, creating any missing parent directories.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	mkdirs(t, filepath.Dir(path))
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
 // plainClone lays out a `.git` directory under dir with HEAD, objects and refs.
 func plainClone(t *testing.T, dir string) {
 	t.Helper()
-	writeFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+	filekit.Write(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
 	mkdirs(t, filepath.Join(dir, ".git", "objects"), filepath.Join(dir, ".git", "refs"))
 }
 
@@ -42,9 +34,9 @@ func plainClone(t *testing.T, dir string) {
 func linkedWorktree(t *testing.T, dir, gitdirLine, adminDir, commondirLine string) {
 	t.Helper()
 	mkdirs(t, dir)
-	writeFile(t, filepath.Join(dir, ".git"), "gitdir: "+gitdirLine+"\n")
-	writeFile(t, filepath.Join(adminDir, "HEAD"), "ref: refs/heads/task\n")
-	writeFile(t, filepath.Join(adminDir, "commondir"), commondirLine+"\n")
+	filekit.Write(t, filepath.Join(dir, ".git"), "gitdir: "+gitdirLine+"\n")
+	filekit.Write(t, filepath.Join(adminDir, "HEAD"), "ref: refs/heads/task\n")
+	filekit.Write(t, filepath.Join(adminDir, "commondir"), commondirLine+"\n")
 }
 
 func TestParseHead(t *testing.T) {
@@ -109,7 +101,7 @@ func TestRead(t *testing.T) {
 			name: "git directory without objects",
 			build: func(t *testing.T, root string) string {
 				dir := filepath.Join(root, "repo")
-				writeFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+				filekit.Write(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
 				mkdirs(t, filepath.Join(dir, ".git", "refs"))
 				return dir
 			},
@@ -120,7 +112,7 @@ func TestRead(t *testing.T) {
 			name: "git directory without refs",
 			build: func(t *testing.T, root string) string {
 				dir := filepath.Join(root, "repo")
-				writeFile(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+				filekit.Write(t, filepath.Join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
 				mkdirs(t, filepath.Join(dir, ".git", "objects"))
 				return dir
 			},
@@ -155,7 +147,7 @@ func TestRead(t *testing.T) {
 			name: "gitfile target missing",
 			build: func(t *testing.T, root string) string {
 				dir := filepath.Join(root, "task")
-				writeFile(t, filepath.Join(dir, ".git"), "gitdir: "+filepath.Join(root, "gone")+"\n")
+				filekit.Write(t, filepath.Join(dir, ".git"), "gitdir: "+filepath.Join(root, "gone")+"\n")
 				return dir
 			},
 			wantNotRepo: true,
@@ -164,7 +156,7 @@ func TestRead(t *testing.T) {
 			name: "gitfile without a gitdir line",
 			build: func(t *testing.T, root string) string {
 				dir := filepath.Join(root, "task")
-				writeFile(t, filepath.Join(dir, ".git"), "nonsense\n")
+				filekit.Write(t, filepath.Join(dir, ".git"), "nonsense\n")
 				return dir
 			},
 			wantNotRepo: true,
@@ -266,7 +258,7 @@ func TestFindRoot(t *testing.T) {
 			name: "a gitfile with a missing target inside a repository is refused",
 			build: func(t *testing.T, root string) string {
 				plainClone(t, filepath.Join(root, "repo"))
-				writeFile(t, filepath.Join(root, "repo", "pruned", ".git"), "gitdir: "+filepath.Join(root, "gone")+"\n")
+				filekit.Write(t, filepath.Join(root, "repo", "pruned", ".git"), "gitdir: "+filepath.Join(root, "gone")+"\n")
 				return filepath.Join(root, "repo", "pruned")
 			},
 			wantNotRepo: true,
@@ -276,7 +268,7 @@ func TestFindRoot(t *testing.T) {
 			build: func(t *testing.T, root string) string {
 				plainClone(t, filepath.Join(root, "repo"))
 				mkdirs(t, filepath.Join(root, "empty-admin"))
-				writeFile(t, filepath.Join(root, "repo", "broken", ".git"), "gitdir: "+filepath.Join(root, "empty-admin")+"\n")
+				filekit.Write(t, filepath.Join(root, "repo", "broken", ".git"), "gitdir: "+filepath.Join(root, "empty-admin")+"\n")
 				return filepath.Join(root, "repo", "broken")
 			},
 			wantNotRepo: true,

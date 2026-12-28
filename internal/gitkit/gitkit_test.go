@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -142,31 +141,35 @@ func TestHermeticGitEnv_AllowsOnlyTheFileTransportAndNoPrompts(t *testing.T) {
 	})
 }
 
-func TestCopiedRepoScenario(t *testing.T) {
+// newRepository returns a repository on branch main that holds the fixture keys and one commit.
+func newRepository(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	MustRun(t, repo, "git", "init", "-b", "main")
+	if err := WriteFixtureGitConfig(filepath.Join(repo, ".git"), false); err != nil {
+		t.Fatalf("WriteFixtureGitConfig() = %v; want nil", err)
+	}
+	CommitFile(t, repo, "README", "test", "init")
+	return repo
+}
+
+func TestRepositoryScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// The steps share the fixture's repository state, so they run serially in this order and none calls t.Parallel.
-	// The query steps start on the fixture's main branch,
+	// The steps share the repository's state, so they run serially in this order and none calls t.Parallel.
+	// The query steps start on the main branch,
 	// and the branches-and-ancestry step switches the checkout to the side branch last.
-	fixture := CopyRepo(t)
-	repo := fixture.Repo
+	repo := newRepository(t)
 
-	if !t.Run("repo and origin are the copy's own", func(t *testing.T) {
-		MustRun(t, repo, "git", "rev-parse", "HEAD")
-
-		// Origin points at the copied bare, not the template.
-		// Normalize to forward slashes: git returns forward-slash paths on Windows; filepath.Join uses backslashes.
-		gotURL := filepath.ToSlash(Git(t, repo, "remote", "get-url", "origin"))
-		if gotURL != filepath.ToSlash(fixture.Bare) {
-			t.Errorf("origin URL = %q; want %q", gotURL, filepath.ToSlash(fixture.Bare))
-		}
-	}) {
-		return
-	}
-
-	// Layer A: Copy* fixtures carry the fixture keys in their own config, independent of the hermetic env.
+	// Layer A: a repository carries the fixture keys in its own config, independent of the hermetic env.
 	if !t.Run("fixture config keys", func(t *testing.T) {
+		bare := t.TempDir()
+		MustRun(t, bare, "git", "init", "--bare")
+		if err := WriteFixtureGitConfig(bare, true); err != nil {
+			t.Fatalf("WriteFixtureGitConfig(bare) = %v; want nil", err)
+		}
+
 		tests := []struct {
 			dir  string
 			key  string
@@ -177,9 +180,9 @@ func TestCopiedRepoScenario(t *testing.T) {
 			{repo, "core.fsmonitor", "false"},
 			{repo, "maintenance.auto", "false"},
 			{repo, "gc.auto", "0"},
-			{fixture.Bare, "core.fsmonitor", "false"},
-			{fixture.Bare, "maintenance.auto", "false"},
-			{fixture.Bare, "gc.auto", "0"},
+			{bare, "core.fsmonitor", "false"},
+			{bare, "maintenance.auto", "false"},
+			{bare, "gc.auto", "0"},
 		}
 		for _, tt := range tests {
 			if got := Git(t, tt.dir, "config", "--local", "--get", tt.key); got != tt.want {
@@ -188,12 +191,12 @@ func TestCopiedRepoScenario(t *testing.T) {
 		}
 
 		// A bare repository takes no commits, so it gets no identity.
-		out, code, err := gitExit(fixture.Bare, "config", "--local", "--get", "user.name")
+		out, code, err := gitExit(bare, "config", "--local", "--get", "user.name")
 		if err != nil {
-			t.Fatalf("git config --local --get user.name in %s: %v", fixture.Bare, err)
+			t.Fatalf("git config --local --get user.name in %s: %v", bare, err)
 		}
 		if code != 1 {
-			t.Errorf("git config --local --get user.name in %s exited %d with %q; want exit 1", fixture.Bare, code, out)
+			t.Errorf("git config --local --get user.name in %s exited %d with %q; want exit 1", bare, code, out)
 		}
 	}) {
 		return
@@ -224,27 +227,8 @@ func TestCopiedRepoScenario(t *testing.T) {
 		return
 	}
 
-	if !t.Run("exclude lines of a linked worktree", func(t *testing.T) {
-		wt := filepath.Join(t.TempDir(), "wt")
-		Git(t, repo, "worktree", "add", "-b", "linked", wt)
-
-		infoDir := filepath.Join(repo, ".git", "info")
-		if err := os.MkdirAll(infoDir, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", infoDir, err)
-		}
-		if err := os.WriteFile(filepath.Join(infoDir, "exclude"), []byte("one\n\ntwo\n"), 0o644); err != nil {
-			t.Fatalf("write exclude: %v", err)
-		}
-
-		if got := ExcludeLines(t, wt); !slices.Equal(got, []string{"one", "two"}) {
-			t.Errorf("ExcludeLines(linked worktree) = %v; want [one two]", got)
-		}
-	}) {
-		return
-	}
-
 	// Relies on the earlier steps leaving the checkout on main with the commit from "commit file".
-	if !t.Run("branches and ancestry", func(t *testing.T) {
+	t.Run("branches and ancestry", func(t *testing.T) {
 		base := RevParse(t, repo, "HEAD")
 
 		if got := CurrentBranch(t, repo); got != "main" {
@@ -257,26 +241,17 @@ func TestCopiedRepoScenario(t *testing.T) {
 			t.Error("BranchExists(missing) = true; want false")
 		}
 
-		Git(t, repo, "branch", "side")
-		tip := CommitFileOnBranch(t, repo, "side", "a/b.txt", "x", "side commit")
+		Git(t, repo, "checkout", "-b", "side")
+		tip := CommitFile(t, repo, "a/b.txt", "x", "side commit")
 
 		if got := CurrentBranch(t, repo); got != "side" {
-			t.Errorf("CurrentBranch after CommitFileOnBranch = %q; want side", got)
+			t.Errorf("CurrentBranch after the checkout = %q; want side", got)
 		}
 		if !IsAncestor(t, repo, base, tip) {
 			t.Error("IsAncestor(base, tip) = false; want true")
 		}
 		if IsAncestor(t, repo, tip, base) {
 			t.Error("IsAncestor(tip, base) = true; want false")
-		}
-	}) {
-		return
-	}
-
-	t.Run("copies are isolated", func(t *testing.T) {
-		other := CopyRepo(t)
-		if _, err := os.Stat(filepath.Join(other.Repo, "dir", "file.txt")); err == nil {
-			t.Errorf("second copy has dir/file.txt committed to the first")
 		}
 	})
 }
@@ -285,7 +260,7 @@ func TestRevParse_HeadReadFromFilesMatchesGit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	repo := CopyRepo(t).Repo
+	repo := newRepository(t)
 	CommitFile(t, repo, "sub/f.txt", "x", "second")
 	linked := filepath.Join(t.TempDir(), "linked")
 	Git(t, repo, "worktree", "add", "-b", "linked", linked)
@@ -379,100 +354,17 @@ func TestMustRun_Failure(t *testing.T) {
 		return
 	}
 
-	// Build a fixture so the subprocess has a valid git repo to run against.
-	fixture := CopyRepo(t)
+	// The subprocess needs a valid repository, so that only the unknown ref fails.
+	repo := newRepository(t)
 
 	// Re-invoke this test binary as a subprocess, so it runs with the same build tags.
 	cmd := execkit.Command(os.Args[0], "-test.run=^TestMustRun_Failure$", "-test.v")
 	cmd.Env = append(os.Environ(),
 		"GO_TEST_SUBPROCESS=MUSTRUN_FAILURE",
-		"GO_TEST_SUBPROCESS_DIR="+fixture.Repo,
+		"GO_TEST_SUBPROCESS_DIR="+repo,
 	)
 	err := cmd.Run()
 	if err == nil {
 		t.Errorf("subprocess passed; expected MustRun to call Fatalf and exit non-zero")
-	}
-}
-
-func TestCopyDirRecursive_RefusesSymlinks(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	src := t.TempDir()
-	target := filepath.Join(src, "target.txt")
-	if err := os.WriteFile(target, []byte("target"), 0o644); err != nil {
-		t.Fatalf("WriteFile target: %v", err)
-	}
-
-	link := filepath.Join(src, "link")
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
-
-	dest := filepath.Join(t.TempDir(), "dest")
-	err := copyDirRecursive(src, dest)
-	if err == nil {
-		t.Fatal("copyDirRecursive: expected error for symlink in source tree, got nil")
-	}
-	if !strings.Contains(err.Error(), "symlink not allowed") {
-		t.Errorf("copyDirRecursive error = %q; want it to mention symlink refusal", err.Error())
-	}
-}
-
-func TestSeedConfig(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	tmpDir := t.TempDir()
-	MustRun(t, tmpDir, "git", "init", "-b", "main")
-	MustRun(t, tmpDir, "git", "config", "user.email", "test@test.com")
-	MustRun(t, tmpDir, "git", "config", "user.name", "Test")
-
-	configContent := "test_key: test_value\n"
-	SeedConfig(t, tmpDir, map[string]string{
-		"module1": configContent,
-		"module2": "other: value\n",
-	})
-
-	module1Path := configengine.ConfigFile(tmpDir, "module1")
-	content1, err := os.ReadFile(module1Path)
-	if err != nil {
-		t.Fatalf("read module1.yaml: %v", err)
-	}
-	if string(content1) != configContent {
-		t.Errorf("module1 content = %q; want %q", string(content1), configContent)
-	}
-
-	module2Path := configengine.ConfigFile(tmpDir, "module2")
-	content2, err := os.ReadFile(module2Path)
-	if err != nil {
-		t.Fatalf("read module2.yaml: %v", err)
-	}
-	if string(content2) != "other: value\n" {
-		t.Errorf("module2 content = %q; want %q", string(content2), "other: value\n")
-	}
-
-	cmd := exec.Command("git", "ls-files")
-	cmd.Dir = tmpDir
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git ls-files: %v; output: %s", err, output)
-	}
-	lsOutput := string(output)
-	if !strings.Contains(lsOutput, "_lym/config/module1.yaml") {
-		t.Errorf("module1.yaml not in git ls-files: %s", lsOutput)
-	}
-	if !strings.Contains(lsOutput, "_lym/config/module2.yaml") {
-		t.Errorf("module2.yaml not in git ls-files: %s", lsOutput)
-	}
-
-	cmd = exec.Command("git", "status", "--porcelain")
-	cmd.Dir = tmpDir
-	output, err = cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git status: %v", err)
-	}
-	if string(output) != "" {
-		t.Errorf("git status not clean after SeedConfig: %s", string(output))
 	}
 }

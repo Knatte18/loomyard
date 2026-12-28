@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,7 +36,7 @@ func TestSkillPath(t *testing.T) {
 	anchor := t.TempDir()
 	project := filepath.Join(anchor, ".claude", "skills", "board-policy", skillFileName)
 	mkdirAll(t, filepath.Dir(project))
-	writeFile(t, project, skillBody("board-policy"))
+	filekit.Write(t, project, skillBody("board-policy"))
 
 	tests := []struct {
 		skill string
@@ -62,12 +63,12 @@ func TestSkillPath_ProjectSkillAboveTheAnchor(t *testing.T) {
 	outer := t.TempDir()
 	outside := filepath.Join(outer, ".claude", "skills", "outside", skillFileName)
 	mkdirAll(t, filepath.Dir(outside))
-	writeFile(t, outside, skillBody("outside"))
+	filekit.Write(t, outside, skillBody("outside"))
 	repo := filepath.Join(outer, "repo")
 	mkdirAll(t, filepath.Join(repo, ".git"))
 	inside := filepath.Join(repo, ".claude", "skills", "inside", skillFileName)
 	mkdirAll(t, filepath.Dir(inside))
-	writeFile(t, inside, skillBody("inside"))
+	filekit.Write(t, inside, skillBody("inside"))
 	anchor := filepath.Join(repo, "sub", "deeper")
 	mkdirAll(t, anchor)
 

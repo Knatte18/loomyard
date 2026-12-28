@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/ptykit"
 )
 
@@ -104,7 +105,7 @@ func startInPTY(t *testing.T, argv []string, cols, rows int) *attachGeometryPTY 
 // waitForClientAttached waits until e's session reports at least one attached client.
 func waitForClientAttached(t *testing.T, e *Engine, timeout time.Duration) {
 	t.Helper()
-	waitUntil(t, timeout, "no tmux client ever attached to the session", func() bool {
+	pollkit.WaitFor(t, timeout, tmuxPollInterval, "a tmux client to attach to the session", func() bool {
 		out, err := e.tmux.output("list-clients", "-t", exactSessionTarget(e.SessionName()))
 		return err == nil && strings.TrimSpace(out) != ""
 	})
@@ -128,7 +129,7 @@ func attachOneClientPerSession(t *testing.T, e *Engine, names ...string) []attac
 		s.name = name
 		s.paneID = strings.TrimSpace(mustTmuxOutput(t, e, "display-message", "-p", "-t", exactSessionWindowTarget(name), "#{pane_id}"))
 		startInPTY(t, []string{e.cfg.Tmux, "-L", e.Socket(), "attach-session", "-t", exactSessionTarget(name)}, 100, 30)
-		waitUntil(t, 15*time.Second, "no client ever attached to session "+name, func() bool {
+		pollkit.WaitFor(t, tmuxLongTimeout, tmuxPollInterval, "a client to attach to session "+name, func() bool {
 			out, err := e.tmux.output("list-clients", "-t", exactSessionTarget(name), "-F", "#{client_name}")
 			s.client = strings.TrimSpace(out)
 			return err == nil && s.client != ""

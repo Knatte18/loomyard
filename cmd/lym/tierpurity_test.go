@@ -78,6 +78,7 @@ var bannedTokens = []string{
 	"exec.CommandContext",
 	"execkit.Command",
 	"execkit.CommandContext",
+	"fsizekit.RunUnderLimit",
 	"hubforge.NewHub",
 	"hubforge.CopyHub",
 	"hubforge.SharedHub",

@@ -4,11 +4,8 @@
 package shedadapters
 
 import (
-	"os"
-	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/fsizekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -38,7 +35,7 @@ func TestCirclingDecision_FailedWriteLeavesTheRoundDecidable(t *testing.T) {
 	layoutCirclingRun(t, dir, 1, "CIRCLING")
 	writeEscalationRecord(t, dir, EscalationCircling)
 
-	if got := runUnderFileSizeLimit(t, recordCirclingAcceptOperation, circlingWriteLimitBytes, dir); got == "" {
+	if got := fsizekit.RunUnderLimit(t, recordCirclingAcceptOperation, circlingWriteLimitBytes, dir); got == "" {
 		t.Fatal("RecordCirclingDecision() under the file size limit = nil; want an error")
 	}
 	if round, _, pending, err := PendingEscalation(dir); err != nil || !pending || round != 1 {
@@ -48,7 +45,7 @@ func TestCirclingDecision_FailedWriteLeavesTheRoundDecidable(t *testing.T) {
 		t.Fatalf("RecordCirclingDecision() retried = %v; want nil", err)
 	}
 
-	if got := runUnderFileSizeLimit(t, settleCirclingAcceptOperation, circlingWriteLimitBytes, dir); got == "" {
+	if got := fsizekit.RunUnderLimit(t, settleCirclingAcceptOperation, circlingWriteLimitBytes, dir); got == "" {
 		t.Fatal("settleCirclingAccept() under the file size limit = nil; want an error")
 	}
 	decision, _, settled, exists, err := readCirclingDecision(dir, 1)
@@ -58,20 +55,4 @@ func TestCirclingDecision_FailedWriteLeavesTheRoundDecidable(t *testing.T) {
 	if err := settleCirclingAccept(dir, 1); err != nil {
 		t.Errorf("settleCirclingAccept() retried = %v; want nil", err)
 	}
-}
-
-// runUnderFileSizeLimit runs the operation registered as name on dir in a child of the test binary.
-// The child runs under a file size limit of limitBytes.
-// It returns the text of the error the operation returned, empty for nil.
-func runUnderFileSizeLimit(t *testing.T, name string, limitBytes uint64, dir string) string {
-	t.Helper()
-	cmd := execkit.Command(os.Args[0], "-test.run=^$")
-	cmd.Env = append(os.Environ(), fsizekit.ChildEnviron(name, limitBytes, dir)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("child running %s under a %d-byte file size limit: %v\n%s", name, limitBytes, err, stderr.String())
-	}
-	return string(out)
 }

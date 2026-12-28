@@ -9,16 +9,9 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeFile writes content to path, failing the test on error.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
-	}
-}
 
 // readFile returns the content of path, failing the test on error.
 func readFile(t *testing.T, path string) string {
@@ -38,7 +31,7 @@ func TestAppendLog(t *testing.T) {
 	t.Run("an append below the bound adds the line", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), LogFileName)
-		writeFile(t, path, "first\n")
+		filekit.Write(t, path, "first\n")
 		if err := AppendLog(path, "second", true); err != nil {
 			t.Fatalf("AppendLog() = %v; want nil", err)
 		}
@@ -50,8 +43,8 @@ func TestAppendLog(t *testing.T) {
 	t.Run("a rotating append past the bound moves the old content to .1, replacing an older one", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), LogFileName)
-		writeFile(t, path+".1", "older\n")
-		writeFile(t, path, full)
+		filekit.Write(t, path+".1", "older\n")
+		filekit.Write(t, path, full)
 		if err := AppendLog(path, "new", true); err != nil {
 			t.Fatalf("AppendLog() = %v; want nil", err)
 		}
@@ -66,7 +59,7 @@ func TestAppendLog(t *testing.T) {
 	t.Run("a non-rotating append past the bound grows the file and writes no .1", func(t *testing.T) {
 		t.Parallel()
 		path := filepath.Join(t.TempDir(), LogFileName)
-		writeFile(t, path, full)
+		filekit.Write(t, path, full)
 		if err := AppendLog(path, "new", false); err != nil {
 			t.Fatalf("AppendLog() = %v; want nil", err)
 		}
@@ -112,7 +105,7 @@ func TestRotateOutBeforeSpawn(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			geom := Geometry{LockPath: filepath.Join(dir, LockFileName), OutPath: filepath.Join(dir, OutFileName)}
-			writeFile(t, geom.OutPath, tt.content)
+			filekit.Write(t, geom.OutPath, tt.content)
 			if tt.holdLock {
 				held, acquired, err := lock.TryAcquireWriteLock(geom.LockPath)
 				if err != nil || !acquired {

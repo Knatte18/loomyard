@@ -53,6 +53,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/tierlint"
@@ -410,6 +411,8 @@ var strandEnvEntry = agentname.StrandNameEnv + "=gate-test-strand"
 const (
 	// eventualBound is how long a test waits for what it awaits before it fails.
 	eventualBound = 30 * time.Second
+	// eventualInterval is how often a wait checks a state no file change shows, such as a process's end.
+	eventualInterval = 10 * time.Millisecond
 	// fileWaitBackstop is how often a wait on files reads them again with no event.
 	// It covers a change no file event shows, such as a lock its holder's exit released.
 	fileWaitBackstop = time.Second
@@ -918,7 +921,7 @@ BEGIN {
 		if code != 1 {
 			t.Errorf("exit code = %d, stdout %q; want the build's 1", code, g.stdout.String())
 		}
-		eventually(t, "the orphan holding the build's output to end", func() bool { return processGone(orphan) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the orphan holding the build's output to end", func() bool { return processGone(orphan) })
 		if build, _ := buildRunRecordOf(t, g.stdout.String(), 0); build.ExitCode != 1 || build.Outcome != "failed" || build.TimedOut {
 			t.Errorf("build run record = %+v; want a failed run with the build's exit code 1 and no timeout", build)
 		}
@@ -934,7 +937,7 @@ BEGIN {
 		if tier, ok := gateslot.FindTierTimeout(g.stdout.String()); code != 1 || !ok || tier != "tier0" {
 			t.Errorf("gate = exit %d, FindTierTimeout = (%q, %v), stdout %q; want exit 1 and the tier0 timeout line", code, tier, ok, g.stdout.String())
 		}
-		eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
 		run, log := runRecordOf(t, g.stdout.String(), 0)
 		if !run.TimedOut || run.ExitCode != 1 || !strings.Contains(log, "tier timeout") {
 			t.Errorf("run record = %+v, log %q; want a timed-out run with the timeout line in its log", run, log)
@@ -950,7 +953,7 @@ BEGIN {
 		if code != 134 {
 			t.Errorf("exit code = %d, stdout %q; want the shell's 134", code, g.stdout.String())
 		}
-		eventually(t, "the orphan holding the tier's output to end", func() bool { return processGone(record.Grandchild) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the orphan holding the tier's output to end", func() bool { return processGone(record.Grandchild) })
 		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ExitCode != 134 || run.Outcome != "failed" || run.TimedOut {
 			t.Errorf("run record = %+v; want a failed run with the shell's exit code 134 and no timeout", run)
 		}
@@ -968,7 +971,7 @@ BEGIN {
 			if code := g.wait(t); code != 128+int(syscall.SIGTERM) {
 				t.Errorf("exit code = %d; want 128 plus SIGTERM", code)
 			}
-			eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
+			pollkit.WaitFor(t, eventualBound, eventualInterval, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
 			if run, _ := runRecordOf(t, g.stdout.String(), 0); !run.Abandoned {
 				t.Errorf("run record of the signalled tier = %+v; want it marked abandoned", run)
 			}
@@ -988,7 +991,7 @@ BEGIN {
 				t.Fatal(err)
 			}
 			g.wait(t)
-			eventually(t, "the tier's command to end with its killed parent", func() bool { return processGone(record.PID) })
+			pollkit.WaitFor(t, eventualBound, eventualInterval, "the tier's command to end with its killed parent", func() bool { return processGone(record.PID) })
 			f.requireFree(t)
 		})
 	}
@@ -1598,7 +1601,7 @@ BEGIN {
 			if !strings.Contains(string(stderr), abandonedLine(verbTest)) {
 				t.Errorf("stderr file = %q; want the abandoned line", stderr)
 			}
-			eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
+			pollkit.WaitFor(t, eventualBound, eventualInterval, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
 			f.requireFree(t)
 			records, err := gateslot.ReadRunRecords(runLogDirOf(f.hub.Location, true))
 			if err != nil {
@@ -1623,7 +1626,7 @@ BEGIN {
 				if exit := readExit(t, run); exit != (detachExit{Code: 128 + int(syscall.SIGTERM), Abandoned: true}) {
 					t.Errorf("exit file = %+v; want 143, abandoned", exit)
 				}
-				eventually(t, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
+				pollkit.WaitFor(t, eventualBound, eventualInterval, "the tier's command and its sleeper to end", func() bool { return processGone(record.PID) && processGone(record.Grandchild) })
 				f.requireFree(t)
 			})
 		}

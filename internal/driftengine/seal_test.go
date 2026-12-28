@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -36,7 +37,7 @@ func TestSealAndBaseline(t *testing.T) {
 	const expected = "cases: {}\n"
 	sealed := func(t *testing.T, _ *commitStore, d Deps) Records {
 		t.Helper()
-		writeFileString(t, d.Paths.Expected, expected)
+		filekit.Write(t, d.Paths.Expected, expected)
 		if err := SealExpectation(d); err != nil {
 			t.Fatalf("SealExpectation() = %v; want nil", err)
 		}
@@ -56,7 +57,7 @@ func TestSealAndBaseline(t *testing.T) {
 			name: "EditedFileFaultsRestoreAndKeepsTheSealedCopy", current: "Drift-Verify",
 			setup: func(t *testing.T, store *commitStore, d Deps) Records {
 				rec := sealed(t, store, d)
-				writeFileString(t, d.Paths.Expected, "cases: {x: {}}\n")
+				filekit.Write(t, d.Paths.Expected, "cases: {x: {}}\n")
 				return rec
 			},
 			want: SealState{Sealed: []byte(expected)}, wantFault: "--restore",
@@ -65,7 +66,7 @@ func TestSealAndBaseline(t *testing.T) {
 		{
 			name: "SealCopyFailingItsOwnHashFaultsDiscard", current: "Drift-Verify",
 			setup: func(t *testing.T, _ *commitStore, d Deps) Records {
-				writeFileString(t, d.Paths.Expected, expected)
+				filekit.Write(t, d.Paths.Expected, expected)
 				if err := d.CommitWithTrailers([]string{durableRel(expectedFileName)}, []fabriclayout.Trailer{{Key: SealTrailerKey, Value: "not-the-hash"}}); err != nil {
 					t.Fatalf("commit the bad seal: %v", err)
 				}
@@ -76,7 +77,7 @@ func TestSealAndBaseline(t *testing.T) {
 		{
 			name: "FileWithNoSealPastDriftExpectFaultsDiscard", current: "Drift-Verify",
 			setup: func(t *testing.T, _ *commitStore, d Deps) Records {
-				writeFileString(t, d.Paths.Expected, expected)
+				filekit.Write(t, d.Paths.Expected, expected)
 				return Records{}
 			},
 			wantFault: "--discard",
@@ -95,7 +96,7 @@ func TestSealAndBaseline(t *testing.T) {
 		{
 			name: "DiscardAmendmentSkipsTheCheck", current: "Drift-Verify",
 			setup: func(t *testing.T, _ *commitStore, d Deps) Records {
-				writeFileString(t, d.Paths.Expected, expected)
+				filekit.Write(t, d.Paths.Expected, expected)
 				return Records{Scope: ScopeRecord{Amendments: []Amendment{{Kind: amendmentKindDiscard}}}}
 			},
 			want: SealState{Empty: true},
@@ -129,7 +130,7 @@ func TestSealAndBaseline(t *testing.T) {
 	t.Run("SealCommitsTheFileAloneWithAnExtraTrailer", func(t *testing.T) {
 		t.Parallel()
 		store, d := sealDeps(t, "Drift-Verify")
-		writeFileString(t, d.Paths.Expected, expected)
+		filekit.Write(t, d.Paths.Expected, expected)
 		extra := fabriclayout.Trailer{Key: BaselineTrailerKey, Value: "digest"}
 		if err := SealExpectation(d, extra); err != nil {
 			t.Fatalf("SealExpectation() = %v; want nil", err)
@@ -158,7 +159,7 @@ func TestSealAndBaseline(t *testing.T) {
 			setup: func(t *testing.T, d Deps) {
 				seedBaseline(t, d)
 				commitBaselineDigest(t, d)
-				writeFileString(t, filepath.Join(d.Paths.BaselineDir, "a.txt"), "edited\n")
+				filekit.Write(t, filepath.Join(d.Paths.BaselineDir, "a.txt"), "edited\n")
 			},
 			fault: true,
 		},

@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -309,13 +310,13 @@ func taskPairStepStopReport(t *testing.T, h *hubforge.Hub) {
 	// The Go driver's start report can be on disk before a park;
 	// it is no park marker, so it cannot end the eligible-stop hold.
 	driveReport := filepath.Join(shedrun.DriveReportsDir(childLocation, shedrun.SelfRunID), "drive-1.md")
-	writeTestFile(t, driveReport, "start report\n")
+	filekit.Write(t, driveReport, "start report\n")
 	if path, _, found, err := c.env.InnerRun.StopReport(); err != nil || found {
 		t.Fatalf("StopReport() = %q, found=%v, %v with only a drive report on disk; want none", path, found, err)
 	}
 
 	marker := shedrun.ParkMarker(childLocation, shedrun.SelfRunID)
-	writeTestFile(t, marker, "/wt/_lym/drive-reports/drive-1.md\n")
+	filekit.Write(t, marker, "/wt/_lym/drive-reports/drive-1.md\n")
 	parkedAt := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	if err := os.Chtimes(marker, parkedAt, parkedAt); err != nil {
 		t.Fatal(err)
@@ -580,7 +581,7 @@ func taskPairStepCreateRowWithoutOrigin(t *testing.T, h *hubforge.Hub) {
 		t.Errorf("CreateWorktree() error = %q; want it to contain %q", err.Error(), "not fully created")
 	}
 
-	writeTestFile(t, originPath, string(originBytes))
+	filekit.Write(t, originPath, string(originBytes))
 }
 
 // taskPairCommandRowFixture wires a receiver over the hub's pair with every Command row's command writing its own marker.
@@ -604,7 +605,7 @@ func taskPairCommandRowFixture(t *testing.T, h *hubforge.Hub) (*battenCLI, map[s
 // which also holds a task's run_settings.
 func taskPairWriteLocalBatten(t *testing.T, pair, document string) {
 	t.Helper()
-	writeTestFile(t, configengine.LocalFile(pair, "batten"), document)
+	filekit.Write(t, configengine.LocalFile(pair, "batten"), document)
 }
 
 // taskPairReadCommandMarker returns the content of the marker file at path and whether it exists.
@@ -727,7 +728,7 @@ func taskPairStepCommandRows(t *testing.T, h *hubforge.Hub) {
 			c, markers := taskPairCommandRowFixture(t, h)
 			trackedMarker := filepath.Join(t.TempDir(), "tracked")
 			tracked := "open_window_command: " + strconv.Quote("printf %s tracked > "+trackedMarker) + "\n"
-			writeTestFile(t, trackedLayer, tracked)
+			filekit.Write(t, trackedLayer, tracked)
 			seedEntryStatus(t, c, battenrecipe.NameOpenWindow, shedengine.StateRunning, nil)
 			shed, err := battenrecipe.New(c.env, c.shedPaths)
 			if err != nil {
@@ -860,7 +861,7 @@ func taskPairStepCommandRows(t *testing.T, h *hubforge.Hub) {
 func taskPairStepSiblingDirt(t *testing.T, h *hubforge.Hub) {
 	const slug = taskHubSlug
 	stray := filepath.Join(fabricengine.RecordsWorktreePath(h.Location, slug), "stray.txt")
-	writeTestFile(t, stray, "not a record\n")
+	filekit.Write(t, stray, "not a record\n")
 	c := wireForHub(t, h, slug, childDone)
 
 	_, err := c.env.Teardown.Shutdown(context.Background())

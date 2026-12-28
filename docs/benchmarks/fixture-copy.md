@@ -114,10 +114,10 @@ See that invariant for the full mechanics and allowlist.
 ## Reproducing
 
 The `internal/lymtest/bench_test.go` copy-cost probes this task originally shipped no longer exist: the `lymtest-real-hubs` task retired `internal/lymtest` and replaced its hand-assembled fixtures with real cloned hubs.
-The permanent benchmarks today are `BenchmarkNewHub` and `BenchmarkNewHubParallel` in `internal/hubforge/bench_test.go` (the real-hub factory, `//go:build integration`), `BenchmarkCopyBares` alongside them (the bare-repo-copy half of the copy-the-bares, clone-the-hub model), and `BenchmarkCopyRepo` in `internal/gitkit/bench_test.go` (the below-fabric leaf's own primitive repo-copy fixture):
+The permanent benchmarks today are `BenchmarkNewHub` and `BenchmarkNewHubParallel` in `internal/hubforge/bench_test.go` (the real-hub factory, `//go:build integration`), and `BenchmarkCopyBares` alongside them (the bare-repo-copy half of the copy-the-bares, clone-the-hub model):
 
 ```sh
-go test -tags integration -bench . -run '^$' ./internal/hubforge ./internal/gitkit
+go test -tags integration -bench . -run '^$' ./internal/hubforge
 ```
 
 **What changed.** Fixtures are now real hubs built by cloning rather than copied from a hand-assembled template.

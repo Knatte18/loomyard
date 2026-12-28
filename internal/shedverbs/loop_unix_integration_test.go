@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -118,7 +119,7 @@ func killWaiterOfStuckLoop(t *testing.T) (string, LoopPIDRecord) {
 			_ = proc.KillPID(left.Loop.PID)
 		}
 	})
-	waitUntil(t, loopStepBound, "the loop's step child to start a grandchild", func() bool {
+	pollkit.WaitFor(t, loopStepBound, loopPollInterval, "the loop's step child to start a grandchild", func() bool {
 		found := false
 		var err error
 		record, found, err = ReadLoopPIDRecord(spec.Loop.PIDPath)
@@ -163,10 +164,10 @@ func assertDeadLoopOfSignal(t *testing.T, dir string, record LoopPIDRecord, caus
 	if err != nil {
 		t.Fatalf("decode the grandchild's pid %q: %v", grandchildData, err)
 	}
-	waitUntil(t, 30*time.Second, "the step child to die with the loop", func() bool { return processEnded(record.Child.PID) })
+	pollkit.WaitFor(t, loopExitTimeout, loopPollInterval, "the step child to die with the loop", func() bool { return processEnded(record.Child.PID) })
 	// The waiter that spawned the keeper is dead, so only the keeper can record the loop's exit status.
 	exitMark := strings.TrimSuffix(loopLogMark(record.LoopID, fmt.Sprintf("process %d exited: signal: terminated", record.Loop.PID)), "\n")
-	waitUntil(t, 30*time.Second, "the keeper to mark the loop's exit status", func() bool {
+	pollkit.WaitFor(t, loopExitTimeout, loopPollInterval, "the keeper to mark the loop's exit status", func() bool {
 		log, err := os.ReadFile(spec.Loop.LogPath)
 		return err == nil && strings.Contains(string(log), exitMark)
 	})
@@ -196,7 +197,7 @@ func assertDeadLoopOfSignal(t *testing.T, dir string, record LoopPIDRecord, caus
 	if !strings.Contains(detail, "; step A was in flight under trace "+record.TraceID) || !strings.Contains(detail, " | "+exitMark) {
 		t.Errorf("second waiter loop.detail = %q; want the in-flight step with its trace and the loop's exit mark", detail)
 	}
-	waitUntil(t, 30*time.Second, "the dead loop's step tree to be killed", func() bool { return processEnded(grandchild) })
+	pollkit.WaitFor(t, loopExitTimeout, loopPollInterval, "the dead loop's step tree to be killed", func() bool { return processEnded(grandchild) })
 	if st, found, err := state.ReadJSON[shedengine.Status](spec.StatusPath, spec.StatusLockPath); err != nil || !found || st.State != shedengine.StateFailed {
 		t.Errorf("status = %+v, %v, %v; want failed", st, found, err)
 	}
@@ -242,7 +243,7 @@ func assertPanicKillsTheInFlightStepTree(t *testing.T) {
 	if env["kind"] != KindInterrupted {
 		t.Errorf("envelope kind = %v; want the interrupted loop-panicked stop", env["kind"])
 	}
-	waitUntil(t, 30*time.Second, "the panicked loop's in-flight step tree to be killed", func() bool { return processEnded(pid) })
+	pollkit.WaitFor(t, loopExitTimeout, loopPollInterval, "the panicked loop's in-flight step tree to be killed", func() bool { return processEnded(pid) })
 }
 
 // assertSignalledChildStaysRecorded checks that a step child ended by a terminating signal stays recorded,

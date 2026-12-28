@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/llmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 // The operator runs it, capped at one run; it uses the operator's real Codex login through codex.yaml's default homes.
@@ -38,7 +39,7 @@ func TestSmokeBurlerReviewCodexAssistant(t *testing.T) {
 	}
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	deferHubRelease(t, h.Path)
+	tmuxkit.ReleaseOnCleanup(t, h.Path)
 	registerReedServer(t, h)
 	seedHubStencils(t, h.Location.HubPath)
 	t.Chdir(h.PrimeWorktree())

@@ -531,7 +531,6 @@ var weftnameImportOwners = map[string]bool{
 	"internal/fabriccli":    true,
 	// For composing and parsing the weft branch names.
 	"internal/fabriclayout": true,
-	"internal/gitkit":       true,
 	// For weftname's own external-package test.
 	"internal/weftname": true,
 	// This map is an allowlist of what may import weftname, not an assertion of what does,

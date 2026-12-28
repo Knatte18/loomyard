@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -38,7 +39,7 @@ func TestJudgementGate(t *testing.T) {
 				t.Fatalf("WriteJudgeRequest() = %v; want nil", err)
 			}
 			if tt.written {
-				writeFileString(t, d.Paths.Judgement, tt.judgement)
+				filekit.Write(t, d.Paths.Judgement, tt.judgement)
 			}
 
 			result, err := NewJudgementGate(d)()

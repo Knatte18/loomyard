@@ -44,6 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
@@ -229,11 +230,11 @@ func TestBeamFlow_GuardForksAndLandingPrerequisitesHoldOverADirtyPrime(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, readme, string(clean))
+	filekit.Write(t, readme, string(clean))
 	for _, slug := range []string{"made", "gone", "landed", "promoted"} {
 		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true, Beam: true})
 	}
-	writeTestFile(t, readme, string(dirty))
+	filekit.Write(t, readme, string(dirty))
 	if err := os.Remove(fabricengine.OriginRecordPathFor(h.Location, "gone")); err != nil {
 		t.Fatalf("lose the origin record of gone: %v", err)
 	}
@@ -578,7 +579,7 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 		// The cache holds both parents from before b's marker turns invalid, as a running dobby's does.
 		boardFile := filepath.Join(h.BoardDir(), "board.json")
 		restoreFileAtCleanup(t, boardFile)
-		writeTestFile(t, boardFile, `{"version":1,"entries":[`+
+		filekit.Write(t, boardFile, `{"version":1,"entries":[`+
 			`{"id":1,"slug":"b","title":"B","kind":"project","labels":["bug"],"beam":true,"root_driven":true},`+
 			`{"id":2,"slug":"m","title":"M","kind":"task","labels":["bug"],"project":"b"}]}`)
 		cached := NewDobbyParents(h.Location)
@@ -587,7 +588,7 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 		}
 		marker := filepath.Join(h.PairRecordsSibling("b"), lymcwd.AnchorFileName)
 		restoreFileAtCleanup(t, marker)
-		writeTestFile(t, marker, "../out\n")
+		filekit.Write(t, marker, "../out\n")
 		pairs, err := DobbyPairSlugs(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, cached)
 		if want := []string{"p"}; err != nil || !slices.Equal(pairs, want) {
 			t.Errorf("DobbyPairSlugs() with an invalid marker on b = %q, %v; want %q, nil", pairs, err, want)

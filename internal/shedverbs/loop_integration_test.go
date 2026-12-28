@@ -131,18 +131,11 @@ func startHelperWaiter(t *testing.T, dir string) (*exec.Cmd, *bytes.Buffer) {
 	return cmd, &out
 }
 
-// waitUntil returns once cond is true,
-// and fails the test when it is still false after limit.
-func waitUntil(t *testing.T, limit time.Duration, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(limit)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out after %s waiting for %s", limit, what)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
+// The poll interval of the waits on the loop's processes, and the timeout of those on a process exit or its effects.
+const (
+	loopPollInterval = 50 * time.Millisecond
+	loopExitTimeout  = 30 * time.Second
+)
 
 // processEnded reports whether pid no longer runs;
 // a zombie that nothing has reaped yet counts as ended.

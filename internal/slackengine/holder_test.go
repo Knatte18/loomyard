@@ -168,7 +168,7 @@ func (r *holderRig) notices() []string {
 // awaitNotices blocks until the hub's orch holds want notices, and returns them.
 func (r *holderRig) awaitNotices(want int) []string {
 	r.t.Helper()
-	eventually(r.t, fmt.Sprintf("%d notices", want), func() bool { return len(r.notices()) >= want })
+	pollkit.WaitFor(r.t, awaitTimeout, awaitInterval, fmt.Sprintf("%d notices", want), func() bool { return len(r.notices()) >= want })
 	return r.notices()
 }
 
@@ -189,13 +189,8 @@ func (r *holderRig) removeResyncHints() {
 	}
 }
 
-// eventually blocks until condition returns true.
-func eventually(t *testing.T, what string, condition func() bool) {
-	t.Helper()
-	if !pollkit.Until(awaitTimeout, 2*time.Millisecond, condition) {
-		t.Fatalf("timed out waiting for %s", what)
-	}
-}
+// awaitInterval is the interval of a poll for something a running loop does, bounded by awaitTimeout.
+const awaitInterval = 2 * time.Millisecond
 
 // awaitClosed blocks until the channel is closed.
 func awaitClosed(t *testing.T, closed <-chan struct{}) {
@@ -219,7 +214,7 @@ func hintSize(geom slackengine.Geometry, name string) (int64, bool) {
 // awaitHint blocks until the hint exists in the hub's inbox.
 func awaitHint(t *testing.T, geom slackengine.Geometry, name string) {
 	t.Helper()
-	eventually(t, "the hint "+name+" in "+geom.InboxDir, func() bool {
+	pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the hint "+name+" in "+geom.InboxDir, func() bool {
 		_, found := hintSize(geom, name)
 		return found
 	})
@@ -360,7 +355,7 @@ func TestSocketHolder(t *testing.T) {
 		r.clock.awaitWait(t, pingInterval)
 		r.clock.Advance(pingInterval)
 		socket.awaitPing()
-		eventually(t, "the pong to stamp the last-healthy time", func() bool {
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the pong to stamp the last-healthy time", func() bool {
 			relayState, found, err := slackengine.ReadRelayState(r.a)
 			return err == nil && found && relayState.LastSlackOK.Equal(r.clock.Now())
 		})
@@ -432,7 +427,7 @@ func TestSocketHolder(t *testing.T) {
 		if !strings.Contains(notices[0], hubsRecord) {
 			t.Errorf("notice = %q; want it to carry the error naming %s", notices[0], hubsRecord)
 		}
-		eventually(t, "the notice to reach hub A's prime channel", func() bool { return mailsAtFirstPost.Load() >= 0 })
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the notice to reach hub A's prime channel", func() bool { return mailsAtFirstPost.Load() >= 0 })
 		if got := mailsAtFirstPost.Load(); got != 0 {
 			t.Errorf("mails at the post to the prime channel = %d; want the post first", got)
 		}
@@ -667,7 +662,7 @@ func TestSocketHolder(t *testing.T) {
 		r.clock.awaitWait(t, pingInterval)
 		r.clock.Advance(pingInterval)
 		socket.awaitPing()
-		eventually(t, "the pong to stamp the last-healthy time", func() bool {
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the pong to stamp the last-healthy time", func() bool {
 			relayState, found, err := slackengine.ReadRelayState(r.a)
 			return err == nil && found && relayState.LastSlackOK.Equal(r.clock.Now())
 		})

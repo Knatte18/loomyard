@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -32,7 +33,7 @@ func breakConfigAtRefsRead(t *testing.T, root string, read func()) {
 		t.Fatalf("read the packed refs: %v", err)
 	}
 	pipe, plain := packedRefs+".pipe", packedRefs+".plain"
-	writeFile(t, plain, string(refs))
+	filekit.Write(t, plain, string(refs))
 	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
 		t.Fatalf("make the pipe: %v", err)
 	}
@@ -68,7 +69,7 @@ func breakConfigAtRefsRead(t *testing.T, root string, read func()) {
 	if brokenErr != nil {
 		t.Fatalf("break the config during the read: %v", brokenErr)
 	}
-	writeFile(t, config, string(wholeConfig))
+	filekit.Write(t, config, string(wholeConfig))
 }
 
 func TestGonePairRecordsReads_FailWhenTheOriginCannotBeRead(t *testing.T) {

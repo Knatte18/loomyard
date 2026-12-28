@@ -34,20 +34,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeFile writes content to the file at path, creating its missing parent directories.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-}
 
 // marshalStatus returns status as JSON.
 func marshalStatus(t *testing.T, status shedengine.Status) string {
@@ -80,13 +70,13 @@ func seedLandedRun(t *testing.T, h *hubforge.Hub, slug string) time.Time {
 		{Producer: battenrecipe.NameWorktreeCreate, Outcome: shedengine.Done, At: stamp(0)},
 		{Producer: battenrecipe.NameLand, Outcome: shedengine.Done, At: stamp(2)},
 	}}
-	writeFile(t, shedrun.StatusFile(h.Location, slug), marshalStatus(t, battenStatus))
+	filekit.Write(t, shedrun.StatusFile(h.Location, slug), marshalStatus(t, battenStatus))
 	if _, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), h.Location, []string{shedrun.StatusRel(h.Location, slug)}, "test: batten record", fabricengine.SyncOptions{SkipPush: true}); err != nil || !committed {
 		t.Fatalf("commit the batten record: committed=%v err=%v", committed, err)
 	}
 
 	pairCode := h.PairCodeWorktree(slug)
-	writeFile(t, filepath.Join(pairCode, "fixed.txt"), "fixed\n")
+	filekit.Write(t, filepath.Join(pairCode, "fixed.txt"), "fixed\n")
 	gitkit.Git(t, pairCode, "add", "fixed.txt")
 	gitkit.Git(t, pairCode, "commit", "-m", "fix: repair the thing")
 	taskCommit := gitkit.Git(t, pairCode, "rev-parse", "HEAD")
@@ -96,8 +86,8 @@ func seedLandedRun(t *testing.T, h *hubforge.Hub, slug string) time.Time {
 		t.Fatalf("resolve the pair: %v", err)
 	}
 	loomStatus := shedengine.Status{State: shedengine.StateDone, History: []shedengine.HistoryEntry{{Producer: loomshed.NameFinalize, Outcome: shedengine.Done, At: stamp(1)}}}
-	writeFile(t, shedrun.SeedFile(pairLocation, slug), fmt.Sprintf(`{"recipe":%q,"driver":"go","started_at":%q}`, shedrun.RecipeTapestry, stamp(0)))
-	writeFile(t, shedrun.StatusFile(pairLocation, slug), marshalStatus(t, loomStatus))
+	filekit.Write(t, shedrun.SeedFile(pairLocation, slug), fmt.Sprintf(`{"recipe":%q,"driver":"go","started_at":%q}`, shedrun.RecipeTapestry, stamp(0)))
+	filekit.Write(t, shedrun.StatusFile(pairLocation, slug), marshalStatus(t, loomStatus))
 	fabric, err := fabricengine.Open(pairLocation)
 	if err != nil {
 		t.Fatalf("open the pair's fabric: %v", err)
@@ -137,7 +127,7 @@ func TestRetro_FilesAndReleasesTheTaskOfALandedRun(t *testing.T) {
 	prime := h.PrimeWorktree()
 	// The hub's own board vocabulary lists the retro task's type label.
 	boltDir := fabriclayout.BoltDir(h.Path)
-	writeFile(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+retroengine.TaskLabel+"]\n")
+	filekit.Write(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+retroengine.TaskLabel+"]\n")
 	if _, _, err := fabricengine.NewBolt(boltDir).Commit("test: the board vocabulary", fabricengine.SyncOptions{SkipPush: true}); err != nil {
 		t.Fatalf("commit the board vocabulary: %v", err)
 	}
@@ -240,7 +230,7 @@ func TestRetro_FilesNothingFromTheIntakeAgentsStrand(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
 	prime := h.PrimeWorktree()
 	boltDir := fabriclayout.BoltDir(h.Path)
-	writeFile(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+retroengine.TaskLabel+"]\n")
+	filekit.Write(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+retroengine.TaskLabel+"]\n")
 	if _, _, err := fabricengine.NewBolt(boltDir).Commit("test: the board vocabulary", fabricengine.SyncOptions{SkipPush: true}); err != nil {
 		t.Fatalf("commit the board vocabulary: %v", err)
 	}

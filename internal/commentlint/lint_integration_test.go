@@ -3,13 +3,12 @@
 package commentlint
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -20,14 +19,6 @@ const (
 
 // goSource are the extensions of the source files the lint reads in a Go repository.
 var goSource = []string{".go"}
-
-// writeFile writes content to the file called name in dir.
-func writeFile(t *testing.T, dir, name, content string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s): %v", name, err)
-	}
-}
 
 // commitAll commits every change in the repository at dir under message and returns the new commit's hash.
 func commitAll(t *testing.T, dir, message string) string {
@@ -53,7 +44,7 @@ func TestLint_OverARepository(t *testing.T) {
 
 	dir := t.TempDir()
 	gitkit.Git(t, dir, "init", "-q")
-	writeFile(t, dir, "legacy.go", legacyWrapped)
+	filekit.WriteIn(t, dir, "legacy.go", legacyWrapped)
 	base := commitAll(t, dir, "legacy wrapped comment")
 
 	gitkit.Git(t, dir, "mv", "legacy.go", "renamed.go")
@@ -70,10 +61,10 @@ func TestLint_OverARepository(t *testing.T) {
 		}
 	})
 
-	writeFile(t, dir, "added.go", freshWrapped)
+	filekit.WriteIn(t, dir, "added.go", freshWrapped)
 	commitAll(t, dir, "add a wrapped comment")
-	writeFile(t, dir, "renamed.go", legacyWrapped+"\n// an uncommitted comment that wraps in the\n// middle.\nfunc Edited() {}\n")
-	writeFile(t, dir, "untracked.go", freshWrapped)
+	filekit.WriteIn(t, dir, "renamed.go", legacyWrapped+"\n// an uncommitted comment that wraps in the\n// middle.\nfunc Edited() {}\n")
+	filekit.WriteIn(t, dir, "untracked.go", freshWrapped)
 	t.Run("the commit range form sees committed changes but not uncommitted ones", func(t *testing.T) {
 		findings, err := LintCommitRange(dir, afterRename, goSource)
 		if err != nil {
@@ -111,7 +102,7 @@ func TestLint_OverARepository(t *testing.T) {
 		}
 	})
 
-	writeFile(t, dir, "indexless.go", legacyWrapped)
+	filekit.WriteIn(t, dir, "indexless.go", legacyWrapped)
 	gitkit.Git(t, dir, "add", "indexless.go")
 	gitkit.Git(t, dir, "commit", "-q", "-m", "add a legacy wrapped comment")
 	withIndexless := gitkit.Git(t, dir, "rev-parse", "HEAD")

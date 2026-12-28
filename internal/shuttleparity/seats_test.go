@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/accountkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -129,7 +130,7 @@ func newParityFixture(t *testing.T) parityFixture {
 		configengine.ConfigFile(board, "arras"):                     loomengine.TapestryConfigTemplate(),
 	}
 	for path, content := range files {
-		writeFixtureFile(t, path, content)
+		filekit.Write(t, path, content)
 	}
 	refuse := []yamlengine.KV{{Key: "refuse_raw", Value: "[" + fixtureRefuseRaw + "]"}}
 	if _, err := configengine.Set(configengine.Dirs{Anchor: anchor, Board: board}, gateslot.ConfigSpec(), configengine.LayerDefault, refuse); err != nil {
@@ -181,24 +182,13 @@ func newParityFixture(t *testing.T) parityFixture {
 	return fx
 }
 
-// writeFixtureFile writes content to path, making its directories.
-func writeFixtureFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
 // addPlugin installs the plugin called name for Claude with hooksJSON as its hooks file and rewrites the install list.
 func (fx parityFixture) addPlugin(t *testing.T, name, hooksJSON string) {
 	t.Helper()
 	root := filepath.Join(filepath.Dir(fx.claudeDir), "plugins-installed", name)
 	fx.plugins[name+"@"+fixtureMarketplace] = root
 	if hooksJSON != "" {
-		writeFixtureFile(t, filepath.Join(root, "hooks", "hooks.json"), hooksJSON)
+		filekit.Write(t, filepath.Join(root, "hooks", "hooks.json"), hooksJSON)
 	}
 	installs := map[string][]map[string]string{}
 	for id, installPath := range fx.plugins {
@@ -208,7 +198,7 @@ func (fx parityFixture) addPlugin(t *testing.T, name, hooksJSON string) {
 	if err != nil {
 		t.Fatalf("marshal installed plugins: %v", err)
 	}
-	writeFixtureFile(t, filepath.Join(fx.claudeDir, "plugins", "installed_plugins.json"), string(data))
+	filekit.Write(t, filepath.Join(fx.claudeDir, "plugins", "installed_plugins.json"), string(data))
 }
 
 // addSkills makes each skill of names resolve for both engines.
@@ -222,18 +212,18 @@ func (fx parityFixture) addSkills(t *testing.T, names []string) {
 		plugin, name, ok := strings.Cut(skill, ":")
 		if !ok {
 			body := "---\nname: " + skill + "\ndescription: The " + skill + " skill.\n---\nbody\n"
-			writeFixtureFile(t, filepath.Join(fx.env.Dirs.Anchor, filepath.FromSlash(agentconfig.ProjectSkillsDir), skill, "SKILL.md"), body)
+			filekit.Write(t, filepath.Join(fx.env.Dirs.Anchor, filepath.FromSlash(agentconfig.ProjectSkillsDir), skill, "SKILL.md"), body)
 			continue
 		}
 		if plugin == "" || name == "" {
 			t.Fatalf("skill %q is not written <plugin>:<name> or as a bare project skill name; way forward: name the skill that way in the fixture or the seat", skill)
 		}
 		body := "---\nname: " + name + "\ndescription: The " + name + " skill.\n---\nbody\n"
-		writeFixtureFile(t, filepath.Join(fx.skillRoot, fixtureMarketplace, plugin, "1.0.0", "skills", name, "SKILL.md"), body)
+		filekit.Write(t, filepath.Join(fx.skillRoot, fixtureMarketplace, plugin, "1.0.0", "skills", name, "SKILL.md"), body)
 		if _, installed := fx.plugins[plugin+"@"+fixtureMarketplace]; !installed {
 			fx.addPlugin(t, plugin, "")
 		}
-		writeFixtureFile(t, filepath.Join(fx.plugins[plugin+"@"+fixtureMarketplace], "skills", name, "SKILL.md"), body)
+		filekit.Write(t, filepath.Join(fx.plugins[plugin+"@"+fixtureMarketplace], "skills", name, "SKILL.md"), body)
 	}
 }
 

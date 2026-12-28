@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -56,19 +57,11 @@ func TestShuttleStop_RemoveStrandOnlyInAllowedPackages(t *testing.T) {
 	t.Run("fixture tree", func(t *testing.T) {
 		t.Parallel()
 		base := t.TempDir()
-		for rel, src := range map[string]string{
+		filekit.WriteTree(t, base, map[string]string{
 			"internal/rogue/call.go":  "package rogue\n\nfunc stop(r interface{ RemoveStrand() }) { r.RemoveStrand() }\n",
 			"internal/rogue/value.go": "package rogue\n\nfunc wrap(r interface{ RemoveStrand() }) { run(r.RemoveStrand) }\n\nfunc run(func()) {}\n",
 			"internal/orchcli/ok.go":  "package orchcli\n\nfunc stop(r interface{ RemoveStrand() }) { r.RemoveStrand() }\n",
-		} {
-			path := filepath.Join(base, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
+		})
 		// Every scan root must exist, and the planted files make only internal.
 		for _, root := range scankit.SourceRoots() {
 			if err := os.MkdirAll(filepath.Join(base, root), 0o755); err != nil {

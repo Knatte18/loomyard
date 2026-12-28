@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -300,7 +301,7 @@ func blockRows() []promptRow {
 	focusRow := func(name string, file int) promptRow {
 		return promptRow{name, func(t *testing.T, stencilsDir string, p *Profile) filled {
 			p.FocusDirective = filepath.Join(t.TempDir(), "focus.md")
-			writeFixtureFile(t, filepath.Dir(p.FocusDirective), "focus.md", "look at the seam")
+			filekit.WriteIn(t, filepath.Dir(p.FocusDirective), "focus.md", "look at the seam")
 			got := filled{text: composeReview(t, stencilsDir, p, "").Files[file].Content}
 			if file == reviewExploreFile {
 				got.want = []string{p.FocusDirective}

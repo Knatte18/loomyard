@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -919,7 +920,7 @@ func TestBridgeReceive(t *testing.T) {
 		approvePeer(t, r.geom, r.clock.Now())
 		r.bridgeClock.Advance(4 * bridgeBase)
 		r.bridgeClock.awaitWait(t, bridgeBase)
-		eventually(t, "the held message to be delivered", func() bool {
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the held message to be delivered", func() bool {
 			r.mailbox.mu.Lock()
 			defer r.mailbox.mu.Unlock()
 			return len(r.mailbox.delivered) == 1

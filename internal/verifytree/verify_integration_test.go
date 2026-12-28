@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -506,17 +507,11 @@ func (e *pauseEnv) verifyAsync(ctx context.Context, command string) <-chan pause
 	return out
 }
 
-// waitFor waits until cond holds, failing the test after ten seconds.
-func (e *pauseEnv) waitFor(what string, cond func() bool) {
-	e.t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			e.t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
+// The limit and interval of a poll for what a running Verify and its command do.
+const (
+	waitLimit    = 10 * time.Second
+	waitInterval = 10 * time.Millisecond
+)
 
 // markerState returns the state of the env's live marker, or "" when no marker is live.
 func (e *pauseEnv) markerState() string {
@@ -567,7 +562,7 @@ func (e *pauseEnv) assertNoMarker() {
 func (e *pauseEnv) pollsBeyond() {
 	e.t.Helper()
 	target := e.polls.Load() + 2
-	e.waitFor("two more PastGrace polls", func() bool { return e.polls.Load() >= target })
+	pollkit.WaitFor(e.t, waitLimit, waitInterval, "two more PastGrace polls", func() bool { return e.polls.Load() >= target })
 }
 
 // quickCommand returns a command that appends a line to the env's counter file and exits.
@@ -600,9 +595,9 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 	stopAndWait := func(t *testing.T, e *pauseEnv) <-chan pauseOutcome {
 		t.Helper()
 		out := e.verifyAsync(context.Background(), e.stoppableCommand())
-		e.waitFor("the first run to start", func() bool { return lines(t, e.counter) == 1 })
+		pollkit.WaitFor(e.t, waitLimit, waitInterval, "the first run to start", func() bool { return lines(t, e.counter) == 1 })
 		e.pause(pauserecord.ScopeHub, time.Now())
-		e.waitFor("the paused marker", func() bool { return e.markerState() == MarkerStatePaused })
+		pollkit.WaitFor(e.t, waitLimit, waitInterval, "the paused marker", func() bool { return e.markerState() == MarkerStatePaused })
 		if got := lines(t, e.term); got != 1 {
 			t.Errorf("SIGTERM trap lines = %d; want 1, the stopped run's trap", got)
 		}
@@ -615,7 +610,7 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 		t.Helper()
 		e.pause(pauserecord.ScopeHub, time.Now().Add(time.Hour))
 		out := e.verifyAsync(context.Background(), command)
-		e.waitFor("the paused marker", func() bool { return e.markerState() == MarkerStatePaused })
+		pollkit.WaitFor(e.t, waitLimit, waitInterval, "the paused marker", func() bool { return e.markerState() == MarkerStatePaused })
 		if got := lines(t, e.counter); got != 0 {
 			t.Errorf("command runs while held = %d; want 0", got)
 		}
@@ -720,7 +715,7 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 		}},
 		{"a pause resumed before its grace end lets the running command finish and record its result", func(t *testing.T, e *pauseEnv) {
 			out := e.verifyAsync(context.Background(), e.holdOpenCommand())
-			e.waitFor("the command to start", func() bool { return lines(t, e.counter) == 1 })
+			pollkit.WaitFor(e.t, waitLimit, waitInterval, "the command to start", func() bool { return lines(t, e.counter) == 1 })
 			e.pause(pauserecord.ScopeHub, time.Now().Add(time.Hour))
 			e.pollsBeyond()
 			e.resume()
@@ -744,7 +739,7 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 			defer cancel()
 			e.pause(pauserecord.ScopeHub, time.Now().Add(time.Hour))
 			out := e.verifyAsync(ctx, e.quickCommand())
-			e.waitFor("the paused marker", func() bool { return e.markerState() == MarkerStatePaused })
+			pollkit.WaitFor(e.t, waitLimit, waitInterval, "the paused marker", func() bool { return e.markerState() == MarkerStatePaused })
 			cancel()
 			got := <-out
 			if !errors.Is(got.err, context.Canceled) {
@@ -759,7 +754,7 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 			e.useHold(NewPauseHold(pauserecord.Geometry{RecordPath: e.record, Slug: "alpha"}, func() bool { return true }))
 			e.pause("alpha", time.Now())
 			out := e.verifyAsync(context.Background(), e.holdOpenCommand())
-			e.waitFor("the command to start", func() bool { return lines(t, e.counter) == 1 })
+			pollkit.WaitFor(e.t, waitLimit, waitInterval, "the command to start", func() bool { return lines(t, e.counter) == 1 })
 			if state := e.markerState(); state != MarkerStateRunning {
 				t.Errorf("marker state = %q; want %q", state, MarkerStateRunning)
 			}
@@ -778,7 +773,7 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 		{"a hold over no pause geometry runs the command at once and never stops it", func(t *testing.T, e *pauseEnv) {
 			e.useHold(NewPauseHold(pauserecord.Geometry{}, nil))
 			out := e.verifyAsync(context.Background(), e.holdOpenCommand())
-			e.waitFor("the command to start", func() bool { return lines(t, e.counter) == 1 })
+			pollkit.WaitFor(e.t, waitLimit, waitInterval, "the command to start", func() bool { return lines(t, e.counter) == 1 })
 			e.pollsBeyond()
 			if err := os.WriteFile(e.release, nil, 0o644); err != nil {
 				t.Fatal(err)
@@ -794,7 +789,7 @@ func TestVerify_CommandEnvAndPauseHold(t *testing.T) {
 				t.Fatal(err)
 			}
 			out := e.verifyAsync(context.Background(), e.holdOpenCommand())
-			e.waitFor("the command to start", func() bool { return lines(t, e.counter) == 1 })
+			pollkit.WaitFor(e.t, waitLimit, waitInterval, "the command to start", func() bool { return lines(t, e.counter) == 1 })
 			if state := e.markerState(); state != MarkerStateRunning {
 				t.Errorf("marker state = %q; want %q", state, MarkerStateRunning)
 			}

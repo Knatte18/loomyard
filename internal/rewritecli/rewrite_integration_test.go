@@ -25,20 +25,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/rewriteengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeFile writes content to the file at path, creating its parent directories as needed.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // run returns the output of the rewrite command run with args in the directory cwd.
 func run(cwd string, args ...string) string {
@@ -74,10 +64,10 @@ func writeSubagent(t *testing.T, home, worktree string, agent subagent) {
 		content = append(content, map[string]any{"type": "tool_use", "id": call[1], "name": call[0], "input": json.RawMessage(call[1])})
 	}
 	project := filepath.Join(home, ".claude", "projects", regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(worktree, "-"))
-	writeFile(t, filepath.Join(project, "lead.jsonl"), line("user", map[string]any{"content": "lead"}))
+	filekit.Write(t, filepath.Join(project, "lead.jsonl"), line("user", map[string]any{"content": "lead"}))
 	transcript := filepath.Join(project, "lead", "subagents", "agent-"+agent.name)
-	writeFile(t, transcript+".meta.json", `{"agentType":"general-purpose"}`)
-	writeFile(t, transcript+".jsonl", line("user", map[string]any{"content": agent.prompt})+
+	filekit.Write(t, transcript+".meta.json", `{"agentType":"general-purpose"}`)
+	filekit.Write(t, transcript+".jsonl", line("user", map[string]any{"content": agent.prompt})+
 		line("assistant", map[string]any{
 			"id": "m-" + agent.name, "model": agent.model, "content": content,
 			"usage": map[string]any{"input_tokens": 10, "cache_read_input_tokens": agent.peak - 15, "output_tokens": 5},
@@ -122,7 +112,7 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 		"src/legacy/e.go":    "package e\n\n// Old says e.\nfunc e() {}\n",
 		"src/guide/guide.md": "# Guide\n",
 	} {
-		writeFile(t, filepath.Join(worktree, path), content)
+		filekit.Write(t, filepath.Join(worktree, path), content)
 	}
 	gitkit.Git(t, worktree, "add", "src")
 	gitkit.Git(t, worktree, "commit", "-m", "add the sources")
@@ -188,7 +178,7 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 
 	writeSubagent(t, home, worktree, subagent{"worker", haiku, block.Prompt, 60_000, [][2]string{readAt(block.PromptFile), prose, quality, read("src/a.go"), read("src/b.go"), edit}})
 	unformatted := "package src\n\n  // a does nothing.\nfunc a()  {}\n"
-	writeFile(t, filepath.Join(worktree, "src/a.go"), unformatted)
+	filekit.Write(t, filepath.Join(worktree, "src/a.go"), unformatted)
 
 	// While another process formats a block, a check waits; when its wait ends first, it judges the block unformatted.
 	formatting, err := lock.AcquireWriteLock(fabriclayout.RewriteFormatLockPath(h.Path))
@@ -232,7 +222,7 @@ func TestRewriteFilesDividesAndChecks(t *testing.T) {
 	}
 
 	writeSubagent(t, home, worktree, subagent{"worker", haiku, block.Prompt, 60_000, [][2]string{prose, read("src/a.go"), edit, quality}})
-	writeFile(t, filepath.Join(worktree, "src/a.go"), "package src\n\n// a does nothing.\nfunc a() { b() }\n")
+	filekit.Write(t, filepath.Join(worktree, "src/a.go"), "package src\n\n// a does nothing.\nfunc a() { b() }\n")
 	failed := envelope.RequireErr(t, run(worktree, "check", block.Name), block.Name)
 	want := []any{
 		"the worker did not load the skill scribe:code-quality before its first edit",

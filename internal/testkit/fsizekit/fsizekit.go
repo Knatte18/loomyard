@@ -4,18 +4,22 @@
 // The limit is the process's RLIMIT_FSIZE, which binds every write of the process.
 // A test binary whose result go test may cache also appends to an action log, which a write past the limit fails.
 // So only a child of the binary, which keeps no such log, takes the limit.
-// A test file registers its operations with Register from init,
-// and its test starts the test binary with ChildEnviron's variables added to the environment;
-// the package's TestMain hands the process to ServeChild before anything else.
+// A test file registers its operations with Register from init, and its test runs one with RunUnderLimit.
+// The package's TestMain hands the process to ServeChild before anything else.
+// A test that must see more of the child starts the test binary itself, with ChildEnviron's variables added.
 // A write past the limit returns EFBIG instead of ending the process.
 // Only Linux sets the limit.
-// The kit imports the standard library only.
+// The kit starts no process but that child, whose command it takes from execkit.
 package fsizekit
 
 import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 )
 
 // The environment variables that start the test binary as a child running one operation.
@@ -35,6 +39,22 @@ func Register(name string, operation func(dir string) error) {
 		panic("fsizekit: operation " + name + " registered twice")
 	}
 	operations[name] = operation
+}
+
+// RunUnderLimit runs the operation registered as name on dir in a child of the test binary.
+// The child runs under a file size limit of limitBytes, which binds no write of the test process.
+// It returns the text of the error the operation returned, empty for nil.
+func RunUnderLimit(tb testing.TB, name string, limitBytes uint64, dir string) string {
+	tb.Helper()
+	cmd := execkit.Command(os.Args[0], "-test.run=^$")
+	cmd.Env = append(os.Environ(), ChildEnviron(name, limitBytes, dir)...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		tb.Fatalf("fsizekit: child running %s under a %d-byte file size limit: %v\n%s", name, limitBytes, err, stderr.String())
+	}
+	return string(out)
 }
 
 // ChildEnviron returns the environment variables that start the test binary as a child running one operation.

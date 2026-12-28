@@ -18,6 +18,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -75,12 +76,12 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	t.Parallel()
 
 	dir, repo := newRepo(t)
-	writeFile(t, dir, ".gitignore", "ignored.txt\n")
+	filekit.WriteIn(t, dir, ".gitignore", "ignored.txt\n")
 	for _, name := range []string{"assumed.txt", "deleted.txt", "edited.txt", "replaced/old.txt", "skipped.txt"} {
-		writeFile(t, dir, name, "committed\n")
+		filekit.WriteIn(t, dir, name, "committed\n")
 	}
-	writeFile(t, dir, "d/b.txt", "first\n")
-	writeFile(t, dir, "run.sh", "#!/bin/sh\n")
+	filekit.WriteIn(t, dir, "d/b.txt", "first\n")
+	filekit.WriteIn(t, dir, "run.sh", "#!/bin/sh\n")
 	if err := os.Chmod(filepath.Join(dir, "run.sh"), 0o755); err != nil {
 		t.Fatalf("Chmod(run.sh): %v", err)
 	}
@@ -89,20 +90,20 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	}
 	commitAll(t, dir, "first")
 
-	writeFile(t, dir, ".git/info/exclude", "# comment\n\ninfo.log\n")
+	filekit.WriteIn(t, dir, ".git/info/exclude", "# comment\n\ninfo.log\n")
 	info, global, err := repo.ExcludePatterns()
 	if err != nil || !slices.Equal(info, []string{"info.log"}) || len(global) != 0 {
 		t.Errorf("ExcludePatterns() with core.excludesFile unset = (%q, %q, %v); want ([info.log], [], nil)", info, global, err)
 	}
 	outside := t.TempDir()
-	writeFile(t, outside, "excludes", "# comment\n\nglobal.log\n")
+	filekit.WriteIn(t, outside, "excludes", "# comment\n\nglobal.log\n")
 	gitkit.Git(t, dir, "config", "core.excludesFile", filepath.Join(outside, "excludes"))
 	info, global, err = repo.ExcludePatterns()
 	if err != nil || !slices.Equal(info, []string{"info.log"}) || !slices.Equal(global, []string{"global.log"}) {
 		t.Errorf("ExcludePatterns() = (%q, %q, %v); want ([info.log], [global.log], nil)", info, global, err)
 	}
 	for _, name := range []string{"ignored.txt", "info.log", "global.log"} {
-		writeFile(t, dir, name, "x\n")
+		filekit.WriteIn(t, dir, name, "x\n")
 	}
 	if changed, err := repo.HasUncommittedChanges(); err != nil || changed {
 		t.Errorf("HasUncommittedChanges() with ignored files alone = (%v, %v); want false", changed, err)
@@ -121,15 +122,15 @@ func TestWorktreeTarAndExcludePatterns(t *testing.T) {
 	}
 	gitkit.Git(t, dir, "update-index", "--assume-unchanged", "assumed.txt")
 	gitkit.Git(t, dir, "update-index", "--skip-worktree", "skipped.txt")
-	writeFile(t, dir, "assumed.txt", "assumed edit\n")
-	writeFile(t, dir, "edited.txt", "uncommitted edit\n")
+	filekit.WriteIn(t, dir, "assumed.txt", "assumed edit\n")
+	filekit.WriteIn(t, dir, "edited.txt", "uncommitted edit\n")
 	for _, name := range []string{"deleted.txt", "skipped.txt"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			t.Fatalf("Remove(%s): %v", name, err)
 		}
 	}
-	writeFile(t, dir, "nested/untracked.txt", "new\n")
-	writeFile(t, dir, "staged.txt", "staged\n")
+	filekit.WriteIn(t, dir, "nested/untracked.txt", "new\n")
+	filekit.WriteIn(t, dir, "staged.txt", "staged\n")
 	gitkit.Git(t, dir, "add", "staged.txt")
 	gitkit.Git(t, dir, "update-index", "--add", "--cacheinfo", "160000,"+gitkit.RevParse(t, dir, "HEAD")+",sub")
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
@@ -209,7 +210,7 @@ func carryTreesToAStore(t *testing.T, dir string, repo *gitrepo.Repo) (tree stri
 		t.Errorf("Readlink(link) = %q, %v; want edited.txt", target, err)
 	}
 
-	writeFile(t, dir, "d/b.txt", "second\n")
+	filekit.WriteIn(t, dir, "d/b.txt", "second\n")
 	gitkit.Git(t, dir, "commit", "-am", "second")
 	second, err := repo.HeadTree()
 	if err != nil {

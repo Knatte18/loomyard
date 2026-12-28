@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/verifytree"
@@ -77,7 +78,7 @@ type roundGateFixture struct {
 func (f roundGateFixture) commitFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
 	for name, content := range files {
-		writeTestFile(t, filepath.Join(f.worktree, filepath.FromSlash(name)), content)
+		filekit.Write(t, filepath.Join(f.worktree, filepath.FromSlash(name)), content)
 	}
 	gitkit.Git(t, f.worktree, "add", "-A")
 	gitkit.Git(t, f.worktree, "commit", "-q", "-m", "change")
@@ -205,8 +206,8 @@ func TestVerifyGate_Flow(t *testing.T) {
 	// The module's steps keep a verify directory of their own, so no pass recorded above is their lint base.
 	f := roundGateFixture{worktree: worktree, verifyDir: t.TempDir(), command: roundCall()}
 	// The runs the round call records under the worktree's .lym directory would otherwise dirty the tree the next call verifies.
-	writeTestFile(t, filepath.Join(f.worktree, ".git", "info", "exclude"), lymdirs.DotLymDirName+"/\n")
-	writeTestFile(t, configengine.ConfigFile(f.worktree, "gate"), roundGateConfig)
+	filekit.Write(t, filepath.Join(f.worktree, ".git", "info", "exclude"), lymdirs.DotLymDirName+"/\n")
+	filekit.Write(t, configengine.ConfigFile(f.worktree, "gate"), roundGateConfig)
 	initial := f.commitFiles(t, map[string]string{
 		"go.mod":      "module example.com/m\n\ngo 1.21\n",
 		"a/a.go":      "package a\n",
@@ -509,7 +510,7 @@ func TestVerifyGate_Flow(t *testing.T) {
 	}
 
 	t.Run("refuses a dirty tree, naming its paths", func(t *testing.T) {
-		writeTestFile(t, filepath.Join(f.worktree, "stray.txt"), "x")
+		filekit.Write(t, filepath.Join(f.worktree, "stray.txt"), "x")
 		if passed, findings := f.runGate(t, nil); passed || !strings.Contains(findings, "stray.txt") {
 			t.Errorf("gate() passed = %v, findings = %q; want a failure naming stray.txt", passed, findings)
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -157,7 +158,7 @@ func expireOriginArchiveTagsFlow(t *testing.T, h *hubforge.Hub) {
 	const pendingSlug = "pending-slug"
 	pendingTag := "archive/" + pendingSlug + "/1"
 	pendingCommit := tagDatedCommit(t, recordsRoot, pendingTag, expiryOldDate, "HEAD^{tree}")
-	writeFile(t, filepath.Join(fabriclayout.HubScratchDir(h.Path), fabriclayout.TeardownLockDirName, pendingSlug+".pending.json"), "{}")
+	filekit.Write(t, filepath.Join(fabriclayout.HubScratchDir(h.Path), fabriclayout.TeardownLockDirName, pendingSlug+".pending.json"), "{}")
 
 	seedFabricConfig(t, h, "origin_archive_tag_retention_days: 30\n")
 	cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(h.Location))
@@ -232,7 +233,7 @@ func TestCloneHub_ResetCountsOnlyTheArchiveTagsOriginExpiryDiscarded(t *testing.
 	}
 
 	pending := filepath.Join(fabriclayout.HubScratchDir(h.Path), fabriclayout.TeardownLockDirName, "discarded-slug.pending.json")
-	writeFile(t, pending, "{}")
+	filekit.Write(t, pending, "{}")
 	if got := countLacking("pending teardown"); got != lacking+1 {
 		t.Errorf("commits of the records store origin lacks, pending teardown = %d; want %d, the tag's commit counted", got, lacking+1)
 	}
@@ -240,7 +241,7 @@ func TestCloneHub_ResetCountsOnlyTheArchiveTagsOriginExpiryDiscarded(t *testing.
 		t.Fatalf("remove the pending teardown record: %v", err)
 	}
 
-	writeFile(t, configengine.ConfigFile(fabriclayout.BoltDir(h.Path), "fabric"), "origin_archive_tag_retention_days: [30\n")
+	filekit.Write(t, configengine.ConfigFile(fabriclayout.BoltDir(h.Path), "fabric"), "origin_archive_tag_retention_days: [30\n")
 	if got := countLacking("unreadable config"); got != lacking+1 {
 		t.Errorf("commits of the records store origin lacks, unreadable config = %d; want %d, the tag's commit counted", got, lacking+1)
 	}

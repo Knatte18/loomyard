@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/lymnet/farmwire"
 	"github.com/Knatte18/lymnet/netdirs"
@@ -112,7 +113,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	// who names the process the output comes from.
 	requireNamesProofWithoutTokens := func(who string, read func() string, want string) {
 		t.Helper()
-		eventually(t, who+" names the failed proof", func() bool { return strings.Contains(read(), want) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, who+" names the failed proof", func() bool { return strings.Contains(read(), want) })
 		for _, secret := range []string{token, wrongToken} {
 			if strings.Contains(read(), secret) {
 				t.Errorf("%s stderr holds a token: %s", who, read())
@@ -139,7 +140,7 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	if !status.Live {
 		t.Errorf("farm status = %+v; want a live listener", status)
 	}
-	eventually(t, "the listener signals the peer service", func() bool {
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the listener signals the peer service", func() bool {
 		_, err := os.Stat(filepath.Join(peersDir, netdirs.PeerFarmSignalName))
 		return err == nil
 	})

@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
 func TestRecovery_RealTmux(t *testing.T) {
@@ -51,7 +52,7 @@ func TestRecovery_RealTmux(t *testing.T) {
 func testStaleStateFileStrandIsRestored(t *testing.T) {
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
+	tmuxkit.ReleaseOnCleanup(t, prime)
 	t.Cleanup(func() {
 		var buf bytes.Buffer
 		clihelp.ExecuteIn(Command(), prime, &buf, []string{"down"})
@@ -103,15 +104,15 @@ func testStaleStateFileStrandIsRestored(t *testing.T) {
 func testOrphanSessionIsRefusedUntilTheNamedRemedy(t *testing.T, tmuxPath string) {
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
+	tmuxkit.ReleaseOnCleanup(t, prime)
 
 	original := materializeSibling(t, h, "before-rename")
 	copied := materializeSibling(t, h, "copy-target")
 	renamed := filepath.Join(h.Path, "after-rename")
 	// Only the renamed path is released: the release waits for a directory to become renameable,
 	// and the pre-rename path is gone by cleanup time.
-	deferHubRelease(t, renamed)
-	deferHubRelease(t, copied)
+	tmuxkit.ReleaseOnCleanup(t, renamed)
+	tmuxkit.ReleaseOnCleanup(t, copied)
 
 	mustRunReed(t, original, "up")
 	socket, originalSession := socketAndSessionIn(t, original)
@@ -218,7 +219,7 @@ func testOrphanSessionIsRefusedUntilTheNamedRemedy(t *testing.T, tmuxPath string
 func testUpSurvivesAScrubbedStateFile(t *testing.T, tmuxPath string) {
 	h := newRigHubAndServer(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
+	tmuxkit.ReleaseOnCleanup(t, prime)
 	t.Cleanup(func() {
 		var buf bytes.Buffer
 		clihelp.ExecuteIn(Command(), prime, &buf, []string{"down"})
@@ -272,7 +273,7 @@ func testUpSurvivesAScrubbedStateFile(t *testing.T, tmuxPath string) {
 func testResumeRebuildsTheStrandAfterAServerKill(t *testing.T, tmuxPath string) {
 	h := newRigHub(t)
 	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
+	tmuxkit.ReleaseOnCleanup(t, prime)
 
 	mustRunReed(t, prime, "up")
 	// The server key is registered after the first up, so reed starts its own server.

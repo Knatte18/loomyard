@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,19 +29,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeFile writes content to the file at path, creating its parent directories.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-}
 
 // marshalStatus returns status as JSON text.
 func marshalStatus(t *testing.T, status shedengine.Status) string {
@@ -119,13 +108,13 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 		{Producer: battenrecipe.NameWorktreeCreate, Outcome: shedengine.Done, At: stamp(0)},
 		{Producer: battenrecipe.NameLand, Outcome: shedengine.Done, At: stamp(2)},
 	}}
-	writeFile(t, shedrun.StatusFile(h.Location, slug), marshalStatus(t, battenStatus))
+	filekit.Write(t, shedrun.StatusFile(h.Location, slug), marshalStatus(t, battenStatus))
 	if _, committed, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), h.Location, []string{shedrun.StatusRel(h.Location, slug)}, "test: batten record", fabricengine.SyncOptions{SkipPush: true}); err != nil || !committed {
 		t.Fatalf("commit the batten record: committed=%v err=%v", committed, err)
 	}
 
 	pairCode := h.PairCodeWorktree(slug)
-	writeFile(t, filepath.Join(pairCode, "fixed.txt"), "fixed\n")
+	filekit.Write(t, filepath.Join(pairCode, "fixed.txt"), "fixed\n")
 	gitkit.Git(t, pairCode, "add", "fixed.txt")
 	gitkit.Git(t, pairCode, "commit", "-m", "fix: repair the thing")
 	taskCommit := gitkit.Git(t, pairCode, "rev-parse", "HEAD")
@@ -135,13 +124,13 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 		t.Fatalf("resolve the pair: %v", err)
 	}
 	loomStatus := shedengine.Status{State: shedengine.StateDone, History: []shedengine.HistoryEntry{{Producer: loomshed.NameFinalize, Outcome: shedengine.Done, At: stamp(1)}}}
-	writeFile(t, shedrun.SeedFile(pairLocation, slug), fmt.Sprintf(`{"recipe":%q,"driver":"go","started_at":%q}`, shedrun.RecipeTapestry, stamp(0)))
-	writeFile(t, shedrun.StatusFile(pairLocation, slug), marshalStatus(t, loomStatus))
-	writeFile(t, loomengine.DiscussionDecisionRecord(pairLocation), "# Decision record\n\n## Decisions\n\n### Added after Discussion (alice): a call with no date\n")
+	filekit.Write(t, shedrun.SeedFile(pairLocation, slug), fmt.Sprintf(`{"recipe":%q,"driver":"go","started_at":%q}`, shedrun.RecipeTapestry, stamp(0)))
+	filekit.Write(t, shedrun.StatusFile(pairLocation, slug), marshalStatus(t, loomStatus))
+	filekit.Write(t, loomengine.DiscussionDecisionRecord(pairLocation), "# Decision record\n\n## Decisions\n\n### Added after Discussion (alice): a call with no date\n")
 	usageDir := shedrun.UsageDir(pairLocation)
-	writeFile(t, filepath.Join(usageDir, "run.json"), fmt.Sprintf(`{"recipe":%q,"profile":"light","stored_record":false}`, shedrun.RecipeTapestry))
-	writeFile(t, filepath.Join(usageDir, "landed.json"), `{"lines_added":1,"lines_deleted":0,"files_changed":1}`)
-	writeFile(t, filepath.Join(usageDir, "session-a.json"), fmt.Sprintf(`{"session_id":"a","row":"r","role":"x","cost_usd":2,"started":%q,"ended":%q}`, stamp(0), stamp(1)))
+	filekit.Write(t, filepath.Join(usageDir, "run.json"), fmt.Sprintf(`{"recipe":%q,"profile":"light","stored_record":false}`, shedrun.RecipeTapestry))
+	filekit.Write(t, filepath.Join(usageDir, "landed.json"), `{"lines_added":1,"lines_deleted":0,"files_changed":1}`)
+	filekit.Write(t, filepath.Join(usageDir, "session-a.json"), fmt.Sprintf(`{"session_id":"a","row":"r","role":"x","cost_usd":2,"started":%q,"ended":%q}`, stamp(0), stamp(1)))
 	fabric, err := fabricengine.Open(pairLocation)
 	if err != nil {
 		t.Fatalf("open the pair's fabric: %v", err)
@@ -229,7 +218,7 @@ func TestReportVerbs_RefuseOutsideThePrimeThenReportTheSeededRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("pause geometry: %v", err)
 	}
-	writeFile(t, pause.RecordPath, fmt.Sprintf(`{"resumed":[{"scope":"hub","paused_at":%q,"resumed_at":%q}]}`,
+	filekit.Write(t, pause.RecordPath, fmt.Sprintf(`{"resumed":[{"scope":"hub","paused_at":%q,"resumed_at":%q}]}`,
 		testStart.Add(-2*time.Hour).Format(time.RFC3339), testStart.Add(-time.Hour).Format(time.RFC3339)))
 
 	out, code = runVerb("timing", prime)

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -66,11 +67,12 @@ func TestTreeBoundServesAsksInTheOrderTheyWereMade(t *testing.T) {
 	}
 	// awaitAsks returns once count asks have drawn their place in the order, which no channel reports.
 	awaitAsks := func(count uint64) {
-		eventually(t, "the ask to join the order", func() bool {
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the ask to join the order", func() bool {
 			bound.mu.Lock()
 			defer bound.mu.Unlock()
 			return bound.nextTicket == count
 		})
+
 	}
 
 	ask("holder", func(t *testing.T) {

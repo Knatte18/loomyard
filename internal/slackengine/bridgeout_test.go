@@ -20,6 +20,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/slackengine"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -747,7 +748,7 @@ func TestBridgeSend(t *testing.T) {
 			t.Errorf("rounds before the floor passed = %d; want 1", got)
 		}
 		clock.Advance(slackengine.WakeFloor)
-		eventually(t, "the woken round to run", func() bool { return rounds.Load() == 2 })
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the woken round to run", func() bool { return rounds.Load() == 2 })
 	})
 
 	t.Run("RelaySettlesAcceptedMessagesBeforeAnyTakeAndPostsTheRestButWhatItsPeerLinkCarries", func(t *testing.T) {
@@ -781,8 +782,8 @@ func TestBridgeSend(t *testing.T) {
 		r.mailbox.blockReadWait, r.mailbox.readWaitEntered = mailArrives, make(chan struct{})
 		r.mailbox.scriptReadWait(readStep{messages: []creelengine.Message{{ID: 5, From: primeOrch, Body: "late", Posted: r.clock.Now()}}})
 		r.start()
-		eventually(t, "the relay to post the fresh message", func() bool { return len(r.slack.logged("PostTimestamped")) == 1 })
-		eventually(t, "both messages to be settled", func() bool { return len(r.mailbox.machineLog("SettleDelivered")) == 2 })
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the relay to post the fresh message", func() bool { return len(r.slack.logged("PostTimestamped")) == 1 })
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "both messages to be settled", func() bool { return len(r.mailbox.machineLog("SettleDelivered")) == 2 })
 		settles := r.mailbox.machineLog("SettleDelivered")
 		if settles[0] != (machineCall{Verb: "SettleDelivered", ID: 9, Arg: "1.000009"}) {
 			t.Errorf("first settle = %+v; want the accepted message settled with its recorded timestamp", settles[0])
@@ -809,7 +810,7 @@ func TestBridgeSend(t *testing.T) {
 		freeRound()
 		awaitClosed(t, ended)
 		close(mailArrives)
-		eventually(t, "the open mailbox read to end", func() bool {
+		pollkit.WaitFor(t, awaitTimeout, awaitInterval, "the open mailbox read to end", func() bool {
 			r.mailbox.mu.Lock()
 			defer r.mailbox.mu.Unlock()
 			return r.mailbox.releases+len(r.mailbox.acks) == 1

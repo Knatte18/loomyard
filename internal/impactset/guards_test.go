@@ -5,28 +5,15 @@ package impactset
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeTestFile writes one fixture file into a package directory of root.
-func writeTestFile(t *testing.T, root, dir, name, content string) {
-	t.Helper()
-	full := filepath.Join(root, filepath.FromSlash(dir))
-	if err := os.MkdirAll(full, 0o755); err != nil {
-		t.Fatalf("MkdirAll(%s): %v", full, err)
-	}
-	if err := os.WriteFile(filepath.Join(full, name), []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%s): %v", name, err)
-	}
-}
 
 func TestFindGuardTests(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -162,7 +149,7 @@ func TestFindGuardTests(t *testing.T) {
 			t.Parallel()
 
 			root := t.TempDir()
-			writeTestFile(t, root, "dir/p", "p_test.go", tt.file)
+			filekit.WriteIn(t, root, "dir/p/p_test.go", tt.file)
 
 			got, err := FindGuardTests(root, []string{"dir/p"})
 			if tt.wantErr != "" {
@@ -253,7 +240,7 @@ func TestFindSeamTests(t *testing.T) {
 			t.Parallel()
 
 			root := t.TempDir()
-			writeTestFile(t, root, "dir/p", "p_test.go", tt.pkg)
+			filekit.WriteIn(t, root, "dir/p/p_test.go", tt.pkg)
 
 			got, err := FindSeamTests(root, []string{"dir/p"})
 			if tt.wantKind != "" {

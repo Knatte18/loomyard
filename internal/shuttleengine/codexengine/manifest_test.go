@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -168,18 +169,18 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			}
 			writeSkill(t, skillRoot, "market", "scribe", "1.0.0", "prose")
 			repo.writeCodexLayer(t, anchor, "skill_roots: ["+skillRoot+"]\n"+tt.codexExtra)
-			writeFile(t, filepath.Join(anchor, instructionFallbackFile), "repository rules\n")
+			filekit.Write(t, filepath.Join(anchor, instructionFallbackFile), "repository rules\n")
 			if tt.agentsMD {
-				writeFile(t, filepath.Join(anchor, agentsFile), "agents rules\n")
+				filekit.Write(t, filepath.Join(anchor, agentsFile), "agents rules\n")
 			}
 			override := houseFile + "\n"
 			if !tt.unmarked {
 				override = heddleengine.Marker + "\n\n" + override
 			}
-			writeFile(t, filepath.Join(anchor, agentsOverrideFile), override)
+			filekit.Write(t, filepath.Join(anchor, agentsOverrideFile), override)
 			agentsPath := configengine.ConfigFile(anchor, "agents")
 			mkdirAll(t, filepath.Dir(agentsPath))
-			writeFile(t, agentsPath, "efforts:\n  default: high\n")
+			filekit.Write(t, agentsPath, "efforts:\n  default: high\n")
 			agents, err := agentconfig.Load(configengine.Dirs{Anchor: anchor})
 			if err != nil {
 				t.Fatalf("agentconfig.Load() error: %v", err)

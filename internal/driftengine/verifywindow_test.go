@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -66,7 +67,7 @@ func TestJudgeChange(t *testing.T) {
 			path := ""
 			if !tt.noFile {
 				path = filepath.Join(t.TempDir(), "a.go")
-				writeTestFile(t, filepath.Dir(path), "a.go", "edited")
+				filekit.WriteIn(t, filepath.Dir(path), "a.go", "edited")
 				if err := os.Chtimes(path, tt.modified, tt.modified); err != nil {
 					t.Fatal(err)
 				}

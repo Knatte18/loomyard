@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -101,7 +102,7 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		before := read(t)
 
 		// No diff of the task's code holds a commit on the records side.
-		writeTestFile(t, loomengine.DiscussionDecisionRecord(location), "# Record\n\n## Decisions\n\nd.\n\n## Open risks\n\nnone yet.\n")
+		filekit.Write(t, loomengine.DiscussionDecisionRecord(location), "# Record\n\n## Decisions\n\nd.\n\n## Open risks\n\nnone yet.\n")
 		if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.DiscussionDirRel()}, "discussion", fabricengine.EnvSyncOptions()); err != nil {
 			t.Fatalf("commit discussion: %v", err)
 		}
@@ -114,14 +115,14 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		}
 
 		// The harness's own file and a file under the run's scratch directory are exempt while untracked.
-		writeTestFile(t, filepath.Join(location.WorktreePath(), ".scratch_task.json"), "{}\n")
-		writeTestFile(t, filepath.Join(shedrun.ScratchDir(location, shedrun.SelfRunID), "note.txt"), "scratch\n")
+		filekit.Write(t, filepath.Join(location.WorktreePath(), ".scratch_task.json"), "{}\n")
+		filekit.Write(t, filepath.Join(shedrun.ScratchDir(location, shedrun.SelfRunID), "note.txt"), "scratch\n")
 		if after := read(t); !sameCodeSubject(after, before) {
 			t.Errorf("subject after the harness file and a scratch file = %+v; want the unchanged %+v", after, before)
 		}
 
 		// An untracked file outside the exclusion set is part of the task's change.
-		writeTestFile(t, filepath.Join(location.WorktreePath(), "task-notes.txt"), "a task file\n")
+		filekit.Write(t, filepath.Join(location.WorktreePath(), "task-notes.txt"), "a task file\n")
 		if after := read(t); after.FullHash == before.FullHash {
 			t.Errorf("subject after an untracked task file = %+v; want a changed full hash", after)
 		}
@@ -160,7 +161,7 @@ func historySubjectsStep(t *testing.T, hub *hubforge.Hub, location *lymcwd.Locat
 		}{
 			{"no merge record", func(t *testing.T) {}, forkPoint},
 			{"undecodable merge record", func(t *testing.T) {
-				writeTestFile(t, recordPath, "merged_tip: [unclosed\n")
+				filekit.Write(t, recordPath, "merged_tip: [unclosed\n")
 			}, forkPoint},
 			{"merge record naming the merged tip", func(t *testing.T) {
 				if err := os.Remove(recordPath); err != nil {

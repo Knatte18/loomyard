@@ -9,6 +9,7 @@ outcome: >-
   open; finding 1 is made (`cuts-one-send-path`), but for the later step it names,
   findings 2, 4, 7 and 9 are made (`cuts-engine-shared-rules`),
   findings 5, 8, 11b and 11c are made (`cuts-session-leftovers`),
+  finding 11a is made (`cuts-test-repeats`),
   the choice to drop `lym shuttle manifest` is declined, since every bench that compares engines runs it,
   and the other findings stand as written.
 ```

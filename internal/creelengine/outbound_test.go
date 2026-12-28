@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -25,18 +26,12 @@ const (
 	callTimeout = 30 * time.Second
 )
 
-// eventually polls cond until it holds;
-// the real-time deadline only bounds a failing test, since no signal marks the journal write it waits for.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
+// The limit and interval of a poll for something no signal marks, such as a journal write.
+// The real-time limit only bounds a failing test.
+const (
+	waitLimit    = 10 * time.Second
+	waitInterval = 5 * time.Millisecond
+)
 
 // notCallTimeout reports whether to keep wait:
 // it keeps the waits of a retrying worker and leaves out the timer of a deliver call in flight.
@@ -93,7 +88,7 @@ func (p *hubPair) events(r *rig, event string) []creelengine.LogEntry {
 func (p *hubPair) awaitEvents(r *rig, event string, n int) []creelengine.LogEntry {
 	p.t.Helper()
 	var matching []creelengine.LogEntry
-	eventually(p.t, fmt.Sprintf("%d %s entries in the log", n, event), func() bool {
+	pollkit.WaitFor(p.t, waitLimit, waitInterval, fmt.Sprintf("%d %s entries in the log", n, event), func() bool {
 		matching = p.events(r, event)
 		return len(matching) >= n
 	})
@@ -109,7 +104,7 @@ func (p *hubPair) pendingLine(id int, at string) string {
 func (p *hubPair) noticeLines(n int) []string {
 	p.t.Helper()
 	var lines []string
-	eventually(p.t, "the return notice typed into alpha", func() bool {
+	pollkit.WaitFor(p.t, waitLimit, waitInterval, "the return notice typed into alpha", func() bool {
 		lines = nil
 		for _, send := range p.sending.del.Sends() {
 			if send.Strand == alpha && strings.Contains(send.Text, `from "`+sendingChaser+`"`) {
@@ -424,9 +419,9 @@ func TestScheduler_Outbound(t *testing.T) {
 			driveClock(t, p.sending, notCallTimeout)
 			hubPath := p.receiving.geom.HubPath
 			first := p.pending("first")
-			eventually(t, "the first start", func() bool { return p.sending.hubs.Spawns(hubPath) >= 1 })
+			pollkit.WaitFor(t, waitLimit, waitInterval, "the first start", func() bool { return p.sending.hubs.Spawns(hubPath) >= 1 })
 			p.pending("second")
-			eventually(t, "the second start", func() bool { return p.sending.hubs.Spawns(hubPath) >= 2 })
+			pollkit.WaitFor(t, waitLimit, waitInterval, "the second start", func() bool { return p.sending.hubs.Spawns(hubPath) >= 2 })
 			p.pending("third")
 			returned := p.awaitEvents(p.sending, "outbound-returned", 1)[0]
 			if returned.ID != first.SendingID || returned.Reason != "start-capped" || returned.At.Before(epoch.Add(time.Hour)) {
@@ -475,7 +470,7 @@ func TestScheduler_Outbound(t *testing.T) {
 				t.Fatalf("stop the sending daemon: %v", err)
 			}
 			p.startSending()
-			eventually(t, "a start after the sending daemon restarted", func() bool { return p.sending.hubs.Spawns(hubPath) >= 7 })
+			pollkit.WaitFor(t, waitLimit, waitInterval, "a start after the sending daemon restarted", func() bool { return p.sending.hubs.Spawns(hubPath) >= 7 })
 		}},
 		{"ARefusedReasonOverTheCapIsQuotedCutOnARuneBoundaryWithTheBreakAndEscapesApplied", func(t *testing.T, p *hubPair) {
 			reason := strings.Repeat("a", 190) + "\"\\\n" + "bbbbb" + "世tail"
@@ -591,7 +586,7 @@ func TestScheduler_Outbound(t *testing.T) {
 				t.Fatalf("after the failed write: %d calls and log %v; want one call and only the post", got, eventsOf(e.store.Log(creelengine.LogFilter{ID: id})))
 			}
 			e.clock.Advance(time.Second)
-			eventually(t, "the retry's remote delivery", func() bool {
+			pollkit.WaitFor(t, waitLimit, waitInterval, "the retry's remote delivery", func() bool {
 				for _, entry := range e.store.Log(creelengine.LogFilter{ID: id}) {
 					if entry.Event == "remote-delivered" && entry.RemoteID == 4 {
 						return true

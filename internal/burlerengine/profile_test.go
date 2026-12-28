@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -20,7 +21,7 @@ func TestProfile_Validate(t *testing.T) {
 	// outsideTarget is an existing absolute path in a directory of its own, outside every subtest's worktree root;
 	// subtests only read it.
 	elsewhere := t.TempDir()
-	writeFixtureFile(t, elsewhere, "outside.txt", "outside content")
+	filekit.WriteIn(t, elsewhere, "outside.txt", "outside content")
 	outsideTarget := filepath.Join(elsewhere, "outside.txt")
 
 	tests := []struct {
@@ -110,7 +111,7 @@ func TestProfile_Validate(t *testing.T) {
 			name: "every path field resolves in place",
 			mutate: func(t *testing.T, root string, p *Profile) {
 				p.Fasit.Paths = []string{"fasit.txt", filepath.Join(root, "fasit.txt")}
-				writeFixtureFile(t, root, "focus.md", "focus")
+				filekit.WriteIn(t, root, "focus.md", "focus")
 				p.FocusDirective = "focus.md"
 			},
 			check: func(t *testing.T, root string, got Profile) {
@@ -310,7 +311,7 @@ func TestProfile_Validate(t *testing.T) {
 		{
 			name: "focusdirective existing",
 			mutate: func(t *testing.T, root string, p *Profile) {
-				writeFixtureFile(t, root, "focus.md", "focus")
+				filekit.WriteIn(t, root, "focus.md", "focus")
 				p.FocusDirective = "focus.md"
 			},
 		},

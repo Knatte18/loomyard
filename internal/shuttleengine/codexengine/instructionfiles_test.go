@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -157,7 +158,7 @@ func TestPrepare_InstructionFiles(t *testing.T) {
 			writeWritableRoots(t, anchor, "")
 			for rel, text := range tt.files {
 				mkdirAll(t, filepath.Dir(filepath.Join(root, rel)))
-				writeFile(t, filepath.Join(root, rel), text)
+				filekit.Write(t, filepath.Join(root, rel), text)
 			}
 			for _, rel := range tt.selfLinks {
 				if err := os.Symlink(filepath.Base(rel), filepath.Join(root, rel)); err != nil {

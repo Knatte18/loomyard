@@ -4,7 +4,6 @@ package boardcli_test
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,18 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
-
-// writeFile writes content to path, creating its directory.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("create the directory of %s: %v", path, err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
 
 // stepAccount checks the account field that upsert and promote --account store, and the refusals of bad values.
 func stepAccount(t *testing.T, f *cliFixture) {
@@ -159,7 +148,7 @@ func stepAccount(t *testing.T, f *cliFixture) {
 
 	t.Run("a run profile holding beam.account is refused naming the account field", func(t *testing.T) {
 		f.reset(t)
-		writeFile(t, configengine.ConfigFile(boardDir, "profiles"), "acct:\n  darn:\n    beam:\n      account: \"2\"\n")
+		filekit.Write(t, configengine.ConfigFile(boardDir, "profiles"), "acct:\n  darn:\n    beam:\n      account: \"2\"\n")
 		wantRefusal(t, runJSON(t, 1, "upsert", `{"slug":"p","title":"P","kind":"task","labels":["bug"],"profile":"acct"}`), "beam.account", "account field")
 	})
 

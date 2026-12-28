@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -147,7 +148,7 @@ func recordingCases() []hookCase {
 		return hookCase{name: "Record_" + hook, run: func(t *testing.T) {
 			events := filepath.Join(t.TempDir(), "run dir's", "events.jsonl")
 			mkdirAll(t, filepath.Dir(events))
-			writeFile(t, events, earlier)
+			filekit.Write(t, events, earlier)
 			expectHook(t, recordingCommand(hook, events), payload, "{}\n")
 
 			data, found := strings.CutPrefix(readText(t, events), earlier)
@@ -201,7 +202,7 @@ func creelCases(t *testing.T) []hookCase {
 			flagDir, calls, events := filepath.Join(dir, "flags"), filepath.Join(dir, "calls"), filepath.Join(dir, "events.jsonl")
 			mkdirAll(t, flagDir)
 			if flag {
-				writeFile(t, filepath.Join(flagDir, "ly.alpha"), "")
+				filekit.Write(t, filepath.Join(flagDir, "ly.alpha"), "")
 			}
 			command, payload := creelMailHookCommand(flagDir), toolPayload
 			if stop {

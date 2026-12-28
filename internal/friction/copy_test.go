@@ -9,19 +9,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeFile writes content to path, creating its parent directories.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
-	}
-}
 
 // dirNames returns the sorted entry names of dir.
 func dirNames(t *testing.T, dir string) []string {
@@ -42,13 +32,13 @@ func TestCopyNotes_CopiesOnlyNotesNotSkipped(t *testing.T) {
 	t.Parallel()
 	src := t.TempDir()
 	dst := filepath.Join(t.TempDir(), "runs", "some-slug")
-	writeFile(t, filepath.Join(src, "a.md"), "note a")
-	writeFile(t, filepath.Join(src, "b.md"), "note b")
-	writeFile(t, filepath.Join(src, "handed.md"), "handed before")
-	writeFile(t, filepath.Join(src, ReportFileName), "report")
-	writeFile(t, filepath.Join(src, "covered.json"), "{}")
-	writeFile(t, filepath.Join(src, "nested", "c.md"), "nested note")
-	writeFile(t, filepath.Join(dst, ".tmp-123"), "partial")
+	filekit.Write(t, filepath.Join(src, "a.md"), "note a")
+	filekit.Write(t, filepath.Join(src, "b.md"), "note b")
+	filekit.Write(t, filepath.Join(src, "handed.md"), "handed before")
+	filekit.Write(t, filepath.Join(src, ReportFileName), "report")
+	filekit.Write(t, filepath.Join(src, "covered.json"), "{}")
+	filekit.Write(t, filepath.Join(src, "nested", "c.md"), "nested note")
+	filekit.Write(t, filepath.Join(dst, ".tmp-123"), "partial")
 
 	var renamed []string
 	if err := CopyNotes(src, dst, []string{"handed.md"}, func(name string) { renamed = append(renamed, name) }); err != nil {

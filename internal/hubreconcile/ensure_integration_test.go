@@ -33,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -106,19 +107,7 @@ func writeCurrentStamp(t *testing.T, geom hubreconcile.Geometry) {
 	if err != nil {
 		t.Fatalf("marshal stamp: %v", err)
 	}
-	writeFile(t, geom.StampPath(), string(data))
-}
-
-// writeFile writes content to path, creating its directory.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
+	filekit.Write(t, geom.StampPath(), string(data))
 }
 
 // readOrEmpty returns the file's content, "" when it is absent.
@@ -435,7 +424,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	}
 	gitkit.CommitFile(t, board, loomDefaultRel, oldLoomKey, "fixture: an old loom key in the hub base")
 	boardLoom, pairLoomLocal := configengine.ConfigFile(board, "loom"), configengine.LocalFile(pair, "loom")
-	writeFile(t, pairLoomLocal, oldLoomKey)
+	filekit.Write(t, pairLoomLocal, oldLoomKey)
 	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy: false\nmax_runs: 3\nautonomy_cells:\n  task-from-note@full: operator\n  queue-move@off: orch\n",
 		"fixture: the pair's beam.yaml sets a renamed value, a cell of a folded row and one of the earlier level off")
 	// The copied hub's board tracks the markers of the reinterpretations under test.
@@ -460,7 +449,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 		t.Fatalf("remove the machine's carried marker: %v", err)
 	}
 	pairBeamLocal := configengine.LocalFile(pair, "beam")
-	writeFile(t, pairBeamLocal, "autonomy: full\n")
+	filekit.Write(t, pairBeamLocal, "autonomy: full\n")
 	gitkit.CommitFile(t, board, beamRel, "autonomy: halts\nautonomy_cells:\n  task-from-note@full: operator\n  release-draft@halts: orch\n  resume@halts: operator\n  cancel@off: operator\n",
 		"fixture: the hub's beam.yaml holds the earlier level name halts and cells of folded and removed rows and of the earlier level off")
 	driftRel, motifRel := configengine.ConfigFileRel("drift"), configengine.ConfigFileRel("motif")
@@ -470,7 +459,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	gitkit.CommitFile(t, board, configengine.ConfigFileRel("language"),
 		"skills: ['scribe:golang-comments', 'scribe:golang-testing', 'scribe:golang-code', 'scribe:golang-build', 'scribe:python-comments'] # such as scribe:golang-comments\n",
 		"fixture: the hub's language.yaml names scribe's old skills beside a new one")
-	writeFile(t, pairDriftLocal, "judge_ask_parent: false\n")
+	filekit.Write(t, pairDriftLocal, "judge_ask_parent: false\n")
 	gitkit.CommitFile(t, board, "board.json", `{"version":1,"entries":[{"id":0,"slug":"rs","title":"RS","kind":"task","labels":["bug"],`+
 		`"run_settings":{"beam":{"autonomy":"halts"},"drift":{"judge_ask_parent":false}}}]}`, "fixture: an entry whose run_settings hold the level halts and a judge_ask_parent false")
 	gitkit.CommitFile(t, board, slackRel, "remind_after_min: 10\n", "fixture: slack.yaml holding the value the reinterpretation rewrites")
@@ -492,7 +481,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	// The machine file sits under the board dir's never-tracked .lym, which no reconcile reads or writes.
 	const machineBytes = "slots: 1\ntier_parallel:\n  tier0: 8\n"
 	machineFile := configengine.MachineFile(board, "gate")
-	writeFile(t, machineFile, machineBytes)
+	filekit.Write(t, machineFile, machineBytes)
 	primeBefore, pairBefore := commitCount(t, primeRecords), commitCount(t, pairRecords)
 	originBoard := func() string {
 		t.Helper()
@@ -657,7 +646,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 	gitkit.CommitFile(t, pairRecords, beamRel, "autonomy_cells:\n  queue-move@off: operator\n", "fixture: a cell of the current level off")
 	// A judge_ask_parent false set after the carries is a choice, so the walk keeps it in the hub file and the local one.
 	gitkit.CommitFile(t, board, driftRel, "judge_ask_parent: false\njudge_interactive: true\n", "fixture: the judge_ask_parent false again after the marker")
-	writeFile(t, pairDriftLocal, "judge_ask_parent: false\n")
+	filekit.Write(t, pairDriftLocal, "judge_ask_parent: false\n")
 	removeStamp(t, geom)
 	boardAfter, primeAfter, pairAfter := commitCount(t, board), commitCount(t, primeRecords), commitCount(t, pairRecords)
 	filesBefore := map[string]map[string]string{"prime": configFilesOf(t, prime), "pair": configFilesOf(t, pair)}
@@ -693,7 +682,7 @@ func TestEnsure_StaleWalk(t *testing.T) {
 
 	// A pair call reconciles and renders only its pair, mails nothing and writes no stamp.
 	removeStamp(t, geom)
-	writeFile(t, pairLoomLocal, oldLoomKey)
+	filekit.Write(t, pairLoomLocal, oldLoomKey)
 	removeRenderedFiles(t, prime, pair)
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{Pair: filepath.Join(h.Path, "pair-a")}); err != nil {
 		t.Fatalf("pair Ensure: %v", err)
@@ -772,8 +761,8 @@ func TestEnsure_ConcurrentWalksCommitOnceAndSkipAMidMergeWorktree(t *testing.T) 
 	assertStamped(t, geom, true, "after the concurrent walks")
 
 	primeLocal, pairLocal := configengine.LocalFile(prime, "loom"), configengine.LocalFile(pair, "loom")
-	writeFile(t, primeLocal, oldLoomKey)
-	writeFile(t, pairLocal, oldLoomKey)
+	filekit.Write(t, primeLocal, oldLoomKey)
+	filekit.Write(t, pairLocal, oldLoomKey)
 	markMergeRecord(t, h.PairRecordsSibling("pair-a"))
 	markForeignMerge(t, prime)
 	removeStamp(t, geom)
@@ -1109,7 +1098,7 @@ func TestEnsure_WithoutANotifierOrAWorkingSeam(t *testing.T) {
 	t.Cleanup(func() { uninstallOrchMail = hubreconcile.InstallNotifier(orchMail.send) })
 	removeRenderedFiles(t, prime, pair)
 	pairLoomLocal := configengine.LocalFile(pair, "loom")
-	writeFile(t, pairLoomLocal, oldLoomKey)
+	filekit.Write(t, pairLoomLocal, oldLoomKey)
 	commitOldRunSettings(t, h)
 	const primeBeamSettings = "max_runs: 4\n"
 	gitkit.CommitFile(t, h.PrimeRecords(), configengine.ConfigFileRel("beam"), primeBeamSettings, "fixture: an older build restores the prime's beam.yaml")

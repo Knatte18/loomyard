@@ -154,17 +154,6 @@ func TestSequence(t *testing.T) {
 			}
 			requireNotice(t, w, "its pause had already been lifted.")
 		}},
-		{"a hub entry live before the request is neither owned nor lifted", func(t *testing.T) {
-			w := newFakeWorld(t)
-			w.addHubEntry("EXTERNAL")
-
-			got, err := watchNow(t, w)
-
-			if err != nil || got.Phase != PhaseDone || got.Owned != nil || w.request().Owned != nil || len(w.liveEntries()) != 1 || w.hibernates() != 1 {
-				t.Errorf("got %+v, %v, live %+v; want done, nothing owned and the entry live", got, err, w.liveEntries())
-			}
-			requireNotice(t, w, "it owned no pause, so the hub pause that stood before the request still stands.")
-		}},
 		{"a pause resumed while the readings withhold cancels the request with no hibernate", func(t *testing.T) {
 			for _, tc := range []struct {
 				name   string
@@ -235,7 +224,8 @@ func TestSequence(t *testing.T) {
 			w := newFakeWorld(t)
 			w.pauseErr = errors.New("tender down")
 
-			got, err := watchNow(t, w)
+			// A request that keeps its pause after the wake must still lose it here, as every request does.
+			got, err := watchKeeping(t, w)
 
 			if err != nil || got.Phase != PhaseFailed || !strings.Contains(got.Reason, "tender down") || len(w.liveEntries()) != 0 || w.hibernates() != 0 {
 				t.Errorf("got %+v, %v, live %+v; want failed with the error and the entry lifted", got, err, w.liveEntries())
@@ -261,27 +251,26 @@ func TestSequence(t *testing.T) {
 			requireNotice(t, w, "its pause was lifted.")
 		}},
 		{"idle-stalled, idle-fresh, asking and dead sessions confirm at the first reading for an external caller", func(t *testing.T) {
-			w := newFakeWorld(t)
-			w.readings = []statusReading{{sessions: []tenderengine.SessionStatus{
-				sessionReading("a", "idle-stalled"), sessionReading("b", "idle-fresh"), sessionReading("c", "asking"), sessionReading("d", "dead"),
-			}}}
+			for _, tc := range []struct {
+				name    string
+				reading statusReading
+			}{
+				{"no session at work", statusReading{sessions: []tenderengine.SessionStatus{
+					sessionReading("a", "idle-stalled"), sessionReading("b", "idle-fresh"), sessionReading("c", "asking"), sessionReading("d", "dead"),
+				}}},
+				{"busy only on background shells", statusReading{sessions: []tenderengine.SessionStatus{
+					sessionReading("a", "", "shell"), sessionReading("b", "", "shell", "shell"),
+				}}},
+				{"a parent lock held alone", statusReading{holds: []tenderengine.HeldBranch{{Branch: "main", Slug: "p1", Queued: []string{"p2"}}}}},
+			} {
+				w := newFakeWorld(t)
+				w.readings = []statusReading{tc.reading}
 
-			got, err := watchNow(t, w)
+				got, err := watchNow(t, w)
 
-			if err != nil || got.Phase != PhaseDone || countSleeps(w, confirmInterval) != 0 || w.hibernates() != 1 {
-				t.Errorf("got %+v, %v; want done with no re-read", got, err)
-			}
-		}},
-		{"a status reading error counts as unconfirmed and a later clean reading confirms", func(t *testing.T) {
-			w := newFakeWorld(t)
-			w.readings = []statusReading{{err: errors.New("pane read failed")}, {}}
-			var hibernatesAtSleep []int
-			w.onSleep = func() { hibernatesAtSleep = append(hibernatesAtSleep, w.hibernates()) }
-
-			got, err := watchNow(t, w)
-
-			if err != nil || got.Phase != PhaseDone || countSleeps(w, confirmInterval) != 1 || w.hibernates() != 1 || hibernatesAtSleep[0] != 0 {
-				t.Errorf("got %+v, %v, sleeps %v; want one re-read and the hibernate after it", got, err, w.sleepList())
+				if err != nil || got.Phase != PhaseDone || countSleeps(w, confirmInterval) != 0 || w.hibernates() != 1 {
+					t.Errorf("%s: got %+v, %v; want done with no re-read", tc.name, got, err)
+				}
 			}
 		}},
 		{"each withholding condition holds the hibernate until the first reading where it is gone", func(t *testing.T) {
@@ -305,6 +294,7 @@ func TestSequence(t *testing.T) {
 					w.refused = []tenderengine.SessionNote{{Strand: "a", Slug: "p1", Reason: "the pane is not ready"}}
 				}},
 				{"a network operation in flight", withholding(statusReading{netOps: []tenderengine.NetOpReport{{Op: "push", Strand: "a", Slug: "p1"}}})},
+				{"a status that cannot be read", withholding(statusReading{err: errors.New("pane read failed")})},
 				{"the land lock held", func(w *fakeWorld) { w.landLock = []bool{true, false} }},
 			} {
 				w := newFakeWorld(t)
@@ -317,16 +307,6 @@ func TestSequence(t *testing.T) {
 				if err != nil || got.Phase != PhaseDone || countSleeps(w, confirmInterval) != 1 || w.hibernates() != 1 || hibernatesAtSleep[0] != 0 {
 					t.Errorf("%s: got %+v, %v, sleeps %v; want one withheld reading and the hibernate after it", tc.name, got, err, w.sleepList())
 				}
-			}
-		}},
-		{"a parent lock held alone confirms at the first reading", func(t *testing.T) {
-			w := newFakeWorld(t)
-			w.readings = []statusReading{{holds: []tenderengine.HeldBranch{{Branch: "main", Slug: "p1", Queued: []string{"p2"}}}}}
-
-			got, err := watchNow(t, w)
-
-			if err != nil || got.Phase != PhaseDone || countSleeps(w, confirmInterval) != 0 {
-				t.Errorf("got %+v, %v; want done with no re-read", got, err)
 			}
 		}},
 		{"unconfirmed re-reads fail the request after ten minutes with the entry lifted and no hibernate", func(t *testing.T) {
@@ -348,16 +328,6 @@ func TestSequence(t *testing.T) {
 
 			if err != nil || got.Phase != PhaseFailed || !strings.Contains(got.Reason, "the action ship") || w.hibernates() != 0 {
 				t.Errorf("got %+v, %v; want failed with a reason naming the action ship", got, err)
-			}
-		}},
-		{"sessions busy only on background shells confirm at the first reading", func(t *testing.T) {
-			w := newFakeWorld(t)
-			w.readings = []statusReading{{sessions: []tenderengine.SessionStatus{sessionReading("a", "", "shell"), sessionReading("b", "", "shell", "shell")}}}
-
-			got, err := watchNow(t, w)
-
-			if err != nil || got.Phase != PhaseDone || countSleeps(w, confirmInterval) != 0 || w.hibernates() != 1 {
-				t.Errorf("got %+v, %v; want done with no re-read", got, err)
 			}
 		}},
 		{"a session with a fork withholds past ten minutes and confirms once the fork reads idle before sixty", func(t *testing.T) {
@@ -420,7 +390,8 @@ func TestSequence(t *testing.T) {
 			w := newFakeWorld(t)
 			w.hibernateErr = errors.New("job refused")
 
-			got, err := watchNow(t, w)
+			// A request that keeps its pause after the wake must still lose it here, as every request does.
+			got, err := watchKeeping(t, w)
 
 			if err != nil || got.Phase != PhaseFailed || !strings.Contains(got.Reason, "job refused") || len(w.liveEntries()) != 0 {
 				t.Errorf("got %+v, %v, live %+v; want failed with the error and the entry lifted", got, err, w.liveEntries())
@@ -626,25 +597,6 @@ func TestSequence(t *testing.T) {
 			}
 			requireNotice(t, w, "The hibernate request failed: read the hub at the wake: status broke; "+keptPauseOutcome)
 		}},
-		{"a failure before the hibernate lifts the entry of a request that keeps its pause after the wake", func(t *testing.T) {
-			for _, tc := range []struct {
-				name  string
-				setup func(w *fakeWorld)
-			}{
-				{"a pause error", func(w *fakeWorld) { w.pauseErr = errors.New("tender down") }},
-				{"a hibernate error", func(w *fakeWorld) { w.hibernateErr = errors.New("job refused") }},
-			} {
-				w := newFakeWorld(t)
-				tc.setup(w)
-
-				got, err := watchKeeping(t, w)
-
-				if err != nil || got.Phase != PhaseFailed || len(w.liveEntries()) != 0 {
-					t.Errorf("%s: got %+v, %v, live %+v; want failed with the entry lifted", tc.name, got, err, w.liveEntries())
-				}
-				requireNotice(t, w, "The hibernate request failed", "its pause was lifted.")
-			}
-		}},
 		{"a request that keeps its pause and cannot write the resuming phase leaves the entry live and the notice says so", func(t *testing.T) {
 			w := newFakeWorld(t)
 			broken := false
@@ -694,20 +646,6 @@ func TestSequence(t *testing.T) {
 			}
 			requireNotice(t, w, "woke from hibernation; "+keptPauseOutcome)
 		}},
-		{"a request that keeps its pause and owns none ends done with a notice saying it owned no pause", func(t *testing.T) {
-			w := newFakeWorld(t)
-			w.addHubEntry("EXTERNAL")
-
-			got, err := watchKeeping(t, w)
-
-			if err != nil || got.Phase != PhaseDone || got.Owned != nil || w.request().Owned != nil || len(w.liveEntries()) != 1 {
-				t.Errorf("got %+v, %v, live %+v; want done, nothing owned and the entry live", got, err, w.liveEntries())
-			}
-			requireNotice(t, w, "it owned no pause, so the hub pause that stood before the request still stands.")
-			if strings.Contains(w.noticeList()[0], keptPauseOutcome) {
-				t.Errorf("notice = %q; want no claim that a pause was kept", w.noticeList()[0])
-			}
-		}},
 		{"a failure at the wake of a request that keeps its pause and owns none says it owned no pause to lift", func(t *testing.T) {
 			w := newFakeWorld(t)
 			w.addHubEntry("EXTERNAL")
@@ -722,16 +660,31 @@ func TestSequence(t *testing.T) {
 			requireNotice(t, w, "The hibernate request failed: read the hub at the wake: status broke; it owned no pause to lift.")
 		}},
 		{"a wake under an operator's hub pause skips the reconcile, exempts nothing, leaves that entry live and names it and the resume", func(t *testing.T) {
-			w := newFakeWorld(t)
-			w.addHubEntry("EXTERNAL")
+			for _, tc := range []struct {
+				name  string
+				watch func(t *testing.T, w *fakeWorld) (Request, error)
+			}{
+				{"a request that resumes on wake", watchNow},
+				{"a request that keeps its pause", watchKeeping},
+			} {
+				w := newFakeWorld(t)
+				w.addHubEntry("EXTERNAL")
 
-			got, err := watchNow(t, w)
+				got, err := tc.watch(t, w)
 
-			live := w.liveEntries()
-			if err != nil || got.Phase != PhaseDone || w.reconcileCalls != 0 || len(w.exempted) != 0 || len(live) != 1 || live[0].Caller != "EXTERNAL" {
-				t.Errorf("got %+v, %v, reconciles %d, exempted %+v, live %+v; want done with nothing reconciled and the entry live", got, err, w.reconcileCalls, w.exempted, live)
+				live := w.liveEntries()
+				if err != nil || got.Phase != PhaseDone || w.hibernates() != 1 || w.reconcileCalls != 0 || len(w.exempted) != 0 || len(live) != 1 || live[0].Caller != "EXTERNAL" {
+					t.Errorf("%s: got %+v, %v, hibernate calls %d, reconciles %d, exempted %+v, live %+v; want done after one hibernate with nothing reconciled and the entry live", tc.name, got, err, w.hibernates(), w.reconcileCalls, w.exempted, live)
+				}
+				if got.Owned != nil || w.request().Owned != nil {
+					t.Errorf("%s: owned %+v, on disk %+v; want nothing owned", tc.name, got.Owned, w.request().Owned)
+				}
+				requireNotice(t, w, "it owned no pause, so the hub pause that stood before the request still stands.",
+					"EXTERNAL", "`lym tender resume`", "`lym beam start` or `lym cleanup --apply`")
+				if strings.Contains(w.noticeList()[0], keptPauseOutcome) {
+					t.Errorf("%s: notice = %q; want no claim that a pause was kept", tc.name, w.noticeList()[0])
+				}
 			}
-			requireNotice(t, w, "EXTERNAL", "`lym tender resume`", "`lym beam start` or `lym cleanup --apply`")
 		}},
 		{"a parked push holding a paused pair's push lock gives that pair a pause entry naming the resume and lifts the hub entry", func(t *testing.T) {
 			w := newFakeWorld(t)
@@ -744,18 +697,6 @@ func TestSequence(t *testing.T) {
 				t.Errorf("got %+v, %v, live %+v; want done with only the pair entry live", got, err, live)
 			}
 			requireNotice(t, w, "its pause was lifted.", "p1 is busy on a parked push: `lym tender resume p1`")
-		}},
-		{"a paused run whose records could not move gets a pair pause entry that outlives the request and names its way forward then the resume", func(t *testing.T) {
-			w := newFakeWorld(t)
-			w.reconcileResult = WakeReconcile{Runs: []WakeRun{{Slug: "p1", WayForward: "resolve notes.md in the records worktree"}}}
-
-			got, err := watchNow(t, w)
-
-			live := w.liveEntries()
-			if err != nil || got.Phase != PhaseDone || len(live) != 1 || live[0].Scope != "p1" || w.request().Owned == nil || w.request().Owned.Scope != pauserecord.ScopeHub {
-				t.Errorf("got %+v, %v, live %+v; want done with the pair entry live and the hub entry the owned one", got, err, live)
-			}
-			requireNotice(t, w, "resolve notes.md in the records worktree; then `lym tender resume p1`")
 		}},
 		{"a pair stopped as gone gets a pair pause entry naming its way forward then the cleanup, never the resume", func(t *testing.T) {
 			w := newFakeWorld(t)

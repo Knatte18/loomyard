@@ -3639,7 +3639,7 @@ The destruction gate's checks are one table-driven test through the verbs that d
 Fabric's rules are tested as table rows in `internal/fabriccore`, which runs no git.
 
 `internal/gitkit` is the below-fabric leaf and the home of test git plumbing.
-It holds spawn, query and commit helpers, the hermetic git environment, and the primitive repo fixture `CopyRepo`.
+It holds spawn, query and commit helpers, the config keys of a fixture repository, and the hermetic git environment.
 It asserts nothing itself, and it never imports fabric.
 `internal/hubforge` is the real-hub fixture factory:
 it builds every hub fixture in the repo through `fabriccli.CloneAndWire`, never a hand-assembled stand-in.
@@ -3651,6 +3651,10 @@ builders, fixtures, the scan harness and stand-ins.
 `internal/testkit/scankit` is the harness every invariant scan runs on.
 It provides module-root lookup, file walk, allowlists that report stale entries,
 a vacuity floor and an import-allowlist assertion.
+`internal/testkit/filekit` writes the files a test sets up: one file, or a tree of them.
+`internal/testkit/pollkit` waits for a condition a test cannot be told of, and counts the wait as sleep.
+`internal/testkit/fsizekit` runs one operation in a child of the test binary under a file size limit, on Linux only,
+so its write fails part-way.
 `internal/testkit/plankit` is the one test-side writer of valid plans, rendering through `planparser`'s format constant.
 It also holds the file-tree fixture glyph resolution needs.
 `internal/testkit/testmain` is the entry point every test package's `TestMain` runs through.
@@ -3658,6 +3662,7 @@ It gives the test binary one run directory and one isolated tmux socket director
 Every test binary links it, so its imports reach no `lymdirs`, and a change elsewhere reaches only the tests importing it.
 `internal/testkit/tmuxkit` starts the hermetic tmux servers a test drives.
 It gives each test a self-cleaning `-L` key through `Socket`.
+Its `ReleaseOnCleanup` frees a fixture hub's directory from the processes a server left in it, so Windows can remove it.
 `internal/testkit/costkit` measures each test binary that runs through `testmain.Main` and prints its cost line:
 the git processes, the processes the kits start, the tmux servers, the sampled sleep and the CPU time.
 `internal/testkit/stencilkit` seeds stencil fixtures from the registry through `stencilstore`.

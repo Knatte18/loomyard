@@ -6,11 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/fsizekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -34,7 +32,7 @@ func TestStepRecorder_FailedEnvelopeWriteLeavesTheStepUnfinished(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "steps")
 	newStepRecorder(dir, "aaaa", buildvcs.Identity{}).begin()
 
-	if got := runUnderFileSizeLimit(t, writeStepEnvelopeOperation, 8, dir); got == "" {
+	if got := fsizekit.RunUnderLimit(t, writeStepEnvelopeOperation, 8, dir); got == "" {
 		t.Fatal("write() under the file size limit reported the record written; want false")
 	}
 	if pid, running := RunningStepPID(dir); !running || pid != os.Getpid() {
@@ -43,20 +41,4 @@ func TestStepRecorder_FailedEnvelopeWriteLeavesTheStepUnfinished(t *testing.T) {
 	if last := lastStepOf(dir, buildvcs.Identity{}); last == nil || last.Finished || last.EnvelopePath != "" {
 		t.Errorf("lastStepOf() = %+v; want step aaaa unfinished with no envelope path", last)
 	}
-}
-
-// runUnderFileSizeLimit runs the operation registered as name on dir in a child of the test binary.
-// The child runs under a file size limit of limitBytes, which binds no other write of the test process.
-// It returns the text of the error the operation returned, empty for nil.
-func runUnderFileSizeLimit(t *testing.T, name string, limitBytes uint64, dir string) string {
-	t.Helper()
-	cmd := execkit.Command(os.Args[0], "-test.run=^$")
-	cmd.Env = append(os.Environ(), fsizekit.ChildEnviron(name, limitBytes, dir)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("child running %s under a %d-byte file size limit: %v\n%s", name, limitBytes, err, stderr.String())
-	}
-	return string(out)
 }

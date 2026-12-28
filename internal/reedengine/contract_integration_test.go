@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -103,7 +103,7 @@ func TestMultiplexerContract(t *testing.T) {
 	}
 
 	// pwsh takes a moment to print its first prompt, and keys sent before then reach a shell that is not yet listening.
-	waitUntil(t, 15*time.Second, "initial pane never produced a prompt", func() bool {
+	pollkit.WaitFor(t, tmuxLongTimeout, tmuxPollInterval, "the initial pane to produce a prompt", func() bool {
 		out, err := reed.output("capture-pane", "-p", "-t", initialPane.ID)
 		return err == nil && strings.TrimSpace(out) != ""
 	})
@@ -118,7 +118,7 @@ func TestMultiplexerContract(t *testing.T) {
 	// capture-pane wraps output at the 80-column pane width, which can split the payload word across a line break.
 	// A long cwd in the prompt can push the wrap point mid-word.
 	var lastCapture string
-	waitUntil(t, 10*time.Second, fmt.Sprintf("capture-pane never showed the literal payload %q", dashPayload), func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, fmt.Sprintf("capture-pane to show the literal payload %q", dashPayload), func() bool {
 		out, err := reed.output("capture-pane", "-p", "-t", initialPane.ID)
 		if err != nil {
 			return false
@@ -195,7 +195,7 @@ func TestMultiplexerContract(t *testing.T) {
 	if err := reed.run("resize-window", "-t", windowTarget, "-x", "80", "-y", "60"); err != nil {
 		t.Fatalf("resize-window -t %q -x 80 -y 60: %v", windowTarget, err)
 	}
-	waitUntil(t, 10*time.Second, "listPanes never reported the window fully laid out at 60 rows", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "listPanes to report the window fully laid out at 60 rows", func() bool {
 		live, err := reed.listPanes(exactSessionWindowTarget(session))
 		if err != nil {
 			return false
@@ -260,7 +260,7 @@ func TestMultiplexerContract(t *testing.T) {
 	if err := reed.run("send-keys", "-t", secondPaneID, "Enter"); err != nil {
 		t.Fatalf("send-keys Enter: %v", err)
 	}
-	waitUntil(t, 10*time.Second, "second pane never reported dead under remain-on-exit", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the second pane to report dead under remain-on-exit", func() bool {
 		live, err := reed.listPanes(exactSessionWindowTarget(session))
 		if err != nil {
 			return false

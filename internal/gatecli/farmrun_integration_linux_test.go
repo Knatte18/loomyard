@@ -50,6 +50,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -1039,7 +1040,7 @@ func (r *farmRig) runOnTheFarmThroughAListenerRestart(t *testing.T) {
 	}
 	called := make(chan error, 1)
 	go func() { called <- call.Wait() }()
-	eventually(t, "the call waits for the listener", func() bool { return strings.Contains(read(), "tier6 waits for a linked peer that can take it") })
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the call waits for the listener", func() bool { return strings.Contains(read(), "tier6 waits for a linked peer that can take it") })
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1145,13 +1146,14 @@ func (r *farmRig) refuseASecondFarmAndDrain(t *testing.T) {
 	if got := <-ended; got.err != nil || !got.finished || got.result.ExitCode != 0 {
 		t.Errorf("active run = %+v; want a passing result", got)
 	}
-	eventually(t, "the drained listener exits", func() bool {
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the drained listener exits", func() bool {
 		held, err := farmlisten.Held(r.paths)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return !held
 	})
+
 	// The record the listener left names a farm refusal, which a listener that is not live shows no longer.
 	if got := waitFarmStatus(t, r.lym, r.prime, r.paths, func(farmStatusDoc) bool { return true }); got.Up || got.Live || len(got.Farms) != 0 || got.Refused != nil ||
 		!strings.Contains(got.Reason, "next `lym gate test` call") {
@@ -1253,13 +1255,14 @@ func (r *farmRig) replaceTheListenerAfterItsActiveRun(t *testing.T) {
 	if got := <-ended; got.err != nil || !got.finished || got.result.ExitCode != 0 {
 		t.Errorf("active run = %+v; want a passing result", got)
 	}
-	eventually(t, "the drained listener exits", func() bool {
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the drained listener exits", func() bool {
 		held, err := farmlisten.Held(r.paths)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return !held
 	})
+
 	r.mustGate(t, 0, "--tier", "6")
 	token, err := readFarmToken(farmTokenPath(r.hub.Location))
 	if err != nil {
@@ -1610,10 +1613,11 @@ func TestSeesTheWorktree(t *testing.T) {
 	// The test ran in the tree's wt directory, two levels below the run's directory.
 	// The server keeps that directory under the same name in its peer's.
 	run := filepath.Base(filepath.Dir(filepath.Dir(string(awaitFile(t, marker)))))
-	eventually(t, "the run directory is gone", func() bool {
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the run directory is gone", func() bool {
 		left, err := filepath.Glob(filepath.Join(r.diskPeers, "*", run))
 		return err == nil && len(left) == 0
 	})
+
 }
 
 // cancelAStalledClientAndCarryAPass checks that a client that takes no output has its run cancelled.
@@ -1629,7 +1633,7 @@ func (r *farmRig) cancelAStalledClientAndCarryAPass(t *testing.T) {
 
 	ended := r.startLeaseRun(t, "echo up > '"+pidFile+"'; ln -s /dev/zero '"+pidFile+".zero'; exec head -c 16777216 '"+pidFile+".zero'", stalled)
 	awaitFile(t, pidFile)
-	eventually(t, "the stalled run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the stalled run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 	close(stalled.release)
 	if got := <-ended; got.finished {
 		t.Errorf("stalled run = %+v; want no result", got)
@@ -1707,13 +1711,14 @@ func (r *farmRig) endARunOfALostListener(t *testing.T) {
 	if got := <-ended; got.finished {
 		t.Errorf("run = %+v; want no result", got)
 	}
-	eventually(t, "the run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
 	onServer := filepath.Join("/proc", strconv.Itoa(r.server.Process.Pid), "root", runDir)
-	eventually(t, "the run directory is gone", func() bool {
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the run directory is gone", func() bool {
 		_, err := os.Stat(onServer)
 		return errors.Is(err, fs.ErrNotExist)
 	})
+
 }
 
 // showAWaitThatMovesToThisMachine has a call of tier9 wait on the farm, whose slots a lease of the test holds.

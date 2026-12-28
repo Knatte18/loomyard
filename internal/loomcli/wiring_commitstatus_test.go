@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
@@ -167,15 +168,6 @@ func TestStatusCommitPathspec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	writeFile := func(t *testing.T, path, content string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	tests := []struct {
 		name            string
 		setup           func(t *testing.T, loc *lymcwd.Location)
@@ -193,29 +185,29 @@ func TestStatusCommitPathspec(t *testing.T) {
 		{
 			name: "pull request record",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, shedrun.PullRequestRecord(loc, shedrun.SelfRunID), "{}\n")
+				filekit.Write(t, shedrun.PullRequestRecord(loc, shedrun.SelfRunID), "{}\n")
 			},
 			wantPullRequest: true,
 		},
 		{
 			name: "usage file",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(shedrun.UsageDir(loc), "session-s1.json"), "{}\n")
+				filekit.Write(t, filepath.Join(shedrun.UsageDir(loc), "session-s1.json"), "{}\n")
 			},
 			wantUsage: true,
 		},
 		{
 			name: "kept file",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(shedrun.KeptDir(loc), "asks", "asks.json"), "{}\n")
+				filekit.Write(t, filepath.Join(shedrun.KeptDir(loc), "asks", "asks.json"), "{}\n")
 			},
 			wantKept: true,
 		},
 		{
 			name: "settle records and the stop record",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, shedrun.SettleRecords(loc, shedrun.SelfRunID), "{}\n")
-				writeFile(t, shedrun.StopRecordFile(loc, shedrun.SelfRunID), "{}\n")
+				filekit.Write(t, shedrun.SettleRecords(loc, shedrun.SelfRunID), "{}\n")
+				filekit.Write(t, shedrun.StopRecordFile(loc, shedrun.SelfRunID), "{}\n")
 			},
 			wantSettle: true,
 			wantStop:   true,
@@ -223,14 +215,14 @@ func TestStatusCommitPathspec(t *testing.T) {
 		{
 			name: "arbiter attempt file",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(shedrun.ArbiterAttemptDir(loc, shedrun.SelfRunID, 1), "attempt.json"), "{}\n")
+				filekit.Write(t, filepath.Join(shedrun.ArbiterAttemptDir(loc, shedrun.SelfRunID, 1), "attempt.json"), "{}\n")
 			},
 			wantArbiter: true,
 		},
 		{
 			name: "tackler attempt file",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(shedrun.TacklerAttemptDir(loc, shedrun.SelfRunID, 1), "attempt.json"), "{}\n")
+				filekit.Write(t, filepath.Join(shedrun.TacklerAttemptDir(loc, shedrun.SelfRunID, 1), "attempt.json"), "{}\n")
 			},
 			wantTackler: true,
 		},
@@ -256,21 +248,21 @@ func TestStatusCommitPathspec(t *testing.T) {
 		{
 			name: "file in a segment directory",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(loomengine.LoomReviewsDir(loc), "plan", "round-1-review.md"), "x\n")
+				filekit.Write(t, filepath.Join(loomengine.LoomReviewsDir(loc), "plan", "round-1-review.md"), "x\n")
 			},
 			wantReviews: true,
 		},
 		{
 			name: "friction note",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(loomengine.LoomFrictionDir(loc), "note.md"), "x\n")
+				filekit.Write(t, filepath.Join(loomengine.LoomFrictionDir(loc), "note.md"), "x\n")
 			},
 			wantLoom: true,
 		},
 		{
 			name: "drive report",
 			setup: func(t *testing.T, loc *lymcwd.Location) {
-				writeFile(t, filepath.Join(shedrun.DriveReportsDir(loc, shedrun.SelfRunID), "report.md"), "x\n")
+				filekit.Write(t, filepath.Join(shedrun.DriveReportsDir(loc, shedrun.SelfRunID), "report.md"), "x\n")
 			},
 			wantDrive: true,
 		},

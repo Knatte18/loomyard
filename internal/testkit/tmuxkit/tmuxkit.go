@@ -14,8 +14,10 @@
 // Such a server reads no `~/.tmux.conf` either and pins the same two shell options per session,
 // so the kit's server differs from it only by the two extra lines, `exit-empty off` and the marker.
 // Every server start counts as a tmux server in the run's cost.
+// ReleaseOnCleanup frees a fixture hub's directory from the processes a server left in it, which matters on Windows.
 //
 // It is exempt from the Testkit Invariant's `os/exec` ban, bounded to starting `tmux` servers on its own keys.
+// On Windows it also runs PowerShell, through execkit, to find the processes that hold a hub.
 // A test binary killed by a panic or timeout skips the end-of-package sweep and leaves its servers;
 // Socket's cleanup still covers ordinary test failures.
 package tmuxkit

@@ -1,7 +1,7 @@
 //go:build !windows
 
 // capturerig_test.go holds the rig for capture and compare requests that spawn commands over a temp pool.
-// It also holds the polling and lock helpers.
+// It also holds the polling limits and lock helpers.
 
 package driftengine
 
@@ -64,17 +64,11 @@ func newCompareFixture(t *testing.T, command string) (CompareRequest, *gateslot.
 	}, f.pool
 }
 
-// eventually returns once cond holds, and fails the test if it does not hold within ten seconds.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
+// The limit and interval of a poll for what a capture or compare does beside the test.
+const (
+	waitLimit    = 10 * time.Second
+	waitInterval = 5 * time.Millisecond
+)
 
 // slotFree reports whether the pool has no holder.
 func slotFree(t *testing.T, pool *gateslot.Pool) bool {

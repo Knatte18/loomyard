@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -64,11 +65,11 @@ func TestDriftExpect(t *testing.T) {
 			}, wantFound: true, wantUnsealed: true},
 			{name: "AlreadyUnsealedOverEditedRecords", prepare: func(f *expectFixture) {
 				f.seed(func(s *ScopeRecord) { s.Scope, s.Unsealed = ScopeOff, true })
-				writeFileString(f.t, f.paths.Scope, `{"scope":"off"}`)
+				filekit.Write(f.t, f.paths.Scope, `{"scope":"off"}`)
 			}, wantFound: true, wantUnsealed: true},
 			{name: "AlreadySealed", prepare: func(f *expectFixture) {
 				f.seed(nil)
-				writeFileString(f.t, f.paths.Expected, validExpectation)
+				filekit.Write(f.t, f.paths.Expected, validExpectation)
 				if err := SealExpectation(f.deps); err != nil {
 					f.t.Fatal(err)
 				}
@@ -260,7 +261,7 @@ func TestDriftExpect(t *testing.T) {
 				f := newExpectFixture(t)
 				f.agentFile = validExpectation
 				f.seed(func(s *ScopeRecord) { s.ExpectSession = tt.mark })
-				writeFileString(t, f.paths.Expected, tt.onDisk)
+				filekit.Write(t, f.paths.Expected, tt.onDisk)
 
 				outcome, _, err := f.call()
 
@@ -350,14 +351,14 @@ func TestDriftExpect(t *testing.T) {
 			},
 			{
 				name:      "TheRecordsDifferFromTheirCommit",
-				prepare:   func(f *expectFixture) { writeFileString(f.t, f.paths.Scope, `{"scope":"full"}`) },
+				prepare:   func(f *expectFixture) { filekit.Write(f.t, f.paths.Scope, `{"scope":"full"}`) },
 				prefix:    shedadapters.DecisionHaltPrefix,
 				fragments: []string{"lym drift amend <slug> --restore", "lym loom resume"},
 			},
 			{
 				name:      "TheRecordsDifferFromTheirCommitUnderScopeOff",
 				seed:      func(s *ScopeRecord) { s.Scope = ScopeOff },
-				prepare:   func(f *expectFixture) { writeFileString(f.t, f.paths.Scope, `{"scope":"off"}`) },
+				prepare:   func(f *expectFixture) { filekit.Write(f.t, f.paths.Scope, `{"scope":"off"}`) },
 				prefix:    shedadapters.DecisionHaltPrefix,
 				fragments: []string{"lym drift amend <slug> --restore", "lym loom resume"},
 			},
@@ -401,7 +402,7 @@ func TestDriftExpect(t *testing.T) {
 		f := newExpectFixture(t)
 		f.agentFile = validExpectation
 		f.seed(nil)
-		writeFileString(t, f.paths.Expected, validExpectation)
+		filekit.Write(t, f.paths.Expected, validExpectation)
 		run := f.seats.RunFn
 		f.seats.RunFn = func(seatengine.Table) (seatengine.Result, error) {
 			return seatengine.Result{}, errors.New("the spawn failed")
@@ -482,7 +483,7 @@ func TestDriftExpect(t *testing.T) {
 				f := newExpectFixture(t)
 				f.seed(nil)
 				if tt.onDisk != "" {
-					writeFileString(t, f.paths.Expected, tt.onDisk)
+					filekit.Write(t, f.paths.Expected, tt.onDisk)
 				}
 
 				result, err := NewExpectationGate(f.deps)()

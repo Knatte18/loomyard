@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
@@ -50,20 +51,13 @@ func seedReedConfig(t *testing.T, tmpDir string) {
 	}
 }
 
-// waitUntil waits until cond reports true or timeout elapses.
-func waitUntil(t *testing.T, timeout time.Duration, msg string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for {
-		if cond() {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: condition never became true within %s", msg, timeout)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
+// The poll interval and the timeouts of the waits on a real tmux server.
+const (
+	tmuxPollInterval = 20 * time.Millisecond
+	tmuxShortTimeout = 5 * time.Second
+	tmuxTimeout      = 10 * time.Second
+	tmuxLongTimeout  = 15 * time.Second
+)
 
 // newSharedServerEngine builds an Engine bound to a fresh session it opens on the package's shared tmux server.
 // No other test reaches the session, and cleanup kills it.
@@ -81,26 +75,9 @@ func newSharedServerEngine(t *testing.T) *Engine {
 	if err != nil {
 		t.Fatalf("mkdir worktree dir: %v", err)
 	}
-	seedReedConfig(t, worktreeDir)
-	cfg, err := LoadConfig(configengine.Dirs{Anchor: worktreeDir}, "reed")
-	if err != nil {
-		t.Fatalf("LoadConfig: %v", err)
-	}
-	if _, err := exec.LookPath(cfg.Tmux); err != nil {
-		t.Skipf("configured multiplexer binary %q not found: %v", cfg.Tmux, err)
-	}
-	geom := Geometry{
-		SocketKey:     tmuxkit.PackageServer(t, cfg.Tmux),
-		SessionName:   SessionName(worktreeDir),
-		AnchorPath:    worktreeDir,
-		PaneCwd:       worktreeDir,
-		WorktreeRoot:  worktreeDir,
-		LogsDir:       filepath.Join(hubDir, "logs"),
-		HubPath:       hubDir,
-		WorktreeName:  filepath.Base(worktreeDir),
-		NameShortname: "tc",
-		NameSlug:      "tslug",
-	}
+	cfg := loadRealTmuxConfig(t, worktreeDir)
+	geom := worktreeGeometry(hubDir, worktreeDir)
+	geom.SocketKey = tmuxkit.PackageServer(t, cfg.Tmux)
 	e := New(cfg, geom, testScrub)
 	if err := e.tmux.run("new-session", "-d", "-s", geom.SessionName, "-x", "100", "-y", "21", "-c", worktreeDir, cfg.Shell); err != nil {
 		t.Fatalf("new-session %s: %v", geom.SessionName, err)
@@ -117,76 +94,25 @@ func newSharedServerEngine(t *testing.T) *Engine {
 // It skips the test when the configured multiplexer binary is absent.
 func newIntegrationEngine(t *testing.T, mouse string) *Engine {
 	t.Helper()
-
-	hubDir := t.TempDir()
-	worktreeDir := filepath.Join(hubDir, "worktree")
-	if err := os.MkdirAll(worktreeDir, 0o755); err != nil {
-		t.Fatalf("mkdir worktree dir: %v", err)
-	}
-	seedReedConfig(t, worktreeDir)
-
-	cfg, err := LoadConfig(configengine.Dirs{Anchor: worktreeDir}, "reed")
-	if err != nil {
-		t.Fatalf("LoadConfig: %v", err)
-	}
-	if _, err := exec.LookPath(cfg.Tmux); err != nil {
-		t.Skipf("configured multiplexer binary %q not found: %v", cfg.Tmux, err)
-	}
-	// Set on cfg, so the value does not rely on the LYM_REED_MOUSE environment variable.
-	cfg.Mouse = mouse
-
-	geom := Geometry{
-		SocketKey:     ServerName(hubDir),
-		SessionName:   SessionName(worktreeDir),
-		AnchorPath:    worktreeDir,
-		PaneCwd:       worktreeDir,
-		WorktreeRoot:  worktreeDir,
-		LogsDir:       filepath.Join(hubDir, "logs"),
-		HubPath:       hubDir,
-		WorktreeName:  filepath.Base(worktreeDir),
-		NameShortname: "tc",
-		NameSlug:      "tslug",
-	}
-	e := New(cfg, geom, testScrub)
-
-	// A scratch server that leaks leaves a stray process behind.
-	tmuxkit.KillOnCleanup(t, cfg.Tmux, geom.SocketKey)
+	// Set on the config, so the value does not rely on the LYM_REED_MOUSE environment variable.
+	e := newHubEngine(t, t.TempDir(), "worktree", func(cfg *Config) { cfg.Mouse = mouse })
+	tmuxkit.KillOnCleanup(t, e.cfg.Tmux, e.Socket())
 	return e
 }
 
-// newColdScratchEngine builds an *Engine rooted at a fresh t.TempDir(), against the LoadConfig-resolved cfg.
+// newColdScratchEngine builds an *Engine whose worktree is a fresh t.TempDir(), with a discover signal in its hub.
+// Its scrub also lists scrubProbeEnv.
 // It runs on its own scratch socket, derived from the temp dir's hash.
 // A leaked scratch server therefore can never collide with a real hub server or another test's socket.
 // It self-skips when the configured multiplexer binary is absent.
 // It registers a t.Cleanup that tears down the engine's sessions and server on every path, including a failed run.
 func newColdScratchEngine(t *testing.T) *Engine {
 	t.Helper()
-	tmpDir := t.TempDir()
-	seedReedConfig(t, tmpDir)
-
-	cfg, err := LoadConfig(configengine.Dirs{Anchor: tmpDir}, "reed")
-	if err != nil {
-		t.Fatalf("LoadConfig: %v", err)
-	}
-	if _, err := exec.LookPath(cfg.Tmux); err != nil {
-		t.Skipf("configured multiplexer binary %q not found: %v", cfg.Tmux, err)
-	}
-
-	hub := filepath.Dir(tmpDir)
-	geom := Geometry{
-		SocketKey:     ServerName(hub),
-		SessionName:   SessionName(tmpDir),
-		AnchorPath:    tmpDir,
-		PaneCwd:       tmpDir,
-		WorktreeRoot:  tmpDir,
-		LogsDir:       filepath.Join(hub, "logs"),
-		WorktreeName:  filepath.Base(tmpDir),
-		HubPath:       hub,
-		NameShortname: "tc",
-		NameSlug:      "tslug",
-
-		DiscoverSignalPath: filepath.Join(hub, DiscoverSignalFileName),
-	}
+	worktreeDir := t.TempDir()
+	hubDir := filepath.Dir(worktreeDir)
+	cfg := loadRealTmuxConfig(t, worktreeDir)
+	geom := worktreeGeometry(hubDir, worktreeDir)
+	geom.DiscoverSignalPath = filepath.Join(hubDir, DiscoverSignalFileName)
 	e := New(cfg, geom, EnvScrub{Names: append([]string{scrubProbeEnv}, testScrub.Names...), Prefixes: testScrub.Prefixes})
 
 	// Registered before the Down cleanup so it runs after it.
@@ -198,7 +124,6 @@ func newColdScratchEngine(t *testing.T) *Engine {
 		// The test may have torn it down itself, or never booted on a failure path.
 		_, _ = e.Down()
 	})
-
 	return e
 }
 
@@ -211,18 +136,32 @@ func newHubEngine(t *testing.T, hubDir, worktree string, configure func(cfg *Con
 	if err := os.MkdirAll(worktreeDir, 0o755); err != nil {
 		t.Fatalf("mkdir worktree dir: %v", err)
 	}
+	cfg := loadRealTmuxConfig(t, worktreeDir)
+	if configure != nil {
+		configure(&cfg)
+	}
+	return New(cfg, worktreeGeometry(hubDir, worktreeDir), testScrub)
+}
+
+// loadRealTmuxConfig seeds the shipped reed.yaml in the existing directory worktreeDir and returns the loaded config.
+// It skips the test when the configured multiplexer binary is absent.
+func loadRealTmuxConfig(t *testing.T, worktreeDir string) Config {
+	t.Helper()
 	seedReedConfig(t, worktreeDir)
 	cfg, err := LoadConfig(configengine.Dirs{Anchor: worktreeDir}, "reed")
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
-	if configure != nil {
-		configure(&cfg)
-	}
 	if _, err := exec.LookPath(cfg.Tmux); err != nil {
 		t.Skipf("configured multiplexer binary %q not found: %v", cfg.Tmux, err)
 	}
-	geom := Geometry{
+	return cfg
+}
+
+// worktreeGeometry returns the geometry of a hub-mode worktree at worktreeDir in the hub at hubDir.
+// Its socket is the hub's own.
+func worktreeGeometry(hubDir, worktreeDir string) Geometry {
+	return Geometry{
 		SocketKey:     ServerName(hubDir),
 		SessionName:   SessionName(worktreeDir),
 		AnchorPath:    worktreeDir,
@@ -234,7 +173,6 @@ func newHubEngine(t *testing.T, hubDir, worktree string, configure func(cfg *Con
 		NameShortname: "tc",
 		NameSlug:      "tslug",
 	}
-	return New(cfg, geom, testScrub)
 }
 
 // bootOwnServer runs Up on e and returns its error.
@@ -392,7 +330,7 @@ func waitForShellPrompt(t *testing.T, e *Engine, paneID string) {
 	t.Helper()
 	// tmux reports the start command of a pane that has no foreground process yet, and then its own name until the exec.
 	// Only output from the pane proves that the shell itself runs.
-	waitUntil(t, 10*time.Second, "pane "+paneID+" never drew a prompt", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "pane "+paneID+" to draw a prompt", func() bool {
 		out, err := e.tmux.output("capture-pane", "-p", "-t", paneID)
 		return err == nil && strings.TrimSpace(out) != ""
 	})
@@ -403,7 +341,7 @@ func waitForShellPrompt(t *testing.T, e *Engine, paneID string) {
 // The command must differ from the one the pane started with, which tmux also reports before the pane runs anything.
 func waitForPaneCommand(t *testing.T, e *Engine, paneID, command string) {
 	t.Helper()
-	waitUntil(t, 10*time.Second, "pane "+paneID+" never ran "+command, func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "pane "+paneID+" to run "+command, func() bool {
 		out, err := e.tmux.output("display-message", "-p", "-t", paneID, "#{pane_current_command}")
 		return err == nil && strings.TrimSpace(out) == command
 	})
@@ -505,7 +443,7 @@ func leaveCorpse(t *testing.T, e *Engine, windowID, paneID string) {
 	t.Helper()
 	mustTmuxOutput(t, e, "set-option", "-w", "-t", windowID, "remain-on-exit", "on")
 	mustTmuxOutput(t, e, "respawn-pane", "-k", "-t", paneID, "true")
-	waitUntil(t, 10*time.Second, "pane "+paneID+" never died", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "pane "+paneID+" to die", func() bool {
 		out, err := e.tmux.output("display-message", "-p", "-t", paneID, "#{pane_dead}")
 		return err == nil && strings.TrimSpace(out) == "1"
 	})

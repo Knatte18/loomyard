@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -279,12 +280,12 @@ func recordsCarryOverStep(t *testing.T, hub *hubforge.Hub) {
 
 	recordPath := loomengine.DiscussionDecisionRecord(location)
 	supportLogPath := loomengine.DiscussionSupportLog(location)
-	writeTestFile(t, recordPath, "# Record\n\n## Goal\n\ng.\n\n## Decisions\n\nd.\n\n## Open risks\n\nnone yet.\n\n## Acceptance criteria\n\na.\n")
-	writeTestFile(t, supportLogPath, "log\n")
+	filekit.Write(t, recordPath, "# Record\n\n## Goal\n\ng.\n\n## Decisions\n\nd.\n\n## Open risks\n\nnone yet.\n\n## Acceptance criteria\n\na.\n")
+	filekit.Write(t, supportLogPath, "log\n")
 	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), location, []string{loomengine.DiscussionDirRel()}, "discussion", fabricengine.EnvSyncOptions()); err != nil {
 		t.Fatalf("commit discussion: %v", err)
 	}
-	writeTestFile(t, supportLogPath, "log, edited and not yet committed\n")
+	filekit.Write(t, supportLogPath, "log, edited and not yet committed\n")
 
 	entry := discussionparser.CarryOver{
 		Segment:         "Plan-Review",

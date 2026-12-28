@@ -12,30 +12,21 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
-
-// smokePwshPath is the default PowerShell 7 binary for Windows process-table and PEB probes.
-// It is an explicit absolute path, never a bare "pwsh": the WindowsApps execution alias is a 0-byte ConPTY stub.
-// Callers should resolve it via pwshBinaryPath(t), not this constant directly.
-// That way a machine without pwsh (e.g. Linux) skips fast.
-// Otherwise the absence surfaces only after a doomed tmux boot and poll timeout.
-const smokePwshPath = `C:\Code\tools\powershell7\pwsh.exe`
 
 // tmuxBinaryPath returns the tmux binary path from the environment or resolved via PATH.
 // It skips the calling test when the binary is absent.
@@ -72,10 +63,7 @@ func tmuxBinaryPath(t *testing.T) string {
 // so a Linux test must not be skipped for the lack of it.
 func pwshBinaryPath(t *testing.T) string {
 	t.Helper()
-	path := smokePwshPath
-	if override := os.Getenv("LYM_REED_PWSH"); override != "" {
-		path = override
-	}
+	path := tmuxkit.PwshPath()
 	if _, err := os.Stat(path); err != nil {
 		t.Skipf("pwsh not found at %s (set LYM_REED_PWSH to override): %v", path, err)
 	}
@@ -328,47 +316,17 @@ func paneProcessTree(t *testing.T, tmuxPath, socket, session string) []int {
 	if err != nil {
 		t.Fatalf("list-panes #{pane_pid}: %v", err)
 	}
-	var roots []string
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			if _, perr := strconv.Atoi(l); perr != nil {
-				t.Fatalf("parse pane pid %q: %v", l, perr)
-			}
-			roots = append(roots, l)
+	var roots []int
+	for _, field := range strings.Fields(string(out)) {
+		pid, err := strconv.Atoi(field)
+		if err != nil {
+			t.Fatalf("parse pane pid %q: %v", field, err)
 		}
+		roots = append(roots, pid)
 	}
-	if len(roots) == 0 {
-		return nil
-	}
-	if runtime.GOOS != "windows" {
-		intRoots := make([]int, 0, len(roots))
-		for _, r := range roots {
-			pid, _ := strconv.Atoi(r)
-			intRoots = append(intRoots, pid)
-		}
-		return linuxDescendantClosure(intRoots)
-	}
-	pwshPath := pwshBinaryPath(t)
-	script := fmt.Sprintf(`$roots=@(%s)
-$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId
-$acc=New-Object System.Collections.Generic.HashSet[int]
-foreach($r in $roots){[void]$acc.Add([int]$r)}
-$changed=$true
-while($changed){$changed=$false;foreach($p in $all){if($acc.Contains([int]$p.ParentProcessId) -and -not $acc.Contains([int]$p.ProcessId)){[void]$acc.Add([int]$p.ProcessId);$changed=$true}}}
-$acc`, strings.Join(roots, ","))
-	treeOut, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	pids, err := processClosure(t, roots)
 	if err != nil {
 		t.Fatalf("compute pane process tree: %v", err)
-	}
-	var pids []int
-	for _, l := range strings.Split(strings.TrimSpace(string(treeOut)), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			pid, perr := strconv.Atoi(l)
-			if perr != nil {
-				t.Fatalf("parse subtree pid %q: %v", l, perr)
-			}
-			pids = append(pids, pid)
-		}
 	}
 	return pids
 }
@@ -376,214 +334,47 @@ $acc`, strings.Join(roots, ","))
 // panePaneSubtree returns the OS pids of a single pane's child process and its full descendant subtree.
 func panePaneSubtree(t *testing.T, tmuxPath, socket, session, paneID string) []int {
 	t.Helper()
-	out, err := execkit.Command(tmuxPath, "-L", socket, "list-panes", "-s", "-t", session,
-		"-F", "#{pane_id} #{pane_pid}").Output()
+	pids, err := processClosure(t, []int{paneRootPID(t, tmuxPath, socket, session, paneID)})
 	if err != nil {
-		t.Fatalf("list-panes #{pane_id} #{pane_pid}: %v", err)
+		t.Fatalf("compute pane subtree: %v", err)
 	}
-	root := ""
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		fields := strings.Fields(strings.TrimSpace(l))
-		if len(fields) == 2 && fields[0] == paneID {
-			root = fields[1]
-			break
-		}
-	}
-	if root == "" {
-		t.Fatalf("pane %s not found in list-panes output %q", paneID, out)
-	}
-	rootPID, perr := strconv.Atoi(root)
-	if perr != nil {
-		t.Fatalf("parse pane pid %q: %v", root, perr)
+	return pids
+}
+
+// processClosure returns roots and all their descendants.
+// It skips the calling test on a Windows machine without PowerShell 7.
+func processClosure(t *testing.T, roots []int) ([]int, error) {
+	t.Helper()
+	if len(roots) == 0 {
+		return nil, nil
 	}
 	if runtime.GOOS != "windows" {
-		return linuxDescendantClosure([]int{rootPID})
+		return linuxDescendantClosure(roots), nil
 	}
-	pwshPath := pwshBinaryPath(t)
+	literals := make([]string, len(roots))
+	for i, pid := range roots {
+		literals[i] = strconv.Itoa(pid)
+	}
 	script := fmt.Sprintf(`$roots=@(%s)
 $all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId
 $acc=New-Object System.Collections.Generic.HashSet[int]
 foreach($r in $roots){[void]$acc.Add([int]$r)}
 $changed=$true
 while($changed){$changed=$false;foreach($p in $all){if($acc.Contains([int]$p.ParentProcessId) -and -not $acc.Contains([int]$p.ProcessId)){[void]$acc.Add([int]$p.ProcessId);$changed=$true}}}
-$acc`, root)
-	treeOut, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
+$acc`, strings.Join(literals, ","))
+	out, err := execkit.Command(pwshBinaryPath(t), "-NoProfile", "-NonInteractive", "-Command", script).Output()
 	if err != nil {
-		t.Fatalf("compute pane subtree: %v", err)
+		return nil, fmt.Errorf("list the processes: %w", err)
 	}
 	var pids []int
-	for _, l := range strings.Split(strings.TrimSpace(string(treeOut)), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			pid, perr := strconv.Atoi(l)
-			if perr != nil {
-				t.Fatalf("parse subtree pid %q: %v", l, perr)
-			}
-			pids = append(pids, pid)
+	for _, field := range strings.Fields(string(out)) {
+		pid, err := strconv.Atoi(field)
+		if err != nil {
+			return nil, fmt.Errorf("parse process id: %w", err)
 		}
+		pids = append(pids, pid)
 	}
-	return pids
-}
-
-// hubHolder is one process still holding the fixture hub as its current working directory.
-type hubHolder struct {
-	pid  int
-	name string
-}
-
-// hubHolders returns every process whose current working directory is inside dir.
-func hubHolders(t *testing.T, dir string) []hubHolder {
-	t.Helper()
-	if runtime.GOOS != "windows" {
-		return linuxHubHolders(dir)
-	}
-	pwshPath := pwshBinaryPath(t)
-	script := fmt.Sprintf(`
-Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class PebReader {
-    [StructLayout(LayoutKind.Sequential)]
-    public struct PBI { public IntPtr r1; public IntPtr Peb; public IntPtr r2; public IntPtr r3; public IntPtr Pid; public IntPtr r4; }
-    [DllImport("ntdll.dll")] public static extern int NtQueryInformationProcess(IntPtr h, int c, ref PBI p, int l, out int r);
-    [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int pid);
-    [DllImport("kernel32.dll")] public static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, int s, out IntPtr r);
-    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
-    public static string GetCwd(int pid) {
-        IntPtr h = OpenProcess(0x0410, false, pid); // QUERY_INFORMATION | VM_READ
-        if (h == IntPtr.Zero) return null;
-        try {
-            var pbi = new PBI(); int rl;
-            if (NtQueryInformationProcess(h, 0, ref pbi, Marshal.SizeOf(pbi), out rl) != 0) return null;
-            byte[] p = new byte[8]; IntPtr rd;
-            if (!ReadProcessMemory(h, (IntPtr)((long)pbi.Peb + 0x20), p, 8, out rd)) return null; // PEB.ProcessParameters
-            long pp = BitConverter.ToInt64(p, 0); if (pp == 0) return null;
-            byte[] us = new byte[16];
-            if (!ReadProcessMemory(h, (IntPtr)(pp + 0x38), us, 16, out rd)) return null; // CurrentDirectory.DosPath
-            ushort len = BitConverter.ToUInt16(us, 0); long sp = BitConverter.ToInt64(us, 8);
-            if (len == 0 || sp == 0) return null;
-            byte[] ch = new byte[len];
-            if (!ReadProcessMemory(h, (IntPtr)sp, ch, len, out rd)) return null;
-            return System.Text.Encoding.Unicode.GetString(ch);
-        } finally { CloseHandle(h); }
-    }
-}
-'@
-$needle = '%s'
-Get-Process | ForEach-Object {
-    $cwd = [PebReader]::GetCwd($_.Id)
-    if ($cwd -and $cwd.StartsWith($needle, [System.StringComparison]::OrdinalIgnoreCase)) {
-        "{0} {1}" -f $_.Id, $_.ProcessName
-    }
-}`, strings.ReplaceAll(dir, "'", "''"))
-	out, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
-	if err != nil {
-		return nil
-	}
-	var holders []hubHolder
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		fields := strings.Fields(strings.TrimSpace(l))
-		if len(fields) != 2 {
-			continue
-		}
-		pid, perr := strconv.Atoi(fields[0])
-		if perr != nil || pid <= 0 {
-			continue
-		}
-		holders = append(holders, hubHolder{pid: pid, name: fields[1]})
-	}
-	return holders
-}
-
-// deferHubRelease registers a cleanup that makes the fixture hub directory releasable.
-// The cleanup runs before the framework's TempDir RemoveAll.
-func deferHubRelease(t *testing.T, hub string) {
-	t.Helper()
-	t.Cleanup(func() {
-		released := func() bool {
-			probe := hub + ".relprobe"
-			if err := os.Rename(hub, probe); err != nil {
-				return false
-			}
-			_ = os.Rename(probe, hub)
-			return true
-		}
-		waitReleased := func(timeout time.Duration) bool {
-			deadline := time.Now().Add(timeout)
-			for {
-				if released() {
-					return true
-				}
-				if time.Now().After(deadline) {
-					return false
-				}
-				time.Sleep(200 * time.Millisecond)
-			}
-		}
-
-		if !waitReleased(10 * time.Second) {
-			deadline := time.Now().Add(90 * time.Second)
-			for {
-				for _, h := range hubHolders(t, hub) {
-					if strings.EqualFold(h.name, "conhost") {
-						if p, err := os.FindProcess(h.pid); err == nil {
-							_ = p.Kill()
-						}
-						continue
-					}
-					t.Errorf("non-conhost process %d (%s) still holds fixture hub %s after teardown — a real stray-state leak, not an OS ConPTY artifact", h.pid, h.name, hub)
-				}
-				if waitReleased(5 * time.Second) {
-					break
-				}
-				if time.Now().After(deadline) {
-					// Let RemoveAll surface the residual error.
-					break
-				}
-			}
-		}
-	})
-}
-
-// stopHubPushersOnCleanup registers a cleanup that kills every lym pusher whose working directory is under hubPath.
-// Call it after creating the hub fixture, so that the cleanup runs before the hub's removal.
-// A test needs it when a lym binary commits to the hub's board:
-// that starts the board's detached pusher, which waits out its push interval,
-// so it would outlive the test and fail the package's run.
-// Where /proc does not exist, it finds no pusher.
-func stopHubPushersOnCleanup(t *testing.T, hubPath string) {
-	t.Helper()
-	root, err := filepath.EvalSymlinks(hubPath)
-	if err != nil {
-		t.Fatalf("resolve hub %s: %v", hubPath, err)
-	}
-	pusherVerb := fabriclayout.PusherCommand(fabriclayout.PusherFlags{})
-	isPusher := func(argv []string) bool {
-		return len(argv) > len(pusherVerb) && slices.Equal(argv[1:1+len(pusherVerb)], pusherVerb)
-	}
-	t.Cleanup(func() {
-		deadline := time.Now().Add(10 * time.Second)
-		for {
-			var running []int
-			for _, pid := range testmain.Pids() {
-				cwd, ok := testmain.ProcCwd(pid)
-				if !ok || !strings.HasPrefix(cwd, root+string(filepath.Separator)) {
-					continue
-				}
-				if argv, ok := testmain.ProcArgv(pid); ok && isPusher(argv) {
-					_ = proc.KillPID(pid)
-					running = append(running, pid)
-				}
-			}
-			if len(running) == 0 {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Errorf("lym pushers %v under hub %s still run 10s after they were killed", running, hubPath)
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	})
+	return pids, nil
 }
 
 // tmuxSocketPids returns the OS pids of every tmux process whose command line names the given -L socket.
@@ -609,49 +400,16 @@ func tmuxSocketPids(t *testing.T, tmuxPath, socket string) []int {
 	return pids
 }
 
-// pidClosure expands roots to roots-plus-their-transitive-descendant pids.
-func pidClosure(t *testing.T, roots []int) []int {
-	t.Helper()
-	if len(roots) == 0 {
-		return nil
-	}
-	if runtime.GOOS != "windows" {
-		return linuxDescendantClosure(roots)
-	}
-	pwshPath := pwshBinaryPath(t)
-	lits := make([]string, len(roots))
-	for i, p := range roots {
-		lits[i] = strconv.Itoa(p)
-	}
-	script := fmt.Sprintf(`$roots=@(%s)
-$all=Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId
-$acc=New-Object System.Collections.Generic.HashSet[int]
-foreach($r in $roots){[void]$acc.Add([int]$r)}
-$changed=$true
-while($changed){$changed=$false;foreach($p in $all){if($acc.Contains([int]$p.ParentProcessId) -and -not $acc.Contains([int]$p.ProcessId)){[void]$acc.Add([int]$p.ProcessId);$changed=$true}}}
-$acc`, strings.Join(lits, ","))
-	out, err := execkit.Command(pwshPath, "-NoProfile", "-NonInteractive", "-Command", script).Output()
-	if err != nil {
-		return roots
-	}
-	var pids []int
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if p, perr := strconv.Atoi(strings.TrimSpace(l)); perr == nil && p > 0 {
-			pids = append(pids, p)
-		}
-	}
-	if len(pids) == 0 {
-		return roots
-	}
-	return pids
-}
-
 // reapHarnessServer tears down the test's private harness tmux server and waits for its process subtree to exit.
 // A watchdog daemon an attach spawned in the subtree is killed rather than waited for.
 // It detaches into its own session and exits only on its own production idle schedule.
 func reapHarnessServer(t *testing.T, tmuxPath, socket string) {
 	t.Helper()
-	subtree := pidClosure(t, tmuxSocketPids(t, tmuxPath, socket))
+	servers := tmuxSocketPids(t, tmuxPath, socket)
+	subtree, err := processClosure(t, servers)
+	if err != nil {
+		subtree = servers
+	}
 	_ = execkit.Command(tmuxPath, "-L", socket, "kill-server").Run()
 	deadline := time.Now().Add(20 * time.Second)
 	for _, pid := range subtree {
@@ -737,9 +495,7 @@ func materializeSibling(t *testing.T, h *hubforge.Hub, name string) string {
 	gitkit.MustRun(t, h.Path, "git", "clone", h.CodeBare, sibling)
 	gitkit.MustRun(t, sibling, "git", "config", "user.email", "test@test.com")
 	gitkit.MustRun(t, sibling, "git", "config", "user.name", "Test")
-	gitkit.SeedConfig(t, sibling, map[string]string{
-		"reed": reedengine.ConfigTemplate(),
-	})
+	gitkit.CommitFile(t, sibling, configengine.ConfigFileRel("reed"), reedengine.ConfigTemplate(), "seed config")
 	return sibling
 }
 
@@ -1150,22 +906,4 @@ func linuxTmuxSocketPids(binary, socket string) []int {
 		}
 	}
 	return out
-}
-
-// linuxHubHolders returns every process whose current working directory is inside dir.
-// Linux reports each cwd directly, so every holder it finds is a real leak.
-func linuxHubHolders(dir string) []hubHolder {
-	var holders []hubHolder
-	for _, pid := range testmain.Pids() {
-		cwd, ok := testmain.ProcCwd(pid)
-		if !ok {
-			continue
-		}
-		if cwd != dir && !strings.HasPrefix(cwd, dir+string(filepath.Separator)) {
-			continue
-		}
-		name, _ := testmain.ProcComm(pid)
-		holders = append(holders, hubHolder{pid: pid, name: name})
-	}
-	return holders
 }

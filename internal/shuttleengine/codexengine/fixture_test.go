@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
 
 // repoFixture is a fake repository's main checkout and the two Codex homes, all under one resolved temp dir.
@@ -49,8 +50,8 @@ func newRepoFixture(t *testing.T) repoFixture {
 	}
 	gitDir := filepath.Join(repo.mainRoot, ".git")
 	mkdirAll(t, filepath.Join(gitDir, "objects"), filepath.Join(gitDir, "refs"), filepath.Join(repo.operatorHome, sessionsDirName))
-	writeFile(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/main\n")
-	writeFile(t, filepath.Join(repo.operatorHome, authFileName), "{}")
+	filekit.Write(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/main\n")
+	filekit.Write(t, filepath.Join(repo.operatorHome, authFileName), "{}")
 	return repo
 }
 
@@ -62,9 +63,9 @@ func (r repoFixture) addWorktree(t *testing.T, name string) (anchor, records str
 	records = filepath.Join(r.base, name+"-records")
 	gitDir := filepath.Join(r.mainRoot, ".git", "worktrees", name)
 	mkdirAll(t, gitDir, anchor, records)
-	writeFile(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/"+name+"\n")
-	writeFile(t, filepath.Join(gitDir, "commondir"), "../..\n")
-	writeFile(t, filepath.Join(anchor, ".git"), "gitdir: "+gitDir+"\n")
+	filekit.Write(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/"+name+"\n")
+	filekit.Write(t, filepath.Join(gitDir, "commondir"), "../..\n")
+	filekit.Write(t, filepath.Join(anchor, ".git"), "gitdir: "+gitDir+"\n")
 	r.writeCodexLayer(t, anchor, "")
 	writeWritableRoots(t, anchor, "")
 	return anchor, records
@@ -77,7 +78,7 @@ func (r repoFixture) addClone(t *testing.T, name string) string {
 	anchor := filepath.Join(r.base, name)
 	gitDir := filepath.Join(anchor, ".git")
 	mkdirAll(t, filepath.Join(gitDir, "objects"), filepath.Join(gitDir, "refs"))
-	writeFile(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/main\n")
+	filekit.Write(t, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/main\n")
 	r.writeCodexLayer(t, anchor, "")
 	writeWritableRoots(t, anchor, "")
 	return anchor
@@ -103,7 +104,7 @@ func (r repoFixture) routeGitDirsThroughLink(t *testing.T, anchor string) {
 		t.Fatalf("symlink: %v", err)
 	}
 	gitDir := filepath.Join(link, ".git", "worktrees", filepath.Base(anchor))
-	writeFile(t, filepath.Join(anchor, ".git"), "gitdir: "+gitDir+"\n")
+	filekit.Write(t, filepath.Join(anchor, ".git"), "gitdir: "+gitDir+"\n")
 }
 
 // writeWritableRoots writes anchor's codex.yaml worktree layer, the one layer that may set codex.writable_roots;
@@ -112,7 +113,7 @@ func writeWritableRoots(t *testing.T, anchor, roots string) {
 	t.Helper()
 	path := configengine.ConfigFile(anchor, "codex")
 	mkdirAll(t, filepath.Dir(path))
-	writeFile(t, path, "writable_roots: ["+roots+"]\n")
+	filekit.Write(t, path, "writable_roots: ["+roots+"]\n")
 }
 
 // writeCodexLayer writes anchor's codex.yaml local layer: the fixture's homes, then extra.
@@ -125,7 +126,7 @@ func (r repoFixture) writeCodexLayer(t *testing.T, anchor, extra string) {
 func (r repoFixture) writeCodexConfig(t *testing.T, path, extra string) {
 	t.Helper()
 	mkdirAll(t, filepath.Dir(path))
-	writeFile(t, path, fmt.Sprintf("home: %s\noperator_home: %s\n%s", r.lymHome, r.operatorHome, extra))
+	filekit.Write(t, path, fmt.Sprintf("home: %s\noperator_home: %s\n%s", r.lymHome, r.operatorHome, extra))
 }
 
 // warnLog collects the warnings of one engine.
@@ -168,14 +169,6 @@ func mkdirAll(t *testing.T, dirs ...string) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
-	}
-}
-
-// writeFile writes content to path.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
 	}
 }
 
@@ -295,7 +288,7 @@ func writeSkill(t *testing.T, root, marketplace, plugin, version, name string) s
 	t.Helper()
 	file := filepath.Join(root, marketplace, plugin, version, skillsDirName, name, skillFileName)
 	mkdirAll(t, filepath.Dir(file))
-	writeFile(t, file, skillBody(name))
+	filekit.Write(t, file, skillBody(name))
 	return file
 }
 
@@ -318,7 +311,7 @@ func skillEngine(t *testing.T, root string) *Codex {
 func writeRollout(t *testing.T, lines ...string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	writeFile(t, path, strings.Join(lines, "\n")+"\n")
+	filekit.Write(t, path, strings.Join(lines, "\n")+"\n")
 	return path
 }
 

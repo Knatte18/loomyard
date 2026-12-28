@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
@@ -122,7 +123,7 @@ func ownWindowSurvivesItsLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddStrand(finished): %v", err)
 	}
-	waitUntil(t, 10*time.Second, "finished own-window pane never died", func() bool { return paneDead(finished.PaneID) })
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the finished own-window pane to die", func() bool { return paneDead(finished.PaneID) })
 	if runtime.GOOS == "linux" {
 		if got, want := display(currentWindow, "#{window_id}"), windowOfPane(t, e, finished.PaneID); got != want {
 			t.Errorf("current window = %q after the first agent opened, want the viewer moved off the untouched shell to %q", got, want)
@@ -497,7 +498,7 @@ func selvageSplitsOnceBelowTheBottommostPane(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve %s: %v", e.geom.PaneCwd, err)
 	}
-	waitUntil(t, 10*time.Second, "the Selvage pane never reported "+wantPath, func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the Selvage pane to report "+wantPath, func() bool {
 		out, err := e.tmux.output("display-message", "-p", "-t", st.SelvagePaneID, "#{pane_current_path}")
 		return err == nil && strings.TrimSpace(out) == wantPath
 	})
@@ -551,7 +552,7 @@ func deadSelvageIsHealedByUp(t *testing.T) {
 			}
 		}
 	}
-	waitUntil(t, 10*time.Second, "Selvage pane never reported dead", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the Selvage pane to report dead", func() bool {
 		live, err := e.tmux.listPanes(exactSessionWindowTarget(e.SessionName()))
 		if err != nil {
 			return false
@@ -695,7 +696,7 @@ func followMovesTheAttachedClient(t *testing.T) {
 	}
 	shell := windowOfPane(t, e, st.SelvagePaneID)
 	startInPTY(t, append([]string{e.cfg.Tmux}, e.AttachArgv(120, 30)...), 120, 30)
-	waitUntil(t, 15*time.Second, "the attached client never showed the shell window", func() bool {
+	pollkit.WaitFor(t, tmuxLongTimeout, tmuxPollInterval, "the attached client to show the shell window", func() bool {
 		clients := clientNames()
 		return len(clients) == 1 && display(clients[0], "#{window_id}") == shell
 	})
@@ -926,7 +927,7 @@ func sharedWindowResizeKeepsItsLayout(t *testing.T) {
 		// The control window's hook fires after the zoomed window's, so its even layout shows the zoomed hook has run.
 		grow(t, e, zoomed)
 		grow(t, e, control)
-		waitUntil(t, 10*time.Second, "the control window's panes never took equal widths", func() bool {
+		pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the control window's panes to take equal widths", func() bool {
 			difference := ownWindowNumber(t, e, controlFirst, "#{pane_width}") - ownWindowNumber(t, e, controlSecond, "#{pane_width}")
 			return difference >= -1 && difference <= 1
 		})
@@ -944,7 +945,7 @@ func sharedWindowResizeKeepsItsLayout(t *testing.T) {
 
 		grow(t, e, window)
 
-		waitUntil(t, 10*time.Second, "the shared window never kept the height split after a resize", func() bool {
+		pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the shared window to keep the height split after a resize", func() bool {
 			firstLeft, firstTop := ownWindowPaneOrigin(t, e, first)
 			secondLeft, secondTop := ownWindowPaneOrigin(t, e, second)
 			return firstLeft == secondLeft && firstTop != secondTop &&
@@ -1033,7 +1034,7 @@ func openWindowStartsOneDetachedWindow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolve %s: %v", dir, err)
 		}
-		waitUntil(t, 10*time.Second, "the new window's pane never reported "+wantPath, func() bool {
+		pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "the new window's pane to report "+wantPath, func() bool {
 			out, err := e.tmux.output("display-message", "-p", "-t", got.WindowID, "#{pane_current_path}")
 			return err == nil && strings.TrimSpace(out) == wantPath
 		})
@@ -1046,7 +1047,7 @@ func openWindowStartsOneDetachedWindow(t *testing.T) {
 			if err != nil {
 				t.Fatalf("OpenWindow = %v, want nil", err)
 			}
-			waitUntil(t, 10*time.Second, "window "+res.WindowID+" never closed after its command exited", func() bool {
+			pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "window "+res.WindowID+" to close after its command exited", func() bool {
 				return !slices.Contains(sessionWindowIDs(t, e), res.WindowID)
 			})
 		})
@@ -1101,7 +1102,7 @@ func sessionListingTellsServersApart(t *testing.T) {
 		}
 		// kill-server returns before the server exits, and a listing that reaches the dying server fails otherwise,
 		// so the listing is read until the server is gone.
-		waitUntil(t, 10*time.Second, "ListSessions never answered no server after kill-server", func() bool {
+		pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "ListSessions to answer no server after kill-server", func() bool {
 			_, err := ListSessions(tmuxPath, key)
 			return err != nil && IsNoServer(err)
 		})
@@ -1313,7 +1314,7 @@ func statusReadsOwnWindowStrandsFromTheSessionListing(t *testing.T) {
 	deadWindow, deadPane := openPaneWindow(t, e, "cat")
 	setWindowOption(t, e, deadWindow, "remain-on-exit", "on")
 	mustTmuxOutput(t, e, "send-keys", "-t", deadPane, "C-d")
-	waitUntil(t, 10*time.Second, "pane "+deadPane+" never died", func() bool {
+	pollkit.WaitFor(t, tmuxTimeout, tmuxPollInterval, "pane "+deadPane+" to die", func() bool {
 		return paneField(t, e, deadPane, "#{pane_dead}") == "1"
 	})
 

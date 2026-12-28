@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/testmain"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -69,7 +70,7 @@ func TestDrift_RunsInTheAnchoredDirectory(t *testing.T) {
 	if env := lymRun(t, bin, anchor, "capture"); !env.OK {
 		t.Fatalf("lym drift capture: %s", env.Error)
 	}
-	waitFor(t, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, anchor)) == driftengine.CapturePassed })
+	pollkit.WaitFor(t, pollLimit, pollTick, "the capture record to read passed", func() bool { return captureState(statusBody(t, bin, anchor)) == driftengine.CapturePassed })
 
 	// The check reaches its capture past Drift-Expect, with a counted baseline and no seal.
 	writeRunStatus(t, loc, "Drift-Verify", shedengine.StateRunning)

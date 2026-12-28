@@ -111,10 +111,20 @@ func TestListWorktrees_MatchesGitPorcelain(t *testing.T) {
 func TestListWorktrees_RelativeGitdirMatchesGit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	gitkit.SkipBelowGitVersion(t, "2.48", "a relative worktree gitdir")
 
+	// git exits 129 on an option it does not know.
+	const unknownOption = 129
 	root, repo := newRepository(t)
-	gitkit.Git(t, repo, "worktree", "add", "--relative-paths", "--detach", filepath.Join(root, "relative"))
+	add := []string{"worktree", "add", "--relative-paths", "--detach", filepath.Join(root, "relative")}
+	switch _, code := gitkit.GitWithEnv(t, repo, nil, add...); code {
+	case 0:
+	case unknownOption:
+		t.Skip("this git knows no --relative-paths, which came with git 2.48")
+	default:
+		// The first run returns stdout alone; this one fails with git's error text.
+		gitkit.Git(t, repo, add...)
+		t.Fatalf("git worktree add --relative-paths exited %d, then succeeded when run again", code)
+	}
 	gitdirFile := filepath.Join(repo, ".git", "worktrees", "relative", "gitdir")
 	content, err := os.ReadFile(gitdirFile)
 	if err != nil {

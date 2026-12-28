@@ -9,16 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// writeFile writes content to the file at path.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
 
 func TestCreate(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -136,7 +129,7 @@ func TestCreateFileLink(t *testing.T) {
 
 	dir := t.TempDir()
 	target := filepath.Join(dir, "auth.json")
-	writeFile(t, target, "old")
+	filekit.Write(t, target, "old")
 	link := filepath.Join(dir, "home", "auth.json")
 
 	err := CreateFileLink(link, target)
@@ -194,7 +187,7 @@ func TestIsLink(t *testing.T) {
 			setup: func(t *testing.T) string {
 				tmpdir := t.TempDir()
 				file := filepath.Join(tmpdir, "file.txt")
-				writeFile(t, file, "content")
+				filekit.Write(t, file, "content")
 				return file
 			},
 			want: false,
@@ -276,7 +269,7 @@ func TestPointsTo(t *testing.T) {
 			setup: func(t *testing.T) (link string, wantTarget string) {
 				tmpdir := t.TempDir()
 				file := filepath.Join(tmpdir, "file.txt")
-				writeFile(t, file, "content")
+				filekit.Write(t, file, "content")
 				return file, ""
 			},
 			wantErr: true,

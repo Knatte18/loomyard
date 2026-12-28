@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 )
 
@@ -458,7 +459,7 @@ func (f *expectFixture) agentArrives() {
 		f.listings = append(f.listings, string(listing))
 	}
 	if f.agentFile != "" {
-		writeFileString(f.t, f.paths.Expected, f.agentFile)
+		filekit.Write(f.t, f.paths.Expected, f.agentFile)
 	}
 }
 
@@ -925,7 +926,7 @@ func newJudgeFixture(t *testing.T) *judgeFixture {
 		records: fabriclayout.CheckoutState{Root: t.TempDir(), Head: "records-1"},
 		scratch: t.TempDir(),
 	}
-	writeTestFile(t, f.code.Root, "_lym/drift/scope.json", `{"judge_session":{"open":true,"spawn_id":"spawn-1"}}`)
+	filekit.WriteIn(t, f.code.Root, "_lym/drift/scope.json", `{"judge_session":{"open":true,"spawn_id":"spawn-1"}}`)
 	f.deps = Deps{
 		Paths:            NewPaths(f.code.Root),
 		WorktreeRoot:     f.code.Root,
@@ -1050,8 +1051,8 @@ func sealDeps(t *testing.T, current string) (*commitStore, Deps) {
 // seedBaseline writes the baseline directory's files.
 func seedBaseline(t *testing.T, d Deps) {
 	t.Helper()
-	writeFileString(t, filepath.Join(d.Paths.BaselineDir, "a.txt"), "one\n")
-	writeFileString(t, filepath.Join(d.Paths.BaselineDir, "sub", "b.txt"), "two\n")
+	filekit.Write(t, filepath.Join(d.Paths.BaselineDir, "a.txt"), "one\n")
+	filekit.Write(t, filepath.Join(d.Paths.BaselineDir, "sub", "b.txt"), "two\n")
 }
 
 // writeVerdictRecords commits scope and judged as the records of d, with trailers on the records commit.
@@ -1086,9 +1087,7 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", dir, err)
 	}
-	for name, content := range files {
-		writeTestFile(t, dir, name, content)
-	}
+	filekit.WriteTree(t, dir, files)
 }
 
 // writeCaptureTree writes files under a fresh directory and returns it.
@@ -1099,18 +1098,12 @@ func writeCaptureTree(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// writeTestFile writes content to rel under root, creating its directory.
-func writeTestFile(t *testing.T, root, rel, content string) {
-	t.Helper()
-	writeFileString(t, filepath.Join(root, filepath.FromSlash(rel)), content)
-}
-
 // writeTestFileAt writes content to rel under root, creating its directory, and sets the file's modification time to at.
 // The fixture's clock stands before the real one.
 // An edit the judge session makes is dated on that clock, so the guard finds it inside the session's window.
 func writeTestFileAt(t *testing.T, root, rel, content string, at time.Time) {
 	t.Helper()
-	writeTestFile(t, root, rel, content)
+	filekit.WriteIn(t, root, rel, content)
 	if err := os.Chtimes(filepath.Join(root, filepath.FromSlash(rel)), at, at); err != nil {
 		t.Fatal(err)
 	}
@@ -1132,17 +1125,6 @@ func readFileString(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(data)
-}
-
-// writeFileString writes content to path, creating its directory.
-func writeFileString(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("create the directory of %s: %v", path, err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
 }
 
 // seedDriftConfig creates <baseDir>/_lym/config/drift.yaml with the given contents.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -173,7 +174,7 @@ func TestRunCompare(t *testing.T) {
 					}
 					done <- got
 				}()
-				eventually(t, "the compare's wait record", func() bool {
+				pollkit.WaitFor(t, waitLimit, waitInterval, "the compare's wait record", func() bool {
 					waits, _ := gateslot.ReadWaits(req.WaitDir)
 					return len(waits) == 1
 				})

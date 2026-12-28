@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/pollkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -274,15 +275,16 @@ func settleRunners(t *testing.T, anchor string, observed *runningGate) {
 		}
 	}
 	for _, pid := range runners {
-		eventually(t, "a runner to end", func() bool { return processGone(pid) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "a runner to end", func() bool { return processGone(pid) })
 	}
 	for _, record := range observed.tierRecords(t) {
 		killTier(record)
 	}
 	for _, record := range observed.tierRecords(t) {
-		eventually(t, "a stand-in to end", func() bool {
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "a stand-in to end", func() bool {
 			return processGone(record.PID) && (record.Grandchild == 0 || processGone(record.Grandchild))
 		})
+
 	}
 }
 
@@ -290,9 +292,10 @@ func settleRunners(t *testing.T, anchor string, observed *runningGate) {
 func requireEnded(t *testing.T, record standInRecord) {
 	t.Helper()
 
-	eventually(t, "the tier's command and its sleeper to end", func() bool {
+	pollkit.WaitFor(t, eventualBound, eventualInterval, "the tier's command and its sleeper to end", func() bool {
 		return processGone(record.PID) && (record.Grandchild == 0 || processGone(record.Grandchild))
 	})
+
 }
 
 // readPIDFile returns the pid the file at path holds, once it holds one.
@@ -397,7 +400,7 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		if rig.currentRun("./pkg").dir == superseded.dir {
 			t.Errorf("the call with --restart joined run %s; want a fresh run over the changed dirty paths", superseded.dir)
 		}
-		eventually(t, "the superseded runner to end", func() bool { return processGone(supersededRunner) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the superseded runner to end", func() bool { return processGone(supersededRunner) })
 		requireEnded(t, held)
 		rig.requireFree()
 	})
@@ -406,7 +409,7 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		killed, held := rig.holdRun(shortCap, nil, "./pkg")
 		killedRunner := runnerPIDOf(t, killed)
 		signalPID(t, killedRunner, syscall.SIGKILL)
-		eventually(t, "the killed runner to end", func() bool { return processGone(killedRunner) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the killed runner to end", func() bool { return processGone(killedRunner) })
 		killTier(held)
 		requireEnded(t, held)
 		fresh := rig.call(longCap, nil, "./pkg")
@@ -539,12 +542,12 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		})
 		runner := runnerPIDOf(t, killed)
 		signalPID(t, runner, syscall.SIGKILL)
-		eventually(t, "the killed runner to end", func() bool { return processGone(runner) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the killed runner to end", func() bool { return processGone(runner) })
 		if !proc.IsAlive(backgrounded) {
 			t.Fatal("the backgrounded sleep ended with its runner; want it to outlive the parent-death signal")
 		}
 		requireGoing(t, rig.cardCall(shortCap, nil, "7"), "")
-		eventually(t, "the backgrounded sleep to end", func() bool { return processGone(backgrounded) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the backgrounded sleep to end", func() bool { return processGone(backgrounded) })
 		if rig.cardRun("7-delta").dir == killed.dir {
 			t.Errorf("the second call joined the killed run %s; want a fresh run", killed.dir)
 		}
@@ -598,7 +601,7 @@ func TestGateTest_DetachedRun_FrontLifeCycle(t *testing.T) {
 		if _, err := runproc.EndSparing(runProcDir, location.WorktreeName, os.Getpid(), runproc.RoleDobby); err != nil {
 			t.Fatal(err)
 		}
-		eventually(t, "the pair's runner to end", func() bool { return processGone(pairRunner) })
+		pollkit.WaitFor(t, eventualBound, eventualInterval, "the pair's runner to end", func() bool { return processGone(pairRunner) })
 	})
 
 	t.Run("a capped call from a worktree outside every hub runs unslotted in a runner and registers nothing", func(t *testing.T) {

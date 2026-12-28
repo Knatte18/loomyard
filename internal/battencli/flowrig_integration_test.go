@@ -35,6 +35,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 )
 
 // copyRegistered returns a copy of registration's template.
@@ -150,17 +151,6 @@ func remoteBranchExists(bareDir, branch string) bool {
 	return exec.Command("git", "-C", bareDir, "rev-parse", "--verify", "refs/heads/"+branch).Run() == nil
 }
 
-// writeTestFile writes content at path, creating its directory.
-func writeTestFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll(%q): %v", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q): %v", path, err)
-	}
-}
-
 // writeHubBoard overwrites the hub board's board.json with content.
 func writeHubBoard(t *testing.T, h *hubforge.Hub, content string) {
 	t.Helper()
@@ -243,7 +233,7 @@ func writeBoardBattenCommands(t *testing.T, h *hubforge.Hub, commands map[string
 			}
 		}
 	}
-	writeTestFile(t, configengine.ConfigFile(h.BoardDir(), "batten"), strings.Join(lines, "\n"))
+	filekit.Write(t, configengine.ConfigFile(h.BoardDir(), "batten"), strings.Join(lines, "\n"))
 }
 
 // ensureStatusFile creates the child's status file at path when it is absent.
@@ -253,7 +243,7 @@ func ensureStatusFile(t *testing.T, path string) {
 	if pathExists(path) {
 		return
 	}
-	writeTestFile(t, path, "{}")
+	filekit.Write(t, path, "{}")
 }
 
 // seedEntryStatus writes c's status file with the given CurrentProducer and State.
@@ -337,7 +327,7 @@ func plantBattenRun(t *testing.T, h *hubforge.Hub, slug string) {
 	if err := shedrun.WriteSeed(h.Location, slug, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
 		t.Fatalf("WriteSeed(%s) = %v; want nil", slug, err)
 	}
-	writeTestFile(t, shedrun.StatusFile(h.Location, slug), `{"state":"running","current_producer":"Plan"}`)
+	filekit.Write(t, shedrun.StatusFile(h.Location, slug), `{"state":"running","current_producer":"Plan"}`)
 }
 
 // seedBeamFlowBoard seeds h's board with the beam project b, holding tasks armed, late and left.
@@ -391,8 +381,8 @@ func seedBeamFlowBoard(t *testing.T, h *hubforge.Hub) {
 // dobbyFlowWriteRun writes the seed of a batten run of slug and its status in the prime.
 func dobbyFlowWriteRun(t *testing.T, h *hubforge.Hub, slug, status string) {
 	t.Helper()
-	writeTestFile(t, shedrun.SeedFile(h.Location, slug), `{"recipe":"batten","driver":"go"}`)
-	writeTestFile(t, shedrun.StatusFile(h.Location, slug), status)
+	filekit.Write(t, shedrun.SeedFile(h.Location, slug), `{"recipe":"batten","driver":"go"}`)
+	filekit.Write(t, shedrun.StatusFile(h.Location, slug), status)
 }
 
 // dobbyFlowPair resolves the pair of slug in h.

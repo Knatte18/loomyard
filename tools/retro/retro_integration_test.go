@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/execkit"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -41,17 +42,6 @@ type session struct {
 	Refusals    int      `json:"refusals"`
 	GateRuns    int      `json:"gate_runs"`
 	GateFails   int      `json:"gate_fails"`
-}
-
-// writeFile writes content to path, creating its directory.
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // readLines returns the lines of path.
@@ -80,23 +70,23 @@ func buildRecords(t *testing.T, dir, anchor string) {
 	gitkit.Git(t, dir, "init", "-b", "main")
 	lymDir := filepath.Join(dir, anchor, lymdirs.LymDirName)
 	// s1 is an outlier on turns alone and s3 on cost alone, so the rule must be turns or cost.
-	writeFile(t, filepath.Join(lymDir, "usage", "session-s1.json"),
+	filekit.Write(t, filepath.Join(lymDir, "usage", "session-s1.json"),
 		`{"session_id":"s1","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost_usd":0.6}`)
-	writeFile(t, filepath.Join(lymDir, "usage", "session-s2.json"),
+	filekit.Write(t, filepath.Join(lymDir, "usage", "session-s2.json"),
 		`{"session_id":"s2","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost_usd":0.5}`)
-	writeFile(t, filepath.Join(lymDir, "usage", "session-s3.json"),
+	filekit.Write(t, filepath.Join(lymDir, "usage", "session-s3.json"),
 		`{"session_id":"s3","row":"Darn-Write","role":"darn","model":"claude-opus-5-5","cost_usd":1.2}`)
-	writeFile(t, filepath.Join(lymDir, "usage", "session-s5.json"),
+	filekit.Write(t, filepath.Join(lymDir, "usage", "session-s5.json"),
 		`{"session_id":"s5","row":"Darn-Write","role":"darn","model":"claude-new","cost_usd":null}`)
-	writeFile(t, filepath.Join(lymDir, "shed", "run-a", "status.json"), `{"history":[
+	filekit.Write(t, filepath.Join(lymDir, "shed", "run-a", "status.json"), `{"history":[
 		{"producer":"Darn-Write","outcome":"done","at":"2026-11-10T11:00:00Z","gate_attempts":2,"gate_spans":[
 			{"gate":"verify","kind":"gate","start":"2026-11-10T10:00:00Z","end":"2026-11-10T10:05:00Z"},
 			{"gate":"verify","kind":"rework","start":"2026-11-10T10:05:00Z","end":"2026-11-10T10:20:00Z"},
 			{"gate":"verify","kind":"gate","start":"2026-11-10T10:20:00Z","end":"2026-11-10T10:25:00Z"}]},
 		{"producer":"Finalize","outcome":"done","at":"2026-11-10T12:00:00Z"}]}`)
-	writeFile(t, filepath.Join(lymDir, "reviews", "code", "round-1-facts.md"), "# Round 1 facts\n\n"+
+	filekit.Write(t, filepath.Join(lymDir, "reviews", "code", "round-1-facts.md"), "# Round 1 facts\n\n"+
 		"| Round | Findings | BLOCKING | design | Gating |\n| --- | --- | --- | --- | --- |\n| 1 | 9 | 9 | 9 | 9 |\n")
-	writeFile(t, filepath.Join(lymDir, "reviews", "code", "round-2-facts.md"), "# Round 2 facts\n\n"+
+	filekit.Write(t, filepath.Join(lymDir, "reviews", "code", "round-2-facts.md"), "# Round 2 facts\n\n"+
 		"| Round | Findings | BLOCKING | design | Gating |\n| --- | --- | --- | --- | --- |\n"+
 		"| 1 | 3 | 1 | 2 | 1 |\n| 2 | 1 | 0 | 1 | 0 |\n\n"+
 		"## Recurring keys (ledger rounds each key was open in)\n\n- `stale-doc`: rounds 1, 2\n\n"+
@@ -153,7 +143,7 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	// The sixth call, a gate run moved to the background, fails only in the task notification that follows it.
 	notification, _ := json.Marshal(map[string]any{"type": "queue-operation",
 		"content": "<task-notification><tool-use-id>tf</tool-use-id><summary>Background command failed (exit code 1)</summary></task-notification>"})
-	writeFile(t, filepath.Join(runDir, "s1.jsonl"), transcriptLines("ly:run-a:darn",
+	filekit.Write(t, filepath.Join(runDir, "s1.jsonl"), transcriptLines("ly:run-a:darn",
 		[]map[string]any{
 			{"name": "Read", "input": map[string]any{"file_path": "/w/a.go"}},
 			{"name": "Bash", "input": map[string]any{"command": "grep -rn Foo internal/"}},
@@ -167,16 +157,16 @@ func TestRetroScript_WritesTheFiguresOfEachRun(t *testing.T) {
 	edit := []map[string]any{{"name": "Edit", "input": map[string]any{"file_path": "/w/a.go"}}}
 	// The default account holds an older copy of s1, made before the session went on under account 1, and s2 alone.
 	olderCopy := filepath.Join(defaultDir, "s1.jsonl")
-	writeFile(t, olderCopy, transcriptLines("ly:run-a:darn", edit, []string{"ok"}))
+	filekit.Write(t, olderCopy, transcriptLines("ly:run-a:darn", edit, []string{"ok"}))
 	copied := time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
 	if err := os.Chtimes(olderCopy, copied, copied); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(defaultDir, "s2.jsonl"), transcriptLines("ly:run-a:darn", append(edit, edit...), []string{"ok", "ok"}))
-	writeFile(t, filepath.Join(runDir, "s3.jsonl"), transcriptLines("ly:run-a:darn", edit, []string{"ok"}))
-	writeFile(t, filepath.Join(runDir, "s5.jsonl"), transcriptLines("ly:run-a:darn", append(edit, edit...), []string{"ok", "ok"}))
-	writeFile(t, filepath.Join(runDir, "s4.jsonl"), transcriptLines("ly:run-a:gate-fixer", edit, []string{"ok"}))
-	writeFile(t, filepath.Join(runDir, "s1/subagents/agent-f1.jsonl"), transcriptLines("",
+	filekit.Write(t, filepath.Join(defaultDir, "s2.jsonl"), transcriptLines("ly:run-a:darn", append(edit, edit...), []string{"ok", "ok"}))
+	filekit.Write(t, filepath.Join(runDir, "s3.jsonl"), transcriptLines("ly:run-a:darn", edit, []string{"ok"}))
+	filekit.Write(t, filepath.Join(runDir, "s5.jsonl"), transcriptLines("ly:run-a:darn", append(edit, edit...), []string{"ok", "ok"}))
+	filekit.Write(t, filepath.Join(runDir, "s4.jsonl"), transcriptLines("ly:run-a:gate-fixer", edit, []string{"ok"}))
+	filekit.Write(t, filepath.Join(runDir, "s1/subagents/agent-f1.jsonl"), transcriptLines("",
 		[]map[string]any{{"name": "Glob", "input": map[string]any{"pattern": "*.go"}}}, []string{"a.go"}))
 
 	script, err := filepath.Abs("retro.sh")

@@ -8,12 +8,12 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -67,15 +67,7 @@ func TestNoCgo_FixtureTrees(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			base := t.TempDir()
-			for rel, body := range tt.files {
-				path := filepath.Join(base, filepath.FromSlash(rel))
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
+			filekit.WriteTree(t, base, tt.files)
 			failures, _ := cgoImportFailures(t, scankit.Options{Base: base})
 			if len(failures) != tt.wantFail {
 				t.Errorf("cgoImportFailures() = %v; want %d failures", failures, tt.wantFail)

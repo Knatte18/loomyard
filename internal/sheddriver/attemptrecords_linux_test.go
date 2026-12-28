@@ -4,12 +4,9 @@
 package sheddriver
 
 import (
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/testkit/execkit"
 	"github.com/Knatte18/loomyard/internal/testkit/fsizekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -33,7 +30,7 @@ func TestListAttempts_FailedAttemptWriteListsNoAttempt(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "1")
 
-	if got := runUnderFileSizeLimit(t, writeAttemptOperation, 8, root); got == "" {
+	if got := fsizekit.RunUnderLimit(t, writeAttemptOperation, 8, root); got == "" {
 		t.Fatal("WriteAttempt() under the file size limit = nil; want an error")
 	}
 	if got, err := ListAttempts(root); err != nil || len(got) != 0 {
@@ -46,20 +43,4 @@ func TestListAttempts_FailedAttemptWriteListsNoAttempt(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Number != 1 || got[0].Dir != dir {
 		t.Errorf("ListAttempts() after the retry = %+v, %v; want attempt 1 in %s", got, err, dir)
 	}
-}
-
-// runUnderFileSizeLimit runs the operation registered as name on dir in a child of the test binary.
-// The child runs under a file size limit of limitBytes.
-// It returns the text of the error the operation returned, empty for nil.
-func runUnderFileSizeLimit(t *testing.T, name string, limitBytes uint64, dir string) string {
-	t.Helper()
-	cmd := execkit.Command(os.Args[0], "-test.run=^$")
-	cmd.Env = append(os.Environ(), fsizekit.ChildEnviron(name, limitBytes, dir)...)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("child running %s under a %d-byte file size limit: %v\n%s", name, limitBytes, err, stderr.String())
-	}
-	return string(out)
 }

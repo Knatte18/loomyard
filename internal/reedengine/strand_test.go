@@ -16,7 +16,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -544,59 +543,6 @@ func installIfAbsentTmux(t *testing.T, e *Engine, paneLines string) *fakeTmux {
 	fake.answer("display-message", "$0|4321|1787000000", nil)
 	fake.answer("list-panes", paneLines, nil)
 	return fake
-}
-
-func testAddStrandUnlessSkips(t *testing.T) {
-
-	tests := []struct {
-		name   string
-		before []Strand
-		orch   Strand
-	}{
-		{"Live", nil, Strand{GUID: "orch-guid", Name: "tc:tslug:orch", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}},
-		{"AfterAnotherStrand", []Strand{{GUID: "other-guid", Name: "tc:tslug:other", Display: render.Display{Anchor: render.AnchorOwnWindow}}}, Strand{GUID: "orch-guid", Name: "tc:tslug:orch", PaneID: "%1", Display: render.Display{Anchor: render.AnchorOwnWindow}}},
-		{"Hidden", nil, Strand{GUID: "orch-guid", Name: "tc:tslug:orch", Display: render.Display{Anchor: render.AnchorHidden}}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			e := newTestEngine(t)
-			fake := installIfAbsentTmux(t, e, "%1 0 0 100 20 4321\n")
-
-			if err := SaveState(e.stateDir(), &ReedState{Strands: append(slices.Clone(tt.before), tt.orch)}); err != nil {
-				t.Fatalf("SaveState: %v", err)
-			}
-			// The seeded state carries no socket, session or pane-generation stamp.
-			// Every load stamps them in memory.
-			// So a SaveState on the skip path would change these bytes.
-			statePath := filepath.Join(e.stateDir(), reedStateFileName)
-			stateBefore, err := os.ReadFile(statePath)
-			if err != nil {
-				t.Fatalf("read state: %v", err)
-			}
-
-			got, skipped, err := e.AddStrandUnless(AddSpec{NameOverride: "claude", Display: render.Display{Anchor: render.AnchorOwnWindow, Focus: true}}, "orch")
-			if err != nil {
-				t.Fatalf("AddStrandUnless: %v", err)
-			}
-			if !skipped || !reflect.DeepEqual(got, tt.orch) {
-				t.Errorf("AddStrandUnless = (%+v, %v), want (%+v, true)", got, skipped, tt.orch)
-			}
-			for _, c := range fake.Sequence() {
-				if c == "new-window" || c == "select-layout" || c == "select-pane" || c == "kill-pane" {
-					t.Errorf("tmux %s issued by a skipped add", c)
-				}
-			}
-			stateAfter, err := os.ReadFile(statePath)
-			if err != nil {
-				t.Fatalf("read state: %v", err)
-			}
-			if string(stateAfter) != string(stateBefore) {
-				t.Errorf("persisted state after skip = %s, want unchanged %s", stateAfter, stateBefore)
-			}
-		})
-	}
 }
 
 func testAddStrandUnlessAdds(t *testing.T) {

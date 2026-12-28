@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -105,7 +106,7 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 				head := refAt(t, code, "HEAD")
 				foreign := filepath.Join(code, "foreign.txt")
 				const dirt = "uncommitted work\n"
-				writeFile(t, foreign, dirt)
+				filekit.Write(t, foreign, dirt)
 				rec := fabricengine.NewMutations("")
 				err = tracedErr(t, "ResetPairCode", func() error {
 					return f.ResetPairCode(rec, earlier, "main", nil, fabricengine.SyncOptions{})
@@ -136,7 +137,7 @@ func TestDestructionGate_RefusesOrActsPerCheck(t *testing.T) {
 				head := commitFile(t, code, "landed.txt", "committed\n")
 				landed := filepath.Join(code, "landed.txt")
 				const dirt = "uncommitted work\n"
-				writeFile(t, landed, dirt)
+				filekit.Write(t, landed, dirt)
 				err := tracedErr(t, "ResetParentToOrigin", func() error { return fabricengine.ResetParentToOrigin(pair, head) })
 				return guardOutcome{target: code, err: err, intact: func(t *testing.T) {
 					if got := refAt(t, code, "HEAD"); got != head {
