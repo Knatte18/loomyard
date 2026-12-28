@@ -259,6 +259,8 @@ and leaves the rest of the report as it was.
   Outcome: each study's index line and report now carry an outcome line (`research-index-outcomes`).
 - [outside-review-2026-12-03](outside-review-2026-12-03.md) — an outside agent's review of LoomYard: its strengths, eight weaknesses and proposals, and a priority.
   Outcome: halts were measured again (`56fa1f886`) and studies got outcome lines; a review catch count landed (`review-catch-count`), a file size cap and a one-shot comparison are released; CI and renaming were declined; the traffic and review points rest on older reports, of problems already fixed.
+- [outside-review-2026-12-27](outside-review-2026-12-27.md) — an independent agent's review of the whole project: whether it is a good orchestration system, its faults, architecture, tests, history and readiness to be published, with 23 ranked findings.
+  Outcome: open; nothing has yet acted on the study.
 
 ## drift — the Drift stages
 
