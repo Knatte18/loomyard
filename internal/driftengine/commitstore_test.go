@@ -72,6 +72,12 @@ func (s *commitStore) deps(p Paths) Deps {
 	}
 }
 
+// killedBeforeCommit returns d with a records commit that never comes, as when the process ends right before it.
+func killedBeforeCommit(d Deps) Deps {
+	d.CommitWithTrailers = func([]string, []fabriclayout.Trailer) error { return errors.New("killed before the commit") }
+	return d
+}
+
 // commit adds a commit of relPaths with trailers.
 func (s *commitStore) commit(relPaths []string, trailers []fabriclayout.Trailer) error {
 	s.mu.Lock()

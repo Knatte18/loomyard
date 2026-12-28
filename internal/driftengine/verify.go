@@ -1009,7 +1009,7 @@ func (p *DriftVerify) runAgent(ctx context.Context, request JudgeRequest) (shede
 // recordJudgeEnded records the end of a judge that returned no rulings on the open session mark,
 // so a file written while the run sits halted is not told as the judge session's.
 // A chair that is still live has not ended, so nothing is recorded then.
-// Over records that differ from their commit it writes nothing, since the guard names that edit itself.
+// Over records with a mismatch it writes nothing, since the guard names that edit itself.
 func (p *DriftVerify) recordJudgeEnded() error {
 	live, err := p.judgeChairLive()
 	if err != nil {

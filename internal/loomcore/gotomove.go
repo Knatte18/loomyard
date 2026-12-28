@@ -28,7 +28,7 @@ func (r GotoRows) SettlesMergedRecord(target string) bool {
 }
 
 // JudgeWindowRefusal returns the error of a goto onto target whose judge snapshot cause kept from being set aside.
-// recordsDiffer marks drift records that differ from their commit:
+// recordsDiffer marks drift records with a mismatch:
 // the way forward first restores them at the halt a resume reaches, since the goto leaves the run paused.
 // Any other cause is cleared by the same goto.
 func (r GotoRows) JudgeWindowRefusal(target string, cause error, recordsDiffer bool) error {

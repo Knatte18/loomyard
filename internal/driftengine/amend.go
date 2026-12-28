@@ -33,8 +33,8 @@ const amendmentKindAccept = "accept"
 const amendForms = "--entries <file>, --restore, --discard or --accept <checkout>:<path>"
 
 // amendRows are the rows an amendment is admitted at while blocked:
-// Drift-Expect for Restore alone, the writer rows, Drift-Verify and Drift-Recheck.
-var amendRows = []string{expectRow, darnWriteRow, weaveRow, verifyRow, recheckRow}
+// Drift-Await and Drift-Expect for Restore alone, the writer rows, Drift-Verify and Drift-Recheck.
+var amendRows = []string{captureRowAwait, expectRow, darnWriteRow, weaveRow, verifyRow, recheckRow}
 
 // AmendRequest is one amendment the run's parent asks for.
 type AmendRequest struct {
@@ -66,8 +66,9 @@ func (r AmendRequest) Check() error {
 }
 
 // Amend records the request as one amendment of the sealed expectation or the records, in one commit.
-// No amendment removes one entry, edits the seal commit or is committed over records that differ from their commit.
-// The run must be blocked at a writer row, Drift-Verify or Drift-Recheck, or at Drift-Expect for Restore alone.
+// No amendment removes one entry, edits the seal commit or is committed over records with a mismatch.
+// The run must be blocked at a writer row, Drift-Verify or Drift-Recheck.
+// Restore alone is also admitted at a blocked Drift-Await or Drift-Expect.
 // Accept is admitted only at Drift-Verify or Drift-Recheck.
 // Entries add coverage: the stored rulings they cover are dropped so they are judged again,
 // under diff command, each case ruling of a case they name; otherwise, each cell ruling they cover.
@@ -135,7 +136,7 @@ func Amend(d Deps, st VerbStatus, req AmendRequest) error {
 }
 
 // admitAmend returns an error unless the run's current row admits the amendment and the run is blocked there.
-// At Drift-Expect only Restore is admitted, since no expectation is sealed yet.
+// At Drift-Await and Drift-Expect only Restore is admitted, since no expectation is sealed yet.
 // Accept is admitted only at Drift-Verify and Drift-Recheck.
 func admitAmend(st VerbStatus, req AmendRequest) error {
 	row, runState := st.Status.CurrentProducer, st.Status.State
@@ -144,7 +145,7 @@ func admitAmend(st VerbStatus, req AmendRequest) error {
 		return fmt.Errorf("drift amend refused: the run is at %s (%s), and amend is admitted only at a blocked %s; way forward: lym loom status shows where the run is", orNone(row), runState, strings.Join(amendRows, ", "))
 	case runState != shedengine.StateBlocked:
 		return fmt.Errorf("drift amend refused: %s is %s, and amend is admitted only at its halt; way forward: wait for the row's halt, which lym loom status shows, then run lym drift amend again", row, runState)
-	case row == expectRow && !req.Restore:
+	case (row == captureRowAwait || row == expectRow) && !req.Restore:
 		return fmt.Errorf("drift amend refused: at %s only --restore is admitted, since no expectation is sealed yet; way forward: lym loom status shows the halt's own ways forward", row)
 	case len(req.Accept) > 0 && row != verifyRow && row != recheckRow:
 		return fmt.Errorf("drift amend refused: at %s --accept is not admitted, since only %s and %s run the judge guard; way forward: lym loom status shows the halt's own ways forward", row, verifyRow, recheckRow)
@@ -199,7 +200,7 @@ func dropCoveredRulings(judged *JudgedRecord, expectation Expectation, mode stri
 // Something must have failed its check.
 func restoreFailed(d Deps, records Records) error {
 	restored := false
-	if records.Mismatch {
+	if records.Mismatch || records.Interrupted {
 		if err := RestoreRecords(d); err != nil {
 			return err
 		}
@@ -224,7 +225,7 @@ func restoreFailed(d Deps, records Records) error {
 		restored = true
 	}
 	if !restored {
-		return fmt.Errorf("drift amend refused: --restore found nothing to restore, since the records match their commit and the sealed expectation is unedited; way forward: lym loom status shows the halt's own ways forward, such as --entries <file> for a change the expectation does not cover")
+		return fmt.Errorf("drift amend refused: --restore found nothing to restore, since the records match their commit and the sealed expectation is unedited; way forward: lym loom status shows the halt's own ways forward")
 	}
 	return nil
 }

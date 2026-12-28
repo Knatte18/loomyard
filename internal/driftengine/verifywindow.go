@@ -175,14 +175,14 @@ func (p *DriftVerify) changedSince(snapshot JudgeSnapshot, mark SessionMark, ret
 	return fmt.Sprintf("%s; the snapshot taken before it ran, with a copy of each untracked file, is in %s; way forward: the parent or the operator takes a legitimate change into the snapshot with lym drift amend <slug> --accept <checkout>:<path>, the path as this message names it; or resets a moved branch to its snapshot HEAD, restores a changed tracked file from its HEAD and an untracked path from the snapshot's copy, deletes %s and keeps the snapshot directory, which the resume compares against; then runs lym loom resume", lead, d.JudgeSnapshotDir, deletes), nil
 }
 
-// ErrRecordsDiffer reports that the records differ from their newest records commit,
+// ErrRecordsDiffer reports that the records have a mismatch,
 // so the old snapshot stays in force until the records are restored.
 var ErrRecordsDiffer = errors.New("drift: the records differ from their newest drift-records commit, so the judge's snapshot was not set aside")
 
 // ReopenJudgeWindow sets aside the snapshot of an open judge session,
 // so the next pass takes a fresh snapshot and opens a fresh window.
 // Records with no scope, no open judge session or a snapshot already set aside are left as they are.
-// Otherwise, over records that differ from their commit it sets nothing aside and returns ErrRecordsDiffer.
+// Otherwise, over records with a mismatch it sets nothing aside and returns ErrRecordsDiffer.
 func ReopenJudgeWindow(d Deps) error {
 	rec, err := ReadRecords(d)
 	if err != nil {
@@ -207,7 +207,7 @@ func ReopenJudgeWindow(d Deps) error {
 // One that names none clears a recorded halt.
 // A check of a session that has not returned that names none also records its time as the mark's CheckedAt.
 // It clears the mark's EndedAt too, since the resumed run reopens the session.
-// Over records that differ from their commit it writes nothing, since the guard names that edit itself.
+// Over records with a mismatch it writes nothing, since the guard names that edit itself.
 func (p *DriftVerify) recordGuardHalt(mark SessionMark, changes []string, returned, endsWindow bool, now time.Time) error {
 	var halt *GuardHalt
 	checkedAt, endedAt := mark.CheckedAt, mark.EndedAt

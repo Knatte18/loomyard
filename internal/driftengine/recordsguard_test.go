@@ -76,6 +76,16 @@ func TestRecords(t *testing.T) {
 			{"TupleAddedToJudged", func(t *testing.T, d Deps) {
 				filekit.Write(t, d.Paths.Judged, `{"tuples":[{"case":"a.txt"},{"case":"hand-added"}]}`)
 			}},
+			{"TupleAddedToJudgedOverAnInterruptedWrite", func(t *testing.T, d Deps) {
+				err := WriteRecords(killedBeforeCommit(d), func(scope *ScopeRecord, _ *JudgedRecord) error {
+					scope.Deferred = true
+					return nil
+				})
+				if err == nil {
+					t.Fatal("WriteRecords() with no commit = nil; want the commit's error")
+				}
+				filekit.Write(t, d.Paths.Judged, `{"tuples":[{"case":"a.txt"},{"case":"hand-added"}]}`)
+			}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

@@ -52,7 +52,7 @@ type CheckReport struct {
 	Mode string
 	// BaselineFault is the reason the baseline cannot be compared, and ends the check.
 	BaselineFault string
-	// RecordsFault is the reason the records on disk differ from their committed copies;
+	// RecordsFault is the reason the records on disk have a mismatch with their committed copies;
 	// the check reads those instead.
 	RecordsFault string
 	// SealFault is the reason the sealed expectation is untrusted;
@@ -107,9 +107,9 @@ func (r CheckReport) unchangeable() []ClassifiedCell {
 // It skips the check when no scope record exists, when the recorded scope is off,
 // when the baseline capture was deferred, when the check was waived, and before the run's expectation is sealed.
 // The report names a baseline that never counted or cannot be compared,
-// drift records that differ from their committed copies, an untrusted seal,
+// drift records with a mismatch, an untrusted seal,
 // and a current capture that did not pass.
-// For differing records the check reads the committed copies,
+// For records with a mismatch the check reads the committed copies,
 // and for an untrusted seal it uses the sealed copy, or an empty expectation when there is none.
 // Under `DiffLines` it classifies each changed cell by the sealed expectation with its amendments merged,
 // and leaves out the volatile and metadata cells.

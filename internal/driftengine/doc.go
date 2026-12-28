@@ -52,6 +52,10 @@
 // `ReadRecords` returns both files as of the newest commit that carries that trailer,
 // and sets `Mismatch` when the files on disk digest differently.
 // `WriteRecords` refuses over a mismatch, and only `RestoreRecords` clears one.
+// A write stages both files under `.lym/drift/` before it touches the durable ones.
+// So a write that stopped before its commit reads as `Interrupted`, not as a mismatch,
+// and the next `WriteRecords` drops it.
+// Without the staged copies, as after a cleaned `.lym`, it reads as a mismatch.
 // `expected.yaml` and `judgement.yaml` lie outside the guard: the expectation is sealed by its own trailer.
 //
 // # Verdict
@@ -194,6 +198,7 @@
 // An `AmendRequest` holds exactly one of `Entries`, `Restore`, `Discard` and `Accept`.
 // `Restore` writes the seal commit's copy back over an edited `expected.yaml`,
 // and restores differing records through `RestoreRecords`.
+// It is the one form admitted at `Drift-Await` and `Drift-Expect`.
 // `Discard` sets the expectation aside, so `CheckSeal` returns the empty expectation.
 // `Accept` takes the current state of the paths that the judge guard named into the open judge session's
 // snapshot, so a legitimate change needs no revert.
@@ -245,7 +250,7 @@
 // These are Stuck for the run's parent: a capture that never counted, a baseline that is missing or no longer
 // matches its digest, and a code HEAD other than the capture's head.
 // Each opens with `shedadapters.DecisionHaltPrefix` and then `DeferHaltPrefix`, and names `lym drift defer`.
-// A pass that would write over records differing from their newest records commit is Stuck,
+// A pass that would write over records with a mismatch is Stuck,
 // naming `lym drift amend <slug> --restore`.
 // An ended session whose `expected.yaml` validates is sealed without a spawn; any other state runs the agent.
 // The agent's table is gated by the row's `expectation` entry, `NewExpectationGate`.
@@ -258,6 +263,7 @@
 // It runs no agent, and commits the whole durable drift directory, the capture log included,
 // however a pass with drift on ends.
 // It is Done with no scope record, with scope off, and with `awaited_at` set, whatever HEAD is.
+// Otherwise a records mismatch is Stuck for the run's parent, naming `lym drift amend <slug> --restore`.
 // It waits on a capture holding the lock with no bound of its own.
 // A passed capture taken at HEAD makes the row Done once it writes `awaited_at` into the scope record
 // through `WriteRecords`.
@@ -266,8 +272,8 @@
 // While HEAD is the branch point, the Stuck names `lym drift capture` and `lym drift defer`,
 // each followed by `lym loom resume`.
 // Once HEAD has moved, it names only `lym drift defer`, since no capture may run on changed code.
-// No Stuck of this row carries the decision halt prefix, so the arbiter may settle one
-// with the way forward it names.
+// Only the Stuck over a mismatch carries the decision halt prefix,
+// so the arbiter may settle any other with the way forward it names.
 //
 // # Drift-Verify
 //
@@ -324,7 +330,7 @@
 // A resume re-checks the guard against the snapshot before anything else.
 // A goto onto `Drift-Verify` or `Drift-Recheck` sets the snapshot aside through `ReopenJudgeWindow` instead,
 // so the row's next pass takes a fresh snapshot and opens a fresh window.
-// Over records that differ from their commit, the goto sets nothing aside and fails, naming the restore.
+// Over records with a mismatch, the goto sets nothing aside and fails, naming the restore.
 //
 // The rulings are stored in `judged.json` as exact tuples, and `judgement.yaml` is removed after.
 // A ruling of `does not match` is Stuck over its cells; all `matches` rulings record the pass, which is Done.

@@ -44,7 +44,7 @@ func NewDriftExpect(name string, row Row, expectation shuttleengine.GateEntry, d
 // When the scope is off or the baseline capture was deferred, the pass records the expectation Unsealed first.
 // Containment then reads the empty expectation, and the pass is Done.
 // The run's parent gets a Stuck when the capture never counted, or when the baseline is missing or fails its digest.
-// It also gets one when the code HEAD is not the capture's, or when the records differ from their newest commit.
+// It also gets one when the code HEAD is not the capture's, or when the records have a mismatch.
 // Each such reason opens with shedadapters.DecisionHaltPrefix.
 // The capture, baseline and HEAD reasons also carry DeferHaltPrefix.
 // A session the agent already closed, with an expected.yaml that validates, is sealed without spawning the agent.

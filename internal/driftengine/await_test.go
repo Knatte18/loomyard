@@ -7,8 +7,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/testkit/filekit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -20,16 +23,36 @@ func TestDriftAwait(t *testing.T) {
 	passedAtHead := CaptureRecord{State: CapturePassed, Head: "aaa"}
 	capturePath := "lym drift capture followed by lym loom resume"
 	deferPath := "lym drift defer followed by lym loom resume"
+	// interruptAwait ends a pass between its write of the records and their commit, and sets the clock a day on.
+	interruptAwait := func(f *baselineFixture) {
+		f.t.Helper()
+		err := WriteRecords(f.deps, func(scope *ScopeRecord, _ *JudgedRecord) error {
+			scope.Scope = ScopeFull
+			return nil
+		})
+		if err != nil {
+			f.t.Fatalf("WriteRecords() = %v; want nil", err)
+		}
+		f.writeCapture(passedAtHead)
+		f.seedBaseline()
+		interruptedAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		f.deps.Now = func() time.Time { return interruptedAt }
+		if _, _, err := NewDriftAwait("Drift-Await", killedBeforeCommit(f.deps)).Call(context.Background()); err == nil {
+			f.t.Fatal("the interrupted Call() error = nil; want the stop before the commit")
+		}
+		f.deps.Now = func() time.Time { return interruptedAt.AddDate(0, 0, 1) }
+	}
 
 	tests := []struct {
-		name         string
-		setup        func(f *baselineFixture)
-		want         shedengine.Outcome
-		wantReason   []string
-		wantNoWays   []string
-		wantAwaited  bool
-		wantNoCommit bool
-		check        func(t *testing.T, f *baselineFixture)
+		name          string
+		setup         func(f *baselineFixture)
+		want          shedengine.Outcome
+		wantReason    []string
+		wantNoWays    []string
+		wantForParent bool
+		wantAwaited   bool
+		wantNoCommit  bool
+		check         func(t *testing.T, f *baselineFixture)
 	}{
 		{name: "no scope record is Done", want: shedengine.Done},
 		{
@@ -174,6 +197,55 @@ func TestDriftAwait(t *testing.T) {
 			wantNoWays: []string{"lym drift capture"},
 		},
 		{
+			name:        "a pass after an interrupted records write is Done with awaited_at written again",
+			setup:       interruptAwait,
+			want:        shedengine.Done,
+			wantAwaited: true,
+			check: func(t *testing.T, f *baselineFixture) {
+				records, err := ReadRecords(f.deps)
+				if err != nil || records.Mismatch || records.Scope.AwaitedAt != "2026-01-02T00:00:00Z" {
+					t.Errorf("ReadRecords() = %+v, %v; want the later pass's awaited_at committed", records, err)
+				}
+			},
+		},
+		{
+			name: "Defer is admitted over an interrupted records write",
+			setup: func(f *baselineFixture) {
+				interruptAwait(f)
+				if err := Defer(f.deps, statusAt("Drift-Await", shedengine.StateBlocked, "")); err != nil {
+					f.t.Fatalf("Defer() = %v; want nil", err)
+				}
+			},
+			want: shedengine.Done,
+		},
+		{
+			name: "hand-edited records are Stuck for the parent until amend --restore",
+			setup: func(f *baselineFixture) {
+				err := WriteRecords(f.deps, func(scope *ScopeRecord, _ *JudgedRecord) error {
+					scope.Scope = ScopeFull
+					return nil
+				})
+				if err != nil {
+					f.t.Fatalf("WriteRecords() = %v; want nil", err)
+				}
+				f.writeCapture(passedAtHead)
+				f.seedBaseline()
+				filekit.Write(f.t, f.paths.Scope, `{"scope":"full"}`)
+			},
+			want:          shedengine.Stuck,
+			wantReason:    []string{"lym drift amend <slug> --restore", "lym loom resume"},
+			wantForParent: true,
+			check: func(t *testing.T, f *baselineFixture) {
+				blocked := statusAt("Drift-Await", shedengine.StateBlocked, "")
+				if err := Amend(f.deps, blocked, AmendRequest{By: AmendedByParent, Restore: true}); err != nil {
+					t.Fatalf("Amend() = %v; want nil", err)
+				}
+				if outcome, pointer, err := NewDriftAwait("Drift-Await", f.deps).Call(context.Background()); err != nil || outcome != shedengine.Done {
+					t.Errorf("Call() after the restore = %q (%s), %v; want Done", outcome, pointer.Reason, err)
+				}
+			},
+		},
+		{
 			name: "after Defer the row is Done on every later entry",
 			setup: func(f *baselineFixture) {
 				f.head = "bbb"
@@ -225,8 +297,8 @@ func TestDriftAwait(t *testing.T) {
 					t.Errorf("Call() reason = %q; want it to omit %q", pointer.Reason, banned)
 				}
 			}
-			if strings.Contains(pointer.Reason, "decision halt") {
-				t.Errorf("Call() reason = %q; want no decision halt prefix, so the arbiter may settle it", pointer.Reason)
+			if strings.HasPrefix(pointer.Reason, shedadapters.DecisionHaltPrefix) != tt.wantForParent {
+				t.Errorf("Call() reason = %q; want the decision halt prefix = %v, since the arbiter may settle only a halt without it", pointer.Reason, tt.wantForParent)
 			}
 			if after, _, _ := ReadScope(f.paths); (after.AwaitedAt != "" && after.AwaitedAt != before.AwaitedAt) != tt.wantAwaited {
 				t.Errorf("awaited_at %q after %q; want written = %v", after.AwaitedAt, before.AwaitedAt, tt.wantAwaited)
