@@ -323,6 +323,7 @@ func (g verifyGate) runJudged(ctx context.Context, producer string, site verifyt
 // It returns ("", false, nil) when the producer may proceed.
 // halting is set when the failed call's result is unjudged.
 // That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
+// It is also a build or tier that needs a program that was not found.
 // It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
 // The reason is then a halt reason opening with `LandingStopPrefix`, for a halt with no fixer.
 // A pass, and a skip over a tree already recorded as passed, remove a landing failure record an earlier failed call left.
@@ -501,6 +502,7 @@ func (g verifyGate) repeatsFailure(ctx context.Context, producer string, probe t
 // A dirty result returns the dirty reason.
 // halting is set when the failed call's result is unjudged.
 // That is a runner crash, a memory pressure stop, a gate config refusal, a lost prebuilt binary or a farm fault.
+// It is also a build or tier that needs a program that was not found.
 // It is also set for a budget-only result, whose only failures are test packages over time budget, cost or test count.
 // No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`,
 // to halt the row with as it stands.
@@ -633,7 +635,7 @@ func gotoResumeStep(row string) string {
 
 // gateHaltKind returns the landing-halt kind of a failed verify result the row halts on with no fixer.
 // Such a result judged no code:
-// by a farm fault, a memory pressure stop, a gate config refusal, a runner crash or a lost binary.
+// by a farm fault, a memory pressure stop, a gate config refusal, a runner crash, a lost binary or a missing toolchain.
 // Or its only failures are test packages over their time budget, cost baseline or test count.
 // It returns none for any other result.
 func gateHaltKind(result verifytree.Result) HaltKind {
@@ -648,6 +650,8 @@ func gateHaltKind(result verifytree.Result) HaltKind {
 		return HaltRunnerCrash
 	case result.PrebuiltLost:
 		return HaltPrebuiltLost
+	case result.MissingToolchain:
+		return HaltMissingToolchain
 	case result.BudgetOnly():
 		return HaltBudgetOnly
 	}

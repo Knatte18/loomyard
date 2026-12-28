@@ -122,6 +122,9 @@ type scope struct {
 	unrunNested map[string][]string
 	// noCodeTiers are the tiers of whose language the repository holds no code to test.
 	noCodeTiers []int
+	// otherLanguageTiers are the tiers that explicit targets do not concern, by the language each tests.
+	// The plan leaves them out.
+	otherLanguageTiers []int
 	// noCode is set from the tier's share: such a tier runs nothing when its command takes targets.
 	noCode bool
 	// packagelessDirs maps a tier number to the run directories where its whole run matches no package.

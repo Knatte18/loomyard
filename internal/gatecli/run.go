@@ -143,7 +143,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if request.checkoutRoot != "" {
 		request.root = request.checkoutRoot
 	}
-	request, err = withOnlyTests(preCtx, cfg, withTouchedTiers(preCtx, cfg, location, request))
+	request, err = withOnlyTests(preCtx, cfg, withTouchedTiers(preCtx, cfg, location, withDotSlashTargets(cfg, request)))
 	if refusal := preTierExpiry(preCtx, runCtx, request, "scanning the //lym:only tests"); refusal != "" {
 		return output.Err(out, refusal)
 	}
@@ -167,6 +167,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	sc.nested, sc.unrunNested = nested, unrunNested
 	if nestedNotes.Len() > 0 {
 		printLine(request.stderr, strings.TrimSuffix(nestedNotes.String(), "\n"))
+	}
+	if sc, err = withoutOtherLanguages(cfg, request, sc); err != nil {
+		return refuseScope(out, err)
 	}
 	sc = withoutPackages(preCtx, cfg, location, request, withoutCode(cfg, location, request, sc))
 	if refusal := preTierExpiry(preCtx, runCtx, request, "listing the packages"); refusal != "" {
@@ -866,9 +869,9 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
 		prebuiltLost: result.prebuiltLost && record.ExitCode != 0,
 		farmFault:    faultedOnFarm(result) && e.ctx.Err() == nil,
-		restoreError: nugetRestoreError(result.log),
-		stayedHere:   e.stayedHereCause(record),
-		budget:       budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
+		restoreError: nugetRestoreError(result.log), missingToolchain: e.missingToolchainOf(run, record, result.log),
+		stayedHere: e.stayedHereCause(record),
+		budget:     budget, testsChanged: e.testsChangedOf(run, budget), baselinesBehind: behind, budgetOnly: result.budgetOnly, toolSkipped: len(result.toolSkips) > 0, farmSkips: result.farmSkipTally(),
 		budgetUnconfirmed: len(record.CostUnconfirmed) > 0 || slices.ContainsFunc(record.BudgetNotices, func(notice gateslot.BudgetNotice) bool {
 			return notice.Kind == gateslot.BudgetNoticeRerunVoid || notice.Kind == gateslot.BudgetNoticeRerunLoaded
 		}),

@@ -60,6 +60,8 @@ type Guards struct {
 	// MemoryGuard runs the memory guard over the tree under pid until ctx ends, and returns its kills.
 	// Nil means the production guard.
 	MemoryGuard func(ctx context.Context, pid int) []GuardKill
+	// Quiet hears of a command that prints nothing for a while; it stops nothing.
+	Quiet QuietWatch
 }
 
 // Outcome is how one command ended.
@@ -77,7 +79,7 @@ type Outcome struct {
 }
 
 // RunCommand runs command's shell line as a child tied to this process and waits for it.
-// While it runs, the process cap, the memory guard and the CPU watchdog watch it as guards turns them on.
+// While it runs, the process cap, the memory guard, the CPU watchdog and the quiet watch follow it as guards says.
 // A cancelled ctx kills the command's tree.
 // Every guard has ended when it returns.
 func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
@@ -98,8 +100,9 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 	cmd := NewShellChild(ctx, command.Line)
 	cmd.Dir = command.Dir
 	cmd.Env = command.Env
-	cmd.Stdout = command.Output
-	cmd.Stderr = command.Output
+	// One writer for both streams keeps os/exec from writing to it from two goroutines.
+	clock := newOutputClock(command.Output, guards.Quiet.Repeats)
+	cmd.Stdout, cmd.Stderr = clock, clock
 	if command.TierOnlyLog {
 		logger.Info("gate test: spawning tier command", "tier", command.Tier)
 	} else {
@@ -123,6 +126,13 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 			go func() {
 				defer watchdogDone.Done()
 				outcome.Stops.GuardKills = runGuard(watchCtx, pid)
+			}()
+		}
+		if guards.Quiet.After > 0 {
+			watchdogDone.Add(1)
+			go func() {
+				defer watchdogDone.Done()
+				guards.Quiet.run(watchCtx, clock, func() []string { return runningCommands(pid) })
 			}()
 		}
 		if !guards.Watching {

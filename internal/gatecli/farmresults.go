@@ -335,9 +335,16 @@ func quotedPaths(paths []string) string {
 // The counter takes the run's console output, results its results chunks and written the chunks of its written files.
 type farmRunOutput struct {
 	counter
+	// watched takes the console output in the counter's place, and passes it on to the counter.
+	watched io.Writer
 	// results is the run's results file, nil for a tier with none, whose results chunks are then dropped.
 	results *farmResultsFile
 	written *farmWrittenFiles
+}
+
+// Write implements io.Writer.
+func (o farmRunOutput) Write(p []byte) (int, error) {
+	return o.watched.Write(p)
 }
 
 // ReceiveResults passes chunk to the results file, or drops it when there is none.

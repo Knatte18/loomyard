@@ -22,6 +22,20 @@
 // Those are `--junit-xml`, `--junitxml`, `--outputFile` (also `--outputFile.<reporter>`),
 // `--profile`, `-P` and `--tool-config-file`; for TRX, the results-directory word and a `trx` logger.
 //
+// A tier command on this machine that prints nothing for two minutes gets a stderr line naming what it still runs,
+// and another each time the silence has doubled.
+// The line names the tests a `go-json` run started and did not end.
+// For any other counter it names the running command lines.
+// Under a runner that gives each test a process of its own, such as cargo-nextest, those hold the test's name.
+// The line cargo-nextest repeats for a slow test does not count as printing anything.
+// When the timeout ends such a silence and no started test is known, the last such line is among the run's causes.
+//
+// A run on the farm gets such a line too, from the silence of the output the farm sends, counted once the tree is sent.
+// It names the tests a `go-json` run started and did not end.
+// Under cargo-nextest it names those of the latest slow-test lines.
+// Bound: the processes on the farm cannot be read,
+// so a line with neither says that what still runs there cannot be read.
+//
 // After each tier the verb prints a summary line to stderr.
 // It names the host the tier ran on, `host local` or `host farm:<machine>`, and a carried tier names none.
 // A run placed on a throttled farm machine adds `farm-throttled` after the host.

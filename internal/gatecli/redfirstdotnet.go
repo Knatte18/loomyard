@@ -204,7 +204,7 @@ type dotnetVerdict struct {
 	// buildError is the first compile error of the project's files when its tests did not build on the base.
 	buildError string
 	// noTestRan is set for an unjudged run whose tiers discovered no test, unless a tier timed out,
-	// crashed its runner, was stopped for memory pressure or got no farm verdict.
+	// crashed its runner, was stopped for memory pressure, got no farm verdict or lacked a program.
 	noTestRan bool
 }
 
@@ -220,6 +220,7 @@ type dotnetVerdict struct {
 // It reports noTestRan when the output reports no test discovered or holds no such report,
 // unless the run timed out, crashed its runner, was stopped for memory pressure or got no farm verdict.
 // Such a tier may have started tests before it ended.
+// A run that lacked a program reports none either, since it says nothing about the tests.
 func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.ChangedTest, projectDir string) dotnetVerdict {
 	discovered, summarized := gateslot.TierDiscovered(captured)
 	if exitCode == 0 {
@@ -245,7 +246,8 @@ func judgeDotnetRedFirst(exitCode int, captured string, tests []dotnetimpact.Cha
 	_, crashed := gateslot.FindRunnerCrash(captured)
 	_, pressured := gateslot.FindMemoryPressureStop(captured)
 	_, faulted := gateslot.FindFarmFault(captured)
-	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: (!summarized || discovered == 0) && !timedOut && !crashed && !pressured && !faulted}
+	_, lacking := gateslot.FindMissingToolchain(captured)
+	return dotnetVerdict{outcome: redFirstUnjudged, noTestRan: (!summarized || discovered == 0) && !timedOut && !crashed && !pressured && !faulted && !lacking}
 }
 
 // failedNameMatches reports whether name, a failed test's name in a VSTest result, names the test method method.

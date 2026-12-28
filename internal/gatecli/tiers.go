@@ -163,6 +163,7 @@ func filterInPlaceOfTargets(numbers []int, tiers map[int]gateslot.Tier) string {
 // A tier that a scope selecting no test runs whole is named on request.stderr when it has one.
 // So is a tier whose command holds neither {targets} nor {test_targets}, which runs whole over any scope;
 // that line prints only once no refusal can follow.
+// A tier of sc.otherLanguageTiers gets no run.
 // A tier of sc.noCodeTiers whose command takes targets makes no invocation and no build, and a line there says so.
 // A call in a checkout of a base runs no shared build of a tier whose language row leaves red_first_shared_build unset.
 // A tier of sc.packagelessDirs makes no `./...` invocation in the directories named there, and a line names each.
@@ -201,7 +202,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		}
 	}
 
-	kept := dropCovered(numbers, tiers, request)
+	kept := slices.DeleteFunc(dropCovered(numbers, tiers, request), func(number int) bool { return slices.Contains(sc.otherLanguageTiers, number) })
 
 	runs := make([]tierRun, 0, len(kept)+len(sc.editedTiers)+1)
 	// wholeTiers are the kept tiers whose command ignores the scope's targets.

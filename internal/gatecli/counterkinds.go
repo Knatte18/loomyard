@@ -57,6 +57,12 @@ type counterKind struct {
 	// The runner runs the union of the filtersets it is given.
 	// It is nil for a kind whose runner takes none.
 	holdsFilterset func(words []string) bool
+	// repeatsRunning reports whether an output line only says again that a test still runs.
+	// It is nil for a kind whose runner prints no such line.
+	repeatsRunning func(line []byte) bool
+	// repeatedTest returns the name of the test that a line repeatsRunning accepts says still runs.
+	// It is nil exactly when repeatsRunning is.
+	repeatedTest func(line []byte) string
 }
 
 // counterKinds holds the gate's code for every counter kind.

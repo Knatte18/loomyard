@@ -290,7 +290,10 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 		logBuffer.WriteString(line + "\n")
 		printLine(request.stderr, line)
 	}
-	exit, commands, stops, refusal := runInvocations(tierCtx, run, counter, env, request, notice)
+	lastQuiet := ""
+	quiet := quietWatch(request, tierName(run.number), counter, counterKindOf(run.tier).repeatsRunning, localCommandsClause,
+		func(line string) { lastQuiet = line })
+	exit, commands, stops, refusal := runInvocations(tierCtx, run, counter, env, request, quiet, notice)
 	if refusal != "" {
 		return tierResult{refusal: refusal}
 	}
@@ -299,7 +302,7 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 	})
 	return finishTierRun(run, request, counter, tierEnd{
 		started: started, exit: exit, commands: commands, stops: stops,
-		timedOut: timedOut, timeout: timeout, trimpathNote: trimpathNote,
+		timedOut: timedOut, timeout: timeout, trimpathNote: trimpathNote, lastQuiet: lastQuiet,
 	}, &logBuffer)
 }
 
@@ -470,12 +473,15 @@ type tierEnd struct {
 	timeout time.Duration
 	// trimpathNote is the line saying the tier built with `-trimpath`, empty when it did not.
 	trimpathNote string
+	// lastQuiet names what the last command still ran in a silence that lasted to its end, empty for none.
+	lastQuiet string
 }
 
 // finishTierRun turns how the commands of run ended into the run's result.
 // counter must already have read their output, and logBuffer holds the run's log so far.
 // It prints and logs the lines of a timeout and of what the guards stopped.
 // After a timeout or a memory kill it logs the tests that never reported a result and counts them among the causes.
+// After a timeout with no such test known, the last line on what a quiet command still ran takes their place.
 // It fails a passing run in which a package that holds a test of the tier ran none.
 // The record keeps the slowest tests of each package the run ran whole.
 func finishTierRun(run tierRun, request testRequest, counter counter, end tierEnd, logBuffer *bytes.Buffer) tierResult {
@@ -520,7 +526,11 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		if len(memoryLines) > 0 {
 			opening = openingAfterMemoryKill
 		}
-		if line := unfinishedTestsLine(counted.unfinished, opening); line != "" {
+		line := unfinishedTestsLine(counted.unfinished, opening)
+		if line == "" && end.timedOut {
+			line = end.lastQuiet
+		}
+		if line != "" {
 			logBuffer.WriteString(line + "\n")
 			causes = append(causes, line)
 		}
@@ -782,9 +792,10 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // It refuses a call whose own args hold a word that sets the results file, since the gate owns those words.
 // After each passing `vstest` invocation that reported no test, it hands notice the line naming it.
 // A failed run whose prebuilt binary is gone once its commands end hands notice the line saying so.
+// quiet hears of a command that prints nothing for a while.
 // It returns that exit code, the commands it rendered, what the guards stopped,
 // and a refusal when a command could not be run at all.
-func runInvocations(ctx context.Context, run tierRun, counter counter, env []string, request testRequest, notice func(string)) (exit int, commands []string, stops gaterun.Stops, refusal string) {
+func runInvocations(ctx context.Context, run tierRun, counter counter, env []string, request testRequest, quiet gaterun.QuietWatch, notice func(string)) (exit int, commands []string, stops gaterun.Stops, refusal string) {
 	if len(run.invocations) == 0 {
 		return 0, nil, gaterun.Stops{}, ""
 	}
@@ -816,7 +827,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		PipeWaitDelay: request.pipeWaitDelay, Niceness: request.niceness, SamplePeriod: request.samplePeriod,
 		BusyQuit: request.busyQuit, Watching: request.watching,
 		MemoryQuit: request.memoryQuit, MemoryGuarding: request.memoryGuarding,
-		Stderr: request.stderr, ProcessCap: request.processCapFor, MemoryGuard: request.memoryGuardFor,
+		Stderr: request.stderr, ProcessCap: request.processCapFor, MemoryGuard: request.memoryGuardFor, Quiet: quiet,
 	}
 	for _, invocation := range run.invocations {
 		dir := resolveRunDir(request.root, invocation.dir)

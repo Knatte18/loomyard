@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/Knatte18/lymnet/farmwire"
@@ -39,7 +41,63 @@ func nextestCounterKind() counterKind {
 	kind.prepareResults = writeNextestToolConfig
 	kind.farmResults = nextestFarmResults
 	kind.holdsFilterset = nextestHoldsFilterset
+	kind.repeatsRunning = nextestRepeatsRunning
+	kind.repeatedTest = nextestSlowTest
 	return kind
+}
+
+var (
+	// nextestSlowLine matches the line cargo-nextest prints again for each period a test goes on running.
+	// Its group is the test's name, after the time and any progress count.
+	nextestSlowLine = regexp.MustCompile(`^\s*(?:TRY\s+\d+\s+)?SLOW\s\s*(?:\[[^\]]*\]\s*)?(?:\([^)]*\)\s*)?(.*?)\s*$`)
+	// styleSequence matches a terminal color or style sequence.
+	styleSequence = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+)
+
+// nextestRepeatsRunning reports whether line is a slow-test line of cargo-nextest, colored or not.
+func nextestRepeatsRunning(line []byte) bool {
+	return nextestSlowLine.Match(styleSequence.ReplaceAll(line, nil))
+}
+
+// nextestSlowTest returns the name of the test a slow-test line of cargo-nextest names, colored or not.
+// It returns "" for any other line.
+func nextestSlowTest(line []byte) string {
+	match := nextestSlowLine.FindSubmatch(styleSequence.ReplaceAll(line, nil))
+	if match == nil {
+		return ""
+	}
+	return string(match[1])
+}
+
+// repeatedTests holds the names of the tests that the lines repeating a running test named since the last other line.
+// Its kind says which lines those are. It is safe for concurrent use.
+type repeatedTests struct {
+	kind  counterKind
+	mu    sync.Mutex
+	names []string
+}
+
+// judge reports whether line only says again that a test still runs, and takes up the test it names.
+// Any other line drops the names held. The kind must have such lines.
+func (r *repeatedTests) judge(line []byte) bool {
+	repeats := r.kind.repeatsRunning(line)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !repeats {
+		r.names = nil
+		return false
+	}
+	if name := r.kind.repeatedTest(line); name != "" && !slices.Contains(r.names, name) {
+		r.names = append(r.names, name)
+	}
+	return true
+}
+
+// latest returns the names held, in the order they were first named.
+func (r *repeatedTests) latest() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.names)
 }
 
 // nextestHoldsFilterset reports whether words hold an option that selects tests by a filterset, in any of its spellings.

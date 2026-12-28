@@ -57,10 +57,10 @@ func (c *callFailures) addRun(run tierRun, end runEnd) {
 	c.farmSkips.skipped += end.farmSkips.skipped
 	c.farmSkips.unrun += end.farmSkips.unrun
 	if end.blockedBy != "" {
-		c.unjudged.judged = true
 		if !slices.Contains(c.buildsNamed, end.blockedBy) {
 			c.buildsNamed = append(c.buildsNamed, end.blockedBy)
-			c.labels = append(c.labels, fmt.Sprintf("%s (exit %d)", end.blockedBy, end.code))
+			c.labels = append(c.labels, failureLabel(end.blockedBy, end))
+			c.unjudged.add(end.blockedBy, end)
 			if c.code == 0 {
 				c.code, c.firstFailed = end.code, end.blockedBy
 			}
@@ -97,13 +97,17 @@ type unjudgedRuns struct {
 	lost []string
 	// faulted names the runs the farm's own state kept from a verdict, those that never ran included.
 	faulted []string
+	// lacking names the failed builds and runs whose shell found no such program, each with the program.
+	lacking []string
 	// judged is set once any other failure happened.
 	judged bool
 }
 
-// add records the run labelled label, which ran and failed as end.
+// add records the run or build labelled label, which ran and failed as end.
 func (u *unjudgedRuns) add(label string, end runEnd) {
 	switch {
+	case end.missingToolchain != "":
+		u.lacking = append(u.lacking, fmt.Sprintf("%s (exit %d, %s)", label, end.code, end.missingToolchain))
 	case end.crash != "":
 		u.crashed = append(u.crashed, fmt.Sprintf("%s (exit %d, %s)", label, end.code, end.crash))
 	case end.pressureStop:
@@ -118,12 +122,15 @@ func (u *unjudgedRuns) add(label string, end runEnd) {
 }
 
 // closingLine returns the line saying no failure of the call judged the code, or "" when one did or nothing failed.
-// Otherwise it is the first applicable of the farm fault, memory pressure, prebuilt-lost and runner crash lines,
+// Otherwise it is the missing toolchain line when a run lacked a program, since no wait and no rerun ends that.
+// Failing that, it is the first applicable of the farm fault, memory pressure, prebuilt-lost and runner crash lines,
 // in that order.
 func (u unjudgedRuns) closingLine() string {
 	switch {
 	case u.judged:
 		return ""
+	case len(u.lacking) > 0:
+		return gateslot.MissingToolchainLine(strings.Join(u.lacking, ", "))
 	case len(u.faulted) > 0:
 		return gateslot.FarmFaultLine(strings.Join(u.faulted, ", "))
 	case len(u.pressured) > 0:
@@ -222,7 +229,11 @@ func (t farmSkipTally) line() string {
 // A run that crashed its test runner in its run and its rerun judged no code, so it does not.
 // Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
 // Nor does one whose prebuilt lym binary vanished while its tests used it, or one the farm gave no verdict.
+// Nor does one whose own shell, or whose build's, found no such program.
 func stopsCall(end runEnd) bool {
+	if end.missingToolchain != "" {
+		return false
+	}
 	return end.blockedBy != "" || (end.ran && end.code != 0 && end.crash == "" && !end.pressureStop && !end.prebuiltLost && !end.farmFault)
 }
 
@@ -267,7 +278,16 @@ func failedRunLabel(run tierRun, end runEnd) string {
 		return fmt.Sprintf("%s (exit %d, a NuGet restore failure, %s: a package source the restore could not reach or a package it lacks, not a resource shortage; "+
 			"way forward: run dotnet restore on this machine with its package sources reachable, then re-run the same command)", runLabel(run), end.code, end.restoreError)
 	}
-	return fmt.Sprintf("%s (exit %d)", runLabel(run), end.code)
+	return failureLabel(runLabel(run), end)
+}
+
+// failureLabel returns the label of a failed run or build named name, with its exit code.
+// It names the program the shell did not find, when that is why it failed.
+func failureLabel(name string, end runEnd) string {
+	if end.missingToolchain != "" {
+		return fmt.Sprintf("%s (exit %d, %s: an infrastructure stop, not a test failure)", name, end.code, end.missingToolchain)
+	}
+	return fmt.Sprintf("%s (exit %d)", name, end.code)
 }
 
 // runEnd is how one run of the plan ended: its exit code, and whether the call stops there.
@@ -292,6 +312,9 @@ type runEnd struct {
 	// farmFault is set when the farm's own state failed the run's rerun with no code judged,
 	// or no peer took the run.
 	farmFault bool
+	// missingToolchain says which program the run's command, or the build that blocked it, needed and did not find.
+	// It is empty for any other end.
+	missingToolchain string
 	// restoreError is the code of the NuGet restore error the run's output holds, such as NU1301; empty otherwise.
 	restoreError string
 	// log is the log path of the run's record, empty for a run that wrote none.

@@ -171,6 +171,7 @@ type verifyOutcome struct {
 	Report runplan.VerifyGateReport
 	// Halts reports that no fixer can mend the verify, so the row stops on Findings.
 	// The verify judged no code, by a runner crash, a memory pressure stop, a farm fault or a gate config refusal.
+	// A missing toolchain leaves the code unjudged too.
 	// It also halts when the verify lost its prebuilt binary,
 	// or when its only failures are test packages over their time budget, cost or test count.
 	// So it does when its rerun too was refused before any run failed, or failed on a resource shortage alone.

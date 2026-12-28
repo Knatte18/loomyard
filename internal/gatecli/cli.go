@@ -255,6 +255,9 @@ type testRequest struct {
 	hostLoad hostLoadProbe
 	// pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
 	pipeWaitDelay time.Duration
+	// quietAfter is how long a tier's command prints nothing before the verb names what it still runs.
+	// Zero takes defaultQuietAfter.
+	quietAfter time.Duration
 	// farmGrace is how much longer than a tier's timeout the farm waits before it ends a run.
 	farmGrace time.Duration
 	// farmSetup is the time a farm attempt's deadline allows the farm to set up its repository.

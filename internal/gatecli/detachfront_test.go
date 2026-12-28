@@ -726,6 +726,10 @@ func TestAnswerRunGoing_Envelope(t *testing.T) {
 			"ARunUnderAChangedTreeSaysSo", runPhase{State: phaseRunning, Tier: "tier0"}, true,
 			map[string]any{"ok": true, "done": false, "phase": "running tier0", "tree_changed": true},
 		},
+		{
+			"AQuietCommandNamesWhatItStillRuns", runPhase{State: phaseRunning, Tier: "tier0", Quiet: "gate test: tier0 has printed nothing"}, false,
+			map[string]any{"ok": true, "done": false, "phase": "running tier0", "quiet": "gate test: tier0 has printed nothing"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

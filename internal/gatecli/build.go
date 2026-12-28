@@ -46,6 +46,8 @@ type buildOutcome struct {
 	failureLog string
 	// exit is the build's exit code.
 	exit int
+	// missingToolchain says which program the build needed and did not find, empty for a build that ended otherwise.
+	missingToolchain string
 }
 
 // buildOutcome returns how the build step of run's tier ended, and whether it has run in the call.
@@ -81,6 +83,7 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	built := buildOutcome{name: step.Name(), exit: attempt.record.ExitCode}
 	if built.exit != 0 {
 		built.failureLog = logPath
+		built.missingToolchain = e.missingToolchainOf(run, attempt.record, attempt.log)
 		e.failed = append(e.failed, buildFailedRun(built.name, built.exit, attempt.record.TimedOut, logPath, attempt.log))
 	}
 	if e.builds == nil {
@@ -210,7 +213,7 @@ func (e *execution) reportBlocked(run tierRun) runEnd {
 	if e.request.observer.Ended != nil {
 		e.request.observer.Ended(record)
 	}
-	return runEnd{code: built.exit, halt: e.ctx.Err() != nil, ran: true, blockedBy: built.name}
+	return runEnd{code: built.exit, halt: e.ctx.Err() != nil, ran: true, blockedBy: built.name, missingToolchain: built.missingToolchain}
 }
 
 // buildsFirst reports whether run needs its tier's build before its command:

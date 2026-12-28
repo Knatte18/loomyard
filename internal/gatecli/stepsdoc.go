@@ -7,6 +7,18 @@
 // Beside it the call runs the lowest tier of each other language and folder the diff touches.
 // It adds no manual, billed or tmux tier, and names those it adds on stderr.
 //
+// # Another language's targets
+//
+// Explicit targets run the listed tiers whose language they hold a code or build configuration file of.
+// A tier is skipped when they hold none of its language and some of another declared tier's, and a stderr line says so.
+// A call left with no tier is refused.
+// The refusal names the tiers that test the targets' language, or the worktree's when the targets hold none.
+// A file below a target in a fixture directory of one of the languages does not count.
+// A target that names no existing path, such as an import path or a crate name, counts as the whole worktree.
+// Targets that hold no code of any declared tier's language run every listed tier.
+// The exception is a tier whose language the worktree holds no code of, which is skipped under any targets.
+// These rules apply where the declared tiers test more than one language.
+//
 // # Another tier's folder
 //
 // A computed or `--base` scope skips a changed file in the `dir` of a tier beside the one it narrows.

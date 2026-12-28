@@ -122,6 +122,8 @@ type runPhase struct {
 	Line string `json:"line,omitempty"`
 	// Farm names the farm machine whose slots a `slots` state waits for, empty for a wait on this machine's.
 	Farm string `json:"farm,omitempty"`
+	// Quiet is the line naming what a silent `running` tier still runs, empty while its command prints.
+	Quiet string `json:"quiet,omitempty"`
 }
 
 // detachExit is a run's result: the call's exit code, and whether the run was cut short.

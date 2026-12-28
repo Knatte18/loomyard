@@ -116,6 +116,17 @@ func TestCallFailures_NameTheFailedRunsAndKeepTheFirstFailuresCode(t *testing.T)
 			wantFirst:  "build",
 		},
 		{
+			name: "ABuildThatLacksItsToolchainClosesWithTheMissingToolchainLineOnce",
+			steps: []step{
+				{tierRun{number: 0}, runEnd{code: 127, ran: true, blockedBy: "build", missingToolchain: "cargo not found"}},
+				{tierRun{number: 6}, runEnd{code: 127, ran: true, blockedBy: "build", missingToolchain: "cargo not found"}},
+			},
+			wantLabels:  []string{"build (exit 127, cargo not found: an infrastructure stop, not a test failure)", "tier0 (blocked by the build)", "tier6 (blocked by the build)"},
+			wantCode:    127,
+			wantFirst:   "build",
+			wantClosing: gateslot.MissingToolchainLine("build (exit 127, cargo not found)"),
+		},
+		{
 			name:        "ACrashAloneClosesWithTheRunnerCrashLine",
 			steps:       []step{{tierRun{number: 6}, crash}},
 			wantLabels:  []string{"tier6 (exit 134, a runner crash, SIGABRT, in its run and its rerun with no failing test: the code under test was not judged)"},

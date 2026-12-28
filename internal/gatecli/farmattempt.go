@@ -664,7 +664,17 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		defer results.discard()
 	}
 	written := &farmWrittenFiles{}
-	output := farmRunOutput{counter: counter, results: results, written: written}
+	slow := &repeatedTests{kind: kind}
+	var repeats func(line []byte) bool
+	if kind.repeatsRunning != nil {
+		repeats = slow.judge
+	}
+	lastQuiet := ""
+	// The processes run on the farm, so the watch names no command lines, only the tests the output tells of.
+	quiet := quietWatch(request, tierName(run.number), counter, repeats,
+		func([]string) string { return farmTestsClause(slow.latest()) },
+		func(line string) { lastQuiet = line }).Over(counter)
+	output := farmRunOutput{counter: counter, watched: quiet, results: results, written: written}
 	tierEnv := slices.Concat(env, renderTierEnv(run.tier))
 	envLine, trimpathNote := "", ""
 	if len(run.invocations) > 0 {
@@ -707,11 +717,14 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 				cancel(errTimeoutMinPassed)
 			}
 		})
+		// The silence counts from here too, so sending the tree is none.
+		quiet.Start()
 		return nil
 	}
 
 	outputStart := logBuffer.Len()
 	result, finished, err := lease.Run(runCtx, farmRequest, sendTree, output)
+	quiet.Stop()
 	if flushErr := counter.Flush(); flushErr != nil {
 		logger.Warn("gate test: could not flush the tier's output", "tier", tierName(run.number), "cause", flushErr)
 	}
@@ -766,6 +779,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		if finished {
 			farm.record.GuardKills = killedBinaries(farmGuardKills(result))
 		}
+		// A run either bound ended mid-silence names what was quiet, also when it left no results file.
+		if lastQuiet != "" && (expired || result.TimedOut) {
+			farm.log = append(farm.log, lastQuiet+"\n"...)
+			farm.causes = append(farm.causes, lastQuiet)
+		}
 	} else {
 		stops := gaterun.Stops{ProcessCap: result.ProcessCap, MemoryCap: result.MemoryCap, GuardKills: farmGuardKills(result)}
 		for _, kill := range stops.GuardKills {
@@ -778,7 +796,7 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		}
 		farm = finishTierRun(run, request, counter, tierEnd{
 			started: granted, exit: exit, commands: commands, stops: stops,
-			timedOut: result.TimedOut, timeout: timeout, trimpathNote: trimpathNote,
+			timedOut: result.TimedOut, timeout: timeout, trimpathNote: trimpathNote, lastQuiet: lastQuiet,
 		}, &logBuffer)
 		if line := result.StrayFiles; line != "" {
 			farm.failOnStrayFiles(request.stderr, line)

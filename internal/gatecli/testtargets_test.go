@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -253,7 +254,7 @@ func TestRunInvocationsTestTargets(t *testing.T) {
 			}
 			request := testRequest{goBinary: defaultGoBinary, root: moduleDir, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay, tierTestsUnread: tt.tierTestsUnread}
 
-			exit, _, _, refusal := runInvocations(context.Background(), run, counter, nil, request, func(string) {})
+			exit, _, _, refusal := runInvocations(context.Background(), run, counter, nil, request, gaterun.QuietWatch{}, func(string) {})
 			if err := counter.Flush(); err != nil {
 				t.Fatal(err)
 			}

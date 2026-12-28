@@ -19,10 +19,9 @@
 // A run that fails does not stop the call: every later tier, vet and guard run still runs,
 // so a failure the change under test did not cause hides no later check.
 // `--stop-on-fail` ends the call at its first failed run instead, naming the failed run and every run it skipped.
-// A run that crashed its test runner in its run and its rerun judged no code, so it stops nothing.
-// Nor does a run the memory guard stopped in its run and its rerun for a memory limit other load filled.
-// Nor does a run whose prebuilt lym binary vanished while its tests used it.
-// Nor does a farm fault, a run the farm's own state kept from a verdict.
+// A run that judged no code stops nothing.
+// Such a run crashed its test runner, or was stopped for a memory limit other load filled, in its run and its rerun.
+// Or it lost its prebuilt lym binary, lacked a program its command starts, or got no verdict for the farm's own state.
 // `--no-carry` treats every tier of the call as a `carry: false` tier.
 // A call over an unchanged tree then still runs its tests.
 // When a run failed, the call prints the failure report, then closes with one stderr line naming each failed run.
@@ -185,7 +184,8 @@
 // With `-C` they go in as typed.
 // Without it, a path that names nothing in the tier's `dir` is read from the worktree root:
 // when it exists there and lies in the tier's `dir`, the run gets it relative to that `dir`, and a stderr line says so.
-// Any other target goes in as typed.
+// A bare Go package directory, as in `internal/x`, gets its `./` form, and a stderr line says so.
+// Any other target goes in as typed, and only to the tiers of its language, as the section on them says.
 // `--all` sets `{targets}` to the tier's `all_targets`.
 // A command holding neither `{targets}` nor `{test_targets}` runs once, whole, under any scope, and says so on stderr.
 // Explicit targets that no listed tier's command takes are refused before any slot.
@@ -402,7 +402,7 @@
 // Both the working tree, untracked files included, and the commit the change starts from must hold none.
 // That commit is `--base`'s, else the merge base with the parent branch, else HEAD.
 // So the call that tests the removal of the last code file still runs its tiers, and fails where the runner does.
-// These run as in any other repository:
+// These run as in any other repository, bar that a hub of several languages skips such a tier under explicit targets:
 // explicit targets, a key of scope `marked`, a `--card` scope that names packages, and a command that takes no targets.
 //
 // A hub that takes Go's extras also judges each run directory of a whole run on its own.
@@ -839,6 +839,7 @@
 // The answer carries a message to run the same command again in a turn that does nothing else.
 // While the run waits for its slots it also carries `slot_free: false` with each holder's worktree, site and tier.
 // A run waiting for a farm's slots carries `slot_free: false` and `farm`, that machine's name, with no holder.
+// While a tier's command prints nothing for long, it carries `quiet`, the line naming what the tier still runs.
 // The exit code is SlotBusyExit.
 //
 // A call with `--gate <key>` may wait one long call in place of many short ones:
@@ -886,6 +887,7 @@
 // So does a failed spawn.
 // So does a red verdict holding the line of a failure that judged no code:
 // `gateslot.RunnerCrashLine`, `gateslot.MemoryPressureLine`, `gateslot.PrebuiltLostLine` or `gateslot.FarmFaultLine`.
+// `gateslot.MissingToolchainLine` is such a line too.
 // So does a red verdict whose budget line states no other failure, since cutting tests to a time is the writer's call;
 // the report a fixer gets for other failures leaves the budget line out.
 // A passed lease or a terminating signal during the phase stops the fixer and the run ends abandoned.

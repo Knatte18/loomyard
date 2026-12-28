@@ -406,6 +406,32 @@ func TestGateTest_ScopeFlows(t *testing.T) {
 			})
 		}
 		writeMixed(nil)
+
+		// A bare directory is a path and no import path, and each target runs the tiers of its own language alone.
+		bare := f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1", "lib")
+		f.wantArgs(t, bare, []string{"./lib"})
+		if want := "gate test: tier1 is skipped: it tests dotnet code"; !strings.Contains(bare.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", bare.stdout.String(), want)
+		}
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1", "./cs/Lib"), []string{"./cs/Lib"})
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1", "./gone"), []string{"./gone"}, []string{"./gone"})
+		f.wantRefusal(t, f.gate(t, f.pair, nil, "--tier", "1", "./lib"), "hold go code", "name with --tier a tier that does (tier0")
+		f.removeGreen(t)
+
+		// A tier of a language the worktree holds no code of is skipped, also under targets that hold no code.
+		f.writeInert(t, "go", func(cfg map[string]any) {
+			tier6 := cfg["tiers"].(map[string]any)["tier6"].(map[string]any)
+			tier6["scoper"], tier6["all_targets"] = "python", "./..."
+		})
+		absent := f.gate(t, f.pair, nil, "--tier", "0", "--tier", "6", "./docs")
+		f.wantArgs(t, absent, []string{"./docs"})
+		if want := "gate test: tier6 is skipped: it tests python code, and the worktree holds no code of that language"; !strings.Contains(absent.stdout.String(), want) {
+			t.Errorf("stdout = %q; want it to hold %q", absent.stdout.String(), want)
+		}
+		f.wantRefusal(t, f.gate(t, f.pair, nil, "--tier", "6", "./docs"), "the worktree holds no code", "way forward")
+		writeMixed(nil)
+		f.removeGreen(t)
+
 		const circle = "namespace Lib;\n\npublic class Circle { }\n"
 		f.edit(t, "cs/Lib/Circle.cs", "namespace Lib;\n\npublic class Circle { public int Radius; }\n")
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--tier", "0", "--tier", "1"), scopesCircleTestsArgs, scopesGuardInvocation)

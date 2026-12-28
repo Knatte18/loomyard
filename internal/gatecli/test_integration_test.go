@@ -872,6 +872,14 @@ BEGIN {
 		}
 
 		// tier6 is of another language and declares a build of its own: Go's command in the dir of Go's build, then in another.
+		// The target names no existing path, so it stands for the whole worktree.
+		// The call runs both tiers only when that worktree holds code of both languages.
+		plankit.WriteTree(t, f.prime, map[string]string{"tool.py": ""})
+		t.Cleanup(func() {
+			if err := os.Remove(filepath.Join(f.prime, "tool.py")); err != nil {
+				t.Error(err)
+			}
+		})
 		for dir, wantDirs := range map[string][]string{"sub": {f.buildDir}, ".": {f.buildDir, f.prime}} {
 			f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
 				withSharedBuild("sub")(cfg)
@@ -888,6 +896,20 @@ BEGIN {
 			if !slices.Equal(dirs, wantDirs) {
 				t.Errorf("with tier6's own build in %q the builds ran in %q; want each distinct command and directory once, %q", dir, dirs, wantDirs)
 			}
+		}
+
+		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
+			withSharedBuild("sub")(cfg)
+			cfg["build"].(map[string]any)["command"] = "no-such-builder --all"
+			cfg["tiers"].(map[string]any)["tier2"].(map[string]any)["command"] = "MODE=test no-such-runner whole"
+		}))
+		lacking, code := callGate(t, gateRun{cwd: f.prime, args: []string{"test", "--tier", "0", "--tier", "2", "./pkg"}})
+		if code != 127 {
+			t.Errorf("exit code = %d, stdout %q; want the shell's 127", code, lacking.stdout.String())
+		}
+		wantLacking := "lym gate test: missing toolchain: build of go (exit 127, no-such-builder not found), tier2 (exit 127, no-such-runner not found);"
+		if !strings.Contains(lacking.stdout.String(), wantLacking) {
+			t.Errorf("stdout = %q; want the closing line opening %q", lacking.stdout.String(), wantLacking)
 		}
 		f.requireFree(t)
 	})
@@ -2136,7 +2158,7 @@ BEGIN {
 				}
 				request := testRequest{goBinary: defaultGoBinary, root: moduleDir, stderr: &stderr, pipeWaitDelay: defaultPipeWaitDelay, runsLive: tt.runsLive}
 
-				exit, _, _, refusal := runInvocations(context.Background(), run, counter, env, request, func(string) {})
+				exit, _, _, refusal := runInvocations(context.Background(), run, counter, env, request, gaterun.QuietWatch{}, func(string) {})
 				if err := counter.Flush(); err != nil {
 					t.Fatal(err)
 				}

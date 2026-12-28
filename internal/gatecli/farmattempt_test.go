@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -142,9 +143,31 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		// end ends the run in the lease's place, and may cancel the call; nil ends it as the lease does.
 		end func(ctx context.Context, cancelCall func()) (farmwire.RunResult, bool, error)
 		// unit is the tier's timeout and each allowance beside it; 0 means a minute.
-		unit  time.Duration
+		unit time.Duration
+		// counter, when set, replaces the tier's counter.
+		counter string
+		// quiet, when set, holds the run after its output until a quiet line ends in it, and then ends it timed out.
+		// A printed line and a cause of the result must both end in it.
+		quiet string
 		check func(t *testing.T, got tierResult, stderr string)
 	}{
+		{
+			name:  "a silent go-json run names the test it started",
+			lease: endedLease{output: `{"Action":"run","Package":"example.com/m/p","Test":"TestHang"}` + "\n"},
+			quiet: "example.com/m/p: TestHang",
+		},
+		{
+			name: "a silent nextest run names the tests of its latest slow lines, though it left no results file",
+			lease: endedLease{output: "        SLOW [> 60.000s] bin done\n        PASS [  61.000s] bin done\n" +
+				"\x1b[33m        SLOW\x1b[0m [> 60.000s] (───) bin suite::hangs\n  TRY 2 SLOW [> 60.000s] bin suite::hangs\n"},
+			junit: true, counter: counterNextest,
+			quiet: "the tests last reported as slow on the farm: bin suite::hangs",
+		},
+		{
+			name:    "a silent run of a runner that reports no test says so",
+			counter: "exit-code",
+			quiet:   "what still runs on the farm cannot be read",
+		},
 		{
 			name: "a result judges the code whatever ended the run after it",
 			end: func(_ context.Context, cancelCall func()) (farmwire.RunResult, bool, error) {
@@ -332,6 +355,7 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			if tt.junit {
 				run.tier.Command, run.tier.Counter, run.tier.Results = "true; : {targets} {args}", counterPytest, resultsJUnit
 			}
+			run.tier.Counter = cmp.Or(tt.counter, run.tier.Counter)
 			unit := cmp.Or(tt.unit, time.Minute)
 			request := testRequest{
 				root: root, stderr: &stderr, sessionEnv: []string{"GOFLAGS=-v"},
@@ -343,9 +367,34 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 			if tt.end != nil {
 				lease.end = func(runCtx context.Context) (farmwire.RunResult, bool, error) { return tt.end(runCtx, cancelCall) }
 			}
+			if tt.quiet != "" {
+				request.quietAfter = 50 * time.Millisecond
+				reported := make(chan struct{})
+				var once sync.Once
+				request.phase = func(phase runPhase) {
+					if strings.HasSuffix(phase.Quiet, tt.quiet) {
+						once.Do(func() { close(reported) })
+					}
+				}
+				lease.end = func(context.Context) (farmwire.RunResult, bool, error) {
+					select {
+					case <-reported:
+					case <-time.After(10 * time.Second):
+						t.Errorf("no quiet line ended in %q", tt.quiet)
+					}
+					return farmwire.RunResult{Started: true, ExitCode: 1, TimedOut: true}, true, nil
+				}
+			}
 
 			got := runFarmAttempt(ctx, &out, run, tt.env, request, farmBuildStep{}, lease, tree)
 
+			if tt.quiet != "" {
+				named := slices.ContainsFunc(got.causes, func(cause string) bool { return strings.HasSuffix(cause, tt.quiet) })
+				if !strings.Contains(stderr.String(), tt.quiet+"\n") || !named {
+					t.Errorf("stderr %q, causes %q; want a printed line and a cause that end in %q", stderr.String(), got.causes, tt.quiet)
+				}
+				return
+			}
 			tt.check(t, got, stderr.String())
 		})
 	}

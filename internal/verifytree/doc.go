@@ -15,8 +15,9 @@
 // Verify takes no gate slot and applies no timeout.
 // Each command is one `lym gate test --wait` call, or such calls joined by `&&`, bounded by the gate.
 // A failed result judged no code when it has TimedOut (a tier timeout), RunnerCrash, MemoryPressure,
-// ConfigRefused (the gate refused its config), PrebuiltLost or FarmFault (a fault in the gate's farm) set,
-// which Result.Unjudged reports.
+// ConfigRefused (the gate refused its config), PrebuiltLost or FarmFault (a fault in the gate's farm) set.
+// So did one with MissingToolchain set, for a program the gate's commands need and did not find.
+// Result.Unjudged reports all of them but TimedOut.
 // Such a result is for halting on, not for a fixer.
 // FindEndedCall reads from a log the error a gate call ended on with no failed run, such as a refusal by the host.
 // Unless the call refused its scope, such an end judged no code either.

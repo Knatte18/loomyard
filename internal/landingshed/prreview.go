@@ -685,8 +685,9 @@ func gateRefusalReason(number int, head, reason string) string {
 // and a failure pushes nothing and mails its reason to the PR-Review session once per head.
 // The record keeps the mailed head until `lym loom pr-continue` clears it, so that the head is gated again.
 // A failure that mailable rules out, and one whose post fails, halts the row instead and records no mailed head.
-// A runner crash, a memory pressure stop, a farm fault, a gate config refusal or a lost prebuilt binary judges no code.
-// It halts the row naming it and mails nothing;
+// A runner crash, a memory pressure stop, a farm fault or a gate config refusal judges no code.
+// Neither does a missing toolchain or a lost prebuilt binary.
+// Such a result halts the row naming its cause and mails nothing;
 // the resume gates the head again.
 // A result whose only failures are test packages over their time budget, cost baseline or test count halts the same way.
 // Its reason names the packages.

@@ -926,6 +926,7 @@ func runnerLogText(run detachRun) string {
 // A run waiting for its slots also answers slot_free false.
 // It names each holder's worktree, site and tier, read from pool.
 // A run waiting for a farm's slots names that farm instead, and no holder of this machine's.
+// A run whose command prints nothing also answers quiet, the line naming what it still runs.
 // A run started over a tree that changed since, as treeChanged says, also answers tree_changed true,
 // and its message names the restart flag.
 // The message tells the caller to run the same command again.
@@ -948,6 +949,9 @@ func answerRunGoing(out io.Writer, verb string, pool *gateslot.Pool, phase runPh
 	fields := map[string]any{"done": false, "phase": going.Phase, "message": going.Message}
 	if going.TreeChanged {
 		fields["tree_changed"] = true
+	}
+	if phase.Quiet != "" {
+		fields["quiet"] = phase.Quiet
 	}
 	switch going.Kind {
 	case gatecore.GoingOnFarm:

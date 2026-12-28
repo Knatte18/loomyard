@@ -141,6 +141,10 @@ type Result struct {
 	// It means the farm's own state kept a run and its rerun from a verdict, or no farm took the run,
 	// and no failed run judged the code.
 	FarmFault bool
+	// MissingToolchain is set when the failed command's log holds the gate's missing toolchain line;
+	// the status stays StatusFailed.
+	// It means a build or a tier needed a program its shell did not find, and no failed run judged the code.
+	MissingToolchain bool
 	// FarmWaited is how long the call paused for the farm before this result, whatever its status.
 	FarmWaited time.Duration
 	// BudgetFindings names, joined by ", ", the test packages over budget that the failed command's log finds.
@@ -165,7 +169,7 @@ type Result struct {
 
 // Unjudged reports whether the failed command judged no code, so no change to the code mends it.
 func (r Result) Unjudged() bool {
-	return r.RunnerCrash || r.MemoryPressure || r.ConfigRefused || r.PrebuiltLost || r.FarmFault
+	return r.RunnerCrash || r.MemoryPressure || r.ConfigRefused || r.PrebuiltLost || r.FarmFault || r.MissingToolchain
 }
 
 // UnjudgedStop says what stopped an unjudged result, as words that follow a possessive such as "the verify command's".
@@ -181,6 +185,8 @@ func (r Result) UnjudgedStop() string {
 		return fmt.Sprintf("run got no verdict from the farm, for the farm's own state, and none came in the %s the gate waited and ran again", r.FarmWaited)
 	case r.FarmFault:
 		return "run got no verdict from the farm, for the farm's own state"
+	case r.MissingToolchain:
+		return "build or test command needs a program that was not found on its PATH"
 	}
 	return "test runner crashed in its run and its one rerun"
 }
@@ -196,6 +202,8 @@ func (r Result) UnjudgedAdvice() string {
 		return "when the binary vanishes again, find what removed it from the gate's store of prebuilt lym binaries"
 	case r.FarmFault:
 		return "the farm has to take runs before that run, which `lym gate status` shows"
+	case r.MissingToolchain:
+		return "the program has to be on the PATH of the lym process that starts that run, which can lack what a shell's profile adds, so resume from a shell that finds the program"
 	}
 	return "when the runner crashes again, find the runtime's own fault in the output"
 }
@@ -459,8 +467,8 @@ func DirtyPaths(worktree string) ([]string, error) {
 // Recording it replaces command's entry and drops every other entry naming a different tree, except site.BaseCommand's.
 //
 // A non-zero exit, or a shell that could not start, returns StatusFailed.
-// After a non-zero exit, at most one of TimedOut, RunnerCrash, MemoryPressure, ConfigRefused, PrebuiltLost
-// and FarmFault is set: the first in that order whose line the log holds.
+// After a non-zero exit, at most one mark is set: the first whose line the log holds.
+// Their order is TimedOut, RunnerCrash, MemoryPressure, ConfigRefused, PrebuiltLost, MissingToolchain and FarmFault.
 // Detail then names the tier and its timeout, the cause of a ConfigRefused result, or the run or runs behind any other mark.
 // The budget fields carry what the log's budget line states, whatever else marks the result.
 //
@@ -670,6 +678,7 @@ var logCauses = []struct {
 	{gateslot.FindMemoryPressureStop, "gate test stopped for a memory limit other load filled: ", func(r *Result) { r.MemoryPressure = true }},
 	{gateslot.FindConfigRefusal, "gate test ran no test, as its gate config did not load: ", func(r *Result) { r.ConfigRefused = true }},
 	{gateslot.FindPrebuiltLost, "gate test ran without its prebuilt lym binary, which vanished: ", func(r *Result) { r.PrebuiltLost = true }},
+	{gateslot.FindMissingToolchain, "gate test found no such program: ", func(r *Result) { r.MissingToolchain = true }},
 	{gateslot.FindFarmFault, "gate test got no verdict from the farm: ", func(r *Result) { r.FarmFault = true }},
 }
 

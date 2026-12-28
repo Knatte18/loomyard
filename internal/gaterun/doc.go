@@ -143,4 +143,15 @@
 // The cap guards against a test binary that a pinned tmux job or child runs again, re-running its own suite.
 // A nested `lym gate test` sets its own entry and counts once toward the outer cap.
 // It is off on a platform that cannot list processes by environment entry.
+//
+// # Quiet watch
+//
+// A caller may ask to hear of a command that prints nothing for a while.
+// It is told how long the silence has lasted and the command lines of the processes still running, the deepest first.
+// It is told again each time the silence has doubled, and it is told once output resumes.
+// A caller may name the lines that only repeat that something still runs, and those do not end a silence.
+// The watch stops no process.
+// For a command that runs elsewhere it watches the output alone, from the moment the caller starts it.
+// Such a watch's reports name no command line.
+// Bound: a platform that cannot sample a process tree reports the silence without the command lines.
 package gaterun

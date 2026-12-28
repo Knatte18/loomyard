@@ -467,6 +467,79 @@ func TestRunTierProcessCap(t *testing.T) {
 	}
 }
 
+func TestRunTierNamesWhatAQuietCommandStillRuns(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the tier command is a POSIX shell loop")
+	}
+
+	const running = `printf '%s\n' '{"Action":"run","Package":"example.com/m/p","Test":"TestHang"}'; `
+	// repeatedSlow is what cargo-nextest goes on printing, colored and not, while one of its tests hangs.
+	const repeatedSlow = `sh -c 'sleep 30; true' suite::hangs & while :; do ` +
+		`printf '\033[33m        SLOW\033[0m [> 60.000s] suite::hangs\n  TRY 2 SLOW [> 60.000s] suite::hangs\n'; sleep 0.02; done`
+	tests := []struct {
+		name    string
+		command string
+		counter string
+		// quietAfter is the silence before the first report, and timeoutSec the tier's timeout.
+		quietAfter time.Duration
+		timeoutSec int
+		// want is what the line on stderr names, and wantCause what a cause of the timed-out run names.
+		// An empty wantCause means no cause holds that line.
+		want, wantCause string
+	}{
+		{name: "AStartedTest", command: running + "sleep 30", counter: counterGoJSON, quietAfter: 50 * time.Millisecond, timeoutSec: 1, want: "the tests still running: example.com/m/p: TestHang", wantCause: "TestHang"},
+		{name: "ACommandOfARunnerThatReportsNoStart", command: "sh -c 'sleep 30; true' suite::hangs; true", counter: "exit-code", quietAfter: 50 * time.Millisecond, timeoutSec: 1, want: "suite::hangs", wantCause: "suite::hangs"},
+		{name: "ATestThatNextestRepeatsAsSlow", command: repeatedSlow, counter: "nextest", quietAfter: 500 * time.Millisecond, timeoutSec: 2, want: "suite::hangs", wantCause: "suite::hangs"},
+		{name: "ASilenceThatOutputEnded", command: "sleep 0.8; while :; do echo tick; sleep 0.02; done", counter: "exit-code", quietAfter: 500 * time.Millisecond, timeoutSec: 2, want: "sleep 0.8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			var stderr bytes.Buffer
+			request := testRequest{root: dir, stderr: &stderr, timeoutUnit: time.Second, quietAfter: tt.quietAfter, pipeWaitDelay: defaultPipeWaitDelay}
+			run := tierRun{tier: gateslot.Tier{Command: tt.command, Counter: tt.counter, TimeoutMin: tt.timeoutSec}, invocations: []invocation{{dir: dir}}}
+			// recorded is the quiet line of the latest phase the run recorded, and reports counts those that held one.
+			recorded, reports := "", 0
+			request.phase = func(phase runPhase) {
+				recorded = phase.Quiet
+				if phase.Quiet != "" {
+					reports++
+				}
+			}
+
+			result := runTierUnlisted(context.Background(), io.Discard, run, []string{"PATH=" + os.Getenv("PATH")}, request)
+
+			if !result.record.TimedOut {
+				t.Fatalf("runTier() = exit %d, refusal %q; want a timed-out run", result.record.ExitCode, result.refusal)
+			}
+			if !strings.Contains(stderr.String(), "gate test: tier0 has printed nothing for ") || !strings.Contains(stderr.String(), tt.want) {
+				t.Errorf("runTier() stderr = %q; want a line on the silence that names %q", stderr.String(), tt.want)
+			}
+			if reports == 0 {
+				t.Error("runTier() recorded no phase holding a quiet line; want one")
+			}
+			if tt.wantCause == "" {
+				if recorded != "" {
+					t.Errorf("runTier() last recorded quiet line = %q; want none once output resumed", recorded)
+				}
+				if slices.ContainsFunc(result.causes, func(cause string) bool { return strings.Contains(cause, "has printed nothing for") }) {
+					t.Errorf("runTier() causes = %q; want none on a silence that had ended", result.causes)
+				}
+				return
+			}
+			if !strings.Contains(recorded, tt.want) {
+				t.Errorf("runTier() last recorded quiet line = %q; want one naming %q", recorded, tt.want)
+			}
+			if !slices.ContainsFunc(result.causes, func(cause string) bool { return strings.Contains(cause, tt.wantCause) }) {
+				t.Errorf("runTier() causes = %q; want one naming %q", result.causes, tt.wantCause)
+			}
+		})
+	}
+}
+
 func TestRunTierMemoryGuard(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -891,6 +964,8 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	failure := runEnd{code: 2, ran: true}
 	lost := runEnd{code: 1, ran: true, prebuiltLost: true}
 	faulted := runEnd{code: 1, ran: true, farmFault: true}
+	lacking := runEnd{code: 127, ran: true, missingToolchain: "cargo not found"}
+	lackingLine := gateslot.MissingToolchainLine("tier0 (exit 127, cargo not found)")
 	pressureLine := gateslot.MemoryPressureLine("tier1 (exit 1)")
 	tests := []struct {
 		name string
@@ -911,6 +986,8 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 		{name: "ALostBinaryBesideAFailure", ends: []runEnd{lost, failure}, wantStops: []bool{false, true}},
 		{name: "AFarmFaultBesideAPressureStop", ends: []runEnd{faulted, pressure}, want: gateslot.FarmFaultLine("tier0 (exit 1)"), wantStops: []bool{false, false}},
 		{name: "AFarmFaultBesideAFailure", ends: []runEnd{faulted, failure}, wantStops: []bool{false, true}},
+		{name: "AMissingToolchainBesideAFarmFault", ends: []runEnd{faulted, lacking}, want: lackingLine, wantStops: []bool{false, false}},
+		{name: "AMissingToolchainBesideAFailure", ends: []runEnd{lacking, failure}, wantStops: []bool{false, true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

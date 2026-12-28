@@ -135,6 +135,12 @@ Such a tier is touched too by a changed file that its `input_paths` matches.
 A manual tier, `tier3` and a tmux tier are never added.
 The call names the tiers it adds on stderr.
 
+A call with explicit targets runs only the listed tiers whose language the targets hold code of,
+and names each tier it skips on stderr.
+Targets that hold code of no declared tier's language reach every listed tier.
+In a hub whose tiers test more than one language,
+a tier whose language the worktree holds no code of is skipped under any targets.
+
 ### A file in another tier's folder
 
 A tier's folder is its `dir`, and two folders lie beside each other when neither holds the other.
