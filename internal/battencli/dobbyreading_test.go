@@ -203,26 +203,58 @@ func TestDobbyTasks_ComeInReleaseQueueOrder(t *testing.T) {
 		`{"id":1,"slug":"drafted","title":"D","kind":"task","labels":["bug"],"status":"draft"}`,
 		`{"id":2,"slug":"held","title":"H","kind":"task","labels":["bug"],"depends_on":["drafted"],"released":"2026-11-02T08:00:00Z"}`,
 		`{"id":3,"slug":"older","title":"O","kind":"task","labels":["bug"],"released":"2026-11-02T09:00:00Z"}`,
+		`{"id":4,"slug":"claiming","title":"C","kind":"task","labels":["bug"],"status":"starting · Worktree-Create"}`,
+		`{"id":5,"slug":"begun","title":"B","kind":"task","labels":["bug"],"status":"starting · Worktree-Create"}`,
+		`{"id":6,"slug":"died","title":"S","kind":"task","labels":["bug"],"status":"starting · Worktree-Create"}`,
 	}, ",")
 	if err := os.WriteFile(filepath.Join(boardDir, "board.json"), []byte(`{"version":1,"entries":[`+entries+`]}`), 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
 	}
-	prime := &lymcwd.Location{WorktreeName: "main"}
+	prime := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "main", AnchorRel: "."}
 	parents := NewDobbyParents(prime)
-	for _, slug := range []string{"newer", "held", "older"} {
+	for _, slug := range []string{"newer", "held", "older", "claiming", "begun", "died"} {
 		parents.known[slug] = ""
+	}
+	for _, slug := range []string{"claiming", "begun", "died"} {
+		if err := shedrun.WriteSeed(prime, slug, shedrun.Seed{Recipe: shedrun.RecipeBatten, Driver: shedrun.DriverGo}); err != nil {
+			t.Fatalf("write the seed of %s: %v", slug, err)
+		}
+	}
+	// A start holds the status lock while it claims the entry and writes the status.
+	holdLock(t, shedrun.StatusLock(prime, "claiming"))
+	if err := os.WriteFile(shedrun.StatusFile(prime, "begun"), []byte(`{"state":"running","current_producer":"Worktree-Create"}`), 0o644); err != nil {
+		t.Fatalf("write the status of begun: %v", err)
 	}
 
 	views, err := DobbyTasks(prime, boardDir, parents)
 	if err != nil {
 		t.Fatalf("DobbyTasks() error = %v; want nil", err)
 	}
-	var order []string
+	var order, placed []string
 	for _, view := range views {
 		order = append(order, view.Slug)
+		if view.Parent == "main" {
+			placed = append(placed, view.Slug)
+		}
 	}
-	if want := []string{"held", "older", "newer", "drafted"}; !slices.Equal(order, want) {
-		t.Errorf("DobbyTasks() order = %v; want %v, the held task keeping its place ahead of later releases", order, want)
+	if want := []string{"died", "held", "older", "newer", "drafted", "claiming", "begun"}; !slices.Equal(order, want) {
+		t.Errorf("DobbyTasks() order = %v; want %v, the dead start first and the held task keeping its place ahead of later releases", order, want)
+	}
+	if want := []string{"died", "held", "older", "newer"}; !slices.Equal(placed, want) {
+		t.Errorf("DobbyTasks() gives a parent to %v; want %v, none for a live start or a run with a status", placed, want)
+	}
+	shown := dobbyengine.BuildView(dobbyengine.ViewInput{
+		Worktree: "main",
+		Config:   dobbyengine.Config{MaxRuns: 4},
+		Tasks:    views,
+		Covers:   func(string) bool { return false },
+	})
+	var waiting []string
+	for _, task := range shown.Waiting {
+		waiting = append(waiting, task.Slug)
+	}
+	if want := []string{"died", "held", "older", "newer"}; !slices.Equal(waiting, want) {
+		t.Errorf("BuildView() Waiting = %v; want %v, the dead start listed and no live start or run with a status", waiting, want)
 	}
 }
 

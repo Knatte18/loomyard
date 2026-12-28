@@ -31,6 +31,8 @@ const (
 	runStateBlocked = "blocked"
 	// producerRunShed is the batten producer that waits on the child run, the only row a continue pass may re-enter.
 	producerRunShed = "Run-Shed"
+	// producerWorktreeCreate is the batten producer a start names when it claims its task's board entry.
+	producerWorktreeCreate = "Worktree-Create"
 	// failingPassNoticeAfter is the count of consecutive failures with one text that posts the notice.
 	failingPassNoticeAfter = 3
 )

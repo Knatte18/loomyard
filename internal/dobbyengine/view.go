@@ -28,7 +28,7 @@ type View struct {
 	HubMaxRuns *int `json:"hub_max_runs,omitempty"`
 	// Runs are the runs the dobby drives that are neither done nor cancelled, by slug.
 	Runs []ViewRun `json:"runs"`
-	// Waiting are the released tasks not yet started, in board order.
+	// Waiting are the released tasks not yet started, in the order of the tasks the view is built from.
 	Waiting []WaitingTask `json:"waiting"`
 	// CatchUp is the catch-up from origin the dobby waits on, nil when it waits on none.
 	CatchUp *CatchUpWait `json:"catch_up,omitempty"`

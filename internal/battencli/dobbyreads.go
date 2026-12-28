@@ -686,8 +686,72 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 	return boardengine.DrivingBeam(tasks, project.Slug)
 }
 
+// unreadableStartClaim keeps one failure episode per claimed task whose run files do not say whether its start died.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+var unreadableStartClaim logger.EpisodeSet
+
+// diedClaims returns the slugs of the tasks of tasks that a start claimed before it died without a run status.
+// A task whose run files do not read is left out, with one Warn per episode.
+func diedClaims(prime *lymcwd.Location, tasks []boardengine.Task) map[string]bool {
+	died, judged := map[string]bool{}, map[string]bool{}
+	for _, task := range tasks {
+		producer, _ := boardengine.RunStatusProducer(task.Status)
+		if task.Kind != boardengine.KindTask || producer != battenrecipe.NameWorktreeCreate {
+			continue
+		}
+		judged[task.Slug] = true
+		dead, err := startDied(prime, task.Slug)
+		if err != nil {
+			unreadableStartClaim.Fail(task.Slug, "battencli: whether a claimed task's start died is unreadable, so the task is not started again", "slug", task.Slug, "error", err)
+			continue
+		}
+		unreadableStartClaim.Recover(task.Slug, "battencli: whether a claimed task's start died reads again", "slug", task.Slug)
+		if dead {
+			died[task.Slug] = true
+		}
+	}
+	for slug := range unreadableStartClaim.Ticks() {
+		if !judged[slug] {
+			unreadableStartClaim.Recover(slug, "battencli: whether a claimed task's start died is no longer judged", "slug", slug)
+		}
+	}
+	return died
+}
+
+// startDied reports whether the start that claimed slug's board entry ended before it wrote the run's status:
+// the run has a batten seed and no status, and no process is writing one.
+// The claim must have been read from the board before the call.
+func startDied(prime *lymcwd.Location, slug string) (bool, error) {
+	seed, found, err := shedrun.ReadSeed(prime, slug)
+	if err != nil || !found || seed.Recipe != shedrun.RecipeBatten {
+		return false, err
+	}
+	// A start holds this lock from before its claim until its status is written.
+	// So the lock is read before the status: a free lock and then no status mean that the start is gone.
+	starting, err := lock.Held(shedrun.StatusLock(prime, slug))
+	if err != nil || starting {
+		return false, err
+	}
+	_, begun, err := readDobbyRunStatus(shedrun.StatusFile(prime, slug))
+	return err == nil && !begun, err
+}
+
+// startOrder returns tasks in the order they start in:
+// those named in died, whose start had begun, and then the board's release-queue order.
+func startOrder(tasks []boardengine.Task, died map[string]bool) []boardengine.Task {
+	var again, rest []boardengine.Task
+	for _, task := range boardengine.QueueOrder(tasks) {
+		if died[task.Slug] {
+			again = append(again, task)
+		} else {
+			rest = append(rest, task)
+		}
+	}
+	return append(again, rest...)
+}
+
 // DobbyTasks reads the local board under boardDir as TaskViews.
-// A released task is a task with an empty status.
+// A released task is a task with an empty status, or one a start claimed before it died without a run status.
 // A released task carries the worktree whose dobby drives it and whether another machine owns it.
 // That worktree is its parent's, or the one driving its parent when the board marks the parent root-driven.
 // The other entries carry neither.
@@ -712,8 +776,8 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 // A project in a lane carries its lane and the beam whose dobby starts its member tasks.
 // A released task whose placement an invalid anchor marker hides carries its board parent and a start refusal.
 // A project whose owner such a marker hides reads as owned elsewhere, so the dobby evaluates no goal of it.
-// The views come in the board's release-queue order, the order tasks start in:
-// the released tasks first, oldest release first, then every other entry.
+// The views come in the order tasks start in.
+// The tasks whose start died come first, then the other released tasks, oldest release first, then every other entry.
 func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) ([]dobbyengine.TaskView, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {
@@ -738,7 +802,8 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	views := make([]dobbyengine.TaskView, 0, len(tasks))
 	// holding maps each project whose budget holds a released task to the limits it has reached.
 	holding := map[string][]boardengine.ReachedLimit{}
-	for _, task := range boardengine.QueueOrder(tasks) {
+	died := diedClaims(prime, tasks)
+	for _, task := range startOrder(tasks, died) {
 		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Review: task.OriginBranch != "", Project: task.Project}
 		view.BoardParent = boardengine.DrivingBeam(tasks, task.Slug)
 		if view.BoardParent == "" {
@@ -764,7 +829,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 			}
 		}
 		view.PendingDependencies = dependencies.Pending(task)
-		released := task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status)
+		released := task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status) || died[task.Slug]
 		if released {
 			parent, ownedElsewhere, err := readTaskPlacement(prime, parents, rootDriven, owners, here, task.Slug)
 			switch {

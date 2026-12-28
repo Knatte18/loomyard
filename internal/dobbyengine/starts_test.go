@@ -1509,6 +1509,10 @@ func TestStartReady_FrontTask(t *testing.T) {
 	runningFront.Status = &running
 	draftFront := frontTask("fix")
 	draftFront.Status = &draft
+	// A start claims the entry before it writes the run's status; these starts died between the two.
+	claim := "starting · Worktree-Create"
+	diedFront, died := frontTask("fix"), readyTask("died")
+	diedFront.Status, died.Status = &claim, &claim
 
 	tests := []struct {
 		name    string
@@ -1529,6 +1533,18 @@ func TestStartReady_FrontTask(t *testing.T) {
 			name:    "ARunningFrontTaskHoldsEveryOtherStart",
 			maxRuns: 3,
 			tasks:   []TaskView{runningFront, readyTask("a")},
+		},
+		{
+			name:    "AFrontTaskWhoseStartDiedAfterItsClaimStartsAgain",
+			maxRuns: 3,
+			tasks:   []TaskView{diedFront, readyTask("a")},
+			want:    []string{"fix"},
+		},
+		{
+			name:    "ATaskWhoseStartDiedAfterItsClaimStartsAgain",
+			maxRuns: 3,
+			tasks:   []TaskView{died, readyTask("a")},
+			want:    []string{"died", "a"},
 		},
 		{
 			name:    "ADraftFrontTaskHoldsNothing",

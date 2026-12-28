@@ -149,7 +149,8 @@ type Deps struct {
 	// AdoptSubject returns the beam or `root` that `lym adopt` moves slug to; nil or an error names the slug.
 	AdoptSubject func(slug string) (string, error)
 	// Tasks reads the local board as TaskViews, each with its parent worktree (`hubgeom.ParentOf`) and effective owner.
-	// The views come in the board's release-queue order, oldest release first, which is the order tasks start in.
+	// The views come in the order tasks start in:
+	// those whose start died first, then the board's release-queue order, oldest release first.
 	Tasks func() ([]TaskView, error)
 	// ForeignWaits rereads the other hubs' entries this dobby's open entries wait on; a nil ForeignWaits reads none.
 	ForeignWaits func() ([]ForeignWait, error)

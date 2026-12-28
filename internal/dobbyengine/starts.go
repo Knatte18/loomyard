@@ -34,6 +34,7 @@ type TaskView struct {
 	Slug string
 	Kind string
 	// Status is the entry's status, nil or empty when the task is released and not yet started, and draft until then.
+	// A task whose start died after its claim and before its run had a status is released too, and keeps the claim here.
 	Status *string
 	// PendingDependencies holds the task's dependencies that are not met.
 	// Each is a slug of this board, or `<hub shortname>:<slug>` for another hub's entry.
@@ -44,6 +45,7 @@ type TaskView struct {
 	// It is read for released tasks with a dependency pending.
 	PlanAhead bool
 	// Parent names the worktree whose dobby drives the task, the prime's name for the prime; read for released tasks.
+	// It is empty for every other entry, which tells a live start's claim from a dead one's.
 	// It is the task's parent worktree, or the worktree that drives the parent when the parent is a root-driven beam.
 	Parent string
 	// BoardParent is the worktree of the entry's nearest open self-driven beam on the board; read for every entry.
@@ -107,9 +109,11 @@ func openFront(tasks []TaskView, project string) (TaskView, bool) {
 }
 
 // released reports whether task is released to the dobby of the worktree named here.
-// A released task is a task entry with an empty status whose parent is here.
+// A released task is a task entry whose parent is here and whose status is empty or the claim of a start that died.
 func released(task TaskView, here string) bool {
-	return task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status) && task.Parent == here
+	producer, _ := boardengine.RunStatusProducer(task.Status)
+	return task.Kind == boardengine.KindTask && task.Parent == here &&
+		(boardengine.IsEmptyStatus(task.Status) || producer == producerWorktreeCreate)
 }
 
 // heldByEntry reports whether a released task is held.
@@ -144,9 +148,9 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 }
 
 // startReady starts each ready task of the local board while fewer than beam.max_runs runs it drives are in flight.
-// It starts them in the order of the board's release queue,
+// It starts the tasks whose start died first, then the others in the order of the board's release queue,
 // so a held task keeps its place and starts ahead of later releases once nothing holds it.
-// The ready tasks of this dobby's fast-lane projects with no run going go ahead of that queue, in queue order.
+// The ready tasks of this dobby's fast-lane projects with no run going go ahead of all of those, in queue order.
 // Once one of a project's tasks starts, the project's other tasks keep their places in the queue.
 // Every cap and hold below applies to them alike.
 // The ready review tasks go ahead of both, and runs in flight that fill beam.max_runs or beam.hub_max_runs hold none.

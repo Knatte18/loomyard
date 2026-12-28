@@ -105,7 +105,7 @@
 //     and posts one notice per owner episode naming `lym adopt <subject>`.
 //   - A covered pass, a pass a live batten driver of the run refused, or a pass its catch-up stopped, counts as no failure;
 //     the third failure in a row with one error text posts one notice to the nearest live orch.
-//   - A task waits on the board as `draft` until released, and dobby starts it from an empty status.
+//   - A task is `draft` on the board until released; dobby starts it from an empty status or from a dead start's claim.
 //     A task starts only when its dependencies are done or it starts ahead of them, its parent is this dobby's worktree,
 //     no other machine owns it, no refusal awaits every start of its slug, no pause covers the hub or the slug,
 //     and neither a park, its own or a project's, nor a reached budget of an approved goal above it holds it.
@@ -122,11 +122,11 @@
 //     so dobbies that start before then can together pass the cap by up to the free slots each of them saw.
 //     A hub read that fails holds the tick's starts and the resume of parked runs, and is logged once per episode.
 //     The first start or resume held in an episode logs the count, and the first let through after it logs the resume.
-//   - Ready tasks start in the order Deps.Tasks gives, the board's release queue: oldest release first.
+//   - Ready tasks start in the order Deps.Tasks gives: dead starts, then the board's release queue, oldest first.
 //     A held task keeps its place, so once nothing holds it, it starts ahead of every task released after it.
 //   - A fast-lane project is an open project entry whose lane is `fast`.
 //     Its dobby is the one whose beam starts its member tasks, the tasks whose project is that project itself.
-//     While such a project has no run going, its ready tasks go ahead of the release queue, in queue order;
+//     While such a project has no run going, its ready tasks go ahead of dead starts and the queue, in queue order;
 //     once one of them starts, the project's other tasks keep their places in the queue.
 //     A run going is a member task's listed run, neither done nor cancelled and its entry not ended, or a pass in flight.
 //     The lane changes only the order: every cap and hold still applies, and an open front task still goes first.
@@ -166,7 +166,7 @@
 //
 //   - A run whose RunView carries NoSlot takes no slot under `beam.max_runs`.
 //     NoSlot marks a pawl run whose landing hold does not stand, while it only waits on its members,
-//     a parked run with a dependency pending, and a review, which also starts ahead of the queue past both caps.
+//     a parked run with a dependency pending, and a review, which also starts ahead of all others past both caps.
 //     It also marks a run at Finalize whose landing an action holds, so the tasks the action waits on can start.
 //   - A run whose RunView carries EntryEnded takes no slot either, whatever batten's state says.
 //   - A parked run with no dependency pending takes a slot only while a resume of it is in flight

@@ -2,7 +2,8 @@
 
 ## Dobby starts runs
 
-Rule: Starting or driving a board task's run: its parent's dobby, from an empty status, in batten passes;
+Rule: Starting or driving a board task's run: its parent's dobby, in batten passes,
+from an empty status or from the claim of a start that died before its run had a status;
 a hand `lym batten run` is one pass.
 
 How the dobby runs a pass is in `internal/dobbyengine`'s package doc.

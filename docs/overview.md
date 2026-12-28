@@ -1391,6 +1391,8 @@ User-facing modules each get one `lym <module>` namespace:
   then one adopt check item per subject, shown only when the hub holds a record of it:
   the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
   Dobby starts the beam's released tasks from an empty status and drives their batten runs in short passes.
+  A task whose start died after it claimed the entry and before the run had a status counts as released,
+  and goes ahead of the release queue.
   It sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, these lines:
   its own notices;
   the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents);
@@ -1464,7 +1466,8 @@ User-facing modules each get one `lym <module>` namespace:
   past `beam.max_runs`, while no other task of that worktree starts.
   A front task that would start ahead of its dependencies still waits while the plan-ahead runs number `beam.max_runs`.
   A project whose board entry carries `lane: fast` is a fast-lane project:
-  while it has no run going, its ready tasks take the first free slot ahead of the rest of the release queue,
+  while it has no run going, its ready tasks take the first free slot ahead of dead starts
+  and the rest of the release queue,
   never past `beam.max_runs`.
   A fast-lane project left with no released task that can start, even while a run of it goes,
   gets one dry notice to the orch, naming the member runs going and the released tasks waiting with what they wait on,
