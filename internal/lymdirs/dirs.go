@@ -61,7 +61,7 @@ const ReleaseInstallLockName = netdirs.ReleaseInstallLockName
 // the name serves to tell one apart and name its way forward.
 const OldLayoutBoardDirName = "_board"
 
-// PauseDirName is the directory under the hub's board-level `.lym` that holds the pause record and its lock.
+// PauseDirName is the directory under the hub's board-level `.lym` that holds the pause record and its locks.
 const PauseDirName = "pause"
 
 // HibernateDirName is the directory under the hub's board-level `.lym` that holds the hibernate request and its lock.

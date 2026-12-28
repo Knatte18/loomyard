@@ -49,6 +49,9 @@ type Session struct {
 	Orch bool   `json:"orch"`
 	// ResumeNoticed is set once the orch's resume line has been queued.
 	ResumeNoticed bool `json:"resume_noticed"`
+	// LineOwed is set on a session of a resumed entry until its resume line is sent or found not to be sendable.
+	// It is never set on the orch's session or on a session of a live entry.
+	LineOwed bool `json:"line_owed"`
 }
 
 // Entry is one pause: its scope, its timing and the sessions it interrupted.

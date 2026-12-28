@@ -33,6 +33,13 @@
 // So does a session whose line is held back by a live entry added after the lift.
 // A resume leaves each orch's session alone.
 //
+// A lift records each line as owed in the resumed entry before it sends any.
+// It clears the mark once the line is sent, found not to be sendable, or left to a live entry that took the session.
+// So a resume killed before it sent every line leaves the rest to the next resume that covers those sessions.
+// A line stays owed the same way when a resume could not try it, or could not judge its send:
+// the liveness reading or the claim failed, or a second pause that has since ended held it.
+// A resume killed between a send and its mark repeats that one line.
+//
 // A lift that lifted at least one entry then spawns the pushes:
 // for a pair, its pusher when it holds commits origin lacks.
 // It spawns through `Deps.PushPair`, `Deps.PushPrimeRecords` and `Deps.SyncBoardIfOwed`;

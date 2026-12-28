@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -126,6 +128,7 @@ type StaleProcess struct {
 
 // Resume lifts live entries and gives each session they interrupted one line.
 // Resuming nothing succeeds.
+// It also gives each session it covers the line an earlier resume or lift ended without sending.
 // A resume with no slug leaves every entry that carries a hold reason standing; only a resume naming its slug lifts it.
 // While the board's adopt hold stands, a resume leaves every bolt-hold slug entry standing.
 // It replaces each other slug entry it lifts with a bolt-hold entry, bar the hold's fix task.
@@ -193,6 +196,8 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 		}
 		record.Live = append(kept, replacementHoldEntries(hold, targets, now)...)
 		return targets, nil
+	}, func(_ pauserecord.Entry, held pauserecord.Session) bool {
+		return req.Slug == "" || held.Slug == req.Slug
 	})
 	report.Kept = intentsKept
 	return report, err
@@ -223,11 +228,15 @@ type EntryRef struct {
 // Lift lifts the live entry ref names and gives the sessions it owns one resume line each.
 // An entry that is no longer live, a newer entry of the same scope, and an entry another caller added match nothing;
 // the call then lifts nothing and succeeds.
+// An entry already lifted whose sessions are still owed their line has those lines sent.
 func Lift(deps Deps, ref EntryRef) (ResumeReport, error) {
+	named := func(entry pauserecord.Entry) bool {
+		return entry.Scope == ref.Scope && entry.Caller == ref.Caller && entry.PausedAt.Equal(ref.PausedAt)
+	}
 	return liftEntries(deps, func(record *pauserecord.Record) ([]pauserecord.Entry, error) {
 		var targets, kept []pauserecord.Entry
 		for _, live := range record.Live {
-			if live.Scope == ref.Scope && live.Caller == ref.Caller && live.PausedAt.Equal(ref.PausedAt) {
+			if named(live) {
 				targets = append(targets, live)
 			} else {
 				kept = append(kept, live)
@@ -235,13 +244,13 @@ func Lift(deps Deps, ref EntryRef) (ResumeReport, error) {
 		}
 		record.Live = kept
 		return targets, nil
-	})
+	}, func(entry pauserecord.Entry, _ pauserecord.Session) bool { return named(entry) })
 }
 
 // liftEntries moves the entries pick selects from the record to its resumed list under the record lock.
-// Then it gives their remaining sessions the resume line.
+// Then it gives each session of a resumed entry that is owed the resume line, and that inScope accepts, that line.
 // pick may refuse, which ends the lift with its error and changes nothing.
-func liftEntries(deps Deps, pick func(record *pauserecord.Record) ([]pauserecord.Entry, error)) (ResumeReport, error) {
+func liftEntries(deps Deps, pick func(record *pauserecord.Record) ([]pauserecord.Entry, error), inScope func(entry pauserecord.Entry, held pauserecord.Session) bool) (ResumeReport, error) {
 	report := ResumeReport{Resumed: []string{}, Kept: []SessionNote{}, Moved: []string{}, Lines: []string{}, NoLine: []SessionNote{}, Spawned: []string{}, SpawnFailed: []SessionNote{}}
 	now := deps.Now()
 	var resumed []pauserecord.Entry
@@ -254,11 +263,16 @@ func liftEntries(deps Deps, pick func(record *pauserecord.Record) ([]pauserecord
 			target.ResumedAt = now
 			var owned []pauserecord.Session
 			for _, held := range target.Sessions {
-				if !moveToCoveringEntry(record, held) {
-					owned = append(owned, held)
+				if moveToCoveringEntry(record, held) {
+					report.Moved = append(report.Moved, held.Strand)
 					continue
 				}
-				report.Moved = append(report.Moved, held.Strand)
+				if held.Orch {
+					report.OrchLeftToWatcher = true
+				} else {
+					held.LineOwed = true
+				}
+				owned = append(owned, held)
 			}
 			target.Sessions = owned
 			record.Resumed = append(record.Resumed, target)
@@ -271,27 +285,114 @@ func liftEntries(deps Deps, pick func(record *pauserecord.Record) ([]pauserecord
 		return report, err
 	}
 
-	for _, entry := range resumed {
-		for _, held := range entry.Sessions {
-			if held.Orch {
-				report.OrchLeftToWatcher = true
-				continue
-			}
-			reason, claimed := sendResumeLine(deps, held)
-			switch {
-			case claimed:
-				report.Moved = append(report.Moved, held.Strand)
-			case reason != "":
-				report.NoLine = append(report.NoLine, SessionNote{held.Strand, held.Slug, reason})
-			default:
-				report.Lines = append(report.Lines, held.Strand)
-			}
-		}
-	}
+	sendOwedLines(deps, updated, inScope, &report)
 	if len(resumed) > 0 {
 		spawnOwed(deps, updated, resumed, &report)
 	}
 	return report, nil
+}
+
+// linesLockSuffix names, after the record's path, the lock held while owed resume lines are sent.
+const linesLockSuffix = ".lines.lock"
+
+// sendOwedLines gives each session of record's resumed entries that is owed a line, and that inScope accepts, that line.
+// It records each outcome in report.
+// A line that is sent or found not to be sendable is no longer owed by any resumed entry that holds its session.
+// A line it could not try, or whose send was not judged, stays owed.
+// Two concurrent calls give a session one line.
+func sendOwedLines(deps Deps, record pauserecord.Record, inScope func(entry pauserecord.Entry, held pauserecord.Session) bool, report *ResumeReport) {
+	owed := owedSessions(record, inScope)
+	if len(owed) == 0 {
+		return
+	}
+	sending, err := lock.AcquireWriteLock(deps.RecordPath + linesLockSuffix)
+	if err != nil {
+		reportUntriedLines(owed, fmt.Errorf("lock the sending of the resume lines: %w", err), report)
+		return
+	}
+	defer sending.Release()
+	// The holder waited for may have sent some of these lines.
+	current, err := pauserecord.Read(deps.RecordPath)
+	if err != nil {
+		reportUntriedLines(owed, err, report)
+		return
+	}
+	for _, held := range owedSessions(current, inScope) {
+		if staysOwed := giveResumeLine(deps, held, report); !staysOwed {
+			settleSessionLine(deps, current, held)
+		}
+	}
+}
+
+// owedSessions returns the sessions of record's resumed entries that are owed a line and that inScope accepts.
+// It returns one session for each GUID.
+func owedSessions(record pauserecord.Record, inScope func(entry pauserecord.Entry, held pauserecord.Session) bool) []pauserecord.Session {
+	var owed []pauserecord.Session
+	listed := map[string]bool{}
+	for _, entry := range record.Resumed {
+		for _, held := range entry.Sessions {
+			if held.LineOwed && !listed[held.GUID] && inScope(entry, held) {
+				listed[held.GUID] = true
+				owed = append(owed, held)
+			}
+		}
+	}
+	return owed
+}
+
+// reportUntriedLines logs cause and notes in report that each session of owed got no line and is still owed one.
+func reportUntriedLines(owed []pauserecord.Session, cause error, report *ResumeReport) {
+	logger.Warn("tender: the owed resume lines were not sent and stay owed", "error", cause)
+	for _, held := range owed {
+		reason := fmt.Sprintf("not tried: %v; the line stays owed and \"lym tender resume\" sends it", cause)
+		report.NoLine = append(report.NoLine, SessionNote{held.Strand, held.Slug, reason})
+	}
+}
+
+// giveResumeLine sends held its resume line, records the outcome in report and reports whether the line stays owed.
+func giveResumeLine(deps Deps, held pauserecord.Session, report *ResumeReport) (staysOwed bool) {
+	held.LineOwed = false
+	reason, claimed, staysOwed := sendResumeLine(deps, held)
+	switch {
+	case claimed:
+		report.Moved = append(report.Moved, held.Strand)
+	case reason != "":
+		report.NoLine = append(report.NoLine, SessionNote{held.Strand, held.Slug, reason})
+	default:
+		report.Lines = append(report.Lines, held.Strand)
+	}
+	return staysOwed
+}
+
+// settleSessionLine marks the line of held as no longer owed in each resumed entry of record that owes it.
+// A mark that cannot be written is logged and stands.
+func settleSessionLine(deps Deps, record pauserecord.Record, held pauserecord.Session) {
+	for _, entry := range record.Resumed {
+		if !slices.ContainsFunc(entry.Sessions, func(session pauserecord.Session) bool { return session.GUID == held.GUID && session.LineOwed }) {
+			continue
+		}
+		if err := settleOwedLine(deps, entry, held.GUID); err != nil {
+			logger.Warn("tender: a handled resume line stays marked as owed, so the next resume may repeat it", "strand", held.Strand, "slug", held.Slug, "error", err)
+		}
+	}
+}
+
+// settleOwedLine marks the line of the session guid as no longer owed in the resumed entry that matches entry.
+func settleOwedLine(deps Deps, entry pauserecord.Entry, guid string) error {
+	_, err := pauserecord.Update(deps.RecordPath, deps.Now(), func(record *pauserecord.Record) error {
+		for i := range record.Resumed {
+			if !sameEntry(record.Resumed[i], entry) {
+				continue
+			}
+			for j := range record.Resumed[i].Sessions {
+				if session := &record.Resumed[i].Sessions[j]; session.GUID == guid {
+					session.LineOwed = false
+				}
+			}
+		}
+		return nil
+	})
+	return err
 }
 
 // spawnOwed spawns the pushes and the board sync that the lift uncovers.
@@ -395,36 +496,39 @@ func moveToCoveringEntry(record *pauserecord.Record, held pauserecord.Session) b
 // and takes the session into that entry.
 // The later resume of that entry then gives the session its line.
 // A send refused by a pause that has since ended is made once more, and never a third time.
-func sendResumeLine(deps Deps, held pauserecord.Session) (reason string, claimed bool) {
+//
+// staysOwed is true when the send was not judged: the liveness reading or the claim failed,
+// or a second pause that has since ended held the send.
+func sendResumeLine(deps Deps, held pauserecord.Session) (reason string, claimed, staysOwed bool) {
 	pair := resumePair(deps, held.Slug)
 	if pair == nil {
-		return "the pair is gone", false
+		return "the pair is gone", false, false
 	}
 	live, err := pair.Live(held.GUID)
 	if err != nil {
-		return "liveness reading failed: " + err.Error(), false
+		return "liveness reading failed: " + err.Error(), false, true
 	}
 	if !live {
-		return "the strand is not live", false
+		return "the strand is not live", false, false
 	}
 	err = pair.Send(held.GUID, pauserecord.ResumeLine)
 	var paused *shuttleengine.PausedError
 	if !errors.As(err, &paused) {
-		return sendFailureReason(err), false
+		return sendFailureReason(err), false, false
 	}
 	owned, reason := claimPausedSession(deps, paused, held)
 	if owned || reason != "" {
-		return reason, owned
+		return reason, owned, !owned
 	}
 	err = pair.Send(held.GUID, pauserecord.ResumeLine)
 	if !errors.As(err, &paused) {
-		return sendFailureReason(err), false
+		return sendFailureReason(err), false, false
 	}
 	owned, reason = claimPausedSession(deps, paused, held)
 	if !owned && reason == "" {
 		reason = "the send was held by a pause that has since ended and a second one"
 	}
-	return reason, owned
+	return reason, owned, !owned
 }
 
 // resumePair returns the pair that holds sessions of slug, deps.Prime for the empty slug, and nil when there is none.

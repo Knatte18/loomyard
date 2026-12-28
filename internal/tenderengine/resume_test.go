@@ -316,6 +316,41 @@ func TestResume(t *testing.T) {
 				t.Errorf("report %+v, err %v; want a under no_line with the claim-failed reason", report, err)
 			}
 		}},
+		{"a resume killed before a session got its line leaves that line to the next resume, which repeats no line already given", func(t *testing.T) {
+			for _, slug := range []string{"", "p1"} {
+				p := newPair("p1", "a", "b")
+				e := newEnv(t, p)
+				entry := hubEntry(e.clock.Now(), recorded("p1", "a"), recorded("p1", "b"))
+				if slug != "" {
+					entry.Scope = slug
+				}
+				e.seedLive(entry)
+				p.onSend = func(guid string) error {
+					if guid == "g-b" {
+						panic("killed")
+					}
+					return nil
+				}
+				func() {
+					defer func() {
+						if recover() == nil {
+							t.Errorf("resume(%q) reached its end; want it killed at b's send", slug)
+						}
+					}()
+					_, _ = e.resume(slug)
+				}()
+				p.onSend = nil
+
+				report, err := e.resume(slug)
+
+				if err != nil || !reflect.DeepEqual(report.Lines, []string{"b"}) || !reflect.DeepEqual(p.sends, []string{"g-a", "g-b"}) {
+					t.Errorf("resume(%q) after a kill = %+v, err %v, sends %v; want the line b is still owed and none for a", slug, report, err, p.sends)
+				}
+				if report, err = e.resume(slug); err != nil || len(report.Lines)+len(report.NoLine) != 0 || len(p.sends) != 2 {
+					t.Errorf("a further resume(%q) = %+v, err %v, sends %v; want nothing left to send", slug, report, err, p.sends)
+				}
+			}
+		}},
 		{"a prime session a pause recorded gets its line through the prime pair", func(t *testing.T) {
 			prime := newPair("", "x")
 			e := newEnv(t, newPair("p1"))

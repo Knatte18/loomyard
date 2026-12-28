@@ -319,15 +319,13 @@ func resumeCmd() *cobra.Command {
 		Long: `resume lifts the live pause entries. With no slug it lifts every entry but
 the holds "lym tender pause <slug> --hold" set; with a slug it lifts that pair's
 own entry, a hold included. A slug covered only by a hub-wide pause is
-refused: run "lym tender resume" to lift the hub pause. Resuming nothing is a
-no-op.
+refused: run "lym tender resume" to lift the hub pause. A resume with nothing
+to lift and no line owed is a no-op.
 
 A resume also clears, commits and pushes the pause intent of each run whose own
 entry it lifts. With a slug, a run another machine owns is refused, naming that
 machine; with none, its entry is lifted and its intent stays, and an entry whose
-intent cannot be cleared stays live, listed under "kept". A parked run that a
-pause holds is resumed out of the pause and left parked, for its dobby to resume
-once its dependencies land; a parked run no pause holds is refused as parked.
+intent cannot be cleared stays live, listed under "kept".
 
 While an adopt's hold stands in the board, a slug held only by a bolt-hold entry
 is refused, naming the hold's machine, and a resume with no slug leaves every
@@ -340,6 +338,9 @@ is not live or its guarded send is refused, as for a running turn, a draft, a
 dialog on screen or an open rewind picker; those are named with the reason. A
 session another live entry still covers moves to that entry with no line. The
 orchestrator's line comes from its own watcher.
+
+A resume also sends each line still owed from an earlier resume or lift, with a
+slug only those of that pair.
 
 A lift also spawns the background pusher of each pair the lifted entries covered
 that holds commits origin lacks, which a hub pause, a Bolt hold or a stop of its
