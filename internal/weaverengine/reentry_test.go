@@ -429,8 +429,17 @@ func TestRun_Reentry(t *testing.T) {
 
 		t.Run("FailsAgain", func(t *testing.T) {
 			fx := stopVerify(t)
-			for range 4 {
+			for range 6 {
 				fx.verify.scripts = append(fx.verify.scripts, verifyScript{failing: "TestBroken"})
+			}
+			// A re-entry whose fixer cannot be prepared must leave the stop to be re-entered again.
+			record := fx.deps.Geom.DecisionRecordPath
+			if err := os.Mkdir(record, 0o755); err != nil {
+				t.Fatalf("make the decision record unreadable: %v", err)
+			}
+			requireStuck(t, mustRun(t, fx), "read the declared PATTERN changes for fixer 4")
+			if err := os.Remove(record); err != nil {
+				t.Fatalf("remove the unreadable decision record: %v", err)
 			}
 
 			requireSpentFixersStop(t, fx, mustRun(t, fx), "every verify fixer is spent (4 ran)")
@@ -439,6 +448,9 @@ func TestRun_Reentry(t *testing.T) {
 				t.Fatalf("fixers spawned = %d; want one more, on the last rung", len(fx.fixer.specs))
 			}
 			st := fx.loadState()
+			if len(st.Fixers) != 4 {
+				t.Errorf("fixers recorded = %d; want 4, none for the fault", len(st.Fixers))
+			}
 			if !st.Fixers[3].Reentry || st.Stop == nil || st.Stop.Kind != "verify" {
 				t.Errorf("fixer 4 reentry = %v, Stop = %+v; want it marked and a new verify stop", st.Fixers[3].Reentry, st.Stop)
 			}

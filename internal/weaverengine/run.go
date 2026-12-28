@@ -476,7 +476,8 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		}
 		reportPath := AttemptReportPath(geom.ReportsDir, number, slug, attemptNumber)
 
-		// An attempt saved in flight counts as a lost strand after a crash, so everything that can fail is built first.
+		// An attempt saved in flight counts as a lost strand after a crash.
+		// Its prompt and gate spec, whose builds can fail, are therefore built first.
 		engine := deps.Runner.EngineName(deps.Ladder[rung])
 		prompt, err := RenderBatchPrompt(BatchPromptInputs{
 			StencilsDir:        geom.StencilsDir,
@@ -889,6 +890,12 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 		}
 		fixer := &FixerState{Number: len(st.Fixers) + 1, Rung: rung, Findings: out.Findings, Reentry: reentryFixer}
 		fixer.ReplyPath = FixerReplyPath(geom.ReportsDir, fixer.Number)
+		// A fixer saved with no record counts as a lost strand in the next run.
+		// Its spec, whose build can fail, is therefore built first.
+		spec, err := fixerSpec(deps, st, fixer, fixer.Findings)
+		if err != nil {
+			return stopOn(deps, st, "the plan-level verify", err)
+		}
 		if reentryFixer {
 			st.Stop.Reentered = true
 		}
@@ -896,7 +903,7 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 		if err := saveRunState(geom, st, false); err != nil {
 			return stuck(stopReason(deps, st, "the plan-level verify", err.Error())), nil
 		}
-		stopCause, err := runFixer(deps, st, fixer, &spans)
+		stopCause, err := runFixer(deps, st, fixer, spec, &spans)
 		if err != nil {
 			return stopOn(deps, st, "the plan-level verify", err)
 		}
@@ -935,15 +942,12 @@ func nextFixerRung(st *State) int {
 	return last.Rung + 1
 }
 
-// runFixer spawns one verify fixer and waits for its end, then records the end on the fixer's state.
+// runFixer spawns one verify fixer from spec and waits for its end, then records the end on the fixer's state.
+// The fixer must already be recorded in st.
 // A terminal result sets the record's status and the fixer's outcome.
 // It returns a non-empty stop cause when the fixer's strand could not be stopped, and an error for any other fault.
 // A fixer that spawned appends one rework span to spans, however its run then ends.
-func runFixer(deps RunDeps, st *State, fixer *FixerState, spans *[]shuttleengine.GateSpan) (stopCause string, err error) {
-	spec, err := fixerSpec(deps, st, fixer, fixer.Findings)
-	if err != nil {
-		return "", err
-	}
+func runFixer(deps RunDeps, st *State, fixer *FixerState, spec gatefixer.Spec, spans *[]shuttleengine.GateSpan) (stopCause string, err error) {
 	store := &fixerStore{st: st, number: fixer.Number}
 	rec, _, err := deps.Fixer.SpawnOrAttach(store, spec)
 	if err != nil {

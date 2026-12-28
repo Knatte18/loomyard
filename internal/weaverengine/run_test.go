@@ -324,54 +324,94 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("AFaultBeforeTheStrandStartsStopsTheRowAndCountsAsNoAttempt", func(t *testing.T) {
+	t.Run("AFaultBeforeTheStrandStartsStopsTheRowAndCountsAsNoAttemptOrFixer", func(t *testing.T) {
 		t.Parallel()
+		breakGateConfig := func(fx *runFixture, answer func(read int) (gateslot.Config, error)) (repair func()) {
+			healthy, reads := fx.deps.Geom.GateConfig, 0
+			fx.deps.Geom.GateConfig = func() (gateslot.Config, error) {
+				reads++
+				return answer(reads)
+			}
+			return func() { fx.deps.Geom.GateConfig = healthy }
+		}
 		faults := []struct {
 			name string
-			// gateConfig answers the read numbered read, counted from one.
-			gateConfig func(read int) (gateslot.Config, error)
-			want       []string
+			// breakRun makes the next run fail before the strand under test starts, until repair is called.
+			breakRun func(fx *runFixture) (repair func())
+			want     []string
+			// wantStarted is how many batch strands the broken run starts.
+			wantStarted int
+			wantFixers  []string
 		}{
 			{
 				name: "PromptOverAGateConfigWithoutTheCardKey",
-				gateConfig: func(int) (gateslot.Config, error) {
-					cfg := testGateConfig()
-					delete(cfg.Gates, "card")
-					return cfg, nil
+				breakRun: func(fx *runFixture) func() {
+					return breakGateConfig(fx, func(int) (gateslot.Config, error) {
+						cfg := testGateConfig()
+						delete(cfg.Gates, "card")
+						return cfg, nil
+					})
 				},
 				want: []string{`gates holds no key "card"`, "lym config gate"},
 			},
 			{
 				name: "GateSpecWhoseGateConfigReadFails",
-				gateConfig: func(read int) (gateslot.Config, error) {
-					if read > 1 {
-						return gateslot.Config{}, errors.New("the gate config is unreadable")
-					}
-					return testGateConfig(), nil
+				breakRun: func(fx *runFixture) func() {
+					return breakGateConfig(fx, func(read int) (gateslot.Config, error) {
+						if read > 1 {
+							return gateslot.Config{}, errors.New("the gate config is unreadable")
+						}
+						return testGateConfig(), nil
+					})
 				},
 				want: []string{"read the gate config for the batch gate", "the gate config is unreadable"},
+			},
+			{
+				name: "VerifyFixerWhoseDecisionRecordIsUnreadable",
+				breakRun: func(fx *runFixture) func() {
+					for range 4 {
+						fx.verify.scripts = append(fx.verify.scripts, verifyScript{failing: "TestBroken"})
+					}
+					healthy, record := fx.deps.Verify, fx.deps.Geom.DecisionRecordPath
+					// The batch prompt reads the record too, so it breaks only once the verify runs.
+					fx.deps.Verify = func(site verifytree.Site, command string) (verifytree.Result, error) {
+						if err := os.MkdirAll(record, 0o755); err != nil {
+							t.Errorf("make the decision record a directory: %v", err)
+						}
+						return healthy(site, command)
+					}
+					return func() {
+						fx.deps.Verify = healthy
+						if err := os.Remove(record); err != nil {
+							t.Errorf("remove the unreadable decision record: %v", err)
+						}
+					}
+				},
+				want:        []string{"read the declared PATTERN changes for fixer 1"},
+				wantStarted: 1,
+				wantFixers:  []string{"done"},
 			},
 		}
 		for _, tt := range faults {
 			fx := newRunFixture(t, 1, "one")
-			healthy, reads := fx.deps.Geom.GateConfig, 0
-			fx.deps.Geom.GateConfig = func() (gateslot.Config, error) {
-				reads++
-				return tt.gateConfig(reads)
-			}
+			repair := tt.breakRun(fx)
 			requireStuck(t, mustRun(t, fx), tt.want...)
-			if len(fx.runner.specs) != 0 {
-				t.Errorf("%s: %d strand(s) started; want none", tt.name, len(fx.runner.specs))
+			if len(fx.runner.specs) != tt.wantStarted || len(fx.fixer.specs) != 0 {
+				t.Errorf("%s: %d batch strand(s) and %d fixer(s) started; want %d and none", tt.name, len(fx.runner.specs), len(fx.fixer.specs), tt.wantStarted)
 			}
 
-			fx.deps.Geom.GateConfig = healthy
+			repair()
 			requireDone(t, mustRun(t, fx), 1)
-			var outcomes []string
-			for _, attempt := range fx.loadState().Attempts {
-				outcomes = append(outcomes, attempt.Outcome)
+			st := fx.loadState()
+			var attempts, fixers []string
+			for _, attempt := range st.Attempts {
+				attempts = append(attempts, attempt.Outcome)
 			}
-			if !slices.Equal(outcomes, []string{"done"}) {
-				t.Errorf("%s: attempt outcomes after the repair = %v; want the one started attempt, done", tt.name, outcomes)
+			for _, fixer := range st.Fixers {
+				fixers = append(fixers, fixer.Outcome)
+			}
+			if !slices.Equal(attempts, []string{"done"}) || !slices.Equal(fixers, tt.wantFixers) {
+				t.Errorf("%s: outcomes after the repair = attempts %v, fixers %v; want only started ones, [done] and %v", tt.name, attempts, fixers, tt.wantFixers)
 			}
 		}
 	})
