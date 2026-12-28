@@ -204,7 +204,7 @@ func (b *Board) judgeTriageRemove(record TriageRecord, before map[string]Task, t
 // A motif task needs a stated reason when any note it is made from is a bug or enhancement;
 // the labels task carries do not count toward that.
 // The body, labels, touches, kind, recipe, profile and status of task may change,
-// and its priority may be cleared.
+// and its priority and goal mark may be cleared.
 // Its title may change only when the write folds in other notes.
 // Its issues must be the union of the listed note's and the removed notes' issues.
 // Its depends_on may hold only entries that the listed note or a removed note depends on.
@@ -249,6 +249,7 @@ func (b *Board) judgeTriageCreate(before map[string]Task, prior, task Task, remo
 		case field == "issues" && sameIssues(task.Issues, carried):
 		case field == "depends_on" && !slices.ContainsFunc(task.DependsOn, func(dep string) bool { return !slices.Contains(waits, dep) }):
 		case field == "priority" && task.Priority == "":
+		case field == goalNeedKey && task.GoalNeed == "":
 		case field == "project" && slices.Contains(projects, task.Project):
 		default:
 			return fmt.Errorf("the triage strand %s cannot change the %s of %q in a create write; %s", b.strandName, field, task.Slug, triageWrites)

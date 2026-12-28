@@ -56,6 +56,8 @@ func newTriageBoard(t *testing.T, record *boardengine.TriageRecord) (boardengine
 			"budget": map[string]any{"hours": 1, "runs": 1, "evaluations": 1}},
 		{"slug": "wanted-feature", "title": "Wanted feature", "kind": "task", "labels": []string{"feature"}, "project": "wanted"},
 		note("goal-note", map[string]any{"project": "wanted"}),
+		note("needed", map[string]any{"project": "wanted", "goal_need": boardengine.GoalNeedNeeded}),
+		note("needed-too", map[string]any{"project": "wanted", "goal_need": boardengine.GoalNeedNeeded}),
 		{"slug": "proj-task", "title": "Proj task", "kind": "task", "labels": []string{"bug"}, "project": "proj"},
 		{"slug": "proj", "order": []string{"folded"}},
 		{"slug": "made-bug", "title": "Made bug", "kind": "task", "labels": []string{"bug"}, "touches": []string{"internal/x"}},
@@ -88,7 +90,7 @@ func TestTriageStrandGuard(t *testing.T) {
 
 	listed := &boardengine.TriageRecord{Strand: triageStrand,
 		Listing: []string{"plain", "kept", "urgent", "folded", "member", "outsider", "parked-note", "skipped", "dependent", "note-dependent",
-			"made", "made-bug", "made-feature", "wanted-feature", "vanished", "doc-note", "goal-note"}}
+			"made", "made-bug", "made-feature", "wanted-feature", "vanished", "doc-note", "goal-note", "needed", "needed-too"}}
 	releasing := &boardengine.TriageRecord{Strand: triageStrand, Listing: listed.Listing, Releases: true}
 	darn := func(slug string, extra map[string]any) map[string]any {
 		fields := map[string]any{"slug": slug, "kind": "task", "recipe": "darn", "profile": "light"}
@@ -172,6 +174,15 @@ func TestTriageStrandGuard(t *testing.T) {
 				}
 			}},
 		{name: "CanWaitMarkUnderNoGoal", act: upsert(map[string]any{"slug": "kept", "goal_need": boardengine.GoalNeedCanWait}), wayForward: "mark write"},
+		{name: "PromoteOfANoteItsGoalNeeds", act: upsert(darn("needed", nil)),
+			want: func(t *testing.T, entries map[string]boardengine.Task) { wantDraftTask(t, entries, "needed", "wanted") }},
+		{name: "MergeOfNotesTheirGoalNeeds", act: merge([]string{"needed-too"}, darn("needed", nil)),
+			want: func(t *testing.T, entries map[string]boardengine.Task) {
+				wantDraftTask(t, entries, "needed", "wanted")
+				if _, held := entries["needed-too"]; held {
+					t.Error("the folded note needed-too is still on the board")
+				}
+			}},
 		{name: "PromoteOfANoteWaitingOnATask", act: upsert(darn("dependent", nil)),
 			want: func(t *testing.T, entries map[string]boardengine.Task) {
 				wantDraftTask(t, entries, "dependent", "")

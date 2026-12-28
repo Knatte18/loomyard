@@ -684,7 +684,8 @@
 // A create write makes one note of the listing a draft task of recipe darn and profile light or solid.
 // That note is not parked, carries no outsider text and waits on no open note;
 // a wait on any other entry stays in the task's depends_on, and the queue holds the task until it lands.
-// It may change the task's body, labels and touches, clear its priority, and keep its project or take a removed note's.
+// It may change the task's body, labels and touches, and keep its project or take a removed note's.
+// It may clear the priority, and it drops the note's goal_need, which no task carries.
 // A create write that folds in other notes may also change the task's title, so a bundle's title covers every note in it.
 // It may remove other notes of the listing without outsider text that wait on no open note.
 // It folds them in as a merge does: their issues, and in the write's payload their depends_on, join the task's,
