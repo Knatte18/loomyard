@@ -711,6 +711,7 @@ User-facing modules each get one `lym <module>` namespace:
   Dobby starts a task's run only while its account admits a session, and reserves the room for the run's first launch.
   A task held for room shows the account and its forecast in its dobby line.
   A resume stays on the account its run directory records.
+  When a task's account changes, its first one included, a detached `lym board rerender` shows it on the rendered board.
   Under `auto`, a session that meets a usage limit switches to the first other unblocked, logged-in account of the forecast order,
   and waits for the reset when there is none.
   A released task's Queue cell holds its start number and nothing else,

@@ -35,7 +35,7 @@ const (
 	RoleBootstrap = "bootstrap"
 	// RolePush is a detached push.
 	RolePush = "push"
-	// RoleSync is a detached board sync.
+	// RoleSync is a detached board sync or re-render of the board files.
 	RoleSync = "sync"
 	// RoleDobby is a beam's dobby daemon.
 	RoleDobby = "dobby"

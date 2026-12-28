@@ -397,10 +397,7 @@ Example:
 		Short:       "rebuild the board's rendered files from board.json",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			if err := b.Rerender(); err != nil {
-				return outputError(out, err.Error())
-			}
-			return outputSuccess(out)
+			return runRerender(out, b)
 		}),
 	}
 

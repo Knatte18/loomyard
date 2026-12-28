@@ -86,6 +86,14 @@ func (r accountRow) number() int {
 	return number
 }
 
+// usableNumber returns the account number a usable row runs under, 0 for a row that is not usable.
+func (r accountRow) usableNumber() int {
+	if !r.usable() {
+		return 0
+	}
+	return r.number()
+}
+
 // accountSettingKeyName is the full name of the beam setting a worktree's account follows.
 var accountSettingKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AccountKey)
 
@@ -132,6 +140,7 @@ type rowSettlement struct {
 // writeSettledRow resolves and writes the told worktree's row.
 // It leaves the record of an auto pick to the caller, who writes it when the pick launches a session.
 // It also refreshes the stale usage readings of the hub's accounts.
+// It tells the worktree when the row moved it to another account.
 func (c *Claude) writeSettledRow(mode rowMode, setting func(pin string) (string, error), session activeLaunch, reserved int) (rowSettlement, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {
@@ -161,17 +170,40 @@ func (c *Claude) writeSettledRow(mode rowMode, setting func(pin string) (string,
 		file.Rows[worktree.Name] = settled.row
 		return file, nil
 	})
+	if err == nil {
+		c.tellAccountMoved(settled.previousRow(), settled.row)
+	}
 	return settled, err
+}
+
+// previousRow returns the row the worktree held before, the zero row for none.
+func (s rowSettlement) previousRow() accountRow {
+	if s.previous == nil {
+		return accountRow{}
+	}
+	return *s.previous
+}
+
+// tellAccountMoved tells the worktree that its account changed when the rows before and after run on other numbers.
+// A row that is not usable runs on none.
+// The account file already holds after, and its lock is free.
+func (c *Claude) tellAccountMoved(before, after accountRow) {
+	if c.worktree.AccountMoved != nil && before.usableNumber() != after.usableNumber() {
+		c.worktree.AccountMoved()
+	}
 }
 
 // restoreRow puts the told worktree's row back as it was before settled wrote it.
 // A row written again since is left as it is.
+// It tells the worktree when that moved it to another account.
 func (c *Claude) restoreRow(settled rowSettlement) error {
 	name := c.worktree.Name
-	return updateAccountFile(c.worktree.AccountDir, func(file accountFile) (accountFile, error) {
+	restored := false
+	err := updateAccountFile(c.worktree.AccountDir, func(file accountFile) (accountFile, error) {
 		if current, holds := file.Rows[name]; !holds || current != settled.row {
 			return file, nil
 		}
+		restored = true
 		if settled.previous == nil {
 			delete(file.Rows, name)
 		} else {
@@ -179,6 +211,10 @@ func (c *Claude) restoreRow(settled rowSettlement) error {
 		}
 		return file, nil
 	})
+	if err == nil && restored {
+		c.tellAccountMoved(settled.row, settled.previousRow())
+	}
+	return err
 }
 
 // decideRow decides the row the told worktree holds once settled in mode, from the account file's content file.

@@ -18,6 +18,7 @@
 // hubgeom is the only reader of the parent: no engine resolves one, per the Told-Geometry Invariant.
 // The tellers spawn nothing.
 // The package's spawns are the hub reconcile, DobbyStart, SetAutonomy and InheritAutonomy.
+// The AccountMoved of a task's EngineWorktree also spawns, when called: a detached render of the board files.
 //
 // The package also offers what is no teller.
 // PrimeOfHub resolves a hub path to its prime's location.

@@ -30,6 +30,11 @@ type Worktree struct {
 	// a pin decides a task's setting over every place of the hub.
 	// It is nil when the worktree is told none.
 	Account func(pin string) (WorktreeAccount, error)
+	// AccountMoved is called when the worktree's sessions get another account number on this machine, or their first.
+	// The change is written by then, and no lock is held.
+	// It returns without waiting on what it starts and handles its own failures.
+	// It is nil when nothing follows the account.
+	AccountMoved func()
 }
 
 // WorktreeAccount is a worktree's account setting as the hub resolves it.

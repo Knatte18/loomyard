@@ -152,6 +152,9 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 		list string
 		// twice launches a second time, which must resolve to the same row.
 		twice bool
+		// staysPut marks a launch on the account the worktree already runs on, which tells the worktree of no change.
+		// Any other launch that resolves tells it of one, and a second launch of none.
+		staysPut bool
 	}{
 		{name: "ATaskWithNoRowResolvesItsLetterBesideAnOldWorktreesEntry", registered: registeredOneTwo, kind: task, setting: "B", wantRow: accountRow{Value: "B", Letter: "B", Account: "2"}},
 		{name: "ALegacyNumberSettingReadsAsItsLetter", registered: registeredOneTwo, kind: task, setting: "2", wantRow: accountRow{Value: "2", Letter: "B", Account: "2"}},
@@ -183,7 +186,7 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 			held: &accountRow{Value: "A", Letter: "A", Account: "1"}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2"},
 		},
 		{
-			name: "ATasksPinWinsOverTheSettingAndStaysPinned", registered: registeredOneTwo, kind: task, setting: "B", twice: true,
+			name: "ATasksPinWinsOverTheSettingAndStaysPinned", registered: registeredOneTwo, kind: task, setting: "B", twice: true, staysPut: true,
 			held:    &accountRow{Value: "A", Letter: "A", Account: "1", Pinned: true},
 			wantRow: accountRow{Value: "A", Letter: "A", Account: "1", Pinned: true},
 		},
@@ -238,7 +241,8 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 
 			accountDir := t.TempDir()
 			name := string(tt.kind)
-			worktree := shuttleengine.Worktree{Name: name, Kind: tt.kind, AccountDir: accountDir}
+			moves := 0
+			worktree := shuttleengine.Worktree{Name: name, Kind: tt.kind, AccountDir: accountDir, AccountMoved: func() { moves++ }}
 			if tt.setting != "" {
 				worktree.Account = toldAccountSetting(tt.setting)
 			}
@@ -290,6 +294,13 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 				}
 			}
 
+			wantMoves := 1
+			if tt.staysPut || len(tt.wantErr) > 0 {
+				wantMoves = 0
+			}
+			if moves != wantMoves {
+				t.Errorf("the worktree was told of %d account changes; want %d", moves, wantMoves)
+			}
 			if got := readRows(t, accountDir); !reflect.DeepEqual(got, wantRows) {
 				t.Errorf("rows = %+v; want %+v", got, wantRows)
 			}

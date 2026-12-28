@@ -31,6 +31,7 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // A switch rewrites the run directory's record to that account, so a resume of the run stays on it.
 // It also writes the row's pick record, its letter and account, with `auto` as its value and its pin kept,
 // adds the pick's record to the session ledger, and reports true.
+// It tells the worktree when the row moved it to another account.
 // With none eligible it changes nothing and reports false.
 func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool, error) {
 	if _, err := c.loadAccountConfig(); err != nil {
@@ -102,18 +103,22 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 	if err != nil {
 		return false, err
 	}
+	var before, after accountRow
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
 		held := file.Rows[worktree.Name]
+		before = held
 		held.Value, held.Letter, held.Account = beamsetting.AccountAuto, letterOf[chosen.account.number], chosen.account.id()
 		if file.Rows == nil {
 			file.Rows = map[string]accountRow{}
 		}
 		file.Rows[worktree.Name] = held
+		after = held
 		return file, nil
 	})
 	if err != nil {
 		return false, fmt.Errorf("claudeengine: switch the account of worktree %q: %w", worktree.Name, err)
 	}
+	c.tellAccountMoved(before, after)
 	if err := writeLaunchedAccount(runDir, moved); err != nil {
 		return false, fmt.Errorf("claudeengine: record the account the run in %s moved to: %w", runDir, err)
 	}

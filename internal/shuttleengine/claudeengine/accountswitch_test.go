@@ -67,6 +67,8 @@ type switchRig struct {
 	engine             *Claude
 	turnEnd            shuttleengine.Event
 	now                time.Time
+	// moves counts the account changes the worktree was told of.
+	moves *int
 }
 
 // newSwitchRig builds the rig row describes for the task worktree t.
@@ -75,7 +77,8 @@ type switchRig struct {
 func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	t.Helper()
 	accountDir, runDir := t.TempDir(), t.TempDir()
-	worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}
+	moves := new(int)
+	worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir, AccountMoved: func() { *moves++ }}
 	if row.setting != "" {
 		worktree.Account = toldAccountSetting(row.setting)
 	}
@@ -114,7 +117,7 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	if err != nil {
 		t.Fatalf("encode the turn end: %v", err)
 	}
-	return &switchRig{accountDir: accountDir, runDir: runDir, engine: engine, turnEnd: shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: raw}, now: now}
+	return &switchRig{accountDir: accountDir, runDir: runDir, engine: engine, turnEnd: shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: raw}, now: now, moves: moves}
 }
 
 // state returns the account file's rows, the run's account record and the machine-wide usage records the switches left.
@@ -273,6 +276,14 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			}
 			if got != tt.wantRelaunch {
 				t.Errorf("SwitchAccount() = %v; want %v", got, tt.wantRelaunch)
+			}
+			// Every switch of the table takes the worktree to a number its row did not name.
+			wantMoves := 0
+			if tt.wantRelaunch {
+				wantMoves = 1
+			}
+			if *rig.moves != wantMoves {
+				t.Errorf("the worktree was told of %d account changes; want %d", *rig.moves, wantMoves)
 			}
 			if tt.check != nil {
 				tt.check(t, rig.state(t))
