@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 )
 
 const (
@@ -40,71 +41,16 @@ type Waiter struct {
 	Watch func(dir string, names ...string) (*fswatch.Watcher, error)
 }
 
-// sleep waits for d and returns nil, or returns the context's error when ctx ends first.
-func (w Waiter) sleep(ctx context.Context, d time.Duration) error {
-	if w.Sleep != nil {
-		return w.Sleep(ctx, d)
+// pacer returns how the queue wait paces its wakes, on a real timer and clock where the waiter names none.
+func (w Waiter) pacer() pacedwait.Pacer {
+	pacer := pacedwait.Pacer{Sleep: w.Sleep, Now: w.Now, Floor: acquireWakeFloor, Ceiling: acquireWakeCeiling}
+	if pacer.Sleep == nil {
+		pacer.Sleep = pacedwait.Sleep
 	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
+	if pacer.Now == nil {
+		pacer.Now = time.Now
 	}
-}
-
-// now returns the current time by the waiter's clock.
-func (w Waiter) now() time.Time {
-	if w.Now != nil {
-		return w.Now()
-	}
-	return time.Now()
-}
-
-// pause sleeps d, or until changes delivers a change to the lock record.
-// A change still waits out the rest of the floor, counted from wokeAt, so no two wakes come closer than it.
-// A nil changes sleeps d.
-// changesClosed reports that changes is closed, which the caller then replaces with nil.
-// A closed channel would end every later pause at once and lose the backoff.
-func (w Waiter) pause(ctx context.Context, d time.Duration, wokeAt time.Time, changes <-chan fswatch.Event) (changesClosed bool, err error) {
-	if changes == nil {
-		return false, w.sleep(ctx, d)
-	}
-	sleepCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	slept := make(chan error, 1)
-	go func() { slept <- w.sleep(sleepCtx, d) }()
-	select {
-	case err := <-slept:
-		return channelClosed(changes), err
-	case _, open := <-changes:
-		if !open {
-			return true, <-slept
-		}
-		cancel()
-		if err := <-slept; err == nil {
-			return false, nil
-		}
-		if err := ctx.Err(); err != nil {
-			return false, err
-		}
-		if rest := acquireWakeFloor - w.now().Sub(wokeAt); rest > 0 {
-			return false, w.sleep(ctx, rest)
-		}
-		return false, nil
-	}
-}
-
-// channelClosed reports whether changes is closed, without waiting for an event.
-func channelClosed(changes <-chan fswatch.Event) bool {
-	select {
-	case _, open := <-changes:
-		return !open
-	default:
-		return false
-	}
+	return pacer
 }
 
 // Acquire attempts branch's lock for owner until it is granted, waiting in the queue with no time limit, and returns the granted record.
@@ -114,8 +60,9 @@ func (s *Store) Acquire(ctx context.Context, branch string, owner Owner, w Waite
 	var lastHolder Owner
 	var delay time.Duration
 	var changes <-chan fswatch.Event
+	pacer := w.pacer()
 	for first := true; ; first = false {
-		wokeAt := w.now()
+		wokeAt := pacer.Now()
 		if err := ctx.Err(); err != nil {
 			return Record{}, s.abandonTicket(branch, owner, err)
 		}
@@ -140,20 +87,19 @@ func (s *Store) Acquire(ctx context.Context, branch string, owner Owner, w Waite
 				changes = watcher.Events()
 			}
 		}
-		if first || attempt.Holder.Owner != lastHolder {
+		moved := first || attempt.Holder.Owner != lastHolder
+		if moved {
 			lastHolder = attempt.Holder.Owner
-			delay = acquireWakeFloor
 			if w.OnWait != nil {
 				w.OnWait(attempt.Holder)
 			}
-		} else {
-			delay = min(delay*2, acquireWakeCeiling)
 		}
+		delay = pacer.Next(delay, moved)
 		if w.Paused != nil && w.Paused() {
 			return Record{}, s.abandonTicket(branch, owner, ErrPaused)
 		}
-		changesClosed, err := w.pause(ctx, delay, wokeAt, changes)
-		if changesClosed {
+		wake, err := pacedwait.Pause(ctx, pacer, delay, wokeAt, changes)
+		if wake.Closed {
 			changes = nil
 		}
 		if err != nil {

@@ -11,7 +11,7 @@ They see only direct imports of production files.
 
 - No import at all, not even the standard library: `buildinfo`.
 - Standard library only: `claudeimports`, `codefence`, `consoletitle`, `dotgit`, `durfmt`, `fabricvocab`, `gocmdenv`,
-  `gopanic`, `haltnote`, `lensreport`, `secretform`, `secretpath`, `segmentcolor`, `sleepjournal`, `standalonestate`,
+  `gopanic`, `haltnote`, `lensreport`, `pacedwait`, `secretform`, `secretpath`, `segmentcolor`, `sleepjournal`, `standalonestate`,
   `stopclass`, `toolfloor`.
 - A wider set: `agentconfig`, `fabriccore`, `fabriclayout`, `friction`, `fswatch`, `gitkit`, `lenses`, `lymtemp`,
   `machinename`, `modelspec`, `pattern`, `pauserecord`, `reviewbudget`, `runproc`, `selfexec`, `shellguard`.

@@ -20,6 +20,7 @@ var battenshedAllowedImports = []string{
 	"gopkg.in/yaml.v3",
 	"github.com/Knatte18/loomyard/internal/shedengine",
 	"github.com/Knatte18/loomyard/internal/logger",
+	"github.com/Knatte18/loomyard/internal/pacedwait",
 	"github.com/Knatte18/loomyard/internal/parentlock",
 	"github.com/Knatte18/loomyard/internal/pauserecord",
 	"github.com/Knatte18/loomyard/internal/sheddriver",

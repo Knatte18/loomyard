@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -268,15 +269,8 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 		ActionRunners: func(worktrees []string) ([]string, error) {
 			return ownedProcesses(worktrees, runproc.RoleActionRunner)
 		},
-		Sleep: func(ctx context.Context, d time.Duration) error {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(d):
-				return nil
-			}
-		},
-		Note: func(line string) { fmt.Fprintln(os.Stderr, "lym fabric anchor: "+line) },
+		Sleep: pacedwait.Sleep,
+		Note:  func(line string) { fmt.Fprintln(os.Stderr, "lym fabric anchor: "+line) },
 		AcquireParentLock: func(ctx context.Context, location *lymcwd.Location) (func(), error) {
 			return acquireBranchLock(ctx, location, boltDir, "anchor")
 		},

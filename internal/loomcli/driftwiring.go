@@ -31,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -299,7 +300,7 @@ func driftDeps(location *lymcwd.Location, statusPath, statusLockPath string, tab
 			request := driftCaptureRequest(location, paths, pool, waitDir, step)
 			return driftengine.CaptureCurrent(ctx, request)
 		},
-		Sleep: sleepContext,
+		Sleep: pacedwait.Sleep,
 		Compare: func(ctx context.Context) (driftengine.CompareResult, error) {
 			step, err := stepOf("compare")
 			if err != nil {
@@ -485,17 +486,5 @@ func weaverDriftAmendments(location *lymcwd.Location) func() ([]string, error) {
 			texts = append(texts, text)
 		}
 		return texts, nil
-	}
-}
-
-// sleepContext waits d, or returns the context's error once ctx ends first.
-func sleepContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
 	}
 }

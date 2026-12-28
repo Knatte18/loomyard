@@ -57,10 +57,7 @@ const childStartBusyFirstDelay = 100 * time.Millisecond
 // and a wait that ctx ends returns the last refusal.
 // It returns the tries made, one for a start that needed no retry.
 func startChild(ctx context.Context, loop LoopSpec, runner ChildRunner, req ChildRequest, traceID string) (Child, int, error) {
-	sleep := loop.Sleep
-	if sleep == nil {
-		sleep = sleepFor
-	}
+	sleep := loop.sleeper()
 	delay := childStartBusyFirstDelay
 	for attempt := 1; ; attempt++ {
 		child, err := runner(ctx, req)

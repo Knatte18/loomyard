@@ -512,6 +512,12 @@ type waitWorld struct {
 	sleeps []time.Duration
 	// onSleep, when set, runs in the waiter at each wait with the 1-based number of the wait.
 	onSleep func(call int)
+	// onSleepEnded reports that an onSleep call ended its goroutine instead of returning.
+	onSleepEnded bool
+	// events is the watch on the loop's files.
+	events chan struct{}
+	// cut makes the wait it is set in last until its context ends.
+	cut bool
 	// spawned lists the loop ids the fake spawn started.
 	spawned []string
 	exits   sync.WaitGroup
@@ -521,17 +527,23 @@ type waitWorld struct {
 // The test's cleanup waits for every detached half the world spawned.
 func newWaitWorld(t *testing.T, scripts ...childScript) *waitWorld {
 	t.Helper()
-	w := &waitWorld{loopFixture: newLoopFixture(t, scripts...)}
+	w := &waitWorld{loopFixture: newLoopFixture(t, scripts...), events: make(chan struct{})}
 	if err := os.MkdirAll(w.stepsDir, 0o755); err != nil {
 		t.Fatalf("create the steps directory: %v", err)
 	}
 	w.spec.Loop.Spawn = w.spawnDetached
 	w.spec.Loop.Sleep = w.sleep
 	w.spec.Loop.Watch = func(string, ...string) (<-chan struct{}, func(), error) {
-		return make(chan struct{}), func() {}, nil
+		return w.events, func() {}, nil
 	}
 	t.Cleanup(w.exits.Wait)
 	return w
+}
+
+// fileEvent delivers a file event that cuts the current wait short; only onSleep may call it.
+func (w *waitWorld) fileEvent() {
+	w.events <- struct{}{}
+	w.cut = true
 }
 
 // loopIDOf returns the loop id a spawned keeper's or loop's command line carries.
@@ -573,9 +585,31 @@ func (w *waitWorld) sleep(ctx context.Context, delay time.Duration) error {
 	w.mu.Lock()
 	w.sleeps = append(w.sleeps, delay)
 	call := len(w.sleeps)
+	ended := w.onSleepEnded
 	w.mu.Unlock()
-	if w.onSleep != nil {
-		w.onSleep(call)
+	if !ended && w.onSleep != nil {
+		// A failing helper ends its goroutine, and the wait runs on one whose result its reader needs.
+		completed := make(chan bool, 1)
+		go func() {
+			finished := false
+			defer func() { completed <- finished }()
+			w.onSleep(call)
+			finished = true
+		}()
+		if ended = !<-completed; ended {
+			w.mu.Lock()
+			w.onSleepEnded = true
+			w.mu.Unlock()
+		}
+	}
+	// Every later wait fails too, since a wait cut short by a change drops its error.
+	if ended {
+		return errors.New("the test's onSleep ended early")
+	}
+	if w.cut {
+		w.cut = false
+		<-ctx.Done()
+		return ctx.Err()
 	}
 	select {
 	case <-ctx.Done():

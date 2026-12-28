@@ -97,6 +97,12 @@ var loomshedAllowedImports = []string{
 	// internal/parentlock supplies the error of a paused lock wait, which the DependencyAwait row halts on.
 	// It is told its directory and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/parentlock",
+	// internal/pacedwait paces the Sampler-Session row's wait.
+	// It imports only the standard library and resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/pacedwait",
+	// internal/rowsession keeps the Sampler-Session row's agent session through the seams it is told.
+	// It resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/rowsession",
 }
 
 func TestToldGeometryInvariant_AllowlistOnly(t *testing.T) {

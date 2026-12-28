@@ -14,6 +14,9 @@ though Finalize's join watch (`internal/landingshed/finalize_join.go`), which sp
 
 - **One-second floor.** Any periodic wake is at least one second apart.
   A configured interval below the floor is floored with one Warn naming the key and the floor, and is never refused.
+  `pacedwait.Pause` (`internal/pacedwait`) holds the floor for a wait on a timer and one change channel,
+  however often the change comes.
+  A wait that takes more sources, as dobby's loop and the run pusher (`internal/runpusher`) do, may hold the floor itself.
 - **Backoff.** A wake that spawns a process or captures a pane doubles its wait from a base to a named ceiling
   while nothing changes, and returns to the base on a change or an event.
   These waits keep a fixed interval while they spawn, each within the bound given:

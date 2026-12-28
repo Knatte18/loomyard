@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gopanic"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -32,7 +33,8 @@ const (
 	// loopLockGrace is how long a starting loop waits for the loop lock before it gives up.
 	// A liveness probe holds the lock for an instant, so the wait must outlast one.
 	loopLockGrace = 5 * time.Second
-	// waitPollFloor is the waiter's first wait, and the wait it returns to when something changed.
+	// waitPollFloor is the least time between two looks of the waiter, its first wait,
+	// and the wait it returns to when something changed.
 	waitPollFloor = time.Second
 	// waitPollCeiling is the longest wait the waiter backs off to while nothing changes.
 	waitPollCeiling = 30 * time.Second
@@ -471,34 +473,30 @@ func (s loopSnapshot) key(followedID string) string {
 }
 
 // waitLoopEnvelope waits on the followed loop until it can say how the wait ended.
+// It looks at the loop at most once a second, however often the loop's files change.
 // It rewrites the waiter's beat while it waits, and a failed write is only logged, through beatFailures.
 func waitLoopEnvelope(ctx context.Context, spec *Spec, follow *loopFollow, beatFailures *logger.Episode) (loopWaitResult, error) {
 	loop := spec.Loop
 	events, stopWatching := watchLoopFiles(ctx, loop)
 	defer stopWatching()
+	wakes, stopWakes := joinWakes(ctx, events, follow.spawned)
+	defer stopWakes()
 
-	delay := waitPollFloor
+	pacer := pacedwait.Pacer{Sleep: loop.sleeper(), Now: loop.clock(), Floor: waitPollFloor, Ceiling: waitPollCeiling}
+	var delay time.Duration
 	previous := ""
 	var pidFileFailures logger.Episode
 	for {
+		lookedAt := pacer.Now()
 		writeBeat(loop.BeatPath, beatFailures)
 		snap := takeSnapshot(loop, *follow, &pidFileFailures)
 		if result, done := judgeSnapshot(follow, snap); done {
 			return result, nil
 		}
 		key := snap.key(follow.id)
-		if key == previous {
-			delay = min(delay*2, waitPollCeiling)
-		} else {
-			delay = waitPollFloor
-		}
+		delay = pacer.Next(delay, key != previous)
 		previous = key
-
-		var spawnExit <-chan struct{}
-		if !snap.spawnExited {
-			spawnExit = follow.spawned
-		}
-		if err := pauseWait(ctx, loop, delay, events, spawnExit); err != nil {
+		if _, err := pacedwait.Pause(ctx, pacer, delay, lookedAt, wakes); err != nil {
 			return loopWaitResult{}, err
 		}
 	}
@@ -557,22 +555,29 @@ func judgeSnapshot(follow *loopFollow, snap loopSnapshot) (loopWaitResult, bool)
 	return loopWaitResult{end: waitExitedEarly}, true
 }
 
-// pauseWait waits delay, or until a file event or the exit of the waiter's own spawn, or until ctx ends.
-// loop.Sleep, when set, replaces the whole wait.
-func pauseWait(ctx context.Context, loop LoopSpec, delay time.Duration, events, spawnExit <-chan struct{}) error {
-	if loop.Sleep != nil {
-		return loop.Sleep(ctx, delay)
-	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-	case <-events:
-	case <-spawnExit:
-	}
-	return nil
+// joinWakes returns one channel that delivers after each file event and once after spawnExit closes,
+// and the function that ends the delivery.
+// Wakes nobody has taken yet become one.
+// A panic while forwarding goes to the catcher ctx carries.
+func joinWakes(ctx context.Context, events, spawnExit <-chan struct{}) (<-chan struct{}, func()) {
+	wakes := make(chan struct{}, 1)
+	done := make(chan struct{})
+	gopanic.Go(ctx, func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-events:
+			case <-spawnExit:
+				spawnExit = nil
+			}
+			select {
+			case wakes <- struct{}{}:
+			default:
+			}
+		}
+	})
+	return wakes, func() { close(done) }
 }
 
 // watchLoopFiles watches the steps directory for the loop's envelope and pid files.
@@ -704,11 +709,12 @@ const (
 // so a free lock does not show that the mark is there yet.
 // It returns at once when the mark is there, and when ctx ends.
 func awaitLoopProcessExitMark(ctx context.Context, loop LoopSpec, loopID string) {
+	sleep := loop.sleeper()
 	for range keeperMarkLooks {
 		if loopProcessExitRecorded(loop.LogPath, loopID) {
 			return
 		}
-		if err := pauseWait(ctx, loop, keeperMarkPoll, nil, nil); err != nil {
+		if err := sleep(ctx, keeperMarkPoll); err != nil {
 			return
 		}
 	}

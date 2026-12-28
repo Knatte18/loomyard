@@ -390,6 +390,7 @@ github.com/Knatte18/loomyard/
 ├── internal/statuscommit/        the shared per-transition status commit core (skip while mid-merge, commit hard-errors, start the worktree's pusher) that `loomcli` and `battencli` wrap
 ├── internal/statuspane/          the pane mechanics the runs overview and the gate checklist share: a redraw-in-place pane loop and a lock-free status-file reader
 ├── internal/landingshed/         landing's general ShedProducers, the PR-Review row and Finalize, shared by reference across producer lists
+├── internal/rowsession/          the one interactive agent session of a run's row: found live, resumed or started, saved through the caller's own record, and stopped, for the Sampler-Session and PR-Review rows
 ├── internal/landingqueue/        the landing queue of one parent branch: its entries, their outcomes, the move mark and the gate mark
 ├── internal/landingwait/         a run's landing wait record: each batch wait and parent lock wait stretch its Finalize spent on other runs, by kind
 ├── internal/pawlengine/          the pawl recipe's own producers, Beam-Up, Beam-Await and Beam-Down, the land request Beam-Await consumes and the beam's ready record, told their geometry and seams by their caller
@@ -418,6 +419,7 @@ github.com/Knatte18/loomyard/
 ├── internal/dotgit/              the one `.git` parser (git dir, common dir, repository test, walk-up to a worktree root) and the in-process config listing, a stdlib-only leaf
 ├── internal/codefence/           the scanner that marks the lines of a markdown text's fenced code blocks, shared by the discussion and plan parsers, a stdlib-only leaf
 ├── internal/durfmt/              the duration formats the status panes and the timing report share, minute-resolution for growing times and second-resolution for closed spans, a stdlib-only leaf
+├── internal/pacedwait/           the waits of a loop between two looks: a pause for a timer or a change that keeps two wakes a least time apart, the wait that doubles while nothing moves, and a sleep that ends with its context, a stdlib-only leaf
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
 ├── internal/machinecli/          the `lym machine name` command, its seams and the owner sweep, `lym machine start`, which brings back what this machine owns in every live hub, keeps the desktop launchers and starts the peer service and the own-user farm server, `lym machine setup`, `lym machine release key` and `lym machine release trust`

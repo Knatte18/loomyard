@@ -188,14 +188,7 @@ func waitForChild(ctx context.Context, loop LoopSpec, child Child, started time.
 	if window == 0 {
 		window = noKillWindow
 	}
-	now := loop.Now
-	if now == nil {
-		now = time.Now
-	}
-	sleep := loop.Sleep
-	if sleep == nil {
-		sleep = sleepFor
-	}
+	now, sleep := loop.clock(), loop.sleeper()
 	awake := loop.Awake
 	if awake == nil {
 		awake = pauserecord.MonotonicAwake()
@@ -278,16 +271,4 @@ func killIdleChild(ctx context.Context, sleep func(context.Context, time.Duratio
 		waitErr = <-waitDone
 	}
 	return waitErr
-}
-
-// sleepFor waits for delay, or until ctx ends and then returns its error.
-func sleepFor(ctx context.Context, delay time.Duration) error {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -73,7 +74,7 @@ func newActionFlow(t *testing.T) *actionFlow {
 // launch runs the runner in this process, with short waits and a short timeout.
 func (f *actionFlow) launch(slug, runID string) error {
 	runner := hubRunner(f.hub.Location, slug, runID)
-	runner.Waits.Sleep = func(ctx context.Context, _ time.Duration) { sleep(ctx, 20*time.Millisecond) }
+	runner.Waits.Sleep = func(ctx context.Context, _ time.Duration) { _ = pacedwait.Sleep(ctx, 20*time.Millisecond) }
 	configured := runner.ScriptOf
 	runner.ScriptOf = func(name string) (actionengine.Script, bool, error) {
 		script, found, err := configured(name)

@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
+	"github.com/Knatte18/loomyard/internal/rowsession"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -28,13 +29,7 @@ const prReviewStencilName = "landing-template-pr-review"
 // prSessions is the seam the PR-Review row starts and stops its interactive session through.
 type prSessions interface {
 	shuttleengine.EngineNamer
-	// StartSession starts one unawaited session and returns once its provider is past startup.
-	StartSession(spec shuttleengine.Spec) (shuttleengine.OpenResult, error)
-	// StopStrand ends the strand guid names and records the stop.
-	StopStrand(guid string) error
-	// CutOffStarts lists the open sessions of roles whose start was cut off.
-	// The sessions returned beside an error are cut off too.
-	CutOffStarts(roles []string) ([]shuttleengine.CutOffStart, error)
+	rowsession.Sessions
 }
 
 var _ prSessions = (*shuttleengine.Runner)(nil)
@@ -57,70 +52,37 @@ func (h *sessionStartHalt) haltReason() string {
 	return fmt.Sprintf("%s; way forward: run lym loom resume", h.Error())
 }
 
-// ensureSession makes sure the run has a live PR-Review session and returns rec with the session's identity.
-// A recorded strand that is live is reused;
-// a recorded session id whose strand is not live is resumed;
-// with none recorded, a new session starts.
-// A failed registration is logged, since the registration only lets a teardown end the pane process.
-func (p *PRReview) ensureSession(ctx context.Context, rec pullrequest.Record) (pullrequest.Record, error) {
+// keeper returns the keeper of the row's session.
+func (p *PRReview) keeper() rowsession.Keeper {
 	pr := p.deps.PullRequest
-	if rec.StrandGUID != "" {
-		live, err := pr.SessionLive(rec.StrandGUID)
-		if err != nil {
-			return rec, fmt.Errorf("landingshed: %s: read whether the PR-Review session is live: %w", p.name, err)
-		}
-		if live {
-			return rec, nil
-		}
+	return rowsession.Keeper{
+		Row: p.name, Title: "PR-Review session", Role: string(agentconfig.RolePRReviewer),
+		Sessions: pr.Sessions, Live: pr.SessionLive, Register: pr.RegisterSession,
 	}
-
-	spec, err := p.sessionSpec(rec)
-	if err != nil {
-		return rec, err
-	}
-	spec.ResumeSessionID = rec.SessionID
-	// The record travels with the pair's push, so its run directory may belong to another machine or be swept.
-	if _, statErr := os.Stat(rec.RunDir); statErr == nil {
-		spec.ResumeRunDir = rec.RunDir
-	}
-	p.endCutOffSessions()
-	result, err := pr.Sessions.StartSession(spec)
-	if err != nil {
-		if terr := transientFailure(ctx, p.name, "start the PR-Review session", err); terr != nil {
-			return rec, terr
-		}
-		return rec, &sessionStartHalt{cause: err}
-	}
-	if err := pr.RegisterSession(result.StrandGUID); err != nil {
-		logger.Warn("landingshed: could not register the PR-Review session's process, so a teardown will not end it", "row", p.name, "strand", result.StrandGUID, "cause", err)
-	}
-	rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine, rec.RunDir = result.StrandGUID, result.StrandName, result.SessionID, result.Engine, result.RunDir
-	err = p.updateRecord(func(r *pullrequest.Record) {
-		r.StrandGUID, r.StrandName, r.SessionID, r.Engine, r.RunDir = rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine, rec.RunDir
-	})
-	if err != nil {
-		// A session the record does not name could never be found again, and the re-entry would start a second one.
-		if stopErr := pr.Sessions.StopStrand(result.StrandGUID); stopErr != nil {
-			logger.Warn("landingshed: could not stop the PR-Review session whose record write failed", "row", p.name, "strand", result.StrandGUID, "cause", stopErr)
-		}
-	}
-	return rec, err
 }
 
-// endCutOffSessions ends each PR-Review session whose start was cut off, which no record names.
-// A failure is logged and holds no start back.
-func (p *PRReview) endCutOffSessions() {
-	sessions := p.deps.PullRequest.Sessions
-	cut, err := sessions.CutOffStarts([]string{string(agentconfig.RolePRReviewer)})
-	if err != nil {
-		logger.Warn("landingshed: could not list every PR-Review session whose start was cut off", "row", p.name, "cause", err)
+// ensureSession makes sure the run has a live PR-Review session and returns rec with its identity.
+// The committed record names that session.
+// A recorded session is reused when live and resumed when not.
+func (p *PRReview) ensureSession(ctx context.Context, rec pullrequest.Record) (pullrequest.Record, error) {
+	recorded := rowsession.Identity{StrandGUID: rec.StrandGUID, StrandName: rec.StrandName, SessionID: rec.SessionID, Engine: rec.Engine, RunDir: rec.RunDir}
+	spec := func() (shuttleengine.Spec, error) { return p.sessionSpec(rec) }
+	save := func(id rowsession.Identity) error {
+		return p.updateRecord(func(r *pullrequest.Record) {
+			r.StrandGUID, r.StrandName, r.SessionID, r.Engine, r.RunDir = id.StrandGUID, id.StrandName, id.SessionID, id.Engine, id.RunDir
+		})
 	}
-	for _, start := range cut {
-		logger.Warn("landingshed: ending a PR-Review session whose start was cut off", "row", p.name, "strand", start.StrandName, "strandGUID", start.StrandGUID)
-		if err := sessions.StopStrand(start.StrandGUID); err != nil {
-			logger.Warn("landingshed: could not stop the PR-Review session whose start was cut off", "row", p.name, "strandGUID", start.StrandGUID, "cause", err)
+
+	id, err := p.keeper().Ensure(recorded, spec, save)
+	rec.StrandGUID, rec.StrandName, rec.SessionID, rec.Engine, rec.RunDir = id.StrandGUID, id.StrandName, id.SessionID, id.Engine, id.RunDir
+	var failedStart *rowsession.StartError
+	if errors.As(err, &failedStart) {
+		if terr := transientFailure(ctx, p.name, "start the PR-Review session", failedStart.Cause); terr != nil {
+			return rec, terr
 		}
+		return rec, &sessionStartHalt{cause: failedStart.Cause}
 	}
+	return rec, err
 }
 
 // RenderPRReviewPrompt renders the PR-Review session's opening prompt for the pull request at prURL.
@@ -186,7 +148,6 @@ func (p *PRReview) sessionSpec(rec pullrequest.Record) (shuttleengine.Spec, erro
 		Unawaited:    true,
 		DenyPublish:  true,
 		Role:         string(agentconfig.RolePRReviewer),
-		RowName:      p.name,
 		Segment:      segmentcolor.Landing,
 		ConfigRole:   agentconfig.RolePRReviewer,
 		Skills:       p.deps.LanguageSkills,
@@ -211,25 +172,6 @@ func (d Deps) runMaterial() string {
 	return strings.Join(lines, "\n")
 }
 
-// stopLiveSession stops the session rec records when its strand is live, and reports whether it stopped one.
-func (p *PRReview) stopLiveSession(rec pullrequest.Record) (bool, error) {
-	if rec.StrandGUID == "" {
-		return false, nil
-	}
-	pr := p.deps.PullRequest
-	live, err := pr.SessionLive(rec.StrandGUID)
-	if err != nil {
-		return false, fmt.Errorf("landingshed: %s: read whether the PR-Review session is live: %w", p.name, err)
-	}
-	if !live {
-		return false, nil
-	}
-	if err := pr.Sessions.StopStrand(rec.StrandGUID); err != nil {
-		return false, fmt.Errorf("landingshed: %s: stop the PR-Review session: %w", p.name, err)
-	}
-	return true, nil
-}
-
 // stopRecordedSession stops the session the run's record names, and reports whether it stopped one.
 // A run with no record has no session.
 func (p *PRReview) stopRecordedSession() (bool, error) {
@@ -241,7 +183,7 @@ func (p *PRReview) stopRecordedSession() (bool, error) {
 	if !found {
 		return false, nil
 	}
-	return p.stopLiveSession(rec)
+	return p.keeper().StopLive(rec.StrandGUID)
 }
 
 // resumeSession brings the session back after a stop that left the review going.

@@ -112,12 +112,27 @@ func TestWaiterFlow(t *testing.T) {
 		dead       bool
 		wantSpawns int
 		wantSleeps []time.Duration
+		// wantLooks is how often the waiter looked at the live loop before a wait.
+		wantLooks int
 	}{
 		{name: "spawns a loop and returns its stop", wantSpawns: 1},
 		{
 			name:       "waits double while nothing changes",
 			onSleep:    func(w *waitWorld, live *liveLoop, call int) { finishAt(w, live, call, 3) },
 			wantSleeps: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
+			wantLooks:  3,
+		},
+		{
+			// Every first wait after a look is cut short at once, and the wait after it is the rest of the second.
+			name: "file events bring one look a second",
+			onSleep: func(w *waitWorld, live *liveLoop, call int) {
+				if call == 1 || call == 3 {
+					w.fileEvent()
+				}
+				finishAt(w, live, call, 5)
+			},
+			wantSleeps: []time.Duration{time.Second, time.Second, 2 * time.Second, time.Second, 4 * time.Second},
+			wantLooks:  3,
 		},
 		{
 			name: "wait returns to the floor on a change",
@@ -128,6 +143,7 @@ func TestWaiterFlow(t *testing.T) {
 				finishAt(w, live, call, 3)
 			},
 			wantSleeps: []time.Duration{time.Second, 2 * time.Second, time.Second},
+			wantLooks:  3,
 		},
 		// The stop looks for the dead loop's exit mark before it gives up on it.
 		{name: "a dead loop stops as loop-exited", dead: true, wantSleeps: slices.Repeat([]time.Duration{100 * time.Millisecond}, 10)},
@@ -149,9 +165,11 @@ func TestWaiterFlow(t *testing.T) {
 			var beatsSeen int
 			if tt.onSleep != nil {
 				w.spec.Loop.BeatPath = filepath.Join(w.stepsDir, "driver.beat")
+				// The clock stands still, so the rest of a second is always the whole of it.
+				w.spec.Loop.Now = func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) }
 				live := w.startLiveLoop("live-1")
 				w.onSleep = func(call int) {
-					// Each wait follows a look, so the beat is new at every one.
+					// A look writes the beat, so a wait that finds one is the first since that look.
 					if err := os.Remove(w.spec.Loop.BeatPath); err == nil {
 						beatsSeen++
 					}
@@ -178,8 +196,8 @@ func TestWaiterFlow(t *testing.T) {
 			if code != 0 || loopOf(t, env)["state"] != "blocked" {
 				t.Errorf("exit/loop = %d/%v; want the loop's blocked envelope", code, env["loop"])
 			}
-			if tt.onSleep != nil && beatsSeen != len(tt.wantSleeps) {
-				t.Errorf("waits that found a new beat = %d; want %d", beatsSeen, len(tt.wantSleeps))
+			if beatsSeen != tt.wantLooks {
+				t.Errorf("waits that found a new beat = %d; want %d", beatsSeen, tt.wantLooks)
 			}
 			loopID := "live-1"
 			if len(spawned) == 1 {

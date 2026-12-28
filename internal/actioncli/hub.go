@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
@@ -124,7 +125,7 @@ func hubRunner(prime *lymcwd.Location, slug, runID string) actionengine.Runner {
 			},
 			PausedReason: func(what string) string { return "the hub was paused while the run waited for " + what },
 			Retry:        fmt.Sprintf("release the action %s again", slug),
-			Sleep:        sleep,
+			Sleep:        func(ctx context.Context, d time.Duration) { _ = pacedwait.Sleep(ctx, d) },
 			Now:          time.Now,
 		},
 		HoldJob: func() error {
@@ -226,14 +227,4 @@ func scriptSettings(prime *lymcwd.Location, name string) (actionconfig.Script, b
 	}
 	script, configured := config.Scripts[name]
 	return script, configured, nil
-}
-
-// sleep waits for d, or until ctx ends.
-func sleep(ctx context.Context, d time.Duration) {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-	case <-timer.C:
-	}
 }

@@ -17,13 +17,14 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/rowsession"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// fakeSamplerSessions is a SamplerSessions that records every start with its resume id and every stop,
+// fakeSamplerSessions records every start with its resume id and every stop,
 // and keeps a live set.
 type fakeSamplerSessions struct {
 	mu       sync.Mutex
@@ -40,7 +41,7 @@ type fakeSamplerSessions struct {
 	cutOff []shuttleengine.CutOffStart
 }
 
-var _ SamplerSessions = (*fakeSamplerSessions)(nil)
+var _ rowsession.Sessions = (*fakeSamplerSessions)(nil)
 
 // StartSession records spec's resume id, resume run directory and row name, and returns a new live session.
 func (f *fakeSamplerSessions) StartSession(spec shuttleengine.Spec) (shuttleengine.OpenResult, error) {

@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runpusher"
@@ -216,7 +217,7 @@ func newLoomCLI() *loomCLI {
 		_, err := orchcli.NotifyParent(c.location, loomProgram, line)
 		return err
 	}
-	c.parkWait = parkWaitSeams{cap: c.callerWaitCap, now: time.Now, sleep: sleepContext}
+	c.parkWait = parkWaitSeams{cap: c.callerWaitCap, now: time.Now, sleep: pacedwait.Sleep}
 	c.spawnGoDriverFrom = func(executable string) (int, error) { return spawnDetachedDrive(c.location, executable) }
 	c.spawnGoDriver = func() (int, error) {
 		executable, err := selfexec.LymBinary()

@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
@@ -101,23 +102,13 @@ func NewFlow(runner *Runner, afterPlace func(ctx context.Context) error) Flow {
 		afterPlace:       afterPlace,
 		parentPID:        proc.ParentPID,
 		now:              time.Now,
-		sleep:            sleepWithin,
+		sleep:            func(ctx context.Context, d time.Duration) { _ = pacedwait.Sleep(ctx, d) },
 		lockPath:         filepath.Join(runner.stateDir, placementLockFileName),
 		acquireLock:      lock.AcquireWriteLock,
 		windowWait:       defaultWindowWait,
 		lockWait:         defaultLockWait,
 		placeAttempts:    defaultPlaceAttempts,
 		retryPause:       defaultRetryPause,
-	}
-}
-
-// sleepWithin sleeps for d, or until ctx ends.
-func sleepWithin(ctx context.Context, d time.Duration) {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
 	}
 }
 

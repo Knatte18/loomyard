@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -111,12 +112,5 @@ func (d *goDriver) wait(ctx context.Context, delay time.Duration) error {
 	if d.deps.Wait != nil {
 		return d.deps.Wait(ctx, delay)
 	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
+	return pacedwait.Sleep(ctx, delay)
 }

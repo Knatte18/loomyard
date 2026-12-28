@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/reviewtask"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -103,7 +104,7 @@ func samplerDeps(l *lymcwd.Location, runID, recipe, row string, spec func() (shu
 			return err == nil && !stands, err
 		},
 		Now:   time.Now,
-		Sleep: sleepContext,
+		Sleep: pacedwait.Sleep,
 	}
 }
 

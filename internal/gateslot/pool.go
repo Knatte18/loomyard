@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/lymnet/farmwire"
 )
@@ -200,7 +201,7 @@ func (p *Pool) Acquire(ctx context.Context, h Holder) (*Lease, error) {
 				return nil, err
 			}
 		}
-		sleepPoll(ctx, poll)
+		_ = pacedwait.Sleep(ctx, poll)
 	}
 }
 
@@ -307,16 +308,6 @@ func (p *Pool) readLimits() (Limits, error) {
 	return limits, nil
 }
 
-// sleepPoll waits one poll interval, or until ctx is done.
-func sleepPoll(ctx context.Context, poll time.Duration) {
-	timer := time.NewTimer(poll)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-	case <-timer.C:
-	}
-}
-
 // acquireDrain takes the drain lock, calling noteWait before each wait.
 // It waits while another holder has the drain lock or a waiter of a priority above priority waits.
 func (p *Pool) acquireDrain(ctx context.Context, priority Priority, poll time.Duration, noteWait func() error) (*lock.FileLock, error) {
@@ -340,7 +331,7 @@ func (p *Pool) acquireDrain(ctx context.Context, priority Priority, poll time.Du
 		if err := noteWait(); err != nil {
 			return nil, err
 		}
-		sleepPoll(ctx, poll)
+		_ = pacedwait.Sleep(ctx, poll)
 	}
 }
 
@@ -384,7 +375,7 @@ func (p *Pool) takeSlotsInOrder(ctx context.Context, h Holder, count int, poll t
 		if err := noteWait(); err != nil {
 			return nil, false, errors.Join(err, lease.Release())
 		}
-		sleepPoll(ctx, poll)
+		_ = pacedwait.Sleep(ctx, poll)
 	}
 }
 

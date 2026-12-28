@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -23,12 +24,7 @@ const pollFloor = time.Second
 
 // waitOrCancel pauses for d, returning as soon as ctx is cancelled if that happens first.
 func waitOrCancel(ctx context.Context, d time.Duration) {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
-	}
+	_ = pacedwait.Sleep(ctx, d)
 }
 
 // haltedWaitReason renders the stuck reason of a halted child's wait,

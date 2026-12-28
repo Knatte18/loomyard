@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
@@ -22,7 +23,7 @@ const (
 	// This package keeps its own copy because it cannot import the package that declares the row.
 	finalizeName = "Finalize"
 
-	// awaitFloor is the shortest wait: the timer starts at it and returns to it on an event.
+	// awaitFloor is the least time between two wakes: the timer starts at it and returns to it on an event.
 	awaitFloor = time.Second
 	// awaitCeiling is the longest wait while the row idles.
 	awaitCeiling = time.Minute
@@ -65,16 +66,6 @@ func NewBeamAwait(name string, deps Deps) (*BeamAwait, error) {
 	return &BeamAwait{name: name, deps: deps}, nil
 }
 
-// nextAwaitWait returns the wait after current.
-// After an event it is a second;
-// otherwise it doubles current, capped at a minute and never under a second.
-func nextAwaitWait(current time.Duration, event bool) time.Duration {
-	if event {
-		return awaitFloor
-	}
-	return min(max(current*2, awaitFloor), awaitCeiling)
-}
-
 // Call holds the run at the row without spawning an agent.
 // It returns Done once a land request naming this run passes the landing re-check.
 // An entry that finds an accepted landing with no land request settles it itself:
@@ -88,6 +79,7 @@ func (p *BeamAwait) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		return "", shedengine.OutputPointer{}, err
 	}
 	run := &awaitRun{BeamAwait: p, interrupted: p.interruptedLanding()}
+	pacer := pacedwait.Pacer{Sleep: p.deps.Sleep, Now: p.deps.Now, Floor: awaitFloor, Ceiling: awaitCeiling}
 	wait := awaitFloor
 	for {
 		result, err := run.wake(ctx)
@@ -100,14 +92,14 @@ func (p *BeamAwait) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		if err := p.deps.StampWake(p.deps.Now()); err != nil {
 			logger.Warn("pawlengine: the completed wake could not be stamped", "producer", p.name, "error", err)
 		}
-		event, err := p.pause(ctx, wait, run.lastWake)
+		pause, err := pacedwait.Pause(ctx, pacer, wait, run.lastWake, p.deps.Watch)
 		if err != nil {
 			if cerr := cancelErr(ctx, p.name); cerr != nil {
 				return "", shedengine.OutputPointer{}, cerr
 			}
 			return "", shedengine.OutputPointer{}, fmt.Errorf("pawlengine: %s: wait: %w", p.name, err)
 		}
-		wait = nextAwaitWait(wait, event || result.acted)
+		wait = pacer.Next(wait, pause.Changed || result.acted)
 	}
 }
 
@@ -509,27 +501,4 @@ func (r *awaitRun) notify(line string) bool {
 		return false
 	}
 	return true
-}
-
-// pause waits wait, or until Watch delivers, and reports whether it did.
-// An event still waits out the rest of awaitFloor since lastWake, so no wake follows another by less than a second.
-func (p *BeamAwait) pause(ctx context.Context, wait time.Duration, lastWake time.Time) (bool, error) {
-	if p.deps.Watch == nil {
-		return false, p.deps.Sleep(ctx, wait)
-	}
-	sleepCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	slept := make(chan error, 1)
-	go func() { slept <- p.deps.Sleep(sleepCtx, wait) }()
-	select {
-	case err := <-slept:
-		return false, err
-	case <-p.deps.Watch:
-		cancel()
-		<-slept
-		if rest := awaitFloor - p.deps.Now().Sub(lastWake); rest > 0 {
-			return true, p.deps.Sleep(ctx, rest)
-		}
-		return true, nil
-	}
 }

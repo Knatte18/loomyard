@@ -5,7 +5,6 @@
 package gitrepo
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
@@ -181,7 +181,7 @@ func (r *Repo) pushManyInRound(requests []roundRequest) []error {
 			return outcomes
 		}
 		if window > 0 {
-			sleepUnlessEnded(r.callContext(), window)
+			_ = pacedwait.Sleep(r.callContext(), window)
 			window = 0
 		}
 		if err := r.runPushRound(dir); err != nil {
@@ -192,16 +192,6 @@ func (r *Repo) pushManyInRound(requests []roundRequest) []error {
 			}
 			return outcomes
 		}
-	}
-}
-
-// sleepUnlessEnded waits for delay, or until ctx ends when that comes first.
-func sleepUnlessEnded(ctx context.Context, delay time.Duration) {
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-	case <-ctx.Done():
 	}
 }
 

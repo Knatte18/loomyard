@@ -265,35 +265,6 @@ func TestInnerRun_CancelledDuringASeamErrorReportsTheCancellation(t *testing.T) 
 	}
 }
 
-func TestWaitOrCancel_ReturnsImmediatelyOnACancelledContext(t *testing.T) {
-	tiergate.Require(t, 0)
-	// An operator's stop must not be held for the whole poll interval.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	done := make(chan struct{})
-	go func() {
-		waitOrCancel(ctx, time.Hour)
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("waitOrCancel did not return on an already-cancelled context; it waited out its own interval")
-	}
-}
-
-func TestWaitOrCancel_WaitsOutAShortIntervalWhenNotCancelled(t *testing.T) {
-	tiergate.Require(t, 0)
-	// The wait must be a real wait, so that a no-op wait cannot pass the cancellation test vacuously.
-	start := time.Now()
-	waitOrCancel(context.Background(), 20*time.Millisecond)
-	if elapsed := time.Since(start); elapsed < 20*time.Millisecond {
-		t.Errorf("waitOrCancel(background, 20ms) returned after %s; want at least its own interval", elapsed)
-	}
-}
-
 func TestInnerRun_SpawnsUntilASpawnIsConfirmed(t *testing.T) {
 	tiergate.Require(t, 0)
 	// A child bootstrap seeds a running status before it starts its driver,

@@ -652,28 +652,3 @@ func TestBeamAwait_CancelledContext(t *testing.T) {
 		t.Errorf("events = %q; want none", events)
 	}
 }
-
-func TestNextAwaitWait(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name    string
-		current time.Duration
-		event   bool
-		want    time.Duration
-	}{
-		{"DoublesWhileIdle", 4 * time.Second, false, 8 * time.Second},
-		{"StartsAtASecondFromNothing", 0, false, time.Second},
-		{"StopsAtTheCeiling", 40 * time.Second, false, time.Minute},
-		{"StaysAtTheCeiling", time.Minute, false, time.Minute},
-		{"ReturnsToASecondOnAnEvent", 32 * time.Second, true, time.Second},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := pawlengine.NextAwaitWait(tt.current, tt.event); got != tt.want {
-				t.Errorf("NextAwaitWait(%v, %t) = %v; want %v", tt.current, tt.event, got, tt.want)
-			}
-		})
-	}
-}

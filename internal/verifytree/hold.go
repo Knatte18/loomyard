@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
@@ -32,7 +33,7 @@ type PauseHold struct {
 // A nil slugEntryExempt never exempts.
 // A geometry with no record reads uncovered, and an unreadable record never stops a verify.
 func NewPauseHold(geom pauserecord.Geometry, slugEntryExempt func() bool) *PauseHold {
-	hold := &PauseHold{Poll: holdPollInterval, Sleep: sleepOnTimer}
+	hold := &PauseHold{Poll: holdPollInterval, Sleep: pacedwait.Sleep}
 	var (
 		mutex     sync.Mutex
 		lastError string
@@ -73,16 +74,4 @@ func NewPauseHold(geom pauserecord.Geometry, slugEntryExempt func() bool) *Pause
 		return pauserecord.WaitUncovered(ctx, geom.RecordPath, geom.Slug, waiter)
 	}
 	return hold
-}
-
-// sleepOnTimer waits d or until ctx ends.
-func sleepOnTimer(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
 }

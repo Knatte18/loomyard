@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
@@ -470,16 +471,7 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			required, err := parentRuleRequired(context.Background(), side.Origin, side.ParentBranch, openAPI)
 			return mode, required, err
 		},
-		Sleep: func(ctx context.Context, d time.Duration) error {
-			timer := time.NewTimer(d)
-			defer timer.Stop()
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-timer.C:
-				return nil
-			}
-		},
+		Sleep: pacedwait.Sleep,
 		ParentUnmerged: func(slug string) (bool, error) {
 			pair, head, tips, err := beamParentTips(slug)
 			if err != nil {

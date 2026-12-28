@@ -13,6 +13,7 @@ outcome: >-
   cut 5, one answer to which machine owns a run (`cuts-ownership-check`),
   cut 6, eleven hand-written atomic writes (`cuts-one-atomic-write`),
   cut 7, the copies of "does it run" and "is it locked" (`cuts-process-and-locks`),
+  cut 8, one paced wait, one sleep and one keeper of a row's session (`cuts-one-paced-wait`),
   cut 9, the push child nothing starts (`cuts-old-push-child`),
   cut 10, fabric's hooks nothing sets, its unseen git hook and its unused reads (`cuts-fabric-unused`),
   cut 11, loom paths that can no longer occur (`cuts-loom-dead-paths`),

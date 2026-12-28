@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 )
 
 // CaptureHaltPrefix opens every Drift-Baseline Stuck reason on a failed or refused capture.
@@ -420,7 +421,7 @@ func holdCaptureMarker(markerPath string) (*lock.FileLock, error) {
 // It has no bound of its own and returns when it holds the lock or ctx ends.
 func acquireCaptureLockWaiting(ctx context.Context, lockPath string, sleep func(context.Context, time.Duration) error) (*lock.FileLock, error) {
 	if sleep == nil {
-		sleep = sleepFor
+		sleep = pacedwait.Sleep
 	}
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
 		return nil, fmt.Errorf("drift: create %s: %w", filepath.Dir(lockPath), err)
@@ -441,17 +442,5 @@ func acquireCaptureLockWaiting(ctx context.Context, lockPath string, sleep func(
 			return nil, err
 		}
 		wait = min(wait*2, captureWaitCeiling)
-	}
-}
-
-// sleepFor waits d, or returns the context's error once ctx ends first.
-func sleepFor(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
 	}
 }

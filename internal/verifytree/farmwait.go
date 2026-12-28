@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 )
 
 // farmWaitLimit is the limit of a built wait: long enough for a farm machine's restart, update or short absence.
@@ -31,7 +32,7 @@ type FarmWait struct {
 
 // NewFarmWait returns the wait a site tells when its run is to outlast a farm outage of a few hours.
 func NewFarmWait() *FarmWait {
-	return &FarmWait{Limit: farmWaitLimit, Sleep: sleepOnTimer}
+	return &FarmWait{Limit: farmWaitLimit, Sleep: pacedwait.Sleep}
 }
 
 // farmOutage is the time one verify has paused for the farm so far.

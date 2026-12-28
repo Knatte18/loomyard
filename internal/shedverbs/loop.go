@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -136,7 +137,7 @@ type LoopSpec struct {
 	// with the function that stops watching; nil selects the production watcher.
 	// An error leaves the waiter waking on its timer alone.
 	Watch func(dir string, names ...string) (<-chan struct{}, func(), error)
-	// Sleep waits for the given duration, and replaces the waiter's timer wait when set.
+	// Sleep waits for the given duration, or returns the context's error when ctx ends first; nil waits on a real timer.
 	Sleep func(ctx context.Context, delay time.Duration) error
 	// BeatPath is the file the waiter rewrites at its start and at each wake, so its modification time shows a waiter alive.
 	// Empty writes no beat.
@@ -161,6 +162,22 @@ type LoopSpec struct {
 	// LeavesToDriver reports whether the run's driver settles a failure of class itself, so the loop makes no re-step of it.
 	// Nil re-steps every transient class.
 	LeavesToDriver func(class shedengine.TransientClass) bool
+}
+
+// clock returns the loop's clock, the real one when Now is nil.
+func (loop LoopSpec) clock() func() time.Time {
+	if loop.Now == nil {
+		return time.Now
+	}
+	return loop.Now
+}
+
+// sleeper returns the loop's sleep, a real one when Sleep is nil.
+func (loop LoopSpec) sleeper() func(ctx context.Context, delay time.Duration) error {
+	if loop.Sleep == nil {
+		return pacedwait.Sleep
+	}
+	return loop.Sleep
 }
 
 // LoopEnder names a lym end of the run's processes that signalled a loop.
@@ -720,13 +737,10 @@ func runChild(ctx context.Context, spec *Spec, argv []string, traceID string, id
 		return childResult{traceID: traceID, cause: cause}
 	}
 	record(child.Record())
-	now := loop.Now
-	if now == nil {
-		now = time.Now
-	}
+	started := loop.clock()()
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- child.Wait() }()
-	kill, waitErr := waitForChild(ctx, loop, child, now(), traceID, idleWindow, waitDone)
+	kill, waitErr := waitForChild(ctx, loop, child, started, traceID, idleWindow, waitDone)
 	logger.Info("shed: loop child exited", "pid", child.Record().PID, "trace_id", traceID, "idle_kill", kill != nil, "error", errorText(waitErr))
 	// A child ended by a terminating signal never finished its step, and what signalled it may be ending the loop too.
 	// The pid record keeps naming it, so the stop of a loop that dies here still reports the step in flight.

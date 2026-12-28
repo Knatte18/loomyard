@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedtransient"
@@ -174,7 +175,7 @@ func (p *PRReview) closeRecordedPullRequest(ctx context.Context, origin Origin, 
 	}
 	// The session is found through the record, so it is stopped before the record goes,
 	// and a failed stop keeps the record for the re-step to retry.
-	if _, err := p.stopLiveSession(rec); err != nil {
+	if _, err := p.keeper().StopLive(rec.StrandGUID); err != nil {
 		return &ending{err: err}
 	}
 	if err := removePRRecord(pr, p.name); err != nil {
@@ -421,13 +422,9 @@ func (p *PRReview) recordPullRequest(ref pullrequest.Ref, head string, hadRecord
 	return commitPRRecord(p.deps.PullRequest, p.name)
 }
 
-// nextPRWait returns the wait that follows current.
-// It is a second once the task head moved; otherwise it doubles current, up to a minute and never under a second.
-func nextPRWait(current time.Duration, moved bool) time.Duration {
-	if moved {
-		return prWaitFloor
-	}
-	return min(max(current*2, prWaitFloor), prWaitCeiling)
+// pacer returns how a wait on the pull request paces its wakes.
+func (d PullRequestDeps) pacer() pacedwait.Pacer {
+	return pacedwait.Pacer{Sleep: d.Sleep, Now: d.Now, Floor: prWaitFloor, Ceiling: prWaitCeiling}
 }
 
 // holdWhileCovered returns once no pause covers the run.
@@ -461,7 +458,7 @@ func (p *PRReview) holdWhileCovered(ctx context.Context) error {
 			}
 			return fmt.Errorf("landingshed: %s: sleep while a pause covers the run: %w", p.name, err)
 		}
-		wait = nextPRWait(wait, false)
+		wait = pr.pacer().Next(wait, false)
 	}
 }
 
@@ -524,31 +521,9 @@ func (p *PRReview) wait(ctx context.Context, api pullrequest.API, rec pullreques
 		if end := p.wake(ctx, api, &state, label); end != nil {
 			return end
 		}
-		if err := p.pause(ctx, state.interval, state.wokeAt, changes); err != nil {
+		if _, err := pacedwait.Pause(ctx, p.deps.PullRequest.pacer(), state.interval, state.wokeAt, changes); err != nil {
 			return fail(ctx, p.name, fmt.Errorf("landingshed: %s: sleep between wakes: %w", p.name, err))
 		}
-	}
-}
-
-// pause sleeps `interval`, or until `changes` delivers a change to the record.
-// A change still waits out the rest of `prWaitFloor` since `wokeAt`,
-// so no wake follows another by less than `prWaitFloor`.
-func (p *PRReview) pause(ctx context.Context, interval time.Duration, wokeAt time.Time, changes <-chan struct{}) error {
-	pr := p.deps.PullRequest
-	sleepCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	slept := make(chan error, 1)
-	go func() { slept <- pr.Sleep(sleepCtx, interval) }()
-	select {
-	case err := <-slept:
-		return err
-	case <-changes:
-		cancel()
-		<-slept
-		if rest := prWaitFloor - pr.Now().Sub(wokeAt); rest > 0 {
-			return pr.Sleep(ctx, rest)
-		}
-		return nil
 	}
 }
 
@@ -605,7 +580,7 @@ func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitS
 		}
 	}
 	state.continueSeen = rec.Continue
-	state.interval = nextPRWait(state.interval, moved)
+	state.interval = pr.pacer().Next(state.interval, moved)
 	if !polled {
 		return nil
 	}
@@ -620,7 +595,7 @@ func (p *PRReview) wake(ctx context.Context, api pullrequest.API, state *prWaitS
 	// A wake whose read cannot end the review leaves the session at work and judges the tree it read.
 	stopped := false
 	if sessionStopWanted(status, rec, head, dirty, state.textStale) {
-		if stopped, err = p.stopLiveSession(rec); err != nil {
+		if stopped, err = p.keeper().StopLive(rec.StrandGUID); err != nil {
 			return &ending{err: err}
 		}
 		if head, dirty, err = p.readTree(); err != nil {

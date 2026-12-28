@@ -13,6 +13,8 @@ outcome: >-
   a record with no start time is read by its id, except in `gatecli`, where it names no runner;
   both faults of `early-merge-leaves-ignored-files` are fixed: the early merge removes ignored leftovers,
   and the PR-Review gate reruns once and names a watchdog quit;
+  cuts 2 and 4, one paced wait and one cancellable sleep, are made in `internal/pacedwait` (`cuts-one-paced-wait`),
+  with the copy of the sleep in `pauserecord` left;
   cut 5, one atomic file write, is made (`cuts-one-atomic-write`), and the other cuts stand as written.
 ```
 

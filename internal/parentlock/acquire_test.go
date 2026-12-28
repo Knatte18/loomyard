@@ -170,28 +170,6 @@ func TestTryAcquire_FrontTicketsAreGrantedOldestFirstAheadOfOrdinaryOnes(t *test
 	}
 }
 
-func TestPause_ClosedChangesChannelIsReportedAfterTheFullDelay(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	changes := make(chan fswatch.Event)
-	close(changes)
-	var delays []time.Duration
-	waiter := Waiter{Sleep: func(_ context.Context, d time.Duration) error {
-		delays = append(delays, d)
-		return nil
-	}}
-
-	closed, err := waiter.pause(context.Background(), 4*time.Second, time.Time{}, changes)
-
-	if err != nil || !closed {
-		t.Fatalf("pause = (%v, %v); want the closed channel reported", closed, err)
-	}
-	if want := []time.Duration{4 * time.Second}; !slices.Equal(delays, want) {
-		t.Errorf("sleeps = %v; want %v: no extra sleep for the rest of the floor", delays, want)
-	}
-}
-
 func TestAcquire_WatchThatClosesLeavesTheWaitOnItsPollBackoff(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

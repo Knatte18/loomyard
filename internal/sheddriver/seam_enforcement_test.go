@@ -25,6 +25,7 @@ var sheddriverAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/logger",
 	"github.com/Knatte18/loomyard/internal/modelspec",
 	"github.com/Knatte18/loomyard/internal/output",
+	"github.com/Knatte18/loomyard/internal/pacedwait",
 	"github.com/Knatte18/loomyard/internal/parentdirective",
 	"github.com/Knatte18/loomyard/internal/pauserecord",
 	"github.com/Knatte18/loomyard/internal/segmentcolor",

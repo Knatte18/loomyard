@@ -32,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -363,7 +364,7 @@ func landingDeps(
 		},
 		Queue:       &landingqueue.Store{Dir: landingqueue.Dir(fabriclayout.BoltDir(l.HubPath)), Branch: parentBranch},
 		QueueRunID:  queueRunID(l),
-		Gather:      landingshed.GatherDeps{Runs: gatherRuns(l), Now: time.Now, Sleep: sleepContext},
+		Gather:      landingshed.GatherDeps{Runs: gatherRuns(l), Now: time.Now, Sleep: pacedwait.Sleep},
 		Hold:        landingHoldDeps(l),
 		RecordsHead: gitrepo.New(fabricengine.RecordsWorktree(l)).CurrentSHA,
 		NewestLanding: func() (string, bool, error) {
@@ -554,7 +555,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 		// an unreadable record covers nothing.
 		PauseCovered: func() (bool, error) { return pauseCovered(l)(slug), nil },
 		Now:          time.Now,
-		Sleep:        sleepContext,
+		Sleep:        pacedwait.Sleep,
 		RecordChanges: func() (<-chan struct{}, func()) {
 			return watchFileChanges(shedrun.PullRequestRecord(l, shedrun.SelfRunID), "the PR-Review wait")
 		},

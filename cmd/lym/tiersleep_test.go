@@ -19,6 +19,7 @@ import (
 var allowedLongSleepers = []scankit.Entry{
 	{Key: "internal/reedcli/barpush_test.go", Why: "its sleeps run on a testing/synctest fake clock and block no real time"},
 	{Key: "internal/loomcli/validateprogress_test.go", Why: "its sleeps run on a testing/synctest fake clock and block no real time"},
+	{Key: "internal/pacedwait/pacedwait_test.go", Why: "its sleeps run on a testing/synctest fake clock and block no real time"},
 }
 
 // findLongLiteralSleep finds a time.Sleep(...) call of at least one second in file, whose positions fset holds.

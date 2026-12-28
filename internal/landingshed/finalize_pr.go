@@ -621,7 +621,7 @@ func (fz *Finalize) mergeGatedPullRequest(ctx context.Context, parentHandle pare
 			if err := pr.Sleep(ctx, wait); err != nil {
 				return "", "", fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: sleep before retrying the merge: %w", finalizeName, err))
 			}
-			wait = nextPRWait(wait, false)
+			wait = pr.pacer().Next(wait, false)
 			continue
 		}
 		return "", "", landingHalt(ctx, finalizeName, HaltPullRequest, LandingStopPrefix+fz.mergeRefusalReason(landing, refusal, state))

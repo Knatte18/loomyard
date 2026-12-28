@@ -1,4 +1,4 @@
-// export_test.go exposes the wait arithmetic and the ready record's removal to the external tests.
+// export_test.go exposes the ready record's removal to the external tests.
 
 package pawlengine
 
@@ -8,9 +8,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/lock"
 )
-
-// NextAwaitWait returns the Beam-Await wait that follows current, given whether an event happened.
-var NextAwaitWait = nextAwaitWait
 
 // RemoveReady removes the ready record at path under the lock at lockPath when it flags the beam slug.
 // It reports whether it removed one.

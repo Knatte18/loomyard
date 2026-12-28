@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/pacedwait"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -316,7 +317,7 @@ func (s *parentReviewState) preRun(cmd *cobra.Command, args []string) error {
 		files:      burlerengine.ParentReviewFilesOf(target.AnchorPath()),
 		now:        time.Now,
 		awaitCap:   shuttleengines.KeepWarm(fabricengine.ConfigDirs(target), strand).Cap,
-		sleep:      sleepContext,
+		sleep:      pacedwait.Sleep,
 	}
 	return nil
 }
