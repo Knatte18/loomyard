@@ -102,7 +102,7 @@ func pairHasLocalPart(l *lymcwd.Location, slug string) (bool, error) {
 	if pathPresent(WorktreePath(l, slug)) || pathPresent(RecordsWorktreePath(l, slug)) {
 		return true, nil
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	taskBranch, err := localBranchExists(reader, l.WorktreePath(), slug)
 	if err != nil {
 		return false, err
@@ -113,7 +113,7 @@ func pairHasLocalPart(l *lymcwd.Location, slug string) (bool, error) {
 // reconcileEnded runs the teardown rule over the runs of ended and appends each one's entry and mutations to res.
 // ended holds only runs with a batten run record and none this machine's own landing has reached.
 func reconcileEnded(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams OriginSeams, ended EndedSet, res *fabriclayout.OriginReport) error {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldEndedRuns, func(snapshot *fabriccore.Snapshot) error {
 		facts, err := readEndedFacts(l, scope, seams, ended)
 		snapshot.Ended = facts
@@ -175,7 +175,7 @@ func clearStalePushFailures(hubPath string) error {
 		return err
 	}
 	local := map[string]bool{}
-	reader := newSnapshotReader(hubPath, nil)
+	reader := newSnapshotReader()
 	for _, failure := range failures {
 		if _, statErr := os.Stat(failure.RepoPath); statErr != nil {
 			continue

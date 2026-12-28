@@ -75,7 +75,7 @@ var keptHeadAnswers = struct {
 // HeadContains reports whether sha is the commit at HEAD of the worktree at worktreePath, or one of its ancestors.
 // Asked again for the same sha while HEAD names the same commit, it costs no more than reading HEAD.
 func HeadContains(worktreePath, sha string) (bool, error) {
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	repo := reader.repo(worktreePath)
 	head, err := reader.headCommit(worktreePath)
 	if errors.Is(err, gitrepo.ErrNoCommits) {
@@ -105,23 +105,23 @@ func HeadContains(worktreePath, sha string) (bool, error) {
 // CommitExistsAt reports whether the repository at worktreePath holds the commit sha;
 // an invalid SHA or a read error reports false.
 func CommitExistsAt(worktreePath, sha string) bool {
-	return newSnapshotReader("", nil).repo(worktreePath).SHAExists(sha)
+	return newSnapshotReader().repo(worktreePath).SHAExists(sha)
 }
 
 // CommitTreeAt returns the id of the git tree that the commit sha records, in the repository at worktreePath.
 func CommitTreeAt(worktreePath, sha string) (string, error) {
-	return newSnapshotReader("", nil).repo(worktreePath).CommitTree(sha)
+	return newSnapshotReader().repo(worktreePath).CommitTree(sha)
 }
 
 // IsAncestorAt reports whether ancestor is an ancestor of descendant in the repository at worktreePath.
 func IsAncestorAt(worktreePath, ancestor, descendant string) (bool, error) {
-	return newSnapshotReader("", nil).repo(worktreePath).IsAncestor(ancestor, descendant)
+	return newSnapshotReader().repo(worktreePath).IsAncestor(ancestor, descendant)
 }
 
 // BranchContainsAt reports whether branch, in the repository at worktreePath, holds the commit sha.
 // A sha whose commit the repository does not hold reports false with no error.
 func BranchContainsAt(worktreePath, branch, sha string) (bool, error) {
-	repo := newSnapshotReader("", nil).repo(worktreePath)
+	repo := newSnapshotReader().repo(worktreePath)
 	tip, err := repo.ResolveSHA(branch)
 	if err != nil {
 		return false, err
@@ -132,13 +132,13 @@ func BranchContainsAt(worktreePath, branch, sha string) (bool, error) {
 // PathRevisions lists the revisions that touch relPath in the repository at repoDir, newest first.
 // A revision that deletes the path is listed too.
 func PathRevisions(repoDir, relPath string) ([]string, error) {
-	return newSnapshotReader("", nil).repo(repoDir).PathRevisions(relPath, 0)
+	return newSnapshotReader().repo(repoDir).PathRevisions(relPath, 0)
 }
 
 // FileAtRevision returns the bytes of relPath at rev in the repository at repoDir.
 // found is false with a nil error when rev does not hold the path.
 func FileAtRevision(repoDir, rev, relPath string) (data []byte, found bool, err error) {
-	data, err = newSnapshotReader("", nil).repo(repoDir).FileAtRevision(rev, relPath)
+	data, err = newSnapshotReader().repo(repoDir).FileAtRevision(rev, relPath)
 	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
 		return nil, false, nil
 	}

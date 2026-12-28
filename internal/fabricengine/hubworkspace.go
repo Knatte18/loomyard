@@ -26,9 +26,6 @@ const hubWorkspaceLockWait = 5 * time.Second
 
 const hubWorkspaceLockFileName = "hub-workspace.lock"
 
-// hubWorkspaceBeforeLockHook, nil in production, runs just before the hub workspace lock is taken.
-var hubWorkspaceBeforeLockHook func()
-
 // HubWorkspacePath returns <hub>/<RepoName>.code-workspace, the one VS Code workspace file of the hub.
 func HubWorkspacePath(l *lymcwd.Location) string {
 	return filepath.Join(l.HubPath, l.RepoName+hubWorkspaceExt)
@@ -262,9 +259,6 @@ func lockHubWorkspace(rec *Mutations, hubPath string, wait time.Duration) (func(
 		return nil, fmt.Errorf("create hub scratch dir %s: %w", scratchRel, err)
 	}
 
-	if hubWorkspaceBeforeLockHook != nil {
-		hubWorkspaceBeforeLockHook()
-	}
 	var held *lock.FileLock
 	var acquired bool
 	if wait <= 0 {

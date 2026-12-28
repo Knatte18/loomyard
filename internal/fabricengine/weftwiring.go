@@ -115,7 +115,6 @@ func removeJunctionRecords(rec *Mutations, container string, junctions []WarpJun
 			what:      "remove warp junction",
 			container: container,
 			target:    j.Link,
-			slug:      nil,
 			ownership: ownedWiredJunction(links, j.Target),
 			dirtiness: dirtinessNA("a junction holds no content; the weft target it points at is untouched"),
 			force:     false,
@@ -153,9 +152,9 @@ func weftDirDeregistered(l *lymcwd.Location, slug string) bool {
 }
 
 // removeWeftWorktree tears down the weft worktree, optionally its local branch, and prunes stale worktree entries.
-// leftover finishes a worktree directory that git deregistered but left on disk,
+// It also removes a worktree directory that git deregistered but left on disk,
 // whether during this call or an earlier one.
-func removeWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, branch string, force, alsoDeleteBranch bool, leftover leftoverSeam) error {
+func removeWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, slug, branch string, force, alsoDeleteBranch bool) error {
 	weftPath := RecordsWorktreePath(l, slug)
 	weftRoot, err := RecordsRepoRoot(l)
 	if err != nil {
@@ -166,18 +165,17 @@ func removeWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Locati
 
 	if weftDirDeregistered(l, slug) {
 		// No git run is left to make, and the gate's ownership check would refuse the unregistered path.
-		firstErr = removeWorktreeLeftover(rec, l.HubPath, weftPath, leftover)
+		firstErr = removeWorktreeLeftover(rec, l.HubPath, weftPath)
 	} else {
 		req := pathRequest{
 			what:      "remove weft worktree",
 			container: l.HubPath,
 			target:    weftPath,
-			slug:      nil,
 			ownership: ownedRegisteredLinkedWorktree(weftRoot),
 			dirtiness: dirtyScopeAll(reader.repo(weftPath)),
 			force:     force,
 		}
-		firstErr = finishGitWorktreeRemoval(rec, weftRoot, l.HubPath, weftPath, removeGitWorktree(rec, req, weftRoot), leftover)
+		firstErr = finishGitWorktreeRemoval(rec, weftRoot, l.HubPath, weftPath, removeGitWorktree(rec, req, weftRoot))
 	}
 
 	if alsoDeleteBranch {
@@ -187,7 +185,6 @@ func removeWeftWorktree(rec *Mutations, reader *snapshotReader, l *lymcwd.Locati
 			branch:    branch,
 			ownership: ownedManagedBranch(reader, l),
 			dirtiness: dirtyCheckedOutBranch(),
-			force:     false,
 		}
 		if deleteErr := deleteBranch(rec, branchReq); deleteErr != nil && firstErr == nil {
 			firstErr = deleteErr

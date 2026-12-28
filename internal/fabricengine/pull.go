@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -116,7 +115,7 @@ func (f *Fabric) weftAnchorStopBeforePull() (*AnchorStopError, error) {
 	if stop, err := f.weftStandingStop(); err != nil || stop != nil {
 		return stop, err
 	}
-	_, stop, err := f.weftFetchedStop(newSnapshotReader("", nil))
+	_, stop, err := f.weftFetchedStop(newSnapshotReader())
 	return stop, err
 }
 
@@ -286,7 +285,7 @@ type pullRead struct {
 // reader returns the reader of the pull flow's fields.
 // A failed read is kept in the facts with the error the pull answers for it, so it never ends the rule here.
 func (s *pullRead) reader() *snapshotReader {
-	reader := newSnapshotReader(filepath.Dir(s.f.warpPath), nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldPullOpening, func(*fabriccore.Snapshot) error {
 		// A pull hard-resets and re-anchors warp, which would discard an in-progress merge.
 		s.facts.OpeningRead = true
@@ -736,10 +735,9 @@ func (f *Fabric) lockWeftForReplay(ctx context.Context) (release func(), err err
 		leaveGate()
 		return nil, err
 	}
-	releasePush := holdPushLock(pushLock, lockDir, time.Now())
 	return func() {
 		_ = writeLock.Release()
-		_ = releasePush()
+		_ = pushLock.Release()
 		leaveGate()
 	}, nil
 }

@@ -225,7 +225,7 @@ func (s *commitRead) lock(phase fabriccore.Phase) (func(), error) {
 
 // reader returns the reader of the commit's fields; each read keeps its error in the facts.
 func (s *commitRead) reader() *snapshotReader {
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	reads := map[fabriccore.Field]func(){
 		fabriccore.FieldCommitPaths:    func() { s.facts.PathsErr = s.readPaths() },
 		fabriccore.FieldCommitSecrets:  func() { s.facts.SecretsErr = s.readSecrets() },

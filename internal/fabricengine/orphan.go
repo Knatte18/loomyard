@@ -15,7 +15,7 @@ import (
 // A worktree that is not there counts no commit, so a pair with neither reads the zero time.
 func PairLastCommit(pair *lymcwd.Location) (time.Time, error) {
 	var commitTimes []time.Time
-	reader := newSnapshotReader(pair.HubPath, nil)
+	reader := newSnapshotReader()
 	for _, dir := range []string{pair.WorktreePath(), RecordsWorktree(pair)} {
 		if !pathPresent(dir) {
 			continue

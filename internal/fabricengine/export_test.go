@@ -14,12 +14,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// SnapshotReaderForTest is a snapshot reader of no hub and no store, with its ref and HEAD reads exposed.
+// SnapshotReaderForTest is a snapshot reader with its ref and HEAD reads exposed.
 type SnapshotReaderForTest struct{ reader *snapshotReader }
 
-// NewSnapshotReaderForTest returns a snapshot reader of no hub and no store.
+// NewSnapshotReaderForTest returns a new snapshot reader.
 func NewSnapshotReaderForTest() *SnapshotReaderForTest {
-	return &SnapshotReaderForTest{reader: newSnapshotReader("", nil)}
+	return &SnapshotReaderForTest{reader: newSnapshotReader()}
 }
 
 // BranchTip returns the commit of the local branch in the repository at dir, empty when the branch does not exist.
@@ -42,9 +42,6 @@ const OriginArchiveTagDeleteBatchForTest = originArchiveTagDeleteBatch
 
 // StartDetachedPushForTest starts the pusher of a push request from the binary at a path.
 var StartDetachedPushForTest = startDetachedPush
-
-// PostCheckoutScriptForTest is the post-checkout hook fabric installs.
-var PostCheckoutScriptForTest = postCheckoutScript
 
 // WeftPushLockFileForTest is the name of the push lock file in a records worktree's lock directory.
 const WeftPushLockFileForTest = weftPushLockFile
@@ -135,7 +132,7 @@ func SetTakeoverBeforePushHookForTest(t *testing.T, hook func(attempt int)) {
 
 // DropLocalForTest runs DropLocal for the run slug from the prime l, reading through a fresh snapshot reader.
 func DropLocalForTest(rec *Mutations, l *lymcwd.Location, slug string) (DropLocalResult, error) {
-	return DropLocal(rec, newSnapshotReader(l.HubPath, nil), l, slug)
+	return DropLocal(rec, newSnapshotReader(), l, slug)
 }
 
 // SetDropLocalAfterTipReadHookForTest installs hook to run after each time DropLocal reads a branch's tip again.

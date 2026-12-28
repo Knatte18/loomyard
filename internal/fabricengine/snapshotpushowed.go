@@ -142,7 +142,7 @@ func (r *snapshotReader) checkedOutBranch(dir string) (string, error) {
 // A records commit held back from every push counts only up to its first parent.
 // A review pair is never ahead, since none of its commits ever goes to origin.
 func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	prime, err := IsPrimeWorktree(l)
 	if err != nil {
 		return false, err
@@ -195,7 +195,7 @@ func PairRefusalStands(l *lymcwd.Location) (bool, error) {
 // refusedPushStands reports whether a refused-push record stands for a branch of l.
 // With rescued set it leaves out the refusals a rescue branch carries past.
 func refusedPushStands(l *lymcwd.Location, rescued bool) (bool, error) {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	recordsBranch, err := reader.checkedOutBranch(RecordsWorktree(l))
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: read the records branch of %s: %w", l.WorktreePath(), err)
@@ -236,7 +236,7 @@ func TipsOnOrigin(l *lymcwd.Location) (bool, error) {
 	if review, err := IsReviewPair(l.HubPath, l.WorktreeName); err != nil || review {
 		return review, err
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	records, err := reader.localBranch(RecordsWorktree(l), askHeld, "")
 	if err != nil || !fabriccore.BranchHeldOnOrigin(records.BranchReading) {
 		return false, err

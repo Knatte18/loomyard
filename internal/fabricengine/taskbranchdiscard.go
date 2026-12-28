@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -28,13 +27,6 @@ import (
 // It takes the slug's teardown lock exclusive and holds it until the deletion on origin ends.
 // It waits at most the topology's teardown wait for that lock.
 func (t *Topology) DiscardTaskBranch(l *lymcwd.Location, slug, rerun string) (res fabriclayout.DiscardResult, err error) {
-	_, _, res, err = t.discardTaskBranch(l, slug, rerun)
-	return res, err
-}
-
-// discardTaskBranch also returns the snapshot each half ended on;
-// origin's is empty when that half did not run here.
-func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
@@ -45,7 +37,7 @@ func (t *Topology) discardTaskBranch(l *lymcwd.Location, slug, rerun string) (lo
 	// The lock file is hub scratch, not a change to the pair, so it goes to a record of its own.
 	hold, err := t.holdTeardown(NewMutations(l.HubPath), rec, l, slug, false, lockRerun, true)
 	if err != nil {
-		return local, origin, fabriclayout.DiscardResult{}, err
+		return fabriclayout.DiscardResult{}, err
 	}
 	return t.discardUnderHold(rec, l, slug, "", rerun, hold)
 }
@@ -57,7 +49,7 @@ type handedBranch string
 // It discards handed when that has a local branch, and otherwise the task branch it finds for slug.
 // When there is no local branch and it finds none on origin, it takes handed there.
 // It finishes hold on every return: with the remote half's job once the local half ran, else with none.
-func (t *Topology) discardUnderHold(rec *Mutations, l *lymcwd.Location, slug string, handed handedBranch, rerun string, hold teardownHold) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
+func (t *Topology) discardUnderHold(rec *Mutations, l *lymcwd.Location, slug string, handed handedBranch, rerun string, hold teardownHold) (res fabriclayout.DiscardResult, err error) {
 	var job *fabriccore.TeardownJob
 	defer func() {
 		if job == nil {
@@ -71,9 +63,9 @@ func (t *Topology) discardUnderHold(rec *Mutations, l *lymcwd.Location, slug str
 		handed:   handed,
 		facts:    fabriccore.DiscardFacts{Slug: slug, Rerun: rerun, Worktree: l.WorktreePath()},
 	}
-	local, verdict, err := read.run(rec, nil, fabriccore.DiscardRule)
+	local, verdict, err := read.run(rec, fabriccore.DiscardRule)
 	if err != nil {
-		return local, origin, fabriclayout.DiscardResult{}, err
+		return fabriclayout.DiscardResult{}, err
 	}
 	res.LocalDeleted, res.ArchiveTags = verdict.LocalDeleted, verdict.ArchiveTags
 
@@ -82,9 +74,9 @@ func (t *Topology) discardUnderHold(rec *Mutations, l *lymcwd.Location, slug str
 	out := hold.finish(job)
 	if out.ran {
 		res.ArchiveTags, res.OriginDeleted = out.discard.ArchiveTags, out.discard.OriginDeleted
-		return local, out.discardSnapshot, res, out.err
+		return res, out.err
 	}
-	return local, origin, res, nil
+	return res, nil
 }
 
 // discardRead reads what one run of one half of the discard flow asks for.
@@ -98,14 +90,11 @@ type discardRead struct {
 	originInLocal bool
 }
 
-// run drives rule, recording on rec;
-// sleep is called between a tag push's attempts, nil sleeps for real.
+// run drives rule, recording on rec.
 // A failed archive wraps ErrArchiveFailed.
-func (s *discardRead) run(rec *Mutations, sleep func(time.Duration), rule fabriccore.Rule) (fabriccore.Snapshot, fabriccore.DiscardOutcome, error) {
+func (s *discardRead) run(rec *Mutations, rule fabriccore.Rule) (fabriccore.Snapshot, fabriccore.DiscardOutcome, error) {
 	reader := s.reader()
-	env := newRunEnv(s.topology, s.location, rec, reader)
-	env.sleep = sleep
-	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{}), reader, nil, env, nil)
+	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{}), reader, nil, newRunEnv(s.topology, s.location, rec, reader), nil)
 	verdict := fabriccore.DiscardVerdict(snapshot)
 	if n := len(snapshot.Outcomes); err == nil && n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
 		last := snapshot.Outcomes[n-1]
@@ -122,7 +111,7 @@ func (s *discardRead) run(rec *Mutations, sleep func(time.Duration), rule fabric
 
 // reader returns the reader of the discard's fields.
 func (s *discardRead) reader() *snapshotReader {
-	reader := newSnapshotReader(s.location.HubPath, nil)
+	reader := newSnapshotReader()
 	facts := &s.facts
 	reader.field(fabriccore.FieldDiscardBranch, func(*fabriccore.Snapshot) (err error) {
 		if s.handed != "" {

@@ -1,11 +1,8 @@
-// reconcileff.go holds the rules of a reconcile's fast-forward of a worktree and of its wait on a held push lock.
+// reconcileff.go holds the rule of a reconcile's fast-forward of a worktree.
 
 package fabriccore
 
-import (
-	"slices"
-	"time"
-)
+import "slices"
 
 // DirtyPathsOnFastForward returns the tracked dirty paths that a fast-forward changes, in the order of dirty.
 // touched holds the paths the move changes, and dirty the tracked paths with uncommitted changes.
@@ -18,10 +15,4 @@ func DirtyPathsOnFastForward(touched, dirty []string) []string {
 		}
 	}
 	return blocking
-}
-
-// WaitOnPushLockAgain reports whether a reconcile tries a records branch's locks again.
-// It does while the push lock is held and the wait so far is under bound.
-func WaitOnPushLockAgain(pushLockHeld bool, waited, bound time.Duration) bool {
-	return pushLockHeld && waited < bound
 }

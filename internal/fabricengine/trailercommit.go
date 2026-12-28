@@ -72,7 +72,7 @@ func recordsFirstParentLine(reader *snapshotReader, l *lymcwd.Location) (*gitrep
 // A merge's side branches are not read.
 // A records branch with no commit yet returns nil and no error.
 func TrailerCommits(l *lymcwd.Location, key string) ([]fabriclayout.TrailerCommit, error) {
-	repo, line, err := recordsFirstParentLine(newSnapshotReader(l.HubPath, nil), l)
+	repo, line, err := recordsFirstParentLine(newSnapshotReader(), l)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list commits for trailer %q: %w", key, err)
 	}
@@ -119,7 +119,7 @@ func RecordsCommitIsAfter(l *lymcwd.Location, rev, sha string) (bool, error) {
 	if rev == sha {
 		return false, nil
 	}
-	after, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).IsAncestor(rev, sha)
+	after, err := newSnapshotReader().repo(RecordsWorktree(l)).IsAncestor(rev, sha)
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: compare the records commits %s and %s: %w", rev, sha, err)
 	}
@@ -130,7 +130,7 @@ func RecordsCommitIsAfter(l *lymcwd.Location, rev, sha string) (bool, error) {
 // found is false with a nil error when the path is absent at rev.
 func AnchoredFileAt(l *lymcwd.Location, rev, relPath string) ([]byte, bool, error) {
 	scoped := filepath.ToSlash(fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
-	data, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).FileAtRevision(rev, scoped)
+	data, err := newSnapshotReader().repo(RecordsWorktree(l)).FileAtRevision(rev, scoped)
 	if err != nil {
 		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
 			return nil, false, nil

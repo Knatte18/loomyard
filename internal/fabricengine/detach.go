@@ -101,7 +101,7 @@ func (f *Fabric) CheckoutBranch(branch string) error {
 // It returns the paths it put back, relative to the worktree and slash-separated.
 func (f *Fabric) DiscardDetachedChanges() ([]string, error) {
 	hubPath := filepath.Dir(f.warpPath)
-	branch, detached, err := newSnapshotReader(hubPath, nil).headRef(f.warpPath)
+	branch, detached, err := newSnapshotReader().headRef(f.warpPath)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: read the head of %s: %w", f.warpPath, err)
 	}
@@ -152,7 +152,7 @@ func allDirtyPaths(repo *gitrepo.Repo, dir string) ([]string, error) {
 // ReadHeadDetached reports whether the HEAD of the code worktree l is detached, and whether a detach marker stands.
 // It reads no file status.
 func ReadHeadDetached(l *lymcwd.Location) (detached, marker bool, err error) {
-	if _, detached, err = newSnapshotReader(l.HubPath, nil).headRef(l.WorktreePath()); err != nil {
+	if _, detached, err = newSnapshotReader().headRef(l.WorktreePath()); err != nil {
 		return false, false, fmt.Errorf("fabricengine: read the head of %s: %w", l.WorktreePath(), err)
 	}
 	if _, marker, err = ReadDetachMarker(l); err != nil {
@@ -178,7 +178,7 @@ type DetachState struct {
 // ReadDetachState reads the head, the detach marker and the uncommitted paths of the code worktree l.
 // It changes nothing and leaves Restored unset.
 func ReadDetachState(l *lymcwd.Location) (DetachState, error) {
-	return readDetachState(newSnapshotReader(l.HubPath, nil), l)
+	return readDetachState(newSnapshotReader(), l)
 }
 
 // readDetachState reads the head, the detach marker and the uncommitted paths of the code worktree l.
@@ -206,7 +206,7 @@ func readDetachState(reader *snapshotReader, l *lymcwd.Location) (DetachState, e
 // A worktree already on a branch only loses a stale marker.
 // A detached worktree that is dirty or has no marker is left as it is.
 func RestoreDetached(l *lymcwd.Location) (DetachState, error) {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	state, err := readDetachState(reader, l)
 	if err != nil {
 		return DetachState{}, err

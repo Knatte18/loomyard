@@ -51,7 +51,7 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 	}
 
 	var result StatusResult
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 
 	for _, entry := range entries {
 		warpPath := filepath.FromSlash(entry.Path)

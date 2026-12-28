@@ -32,7 +32,7 @@ type AnchoredRecords struct {
 // hubAnchor is the anchor of the hub's prime worktree, "." for the repository root.
 func NewAnchoredRecords(recordsRoot, hubAnchor string) *AnchoredRecords {
 	return &AnchoredRecords{
-		repo:        newSnapshotReader("", nil).repo(recordsRoot),
+		repo:        newSnapshotReader().repo(recordsRoot),
 		recordsRoot: recordsRoot,
 		hubAnchor:   hubAnchor,
 		anchors:     map[string]string{},

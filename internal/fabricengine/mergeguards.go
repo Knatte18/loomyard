@@ -71,7 +71,7 @@ func pickMergeSourceSHA(repo *gitrepo.Repo, localSHA string, localFound bool, re
 // pairDirtyReason returns the dirty-worktree reasons and the sorted tracked dirty paths of f's warp checkout.
 // The weft side is not evaluated: it is no merge participant, so checking it could only refuse a correct merge.
 func pairDirtyReason(f *Fabric) ([]string, []string, error) {
-	return pairDirtyReasonThrough(newSnapshotReader("", nil), f)
+	return pairDirtyReasonThrough(newSnapshotReader(), f)
 }
 
 // pairDirtyReasonThrough returns the dirty-worktree reasons and the sorted tracked dirty paths of f's warp checkout,
@@ -90,7 +90,7 @@ func pairDirtyReasonThrough(reader *snapshotReader, f *Fabric) ([]string, []stri
 
 // codeDirtyPaths returns the tracked uncommitted paths of f's code checkout, relative to it, slash-separated and sorted.
 func codeDirtyPaths(f *Fabric) ([]string, error) {
-	return codeDirtyPathsThrough(newSnapshotReader("", nil), f)
+	return codeDirtyPathsThrough(newSnapshotReader(), f)
 }
 
 // codeDirtyPathsThrough returns the tracked uncommitted paths of f's code checkout,
@@ -135,7 +135,7 @@ func upstreamSHAAt(repo *gitrepo.Repo, dir string) (sha string, hasUpstream bool
 // Refusing before the attempt starts is the only point where that loss is avoided.
 // The weft side is not evaluated, since it is no merge participant.
 func detachedHeadReason(f *Fabric) ([]string, error) {
-	return detachedHeadReasonThrough(newSnapshotReader("", nil), f)
+	return detachedHeadReasonThrough(newSnapshotReader(), f)
 }
 
 // detachedHeadReasonThrough returns the detached-head reason when f's warp checkout has a detached HEAD,

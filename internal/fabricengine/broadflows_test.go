@@ -1,5 +1,5 @@
 // broadflows_test.go drives the engine's pair verbs end to end on real hubs:
-// The flows are add with its rollback and its hook, and remove with its archive and remote teardown.
+// The flows are add with its rollback, and remove with its archive and remote teardown.
 // The others are checkout and detach, and prune and cleanup.
 
 package fabricengine_test
@@ -32,7 +32,7 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("WiresThePairAndInstallsLymsHook", func(t *testing.T) {
+	t.Run("WiresThePair", func(t *testing.T) {
 		const slug = "add-wired"
 		h := newBroadHub(t)
 		l := h.Location
@@ -59,23 +59,6 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 			fabriclayout.Mutation{Kind: fabriclayout.KindLinkCreated, Target: slug + "/" + lymdirs.LymDirName},
 			fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug + "-weft"},
 		)
-
-		hooksDir, err := gitexec.HooksDir()
-		if err != nil {
-			t.Fatalf("HooksDir() = %v; want nil", err)
-		}
-		hook := filepath.Join(hooksDir, "post-checkout")
-		content, err := os.ReadFile(hook)
-		if err != nil {
-			t.Fatalf("read the post-checkout hook in lym's hooks directory: %v", err)
-		}
-		info, err := os.Stat(hook)
-		if err != nil {
-			t.Fatalf("stat %s: %v", hook, err)
-		}
-		if string(content) != fabricengine.PostCheckoutScriptForTest || info.Mode().Perm()&0o111 == 0 {
-			t.Errorf("%s holds %q with mode %04o; want fabric's executable hook", hook, content, info.Mode().Perm())
-		}
 	})
 
 	t.Run("RollsBackAFailedAddOfAPairOriginHolds", func(t *testing.T) {
@@ -296,6 +279,30 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		}
 		if got := refAt(t, recordsRoot, "refs/tags/"+originOnly); got != "" {
 			t.Errorf("archive tag %s in %s = %q after RecordsArchiveTags; want no local tag", originOnly, recordsRoot, got)
+		}
+
+		const setAside, heldByBoth = "set-aside/origin-only/1", "archive/origin-only/2"
+		wantTags := []struct {
+			name, commit string
+			originOnly   bool
+		}{
+			{setAside, tagDatedCommit(t, recordsRoot, setAside, "2020-01-02T00:00:00Z", "HEAD^{tree}"), false},
+			{originOnly, originOnlyTip, true},
+			{heldByBoth, tagDatedCommit(t, recordsRoot, heldByBoth, "2020-01-03T00:00:00Z", "HEAD^{tree}"), false},
+		}
+		mustGit(recordsRoot, "push", "--quiet", "origin", "refs/tags/"+heldByBoth)
+		slugTags, err := fabricengine.SlugRecordsTags(l, "origin-only", nil)
+		if err != nil {
+			t.Fatalf("SlugRecordsTags(origin-only) error = %v", err)
+		}
+		if len(slugTags) != len(wantTags) {
+			t.Fatalf("SlugRecordsTags(origin-only) = %+v; want %d tags", slugTags, len(wantTags))
+		}
+		for i, want := range wantTags {
+			got := slugTags[i]
+			if got.Name != want.name || got.Commit != want.commit || got.OriginOnly != want.originOnly {
+				t.Errorf("SlugRecordsTags(origin-only)[%d] = %+v; want %s at %s with OriginOnly %v", i, got, want.name, want.commit, want.originOnly)
+			}
 		}
 
 		requireStands(t, h.PairCodeWorktree(slug), false)

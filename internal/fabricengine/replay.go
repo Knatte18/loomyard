@@ -311,7 +311,7 @@ func isBeamMergeTask(l *lymcwd.Location, slug string, origin fabriclayout.Origin
 
 // ParentHoldsTaskWork reports whether the pair's local parent branch already holds the work of the pair's task branch.
 func ParentHoldsTaskWork(handles *RepoHandles, l, pairLocation *lymcwd.Location, slug string) (bool, error) {
-	return parentHoldsTaskWorkAt(sharedSnapshotReader(l.HubPath, handles), l, pairLocation, slug, localParentRefPrefix)
+	return parentHoldsTaskWorkAt(sharedSnapshotReader(handles), l, pairLocation, slug, localParentRefPrefix)
 }
 
 // withoutFinalizeEntered returns the part of ended whose slugs this machine's own landing has not reached,
@@ -585,7 +585,7 @@ func replayBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream string, en
 // Its caller holds the locks of the checkout.
 // A checkout that holds files of an unfinished branch move is refused with nothing changed.
 func runReplay(rec *Mutations, l *lymcwd.Location, handed fabriccore.ReplayFacts) (fabriccore.Snapshot, ReplayOutcome, error) {
-	if err := settleHalfMoves(newSnapshotReader("", nil).repo(handed.Dir), handed.Dir); err != nil {
+	if err := settleHalfMoves(newSnapshotReader().repo(handed.Dir), handed.Dir); err != nil {
 		return fabriccore.Snapshot{}, ReplayOutcome{}, err
 	}
 	// The ledger's name is empty with none registered; a commit that needs the ledger then refuses at its read.
@@ -637,7 +637,7 @@ type replayRead struct {
 
 // reader returns the reader of the replay's fields.
 func (s *replayRead) reader() *snapshotReader {
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldReplayAhead, func(*fabriccore.Snapshot) error { return s.readAhead(reader) })
 	// The three finalize fields are cursors, since the walk over the ended runs asks each of them once per run.
 	reader.cursorField(fabriccore.FieldFinalizePair, func(*fabriccore.Snapshot) error {

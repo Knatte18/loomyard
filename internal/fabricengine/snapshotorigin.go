@@ -21,7 +21,7 @@ import (
 // It reads the branch as this machine last fetched it; a parent branch with no remote-tracking ref reads false.
 // It opens its repositories through handles.
 func OriginParentHoldsTaskWork(handles *RepoHandles, l, pairLocation *lymcwd.Location, slug string) (bool, error) {
-	return parentHoldsTaskWorkAt(sharedSnapshotReader(l.HubPath, handles), l, pairLocation, slug, originRefPrefix)
+	return parentHoldsTaskWorkAt(sharedSnapshotReader(handles), l, pairLocation, slug, originRefPrefix)
 }
 
 // OriginRunStatus reads the child run record of slug from the tree of its records branch's remote-tracking ref.
@@ -32,7 +32,7 @@ func OriginRunStatus(handles *RepoHandles, prime *lymcwd.Location, slug string) 
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths); err != nil {
 		return nil, false, err
 	}
-	reader := sharedSnapshotReader(prime.HubPath, handles)
+	reader := sharedSnapshotReader(handles)
 	recordsRoot, _, tip, held, err := reader.originRecordsTip(prime, slug)
 	if err != nil || !held {
 		return nil, false, err
@@ -46,7 +46,7 @@ func OriginRunStatus(handles *RepoHandles, prime *lymcwd.Location, slug string) 
 // found is false when no such ref has been fetched; it fetches nothing.
 // It opens its repositories through handles.
 func OriginRecordsPushedAt(handles *RepoHandles, prime *lymcwd.Location, slug string) (pushedAt time.Time, found bool, err error) {
-	reader := sharedSnapshotReader(prime.HubPath, handles)
+	reader := sharedSnapshotReader(handles)
 	recordsRoot, _, tip, held, err := reader.originRecordsTip(prime, slug)
 	if err != nil || !held {
 		return time.Time{}, false, err
@@ -87,7 +87,7 @@ func (r *snapshotReader) originRecordsTip(prime *lymcwd.Location, slug string) (
 // found is false when the ref or the file is absent.
 // It opens its repositories through handles.
 func OriginRunRecordsFile(handles *RepoHandles, prime *lymcwd.Location, slug, rel string) (data []byte, found bool, err error) {
-	reader := sharedSnapshotReader(prime.HubPath, handles)
+	reader := sharedSnapshotReader(handles)
 	recordsRoot, _, tip, held, err := reader.originRecordsTip(prime, slug)
 	if err != nil || !held {
 		return nil, false, err
@@ -148,7 +148,7 @@ func OriginCodeTip(handles *RepoHandles, prime *lymcwd.Location, slug string) (f
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
 		return fabriclayout.CodeTipReading{}, err
 	}
-	reader := sharedSnapshotReader(prime.HubPath, handles)
+	reader := sharedSnapshotReader(handles)
 	recordsRoot, branch, recordsTip, held, err := reader.originRecordsTip(prime, slug)
 	if err != nil || !held {
 		return fabriclayout.CodeTipReading{}, err
@@ -241,7 +241,7 @@ func FetchedTaskBranchOnOrigin(handles *RepoHandles, prime *lymcwd.Location, slu
 	if err != nil {
 		return false, err
 	}
-	reader := sharedSnapshotReader(prime.HubPath, handles)
+	reader := sharedSnapshotReader(handles)
 	branches, err := reader.repo(prime.WorktreePath()).BranchNames(originRemoteName)
 	if err != nil {
 		return false, err

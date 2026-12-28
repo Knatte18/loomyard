@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -29,8 +28,6 @@ const (
 	busyBoardWriteLock  = "board write"
 	busyBoardPushLock   = "board push"
 )
-
-const pushLockPoll = time.Second
 
 // tryPrimeLock takes the hub's prime lock without waiting.
 // A lock another holder has returns held false with no error.
@@ -56,7 +53,6 @@ func tryRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool) (release fu
 	pushPath := ""
 	writeName := busyWeftWriteLock
 	pushName := busyWeftPushLock
-	weftLockDir := ""
 	if bolt {
 		writePath, err = BoltLockPath(worktree, fabriclayout.BoardWriteLockFile)
 		if err != nil {
@@ -73,7 +69,6 @@ func tryRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool) (release fu
 		if err != nil {
 			return nil, "", false, err
 		}
-		weftLockDir = lockDir
 		writePath = filepath.Join(lockDir, weftWriteLockFile)
 		pushPath = filepath.Join(lockDir, weftPushLockFile)
 	}
@@ -94,30 +89,10 @@ func tryRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool) (release fu
 		_ = writeLock.Release()
 		return nil, pushName, true, nil
 	}
-	releasePush := pushLock.Release
-	if weftLockDir != "" {
-		releasePush = holdPushLock(pushLock, weftLockDir, time.Now())
-	}
 	return func() {
-		_ = releasePush()
+		_ = pushLock.Release()
 		_ = writeLock.Release()
 	}, "", false, nil
-}
-
-// waitRecordsLocks takes a records branch's write lock and push lock.
-// A held lock returns its name in busy, with pushHeld set when it was the push lock, and nothing held.
-// It waits up to opts' PushLockWait, only while the write lock is free and the push lock is held.
-// It holds no lock while it waits, so the push holding the push lock can take the write lock meanwhile.
-func waitRecordsLocks(repo *gitrepo.Repo, worktree string, bolt bool, opts ReconcileOptions) (release func(), busy string, pushHeld bool, err error) {
-	var waited time.Duration
-	for {
-		release, busy, pushHeld, err = tryRecordsLocks(repo, worktree, bolt)
-		if err != nil || !fabriccore.WaitOnPushLockAgain(pushHeld, waited, opts.PushLockWait) {
-			return release, busy, pushHeld, err
-		}
-		opts.sleepFor(pushLockPoll)
-		waited += pushLockPoll
-	}
 }
 
 // relativeSlashPaths returns paths relative to dir with slash separators, sorted.
@@ -247,12 +222,12 @@ func ffWorktree(rec *Mutations, repo *gitrepo.Repo, worktree, originHead string)
 // bolt names the board checkout, replayed by entry; any other records branch is a weft, replayed by commit.
 // The board first gets back the commits a dead process's replay left under a tag.
 // It fails while files of an unfinished branch move are uncommitted there.
-// A lock still held returns BranchBusy naming it, and nothing moves.
-func reconcileRecordsBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, worktree, originHead string, ended EndedSet, bolt bool, opts ReconcileOptions) (fabriclayout.BranchOutcome, error) {
+// A held lock returns BranchBusy naming it, and nothing moves.
+func reconcileRecordsBranch(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, worktree, originHead string, ended EndedSet, bolt bool) (fabriclayout.BranchOutcome, error) {
 	var outcome fabriclayout.BranchOutcome
 	var facts fabriccore.RecordsMoveFacts
 	repo := reader.repo(worktree)
-	release, busy, pushHeld, err := waitRecordsLocks(repo, worktree, bolt, opts)
+	release, busy, pushHeld, err := tryRecordsLocks(repo, worktree, bolt)
 	if err != nil {
 		return outcome, err
 	}
@@ -336,7 +311,6 @@ type originMover struct {
 	l        *lymcwd.Location
 	scope    fabriclayout.ReconcileScope
 	seams    OriginSeams
-	opts     ReconcileOptions
 	ended    EndedSet
 	targets  []fabriccore.OriginTarget
 	outcomes []fabriclayout.BranchOutcome
@@ -502,7 +476,7 @@ func (m *originMover) move(i int, busy string) error {
 				return err
 			}
 		}
-		moved, err := reconcileRecordsBranch(m.rec, m.reads, location, target.Worktree, outcome.OriginHead, m.ended, target.Repo == fabriclayout.RepoBolt, m.opts)
+		moved, err := reconcileRecordsBranch(m.rec, m.reads, location, target.Worktree, outcome.OriginHead, m.ended, target.Repo == fabriclayout.RepoBolt)
 		if err != nil {
 			return err
 		}

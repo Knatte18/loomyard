@@ -93,8 +93,6 @@ const (
 	// Store, Path and Slug.
 	// An absent path, and one its repository registers as a worktree, are left alone.
 	ActionLeftoverRemove ActionKind = "leftover_remove"
-	// ActionAnchorWrite writes the anchor marker of the worktree at Path: Path and Paths.
-	ActionAnchorWrite ActionKind = "anchor_write"
 	// ActionExcludeWrite seeds the exclude entries of the records artifacts in the worktree at Path: Path.
 	ActionExcludeWrite ActionKind = "exclude_write"
 	// ActionCommit commits Paths in the records worktree at Path, scoped to the anchor of the layout of Fork at Anchor:
@@ -108,8 +106,6 @@ const (
 	// Store, Path, Paths and Message.
 	// A commit with Slug or with no Fork produces Committed, and one of StoreCode or StoreBolt produces Commit too.
 	ActionCommit ActionKind = "commit"
-	// ActionPendingWrite writes the pending record at Path: Path and Message, the record's content.
-	ActionPendingWrite ActionKind = "pending_write"
 	// ActionPendingClear removes the pending record at Path: Path.
 	ActionPendingClear ActionKind = "pending_clear"
 	// ActionWait waits: Delay.

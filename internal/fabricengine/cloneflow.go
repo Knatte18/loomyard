@@ -95,7 +95,7 @@ type cloneRead struct {
 // Each read keeps its error in the facts and returns none,
 // so that a failure once the hub stands still reaches its teardown.
 func (s *cloneRead) reader() *snapshotReader {
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	reads := map[fabriccore.Field]func(){
 		fabriccore.FieldCloneArgs:         s.readArgs,
 		fabriccore.FieldCloneLayout:       func() { s.readLayout(reader) },

@@ -188,7 +188,7 @@ func (m *mergeRun) lock(phase fabriccore.Phase) (func(), error) {
 // A read of the pair's own state made before the wait for the write lock never decides what is mutated.
 // Each ask for a conclude or lost-merge probe reads the next answer a judgement needs.
 func (m *mergeRun) reader() *snapshotReader {
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	pair := func() *fabriccore.MergePairFacts {
 		if reader.phase == fabriccore.PhaseUnderLock {
 			return &m.facts.Locked

@@ -11,9 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -44,7 +42,7 @@ func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, d
 	if err != nil {
 		return RecordsSnapshot{}, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	repo := reader.repo(recordsRoot)
 
 	snapshot, err := t.pairRecordsTip(l, reader, recordsRoot, slug)
@@ -146,41 +144,25 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	repo := reader.repo(recordsRoot)
 
-	var local []fabriclayout.RecordsTag
-	for _, prefix := range []string{fabriclayout.ArchiveTagPrefix + slug + "/", setAsideTagPrefix + slug + "/"} {
-		refs, err := repo.TagRefs(prefix)
-		if err != nil {
-			return nil, fmt.Errorf("list the local tags %q: %w", prefix+"*", err)
-		}
-		for _, ref := range refs {
-			local = append(local, fabriclayout.RecordsTag{Name: ref.Name, Commit: ref.Commit, CommitterTime: ref.Committed})
-		}
+	archived, originOnly, err := recordsArchiveTags(reader, recordsRoot, slug)
+	if err != nil {
+		return nil, err
 	}
+	setAsidePrefix := setAsideTagPrefix + slug + "/"
+	setAside, err := repo.TagRefs(setAsidePrefix)
+	if err != nil {
+		return nil, fmt.Errorf("list the local tags %q: %w", setAsidePrefix+"*", err)
+	}
+	refs := append(archived, setAside...)
+	sortTagsByCommitTime(refs)
 
-	var origin map[string]string
-	if _, urlErr := repo.RemoteURL(originRemoteName); urlErr == nil {
-		if origin, err = remoteArchiveTags(reader, recordsRoot, slug); err != nil {
-			return nil, fmt.Errorf("read the archive tags of %q from origin with git ls-remote: %w", slug, err)
-		}
-	} else if !errors.Is(urlErr, gitrepo.ErrRemoteNotConfigured) {
-		return nil, fmt.Errorf("read the origin of %s: %w", recordsRoot, urlErr)
+	tags := make([]fabriclayout.RecordsTag, len(refs))
+	for i, ref := range refs {
+		tags[i] = fabriclayout.RecordsTag{Name: ref.Name, Commit: ref.Commit, OriginOnly: originOnly[ref.Name], CommitterTime: ref.Committed}
 	}
-	originTimes := map[string]time.Time{}
-	for _, name := range fabriccore.OriginOnlyTags(local, origin) {
-		commit := origin[name]
-		if err := fetchSHAIfMissing(repo, commit); err != nil {
-			return nil, fmt.Errorf("fetch the commit %s of the archive tag %q from origin: %w", commit, name, err)
-		}
-		commits, err := repo.Log(commit, gitrepo.LogQuery{Limit: 1})
-		if err != nil || len(commits) == 0 {
-			return nil, fmt.Errorf("read the commit %s of the archive tag %q: %v", commit, name, err)
-		}
-		originTimes[name] = commits[0].Committed
-	}
-	tags := fabriccore.RecordsTagOrder(local, origin, originTimes)
 
 	if len(anchoredRels) == 0 {
 		return tags, nil
@@ -209,7 +191,14 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 // The commits of the tags only origin holds that the repository lacks are fetched from origin,
 // and the fetch writes no branch, tag or remote-tracking ref.
 func RecordsArchiveTags(recordsRoot string, slugs ...string) ([]gitrepo.TagRef, error) {
-	reader := newSnapshotReader("", nil)
+	tags, _, err := recordsArchiveTags(newSnapshotReader(), recordsRoot, slugs...)
+	return tags, err
+}
+
+// recordsArchiveTags lists the archive tags of the records repository at recordsRoot and of its origin through reader.
+// They are ordered by committer time, then by name, and with slugs given only the tags of those slugs are listed.
+// originOnly holds the names of the listed tags that only origin holds.
+func recordsArchiveTags(reader *snapshotReader, recordsRoot string, slugs ...string) (tags []gitrepo.TagRef, originOnly map[string]bool, err error) {
 	repo := reader.repo(recordsRoot)
 	wantedSlugs := make(map[string]bool, len(slugs))
 	for _, slug := range slugs {
@@ -225,62 +214,68 @@ func RecordsArchiveTags(recordsRoot string, slugs ...string) ([]gitrepo.TagRef, 
 
 	local, err := repo.TagRefs(fabriclayout.ArchiveTagPrefix)
 	if err != nil {
-		return nil, fmt.Errorf("list the local archive tags of %s: %w", recordsRoot, err)
+		return nil, nil, fmt.Errorf("list the local archive tags of %s: %w", recordsRoot, err)
 	}
 	local = slices.DeleteFunc(local, func(tag gitrepo.TagRef) bool { return !wanted(tag.Name) })
 	if _, urlErr := repo.RemoteURL(originRemoteName); urlErr != nil {
 		if errors.Is(urlErr, gitrepo.ErrRemoteNotConfigured) {
-			return local, nil
+			return local, nil, nil
 		}
-		return nil, fmt.Errorf("read the origin of %s: %w", recordsRoot, urlErr)
+		return nil, nil, fmt.Errorf("read the origin of %s: %w", recordsRoot, urlErr)
 	}
 	origin, err := remoteTagsUnder(reader, recordsRoot, fabriclayout.ArchiveTagPrefix, 0)
 	if err != nil {
-		return nil, fmt.Errorf("read the archive tags of %s from origin with git ls-remote: %w", recordsRoot, err)
+		return nil, nil, fmt.Errorf("read the archive tags of %s from origin with git ls-remote: %w", recordsRoot, err)
 	}
 
 	held := make(map[string]bool, len(local))
 	for _, tag := range local {
 		held[tag.Name] = true
 	}
-	var originOnly, commits []string
+	originOnly = make(map[string]bool)
+	var commits []string
 	for name, commit := range origin {
 		if !held[name] && wanted(name) {
-			originOnly = append(originOnly, name)
+			originOnly[name] = true
 			commits = append(commits, commit)
 		}
 	}
 	if len(originOnly) == 0 {
-		return local, nil
+		return local, nil, nil
 	}
 	slices.Sort(commits)
 	commits = slices.DeleteFunc(slices.Compact(commits), repo.SHAExists)
 	if len(commits) > 0 {
 		// --no-tags keeps git from following origin's tags into local ones, which the fetch must never write.
 		if _, err := repo.FetchWithArgs(append([]string{"--no-tags", originRemoteName}, commits...)...); err != nil {
-			return nil, fmt.Errorf("fetch the commits of the %d archive tags only origin holds: %w", len(originOnly), err)
+			return nil, nil, fmt.Errorf("fetch the commits of the %d archive tags only origin holds: %w", len(originOnly), err)
 		}
 	}
 
-	tags := local
-	for _, name := range originOnly {
+	tags = local
+	for name := range originOnly {
 		commit := origin[name]
 		logged, err := repo.Log(commit, gitrepo.LogQuery{Limit: 1})
 		if err != nil {
-			return nil, fmt.Errorf("read the commit %s of the archive tag %q: %w", commit, name, err)
+			return nil, nil, fmt.Errorf("read the commit %s of the archive tag %q: %w", commit, name, err)
 		}
 		if len(logged) == 0 {
-			return nil, fmt.Errorf("read the commit %s of the archive tag %q: git logged no commit", commit, name)
+			return nil, nil, fmt.Errorf("read the commit %s of the archive tag %q: git logged no commit", commit, name)
 		}
 		tags = append(tags, gitrepo.TagRef{Name: name, Commit: commit, Committed: logged[0].Committed})
 	}
+	sortTagsByCommitTime(tags)
+	return tags, originOnly, nil
+}
+
+// sortTagsByCommitTime orders tags by committer time, then by name.
+func sortTagsByCommitTime(tags []gitrepo.TagRef) {
 	slices.SortFunc(tags, func(a, b gitrepo.TagRef) int {
 		if byTime := a.Committed.Compare(b.Committed); byTime != 0 {
 			return byTime
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	return tags, nil
 }
 
 // RecordsBranchFile reads the file anchoredRel of the records branch, under the anchor the branch itself records.
@@ -291,7 +286,7 @@ func RecordsBranchFile(l *lymcwd.Location, branch, anchoredRel string) (content 
 	if err != nil {
 		return nil, false, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	repo := reader.repo(recordsRoot)
 
 	rev := "refs/heads/" + branch
@@ -332,7 +327,7 @@ func RecordsBranchHasUpstream(l *lymcwd.Location, branch string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	repo := newSnapshotReader(l.HubPath, nil).repo(recordsRoot)
+	repo := newSnapshotReader().repo(recordsRoot)
 	for _, key := range []string{"branch." + branch + ".remote", "branch." + branch + ".merge"} {
 		_, set, err := repo.LocalConfig(key)
 		if err != nil {

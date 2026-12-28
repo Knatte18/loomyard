@@ -38,7 +38,7 @@ func (t *Topology) CleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads
 	defer func() { res.Mutations = rec.Snapshot() }()
 	res.Entries = []fabriclayout.RemoteWarpBranchEntry{}
 
-	run, err := t.readRemoteWarp(newSnapshotReader(l.HubPath, nil), rec, l, apply, openPRHeads, mergedPR)
+	run, err := t.readRemoteWarp(newSnapshotReader(), rec, l, apply, openPRHeads, mergedPR)
 	if err != nil {
 		return res, err
 	}
@@ -139,7 +139,7 @@ func (r *remoteWarpRun) candidates() []string {
 // or have recorded in the candidate's facts why it does not.
 func (r *remoteWarpRun) sweep(branch string) error {
 	r.facts.Current = branch
-	reader := newSnapshotReader(r.location.HubPath, nil)
+	reader := newSnapshotReader()
 	// Each ask reads the candidate as far as its actions have gone, so the field is a cursor.
 	reader.cursorField(fabriccore.FieldRemoteWarp, func(snapshot *fabriccore.Snapshot) error {
 		r.readCandidate(reader, snapshot)
@@ -301,7 +301,7 @@ func PlainArchiveTagsOnOrigin(l *lymcwd.Location) ([]fabriclayout.PlainArchiveTa
 	if err != nil {
 		return tags, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	ns, err := originNamespaceAt(reader.repo(recordsRoot), recordsRoot)
 	if err != nil || ns == (gitrepo.RefNamespace{}) {
 		return tags, err

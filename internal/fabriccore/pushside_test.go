@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/testkit/fabrickit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -219,8 +218,7 @@ func TestPushSide(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			snapshot := fabrickit.NewSnapshot().Build()
-			snapshot.Backoff = []time.Duration{time.Second, 2 * time.Second}
+			snapshot := fabriccore.Snapshot{Backoff: []time.Duration{time.Second, 2 * time.Second}}
 			snapshot.Push = fabriccore.PushSideFacts{
 				Read: true, Side: fabriclayout.RepoRecords, Path: "/side", Ceiling: "ceil", Branch: "task",
 				Upstream: fabriccore.PushUpstreamTracked,

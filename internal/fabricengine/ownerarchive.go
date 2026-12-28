@@ -40,7 +40,7 @@ type OwnerArchivePair struct {
 // The end of ctx also ends a remote git call that runs under it.
 func ArchiveOwnerTips(ctx context.Context, hubPath string, pairs []OwnerArchivePair) ([]string, error) {
 	rec := NewMutations(hubPath)
-	reader := newSnapshotReader(hubPath, nil)
+	reader := newSnapshotReader()
 	reader.network = ctx
 	var tags []string
 	var failures []error
@@ -162,7 +162,7 @@ func archiveOwnerTip(rec *Mutations, reader *snapshotReader, dir, slug, side str
 		logger.Warn("fabricengine: owner archive tag kept on this machine over a secret", "tag", tag, "worktree", dir, "error", refused)
 		return "", tag, nil
 	}
-	if err := pushArchiveTag(rec, reader, dir, tag, nil); err != nil {
+	if err := pushArchiveTag(rec, reader, dir, tag); err != nil {
 		return "", "", err
 	}
 	return tag, "", nil
@@ -203,7 +203,7 @@ func (t *Topology) ReadOwnerArchives(prime *lymcwd.Location, primeSlug string, k
 	if err != nil {
 		return nil, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	reader := newSnapshotReader(prime.HubPath, nil)
+	reader := newSnapshotReader()
 	codeBranches := map[string]string{}
 	codeBranchOf := func(slug string) (string, error) {
 		if branch, read := codeBranches[slug]; read {

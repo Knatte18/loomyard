@@ -42,7 +42,7 @@ type snapshotEntry struct {
 // while another writer holds it, it returns an error wrapping ErrPairBusy and writes nothing.
 // With nothing uncommitted it writes nothing and returns an empty tag.
 func (t *Topology) SnapshotUncommitted(rec *Mutations, l *lymcwd.Location, slug string) (tag string, paths []string, err error) {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	weftWorktree := RecordsWorktreePath(l, slug)
 	hasWeftWorktree := pathPresent(weftWorktree)
 	if hasWeftWorktree {
@@ -112,7 +112,7 @@ func SnapshotTagged(l *lymcwd.Location, slug string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	refs, err := newSnapshotReader(l.HubPath, nil).repo(weftRoot).ForEachRef("refs/tags/" + setAsideTagPrefix + slug + "/")
+	refs, err := newSnapshotReader().repo(weftRoot).ForEachRef("refs/tags/" + setAsideTagPrefix + slug + "/")
 	if err != nil {
 		return false, fmt.Errorf("look up the snapshot tags of %q: %w", slug, err)
 	}

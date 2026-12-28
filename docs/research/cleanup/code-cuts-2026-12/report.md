@@ -14,6 +14,7 @@ outcome: >-
   cut 6, eleven hand-written atomic writes (`cuts-one-atomic-write`),
   cut 7, the copies of "does it run" and "is it locked" (`cuts-process-and-locks`),
   cut 9, the push child nothing starts (`cuts-old-push-child`),
+  cut 10, fabric's hooks nothing sets, its unseen git hook and its unused reads (`cuts-fabric-unused`),
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   cut 19, the typed send path no engine takes (`cuts-one-send-path`),
   and cut 20, the rules both engines hold a copy of (`cuts-engine-shared-rules`);

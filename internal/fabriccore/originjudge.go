@@ -34,6 +34,8 @@ type ReconcileFacts struct {
 	// Attempts is how many times origin is read at most.
 	Attempts      int
 	RetryInterval time.Duration
+	// OriginRead reports that the heads on origin were read, so that a target with no head has no branch there.
+	OriginRead bool
 	// Fetched reports that the moved heads were fetched.
 	Fetched bool
 	// Judged reports that each target's branch facts were read.
@@ -88,7 +90,7 @@ func OriginJudge(snapshot Snapshot) Answer {
 		return Answer{Refusal: refusal}
 	}
 
-	if !snapshot.Stores[StoreCode].OriginRead {
+	if !facts.OriginRead {
 		failures := 0
 		for _, failure := range snapshot.ReadFailures {
 			if failure.Field == FieldOriginRefs {

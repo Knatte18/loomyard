@@ -23,7 +23,7 @@ const detachedBranch = "(detached)"
 func List(sourceDir string) ([]fabriclayout.WorktreeEntry, error) {
 	worktrees, err := dotgit.ListWorktrees(sourceDir)
 	if errors.Is(err, dotgit.ErrRefStorage) {
-		return listFromPorcelain(newSnapshotReader("", nil).repo(sourceDir), sourceDir)
+		return listFromPorcelain(newSnapshotReader().repo(sourceDir), sourceDir)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list git worktrees in %q: %w", sourceDir, err)

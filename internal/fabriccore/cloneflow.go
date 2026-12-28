@@ -392,7 +392,6 @@ func CloneRule(snapshot Snapshot) Answer {
 		records = Action{Kind: ActionRecordsStoreInit, Ref: opts.WeftURL, Path: facts.RecordsPath, Origin: !opts.SingleRepo}
 	}
 	made = append(made,
-		Action{Kind: ActionHookInstall, Path: facts.CodePath},
 		records,
 		Action{Kind: ActionRecordsPrimary, Path: facts.RecordsPath, Ref: facts.CodeBranch, OneRepository: facts.OneRepository()},
 		Action{Kind: ActionBoardWorktree, Path: boardDir, Ref: boardBranch, Paths: []string{facts.RecordsPath}},

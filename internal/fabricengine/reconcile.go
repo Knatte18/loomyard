@@ -67,7 +67,7 @@ func (run *reconcileRun) pair() *fabriccore.ReconcilePairFacts {
 // Only the worktree list fails the sweep; every other failed read is a fact of its pair.
 // The fields of a pair are cursors: the sweep asks each of them once per pair, all before any lock.
 func (run *reconcileRun) reader() *snapshotReader {
-	reader := newSnapshotReader(run.l.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldSweepWorktrees, func(*fabriccore.Snapshot) error {
 		entries, err := List(run.l.WorktreePath())
 		if err != nil {
@@ -306,7 +306,7 @@ func markVanishedMidWalk(repoDir, warpPath string) bool {
 // An unborn branch reports its name, since it is the ordinary state right after a clone of an empty remote.
 // An error there would make a fresh hub look out of sync.
 func readBranch(dir string) (string, error) {
-	return readBranchFrom(newSnapshotReader("", nil), dir)
+	return readBranchFrom(newSnapshotReader(), dir)
 }
 
 // readBranchFrom returns the current branch name for the worktree at dir as reader reads it,

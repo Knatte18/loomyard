@@ -68,7 +68,6 @@ func init() {
 		fabriccore.ActionTrackingDrop:        runTrackingDrop,
 		fabriccore.ActionBranchFetch:         runBranchFetch,
 		fabriccore.ActionStrayPathRemove:     runStrayPathRemove,
-		fabriccore.ActionHookInstall:         runHookInstall,
 		fabriccore.ActionRecordsFastForward:  runRecordsFastForward,
 		fabriccore.ActionAnchorRecord:        runAnchorRecord,
 		fabriccore.ActionRecordsFork:         runRecordsFork,
@@ -153,8 +152,6 @@ type runEnv struct {
 	hold teardownHold
 	// teardown is the seam that removes an ended run's local pair.
 	teardown func(fabriclayout.EndedTeardown) (fabriclayout.TeardownReport, error)
-	// sleep is called between a tag push's attempts; nil sleeps for real.
-	sleep func(time.Duration)
 	// backoff is the waits between a rejected takeover entry push and its retry; nil is gitrepo.PushBackoffDelays.
 	backoff []time.Duration
 	// pushes counts the takeover entry pushes started, the attempt number the push hook is told.
@@ -167,10 +164,6 @@ type runEnv struct {
 	lockPair PairLock
 	// notifier posts a notice; nil posts through the process's installed push notifier.
 	notifier PushNotifier
-	// refPushed is told of each commit a ref create or move pushed to origin; nil tells nobody.
-	refPushed func(sha string)
-	// anchorSeams stands in for the failures of an anchor change's records steps; its zero value is production.
-	anchorSeams anchorSeams
 	// retryPush retries the rejected push of the checkout at path.
 	// It reports a retry that left the commits to the next push.
 	retryPush func(path string) (deferred bool, err error)
@@ -189,13 +182,9 @@ func (env *runEnv) originRead() func(side string, read func() error) error {
 }
 
 // newRunEnv returns what the runners of a rule run of t from l share.
-// A nil t is a run outside any topology, whose tag pushes sleep for real.
+// A nil t is a run outside any topology.
 func newRunEnv(t *Topology, l *lymcwd.Location, rec *Mutations, reader *snapshotReader) *runEnv {
-	env := &runEnv{topology: t, location: l, reader: reader, rec: rec, tokens: newCreatedTokens()}
-	if t != nil {
-		env.sleep = t.archiveSleep
-	}
-	return env
+	return &runEnv{topology: t, location: l, reader: reader, rec: rec, tokens: newCreatedTokens()}
 }
 
 // runner returns the runner of kind, bound to this run, and reports whether there is one.
@@ -317,14 +306,6 @@ func addCodeWorktree(env *runEnv, action fabriccore.Action) error {
 		env.tokens.keepBranch(branch, branchTok)
 	}
 	return nil
-}
-
-// runHookInstall installs the post-checkout hook in lym's own git hooks directory; a failure is logged only.
-func runHookInstall(_ *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	if err := InstallPostCheckoutHook(); err != nil {
-		logger.Warn("fabricengine: post-checkout hook install failed (non-fatal)", "path", action.Path, "error", err)
-	}
-	return fabriccore.Produced{}, nil
 }
 
 // runWorkspaceRegenerate rewrites the hub workspace file after the verb Message; a failure is logged and fails nothing.
@@ -529,9 +510,6 @@ func runJunctionWire(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 // wireNewPair wires the junctions and scratch link of the action's new pair at the pair's layout.
 // The wired names come from the repo-wide config, so every worktree converges to the same set.
 func wireNewPair(env *runEnv, action fabriccore.Action) error {
-	if env.topology != nil && env.topology.beforeWire != nil {
-		env.topology.beforeWire()
-	}
 	names, err := RepoWiredNames(env.location)
 	if err != nil {
 		return fmt.Errorf("wire junctions: load fabric config: %w", err)
@@ -619,7 +597,7 @@ func runTag(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) 
 func runTagPush(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	dir, err := env.storeDir(action.Store)
 	if err == nil {
-		err = pushArchiveTag(env.rec, env.reader, dir, action.Ref, env.sleep)
+		err = pushArchiveTag(env.rec, env.reader, dir, action.Ref)
 	}
 	switch {
 	case err == nil:
@@ -677,9 +655,9 @@ func runSeamCall(env *runEnv, action fabriccore.Action) (fabriccore.Produced, er
 	case fabriccore.SeamStatusRewind:
 		return fabriccore.Produced{}, rewindStatus(env, action)
 	case fabriccore.SeamOwedTagPushes:
-		return fabriccore.Produced{}, pushOwedTagsByRule(env.rec, env.location, *action.Job, env.sleep)
+		return fabriccore.Produced{}, pushOwedTagsByRule(env.rec, env.location, *action.Job)
 	case fabriccore.SeamDiscardOrigin:
-		snapshot, err := discardTaskBranchOnOrigin(env.rec, env.location, *action.Job, env.sleep)
+		snapshot, err := discardTaskBranchOnOrigin(env.rec, env.location, *action.Job)
 		return fabriccore.Produced{Discard: &snapshot}, err
 	case fabriccore.SeamTeardown:
 		report, err := env.teardown(*action.Teardown)
@@ -690,9 +668,6 @@ func runSeamCall(env *runEnv, action fabriccore.Action) (fabriccore.Produced, er
 	case fabriccore.SeamPairHandOver:
 		job := *action.Job
 		dropPairRecords(env.location, job)
-		if housekeepHook != nil {
-			housekeepHook(job.Slug)
-		}
 		housekeepStores(env.location, env.reader, job.Slug, env.topology)
 		return finishTeardownHold(env, action.Job), nil
 	case fabriccore.SeamTeardownChild:

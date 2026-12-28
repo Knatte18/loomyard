@@ -23,9 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// owedTipPushedHook is a test seam that runs after the owed code tip's push and before the records branch is read again.
-var owedTipPushedHook func()
-
 // HandOverRequest names what a hand-over covers.
 type HandOverRequest struct {
 	// Slug is the run handed over.
@@ -119,12 +116,6 @@ func runHandOver(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapsh
 	reader.network = ctx
 	env := newRunEnv(nil, location, NewMutations(prime.HubPath), reader)
 	env.notifier = req.Notifier
-	// Only the owed tip's own push runs the hook, never the move that gives the tip up again.
-	env.refPushed = func(sha string) {
-		if sha == read.facts.Owed.Tip && owedTipPushedHook != nil {
-			owedTipPushedHook()
-		}
-	}
 	snapshot, err := runRule(fabriccore.HandOverRule, fabriccore.HandOverRule(fabriccore.Snapshot{}), reader, read.lock, env, nil)
 	verdict := fabriccore.HandOverVerdict(snapshot)
 	result := HandOverResult{Tags: verdict.Tags, TipPushed: verdict.TipPushed}
@@ -144,9 +135,6 @@ func runRefCreate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, e
 		return fabriccore.Produced{}, err
 	}
 	env.rec.AppendRef(fabriclayout.KindRemoteBranchUpdated, originRemoteName+"/"+action.Ref, action.SHA)
-	if env.refPushed != nil {
-		env.refPushed(action.SHA)
-	}
 	return fabriccore.Produced{}, nil
 }
 
@@ -156,7 +144,7 @@ func runOwnerTag(env *runEnv, action fabriccore.Action) (fabriccore.Produced, er
 	if err := createTagAt(repo, action.Ref, action.SHA, action.Message); err != nil {
 		return fabriccore.Produced{}, err
 	}
-	return fabriccore.Produced{}, pushArchiveTag(env.rec, env.reader, action.Path, action.Ref, nil)
+	return fabriccore.Produced{}, pushArchiveTag(env.rec, env.reader, action.Path, action.Ref)
 }
 
 // runNoticePost posts the notice through the run's notifier, else the installed one.
@@ -223,7 +211,7 @@ func (h *handOverRead) lock(phase fabriccore.Phase) (func(), error) {
 // reader returns the reader of the hand-over's fields.
 // The facts read before a failed read stay in the snapshot, so the result reports what was done.
 func (h *handOverRead) reader() *snapshotReader {
-	reader := newSnapshotReader(h.hubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldOwedTip, func(*fabriccore.Snapshot) error { return h.readOwedTip(reader) })
 	reader.cursorField(fabriccore.FieldOwedTipAncestry, func(*fabriccore.Snapshot) error { return h.readOwedTipAncestry(reader) })
 	reader.field(fabriccore.FieldOwedTipNamed, func(*fabriccore.Snapshot) error { return h.readOwedTipNamed(reader) })
@@ -430,7 +418,7 @@ func OriginParentRunStatus(prime *lymcwd.Location, slug, parent string) (status 
 			return nil, "", false, err
 		}
 	}
-	return originRecordRunStatus(newSnapshotReader(prime.HubPath, nil), location, slug, fmt.Sprintf("fetch the records branch of the parent %q", parent))
+	return originRecordRunStatus(newSnapshotReader(), location, slug, fmt.Sprintf("fetch the records branch of the parent %q", parent))
 }
 
 // OriginBattenStatus reads the batten run record of slug at the tip of the prime's records branch on origin.
@@ -439,7 +427,7 @@ func OriginParentRunStatus(prime *lymcwd.Location, slug, parent string) (status 
 // The fetch goes through the network gate ctx carries, ahead of the process's installed gate; a nil ctx carries none.
 // The end of ctx also ends a remote git call that runs under it.
 func OriginBattenStatus(ctx context.Context, prime *lymcwd.Location, slug string) (status []byte, at string, found bool, err error) {
-	reader := newSnapshotReader(prime.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.network = ctx
 	return originRecordRunStatus(reader, prime, slug, "fetch the prime's records branch")
 }

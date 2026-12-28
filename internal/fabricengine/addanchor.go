@@ -83,7 +83,7 @@ func moveForkedWeftToAnchor(rec *Mutations, reader *snapshotReader, fork *lymcwd
 			return err
 		}
 	}
-	_, err = moveWeftContent(rec, weft, weftPath, fork.AnchorRel, to, names, anchorSeams{})
+	_, err = moveWeftContent(rec, weft, weftPath, fork.AnchorRel, to, names)
 	return err
 }
 

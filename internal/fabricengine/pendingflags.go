@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -110,7 +109,7 @@ func coalesceFlagged(ctx context.Context, lockDir string, owed map[string]fabric
 			_, reportAcquired := fabriccore.FlaggedLoopNext(acquired, false, false)
 			return reportAcquired, err
 		}
-		err = runHeld(holdPushLock(held, lockDir, time.Now()), lockDir, owed, step)
+		err = runHeld(held.Release, lockDir, owed, step)
 		leaveGate()
 		if err != nil {
 			return true, err

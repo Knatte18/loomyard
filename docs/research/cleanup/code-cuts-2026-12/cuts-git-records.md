@@ -7,7 +7,9 @@ by: cuts-git-records, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
   cut 1, the old detached push child, is made (`cuts-old-push-child`),
-  and so are cut 5, the hand-written atomic file writes (`cuts-one-atomic-write`),
+  and so are cut 2, the snapshot reads of the whole hub,
+  and cut 8, the engine methods nothing runs (both `cuts-fabric-unused`),
+  cut 5, the hand-written atomic file writes (`cuts-one-atomic-write`),
   and cut 7, the ownership check written out by each caller (`cuts-ownership-check`);
   the other cuts stand as written.
 ```

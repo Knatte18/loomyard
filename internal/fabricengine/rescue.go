@@ -40,7 +40,7 @@ func PushRescue(ctx context.Context, l *lymcwd.Location, slug, repo, name string
 		return fabriclayout.Rescue{}, fmt.Errorf("%w: the pair %q: %w", ErrRescueDeferred, slug, ErrPairPushRunning)
 	}
 	defer release()
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.network = ctx
 	dir := l.WorktreePath()
 	if repo == fabriclayout.RepoRecords {

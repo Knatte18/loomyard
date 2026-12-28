@@ -26,7 +26,7 @@ const (
 // The warp bare holds one commit with a root README on main, and its HEAD names main.
 // The weft bare is empty and holds no ref.
 func SeedLocalBares(dir string) (warp, weft string, err error) {
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	warp = filepath.Join(dir, seededWarpDirName)
 	weft = filepath.Join(dir, seededWeftDirName)
 	if err := seedReadmeBare(reader, dir, warp); err != nil {
@@ -43,7 +43,7 @@ func SeedLocalBares(dir string) (warp, weft string, err error) {
 // The bare holds one commit with a root README on main, and its HEAD names main.
 func SeedLocalOrigin(dir string) (string, error) {
 	origin := filepath.Join(dir, seededOriginDirName)
-	if err := seedReadmeBare(newSnapshotReader("", nil), dir, origin); err != nil {
+	if err := seedReadmeBare(newSnapshotReader(), dir, origin); err != nil {
 		return "", err
 	}
 	return origin, nil

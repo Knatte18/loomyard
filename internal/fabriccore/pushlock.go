@@ -1,45 +1,6 @@
-// pushlock.go holds the rules of the records push lock.
-// They describe its holder for a busy report.
-// They also decide what the holder loop does after an acquire.
+// pushlock.go holds the rule of what the holder loop of the records push lock does after an acquire.
 
 package fabriccore
-
-import (
-	"errors"
-	"fmt"
-	"time"
-)
-
-// PushLockHolder is the record a process writes beside the push lock while it holds the lock.
-type PushLockHolder struct {
-	PID int `json:"pid"`
-	// Since is when the process took the lock.
-	Since time.Time `json:"since"`
-}
-
-// DescribePushLockHolder returns the clause of a busy report that names the push lock holder.
-// found reports whether a holder record exists, and readErr why an existing one could not be read.
-// The age of the record is judged against now,
-// and alive reports whether its pid names a running process.
-// A record with no pid or no time it was taken is reported as unreadable.
-// The push lock is an OS lock its holder's exit frees,
-// so a record naming a pid for which no running process is found may be stale.
-func DescribePushLockHolder(holder PushLockHolder, found bool, readErr error, now time.Time, alive bool) string {
-	if !found {
-		return "no holder record names the process that holds it"
-	}
-	if readErr == nil && (holder.PID <= 0 || holder.Since.IsZero()) {
-		readErr = errors.New("it names no pid or no time the lock was taken")
-	}
-	if readErr != nil {
-		return fmt.Sprintf("its holder record is unreadable: %v", readErr)
-	}
-	age := now.Sub(holder.Since).Round(time.Second)
-	if !alive {
-		return fmt.Sprintf("its holder record names pid %d from %s ago, no running process by that pid was found, and the record may be stale", holder.PID, age)
-	}
-	return fmt.Sprintf("held by pid %d for %s", holder.PID, age)
-}
 
 // FlaggedLoopNext decides what the holder loop of the push lock does after trying to acquire it.
 // stepRan reports whether a step ran on an earlier turn, and acquired whether this turn took the lock and ran its step.

@@ -126,7 +126,7 @@ type checkoutRead struct {
 
 // reader returns the reader of the checkout's fields; each read keeps its error in the facts.
 func (s *checkoutRead) reader() *snapshotReader {
-	reader := newSnapshotReader(s.l.HubPath, nil)
+	reader := newSnapshotReader()
 	reads := map[fabriccore.Field]func(){
 		fabriccore.FieldCheckoutGuards:   func() { s.readGuards(reader) },
 		fabriccore.FieldCheckoutTarget:   func() { s.readTarget(reader) },

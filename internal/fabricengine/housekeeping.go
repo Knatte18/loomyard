@@ -429,7 +429,7 @@ func ExpireOriginArchiveTags(l *lymcwd.Location, now time.Time, retention time.D
 	if err != nil {
 		return result, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	repo := reader.repo(recordsRoot)
 	if _, err := repo.RemoteURL(originRemoteName); err != nil {
 		if errors.Is(err, gitrepo.ErrRemoteNotConfigured) {

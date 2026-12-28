@@ -1,6 +1,5 @@
 // committedfile.go reads one anchored file as committed, at HEAD or at every first-parent commit that changed it.
 // Uncommitted edits to the working-tree copy never show.
-// It also reads a records file at the upstream tip of the records checkout's branch.
 
 package fabricengine
 
@@ -20,7 +19,7 @@ import (
 // found is false with a nil error when the path is absent at HEAD or HEAD is unborn.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func CommittedAnchoredFile(l *lymcwd.Location, relPath string) (data []byte, found bool, err error) {
-	repo := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l))
+	repo := newSnapshotReader().repo(RecordsWorktree(l))
 	sha, err := repo.CurrentSHA()
 	if err != nil {
 		if errors.Is(err, gitrepo.ErrNoCommits) {
@@ -40,26 +39,6 @@ func CommittedAnchoredFile(l *lymcwd.Location, relPath string) (data []byte, fou
 	return data, true, nil
 }
 
-// RecordsFileAtUpstream returns file's contents at the upstream tip of the records checkout's branch.
-// The tip is the one this checkout last fetched or pushed; nothing is fetched.
-// file is relative to the checkout root.
-// hasUpstream is false when the branch has no upstream or HEAD is detached, and data is nil when the tip lacks file.
-// It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
-func (f *Fabric) RecordsFileAtUpstream(file string) (data []byte, hasUpstream bool, err error) {
-	sha, hasUpstream, err := upstreamSHAAt(f.records, f.weftPath)
-	if err != nil || !hasUpstream {
-		return nil, false, err
-	}
-	data, err = f.records.FileAtRevision(sha, filepath.ToSlash(file))
-	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
-		return nil, true, nil
-	}
-	if err != nil {
-		return nil, true, fmt.Errorf("fabricengine: read %s at the records upstream %s: %w", file, sha, err)
-	}
-	return data, true, nil
-}
-
 // AnchoredFileFirstParentHistory returns relPath's contents at each records-branch first-parent commit that changed it.
 // The versions come newest first in first-parent order, never committer time, so same-second commits keep their order.
 // A commit changes the path when it differs from the commit's first parent, and a root commit changes every path.
@@ -68,7 +47,7 @@ func (f *Fabric) RecordsFileAtUpstream(file string) (data []byte, hasUpstream bo
 // A path with no history, or an unborn HEAD, returns an empty slice and a nil error.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func AnchoredFileFirstParentHistory(l *lymcwd.Location, relPath string) ([]fabriclayout.AnchoredFileVersion, error) {
-	repo, line, err := recordsFirstParentLine(newSnapshotReader(l.HubPath, nil), l)
+	repo, line, err := recordsFirstParentLine(newSnapshotReader(), l)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list history for %s: %w", relPath, err)
 	}

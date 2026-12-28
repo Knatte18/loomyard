@@ -27,7 +27,7 @@ func CommitShortname(hub, shortname, message string, rec *Mutations) (sha string
 	defer func() { _ = l.Release() }()
 
 	boardDir := fabriclayout.BoltDir(hub)
-	repo := newSnapshotReader(hub, nil).repo(boardDir)
+	repo := newSnapshotReader().repo(boardDir)
 	if err := refuseHalfMovedBoard(repo, boardDir, nil); err != nil {
 		return "", false, err
 	}

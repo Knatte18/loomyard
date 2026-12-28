@@ -43,7 +43,7 @@ func PushPrimeCodeTip(prime *lymcwd.Location, tip string, opts SyncOptions) erro
 	}
 	defer leaveGate()
 
-	commits, err := landingCommits(newSnapshotReader(prime.HubPath, nil), prime)
+	commits, err := landingCommits(newSnapshotReader(), prime)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func PrimeCodeRefusalStands(prime *lymcwd.Location) (bool, error) {
 	if len(codeRecords) == 0 {
 		return false, nil
 	}
-	branch, err := newSnapshotReader(prime.HubPath, nil).repo(prime.WorktreePath()).CurrentBranch()
+	branch, err := newSnapshotReader().repo(prime.WorktreePath()).CurrentBranch()
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: read the code branch of %s: %w", prime.WorktreePath(), err)
 	}
@@ -77,7 +77,7 @@ func PrimeCodeRefusalStands(prime *lymcwd.Location) (bool, error) {
 
 // ClearPrimeCodeRefusal removes the failed-push record of the prime's code branch, and does nothing when none exists.
 func ClearPrimeCodeRefusal(prime *lymcwd.Location) error {
-	branch, err := newSnapshotReader(prime.HubPath, nil).repo(prime.WorktreePath()).CurrentBranch()
+	branch, err := newSnapshotReader().repo(prime.WorktreePath()).CurrentBranch()
 	if err != nil {
 		return fmt.Errorf("fabricengine: read the code branch of %s: %w", prime.WorktreePath(), err)
 	}
@@ -125,7 +125,7 @@ func landingCommitsOn(repo *gitrepo.Repo, dir, branch string) (map[string]string
 // Each is keyed by the run its landing trailer names; only the first-parent chain is read.
 // A detached HEAD and a branch with no tracking ref list none, and no network call is made.
 func LandingCommits(l *lymcwd.Location) (map[string]string, error) {
-	return landingCommits(newSnapshotReader(l.HubPath, nil), l)
+	return landingCommits(newSnapshotReader(), l)
 }
 
 // landingCommits returns the landing commits of the branch checked out at l that origin's tracking ref lacks.
@@ -151,7 +151,7 @@ func UnsettledLandings(l *lymcwd.Location) (map[string]string, error) {
 	if _, err := os.Stat(l.WorktreePath()); errors.Is(err, fs.ErrNotExist) {
 		return map[string]string{}, nil
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	landings, err := landingCommits(reader, l)
 	if err != nil {
 		return nil, err
@@ -224,7 +224,7 @@ func landingRunsDone(reader *snapshotReader, hubPath string, slugs []string) (ma
 // Only first-parent commits count.
 // A level branch reads true, and a branch with no tracking ref false.
 func AheadByOnly(l *lymcwd.Location, tips []string) (bool, error) {
-	repo := newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath())
+	repo := newSnapshotReader().repo(l.WorktreePath())
 	branch, err := repo.CurrentBranch()
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: read the branch of %s: %w", l.WorktreePath(), err)
@@ -260,7 +260,7 @@ func dropHeldRecordsRef(l *lymcwd.Location, slug string) {
 // It reads local refs only.
 func OldestUnpushedRecords(pair *lymcwd.Location) (string, error) {
 	dir := RecordsWorktree(pair)
-	return oldestUnpushed(newSnapshotReader(pair.HubPath, nil).repo(dir), dir)
+	return oldestUnpushed(newSnapshotReader().repo(dir), dir)
 }
 
 // oldestUnpushed returns the oldest first-parent commit of the records worktree at dir that no origin branch holds.

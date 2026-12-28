@@ -238,12 +238,11 @@ func TestEnforcement_TestmainClosureReachesNoDirectoryNames(t *testing.T) {
 }
 
 // TestEnforcement_FabrickitLeafOnly holds the imports of non-test fabrickit files to a closed set.
-// The set is the standard library, fabric's layout and fabric's core, and the last two must both be imported.
+// The set is the standard library and fabric's layout, and the layout must be imported.
 //
 //lym:guard
 //lym:watch internal/testkit/fabrickit/*.go internal/testkit/scankit/*.go
 func TestEnforcement_FabrickitLeafOnly(t *testing.T) {
 	tiergate.Require(t, 0)
-	scankit.AssertImportAllowlistNoStale(t, "internal/testkit/fabrickit",
-		modulePath+"internal/fabriclayout", modulePath+"internal/fabriccore")
+	scankit.AssertImportAllowlistNoStale(t, "internal/testkit/fabrickit", modulePath+"internal/fabriclayout")
 }

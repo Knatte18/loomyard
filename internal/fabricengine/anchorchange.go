@@ -46,12 +46,9 @@ type AnchorChange struct {
 	moveLock    *lock.FileLock
 	// recovered holds what the recovery of a killed change did while the change was begun.
 	recovered *Mutations
-	seams     anchorSeams
 	// reads is the reader the change was begun with, whose handles its reads outside a rule run and its lock share.
 	reads *snapshotReader
 	facts fabriccore.AnchorChangeFacts
-	// applySnapshot is the snapshot the run of the records steps ended on.
-	applySnapshot fabriccore.Snapshot
 }
 
 // NoOp reports whether the worktree already sits at the requested anchor, so applying or finishing it does nothing.
@@ -74,7 +71,7 @@ func (t *Topology) BeginAnchorChange(pair *lymcwd.Location, target string) (*Anc
 	if _, err := os.Stat(weftPath); err != nil {
 		return nil, fmt.Errorf("the records worktree of %s is not readable at %s: %w; run `lym fabric reconcile`", slug, weftPath, err)
 	}
-	reads := newSnapshotReader(pair.HubPath, nil)
+	reads := newSnapshotReader()
 	weft := reads.repo(weftPath)
 	if err := refuseEmptyOwnMarker(weft, weftPath); err != nil {
 		return nil, err
@@ -110,7 +107,7 @@ func (t *Topology) BeginAnchorChange(pair *lymcwd.Location, target string) (*Anc
 		return nil, heldMoveRefusal(slug, weftPath, to)
 	}
 
-	c := &AnchorChange{pair: basis, weftPath: weftPath, names: names, from: basis.AnchorRel, to: to, moveLock: moveLock, recovered: NewMutations(pair.HubPath), seams: t.anchor, reads: reads}
+	c := &AnchorChange{pair: basis, weftPath: weftPath, names: names, from: basis.AnchorRel, to: to, moveLock: moveLock, recovered: NewMutations(pair.HubPath), reads: reads}
 	c.facts = fabriccore.AnchorChangeFacts{
 		Slug: slug, WeftPath: weftPath, MarkerName: lymcwd.AnchorFileName, LymDirName: lymdirs.DotLymDirName,
 		Target: to, From: c.from, To: c.to, WiredNames: names,
@@ -410,7 +407,6 @@ func (c *AnchorChange) settleLymDirAfterLanding(rec *Mutations) error {
 	}
 	start := fabriccore.AnchorApplyRule(fabriccore.Snapshot{AnchorChange: c.facts})
 	snapshot, err := c.run(rec, fabriccore.AnchorApplyRule, start, nil)
-	c.applySnapshot = snapshot
 	if err != nil {
 		return err
 	}
@@ -424,9 +420,7 @@ func (c *AnchorChange) settleLymDirAfterLanding(rec *Mutations) error {
 // takeLock is the lock the rule's phase under lock takes, nil for a rule that takes none.
 func (c *AnchorChange) run(rec *Mutations, rule fabriccore.Rule, start fabriccore.Answer, takeLock func(fabriccore.Phase) (func(), error)) (fabriccore.Snapshot, error) {
 	reader := c.reader()
-	env := newRunEnv(nil, &c.pair, rec, reader)
-	env.anchorSeams = c.seams
-	return runRule(rule, start, reader, takeLock, env, nil)
+	return runRule(rule, start, reader, takeLock, newRunEnv(nil, &c.pair, rec, reader), nil)
 }
 
 // moveWeft runs the records steps of the change under the weft write lock.
@@ -442,7 +436,6 @@ func (c *AnchorChange) moveWeft(rec *Mutations) (committed bool, err error) {
 
 	start := fabriccore.AnchorApplyRule(fabriccore.Snapshot{AnchorChange: c.facts})
 	snapshot, err := c.run(rec, fabriccore.AnchorApplyRule, start, takeLock)
-	c.applySnapshot = snapshot
 	if lockFailed {
 		return false, c.rollback(rec, err)
 	}
@@ -479,9 +472,6 @@ func changeCause(outcomes []fabriccore.Outcome) error {
 
 // lockWeft takes the weft write lock and returns the function that releases it.
 func (c *AnchorChange) lockWeft() (func(), error) {
-	if c.seams.weftLockFail != nil {
-		return func() {}, c.seams.weftLockFail()
-	}
 	lockDir, err := ensureWeftLockDirAt(c.reads.repo(c.weftPath), c.weftPath)
 	if err != nil {
 		return nil, err
@@ -496,7 +486,7 @@ func (c *AnchorChange) lockWeft() (func(), error) {
 // reader returns the reader of the change's fields.
 // Every read under the lock also looks for the `.lym` directories again, since earlier actions may have moved them.
 func (c *AnchorChange) reader() *snapshotReader {
-	reader := newSnapshotReader(c.pair.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldAnchorUpstream, func(*fabriccore.Snapshot) error {
 		// The failure is a fact, so that the rule lists the undo for it.
 		upstream, hasUpstream, err := reader.upstream(c.weftPath)
@@ -533,7 +523,7 @@ func runAnchorUnwire(env *runEnv, action fabriccore.Action) (fabriccore.Produced
 
 // runWeftContentMove produces Committed once its commit ran, even when it fails after it.
 func runWeftContentMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	committed, err := moveWeftContent(env.rec, env.reader.repo(action.Path), action.Path, action.FromAnchor, action.Anchor, action.Paths, env.anchorSeams)
+	committed, err := moveWeftContent(env.rec, env.reader.repo(action.Path), action.Path, action.FromAnchor, action.Anchor, action.Paths)
 	return fabriccore.Produced{Committed: committed}, err
 }
 
@@ -543,15 +533,13 @@ func runMoveRecordWrite(_ *runEnv, action fabriccore.Action) (fabriccore.Produce
 	return fabriccore.Produced{}, writeStampedRecord(action.Path, *action.MoveRecord)
 }
 
-// runWeftIntegrate produces Committed once the branch moved, even when it fails after it.
+// runWeftIntegrate integrates the upstream commit SHA into the weft at the action's Path.
+// It produces Committed once the branch moved.
 func runWeftIntegrate(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	if err := env.anchorSeams.runFail(false); err != nil {
-		return fabriccore.Produced{}, err
-	}
 	if _, err := integrateWeft(env.rec, env.reader.repo(action.Path), action.Path, action.SHA, action.Anchor, action.Paths, action.FromAnchor); err != nil {
 		return fabriccore.Produced{}, err
 	}
-	return fabriccore.Produced{Committed: true}, env.anchorSeams.runFail(true)
+	return fabriccore.Produced{Committed: true}, nil
 }
 
 // runLymDirMove moves the `.lym` directory of the weft at action.Path from action.Paths[0] to action.Paths[1].

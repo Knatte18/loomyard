@@ -40,7 +40,7 @@ func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult
 		defer regenerateAfterVerb(rec, l, "prune")
 	}
 
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	facts, err := t.readPrune(reader, l, worktrees, apply, force)
 	if err != nil {
 		return PruneResult{}, err

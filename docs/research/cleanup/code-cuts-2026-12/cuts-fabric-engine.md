@@ -4,9 +4,12 @@
 date: 2026-12-27
 commit: 30636220d
 by: cuts-fabric-engine, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  cuts 1, 2, 4 and 5 are made (`cuts-fabric-unused`):
+  the hooks and options nothing sets but `removeAfterLockHook`, which a test sets again,
+  the checkout hook, the second holder record of the push lock and the second listing of archive tags;
+  cut 3 and the proposals A to D stand as written.
 ```
 
 Three cuts leave every answer as it is and take out about 325 lines of production code.

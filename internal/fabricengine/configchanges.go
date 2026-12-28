@@ -36,7 +36,7 @@ func ReadConfigChanges(l *lymcwd.Location, taskBranch, parentBranch string, conf
 		return fabriclayout.ConfigChanges{}, fmt.Errorf("read config changes of weft branch %q against %q: %s: %w", taskWeft, parentWeft, step, err)
 	}
 
-	weft := newSnapshotReader(l.HubPath, nil).repo(weftRepoRoot)
+	weft := newSnapshotReader().repo(weftRepoRoot)
 	tip, err := revParseBranch(weft, taskWeft)
 	if err != nil {
 		return fail("resolve task branch", err)

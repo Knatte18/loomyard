@@ -16,10 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// archiveTagPushHook, nil in production, runs before each archive-tag push attempt with the tag's full ref.
-// An error it returns is that attempt's failure.
-var archiveTagPushHook func(tagRef string) error
-
 // archiveTagPushDelays returns the sleeps between attempts of an archive-tag push the remote refuses retryably.
 // A teardown archives while it holds the pair's teardown lock exclusively,
 // and other work contends for that lock,
@@ -68,10 +64,9 @@ func archiveTagNamespaceAt(reader *snapshotReader, dir string) (gitrepo.RefNames
 // pushArchiveTag pushes the tag named tag in the repo at repoDir to origin, under the store's own archive prefix.
 // Some push refusals are retried over the archive delay schedule.
 // Those are a bare "(failed)", "cannot lock ref" and "missing necessary objects".
-// A nil sleep sleeps for real.
 // A tag that would publish a secret is not pushed, and returns an error wrapping ErrSecretFile.
 // KindTagPushed is recorded on rec only after the push observably succeeded.
-func pushArchiveTag(rec *Mutations, reader *snapshotReader, repoDir, tag string, sleep func(time.Duration)) error {
+func pushArchiveTag(rec *Mutations, reader *snapshotReader, repoDir, tag string) error {
 	tagRef := "refs/tags/" + tag
 	repo := reader.repo(repoDir)
 	ns, err := archiveTagNamespaceAt(reader, repoDir)
@@ -82,15 +77,8 @@ func pushArchiveTag(rec *Mutations, reader *snapshotReader, repoDir, tag string,
 		return fmt.Errorf("push archive tag %q to %q: %w", tag, originRemoteName, err)
 	}
 
-	pushTag := func() error {
-		if archiveTagPushHook != nil {
-			if err := archiveTagPushHook(tagRef); err != nil {
-				return err
-			}
-		}
-		return repo.PushTag(originRemoteName, tag, ns)
-	}
-	if err := gitrepo.PushWithRetryReasons(pushTag, tagRef, ns, archiveTagPushDelays(), sleep, []string{"missing necessary objects"}); err != nil {
+	pushTag := func() error { return repo.PushTag(originRemoteName, tag, ns) }
+	if err := gitrepo.PushWithRetryReasons(pushTag, tagRef, ns, archiveTagPushDelays(), nil, []string{"missing necessary objects"}); err != nil {
 		return fmt.Errorf("push archive tag %q to %q: %w", tag, originRemoteName, err)
 	}
 	rec.Append(fabriclayout.KindTagPushed, repoDir, tag)

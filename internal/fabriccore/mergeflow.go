@@ -156,7 +156,6 @@ type MergeStop string
 
 // The stops of a merge.
 const (
-	MergeStopNone MergeStop = ""
 	// MergeStopForeign is git-level merge state that fabric did not start.
 	MergeStopForeign MergeStop = "foreign"
 	// MergeStopGuard is one or more failed preconditions.

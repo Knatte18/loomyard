@@ -10,7 +10,7 @@ import (
 
 // PairParts reports which parts of slug's pair are present, read locally.
 func (t *Topology) PairParts(l *lymcwd.Location, slug string) (fabriclayout.PairParts, error) {
-	state, err := t.inspectPair(newSnapshotReader(l.HubPath, nil), l, slug)
+	state, err := t.inspectPair(newSnapshotReader(), l, slug)
 	if err != nil {
 		return fabriclayout.PairParts{}, err
 	}
@@ -38,7 +38,7 @@ func TaskBranchSlugs(prime *lymcwd.Location, prefix string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	repo := newSnapshotReader(prime.HubPath, nil).repo(prime.WorktreePath())
+	repo := newSnapshotReader().repo(prime.WorktreePath())
 	var branches []string
 	for _, remote := range []string{"", originRemoteName} {
 		names, err := repo.BranchNames(remote)

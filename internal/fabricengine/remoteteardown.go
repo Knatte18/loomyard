@@ -41,12 +41,11 @@ const (
 // Only an outcome whose steps ran in process carries anything;
 // a handed-over job's outcome is the zero value with handedOff set.
 type remoteOutcome struct {
-	ran             bool
-	handedOff       bool
-	teardown        fabriccore.TeardownOutcome
-	discard         fabriclayout.DiscardResult
-	discardSnapshot fabriccore.Snapshot
-	err             error
+	ran       bool
+	handedOff bool
+	teardown  fabriccore.TeardownOutcome
+	discard   fabriclayout.DiscardResult
+	err       error
 	// then is what the job's follow-up did, nil when the job has none or its own steps stopped first.
 	then *remoteOutcome
 	// taskDiscardErr is the failure of the task branch's discard the job's DiscardTask asked for.
@@ -66,51 +65,44 @@ func (o remoteOutcome) failure() error {
 	return o.taskDiscardErr
 }
 
-// teardownChildReadHook, nil in production, runs just before the job's snapshot is read.
-var teardownChildReadHook func()
-
 // runRemoteTeardown runs job's remote steps from the location l of job.Worktree, recording on rec.
 // The job's follow-up runs next, once the job's own steps ended with no failure that stopped them.
 // The task branch's discard that job.DiscardTask asks for runs last, once neither stopped on a failure.
-// The caller holds the teardown lock;
-// sleep is called between archive-tag push attempts.
-func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) remoteOutcome {
-	if teardownChildReadHook != nil {
-		teardownChildReadHook()
-	}
-	out := runRemoteTeardownSteps(rec, l, job, sleep)
+// The caller holds the teardown lock.
+func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob) remoteOutcome {
+	out := runRemoteTeardownSteps(rec, l, job)
 	if job.Then != nil && out.err == nil {
-		then := runRemoteTeardownSteps(rec, l, *job.Then, sleep)
+		then := runRemoteTeardownSteps(rec, l, *job.Then)
 		out.then = &then
 	}
 	if job.DiscardTask && out.failure() == nil {
-		out.taskDiscardErr = discardTaskBranchHeld(rec, l, job, sleep)
+		out.taskDiscardErr = discardTaskBranchHeld(rec, l, job)
 	}
 	return out
 }
 
 // discardTaskBranchHeld archives and deletes the task branch of job's slug, locally and on origin.
 // It runs under the teardown lock its caller holds.
-func discardTaskBranchHeld(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) error {
+func discardTaskBranchHeld(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob) error {
 	cfg, err := LoadConfig(ConfigDirs(l))
 	if err != nil {
 		return fmt.Errorf("discard the task branch of %q: load the fabric config: %w", job.Slug, err)
 	}
-	held := &inProcessHold{rec: rec, location: l, release: func() {}, sleep: sleep}
+	held := &inProcessHold{rec: rec, location: l, release: func() {}}
 	// The job of the slug's own branch follows when the pair stood on another's.
 	own := job
 	if job.Then != nil {
 		own = *job.Then
 	}
-	_, _, _, err = NewTopology(cfg).discardUnderHold(rec, l, job.Slug, handedBranch(own.WarpBranch), job.Rerun, held)
+	_, err = NewTopology(cfg).discardUnderHold(rec, l, job.Slug, handedBranch(own.WarpBranch), job.Rerun, held)
 	return err
 }
 
 // runRemoteTeardownSteps runs the remote steps of job alone.
-func runRemoteTeardownSteps(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) remoteOutcome {
+func runRemoteTeardownSteps(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob) remoteOutcome {
 	out := remoteOutcome{ran: true}
 	run := newTeardownRun(l, job)
-	snapshot, err := runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.reads, nil, run.env(rec, sleep), nil)
+	snapshot, err := runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.reads, nil, run.env(rec), nil)
 	if err != nil {
 		out.err = archiveReadError(err)
 		return out
@@ -119,7 +111,6 @@ func runRemoteTeardownSteps(rec *Mutations, l *lymcwd.Location, job fabriccore.T
 	out.teardown = fabriccore.TeardownResult(snapshot)
 	for _, outcome := range snapshot.Outcomes {
 		if discard := outcome.Produced.Discard; discard != nil {
-			out.discardSnapshot = *discard
 			if verdict := fabriccore.DiscardVerdict(*discard); !verdict.ArchiveFailed {
 				out.discard = fabriclayout.DiscardResult{ArchiveTags: verdict.ArchiveTags, OriginDeleted: verdict.OriginDeleted}
 			}
@@ -140,11 +131,10 @@ func runRemoteTeardownSteps(rec *Mutations, l *lymcwd.Location, job fabriccore.T
 }
 
 // pushOwedTagsByRule pushes the archive tags of job's slug that an earlier teardown made locally and origin lacks.
-// A nil sleep sleeps for real between a push's attempts.
 // Every returned error wraps ErrArchiveFailed.
-func pushOwedTagsByRule(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) error {
+func pushOwedTagsByRule(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob) error {
 	run := newTeardownRun(l, job)
-	snapshot, err := runRule(fabriccore.OwedTagPushes, fabriccore.OwedTagPushes(fabriccore.Snapshot{}), run.reads, nil, run.env(rec, sleep), nil)
+	snapshot, err := runRule(fabriccore.OwedTagPushes, fabriccore.OwedTagPushes(fabriccore.Snapshot{}), run.reads, nil, run.env(rec), nil)
 	if err != nil {
 		return archiveReadError(err)
 	}
@@ -182,12 +172,9 @@ func newTeardownRun(l *lymcwd.Location, job fabriccore.TeardownJob) *teardownRun
 	return run
 }
 
-// env returns the environment a rule of the job runs in, which records on rec
-// and calls sleep between a push's attempts.
-func (r *teardownRun) env(rec *Mutations, sleep func(time.Duration)) *runEnv {
-	env := newRunEnv(nil, r.location, rec, r.reads)
-	env.sleep = sleep
-	return env
+// env returns the environment a rule of the job runs in, which records on rec.
+func (r *teardownRun) env(rec *Mutations) *runEnv {
+	return newRunEnv(nil, r.location, rec, r.reads)
 }
 
 // dir returns the directory of store: the location's worktree for the code store, and otherwise recordsRoot.
@@ -201,7 +188,7 @@ func (r *teardownRun) dir(store fabriccore.Store) string {
 // reader returns the reader of a teardown job's fields.
 // The archive tags and origin's tips are cursors: each ask reads the next store the rule needs them of.
 func (r *teardownRun) reader() *snapshotReader {
-	reader := newSnapshotReader(r.location.HubPath, nil)
+	reader := newSnapshotReader()
 	field := func(field fabriccore.Field, cursor bool, read func(facts *fabriccore.TeardownFacts) (fabriccore.Store, error)) {
 		readField := func(snapshot *fabriccore.Snapshot) error {
 			store, err := read(&snapshot.Teardown)
@@ -518,7 +505,7 @@ func (t *Topology) holdTeardown(lockRec, rec *Mutations, l *lymcwd.Location, slu
 		if err != nil {
 			return nil, err
 		}
-		return &inProcessHold{rec: rec, location: l, release: release, sleep: t.archiveSleep, childEnds: t.teardownChildEnds}, nil
+		return &inProcessHold{rec: rec, location: l, release: release}, nil
 	}
 	exe, err := selfexec.LymBinary()
 	if err != nil {
@@ -532,24 +519,15 @@ type inProcessHold struct {
 	rec      *Mutations
 	location *lymcwd.Location
 	release  func()
-	sleep    func(time.Duration)
-	// childEnds makes finish leave a job as a detached child that ended before its first remote step leaves it.
-	childEnds bool
 }
 
-// finish, with childEnds set, records job as a pending teardown and drops it unrun.
+// finish runs job in this process and returns once its last remote step has ended.
 func (h *inProcessHold) finish(job *fabriccore.TeardownJob) remoteOutcome {
 	defer h.release()
 	if job == nil {
 		return remoteOutcome{}
 	}
-	if h.childEnds {
-		if err := writePendingTeardown(h.location.HubPath, *job, time.Now()); err != nil {
-			logger.Warn("fabricengine: pending teardown record not written", "slug", job.Slug, "error", err)
-		}
-		return remoteOutcome{handedOff: true}
-	}
-	return runRemoteTeardown(h.rec, h.location, *job, h.sleep)
+	return runRemoteTeardown(h.rec, h.location, *job)
 }
 
 // childHold is a teardownHold whose lock a detached child holds and whose job that child runs.
@@ -683,14 +661,14 @@ func RunTeardownChild(hubPath, slug string, try bool, wait time.Duration, jobIn 
 	if job.ExemptPause {
 		defer pauserecord.SetGateExemptAll()()
 	}
-	reader := newSnapshotReader(hubPath, nil)
+	reader := newSnapshotReader()
 	l, err := lymcwd.ResolveWorktree(job.Worktree)
 	if err != nil {
 		out := remoteOutcome{err: fmt.Errorf("resolve the worktree %s: %w", job.Worktree, err)}
 		keepFailedTeardown(hubPath, job, noticeRemoteTeardown(reader, hubPath, job, out, ""))
 		return out.err
 	}
-	out := runRemoteTeardown(NewMutations(hubPath), l, job, nil)
+	out := runRemoteTeardown(NewMutations(hubPath), l, job)
 	weftRoot := ""
 	if out.failure() != nil {
 		if root, rootErr := RecordsRepoRoot(l); rootErr == nil {
@@ -721,13 +699,13 @@ func takeTeardownChildLock(hubPath, slug, lockPath string, try bool, wait time.D
 
 // discardTaskBranchOnOrigin runs the remote half of a discard, under the teardown lock the caller holds.
 // It returns the snapshot the discard ended on.
-func discardTaskBranchOnOrigin(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) (fabriccore.Snapshot, error) {
+func discardTaskBranchOnOrigin(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob) (fabriccore.Snapshot, error) {
 	read := &discardRead{
 		location: l,
 		facts: fabriccore.DiscardFacts{
 			Slug: job.Slug, Rerun: job.Rerun, Worktree: job.Worktree, Branch: job.WarpBranch, LocalTip: job.TaskTip,
 		},
 	}
-	snapshot, _, err := read.run(rec, sleep, fabriccore.DiscardOriginRule)
+	snapshot, _, err := read.run(rec, fabriccore.DiscardOriginRule)
 	return snapshot, err
 }

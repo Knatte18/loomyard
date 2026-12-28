@@ -43,8 +43,8 @@ func TestOwnerPreflight_GoneTaskWorktree(t *testing.T) {
 	}
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	archiveTag := func(short string) string { return fabriclayout.ArchiveTagPrefix + slug + "/" + short }
-	originDone := fabriclayout.RecordsTag{Name: archiveTag("aaaaaaaaaaaa"), Commit: strings.Repeat("a", 40), OnOrigin: true, OriginOnly: true, CommitterTime: base.Add(3 * time.Hour), Files: map[string][]byte{statusRel: statusOf(shedengine.StateDone)}}
-	olderDone := fabriclayout.RecordsTag{Name: archiveTag("bbbbbbbbbbbb"), Commit: strings.Repeat("b", 40), OnOrigin: true, CommitterTime: base.Add(time.Hour), Files: map[string][]byte{statusRel: statusOf(shedengine.StateDone)}}
+	originDone := fabriclayout.RecordsTag{Name: archiveTag("aaaaaaaaaaaa"), Commit: strings.Repeat("a", 40), OriginOnly: true, CommitterTime: base.Add(3 * time.Hour), Files: map[string][]byte{statusRel: statusOf(shedengine.StateDone)}}
+	olderDone := fabriclayout.RecordsTag{Name: archiveTag("bbbbbbbbbbbb"), Commit: strings.Repeat("b", 40), CommitterTime: base.Add(time.Hour), Files: map[string][]byte{statusRel: statusOf(shedengine.StateDone)}}
 	newerRunning := fabriclayout.RecordsTag{Name: archiveTag("cccccccccccc"), Commit: strings.Repeat("c", 40), CommitterTime: base.Add(4 * time.Hour), Files: map[string][]byte{statusRel: statusOf(shedengine.StateRunning)}}
 	newestNoStatus := fabriclayout.RecordsTag{Name: archiveTag("dddddddddddd"), Commit: strings.Repeat("d", 40), CommitterTime: base.Add(5 * time.Hour)}
 	leftoverTip := strings.Repeat("0123456789", 4)

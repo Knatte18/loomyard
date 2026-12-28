@@ -57,7 +57,7 @@ type hubPullRead struct {
 // reader returns the reader of the hub pull flow's fields.
 // A failed read is kept in the facts, so it never ends the rule here.
 func (s *hubPullRead) reader() *snapshotReader {
-	reader := newSnapshotReader(s.prime.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldHubBeams, func(*fabriccore.Snapshot) error {
 		s.readBeams()
 		return nil

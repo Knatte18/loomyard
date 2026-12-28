@@ -78,7 +78,7 @@ func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccor
 // A field read that succeeds is marked in facts as read.
 func (t *Topology) pairBranchReader(l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) *snapshotReader {
 	names := pairBranchNames(t.cfg, slug)
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	register := func(field fabriccore.Field, read func() error) {
 		reader.field(field, func(*fabriccore.Snapshot) error {
 			if err := read(); err != nil {
@@ -250,7 +250,7 @@ func (t *Topology) originPairBranch(l *lymcwd.Location, slug string) (string, er
 // originOwnBranch returns the first of slug's pair names that origin holds on either side, or "" when it holds none.
 // It lists no branch under another prefix, so several such branches of the slug never fail the read.
 func (t *Topology) originOwnBranch(l *lymcwd.Location, slug string) (string, error) {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	names := pairBranchNames(t.cfg, slug)
 	if name, err := firstOnOrigin(reader, l.WorktreePath(), names, func(name string) string { return name }); err != nil || name != "" {
 		return name, err

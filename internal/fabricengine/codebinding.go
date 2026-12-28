@@ -39,7 +39,7 @@ func HubRepoURL(l *lymcwd.Location) (string, error) {
 	var origin string
 	var originErr error
 	if !found {
-		origin, originErr = newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()).RemoteURL("origin")
+		origin, originErr = newSnapshotReader().repo(l.WorktreePath()).RemoteURL("origin")
 	}
 	return fabriccore.ChooseHubRepoURL(recorded, found, origin, originErr)
 }
@@ -48,7 +48,7 @@ func HubRepoURL(l *lymcwd.Location) (string, error) {
 // The prime is the worktree named after the hub: the hub `<name>-LYMHUB` holds it as `<name>`.
 func HubOriginURL(hubPath string) (string, error) {
 	prime := filepath.Join(hubPath, strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix))
-	return newSnapshotReader(hubPath, nil).repo(prime).RemoteURL("origin")
+	return newSnapshotReader().repo(prime).RemoteURL("origin")
 }
 
 // writeWarpBinding writes warpURL to <boardDir>/.lym-warp, replacing any existing content, and commits nothing.

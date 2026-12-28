@@ -20,10 +20,6 @@ import (
 // Nothing has been mutated or pushed when it is returned.
 var ErrPairPushRunning = errors.New("a push of the pair is still running")
 
-// removeAfterTeardownHook, nil in production, runs inside a removal after the worktree teardown
-// and before the lock release.
-var removeAfterTeardownHook func()
-
 // removeAfterLockHook, nil in production, runs inside a removal right after it takes the teardown lock.
 // Its error is returned as that step's failure, with both worktrees still in place.
 var removeAfterLockHook func() error

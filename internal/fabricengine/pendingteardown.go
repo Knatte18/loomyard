@@ -84,7 +84,7 @@ func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string
 		}
 		return t.lockPairTeardown(rec, l, slug, false, "re-run `"+rerun+"`")
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldSettleRecord, func(snapshot *fabriccore.Snapshot) error {
 		facts := &snapshot.Settle
 		facts.Slug, facts.TaskPath = slug, WorktreePath(l, slug)
@@ -119,7 +119,7 @@ func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string
 // The lock is probed shared, so the probe holds back no push of the pair.
 // Each listed record carries what finishes its teardown.
 func PendingTeardowns(hubPath string) ([]fabriclayout.PendingTeardown, error) {
-	return pendingTeardowns(newSnapshotReader(hubPath, nil), hubPath)
+	return pendingTeardowns(newSnapshotReader(), hubPath)
 }
 
 // pendingTeardowns returns the hub's remote teardowns that did not finish, in slug order, as an empty slice when none.

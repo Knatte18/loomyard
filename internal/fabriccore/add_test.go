@@ -92,7 +92,7 @@ func TestAddFlow(t *testing.T) {
 			{
 				name:   "WithoutGitCommitsNoOriginRecord",
 				change: func(f *fabriccore.AddFacts) { f.SkipGit, f.RecordsAbsentOnOrigin = true, true },
-				want: []string{"store_gc_off", "tracking_drop records", "worktree_add code", "hook_install", "records_fork",
+				want: []string{"store_gc_off", "tracking_drop records", "worktree_add code", "records_fork",
 					"junction_wire", "origin_record_write", "seam_call", "workspace_regenerate"},
 			},
 			{
@@ -100,7 +100,7 @@ func TestAddFlow(t *testing.T) {
 				change: func(f *fabriccore.AddFacts) {
 					f.AdoptOnly, f.AdoptLocal, f.CodeBranchExists, f.RecordsLive = true, true, true, true
 				},
-				want: []string{"store_gc_off", "worktree_add code", "hook_install", "weft_branch_resolve records", "worktree_add records",
+				want: []string{"store_gc_off", "worktree_add code", "weft_branch_resolve records", "worktree_add records",
 					"lock_dir_restore", "anchor_record", "junction_wire", "seam_call", "workspace_regenerate"},
 				askedOrigin: true,
 			},
@@ -109,7 +109,7 @@ func TestAddFlow(t *testing.T) {
 				change: func(f *fabriccore.AddFacts) {
 					f.AdoptLocal, f.CodeBranchExists, f.CodeAdoptTip = true, true, "tip"
 				},
-				want: []string{"store_gc_off", "worktree_add code", "hook_install", "records_fork", "junction_wire",
+				want: []string{"store_gc_off", "worktree_add code", "records_fork", "junction_wire",
 					"origin_record_write", "commit records", "seam_call", "workspace_regenerate"},
 			},
 			{
@@ -118,7 +118,7 @@ func TestAddFlow(t *testing.T) {
 					f.CodeAdoptTip, f.TargetStands, f.TargetDeletable, f.AnchorTo, f.RecordsLeftoverTip = "tip", true, true, "sub", "old"
 				},
 				want: []string{"store_gc_off", "branch_fetch code", "stray_path_remove",
-					"worktree_add code origin", "hook_install", "records_fork", "anchor_move", "junction_wire",
+					"worktree_add code origin", "records_fork", "anchor_move", "junction_wire",
 					"origin_record_write", "commit records", "move_record_remove",
 					"ref_delete records origin", "seam_call", "workspace_regenerate"},
 			},
@@ -346,7 +346,6 @@ func TestAddRollback(t *testing.T) {
 		at     string
 		want   []fabriccore.Action
 	}{
-		{"AtTheHook", everyStep, "hook_install", beforeRecords},
 		{"AtTheFastForwardLeavingTheBranchAtOriginsTip", func(f *fabriccore.AddFacts) {
 			f.RecordsLive, f.RecordsBranchExists, f.RecordsFastForwardTo = true, true, "tip"
 		}, "records_fast_forward", beforeRecords},

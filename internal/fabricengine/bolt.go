@@ -39,7 +39,7 @@ func NewBolt(repoPath string) *Bolt {
 // It seeds the repo's git excludes, so machine-local scratch under a .lym directory is never staged.
 // It refuses while the files of an interrupted replay's unfinished move may still be uncommitted.
 func (b *Bolt) Commit(message string, opts SyncOptions) (sha string, committed bool, err error) {
-	repo := newSnapshotReader("", nil).repo(b.path)
+	repo := newSnapshotReader().repo(b.path)
 	if !opts.SkipGit {
 		if err := refuseHalfMovedBoard(repo, b.path, nil); err != nil {
 			return "", false, err
@@ -51,7 +51,7 @@ func (b *Bolt) Commit(message string, opts SyncOptions) (sha string, committed b
 // RefuseHalfMove returns an error while the files of an interrupted replay's unfinished move may still be uncommitted.
 // A caller that holds the board write lock calls it before it rewrites a file of the board.
 func (b *Bolt) RefuseHalfMove() error {
-	return refuseHalfMovedBoard(newSnapshotReader("", nil).repo(b.path), b.path, nil)
+	return refuseHalfMovedBoard(newSnapshotReader().repo(b.path), b.path, nil)
 }
 
 // CommitWritten runs write and commits exactly the repo-relative paths write returns,
@@ -68,7 +68,7 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 	}
 	defer func() { _ = l.Release() }()
 
-	repo := newSnapshotReader("", nil).repo(b.path)
+	repo := newSnapshotReader().repo(b.path)
 	// The write would read and rewrite the half-moved files, so the check runs before it.
 	if !opts.SkipGit {
 		if err := refuseHalfMovedBoard(repo, b.path, nil); err != nil {
@@ -101,7 +101,7 @@ func commitBoardPaths(repo *gitrepo.Repo, message string, paths []string) (sha s
 // It refuses while a file outside paths may still be uncommitted from an interrupted replay's unfinished move.
 // It never pushes.
 func (b *Bolt) CommitPathsHeld(message string, paths []string) (sha string, committed bool, err error) {
-	repo := newSnapshotReader("", nil).repo(b.path)
+	repo := newSnapshotReader().repo(b.path)
 	if err := refuseHalfMovedBoard(repo, b.path, paths); err != nil {
 		return "", false, err
 	}
@@ -219,7 +219,7 @@ func (b *Bolt) Sync(ctx context.Context, lockWait time.Duration, step func() (pr
 // A branch with no upstream counts as ahead, and the remote is not contacted.
 // Commits an interrupted replay left under a tag count as unpushed.
 func (b *Bolt) HasUnpushed() (bool, error) {
-	repo := newSnapshotReader("", nil).repo(b.path)
+	repo := newSnapshotReader().repo(b.path)
 	interrupted, err := interruptedReplays(repo)
 	if err != nil || len(interrupted) > 0 {
 		return err == nil, err
@@ -238,7 +238,7 @@ func (b *Bolt) OwedCommit(ctx context.Context, commit string) (string, error) {
 	if commit == "" {
 		return "", nil
 	}
-	repo := newSnapshotReader("", nil).repo(b.path)
+	repo := newSnapshotReader().repo(b.path)
 	owed, onBranch, err := owedOnBranch(repo, commit)
 	if err != nil || onBranch {
 		return owed, err
@@ -287,7 +287,7 @@ func owedOnBranch(repo *gitrepo.Repo, commit string) (owed string, onBranch bool
 
 // HasUncommitted reports whether the Bolt's worktree holds a file with an uncommitted change, read from local state.
 func (b *Bolt) HasUncommitted() (bool, error) {
-	changed, err := newSnapshotReader("", nil).repo(b.path).WorktreeChangedFiles()
+	changed, err := newSnapshotReader().repo(b.path).WorktreeChangedFiles()
 	return len(changed) > 0, err
 }
 
@@ -295,7 +295,7 @@ func (b *Bolt) HasUncommitted() (bool, error) {
 // It reads them from local state.
 // Each is a slash-separated path relative to the checkout root, and they are sorted.
 func (b *Bolt) UncommittedFiles() ([]string, error) {
-	changed, err := newSnapshotReader("", nil).repo(b.path).WorktreeChangedFiles()
+	changed, err := newSnapshotReader().repo(b.path).WorktreeChangedFiles()
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: board checkout worktree changes: %w", err)
 	}
@@ -349,7 +349,7 @@ func (b *Bolt) PullThenCommitWritten(ctx context.Context, writes []BoltWrite, re
 	if err := b.putBackBeforePull(ctx, rec); err != nil {
 		return fabriclayout.BoltWriteResult{}, err
 	}
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	reader.network = ctx
 	fetchErr, err := b.fetchForPull(reader)
 	if err != nil {
@@ -431,7 +431,7 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 	if err := b.putBackBeforePull(opts.callContext(), rec); err != nil {
 		return "", "", err
 	}
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	reader.network = opts.Context
 	fetchErr, err := b.fetchForPull(reader)
 	if err != nil {

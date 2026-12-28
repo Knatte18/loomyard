@@ -28,21 +28,16 @@ const defaultAttemptDeadline = 20 * time.Second
 // The zero value makes one attempt under the default attempt deadline.
 // RetryBound and RetryInterval bound the ls-remote retries after a transport failure.
 // There is one retry per whole interval in the bound.
-// PushLockWait bounds how long a records branch move waits while only its push lock is held;
-// zero reads it as busy at once.
-// Sleep waits for the duration it is given, between retries and while a push lock is held;
-// nil sleeps for real.
-// CallHook and VerdictHook are test hooks, nil in production.
+// Sleep waits for the duration it is given, between retries; nil sleeps for real.
+// CallHook is a test hook, nil in production.
 // Context carries the network gate the reconcile's remote calls and remote-refs lock admissions go through.
 // That gate comes ahead of the process's installed gate, and the end of Context ends those calls; nil carries none.
 type ReconcileOptions struct {
 	RetryBound      time.Duration
 	RetryInterval   time.Duration
 	AttemptDeadline time.Duration
-	PushLockWait    time.Duration
 	Sleep           func(time.Duration)
 	CallHook        func(args []string)
-	VerdictHook     func()
 	Context         context.Context
 }
 
@@ -50,13 +45,6 @@ type ReconcileOptions struct {
 func (o ReconcileOptions) callHook(args []string) {
 	if o.CallHook != nil {
 		o.CallHook(args)
-	}
-}
-
-// verdictHook calls VerdictHook; a nil VerdictHook is skipped.
-func (o ReconcileOptions) verdictHook() {
-	if o.VerdictHook != nil {
-		o.VerdictHook()
 	}
 }
 
@@ -379,7 +367,7 @@ func ReconcileOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seam
 	if err != nil {
 		return res, err
 	}
-	if !snapshot.Stores[fabriccore.StoreCode].OriginRead {
+	if !snapshot.Reconcile.OriginRead {
 		res.Unreachable = true
 		return res, nil
 	}
@@ -413,7 +401,7 @@ func ReconcileOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seam
 	res.Entries = nil
 
 	if !scope.JudgeOnly {
-		mover := &originMover{reads: reader.reads, rec: rec, l: l, scope: scope, seams: seams, opts: opts, ended: ended, targets: targets, outcomes: res.Branches, live: map[string]bool{}, ownedByEnded: endedLocalSlugs(endedEntries, scope.Run), owners: owners}
+		mover := &originMover{reads: reader.reads, rec: rec, l: l, scope: scope, seams: seams, ended: ended, targets: targets, outcomes: res.Branches, live: map[string]bool{}, ownedByEnded: endedLocalSlugs(endedEntries, scope.Run), owners: owners}
 		if err := mover.moveAll(pairs); err != nil {
 			return res, err
 		}

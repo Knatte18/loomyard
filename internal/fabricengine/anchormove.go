@@ -16,43 +16,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
-// anchorSeams stands in for failures of a weft move;
-// its zero value is production.
-type anchorSeams struct {
-	// fail stands in for a failure of the move's commit or of the integration's branch move.
-	// It is called with afterCommit false before the commit or the branch move, and with afterCommit true after it.
-	fail func(afterCommit bool) error
-	// weftHead reads the commit the weft worktree at weftPath is on;
-	// nil reads it from git.
-	weftHead func(weftPath string) (string, error)
-	// weftLockFail is called in place of taking the weft write lock when set,
-	// and its error is that failure.
-	weftLockFail func() error
-}
-
-// runFail returns the stand-in failure for the side of the commit that afterCommit names, or nil when there is none.
-func (s anchorSeams) runFail(afterCommit bool) error {
-	if s.fail == nil {
-		return nil
-	}
-	return s.fail(afterCommit)
-}
-
-// headSHA returns the commit the weft worktree at weftPath is on.
-func (s anchorSeams) headSHA(weft *gitrepo.Repo, weftPath string) (string, error) {
-	if s.weftHead != nil {
-		return s.weftHead(weftPath)
-	}
-	return weft.CurrentSHA()
-}
-
 // moveWeftContent moves the tracked content of each wired name in names from anchor `from` to anchor `to`.
 // It moves `from/.lym` too when it exists, and writes the anchor marker holding `to`, all in one weft commit.
 // The caller holds the weft write lock.
 // A path already standing where a name or `.lym` would land is refused before anything moves.
 // A failure before the commit returns committed false and leaves the staged and moved paths for the caller to restore;
 // a failure after it returns committed true beside the error.
-func moveWeftContent(rec *Mutations, repo *gitrepo.Repo, weftPath, from, to string, names []string, seams anchorSeams) (bool, error) {
+func moveWeftContent(rec *Mutations, repo *gitrepo.Repo, weftPath, from, to string, names []string) (bool, error) {
 	root, err := os.OpenRoot(weftPath)
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: open the weft root %s: %w", weftPath, err)
@@ -123,19 +93,16 @@ func moveWeftContent(rec *Mutations, repo *gitrepo.Repo, weftPath, from, to stri
 	}
 	rec.Append(fabriclayout.KindFileWritten, filepath.Join(weftPath, lymcwd.AnchorFileName), "")
 
-	if err := seams.runFail(false); err != nil {
-		return false, err
-	}
 	specs := fabriccore.AnchorMoveCommitPaths(lymcwd.AnchorFileName, stagedOnly, renamings)
 	if err := repo.CommitPaths(fabriccore.AnchorMoveCommitMessage(from, to), specs); err != nil {
 		return false, fmt.Errorf("fabricengine: commit the move of the weft from %s to %s: %w", from, to, err)
 	}
-	sha, err := seams.headSHA(repo, weftPath)
+	sha, err := repo.CurrentSHA()
 	if err != nil {
 		return true, fmt.Errorf("fabricengine: read the weft's commit after the move of the weft from %s to %s: %w", from, to, err)
 	}
 	rec.Append(fabriclayout.KindCommitCreated, weftPath, sha)
-	return true, seams.runFail(true)
+	return true, nil
 }
 
 // requireAbsent returns nil when nothing stands at rel under the weft root, and an error when something does.

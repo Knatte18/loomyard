@@ -140,7 +140,7 @@ func interruptedReplays(repo *gitrepo.Repo) ([]interruptedReplay, error) {
 // With either it waits for the board's push lock and write lock until ctx ends,
 // and it fails while files of an unfinished move are uncommitted.
 func (b *Bolt) putBackBeforePull(ctx context.Context, rec *Mutations) error {
-	repo := newSnapshotReader("", nil).repo(b.path)
+	repo := newSnapshotReader().repo(b.path)
 	if left, err := leftByReplay(repo); err != nil || !left {
 		return err
 	}
@@ -168,7 +168,7 @@ func (b *Bolt) putBackBeforePull(ctx context.Context, rec *Mutations) error {
 // With either it waits for the board's push lock until ctx ends, and a held write lock reports a deferral.
 // It fails while files of an unfinished move are uncommitted.
 func (b *Bolt) putBackBeforePush(ctx context.Context, rec *Mutations) (deferred bool, err error) {
-	repo := newSnapshotReader("", nil).repo(b.path)
+	repo := newSnapshotReader().repo(b.path)
 	if left, err := leftByReplay(repo); err != nil || !left {
 		return false, err
 	}
@@ -385,7 +385,7 @@ func sameAuthor(repo *gitrepo.Repo, a, b string) (bool, error) {
 // heldBackPush records a push of the board that never started, and returns what the push then returns.
 // A nil cause defers it to the next push, and any other cause fails it.
 func (b *Bolt) heldBackPush(rec *Mutations, opts SyncOptions, cause error) error {
-	repo := newSnapshotReader("", nil).repo(b.path)
+	repo := newSnapshotReader().repo(b.path)
 	branch, _, err := repo.HeadRef()
 	if err != nil {
 		return errors.Join(cause, err)

@@ -4,8 +4,6 @@ package fabricengine
 
 import (
 	"fmt"
-	"path/filepath"
-	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -92,16 +90,6 @@ func (f *Fabric) CodeWorktreeChanges() ([]string, error) {
 		return nil, fmt.Errorf("fabricengine: code checkout worktree changes: %w", err)
 	}
 	return paths, nil
-}
-
-// RecordsFileUncommitted reports whether the records checkout holds an uncommitted change to file, untracked included.
-// file is relative to the checkout root.
-func (f *Fabric) RecordsFileUncommitted(file string) (bool, error) {
-	paths, err := f.RecordsUncommittedFiles()
-	if err != nil {
-		return false, err
-	}
-	return slices.Contains(paths, filepath.ToSlash(file)), nil
 }
 
 // RecordsUncommittedFiles returns every path of the records checkout with an uncommitted change, untracked included.

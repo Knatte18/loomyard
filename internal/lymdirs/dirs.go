@@ -244,9 +244,9 @@ const CreelSocketName = "creel.sock"
 // It holds the machine record of hubs and its lock, and nothing else.
 const HubsDirName = "hubs"
 
-// GitHooksDirName is the directory under the per-user lym state directory that holds lym's own git hooks.
-// Every git lym starts takes it as its hooks directory.
-// It sits outside every worktree and holds lym's own post-checkout hook and nothing else.
+// GitHooksDirName is the hooks directory of every git lym starts, under the per-user lym state directory.
+// It sits outside every worktree, so a repository's own hooks never run.
+// Lym installs no hook in it.
 const GitHooksDirName = "git-hooks"
 
 // ReedLaunchDirName is the directory under the per-user lym state directory that holds reed's launch scripts.

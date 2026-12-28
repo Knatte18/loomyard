@@ -23,13 +23,6 @@ import (
 
 const scratchTargetName = "scratch"
 
-// scratchBeforeLinkHook, when non-nil, runs between classifying the anchor's `.scratch` and creating its link.
-// It is a test seam.
-var scratchBeforeLinkHook func()
-
-// scratchPathTracked is a test seam over the tracked-path check.
-var scratchPathTracked = PathTracked
-
 // scratchOutcome is what wiring the scratch link changed, and what it left as found or could not do.
 type scratchOutcome struct {
 	// changed names what the step changed; empty when nothing changed.
@@ -172,7 +165,7 @@ func wireScratchLink(rec *Mutations, reader *snapshotReader, l *lymcwd.Location,
 		return scratchOutcome{left: left}
 	}
 
-	if facts.Tracked, err = scratchPathTracked(warp, relLink); err != nil {
+	if facts.Tracked, err = PathTracked(warp, relLink); err != nil {
 		return failed(link, err)
 	}
 	if !facts.Tracked {
@@ -249,7 +242,6 @@ func removeOwnedScratchLink(rec *Mutations, l *lymcwd.Location, slug, link strin
 		what:      "remove scratch link",
 		container: WorktreePath(l, slug),
 		target:    link,
-		slug:      nil,
 		ownership: ownedDriftedWiredJunction([]string{link}),
 		dirtiness: dirtinessNA("a link holds no content; the weft target it points at is untouched"),
 		force:     false,
@@ -292,9 +284,6 @@ func adoptScratchDirectory(rec *Mutations, l *lymcwd.Location, link, target stri
 	}
 	rec.Append(fabriclayout.KindPathRenamed, target, hubRelativeTarget(l.HubPath, link))
 
-	if scratchBeforeLinkHook != nil {
-		scratchBeforeLinkHook()
-	}
 	if err := fslink.CreateDirLink(link, target); err != nil {
 		return scratchOutcome{left: fmt.Sprintf(
 			"scratch link not created at %s after its content moved to %s: %v; move the recreated %s's content into %s, remove %s, %s",
@@ -307,9 +296,6 @@ func adoptScratchDirectory(rec *Mutations, l *lymcwd.Location, link, target stri
 // createScratchLink links link to target.
 // It records its changes in rec and returns success when the link is created, otherwise an outcome saying what was left.
 func createScratchLink(rec *Mutations, link, target string, success scratchOutcome) scratchOutcome {
-	if scratchBeforeLinkHook != nil {
-		scratchBeforeLinkHook()
-	}
 	if err := fslink.CreateDirLink(link, target); err != nil {
 		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, link, err.Error())}
 	}

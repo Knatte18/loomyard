@@ -12,7 +12,7 @@ import (
 // relPath is slash-separated and relative to worktreeDir.
 // The answer is index-only: an untracked file present on disk and an absent path both report false.
 func PathTracked(worktreeDir, relPath string) (bool, error) {
-	return pathTracked(newSnapshotReader("", nil).repo(worktreeDir), worktreeDir, relPath)
+	return pathTracked(newSnapshotReader().repo(worktreeDir), worktreeDir, relPath)
 }
 
 // pathTracked reports whether relPath is in the index of repo, which is checked out at worktreeDir.

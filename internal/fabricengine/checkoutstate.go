@@ -17,7 +17,7 @@ import (
 // CheckoutStates reads the state of the warp (code) checkout and of the weft (records) worktree paired with l.
 // It reads only; a path ignored by either checkout's rules is in neither list.
 func CheckoutStates(l *lymcwd.Location) (code, records fabriclayout.CheckoutState, err error) {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	code, err = readCheckoutState(reader.repo(l.WorktreePath()), l.WorktreePath())
 	if err != nil {
 		return fabriclayout.CheckoutState{}, fabriclayout.CheckoutState{}, err
@@ -54,7 +54,7 @@ func readCheckoutState(repo *gitrepo.Repo, root string) (fabriclayout.CheckoutSt
 // RecordsPathsChangedSince returns the weft paths whose committed content differs between rev and the weft HEAD.
 // The paths are slash-separated, relative to the weft worktree's root, sorted and never nil.
 func RecordsPathsChangedSince(l *lymcwd.Location, rev string) ([]string, error) {
-	changed, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).ChangedFilesSince(rev)
+	changed, err := newSnapshotReader().repo(RecordsWorktree(l)).ChangedFilesSince(rev)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list weft paths changed since %s: %w", rev, err)
 	}
@@ -73,7 +73,7 @@ type RecordsCommit struct {
 
 // RecordsCommitsSince returns the weft commits reachable from the weft HEAD and not from rev, newest first.
 func RecordsCommitsSince(l *lymcwd.Location, rev string) ([]RecordsCommit, error) {
-	repo := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l))
+	repo := newSnapshotReader().repo(RecordsWorktree(l))
 	wrap := func(err error) error { return fmt.Errorf("fabricengine: list the weft commits since %s: %w", rev, err) }
 	head, err := repo.CurrentSHA()
 	if err != nil {
@@ -98,7 +98,7 @@ func RecordsCommitsSince(l *lymcwd.Location, rev string) ([]RecordsCommit, error
 // RecordsFileAt returns relPath, relative to the weft worktree's root, as stored in the weft commit rev.
 // found is false with a nil error when the path is absent at rev.
 func RecordsFileAt(l *lymcwd.Location, rev, relPath string) ([]byte, bool, error) {
-	data, err := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l)).FileAtRevision(rev, relPath)
+	data, err := newSnapshotReader().repo(RecordsWorktree(l)).FileAtRevision(rev, relPath)
 	if err != nil {
 		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
 			return nil, false, nil

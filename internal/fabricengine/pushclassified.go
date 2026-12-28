@@ -212,7 +212,7 @@ func (j *pushJob) sleep(delay time.Duration) {
 
 // reader returns the reader of the push's fields; the job keeps it and takes its repository handle from it.
 func (j *pushJob) reader() *snapshotReader {
-	reader := newSnapshotReader(j.hubPath, nil)
+	reader := newSnapshotReader()
 	reader.network = j.opts.Context
 	j.reads = reader
 	j.repo = reader.repo(j.path)

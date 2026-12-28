@@ -47,7 +47,7 @@ func Unwire(cwd string, apply bool) (res fabriclayout.UnwireVerbResult, err erro
 		facts.ExcludeChanged = junctionResult.ExcludeChanged
 	} else {
 		facts.JunctionsRemoved = names
-		facts.ExcludeChanged, err = unseedGitExclude(rec, newSnapshotReader(l.HubPath, nil), l, slug, names, true)
+		facts.ExcludeChanged, err = unseedGitExclude(rec, newSnapshotReader(), l, slug, names, true)
 		if err != nil {
 			return fabriclayout.UnwireVerbResult{}, err
 		}

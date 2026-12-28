@@ -94,7 +94,7 @@ func recordsStoreClaim(repo *gitrepo.Repo) (string, error) {
 // A one-repository records store keeps both under its refs/lym/ namespace;
 // any other repository keeps them under refs/heads/ and refs/tags/.
 func OriginRefNamesAt(dir, branch, tag string) (branchRef, tagRef string, err error) {
-	ns, err := originNamespaceAt(newSnapshotReader("", nil).repo(dir), dir)
+	ns, err := originNamespaceAt(newSnapshotReader().repo(dir), dir)
 	if err != nil {
 		return "", "", err
 	}

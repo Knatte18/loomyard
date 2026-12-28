@@ -141,7 +141,7 @@ func ReadUpstreamTakeover(l *lymcwd.Location, weftPath, slug string) (entry fabr
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
 		return fabriclayout.TakeoverEntry{}, false, err
 	}
-	weft := newSnapshotReader(l.HubPath, nil).repo(weftPath)
+	weft := newSnapshotReader().repo(weftPath)
 	upstream, hasUpstream, err := upstreamSHAAt(weft, weftPath)
 	if err != nil || !hasUpstream {
 		return fabriclayout.TakeoverEntry{}, false, err

@@ -17,7 +17,6 @@ internal/modelspec/template.yaml text eol=lf
 internal/reedengine/template_posix.yaml text eol=lf
 internal/reedengine/template_windows.yaml text eol=lf
 internal/shuttleengine/template.yaml text eol=lf
-internal/fabricengine/post-checkout.sh text eol=lf
 # Root POSIX deploy launchers run via `#!/usr/bin/env bash` shebang -- a CRLF
 # checkout (autocrlf=true) breaks the shebang line, so pin them to LF.
 deploy text eol=lf

@@ -35,7 +35,7 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 	failed := func(step string, err error) error {
 		return fmt.Errorf("fabricengine: read tips of %q: %s%w", branch, step, err)
 	}
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	repo := reader.repo(f.warpPath)
 	reader.field(fabriccore.FieldParentTips, func(*fabriccore.Snapshot) error {
 		if facts.Fetch {
@@ -365,7 +365,7 @@ func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot,
 	defer func() { res.Mutations = rec.Snapshot() }()
 
 	facts := fabriccore.FastForwardFacts{SkipGit: opts.SkipGit, WeftPath: f.weftPath}
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldFastForwardRecord, func(*fabriccore.Snapshot) (err error) {
 		facts.RecordRead = true
 		facts.RecordExists, err = f.mergeRecordExists()

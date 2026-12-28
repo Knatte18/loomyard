@@ -86,7 +86,7 @@ func judgeBoltRealign(repo *gitrepo.Repo, boardDir, head, originTip string) (fab
 func realignBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream, base string, ended EndedSet) (ReplayOutcome, error) {
 	_, outcome, err := runReplay(rec, l, fabriccore.ReplayFacts{Store: fabriccore.StoreBolt, Dir: boltDir, Upstream: upstream, Base: base, Ended: ended})
 	if err == nil {
-		expireRealignedReflogs(newSnapshotReader("", nil).repo(boltDir), boltDir)
+		expireRealignedReflogs(newSnapshotReader().repo(boltDir), boltDir)
 	}
 	return outcome, err
 }

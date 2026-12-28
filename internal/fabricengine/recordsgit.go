@@ -50,7 +50,7 @@ func ensureWeftLockDirAt(weft *gitrepo.Repo, weftPath string) (string, error) {
 // It waits at most wait; when that runs out, it returns a nil release and held false.
 // A zero wait makes one try.
 func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (release func() error, held bool, err error) {
-	lockDir, err := ensureWeftLockDirAt(newSnapshotReader("", nil).repo(recordsWorktreePath), recordsWorktreePath)
+	lockDir, err := ensureWeftLockDirAt(newSnapshotReader().repo(recordsWorktreePath), recordsWorktreePath)
 	if err != nil {
 		return nil, false, err
 	}
@@ -153,7 +153,7 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 	}
 
 	weftPath := RecordsWorktree(l)
-	weft := newSnapshotReader(l.HubPath, nil).repo(weftPath)
+	weft := newSnapshotReader().repo(weftPath)
 	lockDir, err := ensureWeftLockDirAt(weft, weftPath)
 	if err != nil {
 		return "", false, err

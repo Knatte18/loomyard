@@ -19,7 +19,7 @@ import (
 // A landed commit is appended to rec;
 // pass a throwaway recorder when there is no verb outcome to record it in.
 func CommitRecordsPaths(rec *Mutations, weftPath, anchorRel string, relPaths []string, msg string, opts SyncOptions) (sha string, committed bool, err error) {
-	return commitRecordsPaths(rec, newSnapshotReader("", nil).repo(weftPath), weftPath, anchorRel, relPaths, msg, opts)
+	return commitRecordsPaths(rec, newSnapshotReader().repo(weftPath), weftPath, anchorRel, relPaths, msg, opts)
 }
 
 // commitRecordsPaths stages and commits exactly relPaths, scoped under anchorRel,
@@ -78,5 +78,5 @@ func CommitAnchoredPaths(rec *Mutations, l *lymcwd.Location, relPaths []string, 
 // so check this before committing a possibly empty directory.
 func AnchoredPathHasContent(l *lymcwd.Location, relPath string) (bool, error) {
 	weftPath := RecordsWorktree(l)
-	return entryMatchesWeft(newSnapshotReader(l.HubPath, nil).repo(weftPath), weftPath, fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
+	return entryMatchesWeft(newSnapshotReader().repo(weftPath), weftPath, fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
 }

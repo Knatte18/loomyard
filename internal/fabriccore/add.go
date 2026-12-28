@@ -44,8 +44,6 @@ const (
 	ActionBranchFetch ActionKind = "branch_fetch"
 	// ActionStrayPathRemove deletes a directory of ignored output: Path.
 	ActionStrayPathRemove ActionKind = "stray_path_remove"
-	// ActionHookInstall installs the checkout hook in lym's own git hooks directory, for the code worktree at Path: Path.
-	ActionHookInstall ActionKind = "hook_install"
 	// ActionRecordsFastForward advances the records branch Ref to SHA: Ref, SHA and Path.
 	// Path is the worktree that has the branch checked out, empty when none does.
 	ActionRecordsFastForward ActionKind = "records_fast_forward"
@@ -357,7 +355,6 @@ func addActions(snapshot Snapshot) (actions []Action, wired int) {
 		codeAdd.SHA = facts.ParentHeadSHA
 	}
 	add(codeAdd)
-	add(Action{Kind: ActionHookInstall, Path: facts.CodePath})
 	if facts.RecordsFastForwardTo != "" {
 		forward := Action{Kind: ActionRecordsFastForward, Ref: facts.RecordsBranch, SHA: facts.RecordsFastForwardTo}
 		if facts.RecordsReused {

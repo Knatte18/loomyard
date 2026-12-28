@@ -74,7 +74,7 @@ type weftLeftover struct {
 // Under opts.SkipGit or opts.SkipPush nothing is probed and an absent local branch reads not live.
 func (t *Topology) RecordsBranchLive(l *lymcwd.Location, slug string, opts AddOptions) (bool, error) {
 	weftBranch := fabriclayout.RecordsBranchName(t.cfg.BranchPrefix + slug)
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	if weftBranchExists(reader, l, weftBranch) {
 		return true, nil
 	}

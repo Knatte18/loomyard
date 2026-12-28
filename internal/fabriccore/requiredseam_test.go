@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/testkit/fabrickit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -18,11 +17,9 @@ func TestRefuseUnsupplied(t *testing.T) {
 		"or call hubforge.InstallRequiredSeams before the verb"
 	needed := []fabriccore.RequiredSeam{fabriccore.SeamRunRecordPaths, fabriccore.SeamRunLocks, fabriccore.SeamStatusCodec}
 	supplied := func(paths, locks, codec bool) fabriccore.Snapshot {
-		return fabrickit.NewSnapshot().
-			Seam(fabriccore.SeamRunRecordPaths, paths).
-			Seam(fabriccore.SeamRunLocks, locks).
-			Seam(fabriccore.SeamStatusCodec, codec).
-			Build()
+		return fabriccore.Snapshot{Seams: map[fabriccore.RequiredSeam]bool{
+			fabriccore.SeamRunRecordPaths: paths, fabriccore.SeamRunLocks: locks, fabriccore.SeamStatusCodec: codec,
+		}}
 	}
 
 	tests := []struct {
@@ -42,11 +39,11 @@ func TestRefuseUnsupplied(t *testing.T) {
 		},
 		{
 			"NilMap",
-			fabrickit.NewSnapshot().Build(),
+			fabriccore.Snapshot{},
 			needed,
 			"fabric's required seams are not supplied: run_record_paths, run_locks, status_codec",
 		},
-		{"NoNeededSeam", fabrickit.NewSnapshot().Build(), nil, ""},
+		{"NoNeededSeam", fabriccore.Snapshot{}, nil, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

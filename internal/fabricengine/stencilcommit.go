@@ -51,7 +51,7 @@ func CommitSeededStencils(hub, subtreeRel, subtreeDir string, writtenRelPaths []
 	pathspec := fabriclayout.ScopedPathspec(subtreeRel, writtenRelPaths)
 
 	boardDir := fabriclayout.BoltDir(hub)
-	repo := newSnapshotReader(hub, nil).repo(boardDir)
+	repo := newSnapshotReader().repo(boardDir)
 	own := make([]string, len(pathspec))
 	for i, file := range pathspec {
 		own[i] = filepath.ToSlash(file)

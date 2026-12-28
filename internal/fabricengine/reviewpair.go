@@ -28,13 +28,13 @@ func IsReviewPair(hubPath, slug string) (bool, error) {
 // CodeBranchOnOrigin reports whether origin holds the code branch named branch, asked of origin itself.
 // An unreachable origin never reads as a deleted branch.
 func CodeBranchOnOrigin(l *lymcwd.Location, branch string) (bool, error) {
-	tip, err := remoteHeadTip(newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()), l.WorktreePath(), branch)
+	tip, err := remoteHeadTip(newSnapshotReader().repo(l.WorktreePath()), l.WorktreePath(), branch)
 	return tip != "", err
 }
 
 // OriginDefaultRef returns the remote-tracking ref of the code origin's default branch, as the last fetch left it.
 func OriginDefaultRef(l *lymcwd.Location) (string, error) {
-	return originDefaultRef(newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()))
+	return originDefaultRef(newSnapshotReader().repo(l.WorktreePath()))
 }
 
 // originDefaultRef returns the remote-tracking ref of the default branch of the code origin repo fetches from.
@@ -54,7 +54,7 @@ func originDefaultRef(repo *gitrepo.Repo) (string, error) {
 // Its calls to origin go through the network gate ctx carries, ahead of the process's installed gate.
 // The end of ctx also ends a remote git call that runs under it.
 func FetchDefaultBranch(ctx context.Context, l *lymcwd.Location) error {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.network = ctx
 	repo := reader.repo(l.WorktreePath())
 	ref, err := originDefaultRef(repo)

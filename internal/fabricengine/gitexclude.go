@@ -83,7 +83,7 @@ func mutateGitExclude(repo *gitrepo.Repo, repoDir string, rewrite func(content s
 func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath string, changed bool, err error) {
 	relDir, entry := fabriccore.AnchoredDirExclude(anchorRel, dirName)
 
-	repo := newSnapshotReader("", nil).repo(worktreeDir)
+	repo := newSnapshotReader().repo(worktreeDir)
 	ignored, err := repo.IgnoredPaths([]string{relDir + "/"}, gitrepo.IgnoreQuery{})
 	if err != nil {
 		return "", false, fmt.Errorf("check-ignore %q in %q: %w", relDir, worktreeDir, err)

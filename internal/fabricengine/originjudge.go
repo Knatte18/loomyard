@@ -22,7 +22,7 @@ type reconcileReader struct {
 // reader returns the snapshot reader of the reconcile's fields.
 // Only a transport failure of the read of origin is retried.
 func (r *reconcileReader) reader() *snapshotReader {
-	reader := newSnapshotReader(r.l.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.network = r.opts.Context
 	r.reads = reader
 	reader.field(fabriccore.FieldReconcileTargets, func(snapshot *fabriccore.Snapshot) error {
@@ -68,7 +68,7 @@ func (r *reconcileReader) readTargets(reader *snapshotReader, facts *fabriccore.
 	return nil
 }
 
-// readOriginHeads fills snapshot with the branch heads on origin for both repositories and for each target.
+// readOriginHeads fills each target in snapshot with its branch's head on origin, and marks origin as read.
 // The targets must have been read first.
 func (r *reconcileReader) readOriginHeads(snapshot *fabriccore.Snapshot) error {
 	codeDir, recordsDir := snapshot.Reconcile.CodeDir, snapshot.Reconcile.RecordsDir
@@ -79,14 +79,7 @@ func (r *reconcileReader) readOriginHeads(snapshot *fabriccore.Snapshot) error {
 	if err != nil {
 		return err
 	}
-	snapshot.Stores = map[fabriccore.Store]fabriccore.StoreRefs{}
-	for store, heads := range map[fabriccore.Store]map[string]string{fabriccore.StoreCode: warpHeads, fabriccore.StoreRecords: recordsHeads} {
-		refs := fabriccore.Refs{}
-		for branch, commit := range heads {
-			refs["refs/heads/"+branch] = commit
-		}
-		snapshot.Stores[store] = fabriccore.StoreRefs{Origin: refs, OriginRead: true}
-	}
+	snapshot.Reconcile.OriginRead = true
 	for i, target := range r.targets {
 		heads := recordsHeads
 		if target.Repo == fabriclayout.RepoCode {
@@ -118,7 +111,6 @@ func (r *reconcileReader) fetchMoved(facts *fabriccore.ReconcileFacts) error {
 // The targets must have been read first.
 func (r *reconcileReader) readBranches(reader *snapshotReader, facts *fabriccore.ReconcileFacts) error {
 	for i, target := range r.targets {
-		r.opts.verdictHook()
 		if err := judgeBranch(reader, target.RepoDir, &facts.Targets[i]); err != nil {
 			return err
 		}

@@ -19,7 +19,7 @@ import (
 // When that tree holds none of names, the pair's own anchor stands in.
 func UpstreamAnchor(pair *lymcwd.Location, names []string) (anchor string, found bool, err error) {
 	weftPath := RecordsWorktreePath(pair, pair.WorktreeName)
-	weft := newSnapshotReader(pair.HubPath, nil).repo(weftPath)
+	weft := newSnapshotReader().repo(weftPath)
 	upstream, hasUpstream, err := upstreamSHAAt(weft, weftPath)
 	if err != nil || !hasUpstream {
 		return "", false, err
@@ -40,7 +40,7 @@ func UpstreamRunUnfinished(pair *lymcwd.Location, names []string) (unfinished bo
 		return false, err
 	}
 	weftPath := RecordsWorktreePath(pair, pair.WorktreeName)
-	weft := newSnapshotReader(pair.HubPath, nil).repo(weftPath)
+	weft := newSnapshotReader().repo(weftPath)
 	tip := "HEAD"
 	if upstream, hasUpstream, err := upstreamSHAAt(weft, weftPath); err != nil {
 		return false, err

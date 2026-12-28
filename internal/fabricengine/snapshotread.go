@@ -8,9 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -38,10 +35,6 @@ type fieldEntry struct {
 // The reader opens one repository handle per directory and keeps it for the reads and the verb's lock callbacks.
 // It is not safe for concurrent use.
 type snapshotReader struct {
-	// hub is the hub's path;
-	// without one no field of the hub itself is read.
-	hub    string
-	stores map[fabriccore.Store]string
 	fields map[fabriccore.Field]fieldEntry
 	// publish, when set, copies a verb's own facts into the snapshot after every read and reread, an empty one included,
 	// so what the verb's actions changed reaches the rule.
@@ -66,25 +59,16 @@ type statusKey struct {
 	pathspec  string
 }
 
-// newSnapshotReader returns a reader of the hub at hub and of stores, with the read of every hub-wide field registered.
-// The reads of a verb's own fields are registered on it,
-// and a verb's read of a hub-wide field replaces the shared one.
-func newSnapshotReader(hub string, stores map[fabriccore.Store]string) *snapshotReader {
+// newSnapshotReader returns a reader with the read of the supplied seams registered.
+// The reads of a verb's own fields are registered on it.
+func newSnapshotReader() *snapshotReader {
 	r := &snapshotReader{
-		hub:      hub,
-		stores:   stores,
 		fields:   map[fabriccore.Field]fieldEntry{},
 		done:     map[fabriccore.Phase]map[fabriccore.Field]bool{},
 		repos:    map[string]*gitrepo.Repo{},
 		fileRefs: map[string]bool{},
 		statuses: map[statusKey][]gitrepo.StatusEntry{},
 	}
-	r.field(fabriccore.FieldWorktrees, r.readWorktrees)
-	r.field(fabriccore.FieldLocalRefs, r.readLocalRefs)
-	r.field(fabriccore.FieldOriginRefs, r.readOriginRefs)
-	r.field(fabriccore.FieldAnchors, r.readAnchors)
-	r.field(fabriccore.FieldRecordsStore, r.readRecordsStore)
-	r.field(fabriccore.FieldPendingTeardowns, r.readPendingTeardowns)
 	r.field(fabriccore.FieldSeams, readSeams)
 	return r
 }
@@ -131,9 +115,9 @@ func (h *RepoHandles) repo(dir string) *gitrepo.Repo {
 	return repo
 }
 
-// sharedSnapshotReader returns a reader of the hub at hub, with no stores, that opens its repositories through handles.
-func sharedSnapshotReader(hub string, handles *RepoHandles) *snapshotReader {
-	r := newSnapshotReader(hub, nil)
+// sharedSnapshotReader returns a reader that opens its repositories through handles.
+func sharedSnapshotReader(handles *RepoHandles) *snapshotReader {
+	r := newSnapshotReader()
 	r.shared = handles
 	return r
 }
@@ -379,137 +363,6 @@ func (r *snapshotReader) headCommit(dir string) (string, error) {
 		return "", gitrepo.ErrNoCommits
 	}
 	return tip, nil
-}
-
-// eachStore runs readStore over every store the reader holds and keeps each store's refs that it read.
-// A failed store stops no other and keeps what it held;
-// the error joins one *fieldReadError per failure.
-func (r *snapshotReader) eachStore(field fabriccore.Field, snapshot *fabriccore.Snapshot, readStore func(store fabriccore.Store, dir string, refs *fabriccore.StoreRefs) error) error {
-	var failures []error
-	for _, store := range []fabriccore.Store{fabriccore.StoreCode, fabriccore.StoreRecords, fabriccore.StoreBolt} {
-		dir, held := r.stores[store]
-		if !held {
-			continue
-		}
-		refs := snapshot.Stores[store]
-		if err := readStore(store, dir, &refs); err != nil {
-			failures = append(failures, &fieldReadError{Field: field, Store: store, Err: err})
-			continue
-		}
-		if snapshot.Stores == nil {
-			snapshot.Stores = map[fabriccore.Store]fabriccore.StoreRefs{}
-		}
-		snapshot.Stores[store] = refs
-	}
-	return errors.Join(failures...)
-}
-
-// readWorktrees reads the code store's worktrees into snapshot.
-// It reads nothing when the reader holds no code store.
-func (r *snapshotReader) readWorktrees(snapshot *fabriccore.Snapshot) error {
-	codeDir, held := r.stores[fabriccore.StoreCode]
-	if !held {
-		return nil
-	}
-	worktrees, err := List(codeDir)
-	if err != nil {
-		return &fieldReadError{Field: fabriccore.FieldWorktrees, Store: fabriccore.StoreCode, Err: err}
-	}
-	snapshot.Worktrees = worktrees
-	return nil
-}
-
-// readLocalRefs reads the local branches and tags of every store the reader holds into snapshot.
-func (r *snapshotReader) readLocalRefs(snapshot *fabriccore.Snapshot) error {
-	return r.eachStore(fabriccore.FieldLocalRefs, snapshot, func(_ fabriccore.Store, dir string, refs *fabriccore.StoreRefs) error {
-		local, err := r.localRefs(dir)
-		if err != nil {
-			return err
-		}
-		refs.Local = local
-		return nil
-	})
-}
-
-// readOriginRefs reads the branches on origin of every store the reader holds into snapshot.
-func (r *snapshotReader) readOriginRefs(snapshot *fabriccore.Snapshot) error {
-	return r.eachStore(fabriccore.FieldOriginRefs, snapshot, func(store fabriccore.Store, dir string, refs *fabriccore.StoreRefs) error {
-		heads, err := lsRemoteHeads(r.repo(dir), string(store), dir, ReconcileOptions{})
-		if err != nil {
-			return err
-		}
-		refs.Origin = fabriccore.Refs{}
-		for branch, commit := range heads {
-			refs.Origin["refs/heads/"+branch] = commit
-		}
-		refs.OriginRead = true
-		return nil
-	})
-}
-
-// readAnchors reads the anchor committed at HEAD in each worktree of the records store into snapshot.
-// Prunable worktrees and those with no committed anchor are left out.
-// It reads nothing when the reader holds no records store.
-func (r *snapshotReader) readAnchors(snapshot *fabriccore.Snapshot) error {
-	recordsDir, held := r.stores[fabriccore.StoreRecords]
-	if !held {
-		return nil
-	}
-	worktrees, err := List(recordsDir)
-	if err != nil {
-		return &fieldReadError{Field: fabriccore.FieldAnchors, Store: fabriccore.StoreRecords, Err: err}
-	}
-	anchors := map[string]string{}
-	for _, worktree := range worktrees {
-		if worktree.Prunable {
-			continue
-		}
-		path := filepath.FromSlash(worktree.Path)
-		marker, found, err := committedMarker(r.repo(path), path, "HEAD")
-		if err != nil {
-			return &fieldReadError{Field: fabriccore.FieldAnchors, Store: fabriccore.StoreRecords, Err: err}
-		}
-		if found {
-			anchors[path] = marker
-		}
-	}
-	snapshot.Anchors = anchors
-	return nil
-}
-
-// readRecordsStore reads the records store into snapshot.
-// Within one process a later read answers the layout as the first did.
-func (r *snapshotReader) readRecordsStore(snapshot *fabriccore.Snapshot) error {
-	recordsDir, held := r.stores[fabriccore.StoreRecords]
-	if !held {
-		return nil
-	}
-	if _, err := os.Stat(recordsDir); errors.Is(err, fs.ErrNotExist) {
-		snapshot.RecordsStore = fabriccore.RecordsStore{}
-		return nil
-	} else if err != nil {
-		return &fieldReadError{Field: fabriccore.FieldRecordsStore, Store: fabriccore.StoreRecords, Err: err}
-	}
-	namespace, err := originNamespaceAt(r.repo(recordsDir), recordsDir)
-	if err != nil {
-		return &fieldReadError{Field: fabriccore.FieldRecordsStore, Store: fabriccore.StoreRecords, Err: err}
-	}
-	snapshot.RecordsStore = fabriccore.RecordsStore{Present: true, Heads: namespace.Heads, Tags: namespace.Tags}
-	return nil
-}
-
-// readPendingTeardowns reads the hub's pending teardowns into snapshot.
-// It reads nothing when the reader holds no hub path.
-func (r *snapshotReader) readPendingTeardowns(snapshot *fabriccore.Snapshot) error {
-	if r.hub == "" {
-		return nil
-	}
-	pending, err := pendingTeardowns(r, r.hub)
-	if err != nil {
-		return &fieldReadError{Field: fabriccore.FieldPendingTeardowns, Err: err}
-	}
-	snapshot.PendingTeardowns = pending
-	return nil
 }
 
 // readSeams reads the supplied seams into snapshot.

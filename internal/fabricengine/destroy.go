@@ -82,13 +82,6 @@ func RefusalOf(err error) (Refusal, bool) {
 	return Refusal{Check: refusal.Check, What: refusal.What, Target: refusal.Target, Reason: refusal.Reason}, true
 }
 
-// slugSpec holds the slug check's inputs;
-// a nil slugSpec on a pathRequest skips the check.
-type slugSpec struct {
-	name          string
-	junctionNames []string
-}
-
 // createdToken is the unforgeable proof that the gate itself created a path or a git worktree.
 // Never write the literal `createdToken{` outside this file, since a token written elsewhere would prove nothing.
 type createdToken struct {
@@ -111,8 +104,6 @@ type pathRequest struct {
 	container string
 	// target is the path the executor acts on.
 	target string
-	// slug is non-nil when target is derived from a caller-supplied slug.
-	slug *slugSpec
 	// ownership is the closed-set kind target must satisfy.
 	ownership pathOwnership
 	// dirtiness is the probe, or N/A, run against target.
@@ -134,9 +125,6 @@ type branchRequest struct {
 	ownership branchOwnership
 	// dirtiness is the probe run against branch.
 	dirtiness branchDirtiness
-	// force is reserved: it is always false, and no gate consults it.
-	// Even a gate that consulted it could not waive the checked-out-branch check.
-	force bool
 }
 
 // remoteBranchRequest is the gate's request for git push <remote> --delete.
@@ -160,8 +148,6 @@ type remoteBranchRequest struct {
 	// localBranchesDoNotHold makes the unlanded-tip check pass over local branches:
 	// only remote-tracking refs and tags then count as holding the tip's commits.
 	localBranchesDoNotHold bool
-	// force is reserved: it is always false, and no gate consults it.
-	force bool
 }
 
 // remoteBranchUpdateRequest is the gate's request for the leased push that moves a task pair's own branch on a remote.
@@ -499,12 +485,6 @@ func checkPathRequest(req pathRequest) error {
 		return nil
 	}
 
-	if req.slug != nil {
-		if err := validateWorktreeSlug(req.slug.name, req.slug.junctionNames); err != nil {
-			return &destructiveRefusal{Check: CheckContainment, What: req.what, Target: req.target, Reason: err.Error()}
-		}
-	}
-
 	if err := containmentFailure(req.container, req.target); err != nil {
 		return &destructiveRefusal{Check: CheckContainment, What: req.what, Target: req.target, Reason: err.Error()}
 	}
@@ -604,7 +584,6 @@ func checkBranchRequest(req branchRequest) error {
 
 // checkBranchDirtiness runs the dirtiness step for a branchRequest.
 // A checked-out branch refuses here, as a named gate refusal rather than git's error.
-// req.force is never consulted.
 func checkBranchDirtiness(req branchRequest) error {
 	if req.dirtiness.kind == branchDirtinessArchivedOnRemote {
 		return &destructiveRefusal{Check: CheckDirtiness, What: req.what, Target: req.branch, Reason: "archived-on-remote dirtiness answers a remote question; a local branch delete has no remote tip to prove"}
@@ -846,30 +825,19 @@ func removePath(rec *Mutations, req pathRequest) error {
 // A late writer can make a removal fail, so a failed removal is retried after one second, then two;
 // any other failure is returned at once.
 // A removal appends KindPathRemoved for target to rec.
-func removeWorktreeLeftover(rec *Mutations, container, target string, seam leftoverSeam) error {
-	remove := seam.remove
-	if remove == nil {
-		remove = func(container, target string) (bool, bool, error) {
-			return removeContainedPath(container, target, true)
-		}
-	}
-	sleep := seam.sleep
-	if sleep == nil {
-		sleep = time.Sleep
-	}
-
+func removeWorktreeLeftover(rec *Mutations, container, target string) error {
 	var err error
 	madeWritable := false
 	for attempt := 0; attempt < leftoverRemoveAttempts; attempt++ {
 		if attempt > 0 {
-			sleep(time.Duration(attempt) * time.Second)
+			time.Sleep(time.Duration(attempt) * time.Second)
 		}
 		var removed, wasDir bool
-		removed, wasDir, err = remove(container, target)
+		removed, wasDir, err = removeContainedPath(container, target, true)
 		if err != nil && !madeWritable && errors.Is(err, fs.ErrPermission) {
 			madeWritable = true
 			makeTreeOwnerWritable(container, target)
-			removed, wasDir, err = remove(container, target)
+			removed, wasDir, err = removeContainedPath(container, target, true)
 		}
 		if err == nil {
 			if removed {
@@ -893,12 +861,8 @@ func removeWorktreeLeftover(rec *Mutations, container, target string, seam lefto
 // git exited cleanly (a late writer refilled it), or git failed after dropping the registration.
 // A nil error then means the worktree is gone.
 // Every other outcome returns gitErr unchanged.
-func finishGitWorktreeRemoval(rec *Mutations, repoDir, container, target string, gitErr error, seam leftoverSeam) error {
-	if gitErr == nil {
-		if seam.refill != nil {
-			seam.refill(target)
-		}
-	} else {
+func finishGitWorktreeRemoval(rec *Mutations, repoDir, container, target string, gitErr error) error {
+	if gitErr != nil {
 		var gitRunErr *gitexec.GitError
 		if !errors.As(gitErr, &gitRunErr) {
 			return gitErr
@@ -913,7 +877,7 @@ func finishGitWorktreeRemoval(rec *Mutations, repoDir, container, target string,
 	if !pathPresent(target) {
 		return gitErr
 	}
-	if err := removeWorktreeLeftover(rec, container, target, seam); err != nil {
+	if err := removeWorktreeLeftover(rec, container, target); err != nil {
 		if gitErr != nil {
 			return fmt.Errorf("git worktree remove %s deregistered it and failed (%v), and finishing the directory's removal failed: %w", target, gitErr, err)
 		}
@@ -948,7 +912,7 @@ func (t *Topology) RemoveStrayTaskPath(l *lymcwd.Location, slug string) (bool, e
 	if pathPresent(filepath.Join(target, ".git")) {
 		return false, fmt.Errorf("%s holds a .git entry, so it is a repository of its own and fabric leaves it alone; save anything worth keeping from it, then delete it", target)
 	}
-	if err := removeWorktreeLeftover(NewMutations(l.HubPath), l.HubPath, target, t.leftover); err != nil {
+	if err := removeWorktreeLeftover(NewMutations(l.HubPath), l.HubPath, target); err != nil {
 		return false, fmt.Errorf("%w: %w; way forward: stop whatever writes into it, such as a build or language server, then delete it", ErrStrayPathKept, err)
 	}
 	return true, nil
@@ -997,8 +961,8 @@ func ignoredTaskPathDeletable(reader *snapshotReader, l *lymcwd.Location, target
 // files git ignores.
 // No dirtiness check runs.
 // A delete that fails returns an error wrapping ErrStrayPathKept and leaves the path on disk.
-func (t *Topology) removeIgnoredTaskPath(rec *Mutations, hubPath, target string) error {
-	if err := removeWorktreeLeftover(rec, hubPath, target, t.leftover); err != nil {
+func removeIgnoredTaskPath(rec *Mutations, hubPath, target string) error {
+	if err := removeWorktreeLeftover(rec, hubPath, target); err != nil {
 		return fmt.Errorf("%w: %w; way forward: stop whatever writes into it, such as a build or language server, then delete it", ErrStrayPathKept, err)
 	}
 	return nil
@@ -1166,7 +1130,7 @@ func runWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 	}
 	err = removeGitWorktree(env.rec, req, repoDir)
 	if action.Fallback {
-		err = finishGitWorktreeRemoval(env.rec, repoDir, env.location.HubPath, action.Path, err, env.topology.leftover)
+		err = finishGitWorktreeRemoval(env.rec, repoDir, env.location.HubPath, action.Path, err)
 	}
 	if err == nil || !action.Fallback {
 		return fabriccore.Produced{}, err
@@ -1193,7 +1157,7 @@ func runWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 func runPairWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	rec, l, slug := env.rec, env.location, action.Slug
 	if action.Store == fabriccore.StoreRecords {
-		if err := removeWeftWorktree(rec, env.reader, l, slug, action.Ref, action.Force, true, env.topology.leftover); err != nil {
+		if err := removeWeftWorktree(rec, env.reader, l, slug, action.Ref, action.Force, true); err != nil {
 			return fabriccore.Produced{}, fmt.Errorf(
 				"warp worktree removed, but weft teardown failed and the weft worktree remains at %s: %w",
 				RecordsWorktreePath(l, slug), err)
@@ -1222,7 +1186,7 @@ func runPairWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Pr
 	if err := surfaceRefusal(unlinkScratchLink(rec, pairLocation, slug)); err != nil {
 		return produced, err
 	}
-	if err := removeWarpWorktreeDir(rec, env.reader, l, action.Path, action.Force, env.topology.leftover); err != nil {
+	if err := removeWarpWorktreeDir(rec, env.reader, l, action.Path, action.Force); err != nil {
 		return produced, err
 	}
 	// Read before the sibling's removal, so a path a late writer refills later still counts as removed.
@@ -1235,9 +1199,6 @@ func runPairWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Pr
 // An absent path and a registered worktree are left alone.
 // A directory not removed fails with an error wrapping ErrStrayPathKept.
 func runLeftoverRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
-	if removeAfterTeardownHook != nil {
-		removeAfterTeardownHook()
-	}
 	repoDir, err := env.storeDir(action.Store)
 	if err != nil {
 		return fabriccore.Produced{}, err
@@ -1246,7 +1207,7 @@ func runLeftoverRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 	if !pathPresent(target) || isRegisteredLinkedWorktreeIn(repoDir, target) {
 		return fabriccore.Produced{}, nil
 	}
-	if err := removeWorktreeLeftover(env.rec, env.location.HubPath, target, env.topology.leftover); err != nil {
+	if err := removeWorktreeLeftover(env.rec, env.location.HubPath, target); err != nil {
 		logger.Warn("fabricengine: a directory refilled at a removed task worktree's path was not deleted", "slug", action.Slug, "path", target, "error", err)
 		return fabriccore.Produced{}, fmt.Errorf("%w: the pair of %q is removed, but %s was refilled after its removal and deleting it failed: %w; way forward: stop whatever writes into it, such as a build or language server, then delete it",
 			ErrStrayPathKept, action.Slug, target, err)
@@ -1305,9 +1266,6 @@ func runRefDelete(env *runEnv, action fabriccore.Action) (fabriccore.Produced, e
 	repo := env.reader.repo(repoDir)
 	produced := fabriccore.Produced{Reached: true}
 	if action.Origin {
-		if action.Store == fabriccore.StoreRecords && removeBeforeWeftDeleteHook != nil {
-			removeBeforeWeftDeleteHook()
-		}
 		produced.Deleted, err = deleteRemoteBranch(env.rec, repo, remoteBranchRequest{
 			what:      "delete " + side + " branch on remote",
 			repoDir:   repoDir,
@@ -1372,7 +1330,7 @@ func runStrayPathRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produ
 	if !ignoredTaskPathDeletable(env.reader, env.location, action.Path) {
 		return fabriccore.Produced{}, &ErrTaskPathTaken{Path: action.Path}
 	}
-	if err := env.topology.removeIgnoredTaskPath(env.rec, env.location.HubPath, action.Path); err != nil {
+	if err := removeIgnoredTaskPath(env.rec, env.location.HubPath, action.Path); err != nil {
 		return fabriccore.Produced{}, err
 	}
 	logger.Info("fabricengine: deleted a directory of git-ignored output at the task worktree path", "path", action.Path)
@@ -1391,7 +1349,7 @@ func runRecordsWorktreeUndo(env *runEnv, action fabriccore.Action) (fabriccore.P
 	if err != nil {
 		return fabriccore.Produced{}, err
 	}
-	return fabriccore.Produced{}, removeWeftWorktree(env.rec, env.reader, at, action.Slug, action.Ref, action.Force, action.Ref != "", env.topology.leftover)
+	return fabriccore.Produced{}, removeWeftWorktree(env.rec, env.reader, at, action.Slug, action.Ref, action.Force, action.Ref != "")
 }
 
 // runJunctionsUnwire removes the junctions of the new pair Slug.
@@ -1572,9 +1530,6 @@ func (e *leaseLostError) Error() string { return e.message }
 // Unwrap returns gitrepo.ErrLeaseRejected.
 func (e *leaseLostError) Unwrap() error { return gitrepo.ErrLeaseRejected }
 
-// seedPushHook, when non-nil, is called with the origin ref about to be pushed, before each push of a clone's seed.
-var seedPushHook func(ref string)
-
 // checkSeedPush runs the destructive gate for one origin ref of a seed push or its restore.
 // The hub must be the directory this clone created.
 // The ref must be the prime's records branch or the board branch, leased at a tip this seed knows.
@@ -1584,7 +1539,6 @@ func checkSeedPush(seed *cloneSeed, branch, lease, pushedTip string) error {
 		what:      "push the --single-repo seed",
 		container: seed.container,
 		target:    seed.hubPath,
-		slug:      nil,
 		ownership: ownedFreshlyCreatedPath(seed.hubTok),
 		dirtiness: dirtinessNA("an origin ref carries no checkout file"),
 		force:     false,
@@ -1647,9 +1601,6 @@ func pushCloneSeed(rec *Mutations, reader *snapshotReader, seed *cloneSeed) erro
 			return fail(fmt.Errorf("fetch the records branch %s that the seed replaces: %w", seed.recordsBranch, err), "")
 		}
 	}
-	if seedPushHook != nil {
-		seedPushHook(ns.Branch(seed.recordsBranch))
-	}
 	if err := records.UpdateRemoteBranchLeased(originRemoteName, seed.recordsBranch, recordsTip, seed.observedTip, ns); err != nil {
 		if fabriccore.SeedPushMayHaveLanded(seedPushFailureOf(err)) {
 			restoreRecords := func() error { return restoreSeededRecordsBranch(records, seed, recordsTip) }
@@ -1665,9 +1616,6 @@ func pushCloneSeed(rec *Mutations, reader *snapshotReader, seed *cloneSeed) erro
 
 	if err := checkSeedPush(seed, fabriclayout.OneRepositoryBoardBranch, "", ""); err != nil {
 		return fail(err, recordsTip)
-	}
-	if seedPushHook != nil {
-		seedPushHook(ns.Branch(fabriclayout.OneRepositoryBoardBranch))
 	}
 	if err := records.UpdateRemoteBranchLeased(originRemoteName, fabriclayout.OneRepositoryBoardBranch, boardTip, "", ns); err != nil {
 		if fabriccore.SeedPushMayHaveLanded(seedPushFailureOf(err)) {
@@ -1965,7 +1913,7 @@ func resetKeepUnderArchive(rec *Mutations, req pathRequest, reader *snapshotRead
 // head is the tip the caller judged those commits at, and a commit made since that judgement is kept.
 func ResetParentToOrigin(l *lymcwd.Location, head string) error {
 	worktree := l.WorktreePath()
-	repo := newSnapshotReader(l.HubPath, nil).repo(worktree)
+	repo := newSnapshotReader().repo(worktree)
 	upstream, err := repo.UpstreamSHA()
 	if err != nil {
 		return fmt.Errorf("read origin's tip of the branch at %s: %w", worktree, err)
@@ -2402,7 +2350,7 @@ func (f *Fabric) ResetHard(rec *Mutations, sha string) error {
 }
 
 // runRefMove moves origin's branch Ref to the action's SHA through the gate, leased on Expect.
-// It pushes from the pair's code worktree and tells the run of the commit it pushed.
+// It pushes from the pair's code worktree.
 func runRefMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	codeDir, weftDir := env.location.WorktreePath(), RecordsWorktree(env.location)
 	code := env.reader.repo(codeDir)
@@ -2420,9 +2368,6 @@ func runRefMove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, err
 		sha:      action.SHA,
 		leaseSHA: action.Expect,
 	})
-	if err == nil && env.refPushed != nil {
-		env.refPushed(action.SHA)
-	}
 	return fabriccore.Produced{}, err
 }
 

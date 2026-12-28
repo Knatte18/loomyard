@@ -86,7 +86,7 @@ func ReadOriginFor(l *lymcwd.Location, slug string) (fabriclayout.Origin, bool, 
 // WriteOrigin writes the origin record o for slug's worktree pair, then records KindFileWritten in rec.
 // To repair a worktree's own record, pass that worktree's name as slug.
 func WriteOrigin(rec *Mutations, l *lymcwd.Location, slug string, o fabriclayout.Origin) error {
-	return writeOrigin(rec, newSnapshotReader(l.HubPath, nil), l, slug, o)
+	return writeOrigin(rec, newSnapshotReader(), l, slug, o)
 }
 
 // writeOrigin writes the origin record o for slug's worktree pair, reading git through reader,

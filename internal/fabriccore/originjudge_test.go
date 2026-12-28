@@ -92,11 +92,8 @@ func TestOriginJudge(t *testing.T) {
 			{"JudgedBranches", fabriccore.ReconcileFacts{Judged: true}, fabriccore.Answer{}},
 		}
 		for _, tt := range tests {
-			got := fabriccore.OriginJudge(fabriccore.Snapshot{
-				Seams:     allSeams,
-				Stores:    map[fabriccore.Store]fabriccore.StoreRefs{fabriccore.StoreCode: {OriginRead: true}},
-				Reconcile: tt.facts,
-			})
+			tt.facts.OriginRead = true
+			got := fabriccore.OriginJudge(fabriccore.Snapshot{Seams: allSeams, Reconcile: tt.facts})
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("%s: OriginJudge() = %+v; want %+v", tt.name, got, tt.want)
 			}

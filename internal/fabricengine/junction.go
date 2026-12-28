@@ -74,7 +74,7 @@ func WarpJunctionsHere(l *lymcwd.Location, names []string) []WarpJunction {
 // It records every junction it creates or re-points into rec.
 // It is idempotent and returns an error if the warp holds a real directory that predates weft.
 func WireJunctionsWith(rec *Mutations, l *lymcwd.Location, slug string, names []string) error {
-	return wireJunctionsWith(rec, newSnapshotReader(l.HubPath, nil), l, slug, names)
+	return wireJunctionsWith(rec, newSnapshotReader(), l, slug, names)
 }
 
 // wireJunctionsWith wires through reader.
@@ -346,7 +346,7 @@ func UnwireJunctions(l *lymcwd.Location, slug string, names []string) (res Unwir
 		return UnwireResult{JunctionsRemoved: removed}, err
 	}
 
-	changed, err := unseedGitExclude(rec, newSnapshotReader(l.HubPath, nil), l, slug, names, false)
+	changed, err := unseedGitExclude(rec, newSnapshotReader(), l, slug, names, false)
 	if err != nil {
 		return UnwireResult{JunctionsRemoved: removed}, err
 	}
@@ -386,7 +386,6 @@ func unseedJunctionRecords(rec *Mutations, container string, junctions []WarpJun
 			what:      "remove warp junction",
 			container: container,
 			target:    link,
-			slug:      nil,
 			ownership: ownedWiredJunction(links, facts.ResolvedTarget),
 			dirtiness: dirtinessNA("a junction holds no content; the weft target it points at is untouched"),
 			force:     false,

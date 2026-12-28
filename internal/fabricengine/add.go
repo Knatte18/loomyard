@@ -124,7 +124,7 @@ func (e *ErrSourceDirty) Error() string {
 // SourceDirtyPaths returns the tracked uncommitted paths of the source worktree l names, relative to it.
 // Untracked files never count.
 func SourceDirtyPaths(l *lymcwd.Location) ([]string, error) {
-	return sourceDirtyPaths(newSnapshotReader(l.HubPath, nil), l)
+	return sourceDirtyPaths(newSnapshotReader(), l)
 }
 
 // sourceDirtyPaths returns the tracked uncommitted paths of the source worktree l names, relative to it,
@@ -277,7 +277,7 @@ func addError(snapshot fabriccore.Snapshot) error {
 // reader returns the reader of the add's fields;
 // each read keeps its error in the facts.
 func (s *addRead) reader() *snapshotReader {
-	reader := newSnapshotReader(s.l.HubPath, nil)
+	reader := newSnapshotReader()
 	reads := map[fabriccore.Field]func(){
 		fabriccore.FieldAddBranches: func() { s.facts.BranchesErr = s.readBranches(reader) },
 		fabriccore.FieldAddSource:   func() { s.facts.SourceErr = s.readSource(reader) },
@@ -346,7 +346,7 @@ func (s *addRead) readBranches(reader *snapshotReader) error {
 		return nil
 	}
 	// The add's reader is not safe for concurrent use, so the weft probe reads through its own.
-	weftProbeReader := newSnapshotReader(l.HubPath, nil)
+	weftProbeReader := newSnapshotReader()
 	s.probes.Go(func() {
 		s.weftProbeErr = opts.RetryOriginReadInTransit("weft", func() error {
 			var err error

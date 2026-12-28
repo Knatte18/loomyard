@@ -169,7 +169,7 @@ func (f *Fabric) MoveCodeTo(base, tip string) (bool, error) {
 // NewestLandingOf returns the newest commit on branch's first-parent history whose landing trailer names slug.
 // The boolean reports whether such a commit was found.
 func NewestLandingOf(l *lymcwd.Location, branch, slug string) (string, bool, error) {
-	commits, err := firstParentLog(newSnapshotReader(l.HubPath, nil).repo(l.WorktreePath()), "refs/heads/"+branch)
+	commits, err := firstParentLog(newSnapshotReader().repo(l.WorktreePath()), "refs/heads/"+branch)
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: find the landing of %s on %s: %w", slug, branch, err)
 	}

@@ -25,7 +25,7 @@ import (
 // The weft check ignores them and everything beneath them.
 // It returns a non-empty reason when dirty.
 func Clean(l *lymcwd.Location, weftExempt ...string) (clean bool, reason string, err error) {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	warpExempt := exemptPathspec(l.AnchorRel, fabriclayout.StructuralNeverCommittedDirs())
 	warpReason, err := dirtyReason(reader.repo(l.WorktreePath()), "git status --porcelain", l.WorktreePath(), warpExempt...)
 	if err != nil {

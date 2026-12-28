@@ -15,7 +15,6 @@ const (
 	MergeReasonWorktreeDirty       = "worktree dirty"
 	MergeReasonNotSynced           = "branch not synced to upstream"
 	MergeReasonSourceNotFound      = "source branch not found"
-	MergeReasonNotFabricManaged    = "source branch is not fabric-managed"
 	MergeReasonDetachedHead        = "checkout is not on a branch"
 	MergeReasonAttemptIncomplete   = "merge attempt did not reach both sides"
 	MergeReasonConcludeLanded      = "merge conclude already landed"

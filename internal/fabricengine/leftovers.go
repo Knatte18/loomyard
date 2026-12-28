@@ -29,7 +29,7 @@ const ignoreFileName = ".gitignore"
 // It returns the removed files as sorted slash-separated worktree-relative paths, also beside an error.
 func RemoveIgnoredLeftovers(l *lymcwd.Location, base string) ([]string, error) {
 	worktree := l.WorktreePath()
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	emptied, err := emptiedDirs(reader.repo(worktree), worktree, base)
 	if err != nil || len(emptied) == 0 {
 		return nil, err

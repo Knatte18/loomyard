@@ -40,14 +40,6 @@ const (
 	FieldLocalRefs Field = "local_refs"
 	// FieldOriginRefs is each store's refs on origin.
 	FieldOriginRefs Field = "origin_refs"
-	// FieldWorktrees is the code repository's worktrees.
-	FieldWorktrees Field = "worktrees"
-	// FieldAnchors is each worktree's committed anchor marker.
-	FieldAnchors Field = "anchors"
-	// FieldRecordsStore is the presence and layout of the records store.
-	FieldRecordsStore Field = "records_store"
-	// FieldPendingTeardowns is the records of remote teardowns that have not finished.
-	FieldPendingTeardowns Field = "pending_teardowns"
 	// FieldSeams is which required seams the process has supplied.
 	FieldSeams Field = "seams"
 )
@@ -55,35 +47,10 @@ const (
 // Refs maps a full ref name to its commit.
 type Refs map[string]string
 
-// StoreRefs holds one store's refs.
-type StoreRefs struct {
-	Local  Refs
-	Origin Refs
-	// OriginRead is set once origin was read, so that an empty Origin means origin holds no ref.
-	OriginRead bool
-}
-
-// RecordsStore describes the hub's records store.
-type RecordsStore struct {
-	// Present reports whether the hub has a records store.
-	Present bool
-	// Heads is the origin ref prefix the store's layout maps its branches under, empty for the identity layout.
-	Heads string
-	// Tags is the origin ref prefix the store's layout maps its tags under, empty for the identity layout.
-	Tags string
-}
-
 // Snapshot holds the facts a rule reads, as of the phases read so far.
 type Snapshot struct {
 	// Phases are the phases read so far, in order.
 	Phases []Phase
-	Stores map[Store]StoreRefs
-	// Worktrees are the code repository's worktrees.
-	Worktrees []fabriclayout.WorktreeEntry
-	// Anchors maps a worktree's path to its committed anchor marker.
-	Anchors          map[string]string
-	RecordsStore     RecordsStore
-	PendingTeardowns []fabriclayout.PendingTeardown
 	// Seams maps each required seam to whether it is supplied.
 	Seams map[RequiredSeam]bool
 	// Push is what the push of one side reads.

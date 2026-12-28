@@ -21,8 +21,8 @@
 // It needs no leading dot, so it matches under any receiver name.
 //
 // The allowlist is per-file, so a new raw removal added inside an allowlisted file goes uncaught.
-// The junction.go and hook.go entries are whole-file allowlists for their audited call sites.
-// They are not a blanket exemption for later removals in those files.
+// The junction.go entry is a whole-file allowlist for its audited call sites.
+// It is not a blanket exemption for later removals in that file.
 //
 // Three exemption mechanisms answer three different questions:
 // destructiveGuardAllowlist asks whether one file's one audited call site is safe.
@@ -114,8 +114,6 @@ var destructiveGuardAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/boltsquash.go", Why: "its one .UpdateRemoteBranchLeased( call is the leased push of the board's squashed history, " +
 		"which git refuses whenever origin moved off the tip the verb read and verified"},
 	{Key: "internal/fabricengine/pendingflags.go", Why: "takePending's os.Remove(taken) deletes the pending-push flag file it renamed to a name private to the call one line earlier, " +
-		"a fabric-internal marker in the records worktree's untracked lock directory, never operator content"},
-	{Key: "internal/fabricengine/pushlockholder.go", Why: "holdPushLock's release os.Remove(path) deletes the holder record the same function wrote beside fabric.push.lock, " +
 		"a fabric-internal marker in the records worktree's untracked lock directory, never operator content"},
 	{Key: "internal/fabricengine/recordsprobe.go", Why: "the binding probe's os.RemoveAll(probeDir) removes the throwaway probe clone directory the " +
 		"same function created moments earlier"},

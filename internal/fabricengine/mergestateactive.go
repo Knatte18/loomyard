@@ -16,7 +16,7 @@ import (
 // It is weft-only: status commits run in the weft worktree alone,
 // and a warp-side check would freeze them during a live warp conflict-resolution session.
 func MergeStateActive(l *lymcwd.Location) (bool, error) {
-	repo := newSnapshotReader(l.HubPath, nil).repo(RecordsWorktree(l))
+	repo := newSnapshotReader().repo(RecordsWorktree(l))
 
 	mergeHeadPresent, err := repo.MergeHeadPresent()
 	if err != nil {

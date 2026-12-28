@@ -1,44 +1,19 @@
-// recordsreads_test.go tests the rules of records tags, set-aside paths and tag names, and first-parent positions.
+// recordsreads_test.go tests the rules of set-aside paths and tag names, and of first-parent positions.
 
 package fabriccore_test
 
 import (
 	"maps"
-	"reflect"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 func TestRecordsReadRules(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-
-	early := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	late := early.Add(time.Hour)
-	local := []fabriclayout.RecordsTag{
-		{Name: "d-both", Commit: "c4", CommitterTime: late},
-		{Name: "b-local", Commit: "c2", CommitterTime: late},
-	}
-	origin := map[string]string{"d-both": "c4", "c-origin": "c3", "a-origin": "c1"}
-
-	t.Run("TagsOrderByTimeThenNameWithOriginMarks", func(t *testing.T) {
-		t.Parallel()
-		got := fabriccore.RecordsTagOrder(local, origin, map[string]time.Time{"a-origin": late, "c-origin": early})
-		want := []fabriclayout.RecordsTag{
-			{Name: "c-origin", Commit: "c3", OnOrigin: true, OriginOnly: true, CommitterTime: early},
-			{Name: "a-origin", Commit: "c1", OnOrigin: true, OriginOnly: true, CommitterTime: late},
-			{Name: "b-local", Commit: "c2", CommitterTime: late},
-			{Name: "d-both", Commit: "c4", OnOrigin: true, CommitterTime: late},
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Errorf("RecordsTagOrder() = %+v; want %+v", got, want)
-		}
-	})
 
 	t.Run("ChangedPathsBecomeThePathsSetAside", func(t *testing.T) {
 		t.Parallel()

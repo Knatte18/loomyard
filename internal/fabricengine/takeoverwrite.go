@@ -162,7 +162,7 @@ func (s *takeOverRead) lock(phase fabriccore.Phase) (func(), error) {
 
 // reader returns the reader of the takeover's fields.
 func (s *takeOverRead) reader() *snapshotReader {
-	reader := newSnapshotReader(s.prime.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldSeams, func(snapshot *fabriccore.Snapshot) error {
 		snapshot.Seams = suppliedSeams()
 		pairRecords, parentRecords := RecordsWorktree(s.req.Pair), RecordsWorktree(s.parent)
@@ -320,7 +320,7 @@ func (l *takeoverLanding) lock(phase fabriccore.Phase) (func(), error) {
 
 // reader returns the reader of the landing's fields.
 func (l *takeoverLanding) reader() *snapshotReader {
-	reader := newSnapshotReader(l.loc.HubPath, nil)
+	reader := newSnapshotReader()
 	l.reads = reader
 	// The branch and the retry are cursors, since each retry of a rejected push reads both afresh.
 	reader.cursorField(fabriccore.FieldTakeoverBranch, func(*fabriccore.Snapshot) error { return l.readBranch(reader) })

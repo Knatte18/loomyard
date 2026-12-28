@@ -257,8 +257,6 @@ type RecordsTag struct {
 	Name string
 	// Commit is the full hex object name of the commit the tag names, an annotated tag peeled.
 	Commit string
-	// OnOrigin is true when origin holds the tag.
-	OnOrigin bool
 	// OriginOnly is true when only origin holds the tag.
 	OriginOnly bool
 	// CommitterTime is the committer time of Commit.

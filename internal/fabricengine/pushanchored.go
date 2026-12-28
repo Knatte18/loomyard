@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 )
 
@@ -157,7 +156,7 @@ func acquirePushLock(ctx context.Context, lockWait time.Duration) func(lockPath 
 // It waits without bound while another push holds the lock, and no push of the pair runs until release is called.
 func HoldPairPushLock(pair *lymcwd.Location) (release func(), err error) {
 	weftPath := RecordsWorktree(pair)
-	lockDir, err := ensureWeftLockDirAt(newSnapshotReader(pair.HubPath, nil).repo(weftPath), weftPath)
+	lockDir, err := ensureWeftLockDirAt(newSnapshotReader().repo(weftPath), weftPath)
 	if err != nil {
 		return nil, err
 	}
@@ -167,9 +166,8 @@ func HoldPairPushLock(pair *lymcwd.Location) (release func(), err error) {
 		leaveGate()
 		return nil, err
 	}
-	releaseHeld := holdPushLock(held, lockDir, time.Now())
 	return func() {
-		if err := releaseHeld(); err != nil {
+		if err := held.Release(); err != nil {
 			logger.Warn("fabricengine: push lock not released", "path", lockDir, "error", err)
 		}
 		leaveGate()
@@ -177,10 +175,10 @@ func HoldPairPushLock(pair *lymcwd.Location) (release func(), err error) {
 }
 
 // pushLockBusyError returns the error of a push that gave up after lockWait on the push lock in lockDir.
-// It wraps ErrPushLockBusy and names the lock's holder.
+// It wraps ErrPushLockBusy and names the lock's recorded holder.
 func pushLockBusyError(lockDir string, lockWait time.Duration) error {
-	holder := describePushLockHolder(lockDir, time.Now(), proc.IsAlive)
-	return fmt.Errorf("%w: %s still held after %s, %s; neither side was pushed", ErrPushLockBusy, filepath.Join(lockDir, weftPushLockFile), lockWait, holder)
+	lockPath := filepath.Join(lockDir, weftPushLockFile)
+	return fmt.Errorf("%w: %s still held after %s, %s; neither side was pushed", ErrPushLockBusy, lockPath, lockWait, lock.HolderNote(lockPath))
 }
 
 // PushPairAnchored pushes the unpushed commits of l's code worktree and its paired records sibling.
@@ -243,7 +241,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 	}
 	warpPath := l.WorktreePath()
 	weftPath := RecordsWorktree(l)
-	reads := newSnapshotReader(l.HubPath, nil)
+	reads := newSnapshotReader()
 	weft := reads.repo(weftPath)
 
 	// A pair's push is held and teardown-guarded under its own slug; the prime's records push is neither.
@@ -330,7 +328,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		var started time.Time
 		var notLanded error
 		facts := fabriccore.RecordsLandingFacts{Path: weftPath}
-		reader := newSnapshotReader(l.HubPath, nil)
+		reader := newSnapshotReader()
 		reader.network = opts.Context
 		reader.field(fabriccore.FieldRecordsLanding, func(snapshot *fabriccore.Snapshot) error {
 			if _, failed := fabriccore.LastFailure(*snapshot); failed {

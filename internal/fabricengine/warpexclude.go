@@ -43,7 +43,7 @@ func SeedWarpExclude(l *lymcwd.Location) ([]string, error) {
 	}
 	paths := cfg.WarpExcludePaths()
 	warpPath := l.WorktreePath()
-	if err := seedWarpExcludeLines(nil, newSnapshotReader(l.HubPath, nil).repo(warpPath), warpPath, l.AnchorRel, paths); err != nil {
+	if err := seedWarpExcludeLines(nil, newSnapshotReader().repo(warpPath), warpPath, l.AnchorRel, paths); err != nil {
 		return nil, err
 	}
 	return paths, nil

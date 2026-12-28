@@ -85,7 +85,7 @@
 // A filter driver a nested repository's own config defines, picked by a `.gitattributes` there, still runs.
 // A `.git` file's gitdir line still sends git to whatever directory it names.
 // The hooks directory sits under the per-user lym state directory, outside every worktree.
-// It holds lym's post-checkout hook alone.
+// Lym installs no hook there, so the setting keeps a repository's own hooks from running.
 // A diff, log, show or blame runs with no external diff program and no textconv filter.
 // Each program-running key a repository scope sets is overridden with -c:
 // the ssh command, every signing program, every filter and merge driver, and the credential helpers.

@@ -48,7 +48,7 @@ func resolveAddParent(l *lymcwd.Location, cfg Config, parent string) (addParent,
 	if err != nil {
 		return addParent{}, fmt.Errorf("resolve the worktree of --parent %q: %w", parent, err)
 	}
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	branch, detached, err := reader.headRef(parentPath)
 	if err != nil {
 		return addParent{}, fmt.Errorf("read HEAD of --parent %q: %w", parent, err)

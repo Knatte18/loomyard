@@ -18,10 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// removeBeforeWeftDeleteHook is nil in production.
-// It runs before each leased delete of a weft branch on origin.
-var removeBeforeWeftDeleteHook func()
-
 // CleanupResult reports the outcome of one cleanup sweep.
 type CleanupResult struct {
 	fabriclayout.MutationRecord
@@ -63,7 +59,7 @@ func (t *Topology) Cleanup(l *lymcwd.Location, apply, force, remote bool) (res C
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	run, err := t.readCleanup(rec, newSnapshotReader(l.HubPath, nil), l, apply, remote)
+	run, err := t.readCleanup(rec, newSnapshotReader(), l, apply, remote)
 	if err != nil {
 		return CleanupResult{}, err
 	}
@@ -150,7 +146,7 @@ func (r *cleanupRun) result() CleanupResult {
 // The lock is released once the orphan's remote job is handed over, or when the rule ends without one.
 func (r *cleanupRun) sweep(i int, hold teardownHold) error {
 	r.facts.Current = i
-	reader := newSnapshotReader(r.location.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldCleanup, func(*fabriccore.Snapshot) error {
 		r.readUnderLock(reader)
 		return nil
@@ -272,9 +268,6 @@ func liveWarpBranchSet(l *lymcwd.Location) (map[string]bool, error) {
 // The error returned is a fault of the executor alone; what happened is kept on the orphan's facts.
 func (t *Topology) cleanupOrphan(run *cleanupRun, i int) error {
 	orphan := &run.facts.Branches[i].Orphan
-	if t.cleanupAfterEnumerate != nil {
-		t.cleanupAfterEnumerate()
-	}
 	// The lock file is the sweep's scratch state, not a mutation of the pair, so it joins no record:
 	// a sweep whose archive fails before any deletion stays unmutated.
 	hold, lockErr := t.holdTeardown(NewMutations(run.location.HubPath), run.rec, run.location, orphan.Slug, true, cleanupSweepRerun, true)

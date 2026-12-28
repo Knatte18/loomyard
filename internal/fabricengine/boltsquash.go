@@ -90,7 +90,7 @@ func (b *Bolt) Squash(now time.Time, opts SyncOptions) (BoltSquashResult, error)
 		Now:       now,
 		BoardPath: b.path,
 	}}
-	reader := newSnapshotReader("", nil)
+	reader := newSnapshotReader()
 	read.register(reader)
 	env := newRunEnv(nil, nil, rec, reader)
 	env.sync, env.squash = opts, b.squash

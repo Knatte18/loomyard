@@ -243,7 +243,7 @@ func (r *removeRun) job() fabriccore.TeardownJob {
 // reader returns the reader of a removal's fields.
 // A failed field returns a *fieldReadError, whose inner error is the one the verb reports.
 func (r *removeRun) reader() *snapshotReader {
-	reader := newSnapshotReader(r.location.HubPath, nil)
+	reader := newSnapshotReader()
 	field := func(field fabriccore.Field, store fabriccore.Store, read func(snapshot *fabriccore.Snapshot) error) {
 		reader.field(field, func(snapshot *fabriccore.Snapshot) error {
 			if err := read(snapshot); err != nil {
@@ -551,9 +551,6 @@ func dropPairRecords(l *lymcwd.Location, job fabriccore.TeardownJob) {
 	dropHeldRecordsRef(l, job.Slug)
 }
 
-// housekeepHook, nil in production, runs with the slug just before a Remove's store housekeeping.
-var housekeepHook func(slug string)
-
 // regenerateHubWorkspaceNow makes one attempt at the hub workspace lock and regenerates the file under it.
 // It reports whether the lock was held, which leaves the file stale for the next regenerating verb.
 // Any other failure is logged and reports false.
@@ -844,12 +841,11 @@ func refusePrimeSlug(l *lymcwd.Location, slug string) error {
 // and deleting after those would turn a typo into the loss of a whole clone.
 // Without force a worktree git refuses to remove stays on disk.
 // A directory still on disk after git deleted the registration, or after git's clean exit, is finished too.
-func removeWarpWorktreeDir(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, target string, force bool, leftover leftoverSeam) error {
+func removeWarpWorktreeDir(rec *Mutations, reader *snapshotReader, l *lymcwd.Location, target string, force bool) error {
 	req := pathRequest{
 		what:      "remove warp worktree",
 		container: l.HubPath,
 		target:    target,
-		slug:      nil,
 		ownership: ownedRegisteredLinkedWorktree(l.WorktreePath()),
 		dirtiness: dirtyScopeAll(reader.repo(target)),
 		force:     force,
@@ -857,7 +853,7 @@ func removeWarpWorktreeDir(rec *Mutations, reader *snapshotReader, l *lymcwd.Loc
 
 	err := removeGitWorktree(rec, req, l.WorktreePath())
 	if err == nil {
-		return finishGitWorktreeRemoval(rec, l.WorktreePath(), l.HubPath, target, nil, leftover)
+		return finishGitWorktreeRemoval(rec, l.WorktreePath(), l.HubPath, target, nil)
 	}
 
 	var refusal *destructiveRefusal
@@ -880,7 +876,7 @@ func removeWarpWorktreeDir(rec *Mutations, reader *snapshotReader, l *lymcwd.Loc
 				target, gitErr.ExitCode, strings.TrimSpace(gitErr.Stderr))
 		}
 		// git deleted the registration and failed on the directory: its run is the ownership proof.
-		if leftoverErr := removeWorktreeLeftover(rec, l.HubPath, target, leftover); leftoverErr != nil {
+		if leftoverErr := removeWorktreeLeftover(rec, l.HubPath, target); leftoverErr != nil {
 			return fmt.Errorf(
 				"git refused to remove worktree %s (git exit %d): %s; it is not a linked worktree of this repo and finishing its removal failed: %w",
 				target, gitErr.ExitCode, strings.TrimSpace(gitErr.Stderr), leftoverErr)

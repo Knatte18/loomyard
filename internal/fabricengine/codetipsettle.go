@@ -26,7 +26,7 @@ var ErrFetchFailedLocally = errors.New("origin answers, so the fetch failed in t
 // Each fetch goes through the network gate ctx carries, ahead of the process's installed gate.
 // The end of ctx also ends a remote git call that runs under it.
 func FetchPairTips(ctx context.Context, pair *lymcwd.Location) error {
-	reader := newSnapshotReader(pair.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.network = ctx
 	if err := fetchRecords(reader, pair); err != nil {
 		return err
@@ -43,7 +43,7 @@ func FetchPairTips(ctx context.Context, pair *lymcwd.Location) error {
 // The fetch goes through the network gate ctx carries, ahead of the process's installed gate.
 // The end of ctx also ends a remote git call that runs under it.
 func FetchRecords(ctx context.Context, l *lymcwd.Location) error {
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.network = ctx
 	return fetchRecords(reader, l)
 }
@@ -162,7 +162,7 @@ type codeTipSettleRead struct {
 
 // reader returns the reader of the flow's fields.
 func (s *codeTipSettleRead) reader() *snapshotReader {
-	reader := newSnapshotReader(s.pair.HubPath, nil)
+	reader := newSnapshotReader()
 	reader.field(fabriccore.FieldCodeTipTransitions, func(*fabriccore.Snapshot) error { return s.readTransitions(reader) })
 	reader.field(fabriccore.FieldCodeTipStatus, func(*fabriccore.Snapshot) error { return s.readStatus(reader) })
 	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.CodeTipSettle = s.facts })

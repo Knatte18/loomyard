@@ -66,7 +66,6 @@ func TestCloneFlow(t *testing.T) {
 	cloneCode := fabriccore.Action{Kind: fabriccore.ActionRepoClone, Store: fabriccore.StoreCode, Ref: "code-url", Path: "/into/hub/app"}
 	cloneDerived := cloneCode
 	cloneDerived.Message = "from the " + fabriclayout.WarpBindingFileName + " binding on weft:main"
-	hook := fabriccore.Action{Kind: fabriccore.ActionHookInstall, Path: "/into/hub/app"}
 	cloneRecords := fabriccore.Action{Kind: fabriccore.ActionRepoClone, Store: fabriccore.StoreRecords, Ref: "records-url", Path: "/into/hub/app-records"}
 	initRecords := fabriccore.Action{Kind: fabriccore.ActionRecordsStoreInit, Ref: "code-url", Path: "/into/hub/app-records"}
 	primary := fabriccore.Action{Kind: fabriccore.ActionRecordsPrimary, Path: "/into/hub/app-records", Ref: "trunk"}
@@ -81,7 +80,7 @@ func TestCloneFlow(t *testing.T) {
 	teardown := list(fabriccore.Action{Kind: fabriccore.ActionHubTeardown, Path: "/into/hub", Owner: fabriccore.OwnedCreated, Dirt: fabriccore.DirtyNone})
 
 	made := []fabriccore.Action{create(two), cloneCode}
-	stores := []fabriccore.Action{hook, cloneRecords, primary, board("trunk"), excludes, scratch}
+	stores := []fabriccore.Action{cloneRecords, primary, board("trunk"), excludes, scratch}
 	through := append(made[:2:2], stores...)
 	fresh := func(f *fabriccore.CloneFacts) {
 		f.WriteBinding, f.ShortnameFound, f.RecordedShortname, f.Options.Shortname, f.FreshBind = true, false, "", "lx", true
@@ -91,7 +90,7 @@ func TestCloneFlow(t *testing.T) {
 		{Kind: fabriccore.ActionBindingWrite, Path: boardDir, Ref: "code-url"},
 		{Kind: fabriccore.ActionShortnameWrite, Path: boardDir, Ref: "lx"},
 	}
-	allDone := ranActions(false, append(through[:8:8], records...)...)
+	allDone := ranActions(false, append(through[:7:7], records...)...)
 
 	checkFlow(t, fabriccore.CloneRule, []flowRow{
 		// A reset removes the standing hub, so everything the clone may still refuse is read ahead of it.
@@ -107,7 +106,7 @@ func TestCloneFlow(t *testing.T) {
 		{"Makes", after(two, twoRead, nil), list(create(two), cloneCode)},
 		{"MakesTheStores", after(two, code, nil, ranActions(false, made...)...), list(stores...)},
 		{"MakesASeedsStores", after(seed, seedCode, nil, ranActions(false, made...)...),
-			list(hook, initRecords, primaryOne, board(fabriclayout.OneRepositoryBoardBranch), excludes, scratch)},
+			list(initRecords, primaryOne, board(fabriclayout.OneRepositoryBoardBranch), excludes, scratch)},
 		{"CreatesTheAnchorAndRecords", after(two, anchored, fresh, ranActions(false, through...)...), list(records...)},
 		{"AdoptsTheAnchor", after(two, anchored, func(f *fabriccore.CloneFacts) { f.AnchorMarked, f.RecordedAnchor = true, "." },
 			ranActions(false, through...)...), read(fabriccore.PhasePreLock, fabriccore.FieldClonePrime)},

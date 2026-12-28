@@ -122,7 +122,7 @@ func oldLayoutWayForward(l *lymcwd.Location) string {
 		return ""
 	}
 	// A records layout that cannot be read leaves the placeholders the replacement names in place of the URLs.
-	replacement, _ := hubReplacementClone(newSnapshotReader(l.HubPath, nil), l, false)
+	replacement, _ := hubReplacementClone(newSnapshotReader(), l, false)
 	return oldLayoutCause(l.HubPath) + "; way forward: replace the hub with " + replacement + ", or " + moveAsideWayForward(l.HubPath)
 }
 
@@ -176,7 +176,7 @@ func RefuseHubWithoutBolt(l *lymcwd.Location) error {
 		return fmt.Errorf("fabricengine: look for the repository of the %s checkout at %s: %w", fabriclayout.BoltDirName, boltDir, err)
 	}
 
-	reader := newSnapshotReader(l.HubPath, nil)
+	reader := newSnapshotReader()
 	work, workErr := hubWorkOriginLacks(reader, l.HubPath)
 	discardsWork := workErr == nil && len(work.InUse) == 0 && len(work.Stores) > 0
 	replacement, layoutErr := hubReplacementClone(reader, l, discardsWork)
@@ -423,7 +423,6 @@ func resetHub(rec *Mutations, reader *snapshotReader, cwd, hubPath string, opts 
 		what:      "reset hub",
 		container: cwd,
 		target:    hubPath,
-		slug:      nil,
 		ownership: ownedFabricHub(),
 		dirtiness: dirtinessNA("a hub holding work origin lacks is refused before this removal unless --discard-work accepts its loss, so ownership is the check that matters here"),
 		force:     false,
@@ -800,7 +799,6 @@ func teardownHub(rec *Mutations, cwd, hubPath string, tok createdToken, cause er
 		what:      "teardown hub",
 		container: cwd,
 		target:    hubPath,
-		slug:      nil,
 		ownership: ownedFreshlyCreatedPath(tok),
 		dirtiness: dirtinessNA("gate-created within this invocation; nothing pre-existing to lose"),
 		force:     false,
@@ -896,7 +894,7 @@ func PushCloneBoard(res CloneResult, rec *Mutations) error {
 	if err := refuseSecretSeed(res.seed); err != nil {
 		return AbandonSeededClone(res, rec, err)
 	}
-	return pushCloneSeed(rec, newSnapshotReader(res.HubPath, nil), res.seed)
+	return pushCloneSeed(rec, newSnapshotReader(), res.seed)
 }
 
 // AbandonSeededClone recovers from a SingleRepo clone that fails before its seed is pushed.

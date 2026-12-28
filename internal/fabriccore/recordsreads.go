@@ -1,4 +1,4 @@
-// recordsreads.go holds the rules of records tags, of setting uncommitted paths aside and of first-parent positions.
+// recordsreads.go holds the rules of setting uncommitted paths aside and of first-parent positions.
 
 package fabriccore
 
@@ -7,49 +7,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
-
-// OriginOnlyTags returns the names of the tags in origin that local lacks, sorted.
-// origin maps each tag name origin holds to the commit it names.
-func OriginOnlyTags(local []fabriclayout.RecordsTag, origin map[string]string) []string {
-	held := make(map[string]bool, len(local))
-	for _, tag := range local {
-		held[tag.Name] = true
-	}
-	var names []string
-	for name := range origin {
-		if !held[name] {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-	return names
-}
-
-// RecordsTagOrder returns the local tags and the tags only origin holds, ordered by committer time, then by name.
-// A local tag is marked as on origin when origin lists its name.
-// origin maps each tag name origin holds to the commit it names.
-// originTimes gives the committer time of every tag only origin holds.
-func RecordsTagOrder(local []fabriclayout.RecordsTag, origin map[string]string, originTimes map[string]time.Time) []fabriclayout.RecordsTag {
-	var tags []fabriclayout.RecordsTag
-	for _, tag := range local {
-		_, tag.OnOrigin = origin[tag.Name]
-		tags = append(tags, tag)
-	}
-	for _, name := range OriginOnlyTags(local, origin) {
-		tags = append(tags, fabriclayout.RecordsTag{Name: name, Commit: origin[name], OnOrigin: true, OriginOnly: true, CommitterTime: originTimes[name]})
-	}
-	slices.SortStableFunc(tags, func(a, b fabriclayout.RecordsTag) int {
-		if byTime := a.CommitterTime.Compare(b.CommitterTime); byTime != 0 {
-			return byTime
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
-	return tags
-}
 
 // UncommittedPath is one uncommitted path of a worktree.
 type UncommittedPath struct {
