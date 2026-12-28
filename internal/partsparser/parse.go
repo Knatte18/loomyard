@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // Parts is a parsed parts file: its title, its split note, its parts in file order and its shared spots.
@@ -219,17 +221,10 @@ func firstSectionLine(sections []section, fileLines int) int {
 // splitSections cuts the lines from index start into H2 sections.
 func splitSections(lines []string, start int) ([]section, error) {
 	var sections []section
-	fenced := false
+	fenced := codefence.Lines(lines)
 	for i := start; i < len(lines); i++ {
 		text := strings.TrimRight(lines[i], " \t")
-		if strings.HasPrefix(strings.TrimLeft(text, " \t"), "```") {
-			fenced = !fenced
-			if len(sections) > 0 {
-				sections[len(sections)-1].body = append(sections[len(sections)-1].body, rawLine{i + 1, text, true})
-			}
-			continue
-		}
-		if fenced {
+		if fenced[i] {
 			if len(sections) > 0 {
 				sections[len(sections)-1].body = append(sections[len(sections)-1].body, rawLine{i + 1, text, true})
 			}

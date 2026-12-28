@@ -3,7 +3,11 @@
 
 package boardengine
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
+)
 
 // bodyTopHeadingLevel is the level the shallowest heading of a project's body renders at in its board file.
 // It sits one below the file's own heading.
@@ -33,11 +37,9 @@ func shiftedBodyLines(body string, top int) []string {
 // forEachBodyHeading calls visit for every ATX heading line of lines outside a fenced code block.
 // It passes the line's index, its level and the text after its hashes.
 func forEachBodyHeading(lines []string, visit func(index, level int, rest string)) {
-	openFence := ""
+	fenced := codefence.Lines(lines)
 	for index, line := range lines {
-		outside := openFence == ""
-		openFence = openFenceAfter(openFence, line)
-		if !outside || openFence != "" {
+		if fenced[index] {
 			continue
 		}
 		if level, rest := atxHeading(line); level > 0 {
@@ -46,38 +48,9 @@ func forEachBodyHeading(lines []string, visit func(index, level int, rest string
 	}
 }
 
-// openFenceAfter returns the fence that stands open after line, given the one open before it, "" for none.
-func openFenceAfter(openFence, line string) string {
-	fence, info := codeFence(line)
-	if openFence == "" {
-		return fence
-	}
-	// A closing fence repeats the opening character at least as many times and carries no info string.
-	if fence != "" && fence[0] == openFence[0] && len(fence) >= len(openFence) && strings.TrimSpace(info) == "" {
-		return ""
-	}
-	return openFence
-}
-
-// markdownMaxIndent is the deepest indent, in spaces, at which a heading or code fence still starts a line.
+// markdownMaxIndent is the deepest indent, in spaces, at which a heading still starts a line.
 // A deeper line is an indented code block.
 const markdownMaxIndent = 3
-
-// codeFence returns the run of three or more backticks or tildes that opens line as a code fence.
-// It also returns the text after the run.
-// Both results are empty when line is no fence.
-func codeFence(line string) (fence, info string) {
-	trimmed := strings.TrimLeft(line, " ")
-	if len(line)-len(trimmed) > markdownMaxIndent || trimmed == "" || (trimmed[0] != '`' && trimmed[0] != '~') {
-		return "", ""
-	}
-	info = strings.TrimLeft(trimmed, trimmed[:1])
-	fence = trimmed[:len(trimmed)-len(info)]
-	if len(fence) < 3 || (fence[0] == '`' && strings.Contains(info, "`")) {
-		return "", ""
-	}
-	return fence, info
-}
 
 // atxHeading returns the level of line as an ATX heading and the text after its hashes,
 // or level 0 when line is no heading.

@@ -5,6 +5,8 @@ package planparser
 import (
 	"fmt"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 const cardFabricReferenceCheck = "card-fabric-reference"
@@ -42,8 +44,9 @@ type scanSpan struct {
 // Plan validation does not include this check.
 // It misses a spelling in `bash -c "…"` or built from a variable,
 // the rest of a span after an unterminated quote for the bare-word and spelling patterns,
-// a spelling in an inline span or prose, and a fabric-repo path not spelled as a name ending in the suffix;
-// the implementer audit stays the guard for those.
+// a spelling in an inline span or prose, and a fabric-repo path not spelled as a name ending in the suffix.
+// It also misses a spelling or a path in a block whose fence is indented by a tab or four or more spaces.
+// The implementer audit stays the guard for all of those.
 func CheckCardFabricReference(plan *Plan, matcher FabricReferenceMatcher) []ValidationError {
 	var findings []ValidationError
 	seen := make(map[string]bool)
@@ -102,51 +105,29 @@ func overviewSpans(text string) []scanSpan {
 }
 
 // codeSpans returns every fenced block body (spelling rule too) and every inline code span (path rule only) in a plan file's text.
-// A fence closes on a line that starts with the opening fence's character repeated at least as many times; an unclosed fence runs to the end of the text.
+// An unclosed fence runs to the end of the text.
 // An inline span is a backtick run closed by a run of the same length on the same line.
 func codeSpans(text string) []scanSpan {
+	lines := strings.Split(text, "\n")
+	blocks := codefence.Blocks(lines)
 	var spans []scanSpan
 	section := ""
-	var fence string
-	var block []string
-	for _, line := range strings.Split(text, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if fence != "" {
-			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
-				spans = append(spans, scanSpan{text: strings.Join(block, "\n"), section: section, spelling: true})
-				fence, block = "", nil
-				continue
-			}
-			block = append(block, line)
+	for i := 0; i < len(lines); i++ {
+		if len(blocks) > 0 && blocks[0].Open == i {
+			body := strings.Join(lines[i+1:blocks[0].Close], "\n")
+			spans = append(spans, scanSpan{text: body, section: section, spelling: true})
+			i = blocks[0].Close
+			blocks = blocks[1:]
 			continue
 		}
-		if opener := fenceOpener(trimmed); opener != "" {
-			fence = opener
-			continue
-		}
-		if strings.HasPrefix(trimmed, "## ") {
+		if trimmed := strings.TrimSpace(lines[i]); strings.HasPrefix(trimmed, "## ") {
 			section = trimmed
 		}
-		for _, inline := range inlineSpans(line) {
+		for _, inline := range inlineSpans(lines[i]) {
 			spans = append(spans, scanSpan{text: inline, section: section})
 		}
 	}
-	if fence != "" {
-		spans = append(spans, scanSpan{text: strings.Join(block, "\n"), section: section, spelling: true})
-	}
 	return spans
-}
-
-// fenceOpener returns the fence run (three or more backticks or tildes) a trimmed line opens, or "" when it opens none.
-func fenceOpener(trimmed string) string {
-	if trimmed == "" || (trimmed[0] != '`' && trimmed[0] != '~') {
-		return ""
-	}
-	run := len(trimmed) - len(strings.TrimLeft(trimmed, trimmed[:1]))
-	if run < 3 {
-		return ""
-	}
-	return trimmed[:run]
 }
 
 // inlineSpans returns the content of every inline code span on one line.

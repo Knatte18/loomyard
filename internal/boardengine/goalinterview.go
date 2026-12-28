@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -166,16 +167,15 @@ func setBodySection(body, heading string, section []string) string {
 // Start is below zero when body does not hold the heading.
 // A line inside a fenced code block is never read as a heading.
 func sectionSpan(body, heading string) (start, end int) {
-	start, offset, openFence := -1, 0, ""
-	for line := range strings.Lines(body) {
+	start, offset := -1, 0
+	lines := strings.SplitAfter(body, "\n")
+	fenced := codefence.Lines(lines)
+	for i, line := range lines {
 		text := strings.TrimRight(line, " \t\r\n")
-		outside := openFence == ""
-		openFence = openFenceAfter(openFence, text)
-		unfenced := outside && openFence == ""
-		if start >= 0 && unfenced && (strings.HasPrefix(text, "# ") || strings.HasPrefix(text, "## ")) {
+		if start >= 0 && !fenced[i] && (strings.HasPrefix(text, "# ") || strings.HasPrefix(text, "## ")) {
 			return start, offset
 		}
-		if start < 0 && unfenced && text == heading {
+		if start < 0 && !fenced[i] && text == heading {
 			start = offset
 		}
 		offset += len(line)

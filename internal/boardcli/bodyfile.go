@@ -19,6 +19,7 @@ const stdinPath = "-"
 // The payload must leave "body" out.
 // The file must not hold a CLI error envelope line outside a closed fenced code block,
 // since a failed verb's captured output leaves one where the body belongs.
+// A fence indented four or more spaces, or by a tab, opens no block.
 func applyBodyFile(fields map[string]any, bodyFile, payloadArg string, stdin io.Reader) error {
 	if bodyFile == stdinPath && payloadArg == stdinPath {
 		return fmt.Errorf(`stdin cannot supply both the payload and the body: pass the payload as an argument, or give --body-file a path`)

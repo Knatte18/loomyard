@@ -143,35 +143,34 @@ func DecisionTexts(recordPath string) (map[string]string, error) {
 	}
 
 	texts := map[string]string{}
-	open, openID := -1, ""
-	closeBefore := func(stop int) {
-		if open < 0 {
+	for _, decision := range cutDecisions(lines, fenced, first, end) {
+		texts[decision.id] = decision.text
+	}
+	return texts, nil
+}
+
+// decisionText is one decision of the record: its id `D<n>`, and its heading and body verbatim.
+type decisionText struct{ id, text string }
+
+// cutDecisions returns the decisions of lines[first:end], the `## Decisions` section, in order.
+// A decision runs from its heading to its last non-blank line before the next H3 of any kind or the section's end.
+// A heading on a fenced line starts and ends nothing, and a repeated id gives only its first decision.
+func cutDecisions(lines []string, fenced []bool, first, end int) []decisionText {
+	var decisions []decisionText
+	seen := map[string]bool{}
+	walkDecisionHeadings(lines, fenced, first, end, func(i int, _, id string, ok bool) {
+		if !ok || seen[id] {
 			return
 		}
-		last := stop - 1
-		for last > open && strings.TrimSpace(lines[last]) == "" {
-			last--
+		seen[id] = true
+		next := i + 1
+		for next < end && (fenced[next] || !strings.HasPrefix(strings.TrimRight(lines[next], " \t\r"), "### ")) {
+			next++
 		}
-		if _, seen := texts[openID]; !seen {
-			texts[openID] = strings.Join(lines[open:last+1], "\n")
-		}
-		open = -1
-	}
-	for i := first; i < end; i++ {
-		heading := strings.TrimRight(lines[i], " \t\r")
-		if fenced[i] || !strings.HasPrefix(heading, "### ") {
-			continue
-		}
-		closeBefore(i)
-		if isAddedDecisionHeading(heading) {
-			continue
-		}
-		if id, ok := parseDecisionHeading(heading); ok {
-			open, openID = i, id
-		}
-	}
-	closeBefore(end)
-	return texts, nil
+		text := strings.Join(lines[i:lastNonBlankEnd(lines, i+1, next)], "\n")
+		decisions = append(decisions, decisionText{id: id, text: text})
+	})
+	return decisions
 }
 
 // walkDecisionHeadings calls visit for each unfenced H3 in [first, end) that is not an added-decision entry heading.
@@ -189,31 +188,6 @@ func walkDecisionHeadings(lines []string, fenced []bool, first, end int, visit f
 		id, ok := parseDecisionHeading(heading)
 		visit(i, heading, id, ok)
 	}
-}
-
-// sectionBounds returns the index of the first line after the H2 heading and the index of the next H2 line, or len(lines) when none follows.
-// It returns -1, -1 when the record has no such unfenced heading.
-func sectionBounds(lines []string, fenced []bool, heading string) (first, end int) {
-	head := -1
-	for i, line := range lines {
-		if fenced[i] {
-			continue
-		}
-		trimmed := strings.TrimRight(line, " \t\r")
-		if head < 0 {
-			if trimmed == heading {
-				head = i
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "## ") {
-			return head + 1, i
-		}
-	}
-	if head < 0 {
-		return -1, -1
-	}
-	return head + 1, len(lines)
 }
 
 // parseDecisionHeading returns the id `D<n>` of a `### D<n> — <title>` heading, and false when heading has another shape.

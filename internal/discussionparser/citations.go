@@ -35,8 +35,7 @@ func Citations(record []byte) []Citation {
 	fenced := codefence.Lines(lines)
 
 	skip := make([]bool, len(lines))
-	_, spans := addedDecisionSpans(lines, fenced)
-	for _, span := range spans {
+	for _, span := range addedDecisionSpans(lines, fenced) {
 		for i := span.first; i <= span.last; i++ {
 			skip[i] = true
 		}
@@ -48,7 +47,7 @@ func Citations(record []byte) []Citation {
 			continue
 		}
 		trimmed := strings.TrimRight(line, " \t\r")
-		if _, isOpen, ok := carryOverMarker(line); ok {
+		if _, isOpen, ok := carryOverMarkers.marker(line); ok {
 			inCarryOver = isOpen
 			skip[i] = true
 			continue

@@ -24,7 +24,7 @@ func IdentityText(record []byte) []byte {
 	lines := strings.Split(string(record), "\n")
 	fenced := codefence.Lines(lines)
 	drop := make([]bool, len(lines))
-	dropCarryOverBlocks(lines, drop)
+	carryOverMarkers.drop(lines, drop)
 	dropAddedDecisionEntries(lines, fenced, drop)
 	dropRulingBlocks(lines, fenced, drop)
 
@@ -37,32 +37,13 @@ func IdentityText(record []byte) []byte {
 	return []byte(strings.Join(kept, "\n"))
 }
 
-// dropCarryOverBlocks marks every well-formed carry-over block of the `## Open risks` section, and the blank line above it, in drop.
-func dropCarryOverBlocks(lines []string, drop []bool) {
-	section, err := locateOpenRisks(lines)
-	if err != nil {
-		return
-	}
-	pairs, err := scanCarryOverPairs(lines, section)
-	if err != nil {
-		return
-	}
-	for _, pair := range pairs {
-		for i := pair.open; i <= pair.close; i++ {
-			drop[i] = true
-		}
-		dropBlankAbove(lines, drop, pair.open, section.head)
-	}
-}
-
 // dropAddedDecisionEntries marks every added-decision entry of the `## Decisions` section, and the blank line above it, in drop.
 func dropAddedDecisionEntries(lines []string, fenced, drop []bool) {
-	head, spans := addedDecisionSpans(lines, fenced)
-	for _, span := range spans {
+	for _, span := range addedDecisionSpans(lines, fenced) {
 		for j := span.first; j <= span.last; j++ {
 			drop[j] = true
 		}
-		dropBlankAbove(lines, drop, span.first, head)
+		dropBlankAbove(lines, drop, span.first)
 	}
 }
 
@@ -71,32 +52,13 @@ type lineSpan struct {
 	first, last int
 }
 
-// addedDecisionSpans returns the line index of the `## Decisions` heading, or -1 when the record has none.
-// It also returns the span of every added-decision entry of that section, in order.
+// addedDecisionSpans returns the span of every added-decision entry of the `## Decisions` section, in order.
 // An entry runs from its heading to its last non-blank line before the next heading of any level.
-func addedDecisionSpans(lines []string, fenced []bool) (head int, spans []lineSpan) {
-	head, end := -1, len(lines)
-	for i, line := range lines {
-		if fenced[i] {
-			continue
-		}
-		trimmed := strings.TrimRight(line, " \t\r")
-		if head < 0 {
-			if trimmed == decisionsHeading {
-				head = i
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "## ") {
-			end = i
-			break
-		}
-	}
-	if head < 0 {
-		return head, nil
-	}
-
-	for i := head + 1; i < end; i++ {
+// A record without the section holds none.
+func addedDecisionSpans(lines []string, fenced []bool) []lineSpan {
+	var spans []lineSpan
+	first, end := sectionBounds(lines, fenced, decisionsHeading)
+	for i := first; i < end; i++ {
 		if fenced[i] || !isAddedDecisionHeading(lines[i]) {
 			continue
 		}
@@ -104,19 +66,16 @@ func addedDecisionSpans(lines []string, fenced []bool) (head int, spans []lineSp
 		for next < end && (fenced[next] || !isHeadingLine(lines[next])) {
 			next++
 		}
-		last := next - 1
-		for last > i && strings.TrimSpace(lines[last]) == "" {
-			last--
-		}
+		last := lastNonBlankEnd(lines, i+1, next) - 1
 		spans = append(spans, lineSpan{first: i, last: last})
 		i = last
 	}
-	return head, spans
+	return spans
 }
 
-// dropBlankAbove marks the line above first in drop when it is blank and below the section's heading line.
-func dropBlankAbove(lines []string, drop []bool, first, head int) {
-	if first-1 > head && strings.TrimSpace(lines[first-1]) == "" {
+// dropBlankAbove marks the line above first in drop when it is blank.
+func dropBlankAbove(lines []string, drop []bool, first int) {
+	if first > 0 && strings.TrimSpace(lines[first-1]) == "" {
 		drop[first-1] = true
 	}
 }

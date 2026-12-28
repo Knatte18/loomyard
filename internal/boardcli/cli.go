@@ -1041,9 +1041,9 @@ A task the merge creates is "draft", and a "set_status" of null releases it. The
 
 Flag:
   --body-file <path>  read the upsert's "body" from the file, or from stdin when the path is "-"; every other field still comes from the payload.
-                      Refused when the payload's "upsert" also carries "body" (drop one of them),
+                      Refused when the payload's "upsert" also carries "body",
                       and when the payload argument is itself "-" (stdin can feed only one of them),
-                      and when the file holds a CLI error envelope line outside a fenced code block (a failed verb's captured output).
+                      and when the file holds a CLI error envelope line outside a code block fenced at most three spaces in (a failed verb's captured output).
 
 Example:
   lym board merge '{"remove_slugs":["old"],"upsert":{"slug":"new","title":"New"},"set_status":{"slug":"new","status":"active"}}'` + slugLimitNote(),

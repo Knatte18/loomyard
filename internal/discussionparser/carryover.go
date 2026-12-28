@@ -21,12 +21,6 @@ import (
 // openRisksHeading is the H2 heading of the section that holds carry-over entries.
 const openRisksHeading = "## Open risks"
 
-const (
-	carryOverOpenPrefix  = "<!-- lym:carry-over "
-	carryOverClosePrefix = "<!-- /lym:carry-over "
-	carryOverMarkerEnd   = " -->"
-)
-
 // ErrNoOpenRisksHeading reports a decision record with no `## Open risks` heading to write under.
 var ErrNoOpenRisksHeading = errors.New("decision record has no \"## Open risks\" heading")
 
@@ -92,7 +86,7 @@ func WriteCarryOver(decisionRecordPath string, entry CarryOver) error {
 // writeCarryOver writes entry into the `## Open risks` section of the decision record at path,
 // and calls the hooks that are set around the replacement of the record's bytes.
 func writeCarryOver(path string, entry CarryOver, hooks carryOverHooks) error {
-	if err := validateCarryOverSegment(entry.Segment); err != nil {
+	if err := carryOverMarkers.validateID(entry.Segment); err != nil {
 		return err
 	}
 	if len(entry.Findings) > 0 && entry.Closing != CarryOverConverged && entry.Closing != CarryOverAccepted {
@@ -109,15 +103,15 @@ func writeCarryOver(path string, entry CarryOver, hooks carryOverHooks) error {
 	}
 
 	lines := strings.Split(string(prior), "\n")
-	section, err := locateOpenRisks(lines)
+	first, end := sectionBounds(lines, codefence.Lines(lines), openRisksHeading)
+	if first < 0 {
+		return ErrNoOpenRisksHeading
+	}
+	entries, err := carryOverMarkers.blocksOf(lines)
 	if err != nil {
 		return err
 	}
-	pairs, err := scanCarryOverPairs(lines, section)
-	if err != nil {
-		return err
-	}
-	existing, found := pairs[entry.Segment]
+	existing, found := findMarkerBlock(entries, entry.Segment)
 
 	var next []string
 	var priorStart, priorEnd, nextEnd int
@@ -126,7 +120,7 @@ func writeCarryOver(path string, entry CarryOver, hooks carryOverHooks) error {
 		return nil
 	case len(entry.Findings) == 0:
 		priorStart, priorEnd = existing.open, existing.close+1
-		if priorStart > section.head+1 && strings.TrimSpace(lines[priorStart-1]) == "" {
+		if priorStart > first && strings.TrimSpace(lines[priorStart-1]) == "" {
 			priorStart--
 		}
 		next = slices.Concat(lines[:priorStart], lines[priorEnd:])
@@ -138,7 +132,7 @@ func writeCarryOver(path string, entry CarryOver, hooks carryOverHooks) error {
 		nextEnd = priorStart + len(rendered)
 	default:
 		rendered := renderCarryOver(entry)
-		priorStart = lastNonBlankEnd(lines, section)
+		priorStart = lastNonBlankEnd(lines, first, end)
 		priorEnd = priorStart
 		next = slices.Concat(lines[:priorStart], []string{""}, rendered, lines[priorStart:])
 		nextEnd = priorStart + 1 + len(rendered)
@@ -148,24 +142,6 @@ func writeCarryOver(path string, entry CarryOver, hooks carryOverHooks) error {
 		return fmt.Errorf("refusing to write: %w", err)
 	}
 	return replaceFile(path, prior, []byte(strings.Join(next, "\n")), info.Mode().Perm(), hooks)
-}
-
-// validateCarryOverSegment returns nil when segment is a non-empty run of ASCII letters, digits and hyphens.
-func validateCarryOverSegment(segment string) error {
-	if segment == "" {
-		return errors.New("carry-over segment is empty")
-	}
-	for _, r := range segment {
-		if !isSegmentRune(r) {
-			return fmt.Errorf("carry-over segment %q holds a character other than a letter, digit or hyphen", segment)
-		}
-	}
-	return nil
-}
-
-// isSegmentRune reports whether r is an ASCII letter, an ASCII digit or a hyphen.
-func isSegmentRune(r rune) bool {
-	return r == '-' || (r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)))
 }
 
 // renderCarryOver renders entry as its marker-delimited lines.
@@ -179,7 +155,7 @@ func renderCarryOver(entry CarryOver) []string {
 	}
 
 	lines := []string{
-		carryOverOpenPrefix + entry.Segment + carryOverMarkerEnd,
+		carryOverMarkers.openLine(entry.Segment),
 		fmt.Sprintf("- %s, round %d: %s.", entry.Segment, entry.Round, closing),
 		fmt.Sprintf("  Review: %s; fixer report: %s.", sanitizeCarryOverField(entry.ReviewPath), sanitizeCarryOverField(entry.FixerReportPath)),
 	}
@@ -200,7 +176,7 @@ func renderCarryOver(entry CarryOver) []string {
 			sanitizeCarryOverField(finding.Key), sanitizeCarryOverField(finding.Class),
 			sanitizeCarryOverField(finding.Severity), strings.Join(rounds, ", "), answeredSince))
 	}
-	return append(lines, carryOverClosePrefix+entry.Segment+carryOverMarkerEnd)
+	return append(lines, carryOverMarkers.closeLine(entry.Segment))
 }
 
 // sanitizeCarryOverField makes a field render on one line without opening a heading, a fence or a marker line.
@@ -221,123 +197,20 @@ func sanitizeCarryOverField(field string) string {
 	return b.String()
 }
 
-// openRisksSection is the line range of the `## Open risks` section.
-// end is the next H2 line, or len(lines) when there is none.
-// inFence marks the fence lines and the lines inside a fenced block.
-type openRisksSection struct {
-	head, end int
-	inFence   []bool
-}
-
-// locateOpenRisks finds the `## Open risks` section, ignoring headings inside fenced blocks.
-func locateOpenRisks(lines []string) (openRisksSection, error) {
-	section := openRisksSection{head: -1, end: len(lines), inFence: codefence.Lines(lines)}
-	for i, line := range lines {
-		if section.inFence[i] {
-			continue
-		}
-		trimmed := strings.TrimRight(line, " \t\r")
-		if section.head < 0 {
-			if trimmed == openRisksHeading {
-				section.head = i
-			}
-			continue
-		}
-		if section.end == len(lines) && strings.HasPrefix(trimmed, "## ") {
-			section.end = i
-		}
-	}
-	if section.head < 0 {
-		return section, ErrNoOpenRisksHeading
-	}
-	return section, nil
-}
-
-// lastNonBlankEnd returns the index just after the section's last non-blank line.
-func lastNonBlankEnd(lines []string, section openRisksSection) int {
-	end := section.end
-	for end-1 > section.head && strings.TrimSpace(lines[end-1]) == "" {
-		end--
-	}
-	return end
-}
-
-// carryOverPair is the line span of one well-formed entry: its opening and closing marker lines.
-type carryOverPair struct{ open, close int }
-
-// carryOverMarker reports whether line is a marker line, and returns its segment and whether it opens the entry.
-func carryOverMarker(line string) (segment string, isOpen, ok bool) {
-	trimmed := strings.TrimRight(line, " \t\r")
-	prefix := carryOverOpenPrefix
-	isOpen = true
-	if strings.HasPrefix(trimmed, carryOverClosePrefix) {
-		prefix = carryOverClosePrefix
-		isOpen = false
-	}
-	if !strings.HasPrefix(trimmed, prefix) || !strings.HasSuffix(trimmed, carryOverMarkerEnd) {
-		return "", false, false
-	}
-	segment = strings.TrimSuffix(strings.TrimPrefix(trimmed, prefix), carryOverMarkerEnd)
-	if validateCarryOverSegment(segment) != nil {
-		return "", false, false
-	}
-	return segment, isOpen, true
-}
-
-// scanCarryOverPairs returns the section's entries by segment.
-// Marker text outside the section or inside a fence is ordinary prose.
-func scanCarryOverPairs(lines []string, section openRisksSection) (map[string]carryOverPair, error) {
-	pairs := map[string]carryOverPair{}
-	openSegment, openLine := "", -1
-	for i := section.head + 1; i < section.end; i++ {
-		if section.inFence[i] {
-			continue
-		}
-		segment, isOpen, ok := carryOverMarker(lines[i])
-		if !ok {
-			continue
-		}
-		switch {
-		case isOpen && openLine >= 0:
-			return nil, fmt.Errorf("carry-over entry %q opens at line %d inside the entry %q opened at line %d", segment, i+1, openSegment, openLine+1)
-		case isOpen:
-			if _, dup := pairs[segment]; dup {
-				return nil, fmt.Errorf("carry-over entry %q appears twice; second opening at line %d", segment, i+1)
-			}
-			openSegment, openLine = segment, i
-		case openLine < 0:
-			return nil, fmt.Errorf("carry-over closing line %d for %q has no opening line", i+1, segment)
-		case segment != openSegment:
-			return nil, fmt.Errorf("carry-over closing line %d names %q but the open entry is %q", i+1, segment, openSegment)
-		default:
-			pairs[segment] = carryOverPair{open: openLine, close: i}
-			openSegment, openLine = "", -1
-		}
-	}
-	if openLine >= 0 {
-		return nil, fmt.Errorf("carry-over entry %q opened at line %d has no closing line", openSegment, openLine+1)
-	}
-	return pairs, nil
-}
-
 // checkCarryOverSplice verifies the spliced lines before they are written.
 // They must keep the same H2 heading sequence and a well-formed marker set.
 // The set holds exactly one entry for the written segment, or none after a removal;
 // every line outside the replaced span must equal the prior file's.
 // The replaced span is prior[priorStart:priorEnd] and next[priorStart:nextEnd].
 func checkCarryOverSplice(prior, next []string, priorStart, priorEnd, nextEnd int, segment string, wantEntry bool) error {
-	nextSection, err := locateOpenRisks(next)
-	if err != nil {
-		return err
-	}
 	if !slices.Equal(h2Headings(prior), h2Headings(next)) {
 		return errors.New("the splice changed the record's H2 headings")
 	}
-	pairs, err := scanCarryOverPairs(next, nextSection)
+	entries, err := carryOverMarkers.blocksOf(next)
 	if err != nil {
 		return err
 	}
-	if _, present := pairs[segment]; present != wantEntry {
+	if _, present := findMarkerBlock(entries, segment); present != wantEntry {
 		return fmt.Errorf("the splice left the entry for %q present=%t, want %t", segment, present, wantEntry)
 	}
 	if !slices.Equal(prior[:priorStart], next[:priorStart]) || !slices.Equal(prior[priorEnd:], next[nextEnd:]) {

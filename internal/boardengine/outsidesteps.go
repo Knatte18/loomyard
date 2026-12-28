@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/creelconfig"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -120,12 +121,9 @@ func refusedGateCallsWarning(task Task, refused func(words []string) bool) strin
 	var calls []string
 	for _, match := range gateTestCall.FindAllStringSubmatchIndex(body, -1) {
 		lineStart := strings.LastIndex(body[:match[0]], "\n") + 1
-		openFence := ""
-		for _, line := range strings.Split(body[:lineStart], "\n") {
-			openFence = openFenceAfter(openFence, line)
-		}
+		inBlock := codefence.Unclosed(strings.Split(body[:lineStart], "\n")) >= 0
 		// Backticks open and close a code span, so an odd number before the call on its line leaves it inside one.
-		inCode := openFence != "" || strings.Count(body[lineStart:match[0]], "`")%2 == 1
+		inCode := inBlock || strings.Count(body[lineStart:match[0]], "`")%2 == 1
 		words := gateCallWords(body[match[2]:match[3]], inCode)
 		if refused(words) {
 			calls = append(calls, "`lym gate test "+strings.Join(words, " ")+"`")

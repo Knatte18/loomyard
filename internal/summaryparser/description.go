@@ -12,7 +12,10 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // maxTitleLen is the longest permitted description title, in characters.
@@ -149,21 +152,14 @@ func mergeDangerFindings(body string) []Finding {
 // Lines inside a code fence, and the fence lines themselves, are neither the heading nor a heading that ends the section.
 func mergeDangerSection(body string) ([]string, bool) {
 	var section []string
-	openFence, found := "", false
-	for _, line := range strings.Split(body, "\n") {
-		if run := fenceRun(line); run != "" {
-			switch {
-			case openFence == "":
-				openFence = run
-			case run[0] == openFence[0] && len(run) >= len(openFence) && strings.TrimSpace(line) == run:
-				openFence = ""
-			}
-			continue
-		}
+	found := false
+	lines := strings.Split(body, "\n")
+	fenced := codefence.Lines(lines)
+	for i, line := range lines {
 		switch {
-		case openFence != "":
+		case fenced[i]:
 		case !found:
-			found = strings.EqualFold(strings.TrimSpace(line), MergeDangerHeading)
+			found = strings.EqualFold(headingText(line), MergeDangerHeading)
 		case isSectionHeading(line):
 			return section, true
 		default:
@@ -173,24 +169,21 @@ func mergeDangerSection(body string) ([]string, bool) {
 	return section, found
 }
 
-// fenceRun returns the run of three or more backticks or tildes that opens line, or "" when line opens with no such run.
-// A fence closes only on a run of the same character, at least as long as the one that opened it, with no text after it.
-func fenceRun(line string) string {
-	trimmed := strings.TrimSpace(line)
-	if trimmed == "" || (trimmed[0] != '`' && trimmed[0] != '~') {
+// headingText returns line without its leading spaces and trailing whitespace, for comparing it with a heading.
+// It returns an empty string for a line with more than three leading spaces, which is too deep to be a heading.
+// A leading tab is kept.
+func headingText(line string) string {
+	text := strings.TrimLeft(line, " ")
+	if len(line)-len(text) > 3 {
 		return ""
 	}
-	run := trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
-	if len(run) < 3 {
-		return ""
-	}
-	return run
+	return strings.TrimRightFunc(text, unicode.IsSpace)
 }
 
 // isSectionHeading reports whether line opens a heading of level one or two.
 func isSectionHeading(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	return strings.HasPrefix(trimmed, "# ") || strings.HasPrefix(trimmed, "## ")
+	text := headingText(line)
+	return strings.HasPrefix(text, "# ") || strings.HasPrefix(text, "## ")
 }
 
 // labelledValue returns the value after label on the first of lines that opens with it, and whether one does.

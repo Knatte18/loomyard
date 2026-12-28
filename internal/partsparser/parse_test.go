@@ -121,7 +121,7 @@ func TestParse(t *testing.T) {
 
 	t.Run("a fenced line is read as text", func(t *testing.T) {
 		t.Parallel()
-		text := strings.Replace(validParts, "The task splits in two.", "Split like this:\n```\n## Part: not-a-part\n```", 1)
+		text := strings.Replace(validParts, "The task splits in two.", "Split like this:\n~~~\n```\n## Part: not-a-part\n~~~", 1)
 		parts := mustParse(t, text)
 		if len(parts.Parts) != 2 || !strings.Contains(parts.SplitNote, "## Part: not-a-part") {
 			t.Errorf("Parse() parts = %d, split note = %q; want the fenced heading kept in the note", len(parts.Parts), parts.SplitNote)

@@ -52,7 +52,7 @@ func SectionBullets(record []byte, heading string) []string {
 		return nil
 	}
 	skipped := make([]bool, len(lines))
-	dropCarryOverBlocks(lines, skipped)
+	carryOverMarkers.drop(lines, skipped)
 
 	var bullets []string
 	var current []string
@@ -114,8 +114,7 @@ func SplicePart(record []byte, part PartSplice) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, spans := addedDecisionSpans(lines, fenced)
-	for _, span := range spans {
+	for _, span := range addedDecisionSpans(lines, fenced) {
 		decisions = append(decisions, strings.Join(lines[span.first:span.last+1], "\n"))
 	}
 	constraints, err := copiedSection(lines, fenced, constraintsHeading)
@@ -160,37 +159,26 @@ func writeSection(b *strings.Builder, heading, body string) {
 }
 
 // listedDecisions returns each decision of the `## Decisions` section whose id is in ids, whole and in record order.
-// A decision runs from its heading to the next H2 or H3 outside a fenced block, trailing blank lines left out;
-// an id the section holds twice yields its first decision.
+// An id the section holds twice yields its first decision.
 func listedDecisions(lines []string, fenced []bool, ids []string) ([]string, error) {
 	first, end := sectionBounds(lines, fenced, decisionsHeading)
 	if first < 0 {
 		return nil, ErrNoDecisionsHeading
 	}
 	held := map[string]bool{}
-	var blocks []string
-	walkDecisionHeadings(lines, fenced, first, end, func(i int, _, id string, ok bool) {
-		if !ok || held[id] || !slices.Contains(ids, id) {
-			return
+	var listed []string
+	for _, decision := range cutDecisions(lines, fenced, first, end) {
+		held[decision.id] = true
+		if slices.Contains(ids, decision.id) {
+			listed = append(listed, decision.text)
 		}
-		held[id] = true
-		next := i + 1
-		for next < end && (fenced[next] || !isSectionOrDecisionHeading(lines[next])) {
-			next++
-		}
-		blocks = append(blocks, strings.Join(trimBlankLines(lines[i:next]), "\n"))
-	})
+	}
 	for _, id := range ids {
 		if !held[id] {
 			return nil, fmt.Errorf("the decision record holds no decision %s", id)
 		}
 	}
-	return blocks, nil
-}
-
-// isSectionOrDecisionHeading reports whether line is an H2 or an H3 heading.
-func isSectionOrDecisionHeading(line string) bool {
-	return strings.HasPrefix(line, "## ") || strings.HasPrefix(line, "### ")
+	return listed, nil
 }
 
 // copiedSection returns the body of the record's section under heading, without leading or trailing blank lines.

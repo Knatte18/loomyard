@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // The headings of a project's body that open its goal and its checks.
@@ -83,19 +85,17 @@ func (g Goal) Check(id string) (Check, bool) {
 func bodySection(body, heading string) ([]string, error) {
 	var section []string
 	found, inside := false, false
-	openFence := ""
-	for line := range strings.Lines(body) {
-		line = strings.TrimRight(line, " \t\r\n")
-		outside := openFence == ""
-		openFence = openFenceAfter(openFence, line)
-		unfenced := outside && openFence == ""
+	lines := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+	fenced := codefence.Lines(lines)
+	for i, line := range lines {
+		line = strings.TrimRight(line, " \t\r")
 		switch {
-		case unfenced && line == heading:
+		case !fenced[i] && line == heading:
 			if found {
 				return nil, fmt.Errorf("the body holds the heading %q twice; %s", heading, goalFormatWayForward)
 			}
 			found, inside = true, true
-		case unfenced && (strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ")):
+		case !fenced[i] && (strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ")):
 			inside = false
 		case inside:
 			section = append(section, line)

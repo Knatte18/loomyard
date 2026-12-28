@@ -305,16 +305,11 @@ func TestWriteCarryOver_SanitizesHostileFields(t *testing.T) {
 	if findings, err := Validate(path, support); err != nil || len(findings) != 0 {
 		t.Errorf("Validate = %v, %v, want clean", findings, err)
 	}
-	lines := strings.Split(got, "\n")
-	section, err := locateOpenRisks(lines)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pairs, err := scanCarryOverPairs(lines, section)
+	entries, err := carryOverMarkers.blocksOf(strings.Split(got, "\n"))
 	if err != nil {
 		t.Fatalf("written record is malformed: %v", err)
 	}
-	if pair := pairs["Plan-Review"]; pair.close-pair.open+1 != len(renderCarryOver(entry)) {
-		t.Errorf("entry spans %d lines, want %d", pair.close-pair.open+1, len(renderCarryOver(entry)))
+	if written, _ := findMarkerBlock(entries, "Plan-Review"); written.close-written.open+1 != len(renderCarryOver(entry)) {
+		t.Errorf("entry spans %d lines, want %d", written.close-written.open+1, len(renderCarryOver(entry)))
 	}
 }

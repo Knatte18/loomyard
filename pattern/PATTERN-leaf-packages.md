@@ -10,10 +10,10 @@ and `machinename`'s in `machinename_test.go`.
 They see only direct imports of production files.
 
 - No import at all, not even the standard library: `buildinfo`.
-- Standard library only: `claudeimports`, `codefence`, `consoletitle`, `dotgit`, `durfmt`, `fabricvocab`, `gocmdenv`,
-  `gopanic`, `haltnote`, `lensreport`, `pacedwait`, `secretform`, `secretpath`, `segmentcolor`, `sleepjournal`, `standalonestate`,
-  `stopclass`, `toolfloor`.
-- A wider set: `agentconfig`, `fabriccore`, `fabriclayout`, `friction`, `fswatch`, `gitkit`, `lenses`, `lymtemp`,
+- Standard library only: `codefence`, `consoletitle`, `dotgit`, `durfmt`, `fabricvocab`, `gocmdenv`,
+  `gopanic`, `haltnote`, `lensreport`, `pacedwait`, `secretform`, `secretpath`, `segmentcolor`, `sleepjournal`,
+  `standalonestate`, `stopclass`, `toolfloor`.
+- A wider set: `agentconfig`, `claudeimports`, `fabriccore`, `fabriclayout`, `friction`, `fswatch`, `gitkit`, `lenses`, `lymtemp`,
   `machinename`, `modelspec`, `pattern`, `pauserecord`, `reviewbudget`, `runproc`, `selfexec`, `shellguard`.
 
 All are under `internal/`.
@@ -40,7 +40,7 @@ All are under `internal/`.
 | `secretpath` | Reads no config: the caller hands it the patterns a hub adds. |
 | `stopclass` | Does no I/O. No other package decides who settles a stop class. |
 | `dotgit` | The sole `.git` parser; spawns nothing. `doc.go` says why it is a package of its own. |
-| `claudeimports` | The one expander of Claude instruction-file imports, which the engines share. |
+| `claudeimports` | The one expander of Claude instruction-file imports, which the engines share. `codefence`, itself standard library only, is admitted for what a fenced code block is. |
 | `lenses` | Owns `lenses.yaml` and the fan key grammar that tapestry and darn share, and imports no engine. |
 | `gopanic` | Standard library only, so every package whose goroutines a dobby's in-process pass starts can import it. |
 | `agentconfig` | Shuttle, its engines and every spawning package read its `agents.yaml`, so it imports none of them. |

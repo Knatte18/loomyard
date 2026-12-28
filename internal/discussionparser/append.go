@@ -202,11 +202,10 @@ func checkMultiLineText(name, text string) error {
 		return nil
 	}
 	lines := strings.Split(text, "\n")
-	// A blank line after the text is fenced only when a fence is still open at the text's end.
-	fenced := codefence.Lines(append(lines, ""))
-	if fenced[len(lines)] {
+	if codefence.Unclosed(lines) >= 0 {
 		return fmt.Errorf("decision %s opens a code fence it never closes, so %w", name, ErrDecisionTextBreaksRecord)
 	}
+	fenced := codefence.Lines(lines)
 	for i, line := range lines {
 		if !fenced[i] && isHeadingLine(line) {
 			return fmt.Errorf("decision %s holds the heading line %q, so %w", name, strings.TrimRight(line, "\r"), ErrDecisionTextBreaksRecord)
@@ -261,9 +260,8 @@ func AddedDecisionTexts(recordPath string) ([]string, error) {
 		return nil, err
 	}
 	lines := strings.Split(string(data), "\n")
-	_, spans := addedDecisionSpans(lines, codefence.Lines(lines))
 	var texts []string
-	for _, span := range spans {
+	for _, span := range addedDecisionSpans(lines, codefence.Lines(lines)) {
 		texts = append(texts, addedDecisionSpanText(lines, span))
 	}
 	return texts, nil
@@ -290,9 +288,8 @@ func DroppedCreates(recordPath string) (map[string]string, error) {
 	}
 	lines := strings.Split(string(data), "\n")
 	fenced := codefence.Lines(lines)
-	_, spans := addedDecisionSpans(lines, fenced)
 	var dropped map[string]string
-	for _, span := range spans {
+	for _, span := range addedDecisionSpans(lines, fenced) {
 		heading := strings.TrimRight(lines[span.first], " \t\r")
 		rest, _ := strings.CutPrefix(heading, addedDecisionHeadingPrefix)
 		// addedDecisionSpans keeps only headings that parse, so the parse cannot fail here.
@@ -385,8 +382,7 @@ func withdrawnPatternIDs(record []byte) map[string]bool {
 	lines := strings.Split(string(record), "\n")
 	fenced := codefence.Lines(lines)
 	withdrawn := map[string]bool{}
-	_, spans := addedDecisionSpans(lines, fenced)
-	for _, span := range spans {
+	for _, span := range addedDecisionSpans(lines, fenced) {
 		for i := span.first; i <= span.last; i++ {
 			if match := patternWithdrawalLine.FindStringSubmatch(strings.TrimRight(lines[i], " \t\r")); match != nil && !fenced[i] {
 				withdrawn[match[1]] = true
@@ -456,40 +452,9 @@ func parseAddedDecisionHeading(rest string) (AddedDecision, bool) {
 // Headings inside a fenced code block are not headings.
 func decisionsInsertOffset(content string) (int, error) {
 	lines := strings.Split(content, "\n")
-	starts := make([]int, len(lines))
-	offset := 0
-	for i, line := range lines {
-		starts[i] = offset
-		offset += len(line) + 1
-	}
-
-	head, end := -1, len(lines)
-	fenced := codefence.Lines(lines)
-	for i, line := range lines {
-		if fenced[i] {
-			continue
-		}
-		trimmed := strings.TrimRight(line, " \t\r")
-		if head < 0 {
-			if trimmed == decisionsHeading {
-				head = i
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "## ") {
-			end = i
-			break
-		}
-	}
-	if head < 0 {
+	first, end := sectionBounds(lines, codefence.Lines(lines), decisionsHeading)
+	if first < 0 {
 		return 0, ErrNoDecisionsHeading
 	}
-
-	for end-1 > head && strings.TrimSpace(lines[end-1]) == "" {
-		end--
-	}
-	if end == len(lines) {
-		return len(content), nil
-	}
-	return starts[end], nil
+	return lineStart(lines, lastNonBlankEnd(lines, first, end)), nil
 }

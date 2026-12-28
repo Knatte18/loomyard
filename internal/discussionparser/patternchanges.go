@@ -77,27 +77,13 @@ func (c PatternChange) Bullet() string {
 // A finding's Path is left empty for the caller to set.
 func ParsePatternChanges(record []byte) ([]PatternChange, []Finding) {
 	lines := strings.Split(string(record), "\n")
-	fenced := codefence.Lines(lines)
-
-	start := -1
-	for i, line := range lines {
-		if !fenced[i] && strings.TrimRight(line, " \t\r") == patternChangesHeading {
-			start = i + 1
-			break
-		}
-	}
-	if start < 0 {
-		return nil, nil
-	}
+	first, end := sectionBounds(lines, codefence.Lines(lines), patternChangesHeading)
 
 	var changes []PatternChange
 	var findings []Finding
 	seen := make(map[string]bool)
-	for i := start; i < len(lines); i++ {
+	for i := first; i < end; i++ {
 		line := strings.TrimRight(lines[i], " \t\r")
-		if !fenced[i] && strings.HasPrefix(line, "## ") {
-			break
-		}
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
@@ -257,47 +243,14 @@ func patternChangeAppendedBullet(change PatternChange, by string, date time.Time
 // Headings inside a fenced code block are not headings.
 func patternChangesInsertOffset(content string) (offset int, needHeading bool) {
 	lines := strings.Split(content, "\n")
-	starts := make([]int, len(lines))
-	position := 0
-	for i, line := range lines {
-		starts[i] = position
-		position += len(line) + 1
-	}
-
 	fenced := codefence.Lines(lines)
-	head, end, notes := -1, len(lines), -1
-	for i, line := range lines {
-		if fenced[i] {
-			continue
-		}
-		trimmed := strings.TrimRight(line, " \t\r")
-		if head < 0 {
-			if trimmed == patternChangesHeading {
-				head = i
-			} else if trimmed == notesHeading && notes < 0 {
-				notes = i
-			}
-			continue
-		}
-		if strings.HasPrefix(trimmed, "## ") {
-			end = i
-			break
-		}
+	if first, end := sectionBounds(lines, fenced, patternChangesHeading); first >= 0 {
+		return lineStart(lines, lastNonBlankEnd(lines, first, end)), false
 	}
-
-	if head < 0 {
-		if notes < 0 {
-			return len(content), true
-		}
-		return starts[notes], true
+	if notesFirst, _ := sectionBounds(lines, fenced, notesHeading); notesFirst >= 0 {
+		return lineStart(lines, notesFirst-1), true
 	}
-	for end-1 > head && strings.TrimSpace(lines[end-1]) == "" {
-		end--
-	}
-	if end == len(lines) {
-		return len(content), false
-	}
-	return starts[end], false
+	return len(content), true
 }
 
 // patternBulletRange returns the byte range in content of the first `## PATTERN changes` bullet naming id;
@@ -308,24 +261,15 @@ func patternChangesInsertOffset(content string) (offset int, needHeading bool) {
 func patternBulletRange(content, id string) (start, end int, found bool) {
 	lines := strings.Split(content, "\n")
 	fenced := codefence.Lines(lines)
-	inSection := false
-	position := 0
-	for i, line := range lines {
-		lineStart := position
-		position += len(line) + 1
+	first, sectionEnd := sectionBounds(lines, fenced, patternChangesHeading)
+	for i := first; i < sectionEnd; i++ {
 		if fenced[i] {
 			continue
 		}
-		trimmed := strings.TrimRight(line, " \t\r")
-		if !inSection {
-			inSection = trimmed == patternChangesHeading
-			continue
-		}
-		if strings.HasPrefix(trimmed, "## ") {
-			return 0, 0, false
-		}
-		if head := patternBulletHead.FindStringSubmatch(trimmed); head != nil && head[1] == id {
-			return lineStart, lineStart + len(line), true
+		head := patternBulletHead.FindStringSubmatch(strings.TrimRight(lines[i], " \t\r"))
+		if head != nil && head[1] == id {
+			start = lineStart(lines, i)
+			return start, start + len(lines[i]), true
 		}
 	}
 	return 0, 0, false

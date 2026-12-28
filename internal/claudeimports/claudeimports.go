@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // maxImportHops is the deepest import chain Claude Code follows below the file named by the caller.
@@ -48,43 +50,16 @@ type expander struct {
 // chain holds the files from the root down to filePath; its length minus one is filePath's hop depth.
 func (e *expander) expandText(text, filePath string, chain []string) string {
 	var out strings.Builder
-	var fence string
-	for _, line := range strings.SplitAfter(text, "\n") {
-		marker := fenceMarker(line)
-		switch {
-		case fence != "":
+	lines := strings.SplitAfter(text, "\n")
+	fenced := codefence.Lines(lines)
+	for i, line := range lines {
+		if fenced[i] {
 			out.WriteString(line)
-			if marker != "" && marker[0] == fence[0] && len(marker) >= len(fence) {
-				fence = ""
-			}
-		case marker != "":
-			fence = marker
-			out.WriteString(line)
-		default:
-			out.WriteString(e.expandLine(line, filePath, chain))
+			continue
 		}
+		out.WriteString(e.expandLine(line, filePath, chain))
 	}
 	return out.String()
-}
-
-// fenceMarker returns the run of three or more backticks or tildes that opens line after at most three spaces, or "".
-func fenceMarker(line string) string {
-	trimmed := strings.TrimLeft(line, " ")
-	if len(line)-len(trimmed) > 3 || trimmed == "" {
-		return ""
-	}
-	fenceChar := trimmed[0]
-	if fenceChar != '`' && fenceChar != '~' {
-		return ""
-	}
-	run := 0
-	for run < len(trimmed) && trimmed[run] == fenceChar {
-		run++
-	}
-	if run < 3 {
-		return ""
-	}
-	return trimmed[:run]
 }
 
 // expandLine expands the imports of one line outside a fenced block, leaving inline code spans untouched.

@@ -110,7 +110,7 @@ with their exempt files in `refKindScanExempt` and `planOpScanExempt`.
 hold the registry complete; ledger completeness alone cannot see a gate missing from the ledger.
 `TestSoleParser_NoOtherProductionFileSpellsTheNoteTitle` covers the halt note's title.
 The discussion, summary, halt note and raddle parsers have import allowlist tests:
-the first three import the standard library only, bar `internal/codefence` in the discussion's,
+the first three import the standard library only, bar `internal/codefence` in the discussion's and the summary's,
 and `internal/raddleparser` adds `internal/discussionparser` only,
 through which alone it reads the Sketch's decision record.
 Review alone holds the rest.

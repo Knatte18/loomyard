@@ -417,7 +417,7 @@ github.com/Knatte18/loomyard/
 ├── internal/preflight/           orchestrator-agnostic tier-1/tier-2 precondition checks (geometry, worktree-pair cleanliness, Fabric readiness/sync) + the shared Report result type
 ├── internal/lymcwd/              cwd resolution entry gate (the sole owner of cwd resolution, nothing else)
 ├── internal/dotgit/              the one `.git` parser (git dir, common dir, repository test, walk-up to a worktree root) and the in-process config listing, a stdlib-only leaf
-├── internal/codefence/           the scanner that marks the lines of a markdown text's fenced code blocks, shared by the discussion and plan parsers, a stdlib-only leaf
+├── internal/codefence/           the scanner that finds the fenced code blocks of a markdown text, shared by the parsers of records, plans, board bodies and instruction files, a stdlib-only leaf
 ├── internal/durfmt/              the duration formats the status panes and the timing report share, minute-resolution for growing times and second-resolution for closed spans, a stdlib-only leaf
 ├── internal/pacedwait/           the waits of a loop between two looks: a pause for a timer or a change that keeps two wakes a least time apart, the wait that doubles while nothing moves, and a sleep that ends with its context, a stdlib-only leaf
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
@@ -1966,7 +1966,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the sole declarer of its filename.
   The format is defined in [loom-final-summary-spec.md](../contracts/specs/loom-final-summary-spec.md).
   It takes told paths and declares no directory of its own.
-  It is stdlib-only.
+  It imports only the standard library and `internal/codefence`.
   `internal/landingshed`'s `Finalize` and `internal/weaverengine` consume it;
   so do the `description` gate on loom's `Describe` row and the `lym loom validate-description` verb.
 - **batcher** — the batchifier registry that groups a plan's flat card list into an implementer's execution batches.

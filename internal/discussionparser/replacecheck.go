@@ -5,7 +5,6 @@
 package discussionparser
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -36,55 +35,17 @@ func CheckCarryOversKept(current, next []byte) []Finding {
 // Findings come in prior's block order,
 // and each Detail names the ruling's ID.
 func CheckRulingsKept(prior, next []byte) []Finding {
-	priorIDs, priorTexts, priorErr := rulingBlockTexts(prior)
-	_, nextTexts, nextErr := rulingBlockTexts(next)
-	var findings []Finding
-	if priorErr != nil {
-		findings = append(findings, Finding{Check: checkRulingChanged,
-			Detail: fmt.Sprintf("the current record's ruling blocks are malformed: %v", priorErr)})
-	}
-	if nextErr != nil {
-		findings = append(findings, Finding{Check: checkRulingChanged,
-			Detail: fmt.Sprintf("the file's ruling blocks are malformed: %v", nextErr)})
-	}
-	if len(findings) > 0 {
-		return findings
-	}
-	for _, id := range priorIDs {
-		nextText, held := nextTexts[id]
-		var what string
-		switch {
-		case !held:
-			what = "dropped"
-		case nextText != priorTexts[id]:
-			what = "changed"
-		default:
+	changes, findings := rulingMarkers.changes(prior, next)
+	for _, change := range changes {
+		if change.what == "added" {
 			continue
 		}
 		findings = append(findings, Finding{
 			Check:  checkRulingChanged,
-			Detail: fmt.Sprintf("the file %s the ruling %q; no writer edits or removes a ruling", what, id),
+			Detail: fmt.Sprintf("the file %s the ruling %q; no writer edits or removes a ruling", change.what, change.id),
 		})
 	}
 	return findings
-}
-
-// rulingBlockTexts returns the IDs of record's ruling blocks in order and the text of each, keyed by ID.
-// A record with no `## Rulings` section yields no blocks.
-func rulingBlockTexts(record []byte) ([]string, map[string]string, error) {
-	lines := strings.Split(string(record), "\n")
-	fenced := codefence.Lines(lines)
-	blocks, err := scanRulingBlocks(lines, fenced, locateRulings(lines, fenced))
-	if err != nil {
-		return nil, nil, err
-	}
-	ids := make([]string, 0, len(blocks))
-	texts := make(map[string]string, len(blocks))
-	for _, block := range blocks {
-		ids = append(ids, block.id)
-		texts[block.id] = strings.Join(lines[block.open:block.close+1], "\n")
-	}
-	return ids, texts, nil
 }
 
 // CheckCarryOversNotLost returns one Finding per carry-over block of the `## Open risks` section.
@@ -101,77 +62,20 @@ func CheckCarryOversNotLost(current, next []byte) []Finding {
 
 // carryOverFindings compares the carry-over blocks of current and next.
 // It reports a block that next adds only when includeAdded is set.
+// Findings come sorted by segment.
 func carryOverFindings(current, next []byte, includeAdded bool) []Finding {
-	currentBlocks, currentErr := carryOverBlockTexts(current)
-	nextBlocks, nextErr := carryOverBlockTexts(next)
-	var findings []Finding
-	if currentErr != nil {
-		findings = append(findings, Finding{Check: checkCarryOverChanged,
-			Detail: fmt.Sprintf("the current record's carry-over blocks are malformed: %v", currentErr)})
-	}
-	if nextErr != nil {
-		findings = append(findings, Finding{Check: checkCarryOverChanged,
-			Detail: fmt.Sprintf("the file's carry-over blocks are malformed: %v", nextErr)})
-	}
-	if len(findings) > 0 {
-		return findings
-	}
-
-	segments := make([]string, 0, len(currentBlocks)+len(nextBlocks))
-	for segment := range currentBlocks {
-		segments = append(segments, segment)
-	}
-	for segment := range nextBlocks {
-		if _, held := currentBlocks[segment]; !held {
-			segments = append(segments, segment)
-		}
-	}
-	slices.Sort(segments)
-
-	for _, segment := range segments {
-		currentText, inCurrent := currentBlocks[segment]
-		nextText, inNext := nextBlocks[segment]
-		var what string
-		switch {
-		case !inNext:
-			what = "dropped"
-		case !inCurrent && !includeAdded:
-			continue
-		case !inCurrent:
-			what = "added"
-		case currentText != nextText:
-			what = "changed"
-		default:
+	changes, findings := carryOverMarkers.changes(current, next)
+	slices.SortFunc(changes, func(a, b blockChange) int { return strings.Compare(a.id, b.id) })
+	for _, change := range changes {
+		if change.what == "added" && !includeAdded {
 			continue
 		}
 		findings = append(findings, Finding{
 			Check:  checkCarryOverChanged,
-			Detail: fmt.Sprintf("the file %s the carry-over block for segment %q; only Go writes carry-over blocks", what, segment),
+			Detail: fmt.Sprintf("the file %s the carry-over block for segment %q; only Go writes carry-over blocks", change.what, change.id),
 		})
 	}
 	return findings
-}
-
-// carryOverBlockTexts returns the text of each carry-over block of record's `## Open risks` section, keyed by segment.
-// A record with no `## Open risks` section yields no blocks.
-func carryOverBlockTexts(record []byte) (map[string]string, error) {
-	lines := strings.Split(string(record), "\n")
-	section, err := locateOpenRisks(lines)
-	if errors.Is(err, ErrNoOpenRisksHeading) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	pairs, err := scanCarryOverPairs(lines, section)
-	if err != nil {
-		return nil, err
-	}
-	texts := make(map[string]string, len(pairs))
-	for segment, pair := range pairs {
-		texts[segment] = strings.Join(lines[pair.open:pair.close+1], "\n")
-	}
-	return texts, nil
 }
 
 // CheckAddedEntriesSubset returns one Finding per `### Added after Discussion` entry of next's `## Decisions` section.
@@ -183,16 +87,15 @@ func carryOverBlockTexts(record []byte) (map[string]string, error) {
 // A fenced heading starts no entry.
 func CheckAddedEntriesSubset(current, next []byte) []Finding {
 	currentLines := strings.Split(string(current), "\n")
-	_, currentSpans := addedDecisionSpans(currentLines, codefence.Lines(currentLines))
+	currentSpans := addedDecisionSpans(currentLines, codefence.Lines(currentLines))
 	held := make(map[string]int, len(currentSpans))
 	for _, span := range currentSpans {
 		held[addedDecisionSpanText(currentLines, span)]++
 	}
 
 	nextLines := strings.Split(string(next), "\n")
-	_, nextSpans := addedDecisionSpans(nextLines, codefence.Lines(nextLines))
 	var findings []Finding
-	for _, span := range nextSpans {
+	for _, span := range addedDecisionSpans(nextLines, codefence.Lines(nextLines)) {
 		text := addedDecisionSpanText(nextLines, span)
 		if held[text] > 0 {
 			held[text]--

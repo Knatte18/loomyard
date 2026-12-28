@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // goalMarkLabel opens the mark of a goal project.
@@ -226,12 +228,9 @@ func (g *GoalView) besides(body string) string {
 
 // closedFence returns lines with a fenced code block that is left open closed at the end.
 func closedFence(lines []string) []string {
-	openFence := ""
-	for _, line := range lines {
-		openFence = openFenceAfter(openFence, line)
+	blocks := codefence.Blocks(lines)
+	if len(blocks) == 0 || blocks[len(blocks)-1].Close < len(lines) {
+		return lines
 	}
-	if openFence != "" {
-		lines = append(lines, openFence)
-	}
-	return lines
+	return append(lines, blocks[len(blocks)-1].Fence)
 }

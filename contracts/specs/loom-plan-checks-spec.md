@@ -245,6 +245,7 @@ None sees a command behind a variable or `bash -c`.
 - `card-fabric-reference` — a command that reaches the fabric repo:
   a sibling worktree path ending in the fabric suffix, or a spelling that drives the fabric repo.
   It scans `**Verify:**` values, the overview's `## verify:` and fenced blocks of every plan file for both.
+  A block whose fence is indented four or more spaces, or by a tab, is not read as a fenced block.
   It scans inline code spans and card ids for the path.
   Way forward: take the data from committed test data an earlier card creates, or drop the command;
   for a card id, rename the card in the Card Index and its file name.
