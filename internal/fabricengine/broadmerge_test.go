@@ -151,7 +151,20 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		pairLoc, branch := pairLocationAndBranch(t, h, slug)
 		prime, pairDir := h.PrimeWorktree(), h.PairCodeWorktree(slug)
 		primeBranch := headBranch(t, prime)
+		commitRecords := func(name string) {
+			t.Helper()
+			rel := "_lym/" + name + ".md"
+			writeUntracked(t, h.PrimeRecords(), rel, name+"\n")
+			if _, _, err := fabricengine.CommitAnchoredPathsWithTrailers(nil, h.Location, []string{rel}, "commit "+rel, nil, fabricengine.SyncOptions{}); err != nil {
+				t.Fatalf("CommitAnchoredPathsWithTrailers(%s) error = %v", rel, err)
+			}
+		}
+		// The prime's line is longer than the pair's, so the landing's fast-forward leaves the prime on a shorter line.
+		commitFile(t, prime, "first.txt", "first\n")
+		commitRecords("first")
+		commitFile(t, prime, "second.txt", "second\n")
 		primeStart := commitFile(t, prime, "clash.txt", "prime side\n")
+		commitRecords("clash")
 		pairTip := commitFile(t, pairDir, "clash.txt", "pair side\n")
 		primeFabric := hubforge.OpenFabric(t, h)
 		pairFabric, err := fabricengine.Open(pairLoc)
@@ -236,6 +249,11 @@ func TestMerge_LandsAPairOnItsParentAndHandsTheTipsOver(t *testing.T) {
 		if got := gitkit.RevParse(t, prime, "HEAD"); got != resolved {
 			t.Errorf("prime HEAD = %s after the landing; want the pair's resolved tip %s", got, resolved)
 		}
+		// Every checkout rebuilds the index.
+		if err := primeFabric.RebuildIndex(); err != nil {
+			t.Fatalf("RebuildIndex() error = %v", err)
+		}
+		requireNoRecordsChange(t, primeFabric, resolved)
 	})
 
 	t.Run("HandsOverTheUnpushedTipsUnderOwnerTagsAndResetsTheParent", func(t *testing.T) {

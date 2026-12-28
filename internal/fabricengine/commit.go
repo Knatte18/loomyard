@@ -184,6 +184,23 @@ func runCorrespondenceWrite(env *runEnv, action fabriccore.Action) (fabriccore.P
 	return fabriccore.Produced{}, env.fabric.RecordCorrespondence(action.SHA, action.RecordsSHA)
 }
 
+// runCorrespondenceCommit makes the empty records commit whose trailer names the code commit SHA.
+// It also records the two in the run's correspondence index.
+// Its verb must hold the records write lock.
+func runCorrespondenceCommit(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
+	f := env.fabric
+	message := fabriccore.AppendWarpSHATrailer("fabric: bind weft to merged warp", action.SHA)
+	sha, err := f.records.CommitEmptyKeepingStaged(message)
+	if err != nil {
+		return fabriccore.Produced{}, fmt.Errorf(`fabricengine: the code side is merged, but the weft commit that names it failed; fix the cause, then run "lym fabric merge --continue": %w`, err)
+	}
+	env.rec.Append(fabriclayout.KindCommitCreated, f.weftPath, sha)
+	if err := f.RecordCorrespondence(action.SHA, sha); err != nil {
+		return fabriccore.Produced{Commit: sha}, fmt.Errorf(`fabricengine: the code side is merged and a weft commit names it, but recording the two in the correspondence index failed; fix the cause, then run "lym fabric merge --continue": %w`, err)
+	}
+	return fabriccore.Produced{Commit: sha}, nil
+}
+
 // lock acquires the weft write lock for the under-lock phase and returns the function that releases it.
 // For any other phase it acquires nothing, and the returned function does nothing.
 func (s *commitRead) lock(phase fabriccore.Phase) (func(), error) {

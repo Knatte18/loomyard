@@ -1,10 +1,9 @@
 // index.go is the git-owning wrapper around the git-free correspondence index.
-// It records, looks up and rebuilds entries, and scans the weft history for Warp-SHA trailers.
+// It records and rebuilds entries, and scans the weft history for Warp-SHA trailers.
 
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,15 +16,6 @@ import (
 
 // corrIndexFileName is the filename of the correspondence index, which lives in the weft worktree's gitdir.
 const corrIndexFileName = "fabric-corrindex.json"
-
-// ErrNoCorrespondence is returned when the correspondence index has no entry for a warp SHA.
-var ErrNoCorrespondence = errors.New("fabricengine: no recorded warp<->weft correspondence")
-
-// ErrStaleSHA is returned when a correspondence index entry names a weft SHA that no longer exists.
-// It is returned even after the index is rebuilt once from the trailer history.
-// It means weft's history was rewritten under the recorded correspondence.
-// Recovery is left to the caller.
-var ErrStaleSHA = errors.New("fabricengine: stale SHA in correspondence index")
 
 // weftGitDir returns the weft's per-worktree gitdir, not the shared common dir,
 // so the correspondence index is scoped to one warp<->weft pair.
@@ -47,7 +37,7 @@ func (f *Fabric) corrIndexPath() (string, error) {
 }
 
 // warpSeq returns warpSHA's first-parent commit count in the warp repo.
-// The count is the ordering key of the index's "nearest older" lookup.
+// The count is the ordering key of the index.
 func (f *Fabric) warpSeq(warpSHA string) (int, error) {
 	seq, err := f.code.CountCommits(gitrepo.CommitQuery{Tips: []string{warpSHA}, FirstParent: true})
 	if err != nil {
@@ -76,79 +66,32 @@ func (f *Fabric) RecordCorrespondence(warpSHA, weftSHA string) error {
 	return ix.record(corrEntry{WarpSHA: warpSHA, WeftSHA: weftSHA, WarpSeq: seq})
 }
 
-// WeftSHAForWarpSHA returns the weft SHA recorded as corresponding to warpSHA.
-// On an index miss it returns an error wrapping ErrNoCorrespondence.
-// On a recorded weft SHA that no longer exists, it rebuilds the index once,
-// and returns an error wrapping ErrStaleSHA if the rebuilt index names no existing weft SHA for warpSHA.
-func (f *Fabric) WeftSHAForWarpSHA(warpSHA string) (string, error) {
-	path, err := f.corrIndexPath()
-	if err != nil {
-		return "", err
-	}
-	ix, err := loadCorrIndex(path)
-	if err != nil {
-		return "", err
-	}
-
-	entry, ok := ix.exact(warpSHA)
-	if !ok {
-		return "", fmt.Errorf("%w: warp SHA %s", ErrNoCorrespondence, warpSHA)
-	}
-	if f.records.SHAExists(entry.WeftSHA) {
-		return entry.WeftSHA, nil
-	}
-
-	// The cache may simply be behind, such as a SHA whose commit was later replayed onto another history,
-	// so the trailer history is rebuilt before the entry is declared stale.
-	staleWeftSHA := entry.WeftSHA
-	if err := f.RebuildIndex(); err != nil {
-		return "", err
-	}
-	ix, err = loadCorrIndex(path)
-	if err != nil {
-		return "", err
-	}
-	if entry, ok = ix.exact(warpSHA); ok && f.records.SHAExists(entry.WeftSHA) {
-		return entry.WeftSHA, nil
-	}
-
-	return "", fmt.Errorf("%w: warp SHA %s, weft SHA %s", ErrStaleSHA, warpSHA, staleWeftSHA)
-}
-
-// warpSHATrailerCommit pairs one weft commit's SHA with the Warp-SHA trailer value it carries.
-// snapshotTags holds its Snapshot trailer values, and is nil when there are none.
-type warpSHATrailerCommit struct {
-	weftSHA      string
-	warpSHA      string
-	snapshotTags []string
-}
-
 // scanWarpSHATrailers returns every commit in the weft repo's current branch history that carries a Warp-SHA trailer.
 // An unborn HEAD yields no commits.
 //
 // Commits come in topological order, not by date:
 // a snapshot commit can arrive from another machine whose skewed clock stamps an older baseline with a newer date,
 // and a date-ordered scan would then pick it and under-report staleness, the one failure direction that loses data.
-func (f *Fabric) scanWarpSHATrailers() ([]warpSHATrailerCommit, error) {
+func (f *Fabric) scanWarpSHATrailers() ([]fabriccore.ScannedTrailer, error) {
 	scanned, err := f.records.TrailerScan([]string{fabriclayout.WarpSHATrailerKey, fabriclayout.SnapshotTrailerKey})
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: git log --format trailers in %s: %w", f.weftPath, err)
 	}
 
-	var commits []warpSHATrailerCommit
+	var trailers []fabriccore.ScannedTrailer
 	for _, commit := range scanned {
-		weftSHA, warpSHA, snapshotTags, ok := fabriccore.WarpSHATrailerOfCommit(commit.SHA, commit.Values[0], commit.Values[1])
+		weftSHA, warpSHA, _, ok := fabriccore.WarpSHATrailerOfCommit(commit.SHA, commit.Values[0], commit.Values[1])
 		if !ok {
 			continue
 		}
-		commits = append(commits, warpSHATrailerCommit{weftSHA: weftSHA, warpSHA: warpSHA, snapshotTags: snapshotTags})
+		trailers = append(trailers, fabriccore.ScannedTrailer{WeftSHA: weftSHA, WarpSHA: warpSHA})
 	}
-	return commits, nil
+	return trailers, nil
 }
 
 // refreshCorrIndexAfterSwitch discards and rebuilds the pair's correspondence index after a coordinated branch switch.
-// The index file survives a checkout, and entries recorded on the previous branch still pass the existence check.
-// Lookups would then answer with weft SHAs that the current branch's trailer history never produces.
+// The index file survives a checkout,
+// and its entries from the previous branch are no part of the current branch's trailer history.
 func refreshCorrIndexAfterSwitch(reader *snapshotReader, worktreeRoot, weftWorktree string) error {
 	f, err := newPaired(reader, worktreeRoot, weftWorktree)
 	if err != nil {
@@ -166,28 +109,26 @@ func refreshCorrIndexAfterSwitch(reader *snapshotReader, worktreeRoot, weftWorkt
 
 // RebuildIndex reconstructs the correspondence index from scratch by scanning the weft branch's Warp-SHA trailers.
 // That history is the sole source of truth, and the on-disk index file is atomically replaced.
-// A trailer naming a warp commit that no longer exists is still recorded; staleness surfaces at lookup time.
+// A trailer naming a warp commit that no longer exists is still recorded.
 func (f *Fabric) RebuildIndex() error {
 	path, err := f.corrIndexPath()
 	if err != nil {
 		return err
 	}
 
-	commits, err := f.scanWarpSHATrailers()
+	scanned, err := f.scanWarpSHATrailers()
 	if err != nil {
 		return err
 	}
 
-	scanned := make([]fabriccore.ScannedTrailer, len(commits))
-	seqs := make(map[string]int, len(commits))
-	for i, c := range commits {
-		scanned[i] = fabriccore.ScannedTrailer{WeftSHA: c.weftSHA, WarpSHA: c.warpSHA}
-		if _, counted := seqs[c.warpSHA]; counted {
+	seqs := make(map[string]int, len(scanned))
+	for _, trailer := range scanned {
+		if _, counted := seqs[trailer.WarpSHA]; counted {
 			continue
 		}
 		// A trailer naming a warp SHA that a history rewrite removed fails the count and is recorded with an unknown position.
-		if seq, err := f.warpSeq(c.warpSHA); err == nil {
-			seqs[c.warpSHA] = seq
+		if seq, err := f.warpSeq(trailer.WarpSHA); err == nil {
+			seqs[trailer.WarpSHA] = seq
 		}
 	}
 

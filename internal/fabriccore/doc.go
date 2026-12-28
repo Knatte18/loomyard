@@ -43,7 +43,7 @@
 //   - a clone's refusals and ways forward
 //   - a one-repository clone's seed push that failed
 //   - the commit trailers
-//   - the correspondence index
+//   - which warp and weft commits belong together, and the index of those pairs
 //   - the anchor
 //   - a move of records content between anchors
 //   - the one-repository layout, and the probes a clone makes before any hub exists

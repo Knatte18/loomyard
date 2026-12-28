@@ -436,10 +436,10 @@ Related commands:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Reports what changed on both sides of the warp<->weft pair since the given
 warp SHA: warp-side changes are <since-warp-sha>..HEAD in the warp repo, and
-weft-side changes are computed against the nearest recorded weft
-correspondence at or before that warp SHA.
+weft-side changes start at the weft commit whose Warp-SHA trailer names
+that warp SHA, or else its nearest named first-parent ancestor.
 
-If <since-warp-sha> predates any recorded correspondence, the weft side is
+If no trailer names any of these warp commits, the weft side is
 empty and the result's no_weft_correspondence field is true.
 
 Example:

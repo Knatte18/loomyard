@@ -920,7 +920,7 @@ func finishGitWorktreeRemoval(rec *Mutations, repoDir, container, target string,
 		if gitErr != nil {
 			return fmt.Errorf("git worktree remove %s deregistered it and failed (%v), and finishing the directory's removal failed: %w", target, gitErr, err)
 		}
-		return fmt.Errorf("git worktree remove %s succeeded, but the directory was refilled on disk and finishing its removal failed; it is no longer a worktree, so stop whatever refills it and delete it by hand; a pair that remains is then removed by running remove again: %w", target, err)
+		return fmt.Errorf("git worktree remove %s succeeded, but the directory was refilled on disk and finishing its removal failed; it is no longer a worktree, so stop whatever refills it and delete it by hand; what remains of the pair is then removed by running the same verb again: %w", target, err)
 	}
 	return nil
 }
@@ -1147,10 +1147,8 @@ func pathDirtinessOf(reader *snapshotReader, action fabriccore.Action) pathDirti
 }
 
 // runWorktreeRemove removes the worktree at action.Path from its store's repository through the gate.
-// Under Fallback, the directory is removed directly when git declines a worktree the repository still registers.
-// That removal is gated the same way.
-// A registration that vanished after the ownership check, say to a concurrent prune, deletes nothing:
-// an unregistered path is never fabric's to remove.
+// Under Fallback, a directory still on disk after git dropped the registration is deleted too.
+// So is one git declines while the repository still registers it, through the same gate.
 func runWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produced, error) {
 	if action.Slug != "" {
 		return runPairWorktreeRemove(env, action)
@@ -1169,17 +1167,19 @@ func runWorktreeRemove(env *runEnv, action fabriccore.Action) (fabriccore.Produc
 		force:     action.Force,
 	}
 	err = removeGitWorktree(env.rec, req, repoDir)
+	if action.Fallback {
+		err = finishGitWorktreeRemoval(env.rec, repoDir, env.location.HubPath, action.Path, err, env.topology.leftover)
+	}
 	if err == nil || !action.Fallback {
 		return fabriccore.Produced{}, err
 	}
 	var gitErr *gitexec.GitError
 	if !errors.As(err, &gitErr) {
-		// git never ran, or the gate refused before it could: destroy nothing.
-		return fabriccore.Produced{}, fmt.Errorf("git worktree remove: %w", err)
+		return fabriccore.Produced{}, fmt.Errorf("remove %s worktree %q: %w", side, action.Path, err)
 	}
 	if !isRegisteredLinkedWorktreeIn(repoDir, action.Path) {
 		return fabriccore.Produced{}, fmt.Errorf(
-			"git refused to remove %s worktree %q (git exit %d): %s; it is no longer a linked worktree of %s, so fabric will not delete the directory itself",
+			"git refused to remove %s worktree %q (git exit %d): %s; %s does not list it as a linked worktree or cannot be listed, so fabric deleted nothing more; run the prune again",
 			side, action.Path, gitErr.ExitCode, strings.TrimSpace(gitErr.Stderr), repoDir)
 	}
 	if removeErr := removePath(env.rec, req); removeErr != nil {

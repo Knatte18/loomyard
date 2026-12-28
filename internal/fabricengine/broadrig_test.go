@@ -550,6 +550,21 @@ func requireMutations(t *testing.T, verb string, got fabriclayout.Mutations, wan
 	}
 }
 
+// requireNoRecordsChange fails the test unless f's diff since the code commit warpSHA lists no records path.
+// The diff must have found a records commit to start from.
+func requireNoRecordsChange(t *testing.T, f *fabricengine.Fabric, warpSHA string) {
+	t.Helper()
+	res, err := traced(t, "Diff", func() (fabriclayout.DiffResult, error) { return f.Diff(warpSHA) })
+	if err != nil || res.NoWeftCorrespondence {
+		t.Errorf("Diff(%s) = %+v, %v; want a diff with a records commit to start from", warpSHA, res, err)
+	}
+	for _, entry := range res.Entries {
+		if entry.Side == fabriclayout.SideWeft {
+			t.Errorf("Diff(%s) lists the records path %s; want none, since no records commit followed", warpSHA, entry.Path)
+		}
+	}
+}
+
 // parkOnHeldLock runs verb on a goroutine while the test holds the lock at lockPath.
 // It returns once verb is waiting on that lock.
 // It fails the test when verb returns first.

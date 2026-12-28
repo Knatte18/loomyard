@@ -3,34 +3,32 @@
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
-// weftAnchorForWarpSHA resolves warpSHA to the weft SHA it corresponds to, without reverting anything.
-// A warpSHA predating any correspondence is reported as found=false rather than an error.
+// weftAnchorForWarpSHA returns the weft commit whose trailer names warpSHA.
+// When none does, it returns the one that names the nearest first-parent ancestor of warpSHA.
+// A warpSHA older than every named commit is reported as found=false rather than an error.
 func (f *Fabric) weftAnchorForWarpSHA(warpSHA string) (weftSHA string, found bool, err error) {
-	targetSeq, err := f.warpSeq(warpSHA)
+	line, err := f.code.FirstParentSHAs(warpSHA)
 	if err != nil {
 		return "", false, err
 	}
-
-	res, err := f.resolveRevertTarget(warpSHA, targetSeq)
+	scanned, err := f.scanWarpSHATrailers()
 	if err != nil {
-		if errors.Is(err, ErrNoCorrespondence) {
-			return "", false, nil
-		}
 		return "", false, err
 	}
-	return res.Entry.WeftSHA, true, nil
+	weftSHA, found = fabriccore.NamedWeftCommit(line, scanned)
+	return weftSHA, found, nil
 }
 
 // Diff reports what changed on both sides of the warp<->weft pair since sinceWarpSHA.
-// The weft side uses the nearest correspondence at or before sinceWarpSHA.
+// The weft side starts from the weft commit whose trailer names sinceWarpSHA or its nearest named first-parent ancestor.
 // When there is none, the weft side is empty and DiffResult.NoWeftCorrespondence is true rather than an error.
 func (f *Fabric) Diff(sinceWarpSHA string) (fabriclayout.DiffResult, error) {
 	warpFiles, err := f.code.ChangedFilesSince(sinceWarpSHA)

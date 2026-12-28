@@ -34,8 +34,8 @@ const (
 	FieldMergeConflicts Field = "merge_conflicts"
 	// FieldMergeConclude is the next answer the code side's conclude needs.
 	FieldMergeConclude Field = "merge_conclude"
-	// FieldMergeHeads is both sides' heads after the conclude.
-	FieldMergeHeads Field = "merge_heads"
+	// FieldMergeCodeHead is the code side's head after the conclude.
+	FieldMergeCodeHead Field = "merge_code_head"
 	// FieldMergeBothConflicts is the conflicted paths of both sides.
 	FieldMergeBothConflicts Field = "merge_both_conflicts"
 	// FieldMergeRemaining is the still-conflicted paths as one list, empty when it cannot be built.
@@ -147,9 +147,8 @@ type MergeFacts struct {
 	// RecordsConclude is what is read of the records side to judge whether a conclude landed there.
 	RecordsConclude ConcludeSideFacts
 
-	HeadsRead   bool
-	CodeHead    string
-	RecordsHead string
+	// CodeHead is the code side's head after the conclude, empty until read.
+	CodeHead string
 }
 
 // MergeStop is why a merge is refused or undone, empty when it is neither.
@@ -328,15 +327,15 @@ func concludeAnswer(concluded string, side ConcludeSideFacts, record MergeRecord
 	return Answer{Actions: []Action{{Kind: ActionMergeRecordWrite, Record: &record, Ref: sha}}}
 }
 
-// finishAnswer returns the next answer that records which two heads belong together and then removes the record.
+// finishAnswer returns the next answer that binds the records to the merged code head and then removes the merge record.
 func finishAnswer(snapshot Snapshot) Answer {
 	facts := snapshot.Merge
 	switch {
-	case !facts.HeadsRead:
-		return Answer{Phase: PhaseUnderLock, Read: []Field{FieldMergeHeads}}
-	case countRun(snapshot, func(a Action) bool { return a.Kind == ActionCorrespondenceWrite }) == 0:
+	case facts.CodeHead == "":
+		return Answer{Phase: PhaseUnderLock, Read: []Field{FieldMergeCodeHead}}
+	case countRun(snapshot, func(a Action) bool { return a.Kind == ActionCorrespondenceCommit }) == 0:
 		return Answer{Actions: []Action{
-			{Kind: ActionCorrespondenceWrite, SHA: facts.CodeHead, RecordsSHA: facts.RecordsHead},
+			{Kind: ActionCorrespondenceCommit, SHA: facts.CodeHead},
 			{Kind: ActionMergeRecordDelete},
 		}}
 	}

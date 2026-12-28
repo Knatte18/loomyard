@@ -83,7 +83,8 @@ const (
 	ActionWorktreeAdd ActionKind = "worktree_add"
 	// ActionWorktreeRemove removes the worktree at Path from Store's repository through the engine's gate:
 	// Store, Path, Owner, Dirt, Force and Fallback.
-	// Fallback removes the directory itself when git declines and the repository still registers the worktree.
+	// Fallback removes the directory itself when git declines and the repository still registers the worktree,
+	// or when git dropped the registration and the directory still stands.
 	// With Slug it tears down that pair's worktree in Store instead: Store, Path, Ref, Slug and Force.
 	// The code worktree loses its links first and produces LinksRemoved and PathLeft;
 	// the records worktree goes with its local branch Ref.
@@ -138,6 +139,11 @@ const (
 	ActionMergeReset ActionKind = "merge_reset"
 	// ActionCorrespondenceWrite records which two commits belong together: SHA, the code one, and RecordsSHA.
 	ActionCorrespondenceWrite ActionKind = "correspondence_write"
+	// ActionCorrespondenceCommit commits an empty records commit that names a code commit: SHA.
+	// It records the two as belonging together, and leaves staged records paths staged and out of the commit.
+	// The verb must hold the records write lock.
+	// It produces Commit.
+	ActionCorrespondenceCommit ActionKind = "correspondence_commit"
 	// ActionStageResolved stages resolved conflict paths in one side's checkout: Store and Paths.
 	ActionStageResolved ActionKind = "stage_resolved"
 	// ActionStageTracked stages every tracked change in the code checkout and reads no field.
@@ -172,7 +178,7 @@ type Action struct {
 	Dirt Dirtiness
 	// Force lets a destructive action through the gate's check of work to lose, and through no other check.
 	Force bool
-	// Fallback asks a worktree removal to remove the directory itself when git declines it.
+	// Fallback asks a worktree removal to remove the directory itself when git declines it or leaves it behind.
 	Fallback bool
 	// Slug is the pair a commit, tag or removal acts on as a whole:
 	// a commit of its pending records, a set-aside tag of its records tip, a teardown of its worktree,

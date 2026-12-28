@@ -269,6 +269,16 @@ func (r *Repo) CommitEmpty(msg string) (sha string, err error) {
 	return sha, nil
 }
 
+// CommitEmptyKeepingStaged records an empty commit with msg on a branch that has a commit, and returns its SHA.
+// Every staged path stays staged and out of the commit.
+func (r *Repo) CommitEmptyKeepingStaged(msg string) (sha string, err error) {
+	if _, err := r.runChecked("commit", "--allow-empty", "--only", "-m", msg); err != nil {
+		return "", fmt.Errorf("gitrepo: git commit --allow-empty --only: %w", err)
+	}
+
+	return r.CurrentSHA()
+}
+
 // CommitPathAllowEmpty commits the working tree's copy of relPath alone with msg, via `git commit --allow-empty`.
 // It lands a commit even when relPath has no change against HEAD, so such a commit has its parent's tree.
 // Any other path already staged in the index stays staged and stays out of the commit.

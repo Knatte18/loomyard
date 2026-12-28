@@ -190,7 +190,8 @@ func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
 			t.Fatalf("Open() error = %v", err)
 		}
 		codeOrigin := gitkit.CommitOnBare(t, p.hub.CodeBare, p.codeBranch, "from-origin.txt", "origin\n", "origin code")
-		recordsOrigin := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "from-origin.md", "origin\n", "origin records")
+		recordsOrigin := gitkit.CommitOnBare(t, p.hub.RecordsBare, p.recordsBranch, "from-origin.md", "origin\n",
+			"origin records\n\n"+fabriclayout.WarpSHATrailerKey+": "+codeOrigin)
 
 		res, err := traced(t, "Pull", func() (fabriclayout.PullResult, error) { return f.Pull(fabricengine.SyncOptions{}) })
 		if err != nil {
@@ -208,6 +209,7 @@ func TestPull_FastForwardsBothSidesAndHandlesARewrittenOrigin(t *testing.T) {
 			fabriclayout.Mutation{Kind: fabriclayout.KindRepoAdvanced, Target: p.slug},
 			fabriclayout.Mutation{Kind: fabriclayout.KindRepoAdvanced, Target: p.slug + "-weft"},
 		)
+		requireNoRecordsChange(t, f, codeOrigin)
 
 		first := commitFile(t, p.code, "one.txt", "one\n")
 		second := commitFile(t, p.code, "two.txt", "two\n")
@@ -885,10 +887,7 @@ func TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit(t *testing.T) {
 	requireDirty(p.code, " M tracked.txt", "?? stray.txt")
 	requireDirty(p.records, " M _lym/tracked.md", "?? _lym/stray.md")
 	requireSyncMessageTrailer(t, p.records, "HEAD", fabriclayout.WarpSHATrailerKey+": "+res.WarpSHA)
-	indexed, err := traced(t, "WeftSHAForWarpSHA", func() (string, error) { return f.WeftSHAForWarpSHA(res.WarpSHA) })
-	if err != nil || indexed != res.WeftSHA {
-		t.Errorf("WeftSHAForWarpSHA(%s) = %q, %v; want %s", res.WarpSHA, indexed, err, res.WeftSHA)
-	}
+	requireNoRecordsChange(t, f, res.WarpSHA)
 	requireMutations(t, "Commit", res.Mutations,
 		fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug},
 		fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug + "-weft"},
@@ -973,6 +972,17 @@ func TestCommit_CommitsOnlyTheNamedPathsAndRecordsEachCommit(t *testing.T) {
 	if idle.Snapshot().Len() != 0 {
 		t.Errorf("mutations of the idle anchored commits = %v; want none", idle.Snapshot().Entries())
 	}
+
+	later := commitFile(t, p.code, "later.txt", "later\n")
+	syncWrite(t, filepath.Join(recordsLym, "status.md"), "status\n")
+	got, err = traced(t, "CommitAnchoredPathsWithTrailers", func() (anchored, error) {
+		sha, committed, err := fabricengine.CommitAnchoredPathsWithTrailers(rec, p.location, []string{"_lym/status.md"}, "commit the status", nil, fabricengine.SyncOptions{})
+		return anchored{sha, committed}, err
+	})
+	if err != nil || !got.committed {
+		t.Fatalf("CommitAnchoredPathsWithTrailers(status) = %+v, %v; want a commit", got, err)
+	}
+	requireNoRecordsChange(t, f, later)
 	requireSyncTip(t, p.hub.CodeBare, "refs/heads/"+p.codeBranch, originBefore[0])
 	requireSyncTip(t, p.hub.RecordsBare, "refs/heads/"+p.recordsBranch, originBefore[1])
 }

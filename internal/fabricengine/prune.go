@@ -1,6 +1,7 @@
 // prune.go implements the Prune verb, which finds and optionally removes stale or orphaned warp↔weft pairs.
 // It works on directory names, not branch names, and removes weft worktrees only: orphaned branches are left to Cleanup.
 // A path is deleted only when the hub's weft repo registers it as a linked worktree, and force does not lift that.
+// The registration is judged before the removal, so a directory git leaves behind as it drops it is deleted too.
 
 package fabricengine
 

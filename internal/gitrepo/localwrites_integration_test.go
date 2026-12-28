@@ -114,6 +114,15 @@ func writeEmptyCommits(t *testing.T, dir string, repo *gitrepo.Repo) {
 	gitkit.Git(t, dir, "add", "wip.txt")
 	requireRefusal("a born HEAD")
 	requireHead(t, "the refused empty commit", repo, empty)
+
+	beside, err := repo.CommitEmptyKeepingStaged("empty beside a staged file")
+	if err != nil {
+		t.Fatalf("CommitEmptyKeepingStaged() error = %v; want nil", err)
+	}
+	if got, want := gitkit.Git(t, dir, "log", "-1", "--format=%P %T", beside), empty+" "+treeSHA(t, dir, empty); got != want {
+		t.Errorf("parent and tree of the empty commit beside a staged file = %q; want the parent's own %q", got, want)
+	}
+	requireStaged(t, "CommitEmptyKeepingStaged", dir, "wip.txt")
 }
 
 // writeCommits commits listed paths, one path and then everything, over the staged wip.txt it starts with.

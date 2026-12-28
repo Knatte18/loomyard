@@ -127,7 +127,7 @@ type ChangeEntry struct {
 }
 
 // DiffResult is the merged, side-labelled set of paths that changed across a warp<->weft pair since a warp SHA.
-// NoWeftCorrespondence reports whether that warp SHA predates any recorded weft correspondence;
+// NoWeftCorrespondence reports whether no Warp-SHA trailer names that warp SHA or a first-parent ancestor of it;
 // in that case Entries holds only warp-side changes.
 type DiffResult struct {
 	Entries              []ChangeEntry

@@ -1,6 +1,6 @@
-// correspondence.go holds the rules of the correspondence index, the cache of warp<->weft SHA pairs:
-// how it is rebuilt from the scanned trailers,
-// and how a surviving entry is found after warp was rewritten.
+// correspondence.go holds the rules of which warp and weft commits belong together.
+// They rebuild the index of the pairs from the scanned trailers and find a surviving entry after warp was rewritten.
+// They also find the weft commit that belongs to a warp commit.
 
 package fabriccore
 
@@ -48,6 +48,25 @@ func RebuiltCorrespondence(scanned []ScannedTrailer, seqs map[string]int) []Corr
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].WarpSeq < entries[j].WarpSeq })
 	return entries
+}
+
+// NamedWeftCommit returns the weft commit whose trailer names the first warp commit of line that any trailer names.
+// line is a warp commit and its first-parent ancestors, and scanned the weft commits, both newest first.
+// Of several weft commits naming that warp commit, the newest answers.
+// It returns false when no trailer names a commit of line.
+func NamedWeftCommit(line []string, scanned []ScannedTrailer) (string, bool) {
+	newest := make(map[string]string, len(scanned))
+	for _, trailer := range scanned {
+		if _, seen := newest[trailer.WarpSHA]; !seen {
+			newest[trailer.WarpSHA] = trailer.WeftSHA
+		}
+	}
+	for _, warpSHA := range line {
+		if weftSHA, named := newest[warpSHA]; named {
+			return weftSHA, true
+		}
+	}
+	return "", false
 }
 
 // ReachableAnchor returns the newest of entries, which are ordered oldest first, whose warp SHA reachable reports true.

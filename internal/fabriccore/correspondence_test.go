@@ -1,4 +1,4 @@
-// correspondence_test.go tests the rules of the correspondence index: its rebuild and the walk to a surviving entry.
+// correspondence_test.go tests the rules of which warp and weft commits belong together.
 
 package fabriccore_test
 
@@ -16,25 +16,39 @@ func TestCorrespondenceRules(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("Rebuild", func(t *testing.T) {
+	t.Run("ScannedTrailers", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name    string
 			scanned []fabriccore.ScannedTrailer
 			seqs    map[string]int
 			want    []fabriccore.CorrespondenceEntry
+			// line is a warp commit and its first-parent ancestors, and wantNamed the weft commit it leads to, empty for none.
+			line      []string
+			wantNamed string
 		}{
 			{
 				"AWarpSHARecordedTwiceKeepsTheNewestCommit",
 				[]fabriccore.ScannedTrailer{{WeftSHA: "f2", WarpSHA: "w1"}, {WeftSHA: "f1", WarpSHA: "w1"}},
 				map[string]int{"w1": 1},
 				[]fabriccore.CorrespondenceEntry{{WarpSHA: "w1", WeftSHA: "f2", WarpSeq: 1}},
+				[]string{"w1"}, "f2",
 			},
 			{
 				"AMissingSequenceIsZeroAndSortsFirst",
 				[]fabriccore.ScannedTrailer{{WeftSHA: "f2", WarpSHA: "gone"}, {WeftSHA: "f1", WarpSHA: "w1"}},
 				map[string]int{"w1": 5},
 				[]fabriccore.CorrespondenceEntry{{WarpSHA: "gone", WeftSHA: "f2", WarpSeq: 0}, {WarpSHA: "w1", WeftSHA: "f1", WarpSeq: 5}},
+				[]string{"w0"}, "",
+			},
+			{
+				"AnUnnamedWarpCommitTakesItsNearestNamedAncestor",
+				[]fabriccore.ScannedTrailer{{WeftSHA: "f3", WarpSHA: "side"}, {WeftSHA: "f2", WarpSHA: "w2"}, {WeftSHA: "f1", WarpSHA: "w1"}},
+				map[string]int{"w1": 1, "w2": 2, "side": 3},
+				[]fabriccore.CorrespondenceEntry{
+					{WarpSHA: "w1", WeftSHA: "f1", WarpSeq: 1}, {WarpSHA: "w2", WeftSHA: "f2", WarpSeq: 2}, {WarpSHA: "side", WeftSHA: "f3", WarpSeq: 3},
+				},
+				[]string{"w4", "w3", "w2", "w1"}, "f2",
 			},
 		}
 		for _, tt := range tests {
@@ -42,6 +56,9 @@ func TestCorrespondenceRules(t *testing.T) {
 				t.Parallel()
 				if got := fabriccore.RebuiltCorrespondence(tt.scanned, tt.seqs); !reflect.DeepEqual(got, tt.want) {
 					t.Errorf("RebuiltCorrespondence(%+v) = %+v; want %+v", tt.scanned, got, tt.want)
+				}
+				if got, found := fabriccore.NamedWeftCommit(tt.line, tt.scanned); got != tt.wantNamed || found != (tt.wantNamed != "") {
+					t.Errorf("NamedWeftCommit(%q, %+v) = %q, %v; want %q", tt.line, tt.scanned, got, found, tt.wantNamed)
 				}
 			})
 		}

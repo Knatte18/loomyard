@@ -22,6 +22,7 @@ import (
 var gitrepoPinnedRunBoundMethods = []string{
 	"StageAndCommit",
 	"CommitEmpty",
+	"CommitEmptyKeepingStaged",
 	"CommitPathAllowEmpty",
 	"StageAllAndCommit",
 	"Pull",

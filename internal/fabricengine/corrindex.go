@@ -61,26 +61,6 @@ func (ix *corrIndex) record(e corrEntry) error {
 	return nil
 }
 
-// exact returns the entry for warpSHA, and reports whether the index holds one.
-func (ix *corrIndex) exact(warpSHA string) (corrEntry, bool) {
-	for _, e := range ix.recs {
-		if e.WarpSHA == warpSHA {
-			return e, true
-		}
-	}
-	return corrEntry{}, false
-}
-
-// nearestAtOrBefore returns the entry with the greatest WarpSeq at or before seq.
-// When several entries share that WarpSeq, it returns the last recorded one.
-func (ix *corrIndex) nearestAtOrBefore(seq int) (corrEntry, bool) {
-	idx := sort.Search(len(ix.recs), func(i int) bool { return ix.recs[i].WarpSeq > seq })
-	if idx == 0 {
-		return corrEntry{}, false
-	}
-	return ix.recs[idx-1], true
-}
-
 // entries returns a copy of the index's entries, ordered by WarpSeq.
 func (ix *corrIndex) entries() []corrEntry {
 	cp := make([]corrEntry, len(ix.recs))

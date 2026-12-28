@@ -108,6 +108,7 @@
 // It has no pathspec, so it refuses instead: a dirty index returns ErrIndexNotEmpty without committing.
 // That guarantee is narrower: an index write landing between the pre-check and the commit is swept in.
 // Serializing writes against that window is the caller's discipline.
+// CommitEmptyKeepingStaged(msg) records such a commit over a dirty index and leaves every staged path staged.
 // CommitPathAllowEmpty(msg, relPath) scopes the commit to one path and leaves other staged paths staged.
 // It never returns ErrIndexNotEmpty.
 //

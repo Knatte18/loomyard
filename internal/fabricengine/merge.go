@@ -1,5 +1,6 @@
 // merge.go implements the merge verbs MergeIn, MergeInAt and Merge: their reads, their lock and their actions.
 // Every verb merges the warp checkout alone; the weft is not a merge participant.
+// A finished merge leaves an empty weft commit whose trailer names the merged warp head.
 
 package fabricengine
 
@@ -205,7 +206,7 @@ func (m *mergeRun) reader() *snapshotReader {
 		fabriccore.FieldMergeSync:          func() error { return wrapMergeSyncRead(m.readSync(reader)) },
 		fabriccore.FieldMergeStarts:        func() error { return m.readStarts(reader) },
 		fabriccore.FieldMergeConflicts:     m.readConflicts,
-		fabriccore.FieldMergeHeads:         func() error { return m.readHeads(reader) },
+		fabriccore.FieldMergeCodeHead:      func() error { return m.readCodeHead(reader) },
 		fabriccore.FieldMergeBothConflicts: m.readBothConflicts,
 		fabriccore.FieldMergeRemaining: func() error {
 			m.facts.RemainingRead = true
@@ -341,23 +342,13 @@ func (m *mergeRun) readConclude(reader *snapshotReader) error {
 	return readConcludeAnswer(reader, m.f.warpPath, ask, side)
 }
 
-// readHeads reads each checkout's HEAD commit after the merge into the facts.
-func (m *mergeRun) readHeads(reader *snapshotReader) error {
-	wrap := func(err error) error {
-		if m.facts.Verb == fabriccore.MergeVerbContinue {
-			return fmt.Errorf("fabricengine: resolve checkout HEAD after merge: %w", err)
-		}
-		return err
-	}
-	codeHead, err := reader.headCommit(m.f.warpPath)
+// readCodeHead reads the code checkout's HEAD commit after the merge into the facts.
+func (m *mergeRun) readCodeHead(reader *snapshotReader) error {
+	head, err := reader.headCommit(m.f.warpPath)
 	if err != nil {
-		return wrap(err)
+		return fmt.Errorf("fabricengine: resolve checkout HEAD after merge: %w", err)
 	}
-	recordsHead, err := reader.headCommit(m.f.weftPath)
-	if err != nil {
-		return wrap(err)
-	}
-	m.facts.HeadsRead, m.facts.CodeHead, m.facts.RecordsHead = true, codeHead, recordsHead
+	m.facts.CodeHead = head
 	return nil
 }
 

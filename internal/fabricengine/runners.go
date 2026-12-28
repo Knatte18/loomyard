@@ -103,8 +103,9 @@ func init() {
 		fabriccore.ActionBoltSquashImport:   runBoltSquashImport,
 		fabriccore.ActionBoltSquashPush:     runBoltSquashPush,
 
-		fabriccore.ActionWeftCommit:          runWeftCommit,
-		fabriccore.ActionCorrespondenceWrite: runCorrespondenceWrite,
+		fabriccore.ActionWeftCommit:           runWeftCommit,
+		fabriccore.ActionCorrespondenceWrite:  runCorrespondenceWrite,
+		fabriccore.ActionCorrespondenceCommit: runCorrespondenceCommit,
 
 		fabriccore.ActionRefCreate:         runRefCreate,
 		fabriccore.ActionRefMove:           runRefMove,
