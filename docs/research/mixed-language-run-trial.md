@@ -6,7 +6,9 @@ commit: b02ffb2d6
 by: mixed-language-run-trial, darn writer on claude-sonnet-5-6
 status: open
 outcome: >-
-  open; nothing has yet acted on the study.
+  open; the tier 8 failure is acted on (`farm-uv-run-fails-offline`):
+  a tier whose command runs `uv sync` or a syncing `uv run` now stays on the hub's machine, naming why;
+  nothing has yet acted on the rest of the study.
 ```
 
 All three tasks landed, each in one run, but only the third landed with no orch stepping in.

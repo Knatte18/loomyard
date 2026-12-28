@@ -38,6 +38,7 @@ const hostFlag = "host"
 // A run stays too when no farm run can be sent the dependencies its worktree names for it.
 // A Python run's cannot be sent when the uv.lock of its folder cannot be read or is of another version than 1.
 // Nor can they when its install takes a package from git, or one with no wheel that fits the farm.
+// Nor can they when a uv command of it installs from the addresses its uv.lock names.
 // A hub whose call chose no peer stays here naming the peer's cause.
 func farmBar(cfg gateslot.Config, run tierRun, e *execution) (cause string, printed bool) {
 	tier := tierName(run.number)

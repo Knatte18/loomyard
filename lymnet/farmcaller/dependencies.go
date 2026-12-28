@@ -63,7 +63,8 @@ var projectFileSuffixes = []string{".csproj", ".fsproj", ".vbproj"}
 // globalPackagesPrefix opens the line `dotnet nuget locals global-packages --list` prints.
 const globalPackagesPrefix = "global-packages:"
 
-// RunCommand is one shell command of a run, as far as it tells which projects the run builds and which lock files hold.
+// RunCommand is one shell command of a run.
+// It tells which projects the run builds, which lock files hold and how the run installs its packages.
 type RunCommand struct {
 	// Dir is the absolute directory the command runs in.
 	Dir string
@@ -111,9 +112,11 @@ func WorktreeDependencies(languages farmlang.Table, language farmwire.Language, 
 // LocalCause returns why the dependencies of language that the worktree at root names cannot be sent to a farm.
 // It returns "" when they can, and when a failed read of them shows only once the farm asks for them.
 // language is a farm language of languages, and toolchain returns the worktree's toolchain.
-// commands are those of the run that needs the dependencies, whose directories name the lock files that hold for it.
+// commands are those of the run that needs the dependencies.
+// Their directories name the lock files that hold for it, and their words tell how it installs from them.
 // A Python run's cannot be sent when a uv.lock of it cannot be read or is of another version than 1.
 // Nor can they when an install on the farm reaches a package from git or a URL, or one with no wheel that fits the farm.
+// Nor can they when a uv command of the run installs the lock's packages from the addresses the lock names.
 // A TypeScript run's cannot be sent when a package-lock.json of it cannot be read or is of another version than 2 or 3.
 // Nor can they when an install on the farm takes an entry with no https source or no SHA-512 integrity.
 func LocalCause(languages farmlang.Table, language farmwire.Language, root string, commands []RunCommand, toolchain ToolchainReader) string {

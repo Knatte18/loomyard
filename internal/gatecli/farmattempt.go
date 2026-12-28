@@ -701,13 +701,21 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return nil
 	}
 
+	outputStart := logBuffer.Len()
 	result, finished, err := lease.Run(runCtx, farmRequest, sendTree, output)
+	if flushErr := counter.Flush(); flushErr != nil {
+		logger.Warn("gate test: could not flush the tier's output", "tier", tierName(run.number), "cause", flushErr)
+	}
+	lastLine := lastOutputLine(logBuffer.Bytes()[outputStart:])
 	resultsWhole := results != nil && results.complete()
 	expired := errors.Is(context.Cause(runCtx), errTimeoutMinPassed)
 	reused := finished && result.BuildReused && build.step.Command != ""
 	if reused {
 		// The farm skipped the build, the first command, and started from the tree an earlier run of the call built.
 		commands = commands[1:]
+		if log := logBuffer.Bytes(); len(log) > 0 && log[len(log)-1] != '\n' {
+			logBuffer.WriteByte('\n')
+		}
 		logBuffer.WriteString(fmt.Sprintf("gate test: %s on the farm reused the build an earlier run of this call left there\n", tierName(run.number)))
 	}
 
@@ -727,6 +735,12 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		noVerdict = "the farm could not run it: " + result.Refusal
 	case farmcore.EndNoResultsFile:
 		noVerdict = fmt.Sprintf("the farm sent back no JUnit XML file of at most %d MiB", farmwire.MaxResultsFileBytes>>20)
+		if result.ExitCode != 0 {
+			noVerdict += fmt.Sprintf(", and the run exited with code %d", result.ExitCode)
+			if lastLine != "" {
+				noVerdict += fmt.Sprintf("; the last line of its output: %q", lastLine)
+			}
+		}
 	case farmcore.EndDeadline:
 		noVerdict = fmt.Sprintf("the farm sent no result within %s of the tree", allowance)
 	case farmcore.EndCancelled:
@@ -804,6 +818,13 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		farm.sentBase = delta.base
 	}
 	return farm
+}
+
+// lastOutputLine returns the last line of output that is not blank, without the space around it.
+// It returns "" when every line is blank.
+func lastOutputLine(output []byte) string {
+	trimmed := bytes.TrimSpace(output)
+	return string(bytes.TrimSpace(trimmed[bytes.LastIndexByte(trimmed, '\n')+1:]))
 }
 
 // followUpLease is a farmLease whose answer says what its earlier run left on the farm.

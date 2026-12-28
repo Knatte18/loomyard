@@ -134,11 +134,15 @@ func TestRunFarmAttemptJudgesOnTheCallersSide(t *testing.T) {
 		check func(t *testing.T, got tierResult, stderr string)
 	}{
 		{
-			name:  "a failed command that sent no results file failed of its own",
-			lease: endedLease{result: farmwire.RunResult{Started: true, ExitCode: 101}},
+			name: "a failed command that sent no results file failed of its own and is named with its last line of output",
+			lease: endedLease{
+				output: "error: Failed to download `pygments==2.21.1`\n  cause: Network connectivity is disabled",
+				result: farmwire.RunResult{Started: true, ExitCode: 101},
+			},
 			junit: true,
 			check: func(t *testing.T, got tierResult, stderr string) {
 				checkNoVerdict(t, got, stderr, "septim", "the farm sent back no JUnit XML file")
+				checkNoVerdict(t, got, stderr, "septim", `code 101; the last line of its output: "cause: Network connectivity is disabled"`)
 				if !got.failedWithoutResults {
 					t.Errorf("failedWithoutResults = false; want true")
 				}

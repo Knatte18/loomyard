@@ -52,10 +52,19 @@ func (uvLockDependencies) worktreeDependencies(root string, commands []RunComman
 	return dependencies, nil
 }
 
-// localCause returns why the uv.lock files of commands cannot be sent, and "" when there is no cause.
+// localCause returns why commands cannot install the packages of their uv.lock files on a farm, and "" when they can.
 func (uvLockDependencies) localCause(root string, commands []RunCommand, toolchain ToolchainReader) string {
-	if _, err := readLockedPackages(root, commands, toolchain); err != nil {
+	packages, err := readLockedPackages(root, commands, toolchain)
+	if err != nil {
 		return err.Error()
+	}
+	if len(packages) == 0 {
+		return ""
+	}
+	if sync := lockSyncCommand(commands); sync != "" {
+		return fmt.Sprintf("its `%s` installs packages from the addresses %s names, which an offline run on the farm cannot reach; "+
+			"way forward: install the lock's export with `uv pip install` in the build step, and run the tests with the environment's own python or `uv run --no-sync`",
+			sync, uvLockName)
 	}
 	return ""
 }

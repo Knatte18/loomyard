@@ -35,7 +35,7 @@ type languageReads struct {
 	toolchain     farmwire.Toolchain
 	toolchainErr  error
 	// dependencyMu guards dependencyBars, which holds why the worktree's dependencies cannot be sent, "" when they can.
-	// Its key is the directories of the commands the dependencies are for.
+	// Its key is the directories and words of the commands the dependencies are for.
 	dependencyMu   sync.Mutex
 	dependencyBars map[string]string
 	// restoreErr is why a restore of the call's projects failed, nil while none has.
@@ -292,15 +292,15 @@ func unversionedToolchain(language farmwire.Language) farmcaller.ToolchainReader
 }
 
 // dependencyCause returns why the dependencies run needs of its tier's farm language cannot be sent to a farm.
-// It returns "" when they can, and the call reads it once for the runs whose commands run in the same directories.
+// It returns "" when they can, and the call reads it once for the runs of the same commands in the same directories.
 func (e *execution) dependencyCause(run tierRun) string {
 	language := farmLanguage(e.cfg, run.tier)
 	commands := e.dependencyCommands(run, language)
-	dirs := make([]string, len(commands))
+	lines := make([]string, len(commands))
 	for i, command := range commands {
-		dirs[i] = command.Dir
+		lines[i] = command.Dir + "\t" + strings.Join(command.Words, " ")
 	}
-	key := strings.Join(dirs, "\n")
+	key := strings.Join(lines, "\n")
 	reads := e.farmReads.of(language)
 	reads.dependencyMu.Lock()
 	defer reads.dependencyMu.Unlock()

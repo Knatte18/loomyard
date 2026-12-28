@@ -841,6 +841,8 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 		wantOwn, wantOthers int
 		// wantCause is what the cause holds; empty means the run may go to the farm.
 		wantCause string
+		// wantBar is what the cause that keeps the run off every farm holds; empty means none.
+		wantBar string
 	}{
 		{name: "AGoSumThatFitsOneFrameIsSent", scoper: "go", moduleLines: 3, wantOwn: 3},
 		{name: "AGoSumPastTheFrameCapKeepsTheRunLocal", scoper: "go", moduleLines: 4000,
@@ -863,6 +865,14 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 			files: folderLocks, wantOwn: 1},
 		{name: "AGoTierBesidePythonOnesInFoldersSendsTheWheelsOfEachLock", scoper: "go", tiers: pythonFolders, moduleLines: 3,
 			files: folderLocks, wantOwn: 3, wantOthers: 2},
+		{name: "AUVRunThatSyncsFromTheLocksAddressesStaysLocal", scoper: "python", lockName: "uv.lock", lock: uvLock, wantOwn: 1,
+			command: "uv run --locked pytest {targets} {args}", wantBar: "its `uv run` installs packages from the addresses uv.lock names"},
+		{name: "AUVSyncBeforeTheTestsStaysLocal", scoper: "python", lockName: "uv.lock", lock: uvLock, wantOwn: 1,
+			command: "uv --color never sync --frozen && .venv/bin/python -m pytest {args}", wantBar: "its `uv sync` installs packages"},
+		{name: "AUVRunThatSyncsNothingMayGoToTheFarm", scoper: "python", lockName: "uv.lock", lock: uvLock, wantOwn: 1,
+			command: "uv run --no-sync pytest {targets} {args}"},
+		{name: "AUVRunThatSyncsAfterAnInstallStaysLocal", scoper: "python", lockName: "uv.lock", lock: uvLock, wantOwn: 1,
+			command: "uv export --frozen -o .venv/r.txt && uv pip install -r .venv/r.txt && uv run --locked pytest {args}", wantBar: "its `uv run` installs packages"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -893,8 +903,14 @@ wheels = [{ url = "https://files.example/idna-3.10-py3-none-any.whl", hash = "sh
 			run := tierRun{number: 1, tier: gateslot.Tier{Scoper: tt.tierScoper, Command: tt.command}, invocations: []invocation{{dir: tt.dir}}}
 			dependencies, err := e.farmDependencies(run)
 
-			if bar := e.dependencyCause(run); bar != "" {
-				t.Errorf("dependencyCause() = %q; want none", bar)
+			// An earlier run of the call with another command in the same directory decides nothing for this one.
+			earlier := run
+			earlier.tier.Command = "true"
+			if bar := e.dependencyCause(earlier); bar != "" {
+				t.Errorf("dependencyCause() of an earlier run = %q; want none", bar)
+			}
+			if bar := e.dependencyCause(run); (bar == "") != (tt.wantBar == "") || !strings.Contains(bar, tt.wantBar) {
+				t.Errorf("dependencyCause() = %q; want a cause holding %q", bar, tt.wantBar)
 			}
 			cause := ""
 			if err != nil {

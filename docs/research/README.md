@@ -334,7 +334,7 @@ and leaves the rest of the report as it was.
 - [farm-skips-run-b-followup-0332a0](farm-skips-run-b-followup-0332a0.md) — the first two landing gates that start the tests Septim's farm skips beside the farm run: the local tests started 84 s before the farm part ended in the second, and each gate started 48 of them against 154 before.
   Outcome: open; nothing has yet acted on the study.
 - [farm-lock-files-followup-7cec45](farm-lock-files-followup-7cec45.md) — tiers in subfolders with their own lock files, run on a live farm: the npm, pytest and Cargo tiers passed, and a `uv run --locked` tier failed on a package download.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: a tier whose command runs `uv sync` or a syncing `uv run` now stays on the hub's machine, naming why (`farm-uv-run-fails-offline`).
 
 ## glyph — glyphs in plans, and what Webster forks read
 
@@ -360,7 +360,7 @@ and leaves the rest of the report as it was.
 - [typescript-hub-trial](typescript-hub-trial.md) — a darn task on a new TypeScript hub: what its gate, test reach, landing and farm did, and one note per gap.
   Outcome: the `node_modules` finding was acted on: a TypeScript hub's agent sessions export `npm_config_yes=false` and use an npm cache of their own, so npx neither fetches unasked a package the project does not hold nor runs one cached outside that cache; the `fresh-hub-reconcile-notice` finding was acted on, since a new hub's clone now marks every config reinterpretation without applying it; the `hub-language-setup-by-hand` finding was acted on, since `lym config preset typescript` writes the guide's scoper, build step, tier, inert paths, refused raw runs and lens set into the hub's config; the `trial-writer-cannot-wire-hub` finding was acted on, since filing a task whose body asks its run to clone a hub, write hub-wide config or file tasks on another hub now warns that those steps are taken before the run; the `ts-farm-node-toolchain` finding was acted on (`ts-farm-node-toolchain`), since the hub was paired and its vitest tier passed on the farm with fnm's Node, with no change to lym; the `ts-language-skills-missing` finding was acted on, since the scribe plugin now ships TypeScript comment, testing and build skills and `lym config preset typescript` names them in `language.skills`; the other findings wait on their own notes.
 - [mixed-language-run-trial](mixed-language-run-trial.md) — three tasks on a hub of several languages from start to landing: which needed an orch, which tiers each gate ran, and the faults they showed.
-  Outcome: open; nothing has yet acted on the study.
+  Outcome: open; the tier 8 failure is acted on (`farm-uv-run-fails-offline`), and nothing has yet acted on the rest.
 
 ## loom — planning and agent instructions
 

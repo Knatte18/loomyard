@@ -68,6 +68,8 @@
 // A package's wheels travel under a marker per CPython.
 // A farm that holds a package for one CPython is sent it again for another.
 // A marker is judged for Linux, this machine's architecture and the worktree toolchain's CPython.
+// `uv sync` and a `uv run` that syncs install from the addresses the lock names, never from the wheels sent.
+// LocalCause refuses a run with either.
 // A TypeScript run names the registry tarballs of its package-lock.json files, of lockfileVersion 2 or 3.
 // Those are the entries of its packages map installed below a node_modules directory, at any depth.
 // The root, the workspace packages, the links and the bundled packages are no such tarball.

@@ -95,7 +95,8 @@ languages:
 
 `--frozen` reads the lock as it stands, with no resolution.
 `--no-emit-project` leaves the project's own line out, so the install needs no build backend.
-`uv pip install` from the export installs offline from a farm's wheel directory, which `uv sync` would not.
+`uv pip install` from the export installs offline from a farm's wheel directory.
+`uv sync` and `uv run` would not, since they take each package from the address the lock names.
 `--relocatable` lets a farm's kept build run its `.venv` from another run directory.
 The `.venv` holds pytest only when the lock does, so keep pytest in a development group of `pyproject.toml`.
 
@@ -277,6 +278,10 @@ These keep a Python tier run on this machine, naming the reason on stderr:
 
 - no readable `uv.lock` in the tier's folder or above it, or one of another `version` than 1;
 - a reached package from a git source or a URL, or one with no wheel that fits the farm, such as an sdist-only package;
+- a tier or build command with `uv sync` or `uv run`, when the lock reaches a registry package;
+  `uv run` with `--no-sync` or `--no-project` installs nothing from the lock and may go to the farm;
+  the way forward is the [build step above](#the-virtual-environment-and-the-build-step)
+  and a tier command that runs `.venv/bin/python -m pytest` or `uv run --no-sync pytest`;
 - a worktree whose toolchain cannot be read, as one with no `.venv` or whose interpreter is no uv-managed CPython;
   the line names the build command that makes the `.venv`, and it prints on an `auto` call as on a `farm` one;
 - a worktree whose toolchain is neither the one the listener provisions nor one the farm holds,
@@ -285,6 +290,9 @@ These keep a Python tier run on this machine, naming the reason on stderr:
   or, to move the hub to the worktree's, to rebuild the anchor's;
 - an anchor worktree whose toolchain the listener could not read, as one with no `.venv`;
   the line names that and the build command that makes the `.venv`.
+
+Bound: a `uv sync` or `uv run` inside a script the command calls is not seen, so that run goes to the farm and fails there.
+The setting `UV_NO_SYNC` is not read either, so pass `--no-sync` in the command.
 
 The listener drains once the anchor's toolchain resolves to another version than the one it provisions,
 so the next gate call starts a listener that provisions the rebuilt one.

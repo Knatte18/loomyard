@@ -9,7 +9,7 @@ languages:
   go: {}
   python:
     build:
-      command: uv sync --frozen
+      command: uv venv --relocatable --allow-existing .venv && uv export --frozen --no-emit-project --format requirements-txt --output-file .venv/requirements.txt && uv pip install --python .venv/bin/python -r .venv/requirements.txt
       timeout_min: 10
 ```
 

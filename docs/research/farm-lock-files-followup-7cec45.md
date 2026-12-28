@@ -4,9 +4,11 @@
 date: 2026-12-27
 commit: 1e505c34e
 by: farm-lock-files-followup-7cec45, darn writer on claude-sonnet-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  a tier whose command runs `uv sync` or a syncing `uv run` now stays on the hub's machine, naming why,
+  a farm run with no JUnit XML file names its exit code and last output line,
+  and the languages page shows a build step that installs from the farm's wheels (`farm-uv-run-fails-offline`).
 ```
 
 A farm run reads the lock file of the folder its tier or build runs in, for npm, uv and Cargo alike.
