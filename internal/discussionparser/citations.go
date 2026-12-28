@@ -2,7 +2,11 @@
 
 package discussionparser
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
+)
 
 // Citation is one backticked inline code span of a decision record.
 type Citation struct {
@@ -28,7 +32,7 @@ var citationMarks = []string{" (new)", " (removed)"}
 // A heading line is read like any other line.
 func Citations(record []byte) []Citation {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 
 	skip := make([]bool, len(lines))
 	_, spans := addedDecisionSpans(lines, fenced)

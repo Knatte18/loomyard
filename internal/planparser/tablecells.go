@@ -92,6 +92,7 @@ func cellSpans(row string) [][2]int {
 // unclear reports whether another cell holds a number edit changes that may name a card.
 // Such a number stands beside other text in a card column or under a header that speaks of cards.
 // It may also stand in a cell of numbers alone under any header.
+// In one part's text, unclear is also set for a mixed cell of a card column that may name a card outside the part.
 func cellReferences(masked string, cells []tableCell, edit referenceEdit) (spans [][]int, unclear bool) {
 	for _, cell := range cells {
 		text := masked[cell.start:cell.end]
@@ -103,7 +104,7 @@ func cellReferences(masked string, cells []tableCell, edit referenceEdit) (spans
 		if list != nil || cardWordRe.MatchString(cell.header) {
 			// An underscore of emphasis would otherwise join its number into a word.
 			rest := strings.ReplaceAll(cardMentionRe.ReplaceAllString(text, ""), "_", " ")
-			unclear = unclear || edit.changesNumberIn(rest)
+			unclear = unclear || edit.changesNumberIn(rest) || cardColumnRe.MatchString(cell.header) && edit.mayLeavePart(rest, 0, len(rest))
 		}
 	}
 	return spans, unclear

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 const (
@@ -44,7 +46,7 @@ type PartSplice struct {
 // A record without the section returns none.
 func SectionBullets(record []byte, heading string) []string {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	first, end := sectionBounds(lines, fenced, "## "+heading)
 	if first < 0 {
 		return nil
@@ -106,7 +108,7 @@ func bulletBody(line string) string {
 // The returned error names what the record lacks.
 func SplicePart(record []byte, part PartSplice) ([]byte, error) {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 
 	decisions, err := listedDecisions(lines, fenced, part.Decisions)
 	if err != nil {

@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // patternChangesHeading is the H2 heading of the optional PATTERN changes section.
@@ -75,7 +77,7 @@ func (c PatternChange) Bullet() string {
 // A finding's Path is left empty for the caller to set.
 func ParsePatternChanges(record []byte) ([]PatternChange, []Finding) {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 
 	start := -1
 	for i, line := range lines {
@@ -162,7 +164,7 @@ func parsePatternBullet(line string) (PatternChange, string) {
 const checkPatternChangeOverCap = "pattern-change-over-cap"
 
 // patternEntryTextCap is the longest a PATTERN.md entry's rule text may be, in runes.
-// It equals the cap of the PATTERN.md format, a value this stdlib-only package may not import.
+// It equals the cap of the PATTERN.md format, a value this leaf package may not import.
 const patternEntryTextCap = 280
 
 // patternLinkTailRe matches the background link that may close a prescribed entry text, with its separator.
@@ -262,7 +264,7 @@ func patternChangesInsertOffset(content string) (offset int, needHeading bool) {
 		position += len(line) + 1
 	}
 
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	head, end, notes := -1, len(lines), -1
 	for i, line := range lines {
 		if fenced[i] {
@@ -305,7 +307,7 @@ func patternChangesInsertOffset(content string) (offset int, needHeading bool) {
 // Headings and bullets inside a fenced code block are not headings or bullets.
 func patternBulletRange(content, id string) (start, end int, found bool) {
 	lines := strings.Split(content, "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	inSection := false
 	position := 0
 	for i, line := range lines {

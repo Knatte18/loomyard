@@ -20,9 +20,11 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/quarry/glyph"
@@ -284,23 +286,13 @@ func splitFrontmatter(content string) (frontmatter, body string, found bool, err
 // cardIndexBounds locates the Card Index section in lines: the "## Card Index" heading line at headingIdx, and end, the index of the next "## " heading or len(lines) when none follows.
 // The index lines are lines[headingIdx+1:end].
 func cardIndexBounds(lines []string) (headingIdx, end int, err error) {
-	headingIdx = -1
-	for i, l := range lines {
-		if strings.TrimSpace(l) == cardIndexHeading {
-			headingIdx = i
-			break
-		}
-	}
+	headingIdx, end = sectionBounds(lines, cardIndexHeading)
 	if headingIdx == -1 {
-		return 0, 0, fmt.Errorf(`missing %q heading`, cardIndexHeading)
-	}
-
-	end = len(lines)
-	for i := headingIdx + 1; i < len(lines); i++ {
-		if strings.HasPrefix(strings.TrimSpace(lines[i]), "## ") {
-			end = i
-			break
+		quoted := slices.ContainsFunc(lines, func(line string) bool { return strings.TrimSpace(line) == cardIndexHeading })
+		if quoted && codefence.Unclosed(lines) >= 0 {
+			return 0, 0, fmt.Errorf(`the %q heading stands inside a code fence: a fence above it is not closed; way forward: close that fence`, cardIndexHeading)
 		}
+		return 0, 0, fmt.Errorf(`missing %q heading`, cardIndexHeading)
 	}
 	return headingIdx, end, nil
 }
@@ -335,9 +327,10 @@ func splitFraming(body string) (framing string, indexLines []string, err error) 
 		return "", nil, err
 	}
 
+	fenced := codefence.Lines(lines)
 	var framingLines []string
-	for _, l := range lines[:headingIdx] {
-		if strings.HasPrefix(strings.TrimSpace(l), "# ") {
+	for i, l := range lines[:headingIdx] {
+		if !fenced[i] && strings.HasPrefix(strings.TrimSpace(l), "# ") {
 			continue
 		}
 		framingLines = append(framingLines, l)
@@ -516,18 +509,48 @@ func stripBackticks(s string) string {
 // moveLineRe matches a "Rename:" sub-bullet's well-formed two-symbol pair grammar after the leading "- " bullet marker.
 var moveLineRe = regexp.MustCompile("^`([^`]+)` -> `([^`]+)`$")
 
+// listMarkerRe matches the list markers that open a line, nested ones included, with the spaces around them.
+var listMarkerRe = regexp.MustCompile(`^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)+`)
+
+// refuseListItemFence returns an error when a line outside every fenced code block opens a fence after a list marker.
+// fenced marks the lines that belong to a fenced code block.
+func refuseListItemFence(lines []string, fenced []bool) error {
+	for i, line := range lines {
+		marker := listMarkerRe.FindString(line)
+		if fenced[i] || marker == "" {
+			continue
+		}
+		if codefence.Unclosed([]string{line[len(marker):]}) == 0 {
+			return fmt.Errorf("%q opens a code fence on a list-item line, which is not read as a fence; way forward: move the opening line onto a line of its own, off the list marker and indented at most three spaces", strings.TrimSpace(line))
+		}
+	}
+	return nil
+}
+
 // parseCardBody parses lines after the card title into card's remaining fields.
+// A label in a fenced code block is text of the field it stands in.
+// A fence that is never closed may hold no label.
+// No fence may open on a list-item line.
 // No label in cardLabels is a prefix of another (**Edit:**/**Edits:**, **Create:**/**Creates:**,
 // **Delete:**/**Deletes:**, and **Move:**/**Moves:** each differ at their seventh byte), so this
 // switch's case order carries no semantics — do not reorder it under the assumption that an
 // earlier case can shadow a later one.
 func parseCardBody(card *Card, lines []string) error {
+	if open := codefence.Unclosed(lines); open >= 0 {
+		if at := slices.IndexFunc(lines[open:], isCardLabelLine); at >= 0 {
+			return fmt.Errorf("the card opens a code fence it never closes, so %q is read as text; way forward: close the fence, or move its opening line off the list marker", strings.TrimSpace(lines[open+at]))
+		}
+	}
+	fenced := codefence.Lines(lines)
+	if err := refuseListItemFence(lines, fenced); err != nil {
+		return err
+	}
 	i := 0
 	for i < len(lines) {
 		trimmed := strings.TrimSpace(lines[i])
 		var fieldErr error
 		switch {
-		case trimmed == "":
+		case trimmed == "" || fenced[i]:
 			i++
 		case strings.HasPrefix(trimmed, createLabel):
 			i, fieldErr = parseTypeLabelCase(card, trimmed, createLabel, lines, i+1)
@@ -554,22 +577,22 @@ func parseCardBody(card *Card, lines []string) error {
 		case strings.HasPrefix(trimmed, intentLabel):
 			card.HasIntent = true
 			proseLines := []string{strings.TrimSpace(strings.TrimPrefix(trimmed, intentLabel))}
-			i++
-			for i < len(lines) && !isCardLabelLine(lines[i]) {
-				proseLines = append(proseLines, strings.TrimSpace(lines[i]))
-				i++
+			next := nextCardLabel(lines, fenced, i+1)
+			for _, line := range lines[i+1 : next] {
+				proseLines = append(proseLines, strings.TrimSpace(line))
 			}
+			i = next
 			card.Intent = strings.TrimSpace(strings.Join(proseLines, "\n"))
 		case strings.HasPrefix(trimmed, impactSummaryLabel):
 			card.HasImpactSummary = true
 			card.ImpactSummary = strings.TrimSpace(strings.TrimPrefix(trimmed, impactSummaryLabel))
-			i++
-			for i < len(lines) && !isCardLabelLine(lines[i]) {
-				if t := strings.TrimSpace(lines[i]); t != "" {
+			next := nextCardLabel(lines, fenced, i+1)
+			for _, line := range lines[i+1 : next] {
+				if t := strings.TrimSpace(line); t != "" {
 					card.ImpactSummaryTrailing = append(card.ImpactSummaryTrailing, t)
 				}
-				i++
 			}
+			i = next
 		case strings.HasPrefix(trimmed, commitLabel):
 			card.Commit = stripBackticks(strings.TrimSpace(strings.TrimPrefix(trimmed, commitLabel)))
 			i++
@@ -579,28 +602,28 @@ func parseCardBody(card *Card, lines []string) error {
 			i++
 		case strings.HasPrefix(trimmed, whatLabel):
 			card.RetiredLabels = append(card.RetiredLabels, whatLabel)
-			i = consumeRetiredLabel(lines, i+1)
+			i = nextCardLabel(lines, fenced, i+1)
 		case strings.HasPrefix(trimmed, contextLabel):
 			card.RetiredLabels = append(card.RetiredLabels, contextLabel)
-			i = consumeRetiredLabel(lines, i+1)
+			i = nextCardLabel(lines, fenced, i+1)
 		case strings.HasPrefix(trimmed, editsLabel):
 			card.RetiredLabels = append(card.RetiredLabels, editsLabel)
-			i = consumeRetiredLabel(lines, i+1)
+			i = nextCardLabel(lines, fenced, i+1)
 		case strings.HasPrefix(trimmed, createsLabel):
 			card.RetiredLabels = append(card.RetiredLabels, createsLabel)
-			i = consumeRetiredLabel(lines, i+1)
+			i = nextCardLabel(lines, fenced, i+1)
 		case strings.HasPrefix(trimmed, deletesLabel):
 			card.RetiredLabels = append(card.RetiredLabels, deletesLabel)
-			i = consumeRetiredLabel(lines, i+1)
+			i = nextCardLabel(lines, fenced, i+1)
 		case strings.HasPrefix(trimmed, movesLabel):
 			card.RetiredLabels = append(card.RetiredLabels, movesLabel)
-			i = consumeRetiredLabel(lines, i+1)
+			i = nextCardLabel(lines, fenced, i+1)
 		case strings.HasPrefix(trimmed, dependsOnLabel):
 			card.RetiredLabels = append(card.RetiredLabels, dependsOnLabel)
-			i = consumeRetiredLabel(lines, i+1)
+			i = nextCardLabel(lines, fenced, i+1)
 		case strings.HasPrefix(trimmed, legacyVerifyLabel):
 			card.RetiredLabels = append(card.RetiredLabels, legacyVerifyLabel)
-			i = consumeRetiredLabel(lines, i+1)
+			i = nextCardLabel(lines, fenced, i+1)
 		default:
 			i++
 		}
@@ -678,11 +701,11 @@ func parseTypeLabelCase(card *Card, labelLine, label string, lines []string, sta
 	return next, err
 }
 
-// consumeRetiredLabel returns the index of the first card label line at or after start, which ends a retired label's
-// content, or len(lines) when none follows.
-func consumeRetiredLabel(lines []string, start int) int {
+// nextCardLabel returns the index of the first card label line at or after start, or len(lines) when none follows.
+// fenced marks the lines that belong to a fenced code block, where no line is a label.
+func nextCardLabel(lines []string, fenced []bool, start int) int {
 	i := start
-	for i < len(lines) && !isCardLabelLine(lines[i]) {
+	for i < len(lines) && (fenced[i] || !isCardLabelLine(lines[i])) {
 		i++
 	}
 	return i

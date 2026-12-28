@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // openRisksHeading is the H2 heading of the section that holds carry-over entries.
@@ -229,7 +231,7 @@ type openRisksSection struct {
 
 // locateOpenRisks finds the `## Open risks` section, ignoring headings inside fenced blocks.
 func locateOpenRisks(lines []string) (openRisksSection, error) {
-	section := openRisksSection{head: -1, end: len(lines), inFence: fencedLines(lines)}
+	section := openRisksSection{head: -1, end: len(lines), inFence: codefence.Lines(lines)}
 	for i, line := range lines {
 		if section.inFence[i] {
 			continue
@@ -347,7 +349,7 @@ func checkCarryOverSplice(prior, next []string, priorStart, priorEnd, nextEnd in
 // h2Headings returns the H2 lines outside fenced blocks, in order.
 func h2Headings(lines []string) []string {
 	var headings []string
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	for i, line := range lines {
 		trimmed := strings.TrimRight(line, " \t\r")
 		if !fenced[i] && strings.HasPrefix(trimmed, "## ") {

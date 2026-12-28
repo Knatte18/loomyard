@@ -6,6 +6,8 @@ package discussionparser
 
 import (
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // IdentityText returns record without what the record gains after its Discussion.
@@ -20,7 +22,7 @@ import (
 // It is a pure function of record.
 func IdentityText(record []byte) []byte {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	drop := make([]bool, len(lines))
 	dropCarryOverBlocks(lines, drop)
 	dropAddedDecisionEntries(lines, fenced, drop)

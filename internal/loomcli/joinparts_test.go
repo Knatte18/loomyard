@@ -27,7 +27,10 @@ func TestJoinPartsVerb(t *testing.T) {
 		return shedengine.Status{CurrentProducer: row, State: shedengine.StateRunning}, true, nil
 	}
 	joined := func() (*planparser.JoinResult, error) {
-		return &planparser.JoinResult{Cards: []planparser.JoinedCard{{Part: "core", From: 1, To: 1, File: "01-core.md"}, {Part: "wiring", From: 1, To: 2, File: "02-wire.md"}}}, nil
+		return &planparser.JoinResult{
+			Cards:         []planparser.JoinedCard{{Part: "core", From: 1, To: 1, File: "01-core.md"}, {Part: "wiring", From: 1, To: 2, File: "02-wire.md"}},
+			ProseMentions: []planparser.ProseMention{{File: "02-wire.md", Line: 7, Text: "See card 9."}},
+		}, nil
 	}
 
 	tests := []struct {
@@ -76,7 +79,7 @@ func TestJoinPartsVerb(t *testing.T) {
 					t.Fatalf("exit code = %d; want 0 (output: %q)", exitCode, out.String())
 				}
 				envelope.RequireOK(t, out.String())
-				for _, want := range []string{`"plan_dir":"/plan"`, `"part":"wiring"`, `"from":1`, `"to":2`, `"file":"02-wire.md"`} {
+				for _, want := range []string{`"plan_dir":"/plan"`, `"part":"wiring"`, `"from":1`, `"to":2`, `"file":"02-wire.md"`, `"prose_mentions":[{"file":"02-wire.md","line":7,"text":"See card 9."}]`} {
 					if !strings.Contains(out.String(), want) {
 						t.Errorf("output = %q; want it to contain %s", out.String(), want)
 					}

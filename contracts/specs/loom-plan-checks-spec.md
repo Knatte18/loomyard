@@ -78,6 +78,7 @@ and leaves the refs of the other languages alone.
   The Intent names a card by its id or by a bare reference such as `card 3`, `cards 2 and 4`, `cards 2–4` or `cards 2 to 4`;
   a reference glued to a preceding hyphen, as in `insert-card 3`, names none.
   `to`, `through` or `thru` after the singular `card` opens no range, so `card 1 to 3 files` names card 1 alone.
+  A line in a fenced code block that is closed names no card.
   Way forward: add the card's id under `**After:**`, or reword the Intent so it names no card it does not wait on.
   Not run at dispatch.
 - `impact-summary-multiline` — lines that are not a label follow `ImpactSummary:`.

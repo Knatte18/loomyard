@@ -134,11 +134,21 @@ Before writing anything, it refuses with an error naming the part and the reason
 - two parts' overviews differ in `language:` or `root:`;
 - a part's export is not met: no card creates it (a `Create` target or `Rename` destination).
   A path export is met by its disk path, and a `plan:` handle exactly or by a declared handle that reads to the same unit and name;
-- a `plan:` handle or a new file path is created by cards of two parts, exported or not.
+- a `plan:` handle or a new file path is created by cards of two parts, exported or not;
+- a part's `## Shared Decisions` body opens a code fence it never closes.
 
 Otherwise it numbers the cards from 1 in part order.
 Each card keeps its slug;
-its heading and `Commit:` prefix take the new number, and each card id naming a card of its own part is rewritten.
+its heading and `Commit:` prefix take the new number.
+In each part's cards, Card Index lines and `## Shared Decisions` body,
+every card id and bare reference naming a card of that part is rewritten,
+by the rules `loom-plan-spec.md` gives for `insert-card` under Numbering and commit subject.
+Unlike `insert-card`, the join also rewrites the references in a Card Index line's intent.
+A reference those rules leave stays as written,
+and so does a bare reference or table cell that may name a card outside its part, such as `card 5` in a part of two cards.
+`lym loom join-parts` lists the line of each under `prose_mentions`.
+Outside a table, a card id with no `card` word before it that names no card of its own part, such as `1-other`,
+stays as written and is not listed.
 It removes every top-level card file and `00-overview.md` of the plan directory, leaving subdirectories in place.
 It then writes the joined cards, and writes `00-overview.md` last.
 The overview carries `approved: false`, the parts' shared `root:` and `language:`, and a framing paragraph naming the parts for the chair to rewrite.

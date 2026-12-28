@@ -47,8 +47,10 @@ For each part, check that its cards deliver the behaviour its contract states an
 ## Step 3 — Join the parts
 
 Run `lym loom join-parts` once every part stands, in the foreground {{template "engine-foreground-timeout"}}, since its checks may wait for a gate slot.
-It checks each part again and refuses, naming the part to fix, when a part fails its check, leaves an export of its contract uncreated, creates a handle or a path another part also creates, or differs from another part in `language:` or `root:`.
+It checks each part again and refuses, naming the part to fix, when a part fails its check, leaves an export of its contract uncreated, creates a handle or a path another part also creates, differs from another part in `language:` or `root:`, or leaves a code fence in its `## Shared Decisions` open.
 Otherwise it writes every part's cards into `{{.plan_dir}}` as one plan numbered in parts-file order, replacing what was there.
+It renumbers the references each part's text makes to its own cards, and lists under `prose_mentions` each line it could not judge: correct those lines in `{{.plan_dir}}` before you insert a card.
+A listed line may hold references already rewritten beside the one left as written, so judge each reference by the from and to numbers `lym loom join-parts` printed.
 On a refusal, have that part's writer fix it, or fix it yourself when the writer no longer answers, and run `lym loom join-parts` again.
 A `lym loom join-parts` that failed with an error, rather than a refusal, wrote no complete plan: run it again.
 Once you have written anything into `{{.plan_dir}}` yourself after a join that succeeded, never run `lym loom join-parts` again: a seam you find after that is fixed in the joined plan's cards.
@@ -59,8 +61,11 @@ Once you have written anything into `{{.plan_dir}}` yourself after a join that s
   A spot's cards create the exports the parts file gives the spot.
   Place them after every card that makes what the spot uses, and before the first card that uses what the spot creates.
 - Insert or remove a card in `{{.plan_dir}}` only with `lym loom insert-card` or `lym loom remove-card`, which renumber the later cards, never by renaming, rewriting under a new name or deleting a card file by hand.
+  After each `lym loom insert-card` or `lym loom remove-card`, correct the lines that call lists under `prose_mentions` before you make the next call.
 - Rewrite the framing paragraph of `{{.overview_path}}` so it frames the whole task.
-- Once every shared spot's cards are inserted, rewrite each carried decision's `Applies to` line in `## Shared Decisions` to the joined plan's card numbers: `lym loom join-parts` printed which joined card each part card became, and `{{.overview_path}}`'s Card Index, which `lym loom insert-card` keeps current, gives that card's number now, matched by its slug.
+- Once every shared spot's cards are inserted, check that each carried decision's `Applies to` line in `## Shared Decisions` names the right cards of the joined plan.
+  `lym loom join-parts` and `lym loom insert-card` have already renumbered each `card N` and card id there, except in the references on the lines they listed under `prose_mentions`; never renumber an already renumbered one again.
+  Rewrite only a line that names cards another way, such as `all cards` for the cards of its own part: `lym loom join-parts` printed which joined card each part card became, and `{{.overview_path}}`'s Card Index gives that card's number now, matched by its slug.
 - When the decision record has a `## PATTERN changes` section, copy its bullets into the overview's `## PATTERN changes` section, one per entry, without the added-after-Discussion suffix; the plan gate refuses a mismatch.
 
 {{template "loom-block-plan-glyphs"}}

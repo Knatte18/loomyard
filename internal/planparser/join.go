@@ -10,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/langtable"
 )
 
@@ -36,8 +39,10 @@ type JoinedCard struct {
 }
 
 // JoinResult lists the joined plan's cards in their new order.
+// ProseMentions holds the lines of the joined plan left with a card reference, or a possible one, for a reader to judge.
 type JoinResult struct {
-	Cards []JoinedCard
+	Cards         []JoinedCard
+	ProseMentions []ProseMention
 }
 
 // canonicalRenameMechanic is the `## Rename mechanic` section body every plan with a Rename card carries.
@@ -62,7 +67,12 @@ func refuseJoin(format string, args ...any) error {
 // JoinParts joins the plans of parts into the one plan under planDir, titled title, and returns where every card landed.
 // The order of parts is the parts file's order.
 // The parts' cards are numbered into one sequence from 1 in part order,
-// and each card's heading, `Commit:` prefix and the ids of the cards of its own part follow the new numbers.
+// and each card's heading and `Commit:` prefix follow the new numbers.
+// So do the card ids and bare card references in a part's text that name one of its own cards.
+// A part's text is its card files, Card Index lines and shared decisions.
+// A bare reference or table cell with no sure rewrite stays and its line is reported.
+// One to a number its part has no card of is such a reference.
+// Outside a table, a card id with no `card` word before it that names no card of its part stays and is not reported.
 // The joined plan replaces every top-level card file and the overview that planDir held,
 // and subdirectories stay in place.
 // The overview carries a framing paragraph naming the parts for the chair to rewrite, the Card Index,
@@ -87,34 +97,82 @@ func JoinParts(planDefault langtable.PlanDefault, planDir, title string, parts [
 
 	result := &JoinResult{}
 	cardFiles := map[string][]byte{}
-	var indexLines []string
+	edits := make([]referenceEdit, len(parts))
 	next := 1
 	for i, part := range parts {
 		plan := plans[i]
-		moves := make(map[int]cardIDMove, len(plan.Cards))
+		edits[i] = partReferenceEdit(plan, next)
 		for j, card := range plan.Cards {
-			moves[card.Number] = cardIDMove{slug: card.Slug, to: next + j}
-		}
-		for _, card := range plan.Cards {
-			to := moves[card.Number].to
+			to := next + j
 			data, err := os.ReadFile(filepath.Join(part.Dir, cardFileName(card.Number, card.Slug)))
 			if err != nil {
 				return nil, fmt.Errorf("planparser: join: read part %q's card %d: %w; way forward: run lym loom join-parts again once the file is readable", part.Name, card.Number, err)
 			}
-			text, _ := rewriteCardIDs(string(moveCardBytes(data, card.Number, to)), cardFileName(to, card.Slug), moves)
 			file := cardFileName(to, card.Slug)
+			text, kept := renumberPartCard(string(moveCardBytes(data, card.Number, to)), file, edits[i])
 			cardFiles[file] = []byte(text)
-			indexLines = append(indexLines, fmt.Sprintf("%d — %s — %s", to, card.Slug, card.Summary))
+			result.ProseMentions = append(result.ProseMentions, kept...)
 			result.Cards = append(result.Cards, JoinedCard{Part: part.Name, From: card.Number, To: to, File: file})
 		}
 		next += len(plan.Cards)
 	}
 
-	overview := joinedOverview(title, parts, plans, indexLines)
+	overview, kept := joinedOverview(title, parts, plans, edits)
+	result.ProseMentions = append(result.ProseMentions, kept...)
+	sortMentions(result.ProseMentions)
 	if err := writeJoinedPlan(planDir, cardFiles, overview); err != nil {
 		return nil, fmt.Errorf("planparser: join: %w; way forward: run lym loom join-parts again, which rewrites the whole plan directory from the parts, since a join that failed wrote no complete plan", err)
 	}
 	return result, nil
+}
+
+// renumberPartCard returns text, a part's card file that parses, with its references rewritten by edit.
+// The references in its title are rewritten too.
+// The `# Card N — ` opening of its heading is left as it is.
+// kept holds the lines left with a reference for a reader to judge, located in file.
+func renumberPartCard(text, file string, edit referenceEdit) (rewritten string, kept []ProseMention) {
+	heading, _, _ := strings.Cut(text, "\n")
+	trimmed := strings.TrimSpace(heading)
+	title := strings.Index(heading, trimmed) + cardHeadingRe.FindStringSubmatchIndex(trimmed)[4]
+	none := func(int, string) bool { return false }
+	unreported := func(string) bool { return false }
+	after, _, kept := renumberReferences(text[title:], file, edit, none, unreported)
+	for i := range kept {
+		if kept[i].Line == 1 {
+			kept[i].Text = strings.TrimSpace(text[:title] + kept[i].Text)
+		}
+	}
+	return text[:title] + after, kept
+}
+
+// partReferenceEdit returns the edit that numbers the references in plan's own text from first upward, in card order.
+func partReferenceEdit(plan *Plan, first int) referenceEdit {
+	edit := referenceEdit{moves: map[int]cardIDMove{}, slugs: make(map[int]string, len(plan.Cards)), ofPart: true}
+	for i, card := range plan.Cards {
+		edit.slugs[card.Number] = card.Slug
+		if to := first + i; to != card.Number {
+			edit.moves[card.Number] = cardIDMove{slug: card.Slug, to: to}
+		}
+	}
+	return edit
+}
+
+// mayLeavePart reports whether the bare card reference at text[start:end] may name a card outside its part.
+// It does when it holds a number no card of the part has.
+// It also does when it opens a card id the part does not know, such as `card 1-other`.
+// It is false for the text of a whole plan.
+func (e referenceEdit) mayLeavePart(text string, start, end int) bool {
+	if !e.ofPart {
+		return false
+	}
+	if len(text) > end+1 && text[end] == '-' && isCardIDByte(text[end+1]) {
+		return true
+	}
+	return slices.ContainsFunc(bareNumberRe.FindAllString(text[start:end], -1), func(digits string) bool {
+		number, err := strconv.Atoi(digits)
+		_, own := e.slugs[number]
+		return err != nil || !own
+	})
 }
 
 // sameLanguage reports whether two plans name one language row, whichever of the row's names each writes.
@@ -130,6 +188,7 @@ func sameLanguage(a, b *Plan) bool {
 
 // checkJoinable refuses parts whose plans cannot be joined:
 // a language or root that differs, an export no card delivers, or a handle or new path two parts create.
+// It also refuses shared decisions that leave a code fence open.
 func checkJoinable(parts []JoinPart, plans []*Plan) error {
 	for i := 1; i < len(parts); i++ {
 		if !sameLanguage(plans[0], plans[i]) {
@@ -140,6 +199,10 @@ func checkJoinable(parts []JoinPart, plans []*Plan) error {
 		}
 	}
 	for i, part := range parts {
+		// The joined overview goes on after this section, so an open fence would hide what follows.
+		if codefence.Unclosed(strings.Split(plans[i].SharedDecisions, "\n")) >= 0 {
+			return refuseJoin("part %q: its `## Shared Decisions` opens a code fence it never closes; way forward: close the fence in part %q's overview, then run lym loom join-parts again", part.Name, part.Name)
+		}
 		for _, export := range part.Exports {
 			if !ExportMet(plans[i], export) {
 				return refuseJoin("part %q: no card creates its export %q; way forward: add the card to part %q's plan, then run lym loom join-parts again", part.Name, export, part.Name)
@@ -235,9 +298,23 @@ func refsMatch(plan *Plan, ref, export string) bool {
 	return refOK && exportOK && refPath == exportPath
 }
 
-// joinedOverview renders the joined plan's 00-overview.md.
-func joinedOverview(title string, parts []JoinPart, plans []*Plan, indexLines []string) string {
+// joinedOverview renders the joined plan's 00-overview.md, the references in each part's text renumbered by its edit.
+// parts, plans and edits run in the same order.
+// kept holds the lines left with a reference for a reader to judge.
+func joinedOverview(title string, parts []JoinPart, plans []*Plan, edits []referenceEdit) (overview string, kept []ProseMention) {
 	var b strings.Builder
+	none := func(int, string) bool { return false }
+	unreported := func(string) bool { return false }
+	writeRenumbered := func(text string, edit referenceEdit) {
+		above := strings.Count(b.String(), "\n")
+		after, _, mentions := renumberReferences(text, overviewFileName, edit, none, unreported)
+		for _, mention := range mentions {
+			mention.Line += above
+			kept = append(kept, mention)
+		}
+		b.WriteString(after)
+	}
+
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "format: %d\napproved: false\n", RecognizedFormat)
 	if plans[0].Root != "" {
@@ -253,25 +330,40 @@ func joinedOverview(title string, parts []JoinPart, plans []*Plan, indexLines []
 	fmt.Fprintf(&b, "This plan joins the plans of the parts %s, in that order.\n\n", strings.Join(names, ", "))
 
 	b.WriteString(cardIndexHeading + "\n\n")
-	for _, line := range indexLines {
-		b.WriteString(line + "\n")
+	number := 1
+	for i, plan := range plans {
+		for _, card := range plan.Cards {
+			fmt.Fprintf(&b, "%d — %s — ", number, card.Slug)
+			writeRenumbered(card.Summary, edits[i])
+			b.WriteString("\n")
+			number++
+		}
 	}
 
-	var decisions strings.Builder
-	renameMechanic := false
+	decisions, renameMechanic := false, false
 	for i, plan := range plans {
-		if plan.SharedDecisions != "" {
-			fmt.Fprintf(&decisions, "### Part %s\n\n%s\n\n", parts[i].Name, plan.SharedDecisions)
-		}
 		renameMechanic = renameMechanic || plan.RenameMechanic != ""
-	}
-	if decisions.Len() > 0 {
-		fmt.Fprintf(&b, "\n%s\n\n%s", sharedDecisionsHeading, strings.TrimRight(decisions.String(), "\n")+"\n")
+		if plan.SharedDecisions == "" {
+			continue
+		}
+		if !decisions {
+			decisions = true
+			fmt.Fprintf(&b, "\n%s\n", sharedDecisionsHeading)
+		}
+		fmt.Fprintf(&b, "\n### Part %s\n\n", parts[i].Name)
+		writeRenumbered(plan.SharedDecisions, edits[i])
+		b.WriteString("\n")
 	}
 	if renameMechanic {
 		fmt.Fprintf(&b, "\n%s\n\n%s\n", renameMechanicHeading, canonicalRenameMechanic)
 	}
-	return b.String()
+
+	overview = b.String()
+	lines := strings.Split(overview, "\n")
+	for i := range kept {
+		kept[i].Text = strings.TrimSpace(lines[kept[i].Line-1])
+	}
+	return overview, kept
 }
 
 // writeJoinedPlan replaces the top-level card files and overview of planDir with cards and overview,

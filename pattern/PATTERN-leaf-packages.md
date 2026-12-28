@@ -10,7 +10,7 @@ and `machinename`'s in `machinename_test.go`.
 They see only direct imports of production files.
 
 - No import at all, not even the standard library: `buildinfo`.
-- Standard library only: `claudeimports`, `consoletitle`, `dotgit`, `durfmt`, `fabricvocab`, `gocmdenv`,
+- Standard library only: `claudeimports`, `codefence`, `consoletitle`, `dotgit`, `durfmt`, `fabricvocab`, `gocmdenv`,
   `gopanic`, `haltnote`, `lensreport`, `secretform`, `secretpath`, `segmentcolor`, `sleepjournal`, `standalonestate`,
   `stopclass`, `toolfloor`.
 - A wider set: `agentconfig`, `fabriccore`, `fabriclayout`, `friction`, `fswatch`, `gitkit`, `lenses`, `lymtemp`,

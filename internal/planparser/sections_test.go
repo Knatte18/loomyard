@@ -169,13 +169,15 @@ func TestParsePlan_VerifySection_ChainsEveryLine(t *testing.T) {
 		{"IndentedFence", "  ```bash\n  go vet ./...\n  go test ./...\n  ```\n", "go vet ./... && go test ./..."},
 		{"FenceOnly", "```bash\n```\n", ""},
 		{"CommentLines", "# build\n```bash\n# compile\ngo build ./...\n```\ngo test ./...\n", "go build ./... && go test ./..."},
+		{"HeadingInFence", "```bash\n## compile\ngo build ./...\n```\ngo test ./...\n", "go build ./... && go test ./..."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			overview := "---\nformat: 5\napproved: true\n---\n\n# Plan\n\nFraming.\n\n## Card Index\n\n1 — only — a card\n\n## verify:\n" + tt.section
+			// The fenced heading in the framing is an example, never the section itself.
+			overview := "---\nformat: 5\napproved: true\n---\n\n# Plan\n\nFraming.\n\n```\n## verify:\nexample\n```\n\n## Card Index\n\n1 — only — a card\n\n## verify:\n" + tt.section
 			card := "# Card 1 — only\n\n**Edit:**\n- `a.go`\n**Intent:** placeholder.\n"
 			if err := os.WriteFile(filepath.Join(dir, "00-overview.md"), []byte(overview), 0o644); err != nil {
 				t.Fatalf("write overview fixture: %v", err)

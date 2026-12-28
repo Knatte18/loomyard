@@ -25,6 +25,8 @@
 // RestoreRenumber undoes it, and discards any edit made to the journaled files since.
 // InsertCard and RemoveCard rewrite no reference in a plan file the caller names frozen.
 // A frozen overview still gets its Card Index renumbered.
+// JoinParts rewrites the references in each part's text that name the part's own cards.
+// It reports the lines it cannot judge.
 // The package never resolves cwd; the caller supplies the anchor path.
 // In a lym worktree that is lymcwd.Location.AnchorPath() and never WorktreePath().
 //
@@ -67,7 +69,12 @@
 // The parse step is lenient at the card level.
 // A malformed bullet or an absent field is recorded in the model, so Validate can enumerate every defect in one pass.
 // ParsePlan fails loud only on document-structure errors.
+// A card label in a code fence the card never closes is one of them.
+// A card's code fence opened on a list-item line is another.
 // Validate (validate.go) implements the plan format's validation checks; ParsePlan implements none of them.
+//
+// A line in a fenced code block is text.
+// No label there opens a card field, and no heading there opens or ends a section of the overview.
 //
 // # Reads beside ParsePlan
 //

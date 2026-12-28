@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,13 +66,32 @@ func TestJoinParts(t *testing.T) {
 					}(),
 				},
 			}), Exports: []string{"internal/a/one.go"}},
-			{Name: "beta", Dir: writePart(t, root, "beta", plankit.Plan{Cards: []plankit.Card{partCard(1, "resign", "Edit", resignArrow)}})},
+			{Name: "beta", Dir: writePart(t, root, "beta", plankit.Plan{
+				Sections: []plankit.Section{{Heading: "Shared Decisions", Body: "- **Applies to:** card 1 and card 5"}},
+				Cards: []plankit.Card{func() plankit.Card {
+					card := partCard(1, "resign", "Edit", resignArrow)
+					card.Summary = "re-sign, the work of card 1"
+					card.Intent = "Card 1 re-signs the member.\nIt follows card 1-first.\nIt feeds card 5.\n\n| Card |\n|---|\n| 5 (later) |\n\n```\n**Commit:** `1: example`\n```"
+					return card
+				}()},
+			})},
 			{Name: "gamma", Dir: writePart(t, root, "gamma", plankit.Plan{Cards: []plankit.Card{partCard(1, "remove", "Delete", "internal/c/gone.go")}})},
 			{Name: "delta", Dir: writePart(t, root, "delta", plankit.Plan{Cards: []plankit.Card{partCard(1, "declare", "Create", declaration)}}), Exports: []string{"plan:internal/d#Foo"}},
 			{Name: "epsilon", Dir: writePart(t, root, "epsilon", plankit.Plan{
 				Sections: []plankit.Section{{Heading: "Rename mechanic", Body: "this part's own text"}},
 				Cards:    []plankit.Card{partCard(1, "rename", "Rename", renameBullet)},
 			})},
+		}
+
+		// The kit titles a card by its slug, so a title that names cards is written over it.
+		betaCard := filepath.Join(root, "beta", "01-resign.md")
+		data, err := os.ReadFile(betaCard)
+		if err != nil {
+			t.Fatalf("ReadFile(%q) = %v; want nil", betaCard, err)
+		}
+		data = []byte(strings.Replace(string(data), "# Card 1 — resign", "# Card 1 — resign, as card 1 needs card 5", 1))
+		if err := os.WriteFile(betaCard, data, 0o644); err != nil {
+			t.Fatalf("WriteFile(%q) = %v; want nil", betaCard, err)
 		}
 
 		planDir := filepath.Join(t.TempDir(), "plan")
@@ -103,6 +123,18 @@ func TestJoinParts(t *testing.T) {
 			}
 		}
 
+		// Part beta has one card, so a reference to a fifth card or to another part's card id names none of its own.
+		wantMentions := []planparser.ProseMention{
+			{File: "00-overview.md", Line: 30, Text: "- **Applies to:** card 3 and card 5"},
+			{File: "03-resign.md", Line: 1, Text: "# Card 3 — resign, as card 3 needs card 5"},
+			{File: "03-resign.md", Line: 7, Text: "It follows card 1-first."},
+			{File: "03-resign.md", Line: 8, Text: "It feeds card 5."},
+			{File: "03-resign.md", Line: 12, Text: "| 5 (later) |"},
+		}
+		if !slices.Equal(result.ProseMentions, wantMentions) {
+			t.Errorf("JoinParts().ProseMentions = %+v; want %+v", result.ProseMentions, wantMentions)
+		}
+
 		files := snapshot(t, planDir)
 		if _, stale := files["09-stale.md"]; stale || files["archive-old/00-overview.md"] != "kept" {
 			t.Errorf("plan directory files = %v; want the stale card file gone and the archive kept", len(files))
@@ -111,13 +143,17 @@ func TestJoinParts(t *testing.T) {
 			t.Errorf("02-second.md = %q; want the card id of its own part's first card kept", files["02-second.md"])
 		}
 		moved := files["03-resign.md"]
-		if !strings.HasPrefix(moved, "# Card 3 — resign") || !strings.Contains(moved, "`3: resign`") {
+		if !strings.HasPrefix(moved, "# Card 3 — resign, as card 3 needs card 5\n") || !strings.Contains(moved, "`3: resign`") {
 			t.Errorf("03-resign.md = %q; want the heading and Commit prefix renumbered to 3", moved)
+		}
+		if want := "**Intent:** Card 3 re-signs the member.\nIt follows card 1-first.\nIt feeds card 5.\n\n| Card |\n|---|\n| 5 (later) |\n\n```\n**Commit:** `1: example`\n```\n"; !strings.Contains(moved, want) {
+			t.Errorf("03-resign.md = %q; want it to contain %q", moved, want)
 		}
 		overview := files["00-overview.md"]
 		for _, want := range []string{
 			"approved: false", "language: go", "# Plan: Joined task", "`alpha`, `beta`, `gamma`, `delta`, `epsilon`",
-			"3 — resign — resign", "## Shared Decisions\n\n### Part alpha\n\n### Decision: alpha-choice",
+			"3 — resign — re-sign, the work of card 3\n", "## Shared Decisions\n\n### Part alpha\n\n### Decision: alpha-choice",
+			"\n\n### Part beta\n\n- **Applies to:** card 3 and card 5\n",
 		} {
 			if !strings.Contains(overview, want) {
 				t.Errorf("00-overview.md = %q; want it to contain %q", overview, want)
@@ -214,6 +250,18 @@ func TestJoinParts(t *testing.T) {
 				}
 			},
 			wantIn: []string{`"alpha"`, `"beta"`, `plan:internal/d#Foo`},
+		},
+		{
+			name: "shared decisions that leave a code fence open",
+			parts: func(t *testing.T, root string) []planparser.JoinPart {
+				return []planparser.JoinPart{
+					{Name: "alpha", Dir: writePart(t, root, "alpha", plankit.Plan{
+						Sections: []plankit.Section{{Heading: "Shared Decisions", Body: "```\nan example"}},
+						Cards:    []plankit.Card{partCard(1, "a", "Create", "internal/a/a.go")},
+					})},
+				}
+			},
+			wantIn: []string{`"alpha"`, "code fence it never closes"},
 		},
 		{
 			name: "a part with no plan",

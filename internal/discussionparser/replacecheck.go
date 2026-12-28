@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 const (
@@ -71,7 +73,7 @@ func CheckRulingsKept(prior, next []byte) []Finding {
 // A record with no `## Rulings` section yields no blocks.
 func rulingBlockTexts(record []byte) ([]string, map[string]string, error) {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	blocks, err := scanRulingBlocks(lines, fenced, locateRulings(lines, fenced))
 	if err != nil {
 		return nil, nil, err
@@ -181,14 +183,14 @@ func carryOverBlockTexts(record []byte) (map[string]string, error) {
 // A fenced heading starts no entry.
 func CheckAddedEntriesSubset(current, next []byte) []Finding {
 	currentLines := strings.Split(string(current), "\n")
-	_, currentSpans := addedDecisionSpans(currentLines, fencedLines(currentLines))
+	_, currentSpans := addedDecisionSpans(currentLines, codefence.Lines(currentLines))
 	held := make(map[string]int, len(currentSpans))
 	for _, span := range currentSpans {
 		held[addedDecisionSpanText(currentLines, span)]++
 	}
 
 	nextLines := strings.Split(string(next), "\n")
-	_, nextSpans := addedDecisionSpans(nextLines, fencedLines(nextLines))
+	_, nextSpans := addedDecisionSpans(nextLines, codefence.Lines(nextLines))
 	var findings []Finding
 	for _, span := range nextSpans {
 		text := addedDecisionSpanText(nextLines, span)

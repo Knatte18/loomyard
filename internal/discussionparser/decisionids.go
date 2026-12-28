@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // acceptanceHeading is the H2 heading of the section whose bullets must name every decision id.
@@ -42,7 +44,7 @@ const (
 // The findings leave `Path` empty.
 func CheckDecisionIDs(record []byte) []Finding {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 
 	first, end := sectionBounds(lines, fenced, decisionsHeading)
 	if first < 0 {
@@ -97,7 +99,7 @@ func CheckDecisionIDs(record []byte) []Finding {
 // A record without a `## Decisions` section gives an empty list.
 func DecisionIDs(record []byte) []string {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	first, end := sectionBounds(lines, fenced, decisionsHeading)
 	if first < 0 {
 		return []string{}
@@ -134,7 +136,7 @@ func DecisionTexts(recordPath string) (map[string]string, error) {
 		return nil, err
 	}
 	lines := strings.Split(string(data), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	first, end := sectionBounds(lines, fenced, decisionsHeading)
 	if first < 0 {
 		return nil, nil

@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // decisionsHeading is the H2 heading that new decision entries are inserted under.
@@ -201,7 +203,7 @@ func checkMultiLineText(name, text string) error {
 	}
 	lines := strings.Split(text, "\n")
 	// A blank line after the text is fenced only when a fence is still open at the text's end.
-	fenced := fencedLines(append(lines, ""))
+	fenced := codefence.Lines(append(lines, ""))
 	if fenced[len(lines)] {
 		return fmt.Errorf("decision %s opens a code fence it never closes, so %w", name, ErrDecisionTextBreaksRecord)
 	}
@@ -221,7 +223,7 @@ const addedDecisionHeadingPrefix = "### Added after Discussion ("
 // Each comes back with By, Date (the `2006-01-02` day in UTC) and Title set, and Decision and Rationale empty.
 func ParseAddedDecisions(record []byte) ([]AddedDecision, error) {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	var decisions []AddedDecision
 	for i, line := range lines {
 		if fenced[i] {
@@ -259,7 +261,7 @@ func AddedDecisionTexts(recordPath string) ([]string, error) {
 		return nil, err
 	}
 	lines := strings.Split(string(data), "\n")
-	_, spans := addedDecisionSpans(lines, fencedLines(lines))
+	_, spans := addedDecisionSpans(lines, codefence.Lines(lines))
 	var texts []string
 	for _, span := range spans {
 		texts = append(texts, addedDecisionSpanText(lines, span))
@@ -287,7 +289,7 @@ func DroppedCreates(recordPath string) (map[string]string, error) {
 		return nil, err
 	}
 	lines := strings.Split(string(data), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	_, spans := addedDecisionSpans(lines, fenced)
 	var dropped map[string]string
 	for _, span := range spans {
@@ -381,7 +383,7 @@ func checkDroppedPatternBullets(record []byte, versions [][]byte) []Finding {
 // withdrawnPatternIDs returns the entry IDs the `Withdraws:` lines of record's added-decision entries name, outside fenced blocks.
 func withdrawnPatternIDs(record []byte) map[string]bool {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	withdrawn := map[string]bool{}
 	_, spans := addedDecisionSpans(lines, fenced)
 	for _, span := range spans {
@@ -462,7 +464,7 @@ func decisionsInsertOffset(content string) (int, error) {
 	}
 
 	head, end := -1, len(lines)
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	for i, line := range lines {
 		if fenced[i] {
 			continue
@@ -490,54 +492,4 @@ func decisionsInsertOffset(content string) (int, error) {
 		return len(content), nil
 	}
 	return starts[end], nil
-}
-
-// fencedLines reports for each line whether it is a fence line or lies inside a fenced code block.
-// A heading or marker on such a line is ordinary text.
-// A fence opens on a line of at most three leading spaces and a run of at least three backticks or tildes.
-// A backtick fence whose info string holds a backtick opens none.
-// A fence closes on a line of at most three leading spaces and a run of the opening character,
-// at least as long as the opening run, followed only by spaces or tabs.
-// An unclosed fence runs to the end of the lines.
-// A line indented four or more spaces neither opens nor closes a fence.
-// A fence inside a list item or blockquote is not recognized.
-func fencedLines(lines []string) []bool {
-	fenced := make([]bool, len(lines))
-	var openChar byte
-	openRun := 0
-	for i, line := range lines {
-		line = strings.TrimRight(line, "\r")
-		char, run, rest := fenceRun(line)
-		if openRun == 0 {
-			if run >= 3 && !(char == '`' && strings.Contains(rest, "`")) {
-				openChar, openRun = char, run
-				fenced[i] = true
-			}
-			continue
-		}
-		fenced[i] = true
-		if char == openChar && run >= openRun && strings.Trim(rest, " \t") == "" {
-			openRun = 0
-		}
-	}
-	return fenced
-}
-
-// fenceRun splits line into the fence character, the length of its leading run and the text after the run.
-// It returns a zero run when the line is indented four or more spaces.
-// It also returns a zero run when, after at most three spaces, the line does not start with a backtick or tilde.
-func fenceRun(line string) (char byte, run int, rest string) {
-	indent := 0
-	for indent < len(line) && line[indent] == ' ' {
-		indent++
-	}
-	if indent > 3 || indent == len(line) || (line[indent] != '`' && line[indent] != '~') {
-		return 0, 0, ""
-	}
-	char = line[indent]
-	end := indent
-	for end < len(line) && line[end] == char {
-		end++
-	}
-	return char, end - indent, line[end:]
 }

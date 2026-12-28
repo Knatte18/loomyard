@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // rulingsHeading is the H2 heading of the section that holds ruling blocks, written last in the record.
@@ -99,7 +101,7 @@ func writeRuling(path string, ruling Ruling) error {
 	}
 
 	lines := strings.Split(string(prior), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	section := locateRulings(lines, fenced)
 	blocks, err := scanRulingBlocks(lines, fenced, section)
 	if err != nil {
@@ -118,7 +120,7 @@ func writeRuling(path string, ruling Ruling) error {
 		next = slices.Concat(lines[:at], []string{""}, rendered, lines[at:])
 	}
 
-	nextFenced := fencedLines(next)
+	nextFenced := codefence.Lines(next)
 	written, err := scanRulingBlocks(next, nextFenced, locateRulings(next, nextFenced))
 	if err != nil {
 		return fmt.Errorf("refusing to write: %w", err)
@@ -134,7 +136,7 @@ func writeRuling(path string, ruling Ruling) error {
 // It returns none for a record with no such section or no block.
 func RulingLines(record []byte) ([]string, error) {
 	lines := strings.Split(string(record), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	blocks, err := scanRulingBlocks(lines, fenced, locateRulings(lines, fenced))
 	if err != nil {
 		return nil, err
@@ -169,7 +171,7 @@ func RecordedRulings(recordPath string) ([]string, error) {
 		return nil, err
 	}
 	lines := strings.Split(string(data), "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	blocks, err := scanRulingBlocks(lines, fenced, locateRulings(lines, fenced))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", recordPath, err)

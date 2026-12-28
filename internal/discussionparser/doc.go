@@ -52,5 +52,5 @@
 // It refuses an `adds` or `changes` bullet whose rule text would run past the PATTERN format's rule-text cap.
 //
 // The package takes told absolute paths and declares no on-disk location of its own.
-// It must import only the standard library, so any consumer can reuse it for section parsing.
+// It must import only the standard library and `internal/codefence`, so any consumer can reuse it for section parsing.
 package discussionparser

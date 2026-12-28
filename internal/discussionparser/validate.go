@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // Finding is one defect found in a discussion, with the absolute path it concerns.
@@ -105,7 +107,7 @@ func missingSections(content string, required []string) []string {
 	found := make(map[string]bool, len(required))
 
 	lines := strings.Split(content, "\n")
-	fenced := fencedLines(lines)
+	fenced := codefence.Lines(lines)
 	for i, raw := range lines {
 		if !fenced[i] {
 			found[strings.TrimRight(raw, " \t\r")] = true

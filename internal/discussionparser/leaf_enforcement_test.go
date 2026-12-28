@@ -1,5 +1,5 @@
-// leaf_enforcement_test.go enforces the Discussionparser Sole-Parser Invariant's stdlib-only half:
-// production code in internal/discussionparser imports the standard library and nothing else.
+// leaf_enforcement_test.go enforces the import cap of PATTERN-sole-parsers on internal/discussionparser:
+// its production code imports the standard library and the packages of allowedImports, nothing else.
 
 package discussionparser
 
@@ -10,8 +10,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// allowedImports is the allowlist of non-stdlib imports, empty because none are permitted.
-var allowedImports = []string{}
+// allowedImports is the allowlist of non-stdlib imports: the fence scanner, itself standard library only.
+var allowedImports = []string{"github.com/Knatte18/loomyard/internal/codefence"}
 
 func TestLeafInvariant_AllowlistOnly(t *testing.T) {
 	tiergate.Require(t, 0)

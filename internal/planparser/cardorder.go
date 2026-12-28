@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
 )
 
 // checkUsesLaterTarget implements uses-later-target:
@@ -99,12 +101,25 @@ func DeclaresDependency(later, earlier Card) bool {
 // The Intent names a card by its id, `N-<slug>`, or by a bare reference such as `card 3` or `cards 1, 2 to 4`.
 // An earlier card the Intent names is read as one whose result card relies on.
 // A bare reference glued to a preceding hyphen, as in `insert-card 3`, names no card.
+// A line in a fenced code block that is closed names no card.
 func UndeclaredDependencies(plan *Plan, card Card) []Card {
 	slugs := make(map[int]string, len(plan.Cards))
 	for _, c := range plan.Cards {
 		slugs[c.Number] = c.Slug
 	}
-	spans := mentionedCardSpans(card.Intent, func(number int) (string, bool) {
+	lines := strings.Split(card.Intent, "\n")
+	blanked := codefence.Lines(lines)
+	// The Intent's lines are trimmed, so one may open a fence that the card does not; that fence must hide nothing.
+	if open := codefence.Unclosed(lines); open >= 0 {
+		blanked = blanked[:open]
+	}
+	for i, fenced := range blanked {
+		if fenced {
+			// No reference runs across a full stop, so none wraps across the block.
+			lines[i] = "."
+		}
+	}
+	spans := mentionedCardSpans(strings.Join(lines, "\n"), func(number int) (string, bool) {
 		slug, ok := slugs[number]
 		return slug, ok
 	})

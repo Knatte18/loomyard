@@ -113,6 +113,16 @@ func TestParsePlan_Overview(t *testing.T) {
 			wantFraming: "Framing.",
 			wantCards:   []wantCard{{1, "only", "the only card"}},
 		},
+		{
+			name: "headings in a code block of the framing are text",
+			overview: "---\nformat: 5\napproved: true\n---\n\n# Plan\n\nFraming.\n\n```\n# Title\n## Card Index\n\n9 — example — no card\n```\n\n" +
+				"## Card Index\n\n1 — only — the only card\n",
+			cards:        map[string]string{"01-only.md": minimalCardFile(1, "only", "a.go")},
+			wantFormat:   5,
+			wantApproved: true,
+			wantFraming:  "Framing.\n\n```\n# Title\n## Card Index\n\n9 — example — no card\n```",
+			wantCards:    []wantCard{{1, "only", "the only card"}},
+		},
 	}
 
 	for _, tt := range tests {
@@ -673,6 +683,29 @@ Framing paragraph.
 				}
 			},
 		},
+		{
+			name: "labels in a code block are text",
+			body: "# Card 1 — fenced\n\n```\n**Uses:**\n- `u.go`\n```\n\n**Edit:**\n- `a.go`\n**What:**\n```\n**Create:**\n- `c.go`\n```\n" +
+				"**Intent:** example:\n```\n**Verify:** go test ./x\n**Edit:**\n- `b.go`\n```\nafter it.\n" +
+				"**ImpactSummary:** none.\n~~~\n**Delete:**\n- `d.go`\n~~~\n**Commit:** `1: fenced`\n",
+			check: func(t *testing.T, card planparser.Card) {
+				if want := []string{"a.go#"}; !slices.Equal(card.Targets, want) || len(card.TargetGroups) != 1 {
+					t.Errorf("card.Targets = %v in %d groups; want %v in 1", card.Targets, len(card.TargetGroups), want)
+				}
+				if card.HasUses || card.HasVerify {
+					t.Errorf("card.HasUses, card.HasVerify = %t, %t; want false, false", card.HasUses, card.HasVerify)
+				}
+				if want := "example:\n```\n**Verify:** go test ./x\n**Edit:**\n- `b.go`\n```\nafter it."; card.Intent != want {
+					t.Errorf("card.Intent = %q; want %q", card.Intent, want)
+				}
+				if want := []string{"~~~", "**Delete:**", "- `d.go`", "~~~"}; !slices.Equal(card.ImpactSummaryTrailing, want) {
+					t.Errorf("card.ImpactSummaryTrailing = %q; want %q", card.ImpactSummaryTrailing, want)
+				}
+				if card.Commit != "1: fenced" {
+					t.Errorf("card.Commit = %q; want the label after the code blocks read", card.Commit)
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -693,22 +726,37 @@ Framing paragraph.
 	}
 }
 
-func TestParsePlan_InlineFieldValueFailsLoud(t *testing.T) {
+func TestParsePlan_CardErrors(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// An inline value on a bullet-only field, as in "**Edit:** `foo.go`", must not be silently read as an empty field.
 	tests := []struct {
-		name string
-		body string
+		name   string
+		body   string
+		wantIn []string
 	}{
+		// An inline value on a bullet-only field, as in "**Edit:** `foo.go`", must not be silently read as an empty field.
 		{
-			name: "inline value on a type label",
-			body: "# Card 1 — placeholder\n\n**Edit:** `list.go`\n**Intent:** placeholder.\n",
+			name:   "inline value on a type label",
+			body:   "# Card 1 — placeholder\n\n**Edit:** `list.go`\n**Intent:** placeholder.\n",
+			wantIn: []string{"inline value"},
 		},
 		{
-			name: "inline value on Uses:",
-			body: "# Card 1 — placeholder\n\n**Edit:**\n- `list.go`\n**Uses:** `list.go`\n**Intent:** placeholder.\n",
+			name:   "inline value on Uses:",
+			body:   "# Card 1 — placeholder\n\n**Edit:**\n- `list.go`\n**Uses:** `list.go`\n**Intent:** placeholder.\n",
+			wantIn: []string{"inline value"},
+		},
+		{
+			// The opener on the list-item line is not seen, so the indented closer opens a fence of its own.
+			name:   "a label after a fence that is never closed",
+			body:   "# Card 1 — placeholder\n\n**Create:**\n- `a.go`\n**Intent:** example:\n- ```go\n  x := 1\n  ```\n**Commit:** `1: placeholder`\n",
+			wantIn: []string{"never closes", "**Commit:**"},
+		},
+		{
+			// The two indented closers pair up, so no fence is left open and the label between them would be lost.
+			name:   "two fences opened on list-item lines",
+			body:   "# Card 1 — placeholder\n\n**Create:**\n- `a.go`\n**Intent:** example:\n- ```go\n  x := 1\n  ```\n**Commit:** `1: placeholder`\n- ```go\n  y := 2\n  ```\n",
+			wantIn: []string{"list-item line", "\"- ```go\""},
 		},
 	}
 
@@ -719,10 +767,12 @@ func TestParsePlan_InlineFieldValueFailsLoud(t *testing.T) {
 			dir := writePlanFiles(t, map[string]string{"00-overview.md": minimalOverview, "01-only.md": tt.body})
 			_, err := planparser.ParsePlan(langtable.HubWithLanguages, dir)
 			if err == nil {
-				t.Fatalf("ParsePlan() error = nil; want a fail-loud inline-value error")
+				t.Fatalf("ParsePlan() error = nil; want an error containing %q", tt.wantIn)
 			}
-			if !strings.Contains(err.Error(), "inline value") {
-				t.Errorf("ParsePlan() error = %q; want it to name the inline value", err.Error())
+			for _, want := range tt.wantIn {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("ParsePlan() error = %q; want it to contain %q", err.Error(), want)
+				}
 			}
 		})
 	}

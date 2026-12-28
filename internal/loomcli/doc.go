@@ -283,6 +283,7 @@
 // `lym loom join-parts` joins the parts' plans into the plan directory.
 // It refuses unless the run stands at the running Parts-Plan-Write row and the caller is that row's chair strand.
 // A rerun within the row discards whatever the chair added after the last join.
+// Its envelope's `prose_mentions` lists the lines holding a card reference it could not judge.
 //
 // # Validate plan overlay
 //

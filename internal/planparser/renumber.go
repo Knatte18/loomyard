@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/codefence"
 	"github.com/Knatte18/loomyard/internal/langtable"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
@@ -618,6 +619,7 @@ func reverseRenumber(ops RenumberIO, planDir string, j renumberJournal) error {
 
 // moveCardBytes rewrites a card's number from `from` to `to` in its heading.
 // It also rewrites the `from: ` prefix of an explicit `**Commit:**` value, inside its backticks when it has them.
+// A `**Commit:**` label in a fenced code block is left alone.
 // Every other byte is kept.
 func moveCardBytes(data []byte, from, to int) []byte {
 	lines := strings.Split(string(data), "\n")
@@ -629,9 +631,10 @@ func moveCardBytes(data []byte, from, to int) []byte {
 	}
 
 	oldPrefix := strconv.Itoa(from) + ": "
+	fenced := codefence.Lines(lines)
 	for i, line := range lines {
 		t := strings.TrimSpace(line)
-		if !strings.HasPrefix(t, commitLabel) {
+		if fenced[i] || !strings.HasPrefix(t, commitLabel) {
 			continue
 		}
 		valueStart := strings.Index(line, commitLabel) + len(commitLabel)
@@ -751,9 +754,11 @@ type referenceEdit struct {
 	moves map[int]cardIDMove
 	// slugs holds every card's slug by its number before the renumber, so a card id is never read as a bare reference.
 	slugs map[int]string
-	// position is the number a card is inserted at, or removed from when removing is set.
+	// position is the number a card is inserted at, or removed from when removing is set; zero for neither.
 	position int
 	removing bool
+	// ofPart is set when the text is one part's, so a number outside slugs may name a card of another part.
+	ofPart bool
 }
 
 // renumberReferences rewrites the bare card references and card ids in text that name a moved card by its old number.
@@ -763,7 +768,10 @@ type referenceEdit struct {
 // reports reports the skipped lines whose bare references are listed when they hold a changed number.
 // It returns the rewritten text and one RewrittenRef per rewritten reference;
 // it returns one ProseMention per line that keeps a reference for a reader to judge:
-// one with no faithful rewrite, one that wraps across a line break, one on a reported skipped line,
+// one with no faithful rewrite;
+// one that may name a card outside the part, when the text is one part's;
+// one that wraps across a line break;
+// one on a reported skipped line;
 // or a table cell that may or may not name a card.
 // Both are located in file.
 func renumberReferences(text, file string, edit referenceEdit, skip func(i int, line string) bool, reports func(line string) bool) (string, []RewrittenRef, []ProseMention) {
@@ -812,7 +820,8 @@ func renumberReferences(text, file string, edit referenceEdit, skip func(i int, 
 	return after, append(refs, idRefs...), mentions
 }
 
-// blankWrappedMentions blanks each bare card reference that wraps across a line break and holds a number e changes.
+// blankWrappedMentions blanks each wrapped bare card reference that holds a changed number or may leave its part.
+// A reference wraps when it runs across a line break, and a changed number is one e changes.
 // masked holds the lines with their card ids blanked.
 // It returns the lines at the same lengths, and the indexes of the lines those references stand on.
 func (e referenceEdit) blankWrappedMentions(masked []string) (blanked []string, wrappedAt map[int]bool) {
@@ -823,7 +832,7 @@ func (e referenceEdit) blankWrappedMentions(masked []string) (blanked []string, 
 		end := joinedEnd(text, span[1])
 		ref := text[span[0]:end]
 		breaks := strings.Count(ref, "\n")
-		if breaks == 0 || !e.changesNumberIn(ref) {
+		if breaks == 0 || !e.changesNumberIn(ref) && !e.mayLeavePart(text, span[0], end) {
 			continue
 		}
 		first := strings.Count(text[:span[0]], "\n")
@@ -872,6 +881,7 @@ func cardMentionSpans(masked string) [][]int {
 // masked is line with its card ids blanked to the same length, and is where the references are found.
 // cells are line's cells when it is a row of a table, whose card columns hold references with no `card` word.
 // A reference with no faithful rewrite, or one that may run past or stop short of what was read, is kept whole.
+// In one part's text, so is a reference that may name a card outside the part.
 // kept reports whether line holds one, or a table cell whose changed number may or may not name a card.
 // It returns the rewritten line and each rewritten reference as its text before and after.
 func rewriteCardMentions(line, masked string, cells []tableCell, edit referenceEdit) (rewritten string, pairs [][2]string, kept bool) {
@@ -887,7 +897,7 @@ func rewriteCardMentions(line, masked string, cells []tableCell, edit referenceE
 		// A rewrite of a reference read only in part, or past its end, could change one number and not its partner.
 		whole := masked[span[0]:joinedEnd(masked, span[1])]
 		uncertain := len(whole) > len(ref) || singularWordRangeStart(ref) >= 0
-		if uncertain && edit.changesNumberIn(whole) || !edit.mapsFaithfully(ref, tokens) {
+		if uncertain && edit.changesNumberIn(whole) || !edit.mapsFaithfully(ref, tokens) || edit.mayLeavePart(masked, span[0], span[0]+len(whole)) {
 			kept = true
 			continue
 		}

@@ -83,7 +83,7 @@ func joinPartsVerb(out io.Writer, d joinPartsDeps) int {
 	for i, card := range result.Cards {
 		cards[i] = map[string]any{"part": card.Part, "from": card.From, "to": card.To, "file": card.File}
 	}
-	return output.Ok(out, map[string]any{"plan_dir": d.planDir, "cards": cards})
+	return output.Ok(out, map[string]any{"plan_dir": d.planDir, "cards": cards, "prose_mentions": mentionEntries(result.ProseMentions)})
 }
 
 // newJoinPartsDeps builds the real facts and side effects of the join-parts verb over the CLI's wired run.
@@ -132,6 +132,10 @@ func (c *loomCLI) joinPartsCmd() *cobra.Command {
 cards of the parts into one plan in the parts file's order and writes it to the
 plan directory, overview last. It takes no arguments and no flags, and reports
 the joined cards, one {part, from, to, file} each, under cards.
+
+It renumbers the references each part's text makes to its own cards, such as
+card 1. A line it cannot judge, such as one naming a number the part has no
+card of, is left as is and reported under prose_mentions, for you to check.
 
 It runs only from the chair of a running Parts-Plan-Write row. A halted or
 later run, a part writer, a Plan-Burler-Fix fixer and Weaver cannot reach it.

@@ -4,7 +4,11 @@
 
 package planparser
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/codefence"
+)
 
 // planVerifyHeading is the exact "## " heading loom-plan-spec.md pins for the optional plan-level verify section.
 const planVerifyHeading = "## verify:"
@@ -16,28 +20,37 @@ const (
 )
 
 // extractSection returns the lines strictly between an exact heading match and the next "## " heading or EOF.
+// It returns nil when body has no such heading.
+// A line in a fenced code block is no heading.
 func extractSection(body, heading string) []string {
 	lines := strings.Split(body, "\n")
-
-	start := -1
-	for i, l := range lines {
-		if strings.TrimSpace(l) == heading {
-			start = i + 1
-			break
-		}
-	}
-	if start == -1 {
+	headingIdx, end := sectionBounds(lines, heading)
+	if headingIdx == -1 {
 		return nil
 	}
+	return lines[headingIdx+1 : end]
+}
 
-	end := len(lines)
-	for i := start; i < len(lines); i++ {
-		if strings.HasPrefix(strings.TrimSpace(lines[i]), "## ") {
-			end = i
-			break
+// sectionBounds returns the index of the first line that is heading,
+// and the index of the next "## " heading or len(lines) when none follows.
+// headingIdx is -1 when no line is heading.
+// A line in a fenced code block is no heading.
+func sectionBounds(lines []string, heading string) (headingIdx, end int) {
+	fenced := codefence.Lines(lines)
+	headingIdx = -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case fenced[i]:
+		case headingIdx == -1:
+			if trimmed == heading {
+				headingIdx = i
+			}
+		case strings.HasPrefix(trimmed, "## "):
+			return headingIdx, i
 		}
 	}
-	return lines[start:end]
+	return headingIdx, len(lines)
 }
 
 // joinSectionBody joins section's lines back into a single trimmed string, preserving internal blank lines and formatting.

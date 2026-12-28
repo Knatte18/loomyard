@@ -417,6 +417,7 @@ github.com/Knatte18/loomyard/
 ├── internal/preflight/           orchestrator-agnostic tier-1/tier-2 precondition checks (geometry, worktree-pair cleanliness, Fabric readiness/sync) + the shared Report result type
 ├── internal/lymcwd/              cwd resolution entry gate (the sole owner of cwd resolution, nothing else)
 ├── internal/dotgit/              the one `.git` parser (git dir, common dir, repository test, walk-up to a worktree root) and the in-process config listing, a stdlib-only leaf
+├── internal/codefence/           the scanner that marks the lines of a markdown text's fenced code blocks, shared by the discussion and plan parsers, a stdlib-only leaf
 ├── internal/durfmt/              the duration formats the status panes and the timing report share, minute-resolution for growing times and second-resolution for closed spans, a stdlib-only leaf
 ├── internal/consoletitle/        the one join of a console window's title, `<T#> [<hub shortname>:<P#>] <name>` or `ORCH [...]` with a missing part left out, shared by VS Code and terminal windows, a stdlib-only leaf
 ├── internal/machinename/         this machine's name, read from the machine file in the per-user config directory before the hostname rule (the hostname cut at the first dot and lowercased), the sole reader of the hostname and of that file, a leaf over the standard library and `internal/standalonestate`
@@ -1943,7 +1944,8 @@ User-facing modules each get one `lym <module>` namespace:
   it imports `internal/planglyph`, `internal/linemove` and `internal/reencode`, not a `quarryengine`.
 - **discussionparser** (`internal/discussionparser`) — the sole reader of `_lym/discussion/`'s on-disk format;
   it reads the decision record's required sections, the support log's existence and the relevant list's format.
-  This stdlib-only leaf takes told absolute paths and declares no location of its own.
+  This leaf, which imports only the standard library and `internal/codefence`,
+  takes told absolute paths and declares no location of its own.
   `loomshed.ValidateDiscussion` consumes it, and through it `loomshed.NewDiscussionGate`:
   the own gates of the Discussion-Write and Discussion-Burler-Fix rows.
   The Darn-Write row's post-session guard and `lym loom validate-discussion` read it too.
@@ -2278,6 +2280,7 @@ User-facing modules each get one `lym <module>` namespace:
   it runs only from the chair of a running Parts-Plan-Write row,
   so a halted or later run, a part writer, a Plan-Burler-Fix fixer and Weaver cannot reach it,
   and it overwrites only the plan directory.
+  It renumbers the card references in the parts' text and lists the lines it cannot judge.
   `validate-description` runs the same checks the `Describe` row's `description` gate runs, standalone.
   It checks `_lym/landing/summary.md`, with the same exit-code and findings-envelope contract,
   from any directory of the worktree or its records sibling.

@@ -33,6 +33,8 @@ func TestUndeclaredDependencies(t *testing.T) {
 		{name: "the card itself and a later card are no dependency", intent: "Card 4 leaves the rest to card 5."},
 		{name: "a reference glued to a hyphen names no card", intent: "Run insert-card 2 if the order changes."},
 		{name: "an Intent naming no card names none", intent: "Adds the flag."},
+		{name: "a line in a code block names no card", intent: "```\n# Card 1 — first\n2-second\n```\nBuilds on card 3.", want: []int{3}},
+		{name: "a fence that is never closed hides no card", intent: "- ```go\nx := 1\n```\nBuilds on card 3.", want: []int{3}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

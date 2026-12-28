@@ -61,6 +61,7 @@ The body carries a short task-framing paragraph and an ordered **Card Index**.
 Its entries read `N — <card-slug> — <one-line intent>`.
 It may also carry the sections `## Shared Decisions`, `## Rename mechanic` and `## PATTERN changes`;
 a `## verify:` section is accepted and ignored.
+A heading inside a fenced code block is text: it neither opens nor ends a section.
 
 `## PATTERN changes` carries the decision record's `## PATTERN changes` entries, one bullet each.
 The bullet shape is the one `loom-discussion-spec.md` defines, without the record's added-after-Discussion suffix.
@@ -98,6 +99,10 @@ A card file holds, in this order:
 
 A field with no content is omitted; the format has no `none` sentinel.
 A missing required field is `card-missing-field`, and a present label with nothing under it is `card-field-empty`.
+A label inside a fenced code block is text of the field it stands in, so an `Intent` may quote an example card.
+A fence that is never closed runs to the end of the card, and a card with a label after it does not parse.
+A card that opens a fence on a list-item line, such as ``- ```go``, does not parse;
+the opening line goes on a line of its own, indented at most three spaces.
 
 Rules on targets:
 
