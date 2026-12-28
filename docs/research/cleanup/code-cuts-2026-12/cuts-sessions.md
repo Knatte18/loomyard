@@ -8,7 +8,9 @@ status: open
 outcome: >-
   open; finding 1 is made (`cuts-one-send-path`), but for the later step it names,
   findings 2, 4, 7 and 9 are made (`cuts-engine-shared-rules`),
-  findings 5, 8, 11b and 11c are made (`cuts-session-leftovers`), and the other findings stand as written.
+  findings 5, 8, 11b and 11c are made (`cuts-session-leftovers`),
+  the choice to drop `lym shuttle manifest` is declined, since every bench that compares engines runs it,
+  and the other findings stand as written.
 ```
 
 What can go from the code that starts, drives and reads agent sessions and keeps their accounts, with the same behaviour left.
