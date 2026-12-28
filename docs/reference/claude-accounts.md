@@ -326,28 +326,12 @@ Every `claude.pacing` key is a machine key, set with `lym config claude --layer 
 `claude.pacing.minimum_active_time`, `claude.pacing.fallback_cap`, `claude.pacing.fallback_from`,
 `claude.pacing.horizon` and `claude.pacing.weights`, a weight per factor.
 A `claude.pacing.rate_span` over a day, the age past which samples are dropped, is refused at load.
-The retired `claude.pacing.target`, which held every window to one target, reads as absent,
-with a warning in the log and in the account overview naming the commands that remove it and set the five-hour target.
-
-## Retired account keys
-
-The retired `claude.registered_accounts`, the `claude.accounts` list and `claude.account_pins` read as absent,
-with a warning in the log naming the command that removes them.
-While the machine file holds the list,
-the next launch, `lym claude account set` or `lym claude account show` migrates it;
-`account register`, `account unregister` and `account show --explain` leave it.
-Each entry of positive weight whose `config_dir` is `~/.claude-account<n>` registers n in the machine-wide registry,
-skipping one that resolves to `~/.claude`.
-The retired list is then removed, and so are the pins when the file held them.
-The pins have no counterpart there: set `beam.account` in the prime's or a beam's `beam.yaml` instead.
-A list naming no numbered directory is left as it is, and so is its warning.
 
 ## At a usage limit
 
 The limit is recorded against the account number the run launched under,
 in the usage record every hub on the machine reads,
 so no hub picks the account again before the limit resets.
-A block an older build recorded in a hub's own usage record still counts until it passes.
 A run whose resolved setting is `auto`, a pin included,
 switches to the first other unblocked logged-in account of the pick's order that the hub's letters map to,
 rewrites its run directory's account record and updates the row.
@@ -419,8 +403,7 @@ so a beam never launches its first orch on an account that refuses it.
   - each window's use, reset, reading age and forecast, a stale or absent window, and a usage limit's block;
   - the account a fresh `auto` session gets now and why;
   - each launch waiting for account room with its worktree, kind, refusing account, forecast and time waited;
-  - warning rows when no account is registered, when `claude.account_letters` maps to none registered
-    or when the machine file still holds a retired account key or the retired pacing target.
+  - warning rows when no account is registered or when `claude.account_letters` maps to none registered.
 
   The hub's accounts are those its letters map to on that machine while `claude.account_letters` is set,
   so an account the machine registers for other hubs is not in the block;

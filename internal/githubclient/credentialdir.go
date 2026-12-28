@@ -1,17 +1,12 @@
 // credentialdir.go resolves lym's per-user credential directory.
-// It moves into it the token files an older lym kept in the per-user config directory, the old place.
 
 package githubclient
 
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
-	"syscall"
 
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
 )
@@ -19,132 +14,13 @@ import (
 // ErrNoCredentialDir is returned when no environment variable resolves lym's per-user credential directory.
 var ErrNoCredentialDir = errors.New("githubclient: no per-user directory for lym's credentials; way forward: set HOME, XDG_STATE_HOME or LOCALAPPDATA to an absolute path")
 
-// ErrCredentialMigration marks a failed move of token files from lym's config directory into its credential directory.
-// Each file it did not move stays where it was.
-var ErrCredentialMigration = errors.New("githubclient: the token files in lym's per-user config directory did not all move to its credential directory")
-
 // CredentialDir returns lym's per-user credential directory, under its per-user state directory.
 // The GitHub token cache, the Slack token file and the release private key live there.
-// It first moves each token file it finds at the old place, the config directory:
-// one the credential directory lacks moves, a newer one replaces the credential directory's, and an older one is removed.
-// A directory that does not resolve is an error matching ErrNoCredentialDir, with no directory.
-// A move that fails is an error matching ErrCredentialMigration that comes with the directory,
-// so a caller that can go on while a token file stays at the old place still has it.
+// A directory that does not resolve is an error matching ErrNoCredentialDir.
 func CredentialDir() (string, error) {
 	stateDir, err := standalonestate.UserStateDir()
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNoCredentialDir, err)
 	}
-	dir := filepath.Join(stateDir, lymdirs.CredentialDirName)
-	if err := migrateCredentials(dir); err != nil {
-		return dir, fmt.Errorf("%w: %w", ErrCredentialMigration, err)
-	}
-	return dir, nil
-}
-
-// migrateCredentials moves each token file at the old place into dir, under the migration lock in dir.
-// A file that does not move stays at the old place, and the others still move.
-// With no token file at the old place it creates nothing and takes no lock.
-// An old place this process may not list is left as it is and is no error.
-func migrateCredentials(dir string) error {
-	oldDir, ok := standalonestate.UserConfigDir()
-	if !ok {
-		return nil
-	}
-	pending, err := oldPlaceTokenNames(oldDir)
-	if errors.Is(err, fs.ErrPermission) {
-		return nil
-	}
-	if err != nil || len(pending) == 0 {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	held, err := lock.AcquireWriteLock(filepath.Join(dir, lymdirs.CredentialMigrationLockName))
-	if err != nil {
-		return err
-	}
-	// Listed again under the lock: another process may have moved some meanwhile.
-	names, err := oldPlaceTokenNames(oldDir)
-	errs := []error{err}
-	for _, name := range names {
-		if err := migrateTokenFile(filepath.Join(oldDir, name), filepath.Join(dir, name)); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(append(errs, held.Release())...)
-}
-
-// oldPlaceTokenNames answers, relative to oldDir, each token file oldDir holds:
-// the GitHub token cache and the Slack token file.
-// An oldDir that does not exist holds none.
-func oldPlaceTokenNames(oldDir string) ([]string, error) {
-	entries, err := os.ReadDir(oldDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, entry := range entries {
-		if name := entry.Name(); name == credentialFileName || name == lymdirs.SlackTokenFileName {
-			names = append(names, name)
-		}
-	}
-	return names, nil
-}
-
-// migrateTokenFile moves the token file at oldPath to newPath when newPath holds none or an older one;
-// otherwise it removes the file at oldPath.
-// A file at oldPath that is not a regular file is an error and stays:
-// a link would move as a link and leave the token at its target.
-// The move also works across filesystems.
-func migrateTokenFile(oldPath, newPath string) error {
-	oldInfo, err := os.Lstat(oldPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !oldInfo.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file, so it stays where it is; way forward: replace it with the file it stands for", oldPath)
-	}
-	newInfo, err := os.Lstat(newPath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if err == nil && !oldInfo.ModTime().After(newInfo.ModTime()) {
-		return os.Remove(oldPath)
-	}
-	if err := os.MkdirAll(filepath.Dir(newPath), 0o700); err != nil {
-		return err
-	}
-	if err := os.Rename(oldPath, newPath); !errors.Is(err, syscall.EXDEV) {
-		return err
-	}
-	return copyTokenFile(oldPath, newPath)
-}
-
-// copyTokenFile moves the token file at oldPath to newPath on another filesystem, which a rename cannot reach.
-// newPath is replaced atomically by a file readable by its owner alone.
-func copyTokenFile(oldPath, newPath string) error {
-	data, err := os.ReadFile(oldPath)
-	if err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(newPath), filepath.Base(newPath)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, writeErr := temp.Write(data)
-	if err := errors.Join(writeErr, temp.Close()); err != nil {
-		return errors.Join(err, os.Remove(temp.Name()))
-	}
-	if err := os.Rename(temp.Name(), newPath); err != nil {
-		return errors.Join(err, os.Remove(temp.Name()))
-	}
-	return os.Remove(oldPath)
+	return filepath.Join(stateDir, lymdirs.CredentialDirName), nil
 }

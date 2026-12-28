@@ -31,9 +31,6 @@ const BoltDirName = "_bolt"
 // These are GitHub's token cache, the Slack token file, the release private key and this machine's SSH key for each peer.
 const CredentialDirName = netdirs.CredentialDirName
 
-// CredentialMigrationLockName is the lock file in the credential directory that a move of token files into it holds.
-const CredentialMigrationLockName = "migration.lock"
-
 // SlackTokenFileName is the Slack token file in the credential directory.
 // It holds the bot token, the app-level token and the app id.
 const SlackTokenFileName = "slack.json"
@@ -73,8 +70,7 @@ const RunProcDirName = "runproc"
 // It also holds the log of the test suite that an adopt starts.
 const AdoptDirName = "adopt"
 
-// ClaudeAccountsDirName is the directory under the hub's board-level `.lym`.
-// It holds the Claude account file and the per-hub usage records an older build wrote.
+// ClaudeAccountsDirName is the directory under the hub's board-level `.lym` that holds the Claude account file.
 const ClaudeAccountsDirName = "claude"
 
 // ClaudeAccountsFileName is the name of the Claude account file under that directory.
@@ -83,7 +79,6 @@ const ClaudeAccountsFileName = "accounts.json"
 
 // ClaudeUsageDirName is the directory that holds one usage record per Claude account.
 // It sits under the machine-wide Claude account directory.
-// It also sits under a hub's Claude accounts directory, for an older build's records.
 const ClaudeUsageDirName = "usage"
 
 // FrontTaskDirName is the directory under the hub's board-level `.lym` that holds the front-task record and its lock.

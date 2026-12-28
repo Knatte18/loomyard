@@ -51,8 +51,7 @@
 // A later status line call removes that file once it is a day old.
 // Never take the account file's lock while holding the session ledger's lock:
 // writers of the account file read the ledger under the account file's lock, so the two would wait on each other.
-// The retired keys `claude.registered_accounts`, `claude.accounts` and `claude.account_pins` read as absent,
-// and a launch or an account verb migrates a machine file that holds the retired list into the registry.
+// The retired keys `claude.registered_accounts`, `claude.accounts` and `claude.account_pins` read as absent.
 //
 // Usage readings come from the sessions' status lines and from Claude's account usage endpoint, a Claude Code internal.
 // The endpoint's figure is the account's true one:

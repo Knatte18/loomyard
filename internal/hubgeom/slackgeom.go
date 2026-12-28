@@ -24,18 +24,14 @@ import (
 // SlackMachine returns the paths of the machine's own Slack files.
 // The token file lies in lym's per-user credential directory.
 // The socket lock and the peers file lie in the per-user config directory.
-// A failed move of an older token file into the credential directory is logged, and the paths come back all the same.
 func SlackMachine() (slackengine.MachinePaths, error) {
 	configDir, ok := standalonestate.UserConfigDir()
 	if !ok {
 		return slackengine.MachinePaths{}, errors.New("slack: no per-user directory for the machine's Slack files; way forward: set HOME, XDG_CONFIG_HOME or LOCALAPPDATA")
 	}
 	credentialDir, err := githubclient.CredentialDir()
-	if credentialDir == "" {
-		return slackengine.MachinePaths{}, fmt.Errorf("slack: %w", err)
-	}
 	if err != nil {
-		logger.Warn("slack: the Slack token file an older lym left in lym's config directory did not move to the credential directory", "error", err)
+		return slackengine.MachinePaths{}, fmt.Errorf("slack: %w", err)
 	}
 	return slackengine.MachinePaths{
 		TokenPath:      filepath.Join(credentialDir, slackengine.TokenFileName),

@@ -20,7 +20,7 @@ import (
 // The setting is read under the pin of the worktree's row.
 // The fresh resolution settles the row as a launch would, but records an auto pick only when the run moves.
 func (c *Claude) RenewLaunchedAccount(runDir string, always bool) (shuttleengine.AccountRenewal, error) {
-	if _, err := c.loadAccountConfig(); err != nil {
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return shuttleengine.AccountRenewal{}, err
 	}
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {

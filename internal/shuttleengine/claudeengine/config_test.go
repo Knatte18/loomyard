@@ -1,6 +1,6 @@
 // config_test.go pins claude.yaml's load.
 // It covers the template on an absent base, the stack of its layers, the local-layer rule on its keys,
-// and the retired account keys of the machine layer.
+// and the machine layer, one that still holds retired keys included.
 
 package claudeengine
 
@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -139,72 +138,26 @@ func TestLoadConfig(t *testing.T) {
 	}
 
 	// loadMachineDocument loads claude.yaml over a hub whose machine layer holds machine.
-	// It returns the hub's board directory beside the load's result.
-	loadMachineDocument := func(t *testing.T, machine string) (Config, string, error) {
+	loadMachineDocument := func(t *testing.T, machine string) (Config, error) {
 		t.Helper()
 		clearMarker(t)
 		board, anchor := t.TempDir(), t.TempDir()
 		writeClaudeLayer(t, configengine.ConfigFile(board, "claude"), ConfigTemplate())
 		writeClaudeLayer(t, configengine.ConfigFile(anchor, "claude"), "")
 		writeClaudeLayer(t, configengine.MachineFile(board, "claude"), machine)
-		cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board})
-		return cfg, board, err
+		return LoadConfig(configengine.Dirs{Anchor: anchor, Board: board})
 	}
 
-	// retiredRows hold the retired account keys in the machine file.
-	// A load reads them as absent and warns once per process, naming one --unset per key the file holds.
-	retiredRows := []struct {
-		name        string
-		retired     string
-		wantCommand string
-		wantAbsent  string
-		// rewarns makes the row add the pins to the file after its first loads and want a new warning for the changed key set.
-		rewarns bool
-	}{
-		{"the old list and the pins", "accounts:\n  - {name: a, config_dir: /x/a, weight: 1}\naccount_pins:\n  hub: a\n", "lym config claude --layer machine --unset accounts --unset account_pins", "registered_accounts", false},
-		{"the old list alone", "accounts:\n  - {name: a, config_dir: /x/a, weight: 1}\n", "lym config claude --layer machine --unset accounts", "account_pins", true},
-		{"the per-hub registration with its thresholds", "registered_accounts:\n  1: {windows: {five_hour: 80}}\n", "lym config claude --layer machine --unset registered_accounts", "accounts", false},
-	}
-	for _, row := range retiredRows {
-		t.Run("the retired keys read as absent with a warning: "+row.name, func(t *testing.T) {
-			logs := logcapture.Capture(t)
-			cfg, board, err := loadMachineDocument(t, row.retired)
-			machineFile := configengine.MachineFile(board, "claude")
-			if err != nil {
-				t.Fatalf("LoadConfig() = _, %v; want nil error", err)
-			}
-			if !reflect.DeepEqual(cfg, templateConfig) {
-				t.Errorf("LoadConfig() = %+v; want the template's %+v, the retired keys read as absent", cfg, templateConfig)
-			}
-			warning := logs.String()
-			if !strings.Contains(warning, row.wantCommand) || !strings.Contains(warning, machineFile) {
-				t.Errorf("log = %q; want a warning naming %q and the file %s", warning, row.wantCommand, machineFile)
-			}
-			if row.wantAbsent != "" && strings.Contains(warning, "--unset "+row.wantAbsent) {
-				t.Errorf("log = %q; want no --unset of %s, which the file does not hold", warning, row.wantAbsent)
-			}
-
-			logs.Reset()
-			if _, err := LoadConfig(configengine.Dirs{Anchor: t.TempDir(), Board: board}); err != nil {
-				t.Fatalf("second LoadConfig() = _, %v; want nil error", err)
-			}
-			if strings.Contains(logs.String(), row.wantCommand) {
-				t.Errorf("second load's log = %q; want the warning given once per process", logs.String())
-			}
-
-			if row.rewarns {
-				// The same file with one more retired key holds a new key set, which warns again.
-				writeClaudeLayer(t, machineFile, row.retired+"account_pins:\n  hub: a\n")
-				logs.Reset()
-				if _, err := LoadConfig(configengine.Dirs{Anchor: t.TempDir(), Board: board}); err != nil {
-					t.Fatalf("load after the key set changed = _, %v; want nil error", err)
-				}
-				if want := "lym config claude --layer machine --unset accounts --unset account_pins"; !strings.Contains(logs.String(), want) {
-					t.Errorf("log after the key set changed = %q; want a new warning naming %q", logs.String(), want)
-				}
-			}
-		})
-	}
+	t.Run("a machine file holding the retired keys loads as if it did not", func(t *testing.T) {
+		cfg, err := loadMachineDocument(t, "accounts:\n  - {name: a, config_dir: /x/a, weight: 1}\naccount_pins:\n  hub: a\n"+
+			"registered_accounts:\n  1: {windows: {five_hour: 80}}\npacing:\n  target: 80\n")
+		if err != nil {
+			t.Fatalf("LoadConfig() = _, %v; want nil error", err)
+		}
+		if !reflect.DeepEqual(cfg, templateConfig) {
+			t.Errorf("LoadConfig() = %+v; want the template's %+v, the retired keys read as absent", cfg, templateConfig)
+		}
+	})
 
 	// The hub names its account letters once, in its default layer;
 	// a hub worktree's own file may not set them.
@@ -261,7 +214,7 @@ func TestLoadConfig(t *testing.T) {
 	}
 	for _, row := range pacingRows {
 		t.Run(row.name, func(t *testing.T) {
-			cfg, _, err := loadMachineDocument(t, row.machine)
+			cfg, err := loadMachineDocument(t, row.machine)
 			for _, want := range row.wantErr {
 				if err == nil || !strings.Contains(err.Error(), want) {
 					t.Errorf("LoadConfig() = _, %v; want a refusal holding %q", err, want)

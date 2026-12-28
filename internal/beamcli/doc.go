@@ -250,7 +250,7 @@
 // A view that does not read carries its error in its entry, the others still read, and the verb fails naming each.
 // It starts nothing.
 // It writes only an empty orch directory, and what reading the accounts writes:
-// the account registry's one-time seed and a usage record's one-time take of the hubs' reading.
+// the account registry's one-time seed.
 //
 // # dobby
 //

@@ -55,8 +55,6 @@ it is chosen when the token is made.
 else `$XDG_STATE_HOME/lym/lym-credentials` when that is absolute,
 else `~/.local/state/lym/lym-credentials`,
 or `%LOCALAPPDATA%\lym\lym-credentials` on Windows.
-A `slack.json` an older lym left in lym's config directory moves there the next time lym resolves the directory;
-it is removed instead when the one there is as new or newer.
 `lym slack login` refuses a token of any other prefix, and tokens of two different apps.
 Replacing a stored token ends the relay of each live hub of the machine;
 run `lym slack start` in each to bring it back.

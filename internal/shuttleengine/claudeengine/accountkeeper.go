@@ -22,7 +22,7 @@ var _ shuttleengine.AccountKeeper = (*Claude)(nil)
 // It also refuses a number above 26, and auto with no logged-in account the hub's letters map to.
 // It writes nothing, since each fresh session picks its account at its own launch.
 func (c *Claude) CheckAccount() error {
-	if _, err := c.loadAccountConfig(); err != nil {
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return err
 	}
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {

@@ -30,6 +30,7 @@ outcome: >-
   cut 27, copies of loading, looking up and moving a config key (`cuts-config-loading`),
   cut 28, config rewrites every hub has run (`cuts-old-config-rewrites`),
   cut 29, the readers of the dobby's old records (`cuts-old-dobby-records`),
+  cut 30, the readers of old account and token files (`cuts-old-account-records`),
   and cut 31, test helpers and cases that stood in many files (`cuts-test-repeats`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`),
   and so are `lym creel hold`, `release` and `forward` (`cuts-creel-verbs`),

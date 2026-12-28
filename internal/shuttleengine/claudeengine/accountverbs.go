@@ -46,7 +46,7 @@ const statusBarAccountPrefix = "Account "
 // The row takes effect at the worktree's next launch, and a running strand keeps its account.
 // The row of the prime and of a beam worktree follows beam.account in their beam.yaml at each launch.
 func (c *Claude) SetAccount(value string) error {
-	if _, err := c.loadAccountConfig(); err != nil {
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return err
 	}
 	worktree := c.worktree
@@ -69,7 +69,7 @@ func (c *Claude) SetAccount(value string) error {
 // It refuses a value in no form, a number above 26 and a letter written as a letter that the hub's list lacks.
 // With requireRegistered set it also refuses a letter whose number the registry lacks, through this machine's map.
 func (c *Claude) CheckAccountValue(value string, requireRegistered bool) error {
-	if _, err := c.loadAccountConfig(); err != nil {
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return err
 	}
 	accounts, letters, err := c.accountContext()
@@ -126,7 +126,7 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 
 // ShowAccounts implements shuttleengine.AccountKeeper.
 // It returns one line per fact, joined by newlines.
-// It writes only the registry's one-time seed and any migration of a retired account list.
+// It writes only the registry's one-time seed.
 // The first fact is the told worktree's row: its value and the letter and account number it runs under.
 // The second is the worktree's account setting and the place that set it, or why it does not resolve.
 // The next names the account number each hub letter maps to on this machine, and the registered numbers.
@@ -143,7 +143,7 @@ func (c *Claude) HubLetters() ([]string, bool, error) {
 // The last fact is the account a fresh session that lets the engine pick would take now, and why;
 // in a task worktree that pick holds the orch reserve.
 func (c *Claude) ShowAccounts() (string, error) {
-	if _, err := c.loadAccountConfig(); err != nil {
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return "", err
 	}
 	accounts, letters, err := c.accountContext()
@@ -261,7 +261,6 @@ func (c *Claude) ExplainPicks() (string, error) {
 }
 
 // AccountOverview implements shuttleengine.AccountKeeper.
-// A retired account list stays as it is.
 // It shows every registered account, except while the hub sets claude.account_letters.
 // It then shows only the accounts those letters map to on this machine, the only ones a session of the hub runs on.
 // Each account is named by its hub letters and number, such as `A, B [1]`, and carries every usage window:
@@ -275,7 +274,6 @@ func (c *Claude) ExplainPicks() (string, error) {
 // Waits are the fresh launches in the hub's task worktrees that wait for account room.
 // Only a launch that asked in the last three minutes is among them.
 // It warns when no account is registered.
-// It also warns when the machine file still holds a retired account key or the retired pacing target.
 // While the hub sets claude.account_letters, it also warns when those letters map to no registered account.
 func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
@@ -320,11 +318,6 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	if err != nil {
 		return shuttleengine.AccountOverview{}, err
 	}
-	retired, err := retiredKeyWarningsOf(c.dirs)
-	if err != nil {
-		return shuttleengine.AccountOverview{}, fmt.Errorf("claudeengine: %w", err)
-	}
-	overview.Warnings = append(overview.Warnings, retired...)
 	return overview, nil
 }
 
@@ -358,7 +351,7 @@ func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, er
 	inHub := c.dirs.Board != "" || c.dirs.Anchor != ""
 	var letters letterMap
 	if inHub {
-		claude, err := c.loadAccountConfig()
+		claude, err := loadConfigOrRefuse(c.dirs)
 		if err != nil {
 			return "", err
 		}

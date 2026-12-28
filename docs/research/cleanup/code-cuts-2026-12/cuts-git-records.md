@@ -10,6 +10,7 @@ outcome: >-
   and so are cut 2, the snapshot reads of the whole hub,
   and cut 8, the engine methods nothing runs (both `cuts-fabric-unused`),
   cut 3, the template copy in `gitkit` (`cuts-test-repeats`),
+  cut 4, the move of the GitHub token files (`cuts-old-account-records`),
   cut 5, the hand-written atomic file writes (`cuts-one-atomic-write`),
   and cut 7, the ownership check written out by each caller (`cuts-ownership-check`);
   `Fabric.RecordsFileUncommitted` of cut 8 is gone (`cuts-old-dobby-records`);

@@ -18,9 +18,8 @@ var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/proc",
 	"github.com/Knatte18/loomyard/internal/pauserecord",
 	"github.com/Knatte18/loomyard/internal/standalonestate",
-	// The two below are allowed for the credential directory.
+	// The one below is allowed for the credential directory.
 	"github.com/Knatte18/loomyard/internal/lymdirs",
-	"github.com/Knatte18/loomyard/internal/lock",
 }
 
 func TestLeafInvariant_AllowlistOnly(t *testing.T) {

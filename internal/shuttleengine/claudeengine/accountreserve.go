@@ -28,7 +28,7 @@ import (
 // An admitted reservation replaces the worktree's earlier one that no launch took, and records the pick.
 // Otherwise nothing is written, and the outcome names the account the order takes first with the reason it refuses.
 func (c *Claude) ReserveAccount(kind, model string) (shuttleengine.AccountReservation, error) {
-	if _, err := c.loadAccountConfig(); err != nil {
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return shuttleengine.AccountReservation{}, err
 	}
 	hub, name := c.worktree.AccountDir, c.worktree.Name

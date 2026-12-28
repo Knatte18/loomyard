@@ -245,8 +245,7 @@ Under each account come its usage windows, each with its percentage, reset time,
 reading age and forecast at its horizon, a window the account's plan lacks named
 absent and a reading older than its window marked stale; then the sessions active
 on it per kind, and its open reservations. Its last line names the account a fresh
-auto session would take now, and why. It first migrates a machine file that still
-holds the retired claude.accounts list into the machine's account registry.
+auto session would take now, and why.
 
 With --explain it prints instead the latest account picks on this machine, newest
 first: each pick's time and the session's kind and model, then each account it

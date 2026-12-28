@@ -65,6 +65,16 @@ const retiredAgentDenyKey = "deny_agent_tool"
 // retiredAgentDenyWayForward is the way forward a local override setting retiredAgentDenyKey is refused with.
 const retiredAgentDenyWayForward = "delete the key: no run denies the Agent tool as a whole, so it switches nothing"
 
+// The retired claude.yaml keys of the accounts, which a machine file may still hold.
+const (
+	// retiredRegisteredAccountsKey is the key of the account numbers registered per hub.
+	retiredRegisteredAccountsKey = "registered_accounts"
+	// retiredAccountsKey is the key of the named account list.
+	retiredAccountsKey = "accounts"
+	// retiredAccountPinsKey is the key of the account pins.
+	retiredAccountPinsKey = "account_pins"
+)
+
 // ConfigSpec returns claude.yaml's layered-load spec:
 // a per-worktree module whose binary and tool denies a local override may not set.
 // The hub's account letters reach across every pair of the hub,
@@ -116,8 +126,8 @@ func ConfigSpec() configengine.Spec {
 
 // LoadConfig resolves claude.yaml from the layer stack under dirs.
 // An absent file in every layer resolves the template.
-// A machine file still holding a retired account key or the retired pacing target loads as if it did not,
-// and the load warns of it.
+// A machine file still holding a retired account key or the retired pacing target loads as if it did not.
+// A hub worktree's own file may not set the account letters.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -133,7 +143,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if _, err := resolvePacing(cfg.Pacing); err != nil {
 		return Config{}, err
 	}
-	if err := checkAccountLayers(dirs); err != nil {
+	if err := refuseWorktreeAccountLetters(dirs); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil

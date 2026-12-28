@@ -34,7 +34,7 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // It tells the worktree when the row moved it to another account.
 // With none eligible it changes nothing and reports false.
 func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool, error) {
-	if _, err := c.loadAccountConfig(); err != nil {
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return false, err
 	}
 	launched, recorded, err := readLaunchedAccount(runDir)

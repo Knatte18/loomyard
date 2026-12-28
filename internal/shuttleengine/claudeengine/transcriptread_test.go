@@ -558,12 +558,11 @@ func TestLocateSessions(t *testing.T) {
 
 	// The engine rows read the known config directories;
 	// each sets its own HOME, so they do not run in parallel.
-	// homedEngine returns an engine over a hub whose machine file holds machine, told worktree, whose home is home,
-	// and that hub's board directory.
+	// homedEngine returns an engine told worktree, whose home is home, and its hub's board directory.
 	// Its registry holds exactly numbers.
-	homedEngine := func(t *testing.T, machine string, worktree shuttleengine.Worktree, home string, numbers ...int) (*Claude, string) {
+	homedEngine := func(t *testing.T, worktree shuttleengine.Worktree, home string, numbers ...int) (*Claude, string) {
 		t.Helper()
-		engine, board := engineWithAccounts(t, machine, worktree, numbers...)
+		engine, board := engineWithAccounts(t, "", worktree, numbers...)
 		engine.home = home
 		return engine, board
 	}
@@ -591,7 +590,7 @@ func TestLocateSessions(t *testing.T) {
 		{
 			name: "a registered number's sessions and the default directory's are found",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				engine, _ := homedEngine(t, "", shuttleengine.Worktree{}, home, registeredOneTwo...)
+				engine, _ := homedEngine(t, shuttleengine.Worktree{}, home, registeredOneTwo...)
 				return engine, []string{writeSession(t, numberedConfigDir(home, 2), "a", earlier), writeSession(t, filepath.Join(home, ".claude"), "h", earlier)}
 			},
 			wantIDs: []string{"a.jsonl", "h.jsonl"},
@@ -600,34 +599,16 @@ func TestLocateSessions(t *testing.T) {
 			name: "the number the worktree's row names is searched after it left the registration",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
 				accountDir := t.TempDir()
-				engine, _ := homedEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}, home, registeredOneTwo...)
+				engine, _ := homedEngine(t, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}, home, registeredOneTwo...)
 				seedRows(t, accountDir, map[string]accountRow{"t": {Value: "C", Letter: "C", Account: "3"}})
 				return engine, []string{writeSession(t, numberedConfigDir(home, 3), "d", earlier)}
 			},
 			wantIDs: []string{"d.jsonl"},
 		},
 		{
-			name: "a retired account list's config directory is searched",
+			name: "a kept run directory's recorded config directory is searched",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				machine := fmt.Sprintf("accounts: [{name: work, config_dir: %s, weight: 1}]\n", filepath.Join(home, ".claude-work"))
-				engine, _ := homedEngine(t, machine, shuttleengine.Worktree{}, home)
-				return engine, []string{writeSession(t, filepath.Join(home, ".claude-work"), "w", earlier)}
-			},
-			wantIDs: []string{"w.jsonl"},
-		},
-		{
-			name: "a retired account list's config directory under ~/ is expanded against the home directory",
-			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				machine := "accounts: [{name: work, config_dir: ~/.claude-work, weight: 1}]\n"
-				engine, _ := homedEngine(t, machine, shuttleengine.Worktree{}, home)
-				return engine, []string{writeSession(t, filepath.Join(home, ".claude-work"), "w", earlier)}
-			},
-			wantIDs: []string{"w.jsonl"},
-		},
-		{
-			name: "a kept run directory's recorded config directory is searched when the machine file holds no retired keys",
-			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				engine, _ := homedEngine(t, "", shuttleengine.Worktree{}, home)
+				engine, _ := homedEngine(t, shuttleengine.Worktree{}, home)
 				shuttleCfg, err := shuttleengine.LoadConfig(engine.dirs, "shuttle")
 				if err != nil {
 					t.Fatalf("load the shuttle config: %v", err)
@@ -647,7 +628,7 @@ func TestLocateSessions(t *testing.T) {
 		{
 			name: "a session id in two directories is returned once, as the newer copy",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				engine, _ := homedEngine(t, "", shuttleengine.Worktree{}, home, registeredOneTwo...)
+				engine, _ := homedEngine(t, shuttleengine.Worktree{}, home, registeredOneTwo...)
 				writeSession(t, numberedConfigDir(home, 1), "x", earlier)
 				return engine, []string{writeSession(t, numberedConfigDir(home, 2), "x", later)}
 			},
@@ -656,7 +637,7 @@ func TestLocateSessions(t *testing.T) {
 		{
 			name: "a registry that fails to read still reads the default directory",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				engine, _ := homedEngine(t, "", shuttleengine.Worktree{}, home, registeredOneTwo...)
+				engine, _ := homedEngine(t, shuttleengine.Worktree{}, home, registeredOneTwo...)
 				writeClaudeLayer(t, filepath.Join(engine.stateDir, lymdirs.ClaudeRegistryDirName, lymdirs.ClaudeRegistryFileName), "not json")
 				writeSession(t, numberedConfigDir(home, 1), "x", earlier)
 				return engine, []string{writeSession(t, filepath.Join(home, ".claude"), "h", earlier)}
@@ -666,7 +647,7 @@ func TestLocateSessions(t *testing.T) {
 		{
 			name: "the env module's CLAUDE_CONFIG_DIR is a known directory",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				engine, board := homedEngine(t, "", shuttleengine.Worktree{}, home, registeredOneTwo...)
+				engine, board := homedEngine(t, shuttleengine.Worktree{}, home, registeredOneTwo...)
 				writeClaudeLayer(t, configengine.ConfigFile(board, "env"), envconfig.ConfigTemplate())
 				writeClaudeLayer(t, configengine.MachineFile(board, "env"), fmt.Sprintf("vars:\n  %s: '%s'\n", claudeConfigDirEnv, filepath.Join(root, "env")))
 				return engine, []string{writeSession(t, filepath.Join(root, "env"), "e", earlier)}

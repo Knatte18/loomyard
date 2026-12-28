@@ -104,7 +104,6 @@ func AdoptScratchDir(hub string) string {
 }
 
 // ClaudeAccountsDir returns the directory that holds the Claude account file.
-// It also holds the per-hub usage records an older build wrote.
 // It is `.lym/claude` in the Bolt checkout, a cache a fresh machine starts without.
 func ClaudeAccountsDir(hub string) string {
 	return filepath.Join(HubScratchDir(hub), lymdirs.ClaudeAccountsDirName)

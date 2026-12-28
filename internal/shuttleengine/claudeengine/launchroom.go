@@ -69,7 +69,7 @@ func (c *Claude) ReserveLaunchRoom(spec shuttleengine.Spec, expected time.Durati
 	if c.worktree.Kind != shuttleengine.WorktreeTask || name == "" || hub == "" || spec.ConfigRole == agentconfig.RoleAgent {
 		return admitted, nil
 	}
-	if _, err := c.loadAccountConfig(); err != nil {
+	if _, err := loadConfigOrRefuse(c.dirs); err != nil {
 		return shuttleengine.LaunchRoom{}, err
 	}
 	accounts, letters, err := c.accountContext()

@@ -5,14 +5,11 @@ package claudeengine
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -34,41 +31,6 @@ func TestClaude_UsageIsMachineWide(t *testing.T) {
 	reset := now.Add(2 * time.Hour).Unix()
 	reading := func(percentage float64) []byte {
 		return fmt.Appendf(nil, `{"rate_limits":{"five_hour":{"used_percentage":%g,"resets_at":%d}}}`, percentage, reset)
-	}
-	hubReading := func(percentage float64, readAt time.Time) usageRecord {
-		return usageRecord{Windows: map[string]usageWindow{"five_hour": {UsedPercentage: percentage, ResetsAt: reset, ReadAt: readAt.Unix()}}}
-	}
-	seedHubRecord := func(t *testing.T, hubDir, id string, record usageRecord) {
-		t.Helper()
-		if err := updateCacheRecord(usageFilePath(hubDir, id), func(usageRecord) (usageRecord, error) { return record, nil }); err != nil {
-			t.Fatalf("seed the per-hub record of account %s in %s: %v", id, hubDir, err)
-		}
-	}
-
-	// recordHubs records one hub per name in the machine's hub record under engine's state directory.
-	// Each hub holds the shortname record that keeps the hub live, and the account directories returned are theirs.
-	recordHubs := func(t *testing.T, engine *Claude, names ...string) []string {
-		t.Helper()
-		records, err := hubregistry.Open(engine.stateDir)
-		if err != nil {
-			t.Fatalf("hubregistry.Open() error: %v", err)
-		}
-		accountDirs := make([]string, len(names))
-		for i, name := range names {
-			hub := t.TempDir()
-			boltDir := fabriclayout.BoltDir(hub)
-			if err := os.MkdirAll(boltDir, 0o755); err != nil {
-				t.Fatalf("create the Bolt directory of hub %s: %v", name, err)
-			}
-			if err := os.WriteFile(filepath.Join(boltDir, fabriclayout.ShortnameFileName), []byte(name+"\n"), 0o644); err != nil {
-				t.Fatalf("record the shortname of hub %s: %v", name, err)
-			}
-			if err := records.Record(hubregistry.Entry{HubPath: hub, Shortname: name, RecordedAt: now}); err != nil {
-				t.Fatalf("record hub %s: %v", name, err)
-			}
-			accountDirs[i] = fabriclayout.ClaudeAccountsDir(hub)
-		}
-		return accountDirs
 	}
 
 	t.Run("TwoHubsStatusLinesForOneAccountMergeIntoOneRecord", func(t *testing.T) {
@@ -106,60 +68,6 @@ func TestClaude_UsageIsMachineWide(t *testing.T) {
 		}
 		if overview, err := other.AccountOverview(); err != nil || overview.Next != "B [2]" {
 			t.Errorf("AccountOverview().Next in the other hub = %q, %v; want account 2", overview.Next, err)
-		}
-	})
-
-	t.Run("ABlockStillAheadInAnyHubsPerHubRecordReadsAsABlock", func(t *testing.T) {
-		t.Parallel()
-
-		engine, _ := verbsEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, registeredOneTwo...)
-		loginAccounts(t, engine.home, 1, 2)
-		hubDirs := recordHubs(t, engine, "passed", "block")
-		passedHub, blockingHub := hubDirs[0], hubDirs[1]
-		blockedUntil := now.Add(time.Hour)
-		seedHubRecord(t, passedHub, "2", usageRecord{BlockedUntil: now.Add(-time.Hour)})
-		seedHubRecord(t, blockingHub, "1", usageRecord{BlockedUntil: blockedUntil})
-
-		usage, err := engine.accountUsage([]numberedAccount{{number: 1}, {number: 2}})
-		if err != nil {
-			t.Fatalf("accountUsage() error: %v", err)
-		}
-		if got := usage["1"].BlockedUntil; !got.Equal(blockedUntil) {
-			t.Errorf("account 1 blocked until %v; want %v from the per-hub record", got, blockedUntil)
-		}
-		if overview, err := engine.AccountOverview(); err != nil || overview.Next != "B [2]" {
-			t.Errorf("AccountOverview().Next = %q, %v; want account 2", overview.Next, err)
-		}
-	})
-
-	t.Run("TheFirstReadTakesTheNewestPerHubReadingOnce", func(t *testing.T) {
-		t.Parallel()
-
-		engine, _ := verbsEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, registeredOneTwo...)
-		hubDirs := recordHubs(t, engine, "older", "newer")
-		olderHub, newerHub := hubDirs[0], hubDirs[1]
-		seedHubRecord(t, olderHub, "1", hubReading(70, now.Add(-2*time.Hour)))
-		seedHubRecord(t, newerHub, "1", hubReading(50, now.Add(-time.Hour)))
-		accounts := []numberedAccount{{number: 1}, {number: 2}}
-
-		usage, err := engine.accountUsage(accounts)
-		if err != nil {
-			t.Fatalf("accountUsage() error: %v", err)
-		}
-		if want := hubReading(50, now.Add(-time.Hour)).Windows; !reflect.DeepEqual(usage["1"].Windows, want) {
-			t.Errorf("account 1's windows = %+v; want the newer hub's %+v", usage["1"].Windows, want)
-		}
-		seedHubRecord(t, olderHub, "1", hubReading(90, now))
-		seedHubRecord(t, olderHub, "2", hubReading(90, now))
-		usage, err = engine.accountUsage(accounts)
-		if err != nil {
-			t.Fatalf("accountUsage() a second time error: %v", err)
-		}
-		if want := hubReading(50, now.Add(-time.Hour)).Windows; !reflect.DeepEqual(usage["1"].Windows, want) {
-			t.Errorf("account 1's windows after a later per-hub reading = %+v; want the taken %+v", usage["1"].Windows, want)
-		}
-		if len(usage["2"].Windows) != 0 {
-			t.Errorf("account 2's windows = %+v; want none, since its first read found no per-hub reading and took none", usage["2"].Windows)
 		}
 	})
 }

@@ -43,9 +43,6 @@ type usageRecord struct {
 	// BlockedUntil is the time before which a usage limit blocks the account;
 	// the zero time means no block.
 	BlockedUntil time.Time `json:"blocked_until,omitzero"`
-	// HubReadingTaken marks a machine-wide record that has taken the newest reading of the per-hub records.
-	// A record holding it never takes one again.
-	HubReadingTaken bool `json:"hub_reading_taken,omitempty"`
 	// SelfReadAt is the Unix time in seconds at which a hub last tried its own reading from the usage endpoint.
 	// It is 0 for never.
 	SelfReadAt int64 `json:"self_read_at,omitempty"`

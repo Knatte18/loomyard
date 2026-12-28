@@ -23,8 +23,6 @@
 //
 // CredentialDir names lym's per-user credential directory, under its per-user state directory.
 // It holds the cache file, the Slack token file and the release private key.
-// An older lym kept those token files in the per-user config directory.
-// CredentialDir moves them into the credential directory, a newer file winning over an older one.
 //
 // # Why WithAuthToken is banned
 //

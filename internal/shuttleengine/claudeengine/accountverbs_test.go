@@ -301,8 +301,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 		{Label: "5h", Read: true, UsedPercentage: 40, ResetsAt: resets.UTC(), ReadAt: now.UTC(), Forecast: 40}, absent("7d"),
 	}, LoginEndsAt: loginEnds, LoginStep: "`lym claude login A`"}
 	tests := []struct {
-		name    string
-		machine string
+		name string
 		// list is the hub's account_letters as a YAML flow sequence;
 		// empty sets none.
 		list string
@@ -311,7 +310,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 		want       shuttleengine.AccountOverview
 	}{
 		{
-			name: "EachRegisteredAccountShowsItsWindowsAndAWarningNamesARetiredKey", machine: "account_pins:\n  hub: a\n", registered: registeredOneTwo,
+			name: "EachRegisteredAccountShowsItsWindows", registered: registeredOneTwo,
 			want: shuttleengine.AccountOverview{
 				Accounts: []shuttleengine.AccountUsage{
 					first,
@@ -321,11 +320,6 @@ func TestClaude_AccountOverview(t *testing.T) {
 				},
 				Next:       "B [2]",
 				NextReason: "admits the session; total 135.4: weekly_spend 134.4 × 1, window_room 1 × 1",
-				Warnings: []string{
-					"the machine file holds the retired keys claude.account_pins, which read as absent; " +
-						"the accounts are registered with `lym claude account register <n>`; " +
-						"way forward: lym config claude --layer machine --unset account_pins",
-				},
 			},
 		},
 		{
@@ -360,7 +354,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine, _ := verbsEngine(t, tt.machine, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
+			engine, _ := verbsEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
 			loginAccounts(t, engine.home, 1, 2)
 			// Account 1's credentials name when its login runs out;
 			// account 2's lack the field, so its end is not known.

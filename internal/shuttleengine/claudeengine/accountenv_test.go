@@ -56,15 +56,12 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const (
-		retired = "accounts:\n  - {name: b, config_dir: HOME/b, weight: 1}\naccount_pins:\n  hub: b\n"
-		envVars = "vars:\n  CLAUDE_CONFIG_DIR: HOME/elsewhere\n"
-	)
+	const envVars = "vars:\n  CLAUDE_CONFIG_DIR: HOME/elsewhere\n"
 	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
 
 	tests := []struct {
 		name string
-		// machine is the machine-layer claude.yaml; HOME stands for the engine's home directory.
+		// machine is the machine-layer claude.yaml.
 		machine string
 		// registered is the registry's numbers.
 		registered []int
@@ -74,7 +71,7 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		setting string
 		// held is the row the worktree holds before the launch; nil holds none.
 		held *accountRow
-		// env is the hub's env.yaml; empty writes none.
+		// env is the hub's env.yaml, in which HOME stands for the engine's home directory; empty writes none.
 		env string
 		// oneOnDefault makes account 1's directory a symlink to the default directory.
 		oneOnDefault bool
@@ -130,14 +127,6 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			wantErr: []string{"lym claude account register", "lym claude login"},
 		},
 		{
-			name: "TheRetiredAccountKeysReadAsAbsentSoNoAccountIsRegisteredAndTheLaunchIsRefused", machine: retired, worktree: &task, setting: "default",
-			wantErr: []string{"lym claude account register", "lym claude login"},
-		},
-		{
-			name: "TheRetiredAccountKeysBesideTheRegistryLeaveTheRegistry", machine: retired, registered: registeredOneTwo, worktree: &task, setting: "B", wantDir: "HOME/.claude-account2",
-			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
-		},
-		{
 			name: "PluginsAndUserSetupComeFromTheExportedAccountsDirectory", registered: registeredOneTwo, worktree: &task, setting: "B", accountPlugins: true,
 			wantDir: "HOME/.claude-account2", wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
@@ -170,7 +159,6 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			engine, board := engineWithAccounts(t, tt.machine, worktree, tt.registered...)
 			home := engine.home
 			underHome := func(text string) string { return strings.NewReplacer("HOME", home).Replace(text) }
-			writeClaudeLayer(t, configengine.MachineFile(board, "claude"), underHome(tt.machine))
 			if tt.env != "" {
 				writeClaudeLayer(t, configengine.ConfigFile(board, "env"), underHome(tt.env))
 			}

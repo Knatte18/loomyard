@@ -32,12 +32,10 @@ type cachedCredentials struct {
 var cacheMu sync.Mutex
 
 // cacheDir resolves the cache directory, lym's per-user credential directory.
-// A failed move of older token files into it leaves the cache to start afresh there.
-// The cache is never a source of truth.
 // It returns ("", false) when the directory does not resolve.
 func cacheDir() (string, bool) {
-	dir, _ := CredentialDir()
-	return dir, dir != ""
+	dir, err := CredentialDir()
+	return dir, err == nil
 }
 
 // credentialFilePath resolves the full path to the cache file.

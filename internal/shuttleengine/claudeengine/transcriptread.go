@@ -35,12 +35,10 @@ const subagentTranscriptPrefix = "agent-"
 // knownConfigDirs returns every Claude config directory a session of this machine may have been recorded under,
 // each once.
 // They are every registered account's directory,
-// the config directory of each entry of the machine file's retired account list,
 // the config directory each kept run directory's account.json records,
 // the directory of the number the told worktree's row names,
 // the env module's CLAUDE_CONFIG_DIR when set, and ~/.claude.
-// The recorded directories let a session launched on a named account's directory still be found,
-// whether or not the retired list is still in the machine file.
+// The recorded directories let a session launched on a named account's directory still be found.
 // The row's number lets a number dropped from the registration still find its sessions.
 // An engine told no hub board directory reads the process's own CLAUDE_CONFIG_DIR
 // in place of the kinds derived from the accounts.
@@ -83,7 +81,6 @@ func (c *Claude) knownConfigDirs() []string {
 }
 
 // addAccountConfigDirs hands add, in this order, the directory of each registered account under home,
-// the config directory of each entry of the machine file's retired account list,
 // the config directory recorded by each kept run directory's account.json,
 // and the directory of the number the told worktree's row names.
 // A config or account file that fails to read is logged at Warn and its directories are skipped.
@@ -93,13 +90,6 @@ func (c *Claude) addAccountConfigDirs(home string, add func(dir string)) {
 	} else {
 		for _, account := range accounts {
 			add(account.configDir)
-		}
-	}
-	if retired, err := retiredAccountConfigDirs(c.dirs, home); err != nil {
-		logger.Warn("claudeengine: the retired account list's config directories are not read", "err", err)
-	} else {
-		for _, dir := range retired {
-			add(dir)
 		}
 	}
 	c.addRecordedConfigDirs(add)
