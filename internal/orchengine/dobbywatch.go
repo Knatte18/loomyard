@@ -27,7 +27,7 @@ type DobbyWatch struct {
 	// Every is the time between two reads;
 	// below a second it is floored to one.
 	Every time.Duration
-	// Live reports whether the dobby holds its lock.
+	// Live reports whether the dobby runs, or is down on purpose and so is not to be started.
 	Live func() (bool, error)
 	// Start brings the dobby up.
 	// It reports whether it found the dobby live already, and returns why the dobby did not come up, nil once it did.

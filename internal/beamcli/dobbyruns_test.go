@@ -8,7 +8,6 @@ package beamcli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -65,7 +65,7 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 	finalizedChild := shedrun.StatusFile(&lymcwd.Location{HubPath: h.Path, WorktreeName: "finalizedkid", AnchorRel: "."}, shedrun.SelfRunID)
 	writeTextFile(t, finalizedChild, `{"state":"paused","current_producer":"Finalize","history":[{"producer":"Finalize","outcome":"done","output":"","at":"2026-10-31T10:00:00Z"}]}`)
 
-	// "ahead", "unreadable", "cancelling" and "paused" stay open on the board.
+	// "ahead", "unreadable", "cancelling", "paused" and "broken" stay open on the board.
 	// "landed" is done, "unreadable" is a dossier,
 	// and the others are gone from it.
 	// "ahead" carries a plan-ahead mark and has no dependency.
@@ -74,7 +74,8 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 		`{"id":2,"slug":"landed","title":"Landed","kind":"task","labels":["bug"],"status":"done"},` +
 		`{"id":3,"slug":"unreadable","title":"Unreadable","kind":"note","labels":["dossier"]},` +
 		`{"id":4,"slug":"cancelling","title":"Cancelling","kind":"task","labels":["bug"]},` +
-		`{"id":5,"slug":"paused","title":"Paused","kind":"task","labels":["bug"]}]}`
+		`{"id":5,"slug":"paused","title":"Paused","kind":"task","labels":["bug"]},` +
+		`{"id":6,"slug":"broken","title":"Broken","kind":"task","labels":["bug"]}]}`
 	writeTextFile(t, filepath.Join(h.BoardDir(), "board.json"), board)
 	if err := shedrun.WriteLandedCommit(prime, "landed", shedrun.LandedCommit{Commit: "abc123", EmptyDiff: true}); err != nil {
 		t.Fatalf("WriteLandedCommit() = %v; want nil", err)
@@ -187,12 +188,68 @@ func TestDobbyRuns_ReadsEveryRunOfOneHubAndTheRelaysRunState(t *testing.T) {
 		}
 	})
 
-	t.Run("InvalidMarkerRefusesTheRunsAndLeavesThePairOutOfTheWatch", func(t *testing.T) {
+	t.Run("InvalidMarkerLeavesOnlyItsOwnPairOutOfTheRunsAndTheWatch", func(t *testing.T) {
+		// The cache holds the parent of "broken" from before its marker turns invalid, as a running dobby's does.
+		cached := battencli.NewDobbyParents(prime)
+		if _, err := cached.Of("broken"); err != nil {
+			t.Fatalf("Of(broken) = _, %v; want nil", err)
+		}
 		commitAnchorMarker(t, h, "broken", "../out")
+		if _, err := cached.Of("broken"); err != nil {
+			t.Fatalf("Of(broken) with an invalid marker = _, %v; want the cached parent", err)
+		}
+
+		pairs, err := battencli.DobbyPairSlugs(prime, geom, cached)
+		if err != nil || !slices.Contains(pairs, "ahead") || slices.Contains(pairs, "broken") {
+			t.Errorf("DobbyPairSlugs() = %v, %v; want ahead and not broken, nil", pairs, err)
+		}
+		if _, err := hubgeom.DobbyStart(prime).Beams(); err != nil {
+			t.Errorf("Beams() of the start = _, %v; want nil", err)
+		}
+		if _, err := hubgeom.LocalBeams(prime); err == nil {
+			t.Errorf("LocalBeams() = _, nil; want the error of the pair with the invalid marker")
+		}
 
 		views, err := listRuns()
-		if !errors.Is(err, lymcwd.ErrInvalidAnchor) || !strings.Contains(err.Error(), "broken") {
-			t.Fatalf("DobbyRuns() = %v, %v; want an error naming the pair and wrapping ErrInvalidAnchor", views, err)
+		if err != nil {
+			t.Errorf("DobbyRuns() = _, %v; want the other runs", err)
+		}
+		var listed []string
+		for _, view := range views {
+			listed = append(listed, view.Slug)
+		}
+		slices.Sort(listed)
+		want := []string{"ahead", "cancelling", "finalizedkid", "landed", "moved", "pairless", "paused", "running", "teardown", "unlanded", "unreadable"}
+		if !slices.Equal(listed, want) {
+			t.Errorf("DobbyRuns() lists %v; want every run but broken: %v", listed, want)
+		}
+		if _, err := battencli.MachineLandings(prime, battencli.NewDobbyParents(prime), []string{"m1"}); err != nil {
+			t.Errorf("MachineLandings() = _, %v; want nil", err)
+		}
+		if _, err := battencli.HubSlots(prime, dobbyengine.Geometry{BoardDir: h.BoardDir(), Slug: "beam"}, battencli.NewDobbyParents(prime)); err != nil {
+			t.Errorf("HubSlots() = _, %v; want nil", err)
+		}
+		tasks, err := battencli.DobbyTasks(prime, h.BoardDir(), battencli.NewDobbyParents(prime))
+		if err != nil {
+			t.Errorf("DobbyTasks() = _, %v; want the other tasks", err)
+		}
+		refused := map[string]bool{}
+		for _, task := range tasks {
+			refused[task.Slug] = task.StartRefusal != ""
+		}
+		if !refused["broken"] || refused["ahead"] {
+			t.Errorf("DobbyTasks() refuses %v; want broken refused and ahead not", refused)
+		}
+		writeTextFile(t, filepath.Join(h.BoardDir(), "board.json"), strings.Replace(board,
+			`"title":"Broken","kind":"task"`,
+			`"title":"Broken","kind":"project","beam":true,"budget":{"hours":9,"runs":9,"evaluations":9},"goal_approved":"2026-10-01T08:00:00Z"`, 1))
+		tasks, err = battencli.DobbyTasks(prime, h.BoardDir(), battencli.NewDobbyParents(prime))
+		writeTextFile(t, filepath.Join(h.BoardDir(), "board.json"), board)
+		if err != nil {
+			t.Errorf("DobbyTasks() with a goal on broken = _, %v; want the other tasks", err)
+		}
+		if !slices.ContainsFunc(tasks, func(task dobbyengine.TaskView) bool { return task.Slug == "broken" && task.OwnedElsewhere }) {
+			t.Errorf("DobbyTasks() with a goal on broken = %+v; want broken read as owned elsewhere", tasks)
 		}
 
 		dirs := dobbyWatchDirs(prime, pauseRecord, h.BoardDir(), "")()

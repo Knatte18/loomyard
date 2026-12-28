@@ -424,10 +424,29 @@ func start(cmd *cobra.Command, slug string, all, noPrimeClaim bool) (*startResul
 	result, err := startBeams(targets, func(target beamTarget, prepare bool) (orchcli.BeamUpReport, error) {
 		return orchcli.BeamUp(target.Location, startOptions(target, prepare, noPrimeClaim))
 	})
+	if all {
+		noteUnreadPair(location, &result)
+	}
 	if err != nil {
 		return &result, fmt.Errorf("lym beam start: %w; way forward: fix the cause each names, then run `lym beam start` again", err)
 	}
 	return &result, nil
+}
+
+// noteUnreadPair adds a warning to the first entry of result when a pair of the hub of location does not read.
+// A beam behind such a pair is not among the owned ones.
+// A result with no entry is left as it is.
+func noteUnreadPair(location *lymcwd.Location, result *startResult) {
+	if len(result.Beams) == 0 {
+		return
+	}
+	prime, err := hubgeom.PrimeWithoutGit(location)
+	if err == nil {
+		_, err = hubgeom.LocalBeams(prime)
+	}
+	if err != nil {
+		result.Beams[0].Warnings = append(result.Beams[0].Warnings, fmt.Sprintf("a pair does not read, so a beam behind it was not started (%v); way forward: fix the cause it names, then run `lym beam start --all` again", err))
+	}
 }
 
 // startOptions returns the bring-up options of `beam start` for target.
@@ -655,12 +674,17 @@ func runDobbyWith(
 		if err := registerDobby(fabriclayout.RunProcDir(prime.HubPath), geom); err != nil {
 			return fmt.Errorf("register the dobby: %w", err)
 		}
+		// No pass has started in this process image, and a re-exec keeps the pid an earlier image's records name.
+		if err := battencli.RemoveEarlierPassRecords(fabriclayout.RunProcDir(prime.HubPath)); err != nil {
+			logger.Warn("beamcli: the records of an earlier image's passes were not removed", "error", err)
+		}
 		if selfexecs() {
 			rotateOutput(geom.OutPath)
 		}
 		return nil
 	}
 	deps.Confine, deps.OOMKills = dobbyConfine(), proc.OOMKillsInCgroup
+	deps.RunWaits = func(slug string) bool { return battencli.RunWaits(prime, slug) }
 	switch err := dobbyengine.Run(ctx, geom, deps); {
 	case errors.Is(err, dobbyengine.ErrDobbyRunning):
 		return output.Ok(out, map[string]any{"already_running": true})

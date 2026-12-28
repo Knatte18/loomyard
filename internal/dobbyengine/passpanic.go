@@ -1,6 +1,7 @@
 // passpanic.go halts a run whose pass panicked, against every trigger, a parked run's resume included,
 // and re-execs the dobby once nothing is in flight,
 // since a panicked pass may leave file locks held that only the end of the process image frees.
+// A pass given up because it did not end is handled as a panicked one throughout.
 
 package dobbyengine
 
@@ -12,7 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// PassPanic is the dobby's mark of a run whose pass panicked.
+// PassPanic is the dobby's mark of a run whose pass panicked or was given up.
 // It halts the run: no trigger gives the run a pass until batten's status file is written past the mark's baseline.
 type PassPanic struct {
 	// At is when the dobby read the panicked pass's exit, and Error is the error text the pass left.
@@ -87,7 +88,7 @@ func (d *daemon) settlePanicHalts(now time.Time, runs []RunView, current State) 
 	}
 	for slug, next := range changed {
 		if next == nil {
-			d.logLine(now, "run "+slug+": its batten status moved on, so the halt of its panicked pass lifts")
+			d.logLine(now, "run "+slug+": its batten status moved on, so the halt of its pass lifts")
 		}
 	}
 	return halted, UpdateState(d.geom.StatePath, func(s *State) error {
@@ -163,12 +164,17 @@ func (d *daemon) panicHoldsPasses(now time.Time) bool {
 	return holds
 }
 
-// panickedPassHalted logs and notices the halt of slug, whose pass panicked with errText.
-func (d *daemon) panickedPassHalted(slug, errText string, at time.Time) {
-	d.logLine(at, "pass "+slug+" panicked: "+oneLine(errText)+"; the run halts")
-	d.post(d.tickCtx, fmt.Sprintf("%s: a batten pass panicked: %s; the dobby halts the run and re-execs once no other pass is in flight, "+
+// panickedPassHalted logs and notices the halt of slug, whose pass panicked or was given up.
+// code is the pass's exit code, which tells the two apart, and errText its error text.
+func (d *daemon) panickedPassHalted(slug string, code int, errText string, at time.Time) {
+	what := "panicked"
+	if code == PassExitOverdue {
+		what = "was given up"
+	}
+	d.logLine(at, "pass "+slug+" "+what+": "+oneLine(errText)+"; the run halts")
+	d.post(d.tickCtx, fmt.Sprintf("%s: a batten pass %s: %s; the dobby halts the run and re-execs once no other pass is in flight, "+
 		"which frees the locks the pass held; way forward: fix the cause the stack in the dobby's trace log names, then run lym batten run %s, "+
-		"and again if the halt still stands after the run's shed loop ended", slug, errText, slug))
+		"and again if the halt still stands after the run's shed loop ended", slug, what, errText, slug))
 }
 
 // reexecWhenIdle re-execs the dobby once nothing a re-exec would cut short is in flight:
@@ -206,7 +212,7 @@ func (d *daemon) reexecWhenIdle(ctx context.Context) {
 // Only the first failure of the image is logged and noticed.
 func (d *daemon) reexecForPanic(ctx context.Context) {
 	d.deps.Reexec(
-		func() { d.logOwn(d.deps.Now(), "re-exec to free the locks of a panicked pass") },
+		func() { d.logOwn(d.deps.Now(), "re-exec to free the locks of a pass that panicked or was given up") },
 		func(err error) {
 			first := d.panicReexecRetryAt.IsZero()
 			// The loop waits at least a probe interval after this attempt, so a due time alone would hold every later tick.
@@ -214,8 +220,8 @@ func (d *daemon) reexecForPanic(ctx context.Context) {
 			if !first {
 				return
 			}
-			d.logOwn(d.deps.Now(), fmt.Sprintf("re-exec after a panicked pass failed: %v; the dobby keeps running and tries again", err))
-			d.post(ctx, fmt.Sprintf("%s: the dobby could not re-exec after a pass panicked: %v; the locks that pass held stay held, and the dobby tries again; way forward: if they stay held, run lym beam stop, then lym beam start", d.geom.WorktreeName, err))
+			d.logOwn(d.deps.Now(), fmt.Sprintf("re-exec after a pass panicked or was given up failed: %v; the dobby keeps running and tries again", err))
+			d.post(ctx, fmt.Sprintf("%s: the dobby could not re-exec after a pass panicked or was given up: %v; the locks that pass held stay held, and the dobby tries again; way forward: if they stay held, run lym beam stop, then lym beam start", d.geom.WorktreeName, err))
 		},
 	)
 }

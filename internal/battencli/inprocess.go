@@ -5,8 +5,10 @@ package battencli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -191,6 +193,24 @@ func (c *battenCLI) registerSeededRun(location *lymcwd.Location, runID, verb str
 			}
 		})
 	}
+}
+
+// RemoveEarlierPassRecords removes the in-process records in the run-process directory dir that name this process.
+// The caller calls it before it starts any pass, so each such record is one an earlier image of the process left.
+func RemoveEarlierPassRecords(dir string) error {
+	owners, err := runproc.Owners(dir)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for owner, records := range owners {
+		for _, record := range records {
+			if record.InProcess && record.PID == os.Getpid() {
+				failures = append(failures, runproc.Remove(dir, owner, record))
+			}
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // stopOnCancel ends the in-process pass's context once a cancel of its run begins.

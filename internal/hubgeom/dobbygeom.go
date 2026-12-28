@@ -4,6 +4,7 @@
 package hubgeom
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -186,6 +188,7 @@ func PawlPaths(beam *lymcwd.Location) pawlengine.Paths {
 // The Machine function returns this machine's name and writes the machine's id once.
 // The prime owner claim names this machine.
 // The local beams are the pairs whose origin record carries the beam mark.
+// A pair that does not read for an invalid anchor marker is left out of them.
 // Each carries the owner it effectively reads as through its parent, and whether that owner reads as another machine.
 // The move check reads an anchor change standing on a worktree's own records worktree or on the prime's.
 // A landing hold is read from the local board's entry of the worktree.
@@ -219,7 +222,7 @@ func DobbyStart(prime *lymcwd.Location) dobbyengine.StartDeps {
 			return write.Lost[boardengine.OwnerWritePrime], nil
 		},
 		PrimeName: prime.WorktreeName,
-		Beams:     func() ([]dobbyengine.BeamPair, error) { return localBeams(prime, boardDir) },
+		Beams:     func() ([]dobbyengine.BeamPair, error) { return localBeams(prime, boardDir, leaveOutInvalidAnchor) },
 		Geometry:  func(worktree string) (dobbyengine.Geometry, error) { return DobbyGeometry(prime, worktree) },
 		MoveInProgress: func(worktree string) (string, bool, error) {
 			for _, slug := range moveGateSlugs(prime, worktree) {
@@ -265,9 +268,30 @@ func moveGateSlugs(prime *lymcwd.Location, worktree string) []string {
 	return []string{worktree, prime.WorktreeName}
 }
 
-// localBeams lists the pairs of the hub present on this machine whose origin record carries the beam mark.
+// LocalBeams lists the pairs of the hub of prime present on this machine whose origin record carries the beam mark.
 // Each pair carries the owner it effectively reads as and whether that owner reads as another machine.
-func localBeams(prime *lymcwd.Location, boardDir string) ([]dobbyengine.BeamPair, error) {
+// It leaves no pair out: a pair that does not read is an error.
+func LocalBeams(prime *lymcwd.Location) ([]dobbyengine.BeamPair, error) {
+	return localBeams(prime, fabriclayout.BoardDir(prime.HubPath), func(_ string, err error) error { return err })
+}
+
+// unreadableBeamPair keeps one failure episode per pair an invalid anchor marker hides from the local beams.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per listing.
+var unreadableBeamPair logger.EpisodeSet
+
+// leaveOutInvalidAnchor returns nil when err is the invalid anchor marker of the pair slug, and err itself otherwise.
+// It logs one Warn per episode of such a marker.
+func leaveOutInvalidAnchor(slug string, err error) error {
+	if !errors.Is(err, lymcwd.ErrInvalidAnchor) {
+		return err
+	}
+	unreadableBeamPair.Fail(slug, "hubgeom: a pair does not read and is left out of the local beams", "slug", slug, "error", err)
+	return nil
+}
+
+// localBeams lists the local beams as LocalBeams does.
+// unreadable is given each pair that does not read, and returns nil to leave it out or the error that ends the listing.
+func localBeams(prime *lymcwd.Location, boardDir string, unreadable func(slug string, err error) error) ([]dobbyengine.BeamPair, error) {
 	entries, err := fabricengine.List(prime.AnchorPath())
 	if err != nil {
 		return nil, err
@@ -287,20 +311,33 @@ func localBeams(prime *lymcwd.Location, boardDir string) ([]dobbyengine.BeamPair
 			continue
 		}
 		slug := filepath.Base(filepath.Clean(filepath.FromSlash(entry.Path)))
-		origin, found, err := fabricengine.ReadOriginFor(prime, slug)
+		pair, isBeam, err := readBeamPair(prime, slug, owners, here, parentOf)
 		if err != nil {
-			return nil, fmt.Errorf("hubgeom: read origin record for %q: %w", slug, err)
-		}
-		if !found || !origin.Beam {
+			if err := unreadable(slug, err); err != nil {
+				return nil, err
+			}
 			continue
 		}
-		pair, err := beamPair(slug, owners, here, parentOf)
-		if err != nil {
-			return nil, err
+		unreadableBeamPair.Recover(slug, "hubgeom: a pair reads again", "slug", slug)
+		if isBeam {
+			beams = append(beams, pair)
 		}
-		beams = append(beams, pair)
 	}
 	return beams, nil
+}
+
+// readBeamPair reports whether the origin record of the pair slug carries the beam mark.
+// It returns the beam's pair when it does.
+func readBeamPair(prime *lymcwd.Location, slug string, owners boardengine.Owners, here machinename.Identity, parentOf func(slug string) (string, error)) (dobbyengine.BeamPair, bool, error) {
+	origin, found, err := fabricengine.ReadOriginFor(prime, slug)
+	if err != nil {
+		return dobbyengine.BeamPair{}, false, fmt.Errorf("hubgeom: read origin record for %q: %w", slug, err)
+	}
+	if !found || !origin.Beam {
+		return dobbyengine.BeamPair{}, false, nil
+	}
+	pair, err := beamPair(slug, owners, here, parentOf)
+	return pair, err == nil, err
 }
 
 // beamPair returns the pair of the beam slug with the owner it effectively reads as through parentOf.

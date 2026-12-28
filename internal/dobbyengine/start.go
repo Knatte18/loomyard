@@ -129,6 +129,7 @@ func OwnedWorktrees(deps StartDeps) ([]string, error) {
 // A named prime whose owner reads elsewhere is reported with its owner and `lym adopt root`,
 // and a named beam whose owner reads elsewhere with its owner and `lym adopt <slug>`; neither starts a dobby.
 // A named beam whose landing hold stands is reported naming `lym batten status <slug>` and starts no dobby.
+// A named beam that deps.Beams does not list fails alone, since its owner cannot be judged.
 // The returned error lists every dobby start that failed, and the other worktrees still start.
 // A second call reports every dobby live and changes nothing.
 func EnsureLive(deps StartDeps, worktrees []string) (StartReport, error) {
@@ -196,13 +197,18 @@ func EnsureLive(deps StartDeps, worktrees []string) (StartReport, error) {
 		if slug == deps.PrimeName {
 			continue
 		}
-		var pair BeamPair
-		for _, beam := range beams {
-			if beam.Slug == slug {
-				pair = beam
-				break
+		listed := slices.IndexFunc(beams, func(beam BeamPair) bool { return beam.Slug == slug })
+		if listed < 0 {
+			entry := StartEntry{
+				Worktree: slug,
+				Outcome:  OutcomeFailed,
+				Detail:   "the beam or its owner does not read, so no dobby is started; way forward: correct the anchor marker file the log names and commit it",
 			}
+			report.Entries = append(report.Entries, entry)
+			failures = append(failures, fmt.Errorf("%s: %s", entry.Worktree, entry.Detail))
+			continue
 		}
+		pair := beams[listed]
 		if pair.Elsewhere {
 			report.Entries = append(report.Entries, StartEntry{
 				Worktree: slug,

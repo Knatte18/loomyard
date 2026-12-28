@@ -1,4 +1,4 @@
-// dobbywatch.go wires the prime's orch watcher's check of the prime's dobby.
+// dobbywatch.go wires an orch watcher's check of the dobby of its own worktree, the prime or a beam.
 // It also holds the body of the bring-up of a named worktree.
 
 package orchcli
@@ -15,19 +15,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchengine"
 )
 
-// dobbyCheckInterval is the time between two reads of whether the prime's dobby runs.
+// dobbyCheckInterval is the time between two reads of whether the worktree's dobby runs.
 const dobbyCheckInterval = time.Minute
 
-// startDobbyWatch starts the check of the prime's dobby in the background when the receiver serves the prime.
+// startDobbyWatch starts the check of the dobby of the receiver's worktree in the background.
 // It returns the stop, which ends the check and waits for a start in flight to finish.
-// A beam's watcher checks nothing.
 // A failure to build the check is only logged.
 func (c *orchCLI) startDobbyWatch(ctx context.Context) (stop func()) {
-	watch, ok, err := c.primeDobbyWatch()
+	watch, err := c.ownDobbyWatch()
 	if err != nil {
 		logger.Warn("orch: the watcher checks no dobby, since its check could not be built", "worktree", c.location.WorktreeName, "error", err)
-	}
-	if !ok {
 		return func() {}
 	}
 	checkCtx, cancel := context.WithCancel(ctx)
@@ -42,34 +39,51 @@ func (c *orchCLI) startDobbyWatch(ctx context.Context) (stop func()) {
 	}
 }
 
-// primeDobbyWatch returns the check of the dobby of the receiver's worktree, and false when that worktree is a beam.
-// The check brings the prime up again, so the dobby comes up with its orch.
-// It posts its lines to the prime's orch, signed as the program a notice about a dobby start signs with.
-func (c *orchCLI) primeDobbyWatch() (orchengine.DobbyWatch, bool, error) {
-	slug, err := c.beamSlug()
-	if err != nil || slug != "" {
-		return orchengine.DobbyWatch{}, false, err
-	}
-	prime := c.location
-	geom, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
+// ownDobbyWatch returns the check of the dobby of the receiver's worktree.
+// The check brings the worktree up again, so the dobby comes up with its orch.
+// It posts its lines to the worktree's orch, signed as the program a notice about a dobby start signs with.
+// A beam's dobby that is down on purpose reads as live, so it is neither started nor told of.
+func (c *orchCLI) ownDobbyWatch() (orchengine.DobbyWatch, error) {
+	prime, err := resolvePrime(c.location)
 	if err != nil {
-		return orchengine.DobbyWatch{}, false, err
+		return orchengine.DobbyWatch{}, err
+	}
+	worktree := c.location.WorktreeName
+	geom, err := hubgeom.DobbyGeometry(prime, worktree)
+	if err != nil {
+		return orchengine.DobbyWatch{}, err
 	}
 	return orchengine.DobbyWatch{
-		Worktree: prime.WorktreeName,
+		Worktree: worktree,
 		LogPath:  geom.LogPath,
 		Every:    dobbyCheckInterval,
-		Live:     func() (bool, error) { return dobbyengine.Live(geom) },
+		Live: func() (bool, error) {
+			live, err := dobbyengine.Live(geom)
+			if live || err != nil || worktree == prime.WorktreeName {
+				return live, err
+			}
+			return c.beamDobbyStaysDown()
+		},
 		Start: func() (bool, error) {
-			report, err := beamUpWorktree(prime, prime.WorktreeName)
+			report, err := beamUpWorktree(prime, worktree)
 			return report.Dobby == dobbyengine.OutcomeLive, err
 		},
 		Post: func(line string) error {
-			_, err := NotifyOrchAt(prime, dobbyStartProgram, line)
+			_, err := NotifyOrchAt(c.location, dobbyStartProgram, line)
 			return err
 		},
 		Hold: &c.dobbyStep,
-	}, true, nil
+	}, nil
+}
+
+// beamDobbyStaysDown reports whether the receiver's beam is one whose dobby is down on purpose:
+// a run holds the beam's entry, as its landing does, another machine owns the beam, or it is root-driven.
+func (c *orchCLI) beamDobbyStaysDown() (bool, error) {
+	facts, err := c.readBeamFacts()
+	if err != nil {
+		return false, err
+	}
+	return facts.held || facts.elsewhere || facts.rootDriven, nil
 }
 
 // beamUpWorktree brings up the worktree named worktree in the hub of prime.

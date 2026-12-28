@@ -45,14 +45,15 @@ func newSlackBridge(hubPath string) *slackBridge {
 	}
 }
 
-// hubBeamSlugs lists the slugs of the local beams of the hub at hubPath.
+// hubBeamSlugs lists the slugs of the local beams of the hub at hubPath, and fails on a pair it cannot read.
 func hubBeamSlugs(hubPath string) ([]string, error) {
 	primeName := strings.TrimSuffix(filepath.Base(hubPath), fabriclayout.HubSuffix)
 	prime, err := lymcwd.NamedWorktree(hubPath, primeName)
 	if err != nil {
 		return nil, err
 	}
-	pairs, err := hubgeom.DobbyStart(prime).Beams()
+	// A beam missing from the list may not post as a beam, so no beam may be left out.
+	pairs, err := hubgeom.LocalBeams(prime)
 	if err != nil {
 		return nil, err
 	}

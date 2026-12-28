@@ -44,6 +44,9 @@
 //   - Between ticks the binary check re-execs onto a changed lym binary once no pass is in flight, holding new passes.
 //     A hold lasts a fixed bound at most, then passes start again; a further deploy or failed stat restarts the bound.
 //   - A pass that exits PassExitPanicked owes a re-exec once no pass is in flight; no pass starts while one is tried.
+//   - A pass still in flight after a fixed limit is given up with PassExitOverdue and then handled as a panicked one.
+//     The limit counts awake time alone and starts again after a pause over the run or a network wait.
+//     Every tick judges it, a held one included, but one under a standing anchor change.
 //   - Any existing path of Geometry.MoveRecords means an anchor change stands.
 //     While it stands, a tick spawns no pass, starts no task, runs no tidy or landing step and sends no notice.
 //     An owed full pass stays owed, and an empty list gates nothing.
@@ -67,7 +70,8 @@
 //     A run never gets a pass while one of its passes is in flight, and a held driver lock reads as in flight.
 //     A halted or paused run gets no pass until the orch or the operator resumes it with a hand pass,
 //     bar the hand-back of a pause.
-//   - A run whose pass panicked is halted by RunState.PassPanic until batten's status file passes the mark's baseline.
+//   - A run whose pass panicked or was given up is halted by RunState.PassPanic
+//     until batten's status file passes the mark's baseline.
 //   - While a pause covers a run, the stop the run makes is its hand-back for that pause:
 //     a stop other than the one it stood at when the dobby first saw the pause,
 //     or that one when batten's newest history entry is no older than the pause, to the second.

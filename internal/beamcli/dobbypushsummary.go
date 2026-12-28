@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -18,14 +19,15 @@ import (
 )
 
 // hubPushSummary returns the reads of the push summary over the hub of prime.
-func hubPushSummary(prime *lymcwd.Location) dobbyengine.PushSummaryDeps {
+// parents answers the parent of each run the waits list.
+func hubPushSummary(prime *lymcwd.Location, parents *battencli.DobbyParents) dobbyengine.PushSummaryDeps {
 	var timingWarnings, unreadableWaits, unreadableBeams logger.EpisodeSet
 	return dobbyengine.PushSummaryDeps{
 		Ledger: func() (map[pushledger.Key]pushledger.Entry, error) { return pushledger.List(prime.HubPath) },
 		Refused: func(key pushledger.Key, entry pushledger.Entry) (string, bool, error) {
 			return refusedPushWayForward(prime, key, entry)
 		},
-		Waits: func() ([]dobbyengine.RunView, error) { return hubDriveWaits(prime, &unreadableWaits) },
+		Waits: func() ([]dobbyengine.RunView, error) { return hubDriveWaits(prime, parents, &unreadableWaits) },
 		BeamCatchUpWaits: func() (map[string]dobbyengine.CatchUpWait, error) {
 			return hubBeamCatchUpWaits(prime, &unreadableBeams)
 		},

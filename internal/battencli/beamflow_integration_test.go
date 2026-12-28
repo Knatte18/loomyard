@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -466,6 +467,26 @@ func beamFlowPostedSubjects(t *testing.T, h *hubforge.Hub) []string {
 	return subjects
 }
 
+// restoreFileAtCleanup puts path back at the test's end: its present content, or no file when none stands now.
+func restoreFileAtCleanup(t *testing.T, path string) {
+	t.Helper()
+	content, readErr := os.ReadFile(path)
+	if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+		t.Fatalf("read %s: %v", path, readErr)
+	}
+	t.Cleanup(func() {
+		var err error
+		if readErr != nil {
+			err = os.Remove(path)
+		} else {
+			err = os.WriteFile(path, content, 0o644)
+		}
+		if err != nil {
+			t.Errorf("restore %s: %v", path, err)
+		}
+	})
+}
+
 // writeBeamFlowAutonomy writes beam.autonomy under anchor as value.
 func writeBeamFlowAutonomy(t *testing.T, anchor, value string) {
 	t.Helper()
@@ -534,7 +555,7 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 	})
 
 	t.Run("HubRunSlugsListsTheRunsUnderThePrimeAndEveryLocalBeam", func(t *testing.T) {
-		got, err := HubRunSlugs(h.Location)
+		got, err := HubRunSlugs(h.Location, NewDobbyParents(h.Location))
 		if err != nil {
 			t.Fatalf("HubRunSlugs() error = %v; want nil", err)
 		}
@@ -545,12 +566,31 @@ func TestBeamFlow_ParentsVerbsAndNoticesFollowTheBeam(t *testing.T) {
 		// The beam template's pair "p" is forked from the prime and its member "m" from the beam "b".
 		plantBattenRun(t, h, "p")
 		plantBattenRun(t, h, "m")
-		got, err = HubRunSlugs(h.Location)
+		got, err = HubRunSlugs(h.Location, NewDobbyParents(h.Location))
 		if err != nil {
 			t.Fatalf("HubRunSlugs() error = %v; want nil", err)
 		}
 		if want := []string{"m", "p"}; !slices.Equal(got, want) {
 			t.Errorf("HubRunSlugs() = %q; want %q", got, want)
+		}
+
+		// With b root-driven the prime drives m, and m's owner is read through b.
+		// The cache holds both parents from before b's marker turns invalid, as a running dobby's does.
+		boardFile := filepath.Join(h.BoardDir(), "board.json")
+		restoreFileAtCleanup(t, boardFile)
+		writeTestFile(t, boardFile, `{"version":1,"entries":[`+
+			`{"id":1,"slug":"b","title":"B","kind":"project","labels":["bug"],"beam":true,"root_driven":true},`+
+			`{"id":2,"slug":"m","title":"M","kind":"task","labels":["bug"],"project":"b"}]}`)
+		cached := NewDobbyParents(h.Location)
+		if driver, err := cached.DriverOf("m", map[string]bool{"b": true}); err != nil || driver != "" {
+			t.Fatalf("DriverOf(m) = %q, %v; want the prime, nil", driver, err)
+		}
+		marker := filepath.Join(h.PairRecordsSibling("b"), lymcwd.AnchorFileName)
+		restoreFileAtCleanup(t, marker)
+		writeTestFile(t, marker, "../out\n")
+		pairs, err := DobbyPairSlugs(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, cached)
+		if want := []string{"p"}; err != nil || !slices.Equal(pairs, want) {
+			t.Errorf("DobbyPairSlugs() with an invalid marker on b = %q, %v; want %q, nil", pairs, err, want)
 		}
 
 		for _, slug := range []string{"p", "m"} {

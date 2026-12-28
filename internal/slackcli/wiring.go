@@ -282,9 +282,10 @@ func orchProject(hubPath, slug string) (string, string, error) {
 	return "", slug, nil
 }
 
-// beamSlugs lists the slugs of the local beams of the hub whose prime is prime.
+// beamSlugs lists the slugs of the local beams of the hub whose prime is prime, and fails on a pair it cannot read.
 func beamSlugs(prime *lymcwd.Location) ([]string, error) {
-	pairs, err := hubgeom.DobbyStart(prime).Beams()
+	// A beam missing from the list reads as gone, so no beam may be left out.
+	pairs, err := hubgeom.LocalBeams(prime)
 	if err != nil {
 		return nil, err
 	}

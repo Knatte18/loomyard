@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -41,6 +42,18 @@ func TestRegisterDobby(t *testing.T) {
 			}
 			if len(records) != 1 || records[0].Role != runproc.RoleDobby {
 				t.Errorf("List(%q) = %+v; want one record with role %q", tt.owner, records, runproc.RoleDobby)
+			}
+
+			// A dobby's start drops the record a pass of an earlier image of its process left, and keeps its own.
+			if err := runproc.Register(dir, "task", runproc.InProcessRecord(runproc.RoleBatten)); err != nil {
+				t.Fatalf("Register() = %v; want nil", err)
+			}
+			if err := battencli.RemoveEarlierPassRecords(dir); err != nil {
+				t.Fatalf("RemoveEarlierPassRecords() = %v; want nil", err)
+			}
+			owners, err := runproc.Owners(dir)
+			if err != nil || len(owners) != 1 || len(owners[tt.owner]) != 1 {
+				t.Errorf("Owners() = %+v, %v; want the dobby's record alone", owners, err)
 			}
 		})
 	}

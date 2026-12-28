@@ -470,7 +470,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		},
 		UnderAdopt:   func() bool { return underHold(geom.Slug) },
 		PullBolt:     func() error { return pullBolt(geom.HubRoot, boardDir, geom.Slug) },
-		ArchiveOwner: func() error { return archiveOwnerTips(prime, geom.WorktreeName) },
+		ArchiveOwner: func() error { return archiveOwnerTips(prime, parents, geom.WorktreeName) },
 		CatchUp:      catchUp,
 		SyncBoltHold: func(_ context.Context, scope, held []string) error {
 			return syncBoltHoldEntries(prime, pause.RecordPath, boardDir, scope, held)
@@ -582,7 +582,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		}
 		deps.Tick = primeTick(prime, programs, carrier, startPusher)
 		deps.CheckBinary, deps.Reexec = holdReexec(carrier.HoldsReexec, deps.CheckBinary), holdReexec(carrier.HoldsReexec, deps.Reexec)
-		deps.PushSummary, deps.FileRecurring, deps.Actions = hubPushSummary(prime), hubFileRecurring(prime), hubActions(prime, programs.relay)
+		deps.PushSummary, deps.FileRecurring, deps.Actions = hubPushSummary(prime, parents), hubFileRecurring(prime), hubActions(prime, programs.relay)
 		if intake, err := hubIntakeDeps(prime, boardDir); err != nil {
 			logger.Warn("beamcli: the intake agent's model or shuttle does not resolve; the dobby's intake is off", "error", err)
 		} else {
@@ -622,8 +622,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 // hubDriveWaits lists each run of the hub of prime whose driver waits on the network under its held lock.
 // It reads each pair's own run and each batten run in the prime.
 // A wait record that does not read is left out, logged once per episode through unreadable.
-func hubDriveWaits(prime *lymcwd.Location, unreadable *logger.EpisodeSet) ([]dobbyengine.RunView, error) {
-	slugs, err := battencli.HubRunSlugs(prime)
+func hubDriveWaits(prime *lymcwd.Location, parents *battencli.DobbyParents, unreadable *logger.EpisodeSet) ([]dobbyengine.RunView, error) {
+	slugs, err := battencli.HubRunSlugs(prime, parents)
 	if err != nil {
 		return nil, err
 	}

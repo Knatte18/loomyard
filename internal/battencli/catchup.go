@@ -519,33 +519,70 @@ func handedOverIsDone(err error) error {
 	return err
 }
 
+// unlocatablePair keeps one failure episode per pair that an invalid anchor marker hides, itself or its owner.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per listing.
+var unlocatablePair logger.EpisodeSet
+
 // DobbyPairSlugs lists the slugs of the runs the dobby's worktree drives and whose pair stands here.
 // A pair stands when its worktree path exists.
 // The prime's dobby also lists every local pair whose parent beam reads owned elsewhere.
+// A pair that holds an invalid anchor marker is left out.
+// So is a pair whose owner an invalid marker above it hides.
 func DobbyPairSlugs(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) ([]string, error) {
 	runs, err := dobbyParentRuns(prime, geom, parents)
 	if err != nil {
 		return nil, err
 	}
-	var slugs []string
+	var candidates []string
 	for _, run := range runs {
-		stands, err := pairStands(prime, run.slug)
+		candidates = append(candidates, run.slug)
+	}
+	if geom.Slug == "" {
+		foreign, err := pairsUnderForeignBeams(prime, geom, parents)
 		if err != nil {
 			return nil, err
 		}
-		if stands {
-			slugs = append(slugs, run.slug)
-		}
+		candidates = append(candidates, foreign...)
 	}
-	if geom.Slug != "" {
-		return slugs, nil
-	}
-	foreign, err := pairsUnderForeignBeams(prime, geom, parents)
+	owners, err := boardengine.ReadOwners(geom.BoardDir)
 	if err != nil {
 		return nil, err
 	}
-	for _, slug := range foreign {
-		if !slices.Contains(slugs, slug) {
+	// A cached parent would hide an invalid marker above the pair, so each step of an owner climb checks the marker.
+	climb := func(step string) (string, error) {
+		if _, err := lymcwd.NamedWorktree(prime.HubPath, step); err != nil {
+			return "", err
+		}
+		return parents.Of(step)
+	}
+	var slugs []string
+	for _, slug := range candidates {
+		if slices.Contains(slugs, slug) {
+			continue
+		}
+		stands, err := pairStands(prime, slug)
+		if err == nil && stands {
+			if _, err = owners.Effective(slug, climb); err == nil {
+				_, err = owners.AdoptSubject(slug, climb)
+			}
+		}
+		// A merge task's merge is also judged against its parent's records,
+		// so its parent's marker counts even when the owner climb stops below it.
+		if err == nil && stands && fabriclayout.IsMergeTaskSlug(slug) {
+			var parent string
+			if parent, err = climb(slug); err == nil && parent != "" {
+				_, err = climb(parent)
+			}
+		}
+		if errors.Is(err, lymcwd.ErrInvalidAnchor) {
+			unlocatablePair.Fail(slug, "battencli: a pair does not read and is left out of the catch-up scope", "slug", slug, "error", err)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		unlocatablePair.Recover(slug, "battencli: a pair reads again", "slug", slug)
+		if stands {
 			slugs = append(slugs, slug)
 		}
 	}
@@ -553,8 +590,10 @@ func DobbyPairSlugs(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *
 }
 
 // HubRunSlugs lists the slugs of every run of the hub whose pair stands here, sorted and without duplicates.
-// It covers the runs under the prime and under each local beam.
-func HubRunSlugs(prime *lymcwd.Location) ([]string, error) {
+// It covers the runs under the prime and under each local beam that reads.
+// A pair that an invalid anchor marker hides, itself or its owner, is left out.
+// parents answers the parent of each run.
+func HubRunSlugs(prime *lymcwd.Location, parents *DobbyParents) ([]string, error) {
 	beams, err := hubgeom.DobbyStart(prime).Beams()
 	if err != nil {
 		return nil, err
@@ -563,7 +602,6 @@ func HubRunSlugs(prime *lymcwd.Location) ([]string, error) {
 	for _, beam := range beams {
 		worktrees = append(worktrees, beam.Slug)
 	}
-	parents := NewDobbyParents(prime)
 	var slugs []string
 	for _, worktree := range worktrees {
 		geom, err := hubgeom.DobbyGeometry(prime, worktree)
@@ -589,8 +627,17 @@ func pairStands(prime *lymcwd.Location, slug string) (bool, error) {
 	return markerExists(pair.WorktreePath())
 }
 
+// unreadableForeignParent keeps one failure episode per local pair left out because its parent does not read.
+// It is keyed by slug.
+var unreadableForeignParent logger.EpisodeSet
+
+// unreadableForeignOwner keeps one failure episode per local pair whose parent beam's owner does not read.
+// It is keyed by slug.
+var unreadableForeignOwner logger.EpisodeSet
+
 // pairsUnderForeignBeams lists the slugs of the local pairs whose parent is a beam another machine owns.
-// A pair whose parent does not read is left out with one Warn, so one broken pair never stops the rest.
+// A pair whose parent or parent's owner does not read is left out with one Warn per episode.
+// One broken pair therefore never stops the rest.
 func pairsUnderForeignBeams(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) ([]string, error) {
 	worktrees, err := fabricengine.List(prime.WorktreePath())
 	if err != nil {
@@ -612,17 +659,19 @@ func pairsUnderForeignBeams(prime *lymcwd.Location, geom dobbyengine.Geometry, p
 		slug := filepath.Base(worktree.Path)
 		parent, err := parents.Of(slug)
 		if err != nil {
-			logger.Warn("battencli: a local pair's parent is unreadable, so it is left out of the catch-up scope", "slug", slug, "error", err)
+			unreadableForeignParent.Fail(slug, "battencli: a local pair's parent is unreadable, so it is left out of the catch-up scope", "slug", slug, "error", err)
 			continue
 		}
+		unreadableForeignParent.Recover(slug, "battencli: a local pair's parent reads again", "slug", slug)
 		if parent == "" {
 			continue
 		}
 		_, elsewhere, err := readTaskPlacement(prime, parents, nil, owners, here, parent)
 		if err != nil {
-			logger.Warn("battencli: the owner of a local pair's parent beam is unreadable, so the pair is left out of the catch-up scope", "slug", slug, "error", err)
+			unreadableForeignOwner.Fail(slug, "battencli: the owner of a local pair's parent beam is unreadable, so the pair is left out of the catch-up scope", "slug", slug, "error", err)
 			continue
 		}
+		unreadableForeignOwner.Recover(slug, "battencli: the owner of a local pair's parent beam reads again", "slug", slug)
 		if elsewhere {
 			slugs = append(slugs, slug)
 		}

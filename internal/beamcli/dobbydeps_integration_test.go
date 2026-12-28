@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -226,7 +227,7 @@ func TestHubDobbyDeps_PushSummaryBeamCatchUpWaitsReadLiveBeamDobbies(t *testing.
 		t.Fatalf("UpdateState() = %v; want nil", err)
 	}
 	// A beam dobby's recorded wait counts only while the dobby holds its lock.
-	read := hubPushSummary(h.Location).BeamCatchUpWaits
+	read := hubPushSummary(h.Location, battencli.NewDobbyParents(h.Location)).BeamCatchUpWaits
 
 	if waits, err := read(); err != nil || len(waits) != 0 {
 		t.Errorf("BeamCatchUpWaits() with the dobby lock free = %+v, %v; want none", waits, err)
@@ -247,7 +248,7 @@ func TestHubDobbyDeps_PushSummaryRefusedReadsThePrimeCodeRecord(t *testing.T) {
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	prime := h.Location
-	refused := hubPushSummary(prime).Refused
+	refused := hubPushSummary(prime, battencli.NewDobbyParents(prime)).Refused
 	records := pushledger.RecordsKey(fabricengine.RecordsWorktree(prime))
 	requireRefused := func(key pushledger.Key, entry pushledger.Entry, want string) {
 		t.Helper()

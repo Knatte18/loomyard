@@ -114,7 +114,7 @@ func (d *daemon) closeParked(ctx context.Context, now time.Time, slug string) bo
 // A run resumed Deps.ParkResumeCap times with its park mark still committed is resumed no more.
 // One dead-driver notice then names the cap and the way forward.
 // A nil ResumePass resumes nothing, and so does a step while the catch-up from origin is owed or the passes are held.
-// A run a panicked pass halts is not resumed.
+// A run a panicked or given-up pass halts is not resumed.
 func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 	if d.catchUpOwed || d.passesHeld || d.deps.ResumePass == nil {
 		return nil

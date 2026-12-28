@@ -20,7 +20,8 @@ import (
 // The pairs under it are the worktree's own, named `root` for the prime.
 // They also include the pair of each batten run whose parent the worktree is.
 // A run whose task worktree is gone archives nothing.
-func archiveOwnerTips(prime *lymcwd.Location, worktree string) error {
+// parents answers the parent of each run.
+func archiveOwnerTips(prime *lymcwd.Location, parents *battencli.DobbyParents, worktree string) error {
 	geom, err := hubgeom.DobbyGeometry(prime, worktree)
 	if err != nil {
 		return err
@@ -29,7 +30,7 @@ func archiveOwnerTips(prime *lymcwd.Location, worktree string) error {
 	if err != nil {
 		return err
 	}
-	runs, err := battencli.DobbyRuns(prime, geom, battencli.NewDobbyParents(prime), pause.RecordPath, runpusher.StartIfAhead)
+	runs, err := battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, runpusher.StartIfAhead)
 	if err != nil {
 		return fmt.Errorf("list the runs under %s: %w", worktree, err)
 	}
@@ -70,6 +71,6 @@ func ownerArchiveBeforeRefusal(target beamTarget) func() error {
 		if orchcli.UnderOwnHold(prime)(ownerArchiveSlug(ownerArchiveFacts{worktree: worktree, prime: prime.WorktreeName})) {
 			return nil
 		}
-		return archiveOwnerTips(prime, worktree)
+		return archiveOwnerTips(prime, battencli.NewDobbyParents(prime), worktree)
 	}
 }

@@ -100,9 +100,9 @@ type Deps struct {
 	BinaryReplaced func() bool
 	// Reexec re-execs onto the lym binary, changed or not, and returns only when the exec failed.
 	// It calls beforeExec right before the exec and failed with the error of an exec that failed.
-	// It runs after a pass panicked, once no pass is in flight,
+	// It runs after a pass panicked or was given up, once no other pass is in flight,
 	// so the end of the process image frees the file locks that pass held.
-	// A nil Reexec re-execs nothing, and a panicked pass then holds no pass.
+	// A nil Reexec re-execs nothing, and a panicked or given-up pass then holds no pass.
 	Reexec func(beforeExec func(), failed func(error))
 	// StartTicks returns the start time `proc.StartTime` reads, empty when unreadable; nil reads this process's pid.
 	StartTicks func() string
@@ -216,6 +216,9 @@ type Deps struct {
 	SyncBoard func() error
 	// PauseCovers reports whether a live pause entry covers the hub or slug.
 	PauseCovers func(slug string) (bool, error)
+	// RunWaits reports whether the run slug waits out a network failure now; it is read once the last listing is old.
+	// A nil RunWaits goes by the last listing.
+	RunWaits func(slug string) bool
 	// Landings returns the slugs of this dobby's runs that hold a Land Done naming this machine, whatever their state.
 	// A nil Landings, or a nil TidyShuttle, leaves the board tidy off.
 	Landings func() ([]string, error)
@@ -401,15 +404,6 @@ func Run(ctx context.Context, geom Geometry, deps Deps) error {
 		}
 	}
 	return err
-}
-
-// ownStartTicks returns this process's start ticks, taken from StartTicks when it is set.
-func (deps Deps) ownStartTicks() string {
-	if deps.StartTicks != nil {
-		return deps.StartTicks()
-	}
-	ticks, _ := proc.StartTime(os.Getpid())
-	return ticks
 }
 
 // run takes the lock, records the start and drives the loop;
@@ -706,14 +700,14 @@ type daemon struct {
 	archiveTagExpiry         <-chan archiveTagExpiryOutcome
 	archiveTagExpiryFailures logger.Episode
 	// passesHeld reports that the tick starts no pass, since a re-exec waits for the passes in flight:
-	// a replaced binary's, or the one a panicked pass owes.
+	// a replaced binary's, or the one a panicked or given-up pass owes.
 	// reexecFailed reports that the binary check's re-exec failed.
 	// A replaced binary then holds no pass in this process.
 	// reexecHeldSince is when a replaced binary's hold on the passes started, zero while the binary reads unchanged.
 	passesHeld      bool
 	reexecFailed    bool
 	reexecHeldSince time.Time
-	// panicRecovery is what the dobby keeps of the passes that panicked.
+	// panicRecovery is what the dobby keeps of the passes that panicked or were given up.
 	panicRecovery
 	cutOffStartMemory
 	// heldExits holds, by slug, the exit of a pass whose run's next pass a hold refused, until that run is given a pass.
@@ -873,13 +867,13 @@ func (d *daemon) standingMove() string {
 // while it stands owed the tick holds the scheduling and the landing step.
 // The push summary runs under every hold but an anchor change, since an unreachable origin holds the catch-up.
 // A replaced binary holds every pass, a task's first and a parked run's resume included, until the re-exec or its bound.
-// So does a pass that panicked in this process image, until its re-exec.
-// After that re-exec fails, the panic holds none through the next probe tick, nor before the retry is due.
+// So does a pass that panicked or was given up in this process image, until its re-exec.
+// After that re-exec fails, such a pass holds none through the next probe tick, nor before the retry is due.
 func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	if d.deps.TickStarts != nil {
 		d.deps.TickStarts()
 	}
-	// Both holds are read on every tick: the binary hold's bound counts on while a panic holds the passes.
+	// Both holds are read on every tick: the binary hold's bound counts on while an owed re-exec holds the passes.
 	binaryHolds := d.holdsPassesForReexec(now)
 	d.passesHeld = d.panicHoldsPasses(now) || binaryHolds
 	d.sleepWatch.Observe(now, d.deps.Awake())
@@ -918,6 +912,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 	scheduling := moving == "" && !d.adoptHolds && !catchingUp
 	if !scheduling {
 		d.listingKept = false
+		d.collectHeldExits(ctx, now, moving)
 	}
 	settled := d.settleActionStep(ctx, now, moving)
 	if scheduling {

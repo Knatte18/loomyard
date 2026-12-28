@@ -253,6 +253,10 @@ type flight struct {
 	// ended reports whether the loop's wait received the pass's exit, which result then holds.
 	ended  bool
 	result PassExit
+	// counted reports whether the time in flight is counted yet.
+	// countedFrom is the awake clock's reading it is counted from.
+	counted     bool
+	countedFrom time.Duration
 }
 
 // passEnd is a pass exit a tick read, with the run's history length and producer when the pass was spawned.
@@ -264,7 +268,7 @@ type passEnd struct {
 
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
 // It records the listing it read in the listing record.
-// A run a panicked pass halts is planned no pass, and leaves d.busy alone.
+// A run a panicked or given-up pass halts is planned no pass, and leaves d.busy alone.
 // A run batten does not read running gets the full pass its lifted pause episode owes.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
 // The bolt-hold entries of the runs the catch-up covers are synced with the hold.
@@ -571,7 +575,7 @@ func (d *daemon) triggerFor(run RunView) passTrigger {
 
 // spawn starts a pass of the given kind for run.
 // A spawn that fails counts as a failed pass whose text is the spawn error.
-// While a re-exec holds the passes, a replaced binary's or the one a panicked pass owes, it starts none,
+// While a re-exec holds the passes, a replaced binary's or the one a panicked or given-up pass owes, it starts none,
 // and the run keeps the lift and the pass exit it may owe.
 func (d *daemon) spawn(run RunView, kind passKind, now time.Time) {
 	if d.passesHeld {
@@ -604,7 +608,8 @@ func (d *daemon) logLine(at time.Time, text string) {
 // collectExits reads the exit of every pass that has ended, without waiting for one that has not.
 // That includes an exit the loop's wait already received.
 // It adds the exits it read to d.exitsRead for the pass planning.
-// A panicked exit, a first pass's included, owes the re-exec and holds every pass from this tick on.
+// A pass in flight past its limit is given up: it is read as exited with PassExitOverdue.
+// A panicked or overdue exit, a first pass's included, owes the re-exec and holds every pass from this tick on.
 func (d *daemon) collectExits(now time.Time) {
 	if d.exitsRead == nil {
 		d.exitsRead = map[string]passEnd{}
@@ -616,12 +621,15 @@ func (d *daemon) collectExits(now time.Time) {
 			case received, ok := <-f.exit:
 				exit = readExit(received, ok)
 			default:
-				continue
+				if !d.passOverdue(slug, f) {
+					continue
+				}
+				exit = overdueExit(slug)
 			}
 		}
 		delete(d.flights, slug)
 		d.exitsRead[slug] = passEnd{code: exit.Code, historyLen: f.historyLen, producer: f.producer}
-		if exit.Code == PassExitPanicked {
+		if leavesPassBehind(exit.Code) {
 			d.owePanicReexec(slug)
 		}
 		if f.first {
@@ -650,9 +658,9 @@ func readExit(exit PassExit, ok bool) PassExit {
 // Each of them owes the catch-up from origin.
 // Any other exit counts a failure by its error text.
 // Once the count reaches the notice threshold, one notice per error text goes to the nearest live orch.
-// A panicked exit counts no failure: it marks the run halted, and its notice goes out at once.
+// A panicked or overdue exit counts no failure: it marks the run halted, and its notice goes out at once.
 func (d *daemon) passExited(slug string, full bool, code int, errText string, at time.Time) {
-	noticeDue, failingStarted, succeedsAgain, panicked := false, false, false, false
+	noticeDue, failingStarted, succeedsAgain := false, false, false
 	err := UpdateState(d.geom.StatePath, func(s *State) error {
 		rs := s.Runs[slug]
 		rs.LastPassExit = at
@@ -667,9 +675,8 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 		case PassExitContinueRefused:
 			rs.FullPassOwed = true
 		case PassExitCovered, PassExitDriverLive, PassExitOwnedElsewhere, PassExitOriginWait, PassExitCatchUpRefused, PassExitBoardPushDeferred:
-		case PassExitPanicked:
+		case PassExitPanicked, PassExitOverdue:
 			rs.PassPanic = &PassPanic{At: at, Error: errText}
-			panicked = true
 		default:
 			if errText == rs.FailingPassError {
 				rs.FailingPassCount++
@@ -687,9 +694,9 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 	})
 	if err != nil {
 		logger.Warn("dobbyengine: the pass exit could not be recorded", "slug", slug, "error", err)
-		if code == PassExitPanicked {
+		if leavesPassBehind(code) {
 			d.owePanicMark(slug, PassPanic{At: at, Error: errText})
-			d.panickedPassHalted(slug, errText, at)
+			d.panickedPassHalted(slug, code, errText, at)
 		}
 		return
 	}
@@ -702,8 +709,8 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 	if noticeDue {
 		d.noticeFailingPass(slug, errText)
 	}
-	if panicked {
-		d.panickedPassHalted(slug, errText, at)
+	if leavesPassBehind(code) {
+		d.panickedPassHalted(slug, code, errText, at)
 	}
 	if code == PassExitOriginWait || code == PassExitCatchUpRefused || code == PassExitBoardPushDeferred {
 		d.oweCatchUp()

@@ -140,7 +140,7 @@ func hubAnchorDeps(acting *lymcwd.Location) (anchorDeps, error) {
 			if err != nil {
 				return nil, err
 			}
-			beams, err := hubgeom.DobbyStart(primeLocation).Beams()
+			beams, err := hubgeom.LocalBeams(primeLocation)
 			slugs := make([]string, len(beams))
 			for i, beam := range beams {
 				slugs[i] = beam.Slug

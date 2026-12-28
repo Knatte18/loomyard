@@ -96,6 +96,15 @@ func TestEnsureLive(t *testing.T) {
 			wantBeamDetail: "owned by there; lym adopt b1",
 		},
 		{
+			name:        "ANamedBeamThatIsNotListedFailsAloneAndTheOthersStart",
+			fake:        fakeStart{primeOwner: "here", beams: []BeamPair{{Slug: "b2"}}},
+			named:       []string{"b1", "b2"},
+			wantEntries: []StartEntry{{Worktree: "b1", Outcome: OutcomeFailed}, {Worktree: "b2", Outcome: OutcomeStarted}},
+			wantSpawned: []string{"b2"},
+			wantErr:     "b1: the beam or its owner does not read",
+			wantDetails: []string{"anchor marker"},
+		},
+		{
 			name:        "ABeamNotNamedIsNotStarted",
 			fake:        fakeStart{primeOwner: "here", beams: []BeamPair{{Slug: "b1"}, {Slug: "b2"}}},
 			named:       []string{"b2"},

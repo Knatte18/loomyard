@@ -555,7 +555,7 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		}
 	})
 
-	t.Run("a panicked pass halts its run past a status write of its own image and holds every pass until the re-exec", func(t *testing.T) {
+	t.Run("a pass that panicked or never ends halts its run past a status write of its own image and holds every pass until the re-exec", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, runningRun("task"), runningRun("other"))
 		reexecs := 0
@@ -603,6 +603,64 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		h.tick(false)
 		if got := len(h.fake.spawnsOf("task")); got != 2 || h.state().PassPanic != nil {
 			t.Errorf("passes of the run after a status write past the baseline = %d, mark = %+v; want 2 and the mark gone", got, h.state().PassPanic)
+		}
+
+		// A pass that never ends is given up after six hours outside a pause, and is then handled the same way.
+		h = newPassHarness(t, runningRun("task"))
+		reexecs = 0
+		h.d.deps.Reexec = func(func(), func(error)) { reexecs++ }
+		h.fake.maxRuns = 2
+		h.fake.tasks = []TaskView{readyTask("first")}
+		h.fake.hold = true
+		h.tick(true)
+		h.fake.covers["task"], h.fake.covers["first"] = true, true
+		h.advance(7 * time.Hour)
+		h.tick(true)
+		h.fake.covers["task"], h.fake.covers["first"] = false, false
+		h.advance(5 * time.Hour)
+		h.tick(true)
+		h.d.deps.CheckBinary = func(func(), func(error)) {}
+		h.d.reexecWhenIdle(context.Background())
+		if len(h.fake.notices) != 0 || reexecs != 0 {
+			t.Fatalf("notices, re-execs before the limit = %q, %d; want none", h.fake.notices, reexecs)
+		}
+
+		h.advance(time.Hour)
+		h.tick(true)
+		h.d.reexecWhenIdle(context.Background())
+
+		if len(h.fake.notices) != 2 || reexecs != 1 {
+			t.Errorf("notices, re-execs past the limit = %q, %d; want one for each pass and one re-exec", h.fake.notices, reexecs)
+		}
+		if h.state().PassPanic == nil || h.stateRecord().Starts["first"].Refusal == "" {
+			t.Errorf("state past the limit = %+v; want the run halted and the start refused", h.stateRecord())
+		}
+		h.restartDobby()
+		h.tick(true)
+		if got := len(h.fake.spawnsOf("task")); got != 1 {
+			t.Errorf("passes of the halted run after the re-exec = %d; want 1", got)
+		}
+
+		// A tick that schedules nothing, here for a catch-up that keeps failing, reads the exits and gives a pass up too.
+		// The network wait the last listing showed has ended since, which only a fresh read tells.
+		h = newPassHarness(t, runningRun("task"), runningRun("other"))
+		reexecs = 0
+		h.d.deps.Reexec = func(func(), func(error)) { reexecs++ }
+		h.d.deps.RunWaits = func(string) bool { return false }
+		h.fake.hold = true
+		h.tick(true)
+		h.fake.runs[0].Waiting = true
+		h.tick(true)
+		h.d.deps.CatchUp = fakeCatchUpDeps(func() error { return errors.New("catch-up fails") })
+		h.d.oweCatchUp()
+		h.fake.open["other"] <- PassExit{}
+		h.tick(true)
+		h.advance(6 * time.Hour)
+		h.tick(true)
+		h.d.reexecWhenIdle(context.Background())
+		givenUp := slices.ContainsFunc(h.fake.notices, func(line string) bool { return strings.HasPrefix(line, "task: a batten pass was given up") })
+		if !givenUp || h.state().PassPanic == nil || reexecs != 1 {
+			t.Errorf("notices, mark, re-execs past the limit under an owed catch-up = %q, %+v, %d; want the pass given up, the run halted and one re-exec", h.fake.notices, h.state().PassPanic, reexecs)
 		}
 	})
 

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
@@ -227,7 +228,7 @@ func TestTeardownFlow(t *testing.T) {
 	// The prime's tags leave the code origin before the beam archives.
 	// A tag depends on the slug and tip alone, so a beam that also archived the prime's pairs would otherwise not show.
 	gitkit.Git(t, h.CodeBare, append([]string{"tag", "-d"}, tagsOf("r", "root")...)...)
-	if err := archiveOwnerTips(prime, "b"); err != nil {
+	if err := archiveOwnerTips(prime, battencli.NewDobbyParents(prime), "b"); err != nil {
 		t.Fatalf("archiveOwnerTips(b) = %v; want nil", err)
 	}
 	if got, want := archiveOwnerTagsOnCodeOrigin(t, h), tagsOf("b"); !slices.Equal(got, want) {

@@ -4,10 +4,12 @@ package dobbyengine
 
 import (
 	"errors"
+	"os"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/triageagent"
@@ -170,7 +172,7 @@ type RunState struct {
 	FailingPassCount int    `json:"failing_pass_count,omitempty"`
 	// Noticed holds the failing-pass texts already noticed.
 	Noticed []string `json:"noticed,omitempty"`
-	// PassPanic is the mark of a pass of the run that panicked, nil while no panic halts the run.
+	// PassPanic is the mark of a pass of the run that panicked or was given up, nil while no such pass halts the run.
 	PassPanic *PassPanic `json:"pass_panic,omitempty"`
 	// Notice is the memory of the run notices of the run's child.
 	Notice RunNoticeState `json:"notice,omitzero"`
@@ -318,3 +320,12 @@ func UpdateState(path string, mutate func(*State) error) error {
 
 // lockPath returns the path of the lock file that guards the record at path.
 func lockPath(path string) string { return path + ".lock" }
+
+// ownStartTicks returns this process's start ticks, taken from StartTicks when it is set.
+func (deps Deps) ownStartTicks() string {
+	if deps.StartTicks != nil {
+		return deps.StartTicks()
+	}
+	ticks, _ := proc.StartTime(os.Getpid())
+	return ticks
+}

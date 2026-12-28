@@ -30,6 +30,10 @@ const (
 	// The pass may leave file locks held that only the end of the dobby's process image frees.
 	// Dobby therefore halts the run and re-execs once no other pass is in flight.
 	PassExitPanicked = 84
+	// PassExitOverdue is the code dobby itself gives a pass it gave up because the pass did not end within its limit.
+	// No pass exits with it.
+	// The pass still runs and may hold file locks, so dobby halts the run and re-execs as for a panicked pass.
+	PassExitOverdue = 85
 )
 
 const (

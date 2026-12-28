@@ -57,7 +57,7 @@ func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents 
 	if err != nil {
 		return nil, fmt.Errorf("read the board: %w", err)
 	}
-	return battenRunsWhere(prime, parents, boardengine.RootDrivenBeams(tasks), slugs, func(driver string) bool { return driver == geom.Slug })
+	return battenRunsWhere(prime, parents, &unreadableRunParent, boardengine.RootDrivenBeams(tasks), slugs, func(driver string) bool { return driver == geom.Slug })
 }
 
 // battenRunsWhere lists the batten runs of the prime among slugs whose driving worktree's slug keep accepts,
@@ -65,10 +65,11 @@ func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents 
 // A run is driven by its parent worktree, or by the one driving its parent when rootDriven marks the parent,
 // and the prime's slug is "".
 // A slug with no batten run in the prime is left out.
-// A run whose seed, parent or status cannot be read is left out with one Warn, so one broken run never stops the rest.
-// An invalid anchor marker in a run's pair is not skipped like a read failure:
-// the call returns an error naming the pair and wrapping lymcwd.ErrInvalidAnchor.
-func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, rootDriven map[string]bool, slugs []string, keep func(driver string) bool) ([]dobbyRun, error) {
+// A run whose seed, parent or status cannot be read is left out with a Warn, so one broken run never stops the rest.
+// An invalid anchor marker in a run's pair makes its parent unreadable.
+// An unreadable parent warns once per episode of episodes.
+// Calls that pass different rootDriven maps must not share it, since they can climb to different parents.
+func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, episodes *logger.EpisodeSet, rootDriven map[string]bool, slugs []string, keep func(driver string) bool) ([]dobbyRun, error) {
 	var runs []dobbyRun
 	for _, slug := range slugs {
 		seed, found, err := shedrun.ReadSeed(prime, slug)
@@ -80,13 +81,11 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, rootDriven m
 			continue
 		}
 		driver, err := parents.DriverOf(slug, rootDriven)
-		if errors.Is(err, lymcwd.ErrInvalidAnchor) {
-			return nil, err
-		}
 		if err != nil {
-			logger.Warn("battencli: a run's parent is unreadable and the run is left out", "slug", slug, "error", err)
+			episodes.Fail(slug, "battencli: a run's parent is unreadable and the run is left out", "slug", slug, "error", err)
 			continue
 		}
+		episodes.Recover(slug, "battencli: a run's parent reads again", "slug", slug)
 		if !keep(driver) {
 			continue
 		}
@@ -100,114 +99,6 @@ func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, rootDriven m
 		}
 	}
 	return runs, nil
-}
-
-// HubSlots returns the prime's beam.hub_max_runs setting and the count of runs the hub's other dobbies drive here.
-// A counted run is a batten run of the prime that geom's worktree does not drive and that takes a slot.
-// Its entry on the local board at geom.BoardDir is neither done nor gone, and no action holds it at Finalize.
-// It is no pawl run without its landing hold, and the board reads no other machine as its owner.
-// A run in state done takes a slot only while its driver lock is held, and one in state cancelled takes none.
-// A parked run takes none while a dependency of its entry is pending.
-// It takes none either once none is pending, while neither its batten nor its child driver lock is held.
-// A run whose seed, parent, status, owner or driver lock does not read is left out, with one Warn.
-// A run whose records or locks do not read for the parked judgment is counted, with one Warn.
-// An invalid anchor marker in a pair fails the whole read instead, wrapping lymcwd.ErrInvalidAnchor.
-func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) (dobbyengine.HubSlots, error) {
-	cfg, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(prime))
-	if err != nil {
-		return dobbyengine.HubSlots{}, fmt.Errorf("load the prime's beam.yaml: %w", err)
-	}
-	slugs, err := shedrun.List(prime)
-	if err != nil {
-		return dobbyengine.HubSlots{}, err
-	}
-	entries, err := boardengine.ReadTasks(geom.BoardDir)
-	if err != nil {
-		return dobbyengine.HubSlots{}, fmt.Errorf("read the board: %w", err)
-	}
-	runs, err := battenRunsWhere(prime, parents, boardengine.RootDrivenBeams(entries), slugs, func(driver string) bool { return driver != geom.Slug })
-	if err != nil {
-		return dobbyengine.HubSlots{}, err
-	}
-	entryOf := make(map[string]boardengine.Task, len(entries))
-	for _, entry := range entries {
-		entryOf[entry.Slug] = entry
-	}
-	owners, err := boardengine.ReadOwners(geom.BoardDir)
-	if err != nil {
-		return dobbyengine.HubSlots{}, err
-	}
-	here, err := machinename.ReadIdentity()
-	if err != nil {
-		return dobbyengine.HubSlots{}, err
-	}
-	dependencies := boardengine.DependenciesAt(geom.BoardDir, entries)
-	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
-	others := 0
-	for _, run := range runs {
-		entry, onBoard := entryOf[run.slug]
-		// Each early exit leaves a run countsInHubSlots rejects on the facts read so far, so no later read is made.
-		facts := hubSlotFacts{precheck: slotPrecheckOf(entries, entry, onBoard, run.status.State)}
-		if facts.precheck == slotPrecheckLeavesOut {
-			continue
-		}
-		if facts.precheck == slotPrecheckNeedsDriverLock {
-			held, err := lockHeld(shedrun.DriverLock(prime, run.slug))
-			if err != nil {
-				logger.Warn("battencli: a done run's driver lock is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
-				continue
-			}
-			if !held {
-				continue
-			}
-			facts.driverLockHeld = true
-		}
-		owner, err := owners.Effective(run.slug, parents.Of)
-		if errors.Is(err, lymcwd.ErrInvalidAnchor) {
-			return dobbyengine.HubSlots{}, err
-		}
-		if err != nil {
-			logger.Warn("battencli: a run's owner is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
-			continue
-		}
-		if boardengine.OwnedElsewhere(owner, owners.Registry, here) {
-			continue
-		}
-		facts.ownedHere = true
-		facts.parkedFree, err = parkedHoldsNoSlot(prime, listing, run.slug, len(dependencies.Pending(entry)) > 0)
-		if err != nil {
-			logger.Warn("battencli: whether a run is parked is unreadable and the run counts in the hub count", "slug", run.slug, "error", err)
-		}
-		if countsInHubSlots(facts) {
-			others++
-		}
-	}
-	return dobbyengine.HubSlots{MaxRuns: cfg.HubMaxRuns, OtherRuns: others}, nil
-}
-
-// parkedHoldsNoSlot reports whether the run of slug is parked and holds no slot, judged from outside its dobby.
-// pending says whether a dependency of its entry is pending.
-func parkedHoldsNoSlot(prime *lymcwd.Location, listing *pairteardown.RunListing, slug string, pending bool) (bool, error) {
-	records, inputs, err := listing.Read(slug)
-	if err != nil {
-		return false, err
-	}
-	reading, _ := runfsm.Judge(records, inputs, runfsm.Aside{})
-	view := dobbyengine.RunView{Run: reading.State, DependencyPending: pending}
-	if view.Run != runfsm.Parked || pending {
-		return dobbyengine.ParkedHoldsNoSlot(view), nil
-	}
-	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
-	if err != nil {
-		return false, err
-	}
-	if view.DriverLockHeld, err = lockHeld(shedrun.DriverLock(prime, slug)); err != nil {
-		return false, err
-	}
-	if view.ChildDriverLockHeld, err = lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID)); err != nil {
-		return false, err
-	}
-	return dobbyengine.ParkedHoldsNoSlot(view), nil
 }
 
 // readDobbyRunStatus reads the status file at path, reporting false when it does not exist.
@@ -229,6 +120,16 @@ func readDobbyRunStatus(path string) (shedengine.Status, bool, error) {
 // unreadableReachedParent keeps one failure episode per paused run whose reached-parent judgment does not read.
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableReachedParent logger.EpisodeSet
+
+// unreadableRunParent keeps one failure episode per run left out because the run's parent does not read.
+// It serves the listings that pass the board's root-driven beams.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+var unreadableRunParent logger.EpisodeSet
+
+// unreadableLandingParent keeps one failure episode per run left out of the machine-wide landing listing.
+// Such a run's parent does not read.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+var unreadableLandingParent logger.EpisodeSet
 
 // unreadableRunRecords keeps one failure episode per run a listing leaves out because it cannot judge the run:
 // its pair, records, act inputs or child status do not read, or the child status keeps being written.
@@ -275,6 +176,25 @@ func readRunWait(view *dobbyengine.RunView, prime, pair *lymcwd.Location) error 
 	return readDriverWait(view, prime, view.Slug)
 }
 
+// RunWaits reports whether the run of slug of the hub of prime waits out a network failure.
+// A wait that does not read reads as none, with one Warn per episode.
+func RunWaits(prime *lymcwd.Location, slug string) bool {
+	view := dobbyengine.RunView{Slug: slug}
+	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	if err == nil {
+		view.PairPresent, err = markerExists(pair.WorktreePath())
+	}
+	if err == nil {
+		err = readRunWait(&view, prime, pair)
+	}
+	if err != nil {
+		unreadableRunWait.Fail(slug, "battencli: a run's network wait is unreadable and the run reads as not waiting", "slug", slug, "error", err)
+		return false
+	}
+	unreadableRunWait.Recover(slug, "battencli: a run's network wait reads again", "slug", slug)
+	return view.Waiting
+}
+
 // readDriverWait records on view the wait record of the run runID under l, when one stands.
 func readDriverWait(view *dobbyengine.RunView, l *lymcwd.Location, runID string) error {
 	wait, standing, driverGone, err := sheddriver.ReadDriveWait(shedrun.DriveWaitRecord(l, runID), shedrun.DriverLock(l, runID))
@@ -318,9 +238,9 @@ type runActs struct {
 // The pause coverage is read from the record at pauseRecord.
 // Each run also carries its FSM state and the verdict on what to do with it, judged with nothing set aside.
 // Every run is judged against the same state of the board, its owners and this machine's name.
-// A run whose records, act inputs or child status do not read is left out of the call, with one Warn per episode.
+// A run whose pair, records, act inputs or child status do not read is left out of the call, with one Warn per episode.
+// A run whose pair holds an invalid anchor marker is one of them.
 // So is a run whose child status keeps being written while the run is judged.
-// An invalid anchor marker in a run's pair fails the call with an error wrapping lymcwd.ErrInvalidAnchor.
 // startPusher is first given the pair of each run this machine owns with its pair here, except a review pair,
 // and decides whether the pair needs a pusher.
 // A failed start is only logged, and the run stays in the call.
@@ -365,7 +285,7 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 	if err != nil {
 		return nil, fmt.Errorf("read the board: %w", err)
 	}
-	runs, err := battenRunsWhere(prime, parents, boardengine.RootDrivenBeams(entries), slugs, func(driver string) bool { return driver == geom.Slug })
+	runs, err := battenRunsWhere(prime, parents, &unreadableRunParent, boardengine.RootDrivenBeams(entries), slugs, func(driver string) bool { return driver == geom.Slug })
 	if err != nil {
 		return nil, err
 	}
@@ -391,9 +311,6 @@ func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *D
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded
 		var judged judgedRun
 		pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
-		if errors.Is(err, lymcwd.ErrInvalidAnchor) {
-			return nil, fmt.Errorf("locate the pair %s: %w", slug, err)
-		}
 		if err == nil {
 			judged, err = judgeRun(listing, slug, shedrun.StatusFile(pair, shedrun.SelfRunID))
 		}
@@ -693,31 +610,6 @@ func runTakesNoSlot(entries []boardengine.Task, task boardengine.Task) bool {
 	return task.OriginBranch != "" || landingHeld(entries, task) || task.Kind == boardengine.KindProject && task.Beam && boardengine.IsRunStatus(task.Status) && !boardengine.RunHolds(task)
 }
 
-// slotPrecheck is what a run's board entry and state alone say about whether it holds a hub slot.
-type slotPrecheck int
-
-const (
-	// slotPrecheckOpen means the entry and state leave the question to the run's owner and its parked judgment.
-	slotPrecheckOpen slotPrecheck = iota
-	// slotPrecheckLeavesOut means the run holds no slot.
-	slotPrecheckLeavesOut
-	// slotPrecheckNeedsDriverLock means the run holds a slot only while its driver lock is held.
-	slotPrecheckNeedsDriverLock
-)
-
-// slotPrecheckOf judges whether a run holds a hub slot from the board's entries, its own entry and its state alone.
-// A run whose entry ended or takes no slot holds none, and neither does a cancelled run.
-// A done run holds one only while its driver lock is held.
-func slotPrecheckOf(entries []boardengine.Task, entry boardengine.Task, onBoard bool, state shedengine.State) slotPrecheck {
-	switch {
-	case entryEnded(entry, onBoard), runTakesNoSlot(entries, entry), state == shedengine.StateCancelled:
-		return slotPrecheckLeavesOut
-	case state == shedengine.StateDone:
-		return slotPrecheckNeedsDriverLock
-	}
-	return slotPrecheckOpen
-}
-
 // entryEnded reports whether a run's board entry ended:
 // entry is done, or onBoard is false because the board no longer holds it.
 func entryEnded(entry boardengine.Task, onBoard bool) bool {
@@ -772,7 +664,7 @@ func MachineLandings(prime *lymcwd.Location, parents *DobbyParents, machines []s
 	if err != nil {
 		return nil, err
 	}
-	runs, err := battenRunsWhere(prime, parents, nil, slugs, func(string) bool { return true })
+	runs, err := battenRunsWhere(prime, parents, &unreadableLandingParent, nil, slugs, func(string) bool { return true })
 	if err != nil {
 		return nil, err
 	}
@@ -795,6 +687,10 @@ func landedSlugs(runs []dobbyRun, machines []string) []string {
 // unreadableDoneRunStart keeps one failure episode per released task whose done run record's start judgment does not read.
 // It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
 var unreadableDoneRunStart logger.EpisodeSet
+
+// unreadableGoalOwner keeps one failure episode per project with a goal whose owner an invalid anchor marker hides.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+var unreadableGoalOwner logger.EpisodeSet
 
 // readTaskPlacement reads the worktree whose dobby drives slug, over rootDriven, and whether another machine owns slug.
 // The driver is the prime's own worktree name when the prime drives slug.
@@ -846,6 +742,8 @@ func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
 // A project whose goal stands carries the operator's steps it waits for and the park it stands under.
 // A project carries those of its own budget, a done one only while that budget holds a released task.
 // A project in a lane carries its lane and the beam whose dobby starts its member tasks.
+// A released task whose placement an invalid anchor marker hides carries its board parent and a start refusal.
+// A project whose owner such a marker hides reads as owned elsewhere, so the dobby evaluates no goal of it.
 // The views come in the board's release-queue order, the order tasks start in:
 // the released tasks first, oldest release first, then every other entry.
 func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) ([]dobbyengine.TaskView, error) {
@@ -886,16 +784,26 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 			view.OperatorSteps, view.GoalApproved, view.GoalIdle = goals.OperatorSteps(task, now), task.GoalApproved, task.GoalIdle
 			view.Parked, _ = parks.Of(task.Slug)
 			owner, err := owners.Effective(task.Slug, parents.Of)
-			if err != nil {
+			switch {
+			case errors.Is(err, lymcwd.ErrInvalidAnchor):
+				unreadableGoalOwner.Fail(task.Slug, "battencli: an invalid anchor marker hides a project's owner, so the dobby evaluates no goal of it", "slug", task.Slug, "error", err)
+				view.OwnedElsewhere = true
+			case err != nil:
 				return nil, fmt.Errorf("read the owner of %s: %w", task.Slug, err)
+			default:
+				unreadableGoalOwner.Recover(task.Slug, "battencli: a project's owner reads again", "slug", task.Slug)
+				view.OwnedElsewhere = boardengine.OwnedElsewhere(owner, owners.Registry, here)
 			}
-			view.OwnedElsewhere = boardengine.OwnedElsewhere(owner, owners.Registry, here)
 		}
 		view.PendingDependencies = dependencies.Pending(task)
 		released := task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status)
 		if released {
 			parent, ownedElsewhere, err := readTaskPlacement(prime, parents, rootDriven, owners, here, task.Slug)
-			if err != nil {
+			switch {
+			case errors.Is(err, lymcwd.ErrInvalidAnchor):
+				parent = view.BoardParent
+				view.StartRefusal = fmt.Sprintf("%v; way forward: correct the anchor marker file it names and commit it", err)
+			case err != nil:
 				return nil, err
 			}
 			view.Parent, view.OwnedElsewhere = parent, ownedElsewhere

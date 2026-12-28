@@ -130,6 +130,44 @@ func TestOrchInBeam(t *testing.T) {
 		}
 	}
 
+	dobbyWatched := func(t *testing.T) {
+		beam, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
+		if err != nil {
+			t.Fatalf("ResolveWorktree(%q): %v", slug, err)
+		}
+		c := &orchCLI{}
+		if err := wireCLI(c, beam); err != nil {
+			t.Fatalf("wireCLI(beam): %v", err)
+		}
+
+		watch, err := c.ownDobbyWatch()
+		if err != nil {
+			t.Fatalf("ownDobbyWatch() = _, %v; want the beam's dobby watched", err)
+		}
+		logPath := filepath.Join(beam.AnchorPath(), lymdirs.DotLymDirName, "beam", dobbyengine.LogFileName)
+		if watch.Worktree != slug || watch.LogPath != logPath {
+			t.Errorf("watch names %q with log %q; want %q with log %q", watch.Worktree, watch.LogPath, slug, logPath)
+		}
+		boardPath := filepath.Join(h.BoardDir(), "board.json")
+		for _, row := range []struct {
+			name, fields string
+			wantLive     bool
+		}{
+			{"waiting on its members", `"status":"running · Beam-Await"`, false},
+			{"held by its landing", `"status":"running · Finalize"`, true},
+			{"root-driven", `"status":"running · Beam-Await","root_driven":true`, true},
+		} {
+			board := `{"version":1,"entries":[{"id":1,"slug":"` + slug + `","title":"B","kind":"project","beam":true,` + row.fields + `}]}`
+			if err := os.WriteFile(boardPath, []byte(board), 0o644); err != nil {
+				t.Fatalf("write %s: %v", boardPath, err)
+			}
+			// No dobby runs here, so only a beam whose dobby is down on purpose reads live.
+			if live, err := watch.Live(); err != nil || live != row.wantLive {
+				t.Errorf("Live() of a beam %s = %v, %v; want %v, nil", row.name, live, err, row.wantLive)
+			}
+		}
+	}
+
 	// refused asserts that BeamUp and status refuse cwd by the prime-or-beam rule.
 	refused := func(cwd string) func(t *testing.T) {
 		return func(t *testing.T) {
@@ -172,6 +210,7 @@ func TestOrchInBeam(t *testing.T) {
 		run  func(t *testing.T)
 	}{
 		{"ABeamsOrchComesUpAndGoesDown", upAndDown},
+		{"ABeamsWatcherChecksItsOwnDobby", dobbyWatched},
 		{"ATaskPairIsRefused", refused(h.PairCodeWorktree("orch-task"))},
 		{"ThePrimesRecordsSiblingIsRefused", refused(h.PrimeRecords())},
 		{"ANonBypassPermissionModeIsRefusedNamingTheFix", permissionMode},
