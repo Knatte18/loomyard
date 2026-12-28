@@ -28,6 +28,8 @@ const (
 	eventUndelivered = "undelivered"
 	eventDelivered   = "delivered"
 	eventSending     = "sending"
+	// eventRequeued records that a send failed in a way that is retried, so its inject is back in the queue.
+	eventRequeued    = "requeued"
 	eventInjected    = "injected"
 	eventUnconfirmed = "unconfirmed"
 	eventExpired     = "expired"

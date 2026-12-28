@@ -107,6 +107,11 @@ func TestCreelSeam_FoldsTheJournal(t *testing.T) {
 		{"a posted inject is queued", []creelengine.LogEntry{posted}, orchengine.CreelOutcome{State: orchengine.CreelQueued}},
 		{"a sending inject is sending since its sending record", []creelengine.LogEntry{posted, sending(1)}, orchengine.CreelOutcome{State: orchengine.CreelSending, SendingAt: at(1)}},
 		{
+			"a requeued inject is queued again and keeps the time of its sending record",
+			[]creelengine.LogEntry{posted, sending(1), {Event: "requeued", ID: 7, At: at(2)}},
+			orchengine.CreelOutcome{State: orchengine.CreelQueued, SendingAt: at(1)},
+		},
+		{
 			"an injected inject keeps the time of its newest sending record, the typed attempt after a busy one",
 			[]creelengine.LogEntry{posted, sending(1), sending(5), {Event: "injected", ID: 7, At: at(6)}},
 			orchengine.CreelOutcome{State: orchengine.CreelInjected, SendingAt: at(5)},

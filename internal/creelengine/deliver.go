@@ -537,7 +537,7 @@ func (w *worker) typeInject(strand Strand, inject QueuedInject) bool {
 		if !errors.Is(err, ErrBusy) {
 			w.report("send", err)
 		}
-		store.requeue(inject.ID)
+		w.report("journal", store.requeue(inject.ID))
 		return false
 	}
 }
@@ -802,14 +802,18 @@ func (s *Store) markSending(id int64) error {
 	})
 }
 
-// requeue puts an inject whose send did not happen back in its receiver's queue.
-// Only the in-memory state returns: a crash before the retry folds it as unconfirmed, so it is never typed twice.
-func (s *Store) requeue(id int64) {
-	_ = s.do(func() error {
-		if entry := s.state.injects[id]; entry != nil && entry.Outcome == injectSending {
-			entry.Outcome = injectQueued
+// requeue puts an inject whose send is to be tried again back in its receiver's queue and journals that,
+// so it is still queued after a restart.
+// The inject is back in the queue also when the journal write fails.
+func (s *Store) requeue(id int64) error {
+	return s.do(func() error {
+		entry := s.state.injects[id]
+		if entry == nil || entry.Outcome != injectSending {
+			return nil
 		}
-		return nil
+		// Queued before the append: an append that opens a new day carries only queued injects out of the files it deletes.
+		entry.Outcome = injectQueued
+		return s.writer.append(record{Event: eventRequeued, ID: id})
 	})
 }
 

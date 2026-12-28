@@ -88,7 +88,8 @@
 // A reader ignores keys and event names it does not know, so a newer binary's records never stop an older one.
 // A torn last line in the newest file is skipped with one warning and cut when the journal opens.
 // A malformed line anywhere else fails the load naming the file and line, since skipping it could drop a message.
-// An inject with a sending event and no outcome is unconfirmed, so one in flight at a crash is never typed again.
+// An inject whose last delivery event is sending is unconfirmed, so one in flight at a crash is never typed again.
+// One whose last delivery event is requeued is still queued, so a restart loses no inject that waits for a retry.
 // At a UTC day change files older than seven days are deleted, after what is still live in them is carried forward.
 // A crash during that change loses no live entry and doubles none.
 //
@@ -230,7 +231,8 @@
 // An interrupt-queued inject goes ahead of the others, newest first.
 // The outcome is injected, unconfirmed or expired;
 // it is unconfirmed when the send answered ErrNotLanded, so the line is never typed twice.
-// A busy send is requeued untouched.
+// A send that is to be tried again, such as a busy one, is journaled requeued,
+// and its inject waits for the next try with its TTL unchanged.
 // inject --wait answers with the outcome and hears each change of its receiver's stall reason as a progress line.
 // inject --interrupt first sends the guarded interrupt and queues the line at the head.
 //

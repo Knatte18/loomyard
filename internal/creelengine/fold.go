@@ -459,6 +459,8 @@ func (p *pool) apply(rec record, day string) {
 		p.setStatus(rec.ID, StatusDelivered)
 	case eventSending:
 		p.setOutcome(rec.ID, injectSending)
+	case eventRequeued:
+		p.setOutcome(rec.ID, injectQueued)
 	case eventInjected:
 		p.setOutcome(rec.ID, injectInjected)
 	case eventUnconfirmed:

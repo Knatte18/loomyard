@@ -20,6 +20,7 @@ const (
 	eventRead        = "read"
 	eventUndelivered = "undelivered"
 	eventSending     = "sending"
+	eventRequeued    = "requeued"
 	eventInjected    = "injected"
 	eventUnconfirmed = "unconfirmed"
 	eventExpired     = "expired"
@@ -137,8 +138,9 @@ func (s creelSeam) Withdraw(receiver string) ([]orchengine.CreelWithdrawn, error
 }
 
 // injectOutcomeOf returns the outcome of inject id that entries record; entries are oldest first.
-// The newest sending, injected, unconfirmed or expired entry decides the state;
-// an expired entry with the withdrawn reason reads as withdrawn, and an inject with none is queued.
+// The newest sending, requeued, injected, unconfirmed or expired entry decides the state;
+// a requeued entry reads as queued, an expired entry with the withdrawn reason reads as withdrawn,
+// and an inject with none of them is queued.
 // SendingAt is the time of the newest sending entry; an inject has one for each typing attempt.
 // Stall is the reason of an expired entry other than a withdrawal.
 func injectOutcomeOf(id int64, entries []creelengine.LogEntry) orchengine.CreelOutcome {
@@ -152,6 +154,8 @@ func injectOutcomeOf(id int64, entries []creelengine.LogEntry) orchengine.CreelO
 			outcome.State = orchengine.CreelQueued
 		case eventSending:
 			outcome.State, outcome.SendingAt, outcome.Stall = orchengine.CreelSending, entry.At, ""
+		case eventRequeued:
+			outcome.State, outcome.Stall = orchengine.CreelQueued, ""
 		case eventInjected:
 			outcome.State, outcome.Stall = orchengine.CreelInjected, ""
 		case eventUnconfirmed:

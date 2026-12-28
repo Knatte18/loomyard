@@ -808,6 +808,20 @@ func TestScheduler_Injects(t *testing.T) {
 				t.Errorf("events = %v; want the inject to end injected", events)
 			}
 		}},
+		{"BusyInjectIsTypedOnceAfterACleanRestart", func(t *testing.T, e *env) {
+			e.del.SetSendError(creelengine.ErrBusy)
+			id := inject(t, e, program(batten), alpha, "/clear", 0, false)
+			e.start(t)
+			e.probeWaits(1)
+			e.del.SetSendError(nil)
+			e.reopen(t)
+			awaitTyped(t, e, alpha, "/clear", "/clear")
+			e.awaitEvent(t, id, "injected")
+			e.reopen(t)
+			if queued := e.store.Queued(alpha); len(queued) != 0 {
+				t.Errorf("Queued = %+v after a restart that followed the landed send; want none", queued)
+			}
+		}},
 		{"UnconfirmedSendIsJournaledAndNeverRetyped", func(t *testing.T, e *env) {
 			e.del.SetSendError(creelengine.ErrNotLanded)
 			result, waiter, err := e.store.InjectWait(program(batten), alpha, "/clear", 0, false)
