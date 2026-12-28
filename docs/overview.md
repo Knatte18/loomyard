@@ -1285,7 +1285,7 @@ User-facing modules each get one `lym <module>` namespace:
   The steps run in order.
   One pushed Bolt commit writes the hold, this machine as the owner of the beams and of the prime,
   and this machine's registry entry.
-  Each adopted beam's pair is added from origin,
+  Each adopted beam's pair is added from origin, or completed when it stands half-made,
   and each run the other machine left is taken over from origin with a pushed takeover entry,
   judged by its record on origin and by the hold's prior owners.
   The catch-up over the hub follows,

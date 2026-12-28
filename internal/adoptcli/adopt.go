@@ -121,7 +121,8 @@ type outcome struct {
 // ParentOf names the slug of the pair a slug was forked from, or "" for the prime.
 // RunRecord reads the local batten run record of a slug, reporting false when none exists.
 // OriginRun reads the run record of slug at the tip of its parent's records branch on origin, parent "" naming the prime.
-// LocalPair reports whether this machine holds the slug's pair worktree.
+// LocalPair reports whether this machine holds the slug's whole pair.
+// AddPair adds the slug's pair, or completes one whose add was cut short.
 // WriteAdopt writes the hold, the owners and this machine's registry entry in one pushed Bolt commit.
 // TakeOver moves one run to this machine and pushes its takeover entry.
 // CatchUp runs the hub-wide catch-up from origin.
@@ -141,7 +142,8 @@ type outcome struct {
 // OrchLive reports whether the orch of the named worktree is live.
 // LandingHeld reports whether the pawl run of the beam slug holds the beam's landing hold.
 // The hold keeps the beam's steps from running; nil reads as no hold.
-// ResolveAccount resolves afresh the Claude account of a worktree the adopt added a pair for or takes a task over in.
+// ResolveAccount resolves afresh the Claude account of a worktree.
+// The worktree is one the adopt added or completed a pair for, or takes a task over in.
 // It picks among this machine's registered accounts.
 // PrimeName is the prime worktree's directory name.
 // Now reads the clock the hold is stamped with.
@@ -154,7 +156,7 @@ type adoptDeps struct {
 	RunRecord      func(slug string) (shedengine.Status, bool, error)
 	OriginRun      func(slug, parent string) (shedengine.Status, bool, error)
 	LocalPair      func(slug string) bool
-	AddPair        func(slug string) (fabriclayout.AddResult, error)
+	AddPair        func(slug string) error
 	ResolveAccount func(slug string) error
 	WriteAdopt     func(req boardengine.AdoptRequest) (boardengine.AdoptWrite, error)
 	TakeOver       func(slug, subject string) (fabriclayout.TakeOverResult, error)
@@ -348,7 +350,7 @@ func movingParent(deps adoptDeps, owners boardengine.Owners, slug string) (strin
 	return parent, err
 }
 
-// addError words a refused pair add of slug, whose hold the command rerun adopts again.
+// addError words a refused add or completion of slug's pair, whose hold the command rerun adopts again.
 // A refusal for a leftover local branch is reworded.
 // Its own way forward would drop this machine's unpushed commits on that branch with no archive.
 // The reworded text says to keep the tip under an archive tag first,

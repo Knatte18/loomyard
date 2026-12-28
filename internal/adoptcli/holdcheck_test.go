@@ -173,15 +173,18 @@ func TestRunHoldCheck(t *testing.T) {
 		}
 	})
 
-	t.Run("APullThatFailsReturnsItsError", func(t *testing.T) {
+	t.Run("APullThatFailsReturnsItsErrorAndPostsThatTheHoldStands", func(t *testing.T) {
 		t.Parallel()
 		f := newHoldCheckFixture()
 		f.pullErrs = []error{errors.New("origin down")}
 
-		_, err := runHoldCheck(context.Background(), f.deps, "alpha")
+		result, err := runHoldCheck(context.Background(), f.deps, "alpha")
 
 		if err == nil || !mentions([]string{err.Error()}, "origin down", "lym adopt alpha", "once origin answers") {
 			t.Errorf("runHoldCheck() error = %v; want it to name the cause and the re-run once origin answers", err)
+		}
+		if !mentions(f.notices, "the hold over alpha still stands", "origin down", "lym adopt alpha") || !slices.Equal(f.notices, result.Lines) {
+			t.Errorf("notices = %q, lines = %q; want one line naming the standing hold, the cause and the re-run, posted", f.notices, result.Lines)
 		}
 		if !slices.Equal(f.calls, []string{"pull"}) {
 			t.Errorf("calls = %q; want the pull alone", f.calls)
@@ -196,6 +199,9 @@ func TestRunHoldCheck(t *testing.T) {
 
 		if err == nil || !mentions([]string{err.Error()}, "gamma", "alpha, beta", rerun) {
 			t.Errorf("runHoldCheck() error = %v; want it to name gamma, the hold's subjects and %q", err, rerun)
+		}
+		if !mentions(f.notices, "the hold over alpha, beta still stands", rerun) {
+			t.Errorf("notices = %q; want one naming the standing hold and %q", f.notices, rerun)
 		}
 		if f.reached("check:") {
 			t.Errorf("calls = %q; want no check run", f.calls)

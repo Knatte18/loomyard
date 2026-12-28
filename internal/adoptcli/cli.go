@@ -33,8 +33,8 @@ parent is the prime. A task is never named: it moves with its beam or with root.
 It runs from the prime and from any beam.
 
 It prints each step as it ends: a pushed Bolt commit writes the hold, the owners and
-this machine's registry entry, each pair is added from origin, each run another machine
-left is taken over with a pushed entry, the hub catches up, root also deploys, the
+this machine's registry entry, each pair is added from origin, or completed when it stands
+half-made, each run another machine left is taken over with a pushed entry, the hub catches up, root also deploys, the
 workspace follows, and the hub's adopt gate runs in each subject's worktree. Each subject is brought up after the check;
 an orch session passes --no-orch by default. The envelope then names
 "lym beam start <subject>" for each orch that is down. A green check clears the hold. A failing

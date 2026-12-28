@@ -22,7 +22,11 @@
 // `--no-orch` leaves each orch down, and the check runs in each subject's worktree.
 // Each step after the first pulls Bolt and reads the hold again.
 // A hold another machine took, or one that cleared, ends the adopt and no dobby starts.
-// An adopt killed part-way still moves the runs it had not taken and leaves the ones it had.
+// A re-run of an adopt killed part-way moves the runs it had not taken and leaves the ones it had.
+// A pair whose add was cut short is completed before its run is taken over.
+// When that fails, the refusal names `lym fabric remove --force <slug>`, after which the re-run adds the pair afresh.
+// A killed add can leave a staging worktree that holds the records branch.
+// The refusal then names the `git worktree remove` that clears it instead.
 //
 // # The hold
 //
@@ -51,6 +55,7 @@
 // The hidden `lym adopt check <subject>` runs the hub's `adopt` gate in each subject's worktree.
 // The adopt's `check` step does the same.
 // With no hold of this machine standing, it ends `no_hold`.
+// A check that ends on an error posts it to the subject's nearest live orch, saying that the hold still stands.
 // All subjects green clears the hold; a failed subject files a fix task, bounded by `beam.adopt_fix_tries` per subject.
 //
 // # The envelope

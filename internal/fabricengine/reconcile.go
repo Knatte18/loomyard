@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -21,7 +22,31 @@ func (t *Topology) Reconcile(l *lymcwd.Location) (res fabriclayout.ReconcileResu
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	_, result, err := t.runReconcile(rec, l)
+	_, result, err := t.runReconcile(rec, l, "")
+	if err != nil {
+		return fabriclayout.ReconcileResult{}, err
+	}
+
+	regenerateAfterVerb(rec, l, "reconcile")
+
+	return result, nil
+}
+
+// ReconcilePair restores slug's pair alone in the hub of l, as after an add that was cut short.
+// The result lists that pair, with a failed repair in its Error field, or no pair when slug names no code worktree.
+// A pair whose records branch stands neither here nor on origin gets no new one and is reported as failed.
+// It holds the slug's teardown lock exclusively until it returns.
+func (t *Topology) ReconcilePair(l *lymcwd.Location, slug string) (res fabriclayout.ReconcileResult, err error) {
+	rec := NewMutations(l.HubPath)
+	defer func() { res.Mutations = rec.Snapshot() }()
+
+	release, err := t.lockPairTeardown(rec, l, slug, false, "re-run the command that completes the pair")
+	if err != nil {
+		return fabriclayout.ReconcileResult{}, err
+	}
+	defer release()
+
+	_, result, err := t.runReconcile(rec, l, slug)
 	if err != nil {
 		return fabriclayout.ReconcileResult{}, err
 	}
@@ -43,9 +68,11 @@ type reconcileRun struct {
 }
 
 // runReconcile runs the reconcile sweep's flow and returns the snapshot it ended on beside the result.
+// A non-empty only is the slug of the one pair it walks.
 // The result holds no mutations; they are on rec.
-func (t *Topology) runReconcile(rec *Mutations, l *lymcwd.Location) (fabriccore.Snapshot, fabriclayout.ReconcileResult, error) {
+func (t *Topology) runReconcile(rec *Mutations, l *lymcwd.Location, only string) (fabriccore.Snapshot, fabriclayout.ReconcileResult, error) {
 	run := &reconcileRun{l: l, facts: fabriccore.ReconcileSweepFacts{
+		Only:         only,
 		OriginRemote: originRemoteName,
 		AnchorFile:   lymcwd.AnchorFileName,
 	}}
@@ -72,6 +99,11 @@ func (run *reconcileRun) reader() *snapshotReader {
 		entries, err := List(run.l.WorktreePath())
 		if err != nil {
 			return fmt.Errorf("list worktrees: %w", err)
+		}
+		if run.facts.Only != "" {
+			entries = slices.DeleteFunc(entries, func(entry fabriclayout.WorktreeEntry) bool {
+				return filepath.Clean(filepath.FromSlash(entry.Path)) != WorktreePath(run.l, run.facts.Only)
+			})
 		}
 		run.facts.WorktreesRead, run.facts.Worktrees = true, entries
 		return nil

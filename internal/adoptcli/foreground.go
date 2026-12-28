@@ -43,7 +43,8 @@ func localRunRead(deps adoptDeps) func(slug, parent string) (shedengine.Status, 
 
 // runForeground runs the adopt of req in this process and prints `adopt: <step> done` on steps as each step ends.
 // It writes the hold, the owners and this machine's registry entry in one Bolt commit.
-// It adds the pairs of the adopted beams and takes each run moved from another machine over from origin.
+// It adds the pairs of the adopted beams, completing any that stands half-made.
+// It takes each run moved from another machine over from origin.
 // It then runs the catch-up over the hub, the deploy when root is a subject, and the workspace.
 // Last it runs the adopt check over the subjects of the hold.
 // A hold another machine took, or one that cleared, ends the adopt before the next of those steps and starts nothing.
@@ -127,7 +128,7 @@ func runForeground(deps adoptDeps, req request, steps io.Writer) (outcome, error
 		if deps.LocalPair(slug) {
 			continue
 		}
-		if _, err := deps.AddPair(slug); err != nil {
+		if err := deps.AddPair(slug); err != nil {
 			return finish(stopWith("re-run `"+rerun+"`", "lym adopt: add the pair of %s: %s", slug, addError(slug, rerun, err)))
 		}
 		outcomes[slug].PairAdded = true
@@ -304,10 +305,10 @@ func movedRun(hold boardengine.Hold, registry boardengine.Registry, identity mac
 
 // takeOverRuns takes each run moved from another machine over from origin.
 // The runs are the open runs under the adopted beams, and under root when rootAdopted, judged over hold.
-// A run whose pair this machine lacks gets it from origin first.
+// A run whose pair this machine lacks, or holds half-made, gets the pair whole first.
 // A beam under an adopted root that keeps its own owner on another machine is reported as owned elsewhere and left.
 // A task it takes over has its Claude account resolved afresh first, whether or not its pair was already here.
-// So has a beam whose pair it adds; a beam whose pair was here resolves its account at its next launch.
+// So has a beam whose pair it adds or completes; a beam whose pair was whole resolves its account at its next launch.
 func takeOverRuns(deps adoptDeps, hold boardengine.Hold, owners boardengine.Owners, identity machinename.Identity, adopted []string, rootAdopted bool, outcomes map[string]*slugOutcome) error {
 	rerun := rerunOf(holdSubjectNames(hold))
 	open, err := movedRuns(deps, owners, adopted, rootAdopted, deps.OriginRun)
@@ -334,7 +335,7 @@ func takeOverRuns(deps adoptDeps, hold boardengine.Hold, owners boardengine.Owne
 		}
 		adding := !deps.LocalPair(run.Slug)
 		if adding {
-			if _, err := deps.AddPair(run.Slug); err != nil {
+			if err := deps.AddPair(run.Slug); err != nil {
 				return stopWith("re-run `"+rerun+"`", "lym adopt: add the pair of the moved run %s: %s", run.Slug, addError(run.Slug, rerun, err))
 			}
 			out.PairAdded = true

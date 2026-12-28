@@ -140,8 +140,8 @@ func subjectDir(hubPath, subject string) string {
 }
 
 // runCheck runs the check under check.lock and returns the final record and whether this call ran it.
-// A subject owned by another machine ends the call with an error and a notice before the lock is taken;
-// it writes no record.
+// A subject owned by another machine ends the call with an error before the lock is taken;
+// it writes no record and posts nothing.
 // A held lock returns at once with no record written and nothing posted.
 // A failing reconcile ends the check failed before any tier runs,
 // so no check goes green on the template's tiers.
@@ -156,11 +156,7 @@ func runCheck(ctx context.Context, deps checkDeps) (CheckRecord, bool, error) {
 		return CheckRecord{}, false, fmt.Errorf("%s read the owner of %s: %w; way forward: fix the cause it names, then re-run %s", opening, deps.Subject, err, deps.Rerun)
 	}
 	if owner != "" {
-		text := fmt.Sprintf("%s %s is owned by %s, so no check ran; way forward: run %s on this machine", opening, deps.Subject, owner, deps.Rerun)
-		if err := deps.Notice(text); err != nil {
-			logger.Warn("adoptcli: the adopt check notice was not posted", "line", text, "error", err)
-		}
-		return CheckRecord{}, false, errors.New(text)
+		return CheckRecord{}, false, fmt.Errorf("%s %s is owned by %s, so no check ran; way forward: run %s on this machine", opening, deps.Subject, owner, deps.Rerun)
 	}
 
 	if err := os.MkdirAll(deps.Dir, 0o755); err != nil {

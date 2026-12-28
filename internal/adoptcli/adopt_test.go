@@ -157,13 +157,13 @@ func (w *world) deps() adoptDeps {
 			return status, found, nil
 		},
 		LocalPair: func(slug string) bool { return w.pairs[slug] },
-		AddPair: func(slug string) (fabriclayout.AddResult, error) {
+		AddPair: func(slug string) error {
 			w.order = append(w.order, "addpair:"+slug)
 			if err := w.addErr[slug]; err != nil {
-				return fabriclayout.AddResult{}, err
+				return err
 			}
 			w.pairs[slug] = true
-			return fabriclayout.AddResult{Slug: slug}, nil
+			return nil
 		},
 		ResolveAccount: func(slug string) error {
 			w.picked = append(w.picked, slug)

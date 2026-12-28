@@ -206,6 +206,9 @@ type ReconcileSweepFacts struct {
 	// OriginRemote and AnchorFile are the names that the details word.
 	OriginRemote string
 	AnchorFile   string
+	// Only is the slug of the one pair the sweep walks, empty for every pair.
+	// Such a sweep makes no new records branch.
+	Only string
 
 	WorktreesRead bool
 	Worktrees     []fabriclayout.WorktreeEntry
@@ -430,6 +433,11 @@ func recreateRecordsWorktree(sweep ReconcileSweepFacts, pair ReconcilePairFacts,
 		return nil
 	}
 
+	if sweep.Only != "" {
+		pr.Action = fabriclayout.ReconcileActionUnmanagedReported
+		pr.Error = fmt.Sprintf("weft branch %s exists neither locally nor on %s, so no weft worktree was made", branch, sweep.OriginRemote)
+		return nil
+	}
 	if !pair.RawRead {
 		return readSweep(FieldSweepRaw)
 	}

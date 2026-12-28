@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,13 +78,8 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 			}
 			return status, true, nil
 		},
-		LocalPair: func(slug string) bool {
-			info, err := os.Stat(fabricengine.WorktreePath(prime, slug))
-			return err == nil && info.IsDir()
-		},
-		AddPair: func(slug string) (fabriclayout.AddResult, error) {
-			return topology.Add(prime, slug, fabricengine.AddOptions{})
-		},
+		LocalPair:      func(slug string) bool { return pairStands(prime, slug) },
+		AddPair:        func(slug string) error { return addOrCompletePair(topology, prime, slug) },
 		ResolveAccount: func(slug string) error { return battencli.CheckWorktreeAccount(prime, slug, false) },
 		WriteAdopt: func(req boardengine.AdoptRequest) (boardengine.AdoptWrite, error) {
 			own, err := boardengine.EnsureIdentity()
@@ -165,6 +162,78 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 		HubPath:   prime.HubPath,
 		Now:       time.Now,
 	}, nil
+}
+
+// isDirectory reports whether a directory stands at path.
+func isDirectory(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// pairStands reports whether slug's pair is whole in the hub of prime: both worktrees stand and every link is in place.
+func pairStands(prime *lymcwd.Location, slug string) bool {
+	if !isDirectory(fabricengine.WorktreePath(prime, slug)) || !isDirectory(fabricengine.RecordsWorktreePath(prime, slug)) {
+		return false
+	}
+	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	if err != nil {
+		return false
+	}
+	linked, err := fabricengine.AllJunctionsWiredHere(pair)
+	return err == nil && linked
+}
+
+// addOrCompletePair makes slug's pair whole in the hub of prime.
+// It completes a pair whose code worktree stands, as an add that was cut short leaves it, and adds any other.
+func addOrCompletePair(topology *fabricengine.Topology, prime *lymcwd.Location, slug string) error {
+	if isDirectory(fabricengine.WorktreePath(prime, slug)) {
+		result, err := topology.ReconcilePair(prime, slug)
+		if err != nil {
+			return halfPairError(slug, err)
+		}
+		// A directory that is no worktree is reported as no pair, and the add judges it.
+		if len(result.Pairs) > 0 {
+			pair := result.Pairs[0]
+			if pair.Error != "" {
+				return unrepairedPairError(prime, slug, errors.New(pair.Error))
+			}
+			if !pairStands(prime, slug) {
+				return halfPairError(slug, errors.New(pair.Detail))
+			}
+			return nil
+		}
+	}
+	_, err := topology.Add(prime, slug, fabricengine.AddOptions{})
+	return err
+}
+
+// unrepairedPairError words the failed repair cause of slug's half-made pair in the hub of prime.
+// A killed add can leave a staging worktree that holds the records branch.
+// The error then names the command that removes that worktree.
+// Otherwise it names the command that clears the pair.
+func unrepairedPairError(prime *lymcwd.Location, slug string, cause error) error {
+	repository, err := fabricengine.RecordsRepoRoot(prime)
+	if err != nil {
+		return halfPairError(slug, errors.Join(cause, err))
+	}
+	entries, err := fabricengine.List(repository)
+	if err != nil {
+		return halfPairError(slug, errors.Join(cause, err))
+	}
+	name := filepath.Base(fabricengine.RecordsWorktreePath(prime, slug))
+	leftover := slices.IndexFunc(entries, func(entry fabriclayout.WorktreeEntry) bool {
+		return fabriclayout.InWorktreeStaging(entry.Path) && filepath.Base(filepath.FromSlash(entry.Path)) == name
+	})
+	if leftover < 0 {
+		return halfPairError(slug, cause)
+	}
+	return fmt.Errorf("the pair stands half-made and was not completed: %w; an add that was killed left the staging worktree %s, which holds the records branch; only when no `lym` command is making the pair, remove it with `git -C \"%s\" worktree remove --force --force \"%s\"`",
+		cause, entries[leftover].Path, repository, entries[leftover].Path)
+}
+
+// halfPairError words the failure cause of completing slug's half-made pair, with the command that clears the pair.
+func halfPairError(slug string, cause error) error {
+	return fmt.Errorf("the pair stands half-made and was not completed: %w; fix what it names, or remove the half pair with `lym fabric remove --force %s`, which also discards uncommitted changes in it", cause, slug)
 }
 
 // takeOverRun moves the run slug, with subject the adopt subject that moves it, to the machine named by machine.

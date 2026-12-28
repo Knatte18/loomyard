@@ -37,12 +37,11 @@ const (
 	taskSlug     = "alpha"
 )
 
-func TestAdoptIntegration_SecondCloneTakesOver(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	boardkit.InstallReplay(t)
-
-	first := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+// hubWithPushedRun returns a hub the first machine owns, whose task has a pair and a running run, both pushed to origin.
+// It also returns the path of the run's status file relative to the pair's records worktree.
+func hubWithPushedRun(t *testing.T) (first *hubforge.Hub, pairStatusRel string) {
+	t.Helper()
+	first = hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPair(t, first, taskSlug)
 
 	board, err := boardengine.OpenHub(first.Path)
@@ -80,14 +79,90 @@ func TestAdoptIntegration_SecondCloneTakesOver(t *testing.T) {
 	if _, err := fabricengine.PushPairAnchored(first.Location, fabricengine.EnvSyncOptions(), fabriclayout.PairPush{LockWait: fabriclayout.StatusPushLockWait}); err != nil {
 		t.Fatalf("push the run record: %v", err)
 	}
-	_, pairStatusRel, err := shedrun.TreeRunFileRels(taskSlug)
+	_, pairStatusRel, err = shedrun.TreeRunFileRels(taskSlug)
 	if err != nil {
 		t.Fatalf("TreeRunFileRels(%q): %v", taskSlug, err)
 	}
 	pairRecords := first.PairRecordsSibling(taskSlug)
 	gitkit.CommitFile(t, pairRecords, pairStatusRel, string(status), "test: the pair's own run record")
 	gitkit.MustRun(t, pairRecords, "git", "push", "origin", gitkit.CurrentBranch(t, pairRecords))
+	return first, pairStatusRel
+}
 
+func TestAdoptIntegration_AnAdoptStoppedWhileAddingAPairFinishesWhenRunAgain(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// killedInCheckout leaves the staging worktree of an add killed while git checked out the records worktree.
+		killedInCheckout bool
+	}{
+		{"StoppedBeforeTheRecordsWorktree", false},
+		{"KilledInTheRecordsCheckout", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			boardkit.InstallReplay(t)
+
+			first, _ := hubWithPushedRun(t)
+			second := hubforge.CloneSecond(t, first)
+			seedAdoptGate(t, second)
+			// The stopped adopt made the pair's code worktree.
+			branch := gitkit.CurrentBranch(t, first.PairCodeWorktree(taskSlug))
+			gitkit.MustRun(t, first.PairCodeWorktree(taskSlug), "git", "push", "origin", branch)
+			gitkit.MustRun(t, second.PrimeWorktree(), "git", "fetch", "origin")
+			gitkit.MustRun(t, second.PrimeWorktree(), "git", "worktree", "add", "-b", branch, second.PairCodeWorktree(taskSlug), "origin/"+branch)
+			if tt.killedInCheckout {
+				clearRefusedStagingLeftover(t, first, second)
+			}
+
+			got, err := adoptcli.AdoptAs(second.Location, machinename.Name, []string{boardengine.RootSubject}, false)
+			if err != nil {
+				t.Fatalf("the adopt over the half pair = %+v, %v; want the pair completed and the run taken over", got.Slugs, err)
+			}
+
+			if moved := slugOutcomeOf(t, got, taskSlug); !moved.PairAdded || moved.Run != "taken over" {
+				t.Errorf("outcome of the half pair's run = %+v; want the pair added and the run taken over", moved)
+			}
+			pair, err := lymcwd.ResolveWorktree(second.PairCodeWorktree(taskSlug))
+			if err != nil {
+				t.Fatalf("the completed pair does not resolve: %v", err)
+			}
+			if wired, err := fabricengine.LymJunctionWiredHere(pair); err != nil || !wired {
+				t.Errorf("LymJunctionWiredHere(the completed pair) = %v, %v; want its links in place", wired, err)
+			}
+			if _, err := adoptcli.AdoptAs(second.Location, machinename.Name, []string{boardengine.RootSubject}, false); err != nil {
+				t.Errorf("the rerun over the completed pair should pass: %v", err)
+			}
+		})
+	}
+}
+
+// clearRefusedStagingLeftover leaves in second a locked staging worktree holding the task's records branch.
+// It checks that the adopt refuses, naming the command that removes that worktree, and then runs the command.
+func clearRefusedStagingLeftover(t *testing.T, first, second *hubforge.Hub) {
+	t.Helper()
+	branch := gitkit.CurrentBranch(t, first.PairRecordsSibling(taskSlug))
+	records := second.PairRecordsSibling(taskSlug)
+	staging := filepath.Join(filepath.Dir(records), fabriclayout.WorktreeStagingPrefix+"killed", filepath.Base(records))
+	gitkit.MustRun(t, second.PrimeRecords(), "git", "fetch", "origin")
+	gitkit.MustRun(t, second.PrimeRecords(), "git", "worktree", "add", "--lock", "-b", branch, staging, "origin/"+branch)
+
+	got, err := adoptcli.AdoptAs(second.Location, machinename.Name, []string{boardengine.RootSubject}, false)
+	if want := `worktree remove --force --force "` + staging + `"`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("the adopt over the staging leftover = %+v, %v; want a refusal naming %q", got.Slugs, err, want)
+	}
+	gitkit.MustRun(t, second.PrimeRecords(), "git", "worktree", "remove", "--force", "--force", staging)
+}
+
+func TestAdoptIntegration_SecondCloneTakesOver(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	boardkit.InstallReplay(t)
+
+	first, pairStatusRel := hubWithPushedRun(t)
 	second := hubforge.CloneSecond(t, first)
 	seedAdoptGate(t, second)
 	firstState := runStateOf(t, first)

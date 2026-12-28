@@ -229,7 +229,7 @@ func TestRunCheck(t *testing.T) {
 		}
 	})
 
-	t.Run("a subject owned elsewhere posts the notice naming its adopt, writes no record and runs no gate", func(t *testing.T) {
+	t.Run("a subject owned elsewhere returns an error naming its adopt, writes no record and runs no gate", func(t *testing.T) {
 		t.Parallel()
 		f := newCheckFixture(t, nil, 0)
 		f.ownedBy = "otherbox"
@@ -239,8 +239,8 @@ func TestRunCheck(t *testing.T) {
 		if ran || err == nil || err.Error() != want {
 			t.Errorf("runCheck() = ran %v, error %v; want it not to run, with the error %q", ran, err, want)
 		}
-		if !slices.Equal(f.notices, []string{want}) || f.gateCalls != 0 || f.reconciled != 0 {
-			t.Errorf("notices = %q, gate calls = %d, reconciles = %d; want the one notice and nothing run", f.notices, f.gateCalls, f.reconciled)
+		if len(f.notices) != 0 || f.gateCalls != 0 || f.reconciled != 0 {
+			t.Errorf("notices = %q, gate calls = %d, reconciles = %d; want no notice beside the error and nothing run", f.notices, f.gateCalls, f.reconciled)
 		}
 		if _, err := os.Stat(f.dir); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("Stat(%s) error = %v; want no directory or record written", f.dir, err)

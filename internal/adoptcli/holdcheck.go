@@ -53,6 +53,7 @@ const (
 // DropBoltHold lifts this machine's bolt-hold entries from the pause record, turning one with a hold reason into a hold.
 // BeamUp brings the subject's worktree up; a nil BeamUp brings nothing up.
 // Notice posts a line about a subject to its nearest live orch, and LimitNotice posts it as the subject's dobby notice.
+// Notice posts from the prime for a subject whose worktree does not resolve.
 type holdCheckDeps struct {
 	PullBolt     func() error
 	Hold         func(first string) (hold boardengine.Hold, own, found bool, err error)
@@ -89,6 +90,7 @@ type holdCheckRun struct {
 	deps   holdCheckDeps
 	result holdCheckResult
 	// names holds the hold's subjects in the hold's order, and rerun the command that checks them again.
+	// Until the hold is read, both cover the subject asked for alone.
 	names []string
 	rerun string
 }
@@ -122,86 +124,97 @@ func (r *holdCheckRun) sayLimit(subject, line string) {
 // With a subject failed it files the fix task of the first failing subject in the hold's order.
 // It keeps that subject's tries in the hold.
 // It brings each subject's worktree up so the task's dobby starts it.
+// An error it returns is posted too, saying that the hold still stands.
 func runHoldCheck(ctx context.Context, deps holdCheckDeps, first string) (holdCheckResult, error) {
-	run := &holdCheckRun{deps: deps, result: holdCheckResult{States: map[string]string{}}}
-	if err := deps.PullBolt(); err != nil {
-		return run.result, fmt.Errorf("pull Bolt before the adopt check of %s: %w; way forward: re-run lym adopt %s once origin answers", first, err, first)
+	run := &holdCheckRun{
+		deps: deps, result: holdCheckResult{States: map[string]string{}},
+		names: []string{first}, rerun: rerunOf([]string{first}),
 	}
-	hold, own, found, err := deps.Hold(first)
+	err := run.check(ctx, first)
 	if err != nil {
-		return run.result, fmt.Errorf("read the hold before the adopt check of %s: %w; way forward: fix the cause it names, then run lym adopt %s", first, err, first)
+		run.say(first, fmt.Sprintf("the adopt check of %s ended early, so the hold over %s still stands: %v; run %s to check it again", first, strings.Join(run.names, ", "), err, run.rerun))
+	}
+	return run.result, err
+}
+
+// check checks every subject of this machine's hold, first first, and settles the end in the run's result.
+func (r *holdCheckRun) check(ctx context.Context, first string) error {
+	if err := r.deps.PullBolt(); err != nil {
+		return fmt.Errorf("pull Bolt before the adopt check of %s: %w; way forward: re-run lym adopt %s once origin answers", first, err, first)
+	}
+	hold, own, found, err := r.deps.Hold(first)
+	if err != nil {
+		return fmt.Errorf("read the hold before the adopt check of %s: %w; way forward: fix the cause it names, then run lym adopt %s", first, err, first)
 	}
 	if !found {
-		run.result.State = holdStateNoHold
-		run.say(first, fmt.Sprintf("no hold of this machine stands for %s, so nothing was checked; way forward: run lym adopt %s, which writes the hold and checks", first, first))
-		return run.result, nil
+		r.result.State = holdStateNoHold
+		r.say(first, fmt.Sprintf("no hold of this machine stands for %s, so nothing was checked; way forward: run lym adopt %s, which writes the hold and checks", first, first))
+		return nil
 	}
 	if !own {
-		run.result.State = holdStateNoHold
-		run.say(first, fmt.Sprintf("no hold of this machine stands for %s, so nothing was checked: machine %s holds the hub; way forward: wait for its adopt to finish, then run lym adopt %s", first, hold.Machine, first))
-		return run.result, nil
+		r.result.State = holdStateNoHold
+		r.say(first, fmt.Sprintf("no hold of this machine stands for %s, so nothing was checked: machine %s holds the hub; way forward: wait for its adopt to finish, then run lym adopt %s", first, hold.Machine, first))
+		return nil
 	}
 
-	for _, subject := range hold.Subjects {
-		run.names = append(run.names, subject.Subject)
-	}
-	run.rerun = "lym adopt " + strings.Join(run.names, " ")
-	if !slices.Contains(run.names, first) {
-		return run.result, fmt.Errorf("the adopt check of %s is outside this machine's hold, which covers %s; way forward: run %s", first, strings.Join(run.names, ", "), run.rerun)
+	r.names = holdSubjectNames(hold)
+	r.rerun = rerunOf(r.names)
+	if !slices.Contains(r.names, first) {
+		return fmt.Errorf("the adopt check of %s is outside this machine's hold, which covers %s; way forward: run %s", first, strings.Join(r.names, ", "), r.rerun)
 	}
 
-	order := append([]string{first}, slices.DeleteFunc(slices.Clone(run.names), func(name string) bool { return name == first })...)
+	order := append([]string{first}, slices.DeleteFunc(slices.Clone(r.names), func(name string) bool { return name == first })...)
 	records := map[string]CheckRecord{}
 	for _, subject := range order {
-		record, ran, err := deps.Check(ctx, subject, run.rerun)
+		record, ran, err := r.deps.Check(ctx, subject, r.rerun)
 		if err != nil {
-			return run.result, err
+			return err
 		}
 		if !ran {
-			run.result.State = holdStateAlreadyRunning
-			run.say(subject, fmt.Sprintf("the adopt check of %s is already running and posts its own end; way forward: wait for it, then run %s if the hold still stands", subject, run.rerun))
-			return run.result, nil
+			r.result.State = holdStateAlreadyRunning
+			r.say(subject, fmt.Sprintf("the adopt check of %s is already running and posts its own end; way forward: wait for it, then run %s if the hold still stands", subject, r.rerun))
+			return nil
 		}
 		records[subject] = record
-		run.result.States[subject] = record.State
+		r.result.States[subject] = record.State
 	}
-	run.result.Ran = true
+	r.result.Ran = true
 
-	var failing string
-	for _, name := range run.names {
-		if records[name].State != checkGreen {
-			failing = name
-			break
-		}
+	failing := slices.IndexFunc(hold.Subjects, func(subject boardengine.HoldSubject) bool {
+		return records[subject.Subject].State != checkGreen
+	})
+	if failing < 0 {
+		r.endGreen(first)
+		return nil
 	}
-	if failing == "" {
-		return run.endGreen(first), nil
-	}
-	index := slices.IndexFunc(hold.Subjects, func(subject boardengine.HoldSubject) bool { return subject.Subject == failing })
-	return run.endFailed(failing, hold.Subjects[index].Tries, records[failing]), nil
+	subject := hold.Subjects[failing]
+	r.endFailed(subject.Subject, subject.Tries, records[subject.Subject])
+	return nil
 }
 
 // endGreen settles a check whose every subject is green.
 // When this machine's hold no longer stands as the end begins, it removes no fix task and brings nothing up.
-func (r *holdCheckRun) endGreen(first string) holdCheckResult {
-	notCleared := func(cause string) holdCheckResult {
+func (r *holdCheckRun) endGreen(first string) {
+	notCleared := func(cause string) {
 		r.result.State = holdStateNotCleared
 		r.say(first, fmt.Sprintf("the adopt check of %s is green, but its end did not finish: %s; way forward: re-run %s, whose check goes green again and clears the hold", first, cause, r.rerun))
-		return r.result
 	}
 	if err := r.deps.PullBolt(); err != nil {
-		return notCleared(fmt.Sprintf("Bolt was not pulled (%v)", err))
+		notCleared(fmt.Sprintf("Bolt was not pulled (%v)", err))
+		return
 	}
 	hold, own, found, err := r.deps.Hold(first)
 	if err != nil {
-		return notCleared(fmt.Sprintf("the hold was not read (%v)", err))
+		notCleared(fmt.Sprintf("the hold was not read (%v)", err))
+		return
 	}
 	if !found || !own {
 		holder := ""
 		if found {
 			holder = hold.Machine
 		}
-		return r.lost(first, holder)
+		r.lost(first, holder)
+		return
 	}
 
 	for _, subject := range r.names {
@@ -213,11 +226,14 @@ func (r *holdCheckRun) endGreen(first string) holdCheckResult {
 	var refusal *boardengine.HoldRefusal
 	switch {
 	case errors.As(err, &refusal) && !refusal.OwnStands:
-		return r.lost(first, refusal.Machine)
+		r.lost(first, refusal.Machine)
+		return
 	case err != nil:
-		return notCleared(fmt.Sprintf("the hold was not cleared (%v)", err))
+		notCleared(fmt.Sprintf("the hold was not cleared (%v)", err))
+		return
 	case !cleared:
-		return r.lost(first, "")
+		r.lost(first, "")
+		return
 	}
 
 	r.bringUp()
@@ -225,19 +241,17 @@ func (r *holdCheckRun) endGreen(first string) holdCheckResult {
 		r.say(first, fmt.Sprintf("the bolt-hold entries of the runs were not lifted (%v); the worktree's dobby lifts them at its next tick, or run lym beam start %s when none runs; one carrying a hold reason stays as a hold", err, first))
 	}
 	r.result.State, r.result.Green = checkGreen, true
-	return r.result
 }
 
 // lost ends the check with the hold lost: holder is the machine that took it, empty when it cleared.
 // Nothing is brought up, so a fix task another machine's take-hold now owns stays standing.
-func (r *holdCheckRun) lost(subject, holder string) holdCheckResult {
+func (r *holdCheckRun) lost(subject, holder string) {
 	r.result.State, r.result.HoldLost = holdStateLost, true
 	if holder == "" {
 		r.say(subject, fmt.Sprintf("the hold of this machine no longer stands: it cleared meanwhile, so nothing was brought up here; way forward: run %s if the runs do not go on", r.rerun))
-		return r.result
+		return
 	}
 	r.say(subject, fmt.Sprintf("the hold of this machine no longer stands: machine %s took it, so nothing was brought up here; way forward: wait for its adopt to finish, then run %s if needed", holder, r.rerun))
-	return r.result
 }
 
 // bringUp brings each subject's worktree up, adding a line naming `lym beam start` for each that fails.
@@ -256,11 +270,11 @@ func (r *holdCheckRun) bringUp() {
 // failing is the first failed subject in the hold's order, and tries is its count recorded in the hold.
 // A subject that failed before any tier ended gets no fix task.
 // A hold write that lost the hold to another machine brings nothing up.
-func (r *holdCheckRun) endFailed(failing string, tries int, record CheckRecord) holdCheckResult {
+func (r *holdCheckRun) endFailed(failing string, tries int, record CheckRecord) {
 	r.result.State = checkFailed
 	if record.FailedTier == nil {
 		r.say(failing, fmt.Sprintf("the adopt check of %s failed before any tier ended, so no fix task was filed; way forward: fix what its notice names, then run %s", failing, r.rerun))
-		return r.result
+		return
 	}
 	task, lines, lost := r.deps.Fix(failing, tries, record, r.rerun)
 	r.result.FixTask = task
@@ -273,10 +287,9 @@ func (r *holdCheckRun) endFailed(failing string, tries int, record CheckRecord) 
 	}
 	if lost != nil && !lost.OwnStands {
 		r.result.State, r.result.HoldLost = holdStateLost, true
-		return r.result
+		return
 	}
 	r.bringUp()
-	return r.result
 }
 
 // hubHoldCheckDeps fills holdCheckDeps over the hub of prime.
@@ -344,7 +357,8 @@ func hubHoldCheckDeps(prime *lymcwd.Location, terminal io.Writer, noOrch bool) (
 		Notice: func(subject, line string) error {
 			worktree, err := resolveSubjectWorktree(prime, subject)
 			if err != nil {
-				return err
+				logger.Warn("adoptcli: posting the adopt check notice from the prime", "subject", subject, "error", err)
+				worktree = prime
 			}
 			return requirePosted(orchcli.NotifyFrom(worktree, runOfSubject(subject), checkProgram, line))
 		},

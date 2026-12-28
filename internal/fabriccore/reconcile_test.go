@@ -114,6 +114,8 @@ func TestReconcileSweepFlow(t *testing.T) {
 	unmigrated, unwirable := migrated, broken
 	unmigrated.MigratedError, unwirable.WiredNamesError = "boom", "boom"
 	firstRemovalFailed := slices.Concat(done(restore, scratch), failed(remove("_a")))
+	alone := standing(raw, done(resolve)...)
+	alone.Sweep.Only = "a"
 
 	type pairResult = fabriclayout.ReconcilePairResult
 	result := func(action fabriclayout.ReconcileAction, detail, pairError string) pairResult {
@@ -143,6 +145,8 @@ func TestReconcileSweepFlow(t *testing.T) {
 		{"RawGetsADormantWeft", at(raw, done(resolve)...), list(dormant), pairResult{}},
 		{"DormantWeftIsNotWired", at(raw, done(resolve, dormant)...), finished, result(fabriclayout.ReconcileActionRawAdopted,
 			"adopted raw warp worktree at /hub/a; weft branch a-weft created dormant (re-run lym fabric reconcile to wire it)", "")},
+		{"ARawPairSweptAloneGetsNoDormantWeft", alone, finished,
+			result(unmanaged, "", "weft branch a-weft exists neither locally nor on origin, so no weft worktree was made")},
 		{"Unmanaged", at(fabriccore.ReconcilePairFacts{RawRead: true}, done(resolve)...), finished, result(unmanaged,
 			"warp worktree /hub/a is on branch a with no weft sibling; run `lym fabric add` or `lym fabric reconcile`", "")},
 

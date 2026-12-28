@@ -9,8 +9,7 @@ import (
 
 // refuseStandingMove refuses an adopt while an anchor change stands in a worktree it would act under.
 // slugs lists the adopted beams and the runs moved with them.
-// It checks the prime's worktree and the parent worktree of each slug.
-// It also checks each slug's own worktree when this machine holds its pair.
+// It checks the prime's worktree, and each slug's own and parent worktree.
 // Nothing runs under a moving anchor: no hold is written, no pair added and no run taken over.
 // A nil `MoveInProgress` reads as no record standing.
 func refuseStandingMove(deps adoptDeps, slugs []string) error {
@@ -20,14 +19,11 @@ func refuseStandingMove(deps adoptDeps, slugs []string) error {
 	// The empty name is the prime's worktree.
 	subjects := []string{""}
 	for _, slug := range slugs {
-		if deps.LocalPair(slug) {
-			subjects = append(subjects, slug)
-		}
 		parent, err := deps.ParentOf(slug)
 		if err != nil {
 			return fmt.Errorf("lym adopt: read the parent of %s, so nothing ran: %w; %s", slug, err, reentry)
 		}
-		subjects = append(subjects, parent)
+		subjects = append(subjects, slug, parent)
 	}
 	checked := map[string]bool{}
 	for _, subject := range subjects {

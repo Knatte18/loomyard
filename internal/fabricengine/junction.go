@@ -35,6 +35,21 @@ func LymJunctionWiredHere(l *lymcwd.Location) (bool, error) {
 	return fslink.IsLink(WarpLymLinkHere(l))
 }
 
+// AllJunctionsWiredHere reports whether every junction the current worktree's configuration names is a link.
+func AllJunctionsWiredHere(l *lymcwd.Location) (bool, error) {
+	names, err := RepoWiredNames(l)
+	if err != nil {
+		return false, err
+	}
+	for _, junction := range WarpJunctionsHere(l, names) {
+		linked, err := fslink.IsLink(junction.Link)
+		if err != nil || !linked {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 // WarpJunction represents a directory junction in the warp worktree that links to a weft directory.
 type WarpJunction struct {
 	Name string
