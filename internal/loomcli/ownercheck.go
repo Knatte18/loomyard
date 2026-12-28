@@ -86,15 +86,8 @@ func localOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machine
 	if err != nil {
 		return ownerVerdict{}, err
 	}
-	owner, err := owners.Effective(slug, parentOf)
-	if err != nil {
-		return ownerVerdict{}, err
-	}
-	subject, err := owners.AdoptSubject(slug, parentOf)
-	if err != nil {
-		return ownerVerdict{}, err
-	}
-	return ownerVerdict{Owner: owner, AdoptSubject: subject, Elsewhere: boardengine.OwnedElsewhere(owner, owners.Registry, here)}, nil
+	ownership, err := owners.OwnershipOf(slug, here, parentOf)
+	return ownerVerdict{Owner: ownership.Owner, AdoptSubject: ownership.Subject, Elsewhere: ownership.Elsewhere}, err
 }
 
 // refuseRestart writes the refusal envelope when verb may not put the run back to work:

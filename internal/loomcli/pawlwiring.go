@@ -84,19 +84,8 @@ func pawlDeps(location *lymcwd.Location, slug string) (pawlengine.Deps, error) {
 			return producer, nil
 		},
 		OwnedElsewhere: func() (bool, error) {
-			here, err := machinename.ReadIdentity()
-			if err != nil {
-				return false, err
-			}
-			registry, err := hubRegistry(location)
-			if err != nil {
-				return false, err
-			}
-			owner, _, err := ownerOfSubject(location, slug)
-			if err != nil {
-				return false, err
-			}
-			return boardengine.OwnedElsewhere(owner, registry, here), nil
+			ownership, err := ownershipOf(location, slug)
+			return ownership.Elsewhere, err
 		},
 		MarkBeam: func() error {
 			hub, err := prime()
@@ -512,36 +501,29 @@ func openLandRequestWatch(paths pawlengine.Paths) <-chan struct{} {
 	return changed
 }
 
-// ownerOfSubject returns the owner machine the board entry slug reads as, from the local board.
-// It also returns the subject that `lym adopt` takes to move the entry.
-// An empty slug is the root: its owner is the prime owner and its subject the root's.
-func ownerOfSubject(location *lymcwd.Location, slug string) (owner, subject string, err error) {
+// hubOwners reads the owner records of the hub's local board.
+// parentOf names the parent of a slug of that hub, or "" for the prime.
+func hubOwners(location *lymcwd.Location) (owners boardengine.Owners, parentOf func(slug string) (string, error), err error) {
 	prime, err := primeOfHub(location)
 	if err != nil {
-		return "", "", err
+		return boardengine.Owners{}, nil, err
 	}
-	owners, err := boardengine.ReadOwners(fabriclayout.BoardDir(location.HubPath))
-	if err != nil {
-		return "", "", err
-	}
-	if slug == "" {
-		return owners.Prime, boardengine.RootSubject, nil
-	}
-	parentOf := func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) }
-	if owner, err = owners.Effective(slug, parentOf); err != nil {
-		return "", "", err
-	}
-	subject, err = owners.AdoptSubject(slug, parentOf)
-	return owner, subject, err
+	owners, err = boardengine.ReadOwners(fabriclayout.BoardDir(location.HubPath))
+	return owners, func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) }, err
 }
 
-// hubRegistry reads the machine registry the hub's local board records.
-func hubRegistry(location *lymcwd.Location) (boardengine.Registry, error) {
-	owners, err := boardengine.ReadOwners(fabriclayout.BoardDir(location.HubPath))
+// ownershipOf returns who owns slug by the hub's local board, as this machine judges it.
+// The empty slug is the prime.
+func ownershipOf(location *lymcwd.Location, slug string) (boardengine.Ownership, error) {
+	here, err := machinename.ReadIdentity()
 	if err != nil {
-		return nil, err
+		return boardengine.Ownership{}, err
 	}
-	return owners.Registry, nil
+	owners, parentOf, err := hubOwners(location)
+	if err != nil {
+		return boardengine.Ownership{}, err
+	}
+	return owners.OwnershipOf(slug, here, parentOf)
 }
 
 // pawlRecheck reads what the landing re-check judges for the beam slug at location.
@@ -549,10 +531,6 @@ func hubRegistry(location *lymcwd.Location) (boardengine.Registry, error) {
 // It returns the lines naming each failed check, empty when the beam may land.
 func pawlRecheck(location *lymcwd.Location, slug string) ([]string, error) {
 	here, err := machinename.ReadIdentity()
-	if err != nil {
-		return nil, err
-	}
-	registry, err := hubRegistry(location)
 	if err != nil {
 		return nil, err
 	}
@@ -565,15 +543,15 @@ func pawlRecheck(location *lymcwd.Location, slug string) ([]string, error) {
 		return nil, err
 	}
 	refusal := battencli.BeamLandRefusal(prime, slug)
-	beamOwner, beamSubject, err := ownerOfSubject(location, slug)
+	beam, err := ownershipOf(location, slug)
 	if err != nil {
 		return nil, err
 	}
-	parent, err := hubgeom.ParentOf(prime, slug)
+	parentSlug, err := hubgeom.ParentOf(prime, slug)
 	if err != nil {
 		return nil, err
 	}
-	parentOwner, parentSubject, err := ownerOfSubject(location, parent)
+	parent, err := ownershipOf(location, parentSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -586,12 +564,12 @@ func pawlRecheck(location *lymcwd.Location, slug string) ([]string, error) {
 		Ready:           ready,
 		WorkRemains:     !blockers.Empty(),
 		MachineName:     here.Name,
-		BeamOwner:       beamOwner,
-		BeamSubject:     beamSubject,
-		BeamElsewhere:   boardengine.OwnedElsewhere(beamOwner, registry, here),
-		ParentOwner:     parentOwner,
-		ParentSubject:   parentSubject,
-		ParentElsewhere: boardengine.OwnedElsewhere(parentOwner, registry, here),
+		BeamOwner:       beam.Owner,
+		BeamSubject:     beam.Subject,
+		BeamElsewhere:   beam.Elsewhere,
+		ParentOwner:     parent.Owner,
+		ParentSubject:   parent.Subject,
+		ParentElsewhere: parent.Elsewhere,
 	}
 	if refusal != nil {
 		facts.Refused, facts.RefusalText = true, refusal.Error()

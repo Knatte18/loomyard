@@ -111,6 +111,7 @@ type OriginSeams struct {
 
 // OwnerReader answers the owner question over the run ledger's file of the hub at hubPath.
 // It returns the effective owner of slug and the subject `lym adopt` takes to move it.
+// The subject is empty for a slug no other machine owns.
 // It also returns whether the owner is another machine.
 // An error, including this machine having no name, is returned, so no owner is ever compared with an empty name.
 type OwnerReader func(hubPath string, ledger []byte, slug string) (owner, subject string, elsewhere bool, err error)

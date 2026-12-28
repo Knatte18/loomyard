@@ -147,6 +147,7 @@ func (s *Store) effectiveOwner(slug string) (string, error) {
 // checkOwnerPayload judges the owner_machine key of an upsert payload against the entry's effective owner.
 // A value equal to it is a no-op and is dropped from fields;
 // any other value is refused, since an upsert never writes an owner.
+// An entry the board does not hold yet has no owner to equal but the empty one.
 // A payload without the key passes untouched.
 func checkOwnerPayload(s *Store, fields map[string]any) error {
 	value, carried := fields["owner_machine"]
@@ -154,9 +155,12 @@ func checkOwnerPayload(s *Store, fields map[string]any) error {
 		return nil
 	}
 	slug, _ := fields["slug"].(string)
-	effective, err := s.effectiveOwner(slug)
-	if err != nil {
-		return fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
+	effective := ""
+	if s.hasEntry(slug) {
+		var err error
+		if effective, err = s.effectiveOwner(slug); err != nil {
+			return fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
+		}
 	}
 	if proposed, isString := value.(string); isString && proposed == effective {
 		delete(fields, "owner_machine")
@@ -169,47 +173,71 @@ func checkOwnerPayload(s *Store, fields map[string]any) error {
 	return fmt.Errorf("entry %q is owned by %q, and an upsert never changes an owner: run `lym adopt %s` from this machine's prime to take it over", slug, effective, subject)
 }
 
-// Effective returns the owner machine the entry slug reads as, where "" means owned by no other machine.
-// A slug the board does not hold reads as "".
-// A beam project reads its recorded owner, else its parent's.
-// Every other entry reads its parent's owner,
-// and a task or grouping project records none.
-// parentOf names the entry's parent slug, or "" for the root, whose owner is the prime owner.
-func (o Owners) Effective(slug string, parentOf func(slug string) (string, error)) (string, error) {
-	entry, held := o.Entries[slug]
-	if !held {
-		return "", nil
+// Ownership is which machine may drive the run of one slug, as one machine judges it.
+type Ownership struct {
+	// Owner is the machine the slug reads as owned by, empty when none is recorded.
+	Owner string
+	// Subject is what `lym adopt` takes to move the slug here, empty when Elsewhere is false.
+	Subject string
+	// Elsewhere reports whether Owner is a machine other than the judging one.
+	Elsewhere bool
+}
+
+// OwnershipOf returns who owns slug, as the machine here judges it through the board's machine registry.
+// The empty slug is the prime.
+// The adopt subject is read only for a slug another machine owns.
+// parentOf names the parent of a slug, or "" for the prime.
+// An error names the read it comes from.
+func (o Owners) OwnershipOf(slug string, here machinename.Identity, parentOf func(slug string) (string, error)) (Ownership, error) {
+	owner, err := o.Effective(slug, parentOf)
+	if err != nil {
+		return Ownership{}, fmt.Errorf("read the owner of %s: %w", slug, err)
 	}
-	if entry.isBeamProject() && entry.Owner != "" {
+	if !OwnedElsewhere(owner, o.Registry, here) {
+		return Ownership{Owner: owner}, nil
+	}
+	subject, err := o.AdoptSubject(slug, parentOf)
+	if err != nil {
+		return Ownership{}, fmt.Errorf("read what adopt takes for %s: %w", slug, err)
+	}
+	return Ownership{Owner: owner, Subject: subject, Elsewhere: true}, nil
+}
+
+// Effective returns the owner machine slug reads as, where "" means owned by no other machine.
+// The empty slug is the prime, which reads the prime owner.
+// A beam project reads its recorded owner, else its parent's.
+// Every other slug reads its parent's owner, one the board does not hold included.
+// parentOf names the parent of a slug, or "" for the prime.
+func (o Owners) Effective(slug string, parentOf func(slug string) (string, error)) (string, error) {
+	if slug == "" {
+		return o.Prime, nil
+	}
+	if entry := o.Entries[slug]; entry.isBeamProject() && entry.Owner != "" {
 		return entry.Owner, nil
 	}
 	parent, err := parentOf(slug)
 	if err != nil {
 		return "", err
 	}
-	if parent == "" {
-		return o.Prime, nil
-	}
 	return o.Effective(parent, parentOf)
 }
 
-// AdoptSubject returns the subject that moves the ownership of the entry slug:
+// AdoptSubject returns the subject that moves the ownership of slug:
 // the slug itself for a beam project that is not an open root-driven one,
 // else the nearest such beam project above it, else RootSubject.
 // An open root-driven beam records no owner, so it is never its own subject.
-// A slug the board does not hold is its own subject.
-// parentOf names the entry's parent slug, or "" for the root.
+// The empty slug is the prime, and a slug the board does not hold moves with its parent.
+// parentOf names the parent of a slug, or "" for the prime.
 func (o Owners) AdoptSubject(slug string, parentOf func(slug string) (string, error)) (string, error) {
-	entry, held := o.Entries[slug]
-	if !held || (entry.isBeamProject() && !(entry.RootDriven && !entry.Done)) {
+	if slug == "" {
+		return RootSubject, nil
+	}
+	if entry := o.Entries[slug]; entry.isBeamProject() && (!entry.RootDriven || entry.Done) {
 		return slug, nil
 	}
 	parent, err := parentOf(slug)
 	if err != nil {
 		return "", err
-	}
-	if parent == "" {
-		return RootSubject, nil
 	}
 	return o.AdoptSubject(parent, parentOf)
 }

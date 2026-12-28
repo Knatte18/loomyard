@@ -414,17 +414,14 @@ func foreignOwner(prime *lymcwd.Location, boardDir, slug string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	owner := owners.Prime
-	if slug != prime.WorktreeName {
-		owner, err = owners.Effective(slug, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
-		if err != nil {
-			return "", err
-		}
+	if slug == prime.WorktreeName {
+		slug = ""
 	}
-	if !boardengine.OwnedElsewhere(owner, owners.Registry, machine) {
-		return "", nil
+	ownership, err := owners.OwnershipOf(slug, machine, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
+	if err != nil || !ownership.Elsewhere {
+		return "", err
 	}
-	return owner, nil
+	return ownership.Owner, nil
 }
 
 // reedHeld reports whether the reed state under location's anchored `.lym` holds a session or a strand, live or stored.

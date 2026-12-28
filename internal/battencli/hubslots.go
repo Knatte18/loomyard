@@ -78,13 +78,13 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 			}
 			facts.driverLockHeld = true
 		}
-		owner, err := owners.Effective(run.slug, parents.Of)
+		ownership, err := owners.OwnershipOf(run.slug, here, parents.Of)
 		if err != nil {
 			unreadableSlotOwner.Fail(run.slug, "battencli: a run's owner is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
 			continue
 		}
 		unreadableSlotOwner.Recover(run.slug, "battencli: a run's owner reads again", "slug", run.slug)
-		if boardengine.OwnedElsewhere(owner, owners.Registry, here) {
+		if ownership.Elsewhere {
 			continue
 		}
 		facts.ownedHere = true

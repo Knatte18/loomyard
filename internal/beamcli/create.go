@@ -158,21 +158,16 @@ func judgeParentOwner(deps createDeps, owners boardengine.Owners, here, slug str
 	if err != nil {
 		return fmt.Errorf("%s: read the parent of %s: %w", verb, slug, err)
 	}
-	owner, subject := owners.Prime, boardengine.RootSubject
-	if parent != "" {
-		if owner, err = owners.Effective(parent, deps.ParentOf); err != nil {
-			return fmt.Errorf("%s: read the owner of %s: %w", verb, parent, err)
-		}
-		if subject, err = owners.AdoptSubject(parent, deps.ParentOf); err != nil {
-			return fmt.Errorf("%s: read what adopting %s takes: %w", verb, parent, err)
-		}
-	}
 	identity, err := identityOrName(deps.Identity, here)
 	if err != nil {
 		return fmt.Errorf("%s: read this machine's identity: %w", verb, err)
 	}
-	if boardengine.OwnedElsewhere(owner, owners.Registry, identity) {
-		return fmt.Errorf("%s: the parent of %s is owned by machine %s, which owns whatever is made under it; way forward: run `lym adopt %s` here to take it over, then `%s %s`", verb, slug, owner, subject, verb, slug)
+	above, err := owners.OwnershipOf(parent, identity, deps.ParentOf)
+	if err != nil {
+		return fmt.Errorf("%s: %w", verb, err)
+	}
+	if above.Elsewhere {
+		return fmt.Errorf("%s: the parent of %s is owned by machine %s, which owns whatever is made under it; way forward: run `lym adopt %s` here to take it over, then `%s %s`", verb, slug, above.Owner, above.Subject, verb, slug)
 	}
 	return nil
 }

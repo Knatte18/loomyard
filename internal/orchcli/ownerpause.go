@@ -41,14 +41,16 @@ func readBeamFacts(location *lymcwd.Location, beam bool) (beamFacts, error) {
 	if err != nil {
 		return beamFacts{}, err
 	}
-	facts := beamFacts{here: here.Name, owner: owners.Prime}
+	slug := ""
 	if beam {
-		slug := location.WorktreeName
-		facts.slug = slug
-		facts.owner, err = owners.Effective(slug, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
-		if err != nil {
-			return beamFacts{}, err
-		}
+		slug = location.WorktreeName
+	}
+	ownership, err := owners.OwnershipOf(slug, here, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
+	if err != nil {
+		return beamFacts{}, err
+	}
+	facts := beamFacts{here: here.Name, slug: slug, owner: ownership.Owner, elsewhere: ownership.Elsewhere}
+	if beam {
 		tasks, err := boardengine.ReadTasks(boardDir)
 		if err != nil {
 			return beamFacts{}, err
@@ -72,7 +74,6 @@ func readBeamFacts(location *lymcwd.Location, beam bool) (beamFacts, error) {
 			break
 		}
 	}
-	facts.elsewhere = boardengine.OwnedElsewhere(facts.owner, owners.Registry, here)
 	wayForward, standing, err := hubgeom.DobbyStart(prime).MoveInProgress(location.WorktreeName)
 	if err != nil {
 		return beamFacts{}, fmt.Errorf("read whether an anchor change stands: %w", err)

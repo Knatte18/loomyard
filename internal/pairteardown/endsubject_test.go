@@ -40,7 +40,7 @@ func TestSubjectRuns(t *testing.T) {
 	}{
 		{"ABeamTakesItsOwnTasksNeverItsOwnRecordNorAnUnreadableOne", "beam", []string{"beam-other", "beam-task"}},
 		{"AnotherBeamTakesItsOwnTasksOnly", "other", []string{"other-task"}},
-		{"TheHubsRootTakesTheRootTasksOnly", runproc.HubOwner, []string{"root-task"}},
+		{"TheHubsRootTakesTheRootTasksAndARunOffTheBoardOnly", runproc.HubOwner, []string{"ghost", "root-task"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

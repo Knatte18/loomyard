@@ -158,17 +158,12 @@ func judgeRootDrive(prime *lymcwd.Location, slug string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("lym beam root-drive: read the parent of %s: %w", slug, err)
 	}
-	aboveOwner, subject := owners.Prime, boardengine.RootSubject
-	if parent != "" {
-		if aboveOwner, err = owners.Effective(parent, parentOf); err != nil {
-			return "", fmt.Errorf("lym beam root-drive: read the owner of %s: %w", parent, err)
-		}
-		if subject, err = owners.AdoptSubject(parent, parentOf); err != nil {
-			return "", fmt.Errorf("lym beam root-drive: read what adopting %s takes: %w", parent, err)
-		}
+	above, err := owners.OwnershipOf(parent, here, parentOf)
+	if err != nil {
+		return "", fmt.Errorf("lym beam root-drive: %w", err)
 	}
-	if boardengine.OwnedElsewhere(aboveOwner, owners.Registry, here) {
-		return "", fmt.Errorf("lym beam root-drive: the worktree above %s is owned by machine %s, and a root-driven beam moves with it, so the beam's pair and runs here would go to that machine; way forward: run `lym adopt %s` here, then `lym beam root-drive %s`", slug, aboveOwner, subject, slug)
+	if above.Elsewhere {
+		return "", fmt.Errorf("lym beam root-drive: the worktree above %s is owned by machine %s, and a root-driven beam moves with it, so the beam's pair and runs here would go to that machine; way forward: run `lym adopt %s` here, then `lym beam root-drive %s`", slug, above.Owner, above.Subject, slug)
 	}
 	return driver, nil
 }

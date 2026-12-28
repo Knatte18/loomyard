@@ -185,18 +185,13 @@ func beamLandReading(prime *lymcwd.Location, slug string, watch *mergeWatch) (do
 	if err != nil {
 		return dobbyengine.LandReading{}, err
 	}
-	owner, subject := owners.Prime, boardengine.RootSubject
-	if parent != "" {
-		if owner, err = owners.Effective(parent, parentOf); err != nil {
-			return dobbyengine.LandReading{}, err
-		}
-		if subject, err = owners.AdoptSubject(parent, parentOf); err != nil {
-			return dobbyengine.LandReading{}, err
-		}
+	above, err := owners.OwnershipOf(parent, here, parentOf)
+	if err != nil {
+		return dobbyengine.LandReading{}, err
 	}
 	reading := dobbyengine.LandReading{Passes: true}
-	if boardengine.OwnedElsewhere(owner, owners.Registry, here) {
-		reading.ParentOwner, reading.ParentSubject = owner, subject
+	if above.Elsewhere {
+		reading.ParentOwner, reading.ParentSubject = above.Owner, above.Subject
 	}
 	return reading, nil
 }

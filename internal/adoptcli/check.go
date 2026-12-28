@@ -402,17 +402,15 @@ func subjectOwnedElsewhere(prime *lymcwd.Location, subject string) func() (strin
 		if err != nil {
 			return "", err
 		}
-		owner := owners.Prime
-		if subject != boardengine.RootSubject {
-			owner, err = owners.Effective(subject, func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) })
-			if err != nil {
-				return "", err
-			}
+		slug := subject
+		if subject == boardengine.RootSubject {
+			slug = ""
 		}
-		if !boardengine.OwnedElsewhere(owner, owners.Registry, here) {
-			return "", nil
+		ownership, err := owners.OwnershipOf(slug, here, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
+		if err != nil || !ownership.Elsewhere {
+			return "", err
 		}
-		return owner, nil
+		return ownership.Owner, nil
 	}
 }
 

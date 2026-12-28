@@ -146,7 +146,7 @@ func TestReadRun(t *testing.T) {
 			fakes: runFakes{battenRow: runShedRow, childOrigin: working, pauseCovers: true, owners: boardengine.Owners{
 				Entries: map[string]boardengine.OwnerEntry{"slug": {IsProject: true, Beam: true, Owner: "other"}},
 			}},
-			wantState: runfsm.Running, wantIn: runfsm.Inputs{Owner: "other", OwnedElsewhere: true, PauseCovers: true},
+			wantState: runfsm.Running, wantIn: runfsm.Inputs{Owner: "other", AdoptSubject: "slug", OwnedElsewhere: true, PauseCovers: true},
 		},
 		{
 			name:      "AnOwedPushIsCarried",
@@ -181,8 +181,6 @@ func TestReadRun(t *testing.T) {
 			if state := runfsm.Derive(records).State; state != tt.wantState || records.ParkedAt != tt.wantParked {
 				t.Errorf("read(slug) derives %v parked at %q; want %v parked at %q", state, records.ParkedAt, tt.wantState, tt.wantParked)
 			}
-			// Every entry here is its own adopt subject.
-			tt.wantIn.AdoptSubject = "slug"
 			if !reflect.DeepEqual(inputs, tt.wantIn) {
 				t.Errorf("read(slug) inputs = %+v; want %+v", inputs, tt.wantIn)
 			}

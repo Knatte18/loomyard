@@ -384,8 +384,8 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	return records, inputs, nil
 }
 
-// readOwner fills inputs with the slug's effective owner and the subject adopt takes to move it.
-// It also fills whether the registry reads that owner as another machine.
+// readOwner fills inputs with the slug's effective owner and whether the registry reads that owner as another machine.
+// For such an owner it also fills the subject adopt takes to move the slug.
 // It fills whether a Bolt hold holds the slug, with the hold's machine.
 func (r runReader) readOwner(slug string, inputs *runfsm.Inputs) error {
 	here, err := r.identity()
@@ -396,13 +396,11 @@ func (r runReader) readOwner(slug string, inputs *runfsm.Inputs) error {
 	if err != nil {
 		return err
 	}
-	if inputs.Owner, err = owners.Effective(slug, r.parentOf); err != nil {
+	ownership, err := owners.OwnershipOf(slug, here, r.parentOf)
+	if err != nil {
 		return err
 	}
-	if inputs.AdoptSubject, err = owners.AdoptSubject(slug, r.parentOf); err != nil {
-		return err
-	}
-	inputs.OwnedElsewhere = boardengine.OwnedElsewhere(inputs.Owner, owners.Registry, here)
+	inputs.Owner, inputs.AdoptSubject, inputs.OwnedElsewhere = ownership.Owner, ownership.Subject, ownership.Elsewhere
 	if hold, held := owners.HoldOf(slug); held {
 		inputs.Held = true
 		inputs.HoldMachine = hold.Machine

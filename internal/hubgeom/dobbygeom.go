@@ -345,14 +345,14 @@ func readBeamPair(prime *lymcwd.Location, slug string, owners boardengine.Owners
 // Elsewhere is set when the board's registry reads that owner as a machine other than here,
 // so an owner recorded under a former name of here's registry entry reads as here.
 func beamPair(slug string, owners boardengine.Owners, here machinename.Identity, parentOf func(slug string) (string, error)) (dobbyengine.BeamPair, error) {
-	owner, err := owners.Effective(slug, parentOf)
+	ownership, err := owners.OwnershipOf(slug, here, parentOf)
 	if err != nil {
-		return dobbyengine.BeamPair{}, fmt.Errorf("hubgeom: resolve the owner of %q: %w", slug, err)
+		return dobbyengine.BeamPair{}, fmt.Errorf("hubgeom: %w", err)
 	}
 	return dobbyengine.BeamPair{
 		Slug:       slug,
-		Owner:      owner,
-		Elsewhere:  boardengine.OwnedElsewhere(owner, owners.Registry, here),
+		Owner:      ownership.Owner,
+		Elsewhere:  ownership.Elsewhere,
 		RootDriven: owners.Entries[slug].RootDriven,
 	}, nil
 }

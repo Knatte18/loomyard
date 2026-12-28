@@ -179,14 +179,13 @@ func parentSeams(network context.Context, t Target) ParentDeps {
 		}
 		return lymcwd.NamedWorktree(hubPath, name)
 	}
-	// ownerOf names the machine that owns the entry slug when it is another than this one, "" otherwise.
-	// The empty slug is the root, whose owner is the prime owner.
+	// ownerOf names the machine that owns the entry slug and what adopt takes to move it when it is another than this one.
+	// Both are "" otherwise.
 	ownerOf := func(slug string) (owner, subject string, err error) {
 		at, err := prime()
 		if err != nil {
 			return "", "", err
 		}
-		parentOf := func(entry string) (string, error) { return hubgeom.ParentOf(at, entry) }
 		owners, err := boardengine.ReadOwners(boardDir)
 		if err != nil {
 			return "", "", err
@@ -195,19 +194,11 @@ func parentSeams(network context.Context, t Target) ParentDeps {
 		if err != nil {
 			return "", "", err
 		}
-		owner, subject = owners.Prime, boardengine.RootSubject
-		if slug != "" {
-			if owner, err = owners.Effective(slug, parentOf); err != nil {
-				return "", "", err
-			}
-			if subject, err = owners.AdoptSubject(slug, parentOf); err != nil {
-				return "", "", err
-			}
+		ownership, err := owners.OwnershipOf(slug, here, func(entry string) (string, error) { return hubgeom.ParentOf(at, entry) })
+		if err != nil || !ownership.Elsewhere {
+			return "", "", err
 		}
-		if !boardengine.OwnedElsewhere(owner, owners.Registry, here) {
-			return "", subject, nil
-		}
-		return owner, subject, nil
+		return ownership.Owner, ownership.Subject, nil
 	}
 	isPrimeParent := t.Kind == KindLanding
 	branch := func() (string, error) { return repo().CurrentBranch() }

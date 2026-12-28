@@ -241,13 +241,8 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 			if err != nil {
 				return "", "", false, err
 			}
-			parentOf := func(slug string) (string, error) { return hubgeom.ParentOf(location, slug) }
-			owner, err := owners.Effective(slug, parentOf)
-			if err != nil {
-				return "", "", false, err
-			}
-			subject, err := owners.AdoptSubject(slug, parentOf)
-			return owner, subject, boardengine.OwnedElsewhere(owner, owners.Registry, identity), err
+			ownership, err := owners.OwnershipOf(slug, identity, func(slug string) (string, error) { return hubgeom.ParentOf(location, slug) })
+			return ownership.Owner, ownership.Subject, ownership.Elsewhere, err
 		},
 		ReadStatus: func() (shedengine.Status, bool, error) { return readBattenStatus(location, slug) },
 		LandingStands: func() (bool, error) {

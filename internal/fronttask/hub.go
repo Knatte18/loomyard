@@ -98,14 +98,8 @@ func HubSettleDeps(prime *lymcwd.Location, beam string) (SettleDeps, error) {
 			if err != nil {
 				return false, err
 			}
-			owner := owners.Prime
-			if beam != "" {
-				owner, err = owners.Effective(beam, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
-				if err != nil {
-					return false, err
-				}
-			}
-			return !boardengine.OwnedElsewhere(owner, owners.Registry, here), nil
+			ownership, err := owners.OwnershipOf(beam, here, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
+			return err == nil && !ownership.Elsewhere, err
 		},
 		RecordPath: recordPathOf(prime.HubPath),
 		RunAction: func(key, subject string) error {

@@ -460,13 +460,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 			if err != nil {
 				return "", false, err
 			}
-			owner := read.Prime
-			if geom.Slug != "" {
-				if owner, err = read.Effective(geom.Slug, parents.Of); err != nil {
-					return "", false, err
-				}
-			}
-			return owner, boardengine.OwnedElsewhere(owner, read.Registry, here), nil
+			ownership, err := read.OwnershipOf(geom.Slug, here, parents.Of)
+			return ownership.Owner, ownership.Elsewhere, err
 		},
 		UnderAdopt:   func() bool { return underHold(geom.Slug) },
 		PullBolt:     func() error { return pullBolt(geom.HubRoot, boardDir, geom.Slug) },

@@ -9,6 +9,7 @@ outcome: >-
   each cut made has a file under `measures/`, named for its slug,
   among them cut 1, one abort check for all commands (`cuts-abort-guard`),
   cut 2, the copies of the JSON key merge and the file watcher (`cuts-json-keep-watch`),
+  cut 5, one answer to which machine owns a run (`cuts-ownership-check`),
   cut 18, session code and test settings without a user (`cuts-session-leftovers`),
   and cut 19, the typed send path no engine takes (`cuts-one-send-path`);
   of the operator's choices, `tools/plandag`, `tools/mdreflow` and `tools/wordswap` are removed (`cuts-tool-programs`);

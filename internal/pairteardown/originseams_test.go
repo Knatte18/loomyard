@@ -66,7 +66,7 @@ func TestTeardown_OriginSeams(t *testing.T) {
 			wantElsewhere bool
 			wantErr       error
 		}{
-			{"recorded for this machine", here, parentOf, board, "mine", "here", "mine", false, nil},
+			{"recorded for this machine", here, parentOf, board, "mine", "here", "", false, nil},
 			{"recorded for another machine", here, parentOf, board, "theirs", "other", "theirs", true, nil},
 			{"unowned under a parent owned elsewhere", here, parentOf, board, "child", "other", "theirs", true, nil},
 			{"a machine error", nameless, parentOf, board, "mine", "", "", false, errScripted},

@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/frictionengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -744,7 +745,7 @@ func (c *loomCLI) loomStatusExtras(st shedengine.Status) (map[string]any, error)
 		"slug":            product.Slug,
 		"parent":          product.Parent,
 	}
-	for key, value := range c.pausedExtras() {
+	for key, value := range hubgeom.PausedStatusKeys(c.location, "") {
 		extras[key] = value
 	}
 	if c.location != nil {

@@ -31,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
@@ -149,8 +148,11 @@ func landingDeps(
 		Slug: seedSlug(l.WorktreeName),
 		// AdoptSubject is the beam's own slug for a pawl run, and the task's beam or `root` for any other.
 		AdoptSubject: func() (string, error) {
-			_, subject, err := ownerOfSubject(l, seedSlug(l.WorktreeName))
-			return subject, err
+			owners, parentOf, err := hubOwners(l)
+			if err != nil {
+				return "", err
+			}
+			return owners.AdoptSubject(seedSlug(l.WorktreeName), parentOf)
 		},
 		// ParentHoldsTaskWork marks a Finalize past its parent-side merge.
 		ParentHoldsTaskWork: func() (bool, error) {
@@ -166,15 +168,8 @@ func landingDeps(
 			if err := boardengine.PullBolt(context.Background(), fabriclayout.BoardDir(l.HubPath)); err != nil {
 				return "", "", false, err
 			}
-			owner, subject, err := ownerOfSubject(l, seedSlug(l.WorktreeName))
-			if err != nil {
-				return "", "", false, err
-			}
-			here, err := pairteardown.ThisMachine(l.HubPath)
-			if err != nil {
-				return "", "", false, err
-			}
-			return owner, subject, owner != "" && !here.Holds(owner), nil
+			ownership, err := ownershipOf(l, seedSlug(l.WorktreeName))
+			return ownership.Owner, ownership.Subject, ownership.Elsewhere, err
 		},
 		HandOver:          runHandOver(l, seedSlug(l.WorktreeName)),
 		LandLocally:       landLocally(l, seedSlug(l.WorktreeName)),
@@ -782,32 +777,19 @@ func judgeOnlyReconciler(l *lymcwd.Location, slug string) func() (fabriclayout.O
 // A parent no other machine owns reads as owned here.
 func parentOwner(l *lymcwd.Location, slug string) func() (landingshed.ParentOwnership, error) {
 	return func() (landingshed.ParentOwnership, error) {
-		here, err := machinename.ReadIdentity()
-		if err != nil {
-			return landingshed.ParentOwnership{}, err
-		}
 		prime, err := primeOfHub(l)
 		if err != nil {
 			return landingshed.ParentOwnership{}, err
 		}
-		parentOf := func(slug string) (string, error) {
-			return hubgeom.ParentOf(prime, slug)
-		}
-		parentSlug, err := parentOf(slug)
+		parentSlug, err := hubgeom.ParentOf(prime, slug)
 		if err != nil {
 			return landingshed.ParentOwnership{}, err
 		}
-		owners, err := boardengine.ReadOwners(fabriclayout.BoardDir(l.HubPath))
+		parent, err := ownershipOf(l, parentSlug)
 		if err != nil {
 			return landingshed.ParentOwnership{}, err
 		}
-		owner := owners.Prime
-		if parentSlug != "" {
-			if owner, err = owners.Effective(parentSlug, parentOf); err != nil {
-				return landingshed.ParentOwnership{}, err
-			}
-		}
-		return landingshed.ParentOwnership{Slug: parentSlug, Owner: owner, Here: !boardengine.OwnedElsewhere(owner, owners.Registry, here)}, nil
+		return landingshed.ParentOwnership{Slug: parentSlug, Owner: parent.Owner, Here: !parent.Elsewhere}, nil
 	}
 }
 

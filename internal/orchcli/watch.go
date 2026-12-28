@@ -75,23 +75,19 @@ func beamOwnerElsewhere(location *lymcwd.Location) (owner string, elsewhere bool
 	if err != nil {
 		return "", false, fmt.Errorf("orch: read the board's owners: %w", err)
 	}
-	primeName, err := fabricengine.PrimeName(location)
+	prime, err := resolvePrime(location)
 	if err != nil {
 		return "", false, err
 	}
-	if location.WorktreeName == primeName {
-		owner = owners.Prime
-	} else {
-		prime, err := resolvePrime(location)
-		if err != nil {
-			return "", false, err
-		}
-		owner, err = owners.Effective(location.WorktreeName, func(slug string) (string, error) { return hubgeom.ParentOf(prime, slug) })
-		if err != nil {
-			return "", false, fmt.Errorf("orch: resolve the owner of %q: %w", location.WorktreeName, err)
-		}
+	slug := location.WorktreeName
+	if slug == prime.WorktreeName {
+		slug = ""
 	}
-	return owner, boardengine.OwnedElsewhere(owner, owners.Registry, here), nil
+	ownership, err := owners.OwnershipOf(slug, here, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
+	if err != nil {
+		return "", false, fmt.Errorf("orch: %w", err)
+	}
+	return ownership.Owner, ownership.Elsewhere, nil
 }
 
 // UnderOwnHold returns an accessor that reports whether a Bolt hold of this machine covers a worktree in the hub of prime.
@@ -141,11 +137,9 @@ func ownHoldCovers(prime *lymcwd.Location, slug string) (bool, error) {
 		})
 	}
 	parentOf := func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) }
-	subject := boardengine.RootSubject
-	if slug != "" {
-		if subject, err = owners.AdoptSubject(slug, parentOf); err != nil {
-			return false, fmt.Errorf("resolve the adopt subject of %q: %w", slug, err)
-		}
+	subject, err := owners.AdoptSubject(slug, parentOf)
+	if err != nil {
+		return false, fmt.Errorf("resolve the adopt subject of %q: %w", slug, err)
 	}
 	for {
 		step := ownHoldStep(holdStepFacts{root: subject == boardengine.RootSubject, listed: listed(subject), ownOwner: owners.Entries[subject].Owner != ""})
@@ -155,10 +149,6 @@ func ownHoldCovers(prime *lymcwd.Location, slug string) (bool, error) {
 		parent, err := parentOf(subject)
 		if err != nil {
 			return false, fmt.Errorf("resolve the parent of %q: %w", subject, err)
-		}
-		if parent == "" {
-			subject = boardengine.RootSubject
-			continue
 		}
 		if subject, err = owners.AdoptSubject(parent, parentOf); err != nil {
 			return false, fmt.Errorf("resolve the adopt subject of %q: %w", parent, err)

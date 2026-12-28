@@ -656,17 +656,12 @@ func judgeLandOwners(deps landDeps, owners boardengine.Owners, here, verb, slug 
 	if err != nil {
 		return fmt.Errorf("%s: read the parent of %s: %w", verb, slug, err)
 	}
-	owner, subject := owners.Prime, boardengine.RootSubject
-	if parent != "" {
-		if owner, err = owners.Effective(parent, deps.ParentOf); err != nil {
-			return fmt.Errorf("%s: read the owner of %s: %w", verb, parent, err)
-		}
-		if subject, err = owners.AdoptSubject(parent, deps.ParentOf); err != nil {
-			return fmt.Errorf("%s: read what adopting %s takes: %w", verb, parent, err)
-		}
+	above, err := owners.OwnershipOf(parent, identity, deps.ParentOf)
+	if err != nil {
+		return fmt.Errorf("%s: %w", verb, err)
 	}
-	if boardengine.OwnedElsewhere(owner, owners.Registry, identity) {
-		return fmt.Errorf("%s: the parent of %s is owned by machine %s, and a landing merges into it; way forward: run `lym adopt %s` here to take it over, then `%s %s`", verb, slug, owner, subject, verb, slug)
+	if above.Elsewhere {
+		return fmt.Errorf("%s: the parent of %s is owned by machine %s, and a landing merges into it; way forward: run `lym adopt %s` here to take it over, then `%s %s`", verb, slug, above.Owner, above.Subject, verb, slug)
 	}
 	return nil
 }

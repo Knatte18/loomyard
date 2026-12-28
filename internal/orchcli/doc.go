@@ -166,6 +166,7 @@
 // `NotifyAsker` routes a hold notice to the orch the held agent's own question reached.
 // `NotifyAskerHalt` routes a notice of a stopped session the same way.
 // `PostAsProgram` signs a post as a lym program alone.
+// `ListHubPairs` sorts the hub's pairs into beams, task pairs and unreadable ones in one walk.
 // `HubOrchs` lists every worktree an orch may run in, skipping a pair still being created.
 // `InstallPushNotifier`, `InstallReconcileNotifier` and `InstallRunMailDropper` wire notices to those routes.
 package orchcli

@@ -186,7 +186,11 @@
 // Ownership sits on projects.
 // The root project's owner is the board's prime_owner, and a beam project's owner is its owner_machine.
 // A task, a grouping project and a note record no owner.
-// Owners.Effective resolves an entry's effective owner: a beam project's recorded owner, else its parent's owner.
+// Owners.OwnershipOf answers who may drive a slug's run:
+// the owner it reads as, whether that is another machine, and what `lym adopt` takes to move it.
+// It names the last only for a slug another machine owns.
+// Owners.Effective resolves the effective owner alone: a beam project's recorded owner, else its parent's owner.
+// A slug the board does not hold reads its parent's owner too, so it never reads as owned here for being unknown.
 // An owner change is never a scope change, so the run lock lets a run-held entry take it.
 // ParentBeam and Board.ParentBeamOf keep the empty slug for the prime, and every owner read and beam verb takes it so.
 // The list view prints the prime as RootSubject, `root`, since an empty value reads as no beam.

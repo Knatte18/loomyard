@@ -82,9 +82,11 @@ func TestRefuseStartOwnedElsewhere(t *testing.T) {
 			wantPulls: 1,
 		},
 		{
-			name:      "AbsentEntryPasses",
-			fake:      fakeOwners{machine: "here", owners: boardengine.Owners{Prime: "there"}},
-			wantPulls: 1,
+			name:       "AbsentEntryReadsThePrimesOwner",
+			fake:       fakeOwners{machine: "here", owners: boardengine.Owners{Prime: "there"}},
+			wantErrors: []string{`"there"`, "`lym adopt root`"},
+			wantOwner:  "there",
+			wantPulls:  1,
 		},
 		{
 			name:       "UnreachablePullRefusesNamingTheRerun",

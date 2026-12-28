@@ -12,8 +12,6 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hibernatecli"
 	"github.com/Knatte18/loomyard/internal/hibernateengine"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -164,53 +162,15 @@ func hubStopStepsFor(ctx context.Context, prime *lymcwd.Location, requester stri
 }
 
 // hubStopWorktrees lists the hub's beams and task pairs on this machine, whoever owns each.
-// A beam is a pair whose origin record carries the beam mark;
-// a task pair is every other pair whose origin record lacks it or that has no _lym junction to read one through.
 // The prime, a prunable worktree and one still being created are in neither list.
-// A pair whose junction or origin record cannot be read is in neither list either:
-// the returned error names it, and the beams and tasks read so far are returned beside it.
+// A pair that cannot be read is in neither list either:
+// the returned error names it, and the beams and tasks that read are returned beside it.
 func hubStopWorktrees(prime *lymcwd.Location) (beams, tasks []*lymcwd.Location, err error) {
-	orchs, err := orchcli.HubOrchs(prime)
+	pairs, err := orchcli.ListHubPairs(prime)
 	if err != nil {
 		return nil, nil, err
 	}
-	beams = orchs[1:]
-	worktrees, err := fabricengine.List(prime.WorktreePath())
-	if err != nil {
-		return nil, nil, err
-	}
-	var unreadable []error
-	for _, worktree := range worktrees {
-		if worktree.Main || worktree.Prunable || fabriclayout.InWorktreeStaging(worktree.Path) {
-			continue
-		}
-		pair, err := lymcwd.ResolveWorktree(worktree.Path)
-		if err != nil {
-			logger.Warn("beam: the hub stop skips a worktree that does not resolve", "worktree", worktree.Path, "error", err)
-			continue
-		}
-		wired, err := fabricengine.LymJunctionWiredHere(pair)
-		if err != nil {
-			logger.Warn("beam: the hub stop skips a pair whose _lym junction cannot be read", "worktree", pair.WorktreeName, "error", err)
-			unreadable = append(unreadable, fmt.Errorf("read the _lym junction of %s: %w", pair.WorktreeName, err))
-			continue
-		}
-		facts := taskPairFacts{junctionWired: wired}
-		// No _lym link means no origin record to read through; such a pair is not a beam in the hub's orch list.
-		if wired {
-			origin, found, err := fabricengine.ReadOrigin(pair)
-			if err != nil {
-				logger.Warn("beam: the hub stop skips a pair whose origin record cannot be read", "worktree", pair.WorktreeName, "error", err)
-				unreadable = append(unreadable, fmt.Errorf("read the origin record of %s: %w", pair.WorktreeName, err))
-				continue
-			}
-			facts.recordFound, facts.beamMark = found, origin.Beam
-		}
-		if isTaskPair(facts) {
-			tasks = append(tasks, pair)
-		}
-	}
-	return beams, tasks, errors.Join(unreadable...)
+	return pairs.Beams, pairs.Tasks, errors.Join(pairs.Unreadable...)
 }
 
 // runHubStop takes the hub of prime down on this machine, whoever owns each worktree, and returns what it did.

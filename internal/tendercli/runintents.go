@@ -228,19 +228,11 @@ func ownerElsewhere(prime *lymcwd.Location, slug string) (owner, subject string,
 	if err != nil {
 		return "", "", err
 	}
-	parentOf := func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) }
-	effective, err := owners.Effective(slug, parentOf)
-	if err != nil {
+	ownership, err := owners.OwnershipOf(slug, here, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
+	if err != nil || !ownership.Elsewhere {
 		return "", "", err
 	}
-	if !boardengine.OwnedElsewhere(effective, owners.Registry, here) {
-		return "", "", nil
-	}
-	subject, err = owners.AdoptSubject(slug, parentOf)
-	if err != nil {
-		return "", "", err
-	}
-	return effective, subject, nil
+	return ownership.Owner, ownership.Subject, nil
 }
 
 // pullBolt brings the hub's Bolt up to date.

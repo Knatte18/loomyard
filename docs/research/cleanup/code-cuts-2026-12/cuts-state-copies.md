@@ -7,6 +7,7 @@ by: cuts-state-copies, darn writer on claude-opus-5-6
 status: acted-on
 outcome: >-
   `cuts-batten-decisions` made cut 6;
+  `cuts-ownership-check` made cut 8 and the `pausedExtras` step of cut 9;
   bug 4 is fixed: `landed-commit` names the commit the landing record settles on.
 ```
 

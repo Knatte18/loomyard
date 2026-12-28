@@ -702,11 +702,11 @@ func readTaskPlacement(prime *lymcwd.Location, parents *DobbyParents, rootDriven
 	if driver == "" {
 		driver = prime.WorktreeName
 	}
-	owner, err := owners.Effective(slug, parents.Of)
+	ownership, err := owners.OwnershipOf(slug, here, parents.Of)
 	if err != nil {
-		return "", false, fmt.Errorf("read the owner of %s: %w", slug, err)
+		return "", false, err
 	}
-	return driver, boardengine.OwnedElsewhere(owner, owners.Registry, here), nil
+	return driver, ownership.Elsewhere, nil
 }
 
 // laneBeam returns the slug of the beam whose dobby starts project's member tasks, empty for the prime:
@@ -783,16 +783,16 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 			view.GoalStands, view.BudgetReached, view.GoalBeam, view.Round = true, boardengine.ReachedLimits(task, now), laneBeam(tasks, task), goals.RoundOf(task, now)
 			view.OperatorSteps, view.GoalApproved, view.GoalIdle = goals.OperatorSteps(task, now), task.GoalApproved, task.GoalIdle
 			view.Parked, _ = parks.Of(task.Slug)
-			owner, err := owners.Effective(task.Slug, parents.Of)
+			ownership, err := owners.OwnershipOf(task.Slug, here, parents.Of)
 			switch {
 			case errors.Is(err, lymcwd.ErrInvalidAnchor):
 				unreadableGoalOwner.Fail(task.Slug, "battencli: an invalid anchor marker hides a project's owner, so the dobby evaluates no goal of it", "slug", task.Slug, "error", err)
 				view.OwnedElsewhere = true
 			case err != nil:
-				return nil, fmt.Errorf("read the owner of %s: %w", task.Slug, err)
+				return nil, err
 			default:
 				unreadableGoalOwner.Recover(task.Slug, "battencli: a project's owner reads again", "slug", task.Slug)
-				view.OwnedElsewhere = boardengine.OwnedElsewhere(owner, owners.Registry, here)
+				view.OwnedElsewhere = ownership.Elsewhere
 			}
 		}
 		view.PendingDependencies = dependencies.Pending(task)

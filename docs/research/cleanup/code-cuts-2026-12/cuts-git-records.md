@@ -4,9 +4,9 @@
 date: 2026-12-27
 commit: 30636220d
 by: cuts-git-records, darn writer on claude-opus-5-6
-status: open
+status: acted-on
 outcome: >-
-  open; nothing has yet acted on the study.
+  `cuts-ownership-check` made cut 7.
 ```
 
 Eight cuts leave the behaviour as it is and take out about 1,130 lines of production and test-support code

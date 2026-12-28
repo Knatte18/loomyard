@@ -14,7 +14,12 @@ The same holds for a claim and for acting on an entry after a wake.
 A Finalize past its parent-side merge counts as a landing,
 and its rest finishes on the run's owner, so a landing in flight is never stranded.
 
-- Every comparison of a recorded machine name with this machine goes through `boardengine.OwnedElsewhere`
+- Outside `boardengine`, a verdict on the owner a slug reads through its parent
+  comes from `boardengine`'s `Owners.OwnershipOf`, where the empty slug is the prime.
+  The one exception is batten's resume judged on the local board alone (`refuseOwnedElsewhereOnLocalBoard`):
+  it reads the owner, the verdict and what `lym adopt` takes apart, since it names the slug when the last does not read.
+  A read with no verdict takes `Owners.Effective` or `Owners.AdoptSubject`.
+- Every other comparison of a recorded machine name with this machine goes through `boardengine.OwnedElsewhere`
   over the registry, so a former name of a registered machine reads as that machine.
 - This machine's name comes only from `internal/machinename`.
 - An owner is recorded for a beam project as `owner_machine` and for the root as `prime_owner`,
@@ -23,7 +28,8 @@ and its rest finishes on the run's owner, so a landing in flight is never strand
   The setter takes a project or the prime another machine owns only when `lym adopt` asks for it,
   or when `lym machine name`'s sweep names that recorded owner among this machine's former names.
   A task and a grouping project record none, and a load drops the key an older machine recorded on one.
-- Every other entry, a beam project with no owner recorded included, reads its parent's owner,
+- Every other slug, a beam project with no owner recorded and one the board does not hold included,
+  reads its parent's owner,
   whatever its run status, so adopting a beam moves the beam only.
   A root with no prime owner recorded reads as owned by no other machine.
   The parent comes through `hubgeom.ParentOf` alone, the one resolver every owner reader is handed:

@@ -42,6 +42,7 @@ type cancelDeps struct {
 	PullBolt func() error
 	// Owner returns the slug's effective owner on the local Bolt, empty when none is recorded.
 	// It also returns the subject that `lym adopt` takes to move the owner.
+	// The subject is empty for a slug no other machine owns.
 	// The elsewhere result says whether the machine registry reads that owner as a machine other than this one.
 	Owner func() (owner, subject string, elsewhere bool, err error)
 	// ReadStatus reads batten's status file for the slug.

@@ -431,6 +431,7 @@ func wiringArmWorktreeFileVerbs(t *testing.T, hub *hubforge.Hub) {
 // since the step pushes the board and repoints the origins.
 // An origin's Bolt recording another machine as the prime's owner reads the run owned elsewhere with that owner.
 // With both origins unreachable, the local board's owner decides.
+// The landing's own check reads a machine name another machine registered as that machine.
 func wiringRunOwnerVerdict(t *testing.T) {
 	boardkit.InstallReplay(t)
 
@@ -503,5 +504,17 @@ func wiringRunOwnerVerdict(t *testing.T) {
 	if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: here.Name, Prime: true, Takeover: true}); err != nil {
 		t.Fatalf("record this machine as the owner: %v", err)
 	}
-	requireUnreachableVerdict(ownerVerdict{Owner: here.Name, AdoptSubject: "root"})
+	requireUnreachableVerdict(ownerVerdict{Owner: here.Name})
+
+	// Another machine that registers the name this machine still goes by owns what is recorded under it.
+	other := boardengine.Registration{Identity: machinename.Identity{ID: "id-other", Name: here.Name}}
+	if _, err := boardengine.RegisterMachine(h.BoardDir(), other); err != nil {
+		t.Fatalf("register another machine as %q: %v", here.Name, err)
+	}
+	landing := landingDeps(taskLocation, shedrun.RecipeTapestry, weaverengine.Geometry{}, "task", "main",
+		true, modelspec.Registry{}, &shuttleengine.Runner{}, landingshed.Config{}, "", nil, nil, nil, planVerifySource(taskLocation), parentLockDeps(taskLocation, shedrun.SelfRunID, "", ""))
+	owner, subject, elsewhere, err := landing.OwnedElsewhere()
+	if err != nil || owner != here.Name || subject != "root" || !elsewhere {
+		t.Errorf("OwnedElsewhere() under a reused machine name = %q, %q, %t, %v; want %q, %q, true, nil", owner, subject, elsewhere, err, here.Name, "root")
+	}
 }

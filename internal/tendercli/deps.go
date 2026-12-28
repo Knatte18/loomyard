@@ -175,11 +175,11 @@ func pairOwners(owners boardengine.Owners, slugs []string, here machinename.Iden
 	local := make(map[string]bool, len(slugs))
 	for _, slug := range slugs {
 		local[slug] = true
-		owner, err := owners.Effective(slug, parentOf)
+		ownership, err := owners.OwnershipOf(slug, here, parentOf)
 		if err != nil {
-			return nil, fmt.Errorf("owner of %s: %w", slug, err)
+			return nil, err
 		}
-		listed = append(listed, tenderengine.PairOwner{Slug: slug, Owner: owner, Local: true, OwnedHere: !boardengine.OwnedElsewhere(owner, owners.Registry, here)})
+		listed = append(listed, tenderengine.PairOwner{Slug: slug, Owner: ownership.Owner, Local: true, OwnedHere: !ownership.Elsewhere})
 	}
 	var remote []string
 	for slug, entry := range owners.Entries {
@@ -189,12 +189,12 @@ func pairOwners(owners boardengine.Owners, slugs []string, here machinename.Iden
 	}
 	slices.Sort(remote)
 	for _, slug := range remote {
-		owner, err := owners.Effective(slug, parentOf)
+		ownership, err := owners.OwnershipOf(slug, here, parentOf)
 		if err != nil {
-			return nil, fmt.Errorf("owner of %s: %w", slug, err)
+			return nil, err
 		}
-		if boardengine.OwnedElsewhere(owner, owners.Registry, here) {
-			listed = append(listed, tenderengine.PairOwner{Slug: slug, Owner: owner})
+		if ownership.Elsewhere {
+			listed = append(listed, tenderengine.PairOwner{Slug: slug, Owner: ownership.Owner})
 		}
 	}
 	return listed, nil

@@ -215,7 +215,7 @@ func readLocalReading(prime *lymcwd.Location, slug string) (localReading, error)
 	if err != nil {
 		return localReading{}, err
 	}
-	owner, err := owners.Effective(slug, options.ParentOf)
+	ownership, err := owners.OwnershipOf(slug, machine, options.ParentOf)
 	if err != nil {
 		return localReading{}, err
 	}
@@ -228,7 +228,7 @@ func readLocalReading(prime *lymcwd.Location, slug string) (localReading, error)
 		return localReading{}, err
 	}
 	return localReading{
-		ownedElsewhere: boardengine.OwnedElsewhere(owner, owners.Registry, machine),
+		ownedElsewhere: ownership.Elsewhere,
 		done:           found && task.Status != nil && *task.Status == "done",
 	}, nil
 }

@@ -56,7 +56,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -677,17 +676,15 @@ func (c *battenCLI) otherMachineOwning(parent string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	owner := owners.Prime
-	if parent != c.location.WorktreeName {
-		owner, err = owners.Effective(parent, c.owner.ParentOf)
-		if err != nil {
-			return "", err
-		}
+	slug := parent
+	if parent == c.location.WorktreeName {
+		slug = ""
 	}
-	if !boardengine.OwnedElsewhere(owner, owners.Registry, identity) {
-		return "", nil
+	ownership, err := owners.OwnershipOf(slug, identity, c.owner.ParentOf)
+	if err != nil || !ownership.Elsewhere {
+		return "", err
 	}
-	return owner, nil
+	return ownership.Owner, nil
 }
 
 // FirstPassOptions carries what a first pass records into the run it starts.

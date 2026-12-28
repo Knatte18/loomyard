@@ -111,20 +111,6 @@ func leftoverRequest(f leftoverFacts) pairteardown.Request {
 	return request
 }
 
-// taskPairFacts is what is read of a pair's origin record.
-type taskPairFacts struct {
-	// junctionWired reports whether the pair has a _lym junction to read the record through.
-	junctionWired bool
-	recordFound   bool
-	beamMark      bool
-}
-
-// isTaskPair reports whether the pair is a task pair rather than a beam:
-// it has no junction, no origin record, or a record without the beam mark.
-func isTaskPair(f taskPairFacts) bool {
-	return !f.junctionWired || !f.recordFound || !f.beamMark
-}
-
 // statusFacts is the prime's worktree name and each local beam.
 type statusFacts struct {
 	prime string

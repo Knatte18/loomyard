@@ -54,13 +54,11 @@ func hereRequest(deps callerDeps, call request) (request, map[string]any, error)
 	if err != nil {
 		return request{}, nil, fmt.Errorf("lym adopt: read this machine's identity: %w", err)
 	}
-	owner := owners.Prime
-	if slug != "" {
-		if owner, err = owners.Effective(slug, steps.ParentOf); err != nil {
-			return request{}, nil, fmt.Errorf("lym adopt: read the owner of %s: %w", subject, err)
-		}
+	ownership, err := owners.OwnershipOf(slug, identity, steps.ParentOf)
+	if err != nil {
+		return request{}, nil, fmt.Errorf("lym adopt: %w", err)
 	}
-	if !boardengine.OwnedElsewhere(owner, owners.Registry, identity) {
+	if !ownership.Elsewhere {
 		fields := map[string]any{"outcome": outcomeOwnedHere, "subject": subject}
 		if skipped != "" {
 			fields["warnings"] = []string{"Bolt was not brought up to date, so the owner was read from the local Bolt: " + skipped}

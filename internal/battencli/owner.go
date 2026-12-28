@@ -162,13 +162,13 @@ func (c *battenCLI) thisIdentity() (machinename.Identity, error) {
 // of the slug's task on the Bolt it just pulled.
 // It pulls the Bolt, which needs origin.
 // It claims the prime when the Bolt records no prime owner.
-// A slug with no board entry has no owner and passes, and a receiver with no owner seams passes unchecked.
+// A slug with no board entry is judged by the owner of the worktree above it.
+// A receiver with no owner seams passes unchecked.
 func (c *battenCLI) refuseStartOwnedElsewhere() error {
 	if c.owner.Machine == nil {
 		return nil
 	}
-	identity, err := c.thisIdentity()
-	if err != nil {
+	if _, err := c.thisMachine(); err != nil {
 		return err
 	}
 	if err := c.owner.Pull(); err != nil {
@@ -181,20 +181,21 @@ func (c *battenCLI) refuseStartOwnedElsewhere() error {
 	if err := c.claimPrimeOwner(); err != nil {
 		return c.startRefusal(err)
 	}
+	// The claim can write this machine's first id, and the registry then knows the machine by it.
+	identity, err := c.thisIdentity()
+	if err != nil {
+		return err
+	}
 	owners, err := c.owner.Read()
 	if err != nil {
 		return fmt.Errorf("battencli: cannot read the owner of %q from the board: %w", c.slug, err)
 	}
-	owner, err := owners.Effective(c.slug, c.owner.ParentOf)
+	ownership, err := owners.OwnershipOf(c.slug, identity, c.owner.ParentOf)
 	if err != nil {
-		return fmt.Errorf("battencli: cannot resolve the owner of %q: %w", c.slug, err)
+		return fmt.Errorf("battencli: cannot start %q: %w", c.slug, err)
 	}
-	if boardengine.OwnedElsewhere(owner, owners.Registry, identity) {
-		subject, err := owners.AdoptSubject(c.slug, c.owner.ParentOf)
-		if err != nil {
-			return fmt.Errorf("battencli: cannot resolve what adopt takes for %q: %w", c.slug, err)
-		}
-		return ownedElsewhereFor(c.slug, owner, subject)
+	if ownership.Elsewhere {
+		return ownedElsewhereFor(c.slug, ownership.Owner, ownership.Subject)
 	}
 	return nil
 }
@@ -392,13 +393,13 @@ func (c *battenCLI) ownerExtras() map[string]any {
 		logger.Warn("battencli: local board unreadable, status omits the owner", "slug", c.slug, "cause", err)
 		return nil
 	}
-	owner, err := owners.Effective(c.slug, c.owner.ParentOf)
+	ownership, err := owners.OwnershipOf(c.slug, identity, c.owner.ParentOf)
 	if err != nil {
 		logger.Warn("battencli: owner unresolvable, status omits the owner", "slug", c.slug, "cause", err)
 		return nil
 	}
 	return map[string]any{
-		"owner_machine": owner,
-		"owned_here":    !boardengine.OwnedElsewhere(owner, owners.Registry, identity),
+		"owner_machine": ownership.Owner,
+		"owned_here":    !ownership.Elsewhere,
 	}
 }

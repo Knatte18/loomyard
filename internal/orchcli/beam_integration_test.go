@@ -237,6 +237,11 @@ func TestHubOrchs_ListsWiredBeamsAndSkipsUnwiredPairs(t *testing.T) {
 		t.Fatalf("Remove(%q): %v", unwiredLym, err)
 	}
 
+	hubforge.AddPairWith(t, h, "recordless", fabricengine.AddOptions{SkipPush: true})
+	if err := os.Remove(fabricengine.OriginRecordPathFor(h.Location, "recordless")); err != nil {
+		t.Fatalf("remove the origin record of recordless: %v", err)
+	}
+
 	logs.Reset()
 	orchs, err := HubOrchs(h.Location)
 	if err != nil {
@@ -248,6 +253,18 @@ func TestHubOrchs_ListsWiredBeamsAndSkipsUnwiredPairs(t *testing.T) {
 	}
 	if want := []string{h.Location.WorktreeName, "wired"}; !slices.Equal(got, want) {
 		t.Errorf("HubOrchs() = %v; want %v", got, want)
+	}
+	pairs, err := ListHubPairs(h.Location)
+	if err != nil {
+		t.Fatalf("ListHubPairs() error = %v", err)
+	}
+	var tasks []string
+	for _, task := range pairs.Tasks {
+		tasks = append(tasks, task.WorktreeName)
+	}
+	slices.Sort(tasks)
+	if want := []string{"recordless", "unwired"}; !slices.Equal(tasks, want) || len(pairs.Unreadable) != 0 {
+		t.Errorf("ListHubPairs() = tasks %v, unreadable %v; want tasks %v and no unreadable pair", tasks, pairs.Unreadable, want)
 	}
 	if _, err := os.Lstat(unwiredLym); !os.IsNotExist(err) {
 		t.Errorf("Lstat(%q) error = %v; want HubOrchs to leave no _lym in the unwired pair", unwiredLym, err)

@@ -125,17 +125,11 @@ func archiveSubject(deps archiveDeps, owners boardengine.Owners, slug string) (s
 	if slug == boardengine.RootSubject {
 		return slug, nil
 	}
-	if _, held := owners.Entries[slug]; held {
-		return owners.AdoptSubject(slug, deps.ParentOf)
-	}
-	parent, err := deps.ParentOf(slug)
+	subject, err := owners.AdoptSubject(slug, deps.ParentOf)
 	if err != nil {
-		return "", fmt.Errorf("read the parent of %s: %w", slug, err)
+		return "", fmt.Errorf("read what adopt takes for %s: %w", slug, err)
 	}
-	if parent == "" {
-		return boardengine.RootSubject, nil
-	}
-	return owners.AdoptSubject(parent, deps.ParentOf)
+	return subject, nil
 }
 
 // archivesCommand returns the `lym adopt --archives` call over the subjects whose owner write stood in result.

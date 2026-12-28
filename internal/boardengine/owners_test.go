@@ -61,7 +61,7 @@ func TestOwnersEffective(t *testing.T) {
 	t.Parallel()
 
 	errParent := errors.New("parent unreadable")
-	parents := map[string]string{"child": "", "pair": "", "running": "", "member": "beam", "group": "beam", "grand": "group", "beam": "", "rooted": "", "rootedmember": "rooted"}
+	parents := map[string]string{"child": "", "pair": "", "running": "", "member": "beam", "group": "beam", "grand": "group", "beam": "", "rooted": "", "rootedmember": "rooted", "ghostmember": "beam"}
 	parentOf := func(slug string) (string, error) { return parents[slug], nil }
 	failingParentOf := func(string) (string, error) { return "", errParent }
 
@@ -101,7 +101,7 @@ func TestOwnersEffective(t *testing.T) {
 		{name: "TaskWithNoBeamReadsThePrime", board: board("neve"), slug: "child", parentOf: parentOf, want: "neve"},
 		{name: "TaskReadsItsBeamsOwner", board: board("neve"), slug: "member", parentOf: parentOf, want: "box"},
 		{name: "GroupingProjectReadsItsParentsOwner", board: board("neve"), slug: "group", parentOf: parentOf, want: "box"},
-		{name: "AbsentSlugReadsAsNoOwner", board: board("neve"), slug: "ghost", parentOf: parentOf, want: ""},
+		{name: "AbsentSlugReadsItsParentsOwner", board: board("neve"), slug: "ghostmember", parentOf: parentOf, want: "box"},
 		{name: "ParentErrorIsReturned", board: board("neve"), slug: "child", parentOf: failingParentOf, wantErr: errParent},
 	}
 	for _, tt := range tests {
@@ -145,7 +145,8 @@ func TestOwnersEffective(t *testing.T) {
 			{"RootTaskTakesRoot", "child", parentOf, RootSubject, nil},
 			{"RootDrivenBeamUnderThePrimeTakesRoot", "rooted", parentOf, RootSubject, nil},
 			{"TaskUnderARootDrivenBeamTakesRoot", "rootedmember", parentOf, RootSubject, nil},
-			{"AbsentSlugIsItsOwnSubject", "ghost", parentOf, "ghost", nil},
+			{"AbsentSlugUnderThePrimeTakesRoot", "ghost", parentOf, RootSubject, nil},
+			{"AbsentSlugUnderABeamTakesItsBeam", "ghostmember", parentOf, "beam", nil},
 			{"ParentErrorIsReturned", "child", failingParentOf, "", errParent},
 		}
 		for _, tt := range subjects {
@@ -177,24 +178,51 @@ func TestOwnersEffective(t *testing.T) {
 		}
 	})
 
-	neve := machinename.Identity{Name: "neve"}
-	elsewhere := []struct {
-		name     string
-		owner    string
-		registry Registry
-		here     machinename.Identity
-		want     bool
-	}{
-		{"EmptyOwnerIsOwnedByNoOther", "", nil, neve, false},
-		{"SameOwnerIsNotElsewhere", "neve", nil, neve, false},
-		{"OtherOwnerIsElsewhere", "box", nil, neve, true},
-	}
-	for _, tt := range elsewhere {
-		t.Run("OwnedElsewhere_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := OwnedElsewhere(tt.owner, tt.registry, tt.here); got != tt.want {
-				t.Errorf("OwnedElsewhere(%q, %v, %+v) = %v; want %v", tt.owner, tt.registry, tt.here, got, tt.want)
+	t.Run("OwnershipOf", func(t *testing.T) {
+		t.Parallel()
+		// readsOnce answers the first read as parentOf does and fails every later one.
+		readsOnce := func() func(string) (string, error) {
+			read := false
+			return func(slug string) (string, error) {
+				if read {
+					return "", errParent
+				}
+				read = true
+				return parentOf(slug)
 			}
-		})
-	}
+		}
+		here := machinename.Identity{ID: "id-neve", Name: "neve"}
+		for _, tt := range []struct {
+			name     string
+			prime    string
+			slug     string
+			registry Registry
+			parentOf func(string) (string, error)
+			want     Ownership
+			wantErr  error
+		}{
+			{name: "no recorded owner is no other machine", slug: "child", parentOf: parentOf},
+			{name: "the empty slug reads the prime owned here", prime: "neve", parentOf: parentOf, want: Ownership{Owner: "neve"}},
+			{name: "the empty slug reads the prime owned elsewhere", prime: "box", parentOf: parentOf, want: Ownership{Owner: "box", Subject: RootSubject, Elsewhere: true}},
+			{name: "a member reads its beam", prime: "neve", slug: "member", parentOf: parentOf, want: Ownership{Owner: "box", Subject: "beam", Elsewhere: true}},
+			{name: "a slug off the board is not here when the prime is elsewhere", prime: "box", slug: "ghost", parentOf: parentOf, want: Ownership{Owner: "box", Subject: RootSubject, Elsewhere: true}},
+			{
+				name: "a name another registered machine took over is elsewhere", prime: "neve", slug: "child", parentOf: parentOf,
+				registry: Registry{"id-other": {Name: "neve"}}, want: Ownership{Owner: "neve", Subject: RootSubject, Elsewhere: true},
+			},
+			{name: "a slug owned here needs no adopt subject", prime: "neve", slug: "child", parentOf: readsOnce(), want: Ownership{Owner: "neve"}},
+			{name: "an unread adopt subject is an error", prime: "box", slug: "child", parentOf: readsOnce(), wantErr: errParent},
+			{name: "an unread owner is an error", prime: "neve", slug: "child", parentOf: failingParentOf, wantErr: errParent},
+		} {
+			owners, err := ParseOwners(board(tt.prime))
+			if err != nil {
+				t.Fatalf("ParseOwners() error = %v; want nil", err)
+			}
+			owners.Registry = tt.registry
+			got, err := owners.OwnershipOf(tt.slug, here, tt.parentOf)
+			if !errors.Is(err, tt.wantErr) || got != tt.want {
+				t.Errorf("%s: OwnershipOf(%q) = %+v, %v; want %+v, %v", tt.name, tt.slug, got, err, tt.want, tt.wantErr)
+			}
+		}
+	})
 }

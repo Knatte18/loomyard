@@ -86,6 +86,7 @@ func HubSeamOptions(prime *lymcwd.Location) SeamOptions {
 
 // OwnerReader returns the reader of a slug's owner from one `board.json`:
 // the effective owner, the subject `lym adopt` takes to move it, and whether that owner is another machine.
+// The subject is empty for a slug no other machine owns.
 // The owner is compared with this machine's identity through the board's machine registry.
 // parentOf names the slug of a pair's parent in the hub at hubPath, or "" for the prime.
 func OwnerReader(identity func() (machinename.Identity, error), parentOf func(hubPath, slug string) (string, error)) fabricengine.OwnerReader {
@@ -98,16 +99,8 @@ func OwnerReader(identity func() (machinename.Identity, error), parentOf func(hu
 		if err != nil {
 			return "", "", false, fmt.Errorf("read the board's owners: %w", err)
 		}
-		resolve := func(entry string) (string, error) { return parentOf(hubPath, entry) }
-		owner, err := owners.Effective(slug, resolve)
-		if err != nil {
-			return "", "", false, fmt.Errorf("read the owner of %s: %w", slug, err)
-		}
-		subject, err := owners.AdoptSubject(slug, resolve)
-		if err != nil {
-			return "", "", false, fmt.Errorf("read what adopt takes for %s: %w", slug, err)
-		}
-		return owner, subject, boardengine.OwnedElsewhere(owner, owners.Registry, here), nil
+		ownership, err := owners.OwnershipOf(slug, here, func(entry string) (string, error) { return parentOf(hubPath, entry) })
+		return ownership.Owner, ownership.Subject, ownership.Elsewhere, err
 	}
 }
 

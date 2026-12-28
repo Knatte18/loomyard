@@ -70,11 +70,6 @@ func TestDobbyRules(t *testing.T) {
 	check("leftover/halted review", leftoverRequest(leftoverFacts{kind: dobbyengine.LeftoverHaltedReview, slug: "x"}),
 		pairteardown.Request{Slug: "x", Remote: true, Landed: true, RefuseWhenBusy: true, DropRunRecord: true})
 
-	check("pair/no junction", isTaskPair(taskPairFacts{}), true)
-	check("pair/no record", isTaskPair(taskPairFacts{junctionWired: true}), true)
-	check("pair/no mark", isTaskPair(taskPairFacts{junctionWired: true, recordFound: true}), true)
-	check("pair/beam", isTaskPair(taskPairFacts{junctionWired: true, recordFound: true, beamMark: true}), false)
-
 	check("status/prime alone", statusWorktrees(statusFacts{prime: "main"}), []string{"main"})
 	check("status/root-driven and self-driven beams", statusWorktrees(statusFacts{prime: "main", beams: []dobbyengine.BeamPair{
 		{Slug: "rooted", RootDriven: true},

@@ -329,15 +329,10 @@ func refuseOffWorktreeOwner(prime *lymcwd.Location, slug string) error {
 	if err != nil {
 		return err
 	}
-	owner := owners.Prime
-	if slug != "" {
-		if owner, err = owners.Effective(slug, func(s string) (string, error) { return hubgeom.ParentOf(prime, s) }); err != nil {
-			return err
-		}
-	}
-	if !boardengine.OwnedElsewhere(owner, owners.Registry, here) {
-		return nil
+	ownership, err := owners.OwnershipOf(slug, here, func(entry string) (string, error) { return hubgeom.ParentOf(prime, entry) })
+	if err != nil || !ownership.Elsewhere {
+		return err
 	}
 	return fmt.Errorf("the worktree is owned by %s, and only its owner machine starts its triage agent, which its dobby concludes; "+
-		"way forward: ask the orch on %s to run `lym board triage start`", owner, owner)
+		"way forward: ask the orch on %s to run `lym board triage start`", ownership.Owner, ownership.Owner)
 }

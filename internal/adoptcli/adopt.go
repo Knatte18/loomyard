@@ -461,9 +461,9 @@ func addWarning(out *slugOutcome, text string) {
 
 // foreignParent returns the machine that owns slug's parent and what `lym adopt` takes to move the parent:
 // the nearest beam project above it, `root` for the prime.
-// The owner is empty when this machine owns the parent.
+// Both are empty when no other machine owns the parent.
 func foreignParent(deps adoptDeps, here string, owners boardengine.Owners, slug string) (owner, subject string, err error) {
-	owner, parent, err := parentOwnerOf(deps, owners, slug)
+	parent, err := deps.ParentOf(slug)
 	if err != nil {
 		return "", "", err
 	}
@@ -471,29 +471,11 @@ func foreignParent(deps adoptDeps, here string, owners boardengine.Owners, slug 
 	if err != nil {
 		return "", "", err
 	}
-	if !boardengine.OwnedElsewhere(owner, owners.Registry, identity) {
-		return "", "", nil
-	}
-	subject = boardengine.RootSubject
-	if parent != "" {
-		if subject, err = owners.AdoptSubject(parent, deps.ParentOf); err != nil {
-			return "", "", err
-		}
-	}
-	return owner, subject, nil
-}
-
-// parentOwnerOf returns the owner of slug's parent and the parent's slug, "" for the prime, whose owner is the prime owner.
-func parentOwnerOf(deps adoptDeps, owners boardengine.Owners, slug string) (owner, parent string, err error) {
-	parent, err = deps.ParentOf(slug)
-	if err != nil {
+	above, err := owners.OwnershipOf(parent, identity, deps.ParentOf)
+	if err != nil || !above.Elsewhere {
 		return "", "", err
 	}
-	if parent == "" {
-		return owners.Prime, "", nil
-	}
-	owner, err = owners.Effective(parent, deps.ParentOf)
-	return owner, parent, err
+	return above.Owner, above.Subject, nil
 }
 
 // collect returns the outcomes of the named slugs in their order, followed by any other entry a step touched, sorted by slug.
