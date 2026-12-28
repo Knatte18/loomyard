@@ -684,6 +684,15 @@ Framing paragraph.
 			},
 		},
 		{
+			name: "Verify value in backticks",
+			body: "# Card 1 — flag\n\n**Edit:**\n- `a.go`\n**Intent:** placeholder.\n**Verify:** `go test ./internal/boardcli`\n",
+			check: func(t *testing.T, card planparser.Card) {
+				if card.Verify != "go test ./internal/boardcli" {
+					t.Errorf("card.Verify = %q; want %q", card.Verify, "go test ./internal/boardcli")
+				}
+			},
+		},
+		{
 			name: "labels in a code block are text",
 			body: "# Card 1 — fenced\n\n```\n**Uses:**\n- `u.go`\n```\n\n**Edit:**\n- `a.go`\n**What:**\n```\n**Create:**\n- `c.go`\n```\n" +
 				"**Intent:** example:\n```\n**Verify:** go test ./x\n**Edit:**\n- `b.go`\n```\nafter it.\n" +

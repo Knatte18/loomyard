@@ -233,7 +233,7 @@ type Card struct {
 	// Commit is the card's optional "**Commit:**" field value with surrounding backticks stripped.
 	Commit string
 
-	// Verify is the card's optional "**Verify:**" field's value, taken verbatim.
+	// Verify is the card's optional "**Verify:**" field value, with one pair of backticks around the whole value stripped.
 	Verify string
 
 	// HasVerify reports whether the card carried a "**Verify:**" label at all.

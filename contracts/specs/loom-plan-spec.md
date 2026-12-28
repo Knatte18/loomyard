@@ -397,6 +397,7 @@ Examples are a CLI smoke test or a targeted higher-tier scenario.
 A `**Verify:**` line that tests is one `lym gate test --wait` call with a gate key or a tier list and a scope form.
 An example is `lym gate test --wait --tier 1 --card <card id>`.
 It is never a raw test command or a target list.
+One pair of backticks around the whole value is not part of the command.
 The overview's `## verify:` section is accepted and ignored (`plan-verify-retired`).
 
 ## Card granularity

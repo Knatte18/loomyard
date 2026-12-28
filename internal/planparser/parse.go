@@ -599,6 +599,12 @@ func parseCardBody(card *Card, lines []string) error {
 		case strings.HasPrefix(trimmed, cardVerifyLabel):
 			card.HasVerify = true
 			card.Verify = strings.TrimSpace(strings.TrimPrefix(trimmed, cardVerifyLabel))
+			// An even number of backticks inside, above zero, belongs to spans such as two joined ones.
+			// An odd number holds a literal backtick of the command.
+			command := stripBackticks(card.Verify)
+			if inner := strings.Count(command, "`"); inner == 0 || inner%2 == 1 {
+				card.Verify = command
+			}
 			i++
 		case strings.HasPrefix(trimmed, whatLabel):
 			card.RetiredLabels = append(card.RetiredLabels, whatLabel)
