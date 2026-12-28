@@ -72,7 +72,8 @@ func TestDeriveDiff(t *testing.T) {
 			t.Parallel()
 			worktree := plankit.Repo(t, pyTree())
 			gitkit.Git(t, worktree, "init", "-q")
-			gitkit.Git(t, worktree, "add", "-A")
+			// The tools' files stay untracked, as in a real project.
+			gitkit.Git(t, worktree, "add", "-A", "--", ".", ":(exclude)app/.venv", ":(exclude)app/src/shapes/__pycache__")
 			gitkit.Git(t, worktree, "commit", "-q", "-m", "base")
 			base := gitkit.Git(t, worktree, "rev-parse", "HEAD")
 			tt.edit(t, worktree)

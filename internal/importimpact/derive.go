@@ -5,7 +5,6 @@ package importimpact
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -15,12 +14,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/langtable"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
-
-// skippedDirs are the directory names the scan never enters, beside the row's tool paths.
-var skippedDirs = []string{".git", lymdirs.LymDirName, lymdirs.DotLymDirName, ".scratch"}
 
 // DeriveDiff derives the Scope of the diff between base and the working tree in worktree, untracked files included.
 // dir is the tier's directory, relative to worktree, and row the tier's language row.
@@ -34,21 +29,29 @@ func DeriveDiff[S any](ctx context.Context, worktree, dir, base string, row lang
 	if fallback != "" {
 		return wholeScope(fallback), nil
 	}
-	return DeriveChanges(worktree, dir, diff.Changed, row, reader, inert), nil
+	return DeriveChanges(worktree, dir, diff.Changed, TrackedIn(worktree, diff.Tracked...), row, reader, inert), nil
 }
 
 // DeriveChanges derives the Scope of the changed worktree-relative paths over the files of worktree.
 // dir is the tier's directory, relative to worktree, and row the tier's language row.
 // A path that holds a deleted or renamed-away file is a change like any other.
 // The paths the language's tools write and the inert paths do not count.
+// tracked must hold a deleted or renamed-away file too, since a file it lacks may count as one the tools write.
 // A change with no path that counts is the empty scope, even when the scan would fail.
 // It returns the Whole Scope, naming the reason, when a path that counts is not a source file of the row.
 // It does so too when the reader says such a file forces a whole run, when it lies outside dir, or when the scan fails.
-func DeriveChanges[S any](worktree, dir string, changed []string, row langtable.Row, reader Reader[S], inert func(rel string) bool) Scope {
+func DeriveChanges[S any](worktree, dir string, changed []string, tracked TrackedFiles, row langtable.Row, reader Reader[S], inert func(rel string) bool) Scope {
 	dir = path.Clean(filepath.ToSlash(dir))
 	var seeds []string
 	for _, changedPath := range changed {
-		if isToolOutput(worktree, changedPath, row, reader) || inert(changedPath) {
+		if inert(changedPath) {
+			continue
+		}
+		toolOutput, err := isToolOutput(worktree, changedPath, tracked, row, reader)
+		if err != nil {
+			return wholeScope(fmt.Sprintf("read failed: %v", err))
+		}
+		if toolOutput {
 			continue
 		}
 		rel, fallback := seedFile(dir, changedPath, row, reader)
@@ -61,7 +64,7 @@ func DeriveChanges[S any](worktree, dir string, changed []string, row langtable.
 		return Scope{}
 	}
 	slices.Sort(seeds)
-	sources, err := scanTree(filepath.Join(worktree, filepath.FromSlash(dir)), row, reader)
+	sources, err := scanTree(worktree, dir, tracked, row, reader)
 	if err != nil {
 		return wholeScope(fmt.Sprintf("scan failed: %v", err))
 	}
@@ -74,19 +77,19 @@ func DeriveChanges[S any](worktree, dir string, changed []string, row langtable.
 // resolveName returns the files, relative to dir, that a seed's name names among the scanned files,
 // or the reason the name resolves to none.
 // The seeds' files select test files as a diff's changed files do.
-// It reads no git;
-// a seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
+// A seed's file counts as a file git tracks, so one not yet added to git is scanned in any directory.
+// A seed list that is empty, or whose seeds are all dropped as inert, is the empty scope.
 // It returns the Whole Scope, naming the reason, when a seed names neither a file nor a name;
 // that reason calls a seed's name a module.
 // It does so too when a seed's file is not a source file of the row, forces a whole run or lies outside dir.
 // It does so too when a seed's name resolves to no file, or when the scan of dir fails.
-func DeriveSeeds[S any](ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, reader Reader[S],
+func DeriveSeeds[S any](ctx context.Context, worktree, dir string, seeds []planparser.Seed, tracked TrackedFiles, row langtable.Row, reader Reader[S],
 	inert func(rel string) bool, resolveName func(name string, scanned []string) ([]string, string)) (Scope, error) {
 	dir = path.Clean(filepath.ToSlash(dir))
 	if err := ctx.Err(); err != nil {
 		return Scope{}, err
 	}
-	var files, names []string
+	var files, names, seedPaths []string
 	for _, seed := range seeds {
 		if seed.File == "" && len(seed.Names) == 0 {
 			return wholeScope(fmt.Sprintf("%s names neither a file nor a module", seed.Ref)), nil
@@ -97,13 +100,14 @@ func DeriveSeeds[S any](ctx context.Context, worktree, dir string, seeds []planp
 				return wholeScope(fallback), nil
 			}
 			files = append(files, rel)
+			seedPaths = append(seedPaths, seed.File)
 		}
 		names = append(names, seed.Names...)
 	}
 	if len(files) == 0 && len(names) == 0 {
 		return Scope{}, nil
 	}
-	sources, err := scanTree(filepath.Join(worktree, filepath.FromSlash(dir)), row, reader)
+	sources, err := scanTree(worktree, dir, trackedWith(tracked, seedPaths), row, reader)
 	if err != nil {
 		return wholeScope(fmt.Sprintf("scan failed: %v", err)), nil
 	}
@@ -137,22 +141,25 @@ func seedFile[S any](dir, rel string, row langtable.Row, reader Reader[S]) (stri
 }
 
 // isToolOutput reports whether the worktree-relative path is a file the language's tools write.
-// The reader may drop the file itself.
-// It is tool output too below a directory of worktree that the row's tool paths name or the reader drops.
-func isToolOutput[S any](worktree, rel string, row langtable.Row, reader Reader[S]) bool {
+// The reader may drop the file itself or a directory of worktree above it.
+// A file tracked lacks is tool output too below a directory the row's tool paths name.
+func isToolOutput[S any](worktree, rel string, tracked TrackedFiles, row langtable.Row, reader Reader[S]) (bool, error) {
 	if reader.DropsFile(rel) {
-		return true
+		return true, nil
 	}
+	inToolDir := false
 	parts := strings.Split(rel, "/")
 	for i, part := range parts[:len(parts)-1] {
-		if slices.Contains(row.Files.ToolPaths, part) {
-			return true
-		}
 		if reader.DropsDir(filepath.Join(worktree, filepath.FromSlash(strings.Join(parts[:i+1], "/")))) {
-			return true
+			return true, nil
 		}
+		inToolDir = inToolDir || slices.Contains(row.Files.ToolPaths, part)
 	}
-	return false
+	if !inToolDir {
+		return false, nil
+	}
+	files, err := tracked()
+	return !files[rel], err
 }
 
 // relativeToDir returns the path relative to the tier's dir, and whether the path lies inside it.
@@ -163,43 +170,27 @@ func relativeToDir(dir, rel string) (string, bool) {
 	return strings.CutPrefix(rel, dir+"/")
 }
 
-// SkipsDir reports whether a scan of a tier's tree for row's language skips a directory named name:
-// one every scan skips, such as `.git`, or one the row's tool paths name.
-func SkipsDir(row langtable.Row, name string) bool {
-	return slices.Contains(skippedDirs, name) || slices.Contains(row.Files.ToolPaths, name)
-}
-
 // wholeScope returns the Whole Scope with its reason.
 func wholeScope(reason string) Scope {
 	return Scope{Whole: true, Fallback: reason}
 }
 
 // scanTree reads every source file of the row under dir, keyed by its slash-separated path relative to dir.
-// It skips each directory below dir that every scan skips, such as `.git`, that the row's tool paths name,
-// or that the reader drops.
-func scanTree[S any](dir string, row langtable.Row, reader Reader[S]) (map[string][]byte, error) {
+// dir is relative to worktree.
+// Below a directory the row's tool paths name, only a file of tracked is such a source file.
+// None is below a directory every scan skips, such as `.git`, or one the reader drops.
+func scanTree[S any](worktree, dir string, tracked TrackedFiles, row langtable.Row, reader Reader[S]) (map[string][]byte, error) {
+	root := filepath.Join(worktree, filepath.FromSlash(dir))
 	sources := map[string][]byte{}
-	err := filepath.WalkDir(dir, func(p string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.IsDir() {
-			if p == dir {
-				return nil
-			}
-			if SkipsDir(row, entry.Name()) || reader.DropsDir(p) {
-				return filepath.SkipDir
-			}
+	err := WalkFiles(worktree, dir, row, tracked, reader.DropsDir, func(file string) error {
+		if !slices.Contains(row.Files.SourceExtensions, filepath.Ext(file)) {
 			return nil
 		}
-		if !slices.Contains(row.Files.SourceExtensions, filepath.Ext(p)) {
-			return nil
-		}
-		rel, err := filepath.Rel(dir, p)
+		rel, err := filepath.Rel(root, file)
 		if err != nil {
 			return err
 		}
-		data, err := os.ReadFile(p)
+		data, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}

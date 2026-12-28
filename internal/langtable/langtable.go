@@ -370,7 +370,7 @@ type Files struct {
 	RunnerExtensions []string `yaml:"runner_extensions"`
 	// FixtureDirs are the names of directories whose files tests read by path.
 	FixtureDirs []string `yaml:"fixture_dirs"`
-	// ToolPaths are the names of the directories the language's tools leave that no test reads, such as a venv or a cache.
+	// ToolPaths are the names of the directories the language's tools write to, such as a venv or a cache.
 	ToolPaths []string `yaml:"tool_paths"`
 	// ShellGuardExtensions are the extensions of the files the shell guard refuses a shell write to.
 	ShellGuardExtensions []string `yaml:"shell_guard_extensions"`

@@ -191,12 +191,12 @@ func TestDeriveCards(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := DeriveCards(context.Background(), worktree, treeDir, tt.seeds, pythonRow, isMarkdown)
+			got, err := deriveCards(context.Background(), worktree, treeDir, tt.seeds, noneTracked, pythonRow, isMarkdown)
 			if err != nil {
-				t.Fatalf("DeriveCards(%+v) error = %v; want nil", tt.seeds, err)
+				t.Fatalf("deriveCards(%+v) error = %v; want nil", tt.seeds, err)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("DeriveCards(%+v) mismatch (-want +got):\n%s", tt.seeds, diff)
+				t.Errorf("deriveCards(%+v) mismatch (-want +got):\n%s", tt.seeds, diff)
 			}
 		})
 	}

@@ -418,8 +418,8 @@
 // Bound: a command that takes targets and is of another language still runs where its runner matches nothing.
 // Bound: the listings show no ignored file and nothing inside a git submodule,
 // so a repository whose only code stands there passes such a tier.
-// Bound: a file under a directory named like one of the row's fixture or tool directories is no code file.
-// Code only there, such as `src/coverage` under `typescript` or `crates/target` under `rust`, passes such a tier.
+// Bound: a file under a directory named like one of the row's fixture directories is no code file.
+// Code only there passes such a tier.
 // A tier that names no scoper, but whose counter belongs to another row than the hub's one language, still runs.
 // Bound: only a `go` card scope names packages here.
 // Under another scoper a `--card` call can pass when the source its card names was not written.

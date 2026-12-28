@@ -136,8 +136,14 @@ coverage/
 .vitest/
 ```
 
-The typescript row's `tool_paths` name the same three directories,
-so a change inside them is no change of the scope, and a farm's stray-file check never counts them.
+The typescript row's `tool_paths` name the same three directories, at any depth.
+A file in one that git does not track is no change of the scope.
+A farm's stray-file check counts a new file there unless git ignores it.
+A file git tracks there is source, such as one in a folder `src/coverage`:
+a change to it selects the tests that import it.
+A new file there counts once it is added to git,
+so anchor the ignore pattern, as in `/coverage/`, when a source folder shares the name.
+A card's own target counts before it is added.
 
 ## Tiers
 

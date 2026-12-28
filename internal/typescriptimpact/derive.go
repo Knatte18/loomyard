@@ -21,7 +21,7 @@ type Scope = importimpact.Scope
 // inert reports whether a worktree-relative path is inert.
 // A fallback is the Whole Scope with its reason and is no error.
 func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.Row, inert func(rel string) bool) (Scope, error) {
-	reader, fallback := newReader(worktree, dir, row)
+	reader, fallback := newReader(worktree, dir, importimpact.TrackedIn(worktree), row)
 	derived, err := importimpact.DeriveDiff(ctx, worktree, dir, base, row, reader, inert)
 	return withTreeFallback(derived, fallback), err
 }
@@ -35,8 +35,14 @@ func DeriveDiff(ctx context.Context, worktree, dir, base string, row langtable.R
 // It does so too when a seed's file is not a source file of the row, forces a whole run or lies outside dir.
 // It does so too when the scan of dir fails.
 func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, row langtable.Row, inert func(rel string) bool) (Scope, error) {
-	reader, fallback := newReader(worktree, dir, row)
-	derived, err := importimpact.DeriveSeeds(ctx, worktree, dir, seeds, row, reader, inert, func(name string, _ []string) ([]string, string) {
+	return deriveCards(ctx, worktree, dir, seeds, importimpact.TrackedIn(worktree), row, inert)
+}
+
+// deriveCards derives the Scope of the card targets in seeds, over a worktree whose tracked files are tracked.
+func deriveCards(ctx context.Context, worktree, dir string, seeds []planparser.Seed, tracked importimpact.TrackedFiles, row langtable.Row,
+	inert func(rel string) bool) (Scope, error) {
+	reader, fallback := newReader(worktree, dir, tracked, row)
+	derived, err := importimpact.DeriveSeeds(ctx, worktree, dir, seeds, tracked, row, reader, inert, func(name string, _ []string) ([]string, string) {
 		return nil, fmt.Sprintf("%s names no file", name)
 	})
 	return withTreeFallback(derived, fallback), err
@@ -45,7 +51,8 @@ func DeriveCards(ctx context.Context, worktree, dir string, seeds []planparser.S
 // newReader returns the reader of the tier's tree at dir in worktree.
 // It tries row's source extensions and resolves through the paths and baseUrl of the tier's tsconfig.json chain.
 // It also returns the reason the tree's settings make a narrowing derivation run whole, empty when they do not.
-func newReader(worktree, dir string, row langtable.Row) (Reader, string) {
+// tracked are the worktree's tracked files.
+func newReader(worktree, dir string, tracked importimpact.TrackedFiles, row langtable.Row) (Reader, string) {
 	treeRoot := filepath.Join(worktree, filepath.FromSlash(dir))
 	reader := Reader{extensions: row.Files.SourceExtensions}
 	configs := &configReader{worktree: worktree, visited: map[string]bool{}, extending: map[string]bool{}}
@@ -57,7 +64,7 @@ func newReader(worktree, dir string, row langtable.Row) (Reader, string) {
 		}
 		reader.mapping = settled.mapping(treeRoot)
 	}
-	if reason := configs.otherPathsReason(treeRoot, row); reason != "" {
+	if reason := configs.otherPathsReason(dir, tracked, row); reason != "" {
 		return reader, reason
 	}
 	return reader, packageReason(worktree)

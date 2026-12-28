@@ -23,7 +23,9 @@
 // It reads tsconfig files as JSON with comments and trailing commas.
 //
 // A test file is one whose base name ends in one of the row's test-file suffixes.
-// No file selects every test file below it, and the reader drops no path beside the row's tool paths.
+// No file selects every test file below it, and the reader drops no path of its own.
+// So the tool output is what git does not track below the row's tool paths, a card's own files aside,
+// and a tracked source folder that shares a name with one of them is source.
 // The test side of a diff is every test file of the row.
 // Every file under a directory called `test`, `tests` or `__tests__` is on it too.
 //
@@ -31,7 +33,7 @@
 // a changed source file is a runner configuration, `vitest.config.*`, `vite.config.*` or `vitest.workspace.*`;
 // the tier's `tsconfig.json` chain extends a package or names a file it cannot read;
 // a file of that chain spells `${configDir}` in a `paths` target or `baseUrl`;
-// any other `tsconfig*.json` in the tier's `dir` or below it, outside the row's tool paths, sets `paths` or `baseUrl`;
+// any other `tsconfig*.json` in the tier's `dir` or below it, tool output aside, sets `paths` or `baseUrl`;
 // or the worktree's root `package.json` sets `imports` or `workspaces`.
 // A changed `package.json`, `tsconfig.json` or runner configuration of no source extension runs whole as such.
 // The tree's settings turn only a derivation that narrows whole,

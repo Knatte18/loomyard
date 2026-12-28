@@ -207,33 +207,22 @@ func extendsEntries(raw json.RawMessage) ([]string, error) {
 	return many, nil
 }
 
-// otherPathsReason returns the reason a derivation runs whole when a tsconfig file below treeRoot sets paths or baseUrl.
-// It skips the files the tier's chain read and the directories a scan of row's tree skips.
+// otherPathsReason returns the reason a derivation runs whole when a tsconfig file below dir sets paths or baseUrl.
+// dir is relative to the worktree, and tracked are the worktree's tracked files.
+// The files the tier's chain read and those a scan of row's tree skips give none.
 // A file it cannot read, or a failed walk, is a reason too.
-func (c *configReader) otherPathsReason(treeRoot string, row langtable.Row) string {
+func (c *configReader) otherPathsReason(dir string, tracked importimpact.TrackedFiles, row langtable.Row) string {
 	reason := ""
-	err := filepath.WalkDir(treeRoot, func(p string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		name := entry.Name()
-		if entry.IsDir() {
-			if p != treeRoot && importimpact.SkipsDir(row, name) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasPrefix(name, tsconfigPrefix) || !strings.HasSuffix(name, jsonExtension) || c.visited[p] {
+	err := importimpact.WalkFiles(c.worktree, dir, row, tracked, Reader{}.DropsDir, func(file string) error {
+		name := filepath.Base(file)
+		if reason != "" || !strings.HasPrefix(name, tsconfigPrefix) || !strings.HasSuffix(name, jsonExtension) || c.visited[file] {
 			return nil
 		}
 		var config tsconfigFile
-		if err := readJSONC(p, &config); err != nil {
-			reason = fmt.Sprintf("cannot read %s: %v", c.rel(p), err)
-			return filepath.SkipAll
-		}
-		if config.CompilerOptions.Paths != nil || config.CompilerOptions.BaseURL != nil {
-			reason = fmt.Sprintf("%s sets paths or baseUrl", c.rel(p))
-			return filepath.SkipAll
+		if err := readJSONC(file, &config); err != nil {
+			reason = fmt.Sprintf("cannot read %s: %v", c.rel(file), err)
+		} else if config.CompilerOptions.Paths != nil || config.CompilerOptions.BaseURL != nil {
+			reason = fmt.Sprintf("%s sets paths or baseUrl", c.rel(file))
 		}
 		return nil
 	})

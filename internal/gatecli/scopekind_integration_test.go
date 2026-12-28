@@ -127,6 +127,7 @@ func checkTiersInFolders(t *testing.T) {
 		{"pkg/b/b.py", []int{9, 10}, []int{9, 10}},
 		{"cs/limits.json", []int{1, 2, 6}, []int{1, 2, 6}},
 		{"shared/Common.cs", []int{1, 4, 6}, []int{1, 4, 6}},
+		{"shared/__pycache__/common.py", nil, []int{2, 5, 7, 8, 9, 10}},
 		{"schema.json", all, nil},
 	} {
 		plankit.WriteTree(t, root, map[string]string{tt.change: "class Changed { }\n"})

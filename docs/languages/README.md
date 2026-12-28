@@ -98,8 +98,9 @@ Each changed file counts for the tiers of a language by the first of these rules
    A Markdown file under no package selects nothing for the `go` row.
 
 What a language's tools write selects nothing, whichever of rules 3 to 6 would fit it.
-For a row that narrows by import, that is a file under a directory one of its `tool_paths` names,
+For a row that narrows by import, that is a file git does not track under a directory one of its `tool_paths` names,
 and for `python` also a `.pyc` file and a file in any virtual environment.
+A card's own target under `tool_paths` counts before git tracks it.
 For the `rust` row, it is a file under one of its `tool_paths` at the worktree root or the workspace root.
 
 A tier left with no file runs nothing.
@@ -259,7 +260,8 @@ The `files` group:
   so a gate tier of the row that takes targets runs nothing there.
   In a hub of several languages, a changed file of either list is skipped by the tiers of the other rows.
 - `fixture_dirs` are the directories whose files tests read by path.
-- `tool_paths` are the directories the language's tools leave that no test reads, such as a venv or a cache.
+- `tool_paths` are the directories the language's tools write to, such as a venv or a cache.
+  For a row that narrows by import, a file git tracks in such a directory is source.
 - `shell_guard_extensions` are the extensions of the files the shell guard refuses a shell write to.
   The guard refuses markdown, YAML, TOML and shell sources in every hub beside them.
 - `script_interpreters` are the commands that run a script of the language, such as `python3`.

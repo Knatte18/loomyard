@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -39,6 +40,8 @@ type Diff struct {
 	Base string
 	// Changed are the worktree-relative, slash-separated paths that differ, untracked files included.
 	Changed []string
+	// Tracked are the paths of Changed that git tracks in the working tree or at the base, deleted files included.
+	Tracked []string
 }
 
 // DiffFrom returns the diff between base, a commit name, and the working tree in worktree.
@@ -55,14 +58,14 @@ func DiffFrom(ctx context.Context, worktree, base string) (diff Diff, fallback s
 	if !ancestor {
 		return Diff{}, fmt.Sprintf("base %s is not an ancestor of HEAD", base), nil
 	}
-	changed, err := ChangedPaths(ctx, worktree, resolved)
+	tracked, untracked, err := changedPathsByTracking(ctx, worktree, resolved)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return Diff{}, "", ctxErr
 		}
 		return Diff{}, fmt.Sprintf("read failed: %v", err), nil
 	}
-	return Diff{Base: resolved, Changed: changed}, "", nil
+	return Diff{Base: resolved, Changed: slices.Concat(tracked, untracked), Tracked: tracked}, "", nil
 }
 
 // diffEntry is one entry of a name-status diff: its status letter and its path, or both paths of a rename or copy.

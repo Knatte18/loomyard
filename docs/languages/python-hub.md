@@ -110,7 +110,8 @@ __pycache__/
 ```
 
 The python row's `tool_paths` name the same three directories,
-so a change inside them is no change of the scope, and a farm's stray-file check never counts them.
+so a file in them that git does not track is no change of the scope.
+A farm's stray-file check counts a new file there unless git ignores it.
 
 ## Tiers
 

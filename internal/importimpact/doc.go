@@ -6,10 +6,12 @@
 // A derivation starts from a diff's changed files or from a plan's seeded files.
 // DeriveDiff diffs a base to the working tree, untracked files included, and DeriveChanges takes the changed paths.
 // Both drop the paths a language's tools write.
-// Such a path lies below a directory the row's tool paths name, or one the reader drops, or is a file the reader drops.
+// Such a path is a file the reader drops or one below a directory the reader drops.
+// A file git does not track is such a path too below a directory the row's tool paths name.
+// A file git tracks there, now or at the base, is source like any other.
 // They drop the inert paths too, and a change left empty is the empty scope.
 // DeriveSeeds starts from a plan's seeds.
-// A seed's file is a changed file, and a seed's name stands for the files it resolves to.
+// A seed's file is a changed file that counts as tracked, and a seed's name stands for the files it resolves to.
 // It drops an inert seed file, and seeds left empty are the empty scope.
 //
 // The closure starts from the changed files, deleted and renamed-away paths included.
@@ -27,7 +29,9 @@
 // a seed names neither a file nor a name, or a seed's name resolves to no file;
 // or a git read, the scan or a source read fails.
 // The scan reads the source files below the tier's `dir`.
-// It skips the row's tool paths, the directories the reader drops, `.git`, `_lym`, `.lym` and `.scratch`.
+// It skips the directories the reader drops, `.git`, `_lym`, `.lym` and `.scratch`.
+// Below the row's tool paths it reads only the files git tracks and the seeds' own.
+// WalkFiles offers that walk to a reader that looks for other files.
 // The package spawns nothing but git.
 // A cancelled ctx is the one error.
 //

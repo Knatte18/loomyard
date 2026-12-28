@@ -21,7 +21,8 @@
 //
 // A test file is one the python row's test-file name patterns name: pytest's default `test_*.py` and `*_test.py`.
 // A `conftest.py` in the closure selects every test file in its directory and below.
-// Beside the row's tool paths, the derivation drops a `.pyc` file and a path under a directory holding `pyvenv.cfg`,
+// The derivation drops a file git does not track below the row's tool paths, a card's own files aside.
+// It also drops a `.pyc` file and a path under a directory holding `pyvenv.cfg`, tracked or not,
 // and the scan skips such a directory.
 // No Python source file forces a whole run of itself; a changed `pyproject.toml` or `uv.lock` does as a non-source path.
 // The test side of a diff is a test file of the row, a `conftest.py`,

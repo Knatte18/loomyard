@@ -61,10 +61,15 @@ func isMarkdown(rel string) bool {
 	return strings.HasSuffix(rel, ".md")
 }
 
+// noneTracked is the listing of a worktree with no tracked file.
+func noneTracked() (map[string]bool, error) {
+	return nil, nil
+}
+
 // deriveChanges derives the Scope of changed paths over the files of worktree, without git.
 func deriveChanges(worktree, dir string, changed []string) Scope {
-	reader, fallback := newReader(worktree, dir, typescriptRow)
-	return withTreeFallback(importimpact.DeriveChanges(worktree, dir, changed, typescriptRow, reader, isMarkdown), fallback)
+	reader, fallback := newReader(worktree, dir, noneTracked, typescriptRow)
+	return withTreeFallback(importimpact.DeriveChanges(worktree, dir, changed, noneTracked, typescriptRow, reader, isMarkdown), fallback)
 }
 
 // mathTests are the test files of the shared tree that reach web/src/lib/math.ts.
@@ -203,6 +208,12 @@ func TestDeriveCards(t *testing.T) {
 			want:  Scope{Files: mathTests},
 		},
 		{
+			name:  "NewTestInAFolderNamedAsAToolDirectory_SelectsItself",
+			extra: map[string]string{"web/src/coverage/limits.test.ts": "import { add } from '../lib/math'\n"},
+			seeds: []planparser.Seed{{Ref: "web/src/coverage/limits.test.ts", File: "web/src/coverage/limits.test.ts"}},
+			want:  Scope{Files: []string{"src/coverage/limits.test.ts"}},
+		},
+		{
 			name:  "WorkspacesRoot_Whole",
 			extra: map[string]string{"package.json": `{"name": "root", "workspaces": ["packages/*"]}`},
 			seeds: mathSeed,
@@ -220,12 +231,12 @@ func TestDeriveCards(t *testing.T) {
 			files := tsTree()
 			maps.Copy(files, tt.extra)
 			worktree := plankit.Repo(t, files)
-			got, err := DeriveCards(context.Background(), worktree, treeDir, tt.seeds, typescriptRow, isMarkdown)
+			got, err := deriveCards(context.Background(), worktree, treeDir, tt.seeds, noneTracked, typescriptRow, isMarkdown)
 			if err != nil {
-				t.Fatalf("DeriveCards() error = %v; want nil", err)
+				t.Fatalf("deriveCards() error = %v; want nil", err)
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("DeriveCards(%v) mismatch (-want +got):\n%s", tt.seeds, diff)
+				t.Errorf("deriveCards(%v) mismatch (-want +got):\n%s", tt.seeds, diff)
 			}
 		})
 	}

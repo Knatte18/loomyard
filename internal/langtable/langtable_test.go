@@ -87,7 +87,7 @@ func TestShipped_FilesFactsFeedTheSitesThatReadEveryRow(t *testing.T) {
 		{"build config base names", buildNames, []string{
 			"go.mod", "go.sum", "go.work", "package.json", "package-lock.json", "tsconfig.json", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
 		}},
-		{"code files", codeFiles, []string{"go a.go", "dotnet a.cs", "dotnet a.fs", "python a.py", "typescript a.ts", "typescript a.js", "rust a.rs"}},
+		{"code files", codeFiles, []string{"go a.go", "dotnet a.cs", "dotnet a.fs", "python a.py", "python .venv/lib/a.py", "typescript a.ts", "typescript a.js", "typescript node_modules/a/a.js", "rust a.rs"}},
 		{"build config extensions", buildExtensions, []string{".csproj", ".fsproj", ".vbproj", ".sln", ".slnx", ".props", ".targets"}},
 		{"source extensions of go-packages", langtable.Shipped().SourceExtensionsOf(langtable.ScopeGoPackages), []string{".go"}},
 	}

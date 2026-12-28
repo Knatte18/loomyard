@@ -45,12 +45,10 @@ func (r Row) NamesTestFile(p string) bool {
 }
 
 // IsCodeFile reports whether p, a slash-separated repository-relative path, has a source or runner extension of the row.
-// A file under one of the row's fixture or tool directories is none.
+// A file under one of the row's fixture directories is none.
 func (r Row) IsCodeFile(p string) bool {
 	return slices.Contains(slices.Concat(r.Files.SourceExtensions, r.Files.RunnerExtensions), path.Ext(p)) &&
-		!slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool {
-			return slices.Contains(r.Files.FixtureDirs, dir) || slices.Contains(r.Files.ToolPaths, dir)
-		})
+		!slices.ContainsFunc(strings.Split(path.Dir(p), "/"), func(dir string) bool { return slices.Contains(r.Files.FixtureDirs, dir) })
 }
 
 // IsBuildConfig reports whether p, a slash-separated repository-relative path, is a build configuration file of the row.

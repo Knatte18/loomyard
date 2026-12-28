@@ -189,25 +189,31 @@ func nameStatusDiff(ctx context.Context, worktree, base string) (string, error) 
 // tracked changes, staged or not, a renamed file by both its old and new path, and untracked files that are not ignored.
 // A cancelled ctx stops the call only between git reads.
 func ChangedPaths(ctx context.Context, worktree, base string) ([]string, error) {
+	tracked, untracked, err := changedPathsByTracking(ctx, worktree, base)
+	return append(tracked, untracked...), err
+}
+
+// changedPathsByTracking returns the paths that differ between base and the working tree.
+// tracked are those git tracks in the working tree or at base, and untracked the untracked files that are not ignored.
+// A cancelled ctx stops the call only between git reads.
+func changedPathsByTracking(ctx context.Context, worktree, base string) (tracked, untracked []string, err error) {
 	output, err := nameStatusDiff(ctx, worktree, base)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	paths := parseChangedPaths(output)
-
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	untracked, err := gitexec.Run([]string{"ls-files", "--others", "--exclude-standard", "-z"}, worktree)
+	listed, err := gitexec.Run([]string{"ls-files", "--others", "--exclude-standard", "-z"}, worktree)
 	if err != nil {
-		return nil, fmt.Errorf("impactset: list the untracked files: %w", err)
+		return nil, nil, fmt.Errorf("impactset: list the untracked files: %w", err)
 	}
-	for _, untrackedPath := range strings.Split(untracked, "\x00") {
+	for _, untrackedPath := range strings.Split(listed, "\x00") {
 		if untrackedPath != "" {
-			paths = append(paths, untrackedPath)
+			untracked = append(untracked, untrackedPath)
 		}
 	}
-	return paths, nil
+	return parseChangedPaths(output), untracked, nil
 }
 
 // targetsFor returns the changed paths' set over the graph, as targets per module, or a Whole fallback.

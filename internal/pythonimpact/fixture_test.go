@@ -66,7 +66,12 @@ func isMarkdown(rel string) bool {
 // pythonRow is the shipped python row.
 var pythonRow, _ = langtable.Shipped().Lookup("python")
 
-// deriveChanges derives the Scope of changed paths over the files of worktree, with Python's reader.
+// noneTracked is the listing of a worktree with no tracked file.
+func noneTracked() (map[string]bool, error) {
+	return nil, nil
+}
+
+// deriveChanges derives the Scope of changed paths over the files of worktree, with Python's reader and without git.
 func deriveChanges(worktree, dir string, changed []string, row langtable.Row, inert func(rel string) bool) Scope {
-	return importimpact.DeriveChanges(worktree, dir, changed, row, Reader{}, inert)
+	return importimpact.DeriveChanges(worktree, dir, changed, noneTracked, row, Reader{}, inert)
 }

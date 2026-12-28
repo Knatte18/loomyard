@@ -133,7 +133,8 @@ func TestDeriveChanges(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := importimpact.DeriveChanges(worktree, "app", tt.changed, toyRow, toyReader{}, isMarkdown)
+			noneTracked := func() (map[string]bool, error) { return nil, nil }
+			got := importimpact.DeriveChanges(worktree, "app", tt.changed, noneTracked, toyRow, toyReader{}, isMarkdown)
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("DeriveChanges(%q) mismatch (-want +got):\n%s", tt.changed, diff)
 			}
