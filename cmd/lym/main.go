@@ -87,7 +87,10 @@ func main() {
 	spawn.SetLog(logger.Info)
 	spawn.SetQuietLog(logger.Debug)
 	// Set ahead of the farm modes, so that no farm line is lost from lym's logger.
-	netlog.Set(netlog.Sink{Debug: logger.Debug, Info: logger.Info, Warn: logger.Warn, SetOutput: logger.SetOutput})
+	netlog.Set(netlog.Sink{
+		Debug: logger.Debug, Info: logger.Info, Warn: logger.Warn,
+		SetOutput: logger.SetOutput, ShowInfo: logger.ShowInfo,
+	})
 	// The farm modes run on a farm machine with no hub, and the run mode runs as the init of a PID namespace.
 	// So none of the root's hooks, flags, log setup or exit steps run for them.
 	if args, ok := farmserve.ModeArgs(os.Args[1:]); ok {

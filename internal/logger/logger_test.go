@@ -47,6 +47,7 @@ func TestLogging_RoutesRecordsByLevelAndVerbosity(t *testing.T) {
 		name        string
 		emit        func(msg string, args ...any)
 		verbosity   int
+		showInfo    bool
 		unarmedSink bool
 		wantStderr  bool
 		wantDurable bool
@@ -61,6 +62,8 @@ func TestLogging_RoutesRecordsByLevelAndVerbosity(t *testing.T) {
 		{name: "warn at -v", emit: Warn, verbosity: 1, wantStderr: true, wantDurable: true},
 		{name: "warn at -vv", emit: Warn, verbosity: 2, wantStderr: true, wantDurable: true},
 		{name: "warn with unarmed durable sink", emit: Warn, verbosity: 0, unarmedSink: true, wantStderr: true},
+		{name: "info at default once info is shown", emit: Info, verbosity: 0, showInfo: true, wantStderr: true, wantDurable: true},
+		{name: "debug at -vv once info is shown", emit: Debug, verbosity: 2, showInfo: true, wantStderr: true, wantDurable: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,6 +76,9 @@ func TestLogging_RoutesRecordsByLevelAndVerbosity(t *testing.T) {
 			buf := withCapturedOutput(t)
 			SetVerbosity(tt.verbosity)
 			t.Cleanup(func() { SetVerbosity(0) })
+			if tt.showInfo {
+				ShowInfo()
+			}
 			wantTrace := "trace=" + TraceID()
 			const message = "fan-out check"
 

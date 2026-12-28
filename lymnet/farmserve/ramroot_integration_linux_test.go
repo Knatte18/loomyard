@@ -127,6 +127,7 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 	var standardError bytes.Buffer
 	farm := farmkit.ConnectFarm(t, farmstart.Install(t), 1,
 		func(tb testing.TB, argv []string, stderr io.Writer) *exec.Cmd {
+			// The runner's line below is at info, which a runner logs only when its environment asks for it.
 			withInfo := append([]string{"env", "LYM_LOG_LEVEL=info"}, argv...)
 			return farmstart.StartFarm(tb, withInfo, io.MultiWriter(stderr, &standardError))
 		}, serverAt)
@@ -170,12 +171,7 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 		}
 	})
 
-	// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
-	pid := strconv.Itoa(farm.Server.Process.Pid)
-	logFile, err := os.ReadFile(filepath.Join("/proc", pid, "root", farm.TestRoot, "ram", netdirs.FarmLogName))
-	if err != nil {
-		t.Fatal(err)
-	}
+	logged := serverLog(t, farm)
 	// The server leads its session, so its group takes the runner and every other process it started.
 	_ = syscall.Kill(-farm.Server.Process.Pid, syscall.SIGKILL)
 	_ = farm.Server.Wait()
@@ -184,13 +180,25 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 	}
 	// The first line is the server's own, the second the runner's, which the server gave the log as its standard error.
 	for _, line := range []string{"farmserve: connected", "spawning tier command"} {
-		if !strings.Contains(string(logFile), line) {
-			t.Errorf("the log in the RAM root = %q; want a line holding %q", logFile, line)
+		if !strings.Contains(logged, line) {
+			t.Errorf("the log in the RAM root = %q; want a line holding %q", logged, line)
 		}
 		if strings.Contains(standardError.String(), line) {
 			t.Errorf("the server's standard error = %q; want no line holding %q", standardError.String(), line)
 		}
 	}
+}
+
+// serverLog returns what the running server of farm has logged to its RAM root.
+func serverLog(t *testing.T, farm startedFarm) string {
+	t.Helper()
+	// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
+	pid := strconv.Itoa(farm.Server.Process.Pid)
+	logged, err := os.ReadFile(filepath.Join("/proc", pid, "root", farm.TestRoot, "ram", netdirs.FarmLogName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(logged)
 }
 
 // connectWithFlags connects an installed farm server of slots run slots, started with flags beside the kit's own.
@@ -424,9 +432,18 @@ func TestAShortRAMRootRefusesItsOwnRunsAsBusyAndHoldsUpNoRunOnDisk(t *testing.T)
 	if !errors.As(err, &refusal) || !strings.HasPrefix(refusal.Reason, "busy: ") || !strings.Contains(refusal.Reason, "after a trim") {
 		t.Errorf("RequestFarmLease() error = %v; want a busy refusal after a trim", err)
 	}
+	// The refusal leaves a live trim running, which empties the log, so what follows must be logged after it.
+	waitUntil(t, "the live trim to end", func() bool {
+		return strings.Contains(serverLog(t, farm), `msg="farmserve: trimmed the caches" live=true`)
+	})
 	onDisk := leaseIn(t, farm.Paths, farmwire.StorageDisk)
 	ran := outcomeOf(t, runLease(onDisk, `echo x > "$TMPDIR/made"`, noTree, io.Discard))
 	if ran.err != nil || !ran.ok || ran.result.ExitCode != 0 || ran.result.LowFreeSpace {
 		t.Errorf("run on disk beside a full RAM root = %+v; want a passing result", ran)
+	}
+	// The server was started with no log level, as an installed one is.
+	const fallback = "a run's temporary files lie on disk, since the RAM root is short of room"
+	if logged := serverLog(t, farm); !strings.Contains(logged, fallback) {
+		t.Errorf("the server's log = %q; want a line holding %q", logged, fallback)
 	}
 }

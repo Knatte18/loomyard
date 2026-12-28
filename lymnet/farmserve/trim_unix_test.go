@@ -1,6 +1,7 @@
 //go:build unix
 
 // trim_unix_test.go covers how a trim removes each kind of item, with the job stand-in that unix alone builds.
+// It also covers the bound the server's log has of its own.
 
 package farmserve
 
@@ -78,6 +79,19 @@ func TestTrimRemovesEveryKindOfItem(t *testing.T) {
 	}
 	if info, err := os.Stat(logFile); err != nil || info.Size() != 0 {
 		t.Errorf("stat of the log after the trim = %v, %v; want it present and empty", info, err)
+	}
+
+	// With no trim to reach it, the log is emptied once it passes its own bound of 64 MB.
+	log, err := os.OpenFile(logFile, os.O_WRONLY|os.O_APPEND, 0o600)
+	mustDo(t, err)
+	t.Cleanup(func() { _ = log.Close() })
+	root.log = log
+	for _, step := range []struct{ size, want int64 }{{64 << 20, 64 << 20}, {64<<20 + 1, 0}} {
+		mustDo(t, log.Truncate(step.size))
+		root.emptyLogPastBound()
+		if info, err := os.Stat(logFile); err != nil || info.Size() != step.want {
+			t.Errorf("stat of a log of %d bytes after its bound = %v, %v; want %d bytes", step.size, info, err, step.want)
+		}
 	}
 }
 

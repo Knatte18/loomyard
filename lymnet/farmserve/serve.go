@@ -358,6 +358,9 @@ func serveHubs(ctx context.Context, opts Options, roots farmRoots, listener net.
 	} else if opts.ReleaseShare != "" {
 		s.loops.Go(s.updates.followShared)
 	}
+	if roots.ram != nil {
+		s.loops.Go(s.keepLogBounded)
+	}
 	if roots.disk != nil {
 		s.sched.useDisk(roots.disk)
 		s.loops.Go(s.keepRoots)

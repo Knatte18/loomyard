@@ -210,8 +210,13 @@
 // A server that finds no tmpfs there and cannot mount one serves without a root.
 // Once the root is ready, the server's log lines and its runners' standard error go to a file in it.
 // Lines before that go to the server's standard error.
+// The file gets the server's own lines at info and above, whatever level the server started with.
+// A runner's lines keep the level its environment names, warnings and above without one.
 // A server started from its install directory runs in no lym worktree, so it writes no durable trace.
-// The log names connections, slots, updates and installs, never a command's output.
+// The log names connections, process starts, trims, updates and installs, never a command's output.
+// It counts against the bound of the RAM root's caches, and a trim that reaches it empties it.
+// It also has a bound of its own, 64 MB, since a farm whose hubs all run on disk trims no cache of the RAM root.
+// The server looks at its size at its start and once a minute, and empties it past that bound.
 //
 // # Disk root
 //

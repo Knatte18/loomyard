@@ -1,12 +1,12 @@
 // logger.go holds the package's stderr threshold and stderr sink, and the Debug, Info, Warn and Error helpers.
 // Each helper sends its record to the stderr sink and, independently, to the durable trace-file sink.
-// SetVerbosity sets the stderr threshold.
+// SetVerbosity and ShowInfo set the stderr threshold.
 
 // Package logger is a minimal log/slog wrapper.
 // It adds a process-wide trace identity and a durable trace-file sink.
 // Nothing is logged to stdout, which is left to a command's JSON envelope.
 // Log output goes to a dedicated stderr sink and to the durable sink.
-// The stderr sink defaults to DefaultOutput at the Warn threshold, which SetVerbosity changes.
+// The stderr sink defaults to DefaultOutput at the Warn threshold, which SetVerbosity and ShowInfo change.
 // Under `go test`, DefaultOutput is io.Discard, so a test run leaves no logger output on stderr.
 // So with -v, a failing test shows no logger lines unless it redirects the sink with SetOutput.
 // The durable sink admits Info and above, and Debug at Debug verbosity, whatever the stderr threshold.
@@ -329,7 +329,7 @@ func Debug(msg string, args ...any) {
 // Info logs msg at info level with the given key/value args.
 // It stamps a trace key with TraceID()'s current value on every line.
 // It reaches the durable sink at every verbosity.
-// It reaches the stderr half only once SetVerbosity(1) or higher has been called.
+// It reaches the stderr output only while the stderr threshold is at info or lower.
 func Info(msg string, args ...any) {
 	log.With("trace", TraceID()).Info(msg, args...)
 }
@@ -358,6 +358,11 @@ func SetVerbosity(count int) {
 	default:
 		levelVar.Set(slog.LevelDebug)
 	}
+}
+
+// ShowInfo lowers the stderr threshold to info, and leaves one that is at debug already as it is.
+func ShowInfo() {
+	levelVar.Set(min(levelVar.Level(), slog.LevelInfo))
 }
 
 // SetOutput redirects the stderr output of the log sink to w and leaves the durable sink untouched.

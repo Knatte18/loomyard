@@ -39,6 +39,7 @@ var helperRoles = map[string]func(args []string) int{}
 // RoleEnv selects a role by name: "farm", or on Linux "sshd-init" or "sshd-connect" of the sshd container.
 // A farm role no mode served and an unknown name end the process with exit 2, so neither runs the tests.
 // A role's log lines go to standard error, at the level `LYM_LOG_LEVEL` names and warnings and up without one.
+// The role itself may send its later lines elsewhere or lower that level.
 func ServeRole(farm func(args []string) (code int, served bool)) {
 	args := os.Args[1:]
 	role := os.Getenv(RoleEnv)
@@ -75,16 +76,18 @@ func isFarmModeWord(word string) bool {
 
 // handOverLogs sends the module's log lines and its process lines to a text handler on standard error.
 func handOverLogs() {
-	level := slog.LevelWarn
+	level := &slog.LevelVar{}
+	level.Set(slog.LevelWarn)
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(logLevelEnv))) {
 	case "debug":
-		level = slog.LevelDebug
+		level.Set(slog.LevelDebug)
 	case "info":
-		level = slog.LevelInfo
+		level.Set(slog.LevelInfo)
 	}
+	showInfo := func() { level.Set(min(level.Level(), slog.LevelInfo)) }
 	output := &swappableWriter{writer: os.Stderr}
 	log := slog.New(slog.NewTextHandler(output, &slog.HandlerOptions{Level: level}))
-	netlog.Set(netlog.Sink{Debug: log.Debug, Info: log.Info, Warn: log.Warn, SetOutput: output.set})
+	netlog.Set(netlog.Sink{Debug: log.Debug, Info: log.Info, Warn: log.Warn, SetOutput: output.set, ShowInfo: showInfo})
 	spawn.SetLog(log.Info)
 	spawn.SetQuietLog(log.Debug)
 }

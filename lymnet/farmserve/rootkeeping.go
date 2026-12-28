@@ -1,4 +1,5 @@
 // rootkeeping.go opens the server's disk root beside its RAM root, and keeps both clean while the server runs.
+// It also keeps the server's log within a bound of its own.
 
 package farmserve
 
@@ -21,7 +22,10 @@ import (
 
 const (
 	// rootCheckInterval is the time between two looks at whether a root is due for a clean-up.
+	// It is also the time between two looks at the log's size.
 	rootCheckInterval = time.Minute
+	// logBoundMB is the size in MB past which the server's log is emptied.
+	logBoundMB = 64
 	// ramKeep is how long the RAM root keeps its caches after its last run, on a machine that allows disk.
 	ramKeep = time.Hour
 	// setAsidePrefix starts the name of a directory of a root that holds a dropped peer's directories until they are gone.
@@ -104,6 +108,38 @@ func (s *server) keepRoots() {
 		default:
 		}
 		timer.Reset(rootCheckInterval)
+	}
+}
+
+// keepLogBounded empties the server's log whenever it has passed its bound.
+// It looks at once and then for as long as the server runs.
+// The server must have a RAM root.
+func (s *server) keepLogBounded() {
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-timer.C:
+		}
+		s.roots.ram.emptyLogPastBound()
+		timer.Reset(rootCheckInterval)
+	}
+}
+
+// emptyLogPastBound empties the server's log once it holds more than its bound.
+// A root with no open log is left alone, and a log that cannot be measured or emptied is warned about.
+func (r *storageRoot) emptyLogPastBound() {
+	if r.log == nil {
+		return
+	}
+	info, err := r.log.Stat()
+	if err == nil && info.Size() > logBoundMB<<20 {
+		err = r.log.Truncate(0)
+	}
+	if err != nil {
+		netlog.Warn("farmserve: the server's log was not kept within its bound", "err", err)
 	}
 }
 

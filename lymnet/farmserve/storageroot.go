@@ -128,7 +128,7 @@ func (r *storageRoot) logPath() string {
 	return filepath.Join(r.dir, netdirs.FarmLogName)
 }
 
-// openLog opens the server's log, readable by its owner alone, and sends the server's own log lines there.
+// openLog opens the server's log, readable by its owner alone, and sends the server's own log lines there, info included.
 // Lines logged before it is called go to the server's standard error.
 func (r *storageRoot) openLog() error {
 	file, err := os.OpenFile(r.logPath(), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
@@ -137,6 +137,7 @@ func (r *storageRoot) openLog() error {
 	}
 	r.log = file
 	netlog.SetOutput(file)
+	netlog.ShowInfo()
 	return nil
 }
 
